@@ -48,6 +48,15 @@
   !ifdef BUILD_UNINSTALLER
     ShowUninstDetails hide
   !else
+    ; No CRC pass over the whole installer before it starts (TODO #1273): it
+    ; read the ~220 MB of the payload once more, a second or two of every
+    ; update. An update from the app runs an installer whose sha256 the elevated
+    ; watcher has just checked against the signed release list, and holds
+    ; without write sharing while it runs (WINDOWS_WATCHER, update-installer.ts).
+    ; What is given up: an installer downloaded by hand and damaged on the disk
+    ; is no longer refused before it starts (https already guards the transfer).
+    ; The uninstaller keeps its own check.
+    CRCCheck off
     Var timonProgressFile
     Var timonProgressPercent
     ; Set once the service pause answered: said in the details, which .onInit cannot reach.

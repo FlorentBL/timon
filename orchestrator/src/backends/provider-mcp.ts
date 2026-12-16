@@ -20,7 +20,8 @@ import { settingBool, settingStr } from '../settings.js';
 import { nodeRuntime, type NodeRuntime } from '../host/node-runtime.js';
 import { ASK_MCP_FORMS_ONLY_ENV, ASK_MCP_SERVER, CLAUDE_PERMISSION_PROMPT_TOOL, claudeAskToolNames } from '../ask-mcp.js';
 import { CHROME_DEVTOOLS_MCP_KEY, chromeDevtoolsMcpEntry } from '../browser-mcp.js';
-import { getMcp, grepaiMcpEntry, resolveLaunchServers, listMcp, isDiscoveredMcp, isBridgedStdioMcp } from '../mcp.js';
+import { getMcp, grepaiMcpEntry, resolveLaunchServers, listMcp, isDiscoveredMcp, isBridgedStdioMcp, isGoogleMcpServer } from '../mcp.js';
+import { loadConfig } from '../agent-config.js';
 import { isInjectedMcpServer } from '../injected-mcp.js';
 import { mcpRelayLaunchTarget } from '../mcp-relay.js';
 import { startStdioBridge } from '../mcp-stdio-bridges.js';
@@ -47,11 +48,29 @@ function serverKey(id: string): string {
   return (server?.name && /^[A-Za-z0-9_-]+$/.test(server.name) ? server.name : id).replace(/[^A-Za-z0-9_-]+/g, '_');
 }
 
+/**
+ * The servers a person granted the agent itself, as its file lists them now:
+ * a Google account's server reaches a mission only from there, never from a
+ * task's, a role's or a spawn's extra servers.
+ */
+function ownServers(agentName: string): ReadonlySet<string> {
+  try {
+    return new Set(loadConfig(agentName).mcp_servers ?? []);
+  } catch {
+    return new Set();
+  }
+}
+
 /** The agent's own servers, minus the ones Timon injects itself: an entry of the agent's named like the project's index, browser or Chrome would shadow the one Timon binds. */
 function userServerIds(spawn: BuildSpawnOpts, chromeInjected: boolean): string[] {
   const { cfg } = spawn;
+  let own: ReadonlySet<string> | null = null;
   return (cfg.mcp_servers ?? []).filter((id) => {
     if (id === 'grepai') return false;
+    if (isGoogleMcpServer(id)) {
+      own ??= ownServers(spawn.agentName);
+      if (!own.has(id)) return false;
+    }
     // The separate "Timon in Chrome" extension served a `chrome` server of its own: the one Timon injects replaces it.
     if (chromeInjected && serverKey(id) === CHROME_AGENT_MCP_KEY) return false;
     return cfg.browser_profile_id === undefined || serverKey(id) !== CHROME_DEVTOOLS_MCP_KEY;
@@ -66,6 +85,19 @@ function withoutSecrets(server: McpLaunchServer, seal: LaunchSeal): McpLaunchSer
   return server.type === 'stdio'
     ? { ...server, env: map(server.env) }
     : { ...server, headers: map(server.headers) };
+}
+
+/**
+ * Read by Timon's own server scripts (`bin/mcp-compact.mjs`): list the compact catalogue. Set only on the servers
+ * this file runs from `bin/` itself; the project's index and the agent's own servers keep theirs.
+ */
+export const MCP_COMPACT_CATALOG_ENV = 'TIMON_MCP_COMPACT';
+const COMPACT_ROLES: ReadonlySet<ProviderMcpServer['role']> = new Set(['timon', 'forms', 'browser', 'chrome']);
+
+function withCompactCatalog(server: ProviderMcpServer): ProviderMcpServer {
+  return server.type === 'stdio' && COMPACT_ROLES.has(server.role)
+    ? { ...server, env: { ...server.env, [MCP_COMPACT_CATALOG_ENV]: '1' } }
+    : server;
 }
 
 export async function providerMcpPlan(input: {
@@ -170,7 +202,7 @@ export async function providerMcpPlan(input: {
   }
 
   return Object.freeze({
-    servers: Object.freeze(servers),
+    servers: Object.freeze(input.options?.compactCatalog === true ? servers.map(withCompactCatalog) : servers),
     identityEnv: Object.freeze(identityEnv),
     daemonUrl,
     scripts: Object.freeze({ timon: TIMON_MCP_PATH, forms: PERMISSION_MCP_PATH }),

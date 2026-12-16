@@ -13,6 +13,7 @@ import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { useColorScheme } from '@/components/theme-provider';
 import { formatDuration, formatTokens, type RunNode, type TraceSpan, type WorkflowDefinition, type WorkflowNode } from './types';
+import { sharedGet } from '@/lib/shared-read';
 
 type FacetRow = { text: string; sub?: string };
 type FacetData = { title: string; icon: React.ComponentType<{ className?: string }>; rows: FacetRow[]; empty: string; warning?: string; side: 'left' | 'right' };
@@ -92,7 +93,7 @@ function useAgents(): AgentSummary[] {
   useEffect(() => {
     if (agentsCache) return;
     let cancelled = false;
-    void fetch('/api/ui/agents', { cache: 'no-store' }).then((response) => (response.ok ? response.json() : { agents: [] })).then((value: { agents?: AgentSummary[] }) => {
+    void sharedGet('/api/ui/agents').then((response) => (response.ok ? response.json() : { agents: [] })).then((value: { agents?: AgentSummary[] }) => {
       agentsCache = value.agents ?? [];
       if (!cancelled) setAgents(agentsCache);
     }).catch(() => undefined);

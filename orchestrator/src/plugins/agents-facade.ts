@@ -40,6 +40,8 @@ import { getMcp } from '../mcp.js';
 import { agentDir, skillFile } from '../paths.js';
 import { isSkillId, setAgentSkills } from '../skill-attachments.js';
 import { declaresAllowedTools } from '../users/skills-mcp-guard.js';
+import { agentProjectAccess, agentRegisteredProject, agentVisibility, foldersOutOfReach } from '../users/agent-access.js';
+import { projectAllows, type ProjectAction } from '../users/project-access.js';
 import { agentAvatarSchema, applyAgentAvatar } from '../agent-avatar.js';
 import { catalogKeeping, mascotPartCatalog, parseAgentAvatar, parseAgentLook, type AgentAvatarMode, type AgentLook } from '../agent-look.js';
 import { checkReportsTo } from '../reports-to.js';
@@ -48,6 +50,7 @@ import { mainSeatRemovalRefusal, renameAgentKeepingSeat } from '../main-agent.js
 import { agentConfigRefusal, RESTRICTED } from '../users/privileged-overrides.js';
 import { withWriteOrigin } from '../write-origin.js';
 import { pluginAgentOrigin } from './agent-origin.js';
+import { currentPluginCallerMission } from './als.js';
 
 import type {
   PluginAgent, PluginAgentInput, PluginAgentPatch, PluginAgentErrorCode, PluginAgentAvatar,
@@ -156,13 +159,23 @@ export function addressableAgentName(name: unknown): string | null {
  * like a missing one); for a request, was created by this plugin too unless the
  * caller is a superadmin. Shared by every facade that reaches into an agent.
  */
-export function resolveOwnAgent(scope: AgentCallerScope, name: unknown): { name: string; config: AgentConfig } {
+export function resolveOwnAgent(
+  scope: AgentCallerScope,
+  name: unknown,
+  action: ProjectAction = 'edit',
+): { name: string; config: AgentConfig } {
   const target = addressableAgentName(name);
   const current = target && existsSync(agentDir(target)) ? loadConfig(target) : null;
   const origin = pluginAgentOrigin(scope.pluginId);
+  // Project sharing bounds a request by its account: an agent of a project it
+  // may not see answers like a missing one, a role too low is refused.
+  const reach = target && current && !scope.job ? agentProjectAccess(scope.viewer ?? null, target) : null;
   // A job sees only its own agents: another's answers like a missing one.
-  if (!target || !current || current.ephemeral === true || (scope.job && current.created_by !== origin)) {
+  if (!target || !current || current.ephemeral === true || (scope.job && current.created_by !== origin) || reach?.access.role === null) {
     throw new PluginAgentError('not_found', `agent not found: ${String(name)}`);
+  }
+  if (reach && !reach.access.actions.includes(action)) {
+    throw new PluginAgentError('forbidden', `the caller's role on project ${reach.project} does not allow this`);
   }
   if (!scope.superadmin && current.created_by !== origin) {
     throw new PluginAgentError('forbidden', `agent ${target} was not created by this plugin`);
@@ -191,6 +204,28 @@ export function agentsFor(scope: AgentCallerScope): ScopedAgents {
     avatar: a.avatar,
     reportsTo: a.reports_to ?? null,
   });
+
+  /**
+   * Project sharing on where a request puts an agent: the project it lands in
+   * must be one the account may edit (one it may not see answers like an
+   * unknown project), and a new folder must not take in another project's files.
+   */
+  const placementRefusal = (cfg: Record<string, unknown>, current: AgentConfig | null): void => {
+    const viewer = scope.viewer ?? null;
+    if (!('project' in cfg) && !('cwd' in cfg)) return;
+    const text = (value: unknown) => (typeof value === 'string' && value ? value : null);
+    const project = agentRegisteredProject({
+      project: 'project' in cfg ? text(cfg.project) : current?.project ?? null,
+      cwd: 'cwd' in cfg ? text(cfg.cwd) : current?.cwd ?? null,
+    });
+    if (project !== null && !projectAllows(viewer, project, 'edit')) {
+      if (!projectAllows(viewer, project, 'view')) throw new PluginAgentError('invalid', `unknown project: ${project}`);
+      throw new PluginAgentError('forbidden', `the caller's role on project ${project} does not allow placing an agent there`);
+    }
+    if (typeof cfg.cwd === 'string' && cfg.cwd !== current?.cwd && foldersOutOfReach(viewer, cfg.cwd, 'edit').length) {
+      throw new PluginAgentError('forbidden', "the caller's role does not allow this folder");
+    }
+  };
 
   /** Config fields of an input, checked; `current` is the agent being edited. */
   const configOf = (fields: z.infer<typeof PatchSchema>, current: AgentConfig | null, selfName: string): Partial<AgentConfig> => {
@@ -244,6 +279,7 @@ export function agentsFor(scope: AgentCallerScope): ScopedAgents {
       }
     }
     if (fields.memoryScope !== undefined) cfg.memory_scope = fields.memoryScope;
+    if (!scope.job) placementRefusal(cfg, current);
     if (!scope.superadmin) {
       const refusal = agentConfigRefusal(cfg, current, RESTRICTED);
       if (refusal) throw new PluginAgentError('forbidden', refusal);
@@ -273,6 +309,10 @@ export function agentsFor(scope: AgentCallerScope): ScopedAgents {
       throw new PluginAgentError('invalid', (err as Error).message);
     }
     if (manager && scope.job && loadConfig(manager).created_by !== origin) {
+      throw new PluginAgentError('invalid', `reports_to: unknown agent "${value}"`);
+    }
+    // Project sharing: a manager of a project the account may not see is unknown to it.
+    if (manager && !scope.job && agentProjectAccess(scope.viewer ?? null, manager)?.access.role === null) {
       throw new PluginAgentError('invalid', `reports_to: unknown agent "${value}"`);
     }
     return manager;
@@ -318,8 +358,9 @@ export function agentsFor(scope: AgentCallerScope): ScopedAgents {
   const facade: ScopedAgents = {
     async list() {
       const { listAgents } = await import('../agent.js');
+      const sees = scope.job ? null : agentVisibility(scope.viewer ?? null);
       return listAgents()
-        .filter((a) => !a.ephemeral && (!scope.job || a.created_by === origin))
+        .filter((a) => !a.ephemeral && (!scope.job || a.created_by === origin) && (sees === null || sees(a)))
         .map(view);
     },
 
@@ -348,7 +389,7 @@ export function agentsFor(scope: AgentCallerScope): ScopedAgents {
       const { name: target, config: current } = resolveOwnAgent(scope, name);
       if (fields.skills) checkSkills(fields.skills);
       const cfg = configOf(fields, current, target);
-      const { getAgent, killRunningForAgent, patchAgentConfig, upsertAgent } = await import('../agent.js');
+      const { getAgent, patchAgentConfig, restartAgentSparingCaller, upsertAgent } = await import('../agent.js');
       if (fields.systemPrompt !== undefined) {
         upsertAgent({ name: target, system_prompt: fields.systemPrompt, config: { ...current, ...cfg } });
       } else if (Object.keys(cfg).length > 0) {
@@ -356,7 +397,8 @@ export function agentsFor(scope: AgentCallerScope): ScopedAgents {
       }
       if (fields.skills) setAgentSkills(target, fields.skills, { prune: true });
       if (fields.systemPrompt !== undefined || fields.skills !== undefined || RESPAWN_KEYS.some((k) => k in cfg)) {
-        killRunningForAgent(target);
+        // A mission whose request led here waits for the answer: spared.
+        restartAgentSparingCaller(target, currentPluginCallerMission());
       }
       return view(getAgent(target)!);
     },

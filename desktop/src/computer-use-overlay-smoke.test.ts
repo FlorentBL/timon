@@ -45,6 +45,12 @@ await sleep(250);
 out.halos = (await state()).halos;
 await sleep(700);
 out.halosLater = (await state()).halos;
+ghost.draw({ t: 'move', fromX: 500, fromY: 400, x: 500, y: 400, ms: 0, virtual: true }, 'designer');
+await sleep(50);
+out.virtual = await state();
+ghost.draw({ t: 'move', fromX: 500, fromY: 400, x: 400, y: 300, ms: 0 }, 'designer');
+await sleep(50);
+out.realAgain = (await state()).virtual;
 ghost.draw({ t: 'frame', x: 50, y: 60, w: 120, h: 30 }, 'designer');
 await sleep(100);
 out.frame = (await state()).frame;
@@ -80,7 +86,8 @@ test('the ghost pointer window draws the agent and stays out of the way, in Elec
     const out = JSON.parse(line) as {
       display: object; raised: number; halos: number; halosLater: number; duringCapture: boolean; afterCapture: boolean; closed: boolean;
       window: { bounds: object; visible: boolean; onTop: boolean; focusable: boolean; title: string; focused: boolean };
-      afterMove: { x: number; y: number; visible: boolean; label: string };
+      afterMove: { x: number; y: number; visible: boolean; label: string; virtual: boolean };
+      virtual: { x: number; y: number; visible: boolean; virtual: boolean }; realAgain: boolean;
       frame: { x: number; y: number; w: number; h: number } | null;
       stateAfterCapture: { x: number; y: number; visible: boolean };
     };
@@ -92,7 +99,10 @@ test('the ghost pointer window draws the agent and stays out of the way, in Elec
     assert.equal(out.window.focused, false);
     assert.equal(out.window.title, '', 'untitled: the agent\'s window list skips it');
     assert.equal(out.raised, 1, 'the stop bar is raised back over the sheet');
-    assert.deepEqual(out.afterMove, { ...out.afterMove, x: 400, y: 300, visible: true, label: 'designer' });
+    assert.deepEqual(out.afterMove, { ...out.afterMove, x: 400, y: 300, visible: true, label: 'designer', virtual: false });
+    // A free-pointer action: the hollow pointer appears where the agent acts at once, and the next real one is solid again.
+    assert.deepEqual([out.virtual.x, out.virtual.y, out.virtual.visible, out.virtual.virtual], [500, 400, true, true]);
+    assert.equal(out.realAgain, false);
     assert.equal(out.halos, 2, 'a double click draws two halos');
     assert.equal(out.halosLater, 0, 'the halos fade and leave');
     assert.deepEqual(out.frame, { x: 50, y: 60, w: 120, h: 30 });

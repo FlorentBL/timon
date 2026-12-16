@@ -15,7 +15,7 @@ import type { Router } from 'express';
 import { capabilitiesPayload } from '../../kernel/capabilities.js';
 import { isRunning, liveMissionCount, loadStatus } from '../../agent.js';
 import { currentDispatchHold } from '../../dispatch-wait.js';
-import { dbApi } from '../../db.js';
+import { dbApi, missionsUnbounded } from '../../db.js';
 import { resourceHealth } from '../../resources.js';
 import { daemonMemory } from '../../daemon-memory.js';
 import { sseHandler } from '../../sse.js';
@@ -32,7 +32,6 @@ import {
   armRestartForFirstSetup, clearRestartPending, restartForOnboarding, restartOnboardingPending, restartStatus,
 } from '../../onboarding-restart.js';
 import { requireSuperadmin, viewerFromRequest } from '../../users/identity.js';
-import { viewerSeesAll } from '../../users/owned.js';
 import { scopedDb } from '../../users/scoped-db.js';
 import { attachSurfaces } from '../../users/surfaces.js';
 import { galleryPlugins, loaderFromApp } from '../../plugins/runtime.js';
@@ -389,7 +388,7 @@ export function registerRoutes(app: Router): void {
       // Signed-in viewer without :all: drop events whose mission is not visible.
       // Superadmin / :all / anonymous loopback keep the historical unscoped list,
       // including events whose mission row has since been deleted.
-      if (viewer && !viewerSeesAll(viewer, 'missions') && !info) continue;
+      if (!missionsUnbounded(viewer) && !info) continue;
       events.push({
         mission_id: e.mission_id,
         agent_name: info?.agent_name ?? null,

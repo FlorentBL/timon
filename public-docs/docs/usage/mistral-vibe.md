@@ -61,7 +61,7 @@ Any other mode leaves the policy Vibe opens with (`accept-edits` unless you set 
 
 The mode is read when the session opens: set it in the agent's editor. The permission selector of the composer does not change the policy of a Vibe session already open.
 
-Replies stream into the chat and tool calls appear with their results. Timon's own tools (Kanban, questions, missions, memory) and the stdio MCP servers configured for the agent are handed to Vibe when a session opens.
+Replies stream into the chat and tool calls appear with their results. Timon's own tools (Kanban, questions, missions, memory) and the MCP servers configured for the agent, stdio and HTTP, are handed to Vibe when a session opens.
 
 ## Limitations
 
@@ -69,6 +69,5 @@ Replies stream into the chat and tool calls appear with their results. Timon's o
 - **Not yet tried on a tester's own account.** A first mission may still fail. Report what you see.
 - **Vibe's folder is read-only inside the fence.** A [fenced mission](mission-isolation.md) can read your home but not write it, and Vibe writes its settings, logs and session history in `~/.vibe`. If a mission stops on a refused write there, allow `~/.vibe` as writable for the agent under [Exceptions](mission-isolation.md#exceptions), or accept the card the chat offers for that folder.
 - **Timon does not know `~/.vibe` as a sign-in folder.** Missions running on the other backends are not kept from reading it. If you signed in with an API key and have no keyring, that key sits in `~/.vibe/.env`.
-- **HTTP MCP servers are not passed on.** MCP servers you added over HTTP do not reach Vibe agents.
 - **The permission mode applies when a session opens.** Changing it from the composer during a mission does not reach Vibe; change it in the agent's editor, and it applies to the next session (see [Models and permissions](#models-and-permissions)).
 - **No direct Mistral API provider.** Timon reaches Mistral's models through Vibe only.

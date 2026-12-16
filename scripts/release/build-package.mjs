@@ -21,7 +21,11 @@
  *     build (nightly.yml, never published) follows the rc rule;
  *  2. writes the version into orchestrator/, app/ and desktop/package.json of
  *     the checkout, and `orchestrator/build-info.json` (channel, expiry). No
- *     commit, no tag: the checkout is a throwaway one;
+ *     commit, no tag: the checkout is a throwaway one. With
+ *     TIMON_BUILD_GOOGLE_AGENT_CLIENT_ID and _SECRET, the Google agent client
+ *     goes to its git-ignored generated file (desktop/scripts/google-agent-client.mjs),
+ *     which the daemon release stages and signs; without them the package
+ *     ships no pair and its Google connector says so;
  *  3. `npm ci --include=dev` in the three packages (a shell that inherited
  *     NODE_ENV=production would skip typescript and electron), the web app
  *     build, the desktop build, the native dependencies, then electron-builder
@@ -42,8 +46,14 @@
  * Windows) or WIN_CSC_LINK (Windows), electron-builder's identity discovery is
  * turned off (CSC_IDENTITY_AUTO_DISCOVERY=false) and the macOS app keeps the
  * ad-hoc signature the afterPack hook gives it. When those variables are set,
- * they reach electron-builder untouched, with the rest of its own variables
- * (CSC_KEY_PASSWORD, APPLE_ID, APPLE_TEAM_ID…).
+ * they reach the signing step (and only it) untouched, with the rest of
+ * electron-builder's own variables (CSC_KEY_PASSWORD, APPLE_ID, APPLE_TEAM_ID…).
+ * A release built on a hosted macOS runner gives its Apple secrets under the
+ * TIMON_MAC_* names (MAC_SECRET_ENV; docs/RELEASE-MAC-SIGNING.md): they are
+ * renamed for electron-builder on the signing step, which signs with Developer
+ * ID and notarizes. `--require-mac-signature` makes that mandatory: without a
+ * complete set the build stops before npm ci, and after it the .app and .pkg
+ * are checked with codesign, stapler, spctl and pkgutil.
  *
  * It rewrites package.json files and runs `npm ci` in the checkout it builds:
  * outside CI (CI=true), it refuses to run unless --allow-local says the
@@ -61,6 +71,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:pat
 import process from 'node:process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { BUILD_INFO_FILE, PACKAGE_CHANNELS, createBuildInfo, writeBuildInfo } from '../../desktop/scripts/build-info.mjs';
+import { GOOGLE_AGENT_CLIENT_ENV, GOOGLE_AGENT_CLIENT_SOURCE, googleAgentClientFromEnv, syncGoogleAgentClient } from '../../desktop/scripts/google-agent-client.mjs';
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 export const PACKAGES = ['orchestrator', 'app', 'desktop'];
@@ -82,12 +93,12 @@ export const KEY_PEM_ENV = { privateKey: 'TIMON_RELEASE_PRIVATE_KEY', publicKey:
 const STEP_TIMEOUT = 60 * 60_000;
 // A nightly build is numbered by its UTC date (YYYYMMDD), so it never starts with 0.
 const VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-(rc)\.([1-9]\d*)|-(nightly)\.([1-9]\d{7}))?$/;
-const USAGE = `Usage: node scripts/release/build-package.mjs --version <x.y.z[-rc.N|-nightly.YYYYMMDD]> --channel <${PACKAGE_CHANNELS.join('|')}> [--expires <ISO date>] [--no-expiry] [--output <dir>] [--checkout <dir>] [--key-dir <dir>] [--keep-work] [--allow-local] [--dry-run]`;
+const USAGE = `Usage: node scripts/release/build-package.mjs --version <x.y.z[-rc.N|-nightly.YYYYMMDD]> --channel <${PACKAGE_CHANNELS.join('|')}> [--expires <ISO date>] [--no-expiry] [--output <dir>] [--checkout <dir>] [--key-dir <dir>] [--keep-work] [--allow-local] [--require-mac-signature] [--dry-run]`;
 
 export function parseArgs(argv) {
-  const opts = { version: null, channel: null, expires: null, noExpiry: false, output: null, checkout: null, keyDir: null, keepWork: false, allowLocal: false, dryRun: false };
+  const opts = { version: null, channel: null, expires: null, noExpiry: false, output: null, checkout: null, keyDir: null, keepWork: false, allowLocal: false, requireMacSignature: false, dryRun: false };
   const valued = { '--version': 'version', '--channel': 'channel', '--expires': 'expires', '--output': 'output', '--checkout': 'checkout', '--key-dir': 'keyDir' };
-  const flags = { '--no-expiry': 'noExpiry', '--keep-work': 'keepWork', '--allow-local': 'allowLocal', '--dry-run': 'dryRun' };
+  const flags = { '--no-expiry': 'noExpiry', '--keep-work': 'keepWork', '--allow-local': 'allowLocal', '--require-mac-signature': 'requireMacSignature', '--dry-run': 'dryRun' };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (Object.hasOwn(flags, arg)) opts[flags[arg]] = true;
@@ -242,16 +253,89 @@ export function materializeKeys(pem, base = tmpdir()) {
 }
 
 /**
+ * The Apple secrets of a release built on a hosted macOS runner, as the
+ * `release-build` environment names them (build-packages.yml hands them to the
+ * build step only, and only on a hosted macOS runner of a release):
+ *   link       the Developer ID Application certificate AND the Developer ID
+ *              Installer certificate with their private keys, exported together
+ *              as one .p12 and base64-encoded; electron-builder imports it into
+ *              a keychain of its own
+ *   password   the password of that .p12
+ *   notaryKey  the text of the App Store Connect API key (.p8) notarytool signs in with
+ *   notaryKeyId, notaryIssuer  that key's id and its issuer id
+ * They are renamed to the names electron-builder reads, on the signing step
+ * only (see MAC_FORWARD and stepEnv).
+ */
+export const MAC_SECRET_ENV = {
+  link: 'TIMON_MAC_CSC_LINK',
+  password: 'TIMON_MAC_CSC_KEY_PASSWORD',
+  notaryKey: 'TIMON_MAC_NOTARY_API_KEY',
+  notaryKeyId: 'TIMON_MAC_NOTARY_API_KEY_ID',
+  notaryIssuer: 'TIMON_MAC_NOTARY_API_ISSUER',
+};
+/** Where each of them goes for electron-builder; the notary key travels as a file (APPLE_API_KEY, see main). */
+const MAC_FORWARD = {
+  CSC_LINK: MAC_SECRET_ENV.link,
+  CSC_KEY_PASSWORD: MAC_SECRET_ENV.password,
+  APPLE_API_KEY_ID: MAC_SECRET_ENV.notaryKeyId,
+  APPLE_API_ISSUER: MAC_SECRET_ENV.notaryIssuer,
+};
+/** What electron-builder itself reads on a Mac: a Mac that holds an identity (or notary profile) of its own passes them through untouched. */
+const MAC_OWN_ENV = [
+  'CSC_LINK', 'CSC_NAME', 'CSC_KEY_PASSWORD', 'CSC_INSTALLER_LINK', 'CSC_INSTALLER_KEY_PASSWORD',
+  'APPLE_API_KEY', 'APPLE_API_KEY_ID', 'APPLE_API_ISSUER', 'APPLE_ID', 'APPLE_APP_SPECIFIC_PASSWORD', 'APPLE_TEAM_ID', 'APPLE_KEYCHAIN', 'APPLE_KEYCHAIN_PROFILE',
+];
+const WIN_OWN_ENV = ['WIN_CSC_LINK', 'WIN_CSC_KEY_PASSWORD', 'CSC_LINK', 'CSC_KEY_PASSWORD'];
+/** Every variable that can hold a signing secret: no step but the signing one sees them. */
+export const SIGNING_SECRET_ENV = [...new Set([...Object.values(MAC_SECRET_ENV), ...MAC_OWN_ENV, ...WIN_OWN_ENV])];
+
+/** True when electron-builder will find notary credentials in `names` (a set of variables that are set). */
+function notaryCredentials(has) {
+  return (has('APPLE_API_KEY') && has('APPLE_API_KEY_ID') && has('APPLE_API_ISSUER'))
+    || (has('APPLE_ID') && has('APPLE_APP_SPECIFIC_PASSWORD') && has('APPLE_TEAM_ID'))
+    || has('APPLE_KEYCHAIN_PROFILE');
+}
+
+/**
  * The environment electron-builder signs with. Without an identity, discovery
  * is off: a runner's keychain must not sign by chance, and the macOS app keeps
  * the ad-hoc signature of the afterPack hook. Values are never returned, only
- * the names that decided.
+ * the names that decided and `pass`, which maps the variable the signing step
+ * sets to the one of the caller it copies from (stepEnv does the copy).
+ *
+ * `notarize` says whether electron-builder will find notary credentials: it
+ * notarizes on its own then, and skips it with a warning otherwise.
+ * `problems` lists half-given secret sets, which no build should start with.
  */
 export function signingEnv(env, platform) {
-  const names = { darwin: ['CSC_LINK', 'CSC_NAME'], win32: ['WIN_CSC_LINK', 'CSC_LINK'] }[platform] ?? [];
-  const found = names.filter((name) => env[name]);
-  if (found.length) return { mode: 'identity', from: found, env: {} };
-  return { mode: 'none', from: [], env: { CSC_IDENTITY_AUTO_DISCOVERY: 'false' } };
+  const set = (name) => Boolean(env[name]);
+  if (platform === 'darwin') {
+    const pass = {};
+    for (const name of MAC_OWN_ENV) if (set(name)) pass[name] = name;
+    for (const [target, source] of Object.entries(MAC_FORWARD)) if (set(source)) pass[target] = source;
+    const problems = [];
+    if (set(MAC_SECRET_ENV.link) !== set(MAC_SECRET_ENV.password)) problems.push(`${MAC_SECRET_ENV.link} and ${MAC_SECRET_ENV.password} go together: set both or neither`);
+    const notary = [MAC_SECRET_ENV.notaryKey, MAC_SECRET_ENV.notaryKeyId, MAC_SECRET_ENV.notaryIssuer];
+    if (notary.some(set) && !notary.every(set)) problems.push(`${notary.join(', ')} go together: set all three or none`);
+    // The key text becomes a file; the variable holding it is read in main().
+    const notaryKeyFrom = set(MAC_SECRET_ENV.notaryKey) ? MAC_SECRET_ENV.notaryKey : null;
+    const found = ['CSC_LINK', 'CSC_NAME', MAC_SECRET_ENV.link].filter(set);
+    const notarize = notaryCredentials((name) => (name === 'APPLE_API_KEY' ? set(name) || notaryKeyFrom !== null : name in pass));
+    if (found.length) return { mode: 'identity', from: found, env: {}, pass, notarize, notaryKeyFrom, problems };
+    return { mode: 'none', from: [], env: { CSC_IDENTITY_AUTO_DISCOVERY: 'false' }, pass: {}, notarize: false, notaryKeyFrom: null, problems };
+  }
+  const names = { win32: ['WIN_CSC_LINK', 'CSC_LINK'] }[platform] ?? [];
+  const found = names.filter(set);
+  if (found.length) return { mode: 'identity', from: found, env: {}, pass: Object.fromEntries(WIN_OWN_ENV.filter(set).map((name) => [name, name])), notarize: false, notaryKeyFrom: null, problems: [] };
+  return { mode: 'none', from: [], env: { CSC_IDENTITY_AUTO_DISCOVERY: 'false' }, pass: {}, notarize: false, notaryKeyFrom: null, problems: [] };
+}
+
+/** Writes the notary API key text to a private folder outside any checkout; returns the file and how to remove it. */
+export function materializeNotaryKey(pem, base = tmpdir()) {
+  const dir = mkdtempSync(join(base, 'timon-notary-key-'));
+  const file = join(dir, 'AuthKey.p8');
+  writeFileSync(file, pem.endsWith('\n') ? pem : pem + '\n', { mode: 0o600 });
+  return { file, dispose: () => rmSync(dir, { recursive: true, force: true }) };
 }
 
 /**
@@ -279,6 +363,8 @@ export function buildPlan({ checkout, platform, keys, work, signing }) {
       cwd: dir('desktop'),
       args: ['run', 'dist', '--', distTarget(platform), '--publish', 'never', `--config.directories.output=${work}`],
       env: { ...dev, ...signing.env, [KEY_FILE_ENV.privateKey]: keys.privateKey, [KEY_FILE_ENV.publicKey]: keys.publicKey },
+      // The OS signing secrets, by name: stepEnv copies them from the caller.
+      pass: signing.pass ?? {},
     },
   ];
 }
@@ -386,12 +472,16 @@ function git(args, cwd) {
  * The environment of a build step: the caller's, without the release key
  * variables (PEM text or file names), plus the step's own. Every dependency's
  * install script runs under it, and a variable is what such a script reads
- * first; the one step that signs gets the key files from its plan.
+ * first; the one step that signs gets the key files from its plan, and the
+ * OS signing secrets (a certificate, a notary key) it names in `step.pass`.
  */
 export function stepEnv(env, step) {
   const clean = { ...env };
-  for (const name of [...Object.values(KEY_PEM_ENV), ...Object.values(KEY_FILE_ENV)]) delete clean[name];
-  return { ...clean, ...step.env };
+  // The Google pair is in its generated file by then: no step needs the variables.
+  for (const name of [...Object.values(KEY_PEM_ENV), ...Object.values(KEY_FILE_ENV), ...Object.values(GOOGLE_AGENT_CLIENT_ENV), ...SIGNING_SECRET_ENV]) delete clean[name];
+  const passed = {};
+  for (const [target, source] of Object.entries(step.pass ?? {})) if (env[source]) passed[target] = env[source];
+  return { ...clean, ...passed, ...step.env };
 }
 
 export function runBuildStep(step, platform = process.platform) {
@@ -439,14 +529,29 @@ export function inspect(opts, { env = process.env, platform = process.platform, 
     }
   } catch (error) { blockers.push(error.message); }
   const signing = signingEnv(env, platform);
-  return { checkout, os, platform, arch, paths, commit, current, kind, buildInfo, keys, signing, blockers };
+  blockers.push(...signing.problems);
+  if (opts.requireMacSignature) {
+    // The hosted-runner release: an ad-hoc or un-notarized Mac package must
+    // stop the build, not ship with a quiet warning.
+    if (platform !== 'darwin') blockers.push('--require-mac-signature is for a macOS build');
+    else if (signing.mode !== 'identity') {
+      blockers.push(`a signed macOS package is required, and no Developer ID identity is given: set ${MAC_SECRET_ENV.link} and ${MAC_SECRET_ENV.password} (see docs/RELEASE-MAC-SIGNING.md)`);
+    } else if (!signing.notarize) {
+      blockers.push(`a notarized macOS package is required, and no notary credentials are given: set ${MAC_SECRET_ENV.notaryKey}, ${MAC_SECRET_ENV.notaryKeyId} and ${MAC_SECRET_ENV.notaryIssuer} (see docs/RELEASE-MAC-SIGNING.md)`);
+    }
+  }
+  // No pair is not a blocker (a nightly, a fork); a malformed one is.
+  let google = null;
+  try { google = googleAgentClientFromEnv(env); } catch (error) { blockers.push(error.message); }
+  return { checkout, os, platform, arch, paths, commit, current, kind, buildInfo, keys, signing, google, blockers };
 }
 
 const show = (checkout, path) => (isInside(path, checkout) ? relative(checkout, path) || '.' : path);
 
 /** The plan, as lines: what a dry run prints and what a real run announces. */
 export function describe(state, opts) {
-  const { checkout, os, platform, arch, paths, commit, current, kind, buildInfo, keys, signing } = state;
+  const { checkout, os, platform, arch, paths, commit, current, kind, buildInfo, keys, signing, google } = state;
+  const googleFile = ['orchestrator', ...GOOGLE_AGENT_CLIENT_SOURCE].join('/');
   const placeholder = { privateKey: '<private key>', publicKey: '<public key>' };
   const plan = buildPlan({ checkout, platform, keys: placeholder, work: paths.work, signing });
   const lines = [
@@ -454,12 +559,14 @@ export function describe(state, opts) {
     `output    ${paths.dir}`,
     `build     ${BUILD_INFO_FILE}: channel ${buildInfo.channel}, expires ${buildInfo.expiresAt ?? 'never'}${opts.expires || opts.noExpiry ? '' : ' (default: 90 days after the build)'}`,
     `keys      ${keys ? keys.source : 'none'}`,
-    `signing   ${signing.mode === 'none' ? `no OS identity: CSC_IDENTITY_AUTO_DISCOVERY=false${platform === 'darwin' ? ', ad-hoc signature' : ''}` : `identity from ${signing.from.join(', ')}`}`,
+    `google    ${google ? `agent client from ${GOOGLE_AGENT_CLIENT_ENV.clientId} and ${GOOGLE_AGENT_CLIENT_ENV.clientSecret}` : 'no agent client: the Google connector will say it is not available in this build'}`,
+    `signing   ${signing.mode === 'none' ? `no OS identity: CSC_IDENTITY_AUTO_DISCOVERY=false${platform === 'darwin' ? ', ad-hoc signature' : ''}` : `identity from ${signing.from.join(', ')}`}${platform === 'darwin' ? `; ${signing.notarize ? 'notarized by electron-builder' : 'not notarized'}${opts.requireMacSignature ? '; a Developer ID signature and a notarization ticket are required' : ''}` : ''}`,
     `1. version ${opts.version} in ${PACKAGES.map((pkg) => `${pkg}/package.json`).join(', ')}`,
     `2. orchestrator/${BUILD_INFO_FILE}`,
-    ...plan.map((step, i) => `${i + 3}. ${step.label}   (cwd ${show(checkout, step.cwd)}, NODE_ENV=${step.env.NODE_ENV}${step.env.TIMON_NEXT_STANDALONE ? ', TIMON_NEXT_STANDALONE=1' : ''})`),
+    `3. ${google ? 'write' : 'remove any'} ${googleFile} (git-ignored)`,
+    ...plan.map((step, i) => `${i + 4}. ${step.label}   (cwd ${show(checkout, step.cwd)}, NODE_ENV=${step.env.NODE_ENV}${step.env.TIMON_NEXT_STANDALONE ? ', TIMON_NEXT_STANDALONE=1' : ''})`),
   ];
-  let n = plan.length + 3;
+  let n = plan.length + 4;
   if (platform === 'darwin') lines.push(`${n++}. codesign --verify the packaged .app, then record how it is signed`);
   lines.push(`${n++}. move the ${INSTALLER_FORMATS[os].map(([, format]) => format).join(', ')} installers from ${show(checkout, paths.work)} to ${show(checkout, paths.dir)}`);
   lines.push(`${n++}. ${SUMS_FILE} and ${SUMMARY_FILE} in ${show(checkout, paths.dir)}`);
@@ -470,7 +577,8 @@ export function describe(state, opts) {
 export async function main(argv = process.argv.slice(2), context = {}) {
   const opts = parseArgs(argv);
   const state = inspect(opts, context);
-  const { checkout, os, platform, arch, paths, commit, kind, buildInfo, signing, blockers } = state;
+  const { checkout, os, platform, arch, paths, commit, kind, buildInfo, blockers } = state;
+  let { signing } = state;
   for (const line of describe(state, opts)) console.log(opts.dryRun ? `[dry-run] ${line}` : line);
   if (opts.dryRun) {
     if (blockers.length) {
@@ -488,7 +596,15 @@ export async function main(argv = process.argv.slice(2), context = {}) {
     disposeKeys = written.dispose;
     keys = { source: keys.source, privateKey: written.privateKey, publicKey: written.publicKey };
   }
+  let disposeNotaryKey = () => {};
   try {
+    // The notary key is text in a secret and a file on disk for notarytool; the
+    // file is private, outside the checkout, and gone at the end.
+    if (signing.notaryKeyFrom) {
+      const written = materializeNotaryKey((context.env ?? process.env)[signing.notaryKeyFrom]);
+      disposeNotaryKey = written.dispose;
+      signing = { ...signing, env: { ...signing.env, APPLE_API_KEY: written.file } };
+    }
     // A mismatched or wrong-type pair stops here, before an hour of npm ci.
     const { releaseKeys } = await import(pathToFileURL(join(checkout, 'desktop', 'scripts', 'prepare-daemon-release.mjs')).href);
     releaseKeys({ [KEY_FILE_ENV.privateKey]: keys.privateKey, [KEY_FILE_ENV.publicKey]: keys.publicKey });
@@ -499,6 +615,9 @@ export async function main(argv = process.argv.slice(2), context = {}) {
       if (versionOf(source) !== opts.version) writeFileSync(file, setVersion(source, opts.version));
     }
     console.log(`wrote ${writeBuildInfo(checkout, buildInfo)}`);
+    // Never the values: only whether this package carries a pair.
+    const google = syncGoogleAgentClient(join(checkout, 'orchestrator'), state.google);
+    console.log(google === 'written' ? 'Google agent client: written for the daemon release' : `Google agent client: none${google === 'removed' ? ' (an earlier run\'s file removed)' : ''}, the Google connector will say it is not available in this build`);
     // The work folder is this script's own scratch space: a stale one would
     // mix an earlier run's installers into this one.
     rmSync(paths.work, { recursive: true, force: true });
@@ -511,13 +630,25 @@ export async function main(argv = process.argv.slice(2), context = {}) {
     let macSignature = null;
     if (platform === 'darwin') {
       // Imported here: it runs codesign, which only exists on macOS.
-      const { checkMacSignature, describeSignature } = await import(pathToFileURL(join(checkout, 'desktop', 'scripts', 'mac-signature.mjs')).href);
+      const mac = await import(pathToFileURL(join(checkout, 'desktop', 'scripts', 'mac-signature.mjs')).href);
       const apps = packagedMacApps(paths.work);
       if (!apps.length) throw new Error(`no packaged .app under ${paths.work}: cannot check its code signature`);
       for (const app of apps) {
-        const signature = checkMacSignature(app);
+        const signature = mac.checkMacSignature(app);
         macSignature = signature.kind;
-        console.log(`macOS signature of ${basename(app)}: ${describeSignature(signature)}`);
+        console.log(`macOS signature of ${basename(app)}: ${mac.describeSignature(signature)}`);
+        // Whatever the signature: a package of the wrong architecture starts on nobody's Mac.
+        mac.checkMacArch(app, arch);
+        if (opts.requireMacSignature) {
+          if (signature.kind !== 'developer-id') throw new Error(`a Developer ID signature is required, ${basename(app)} is ${signature.kind}`);
+          mac.checkMacNotarized(app);
+          console.log(`macOS notarization of ${basename(app)}: ticket stapled, accepted by Gatekeeper as Notarized Developer ID`);
+        }
+      }
+      if (opts.requireMacSignature) {
+        for (const pkg of selectInstallers(readdirSync(paths.work), os).filter((installer) => installer.format === 'pkg')) {
+          console.log(`macOS installer ${pkg.name}: signed by ${mac.checkMacPkg(join(paths.work, pkg.name))}, notarized`);
+        }
       }
     }
 
@@ -532,7 +663,7 @@ export async function main(argv = process.argv.slice(2), context = {}) {
     }
     const summary = buildSummary({
       version: opts.version, kind, buildInfo, os, arch, commit, files,
-      signing: { mode: signing.mode, ...(macSignature ? { mac: macSignature } : {}) },
+      signing: { mode: signing.mode, ...(macSignature ? { mac: macSignature, notarized: opts.requireMacSignature } : {}) },
     });
     const written = writeOutputs(paths.dir, summary);
     if (!opts.keepWork) rmSync(paths.work, { recursive: true, force: true });
@@ -545,6 +676,7 @@ export async function main(argv = process.argv.slice(2), context = {}) {
     return summary;
   } finally {
     disposeKeys();
+    disposeNotaryKey();
   }
 }
 

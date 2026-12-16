@@ -11,6 +11,7 @@
  */
 
 import dynamic from 'next/dynamic';
+import { isModuleExplicitlyOn } from '@/lib/capabilities';
 import { PROJECT_SIGNAL_SLOT } from '@/lib/plugin-host/slots';
 import type { BundledClientPlugin } from './types';
 
@@ -38,7 +39,7 @@ export const dockerSignalClient: BundledClientPlugin = {
 export const grepaiSignalClient: BundledClientPlugin = {
   module: GREPAI_MODULE,
   apply(ctx) {
-    if (ctx.caps?.modules.find((m) => m.id === GREPAI_MODULE)?.active !== true) return;
+    if (!isModuleExplicitlyOn(ctx.caps, GREPAI_MODULE)) return;
     ctx.register({ slot: PROJECT_SIGNAL_SLOT, key: 'index', order: 30 }, GrepaiSignalLine);
   },
 };

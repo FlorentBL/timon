@@ -20,7 +20,8 @@ import type { UpdateDownloadState } from '@/lib/update-download';
 import { formatDate } from '@/lib/intl';
 import { t } from '@/lib/i18n';
 import { UpdateDialogProvider, useUpdateDialog, type UpdateDialogAction, type UpdateDialogValue } from './update-dialog-context';
-import type { UpdateFlowView } from './update-flow';
+import type { RemoteUpdateState } from '@/lib/update-remote';
+import { remoteOf, type UpdateFlowView } from './update-flow';
 import type { UpdateStatusValue } from './update-status-context';
 
 /** How far the download is, 0 to 1; `null` while there is no file under way or ready. */
@@ -31,12 +32,21 @@ export function downloadRatio(state: UpdateDownloadState | null): number | null 
   return null;
 }
 
+/** Why the server cannot be updated from here, by what it runs. */
+function unsupportedKey(host: RemoteUpdateState['host']): string {
+  if (host.os === 'win') return 'updates.remote.unsupportedWindows';
+  if (host.format === 'appimage') return 'updates.remote.unsupportedAppImage';
+  return 'updates.remote.unsupported';
+}
+
 /**
  * What the window paints for `value` at the flow's `view`. The card's words
  * become the window's where they differ: "Download" before anything started
  * (the card's "Update" opens this window), "Restart and install" once the
- * file is verified, and in a browser one link to the installer of this system
- * (the install page when none fits).
+ * file is verified. In a browser the gestures act on the server ("Download
+ * on the server", "Install on the server"), then a link to the installer of
+ * this computer (the install page when none fits) remains as the fallback;
+ * the link alone when the server cannot be updated from here.
  */
 export function updateDialogValue(value: UpdateStatusValue, view: UpdateFlowView, close: () => void): UpdateDialogValue {
   const { offer, download } = value;
@@ -51,13 +61,25 @@ export function updateDialogValue(value: UpdateStatusValue, view: UpdateFlowView
   };
   if (!download) {
     const { href, forThisSystem } = installerLink(value.installers);
+    // Always said to be for the computer this page runs on: the server is updated by the gestures above it.
     const installer: UpdateDialogAction = {
       label: t(forThisSystem ? 'updates.dialog.installer' : 'updates.dialog.allInstallers'),
       marker: 'installer',
       run: () => { window.open(href, '_blank', 'noopener,noreferrer'); },
       href,
     };
-    return { ...base, step: 'offer', line: null, command: null, alert: false, actions: [installer] };
+    if (!remoteOf(value)) {
+      const host = value.remote?.state.host ?? null;
+      const line = host && !host.supported ? t(unsupportedKey(host)) : null;
+      return { ...base, step: 'offer', line, command: null, alert: false, actions: [installer] };
+    }
+    const actions = view.actions.map((action): UpdateDialogAction => {
+      if (action.marker === 'update') return { label: t('updates.remote.download'), marker: 'download', run: action.run, href: null };
+      return { label: action.label, marker: action.marker, run: action.run, href: null };
+    });
+    // The secondary fallback, never beside a gesture that needs an answer first.
+    const fallback = view.step === 'missions' ? [] : [installer];
+    return { ...base, step: view.step, line: view.line, command: view.command, alert: view.alert, actions: [...actions, ...fallback] };
   }
   const actions = view.actions.map((action): UpdateDialogAction => {
     if (action.marker === 'update') return { label: t('updates.dialog.download'), marker: 'download', run: download.start, href: null };

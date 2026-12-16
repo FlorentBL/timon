@@ -29,6 +29,8 @@ Open **Settings → AI models → Providers**, choose **Add a provider**, then *
 | **Base URL** | For Anthropic, the address the provider documents for `ANTHROPIC_BASE_URL`, without `/v1`. For OpenAI Responses, the address ending in `/v1`. |
 | **API key** | Stored in the secrets vault, never in a file, and never shown again. Leave it empty for a local server that asks for none. |
 
+On an Anthropic endpoint other than Anthropic's own API, Timon turns the Claude CLI's tool search off (`ENABLE_TOOL_SEARCH=false`): every tool, the browser's included, is declared in full from the first request, because a compatible endpoint does not expand the tool references that tool search relies on.
+
 **Test** makes one call to the provider's model listing and tells you which of these is true:
 
 - the endpoint answers and accepts the key — the models it lists are proposed alongside the ones you entered;
@@ -184,7 +186,7 @@ An OpenAI Responses provider also declares how the Codex CLI reaches it:
 
 ### Ollama Cloud, Kimi and GLM are built in
 
-They need no backend of your own: create the key on the **Secrets** page, in *inject* mode, and **grant it to `global`**. Use `OLLAMA_API_KEY` for Ollama Cloud, `KIMI_API_KEY` for Kimi and `ZAI_API_KEY` for GLM (Z.ai). The backend turns active without a restart. For GLM, read [GLM (Z.ai)](glm-zai.md) first: it covers the Coding Plan and its terms.
+They need no backend of your own: create the key on the **Secrets** page, in *inject* mode, and **grant it to `global`**. Use `OLLAMA_API_KEY` for Ollama Cloud, `KIMI_API_KEY` for Kimi and `ZAI_API_KEY` for GLM (Z.ai). The backend turns active without a restart. For GLM, read [GLM (Z.ai)](glm-zai.md) first: it covers the Coding Plan and its terms. Kimi and GLM run Claude Code on models that are not Claude's, so they offer no **Auto** permission mode: their agents set to Auto run in **Accept edits** ([Auto mode needs the CLI's own judge](agents.md#auto-mode-needs-the-clis-own-judge)).
 
 ### LLMTR is built in
 

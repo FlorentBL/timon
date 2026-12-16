@@ -26,6 +26,11 @@ import { confirmAction } from '@/components/confirm-dialog/confirm-dialog-contex
 import { apiErrorMessage } from '@/lib/api-error';
 import { RoleSvg } from '@/components/role-svg';
 import { loadLucideIconSet, roleSvgFromRenderedIcon, type LucideIconSet } from '@/lib/roles';
+import {
+  effectivePermissionMode, offeredPermissionModes, supportedPermissionModesFor, useBackendCatalog, type BackendCatalog,
+} from '@/lib/backends';
+import { permissionModeHint, permissionModeLabel } from '@/lib/permission-modes';
+import { taskModelPick } from '@/lib/task-model-pick';
 
 export type Role = {
   id: string;
@@ -129,6 +134,19 @@ const MODELS = ['claude-fable-5', 'claude-sonnet-4-6', 'claude-haiku-4-5-2025100
 const MODES = ['auto', 'acceptEdits', 'plan', 'bypassPermissions', 'default'];
 
 /**
+ * The modes a role's default model can run in, and the one to show: a role
+ * names a model, not a backend, so the backend is the one that lists that
+ * model (`taskModelPick`). A mode it does not honour shows as the one it runs
+ * in (`auto` → acceptEdits), never as an empty field.
+ */
+function roleModeChoices(catalog: BackendCatalog, model: string, mode: string): { modes: string[]; shown: string } {
+  const supported = supportedPermissionModesFor(catalog, taskModelPick(catalog, null, model)?.backend);
+  const modes = offeredPermissionModes(MODES, supported);
+  const shown = effectivePermissionMode(supported, mode);
+  return { modes: modes.includes(shown) ? modes : [...modes, shown], shown };
+}
+
+/**
  * Role management modal: lists built-in and custom roles, with a
  * create/edit form (id, label, lucide icon, colour, directives, model,
  * permission). Built-ins allow prompt edits only. Persists via /api/ui/agent-roles.
@@ -137,6 +155,8 @@ export function RoleManager({ roles, onChanged }: { roles: Role[]; onChanged: ()
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null); // null = list view
   const [saving, setSaving] = useState(false);
+  const catalog = useBackendCatalog();
+  const modeChoices = roleModeChoices(catalog, draft?.model ?? '', draft?.mode ?? '');
 
   const editingRole = draft?.existing ? roles.find((r) => r.id === draft.id) : undefined;
   const isBuiltin = editingRole !== undefined && editingRole.builtin !== false;
@@ -176,7 +196,8 @@ export function RoleManager({ roles, onChanged }: { roles: Role[]; onChanged: ()
         color: draft.color,
         default_directives: draft.directives,
         default_model: draft.model,
-        default_permission_mode: draft.mode,
+        // A new role is written in the mode its model will run in.
+        default_permission_mode: draft.existing ? draft.mode : modeChoices.shown,
       };
       const r = await fetch(isNew ? '/api/ui/agent-roles' : `/api/ui/agent-roles/${encodeURIComponent(draft.id)}`, {
         method: isNew ? 'POST' : 'PUT',
@@ -301,9 +322,13 @@ export function RoleManager({ roles, onChanged }: { roles: Role[]; onChanged: ()
               </div>
               <div className="flex-1">
                 <label className="mb-1 block text-[11px] text-muted-foreground">{t('roles.defaultPermission')}</label>
-                <Select disabled={isBuiltin} value={draft.mode} onValueChange={(v) => setDraft({ ...draft, mode: v })}>
+                <Select disabled={isBuiltin} value={modeChoices.shown} onValueChange={(v) => setDraft({ ...draft, mode: v })}>
                   <SelectTrigger className="text-[12px]"><SelectValue /></SelectTrigger>
-                  <SelectContent>{MODES.map((m) => <SelectItem key={m} value={m} className="text-[12px]">{m}</SelectItem>)}</SelectContent>
+                  <SelectContent>
+                    {modeChoices.modes.map((m) => (
+                      <SelectItem key={m} value={m} title={permissionModeHint(m) ?? undefined} className="text-[12px]">{permissionModeLabel(m)}</SelectItem>
+                    ))}
+                  </SelectContent>
                 </Select>
               </div>
             </div>

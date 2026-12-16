@@ -2,8 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, sign } from 'node:crypto';
 import {
-  RELEASES_SIGNATURE_DOMAIN, NOTES_MAX, addInstallSignature, boundNotes, channelsFor, compareVersions, composeReleasesPayload, keyIdFor,
-  p256KeyPair, reissueReleasesPayload, releaseKeyPair, serializeEnvelope, signReleasesPayload, validateReleasesPayload, verifyInstallManifest, verifyReleaseManifest,
+  RELEASES_SIGNATURE_DOMAIN, NOTES_MAX, REQUIRED_ARTIFACT_KEYS, addInstallSignature, boundNotes, channelsFor, compareVersions, composeReleasesPayload, keyIdFor,
+  missingArtifactKeys, p256KeyPair, reissueReleasesPayload, releaseKeyPair, serializeEnvelope, signReleasesPayload, validateReleasesPayload, verifyInstallManifest, verifyReleaseManifest,
 } from './release-manifest.mjs';
 
 // A throwaway pair per run: no test ever touches ~/.timon-release.
@@ -147,6 +147,27 @@ test('payload schema refuses what the daemon must never act on', () => {
   }
 });
 
+test('a test list may point at a loopback http server, and only when asked for', () => {
+  const key = pair();
+  const payload = structuredClone(composeReleasesPayload({ entry: entry('0.1.8-rc.1'), now }).payload);
+  payload.channels.beta.artifacts['win-x64-nsis'].url = 'http://127.0.0.1:8765/Timon.Setup.0.1.8-rc.1.exe';
+  payload.channels.beta.artifacts['linux-x64-appimage'].url = 'http://[::1]:8765/Timon-0.1.8-rc.1.AppImage';
+  // What publish-release signs and what an ordinary daemon reads stay https only.
+  assert.throws(() => validateReleasesPayload(payload), /https/);
+  assert.throws(() => signReleasesPayload(payload, key), /https/);
+  const envelope = signReleasesPayload(payload, key, { loopbackHttp: true });
+  assert.throws(() => verifyReleaseManifest(envelope, keyringOf(key), { now }), /https/, 'without the override the whole list is refused');
+  assert.deepEqual(verifyReleaseManifest(envelope, keyringOf(key), { now, loopbackHttp: true }), payload);
+  for (const url of ['http://192.168.1.5:8765/x.exe', 'http://localhost.evil.example/x.exe', 'http://user:pw@127.0.0.1/x.exe', 'http://127.0.0.1/x.exe?t=1', 'ftp://127.0.0.1/x.exe']) {
+    const other = structuredClone(payload);
+    other.channels.beta.artifacts['win-x64-nsis'].url = url;
+    assert.throws(() => validateReleasesPayload(other, { loopbackHttp: true }), /loopback/, url);
+  }
+  const notes = structuredClone(payload);
+  notes.channels.beta.notesUrl = 'http://127.0.0.1:8765/notes';
+  assert.throws(() => validateReleasesPayload(notes, { loopbackHttp: true }), /notesUrl/, 'the notes page stays https');
+});
+
 test('notes stay plain text under the bound, cut at a line', () => {
   assert.equal(boundNotes('a\r\nb\r\n'), 'a\nb');
   const long = Array.from({ length: 50 }, (_, i) => `line ${i} ${'x'.repeat(30)}`).join('\n');
@@ -225,4 +246,22 @@ test('a final version can be published on beta alone, then promoted to stable by
   assert.equal(promoted.expiresAt, new Date(later.getTime() + 60 * 86_400_000).toISOString());
   // The invariant still holds: beta never below stable.
   assert.throws(() => reissueReleasesPayload({ channels: { beta: entry('0.1.7'), stable: entry('0.1.8') }, now }), /never less than stable/);
+});
+
+test('the required installers name each system and architecture; old lists stay valid without the new ones', () => {
+  const full = Object.fromEntries(REQUIRED_ARTIFACT_KEYS.map((key) => [key, {}]));
+  assert.deepEqual(missingArtifactKeys(full), []);
+  assert.deepEqual(missingArtifactKeys({ ...full, 'mac-x64-dmg': {} }), [], 'an extra format is fine');
+  // Another architecture's installer never stands in for a required one.
+  const { 'mac-x64-pkg': _intel, ...withoutIntel } = full;
+  assert.deepEqual(missingArtifactKeys(withoutIntel), ['mac-x64-pkg']);
+  const { 'linux-arm64-deb': _armDeb, 'linux-arm64-appimage': _armImage, ...withoutArm } = full;
+  assert.deepEqual(missingArtifactKeys(withoutArm), ['linux-arm64-appimage', 'linux-arm64-deb']);
+  assert.deepEqual(missingArtifactKeys({}), [...REQUIRED_ARTIFACT_KEYS]);
+  assert.ok(REQUIRED_ARTIFACT_KEYS.includes('mac-x64-pkg') && REQUIRED_ARTIFACT_KEYS.includes('linux-arm64-deb'));
+  // Every required key is one the payload schema accepts...
+  const artifacts = Object.fromEntries(REQUIRED_ARTIFACT_KEYS.map((key) => [key, { name: `${key}.bin`, url: `https://github.com/acme/timon/releases/download/v0.1.8/${key}.bin`, size: 1, sha256: sha }]));
+  assert.ok(validateReleasesPayload(composeReleasesPayload({ entry: entry('0.1.8', { artifacts }), now }).payload));
+  // ...and a list that predates the later architectures still verifies: the requirement is for composing, not reading.
+  assert.ok(validateReleasesPayload(composeReleasesPayload({ entry: entry('0.1.7'), now }).payload));
 });

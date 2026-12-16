@@ -32,11 +32,15 @@
     },
     "permission": "permission",
     "permissionToUse": "The agent asks permission to use {tool}",
+    "lateAnswerHint": "Expired — you can still answer; your answer reaches the agent as a new message",
+    "lateAnswerSent": "Answer sent to the agent as a new message.",
+    "lateAnswerNotified": "The task is closed: your answer was not sent to the agent, you were notified instead.",
     "permissionState": {
       "pending": "pending",
       "allowed": "allowed",
       "denied": "denied",
       "expired": "expired",
+      "late": "expired, still answerable",
       "pasted": "pasted"
     },
     "unexpectedReaderResult": "Unexpected file reader result",
@@ -61,8 +65,7 @@
       "unfold": "Show all {count, plural, one {# line} other {# lines}}",
       "fold": "Fold",
       "truncated": "First lines only: the file goes on.",
-      "changed": "Not run: {paths} changed after this card showed it. The agent was asked to request again.",
-      "remembered": "A remembered approval holds only while these files stay as shown here."
+      "changed": "Not run: {paths} changed after this card showed it. The agent was asked to request again."
     },
     "missionCard": {
       "id": "id",

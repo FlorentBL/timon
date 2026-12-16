@@ -16,6 +16,7 @@ import {
 import { t } from '@/lib/i18n';
 import { openSettingsFromAnywhere } from '@/lib/settings-navigation';
 import { PairRequests } from './all-profiles';
+import { ConnectBrowserBlock } from './connect-browser';
 
 const FAST_MS = 2_000;
 const SLOW_MS = 8_000;
@@ -181,8 +182,8 @@ export function ConnectChromePanel(): ReactElement {
   return (
     <div className="space-y-4">
       <p className="max-w-[65ch] text-[13px] leading-snug text-muted-foreground">{t('chromeExtension.connect.intro')}</p>
+      <ConnectBrowserBlock profiles={view?.profiles ?? []} />
       {view && <EverywhereBox everywhere={view.everywhere} pending={view.profiles.filter((p) => p.state !== 'connected' && p.state !== 'paired').length} onChange={refresh} />}
-      <PairRequests />
       {failed && <p role="alert" className="text-[12px] text-destructive">{t('chromeExtension.connect.loadError')}</p>}
       {view && view.profiles.length === 0 && <p className="text-[12px] text-muted-foreground">{t('chromeExtension.connect.none')}</p>}
       {view && view.profiles.length > 0 && (

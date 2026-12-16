@@ -261,6 +261,7 @@
       "stopped": "zatrzymana ręcznie",
       "timeout": "tura zbyt długo milczała",
       "turn_budget": "osiągnięto budżet tur",
+      "tool_loop": "powtarzane to samo wywołanie narzędzia",
       "crash": "nieoczekiwane zatrzymanie",
       "unknown": "nieznana przyczyna"
     },

@@ -360,6 +360,14 @@ inactive. Register unconditionally and throw when the key is missing.
 `envFrom` / `requiredEnv` / vault references, which read the daemon's own
 state, are not part of what a plugin may declare.
 
+A profile on the official Codex provider (any provider the release ships
+that serves the OpenAI Responses API) launches that provider's CLI for the
+plugin only as a Responses profile (API 28): no `cmd`, a `providerConfig`
+with `wireApi: 'responses'`, and an `env` function that returns only the
+variable `providerConfig.envKey` names. The daemon's errors and logs never
+quote what the function returned or threw. A profile that would run `claude`
+or `codex` otherwise throws at registration from API 28 on.
+
 A `RemoteDialect` (`transport: 'remote'`, API 7) spawns nothing: no binary,
 so no allowlist to pass. Its driver reaches the agent with `ctx.fetch`,
 under `http:outbound` and `pluginPolicy.http`, like any other plugin call.
@@ -1102,13 +1110,40 @@ API 13: `browser_annotation_created|updated|sent|resolved|dismissed|purged` also
 
 ##### Call Signature
 
+> **on**\<`K`\>(`kind`, `handler`): () => `void`
+
+API 22: `google.account.changed`, `google.retention.due` also need `google:use`;
+only for the accounts granted to this plugin. They run as the plugin itself.
+
+###### Type Parameters
+
+###### K
+
+`K` *extends* [`PluginGoogleEventKind`](PluginGoogleEventKind.md)
+
+###### Parameters
+
+###### kind
+
+`K`
+
+###### handler
+
+(`ev`) => `void` \| `Promise`\<`void`\>
+
+###### Returns
+
+() => `void`
+
+##### Call Signature
+
 > **on**(`kind`, `handler`): () => `void`
 
 ###### Parameters
 
 ###### kind
 
-`"mission_complete"` \| `"task_done"` \| `"task_blocked"` \| `"mission_started"` \| `"turn_complete"` \| `"mission_title_changed"` \| `"notifications_changed"` \| `"workflow_run"` \| `"workflow_proposal"`
+`"mission_started"` \| `"turn_complete"` \| `"mission_title_changed"` \| `"mission_complete"` \| `"task_done"` \| `"task_blocked"` \| `"notifications_changed"` \| `"workflow_run"` \| `"workflow_proposal"`
 
 ###### handler
 
@@ -1348,6 +1383,38 @@ calls of one plugin run at once (`busy`). Errors carry a `code`
 ##### Returns
 
 `Promise`\<`Readonly`\<\{ `project`: `string`; `repo`: `string`; `url`: `string`; \}\> \| `undefined`\>
+
+***
+
+### google
+
+> **google**: [`PluginGoogle`](PluginGoogle.md)
+
+Gmail, Calendar and Drive of the Google accounts connected to Timon
+(API 22), `google:use` (sensitive) and the manifest's `google.scopes`.
+Every call goes through Google's remote MCP servers with the account's
+token, which stays in the daemon: there is no member that hands it out.
+
+A plugin sees only the accounts the person granted to it. The grant comes
+with a consent: `requestScopes` (or the `consentUrl` of a `scope_missing`
+error) returns Google's consent page, and once the person agrees, the
+account is granted to this plugin for the scopes asked. A plugin may ask
+for all its scopes at once. The person withdraws a grant in Timon's Google
+connector page.
+
+`callTool` picks Google's endpoint per call: `v1self` (default) or `v1`,
+whose sensitive tools (sending a mail…) ask the person to confirm during
+the call. `v1` needs a person: a call in a request a signed-in person made,
+or for an attended mission; a job or an unattended mission gets
+`elicitation_unavailable`. A confirmation goes
+to `onElicitation`, which shows it; only the person's session accepts it
+(`answerElicitation`), and with nobody to ask it is declined at once.
+
+Every result is marked `{ source: 'google', account, expires_at }`: what
+the plugin derives from it is dropped by `expires_at` (30 days at most),
+on `google.retention.due`, and at once on `google.account.changed` with
+`change: 'removed'`. In a request, only the accounts the caller connected.
+Errors carry a `code` (`PluginGoogleErrorCode`) and `details`.
 
 ***
 
@@ -1668,7 +1735,15 @@ cards only). Errors carry a `code` (`PluginLayoutErrorCode`).
 
 > **license**: `object`
 
-`license:read`. The edition and nothing else: licences are managed elsewhere.
+`license:read`. What the licence in force allows, and nothing of the
+licence itself: licences are managed elsewhere.
+
+`entitled` (API 32) is `true` only when a paid licence is in force and
+includes exactly this feature. It is `false` without a licence, on Free,
+and once a licence has expired or been revoked. It is read live at every
+call: ask it again rather than keep an earlier answer. A feature missing
+from the manifest's `license.features` is refused: the promise rejects
+with an error whose `code` is `invalid` (`PluginAdminErrorCode`).
 
 #### edition()
 
@@ -1677,6 +1752,20 @@ cards only). Errors carry a `code` (`PluginLayoutErrorCode`).
 ##### Returns
 
 `Promise`\<[`PluginEdition`](PluginEdition.md)\>
+
+#### entitled()
+
+> **entitled**(`feature`): `Promise`\<`boolean`\>
+
+##### Parameters
+
+###### feature
+
+`string`
+
+##### Returns
+
+`Promise`\<`boolean`\>
 
 ***
 
@@ -2185,9 +2274,9 @@ Durable, ordered, optionally signed outgoing calls.
 
 ### permissions
 
-> `readonly` **permissions**: readonly [`PluginPermission`](PluginPermission.md)[]
+> `readonly` **permissions**: [`PluginPermissions`](PluginPermissions.md)
 
-Permissions declared and validated by the manifest.
+Permissions declared and validated by the manifest, with `request` from API 26.
 
 ***
 
@@ -2342,6 +2431,16 @@ with the operator.
 
 ***
 
+### projectMembership
+
+> **projectMembership**: [`PluginProjectMembershipSource`](PluginProjectMembershipSource.md)
+
+API 31 — names the members of each project, by account or by group, and reads
+how the core decides. Requires the sensitive `projects:membership-source`;
+signed plugins only. A daemon older than 31 has no `projectMembership`.
+
+***
+
 ### projects
 
 > **projects**: `object`
@@ -2354,7 +2453,11 @@ role pins) only the projects it registered, unless the caller is a
 superadmin; a path the daemon cannot use is refused for anyone else. A
 workspace named in a write must exist unless `createWorkspace` is passed.
 Errors carry a `code` (`PluginProjectErrorCode`). Writes emit
-`project_created` / `project_updated`.
+`project_created` / `project_updated`. On a members-only install, a request
+sees only the projects its account reaches (`projectMembership`): the others
+are absent from `list` and `workspaces`, `get` answers `undefined` and the
+other methods `not_found`; `update` and `setRole` also need `administer`. A
+job is not scoped.
 
 #### create()
 
@@ -2372,7 +2475,7 @@ Errors carry a `code` (`PluginProjectErrorCode`). Writes emit
 
 #### get()
 
-> **get**(`slug`): `Promise`\<`Readonly`\<\{ `color`: `string` \| `null`; `createdBy`: `string` \| `null`; `cwd`: `string` \| `null`; `icon`: `string` \| `null`; `kind`: `string` \| `null`; `lastActivity`: `number` \| `null`; `mine`: `boolean`; `name`: `string` \| `null`; `slug`: `string`; `speech`: `string` \| `null`; `status`: `string`; `workspace`: `string` \| `null`; \}\> \| `undefined`\>
+> **get**(`slug`): `Promise`\<`Readonly`\<\{ `color`: `string` \| `null`; `createdBy`: `string` \| `null`; `cwd`: `string` \| `null`; `icon`: `string` \| `null`; `kind`: `string` \| `null`; `lastActivity`: `number` \| `null`; `mine`: `boolean`; `name`: `string` \| `null`; `ownerUserId?`: `string` \| `null`; `slug`: `string`; `speech`: `string` \| `null`; `status`: `string`; `workspace`: `string` \| `null`; \}\> \| `undefined`\>
 
 ##### Parameters
 
@@ -2382,15 +2485,15 @@ Errors carry a `code` (`PluginProjectErrorCode`). Writes emit
 
 ##### Returns
 
-`Promise`\<`Readonly`\<\{ `color`: `string` \| `null`; `createdBy`: `string` \| `null`; `cwd`: `string` \| `null`; `icon`: `string` \| `null`; `kind`: `string` \| `null`; `lastActivity`: `number` \| `null`; `mine`: `boolean`; `name`: `string` \| `null`; `slug`: `string`; `speech`: `string` \| `null`; `status`: `string`; `workspace`: `string` \| `null`; \}\> \| `undefined`\>
+`Promise`\<`Readonly`\<\{ `color`: `string` \| `null`; `createdBy`: `string` \| `null`; `cwd`: `string` \| `null`; `icon`: `string` \| `null`; `kind`: `string` \| `null`; `lastActivity`: `number` \| `null`; `mine`: `boolean`; `name`: `string` \| `null`; `ownerUserId?`: `string` \| `null`; `slug`: `string`; `speech`: `string` \| `null`; `status`: `string`; `workspace`: `string` \| `null`; \}\> \| `undefined`\>
 
 #### list()
 
-> **list**(): `Promise`\<`Readonly`\<\{ `color`: `string` \| `null`; `createdBy`: `string` \| `null`; `cwd`: `string` \| `null`; `icon`: `string` \| `null`; `kind`: `string` \| `null`; `lastActivity`: `number` \| `null`; `mine`: `boolean`; `name`: `string` \| `null`; `slug`: `string`; `speech`: `string` \| `null`; `status`: `string`; `workspace`: `string` \| `null`; \}\>[]\>
+> **list**(): `Promise`\<`Readonly`\<\{ `color`: `string` \| `null`; `createdBy`: `string` \| `null`; `cwd`: `string` \| `null`; `icon`: `string` \| `null`; `kind`: `string` \| `null`; `lastActivity`: `number` \| `null`; `mine`: `boolean`; `name`: `string` \| `null`; `ownerUserId?`: `string` \| `null`; `slug`: `string`; `speech`: `string` \| `null`; `status`: `string`; `workspace`: `string` \| `null`; \}\>[]\>
 
 ##### Returns
 
-`Promise`\<`Readonly`\<\{ `color`: `string` \| `null`; `createdBy`: `string` \| `null`; `cwd`: `string` \| `null`; `icon`: `string` \| `null`; `kind`: `string` \| `null`; `lastActivity`: `number` \| `null`; `mine`: `boolean`; `name`: `string` \| `null`; `slug`: `string`; `speech`: `string` \| `null`; `status`: `string`; `workspace`: `string` \| `null`; \}\>[]\>
+`Promise`\<`Readonly`\<\{ `color`: `string` \| `null`; `createdBy`: `string` \| `null`; `cwd`: `string` \| `null`; `icon`: `string` \| `null`; `kind`: `string` \| `null`; `lastActivity`: `number` \| `null`; `mine`: `boolean`; `name`: `string` \| `null`; `ownerUserId?`: `string` \| `null`; `slug`: `string`; `speech`: `string` \| `null`; `status`: `string`; `workspace`: `string` \| `null`; \}\>[]\>
 
 #### roles()
 
@@ -2791,6 +2894,19 @@ vault values masked, newest first.
 ##### Returns
 
 `Promise`\<`string`[]\>
+
+#### remoteExecution()
+
+> **remoteExecution**(): `Promise`\<[`PluginRemoteExecution`](PluginRemoteExecution.md)\>
+
+API 32 — the `remote-execution` capability of this machine, read live:
+the light part of `doctor` a fleet publishes to its peers. `system:read`;
+a job or an authenticated request, never an anonymous one: publish it
+from a job rather than from a peer's public route.
+
+##### Returns
+
+`Promise`\<[`PluginRemoteExecution`](PluginRemoteExecution.md)\>
 
 ***
 

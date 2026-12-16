@@ -8,11 +8,11 @@ import { createInterface } from 'node:readline';
 import type { AddressInfo } from 'node:net';
 
 async function harness(t: TestContext, respond: (path: string, body: any) => { status?: number; body: unknown }) {
-  const requests: { path: string; auth?: string; body: any }[] = [];
+  const requests: { path: string; auth?: string; call?: string; body: any }[] = [];
   const server = createServer(async (req, res) => {
     let raw = ''; for await (const part of req) raw += part;
     const body = JSON.parse(raw);
-    requests.push({ path: req.url!, auth: req.headers.authorization, body });
+    requests.push({ path: req.url!, auth: req.headers.authorization, call: req.headers['x-timon-computer-call'] as string | undefined, body });
     const out = respond(req.url!, body);
     res.statusCode = out.status ?? 200;
     res.setHeader('content-type', 'application/json');
@@ -37,18 +37,25 @@ async function harness(t: TestContext, respond: (path: string, body: any) => { s
   return { requests, call };
 }
 
+/** The text beside an answer, without the call number every answer carries (checked on its own below). */
+function facts(text: string): Record<string, unknown> {
+  const { call, ...rest } = JSON.parse(text) as Record<string, unknown>;
+  assert.match(String(call), /^[a-z0-9]{6}\.\d+$/);
+  return rest;
+}
+
 test('computer MCP lists its tools and warns about screenshots, tokens and passwords', async (t) => {
   const { call } = await harness(t, () => ({ body: {} }));
   const { result } = await call('tools/list');
   assert.deepEqual(result.tools.map((x: any) => x.name).sort(), [
     'computer_a11y_action', 'computer_a11y_tree', 'computer_actions', 'computer_click', 'computer_cursor_position', 'computer_double_click', 'computer_drag', 'computer_focus_window', 'computer_key',
-    'computer_list_windows', 'computer_move', 'computer_screenshot', 'computer_scroll', 'computer_type', 'computer_wait',
+    'computer_list_windows', 'computer_move', 'computer_open_app', 'computer_screenshot', 'computer_scroll', 'computer_type', 'computer_wait', 'computer_wait_for',
   ]);
   const text = result.tools.map((x: any) => x.description).join(' ');
   assert.match(text, /screenshot/i);
   assert.match(text, /Never type a password/);
   assert.match(text, /save tokens/);
-  assert.match(text, /Read the window first with computer_a11y_tree and act by element\. Take a screenshot and click in pixels only if the element is missing from the tree\./);
+  assert.match(text, /Read the window first with computer_a11y_tree and act by element\. If the element is missing from the tree, take a screenshot with marks: true and act by mark number; click in pixels only when there is no mark either\./);
 });
 
 test('computer MCP posts to /api/computer/:command with the mission token and returns screenshots as images', async (t) => {
@@ -80,7 +87,7 @@ test('computer_actions runs the steps in order and returns one screenshot at the
     { action: 'key', keys: 'cmd+space' }, { action: 'type', text: 'TextEdit' }, { action: 'wait', ms: 500 },
   ] } });
   assert.deepEqual(out.result.content[0], { type: 'image', data: 'BBBB', mimeType: 'image/jpeg' });
-  assert.deepEqual(JSON.parse(out.result.content[1].text), { width: 1024, height: 640, steps: 3 });
+  assert.deepEqual(facts(out.result.content[1].text), { width: 1024, height: 640, steps: 3 });
   assert.deepEqual(requests.map((r) => [r.path, r.body]), [
     ['/api/computer/key', { keys: 'cmd+space' }], ['/api/computer/type', { text: 'TextEdit' }],
     ['/api/computer/wait', { ms: 500 }], ['/api/computer/screenshot', {}],
@@ -92,9 +99,9 @@ test('computer_screenshot and the capture of computer_actions pass windowId on, 
     ? { body: { ok: true, result: { mimeType: 'image/jpeg', data: 'CCCC', width: 1024, height: 768, window: { id: '4242', title: 'Docs', app: 'Firefox' } } } }
     : { body: { ok: true, result: {} } });
   const shot = await call('tools/call', { name: 'computer_screenshot', arguments: { windowId: 'front', maxWidth: 1024 } });
-  assert.deepEqual(JSON.parse(shot.result.content[1].text), { width: 1024, height: 768, windowId: '4242' });
+  assert.deepEqual(facts(shot.result.content[1].text), { width: 1024, height: 768, windowId: '4242', app: 'Firefox' });
   const out = await call('tools/call', { name: 'computer_actions', arguments: { windowId: '4242', steps: [{ action: 'key', keys: 'Enter' }] } });
-  assert.deepEqual(JSON.parse(out.result.content[1].text), { width: 1024, height: 768, windowId: '4242', steps: 1 });
+  assert.deepEqual(facts(out.result.content[1].text), { width: 1024, height: 768, windowId: '4242', app: 'Firefox', steps: 1 });
   assert.deepEqual(requests.map((r) => [r.path, r.body]), [
     ['/api/computer/screenshot', { windowId: 'front', maxWidth: 1024 }],
     ['/api/computer/key', { keys: 'Enter' }], ['/api/computer/screenshot', { windowId: '4242' }],
@@ -130,6 +137,26 @@ test('computer_actions accepts focus_window as a step, and the window tools reac
   await call('tools/call', { name: 'computer_list_windows', arguments: {} });
   await call('tools/call', { name: 'computer_focus_window', arguments: { id: '7' } });
   assert.deepEqual(requests.map((r) => r.path), ['/api/computer/focus_window', '/api/computer/type', '/api/computer/list_windows', '/api/computer/focus_window']);
+});
+
+test('computer_open_app reaches open_app, also as a step, and its description and the instructions forbid the shell, Spotlight and the Finder', async (t) => {
+  const { requests, call } = await harness(t, () => ({ body: { ok: true, result: { name: 'TextEdit', bundleId: 'com.apple.TextEdit', pid: 5, launched: true, windowId: '5:1' } } }));
+  const rule = /To launch or bring back an application, use computer_open_app\. Do not use `open` in the shell \(refused by the mission's isolation\), Spotlight or the Finder\./;
+  const init = await call('initialize', {});
+  assert.match(init.result.instructions, rule);
+  const listed = (await call('tools/list')).result.tools as Array<{ name: string; description: string; inputSchema: { required: string[] } }>;
+  const tool = listed.find((entry) => entry.name === 'computer_open_app')!;
+  assert.match(tool.description, rule);
+  assert.deepEqual(tool.inputSchema.required, ['app']);
+  const actions = listed.find((entry) => entry.name === 'computer_actions')!.description;
+  assert.match(actions, rule);
+  assert.doesNotMatch(actions, /cmd\+space/, 'the example no longer teaches Spotlight');
+  const out = await call('tools/call', { name: 'computer_open_app', arguments: { app: 'TextEdit' } });
+  assert.deepEqual(facts(out.result.content[0].text), { name: 'TextEdit', bundleId: 'com.apple.TextEdit', pid: 5, launched: true, windowId: '5:1' });
+  await call('tools/call', { name: 'computer_actions', arguments: { screenshot: false, steps: [{ action: 'open_app', app: 'com.apple.TextEdit' }, { action: 'type', text: 'x' }] } });
+  assert.deepEqual(requests.map((r) => [r.path, r.body]), [
+    ['/api/computer/open_app', { app: 'TextEdit' }], ['/api/computer/open_app', { app: 'com.apple.TextEdit' }], ['/api/computer/type', { text: 'x' }],
+  ]);
 });
 
 const TREE = {
@@ -174,4 +201,72 @@ test('computer_a11y_action reaches its command, with or without the # an id is s
     ['/api/computer/a11y_action', { id: '10:1#0.0', action: 'set_value', value: 'timon' }],
     ['/api/computer/a11y_action', { id: '10:1#0.1', action: 'press' }],
   ]);
+});
+
+test('click by number: an annotated capture lists its marks beside the image, and the actions take a mark', async (t) => {
+  const marks = [{ n: 1, id: '10:1#0.2', role: 'button', name: 'Save', x: 10, y: 20, w: 30, h: 12 }];
+  const { requests, call } = await harness(t, (path) => path.endsWith('/screenshot')
+    ? { body: { ok: true, result: { mimeType: 'image/jpeg', data: 'AAAA', width: 10, height: 5, marks, marksMs: 40 } } }
+    : { body: { ok: true, result: {} } });
+  const tools = (await call('tools/list')).result.tools;
+  const screenshot = tools.find((tool: any) => tool.name === 'computer_screenshot');
+  assert.deepEqual(Object.keys(screenshot.inputSchema.properties).sort(), ['marks', 'maxMarks', 'maxWidth', 'windowId']);
+  assert.match(screenshot.description, /mark: n instead of x and y/);
+  for (const name of ['computer_click', 'computer_double_click', 'computer_move', 'computer_scroll', 'computer_a11y_action']) {
+    assert.ok(tools.find((tool: any) => tool.name === name).inputSchema.properties.mark, name);
+  }
+  const shot = await call('tools/call', { name: 'computer_screenshot', arguments: { marks: true } });
+  assert.deepEqual(facts(shot.result.content[1].text), { width: 10, height: 5, marks });
+  await call('tools/call', { name: 'computer_click', arguments: { mark: 1 } });
+  await call('tools/call', { name: 'computer_a11y_action', arguments: { mark: 1, action: 'press' } });
+  const batch = await call('tools/call', { name: 'computer_actions', arguments: { marks: true, maxMarks: 20, steps: [{ action: 'click', mark: 1 }, { action: 'a11y_action', mark: 1, do: 'press' }] } });
+  assert.deepEqual(facts(batch.result.content[1].text).marks, marks);
+  assert.deepEqual(requests.map((r) => [r.path, r.body]), [
+    ['/api/computer/screenshot', { marks: true }],
+    ['/api/computer/click', { mark: 1 }],
+    ['/api/computer/a11y_action', { mark: 1, action: 'press' }],
+    ['/api/computer/click', { mark: 1 }],
+    ['/api/computer/a11y_action', { mark: 1, action: 'press' }],
+    ['/api/computer/screenshot', { marks: true, maxMarks: 20 }],
+  ]);
+});
+
+test('computer_wait_for reaches wait_for, also as a step whose timeout is reported, and computer_wait points to it', async (t) => {
+  let met = true;
+  const { requests, call } = await harness(t, (path) => path.endsWith('/wait_for')
+    ? { body: { ok: true, result: { met, waitedMs: met ? 120 : 3000, condition: 'window' } } }
+    : path.endsWith('/screenshot') ? { body: { ok: true, result: { mimeType: 'image/jpeg', data: 'DDDD', width: 100, height: 50 } } } : { body: { ok: true, result: {} } });
+  const direct = await call('tools/call', { name: 'computer_wait_for', arguments: { condition: 'window', match: 'Save', timeoutMs: 3000 } });
+  assert.deepEqual(facts(direct.result.content[0].text), { met: true, waitedMs: 120, condition: 'window' });
+  met = false;
+  const batch = await call('tools/call', { name: 'computer_actions', arguments: { steps: [
+    { action: 'key', keys: 'cmd+s' }, { action: 'wait_for', condition: 'window', match: 'Save', timeoutMs: 3000 }, { action: 'key', keys: 'Enter' },
+  ] } });
+  assert.deepEqual(facts(batch.result.content[1].text), { width: 100, height: 50, steps: 3, waits: [{ step: 2, met: false, waitedMs: 3000 }] });
+  assert.deepEqual(requests.map((r) => r.path), ['/api/computer/wait_for', '/api/computer/key', '/api/computer/wait_for', '/api/computer/key', '/api/computer/screenshot']);
+  assert.deepEqual(requests[2]!.body, { condition: 'window', match: 'Save', timeoutMs: 3000 });
+  const listed = (await call('tools/list')).result.tools as Array<{ name: string; description: string; inputSchema: { required: string[]; properties: Record<string, unknown> } }>;
+  const tool = listed.find((entry) => entry.name === 'computer_wait_for')!;
+  assert.deepEqual(tool.inputSchema.required, ['condition']);
+  assert.match(tool.description, /met: false/);
+  assert.match(listed.find((entry) => entry.name === 'computer_wait')!.description, /Prefer computer_wait_for/);
+  assert.match(listed.find((entry) => entry.name === 'computer_actions')!.description, /prefer computer_wait_for to a fixed computer_wait/);
+  // The method lives in the preamble (computer-use-method.ts): the server's instructions point to it instead of repeating it.
+  const instructions = (await call('initialize', {})).result.instructions as string;
+  assert.match(instructions, /Follow the "Computer use" section of your system prompt\./);
+  assert.match(instructions, /computer_screen_locked/);
+  assert.match(instructions, /Never type a password/);
+});
+
+test('every command of one tool call carries the same call number, and the next call a new one', async (t) => {
+  const { requests, call } = await harness(t, (path) => path.endsWith('/screenshot')
+    ? { body: { ok: true, result: { mimeType: 'image/jpeg', data: 'DDDD', width: 10, height: 5 } } }
+    : { body: { ok: true, result: {} } });
+  const first = await call('tools/call', { name: 'computer_actions', arguments: { steps: [{ action: 'key', keys: 'a' }, { action: 'key', keys: 'b' }] } });
+  await call('tools/call', { name: 'computer_key', arguments: { keys: 'c' } });
+  const keys = requests.map((r) => r.call);
+  assert.equal(keys.length, 4);
+  assert.equal(new Set(keys.slice(0, 3)).size, 1);
+  assert.notEqual(keys[3], keys[0]);
+  assert.equal(JSON.parse(first.result.content[1].text).call, keys[0]);
 });

@@ -5,7 +5,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, realpathSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { removeHomeOnExit } from '../tests/helpers/test-home.js';
@@ -16,7 +16,7 @@ removeHomeOnExit(TMP_HOME);
 
 const {
   shellWriteTargets, writeTargetsOf, projectWrites, projectRoots, noteToolCalls, noteToolResults,
-  projectWritesOf, missionsThatWroteInto, forgetProjectRoots,
+  projectWritesOf, missionsThatWroteInto, forgetProjectRoots, outsideProjectPaths, projectSeriesIds, fileEditTargets,
 } = await import('./cross-project-writes.js');
 const { writeMeta } = await import('./projects.js');
 const { dbApi, missionListQuery } = await import('./db.js');
@@ -120,4 +120,60 @@ test('a project\'s mission list also returns the missions of other projects that
   assert.deepEqual(dbApi.listMissions(50, ['site.main']).map((m) => m.id), ['m-site']);
   // A project with no agent still lists the missions that wrote into it.
   assert.deepEqual(dbApi.listMissions(50, [], undefined, null, undefined, { wroteInto: 'site' }).map((m) => m.id), ['m-motion']);
+});
+
+/* ── Series worktrees (`series-ground.ts`) ─────────────────────────────── */
+
+const SERIES = join(WORK, 'series-worktrees');
+/** A series folder whose checkout is a linked worktree of `repo`, as `git worktree add` writes it. */
+function seriesCheckout(id: string, repo: string): string {
+  const checkout = join(SERIES, id, 'checkout');
+  const gitDir = join(repo, '.git', 'worktrees', id);
+  mkdirSync(checkout, { recursive: true });
+  mkdirSync(gitDir, { recursive: true });
+  writeFileSync(join(checkout, '.git'), `gitdir: ${gitDir}\n`);
+  writeFileSync(join(gitDir, 'commondir'), '../..\n');
+  return checkout;
+}
+const OWN_SERIES = seriesCheckout('pilot-1', join(WORK, 'pr-elsewhere'));
+const MOTION_SERIES = seriesCheckout('motion-job', MOTION);
+const SITE_SERIES = seriesCheckout('site-job', SITE);
+mkdirSync(join(SERIES, 'bare-job'), { recursive: true });
+
+test('the series a mission pilots, and a series of its own project\'s repository, are its ground; no other series is', () => {
+  const outside = (over: Parameters<typeof scope>[0] & { seriesId?: string | null }, path: string) =>
+    outsideProjectPaths({ ...scope(), ...over }, [path], ROOTS, process.platform, join(WORK, 'tmp'), SERIES);
+  // The folder `timon pr branch` gave the pilot, whatever repository it checks out.
+  assert.deepEqual(outside({ seriesId: 'pilot-1' }, join(OWN_SERIES, 'src', 'a.ts')), []);
+  assert.deepEqual(outside({ seriesId: null }, join(OWN_SERIES, 'src', 'a.ts')), [join(OWN_SERIES, 'src', 'a.ts')]);
+  // Failing that, a checkout of one of its projects' repositories.
+  assert.deepEqual(outside({}, join(MOTION_SERIES, 'src', 'a.ts')), []);
+  // Another project's series, a folder with no checkout and the series root itself stay outside.
+  for (const path of [join(SITE_SERIES, 'a.ts'), join(SERIES, 'bare-job', 'a.ts'), join(SERIES, 'a.ts')]) {
+    assert.deepEqual(outside({ seriesId: 'pilot-1' }, path), [path], path);
+  }
+  // A mission with no project claims no series by repository.
+  assert.deepEqual(outside({ cwd: join(WORK, 'loose'), projects: [] }, join(MOTION_SERIES, 'a.ts')), [join(MOTION_SERIES, 'a.ts')]);
+  // A series id that is no plain folder name grants nothing.
+  assert.deepEqual(outside({ seriesId: '..' }, join(WORK, 'a.ts')), [join(WORK, 'a.ts')]);
+});
+
+test('the fence is handed the series of the mission\'s projects\' repositories only', () => {
+  assert.deepEqual(projectSeriesIds(['motion'], ROOTS, process.platform, SERIES), ['motion-job']);
+  assert.deepEqual(projectSeriesIds(['motion', 'site'], ROOTS, process.platform, SERIES).sort(), ['motion-job', 'site-job']);
+  assert.deepEqual(projectSeriesIds([], ROOTS, process.platform, SERIES), []);
+  assert.deepEqual(projectSeriesIds(['motion'], ROOTS, process.platform, join(WORK, 'no-series-yet')), []);
+});
+
+test('a file edit is told from any other call: by its tool name, or by a session call\'s kind', () => {
+  const cwd = join(WORK, 'motion');
+  assert.deepEqual(fileEditTargets('Edit', { file_path: 'src/a.ts' }, cwd), { targets: [join(cwd, 'src', 'a.ts')], unread: false });
+  assert.deepEqual(fileEditTargets('write', { path: join(WORK, 'b.md') }, cwd), { targets: [join(WORK, 'b.md')], unread: false });
+  assert.deepEqual(fileEditTargets('Write', {}, cwd), { targets: [], unread: true }, 'an edit naming no file is unread');
+  for (const tool of ['Bash', 'WebFetch', 'mcp__timon__kanban_add', 'Read']) {
+    assert.equal(fileEditTargets(tool, { command: 'echo x > a', file_path: 'a' }, cwd), null, tool);
+  }
+  assert.deepEqual(fileEditTargets('File src/c.ts', {}, cwd, { kind: 'edit', paths: ['src/c.ts'] }), { targets: [join(cwd, 'src', 'c.ts')], unread: false });
+  assert.equal(fileEditTargets('Edit', { file_path: 'a' }, cwd, { kind: 'execute', paths: [] }), null, 'the kind wins over the title');
+  assert.equal(fileEditTargets('Read', {}, cwd, { kind: 'read', paths: ['a'] }), null);
 });

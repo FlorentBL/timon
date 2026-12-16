@@ -112,6 +112,26 @@ test('redirects are judged again and never reach metadata', async () => {
   }), /not approved/);
 });
 
+test('a silent stream is cut after idleMs; idleMs 0 waits for it, as the MCP relay does', async () => {
+  // A server that sends its headers and a first event, then nothing for a while (an MCP response held open).
+  const quiet = createServer((_req, res) => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' });
+    res.write('data: first\n\n');
+    setTimeout(() => res.end('data: last\n\n'), 300);
+  });
+  await new Promise<void>((resolve) => quiet.listen(0, '127.0.0.1', resolve));
+  const url = `http://127.0.0.1:${(quiet.address() as AddressInfo).port}/`;
+  try {
+    const cut = await guardedFetch(url, undefined, { destination: () => open, idleMs: 50 });
+    await assert.rejects(cut.text());
+    const held = await guardedFetch(url, undefined, { destination: () => open, idleMs: 0 });
+    assert.equal(await held.text(), 'data: first\n\ndata: last\n\n');
+  } finally {
+    quiet.closeAllConnections();
+    await new Promise<void>((resolve) => quiet.close(() => resolve()));
+  }
+});
+
 test('a host whose connect fails at once rejects the fetch instead of crashing the daemon', async () => {
   // An IPv4 answer labelled IPv6 makes libuv refuse the connect synchronously
   // (EINVAL), the same path as an EHOSTUNREACH towards a dead LAN box on macOS.

@@ -10,9 +10,10 @@ import {
   startStoppedServiceFailureMessage, stopServiceCopy, stopServiceFailureMessage,
   WINDOWS_SERVICE_REVISION, WINDOWS_TASK, windowsLauncher, windowsRepairDeclinedFile, windowsRestartRunner, windowsTaskNeverRan,
   windowsRestartSeams, windowsServiceRevisionFile, windowsSessionWitnessFile, windowsTaskState, windowsTaskRunning, endWindowsLauncher, serviceHeldOutFile, serviceHeldOutSince,
-  readWindowsTaskShape, disableWindowsTask,
+  readWindowsTaskShape, readWindowsTask, disableWindowsTask,
 } from './service.js';
 import type { DesktopConfig } from './config.js';
+import { windowsStartBranch } from './windows-branch.js';
 
 test('first run can reopen onboarding when the registered unit has bad settings', async () => {
   const calls: string[][] = [];
@@ -237,6 +238,33 @@ test('windows: a task Windows never starts is reported as never-ran, not waited 
   }), 'started');
 });
 
+/**
+ * An update reopens Timon as soon as its installer exits, before the pause's
+ * resume enables the boot task again: the new shell meets a task that is
+ * still Disabled. `/Run` fails, the task last ran when the pause stopped it
+ * (0x41306), so the shell waits on the service's daemon and never starts its
+ * own, which would race the service for the home.
+ */
+test('windows: a shell started while the update pause holds the task Disabled waits on the service, never its own daemon', async () => {
+  const calls: string[][] = [];
+  const run = async (args: string[]) => {
+    calls.push(args);
+    if (args[0] === '/Run') throw Object.assign(new Error('ERROR: The task has been disabled.'), { code: 1 });
+    return { stdout: '' };
+  };
+  const stopped = 'LastTaskResult=267014\r\nLastRunTime=2026-12-06T09:41:12\r\n';
+  assert.equal(windowsTaskNeverRan(stopped), false);
+  const start = await startDesktopService('/tmp/timon-home', false, run, 'win32', 0, {}, {
+    query: async () => ({ stdout: stopped }),
+    pause: async () => { throw new Error('a task that ran before is not waited on'); },
+  });
+  assert.equal(start, 'started');
+  assert.deepEqual(calls.map((args) => args[0]), ['/Query', '/Run']);
+  const facts = { taskExists: true, revisionRecorded: true, rewrite: 'none', heldOut: false } as const;
+  assert.equal(windowsStartBranch(facts).branch, 'service', 'before the start: the service branch');
+  assert.equal(windowsStartBranch({ ...facts, start }).branch, 'service', 'after it: still the service, the health wait decides');
+});
+
 test('windows: a /Run refused because an instance already runs (0x800710e0) is a started service (TIM-0158)', async () => {
   const run = async () => ({ stdout: '' });
   assert.equal(await startDesktopService('/tmp/timon-home', false, run, 'win32', 0, {}, {
@@ -420,12 +448,43 @@ test('the witness commands run without profile, prompt or execution policy surpr
 test('TIM-0108: the boot task is confirmed gone only when both lookups agree, and a failed lookup is never "gone"', async () => {
   const fail = async () => { throw new Error('boom'); };
   const says = (word: string) => async () => ({ stdout: `${word}\r\n` });
-  assert.deepEqual(await windowsTaskState(says(''), says('absent')), { schtasks: true, lookup: 'absent', exists: true, confirmedAbsent: false });
+  // A task schtasks sees settles both verdicts: PowerShell (1.4 to 1.8 s per launch) is not started.
+  let asked = 0;
+  assert.deepEqual(await windowsTaskState(says(''), async () => { asked++; return { stdout: 'absent\r\n' }; }),
+    { schtasks: true, lookup: 'not asked', exists: true, confirmedAbsent: false });
+  assert.equal(asked, 0);
   assert.deepEqual(await windowsTaskState(fail, says('absent')), { schtasks: false, lookup: 'absent', exists: false, confirmedAbsent: true });
   assert.equal((await windowsTaskState(fail, says('present'))).exists, true, 'schtasks failing on its own does not condemn a task the module sees');
   const unknown = await windowsTaskState(fail, fail);
   assert.deepEqual([unknown.exists, unknown.confirmedAbsent], [false, false], 'nothing to wait on, but nothing deleted either');
   assert.equal((await windowsTaskState(fail, says('garbage'))).lookup, 'unknown');
+});
+
+test('the startup reads the boot task\'s presence and shape at once, and a task neither lookup sees has no shape', async () => {
+  const xml = '<Task><Triggers><BootTrigger/></Triggers><Principals><Principal><LogonType>S4U</LogonType></Principal></Principals>'
+    + '<Actions><Exec><Command>node.exe</Command></Exec></Actions></Task>';
+  const order: string[] = [];
+  let answerLookup!: () => void;
+  const lookupHeld = new Promise<void>((resolve) => { answerLookup = resolve; });
+  // schtasks /Query failing on its own (a localised console) leaves the verdict to the slow PowerShell lookup.
+  const reading = readWindowsTask(
+    async (args) => {
+      order.push(args.includes('/XML') ? 'shape' : 'query');
+      if (!args.includes('/XML')) throw new Error('localised console');
+      return { stdout: xml };
+    },
+    async () => { order.push('lookup'); await lookupHeld; return { stdout: 'present\r\n' }; },
+  );
+  // The shape is asked without waiting for the PowerShell lookup.
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.ok(order.includes('shape') && order.includes('lookup'), `asked so far: ${order.join(', ')}`);
+  answerLookup();
+  const { state, shape } = await reading;
+  assert.deepEqual(state, { schtasks: false, lookup: 'present', exists: true, confirmedAbsent: false });
+  assert.deepEqual(shape?.triggers, ['Boot']);
+  const fail = async () => { throw new Error('boom'); };
+  const gone = await readWindowsTask(fail, async () => ({ stdout: 'absent\r\n' }));
+  assert.deepEqual(gone, { state: { schtasks: false, lookup: 'absent', exists: false, confirmedAbsent: true }, shape: null });
 });
 
 test('TIM-0108: forgetting a deleted task drops its revision and the "not now", and only when a revision was there', () => {

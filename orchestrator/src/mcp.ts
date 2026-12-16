@@ -34,6 +34,10 @@ import { pinnedLaunchTarget } from './mcp-launch-proxy.js';
 import { vaultEnabled } from './secrets/availability.js';
 import { SecretStoreError, createSecret, deleteSecret, readSecretValue, updateSecret } from './secrets/store.js';
 import { mcpRelayRoute } from './mcp-relay-route.js';
+import {
+  googleMcpCredentials, googleMcpPublicOnly, googleMcpUrl, isGoogleMcpService,
+  type GoogleMcpBinding, type GoogleMcpCaller,
+} from './mcp-google.js';
 import { pluginServesRoutes } from './plugins/plugin-route-dispatch.js';
 import { hasSecretArgs, maskSecretArgs, secretArgSpot } from './mcp-arg-secrets.js';
 import {
@@ -81,6 +85,14 @@ export type McpHeaderSecret = {
  */
 export type McpStoredHttpConfig = McpHttpConfig & {
   header_secrets?: Record<string, McpHeaderSecret>;
+  /**
+   * A server the Google connector declared for one account and one service
+   * (`mcp-google.ts`): the relay adds that account's bearer. Written only by
+   * `putGoogleMcpServer`; `upsertMcp` drops it from any incoming transport and
+   * refuses to rewrite such a server, so no caller can point an account's
+   * bearer at a url of its choosing.
+   */
+  google?: GoogleMcpBinding;
 };
 
 /**
@@ -625,6 +637,7 @@ export function upsertMcp(input: UpsertMcpInput): McpStoredServer {
     throw new Error(`unknown transport type: ${(input.transport as { type: string }).type}`);
   }
   const existing = readRaw(input.id);
+  if (existing && googleBindingOf(existing)) throw new McpManagedServerError(input.id);
   // Preserve oauth state across UI saves: the editor only round-trips
   // url/headers, so we'd otherwise wipe tokens on every "Save".
   let transport = withoutHeaderSecrets(input.transport);
@@ -1042,8 +1055,8 @@ function withoutHeaderSecrets(transport: McpStoredStdioConfig | McpStoredHttpCon
     const { env_secrets: _dropped, args_secrets: _droppedArgs, ...rest } = transport;
     return rest;
   }
-  if (!('header_secrets' in transport)) return transport;
-  const { header_secrets: _dropped, ...rest } = transport;
+  if (!('header_secrets' in transport) && !('google' in transport)) return transport;
+  const { header_secrets: _dropped, google: _account, ...rest } = transport;
   return rest;
 }
 
@@ -1129,6 +1142,77 @@ export function deleteMcp(id: string): boolean {
   return true;
 }
 
+/** A write refused because the server belongs to the Google connector, which alone declares and removes it. */
+export class McpManagedServerError extends Error {
+  constructor(readonly id: string) {
+    super(`MCP server ${id} is managed by the Google connector: change or remove the Google account from its page instead`);
+    this.name = 'McpManagedServerError';
+  }
+}
+
+/** The account and service a server is bound to, when the Google connector declared it. */
+function googleBindingOf(s: McpStoredServer): GoogleMcpBinding | null {
+  if (s.transport.type !== 'http' || !s.transport.google) return null;
+  const { account, service } = s.transport.google;
+  if (typeof account !== 'string' || !account || !isGoogleMcpService(service)) return null;
+  return { account, service };
+}
+
+/** Whether a server belongs to the Google connector: only a person, through its page, decides who gets it. */
+export function isGoogleMcpServer(id: string): boolean {
+  if (!ID_RE.test(id)) return false;
+  const s = readRaw(id);
+  return s !== null && s.transport.type === 'http' && s.transport.google !== undefined;
+}
+
+/** Every server the Google connector declared, with its binding. */
+export function listGoogleMcpServers(): Array<{ id: string; binding: GoogleMcpBinding }> {
+  if (!existsSync(MCP_DIR)) return [];
+  const out: Array<{ id: string; binding: GoogleMcpBinding }> = [];
+  for (const f of readdirSync(MCP_DIR)) {
+    if (!f.endsWith('.json')) continue;
+    const id = f.slice(0, -'.json'.length);
+    if (!ID_RE.test(id)) continue;
+    const s = readRaw(id);
+    const binding = s ? googleBindingOf(s) : null;
+    if (binding) out.push({ id, binding });
+  }
+  return out.sort((a, b) => a.id.localeCompare(b.id));
+}
+
+/**
+ * Declares (or renames) the server of one account's service at Google's
+ * endpoint. Keeps what the server learnt (tools cache, status) when it is
+ * already this binding's. Refuses to take over a server someone else
+ * declared under the same id: `false`, nothing written.
+ */
+export function putGoogleMcpServer(input: { id: string; name: string; description: string; binding: GoogleMcpBinding }): boolean {
+  validId(input.id);
+  if (!isGoogleMcpService(input.binding.service)) throw new Error(`unknown Google service: ${String(input.binding.service)}`);
+  const existing = readRaw(input.id);
+  const before = existing ? googleBindingOf(existing) : null;
+  if (existing && !before) return false;
+  const url = googleMcpUrl(input.binding.service);
+  const same = before?.account === input.binding.account && before.service === input.binding.service
+    && existing?.transport.type === 'http' && existing.transport.url === url;
+  const next: McpStoredServer = {
+    id: input.id,
+    name: input.name,
+    description: input.description,
+    transport: { type: 'http', url, google: { account: input.binding.account, service: input.binding.service } },
+    source: 'timon',
+    ...(same && existing ? {
+      last_status: existing.last_status,
+      last_seen_at: existing.last_seen_at,
+      tools_cache: existing.tools_cache,
+      tools_cached_at: existing.tools_cached_at,
+    } : {}),
+  };
+  if (same && existing && existing.name === next.name && existing.description === next.description) return true;
+  writeFileRecord(next);
+  return true;
+}
+
 /**
  * The headers `header_secrets` names, read from the vault; `null` when one
  * cannot be (vault switched off, locked, secret deleted): the server is then
@@ -1211,7 +1295,7 @@ export function setMcpOAuth(
 ): McpServer | null {
   validId(id);
   const s = readRaw(id);
-  if (!s || s.transport.type !== 'http') return null;
+  if (!s || s.transport.type !== 'http' || googleBindingOf(s)) return null;
   const next: McpServer = {
     ...s,
     transport: { ...s.transport, oauth },
@@ -1301,7 +1385,8 @@ function hasEntries(record: Record<string, unknown> | undefined): boolean {
  */
 function relayedServer(s: McpStoredServer): s is McpStoredServer & { transport: McpStoredHttpConfig } {
   if (s.transport.type !== 'http') return false;
-  return Boolean(s.transport.oauth) || hasEntries(s.transport.headers) || hasEntries(s.transport.header_secrets);
+  return Boolean(s.transport.oauth) || Boolean(s.transport.google)
+    || hasEntries(s.transport.headers) || hasEntries(s.transport.header_secrets);
 }
 
 /**
@@ -1375,6 +1460,8 @@ export function upsertPluginRouteMcp(input: UpsertPluginRouteMcpInput): McpStore
   const refusal = pluginRoutePathRefusal(input.path);
   if (refusal) throw new Error(refusal);
   const existing = readRaw(input.id);
+  // A Google account's server is the Google connector's alone, whoever asks.
+  if (existing && googleBindingOf(existing)) throw new McpManagedServerError(input.id);
   const merged: McpStoredServer = {
     id: input.id,
     name: input.name ?? input.id,
@@ -1440,6 +1527,24 @@ export async function resolveLaunchServers(
       }
     }
     const name = s.name && /^[A-Za-z0-9_-]+$/.test(s.name) ? s.name : id;
+    if (s.transport.type === 'http' && s.transport.google) {
+      const binding = googleBindingOf(s);
+      const credentials = googleMcpCredentials();
+      // An account disconnected, a service Google did not grant, the connector
+      // switched off: the agent gets no server that could only fail.
+      if (!binding || s.transport.url !== googleMcpUrl(binding.service) || !credentials?.launchable(binding)) continue;
+      if (!relay) {
+        console.warn(`[timon] mcp ${id} left out of the launch: a Google server goes through the relay, and this launch has no mission to bind it to`);
+        continue;
+      }
+      const target = relay({ id, url: s.transport.url });
+      if (!target) {
+        console.warn(`[timon] mcp ${id} left out of the launch: the MCP relay is unavailable (secrets vault off)`);
+        continue;
+      }
+      out.push({ type: 'http', name, ...target });
+      continue;
+    }
     if (pluginRouteServer(s)) {
       // A plugin disabled or removed serves nothing: the CLI would only get a dead server.
       if (!pluginServesRoutes(s.transport.plugin_id)) {
@@ -1559,7 +1664,12 @@ export type McpRelayUpstream = {
   headers: Record<string, string>;
   /** Held to public addresses (`McpServer.public_only`): the relay pins every hop. */
   publicOnly: boolean;
+  /** Called when the server still answers 401 to a fresh credential. */
+  onUnauthorized?: () => void;
 };
+
+/** Why a relayed server cannot be reached now, in words the model can relay to the person. */
+export type McpRelayRefusal = { refusal: string };
 
 /**
  * The upstream of a relayed server, read at every request — a server deleted,
@@ -1570,12 +1680,15 @@ export type McpRelayUpstream = {
  * with no OAuth, whose key nothing can renew), so the caller stops instead of
  * replaying a dead credential.
  */
-export async function mcpRelayUpstream(id: string, rejected?: string): Promise<McpRelayUpstream | null> {
+export async function mcpRelayUpstream(
+  id: string, rejected?: string, caller?: GoogleMcpCaller,
+): Promise<McpRelayUpstream | McpRelayRefusal | null> {
   validId(id);
   // A refresh in flight is waited for: it may be the one that settles this request.
   await refreshing.get(id)?.catch(() => undefined);
   let s = readRaw(id);
   if (!s || !relayedServer(s)) return null;
+  if (s.transport.type === 'http' && s.transport.google) return googleUpstream(s, rejected, caller);
   const current = (server: McpStoredServer): McpRelayUpstream | null => {
     if (server.transport.type !== 'http') return null;
     const fromVault = vaultHeaders(server.id, server.transport);
@@ -1598,6 +1711,31 @@ export async function mcpRelayUpstream(id: string, rejected?: string): Promise<M
   s = await refreshOnce(s, true);
   const after = current(s);
   return after && authorizationOf(after) !== rejected ? after : null;
+}
+
+/**
+ * A Google server: the account's bearer from the connector, toward Google's
+ * endpoint for the service and the variant the connector chose for this
+ * mission. The url comes from the core, never from the file nor the
+ * connector: a bearer for an account reaches Google only.
+ */
+async function googleUpstream(
+  s: McpStoredServer, rejected: string | undefined, caller: GoogleMcpCaller | undefined,
+): Promise<McpRelayUpstream | McpRelayRefusal | null> {
+  const binding = googleBindingOf(s);
+  if (!binding || s.transport.type !== 'http' || s.transport.url !== googleMcpUrl(binding.service) || !caller) return null;
+  const credentials = googleMcpCredentials();
+  if (!credentials) {
+    return { refusal: `MCP server ${s.id} comes from the Google connector, which is switched off: turn the module back on in Timon to use it.` };
+  }
+  const grant = await credentials.upstream(binding, caller, rejected);
+  if ('refusal' in grant) return grant;
+  return {
+    url: googleMcpUrl(binding.service, grant.variant),
+    headers: { Authorization: grant.authorization },
+    publicOnly: googleMcpPublicOnly(),
+    ...(grant.onUnauthorized ? { onUnauthorized: grant.onUnauthorized } : {}),
+  };
 }
 
 function authorizationOf(upstream: McpRelayUpstream): string | undefined {

@@ -23,7 +23,11 @@ its security boundaries matter. Among the reports we want:
   context;
 - a plugin, a webhook or a page read by an agent escaping the permissions it
   was given;
-- a signed update or a signed plugin accepted with a forged signature.
+- a signed update or a signed plugin accepted with a forged signature;
+- a mission or a task another computer caused running outside the strict
+  fence, on Windows, or after a request marked it as local, unless the
+  operator wrote `host.isolation.remoteExecution: "unisolated"` in
+  `timon.config.json`.
 
 Out of scope: an agent doing what you allowed it to do, a flaw in an agent CLI
 itself (report it to its vendor), and attacks that need an account that is

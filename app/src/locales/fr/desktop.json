@@ -1,5 +1,11 @@
 {
   "desktop": {
+    "computerUse": {
+      "indicator": "Timon contrôle votre ordinateur",
+      "stop": "Arrêter",
+      "shortcutHint": "{shortcut} l'arrête aussi",
+      "screenLocked": "Écran verrouillé : l'agent attend"
+    },
     "menu": {
       "newWindow": "Nouvelle fenêtre",
       "view": "Présentation",
@@ -14,7 +20,10 @@
       "cut": "Couper",
       "copy": "Copier",
       "paste": "Coller",
-      "selectAll": "Tout sélectionner"
+      "selectAll": "Tout sélectionner",
+      "openLink": "Ouvrir dans le navigateur",
+      "openLinkInTimon": "Ouvrir dans le navigateur de Timon",
+      "copyLink": "Copier le lien"
     },
     "tray": {
       "iconMissing": "L’icône de la zone de notification n’a pas pu être chargée.",
@@ -253,6 +262,19 @@
         "download": "Télécharger Timon",
         "quit": "Quitter"
       }
+    },
+    "standalone": {
+      "notifyAsk": "Autoriser {name} à afficher des notifications ?",
+      "notifyAskDetail": "Timon garde votre réponse pour cette app jusqu’à ce que son lanceur soit retiré.",
+      "allow": "Autoriser",
+      "deny": "Ne pas autoriser",
+      "trayOpen": "Ouvrir {name}",
+      "trayClose": "Fermer {name}",
+      "badge": "{count, plural, one {# élément non lu} other {# éléments non lus}}",
+      "mailAsk": "Ouvrir les liens e-mail avec {name} ?",
+      "mailAskDetail": "Un clic sur une adresse e-mail, partout sur cet ordinateur, ouvrira un nouveau message dans {name}. Vous pourrez le désactiver dans {name}, ou choisir une autre app de messagerie dans les réglages du système.",
+      "mailUse": "Utiliser {name}",
+      "mailCancel": "Annuler"
     }
   }
 }

@@ -29,7 +29,7 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { CommandToRun } from '@/components/command-to-run';
-import { runSignInCommand, signInLabel } from '@/components/provider-cli/provider-cli-cards';
+import { runSignInCommand, signInLabel, useSignInSend } from '@/components/provider-cli/provider-cli-cards';
 import type { ProviderCliSignInOutcome } from '@/components/provider-cli/provider-cli-context';
 import { ProviderSection, ProviderSettingRow } from '@/components/provider-page/provider-section';
 import { useProviderPage } from '@/components/provider-page/provider-page-context';
@@ -110,9 +110,12 @@ function ComputerRow({ connection, name, refresh }: { connection: ProviderOvervi
     }
   };
 
+  // One line typed per click: a double click used to glue the command to itself on the prompt.
+  const signInSend = useSignInSend();
   const connect = async (): Promise<void> => {
     if (command === null) return;
-    setSteps(await runSignInCommand(command));
+    const outcome = await signInSend.send(() => runSignInCommand(command));
+    if (outcome !== null) setSteps(outcome);
   };
 
   const backToTerminal = async (): Promise<void> => {
@@ -141,6 +144,7 @@ function ComputerRow({ connection, name, refresh }: { connection: ProviderOvervi
         </Button>
       ) : offerConnect ? (
         <Button type="button" size="sm" variant={usesAccounts ? 'outline' : 'default'} className="h-8 gap-1.5"
+          disabled={!inApp && signInSend.sending}
           onClick={inApp ? () => setDialog('login') : () => void connect()} data-host-sign-in-offer={inApp ? 'login' : undefined}>
           <LogIn aria-hidden className="size-3.5" />
           {t(inApp ? 'providerClis.signIn' : 'providerPage.connection.connect')}
@@ -156,7 +160,7 @@ function ComputerRow({ connection, name, refresh }: { connection: ProviderOvervi
           ? <DropdownMenuItem onSelect={() => setDialog('login')}>{t('hostSignIn.useBrowser')}</DropdownMenuItem>
           : null}
         {command !== null && connection.signedIn === true && !host?.kept
-          ? <DropdownMenuItem onSelect={() => void connect()}>{t(inApp ? 'hostSignIn.reconnectTerminal' : 'providerPage.connection.reconnect')}</DropdownMenuItem>
+          ? <DropdownMenuItem disabled={signInSend.sending} onSelect={() => void connect()}>{t(inApp ? 'hostSignIn.reconnectTerminal' : 'providerPage.connection.reconnect')}</DropdownMenuItem>
           : null}
         {command !== null && steps === null
           ? <DropdownMenuItem onSelect={() => setSteps('shown')}>{t('providerPage.connection.showCommand')}</DropdownMenuItem>

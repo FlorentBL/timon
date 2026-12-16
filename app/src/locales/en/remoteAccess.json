@@ -1,0 +1,61 @@
+{
+  "remoteAccess": {
+    "title": "Timon in your other tools",
+    "addressLabel": "Address to paste in your AI app",
+    "copy": "Copy",
+    "copied": "Address copied",
+    "copyFailed": "Could not copy the address",
+    "more": "More options",
+    "copyLocal": "Copy the address for an app on this computer",
+    "guide": "Open the guide",
+    "status": {
+      "tailnet": "Reachable from your tailnet. Claude and ChatGPT on the web need a public address.",
+      "public": "Public address. Each app asks for your approval before it gets in."
+    },
+    "notReachable": {
+      "title": "Not reachable from outside yet",
+      "status": "Apps on other machines, and Claude or ChatGPT on the web, cannot reach this Timon.",
+      "publish": "Make reachable"
+    },
+    "howTo": {
+      "toggle": "How to add it",
+      "tabs": {
+        "customConnector": "Claude",
+        "developerMode": "ChatGPT",
+        "other": "Other apps"
+      },
+      "steps": {
+        "customConnector": "In Claude's settings, open Connectors and choose Add custom connector: paste the address, then sign in to Timon and allow it.",
+        "developerMode": "In ChatGPT's settings, open Apps & Connectors and choose Create (developer mode): paste the address, choose OAuth, then sign in to Timon and allow it.",
+        "other": "Add a remote MCP server (Streamable HTTP) with this address: the app opens Timon's sign-in by itself."
+      }
+    },
+    "apps": {
+      "title": "Connected apps",
+      "approved": "approved {when}",
+      "lastUsed": "last used {when}",
+      "menu": "Options for {name}",
+      "revoke": "Revoke access",
+      "confirmTitle": "Revoke {name}?",
+      "confirmDetail": "It loses access to Timon at once. To use it again, add Timon to it again.",
+      "revoked": "{name} no longer has access",
+      "revokeFailed": "Could not revoke the access"
+    },
+    "consent": {
+      "title": "Allow {name} to use Timon?",
+      "actsAs": "It will act as {email}.",
+      "grants": "It can use the Timon tools your account allows: missions, Kanban, agents, memory.",
+      "returnsTo": "You go back to {host} afterwards.",
+      "revocable": "You can revoke it at any time from the MCP page.",
+      "allow": "Allow",
+      "deny": "Deny",
+      "allowedTitle": "Access allowed",
+      "deniedTitle": "Access denied",
+      "backToApp": "You can go back to the app.",
+      "errorTitle": "This app cannot connect",
+      "unknownClient": "This app is not registered with this Timon. Add Timon to it again.",
+      "badRedirect": "This app asked to come back to an address it did not register.",
+      "failed": "Timon could not check this request. Try again from the app."
+    }
+  }
+}

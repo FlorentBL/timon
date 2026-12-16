@@ -30,6 +30,7 @@ const DEVICE_STATE: Record<string, string> = {
   'lib/first-run-gate.ts': 'the light/dark picked on the onboarding\'s switch, before any account exists to hold it',
   'app/layout.tsx': 'the pre-paint script reads that onboarding pick before any module can run',
   'components/notices/scheduled-notices.tsx': 'removes the per-browser day counter the GitHub star card used before it was scheduled per account',
+  'lib/account-private-storage.ts': 'signing out removes a person\'s keys from every machine namespace at once, so it lists them all; it writes nothing raw',
 };
 
 /** Raw storage access left once the machine-scoped wrappings are taken out. */

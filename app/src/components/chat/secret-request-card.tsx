@@ -191,7 +191,7 @@ export function SecretRequestCard(): ReactElement | null {
               aria-label={t('secretRequest.field', { name: request.name })}
               placeholder={t('secretRequest.placeholder')}
               disabled={busy}
-              className="h-8 min-w-0 flex-1 rounded-md border border-input bg-background px-2.5 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="h-8 min-w-0 flex-1 rounded-md border border-input bg-background px-2.5 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-ring [@media_(pointer:coarse)]:text-[16px]"
               data-secret-field
             />
             <button

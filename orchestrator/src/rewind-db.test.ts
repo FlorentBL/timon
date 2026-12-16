@@ -66,6 +66,7 @@ test('rewound rows leave every thread reader, stay stored, and leave search', ()
 
   // The search catch-up must not bring the cut rows back.
   db.prepare(`UPDATE mission_search_state SET v = 0 WHERE k = 'event_cursor'`).run();
+  db.prepare(`DELETE FROM mission_search_state WHERE k = 'live'`).run();
   while (!dbApi.reindexMissionSearch(5000).done) { /* drain */ }
   assert.equal(hits('charlie', mission), 0);
 });

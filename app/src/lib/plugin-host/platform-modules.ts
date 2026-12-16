@@ -34,7 +34,7 @@ export const PLATFORM_MODULE_SOURCES: Record<string, string> = {
     + 'useUiDocument=u.useUiDocument,UiDocumentFrame=u.UiDocumentFrame,uiDocumentUrl=u.uiDocumentUrl,'
     + 'useSecretRequest=u.useSecretRequest,useFenceGrant=u.useFenceGrant,useUpdateStatus=u.useUpdateStatus,'
     + 'usePromptHistory=u.usePromptHistory,canRecallPrompt=u.canRecallPrompt,isTextareaWrapped=u.isTextareaWrapped,'
-    + 'useChatMessage=u.useChatMessage,useComposerReply=u.useComposerReply,MessageActionButton=u.MessageActionButton,'
+    + 'useChatMessage=u.useChatMessage,useChatMission=u.useChatMission,useComposerReply=u.useComposerReply,MessageActionButton=u.MessageActionButton,'
     + 'useBrowserChrome=u.useBrowserChrome,useBrowserRecording=u.useBrowserRecording,useBrowserSurface=u.useBrowserSurface,useBrowserAnnotations=u.useBrowserAnnotations,'
     + 'useModelPicker=u.useModelPicker,useBackendCatalog=u.useBackendCatalog,vendorLabel=u.vendorLabel,isPickable=u.isPickable,accountStateHint=u.accountStateHint,'
     + 'byPower=u.byPower,matchesQuery=u.matchesQuery,formatWindow=u.formatWindow,useModelFavorites=u.useModelFavorites,'
@@ -44,7 +44,8 @@ export const PLATFORM_MODULE_SOURCES: Record<string, string> = {
     + 'BoardCard=u.BoardCard,DetailShell=u.DetailShell,DetailFrame=u.DetailFrame,useKanbanCard=u.useKanbanCard,useTodoForm=u.useTodoForm,useJobDialog=u.useJobDialog,usePublishDialog=u.usePublishDialog,useGitStackProject=u.useGitStackProject,GitStackProjectPicker=u.GitStackProjectPicker,useTodoOpener=u.useTodoOpener,useProjectSettings=u.useProjectSettings,useProjectSignal=u.useProjectSignal,ProjectSignalLine=u.ProjectSignalLine,ProjectSignalAction=u.ProjectSignalAction,useWidgetCount=u.useWidgetCount,useWidgetAttention=u.useWidgetAttention,useWidgetMenu=u.useWidgetMenu,useWidgetInFront=u.useWidgetInFront,usePageToc=u.usePageToc,useAgentMascot=u.useAgentMascot,useEmailCode=u.useEmailCode,useLookStyler=u.useLookStyler,useAgentFolders=u.useAgentFolders,usePullRequestDialog=u.usePullRequestDialog,'
     + 'useProviderPage=u.useProviderPage,ProviderSection=u.ProviderSection,ProviderSettingRow=u.ProviderSettingRow,useProviderRow=u.useProviderRow,ProviderRow=u.ProviderRow,'
     + 'useNotices=u.useNotices,useNotice=u.useNotice,useUpdateDialog=u.useUpdateDialog,onAccountChange=u.onAccountChange,'
-    + 'useAgentsView=u.useAgentsView,useAgentsCanvasStyle=u.useAgentsCanvasStyle,useAgentsActionMenu=u.useAgentsActionMenu,useAgentNodeCard=u.useAgentNodeCard,MenuActionItem=u.MenuActionItem,useAgentsWorkspaceSelector=u.useAgentsWorkspaceSelector,useAgentsWorkspaceMenu=u.useAgentsWorkspaceMenu;',
+    + 'useAgentsView=u.useAgentsView,useAgentsCanvasStyle=u.useAgentsCanvasStyle,useAgentsActionMenu=u.useAgentsActionMenu,useAgentNodeCard=u.useAgentNodeCard,MenuActionItem=u.MenuActionItem,useAgentsWorkspaceSelector=u.useAgentsWorkspaceSelector,useAgentsWorkspaceMenu=u.useAgentsWorkspaceMenu,'
+    + 'useStandaloneApp=u.useStandaloneApp;',
   'api.js': 'export const api=globalThis.__TIMON_PLATFORM__.api;',
   'theme.js': 'export const theme=globalThis.__TIMON_PLATFORM__.theme;',
   'navigate.js': 'export const navigate=globalThis.__TIMON_PLATFORM__.navigate;',

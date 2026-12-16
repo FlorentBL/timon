@@ -50,6 +50,7 @@
     "request": {
       "title": "{agent} bittet dich, einen Befehl auszuführen",
       "titleFrom": "{agent} · {project} bittet dich, einen Befehl auszuführen",
+      "permissionTitle": "{agent} möchte einen Befehl ausführen",
       "badge": "Befehl",
       "allow": "Erlauben",
       "paste": "In ein Terminal einfügen",

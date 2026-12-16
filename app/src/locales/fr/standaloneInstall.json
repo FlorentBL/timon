@@ -1,0 +1,111 @@
+{
+  "pluginsPage": {
+    "standalone": {
+      "section": "App",
+      "title": "Installer en tant qu'app",
+      "rowTitle": "App autonome",
+      "rowOffer": "S'ouvre dans sa propre fenêtre, sous le nom {name}",
+      "row": {
+        "browser": "Installée : son lanceur s'ajoute depuis l'app de bureau",
+        "unsupported": "Installée : s'ouvre dans sa fenêtre depuis Timon",
+        "none": "Installée dans votre compte, pas sur cet ordinateur",
+        "installed": "Installée sur cet ordinateur",
+        "missing": "Son lanceur a disparu de cet ordinateur",
+        "mobile": "Installée : ajoutez-la à l'écran d'accueil de ce téléphone depuis sa fenêtre"
+      },
+      "unavailable": "Indisponible tant que son plugin est désactivé",
+      "installOpen": "Installer en tant qu'app",
+      "manage": "Gérer l'app",
+      "name": "Nom",
+      "nameProblem": {
+        "empty": "Donnez un nom à l'app.",
+        "too_long": "{max} caractères au maximum.",
+        "too_long_bytes": "Trop long pour un nom de fichier sur macOS : moins d'emoji ou de caractères rares.",
+        "control": "Un nom ne peut pas contenir de caractère de contrôle ni de sens d'écriture.",
+        "forbidden_char": "Un nom ne peut pas contenir < > : \" / \\ | ? *",
+        "edge": "Un nom ne peut pas commencer ni finir par une espace ou un point.",
+        "reserved": "Windows réserve ce nom à un périphérique.",
+        "taken": "Une autre de vos apps porte ce nom."
+      },
+      "logo": "Logo",
+      "logoCurrent": "Logo actuel",
+      "logoPlugin": "Logo du plugin",
+      "logoPluginNone": "Ce plugin n'en fournit pas",
+      "logoGenerate": "Générer un logo",
+      "generating": "Dessin de trois logos…",
+      "describe": "Décrivez l'app (facultatif)",
+      "style": "Style",
+      "styles": {
+        "flat": "Aplat",
+        "outline": "Contour",
+        "gradient": "Dégradé",
+        "monogram": "Monogramme"
+      },
+      "generate": "Générer",
+      "generateAgain": "Générer d'autres",
+      "drafts": "Logos générés",
+      "draft": "Logo {n}",
+      "logoUpload": "Importer une image",
+      "uploadHint": "PNG ou SVG, 256 Ko au maximum",
+      "uploadChange": "Changer",
+      "upload": {
+        "empty": "Ce fichier est vide.",
+        "too_large": "Ce fichier dépasse 256 Ko.",
+        "not_image": "Ce fichier n'est ni un PNG ni un SVG.",
+        "png_size": "Un logo PNG mesure de 16 à 2048 pixels de côté.",
+        "svg_refused": "Ce SVG contient un script ou un lien vers l'extérieur du fichier."
+      },
+      "logoBadge": "Pastille avec l'initiale",
+      "preview": "Aperçu",
+      "previewLight": "Sur fond clair",
+      "previewDark": "Sur fond sombre",
+      "status": {
+        "browserOffer": "Son lanceur s'ajoute depuis l'app de bureau Timon",
+        "unsupportedOffer": "Pas de lanceur sur ce système : elle s'ouvre depuis Timon",
+        "mobileOffer": "Sur ce téléphone, elle se pose sur l'écran d'accueil avec son nom et son logo"
+      },
+      "repair": "Réparer",
+      "repairing": "Réparation…",
+      "installHere": "Installer l'app sur cet ordinateur",
+      "open": "Ouvrir",
+      "openTab": "Ouvrir dans un onglet",
+      "addToHome": "Ajouter à l'écran d'accueil",
+      "install": "Installer en tant qu'app",
+      "installing": "Installation…",
+      "update": "Mettre à jour",
+      "updating": "Mise à jour…",
+      "uninstall": "Désinstaller en tant qu'app",
+      "uninstallAsk": "Désinstaller {name} en tant qu'app ?",
+      "uninstallKeeps": "Le plugin {plugin} reste installé : seuls l'app et ses lanceurs s'en vont.",
+      "uninstallConfirm": "Désinstaller l'app",
+      "uninstalling": "Désinstallation…",
+      "retry": "Réessayer",
+      "done": {
+        "installed": "{name} est installée",
+        "recorded": "{name} est dans votre compte",
+        "where": {
+          "installed": "Son lanceur est avec vos applications",
+          "unsupported": "Elle s'ouvre dans sa propre fenêtre depuis Timon",
+          "browser": "Ajoutez son lanceur depuis l'app de bureau Timon",
+          "mobile": "Sa fenêtre s'ouvre et propose de l'ajouter à l'écran d'accueil",
+          "mobileIos": "Dans sa fenêtre, touchez Partager, puis Sur l'écran d'accueil"
+        }
+      },
+      "toast": {
+        "installed": "{name} est installée",
+        "updated": "{name} est mise à jour",
+        "repaired": "Le lanceur de {name} est revenu",
+        "uninstalled": "{name} est désinstallée en tant qu'app"
+      },
+      "error": {
+        "unreachable": "Le service Timon n'a pas répondu. Vérifiez qu'il tourne, puis réessayez.",
+        "generic": "Quelque chose n'a pas marché. Réessayez.",
+        "unsupported": "Ce système ne reçoit pas encore de lanceurs.",
+        "unknownApp": "Timon n'a pas trouvé cette app pour votre compte.",
+        "conflict": "Un de vos fichiers occupe la place du lanceur : renommez-le ou déplacez-le, puis réessayez.",
+        "failed": "Le lanceur n'a pas pu être écrit sur cet ordinateur.",
+        "open": "La fenêtre de l'app n'a pas pu s'ouvrir."
+      }
+    }
+  }
+}

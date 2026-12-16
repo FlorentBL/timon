@@ -88,6 +88,7 @@ test('an account made before this onboarding meets the welcome, then signs in, t
   assert.equal(await signedInTarget({ welcome: 'mascot' }, landing), '/onboarding?step=mascot');
   assert.equal(await signedInTarget({ welcome: null }, landing), '/chat');
   assert.equal(await signedInTarget({}, landing), '/chat', 'a daemon older than the field');
+  assert.equal(await signedInTarget({ welcome: 'mascot', emailCodeRequired: true }, landing), '/verify-email', 'the mailed code comes first');
 });
 
 test('the onboarding is reachable before any session, and the first-run gate leaves it alone', () => {

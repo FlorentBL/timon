@@ -1,38 +1,53 @@
 import type { Request, Response, Router } from 'express';
 import { z } from 'zod';
 import { hostname } from 'node:os';
+import { posix } from 'node:path';
 import { loadConfig, storedComputerUseAllApps, storedComputerUseApps, storedComputerUseExcludedApps, storedComputerUseMachine, storedComputerUseMode, type ComputerUseApp, type ComputerUseMode } from '../../agent-config.js';
 import { apiError } from '../../api-error.js';
 import { dbApi } from '../../db.js';
 import { scopedDb } from '../../users/scoped-db.js';
 import { isPersonAuth, requireAuth, viewerFromRequest } from '../../users/identity.js';
-import { proposeComputerUse, registerComputerUseProposalKind } from './proposals.js';
+import { offerAfterRefusal, proposeComputerUse, refusalOfferMessage, registerComputerUseProposalKind } from './proposals.js';
+import { conversationGrants, forgetGrantsWhenMissionsEnd, withConversationGrants } from './conversation-grants.js';
 import { callNativeComputer, computerErrorBody, isDesktopMissing, NativeComputerError, type ComputerActor } from '../../native-computer-provider.js';
 import { getDevice } from '../../users/devices.js';
 import { dispatchToHost, getHost, listHosts } from './hosts.js';
 import { registerComputerHostRoutes } from './hosts-routes.js';
+import { appOfResult, readThumbnail, saveThumbnail, withoutThumbData } from './thumbs.js';
 
 // Logical points of the screenshot's frame: bounded so a bad value never reaches the desktop's input driver.
 const coord = z.number().finite().min(-100_000).max(100_000);
 const empty = z.object({}).strict();
-const point = z.object({ x: coord, y: coord }).strict();
+// The number of a mark of the last annotated capture: the desktop clicks its centre, or acts on its element.
+const mark = z.number().int().min(1).max(200);
+const aim = { x: coord.optional(), y: coord.optional(), mark: mark.optional() };
+// A point, or a mark instead: never both, never neither.
+const aimedOnce = (args: { x?: number; y?: number; mark?: number }): boolean =>
+  args.mark === undefined ? args.x !== undefined && args.y !== undefined : args.x === undefined && args.y === undefined;
+const AIM_MESSAGE = { message: 'give x and y, or mark' };
 
 /** The closed list of commands, each with the only arguments it accepts. */
 export const SCHEMAS = {
   status: empty,
   // `windowId`: an id from list_windows, or "front" for the window in front; only its rectangle is captured.
-  screenshot: z.object({ maxWidth: z.number().int().min(64).max(4096).optional(), windowId: z.string().regex(/^[A-Za-z0-9:_.-]{1,64}$/).optional() }).strict(),
+  // `marks`: numbers the elements an agent can act on, on the picture and in the answer (`maxMarks`, 80 by default).
+  screenshot: z.object({
+    maxWidth: z.number().int().min(64).max(4096).optional(), windowId: z.string().regex(/^[A-Za-z0-9:_.-]{1,64}$/).optional(),
+    marks: z.boolean().optional(), maxMarks: z.number().int().min(1).max(200).optional(),
+  }).strict().refine((args) => args.maxMarks === undefined || args.marks === true, { message: 'maxMarks goes with marks: true' }),
   cursor_position: empty,
-  move: point,
-  click: z.object({ x: coord, y: coord, button: z.enum(['left', 'right', 'middle']).optional() }).strict(),
-  double_click: point,
+  move: z.object(aim).strict().refine(aimedOnce, AIM_MESSAGE),
+  click: z.object({ ...aim, button: z.enum(['left', 'right', 'middle']).optional() }).strict().refine(aimedOnce, AIM_MESSAGE),
+  double_click: z.object(aim).strict().refine(aimedOnce, AIM_MESSAGE),
   drag: z.object({ fromX: coord, fromY: coord, toX: coord, toY: coord }).strict(),
   type: z.object({ text: z.string().min(1).max(2000) }).strict(),
   key: z.object({ keys: z.string().min(1).max(100) }).strict(),
-  scroll: z.object({ x: coord, y: coord, deltaX: coord.optional(), deltaY: coord }).strict(),
+  scroll: z.object({ ...aim, deltaX: coord.optional(), deltaY: coord }).strict().refine(aimedOnce, AIM_MESSAGE),
   list_windows: empty,
   // An opaque id read from list_windows (a window number, `pid:index`): never a path or a title.
   focus_window: z.object({ id: z.string().regex(/^[A-Za-z0-9:_.-]{1,64}$/) }).strict(),
+  // An application by name, bundle identifier or absolute path of its .app; the desktop resolves it and judges the result.
+  open_app: z.object({ app: z.string().trim().min(1).max(1024).refine((app) => ![...app].some((c) => c.charCodeAt(0) < 0x20), { message: 'no control character' }) }).strict(),
   // Read a window as elements; `windowId` is an id from list_windows, absent = the window in front.
   a11y_tree: z.object({
     windowId: z.string().regex(/^[A-Za-z0-9:_.-]{1,64}$/).optional(),
@@ -40,32 +55,80 @@ export const SCHEMAS = {
     maxNodes: z.number().int().min(1).max(1500).optional(),
     query: z.string().max(200).optional(),
   }).strict(),
-  // An element id read from a11y_tree: the window id, `#`, then the index path. `value` is for set_value only.
+  // An element id read from a11y_tree (the window id, `#`, then the index path), or the number of a mark of
+  // the last annotated capture: one of the two. `value` is for set_value only.
   a11y_action: z.object({
-    id: z.string().regex(/^[A-Za-z0-9:_.-]{1,64}#\d{1,4}(\.\d{1,4}){0,14}$/),
+    id: z.string().regex(/^[A-Za-z0-9:_.-]{1,64}#\d{1,4}(\.\d{1,4}){0,14}$/).optional(),
+    mark: mark.optional(),
     action: z.enum(['press', 'focus', 'set_value', 'select', 'expand', 'collapse', 'show_menu', 'scroll_into_view']),
     value: z.string().max(2000).optional(),
-  }).strict().refine((args) => (args.action === 'set_value') === (args.value !== undefined), { message: 'value is required by set_value and refused by every other action' }),
+  }).strict()
+    .refine((args) => (args.id === undefined) !== (args.mark === undefined), { message: 'give id or mark' })
+    .refine((args) => (args.action === 'set_value') === (args.value !== undefined), { message: 'value is required by set_value and refused by every other action' }),
   // A person's question when adding an application: is its tree rich enough for the background mode?
   a11y_probe_app: z.object({ windowId: z.string().regex(/^[A-Za-z0-9:_.-]{1,64}$/) }).strict(),
   wait: z.object({ ms: z.number().int().min(0).max(10_000) }).strict(),
+  // Waits for a change instead of a fixed delay; the desktop answers once, `met: false` when the delay ran out.
+  // Each condition takes its own arguments only: a stray one is an invalid call, not something silently ignored.
+  wait_for: z.object({
+    condition: z.enum(['window', 'foreground', 'element', 'stable']),
+    match: z.string().trim().min(1).max(200).optional(),
+    gone: z.boolean().optional(),
+    app: z.string().trim().min(1).max(1024).optional(),
+    query: z.string().trim().min(1).max(200).optional(),
+    windowId: z.string().regex(/^[A-Za-z0-9:_.-]{1,64}$/).optional(),
+    quietMs: z.number().int().min(50).max(5000).optional(),
+    timeoutMs: z.number().int().min(0).max(15_000).optional(),
+  }).strict().refine((args) => {
+    const { condition, match, gone, app, query, windowId, quietMs } = args;
+    if (condition === 'window') return match !== undefined && app === undefined && query === undefined && windowId === undefined && quietMs === undefined;
+    if (condition === 'foreground') return app !== undefined && match === undefined && gone === undefined && query === undefined && windowId === undefined && quietMs === undefined;
+    if (condition === 'element') return query !== undefined && match === undefined && gone === undefined && app === undefined && quietMs === undefined;
+    return match === undefined && gone === undefined && app === undefined && query === undefined;
+  }, { message: 'window needs match (and may have gone), foreground needs app, element needs query (and may have windowId), stable may have windowId and quietMs' }),
   stop: empty,
   resume: empty,
   request_permissions: empty,
   // Which macOS list to clear: a fixed choice, the desktop adds the app's own bundle id.
   reset_permission: z.object({ kind: z.enum(['accessibility', 'screen']) }).strict(),
+  // Both macOS lists at once, then the desktop asks again: nothing the caller sends reaches the system.
+  repair_permissions: empty,
+  // Cua Driver: the click on the card is the person's agreement; nothing the caller sends reaches the installer.
+  cua_install: empty,
+  cua_update: empty,
+  cua_grant: empty,
+  // The agent's cursor and virtual screen (Settings → Computer use): no argument reads, any other sets. The desktop
+  // validates again, since it is the one writing its preference file.
+  cursor_settings: z.object({
+    enabled: z.boolean().optional(),
+    style: z.enum(['adaptive', 'signature_arc']).optional(),
+    timing: z.enum(['steady', 'relaxed', 'calm', 'fitts', 'deliberate', 'native', 'fixed']).optional(),
+    glideMs: z.number().int().min(0).max(5000).optional(),
+    virtualDisplay: z.boolean().optional(),
+    displayWidth: z.number().int().min(640).max(7680).optional(),
+    displayHeight: z.number().int().min(640).max(7680).optional(),
+  }).strict(),
   restart_app: empty,
 } as const;
 export type ComputerCommand = keyof typeof SCHEMAS;
 
 export const isComputerCommand = (value: string): value is ComputerCommand => Object.hasOwn(SCHEMAS, value);
 // A person's session may read the state, list the open windows (to fill the allowed applications) and use the stop switch; nothing else.
-const personCommands = new Set<ComputerCommand>(['status', 'list_windows', 'a11y_probe_app', 'stop', 'resume', 'request_permissions', 'reset_permission', 'restart_app']);
+const personCommands = new Set<ComputerCommand>(['status', 'list_windows', 'a11y_probe_app', 'stop', 'resume', 'request_permissions', 'reset_permission', 'repair_permissions', 'cua_install', 'cua_update', 'cua_grant', 'cursor_settings', 'restart_app']);
 // The user's switch: an agent never stops or resumes itself.
 // Setting up the machine (system prompts, restart) is the person's too.
-const humanOnly = new Set<ComputerCommand>(['stop', 'resume', 'request_permissions', 'reset_permission', 'restart_app', 'a11y_probe_app']);
+const humanOnly = new Set<ComputerCommand>(['stop', 'resume', 'request_permissions', 'reset_permission', 'repair_permissions', 'cua_install', 'cua_update', 'cua_grant', 'cursor_settings', 'restart_app', 'a11y_probe_app']);
 
 export const COMPUTER_COMMANDS: readonly string[] = Object.freeze(Object.keys(SCHEMAS));
+
+/**
+ * A launch waits for the application (10 s at most) then for its first window (4 s), and a `wait_for`
+ * for up to 15 s plus the reads around it: longer than the 20 s default leaves for the rest. Within the
+ * 30 s the computer MCP gives one call.
+ */
+export function commandTimeout(command: string): { timeoutMs?: number } {
+  return command === 'open_app' || command === 'wait_for' ? { timeoutMs: 25_000 } : {};
+}
 
 // The caller builds the error with a literal code: the catalogue test reads the codes from the call sites.
 function refuse(error: ReturnType<typeof apiError>, status: number): never {
@@ -96,6 +159,9 @@ function actorOf(req: Request, command: ComputerCommand): { actor: ComputerActor
       // The exclusions always travel with the switch: the desktop refuses "All applications" without them.
       if (storedComputerUseAllApps(config)) Object.assign(scope, { allApps: true, excludedApps: storedComputerUseExcludedApps(config) });
       machine = storedComputerUseMachine(config);
+      // What a person allowed for this conversation only, on top of the agent's list while it runs.
+      // A shared computer still applies its own filter to the whole list (machines/computer-host.ts).
+      if (mission) scope.allowedApps = withConversationGrants(scope.allowedApps, conversationGrants(mission.id, mission.agent_name));
     }
   } catch { /* an unreadable config grants nothing */ }
   if (!enabled) refuse(apiError('computer_use_disabled', 'Computer use is turned off for this agent.'), 403);
@@ -125,15 +191,32 @@ function reducedArgs(command: ComputerCommand, body: unknown): Record<string, un
   const args = parsed.data as Record<string, unknown>;
   if (command === 'type') return { length: (args.text as string).length };
   // The value written into a field can be a password: only its length is kept.
-  if (command === 'a11y_action' && typeof args.value === 'string') return { id: args.id, action: args.action, valueLength: args.value.length };
+  if (command === 'a11y_action' && typeof args.value === 'string') {
+    return { ...(args.mark === undefined ? { id: args.id } : { mark: args.mark }), action: args.action, valueLength: args.value.length };
+  }
+  // A path can name the user's folders: the bundle's name is enough to tell which application.
+  if (command === 'open_app' && typeof args.app === 'string' && args.app.includes('/')) return { app: posix.basename(args.app), path: true };
   return args;
 }
 
-function record(ctx: { agent: string; missionId: string } | null, command: ComputerCommand, body: unknown, started: number, result: string, machine?: string): void {
+/** What the card in the thread learns of an answer: the application it acted on, and the capture it carried. */
+type Outcome = { app: string | null; thumb: string | null };
+
+/** The tool call a command belongs to, as the computer MCP numbered it (`<instance>.<sequence>`); null for a caller that sends none or a malformed one. */
+const CALL_KEY = /^[a-z0-9]{4,16}\.\d{1,9}$/;
+function callKeyOf(req: Request): string | null {
+  const value = req.headers['x-timon-computer-call'];
+  return typeof value === 'string' && CALL_KEY.test(value) ? value : null;
+}
+
+function record(ctx: { agent: string; missionId: string } | null, command: ComputerCommand, body: unknown, started: number, result: string, machine?: string, outcome?: Outcome, callKey: string | null = null): void {
   if (!ctx) return;
   // A failing journal never blocks the command it describes.
   try {
-    dbApi.recordComputerJournal({ agent: ctx.agent, mission_id: ctx.missionId, command, args: journalArgs(command, body, machine), result, duration_ms: Date.now() - started });
+    const args = journalArgs(command, body, machine);
+    // The application is a name the desktop reported, never text the agent typed.
+    if (outcome?.app && command !== 'type') args.app = outcome.app;
+    dbApi.recordComputerJournal({ agent: ctx.agent, mission_id: ctx.missionId, command, args, result, duration_ms: Date.now() - started, thumb: outcome?.thumb ?? null, call_key: callKey });
   } catch { /* nothing to do: the journal is best effort */ }
 }
 
@@ -188,6 +271,7 @@ export function noScreenMessage(reason: string, here: string, hosts: readonly st
 export function registerComputerRoutes(app: Router, deps: { call?: typeof callNativeComputer } = {}): void {
   const call = deps.call ?? callNativeComputer;
   registerComputerUseProposalKind();
+  forgetGrantsWhenMissionsEnd();
   registerComputerHostRoutes(app);
   // Before `/:command`, which would read "proposals" as an unknown command.
   app.post('/api/computer/proposals', (req: Request, res: Response) => {
@@ -204,6 +288,16 @@ export function registerComputerRoutes(app: Router, deps: { call?: typeof callNa
       res.status(403).json(apiError('computer_journal_people_only', 'The computer-use journal is reserved to people.'));
       return;
     }
+    const missionId = typeof req.query.mission === 'string' ? req.query.mission : '';
+    if (missionId) {
+      // A conversation's own journal, for its card in the thread: only for someone who can see that conversation.
+      if (!scopedDb(viewerFromRequest(req)).getMission(missionId)) {
+        res.status(404).json(apiError('computer_journal_not_found', 'No such conversation.'));
+        return;
+      }
+      res.json({ ok: true, entries: dbApi.listComputerJournalOfMission(missionId) });
+      return;
+    }
     const agent = typeof req.query.agent === 'string' ? req.query.agent : '';
     if (!agent || agent.length > 200) {
       res.status(400).json(apiError('computer_args_invalid', 'An agent name is required.'));
@@ -211,6 +305,23 @@ export function registerComputerRoutes(app: Router, deps: { call?: typeof callNa
     }
     const limit = Number(req.query.limit ?? 50);
     res.json({ ok: true, entries: dbApi.listComputerJournal(agent, Number.isFinite(limit) ? limit : 50) });
+  });
+  // The capture behind a card's thumbnail, for people who can see its conversation.
+  app.get('/api/computer/thumb/:mission/:name', (req: Request, res: Response) => {
+    if (!requireAuth(req, res)) return;
+    if (!isPersonAuth(req.auth)) {
+      res.status(403).json(apiError('computer_journal_people_only', 'The computer-use journal is reserved to people.'));
+      return;
+    }
+    const missionId = String(req.params.mission);
+    const picture = scopedDb(viewerFromRequest(req)).getMission(missionId) ? readThumbnail(missionId, String(req.params.name)) : null;
+    if (!picture) {
+      res.status(404).json(apiError('computer_journal_not_found', 'No such capture.'));
+      return;
+    }
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.type(picture.mimeType).send(picture.bytes);
   });
   app.post('/api/computer/:command', async (req: Request, res: Response) => {
     if (!requireAuth(req, res)) return;
@@ -220,6 +331,17 @@ export function registerComputerRoutes(app: Router, deps: { call?: typeof callNa
     let known: ComputerCommand | null = null;
     let result = 'ok';
     let machineName: string | undefined;
+    let outcome: Outcome | undefined;
+    // Only an answer the desktop gave is kept: a refusal throws before, so an excluded or refused window leaves no capture.
+    // Any capture an answer carries is kept, whichever command returned it.
+    const answered = (raw: unknown): unknown => {
+      const answer = withoutThumbData(raw);
+      if (ctx) outcome = { app: appOfResult(known ?? '', answer), thumb: saveThumbnail(ctx.missionId, raw) };
+      // The card finds its capture by this name, in the text beside the picture the agent reads.
+      // An action's live thumbnail (no capture beside it) is for the journal only: the agent's answer stays as it was.
+      const captured = !!raw && typeof raw === 'object' && typeof (raw as { data?: unknown }).data === 'string';
+      return captured && outcome?.thumb && answer && typeof answer === 'object' ? { ...answer, thumb: outcome.thumb } : answer;
+    };
     try {
       const command = String(req.params.command);
       if (!isComputerCommand(command)) refuse(apiError('computer_command_unknown', 'Unknown computer command.'), 400);
@@ -237,16 +359,23 @@ export function registerComputerRoutes(app: Router, deps: { call?: typeof callNa
       }
       if (machine && ctx) {
         machineName = hostLabel(machine);
-        res.json({ ok: true, result: await callHost(machine, machineName, command, args, ctx, scope ?? { allowedApps: [], mode: 'foreground' }) });
+        res.json({ ok: true, result: answered(await callHost(machine, machineName, command, args, ctx, scope ?? { allowedApps: [], mode: 'foreground' })) });
         return;
       }
       try {
-        res.json({ ok: true, result: await call(command, args, actor, scope ? { ...scope, ...(agent ? { agent } : {}) } : {}) });
+        res.json({ ok: true, result: answered(await call(command, args, actor, { ...(scope ? { ...scope, ...(agent ? { agent } : {}) } : {}), ...commandTimeout(command) })) });
       } catch (error) {
         // An agent with no desktop to reach is told where it runs, which computers already share, and the two settings that aim it at one.
         if (actor === 'agent' && isDesktopMissing(error)) {
           const known = listHosts({ userId: req.auth?.user?.id ?? null, isSuperadmin: req.auth?.isSuperadmin === true }).map((host) => `${host.name} (${host.online ? 'online' : 'offline'})`);
           throw new NativeComputerError(apiError('computer_unavailable', noScreenMessage((error as NativeComputerError).body.error, hostname(), known)), 503);
+        }
+        // An application the person could allow: the card goes in the conversation, the agent is told to wait for it.
+        if (actor === 'agent' && ctx && error instanceof NativeComputerError && error.refusedApp
+          && (error.body.code === 'computer_app_not_allowed' || error.body.code === 'computer_background_only' || error.body.code === 'computer_virtual_input_unsupported')) {
+          let offer: ReturnType<typeof offerAfterRefusal> = null;
+          try { offer = offerAfterRefusal(ctx.missionId, error.refusedApp); } catch { /* the refusal itself still reaches the agent */ }
+          if (offer) throw new NativeComputerError({ ...error.body, error: `${error.body.error} ${refusalOfferMessage(offer)}` }, error.status);
         }
         throw error;
       }
@@ -254,7 +383,7 @@ export function registerComputerRoutes(app: Router, deps: { call?: typeof callNa
       result = computerErrorBody(error).code;
       res.status(error instanceof NativeComputerError ? error.status : 400).json(computerErrorBody(error));
     } finally {
-      if (known) record(ctx, known, req.body, started, result, machineName);
+      if (known) record(ctx, known, req.body, started, result, machineName, outcome, callKeyOf(req));
     }
   });
 }

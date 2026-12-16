@@ -411,7 +411,7 @@ export function MessageEditor({ eventId, initial }: { eventId: number; initial: 
         onKeyDown={onKeyDown}
         aria-label={i18n('chatPage.editMessage')}
         rows={1}
-        className="w-full resize-none bg-transparent text-[13.5px] leading-relaxed text-foreground outline-none"
+        className="w-full resize-none bg-transparent text-[13.5px] leading-relaxed text-foreground outline-none [@media_(pointer:coarse)]:text-[16px]"
       />
       <div className="flex items-center justify-end gap-2">
         <span className="mr-auto text-[11px] text-muted-foreground">{i18n('chatPage.editNotice')}</span>

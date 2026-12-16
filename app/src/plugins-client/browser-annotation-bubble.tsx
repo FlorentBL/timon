@@ -102,7 +102,7 @@ export function AnnotationBubble(props: AnnotationBubbleProps) {
         disabled={busy}
         aria-label={t('browserPanel.annotations.bubble.field')}
         placeholder={t('browserPanel.annotations.bubble.placeholder')}
-        className="max-h-40 min-h-[3rem] w-full resize-none rounded-md bg-background px-2 py-1.5 text-sm outline-none ring-1 ring-input focus:ring-2 focus:ring-ring"
+        className="max-h-40 min-h-[3rem] w-full resize-none rounded-md bg-background px-2 py-1.5 text-sm outline-none ring-1 ring-input focus:ring-2 focus:ring-ring [@media_(pointer:coarse)]:text-[16px]"
         onChange={(event) => change(event.target.value)}
         onKeyDown={(event) => {
           if (event.nativeEvent.isComposing) return;

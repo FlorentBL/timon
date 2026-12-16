@@ -178,6 +178,69 @@ test('circle: six workspaces stand on one ring, every neighbour clear of the nex
   }
 });
 
+/**
+ * Two lead-less workspaces drawn by their grouping node, whose projects
+ * report to free managers standing by the main agent: no reporting line
+ * stays inside a workspace but the one from a coder to its reviewer.
+ */
+function crossWorkspaceReports(perWorkspace: number): AgentsCanvasScene {
+  const keys = ['w1', 'w2'];
+  const projects = keys.flatMap((key) => Array.from({ length: perWorkspace }, (_, i) => ({ key: `${key}p${i}`, workspace: key })));
+  return {
+    nodes: [
+      node('main', { kind: 'main' }),
+      ...keys.flatMap((key) => [node(`${key}.boss`), node(`workspace:${key}`, { kind: 'workspace', workspace: key })]),
+      ...projects.flatMap((p) => [node(`${p.key}.dev`, { project: p.key }), node(`${p.key}.review`, { project: p.key })]),
+    ],
+    links: [
+      ...keys.map((key) => ({ source: 'main', target: `${key}.boss` })),
+      ...projects.flatMap((p) => [
+        { source: `${p.workspace}.boss`, target: `${p.key}.dev` },
+        { source: `${p.key}.dev`, target: `${p.key}.review` },
+      ]),
+    ],
+    workspaces: keys.map((key) => ({ key, label: key, color: null, target: `workspace:${key}` })),
+    projects: projects.map((p) => ({ key: p.key, label: p.key, icon: null, color: null, workspace: p.workspace, target: `${p.key}.dev` })),
+    workspace: null,
+  };
+}
+
+test('circle: agents whose manager is outside their workspace ring its hub instead of being packed beside it', () => {
+  const scene = crossWorkspaceReports(8);
+  const before = JSON.stringify(scene);
+  const { positions } = circleArrangement(scene, FRAME);
+  assert.equal(JSON.stringify(scene), before, 'no link is added to the scene');
+  assert.deepEqual([...positions.keys()].sort(), visibleIds(scene));
+  for (const key of ['w1', 'w2']) {
+    const hub = at(positions, `workspace:${key}`);
+    const devs = Array.from({ length: 8 }, (_, i) => at(positions, `${key}p${i}.dev`));
+    // One ring round the hub, all the way round it: packed as constellations of their own, they stood at uneven distances.
+    const radius = distance(devs[0]!, hub);
+    for (const dev of devs) near(distance(dev, hub), radius);
+    const mean = { x: devs.reduce((sum, p) => sum + p.x, 0) / 8, y: devs.reduce((sum, p) => sum + p.y, 0) / 8 };
+    assert.ok(distance(mean, hub) < 1e-6, `the hub of ${key} stands in the middle of its agents`);
+    // Each reviewer stays by its coder, on the far side from the hub.
+    for (let i = 0; i < 8; i++) {
+      const review = at(positions, `${key}p${i}.review`);
+      assert.ok(distance(review, devs[i]!) < radius);
+      assert.ok(distance(review, hub) > radius);
+    }
+  }
+  // No two nodes on top of each other, in a group or across them.
+  const ids = [...positions.keys()];
+  for (const a of ids) for (const b of ids) if (a < b) assert.ok(distance(at(positions, a), at(positions, b)) > 60, `${a} and ${b} keep apart`);
+});
+
+test('circle: a workspace lead that reports to an agent of its own workspace keeps its tree as it is', () => {
+  const scene = sceneOf();
+  scene.nodes = [...scene.nodes, node('sales.chief', { project: 'crm' }), node('sales.temp', { project: 'crm' })];
+  scene.links = [...scene.links, { source: 'sales.chief', target: 'sales.lead' }];
+  const { positions } = circleArrangement(scene, FRAME);
+  assert.deepEqual([...positions.keys()].sort(), visibleIds(scene));
+  const ids = ['sales.lead', 'sales.chief', 'sales.temp', 'crm.main', 'crm.coder'];
+  for (const a of ids) for (const b of ids) if (a < b) assert.ok(distance(at(positions, a), at(positions, b)) > 60, `${a} and ${b} keep apart`);
+});
+
 test('line: the hubs on one horizontal axis, in the workspaces\' order, the free main agent first', () => {
   const scene = sceneOf();
   const { positions } = lineArrangement(scene, FRAME);

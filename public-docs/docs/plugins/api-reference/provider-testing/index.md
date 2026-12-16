@@ -31,6 +31,7 @@ defineConformanceTests(test, lineProviderChecks(provider, {
 ## Type Aliases
 
 - [AcpExtensionExpectation](type-aliases/AcpExtensionExpectation.md)
+- [AcpModesExpectation](type-aliases/AcpModesExpectation.md)
 - [AcpReplayPeer](type-aliases/AcpReplayPeer.md)
 - [AcpScriptMessage](type-aliases/AcpScriptMessage.md)
 - [AcpScriptStep](type-aliases/AcpScriptStep.md)

@@ -35,7 +35,7 @@ import { cn } from '@/lib/utils';
 import { confirmAction } from '@/components/confirm-dialog/confirm-dialog-context';
 
 const POLL_MS = 1500;
-const field = 'h-7 w-full rounded-md border border-border bg-background px-2 text-[12px]';
+const field = 'h-7 w-full rounded-md border border-border bg-background px-2 text-[12px] [@media_(pointer:coarse)]:text-[16px]';
 
 /** An account as the core's directory names it: never an e-mail. */
 type UserOption = { id: string; name: string };

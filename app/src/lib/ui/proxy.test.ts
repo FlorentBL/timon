@@ -141,3 +141,29 @@ test('proxyJson sets cache-control: no-store on binary responses', async () => {
   const res = await proxyJson('GET', '/test-png-cache');
   assert.equal(res.headers.get('cache-control'), 'no-store');
 });
+
+// `new Response('', { status: 204 })` throws in Node: the routes' catch then
+// answered `daemon_unreachable` for an uninstall the daemon had carried out.
+for (const status of [204, 205, 304]) {
+  test(`proxyJson relays a bodiless ${status} without throwing`, async () => {
+    handler = (_req, res) => {
+      res.writeHead(status, { 'content-type': 'application/json', 'set-cookie': 'timon_session=renewed; Path=/' });
+      res.end();
+    };
+    const res = await proxyJson('DELETE', `/test-empty-${status}`);
+    assert.equal(res.status, status);
+    assert.equal(res.body, null);
+    assert.equal(res.headers.get('cache-control'), 'no-store');
+    assert.match(res.headers.get('set-cookie') ?? '', /timon_session=renewed/);
+  });
+}
+
+test('proxyJson relays a bodiless 204 carrying a binary content-type without throwing', async () => {
+  handler = (_req, res) => {
+    res.writeHead(204, { 'content-type': 'image/png' });
+    res.end();
+  };
+  const res = await proxyJson('DELETE', '/test-empty-binary');
+  assert.equal(res.status, 204);
+  assert.equal(res.body, null);
+});

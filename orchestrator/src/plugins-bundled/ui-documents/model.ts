@@ -10,6 +10,7 @@
 import { daemonMessage } from '../../daemon-message.js';
 import { z } from 'zod';
 import { bus } from '../../bus.js';
+import { postCardMessage } from '../../chat-post.js';
 import { createNotification } from '../../notifications.js';
 import { dbApi, type MissionRow, type UiDocumentBridge, type UiDocumentOriginKind, type UiDocumentRow } from '../../db.js';
 import { proposalOrigin } from '../terminal-web/command-requests.js';
@@ -205,6 +206,8 @@ export type CreateInput = {
   height?: number | null;
   expectsReply?: boolean;
   ref?: { provider: string; ref: string } | null;
+  /** The agent's `message`, posted right above the card (`chat-post.ts`); only an agent's document has one. */
+  message?: string | null;
   id: string;
 };
 
@@ -241,6 +244,7 @@ export function createUiDocument(input: CreateInput): { ok: true; row: UiDocumen
     mission_title: where.missionTitle,
     task_id: where.taskId,
   });
+  if (input.origin.kind === 'agent') postCardMessage(mission.id, input.message, 'ui_render');
   publish(mission.id, UI_DOCUMENT_EVENT, eventPayload(row));
   if (row.status === 'pending') {
     // The card's id anchors it: answered or closed, the notification goes with it.

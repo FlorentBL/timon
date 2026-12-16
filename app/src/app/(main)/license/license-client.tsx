@@ -103,7 +103,7 @@ function MachineName({ license, busy, onName }: {
               onSubmit={(event) => { event.preventDefault(); void onName(name); }}
             >
               <input
-                className="min-w-56 flex-1 rounded-md border border-border bg-background px-3 py-2 text-sm"
+                className="min-w-56 flex-1 rounded-md border border-border bg-background px-3 py-2 text-sm [@media_(pointer:coarse)]:text-[16px]"
                 value={name}
                 maxLength={MACHINE_NAME_MAX}
                 aria-label={t('licensePage.machineName')}
@@ -243,7 +243,7 @@ export function LicenseClient(): ReactElement {
           <p className="mt-1 text-xs text-muted-foreground">{t('activate.description')}</p>
           <form className="mt-4 space-y-3" onSubmit={(event) => { void submit(event); }}>
             <textarea
-              /* code-font: pasted license token */ className="min-h-32 w-full rounded-md border border-border bg-background p-3 font-mono text-xs"
+              /* code-font: pasted license token */ className="min-h-32 w-full rounded-md border border-border bg-background p-3 font-mono text-xs [@media_(pointer:coarse)]:text-[16px]"
               value={token}
               onChange={(event) => { setToken(event.target.value); }}
               placeholder={t('licensePage.keyPlaceholder', { key: 'TMN-XXXX-XXXX-XXXX-XXXX', token: 'eyJhbGciOiJFZERTQSIs…' })}

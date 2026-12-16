@@ -16,6 +16,7 @@
 import type { Request, Response, Router } from 'express';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
+import { splitCardMessage } from '../../chat-post.js';
 import { dbApi, type MissionRow, type UserRow } from '../../db.js';
 import { galleryPlugins, loaderFromApp } from '../../plugins/runtime.js';
 import type { PluginPublic } from '../../plugins/public.js';
@@ -131,10 +132,12 @@ export function proposeIslands(
   audit: AuditFn,
   origin?: ProposalOrigin,
 ): Reply {
-  if (Buffer.byteLength(JSON.stringify(raw)) > ISLAND_PROPOSAL_MAX_BYTES) {
+  const card = splitCardMessage(raw);
+  if (!card.ok) return { status: 400, body: { error: 'invalid_request', message: card.defect } };
+  if (Buffer.byteLength(JSON.stringify(card.rest)) > ISLAND_PROPOSAL_MAX_BYTES) {
     return { status: 413, body: { error: 'too_large', message: `a proposal is at most ${ISLAND_PROPOSAL_MAX_BYTES} bytes` } };
   }
-  const { note: rawNote, ...rest } = raw;
+  const { note: rawNote, ...rest } = card.rest;
   const note = z.string().max(300).optional().safeParse(rawNote);
   const target = targetOf(caller, typeof rest.view === 'string' ? rest.view : undefined,
     rest.project === null ? '' : typeof rest.project === 'string' ? rest.project : undefined);
@@ -173,6 +176,7 @@ export function proposeIslands(
     owner: caller.owner,
     payload: proposal,
     note: note.data ?? null,
+    message: card.message,
     origin,
   });
   audit('islands.propose', row.id);
@@ -385,10 +389,12 @@ export function proposeArrangementRecall(
   plugins: readonly PluginPublic[],
   audit: AuditFn,
 ): Reply {
-  if (Buffer.byteLength(JSON.stringify(raw)) > ISLAND_PROPOSAL_MAX_BYTES) {
+  const card = splitCardMessage(raw);
+  if (!card.ok) return { status: 400, body: { error: 'invalid_request', message: card.defect } };
+  if (Buffer.byteLength(JSON.stringify(card.rest)) > ISLAND_PROPOSAL_MAX_BYTES) {
     return { status: 413, body: { error: 'too_large', message: `a proposal is at most ${ISLAND_PROPOSAL_MAX_BYTES} bytes` } };
   }
-  const body = ArrangementProposalBody.safeParse(raw);
+  const body = ArrangementProposalBody.safeParse(card.rest);
   if (!body.success) {
     return {
       status: 400,
@@ -410,6 +416,7 @@ export function proposeArrangementRecall(
     owner: caller.owner,
     payload,
     note: body.data.note ?? null,
+    message: card.message,
   });
   audit('islands.arrangement.propose', row.id);
   return {
@@ -443,6 +450,7 @@ export function registerIslandRoutes(app: Router, opts: IslandRouteOptions = {})
 
   registerProposalKind(ISLANDS_KIND, {
     label: 'island layout',
+    tool: 'islands_propose',
     revalidate: (payload, owner, req) => {
       const parsed = IslandsProposal.safeParse(payload);
       if (!parsed.success) return [{ code: 'invalid_payload', message: 'the stored proposal no longer parses' }];
@@ -462,6 +470,7 @@ export function registerIslandRoutes(app: Router, opts: IslandRouteOptions = {})
 
   registerProposalKind(ISLAND_ARRANGEMENT_KIND, {
     label: 'island arrangement',
+    tool: 'islands_propose',
     // Deleted between the proposal and the click: the claim is refused, nothing is written.
     revalidate: (payload, owner) => {
       const parsed = ArrangementProposal.safeParse(payload);

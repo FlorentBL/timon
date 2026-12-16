@@ -4,12 +4,15 @@
 import readline from 'node:readline';
 import { open, unlink } from 'node:fs/promises';
 import { basename, isAbsolute } from 'node:path';
+import { compactRequested, compactTools } from './mcp-compact.mjs';
 
 const origin = process.env.TIMON_ORCH_URL || 'http://127.0.0.1:3000';
 const token = process.env.TIMON_API_TOKEN;
 const schema = (properties = {}, required = []) => ({ type: 'object', properties, required, additionalProperties: false });
 const str = { type: 'string' };
 const num = { type: 'number' };
+const COMMAND_TIMEOUT_MS = 55_000;
+const COMMAND_TIMEOUT_NOTE = 'The browser command took too long: the page may be busy. Take a snapshot, then retry once.';
 const FILE_CHUNK_BYTES = 128 * 1024;
 const MAX_FILE_BYTES = 100 * 1024 * 1024;
 const tools = [
@@ -43,6 +46,39 @@ const tools = [
   { name: 'performance_stop_trace', description: 'Stop the recording and return a summary: script, layout and style time, JS heap, navigation timing and Core Web Vitals (LCP, CLS, INP, long tasks). No raw trace file.', inputSchema: schema() },
   { name: 'download_file', description: 'Copy a completed download from list_pages to a new absolute file path on the agent filesystem. Existing files are never overwritten; browser host paths are not exposed.', inputSchema: schema({ downloadId: str, filePath: str }, ['downloadId','filePath']) },
 ];
+/** The short descriptions of the compact catalogue (`mcp-compact.mjs`). */
+const COMPACT = {
+  list_pages: 'List tabs, dialogs, choosers, downloads.',
+  navigate_page: 'Navigate the active tab.',
+  new_page: 'Open a tab.',
+  select_page: 'Select a tab.',
+  close_page: 'Close a tab.',
+  take_screenshot: 'Screenshot the page.',
+  take_snapshot: 'Page text and element uids.',
+  click: 'Click a uid, or x and y.',
+  fill: 'Fill an input by uid.',
+  press_key: 'Press a key.',
+  scroll_page: 'Scroll the page.',
+  evaluate_script: 'Run a JS function in the page.',
+  resize_page: 'Resize the viewport.',
+  list_credentials: 'Saved logins, never passwords.',
+  fill_credential: 'Fill a saved login by id.',
+  handle_dialog: 'Answer a JS dialog.',
+  upload_file: 'Upload files to a file chooser.',
+  hover: 'Hover a uid.',
+  drag: 'Drag a uid onto another.',
+  fill_form: 'Fill several fields.',
+  wait_for: 'Wait for a text.',
+  list_console_messages: 'Console messages.',
+  get_console_message: 'One console message.',
+  list_network_requests: 'Network requests.',
+  get_network_request: 'One network request.',
+  emulate: 'Throttle network or CPU.',
+  performance_start_trace: 'Start a performance trace.',
+  performance_stop_trace: 'Stop the trace and summarise.',
+  download_file: 'Save a download to a path.',
+};
+const listed = compactRequested() ? compactTools(tools, COMPACT) : tools;
 // Copied from isGoogleSigninRejected in app/src/lib/google-signin.ts: `bin/` cannot import the
 // app's sources, so a test holds the two rules equal.
 const GOOGLE_ACCOUNTS_HOST = 'accounts.google.com';
@@ -67,13 +103,19 @@ function agentNote(name, value) {
 }
 async function command(action, extra = {}) {
   if (!token) throw new Error('A mission token is required. No fallback browser is permitted.');
-  const response = await fetch(`${origin}/api/native-browser/mission/command`, {
-    method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
-    body: JSON.stringify({ ...extra, action }), signal: AbortSignal.timeout(25_000), redirect: 'error',
-  });
-  const body = await response.json();
-  if (!response.ok) throw new Error(body.error || `Browser request failed (${response.status}).`);
-  return body.result;
+  try {
+    // Longer than the daemon's own wait for the desktop (NATIVE_BROWSER_COMMAND_TIMEOUT_MS), so its answer arrives first.
+    const response = await fetch(`${origin}/api/native-browser/mission/command`, {
+      method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+      body: JSON.stringify({ ...extra, action }), signal: AbortSignal.timeout(COMMAND_TIMEOUT_MS), redirect: 'error',
+    });
+    const body = await response.json();
+    if (!response.ok) throw new Error(body.error || `Browser request failed (${response.status}).`);
+    return body.result;
+  } catch (error) {
+    if (error?.name === 'TimeoutError' || error?.name === 'AbortError') throw new Error(COMMAND_TIMEOUT_NOTE);
+    throw error;
+  }
 }
 const snapshotScript = `(() => {
   document.querySelectorAll('[data-timon-browser-uid]').forEach(el => el.removeAttribute('data-timon-browser-uid'));
@@ -178,7 +220,7 @@ async function run(name, args) {
         ({x,y} = evaluated.result);
       }
       if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error('Supply a uid or valid coordinates.');
-      return command('input', { event: { type:'click',x,y } });
+      return command('input', { event: { type:'click',x,y,natural:true } });
     }
     case 'fill': {
       await command('evaluate', { expression: elementExpression(args.uid, "if(!['INPUT','TEXTAREA'].includes(el.tagName))throw new Error('Not a text input');el.focus();el.select();return true;") });
@@ -195,15 +237,13 @@ async function run(name, args) {
     }
     case 'hover': {
       const { result } = await command('evaluate', { expression: elementExpression(args.uid, centerScript) });
-      return command('input', { event: { type: 'move', x: result.x, y: result.y, button: 'none' } });
+      return command('input', { event: { type: 'move', x: result.x, y: result.y, button: 'none', natural: true } });
     }
     case 'drag': {
       const from = (await command('evaluate', { expression: elementExpression(args.from_uid, centerScript) })).result;
       const to = (await command('evaluate', { expression: elementExpression(args.to_uid, "const r=el.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};") })).result;
-      await command('input', { event: { type: 'down', x: from.x, y: from.y, buttons: 1 } });
-      for (const step of [0.25, 0.5, 0.75, 1]) {
-        await command('input', { event: { type: 'move', x: from.x + (to.x - from.x) * step, y: from.y + (to.y - from.y) * step, buttons: 1 } });
-      }
+      await command('input', { event: { type: 'down', x: from.x, y: from.y, buttons: 1, natural: true } });
+      await command('input', { event: { type: 'move', x: to.x, y: to.y, buttons: 1, natural: true } });
       return command('input', { event: { type: 'up', x: to.x, y: to.y } });
     }
     case 'fill_form': {
@@ -246,7 +286,7 @@ lines.on('line', async line => {
     let result;
     if (msg.method === 'initialize') result={protocolVersion:'2025-06-18',capabilities:{tools:{}},serverInfo:{name:'timon-browser',version:'1.0.0'}};
     else if (msg.method === 'ping') result={};
-    else if (msg.method === 'tools/list') result={tools};
+    else if (msg.method === 'tools/list') result={tools:listed};
     else if (msg.method === 'tools/call') {
       const value=await run(msg.params?.name,msg.params?.arguments ?? {});
       result={content:value?.screenshot

@@ -5,7 +5,7 @@
 
 > **ModelsStrategy** = `object`
 
-Model ids the CLI itself says this account may use; rejects when it cannot tell. Never opens a session to ask.
+Model ids the CLI itself says this account may use, or `DiscoveredModel` entries carrying a model's levels and context window; rejects when it cannot tell. Never opens a session to ask.
 
 ## Methods
 

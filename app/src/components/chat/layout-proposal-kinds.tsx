@@ -65,6 +65,13 @@ export type ProposalKindRenderer = {
   prepare?: (payload: unknown, ctx: ApplyContext) => Promise<ReadonlyMap<string, () => void> | string>;
   /** i18n key of the Apply button when "Apply this arrangement" is not the right verb. */
   applyLabel?: string;
+  /**
+   * Several ways to apply it (a computer-use card's scopes): one Apply button each, in this order,
+   * the choice sent with the claim. Null or absent: the single Apply button.
+   */
+  choicesOf?: (payload: unknown) => readonly { choice: string; label: string }[] | null;
+  /** The final state's wording once applied, when it depends on the payload (the scope picked): null falls back to the labels. */
+  appliedStateOf?: (payload: unknown) => string | null;
   /** The card's title when it names more than the proposer (the agent a proposal is about): null falls back to the labels. */
   titleOf?: (payload: unknown) => string | null;
   /** i18n keys of the card's words, for a kind that is not a screen arrangement (a trigger). */

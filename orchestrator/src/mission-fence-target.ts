@@ -183,8 +183,8 @@ export function pluginPackageDirs(paths: readonly string[], timonHome: string): 
 const UNKNOWN_MISSION_TMP_GRACE_MS = 24 * 60 * 60 * 1000;
 
 /**
- * Removes the temporary folders (`tmp/missions/<id>`, the `TMPDIR` of a fenced
- * mission) of missions that are over. Temporary files serve one run: unlike a
+ * Removes the temporary folders (`tmp/missions/<id>`, the `TMPDIR` of every
+ * mission, fenced or not: `mission-tmp.ts`) of missions that are over. Temporary files serve one run: unlike a
  * session store, nothing in them is needed to resume, so a mission over is
  * enough, without a retention. A running mission — a resumed one included —
  * is never touched; a folder with no mission row falls back on its own date.

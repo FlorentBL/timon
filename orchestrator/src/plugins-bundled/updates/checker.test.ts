@@ -6,12 +6,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, sign } from 'node:crypto';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as reference from '../../../../scripts/release-manifest.mjs';
 import type { BuildChannel } from '../../build-info.js';
-import { RETRY_JITTER, UpdateChecker, USER_AGENT, checkDelayAfter, entryFor, firstCheckDelay, type FetchLike, type UpdateOffer } from './checker.js';
+import {
+  RETRY_JITTER, UpdateChecker, USER_AGENT, channelSettingOf, checkDelayAfter, effectiveChannel, entryFor, firstCheckDelay,
+  type FetchLike, type UpdateChannelSetting, type UpdateOffer,
+} from './checker.js';
 import { RELEASES_SIGNATURE_DOMAIN, RELEASES_URL, type ReleasePublicKey } from './manifest.js';
 
 type Entry = Parameters<typeof reference.composeReleasesPayload>[0]['entry'];
@@ -52,20 +55,32 @@ function checker(opts: {
   body?: () => string;
   response?: (url: string) => Response | Promise<Response>;
   channel?: BuildChannel;
+  channelSetting?: UpdateChannelSetting;
   installed?: string;
   enabled?: boolean;
   now?: Date;
   stateFile?: string;
   random?: () => number;
+  releasesOverride?: string | null;
+  overrideStateFile?: string;
 }) {
   const offers: Array<{ offer: UpdateOffer; channel: string }> = [];
   const logs: string[] = [];
   const fake = fakeFetch(opts.response ?? (() => new Response(opts.body?.() ?? '{}')));
   let now = opts.now ?? new Date('2026-11-10T09:00:00.000Z');
-  const settings = { enabled: opts.enabled ?? true, channel: opts.channel ?? 'beta' as BuildChannel, installed: opts.installed ?? '0.1.6' };
+  const settings = {
+    enabled: opts.enabled ?? true,
+    channel: opts.channel ?? 'beta' as BuildChannel,
+    channelSetting: opts.channelSetting ?? 'auto' as UpdateChannelSetting,
+    installed: opts.installed ?? '0.1.6',
+    releasesOverride: opts.releasesOverride ?? null,
+  };
   const instance = new UpdateChecker({
+    releasesOverride: () => settings.releasesOverride,
+    ...(opts.overrideStateFile ? { overrideStateFile: opts.overrideStateFile } : {}),
     enabled: () => settings.enabled,
     channel: () => settings.channel,
+    channelSetting: () => settings.channelSetting,
     installed: () => settings.installed,
     keyring: () => keyring,
     stateFile: opts.stateFile ?? join(mkdtempSync(join(tmpdir(), 'timon-updates-')), 'updates', 'state.json'),
@@ -398,4 +413,216 @@ test('the interval after a success is not jittered', async () => {
   const c = checker({ now: at, body: () => text, random: () => 0 });
   await c.instance.check();
   assert.equal(c.instance.nextCheckAt(INTERVAL), at.getTime() + INTERVAL);
+});
+
+/** As release.yml leaves it: 0.1.7 on both channels, then 0.1.8 on beta alone, waiting for its promotion. */
+function betaPhase(): string {
+  const first = reference.composeReleasesPayload({ entry: entry('0.1.7', at), now: at }).payload;
+  const next = reference.composeReleasesPayload({ previous: first, entry: entry('0.1.8', at), now: at, targets: ['beta'] }).payload;
+  return reference.serializeEnvelope(reference.signReleasesPayload(next, key));
+}
+
+test('the channel setting: auto follows the build, a source build stays dev, anything else reads as auto', () => {
+  assert.equal(effectiveChannel('stable', 'auto'), 'stable');
+  assert.equal(effectiveChannel('beta', 'auto'), 'beta');
+  assert.equal(effectiveChannel('stable', 'beta'), 'beta');
+  assert.equal(effectiveChannel('beta', 'stable'), 'stable');
+  assert.equal(effectiveChannel('dev', 'beta'), 'dev');
+  assert.equal(channelSettingOf('beta'), 'beta');
+  assert.equal(channelSettingOf('stable'), 'stable');
+  for (const raw of ['auto', '', 'nightly', 'BETA', undefined]) assert.equal(channelSettingOf(raw), 'auto');
+});
+
+test('a stable build set to beta is offered the version still in its beta phase', async () => {
+  const text = betaPhase();
+  const plain = checker({ body: () => text, channel: 'stable', installed: '0.1.6' });
+  assert.equal((await plain.instance.check()).available?.version, '0.1.7');
+
+  const opted = checker({ body: () => text, channel: 'stable', channelSetting: 'beta', installed: '0.1.6' });
+  const status = await opted.instance.check();
+  assert.equal(status.state, 'available');
+  assert.equal(status.available?.version, '0.1.8');
+  assert.equal(status.channel, 'beta');
+  assert.equal(status.buildChannel, 'stable');
+  assert.equal(status.channelSetting, 'beta');
+  assert.deepEqual(opted.offers.map((o) => [o.offer.version, o.channel]), [['0.1.8', 'beta']]);
+});
+
+test('a beta build set to stable reads the stable channel alone', async () => {
+  const c = checker({ body: betaPhase, channel: 'beta', channelSetting: 'stable', installed: '0.1.6' });
+  const status = await c.instance.check();
+  assert.equal(status.available?.version, '0.1.7');
+  assert.equal(status.channel, 'stable');
+  assert.equal(status.buildChannel, 'beta');
+});
+
+test('moving back from beta to stable never offers an older version', async () => {
+  const c = checker({ body: betaPhase, channel: 'stable', channelSetting: 'beta', installed: '0.1.8' });
+  assert.equal((await c.instance.check()).state, 'up_to_date');
+  c.settings.channelSetting = 'auto';
+  const status = await c.instance.check();
+  assert.equal(status.state, 'up_to_date');
+  assert.equal(status.available, null);
+  assert.equal(c.offers.length, 0);
+});
+
+test('a channel change drops the other channel\'s offer at once and makes a check due without waiting 6 h', async () => {
+  const c = checker({ now: at, body: betaPhase, channel: 'stable', installed: '0.1.6' });
+  await c.instance.check();
+  assert.equal(c.instance.status().available?.version, '0.1.7');
+  assert.equal(c.instance.nextCheckAt(INTERVAL), at.getTime() + INTERVAL);
+
+  c.settings.channelSetting = 'beta';
+  const switched = c.instance.status();
+  assert.equal(switched.state, 'unchecked', 'what was read for stable does not speak for beta');
+  assert.equal(switched.available, null);
+  assert.ok(c.instance.nextCheckAt(INTERVAL) <= at.getTime(), 'due now');
+
+  const after = await c.instance.check();
+  assert.equal(after.available?.version, '0.1.8');
+  assert.equal(c.instance.nextCheckAt(INTERVAL), at.getTime() + INTERVAL);
+
+  c.settings.channelSetting = 'stable';
+  assert.equal(c.instance.status().available, null, 'the beta offer is gone as soon as stable is chosen');
+  assert.equal((await c.instance.check()).available?.version, '0.1.7');
+  assert.deepEqual(c.offers.map((o) => o.offer.version), ['0.1.7', '0.1.8', '0.1.7']);
+});
+
+test('a check asked right after a channel change is not answered by the one already under way', async () => {
+  let release: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const text = betaPhase();
+  const c = checker({ channel: 'stable', installed: '0.1.6', response: async () => { await gate; return new Response(text); } });
+  const first = c.instance.check();
+  c.settings.channelSetting = 'beta';
+  const second = c.instance.check();
+  release();
+  assert.equal((await first).channel, 'beta', 'the status is read once the check ends');
+  const status = await second;
+  assert.equal(status.available?.version, '0.1.8');
+  assert.equal(c.calls.length, 2);
+});
+
+test('a source build set to beta still never checks', async () => {
+  const c = checker({ body: betaPhase, channel: 'dev', channelSetting: 'beta' });
+  const status = await c.instance.check();
+  assert.equal(status.state, 'dev');
+  assert.equal(status.channel, 'dev');
+  assert.equal(c.calls.length, 0);
+});
+
+// ── TIMON_RELEASES_URL: a test list for a test machine ──────────────────
+
+const OVERRIDE = 'http://127.0.0.1:8765/timon-releases.json';
+
+/** A test list as an operator signs it: installers on the tunnelled file server. */
+function loopbackManifest(versions: string[], when: Date, signer = key): { text: string; payload: Payload } {
+  const { payload } = manifest(versions, when);
+  for (const channel of Object.values(payload.channels)) {
+    for (const artifact of Object.values(channel!.artifacts)) artifact!.url = `http://127.0.0.1:8765/${artifact!.name}`;
+  }
+  return { text: reference.serializeEnvelope(reference.signReleasesPayload(payload, signer, { loopbackHttp: true })), payload };
+}
+
+test('the override is read instead of the site, and both the log and the status say so', async () => {
+  const plain = checker({ body: () => manifest(['0.1.8'], at).text });
+  assert.equal((await plain.instance.check()).releasesOverride, null);
+  assert.equal(plain.logs.length, 0);
+
+  const { text } = loopbackManifest(['0.1.8-rc.1'], at);
+  const c = checker({ body: () => text, releasesOverride: OVERRIDE });
+  const status = await c.instance.check();
+  assert.equal(status.state, 'available');
+  assert.equal(status.available?.version, '0.1.8-rc.1');
+  assert.equal(status.releasesOverride, OVERRIDE);
+  assert.deepEqual(c.calls.map((call) => call.url), [OVERRIDE]);
+  assert.equal(c.calls[0]!.init.credentials, 'omit');
+  assert.ok(status.available?.artifacts.every((a) => a.url.startsWith('http://127.0.0.1:8765/') && a.sha256 === sha && a.size > 0));
+  assert.deepEqual(c.logs, [`release list overridden: ${OVERRIDE}`]);
+  // An https override works the same, for a list on a test site.
+  const https = checker({ body: () => text, releasesOverride: 'https://test.example/releases.json' });
+  assert.equal((await https.instance.check()).state, 'available');
+});
+
+test('an override over plain http off the loopback, or with credentials, is refused before any request', async () => {
+  const { text } = loopbackManifest(['0.1.8'], at);
+  for (const url of [
+    'http://192.168.1.20:8765/timon-releases.json',
+    'http://localhost.evil.example/timon-releases.json',
+    'http://127.0.0.2/timon-releases.json',
+    'https://user:pw@test.example/releases.json',
+    'file:///tmp/releases.json',
+    'not a url',
+  ]) {
+    const c = checker({ body: () => text, releasesOverride: url });
+    const status = await c.instance.check();
+    assert.equal(status.state, 'failed', url);
+    assert.equal(status.available, null, url);
+    assert.equal(c.calls.length, 0, `${url} is never requested, nor is timon-ai.com in its place`);
+    assert.match(c.logs.join('\n'), /TIMON_RELEASES_URL/, url);
+  }
+  for (const url of ['http://localhost:8765/r.json', 'http://[::1]:8765/r.json', 'http://LOCALHOST/r.json']) {
+    const c = checker({ body: () => text, releasesOverride: url });
+    assert.equal((await c.instance.check()).state, 'available', url);
+  }
+});
+
+test('an overridden list redirected off the loopback over http is refused', async () => {
+  const { text } = loopbackManifest(['0.1.8'], at);
+  const c = checker({ releasesOverride: OVERRIDE, response: (url) => (url === OVERRIDE ? redirect('http://cdn.example/releases.json').response : new Response(text)) });
+  assert.equal((await c.instance.check()).state, 'failed');
+  assert.equal(c.calls.length, 1);
+  const local = checker({ releasesOverride: OVERRIDE, response: (url) => (url === OVERRIDE ? redirect('http://localhost:9000/releases.json').response : new Response(text)) });
+  assert.equal((await local.instance.check()).state, 'available');
+});
+
+test('an overridden list is still verified with the compiled keyring', async () => {
+  const { privateKey: otherPrivate, publicKey: otherPublic } = generateKeyPairSync('ed25519');
+  const stranger = reference.releaseKeyPair(otherPrivate.export({ type: 'pkcs8', format: 'pem' }), otherPublic.export({ type: 'spki', format: 'pem' }));
+  const foreign = checker({ body: () => loopbackManifest(['0.1.8'], at, stranger).text, releasesOverride: OVERRIDE });
+  const refused = await foreign.instance.check();
+  assert.equal(refused.state, 'failed');
+  assert.equal(refused.available, null);
+  assert.match(foreign.logs.join('\n'), /unknown keyId/);
+
+  const envelope = JSON.parse(loopbackManifest(['0.1.8'], at).text) as { keyId: string; payload: string; sig: string };
+  const forged = Buffer.from(envelope.sig, 'base64');
+  forged[0]! ^= 1;
+  const tampered = checker({ body: () => JSON.stringify({ ...envelope, sig: forged.toString('base64') }), releasesOverride: OVERRIDE });
+  assert.equal((await tampered.instance.check()).state, 'failed');
+  assert.match(tampered.logs.join('\n'), /invalid signature/);
+});
+
+test('the version rules hold under the override, and a list with loopback installers needs it', async () => {
+  const older = checker({ body: () => loopbackManifest(['0.1.6'], at).text, releasesOverride: OVERRIDE, installed: '0.1.7' });
+  const status = await older.instance.check();
+  assert.equal(status.state, 'up_to_date', 'never a downgrade');
+  assert.equal(status.available, null);
+  const rc = checker({ body: () => loopbackManifest(['0.1.8-rc.1'], at).text, releasesOverride: OVERRIDE, channel: 'stable' });
+  assert.equal((await rc.instance.check()).available, null, 'a stable build never sees an rc');
+
+  const without = checker({ body: () => loopbackManifest(['0.1.8'], at).text });
+  const refused = await without.instance.check();
+  assert.equal(refused.state, 'failed', 'a daemon that reads the site refuses a loopback list whole');
+  assert.match(without.logs.join('\n'), /https/);
+});
+
+test('a test list keeps its own anti-rollback state: the real list is read again once the override is gone', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'timon-updates-'));
+  const stateFile = join(dir, 'updates', 'state.json');
+  const overrideStateFile = join(dir, 'updates', 'state-override.json');
+  const real = manifest(['0.1.7'], new Date('2026-11-09T08:00:00.000Z'));
+  const test1 = loopbackManifest(['0.1.8-rc.1'], at);
+  const c = checker({ body: () => test1.text, releasesOverride: OVERRIDE, stateFile, overrideStateFile });
+  assert.equal((await c.instance.check()).available?.version, '0.1.8-rc.1');
+  assert.equal(existsSync(stateFile), false, 'the real state is not touched');
+  assert.equal((JSON.parse(readFileSync(overrideStateFile, 'utf8')) as { lastIssuedAt: string }).lastIssuedAt, test1.payload.issuedAt);
+  // Within the override, a replayed older test list is refused all the same.
+  const replay = checker({ body: () => loopbackManifest(['0.1.8-rc.1'], new Date('2026-11-01T08:00:00.000Z')).text, releasesOverride: OVERRIDE, stateFile, overrideStateFile });
+  assert.equal((await replay.instance.check()).state, 'failed');
+  // Override removed: the real list, issued before the test one, is accepted.
+  const back = checker({ body: () => real.text, stateFile, overrideStateFile });
+  const status = await back.instance.check();
+  assert.equal(status.available?.version, '0.1.7');
+  assert.equal(status.releasesOverride, null);
 });

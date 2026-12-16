@@ -224,7 +224,7 @@ const policyAgentSchema = z.object({
   agent: z.string().trim().min(1).max(200),
   apps: z.array(z.object({
     app: z.string().trim().min(1).max(200),
-    mode: z.enum(['foreground', 'background']),
+    mode: z.enum(['foreground', 'virtual', 'background']),
   }).strict()).max(200),
   /** Every application of this computer but `excludedApps`; only a person sets it. Absent = the applications listed above. */
   allApps: z.boolean().optional(),

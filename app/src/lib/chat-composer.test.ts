@@ -11,9 +11,11 @@ import {
 import { SlotSingle } from './plugin-host/render';
 import { clientContext } from './plugin-host/loader';
 import {
+  ChatComposerSlot,
   CHAT_COMPOSER_ACTION_SLOT,
   CHAT_COMPOSER_SLOT,
   mountComposerSlot,
+  type ChatComposerValue,
 } from '@/components/chat/composer';
 
 const Plugin = () => React.createElement('p', null, 'composer du plugin');
@@ -90,4 +92,93 @@ test('the chat mounted in a layout that already declares the slots does not rede
   assert.equal(slotKind(CHAT_COMPOSER_ACTION_SLOT), 'list');
   unmount();
   assert.equal(slotKind(CHAT_COMPOSER_ACTION_SLOT), 'list', 'the chat does not give back a slot it did not declare');
+});
+
+test('the composer recalls the quoted passage and leaves Escape to an active IME', async () => {
+  const { JSDOM } = await import('jsdom');
+  const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost/', pretendToBeVisual: true });
+  const { window } = dom;
+  const saved = new Map<string, PropertyDescriptor | undefined>();
+  const globals = {
+    window, document: window.document, Node: window.Node, Element: window.Element,
+    HTMLElement: window.HTMLElement, React,
+    IS_REACT_ACT_ENVIRONMENT: true,
+    requestAnimationFrame: window.requestAnimationFrame.bind(window),
+    getComputedStyle: window.getComputedStyle.bind(window),
+  };
+  for (const [key, value] of Object.entries(globals)) {
+    saved.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+    Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
+  }
+  resetSlotsForTests();
+  const { createRoot } = await import('react-dom/client');
+  const { WidgetHost } = await import('@/components/widget-host/widget-host');
+  const root = createRoot(document.querySelector('#root')!);
+  const quote = { id: 'q1', eventId: 1, author: 'Nova', excerpt: 'Selected passage', markdown: '**Selected passage**' };
+  const question = 'Can you explain this?';
+  function Fixture({ initialInput }: { initialInput: string }) {
+    const [input, setInput] = React.useState(initialInput);
+    const [quotes, setQuotes] = React.useState([quote]);
+    const value = {
+      agent: { name: 'nova', model: 'sonnet', kind: 'live', status: 'idle' },
+      liveStats: { model: null },
+      currentMissionId: null,
+      effBackend: 'claude',
+      effModel: 'sonnet',
+      input, setInput, quotes, setQuotes,
+      placeholder: 'Write a message',
+      send: () => { setInput(''); setQuotes([]); },
+      taRef: React.useRef<HTMLTextAreaElement>(null),
+      threadRef: React.useRef<HTMLDivElement>(null),
+      fileRef: React.useRef<HTMLInputElement>(null),
+      pendingImages: [],
+      pendingFiles: [],
+      audioLevels: [],
+      setCaret: () => {},
+      setSlashDismissed: () => {},
+      gptLive: null,
+    } as unknown as ChatComposerValue;
+    return React.createElement(ChatComposerSlot, { value });
+  }
+  const mount = (key: string, initialInput = question) => React.act(async () => {
+    root.render(React.createElement(WidgetHost, null, React.createElement(Fixture, { key, initialInput })));
+  });
+  const input = () => document.querySelector<HTMLTextAreaElement>('textarea')!;
+  const quoteShown = () => document.querySelector('button[aria-label="Remove quote"]') !== null;
+  const press = async (key: string, init?: KeyboardEventInit) => {
+    const event = new window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init });
+    await React.act(async () => { input().dispatchEvent(event); });
+    return event.defaultPrevented;
+  };
+  try {
+    await mount('first');
+    input().focus();
+    assert.ok(quoteShown());
+    assert.equal(await press('Escape', { isComposing: true }), false);
+    assert.ok(quoteShown(), 'an IME handling Escape keeps the excerpt');
+    assert.equal(await press('Escape', { keyCode: 229 }), false);
+    assert.ok(quoteShown(), 'the legacy IME key code also keeps the excerpt');
+    assert.equal(await press('Enter'), true);
+    assert.equal(input().value, '');
+    assert.equal(await press('ArrowUp'), true);
+    assert.equal(input().value, '> **Selected passage**\n\n' + question);
+    await mount('second');
+    input().focus();
+    assert.equal(await press('Escape'), true);
+    assert.equal(quoteShown(), false);
+    assert.equal(input().value, question);
+
+    await mount('quote-only', '');
+    const sendButton = document.querySelector<HTMLButtonElement>('button[aria-label="Send"]');
+    assert.ok(sendButton && !sendButton.disabled, 'a quote alone selects the send action');
+    await React.act(async () => { sendButton.click(); });
+    assert.equal(quoteShown(), false);
+  } finally {
+    await React.act(async () => root.unmount());
+    window.close();
+    for (const [key, descriptor] of saved) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else Reflect.deleteProperty(globalThis, key);
+    }
+  }
 });

@@ -97,7 +97,7 @@ function PluginSettingsForm({ pluginId }: { pluginId: string }): ReactElement {
                       if (e.key === 'Enter' && dirty) void save(setting, current);
                     }}
                     className={cn(
-                      'h-7 rounded-md border border-border bg-background px-2 text-[12px]',
+                      'h-7 rounded-md border border-border bg-background px-2 text-[12px] [@media_(pointer:coarse)]:text-[16px]',
                       setting.type === 'string' || setting.type === 'secret' ? 'w-56 max-w-full' : 'w-28 tabular-nums',
                     )}
                   />

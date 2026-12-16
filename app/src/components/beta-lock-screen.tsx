@@ -19,6 +19,7 @@ import { BackToLocalButton } from '@/components/machines/back-to-local';
 import { LockScreenUpdateOffer } from '@/components/updates/update-notice';
 import { activationErrorMessage, isActivationKey, type BetaLock, type LicenseRejection } from '@/lib/license';
 import { t } from '@/lib/i18n';
+import { forgetAccountPrivateStorage } from '@/lib/account-private-storage';
 import { formatDate as formatCalendarDate } from '@/lib/intl';
 
 function formatDate(iso: string | null): string | null {
@@ -99,6 +100,7 @@ export function BetaLockScreen({ lock, machine, onActivated = () => { window.loc
 
   async function signOut(): Promise<void> {
     await fetch('/api/ui/auth/logout', { method: 'POST' }).catch(() => undefined);
+    forgetAccountPrivateStorage();
     window.location.assign('/login');
   }
 
@@ -128,7 +130,7 @@ export function BetaLockScreen({ lock, machine, onActivated = () => { window.loc
             <p className="mt-1 text-xs text-muted-foreground">{t('betaLock.keyHint')}</p>
             <form className="mt-4 space-y-3" onSubmit={(event) => { void activate(event); }}>
               <textarea
-                /* code-font: pasted license key */ className="min-h-24 w-full rounded-md border border-border bg-background p-3 font-mono text-xs"
+                /* code-font: pasted license key */ className="min-h-24 w-full rounded-md border border-border bg-background p-3 font-mono text-xs [@media_(pointer:coarse)]:text-[16px]"
                 value={key}
                 onChange={(event) => { setKey(event.target.value); }}
                 // i18n-exempt: licence key format

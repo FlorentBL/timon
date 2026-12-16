@@ -22,6 +22,7 @@ import { reconcileMainSeat, watchMainSeat } from '../../main-seat.js';
 import { purgeExpiredAgentTrash } from '../../agent-trash.js';
 import { dropTrashedAgentBrowserProfiles } from '../../browser-profiles.js';
 import { dropTrashedAgentMemory, sweepDeletedAgentMemory } from '../../agent-memory-trash.js';
+import { startGoogleRetention } from '../../google-retention.js';
 
 const TRASH_SWEEP_MS = 3_600_000;
 
@@ -116,6 +117,11 @@ export function apply(ctx: Context): void {
   // The seat holder can lose its folder, its role or its project, and a new
   // orchestrator can be the only candidate for an empty seat: same rules as at boot.
   ctx.effect(() => watchMainSeat());
+
+  // Google content agents read expires after 30 days and a disconnect's
+  // revocation is retried until Google answers (Workspace AI Tools Addendum):
+  // here, not in `@timon/google-connector`, so switching it off stops neither.
+  ctx.effect(() => startGoogleRetention());
 
   // Deleted agents past their retention leave the trash: once at boot, then
   // hourly — a day-granular retention needs no finer clock.

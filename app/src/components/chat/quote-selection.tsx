@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom';
 import { Quote } from 'lucide-react';
 
 import { t } from '@/lib/i18n';
-import type { ComposerDraftSetter } from '@/lib/composer-draft';
+import type { ComposerQuote } from '@/lib/composer-draft';
 import { selectionMarkdown, trimBlankLines } from './quote-markdown';
 
 const SOURCE = '[data-chat-quote-source]';
@@ -56,23 +56,28 @@ function readSelection(thread: HTMLElement | null) {
   };
 }
 
-export function QuoteSelection({ threadRef, composerRef, setInput }: {
+export function QuoteSelection({ threadRef, composerRef, onQuote }: {
   threadRef: RefObject<HTMLDivElement | null>;
   composerRef: RefObject<HTMLTextAreaElement | null>;
-  setInput: ComposerDraftSetter;
+  onQuote: (quote: ComposerQuote) => void;
 }) {
   const [selection, setSelection] = useState<ReturnType<typeof readSelection>>(null);
   const [quotesAdded, setQuotesAdded] = useState(0);
 
   const insert = useCallback((current: NonNullable<ReturnType<typeof readSelection>>) => {
-    const markdown = selectionMarkdown(current.range, current.source, current.excerpt);
-    const block = markdown.split(/\r?\n/).map((line) => line ? `> ${line}` : '>').join('\n');
-    setInput((draft) => `${block}\n\n${draft}`);
+    const id = current.source.closest<HTMLElement>('[data-event-id]')?.dataset.eventId;
+    onQuote({
+      id: crypto.randomUUID(),
+      eventId: id ? Number(id) : null,
+      author: current.source.getAttribute('data-chat-quote-source') ?? '',
+      excerpt: current.excerpt,
+      markdown: selectionMarkdown(current.range, current.source, current.excerpt),
+    });
     window.getSelection()?.removeAllRanges();
     setSelection(null);
     composerRef.current?.focus({ preventScroll: true });
     setQuotesAdded((count) => count + 1);
-  }, [composerRef, setInput]);
+  }, [composerRef, onQuote]);
 
   useEffect(() => {
     const update = () => setSelection(readSelection(threadRef.current));

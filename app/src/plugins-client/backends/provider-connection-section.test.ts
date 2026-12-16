@@ -43,11 +43,14 @@ test('the Connection section signs this computer in and manages the accounts of 
   install('IS_REACT_ACT_ENVIRONMENT', true);
 
   // Timon's terminal takes the sign-in line.
+  // The terminal shows the line once `shown` is called: until then the open is on its way.
   const typed: string[] = [];
+  let shown: () => void = () => {};
   dom.window.addEventListener('timon:terminal-open', (event) => {
-    const detail = (event as CustomEvent<{ insert?: string; accepted?: boolean }>).detail;
+    const detail = (event as CustomEvent<{ insert?: string; accepted?: boolean; settled?: Promise<unknown> }>).detail;
     typed.push(detail.insert ?? '');
     detail.accepted = true;
+    detail.settled = new Promise<void>((resolve) => { shown = resolve; });
   });
 
   const accounts = [account('a1', 'claude', 'Perso'), account('a2', 'codex', 'Work')];
@@ -131,9 +134,19 @@ test('the Connection section signs this computer in and manages the accounts of 
     assert.ok(!text.includes('claude /login'), 'the sign-in command waits for a click');
     assert.equal(section()!.querySelectorAll('[data-account-row="a1"] button[data-row-menu]').length, 1, 'the account\'s other gestures sit in its menu');
 
-    await click(button('Connect')!);
+    // A double click types the line once (TODO #1303): the button holds still until the terminal shows it.
+    const connect = button('Connect')!;
+    await click(connect);
     await until(() => typed.length === 1, 'the sign-in line typed in the terminal');
-    assert.deepEqual(typed, ['claude /login']);
+    assert.equal(connect.disabled, true, 'disabled while the line is on its way');
+    await click(connect);
+    await React.act(async () => {
+      connect.disabled = false;
+      connect.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true }));
+    });
+    assert.deepEqual(typed, ['claude /login'], 'a click that slips through types nothing');
+    await React.act(async () => { shown(); });
+    await until(() => button('Connect')?.disabled === false, 'the button back once the terminal shows the line');
     await until(() => section()?.querySelector('[data-sign-in-steps]') != null, 'the sign-in steps unfolded');
     assert.match(section()!.textContent ?? '', /Typed in Timon's terminal/);
     assert.match(section()!.querySelector('[data-sign-in-steps] code')?.textContent ?? '', /claude \/login/);

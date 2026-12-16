@@ -19,7 +19,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { CronExpressionParser } from 'cron-parser';
-import { db, dbApi, type RoutineExtras, type RoutineRow, type TaskType } from './db.js';
+import { db, dbApi, taskProjectOf, type RoutineExtras, type RoutineRow, type TaskType } from './db.js';
 import type { ExportResult } from './export.js';
 import type { BackupReply, BackupRequest } from './backup-worker.js';
 import { backupsDir, BackupSpaceError, listBackupArchives, pruneArchives, type BackupRetention } from './backup-archives.js';
@@ -31,7 +31,10 @@ import { settingInt } from './settings.js';
 import { scheduleCadenceProblem } from './triggers/schema.js';
 import { recordDelivery } from './triggers/store.js';
 import { assertSpawnAllowed } from './plugins/policy.js';
+import { pluginActivity } from './plugins/plugin-activity.js';
 import { PLUGIN_OWNER_PREFIX } from './users/api-tokens.js';
+import { accountBlock, accountHolds, AccountInactiveError } from './users/account-access.js';
+import { projectWorkRefusal } from './users/project-work.js';
 import type { BackupArchive } from './plugins/sdk-contract/backup.js';
 export type { BackupArchive } from './plugins/sdk-contract/backup.js';
 export { backupArchiveName, backupsDir, BackupSpaceError, listBackupArchives,
@@ -514,6 +517,26 @@ async function tickBackup(occurrence: number): Promise<void> {
   }
 }
 
+/** What a routine's save checks (`plugins-bundled/routines/routes.ts`): it opens tasks. */
+const ROUTINE_TASK_PERMISSION = 'kanban:write';
+
+/**
+ * Throws when the account that owns a routine may not have it run now:
+ * disabled, suspended by the licence, without the right its save needed, or
+ * no longer able to launch work on the project of the routine's agent.
+ */
+export function assertRoutineOwnerMayRun(ownerUserId: string | null, agentName?: string): void {
+  const block = accountBlock(ownerUserId);
+  if (block === 'inactive') throw new AccountInactiveError();
+  if (block === 'suspended') throw new Error('not permitted: the licence no longer serves the routine\'s account');
+  if (!accountHolds(ownerUserId, ROUTINE_TASK_PERMISSION)) {
+    throw new Error(`not permitted: the routine's account no longer holds ${ROUTINE_TASK_PERMISSION}`);
+  }
+  if (agentName && projectWorkRefusal(ownerUserId, taskProjectOf({ project: null, agent_name: agentName }))) {
+    throw new Error('not permitted: the routine\'s account may no longer launch work on its agent\'s project');
+  }
+}
+
 /**
  * Tick: for each due routine, creates a Kanban task and moves
  * next_run_at to the next occurrence of the cron. Non-fatal on an individual
@@ -529,6 +552,11 @@ export async function tickRoutines(): Promise<void> {
       return;
     }
     const now = Date.now();
+    // The first tick runs before the plugins mount: a plugin's routine due at
+    // boot waits for the next tick, still due, rather than losing this
+    // occurrence to a refusal.
+    if (r.owner_user_id?.startsWith(PLUGIN_OWNER_PREFIX)
+      && pluginActivity(r.owner_user_id.slice(PLUGIN_OWNER_PREFIX.length)) === 'loading') return;
     try {
       // A plugin's routine ticks with nobody in front: each task it opens is
       // a spawn of that plugin, held to its approval and quota (TODO #591).
@@ -536,6 +564,10 @@ export async function tickRoutines(): Promise<void> {
       if (r.owner_user_id?.startsWith(PLUGIN_OWNER_PREFIX)) {
         assertSpawnAllowed(r.owner_user_id.slice(PLUGIN_OWNER_PREFIX.length), now, 'ctx.routines');
       }
+      // An account's routine runs while that account may act and still holds
+      // the right its save was checked against; otherwise this occurrence is
+      // skipped, and the next one asks again.
+      assertRoutineOwnerMayRun(r.owner_user_id, r.agent_name);
       const taskId = randomUUID();
       dbApi.createTask(taskId, r.name, r.agent_name, {
         description: r.prompt,

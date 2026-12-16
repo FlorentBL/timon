@@ -38,6 +38,7 @@ import type {
   PluginForgeChecks, PluginForgeIssue, PluginForgeIssueDetails, PluginForgeProposal, PluginForgeProposalInput,
   PluginForgeProposeResult, PluginForgePull, PluginForgePullDetails, PluginForgeRepository,
 } from './forge.js';
+import type { PluginGoogle, PluginGoogleEventKind, PluginGoogleEventMap } from './google.js';
 import type { Router } from './http.js';
 import type { PluginPublicImage, PluginPublicImageOptions } from './public-images.js';
 import type { ScopedChat, ScopedLayout } from './layout.js';
@@ -60,13 +61,13 @@ import type {
   PluginMissionInput,
 } from './missions.js';
 import type { PluginModuleInfo } from './modules.js';
-import type { PluginPermission } from './permissions.js';
+import type { PluginPermission, PluginPermissions } from './permissions.js';
 import type { PluginInfo } from './plugins.js';
 import type { Dialect, RegisteredProfile, RemoteDialect, UsageProbeOptions } from '../provider/types.js';
 import type { ProviderServices } from '../provider/provider-plugin-context.js';
 import type {
   PluginProjectEventKind, PluginProjectEventMap, PluginProject, PluginProjectInput, PluginProjectPatch,
-  PluginProjectRoles, PluginProjectWrite, PluginRoleInput, PluginWorkspace,
+  PluginProjectRoles, PluginProjectWrite, PluginRoleInput, PluginWorkspace, PluginProjectMembershipSource,
 } from './projects.js';
 import type { PluginQuestionEventKind, PluginQuestionEventMap } from './questions.js';
 import type { PluginRealtime } from './realtime.js';
@@ -74,7 +75,7 @@ import type { PluginSecrets } from './secrets.js';
 import type {
   PluginSeriesFallbackInput, PluginSeriesFallbackResult, PluginSeriesRoleInput, PluginSeriesRule,
 } from './series.js';
-import type { PluginDoctorReport, PluginLogsOptions, PluginSystemHealth } from './system.js';
+import type { PluginDoctorReport, PluginLogsOptions, PluginRemoteExecution, PluginSystemHealth } from './system.js';
 import type {
   PluginTaskEventKind, PluginTaskEventMap, PluginTask, PluginTaskDoneInput, PluginTaskFilter,
   PluginTaskInput, PluginTaskLink, PluginTaskLinkInput, PluginTaskPatch,
@@ -116,8 +117,8 @@ export type PluginContext = {
   readonly id: string;
   readonly version: string;
   readonly log: PluginLog;
-  /** Permissions declared and validated by the manifest. */
-  readonly permissions: readonly PluginPermission[];
+  /** Permissions declared and validated by the manifest, with `request` from API 26. */
+  readonly permissions: PluginPermissions;
   /** Plugin options from `timon.config.json → plugins[<id>]`. */
   readonly config: Record<string, unknown>;
   /** Throws `PluginPermissionError` if the permission is not declared. */
@@ -158,6 +159,12 @@ export type PluginContext = {
   accountProvider: PluginAccountProvider;
   /** API 15 — answers which rights an account holds. Requires the sensitive `accounts:permissions-source`; signed plugins only. */
   permissionSource: PluginPermissionSource;
+  /**
+   * API 31 — names the members of each project, by account or by group, and reads
+   * how the core decides. Requires the sensitive `projects:membership-source`;
+   * signed plugins only. A daemon older than 31 has no `projectMembership`.
+   */
+  projectMembership: PluginProjectMembershipSource;
   /**
    * The plugin's own SQLite database (API 15). Requires `storage:sql`. Named
    * `sql`, never `db`: no member of the surface may read as the daemon's database.
@@ -429,7 +436,11 @@ export type PluginContext = {
    * superadmin; a path the daemon cannot use is refused for anyone else. A
    * workspace named in a write must exist unless `createWorkspace` is passed.
    * Errors carry a `code` (`PluginProjectErrorCode`). Writes emit
-   * `project_created` / `project_updated`.
+   * `project_created` / `project_updated`. On a members-only install, a request
+   * sees only the projects its account reaches (`projectMembership`): the others
+   * are absent from `list` and `workspaces`, `get` answers `undefined` and the
+   * other methods `not_found`; `update` and `setRole` also need `administer`. A
+   * job is not scoped.
    */
   projects: {
     list(): Promise<PluginProject[]>;
@@ -516,6 +527,34 @@ export type PluginContext = {
       get(project: string, id: string): Promise<PluginForgeProposal | undefined>;
     };
   };
+  /**
+   * Gmail, Calendar and Drive of the Google accounts connected to Timon
+   * (API 22), `google:use` (sensitive) and the manifest's `google.scopes`.
+   * Every call goes through Google's remote MCP servers with the account's
+   * token, which stays in the daemon: there is no member that hands it out.
+   *
+   * A plugin sees only the accounts the person granted to it. The grant comes
+   * with a consent: `requestScopes` (or the `consentUrl` of a `scope_missing`
+   * error) returns Google's consent page, and once the person agrees, the
+   * account is granted to this plugin for the scopes asked. A plugin may ask
+   * for all its scopes at once. The person withdraws a grant in Timon's Google
+   * connector page.
+   *
+   * `callTool` picks Google's endpoint per call: `v1self` (default) or `v1`,
+   * whose sensitive tools (sending a mail…) ask the person to confirm during
+   * the call. `v1` needs a person: a call in a request a signed-in person made,
+   * or for an attended mission; a job or an unattended mission gets
+   * `elicitation_unavailable`. A confirmation goes
+   * to `onElicitation`, which shows it; only the person's session accepts it
+   * (`answerElicitation`), and with nobody to ask it is declined at once.
+   *
+   * Every result is marked `{ source: 'google', account, expires_at }`: what
+   * the plugin derives from it is dropped by `expires_at` (30 days at most),
+   * on `google.retention.due`, and at once on `google.account.changed` with
+   * `change: 'removed'`. In a request, only the accounts the caller connected.
+   * Errors carry a `code` (`PluginGoogleErrorCode`) and `details`.
+   */
+  google: PluginGoogle;
   /**
    * The inbox of the agents this plugin created (API 10), `messages:send` /
    * `messages:read` — sensitive: other agents' words. In a request the
@@ -604,6 +643,13 @@ export type PluginContext = {
     health(): Promise<PluginSystemHealth>;
     doctor(): Promise<PluginDoctorReport>;
     logs(options?: PluginLogsOptions): Promise<string[]>;
+    /**
+     * API 32 — the `remote-execution` capability of this machine, read live:
+     * the light part of `doctor` a fleet publishes to its peers. `system:read`;
+     * a job or an authenticated request, never an anonymous one: publish it
+     * from a job rather than from a peer's public route.
+     */
+    remoteExecution(): Promise<PluginRemoteExecution>;
   };
   /** `backup:read` / `backup:manage`. `status` and `enable` are a superadmin's request, or a job; there is no `disable`. */
   backup: {
@@ -657,8 +703,21 @@ export type PluginContext = {
     search(query: string, options?: { limit?: number }): Promise<PluginDocHit[]>;
     read(route: string, heading?: string): Promise<string>;
   };
-  /** `license:read`. The edition and nothing else: licences are managed elsewhere. */
-  license: { edition(): Promise<PluginEdition> };
+  /**
+   * `license:read`. What the licence in force allows, and nothing of the
+   * licence itself: licences are managed elsewhere.
+   *
+   * `entitled` (API 32) is `true` only when a paid licence is in force and
+   * includes exactly this feature. It is `false` without a licence, on Free,
+   * and once a licence has expired or been revoked. It is read live at every
+   * call: ask it again rather than keep an earlier answer. A feature missing
+   * from the manifest's `license.features` is refused: the promise rejects
+   * with an error whose `code` is `invalid` (`PluginAdminErrorCode`).
+   */
+  license: {
+    edition(): Promise<PluginEdition>;
+    entitled(feature: string): Promise<boolean>;
+  };
   /**
    * Timon's MCP tools for an agent that runs elsewhere, `mcp:issue` (API 7).
    * A token is bound to ONE running mission and its agent, limited to the
@@ -746,6 +805,11 @@ export type PluginContext = {
      * `origin` of the write; delivered inside the annotation owner's identity.
      */
     on<K extends PluginBrowserAnnotationEventKind>(kind: K, handler: (ev: PluginBrowserAnnotationEventMap[K]) => void | Promise<void>): () => void;
+    /**
+     * API 22: `google.account.changed`, `google.retention.due` also need `google:use`;
+     * only for the accounts granted to this plugin. They run as the plugin itself.
+     */
+    on<K extends PluginGoogleEventKind>(kind: K, handler: (ev: PluginGoogleEventMap[K]) => void | Promise<void>): () => void;
     on(kind: PluginEventKind, handler: (ev: unknown) => void): () => void;
   };
   /** Durable, ordered, optionally signed outgoing calls. */
@@ -831,6 +895,14 @@ export type PluginContext = {
    * inactive. Register unconditionally and throw when the key is missing.
    * `envFrom` / `requiredEnv` / vault references, which read the daemon's own
    * state, are not part of what a plugin may declare.
+   *
+   * A profile on the official Codex provider (any provider the release ships
+   * that serves the OpenAI Responses API) launches that provider's CLI for the
+   * plugin only as a Responses profile (API 28): no `cmd`, a `providerConfig`
+   * with `wireApi: 'responses'`, and an `env` function that returns only the
+   * variable `providerConfig.envKey` names. The daemon's errors and logs never
+   * quote what the function returned or threw. A profile that would run `claude`
+   * or `codex` otherwise throws at registration from API 28 on.
    *
    * A `RemoteDialect` (`transport: 'remote'`, API 7) spawns nothing: no binary,
    * so no allowlist to pass. Its driver reaches the agent with `ctx.fetch`,

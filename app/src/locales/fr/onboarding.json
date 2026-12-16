@@ -273,7 +273,7 @@
           "default": "Demander pour chaque outil sensible",
           "acceptEdits": "Accepter les modifications de fichiers, demander pour le reste",
           "plan": "Lecture seule : il planifie, ne modifie rien",
-          "auto": "Auto : le classifieur de Timon tranche, carte seulement en cas de doute",
+          "auto": "Auto : le juge du LLM tranche, carte seulement en cas de doute",
           "bypassPermissions": "Tout autoriser, sans aucune vérification"
         },
         "bypassWarning": "Aucune carte de validation : il pourra tout faire sur cette machine.",

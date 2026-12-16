@@ -17,7 +17,7 @@
 import { randomBytes } from 'node:crypto';
 import { db, dbApi } from '../db.js';
 import { hashSessionToken } from './session.js';
-import { EGRESS_PROXY_TOKEN_SCOPE } from './permissions.js';
+import { EGRESS_PROXY_TOKEN_SCOPE, REMOTE_MCP_USER_TOKEN_SCOPE } from './permissions.js';
 
 export const SYSTEM_ACTOR_ID = 'system';
 export const PLUGIN_OWNER_PREFIX = 'plugin:';
@@ -139,6 +139,34 @@ export function issueMissionDelegateToken(missionId: string, label: string, ttlM
     ).run(hash, identity.userId, label, identity.scope, now, now + ttlMs, missionId, agent, agent).changes;
   })();
   if (inserted !== 1) throw new MissionNotRunningError();
+  return { raw, hash };
+}
+
+/** The account a delegate was asked for is gone or no longer active. */
+export class AccountNotActiveError extends Error {
+  constructor() {
+    super('account is not active');
+    this.name = 'AccountNotActiveError';
+  }
+}
+
+/**
+ * The one-call credential of an outside MCP client a person approved
+ * (`remote-mcp/server.ts`): no mission, the person's own rights under the
+ * mission cap (`REMOTE_MCP_USER_TOKEN_SCOPE`, resolved by `getLiveApiToken`).
+ * Inserted only while the account is active, in the same statement, so a
+ * suspended account never gets a fresh one. The caller deletes it when its
+ * tool returns.
+ */
+export function issueUserDelegateToken(userId: string, label: string, ttlMs: number): { raw: string; hash: string } {
+  const raw = issueApiTokenSecret();
+  const hash = hashApiToken(raw);
+  const now = Date.now();
+  const inserted = db.prepare(
+    `INSERT INTO api_tokens (token_hash, user_id, label, scope, created_at, last_used_at, expires_at, mission_id)
+     SELECT ?, id, ?, ?, ?, NULL, ?, NULL FROM users WHERE id = ? AND status = 'active'`,
+  ).run(hash, label, REMOTE_MCP_USER_TOKEN_SCOPE, now, now + ttlMs, userId).changes;
+  if (inserted !== 1) throw new AccountNotActiveError();
   return { raw, hash };
 }
 

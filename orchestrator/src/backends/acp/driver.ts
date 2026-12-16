@@ -64,9 +64,10 @@ export type AcpDriverOptions = {
    * The agent's own session mode to select once the session opens, as the
    * provider's table maps the mission's `permission_mode`
    * (`AcpAgentSpec.sessionModes`). Selected only when the session announces it;
-   * null/absent = the session keeps the mode the agent opened it in.
+   * null/absent = the session keeps the mode the agent opened it in. A list is
+   * an order of preference: the first id the session announces is selected.
    */
-  sessionMode?: string | null;
+  sessionMode?: string | readonly string[] | null;
   /** Session to reopen, or null for a fresh one. */
   resumeSession: string | null;
   /** MCP servers of the session, resolved lazily: building them reads the
@@ -241,6 +242,12 @@ export function announcedModes(result: AcpRecord): AnnouncedModes | null {
   return { current, ids: [...new Set(ids)], setMode, configId };
 }
 
+/** The ids `AcpDriverOptions.sessionMode` names, in order of preference; blanks dropped. */
+function sessionModeCandidates(mode: string | readonly string[] | null | undefined): string[] {
+  const list = typeof mode === 'string' ? [mode] : (mode ?? []);
+  return list.map((id) => id.trim()).filter((id) => id.length > 0);
+}
+
 /** Normalized event a driver emits when the session does not run the model or
  *  thinking level the mission asked for. Persisted: the chat says it. */
 export const MODEL_NOT_APPLIED = 'model_not_applied';
@@ -281,6 +288,20 @@ export function thoughtLevels(result: AcpRecord): { id: string; levels: string[]
     return levels.length > 0 ? { id, levels } : null;
   }
   return null;
+}
+
+/** The files a tool call names outside its input: its `locations`, and the
+ *  path of each diff it carries. What Timon remembers of an edit is read here. */
+function callPaths(call: AcpRecord): string[] {
+  const paths: string[] = [];
+  for (const list of [call.locations, call.content]) {
+    if (!Array.isArray(list)) continue;
+    for (const item of list.slice(0, 64)) {
+      const path = asRecord(item)?.path;
+      if (typeof path === 'string' && path.trim()) paths.push(path);
+    }
+  }
+  return [...new Set(paths)];
 }
 
 /** The option that answers a decision. `once` on purpose: an Allow click grants
@@ -504,17 +525,20 @@ export class AcpSessionDriver implements SessionDriver {
    * Selects the session mode the provider mapped the mission's permission mode
    * to, when the session announced it. Fail-closed: a mode the agent did not
    * announce is never replaced by another one, and a refusal leaves the agent's
-   * own mode (it still asks through the card). Returns the mode the session
-   * runs, as far as it is known; null when the agent announced none.
+   * own mode (it still asks through the card). A list of ids selects the first
+   * one the session announces, in the provider's order. Returns the mode the
+   * session runs, as far as it is known; null when the agent announced none.
    */
   private async applySessionMode(sessionId: string, announced: AnnouncedModes | null): Promise<string | null> {
     if (!announced) return null;
-    const want = this.opts.sessionMode?.trim() || null;
-    if (!want || want === announced.current) return announced.current;
-    if (!announced.ids.includes(want)) {
-      console.warn(`[acp] ${this.opts.profileId}: session mode ${want} not announced by the agent, kept ${announced.current ?? 'its own'}`);
+    const wanted = sessionModeCandidates(this.opts.sessionMode);
+    if (wanted.length === 0) return announced.current;
+    const want = wanted.find((id) => announced.ids.includes(id)) ?? null;
+    if (want === null) {
+      console.warn(`[acp] ${this.opts.profileId}: session mode ${wanted.join(' | ')} not announced by the agent, kept ${announced.current ?? 'its own'}`);
       return announced.current;
     }
+    if (want === announced.current) return announced.current;
     let reason: string | null = null;
     if (announced.setMode) {
       try {
@@ -593,6 +617,14 @@ export class AcpSessionDriver implements SessionDriver {
       return { stopReason: won.stopReason };
     } catch (err) {
       const message = describe(err);
+      if (this.closed) {
+        // The runner let go of the session on purpose (a stop, a closed task):
+        // the turn was cut, it did not fail. The rejection stays, per the
+        // `close` contract; the thread shows a cut turn, as for the agents
+        // whose process is simply killed, not an error.
+        this.emit(this.mapper.finishTurn({ stopReason: 'cancelled' }));
+        throw new Error(message);
+      }
       this.emit(this.mapper.finishTurn({ error: message }));
       // The agent answered with an error but is still there: the turn failed,
       // the session did not. A dead one is the runner's to handle.
@@ -734,11 +766,14 @@ export class AcpSessionDriver implements SessionDriver {
     const title = str(call.title) ?? known?.title ?? null;
     const kind = str(call.kind) ?? known?.kind ?? null;
     const rawInput = call.rawInput ?? known?.rawInput;
+    const paths = callPaths(call);
     return {
       toolCallId,
       tool: toolName({ kind, title, rawInput }),
       title,
       input: rawInput ?? {},
+      kind,
+      ...(paths.length ? { paths } : {}),
     };
   }
 

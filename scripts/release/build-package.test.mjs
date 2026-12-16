@@ -10,12 +10,15 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  DEFAULT_OUTPUT, KEY_FILE_ENV, KEY_PEM_ENV, PACKAGES, SUMS_FILE, SUMMARY_FILE,
+  DEFAULT_OUTPUT, KEY_FILE_ENV, KEY_PEM_ENV, MAC_SECRET_ENV, PACKAGES, SIGNING_SECRET_ENV, SUMS_FILE, SUMMARY_FILE,
   buildPlan, buildSummary, checkKeyLocation, checksumsText, compareRelease, describe, distTarget, foreignChanges, hashFile,
-  inspect, materializeKeys, osName, outputPaths, parseArgs, releaseKind, resolveKeys, selectInstallers, setVersion,
+  inspect, materializeKeys, materializeNotaryKey, osName, outputPaths, parseArgs, releaseKind, resolveKeys, selectInstallers, setVersion,
   signingEnv, stepEnv, validateBuildSummary, versionKind, versionOf, writeOutputs,
 } from './build-package.mjs';
+import { GOOGLE_AGENT_CLIENT_ENV } from '../../desktop/scripts/google-agent-client.mjs';
 
+// Shapes only: not a client Google knows.
+const GOOGLE_ENV = { [GOOGLE_AGENT_CLIENT_ENV.clientId]: '123456789012-abcdefghijklmnop.apps.googleusercontent.com', [GOOGLE_AGENT_CLIENT_ENV.clientSecret]: 'test-only-secret-0123456789' };
 const scratch = () => mkdtempSync(join(tmpdir(), 'build-package-'));
 const SHA = 'a'.repeat(64);
 const COMMIT = 'b'.repeat(40);
@@ -143,12 +146,12 @@ test('materializeKeys writes owner-only files and removes them', () => {
 });
 
 test('signingEnv turns discovery off unless an identity is given', () => {
-  assert.deepEqual(signingEnv({}, 'darwin'), { mode: 'none', from: [], env: { CSC_IDENTITY_AUTO_DISCOVERY: 'false' } });
+  assert.deepEqual(signingEnv({}, 'darwin'), { mode: 'none', from: [], env: { CSC_IDENTITY_AUTO_DISCOVERY: 'false' }, pass: {}, notarize: false, notaryKeyFrom: null, problems: [] });
   assert.deepEqual(signingEnv({}, 'win32').env, { CSC_IDENTITY_AUTO_DISCOVERY: 'false' });
   // Linux packages carry no OS signature: a CSC_LINK there changes nothing.
   assert.equal(signingEnv({ CSC_LINK: 'x' }, 'linux').mode, 'none');
   const mac = signingEnv({ CSC_LINK: 'secret-value', CSC_KEY_PASSWORD: 'p' }, 'darwin');
-  assert.deepEqual(mac, { mode: 'identity', from: ['CSC_LINK'], env: {} });
+  assert.deepEqual(mac, { mode: 'identity', from: ['CSC_LINK'], env: {}, pass: { CSC_LINK: 'CSC_LINK', CSC_KEY_PASSWORD: 'CSC_KEY_PASSWORD' }, notarize: false, notaryKeyFrom: null, problems: [] });
   assert.equal(JSON.stringify(mac).includes('secret-value'), false);
   assert.deepEqual(signingEnv({ WIN_CSC_LINK: 'x' }, 'win32').from, ['WIN_CSC_LINK']);
 });
@@ -181,7 +184,12 @@ test('stepEnv keeps the release key variables from every step but the signing on
     PATH: '/usr/bin', NODE_ENV: 'production',
     [KEY_PEM_ENV.privateKey]: 'PRIVATE PEM', [KEY_PEM_ENV.publicKey]: 'PUBLIC PEM',
     [KEY_FILE_ENV.privateKey]: '/elsewhere/priv.pem', [KEY_FILE_ENV.publicKey]: '/elsewhere/pub.pem',
+    ...GOOGLE_ENV,
   };
+  for (const step of plan) {
+    const env = stepEnv(caller, step);
+    for (const name of Object.values(GOOGLE_AGENT_CLIENT_ENV)) assert.equal(env[name], undefined, `${step.label} sees ${name}`);
+  }
   for (const step of plan.slice(0, -1)) {
     const env = stepEnv(caller, step);
     for (const name of [...Object.values(KEY_PEM_ENV), ...Object.values(KEY_FILE_ENV)]) assert.equal(env[name], undefined, `${step.label} sees ${name}`);
@@ -279,6 +287,32 @@ test('inspect: a clean checkout on CI with keys has no blocker', () => {
   assert.match(lines[0], /^rc 0\.1\.9-rc\.1 for linux \(linux-x64\)/);
   assert.ok(lines.some((line) => line.includes('desktop: npm run dist -- --linux --publish never')));
   assert.ok(lines.every((line) => !line.includes(keys)), 'the plan never prints where the keys are');
+  assert.equal(state.google, null);
+  assert.ok(lines.some((line) => /^google +no agent client: the Google connector will say it is not available/.test(line)));
+  assert.ok(lines.includes('3. remove any orchestrator/src/plugins-bundled/google-connector/agent-client.generated.json (git-ignored)'));
+});
+
+test('inspect: the Google agent client comes from the build variables, never printed', () => {
+  const checkout = fakeCheckout('0.1.8');
+  const keys = scratch();
+  writeFileSync(join(keys, 'dev-release.key.pem'), 'k');
+  writeFileSync(join(keys, 'dev-release.pub.pem'), 'p');
+  const opts = parseArgs(['--version', '0.1.9-rc.1', '--channel', 'beta', '--checkout', checkout, '--key-dir', keys]);
+  const state = inspect(opts, { env: { CI: 'true', ...GOOGLE_ENV }, platform: 'linux', arch: 'x64' });
+  assert.deepEqual(state.blockers, []);
+  assert.deepEqual(state.google, { clientId: GOOGLE_ENV[GOOGLE_AGENT_CLIENT_ENV.clientId], clientSecret: GOOGLE_ENV[GOOGLE_AGENT_CLIENT_ENV.clientSecret] });
+  const lines = describe(state, opts);
+  assert.ok(lines.some((line) => line.startsWith(`google    agent client from ${GOOGLE_AGENT_CLIENT_ENV.clientId}`)));
+  assert.ok(lines.includes('3. write orchestrator/src/plugins-bundled/google-connector/agent-client.generated.json (git-ignored)'));
+  for (const value of Object.values(GOOGLE_ENV)) assert.ok(lines.every((line) => !line.includes(value)), 'a value in the plan');
+  // Half a pair, or a value in the wrong variable, stops the build before npm ci.
+  const half = inspect(opts, { env: { CI: 'true', [GOOGLE_AGENT_CLIENT_ENV.clientSecret]: 'test-only-secret-0123456789' }, platform: 'linux', arch: 'x64' });
+  assert.equal(half.blockers.length, 1);
+  assert.match(half.blockers[0], /go together/);
+  const swapped = inspect(opts, { env: { CI: 'true', [GOOGLE_AGENT_CLIENT_ENV.clientId]: 'test-only-secret-0123456789', [GOOGLE_AGENT_CLIENT_ENV.clientSecret]: 'test-only-secret-0123456789' }, platform: 'linux', arch: 'x64' });
+  assert.equal(swapped.blockers.length, 1);
+  assert.match(swapped.blockers[0], /client id is not a Google OAuth client id/);
+  assert.doesNotMatch(swapped.blockers[0], /test-only-secret/);
 });
 
 test('inspect lists every reason a real run would stop', () => {
@@ -306,4 +340,95 @@ test('inspect refuses to overwrite installers already built', () => {
   assert.equal(kind, 'final');
   assert.deepEqual(blockers.length, 1);
   assert.match(blockers[0], /is not empty/);
+});
+
+const MAC_SECRETS = {
+  [MAC_SECRET_ENV.link]: 'base64-p12-secret', [MAC_SECRET_ENV.password]: 'p12-password-secret',
+  [MAC_SECRET_ENV.notaryKey]: '-----BEGIN PRIVATE KEY-----\nnotary-secret\n-----END PRIVATE KEY-----', [MAC_SECRET_ENV.notaryKeyId]: 'KEYID12345', [MAC_SECRET_ENV.notaryIssuer]: '00000000-0000-0000-0000-000000000000',
+};
+
+test('signingEnv maps the hosted-runner Apple secrets to electron-builder, naming them and never carrying a value', () => {
+  const mac = signingEnv(MAC_SECRETS, 'darwin');
+  assert.equal(mac.mode, 'identity');
+  assert.deepEqual(mac.from, [MAC_SECRET_ENV.link]);
+  assert.equal(mac.notarize, true);
+  assert.equal(mac.notaryKeyFrom, MAC_SECRET_ENV.notaryKey);
+  assert.deepEqual(mac.problems, []);
+  assert.deepEqual(mac.pass, {
+    CSC_LINK: MAC_SECRET_ENV.link, CSC_KEY_PASSWORD: MAC_SECRET_ENV.password,
+    APPLE_API_KEY_ID: MAC_SECRET_ENV.notaryKeyId, APPLE_API_ISSUER: MAC_SECRET_ENV.notaryIssuer,
+  });
+  for (const value of Object.values(MAC_SECRETS)) assert.equal(JSON.stringify(mac).includes(value), false, 'a secret value in the signing plan');
+  // A certificate without notary credentials signs but does not notarize: the caller decides whether that is enough.
+  const unsigned = signingEnv({ [MAC_SECRET_ENV.link]: 'x', [MAC_SECRET_ENV.password]: 'y' }, 'darwin');
+  assert.equal(unsigned.mode, 'identity');
+  assert.equal(unsigned.notarize, false);
+  // Notary credentials alone sign nothing.
+  assert.equal(signingEnv({ [MAC_SECRET_ENV.notaryKey]: 'k', [MAC_SECRET_ENV.notaryKeyId]: 'i', [MAC_SECRET_ENV.notaryIssuer]: 'u' }, 'darwin').mode, 'none');
+  // The Apple secrets mean nothing on another OS.
+  assert.equal(signingEnv(MAC_SECRETS, 'linux').mode, 'none');
+  assert.equal(signingEnv(MAC_SECRETS, 'win32').mode, 'none');
+  // A Mac that holds its own identity and notary profile keeps working, notarizing included.
+  const own = signingEnv({ CSC_NAME: 'Developer ID Application: Acme (ABCDE12345)', APPLE_KEYCHAIN_PROFILE: 'notary' }, 'darwin');
+  assert.deepEqual([own.mode, own.notarize], ['identity', true]);
+});
+
+test('signingEnv reports a half-given secret set instead of building with it', () => {
+  assert.match(signingEnv({ [MAC_SECRET_ENV.link]: 'x' }, 'darwin').problems[0], /go together: set both or neither/);
+  assert.match(signingEnv({ [MAC_SECRET_ENV.notaryKey]: 'k', [MAC_SECRET_ENV.notaryKeyId]: 'i' }, 'darwin').problems[0], /set all three or none/);
+});
+
+test('stepEnv hands the Apple and certificate secrets to the signing step only, under electron-builder\'s names', () => {
+  const signing = { ...signingEnv(MAC_SECRETS, 'darwin') };
+  signing.env = { ...signing.env, APPLE_API_KEY: '/tmp/notary/AuthKey.p8' };
+  const plan = buildPlan({ checkout: join(tmpdir(), 'co'), platform: 'darwin', keys: { privateKey: '/k/priv.pem', publicKey: '/k/pub.pem' }, work: join(tmpdir(), 'w'), signing });
+  const caller = { PATH: '/usr/bin', CSC_LINK: 'legacy-link', APPLE_ID: 'someone', ...MAC_SECRETS };
+  for (const step of plan.slice(0, -1)) {
+    const env = stepEnv(caller, step);
+    for (const name of SIGNING_SECRET_ENV) assert.equal(env[name], undefined, `${step.label} sees ${name}`);
+    assert.equal(env.PATH, '/usr/bin');
+  }
+  const dist = stepEnv(caller, plan.at(-1));
+  assert.equal(dist.CSC_LINK, MAC_SECRETS[MAC_SECRET_ENV.link], 'the Timon name wins over a leftover electron-builder one');
+  assert.equal(dist.CSC_KEY_PASSWORD, MAC_SECRETS[MAC_SECRET_ENV.password]);
+  assert.equal(dist.APPLE_API_KEY_ID, MAC_SECRETS[MAC_SECRET_ENV.notaryKeyId]);
+  assert.equal(dist.APPLE_API_ISSUER, MAC_SECRETS[MAC_SECRET_ENV.notaryIssuer]);
+  assert.equal(dist.APPLE_API_KEY, '/tmp/notary/AuthKey.p8', 'the notary key travels as a file, not as text');
+  for (const name of Object.values(MAC_SECRET_ENV)) assert.equal(dist[name], undefined, `the signing step keeps ${name}`);
+  assert.equal(dist.APPLE_ID, undefined, 'a variable nothing asked for is not forwarded');
+  assert.equal(dist.CSC_IDENTITY_AUTO_DISCOVERY, undefined);
+});
+
+test('materializeNotaryKey writes the key text to a private file and removes it', () => {
+  const base = scratch();
+  const key = materializeNotaryKey('-----BEGIN PRIVATE KEY-----\nx\n-----END PRIVATE KEY-----', base);
+  assert.equal(readFileSync(key.file, 'utf8').endsWith('-----END PRIVATE KEY-----\n'), true);
+  if (process.platform !== 'win32') assert.equal(statSync(key.file).mode & 0o777, 0o600);
+  key.dispose();
+  assert.equal(existsSync(key.file), false);
+});
+
+test('--require-mac-signature stops a macOS build that would not be signed and notarized, before npm ci', () => {
+  const checkout = fakeCheckout('0.1.8');
+  const keys = scratch();
+  const make = (extra) => parseArgs(['--version', '0.1.9', '--channel', 'stable', '--no-expiry', '--checkout', checkout, '--key-dir', keys, ...extra]);
+  const stops = (env, platform = 'darwin', extra = ['--require-mac-signature']) => inspect(make(extra), { env: { CI: 'true', ...env }, platform, arch: 'x64' }).blockers.filter((line) => /macOS|mac-signature|go together/.test(line));
+  assert.equal(parseArgs(['--version', '0.1.9', '--channel', 'stable', '--no-expiry', '--require-mac-signature']).requireMacSignature, true);
+  assert.equal(make([]).requireMacSignature, false);
+  assert.deepEqual(stops(MAC_SECRETS), []);
+  const none = stops({});
+  assert.equal(none.length, 1);
+  assert.match(none[0], /a signed macOS package is required/);
+  assert.match(none[0], /TIMON_MAC_CSC_LINK/);
+  assert.match(none[0], /docs\/RELEASE-MAC-SIGNING\.md/);
+  const noNotary = stops({ [MAC_SECRET_ENV.link]: 'x', [MAC_SECRET_ENV.password]: 'y' });
+  assert.equal(noNotary.length, 1);
+  assert.match(noNotary[0], /a notarized macOS package is required/);
+  assert.match(stops(MAC_SECRETS, 'linux')[0], /is for a macOS build/);
+  // Without the flag, the same missing secrets only mean an ad-hoc package, as before.
+  assert.deepEqual(stops({}, 'darwin', []), []);
+  // The plan says so, without a value.
+  const lines = describe(inspect(make(['--require-mac-signature']), { env: { CI: 'true', ...MAC_SECRETS }, platform: 'darwin', arch: 'x64' }), make(['--require-mac-signature']));
+  assert.ok(lines.some((line) => /^signing .*notarized by electron-builder; a Developer ID signature and a notarization ticket are required$/.test(line)));
+  for (const value of Object.values(MAC_SECRETS)) assert.ok(lines.every((line) => !line.includes(value)), 'a secret value in the plan');
 });

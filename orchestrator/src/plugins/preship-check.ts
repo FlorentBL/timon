@@ -19,7 +19,7 @@ import { tmpdir } from 'node:os';
 import { basename, extname, join, relative, resolve, sep } from 'node:path';
 import { getHost } from '../host/index.js';
 import type { ExecResult } from '../host/types.js';
-import { dictationModelsProblem, hasHostHalf, isPureTeamPack, teamDocumentProblem } from './loader.js';
+import { dictationModelsProblem, hasHostHalf, isPureTeamPack, standaloneIconProblem, teamDocumentProblem } from './loader.js';
 import { currentNodeRuntime, nodeEngineProblem, nodeEngineRange, nodeRangeSatisfied, type NodeRuntimeFacts } from './node-engine.js';
 import { dictationEgressLines, manifestField, readManifest, SENSITIVE_PLUGIN_PERMISSIONS, type PluginManifest } from './manifest.js';
 import { PLUGIN_PUBLIC_KEYS, type PluginPublicKey } from './pubkey.js';
@@ -211,8 +211,10 @@ export async function checkPluginFolder(dirArg: string, opts: CheckOptions = {})
       const models = dictationModelsProblem(dir, res.manifest);
       // The team document is checked by the reader admission uses, pack rules included.
       const team = models ? null : teamDocumentProblem(dir, res.manifest);
+      const icon = models || team ? null : standaloneIconProblem(dir, res.manifest);
       if (models) add('error', 'manifest', 'package.json', lineOfKey('models'), models);
       else if (team) add('error', 'team', 'package.json', lineOfKey('team'), team);
+      else if (icon) add('error', 'manifest', 'package.json', lineOfKey('standalone'), icon);
       else manifest = res.manifest;
     }
   }

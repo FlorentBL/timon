@@ -40,6 +40,10 @@ export const CATALOG: readonly ModuleDescriptor[] = [
   // The Apps catalogue: remote MCP servers of their publishers, connected in one click (TODO #832).
   // MCP storage, OAuth and launch stay in the core agents module.
   { id: '@timon/mcp-apps', name: './plugins-bundled/mcp-apps/index.js', tier: 'std', dependsOn: ['@timon/agents'] },
+  // Agents' Google accounts (Gmail, Calendar, Drive through Google's own MCP servers,
+  // docs/ADR-GOOGLE-AGENTS-CONNECTOR.md). Its consent comes back on the OAuth callback of
+  // the agents module; its tokens live in the vault and nowhere else.
+  { id: '@timon/google-connector', name: './plugins-bundled/google-connector/index.js', tier: 'std', dependsOn: ['@timon/agents', '@timon/secrets-vault'] },
   { id: '@timon/projects', name: './plugins-bundled/projects/index.js', tier: 'std' },
   { id: '@timon/notifications', name: './plugins-bundled/notifications/index.js', tier: 'std' },
   { id: '@timon/web-push', name: './plugins-bundled/web-push/index.js', tier: 'opt', dependsOn: ['@timon/notifications'] },

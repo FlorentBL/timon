@@ -37,6 +37,7 @@ import type { InjectedSecret } from '../secrets/env.js';
 import { isBackendReserved, isValidSecretName, resolveSecretsFor, secretReachesBackend, type SecretTarget } from '../secrets/resolve.js';
 import { readSecretValue } from '../secrets/store.js';
 import { probeLaunchContext, type BackendLaunchContext, type BackendProfile, type EnvResolver, type SecretRef } from './types.js';
+import { managedEnvReason } from './managed-profile.js';
 
 export function isSecretRef(value: unknown): value is SecretRef {
   return typeof value === 'object' && value !== null
@@ -228,19 +229,22 @@ function noGrantReason(name: string): string {
  * only, under the same protection as the call, and what leaves is a plain copy
  * — a second read could answer something else than what was checked.
  */
-function snapshotProvided(provided: unknown): Record<string, string> | string {
+function snapshotProvided(provided: unknown, only?: string): Record<string, string> | string {
+  let copy: Record<string, string>;
   try {
     if (typeof provided !== 'object' || provided === null) return 'credential resolver did not return an object';
-    const copy: Record<string, string> = {};
+    copy = {};
     for (const key of Object.keys(provided)) {
       const value: unknown = (provided as Record<string, unknown>)[key];
-      if (typeof value !== 'string') return `credential resolver returned a non-string ${key}`;
+      // A managed profile's keys are judged below without being quoted: whatever the plugin returned stays out.
+      if (typeof value !== 'string') return only === undefined ? `credential resolver returned a non-string ${key}` : 'credential resolver returned a non-string value';
       copy[key] = value;
     }
-    return copy;
   } catch {
     return resolverFailure();
   }
+  if (only === undefined) return copy;
+  return managedEnvReason(copy, only) ?? copy;
 }
 
 /** Nothing of the plugin's error is relayed, `name` no more than `message`:
@@ -263,11 +267,11 @@ export const RESOLVER_FAILED =
  * function is — a profile registered without its key is then inactive from the
  * very first read, not one tick later.
  */
-export function probeResolver(resolver: EnvResolver): string | null | Promise<string | null> {
+export function probeResolver(resolver: EnvResolver, only?: string): string | null | Promise<string | null> {
   // Cannot throw: as the success branch of the `then` below, a throw would
   // turn the verdict into a rejection.
   const verdict = (provided: unknown): string | null => {
-    const checked = snapshotProvided(provided);
+    const checked = snapshotProvided(provided, only);
     return typeof checked === 'string' ? checked : null;
   };
   try {
@@ -311,12 +315,15 @@ export type ResolvedEnv = {
  * The env of `profile` for ONE spawn. Order unchanged from the cached version
  * it replaces: `env` first, then `envFrom` overrides when its source variable
  * exists and is non-empty. `launch` is handed to the plugin's resolver as is.
+ * `only` is the one variable a managed Responses profile's resolver may return
+ * (`managed-profile.ts`): anything else refuses the launch.
  */
 export async function resolveProfileEnv(
   profile: BackendProfile,
   resolver: EnvResolver | undefined,
   target: SecretTarget = {},
   launch: BackendLaunchContext = probeLaunchContext(),
+  only?: string,
 ): Promise<ResolvedEnv> {
   for (const key of profile.requiredEnv ?? []) {
     if (!process.env[key]) throw new ProfileEnvError(profile.id, `environment variable ${key} is not set`);
@@ -331,7 +338,7 @@ export async function resolveProfileEnv(
     } catch {
       throw new ProfileEnvError(profile.id, resolverFailure());
     }
-    const checked = snapshotProvided(provided);
+    const checked = snapshotProvided(provided, only);
     if (typeof checked === 'string') throw new ProfileEnvError(profile.id, checked);
     Object.assign(env, checked);
   }

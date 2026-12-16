@@ -37,6 +37,8 @@ When Timon is already installed, the installer asks for the Windows permission p
 
 Follow [First run](first-run.md). Install and sign in to your CLI backend under the same Windows account. Keep agent working directories as existing absolute Windows paths; a Linux or container path is not interchangeable with one.
 
+The installer puts the `timon` command on your PATH: `timon.cmd` for PowerShell and the Command Prompt, and a `timon` script for Git Bash (the shell Claude Code runs its commands in). cmd.exe stops reading a command at its first line break, so from PowerShell or the Command Prompt, give a multi-line text to `timon spawn`, `timon send` or `timon steer` with `--input-file PATH` or `--input-stdin`, and a task description with `--description-file PATH`; from Git Bash, a quoted multi-line argument arrives whole.
+
 Setup detects npm-installed backends without restarting Timon, including installations with a custom global npm directory. If you explicitly configured a backend path in `host.binaries`, that path takes precedence; `timon doctor` reports it when the file is missing. Correct or remove the outdated path on the provider's page in **Settings → AI models → Providers**, under **Program → Advanced**; it applies without restarting Timon.
 
 ## Quitting and stopping

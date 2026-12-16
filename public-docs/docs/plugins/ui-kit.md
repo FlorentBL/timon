@@ -17,6 +17,7 @@ Timon serves these modules to the browser; nothing installs them. To type-check 
 | `AnchoredPopover` | Panel anchored to a button and kept inside the window — what a compact widget opens on click (see below). Requires `"apiVersion": 6` |
 | `NativeViewCover` | Brings a portal you mount yourself above the desktop's built-in browser (API 14; see [below](#nativeviewcover)) |
 | `useOpenInNewWindow` | Opens a page of the app in a new desktop window on the same machine; `null` outside the desktop app (API 14; see [below](#useopeninnewwindow)) |
+| `useStandaloneApp` | The window of a standalone app the page is shown in: `id`, `name`, `permissions`, `setTitle`, `setBadge`, `notify`, `mailHandler`; `null` everywhere else (API 30; see [Page](page.md#in-its-window)) |
 | `NavLink` | A `nav.item` entry drawn like the product's own: `href`, `label`, `icon` (a component taking `className`). It folds to its icon with the rail, lights on its route and stays inert while the menu is being customized (API 15) |
 | `useAgentMenuItem` | The agent an `agent.menu.item` entry is rendered for: `{ name, role }`, or `null` outside that slot (API 15) |
 | `useAgentsView` | The Agents page an `agents.view` occupant is painted in: `active` (the key of the view on screen), `views` (`key`, `label`, `icon`, in the selector's order), `select(key)`; `null` outside the page (API 23; see [Slots](slots.md#special-surfaces)) |
@@ -52,6 +53,7 @@ Timon serves these modules to the browser; nothing installs them. To type-check 
 | `useAgentMascot` | The `agent.mascot` occupant's host: `look` (`shape`, `color`, `eyes`, `acc`), `size`, `live`, `state`, `fit`, `shadow`, `label`, `reducedMotion` (API 15; see [Slots](slots.md#special-surfaces)) |
 | `useEmailCode` | The `email.code` occupant's host: `purpose`, `email`, `length`, `digits`, `input`, `state`, `attemptsLeft`, `message`, `resendIn`, `resending`, `resend`, `changeEmail` (API 15; see [Slots](slots.md#special-surfaces)) |
 | `useLookStyler` | The `agent.lookstyler` occupant's host: `look`, `onChange`, `name`, `role`, `states`, `choices` (`shapes`, `colors`, `eyes`, `accessories`), `random` (API 15; see [Slots](slots.md#special-surfaces)) |
+| `useChatMission` | The conversation the chat column a widget is painted in shows: `missionId` (`null` before one is picked), `agentId`, `project`; `null` outside a chat column. Read-only (API 24; see [Widget](widget.md#in-the-chats-columns)) |
 | `useProjectSignal` | The project a `project.signal` line is painted for: `project`, `mode` (`card` or `panel`), `asleep`, `report(problems)`; `null` outside the slot (API 24; see [Slots](slots.md#special-surfaces)) |
 | `ProjectSignalLine` | One line of a project's state, the same on its card and in its panel: `icon`, `label`, `text`, `tone`, `detail`, and its gestures as children (API 24) |
 | `ProjectSignalAction` | A gesture at the end of a `ProjectSignalLine`: an icon button named by a tooltip, with `label`, `onClick` or `href`, `busy`, `disabled`, `tone` (API 24) |

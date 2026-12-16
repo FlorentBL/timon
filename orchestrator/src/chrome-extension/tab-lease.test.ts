@@ -5,8 +5,8 @@ import {
   PRESENCE_TTL_MS, TAB_ACTIONS, TabLeaseError, announce, complete, dispatch, endLease, endTokenLeases, isTabAction,
   listLent, resetLeases, subscribe, tabOfRef, tabRef, type TabCommand,
 } from './tab-lease.js';
-import { latestTurnIsChrome } from './turn-origin.js';
-import { CHROME_ORIGIN } from './origin.js';
+import { latestTurnIsChrome, latestTurnWindow } from './turn-origin.js';
+import { CHROME_ORIGIN, chromeOrigin } from './origin.js';
 
 const M = '11111111-1111-4111-8111-111111111111';
 const T = 'token-a';
@@ -126,4 +126,16 @@ test('only a turn typed in the Chrome side panel reaches a lent tab', () => {
   assert.equal(latestTurnIsChrome([user({ message: { content: 'hi' }, origin: CHROME_ORIGIN }), user({ message: { content: 'again' } })]), false);
   assert.equal(latestTurnIsChrome([user({ message: { content: 'hi' }, origin: CHROME_ORIGIN }), user({ message: { content: 'x' }, origin: { kind: 'agent', from: 'b' } })]), false);
   assert.equal(latestTurnIsChrome([user({ message: { content: 'hi' }, origin: { kind: 'chrome', from: 'someone-else' } })]), false);
+});
+
+test('the window of the panel a turn was typed in follows the turn, and only a Chrome turn', () => {
+  const user = (payload: object) => ({ type: 'user', payload: JSON.stringify(payload) });
+  const typed = user({ message: { content: 'open it' }, origin: chromeOrigin(42) });
+  assert.equal(latestTurnWindow([typed]), 42);
+  assert.equal(latestTurnWindow([user({ message: { content: 'hi' }, origin: chromeOrigin() })]), null);
+  assert.equal(chromeOrigin(-1), CHROME_ORIGIN);
+  assert.equal(chromeOrigin(1.5), CHROME_ORIGIN);
+  // A later turn from the app or a routine takes the window away: the agent works alone again.
+  assert.equal(latestTurnWindow([typed, user({ message: { content: 'again' } })]), null);
+  assert.equal(latestTurnWindow([typed, user({ message: { content: 'x' }, origin: { kind: 'agent', from: 'b', window_id: 7 } })]), null);
 });

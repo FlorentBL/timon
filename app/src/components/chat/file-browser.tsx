@@ -640,7 +640,7 @@ function NameInput({ initial, kind, label, onCommit, onCancel }: {
         else if (ev.key === 'Escape') { ev.preventDefault(); settle(false); }
       }}
       onBlur={() => settle(true)}
-      className="min-w-0 flex-1 rounded-sm bg-background px-1 text-[12px] text-foreground outline-none ring-1 ring-primary/60"
+      className="min-w-0 flex-1 rounded-sm bg-background px-1 text-[12px] text-foreground outline-none ring-1 ring-primary/60 [@media_(pointer:coarse)]:text-[16px]"
     />
   );
 }

@@ -64,13 +64,13 @@ export function featureOf(method: string, template: string | null): Feature | nu
 /** API areas, the first segment after `/api/` of a route template. */
 export const API_AREAS = [
   'admin', 'agent-look', 'agent-roles', 'agent-trash', 'agents', 'app', 'appearance', 'audit-log', 'auth', 'backends',
-  'backup', 'bots', 'browser', 'capabilities', 'chat', 'chrome-agent', 'chrome-extension', 'chrome-tabs', 'company', 'computer', 'devices', 'docker', 'doctor', 'dreams', 'events',
-  'files', 'forge', 'git', 'git-remote', 'global-instructions', 'gpt-live', 'graph', 'grepai', 'groups',
+  'backup', 'bots', 'browser', 'capabilities', 'chat', 'chrome-agent', 'chrome-extension', 'chrome-tabs', 'company', 'computer', 'devices', 'docker', 'doctor', 'dreams', 'elicitations', 'events',
+  'files', 'forge', 'git', 'git-remote', 'global-instructions', 'google', 'gpt-live', 'graph', 'grepai', 'groups',
   'health', 'host', 'human', 'integrations', 'invitations', 'islands', 'kanban', 'layout', 'license', 'machines',
   'mcp', 'mcp-apps', 'memory', 'messages', 'mission-titles', 'missions', 'native-browser', 'nav', 'navigate', 'notifications',
   'onboarding', 'orchestrator', 'partners', 'permissions', 'pipelines', 'plugin-connections', 'plugins', 'prefs', 'project-todo',
-  'projects', 'push', 'roles', 'routines', 'secrets', 'series', 'settings', 'setup', 'skill-attachments',
-  'skill-weights', 'skills', 'stats', 'stop', 'stream', 'tasks', 'teams', 'telemetry', 'terminal', 'todo-outcomes',
+  'projects', 'push', 'remote-access', 'roles', 'routines', 'secrets', 'series', 'settings', 'setup', 'skill-attachments',
+  'skill-weights', 'skills', 'standalone-apps', 'stats', 'stop', 'stream', 'tasks', 'teams', 'telemetry', 'terminal', 'todo-outcomes',
   'trace', 'triggers', 'ui-documents', 'update', 'updates', 'uploads', 'usage', 'users', 'vault', 'video-factory',
   'webui-access', 'widgets', 'workflows', 'workspaces', 'other',
 ] as const;
@@ -160,8 +160,8 @@ export function causeOf(status: number, errorCode: string | null, errorText: str
 export const PAGE_SECTIONS = [
   'home', 'activate', 'activity', 'agents', 'agents-grid', 'apps', 'bots', 'brain', 'capabilities', 'chat', 'confirm-email',
   'dashboard', 'dreams', 'edit', 'events', 'groups', 'invite', 'islands', 'kanban', 'license', 'login', 'mcp',
-  'memory', 'messages', 'missions', 'multichat', 'notifications', 'onboarding', 'pipelines', 'plugins', 'profile', 'projects',
-  'remote', 'roles', 'secrets', 'settings', 'setup', 'skills', 'terminal', 'trace', 'users', 'workflows', 'plugin',
+  'memory', 'messages', 'missions', 'multichat', 'notifications', 'oauth', 'onboarding', 'pipelines', 'plugins', 'profile', 'projects',
+  'remote', 'roles', 'secrets', 'settings', 'setup', 'skills', 'standalone', 'terminal', 'trace', 'users', 'verify-email', 'workflows', 'plugin',
 ] as const;
 export type PageSection = (typeof PAGE_SECTIONS)[number];
 

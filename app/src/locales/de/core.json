@@ -1783,6 +1783,7 @@
     "interruptionStopped": "Turn im Chat von Hand gestoppt (die Unterhaltung bleibt fortsetzbar)",
     "interruptionTimeout": "Mission beendet: Turn zu lange stumm",
     "interruptionTurnBudget": "Mission gestoppt: Turn-Budget erreicht, während sie noch arbeitete",
+    "interruptionToolLoop": "Mission gestoppt: Der Agent wiederholte immer wieder denselben Werkzeugaufruf",
     "interruptionCrash": "Mission beendet: unerwarteter Stopp",
     "interruptionUnknown": "Mission beendet: Ursache unbestimmt (kein verwertbares Signal)",
     "interruptionDefault": "Mission unterbrochen",
@@ -2125,7 +2126,6 @@
     "backendModelOfConv": "Backend + Modell dieser Unterhaltung",
     "currentlyRunning": "derzeit: {model}",
     "perMissionOverride": "Überschreibung pro Mission; ändert die Konfiguration des Agenten nicht",
-    "thinkingLevelIcon": "Reasoning-Stufe",
     "composerProject": "Projekt {name}",
     "copyMarkdown": "Als Markdown kopieren",
     "reply": "Antworten",
@@ -2264,6 +2264,7 @@
       "title": "Chat-Darstellung",
       "flatBubbles": "Flache Blasen (ohne Rahmen)",
       "flatInput": "Flaches Eingabefeld (ohne Rahmen)",
+      "showTitle": "Titel der Unterhaltung",
       "toolCalls": "Tool-Aufrufe",
       "enterWhileWorking": "Enter, während der Agent arbeitet",
       "enterWhileWorkingMode": {
@@ -2277,7 +2278,6 @@
       },
       "controls": "Steuerelemente der Eingabe",
       "model": "Modell",
-      "effort": "Denkaufwand",
       "permission": "Berechtigungsmodus",
       "branch": "Git-Branch",
       "context": "Genutzter Kontext",
@@ -2385,9 +2385,6 @@
     "count": "{count} von {total, plural, one {# Agent} other {# Agenten}}",
     "empty": "Es gibt keinen anderen Agenten.",
     "noMatch": "Kein passender Agent.",
-    "apply": "Anwenden",
-    "applying": "Wird angewendet…",
-    "saved": "Orchestrierung aktualisiert",
     "denied": "Der Daemon hat die Änderung abgelehnt: {reason}",
     "failed": "Die Liste konnte nicht aktualisiert werden: {reason}",
     "reasonUnknown": "kein Grund angegeben"
@@ -4531,7 +4528,7 @@
       "install": "Neu starten und installieren",
       "verified": "Heruntergeladen und geprüft",
       "verifiedWindows": "Heruntergeladen und geprüft. Die Installation dauert einige Minuten: Timon schließt sich und öffnet sich danach von selbst.",
-      "installer": "Installationsprogramm herunterladen",
+      "installer": "Für diesen Computer herunterladen",
       "allInstallers": "Alle Installationsprogramme",
       "progress": "Downloadfortschritt"
     }

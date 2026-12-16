@@ -452,6 +452,21 @@ test('creation: a missing name and a slug already taken show under their field, 
   }
 });
 
+test('the Archived switch saves the status at once, archived then active', async () => {
+  const view = await mount('acme');
+  try {
+    const sw = () => view.document.querySelector('[data-project-status-switch]');
+    assert.equal(sw()?.getAttribute('aria-checked'), 'false');
+    await view.click(sw());
+    assert.deepEqual(view.puts().map((c) => c.body), [{ slug: 'acme', status: 'archived' }]);
+    assert.equal(sw()?.getAttribute('aria-checked'), 'true');
+    await view.click(sw());
+    assert.deepEqual(view.puts()[1]?.body, { slug: 'acme', status: 'active' });
+  } finally {
+    await view.unmount();
+  }
+});
+
 test('"Auto" really clears the colour, at once; another field saved afterwards does not send it', async () => {
   const { autoColor } = await import('@/lib/project-visual');
   assert.equal(autoColor('Acme'), AUTO_ACME, 'the stand-in daemon draws the same colour as the app');

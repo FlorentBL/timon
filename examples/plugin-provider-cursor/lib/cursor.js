@@ -59,3 +59,13 @@ export const CURSOR = Object.freeze({
     ]),
   },
 });
+
+/**
+ * The permission modes a Cursor agent is offered in: an ACP row has no field for them, the definition carries them
+ * (`index.js`). No `auto`: Timon's Auto hands each action to a judge of the CLI's own, selected through a session
+ * mode, and this row maps none (no `sessionModes`). Cursor asks for every tool use, so the other modes hold: Timon's
+ * gate settles each request by the agent's mode. An agent left on `auto` runs in `acceptEdits`.
+ *
+ * @type {readonly import('@timon-ai/sdk/provider').PermissionMode[]}
+ */
+export const CURSOR_SUPPORTED_MODES = Object.freeze(['plan', 'default', 'acceptEdits', 'dontAsk', 'bypassPermissions']);

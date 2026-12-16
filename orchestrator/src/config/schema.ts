@@ -178,6 +178,21 @@ export const IsolationSchema = z.object({
    * cannot fence; `off` never fences.
    */
   filesystem: z.enum(['auto', 'enforce', 'off']).default('auto').describe("Mission filesystem confinement: `auto` confines missions where the host supports it and warns elsewhere, `enforce` refuses to start a mission that cannot be confined, `off` disables confinement."),
+  /**
+   * Missions started for an account other than a superadmin (`account-confinement.ts`).
+   * `confined` holds them to the strict fence whatever `filesystem` says, and
+   * refuses them where this machine cannot apply it; `trusted` treats every
+   * account as the operator, as single-account installs always are.
+   */
+  accounts: z.enum(['confined', 'trusted']).default('confined').describe("Missions of accounts other than a superadmin: `confined` always runs them inside the strict fence and refuses them where this machine cannot apply it; `trusted` treats them like the operator's own missions."),
+  /**
+   * Missions another machine causes (`remote-execution.ts`). `isolated` runs
+   * them inside the strict fence and refuses them where it does not fully
+   * hold; `unisolated` is the operator's written acceptance of unisolated
+   * execution. Only in this file: no route writes it. Windows refuses them
+   * whatever it says.
+   */
+  remoteExecution: z.enum(['isolated', 'unisolated']).default('isolated').describe("Missions another machine causes: `isolated` runs them only inside the strict fence and refuses them where this machine cannot fully apply it; `unisolated` accepts unisolated execution, where they run like local missions. Windows always refuses them."),
   /** Paths of the user's home a mission may write, besides its own folders. */
   writable: z.array(FencePathSchema).default([]).describe("Extra paths missions may write; the rest of the user's home is read-only to them."),
   /** Unix sockets (Docker, ssh-agent, D-Bus, the session bus) from inside a mission. */
@@ -401,6 +416,23 @@ export const TelemetrySchema = z.object({
   }),
 });
 
+/**
+ * The OAuth client the Google connector signs agents in with (Google's
+ * "desktop app" type, flagged as an AI agent). Official builds carry their
+ * own pair; a source checkout or a fork brings one here, or through
+ * `TIMON_GOOGLE_AGENT_CLIENT_ID` / `TIMON_GOOGLE_AGENT_CLIENT_SECRET`, which
+ * win. A desktop client's secret is not confidential, but it is never logged
+ * nor shown.
+ */
+export const GoogleSchema = z.object({
+  agentClient: z.object({
+    clientId: z.string().min(1).describe("OAuth client ID of a Google Cloud desktop-app client."),
+    clientSecret: z.string().min(1).describe("Client secret of that client, sent only to Google's token endpoint."),
+    testing: z.boolean().default(false).describe("Whether the client's consent screen is still in Testing, where Google asks to reconnect every 7 days."),
+  }).optional().describe("Google OAuth client used to connect Gmail, Calendar and Drive for agents; official builds carry their own."),
+  confirmedActions: z.boolean().default(false).describe("Let missions someone is watching use Google's tools that ask a confirmation first (sending mail, deleting an event, sharing a file); needs an agent provider that relays MCP confirmations. Unattended missions never get them."),
+});
+
 export const TimonConfigSchema = z.object({
   version: z.literal(CONFIG_VERSION).default(CONFIG_VERSION).describe("Configuration schema version."),
   profile: ProfileSchema.default(() => profileForPlatform(process.platform)).describe("Host platform profile; defaults to the profile of the running operating system."),
@@ -430,6 +462,7 @@ export const TimonConfigSchema = z.object({
   secrets: SecretsSchema.prefault({}).describe("Secret injection and master-key storage preferences."),
   ui: UiSchema.prefault({}).describe("Instance UI visibility and home preferences."),
   telemetry: TelemetrySchema.prefault({}).describe("Anonymous usage statistics sent to the Timon team."),
+  google: GoogleSchema.prefault({}).describe("Google connector for agents."),
   /** Overrides of the `settings.ts` registry, same `TIMON_*` keys. */
   settings: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).default({}).describe("Registry overrides keyed by setting name; environment overrides still take precedence."),
 });

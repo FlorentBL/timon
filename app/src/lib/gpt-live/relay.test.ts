@@ -1,9 +1,20 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { answerSince, relayStep, type RelayInput, type RelayMessage, type UndelegatedWatch } from './relay';
+import {
+  answerSince,
+  delegationAnswer,
+  relayStep,
+  type RelayInput,
+  type RelayMessage,
+  type RelayReader,
+  type UndelegatedWatch,
+} from './relay';
 
-const plain = (html: string) => html.replace(/<[^>]+>/g, ' ');
+const read: RelayReader = {
+  markdown: (text) => text.map((block) => `<p>${block}</p>`).join(''),
+  plain: (html) => html.replace(/<[^>]+>/g, ' '),
+};
 
 const typed: RelayMessage = { id: 'u1', role: 'user', content: 'look at this screenshot' };
 const older: RelayMessage = { id: 'a0', role: 'agent', content: '<p>Earlier answer.</p>' };
@@ -17,7 +28,7 @@ function run(steps: RelayInput[]): { watch: UndelegatedWatch; relays: string[] }
   let watch: UndelegatedWatch = null;
   const relays: string[] = [];
   for (const step of steps) {
-    const next = relayStep(watch, step, plain);
+    const next = relayStep(watch, step, read);
     watch = next.watch;
     if (next.relay) relays.push(next.relay);
   }
@@ -32,7 +43,41 @@ test('answerSince keeps the new written agent bubbles only', () => {
     { id: 'a1', role: 'agent', content: '<p>New answer.</p>' },
     { id: 'a2', role: 'agent', content: '' },
   ];
-  assert.equal(answerSince(messages, new Set(['a0'])), '<p>New answer.</p>');
+  assert.equal(answerSince(messages, new Set(['a0']), read.markdown), '<p>New answer.</p>');
+});
+
+// A bubble streamed in live: `content` stays empty, the prose is in `text`.
+const streamed = (id: string, ...text: string[]): RelayMessage => ({ id, role: 'agent', content: '', text });
+
+test('a delegated turn streamed live is answered with its text, not with "nothing written"', () => {
+  const before = new Set(['a0']);
+  // The turn as the chat holds it when `thinking` drops: a single streamed bubble.
+  const atTurnEnd = [older, streamed('a1', 'It is 10:42.')];
+  assert.equal(delegationAnswer(atTurnEnd, before, read), 'It is 10:42.');
+  // A reply posted with chat_post_message arrives the same way.
+  const posted = [...atTurnEnd, streamed('a2', 'Posted from a tool.')];
+  assert.equal(delegationAnswer(posted, before, read), 'It is 10:42. Posted from a tool.');
+});
+
+test('a streamed answer is relayed at the end of its own turn, never one exchange late', () => {
+  const first = streamed('a1', 'The screenshot shows a 404.');
+  // The server refresh later fills `content` for the same bubble.
+  const refreshed: RelayMessage = { id: 'a1', role: 'agent', content: '<p>The screenshot shows a 404.</p>' };
+  const second = streamed('a2', 'Fixed.');
+  const { relays } = run([
+    input({ thinking: true, messages: [older, typed] }),
+    input({ thinking: true, messages: [older, typed, first] }),
+    input({ thinking: false, messages: [older, typed, first] }),
+    input({ thinking: false, messages: [older, typed, refreshed] }),
+    // The next exchange: its own answer, and only that.
+    input({ thinking: true, messages: [older, typed, refreshed] }),
+    input({ thinking: false, messages: [older, typed, refreshed, second] }),
+  ]);
+  assert.deepEqual(relays, ['The screenshot shows a 404.', 'Fixed.']);
+});
+
+test('a streamed bubble with no prose stays silent', () => {
+  assert.equal(delegationAnswer([older, streamed('a1')], new Set(['a0']), read), '');
 });
 
 test('a typed turn during a live session is relayed once it ends', () => {

@@ -9,9 +9,11 @@
  */
 import type { Assert, Equals } from '../type-equality.js';
 import type {
-  PLUGIN_API_VERSION, PluginDictationDecl, PluginDictationEngineDecl, PluginHttpDecl, PluginHttpHostDecl, PluginKind,
-  PluginManifest, PluginMascotDecl, PluginProviderDecl, PluginSecretDecl, PluginSetting, PluginWebhookDecl,
+  PLUGIN_API_VERSION, PLUGIN_GOOGLE_SCOPES, PluginDictationDecl, PluginGoogleDecl, PluginDictationEngineDecl, PluginHttpDecl, PluginHttpHostDecl, PluginKind,
+  PluginManifest, PluginMascotDecl, PluginMcpServerDecl, PluginProviderDecl, PluginSecretDecl, PluginSetting, PluginStandaloneDecl,
+  PluginWebhookDecl,
 } from './manifest.js';
+import type { StandalonePermission } from '../standalone-apps/format.js';
 import type {
   PLUGIN_API_VERSION as CONTRACT_PLUGIN_API_VERSION,
   PluginDictationDecl as ContractPluginDictationDecl,
@@ -21,11 +23,17 @@ import type {
   PluginKind as ContractPluginKind,
   PluginManifest as ContractPluginManifest,
   PluginMascotDecl as ContractPluginMascotDecl,
+  PluginMcpServerDecl as ContractPluginMcpServerDecl,
   PluginProviderDecl as ContractPluginProviderDecl,
   PluginSecretDecl as ContractPluginSecretDecl,
   PluginSetting as ContractPluginSetting,
+  PluginStandaloneDecl as ContractPluginStandaloneDecl,
+  PluginStandalonePermission as ContractPluginStandalonePermission,
   PluginWebhookDecl as ContractPluginWebhookDecl,
 } from './sdk-contract/manifest.js';
+import type {
+  PluginGoogleDecl as ContractPluginGoogleDecl, PluginGoogleScope as ContractPluginGoogleScope,
+} from './sdk-contract/google.js';
 
 type _ApiVersionMatchesContract = Assert<Equals<typeof PLUGIN_API_VERSION, typeof CONTRACT_PLUGIN_API_VERSION>>;
 type _PluginKindMatchesContract = Assert<Equals<PluginKind, ContractPluginKind>>;
@@ -37,7 +45,12 @@ type _PluginDictationDeclMatchesContract = Assert<Equals<PluginDictationDecl, Co
 type _PluginSecretDeclMatchesContract = Assert<Equals<PluginSecretDecl, ContractPluginSecretDecl>>;
 type _PluginHttpHostDeclMatchesContract = Assert<Equals<PluginHttpHostDecl, ContractPluginHttpHostDecl>>;
 type _PluginMascotDeclMatchesContract = Assert<Equals<PluginMascotDecl, ContractPluginMascotDecl>>;
+type _PluginMcpServerDeclMatchesContract = Assert<Equals<PluginMcpServerDecl, ContractPluginMcpServerDecl>>;
+type _PluginGoogleDeclMatchesContract = Assert<Equals<PluginGoogleDecl, ContractPluginGoogleDecl>>;
+type _PluginGoogleScopesMatchContract = Assert<Equals<(typeof PLUGIN_GOOGLE_SCOPES)[number], ContractPluginGoogleScope>>;
 type _PluginHttpDeclMatchesContract = Assert<Equals<PluginHttpDecl, ContractPluginHttpDecl>>;
+type _PluginStandaloneDeclMatchesContract = Assert<Equals<PluginStandaloneDecl, ContractPluginStandaloneDecl>>;
+type _StandalonePermissionsMatchContract = Assert<Equals<StandalonePermission, ContractPluginStandalonePermission>>;
 /** The daemon's `Omit<…> & { kind }` as one object: the contract spells the manifest out flat (TODO #578). */
 type Flatten<T> = { [K in keyof T]: T[K] };
 type _PluginManifestMatchesContract = Assert<Equals<Flatten<PluginManifest>, ContractPluginManifest>>;

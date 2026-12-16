@@ -28,7 +28,7 @@ import {
   type SoundEvent,
 } from '@/lib/notification-sounds';
 
-const SELECT = 'h-8 rounded-md border border-border bg-background px-2 text-[13px] focus:outline-none focus:ring-1 focus:ring-primary disabled:opacity-60';
+const SELECT = 'h-8 rounded-md border border-border bg-background px-2 text-[13px] focus:outline-none focus:ring-1 focus:ring-primary disabled:opacity-60 [@media_(pointer:coarse)]:text-[16px]';
 
 /** Grafted in the Notifications pane of the settings (`settings.notifications`). */
 export function NotificationSoundSettings(): ReactElement {

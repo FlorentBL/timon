@@ -92,3 +92,37 @@ test('the form delay stays under the hung-turn reaper like the others', () => {
     setSetting('TIMON_PERMISSION_FORM_TIMEOUT_MS', null);
   }
 });
+
+// #79: a project can set its own delay for an Allow / Deny card.
+test('a project delay replaces the global card delay, never a chat mission', () => {
+  assert.equal(cardTimeoutMs('Bash', true, 20 * MIN), 20 * MIN);
+  assert.equal(cardTimeoutMs('Bash', true, null), 5 * MIN, 'no project delay: the global one');
+  assert.equal(cardTimeoutMs('Bash', true, 0), 0, '0 = never auto-deny');
+  assert.equal(cardTimeoutMs('Bash', false, 20 * MIN), 0);
+});
+
+test('a project delay is clamped to 80 % of the reaper', () => {
+  assert.equal(cardTimeoutMs('Bash', true, 300 * MIN), 36 * MIN);
+});
+
+test('a form keeps its delay but never expires before a card of its project', () => {
+  assert.equal(cardTimeoutMs('ask_user', true, 10 * MIN), 30 * MIN);
+  assert.equal(cardTimeoutMs('ask_user', true, 34 * MIN), 34 * MIN);
+  assert.equal(cardTimeoutMs('ask_user', true, 0), 0);
+});
+
+test('a mission of a project with its own delay arms it', async () => {
+  const { createProject } = await import('./projects.js');
+  const { setProjectCardTimeoutMs, projectCardTimeoutMs } = await import('./project-card-timeout.js');
+  createProject('night', { name: 'Night' });
+  assert.equal(projectCardTimeoutMs('night'), null);
+  assert.equal(setProjectCardTimeoutMs('night', 12 * MIN), 12 * MIN);
+  const taskId = 'task-night';
+  dbApi.createTask(taskId, 't', 'acme.ops', { project: 'night' });
+  dbApi.createMission('night-m', 'acme.ops', 'work', { channel: 'routine' });
+  dbApi.setMissionLineage('night-m', { taskId });
+  const tool = openCard('night-m', 'Bash', { command: 'ls' });
+  assert.equal(tool.card.timeout_ms, 12 * MIN);
+  await tool.pending;
+  assert.equal(setProjectCardTimeoutMs('night', null), null);
+});

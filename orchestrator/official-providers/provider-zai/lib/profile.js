@@ -28,6 +28,9 @@ export const ZAI_PROFILE = {
   vendor: 'Z.ai',
   brand: 'zhipu',
   custom: true,
+  // Claude Code's Auto needs a Claude model: on GLM there is no judge behind it, so Auto is not
+  // offered and an agent set to it (or given no mode) runs in acceptEdits.
+  supportedPermissionModes: ['plan', 'default', 'acceptEdits', 'dontAsk', 'bypassPermissions'],
   envFrom: {
     ANTHROPIC_AUTH_TOKEN: 'ZAI_API_KEY',
     ANTHROPIC_BASE_URL: 'ZAI_BASE_URL',

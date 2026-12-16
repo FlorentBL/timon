@@ -71,7 +71,7 @@ test('opencode 2 found: the card offers neither Install nor Update, which would 
 });
 
 test('a provider without an installer is a card with its vendor\'s page, never a command', () => {
-  assert.deepEqual([...PROVIDER_CLI_NAMES], ['claude', 'codex', 'grok', 'copilot', 'opencode', 'hermes-acp', 'qwen', 'pi', 'agy']);
+  assert.deepEqual([...PROVIDER_CLI_NAMES], ['claude', 'codex', 'grok', 'copilot', 'opencode', 'hermes-acp', 'qwen', 'pi', 'agy', 'kimi']);
   for (const card of setupBackends('linux', () => null, () => null, NO_VERSION)) {
     if (card.installable) assert.ok(card.installCommand, card.name);
     else assert.ok(card.installDocs?.startsWith('https://'), card.name);
@@ -87,10 +87,10 @@ test('Antigravity: Google\'s own installer on each system, and its sign-in on th
     assert.equal(card.installCommand, installer, platform);
   }
   const found = setupBackends('linux', (name) => (name === 'agy' ? '/home/ann/.local/bin/agy' : null), () => null, NO_VERSION).find((b) => b.name === 'agy')!;
-  // On Linux agy then saves its sign-in in its own file, which a fenced mission reads; the keychain's bus is out of its reach.
-  assert.equal(found.signInCommand, 'DBUS_SESSION_BUS_ADDRESS=disabled: /home/ann/.local/bin/agy acp --login');
+  // Running agy signs in, into the keychain the missions read: the same plain command on every system.
+  assert.equal(found.signInCommand, '/home/ann/.local/bin/agy');
   const mac = setupBackends('darwin', (name) => (name === 'agy' ? '/Users/ann/.local/bin/agy' : null), () => null, NO_VERSION).find((b) => b.name === 'agy')!;
-  assert.equal(mac.signInCommand, '/Users/ann/.local/bin/agy acp --login', 'macOS keeps the keychain');
+  assert.equal(mac.signInCommand, '/Users/ann/.local/bin/agy');
 });
 
 test('sign-in lines are built on the resolved path, quoted for the shell that will read them', () => {

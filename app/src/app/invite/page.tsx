@@ -2,17 +2,21 @@
 
 import { FormEvent, Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
 import { t } from '@/lib/i18n';
 import { fetchMe } from '@/lib/auth';
 import { forgetAllChatMissions } from '@/lib/chat-mission-cache';
+import { claimAccountStorage } from '@/lib/account-private-storage';
+import { workspaceOwnerOf } from '@/lib/machines/acting-account';
 import { BrandLogo } from '@/components/brand-logo';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
 import { apiErrorMessage } from '@/lib/api-error';
-import { resolveInviteEndpoints, type InviteEndpoints } from '@/lib/invite-endpoints';
+import {
+  addressWithoutInviteToken, inviteTokenFrom, lookupInvitation, resolveInviteEndpoints, type InviteEndpoints,
+} from '@/lib/invite-endpoints';
+import { VerifyEmailStep } from '@/components/auth/verify-email-step';
 
 function InviteShell({ children }: { children: React.ReactNode }) {
   return (
@@ -37,20 +41,39 @@ function InviteShell({ children }: { children: React.ReactNode }) {
   );
 }
 
+/**
+ * Reads the token once, then takes it out of the address bar: kept there, it
+ * would stay in the history, in an address copied to ask for help, and in the
+ * `Referer` of the page's own requests (`lib/invite-endpoints.ts`).
+ */
+function useInviteToken(): string | null {
+  const [token, setToken] = useState<string | null>(null);
+  useEffect(() => {
+    const { pathname, search, hash } = window.location;
+    const found = inviteTokenFrom({ search, hash });
+    const cleaned = addressWithoutInviteToken({ pathname, search, hash });
+    if (cleaned !== `${pathname}${search}${hash}`) window.history.replaceState(window.history.state, '', cleaned);
+    setToken(found);
+  }, []);
+  return token;
+}
+
 function InviteForm() {
-  const searchParams = useSearchParams();
-  const token = searchParams.get('token') ?? '';
+  // `null` until the address is read; `''` when it held no token.
+  const token = useInviteToken();
   const [email, setEmail] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [password, setPassword] = useState('');
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [signedIn, setSignedIn] = useState(false);
+  const [codeFor, setCodeFor] = useState<string | null>(null);
   const [missing, setMissing] = useState(false);
   const [endpoints, setEndpoints] = useState<InviteEndpoints | null>(null);
 
   useEffect(() => {
     let alive = true;
+    if (token === null) return;
     if (!token) {
       setMissing(true);
       return;
@@ -59,17 +82,16 @@ function InviteForm() {
       .then(async (resolved) => {
         if (alive) setEndpoints(resolved);
         // No plugin serves the accounts: no invitation can exist.
-        return resolved ? fetch(resolved.lookup(token), { cache: 'no-store' }) : null;
+        return resolved ? lookupInvitation(resolved, token) : null;
       })
-      .then(async (response) => {
+      .then((invitation) => {
         if (!alive) return;
-        if (!response || !response.ok) {
+        if (!invitation) {
           setMissing(true);
           return;
         }
-        const payload = await response.json() as { email: string; name: string | null };
-        setEmail(payload.email);
-        setName(payload.name ?? '');
+        setEmail(invitation.email);
+        setName(invitation.name ?? '');
       });
     return () => { alive = false; };
   }, [token]);
@@ -92,8 +114,14 @@ function InviteForm() {
       // A session is set without a reload: a previous account's threads
       // must not be painted to this one (docs/CHAT-MISSION-CACHE.md).
       forgetAllChatMissions();
-      await fetchMe();
-      setSignedIn(true);
+      const me = await fetchMe();
+      // A new account on this browser: what the previous person left is not its own.
+      const owner = workspaceOwnerOf(me);
+      if (owner) claimAccountStorage(owner);
+      // Like the first account at setup, the address is proved by its mailed
+      // code before the app opens: the daemon answers nothing else until then.
+      if (me.user && me.emailCodeRequired) setCodeFor(me.user.email);
+      else setSignedIn(true);
     } catch (error) {
       setMessage((error as Error).message);
     } finally {
@@ -112,6 +140,8 @@ function InviteForm() {
       </InviteShell>
     );
   }
+
+  if (codeFor) return <VerifyEmailStep email={codeFor} autoSend />;
 
   if (signedIn) {
     return (

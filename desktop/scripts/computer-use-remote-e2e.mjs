@@ -191,7 +191,9 @@ async function main() {
   app.setAccessibilitySupportEnabled(true);
 
   const { startComputerUse } = await import('../dist-e2e/computer-use-electron.js');
-  desktop = await startComputerUse(hostHome, (key) => key);
+  // The test window lives in this process, next to the service: the app would rightly refuse it as
+  // one of Timon's (computer-use-e2e.mjs proves that guard). No process is Timon's here.
+  desktop = await startComputerUse(hostHome, (key) => key, undefined, { ownPids: () => [] });
 
   log(`computer-use remote e2e on ${process.platform} (${process.arch}), electron ${process.versions.electron}`);
   const provider = JSON.parse(await readFile(join(hostHome, 'computer-native', 'provider.json'), 'utf8'));

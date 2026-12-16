@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PACKAGED_DAEMON_PORT, isLocalDaemonUrl, resolveApiUrl } from '../bin/cli-api.mjs';
+import { PACKAGED_DAEMON_PORT, isLocalDaemonUrl, resolveApiUrl, updateApiUrl } from '../bin/cli-api.mjs';
 import { PACKAGED_PORTS } from './host/service-environment.js';
 
 process.env.TIMON_HOME = mkdtempSync(join(tmpdir(), 'timon-cli-daemon-test-'));
@@ -139,6 +139,49 @@ test('a packaged CLI without config or bootstrap reaches the port its service wa
   const fresh = freshHome();
   assert.equal(isLocalDaemonUrl(fresh, `http://127.0.0.1:${PACKAGED_PORTS.daemon}`, { packaged: true }), true);
   assert.equal(isLocalDaemonUrl(fresh, `http://127.0.0.1:${PACKAGED_PORTS.daemon}`), false);
+});
+
+test('timon update reaches a packaged daemon that has no config file (TODO #1349)', () => {
+  // A Mac or Linux server installed from a terminal, never onboarded: the
+  // update commands must find the first-launch port like every other command.
+  const home = freshHome();
+  assert.equal(updateApiUrl(home, { packaged: true }), `http://127.0.0.1:${PACKAGED_PORTS.daemon}`);
+  assert.equal(updateApiUrl(home), 'http://localhost:3000', 'a source checkout keeps the schema default');
+  // The service's own PORT wins; an unusable one is ignored.
+  assert.equal(updateApiUrl(home, { packaged: true, port: '3020' }), 'http://127.0.0.1:3020');
+  for (const port of ['', '0', '65536', 'abc', '30.5', undefined]) {
+    assert.equal(updateApiUrl(home, { packaged: true, port }), `http://127.0.0.1:${PACKAGED_PORTS.daemon}`);
+  }
+  writeFileSync(join(home, 'timon.config.json'), JSON.stringify({ daemon: { listen: { port: 3005 } } }));
+  assert.equal(updateApiUrl(home, { packaged: true }), 'http://127.0.0.1:3005');
+});
+
+test('timon update status without a config file: this home\'s update token, never TIMON_API (TODO #1349)', async () => {
+  const home = freshHome();
+  writeFileSync(join(home, 'update-token'), 'upd-token\n');
+  const mock = await startMock();
+  try {
+    const env = { ...baseEnv(home), PORT: new URL(mock.url).port, TIMON_API: 'http://127.0.0.1:9' };
+    const { code, stdout, stderr } = await runTimon(['update', 'status'], env);
+    assert.equal(code, 0, stderr);
+    assert.deepEqual(JSON.parse(stdout), { ok: true });
+    assert.deepEqual(mock.seen.map((s) => [s.method, s.url, s.auth]), [['GET', '/api/update/status', 'Bearer upd-token']]);
+  } finally {
+    await mock.close();
+  }
+});
+
+test('timon update approve with no daemon names the address it tried, not the API address (TODO #1349)', async () => {
+  const home = freshHome();
+  writeFileSync(join(home, 'update-token'), 'upd-token\n');
+  const mock = await startMock();
+  const closedPort = new URL(mock.url).port;
+  await mock.close();
+  const env = { ...baseEnv(home), PORT: closedPort };
+  const { code, stderr } = await runTimon(['update', 'approve', '0.0.1'], env);
+  assert.equal(code, 1);
+  assert.match(stderr, new RegExp(`no Timon daemon answers at http://localhost:${closedPort}\\.`));
+  assert.match(stderr, /timon service install/, 'this home\'s own daemon gets the local advice');
 });
 
 test('API resolution silently skips malformed files and invalid ports', () => {

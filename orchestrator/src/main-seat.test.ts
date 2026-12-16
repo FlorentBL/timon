@@ -13,7 +13,7 @@ const { AGENTS_DIR, TIMON_HOME } = await import('./paths.js');
 await import('../tests/helpers/claude-provider.js');
 
 const { dbApi } = await import('./db.js');
-const { createEphemeralAgent, upsertAgent, patchAgentConfig } = await import('./agent.js');
+const { createEphemeralAgent, listAgents, upsertAgent, patchAgentConfig } = await import('./agent.js');
 const { MAIN_AGENT_KEY, mainAgentName, mainSeatState, renameAgentKeepingSeat } = await import('./main-agent.js');
 const { TEAM_STATE_KEY, writeTeamState } = await import('./onboarding-team-state.js');
 const { MAIN_SEAT_NOTICE_KEY, mainSeatNotice, reconcileMainSeat, seatMayHaveChanged, watchMainSeat } = await import('./main-seat.js');
@@ -57,6 +57,24 @@ test('no orchestrator at all: the seat stays empty and the card is raised once, 
   assert.equal(n.raised.length, 1);
   assert.equal(recorded(), undefined);
   assert.deepEqual(mainSeatState(), { holder: null, empty: true, candidates: [] });
+});
+
+// `GET /api/agents` reads the agents once and hands the whole list to the
+// seat: the answer is the one read from disk, and a list narrowed to a
+// mission's team would hide the holder (why the route never passes that one).
+test('the seat read from a list already in hand is the seat read from disk', () => {
+  rebuilt();
+  agent('Zeus');
+  agent('Atlas');
+  agent('acme.lead', { project: 'acme' });
+  dbApi.setSetting(MAIN_AGENT_KEY, 'Zeus');
+  const roster = listAgents();
+  assert.deepEqual(mainSeatState(roster), mainSeatState());
+  assert.equal(mainSeatState(roster).holder, 'Zeus');
+  dbApi.deleteSetting(MAIN_AGENT_KEY);
+  const team = roster.filter((a) => a.name !== 'Zeus');
+  assert.deepEqual(mainSeatState(roster), mainSeatState(), 'found by role: two candidates, nobody');
+  assert.deepEqual(mainSeatState(team), { holder: 'Atlas', empty: false, candidates: ['Atlas'] }, 'a narrowed list answers another seat');
 });
 
 test('one eligible orchestrator found by role is recorded, so a second one created later does not empty the seat', () => {

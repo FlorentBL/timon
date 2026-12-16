@@ -1,0 +1,21 @@
+{
+  "computerCard": {
+    "clicks": "{count, plural, one {# click} other {# clicks}}",
+    "typings": "{count, plural, one {# entry} other {# entries}}",
+    "keys": "{count, plural, one {# key press} other {# key presses}}",
+    "looking": "looking at the screen",
+    "computer": "Computer",
+    "characters": "{count, plural, one {# character} other {# characters}}",
+    "mark": "element {n}",
+    "state": {
+      "running": "In progress",
+      "done": "Done",
+      "refused": "Refused",
+      "refusedWith": "Refused ({code})"
+    },
+    "enlarge": "Enlarge what the agent sees",
+    "thumbAlt": "The window the agent is working on",
+    "details": "{count, plural, one {# action} other {# actions}}",
+    "ok": "ok"
+  }
+}

@@ -1,4 +1,6 @@
 // One window per agent, one tab group "Timon · <agent>" in it, and only those tabs are ever visible to that agent.
+// Exception: a request typed in the side panel of a window is answered in THAT window (the group opens there, no new
+// window); the entry is then `shared`, and the window is the person's: stopping the agent closes its tabs, never the window.
 // The state lives in chrome.storage.session (it dies with the browser, like the windows), under one key.
 // Adapted from "Timon in Chrome" (MIT, Florent BL).
 import { siteOf } from './lib.js';
@@ -39,15 +41,34 @@ export function createSessions({ chromeApi = chrome } = {}) {
     return tab;
   }
 
-  async function create(agent, url) {
+  /** The person's window the panel sits in, when it is still open and can hold tabs. */
+  async function panelWindow(windowId) {
+    if (!Number.isInteger(windowId) || windowId < 0) return null;
+    try { const win = await windows.get(windowId); return win && (win.type === undefined || win.type === 'normal') ? win : null; } catch { return null; }
+  }
+
+  /** `panelWindowId`: the window of the side panel the request was typed in (absent: the agent works alone). */
+  async function create(agent, url, { panelWindowId } = {}) {
     const all = await read();
     const entry = all[agent] ?? { tabs: [], since: Date.now() };
     let tab;
-    try { if (entry.windowId) tab = await tabs.create({ windowId: entry.windowId, url, active: true }); } catch { /* the window was closed */ }
+    const panel = await panelWindow(panelWindowId);
+    if (panel) {
+      // The person asked from this window: the tab opens in it, next to theirs, and becomes the page they see.
+      if (entry.windowId !== panel.id) { entry.windowId = panel.id; entry.groupId = undefined; entry.since = Date.now(); }
+      entry.shared = true;
+      tab = await tabs.create({ windowId: panel.id, url, active: true });
+    } else if (entry.shared) {
+      // Working alone again (a routine, the app): never in the person's window.
+      entry.windowId = undefined; entry.groupId = undefined; entry.shared = false;
+    }
+    if (!tab) {
+      try { if (entry.windowId) tab = await tabs.create({ windowId: entry.windowId, url, active: true }); } catch { /* the window was closed */ }
+    }
     if (!tab) {
       // Unfocused on purpose: an agent opening a window must not steal the person's typing.
       const win = await windows.create({ url, focused: false, ...WINDOW });
-      entry.windowId = win.id; entry.groupId = undefined; entry.since = Date.now(); tab = win.tabs[0];
+      entry.windowId = win.id; entry.groupId = undefined; entry.shared = false; entry.since = Date.now(); tab = win.tabs[0];
     }
     try {
       entry.groupId = await tabs.group({ tabIds: [tab.id], ...(entry.groupId ? { groupId: entry.groupId } : { createProperties: { windowId: entry.windowId } }) });
@@ -62,14 +83,29 @@ export function createSessions({ chromeApi = chrome } = {}) {
     return tab;
   }
 
-  /** Ends an agent's work: its window and its state go. Safe to call for an agent that has none. */
+  /** Closes the tabs of an agent that works in the person's window. The window stays, and so does any tab that is not the agent's. */
+  async function closeSharedTabs(entry) {
+    const open = [];
+    for (const id of entry.tabs) { try { open.push(await tabs.get(id)); } catch { /* already closed */ } }
+    const mine = new Set(open.map((t) => t.id));
+    const win = await windows.get(entry.windowId, { populate: true }).catch(() => null);
+    const alone = win && !(win.tabs ?? []).some((t) => !mine.has(t.id));
+    // Removing the last tab of a window closes it: if the agent's tabs are all that is left, release them instead.
+    const here = open.filter((t) => t.windowId === entry.windowId).map((t) => t.id);
+    if (alone && here.length) await tabs.ungroup(here).catch(() => {});
+    const gone = alone ? open.filter((t) => t.windowId !== entry.windowId).map((t) => t.id) : [...mine];
+    if (gone.length) await tabs.remove(gone).catch(() => {});
+  }
+
+  /** Ends an agent's work: its window (or, in the person's window, its tabs) and its state go. Safe to call for an agent that has none. */
   async function stop(agent) {
     const all = await read();
     const entry = all[agent];
     if (!entry) return false;
     delete all[agent];
     await write(all);
-    if (entry.windowId !== undefined) await windows.remove(entry.windowId).catch(() => {});
+    if (entry.shared) await closeSharedTabs(entry);
+    else if (entry.windowId !== undefined) await windows.remove(entry.windowId).catch(() => {});
     return true;
   }
 

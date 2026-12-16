@@ -27,7 +27,7 @@ import type { Request, Response } from 'express';
 import { existsSync } from 'node:fs';
 import { z } from 'zod';
 import { apiError } from '../../api-error.js';
-import { canonicalAgentName, killRunningForAgent, loadConfig, resolveSpawnSkills } from '../../agent.js';
+import { canonicalAgentName, loadConfig, resolveSpawnSkills, restartAgentSparingCaller } from '../../agent.js';
 import { getRole } from '../../agent-roles.js';
 import { tryDefaultBackendName } from '../../backends/index.js';
 import { agentDir, skillFile } from '../../paths.js';
@@ -39,13 +39,34 @@ import {
 } from '../../skill-attachments.js';
 import { auditRequest } from '../../users/audit-actor.js';
 import { skillReadStats } from '../../skill-reads.js';
-import { rejectIfDenied, rejectUnlessAny, viewerFromRequest } from '../../users/identity.js';
+import { rejectIfDenied, rejectIfProjectDenied, rejectUnlessAny, viewerFromRequest } from '../../users/identity.js';
+import { placeVisibility } from '../../users/agent-access.js';
+import { rejectIfAgentDenied } from '../../users/sharing-gate.js';
 import {
   agentConfigRefusal, isAgentToken, isPrivilegedCaller, overrideAuthority, PRIVILEGED_CONFIG_PERMISSION, promptRewriteRefusal, rejectOverride,
   bypassedRefusal, skillWideningDenied, skillWideningRefusal,
 } from '../../users/privileged-overrides.js';
 
 const AGENT_READ = ['agents:read', 'agents:manage'] as const;
+
+/** The project or the agent an attachment names, for project sharing. */
+function placeOf(a: Pick<SkillAttachment, 'scope' | 'target'>): { project?: string; agent?: string } {
+  if (a.scope === 'project') return { project: a.target };
+  if (a.scope === 'agent') return { agent: a.target };
+  return {};
+}
+
+/**
+ * Attaching to a project or one of its agents changes what its agents run:
+ * the caller's role there must allow `edit` (404 when it may not see it).
+ * True when the answer is sent.
+ */
+function rejectIfTargetDenied(req: Request, res: Response, scope: SkillAttachment['scope'], target: string): boolean {
+  if (scope === 'project') return rejectIfProjectDenied(req, res, target, 'edit');
+  if (scope === 'agent') return rejectIfAgentDenied(req, res, target, 'edit');
+  return false;
+}
+
 const SKILL_ID = z.string().trim().regex(/^[a-z0-9._-]+$/).refine((id) => id !== '.' && id !== '..', 'invalid skill id');
 const TARGET = z.string().trim().min(1).max(200).refine((t) => !/[\\/\0]/.test(t), 'invalid target');
 
@@ -86,6 +107,13 @@ function anonymous(req: Request, res: Response): boolean {
 }
 
 /** Why this caller may not write an attachment of `scope` on `target`, or null. */
+/** Restarts the agent an `agent` attachment reaches, sparing the calling mission (`restartAgentSparingCaller`). */
+function restartAgentScope(req: Request, row: SkillAttachment): { killed: number; spared: number } {
+  if (row.scope !== 'agent') return { killed: 0, spared: 0 };
+  const caller = req.auth?.kind === 'api-token' ? req.auth.missionId ?? null : null;
+  return restartAgentSparingCaller(row.target, caller);
+}
+
 function writeRefusal(req: Request, scope: SkillAttachment['scope'], target: string): string | null {
   if (isPrivilegedCaller(req)) return null;
   if (scope === 'agent') return promptRewriteRefusal(req, target);
@@ -121,7 +149,11 @@ export function registerSkillAttachmentRoutes(app: express.IRouter): void {
     if (rejectUnlessAny(req, res, AGENT_READ)) return;
     const q = listSchema.safeParse(req.query);
     if (!q.success) { res.status(400).json({ ...apiError('invalid_fields', 'invalid query', { fields: Object.keys(q.error.flatten().fieldErrors).join(', ') }), fields: q.error.flatten().fieldErrors }); return; }
-    res.json({ attachments: listSkillAttachments(q.data) });
+    // Project sharing: an attachment to a project the caller may not see, or
+    // to one of its agents, names it; it is left out.
+    const sees = placeVisibility(viewerFromRequest(req));
+    const attachments = listSkillAttachments(q.data);
+    res.json({ attachments: sees === null ? attachments : attachments.filter((a) => sees(placeOf(a))) });
   });
 
   app.post('/api/skill-attachments', (req, res) => {
@@ -138,6 +170,7 @@ export function registerSkillAttachmentRoutes(app: express.IRouter): void {
       target = canonicalAgentName(target);
       if (!existsSync(agentDir(target))) { res.status(404).json(apiError('agent_not_found', `agent not found: ${target}`)); return; }
     }
+    if (rejectIfTargetDenied(req, res, body.scope, target)) return;
     // An exclusion may name a skill that is gone: it still has to stop an inheritance.
     if (!body.exclude && !existsSync(skillFile(body.skill))) {
       res.status(404).json(apiError('skill_not_found', `skill not found: ${body.skill} (see skill_list)`));
@@ -160,9 +193,10 @@ export function registerSkillAttachmentRoutes(app: express.IRouter): void {
     const row = putSkillAttachment({ skill: body.skill, scope: body.scope, target, mode: body.mode, exclude: body.exclude });
     auditRequest(req, 'skill.attach', `skill:${row.skill}@${row.scope}:${row.target} mode=${row.mode}${row.exclude ? ' exclude' : ''}`);
     // Same as a `skills` change in the agent's config: the running process
-    // carries the old prompt, the next turn respawns with the new one.
-    const killed = row.scope === 'agent' ? killRunningForAgent(row.target) : 0;
-    res.json({ ...row, _killed: killed });
+    // carries the old prompt, the next turn respawns with the new one. A
+    // mission attaching to its own agent is spared: it waits for this answer.
+    const { killed, spared } = restartAgentScope(req, row);
+    res.json({ ...row, _killed: killed, _restart_pending: spared });
   });
 
   app.delete('/api/skill-attachments/:id', (req, res) => {
@@ -171,14 +205,17 @@ export function registerSkillAttachmentRoutes(app: express.IRouter): void {
     const id = Number(req.params.id);
     const row = Number.isInteger(id) && id > 0 ? getSkillAttachment(id) : null;
     if (!row) { res.status(404).json(apiError('skill_attachment_not_found', 'skill attachment not found')); return; }
+    const sees = placeVisibility(viewerFromRequest(req));
+    if (sees !== null && !sees(placeOf(row))) { res.status(404).json(apiError('skill_attachment_not_found', 'skill attachment not found')); return; }
+    if (rejectIfTargetDenied(req, res, row.scope, row.target)) return;
     // Removing an exclusion hands the agents it covered the skill it held back.
     const refusal = (row.exclude ? skillReachRefusal(req, row.skill, row.scope, row.target) : null)
       ?? writeRefusal(req, row.scope, row.target);
     if (refusal) { rejectOverride(req, res, 'skill.detach_denied', `skill:${row.skill}@${row.scope}:${row.target}`, refusal); return; }
     deleteSkillAttachment(id);
     auditRequest(req, 'skill.detach', `skill:${row.skill}@${row.scope}:${row.target}`);
-    const killed = row.scope === 'agent' ? killRunningForAgent(row.target) : 0;
-    res.json({ ok: true, _killed: killed });
+    const { killed, spared } = restartAgentScope(req, row);
+    res.json({ ok: true, _killed: killed, _restart_pending: spared });
   });
 
   // Read by the agent editor to weigh each box: the bodies are not sent, only

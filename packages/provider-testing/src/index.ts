@@ -42,7 +42,9 @@ export {
 } from './line-checks.js';
 export { fakeRemoteHost, remoteProviderChecks } from './remote-checks.js';
 export { acpSessionChecks, createAcpReplayPeer, loadAcpScript } from './acp-checks.js';
-export type { AcpExtensionExpectation, AcpReplayPeer, AcpScriptMessage, AcpScriptStep, AcpSessionExpectation } from './acp-checks.js';
+export type {
+  AcpExtensionExpectation, AcpModesExpectation, AcpReplayPeer, AcpScriptMessage, AcpScriptStep, AcpSessionExpectation,
+} from './acp-checks.js';
 export { CHUNKINGS, loadTranscript, replayTranscript, transcriptLines } from './transcript.js';
 export type { Chunking, ReplayResult } from './transcript.js';
 export { createFakeCli } from './fake-cli.js';

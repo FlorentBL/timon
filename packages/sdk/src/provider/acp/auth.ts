@@ -23,6 +23,12 @@ export type AcpSignIn = {
     readonly byMethod?: Readonly<Record<string, string>>;
     /** When none of the announced ids is known. */
     readonly fallback: string;
+    /**
+     * Said instead of the other two when the launch ran inside a fence that refuses Unix sockets
+     * (`BuildSpawnOpts.unixSocketsDenied`): a sign-in the agent keeps behind one (a keychain over
+     * D-Bus) is then out of its reach, and signing in again would not help. Absent = the same words.
+     */
+    readonly socketsDenied?: string;
 };
 /**
  * The instruction that answers an `auth_required`, or null for an agent whose

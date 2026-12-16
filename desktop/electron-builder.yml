@@ -20,6 +20,13 @@
 # OS identities are supplied by the release environment, never checked in.
 appId: com.timon.desktop
 productName: Timon
+# `timon://app/<id>`, the link a standalone app's launcher opens: the Info.plist
+# on macOS, `MimeType=x-scheme-handler/timon` of the Linux entry. Windows gets
+# it at the first start (`app.setAsDefaultProtocolClient`, main.ts).
+protocols:
+  - name: Timon app link
+    schemes:
+      - timon
 # Share the PWA artwork; electron-builder converts it for each platform.
 icon: ../app/public/icon-512.png
 copyright: Timon
@@ -216,6 +223,15 @@ rpm:
   afterRemove: ../orchestrator/src/host/linux-cli-after-remove.tpl
 mac:
   category: public.app-category.developer-tools
+  # `mailto:` declared on macOS only, where an app must list a scheme before
+  # it can ask to become its handler: Timon is then one more choice, never the
+  # default until the person makes an app their email app. Not on Linux: a
+  # `.desktop` that lists `x-scheme-handler/mailto` would receive email links on
+  # a system with no other email client, unasked.
+  protocols:
+    - name: Email link
+      schemes:
+        - mailto
   # The daemon's Node 24 (scripts/node-runtime.json) does not run below
   # macOS 13.5, Electron 45 below macOS 13. Stated here, it becomes the app's
   # LSMinimumSystemVersion and, through productbuild's synthesized

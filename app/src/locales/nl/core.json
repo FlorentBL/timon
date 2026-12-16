@@ -1783,6 +1783,7 @@
     "interruptionStopped": "beurt handmatig gestopt vanuit de chat (het gesprek blijft hervatbaar)",
     "interruptionTimeout": "missie beëindigd: beurt te lang stil",
     "interruptionTurnBudget": "missie gestopt: beurtbudget bereikt terwijl ze nog bezig was",
+    "interruptionToolLoop": "missie gestopt: de agent herhaalde steeds dezelfde toolaanroep",
     "interruptionCrash": "missie beëindigd: onverwachte stop",
     "interruptionUnknown": "missie beëindigd: oorzaak onbekend (geen bruikbaar signaal)",
     "interruptionDefault": "missie onderbroken",
@@ -2125,7 +2126,6 @@
     "backendModelOfConv": "Backend + model van dit gesprek",
     "currentlyRunning": "nu: {model}",
     "perMissionOverride": "Overschrijving per missie; wijzigt de configuratie van de agent niet",
-    "thinkingLevelIcon": "Redeneerniveau",
     "composerProject": "Project {name}",
     "copyMarkdown": "Kopiëren als Markdown",
     "reply": "Beantwoorden",
@@ -2264,6 +2264,7 @@
       "title": "Weergave van de chat",
       "flatBubbles": "Platte ballonnen (geen rand)",
       "flatInput": "Plat invoerveld (geen rand)",
+      "showTitle": "Titel van het gesprek",
       "toolCalls": "Toolaanroepen",
       "enterWhileWorking": "Enter terwijl de agent werkt",
       "enterWhileWorkingMode": {
@@ -2277,7 +2278,6 @@
       },
       "controls": "Bedieningselementen van het invoerveld",
       "model": "Model",
-      "effort": "Denkinspanning",
       "permission": "Toestemmingsmodus",
       "branch": "Git-branch",
       "context": "Gebruikte context",
@@ -2385,9 +2385,6 @@
     "count": "{count} van {total, plural, one {# agent} other {# agents}}",
     "empty": "Er is geen andere agent.",
     "noMatch": "Geen agent gevonden.",
-    "apply": "Toepassen",
-    "applying": "Toepassen…",
-    "saved": "Orkestratie bijgewerkt",
     "denied": "De daemon weigerde de wijziging: {reason}",
     "failed": "Kan de lijst niet bijwerken: {reason}",
     "reasonUnknown": "geen reden opgegeven"
@@ -4531,7 +4528,7 @@
       "install": "Herstarten en installeren",
       "verified": "Gedownload en gecontroleerd",
       "verifiedWindows": "Gedownload en gecontroleerd. De installatie duurt een paar minuten: Timon sluit en opent daarna vanzelf weer.",
-      "installer": "Installatieprogramma downloaden",
+      "installer": "Downloaden voor deze computer",
       "allInstallers": "Alle installatieprogramma’s",
       "progress": "Voortgang van de download"
     }

@@ -17,7 +17,7 @@ import { randomUUID } from 'node:crypto';
 import { isLineSessionDriver } from './backends/engine/index.js';
 import type {
   ApprovalScope, ImageAttachment, NormalizedEvent, PermissionDecision as SessionDecision, PermissionRequest, PermissionWait,
-  SessionAskOutcome, SessionAskRequest, SessionDriver, SessionHost,
+  SessionAskOutcome, SessionAskRequest, SessionDriver, SessionHost, SessionInfo,
 } from './backends/index.js';
 import { askRequestProblem, askUserInput, readSessionAnswers } from './backends/session-questions.js';
 
@@ -48,11 +48,9 @@ export class MissionSession {
 
   /** Handshake, then the first turn. Returns at once: the runner's spawn must
    *  not wait for an agent that may take seconds to start. */
-  begin(text: string, images?: ImageAttachment[]): void {
+  begin(text: string, images?: ImageAttachment[], reportUnsupportedImages = false): void {
     if (this.writesAtOnce) { this.promptNow(text, images); return; }
-    this.enqueue(async () => {
-      await this.driver.start();
-    }, text, images);
+    this.enqueue(() => this.driver.start(), text, images, reportUnsupportedImages);
   }
 
   /** A follow-up turn. Turns sent while one runs wait for it, in order — a
@@ -142,11 +140,17 @@ export class MissionSession {
     this.observeResult();
   }
 
-  private enqueue(before: () => Promise<void>, text: string, images?: ImageAttachment[]): void {
+  private enqueue(
+    before: () => Promise<SessionInfo | void>, text: string, images?: ImageAttachment[], reportUnsupportedImages = false,
+  ): void {
     this.run(async () => {
-      await before();
+      const session = await before();
       if (this.dead) return;
       this.deps.onTurnStart();
+      if (reportUnsupportedImages && images?.length && session?.capabilities.image === false) {
+        await this.driver.prompt(`The selected backend cannot receive images. Files listed as attached images are unavailable in this turn.\n\n${text}`);
+        return;
+      }
       await this.driver.prompt(text, images);
     });
   }
@@ -177,6 +181,10 @@ export type PermissionGate = (input: {
   input: unknown;
   tool_use_id: string;
   scopes?: readonly ApprovalScope[];
+  /** Cf. `RequestInput.timonScopes` (`permissions.ts`). */
+  timonScopes?: boolean;
+  /** The protocol's kind of the call and the files it names (ACP): `tool_name` is then its title. */
+  acp?: { readonly kind: string | null; readonly paths: readonly string[] };
   /** Cf. `RequestInput.onPaste` (`permissions.ts`). */
   onPaste?: (command: string) => void;
   /** Cf. `RequestInput.signal` and `retireAtOnce` (`permissions.ts`). */
@@ -213,6 +221,9 @@ export function permissionHost(
         // carries none gets one, so two of them never collapse into one card.
         tool_use_id: req.toolCallId ?? randomUUID(),
         ...(req.scopes?.length ? { scopes: req.scopes } : {}),
+        // A protocol that tells the kind of a call (ACP) lets Timon remember a
+        // wider Allow of its shell calls and edits (`approval-rules.ts`).
+        ...(req.kind !== undefined ? { timonScopes: true, acp: { kind: req.kind, paths: req.paths ?? [] } } : {}),
         ...(relayPaste ? { onPaste: relayPaste } : {}),
         // A driver that stops waiting never asks for the same call again: no
         // reconnection to wait for, the card goes as soon as the agent drops it.
@@ -232,8 +243,8 @@ export function permissionHost(
 /**
  * `SessionHost.ask` for one mission: the `question` card (`ask_user`), raised
  * through the same gate as a tool use, so every rule of that card holds — an
- * unattended mission is refused with the name of who to ask instead, a
- * developer account is never auto-answered (it is a form, not a tool use).
+ * unattended mission is refused with the name of who to ask instead, and the
+ * permission mode never answers it (it is a form, not a tool use).
  */
 export function questionHost(
   missionId: string,

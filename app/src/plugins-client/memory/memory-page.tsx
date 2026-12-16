@@ -19,6 +19,7 @@ import { t } from '@/lib/i18n';
 import { formatDateTime, formatRelativeTime } from '@/lib/intl';
 import { apiErrorMessage, responseErrorMessage } from '@/lib/api-error';
 import { ACTION_CLASS, actionLabel, missingTextKey } from './audit-labels';
+import { sharedGet } from '@/lib/shared-read';
 
 /* ───────── types ───────── */
 type Kind = 'decision' | 'pitfall' | 'preference';
@@ -403,7 +404,7 @@ function Browse({ deepAgent, deepProject }: { deepAgent: string | null; deepProj
     (async () => {
       const [rp, ra] = await Promise.all([
         fetch('/api/ui/projects', { cache: 'no-store' }),
-        fetch('/api/ui/agents', { cache: 'no-store' }),
+        sharedGet('/api/ui/agents'),
       ]);
       const jp = rp.ok ? await rp.json() : { projects: [] };
       const ja = ra.ok ? await ra.json() : { agents: [] };
@@ -615,7 +616,7 @@ function MarkdownEditor({ title, getUrl, putUrl, placeholder }: {
           onChange={(e) => setContent(e.target.value)}
           placeholder={placeholder}
           spellCheck={false}
-          /* code-font: markdown source editor */ className="min-h-[160px] resize-y border-0 bg-background px-4 py-3 font-mono text-[12.5px] leading-relaxed outline-none placeholder:text-muted-foreground/50"
+          /* code-font: markdown source editor */ className="min-h-[160px] resize-y border-0 bg-background px-4 py-3 font-mono text-[12.5px] leading-relaxed outline-none placeholder:text-muted-foreground/50 [@media_(pointer:coarse)]:text-[16px]"
         />
         <div className="memory-md min-h-[160px] overflow-auto bg-card/20 px-4 py-3"
           dangerouslySetInnerHTML={{ __html: mdToSafeHtml(content) }} />

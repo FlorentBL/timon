@@ -7,6 +7,7 @@ import { isIconUrl } from '@/lib/project-visual';
 import { avatarModeOf, lookOfAgent } from '@/components/agent-avatar';
 import type { AgentLook } from '@/components/mascot/agent-look';
 import { AGENTS_CHANGED_EVENT } from '@/lib/agents-changed';
+import { sharedGet } from '@/lib/shared-read';
 
 /** What the card needs of an agent: how to name it, how to picture it, and
  *  what to search it by. */
@@ -45,7 +46,7 @@ function useList<T>(url: string, key: string, refreshEvent?: string): T[] {
     const load = async () => {
       const requested = ++version;
       try {
-        const r = await fetch(url, { cache: 'no-store' });
+        const r = await sharedGet(url);
         if (!r.ok) return;
         const j = (await r.json()) as Record<string, unknown>;
         const value = j[key];

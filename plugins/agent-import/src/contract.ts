@@ -229,6 +229,19 @@ export const ADD_TEAM_EVENT = 'timon:agent-import:add-team';
  */
 export const PICK_TEAM_EVENT = 'timon:agent-import:pick-team';
 
+/**
+ * The window event "Choose a folder" sends: a plugin cannot open the app's
+ * folder browser, so the app answers it with that browser (the one Settings
+ * and projects use) on the machine the window drives. Cancelable; the app
+ * calls `preventDefault()` to say it answers, then `detail.respond` with the
+ * chosen folder, or `null` when the person closed the browser. Not answered
+ * (an app without the bridge), the card says the browser is not available.
+ */
+export const PICK_FOLDER_EVENT = 'timon:agent-import:pick-folder';
+
+/** `detail` of {@link PICK_FOLDER_EVENT}. */
+export type PickFolderRequest = { respond: (path: string | null) => void };
+
 /** `detail` of {@link ADD_TEAM_EVENT}. `installation` as in {@link PackStageRequest}. */
 export type AddTeamRequest = {
   plugin: string;
@@ -402,3 +415,33 @@ export type HermesDetectResponse = {
 
 /** `POST hermes/stage`: profile names among the detected ones, all of them when absent. Answers a `StageResponse`. */
 export type HermesStageRequest = { profiles?: string[] };
+
+/** The file sources a folder can be read for (`POST folder/stage`). */
+export const FOLDER_SOURCE_IDS = ['markdown-agents', 'yaml-agents'] as const;
+export type FolderSourceId = (typeof FOLDER_SOURCE_IDS)[number];
+
+/** `POST folder/stage`: a folder of the daemon's machine the person picked, read for one file source. */
+export type FolderStageRequest = { source: FolderSourceId; path: string };
+
+/**
+ * Why a file of a picked folder was passed over: the file source's own
+ * reasons (`skill-file`, `not-agent-file`, `no-agents-file`: a tasks file
+ * with no agents file beside it), or the reader's (`SkipReason`: a link, a
+ * secret, a file too large…).
+ */
+export type FolderPassedOver = { path: string; reason: string };
+
+/** What a picked folder held, relative paths only, at most `FOLDER_LIST_MAX` of each. */
+export type FolderListing = {
+  recognised: string[];
+  passedOver: FolderPassedOver[];
+  /** Entries of both lists left out past their ceiling. */
+  more: number;
+};
+
+/**
+ * Answer of `POST folder/stage`: `201` with `staged` when a file was
+ * recognised (then `preview` / `apply` as for a zip), `200` with `staged:
+ * null` when none was.
+ */
+export type FolderStageResponse = { folder: FolderListing; staged: StageResponse | null };

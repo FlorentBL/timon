@@ -5,9 +5,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  COMPUTER_UNREACHABLE, fetchComputerSetup, fetchComputerStatus, parseComputerSetup, parseComputerStatus, requestComputerPermissions,
-  restartComputerApp, sendComputerControl,
+  COMPUTER_UNREACHABLE, fetchComputerSetup, fetchComputerStatus, parseComputerSetup, parseComputerStatus, repairComputerPermissions, requestComputerPermissions,
+  restartComputerApp, runComputerCuaGesture, sendComputerControl,
 } from './computer-use';
+
+test('parseComputerStatus carries the screen-locked wait only when the desktop says so', () => {
+  assert.deepEqual(parseComputerStatus({ active: true, screenLocked: true }), { active: true, stopped: false, screenLocked: true });
+  assert.deepEqual(parseComputerStatus({ active: true, screenLocked: 'yes' }), { active: true, stopped: false });
+});
 
 test('parseComputerStatus reads active, bare or wrapped in result', () => {
   assert.deepEqual(parseComputerStatus({ active: true }), { active: true, stopped: false });
@@ -46,7 +51,7 @@ test('status and controls go through the UI proxy; failures read as idle / refus
 test('the UI proxy only relays status, stop and resume, and refuses the agent commands', async () => {
   const { uiComputerPath } = await import('./computer-use');
   assert.equal(uiComputerPath('GET', 'status'), '/api/computer/status');
-  for (const command of ['status', 'stop', 'resume', 'request_permissions', 'reset_permission', 'restart_app']) {
+  for (const command of ['status', 'stop', 'resume', 'request_permissions', 'reset_permission', 'repair_permissions', 'cua_install', 'cua_update', 'cua_grant', 'restart_app']) {
     assert.equal(uiComputerPath('POST', command), `/api/computer/${command}`);
   }
   for (const command of ['click', 'type', 'key', 'screenshot', 'move', 'drag', 'scroll', 'wait', '..%2Fstatus', '']) {
@@ -59,6 +64,8 @@ test('the UI proxy only relays status, stop and resume, and refuses the agent co
   assert.equal(uiComputerPath('GET', 'request_permissions'), null);
   assert.equal(uiComputerPath('GET', 'restart_app'), null);
   assert.equal(uiComputerPath('GET', 'reset_permission'), null);
+  assert.equal(uiComputerPath('GET', 'repair_permissions'), null);
+  for (const command of ['cua_install', 'cua_update', 'cua_grant']) assert.equal(uiComputerPath('GET', command), null, command);
 });
 
 test('the UI status poll (GET) is relayed upstream as POST /api/computer/status, the only route the daemon has', async () => {
@@ -73,7 +80,11 @@ test('the UI status poll (GET) is relayed upstream as POST /api/computer/status,
 
 test('parseComputerSetup keeps only known prerequisites and reads anything else as unreachable', () => {
   const setup = parseComputerSetup({ ok: true, result: { platform: 'darwin', available: false, needsRestart: true, checks: { desktop: 'ok', screen: 'missing', accessibility: 'ok', bogus: 'ok', inputTool: 'maybe' } } });
-  assert.deepEqual(setup, { reachable: true, platform: 'darwin', available: false, needsRestart: true, checks: { desktop: 'ok', screen: 'missing', accessibility: 'ok' } });
+  assert.deepEqual(setup, { reachable: true, platform: 'darwin', available: false, needsRestart: true, checks: { desktop: 'ok', screen: 'missing', accessibility: 'ok' }, cua: null });
+  const withCua = parseComputerSetup({ result: { platform: 'darwin', checks: { desktop: 'ok' }, cua: { installed: true, version: '0.73.7', versionOk: true, accessibility: true, screenRecording: false, ready: false } } });
+  assert.equal(withCua.cua?.installed, true);
+  assert.equal(withCua.cua?.screenRecording, false);
+  assert.equal(withCua.cua?.ownerOk, null);
   assert.deepEqual(parseComputerSetup(null), COMPUTER_UNREACHABLE);
   assert.deepEqual(parseComputerSetup({ active: true }), COMPUTER_UNREACHABLE, 'an older desktop without checks');
 });
@@ -90,16 +101,21 @@ test('the setup calls go through the UI proxy and fail soft', async () => {
     assert.equal((await fetchComputerSetup()).available, true);
     assert.equal(await requestComputerPermissions(), true);
     assert.equal(await restartComputerApp(), true);
+    assert.equal(await repairComputerPermissions(), true);
+    assert.equal(await runComputerCuaGesture('cua_install'), true);
     assert.deepEqual(calls, [
       { url: '/api/ui/computer/status', method: 'GET' },
       { url: '/api/ui/computer/request_permissions', method: 'POST' },
       { url: '/api/ui/computer/restart_app', method: 'POST' },
+      { url: '/api/ui/computer/repair_permissions', method: 'POST' },
+      { url: '/api/ui/computer/cua_install', method: 'POST' },
     ]);
     status = 503;
     assert.deepEqual(await fetchComputerSetup(), COMPUTER_UNREACHABLE);
     assert.equal(await requestComputerPermissions(), false);
     globalThis.fetch = (async () => { throw new Error('offline'); }) as typeof fetch;
     assert.equal(await restartComputerApp(), false);
+    assert.equal(await repairComputerPermissions(), false);
   } finally {
     globalThis.fetch = real;
   }
@@ -120,6 +136,7 @@ test('list_windows goes through the UI proxy, focus_window never does, and the a
   assert.equal(uiComputerPath('POST', 'list_windows'), '/api/computer/list_windows');
   assert.equal(uiComputerPath('GET', 'list_windows'), null);
   assert.equal(uiComputerPath('POST', 'focus_window'), null);
+  assert.equal(uiComputerPath('POST', 'open_app'), null, 'opening an application is the agent\'s, never a browser request\'s');
   assert.deepEqual(parseComputerWindows({ ok: true, result: [{ id: '1', title: 't', app: 'Notepad', focused: true }, { id: 2 }, null, { id: '3', app: ' ' }] }),
     [{ id: '1', title: 't', app: 'Notepad', focused: true }]);
   assert.deepEqual(parseComputerWindows('nope'), []);
@@ -144,6 +161,21 @@ test('the allowed applications are normalised: bare names take the default mode,
   assert.equal(parseProbeVerdict({ result: { nodes: 4, actionable: 3, verdict: 'rich' } }), 'rich');
   assert.equal(parseProbeVerdict({ result: { verdict: 'amazing' } }), null);
   assert.equal(parseProbeVerdict(null), null);
+});
+
+test('the free pointer: a third mode kept as stored, and pre-filled only for an application known to take it', async () => {
+  const { normalizeAllowedApps, modeForVerdict, parseAppProbe, computerAppMode } = await import('./computer-use');
+  assert.deepEqual(normalizeAllowedApps([{ app: 'TextEdit', mode: 'virtual' }, 'Notes'], 'virtual'), [{ app: 'TextEdit', mode: 'virtual' }, { app: 'Notes', mode: 'virtual' }]);
+  assert.equal(computerAppMode('virtual'), 'virtual');
+  assert.equal(computerAppMode('sideways'), 'foreground');
+  // A rich tree still goes to the background; otherwise the free pointer only when the desktop knows it works.
+  assert.equal(modeForVerdict({ verdict: 'rich', virtualInput: 'works' }), 'background');
+  assert.equal(modeForVerdict({ verdict: 'poor', virtualInput: 'works' }), 'virtual');
+  assert.equal(modeForVerdict({ verdict: 'empty', virtualInput: 'refuses' }), 'foreground');
+  assert.equal(modeForVerdict({ verdict: 'poor' }), 'foreground');
+  assert.deepEqual(parseAppProbe({ result: { verdict: 'poor', virtualInput: 'works' } }), { verdict: 'poor', virtualInput: 'works' });
+  assert.deepEqual(parseAppProbe({ result: { verdict: 'poor', virtualInput: 'maybe' } }), { verdict: 'poor' });
+  assert.equal(parseAppProbe({ result: { virtualInput: 'works' } }), null);
 });
 
 test('the probe of an open window goes through the UI proxy with its window id only; the agent commands stay out', async () => {
@@ -188,4 +220,15 @@ test('the UI proxy forwards only a fixed kind for reset_permission', async () =>
   assert.deepEqual(uiComputerBody('reset_permission', { kind: 'screen', bundle: 'x' }), { kind: 'screen' });
   assert.deepEqual(uiComputerBody('reset_permission', { kind: 'accessibility' }), { kind: 'accessibility' });
   for (const raw of [null, {}, { kind: 'camera' }, { kind: ['screen'] }, 'screen']) assert.equal(uiComputerBody('reset_permission', raw), null);
+});
+
+test('the cursor settings go through the UI proxy only with known keys and values in range', async () => {
+  const { uiComputerPath, uiComputerBody, cursorSettingsBody } = await import('./computer-use');
+  assert.equal(uiComputerPath('POST', 'cursor_settings'), '/api/computer/cursor_settings');
+  assert.equal(uiComputerPath('GET', 'cursor_settings'), null);
+  assert.deepEqual(uiComputerBody('cursor_settings', { style: 'signature_arc', glideMs: 400, virtualDisplay: true }), { style: 'signature_arc', glideMs: 400, virtualDisplay: true });
+  assert.deepEqual(cursorSettingsBody({}), {});
+  for (const bad of [{ style: 'wild' }, { glideMs: 99_999 }, { displayWidth: 100 }, { displayHeight: 1080.5 }, { enabled: 'yes' }, { extra: 1 }, []]) {
+    assert.equal(cursorSettingsBody(bad), null, JSON.stringify(bad));
+  }
 });

@@ -85,7 +85,8 @@ const MAX_ERROR_CHARS = 300;
  *  - `allowTools`, `allowCommands`: the product's own, in every mode (Timon's pre-approved MCP tools,
  *    the `timon` CLI commands a mission needs);
  *  - `grantTools`, `grantCommands`: the agent's grants, outside `read-only`;
- *  - `denyTools`, `denyPrograms`, `denyCommands`: refused in every mode, `bypass` included;
+ *  - `denyTools`, `denyPrograms`, `denyCommands`: refused in every mode, `bypass` included (the
+ *    daemon side leaves the product's own rules out of a `bypass` policy, `permissions.js`);
  *  - `hintServers`: the servers whose MCP `readOnlyHint` the gate believes (Timon's own); a server the
  *    user added, or a tool of another extension, says what it likes and still gets a card.
  * @typedef {'read-only' | 'ask' | 'edits' | 'bypass'} PermissionMode
@@ -518,6 +519,23 @@ function within(promise, ms, what) {
   return Promise.race([promise.finally(() => clearTimeout(timer)), late]);
 }
 
+/**
+ * The bridge's answer to a request a server sends it (`id` and `method` set).
+ *
+ * Elicitation is announced at `initialize` and always DECLINED: a server that asks a person to
+ * confirm an action (Google's Workspace servers do, before sending a mail or trashing a file) gets
+ * a clean refusal its tool call can end on, instead of a call that waits for an answer nobody
+ * sends. Announcing it is what Claude Code and Codex do too, so a server behaves the same on every
+ * backend; a server that asks without the announcement is declined all the same. Roots and
+ * sampling are not offered.
+ * @param {Json} message @returns {Json}
+ */
+export function answerServerRequest(message) {
+  if (message.method === 'ping') return { jsonrpc: '2.0', id: message.id, result: {} };
+  if (message.method === 'elicitation/create') return { jsonrpc: '2.0', id: message.id, result: { action: 'decline' } };
+  return { jsonrpc: '2.0', id: message.id, error: { code: -32601, message: 'Method not found' } };
+}
+
 /** What both transports share: the MCP handshake, the tool list, a call. */
 class McpClient {
   /** @param {string} name */
@@ -540,7 +558,8 @@ class McpClient {
   async initialize() {
     const result = await this.rpc('initialize', {
       protocolVersion: PROTOCOL_VERSION,
-      capabilities: {},
+      // Announced so a server's confirmations end on a refusal: see `answerServerRequest`.
+      capabilities: { elicitation: {} },
       clientInfo: { name: 'timon-pi-bridge', version: String(BRIDGE_FORMAT) },
     });
     if (!isRecord(result)) throw new Error('the server answered `initialize` with nothing');
@@ -628,12 +647,7 @@ export class McpStdioClient extends McpClient {
     try { message = JSON.parse(line); } catch { return; }
     if (!isRecord(message)) return;
     if (typeof message.method === 'string') {
-      // A request from the server: the bridge offers no roots, sampling or elicitation.
-      if (message.id !== undefined) {
-        this.send(message.method === 'ping'
-          ? { jsonrpc: '2.0', id: message.id, result: {} }
-          : { jsonrpc: '2.0', id: message.id, error: { code: -32601, message: 'Method not found' } });
-      }
+      if (message.id !== undefined) this.send(answerServerRequest(message));
       return;
     }
     const waiter = typeof message.id === 'number' ? this.pending.get(message.id) : undefined;
@@ -761,7 +775,12 @@ export class McpHttpClient extends McpClient {
     }
   }
 
-  /** The answer to `id` in an event stream (other events, the server's requests, are skipped). @param {Response} response @param {number} id */
+  /**
+   * The answer to `id` in an event stream. The server's own requests met on the way (an
+   * elicitation in the stream of a `tools/call`) are answered by a POST, as Streamable HTTP wants:
+   * left unanswered, the server would hold the stream, and the call, open. Notifications are skipped.
+   * @param {Response} response @param {number} id
+   */
   async fromStream(response, id) {
     if (!response.body) return null;
     const decoder = new TextDecoder();
@@ -778,11 +797,22 @@ export class McpHttpClient extends McpClient {
           let message = null;
           try { message = JSON.parse(data); } catch { /* not ours */ }
           data = '';
-          if (isRecord(message) && message.id === id && message.method === undefined) return message;
+          if (!isRecord(message)) continue;
+          if (message.method === undefined) {
+            if (message.id === id) return message;
+          } else if (message.id !== undefined && message.id !== null) {
+            this.reply(answerServerRequest(message));
+          }
         }
       }
     }
     return null;
+  }
+
+  /** A response to the server's request: its POST is acknowledged with a 202 and nothing to read. @param {Json} message */
+  reply(message) {
+    if (this.dead) return;
+    this.post(message).then((r) => r.body?.cancel(), () => undefined);
   }
 
   /** @param {string} method @param {Json} [params] */
