@@ -6642,12 +6642,12 @@ export function ChatClient({
                   {i18n(purge.key, { days: purge.days })}
                 </p>
               )}
-              {!purge && messages.length === 0 && !thinking && (
-                <p role={sendReady ? undefined : 'status'} className="my-12 text-center text-[12.5px] text-muted-foreground/70">
-                  {/* While it opens, the conversation is not empty yet: say what is true. */}
-                  {!sendReady
-                    ? i18n('common.loading')
-                    : freshStart.current
+              {/* While it opens, the conversation is not known to be empty: no empty
+                  state, and no loading text either (a switch must not flash one);
+                  the send button says it waits for the conversation. */}
+              {!purge && messages.length === 0 && !thinking && sendReady && (
+                <p className="my-12 text-center text-[12.5px] text-muted-foreground/70">
+                  {freshStart.current
                     ? i18n('chatSurface.newConversationEmpty')
                     : i18n('chatSurface.missionEmpty', { agent: agentShown })}
                 </p>
