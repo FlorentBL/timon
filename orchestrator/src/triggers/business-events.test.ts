@@ -45,7 +45,8 @@ afterEach(async () => {
 function account(plugins: string[], extra: { isSuperadmin?: boolean } = {}) {
   const id = randomUUID();
   createTestAccount(dbApi, { id, email: `${id}@example.test`, name: id, passwordHash: 'unused', ...extra });
-  grantTestPermissions(dbApi, id, [...plugins.map((plugin) => `plugin:${plugin}`), 'events:publish']);
+  // The rights a trigger of this account acts with (`trigger()` below): a run re-checks them on the account.
+  grantTestPermissions(dbApi, id, [...plugins.map((plugin) => `plugin:${plugin}`), 'events:publish', 'kanban:write', 'notify', 'workflows:run']);
   return dbApi.getUserById(id)!;
 }
 

@@ -22,7 +22,7 @@ In Timon 0.1.7 and earlier, a Free installation installs an unsigned plugin but 
 :::
 
 :::warning What developer mode does not open
-A licence with a fixed plugin composition refuses unsigned plugins even with this setting. An altered package, whose `SIGNATURE` no longer matches its files, is always refused. A plugin with `license.required: true` must also be permitted by the licence.
+A licence with a fixed plugin composition refuses unsigned plugins even with this setting. An altered package, whose `SIGNATURE` no longer matches its files, is always refused. A plugin with `license.required: true` must also be permitted by the licence, and a plugin that lists `license.features` loads only under a licence that includes them.
 :::
 
 ## Installation loop
@@ -50,7 +50,7 @@ npm install --save-dev @timon-ai/sdk @timon-ai/provider-testing
 node --test test/
 ```
 
-Take the bench whose minor version matches your SDK: `0.28.x` of both describes API 28 ([Which version](overview.md#which-version)). The SDK is under the MIT licence. The bench is under AGPL-3.0 with the plugin exception: it stays in `devDependencies`, and your package's `files` leaves your tests and the bench out of what you ship ([Licences](overview.md#licences)).
+Take the bench whose minor version matches your SDK: `0.32.x` of both describes API 32 ([Which version](overview.md#which-version)). The SDK is under the MIT licence. The bench is under AGPL-3.0 with the plugin exception: it stays in `devDependencies`, and your package's `files` leaves your tests and the bench out of what you ship ([Licences](overview.md#licences)).
 
 ## Verify actual behaviour
 

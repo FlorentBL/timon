@@ -27,6 +27,7 @@ import {
   prepareTodoExtensions, registerTodoExtension, todoExtensionFields, TodoExtensionError, type TodoExtension,
 } from '../../project-todo-extensions.js';
 import { withTodoOrigin } from '../../todo-origin.js';
+import { projectRoleDenial } from './project-role.js';
 import { TODO_PROGRESSES, TODO_URGENCIES, type TodoProgress, type TodoUrgency } from '../../project-todo-tags.js';
 import {
   AttachmentError, countTodoAttachments, deleteTodoAttachment, getTodoAttachment, listTodoAttachments,
@@ -429,6 +430,18 @@ function scopedTodos(scope: TodoCallerScope): ScopedTodoApi {
     if (!row) throw new TodoLinkError(`idea #${id} not found`, 'not_found');
     return row;
   };
+  // An idea shared through its project is seen by its readers too: writing it
+  // asks the `edit` role there, as the HTTP routes do (`project-role.ts`).
+  const mustEditProject = (project: string | null | undefined): void => {
+    const denial = projectRoleDenial(scope.viewer, project, 'edit');
+    if (denial === 'not_found') throw new TodoLinkError('project not found', 'not_found');
+    if (denial) throw new TodoLinkError('your role on this project does not allow this action', 'forbidden');
+  };
+  const mustEdit = (id: number): ProjectTodoRow => {
+    const row = mustSee(id);
+    mustEditProject(row.project);
+    return row;
+  };
   return {
     get(id) {
       const row = visible(id);
@@ -444,6 +457,7 @@ function scopedTodos(scope: TodoCallerScope): ScopedTodoApi {
     create(input, links = []) {
       // Spread first, context last: a plugin passing its own owner or plugin
       // id (plain JS ignores the types) is overridden, not obeyed.
+      if (input && typeof input === 'object' && typeof input.project === 'string') mustEditProject(input.project.trim() || null);
       const r = createWithLinks(
         { ...input, ownerUserId: scope.ownerUserId },
         links.map((l) => ({ ...l, pluginId: scope.pluginId })),
@@ -456,9 +470,12 @@ function scopedTodos(scope: TodoCallerScope): ScopedTodoApi {
         mustSee(todoId);
         return linksApi.list(todoId);
       },
-      set: (todoId, link) => setLink(todoId, { ...link, pluginId: scope.pluginId }, caller),
+      set(todoId, link) {
+        mustEdit(todoId);
+        return setLink(todoId, { ...link, pluginId: scope.pluginId }, caller);
+      },
       remove(todoId, provider, ref) {
-        mustSee(todoId);
+        mustEdit(todoId);
         return linksApi.remove(todoId, provider, ref);
       },
       findByRef(provider, ref) {
@@ -482,19 +499,20 @@ function scopedTodos(scope: TodoCallerScope): ScopedTodoApi {
       }
       const fields: TodoCoreFields = {};
       for (const [k, v] of Object.entries(parsed.data)) if (v !== undefined) (fields as Record<string, unknown>)[k] = v;
-      const existing = mustSee(id);
+      const existing = mustEdit(id);
+      if (fields.project !== undefined && fields.project !== existing.project) mustEditProject(fields.project);
       let row: ProjectTodoRow | undefined;
       try { row = patchTodo(existing, fields, patch); } catch (err) { extensionRefusal(err); }
       if (!row) throw new TodoLinkError(`idea #${id} not found`, 'not_found');
       return withLinksOne(row, scope.viewer);
     },
     delete(id) {
-      const existing = mustSee(id);
+      const existing = mustEdit(id);
       if (!dbApi.deleteProjectTodo(id)) throw new TodoLinkError(`idea #${id} not found`, 'not_found');
       publishTodoChanged(existing);
     },
     close(id) {
-      const existing = mustSee(id);
+      const existing = mustEdit(id);
       if (existing.status === 'promoted') return withLinksOne(existing, scope.viewer);
       const row = patchTodo(existing, { progress: 'done' }, {});
       if (!row) throw new TodoLinkError(`idea #${id} not found`, 'not_found');
@@ -506,7 +524,7 @@ function scopedTodos(scope: TodoCallerScope): ScopedTodoApi {
         return listTodoAttachments(todoId).map(publicTodoAttachment);
       },
       add(todoId, file) {
-        const existing = mustSee(todoId);
+        const existing = mustEdit(todoId);
         const parsed = attachmentInputSchema.safeParse(file);
         if (!parsed.success) {
           throw new TodoLinkError('invalid attachment: expected { name, data } with data as bytes or base64', 'invalid', 'attachment_invalid');
@@ -530,7 +548,7 @@ function scopedTodos(scope: TodoCallerScope): ScopedTodoApi {
         return publicTodoAttachment(saved);
       },
       remove(todoId, attachmentId) {
-        const existing = mustSee(todoId);
+        const existing = mustEdit(todoId);
         const removed = deleteTodoAttachment(todoId, attachmentId);
         if (removed) publishTodoChanged(existing);
         return removed;

@@ -32,6 +32,7 @@ import { Toaster } from '@/components/ui/sonner';
 import { AgentEditorModal } from '@/components/agent-editor/agent-editor-modal';
 import { UnsavedDocumentDialog } from '@/components/chat/unsaved-document-dialog';
 import { ConfirmDialogHost } from '@/components/confirm-dialog/confirm-dialog';
+import { AgentImportFolderPicker } from '@/components/agent-import-folder-picker';
 import { NoticesHost } from '@/components/notices/notices-host';
 import { ComputerUseIndicator } from '@/components/computer-use-indicator';
 import { UpdatePreviewHost } from '@/components/updates/update-preview-host';
@@ -370,6 +371,10 @@ export default async function RootLayout({
               from handlers and helpers outside any component: one host,
               here, for the same reason. */}
           <ConfirmDialogHost />
+          {/* The folder browser the agent import asks for ("Choose a
+              folder"): its assistant paints on several pages, so one
+              listener, here. */}
+          <AgentImportFolderPicker />
           {/* Agent editor, opened over whatever page you're on. Mounted
               here for the same reason as the toaster: its entry points are
               scattered across layouts that don't share a frame. */}

@@ -264,7 +264,7 @@ export type NamedAgentRefusal =
   | 'orchestrator'  // the main agent, `<slug>.main` or the task's creator
   | 'other_role';   // it holds another convention role
 
-function judgeNamedAgent(
+export function judgeNamedAgent(
   slug: string,
   role: string,
   named: string | null | undefined,

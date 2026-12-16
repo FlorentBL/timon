@@ -24,6 +24,8 @@ import { readMeta } from '../../projects.js';
 import { isKnownCwd } from '../../terminal.js';
 import { auditRequest } from '../../users/audit-actor.js';
 import { trackDeviceConnection } from '../../users/device-connections.js';
+import { trackLiveConnection } from '../../users/live-connections.js';
+import { reauthenticate } from '../http/auth.js';
 import { decideAccess, denialBody, denialStatus, isSameOriginUpgrade } from './access.js';
 import type { RequestAuth } from '../../users/identity.js';
 import type { UpgradeRoute } from '../../kernel/http-service.js';
@@ -192,6 +194,20 @@ export function createUpgradeHandler(sessions: SessionStore): UpgradeRoute & { c
           const untrack = trackDeviceConnection(deviceId, 'terminal', () => ws.close(1008, 'device revoked'));
           ws.once('close', untrack);
         }
+        // A shell outlives no access: the account disabled or suspended, its
+        // session revoked, the terminal right or the setting removed.
+        const untrackAccess = trackLiveConnection({
+          kind: 'terminal',
+          userId: ownerId,
+          stillAllowed: () => {
+            const now = reauthenticate(req, auth);
+            if (!now) return false;
+            const still = decideAccess(now.auth);
+            return 'user' in still && still.user.id === ownerId;
+          },
+          close: () => ws.close(1008, 'access revoked'),
+        });
+        ws.once('close', untrackAccess);
         attachSocket(sessions, ownerId, id, ws);
         dbApi.insertAuditLog({ userId: ownerId, actor: null, action: 'terminal.attach', target: id, ip: peerIp(req) });
       });

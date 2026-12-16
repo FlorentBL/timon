@@ -4,7 +4,7 @@
  * anonymous, another plugin's or account's routines, the system routine, the
  * rhythm and the quota.
  */
-import { createTestAccount } from '../../tests/helpers/accounts.js';
+import { createTestAccount, grantTestPermissions } from '../../tests/helpers/accounts.js';
 import { mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -41,6 +41,9 @@ mkdirSync(agentDir('worker'), { recursive: true });
 
 const ada = createTestAccount(dbApi, { email: 'ada@example.com', name: 'Ada', passwordHash: await hashPassword('ada-secret'), isSuperadmin: false });
 const bob = createTestAccount(dbApi, { email: 'bob@example.com', name: 'Bob', passwordHash: await hashPassword('bob-secret'), isSuperadmin: false });
+// A routine opens its task only for an account that may write the board
+// (`assertRoutineOwnerMayRun`): Ada's own routine is one that does.
+grantTestPermissions(dbApi, ada.id, ['kanban:write']);
 
 type Who = { id: string; email: string; name: string };
 const request = (user: Who, over: { superadmin?: boolean; permissions?: string[] } = {}) => ({

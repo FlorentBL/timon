@@ -36,12 +36,15 @@ export function createProjectStatusStore<T extends { slug: string }>({ url, read
   const listeners = new Set<() => void>();
   let timer: ReturnType<typeof setInterval> | null = null;
   let inFlight: Promise<void> | null = null;
+  /** Projects set since the current read was sent: its answer may predate them. */
+  const setDuringRead = new Set<string>();
 
   const key = (slug: string) => slug.toLowerCase();
   const notify = () => { for (const listener of listeners) listener(); };
 
   async function refresh(): Promise<void> {
     if (inFlight) return inFlight;
+    setDuringRead.clear();
     inFlight = (async () => {
       try {
         const response = await fetch(url, { cache: 'no-store' });
@@ -50,6 +53,10 @@ export function createProjectStatusStore<T extends { slug: string }>({ url, read
         if (!list) return;
         const next = new Map<string, T>();
         for (const item of list) next.set(key(item.slug), item);
+        for (const slug of setDuringRead) {
+          const written = items.get(slug);
+          if (written) next.set(slug, written);
+        }
         items = next;
         notify();
       } catch {
@@ -88,6 +95,7 @@ export function createProjectStatusStore<T extends { slug: string }>({ url, read
     get,
     set(item) {
       items = new Map(items).set(key(item.slug), item);
+      setDuringRead.add(key(item.slug));
       notify();
     },
     refresh,

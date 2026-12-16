@@ -6,7 +6,8 @@
  * Routes extracted verbatim from `index.ts` (step 1.4).
  */
 import type { Router } from 'express';
-import { rejectIfDenied, rejectUnlessAny } from '../../users/identity.js';
+import { rejectIfDenied, rejectUnlessAny, viewerFromRequest } from '../../users/identity.js';
+import { visibleProjectSlugs } from '../../users/project-access.js';
 import { act as dockerAct, getStatus as getDockerStatus, isDockerAction, listStatuses as listDockerStatuses, rebuild as dockerRebuild } from '../../docker.js';
 import { apiError } from '../../api-error.js';
 
@@ -20,7 +21,9 @@ const READ_DOCKER = ['projects:manage', 'widget:docker-supervision', 'plugin:@ti
 export function registerRoutes(app: Router): void {
   app.get('/api/docker', (req, res) => {
     if (rejectUnlessAny(req, res, READ_DOCKER)) return;
-    try { res.json({ services: listDockerStatuses() }); }
+    // Project sharing: one entry per project, only those the caller sees.
+    const visible = visibleProjectSlugs(viewerFromRequest(req));
+    try { res.json({ services: listDockerStatuses().filter((s) => visible === null || visible.has(s.slug)) }); }
     catch (err) { res.status(500).json(apiError('docker_status_failed', (err as Error).message, { detail: (err as Error).message })); }
   });
 

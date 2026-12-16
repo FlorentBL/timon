@@ -19,10 +19,10 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileS
 import { join, resolve, win32 } from 'node:path';
 import { CONFIG_FILE, config, loadConfig, setConfig } from '../config/load.js';
 import { BRAND } from '../brand.js';
-import { whiteLabelAllowed } from '../license/capabilities.js';
+import { entitledTo, whiteLabelAllowed } from '../license/capabilities.js';
 import { applyBuildPolicy } from '../license/build-policy.js';
 import { bootLicenseState } from '../license/refresh.js';
-import { requestsRoot, whiteLabelRefusal } from './loader.js';
+import { licenseFeaturesRefusal, missingLicenseFeatures, requestsRoot, whiteLabelRefusal } from './loader.js';
 import { getHost } from '../host/index.js';
 import { PLUGINS_DIR } from '../paths.js';
 import { discoverPlugins, engineRefusal, hasHostHalf, installedPackages, isPureTeamPack } from './loader.js';
@@ -852,6 +852,8 @@ export type RemoveResult = {
   connections: string[];
   /** `<plugin id>: <reason>` when its connections could not be reached: they may still be approved. */
   connectionsFailed: string[];
+  /** Ids of the MCP servers a person attached on its requests (`mcp:attach`), now detached and deleted. */
+  mcpServers: string[];
 };
 
 /** `timon plugin remove <id>`. The data folder and the `plugin_kv` keys
@@ -906,10 +908,16 @@ async function removePluginAdmitted(
   const forgetGrants = (id: string) => { for (const name of revokePluginSecretGrants(id)) secretGrants.push(`${id}/${name}`); };
   const spawnApprovals: string[] = [];
   const kanbanProjects: string[] = [];
+  const mcpServers: string[] = [];
   const forgetPolicy = async (id: string) => {
     const { spawn, projects } = forgetPluginPolicyGrants(id, configFile);
     if (spawn) spawnApprovals.push(id);
     for (const project of projects) kanbanProjects.push(`${id}/${project}`);
+    // Loaded here only: the module reaches the MCP store and the agents' configs.
+    const { closePluginMcpAttachRequests, mcpAttachCardsSettled, withdrawPluginMcpConsents } = await import('./mcp-attach.js');
+    closePluginMcpAttachRequests(id);
+    mcpServers.push(...withdrawPluginMcpConsents(id));
+    await mcpAttachCardsSettled();
     await closePluginSpawnCards(id);
     await closePluginLaunchCard(id);
   };
@@ -955,7 +963,7 @@ async function removePluginAdmitted(
     await forgetPolicy(manifest.id);
   }
   return {
-    pkg, children, webhooks, httpHosts, secretGrants, spawnApprovals, kanbanProjects, connections, connectionsFailed,
+    pkg, children, webhooks, httpHosts, secretGrants, spawnApprovals, kanbanProjects, connections, connectionsFailed, mcpServers,
     agents: manifest ? agentsCreatedBy(pluginAgentOrigin(manifest.id)) : [],
     automations: manifest ? disablePluginAutomations(manifest.id) : { routines: [], triggers: [], pipelines: [] },
   };
@@ -1106,6 +1114,7 @@ export function inventory(
   builtins: readonly ResolvedBuiltin[] = resolveBuiltins(),
   runtime: NodeRuntimeFacts = currentNodeRuntime(),
   whiteLabel: () => boolean = storedWhiteLabel,
+  entitled: (feature: string) => boolean = storedEntitled,
 ): InventoryEntry[] {
   let plugins: Json = {};
   try {
@@ -1136,6 +1145,11 @@ export function inventory(
     if (!d.builtin && heldForWhiteLabel(d.manifest, whiteLabel)) {
       return { id: d.manifest.id, pkg: d.pkg, version: d.version, enabled: wanted(d.manifest.id, d.offByDefault === true), refused: 'skipped:unlicensed', message: whiteLabelRefusal(d.manifest.id), permissions: d.manifest.permissions };
     }
+    // Same for a feature the licence lacks, built-ins included as in the loader.
+    const missing = missingLicenseFeatures(d.manifest, entitled);
+    if (missing.length > 0) {
+      return { id: d.manifest.id, pkg: d.pkg, version: d.version, enabled: wanted(d.manifest.id, d.offByDefault === true), refused: 'skipped:unlicensed', message: licenseFeaturesRefusal(d.manifest.id, missing), permissions: d.manifest.permissions, ...builtin };
+    }
     return {
       id: d.manifest.id, pkg: d.pkg, version: d.version, enabled: wanted(d.manifest.id, d.offByDefault === true), refused: null,
       // No trust verdict here: the CLI does not boot through the release
@@ -1156,6 +1170,11 @@ function storedWhiteLabel(): boolean {
   return whiteLabelAllowed(applyBuildPolicy(bootLicenseState()));
 }
 
+/** A licence feature, read the same way as `storedWhiteLabel`. */
+function storedEntitled(feature: string): boolean {
+  return entitledTo(applyBuildPolicy(bootLicenseState()), feature);
+}
+
 /**
  * Installed, but held back until the licence includes White Label. Not a
  * `refused` install: the person still confirms its permissions, since it
@@ -1163,6 +1182,11 @@ function storedWhiteLabel(): boolean {
  */
 export function heldForWhiteLabel(manifest: Pick<PluginManifest, 'kind' | 'client'>, whiteLabel: () => boolean = storedWhiteLabel): boolean {
   return requestsRoot(manifest) && !whiteLabel();
+}
+
+/** The same for `license.features`: the ones the stored licence lacks, none when it loads. */
+export function heldForLicenseFeatures(manifest: Pick<PluginManifest, 'license'>, entitled: (feature: string) => boolean = storedEntitled): string[] {
+  return missingLicenseFeatures(manifest, entitled);
 }
 
 export function addPlugin(spec: string, root: string = PLUGINS_DIR, opts: InstallOptions = {}): Promise<AddResult> {
