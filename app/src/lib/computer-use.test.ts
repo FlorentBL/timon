@@ -85,6 +85,10 @@ test('parseComputerSetup keeps only known prerequisites and reads anything else 
   assert.equal(withCua.cua?.installed, true);
   assert.equal(withCua.cua?.screenRecording, false);
   assert.equal(withCua.cua?.ownerOk, null);
+  assert.equal(withCua.cua?.problem, null);
+  const down = parseComputerSetup({ result: { platform: 'win32', checks: { desktop: 'ok' }, cua: { installed: false, problem: { code: 'absent', message: 'not found', hint: 'h', searched: ['C:\\a\\cua-driver.exe', 7, '', 'x'.repeat(2000)] } } } });
+  assert.deepEqual(down.cua?.problem, { code: 'absent', message: 'not found', searched: ['C:\\a\\cua-driver.exe'] });
+  assert.equal(parseComputerSetup({ result: { platform: 'win32', checks: { desktop: 'ok' }, cua: { problem: { code: 'bogus', message: 'x' } } } }).cua?.problem, null, 'an unknown cause is dropped');
   assert.deepEqual(parseComputerSetup(null), COMPUTER_UNREACHABLE);
   assert.deepEqual(parseComputerSetup({ active: true }), COMPUTER_UNREACHABLE, 'an older desktop without checks');
 });

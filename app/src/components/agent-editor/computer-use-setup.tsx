@@ -60,6 +60,10 @@ function CuaLines({ cua, mac, linux, busy, onInstall, onUpdate, onGrant }: {
   onGrant?: () => void;
 }): React.ReactElement {
   const needsGrant = mac && cua.installed && (cua.accessibility === false || cua.screenRecording === false);
+  const problem = cua.problem;
+  const searched = !cua.installed && problem?.code === 'absent' ? problem.searched : [];
+  // Installed and recent, yet the engine is down: the install line is green, so the cause needs its own line.
+  const engineDown = cua.installed && cua.versionOk && problem && problem.code !== 'absent' && problem.code !== 'version' ? problem : null;
   return (
     <ul data-computer-cua>
       <Line label={t('computerSetup.cuaInstalled')} state={cua.installed && cua.versionOk ? 'ok' : 'missing'}>
@@ -67,7 +71,23 @@ function CuaLines({ cua, mac, linux, busy, onInstall, onUpdate, onGrant }: {
         {onInstall && (
           <div className="mt-1"><Button size="sm" disabled={busy} onClick={cua.installed ? onUpdate : onInstall} data-computer-cua-install>{t(cua.installed ? 'computerSetup.cuaUpdate' : 'computerSetup.cuaInstall')}</Button></div>
         )}
+        {searched.length > 0 && (
+          <details data-computer-cua-searched className="mt-1 text-[11.5px] text-muted-foreground">
+            <summary className="cursor-pointer">{t('computerSetup.cuaSearched')}</summary>
+            <ul className="mt-1 space-y-0.5">
+              {searched.map((path) => <li key={path} /* code-font: file path */ className="break-all font-mono">{path}</li>)}
+            </ul>
+            <p className="mt-1">{t('computerSetup.cuaSearchedEnv')}</p>
+          </details>
+        )}
       </Line>
+      {engineDown && (
+        <Line label={t('computerSetup.cuaEngine')} state="missing">
+          <p data-computer-cua-problem={engineDown.code} className="text-[11.5px] text-muted-foreground">
+            {engineDown.code === 'daemon_lost' || engineDown.code === 'timeout' ? t('computerSetup.cuaEngineDown') : t('computerSetup.cuaEngineRefused', { reason: engineDown.message })}
+          </p>
+        </Line>
+      )}
       {cua.installed && cua.versionOk && cua.updateAvailable && (
         <li data-computer-cua-update className="py-1 text-[11.5px] text-muted-foreground">
           {t('computerSetup.cuaUpdateAvailable', { version: cua.latestVersion ?? '' })}
