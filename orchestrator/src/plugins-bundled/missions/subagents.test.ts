@@ -8,10 +8,12 @@ import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
 import express from 'express';
 import { createTestAccount, grantTestPermissions } from '../../../tests/helpers/accounts.js';
+import { paidTestLicense } from '../../../tests/helpers/paid-license.js';
 import { mountOfficialProviders, stubCliBinaries } from '../../../tests/helpers/official-providers.js';
 import { getBackend, type BuildSpawnOpts, type SpawnResult } from '../../backends/index.js';
 import { db, dbApi } from '../../db.js';
 import { getHost } from '../../host/index.js';
+import { setLicenseState } from '../../license/runtime.js';
 import { REMOTE_MISSION_TOKEN_PERMISSIONS, sourceMetaWithRemoteOrigin } from '../../remote-origin.js';
 import { hashApiToken, issueMissionApiToken } from '../../users/api-tokens.js';
 import { createDaemonAuthMiddleware } from '../http/auth.js';
@@ -499,6 +501,8 @@ test('through the route, a mission token writes the lifecycle in that mission al
   await settle();
   assert.equal(lifecycleRows(), before, 'the CLI credential has no mission: nothing is written');
 
+  // A second account on this machine needs a paid licence (the free one allows a single profile).
+  setLicenseState(paidTestLicense());
   const owner = createTestAccount(dbApi, { email: 'lifecycle@example.test', name: 'Lifecycle', passwordHash: 'test', isSuperadmin: true });
   const mission = randomUUID();
   const neighbour = randomUUID();

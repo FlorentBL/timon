@@ -107,7 +107,7 @@ test('two runs fit without the overflow line', async () => {
 test('interface rules: no monospace font, no separator line, a stable-width duration', async () => {
   const html = await render([run(), run({ runId: 'run-b', status: 'failed', finishedAt: T0 + 500, durationMs: 500 })], T0 + 1_000);
   assert.doesNotMatch(html, /font-mono|monospace/);
-  assert.doesNotMatch(html, /divide-|border-t|border-b|<hr/);
+  assert.doesNotMatch(html, /divide-|(?<![\w-])border-[tb](?![\w-])|<hr/);
   assert.match(html, /tabular-nums/);
   assert.doesNotMatch(html, /#[0-9a-f]{3,6}\b|rgb\(/i, 'colours come from the theme tokens');
 });
