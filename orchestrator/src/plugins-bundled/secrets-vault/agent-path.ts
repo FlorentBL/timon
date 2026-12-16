@@ -20,6 +20,7 @@ import { bus } from '../../bus.js';
 import { db, dbApi, type MissionRow } from '../../db.js';
 import { deliverLate } from '../../late-delivery.js';
 import { computeEffective, type EffectiveSecrets } from '../../secrets/effective.js';
+import { secretsChanged } from '../../secrets/expiry-notices.js';
 import { expiredFor, isValidSecretName } from '../../secrets/resolve.js';
 import { readSecretValue } from '../../secrets/store.js';
 import type { BrokerCaller } from '../../secrets/broker.js';
@@ -140,6 +141,8 @@ export function afterSecretChange(
   deliver: (missionId: string, text: string) => void = deliverLate,
   now = Date.now(),
 ): void {
+  // An end date extended, lifted or deleted closes its card now, not at the next hourly pass.
+  secretsChanged();
   try {
     const row = dbApi.getSecret(secretId);
     if (!row) { closeOpeningCards(secretId, 'deleted', now); return; }
