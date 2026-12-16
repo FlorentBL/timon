@@ -790,7 +790,6 @@
     "account": "계정",
     "profile": "프로필",
     "license": "라이선스",
-    "pluginLinks": "나를 대신해 작업하는 플러그인",
     "pluginLinksWaiting": "{count, plural, other {요청 #개 대기 중}}"
   },
   "profile": {

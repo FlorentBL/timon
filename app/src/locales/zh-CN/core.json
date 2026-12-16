@@ -804,7 +804,6 @@
     "account": "账号",
     "profile": "个人资料",
     "license": "许可证",
-    "pluginLinks": "代表你操作的插件",
     "pluginLinksWaiting": "{count, plural, other {# 个请求待答复}}"
   },
   "profile": {

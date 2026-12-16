@@ -4,7 +4,7 @@
  *
  * Pure, like `spawn-failure-notice.ts`. Before this notice a refusal of the fence
  * read as the CLI's own "Operation not permitted": nothing named the fence, the
- * path, or Settings › System › Security, where it is changed.
+ * path, or Settings › Security, where it is changed.
  */
 import { t } from './i18n';
 import { settingsPath } from './settings-path';
@@ -48,7 +48,7 @@ export function fenceSuspicionNotice(payload: FenceSuspectedPayload): string {
     said: text(payload.said, 'Operation not permitted'),
     mechanism: payload.mechanism === 'seatbelt' ? 'seatbelt' : 'landlock',
     backend: text(payload.backend, '?'),
-    settingsPath: settingsPath('system', 'security'),
+    settingsPath: settingsPath('security'),
   });
 }
 
@@ -64,7 +64,7 @@ export function fenceRefusalNotice(payload: FenceRefusedPayload): string {
     mechanism: payload.mechanism === 'seatbelt' ? 'seatbelt' : 'landlock',
     backend: text(payload.backend, '?'),
     stage: payload.stage === 'launch' ? 'launch' : 'run',
-    settingsPath: settingsPath('system', 'security'),
+    settingsPath: settingsPath('security'),
   };
   // The gesture depends on where the path is: an entry of the Timon home kept on purpose, met by a
   // running turn, needs nothing; any other path of the home (at launch, or a hole in what the fence

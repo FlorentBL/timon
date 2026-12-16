@@ -122,12 +122,12 @@ export function daemonMessageKey(code: string): string {
  * with the row would keep a tab's old name, and would stay in the daemon's
  * language.
  */
-const SETTINGS_PLACES: Readonly<Record<string, readonly [SettingsCategoryId, string]>> = {
+const SETTINGS_PLACES: Readonly<Record<string, readonly [SettingsCategoryId, string?]>> = {
   integration_gave_up: ['secrets', 'connections'],
   backend_launch_unauthorized: ['models', 'backends'],
   device_paired: ['network', 'devices'],
-  task_fence_refused: ['system', 'security'],
-  backend_breaker_fence: ['system', 'security'],
+  task_fence_refused: ['security'],
+  backend_breaker_fence: ['security'],
 };
 
 /** Params the reader adds to a stored code's own: the daemon never sends them. Exported for the code scanner. */
