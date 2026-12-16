@@ -17,6 +17,7 @@ import { orchestratorForProject } from '../../main-agent.js';
 import { dbApi, PROJECT_TODO_LIST_DEFAULT_LIMIT, type ProjectTodoRow, type ProjectTodoEditableStatus, type ProjectTodoStatus } from '../../db.js';
 import { rejectIfDenied, requireAuth, viewerFromRequest } from '../../users/identity.js';
 import { createTaskFromBody } from './routes.js';
+import { rejectProjectRole } from './project-role.js';
 import { scopedDb } from '../../users/scoped-db.js';
 import { TodoExtensionError } from '../../project-todo-extensions.js';
 import { systemMissionId } from '../../notify.js';
@@ -162,11 +163,14 @@ export function registerRoutes(app: Router): void {
         progress = parseTodoProgress(body.progress);
         if (!progress) { res.status(400).json(apiError('todo_progress_invalid', `progress must be ${TODO_PROGRESSES.join('|')}`)); return; }
       }
+      const project = typeof body.project === 'string' ? body.project.trim() || null : null;
+      // An idea filed on a shared project is an edit of its notebook.
+      if (rejectProjectRole(req, res, project, 'edit')) return;
       const item = scopedDb(viewerFromRequest(req)).insertProjectTodo({
         text,
         urgency,
         ...(progress ? { progress } : {}),
-        project: typeof body.project === 'string' ? body.project.trim() || null : null,
+        project,
         notes: typeof body.notes === 'string' ? body.notes : null,
         author: resolveTodoAuthor(req, body.author),
       });
@@ -254,6 +258,10 @@ export function registerRoutes(app: Router): void {
       if (!existing) {
         res.status(404).json(apiError('todo_not_found', 'project-todo item not found')); return;
       }
+      // An edit on the idea's project, and on the project it moves to.
+      if (rejectProjectRole(req, res, existing.project, 'edit')) return;
+      if (fields.project !== undefined && fields.project !== existing.project
+        && rejectProjectRole(req, res, fields.project, 'edit')) return;
       // Fields owned by plugins (`project-todo-extensions.ts`) ride along in the body.
       // The writer rides along: a connector tells its own echo by it.
       const item = withTodoOrigin(todoOriginFromRequest(req), () => patchTodo(existing, fields, req.body ?? {}));
@@ -287,6 +295,9 @@ export function registerRoutes(app: Router): void {
       const scope = scopedDb(viewerFromRequest(req));
       const item = scope.getProjectTodo(id);
       if (!item) { res.status(404).json(apiError('todo_not_found', 'project-todo item not found')); return; }
+      // Marking the idea promoted is an edit of it; the task it opens asks
+      // `launch` on its own project, in `createTaskFromBody`.
+      if (rejectProjectRole(req, res, item.project, 'edit')) return;
       const conflict = alreadyPromoted(item);
       if (conflict) { res.status(conflict.status).json(conflict.json); return; }
       const body = (req.body ?? {}) as {
@@ -333,6 +344,8 @@ export function registerRoutes(app: Router): void {
         res.status(400).json(apiError('todo_project_missing', 'idea without a project — set a project so it can be routed'));
         return;
       }
+      // The message wakes the project's orchestrator: work started on the project.
+      if (rejectProjectRole(req, res, item.project, 'launch')) return;
       // Same rule as the dispatcher's recap routing: the agent holding the
       // orchestrator ROLE on the project, then `<slug>.main`, then the
       // cross-project orchestrator. Never a name convention alone (TIM-0067).
@@ -377,6 +390,7 @@ export function registerRoutes(app: Router): void {
       if (!item) {
         res.status(404).json(apiError('todo_not_found', 'project-todo item not found')); return;
       }
+      if (rejectProjectRole(req, res, item.project, 'edit')) return;
       if (!withTodoOrigin(todoOriginFromRequest(req), () => dbApi.deleteProjectTodo(id))) { res.status(404).json(apiError('todo_not_found', 'project-todo item not found')); return; }
       publishTodoChanged(item);
       res.json({ ok: true });

@@ -4,6 +4,10 @@
       "label": "Suggestion du message suivant",
       "description": "Affiche en grisé, dans le champ vide du chat, une proposition de votre prochain message quand le tour de l’agent se termine. Tab l’accepte, toute autre touche la masque, et elle n’est jamais envoyée seule. Claude Code uniquement. Chaque tour coûte une petite requête de plus sur votre quota Claude ; désactivé par défaut. S’applique aux conversations ouvertes ou reprises après le changement."
     },
+    "TIMON_MEMBERS_USE_HOST_SIGNIN": {
+      "label": "Les membres peuvent utiliser la connexion IA de cet ordinateur",
+      "description": "Pour les fournisseurs qui acceptent des comptes d’abonnement (Claude, Codex). Désactivé : une mission d’une autre personne que l’administrateur s’exécute sur un compte d’abonnement qui lui appartient ou qui lui est attribué, sinon elle est refusée ; elle ne passe jamais par la connexion du fournisseur sur l’ordinateur qui fait tourner Timon, facturée à la personne qui l’a connectée. Activé : un membre sans compte utilise cette connexion, si les missions des membres sont de confiance (host.isolation.accounts) ; une mission confinée ne l’utilise jamais. L’administrateur, ainsi que les routines et tâches système sans propriétaire, gardent la connexion de l’ordinateur dans les deux cas. S’applique au tour suivant de chaque mission."
+    },
     "TIMON_EVENTS_RETENTION_DAYS": {
       "label": "Conservation de l’historique des missions",
       "description": "Les messages, appels d’outils et sorties d’une mission inactive depuis plus longtemps sont effacés pour de bon, archives comprises, une fois par jour. La mission reste dans la liste avec son titre. Une mission en cours, ou dont une tâche ouverte a encore besoin, garde tout son historique. 0 garde tout.",

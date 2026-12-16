@@ -141,6 +141,18 @@ Group of the series plan (≤ 60 chars): the task and the chain
 
 ***
 
+### remote?
+
+> `optional` **remote?**: [`PluginRemoteOrigin`](PluginRemoteOrigin.md)
+
+API 32 — the task is placed by another machine (`PluginRemoteOrigin`).
+Its missions, and those of the review, merge and iterations chained after
+it, run as remote missions (see `PluginMissionInput.remote`). A launch
+this machine cannot fence fully blocks the task with the cause, rather
+than running it unfenced. Set at creation, never changed; not on a mirror.
+
+***
+
 ### scheduledAt?
 
 > `optional` **scheduledAt?**: `number` \| `null`

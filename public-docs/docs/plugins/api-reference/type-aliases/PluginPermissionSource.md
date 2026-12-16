@@ -25,6 +25,59 @@ The rights a role may grant on this install, read live: a module switched off dr
 
 ***
 
+### explain()
+
+> **explain**(`grants`, `request`): [`PluginPermissionExplanation`](PluginPermissionExplanation.md)
+
+API 31 — explains how the core's evaluator answers `request` for an
+account holding `grants` (the list flattened from its roles and groups):
+wildcards, `own` and `:all` scopes, a deny that wins. Pure: it reads no
+account and no database, only the list it is given, so a role editor shows
+effective rights without copying the evaluator. A superadmin holds every
+right without going through it. Needs no registered source.
+
+At most 5000 grants of at most 200 characters each; a request that is not
+a right (empty, spaces, a deny `-x`) and any other input are refused with
+an `invalid` error. Absent on an older host: test `typeof` or declare 31.
+
+#### Parameters
+
+##### grants
+
+readonly `string`[]
+
+##### request
+
+`string`
+
+#### Returns
+
+[`PluginPermissionExplanation`](PluginPermissionExplanation.md)
+
+***
+
+### explainAll()
+
+> **explainAll**(`grants`, `requests`): [`PluginPermissionExplanation`](PluginPermissionExplanation.md)[]
+
+API 31 — `explain` for up to 1000 requests at once, in their order: one reading of the list.
+
+#### Parameters
+
+##### grants
+
+readonly `string`[]
+
+##### requests
+
+readonly `string`[]
+
+#### Returns
+
+[`PluginPermissionExplanation`](PluginPermissionExplanation.md)[]
+
+***
+
 ### register()
 
 > **register**(`fn`): [`PluginPermissionSourceHandle`](PluginPermissionSourceHandle.md)

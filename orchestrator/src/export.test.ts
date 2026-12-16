@@ -3,7 +3,10 @@
  * the install itself (the third-party plugins) and their data, not
  * rebuildable cache. See paths.ts §ZONES and docs/PLAN §10.10.
  */
-import { existsSync, lstatSync, mkdtempSync, readdirSync, symlinkSync, writeFileSync, mkdirSync, readFileSync } from 'node:fs';
+import {
+  existsSync, lstatSync, mkdtempSync, readdirSync, symlinkSync, writeFileSync, mkdirSync, readFileSync,
+  renameSync, rmSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire as createRequireFn } from 'node:module';
@@ -14,7 +17,7 @@ import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
 import { promisify } from 'node:util';
 
-const { exportTimon, importTimon, removeOrMoveAside } = await import('./export.js');
+const { exportTimon, importTimon, moveAside } = await import('./export.js');
 const { ZONES } = await import('./paths.js');
 const { timonVersion, updateNeedsApproval } = await import('./data-version.js');
 
@@ -140,22 +143,21 @@ function errnoError(code: string, message: string): NodeJS.ErrnoException {
   return Object.assign(new Error(message), { code });
 }
 
-test('TIM-0110: an EPERM/EACCES refusal keeps the original codes and does not talk about a lock', () => {
+const noRemove = (): void => assert.fail('the previous install is moved, never removed');
+
+test('TIM-0110: an EPERM/EACCES refusal keeps the original code and does not talk about a lock', () => {
   const dir = mkdtempSync(join(tmpdir(), 'timon-replace-'));
   const file = join(dir, 'timon.db');
   writeFileSync(file, 'old');
   assert.throws(
     () =>
-      removeOrMoveAside(file, {
-        remove: () => {
-          throw errnoError('EPERM', 'operation not permitted, unlink');
-        },
+      moveAside(file, 1, {
+        remove: noRemove,
         moveAside: () => {
           throw errnoError('EACCES', 'permission denied, rename');
         },
       }),
     (err: Error) => {
-      assert.match(err.message, /remove EPERM: operation not permitted/);
       assert.match(err.message, /rename EACCES: permission denied/);
       assert.match(err.message, /permissions problem/);
       assert.doesNotMatch(err.message, /locked by another process|service stop/);
@@ -171,16 +173,14 @@ test('TIM-0110: a real EBUSY is announced as a lock, with a command that exists'
   writeFileSync(file, 'old');
   assert.throws(
     () =>
-      removeOrMoveAside(file, {
-        remove: () => {
-          throw errnoError('EBUSY', 'resource busy or locked, unlink');
-        },
+      moveAside(file, 1, {
+        remove: noRemove,
         moveAside: () => {
           throw errnoError('EBUSY', 'resource busy or locked, rename');
         },
       }),
     (err: Error) => {
-      assert.match(err.message, /remove EBUSY/);
+      assert.match(err.message, /rename EBUSY/);
       assert.match(err.message, /holds it/);
       assert.match(err.message, /timon service uninstall/);
       assert.doesNotMatch(err.message, /service stop/);
@@ -189,27 +189,23 @@ test('TIM-0110: a real EBUSY is announced as a lock, with a command that exists'
   );
 });
 
-test('TIM-0110: a refused deletion falls back on moving, another error goes up as is', () => {
+test('the previous file is moved aside under a dated name, another error goes up as is', () => {
   const dir = mkdtempSync(join(tmpdir(), 'timon-replace-'));
   const file = join(dir, 'timon.db');
   writeFileSync(file, 'old');
   const moved: string[] = [];
-  removeOrMoveAside(file, {
-    remove: () => {
-      throw errnoError('EPERM', 'denied');
-    },
-    moveAside: (_from, to) => moved.push(to),
-  });
-  assert.equal(moved.length, 1);
-  assert.match(moved[0]!, /timon\.db\.replaced-\d+$/);
+  assert.equal(moveAside(join(dir, 'absent'), 7, { remove: noRemove, moveAside: () => assert.fail('nothing to move') }), null);
+  const aside = moveAside(file, 7, { remove: noRemove, moveAside: (_from, to) => moved.push(to) });
+  assert.deepEqual(moved, [join(dir, 'timon.db.pre-import-7')]);
+  assert.equal(aside, moved[0]);
 
   assert.throws(
     () =>
-      removeOrMoveAside(file, {
-        remove: () => {
+      moveAside(file, 7, {
+        remove: noRemove,
+        moveAside: () => {
           throw errnoError('ENOTEMPTY', 'not empty');
         },
-        moveAside: () => assert.fail('no move aside for a non-busy error'),
       }),
     { code: 'ENOTEMPTY' },
   );
@@ -350,7 +346,7 @@ test('TIM-0133: a CLI import --force holds no handle on the database it replaces
   assert.deepEqual(before.entries, ['timon.db']);
   assert.equal(before.db, seeded);
   assert.equal(readNote(join(home, 'timon.db')), 'from-archive');
-  assert.deepEqual(readdirSync(home).filter((e) => e.includes('.replaced-')), []);
+  assert.deepEqual(readdirSync(home).filter((e) => e.includes('.pre-import-')), []);
 });
 
 test('TIM-0133: a CLI export without a daemon does not migrate the database it copies', async () => {
@@ -420,6 +416,101 @@ test('TIM-0133: a database another process holds stops the import before anythin
   assert.equal(existsSync(join(to, 'agents', 'mine')), true);
   assert.equal(existsSync(join(to, 'agents', 'imported')), false);
   assert.equal(existsSync(join(to, 'projects', 'mine')), true);
+});
+
+/** Every entry of `dir` with its content (directories as `{ name: content }`). */
+function snapshot(dir: string): Record<string, unknown> {
+  return Object.fromEntries(readdirSync(dir).sort().map((entry) => {
+    const path = join(dir, entry);
+    return [entry, lstatSync(path).isDirectory() ? snapshot(path) : readFileSync(path, 'utf8')];
+  }));
+}
+
+function forcedImportSetup(): { out: string; to: string } {
+  const source = mkdtempSync(join(tmpdir(), 'timon-export-rollback-'));
+  for (const zone of ['agents', 'mcp', 'skills']) {
+    mkdirSync(join(source, zone), { recursive: true });
+    writeFileSync(join(source, zone, 'f.txt'), `new-${zone}`);
+  }
+  writeFileSync(join(source, 'timon.db'), 'new');
+  const out = join(mkdtempSync(join(tmpdir(), 'timon-export-rollback-out-')), 'export.tar.gz');
+  exportTimon({ out, home: source, vacuumInto: (dest) => writeFileSync(dest, 'new') });
+
+  const to = mkdtempSync(join(tmpdir(), 'timon-import-rollback-'));
+  for (const zone of ['agents', 'mcp', 'skills']) {
+    mkdirSync(join(to, zone), { recursive: true });
+    writeFileSync(join(to, zone, 'f.txt'), `old-${zone}`);
+  }
+  writeFileSync(join(to, 'timon.db'), 'old');
+  writeFileSync(join(to, 'timon.db-wal'), 'old-wal');
+  writeFileSync(join(to, 'secrets.env'), 'KEY=1');
+  return { out, to };
+}
+
+// The destination holds timon.db, its -wal, agents, mcp and skills: five
+// replacements, the first, a middle and the last of which fail here.
+for (const failAt of [1, 3, 5]) {
+  test(`a forced import that fails at replacement ${failAt} of 5 leaves the destination as it was`, () => {
+    const { out, to } = forcedImportSetup();
+    const before = snapshot(to);
+    let calls = 0;
+    const failOnce = (): void => {
+      if (++calls === failAt) throw errnoError('EIO', 'simulated disk failure');
+    };
+    assert.throws(
+      () => importTimon({
+        file: out,
+        to,
+        force: true,
+        replaceOps: {
+          remove: (path) => { failOnce(); rmSync(path, { recursive: true, force: true }); },
+          moveAside: (path, dest) => { failOnce(); renameSync(path, dest); },
+        },
+      }),
+      /simulated disk failure/,
+    );
+    assert.deepEqual(snapshot(to), before);
+  });
+}
+
+test('a forced import that cannot put the previous install back says where it is kept', () => {
+  const { out, to } = forcedImportSetup();
+  let moves = 0;
+  assert.throws(
+    () => importTimon({
+      file: out,
+      to,
+      force: true,
+      replaceOps: {
+        remove: () => { throw errnoError('EBUSY', 'resource busy or locked'); },
+        moveAside: (path, dest) => {
+          if (++moves === 5) throw errnoError('EIO', 'simulated disk failure');
+          renameSync(path, dest);
+        },
+      },
+    }),
+    (err: Error) => {
+      assert.match(err.message, /simulated disk failure/);
+      assert.match(err.message, /could not be fully put back.*pre-import-\d+/);
+      return true;
+    },
+  );
+  // The new agents/ could not be removed, so the previous one stays aside, untouched.
+  const kept = readdirSync(to).find((e) => e.startsWith('agents.pre-import-'));
+  assert.ok(kept, 'the previous agents are kept');
+  assert.equal(readFileSync(join(to, kept, 'f.txt'), 'utf8'), 'old-agents');
+});
+
+test('a forced import that succeeds leaves no copy of the previous install behind', () => {
+  const { out, to } = forcedImportSetup();
+  importTimon({ file: out, to, force: true });
+  assert.deepEqual(snapshot(to), {
+    agents: { 'f.txt': 'new-agents' },
+    mcp: { 'f.txt': 'new-mcp' },
+    'secrets.env': 'KEY=1',
+    skills: { 'f.txt': 'new-skills' },
+    'timon.db': 'new',
+  });
 });
 
 test('an import without --force is refused on a home in use and changes nothing', () => {

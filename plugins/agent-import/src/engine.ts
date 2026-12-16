@@ -6,7 +6,7 @@
 import type { PluginContext } from '@timon-ai/sdk';
 import { applyPlan } from './apply.js';
 import type { ApplyResponse, ImportOptions, ImportPreview, PackPreview, PreviewProject } from './contract.js';
-import { MANIFEST_FILE, ManifestError, parseManifestText, type AgentImportManifest } from './manifest.js';
+import { MANIFEST_FILE, ManifestError, NO_AGENT_EXPORT, parseManifestText, type AgentImportManifest } from './manifest.js';
 import {
   applyPack, createInstallations, packManifest, packOptions, packVariables, planPipelines, planRoles, resolveTarget,
 } from './pack.js';
@@ -61,7 +61,7 @@ export async function readManifestFromZip(
   }));
   if (!source) {
     // Only the format of Timon is named: what other sources detect is theirs to recognise.
-    throw new ManifestError(`The archive holds no ${MANIFEST_FILE} at its root, nor an agent export Timon recognises.`);
+    throw new ManifestError(`${NO_AGENT_EXPORT}.`);
   }
   return manifestFromSource(source, await readZip(path, source.wants));
 }

@@ -96,8 +96,11 @@ default is turned off, launches with no explicit provider use an active one.
 Existing running missions are not stopped by this setting.
 
 Its **Models** section starts with a line such as *3 of 12 models appear in the
-selector*, with **Hide all** or **Show all** beside it, and a search field. Each
-model is a row with its label, its exact ID and a switch that shows or hides it
+selector*, with **Hide all** or **Show all** beside it, and a search field.
+**Hide all** and **Show all** act on the models the search shows, or on every
+model without a search. **Hide all** never hides the default model: it stays
+visible, with a message saying so; make another model the default to hide it.
+Each model is a row with its label, its exact ID and a switch that shows or hides it
 in the selectors, saved at once. A row's **…** menu makes it the default model,
 opens **Edit** (label, picture, context window and, for a provider you added
 yourself, how it thinks) or removes it. The line's **…** menu adds a model by
@@ -180,6 +183,7 @@ Subscription accounts live in the **Connection** section of each provider's page
 - A row shows the address the account is signed in as and its state: **Signed in**, **Not signed in**, **Sign in again** or **Out of quota**. Its button signs it in when it needs it; signing in again, **Rename**, **Assign** and **Delete** are in its **…** menu.
 - You sign in your own accounts. An administrator sees and signs in everyone's.
 - A mission never moves to another subscription on its own.
+- A member with no account of their own or assigned to them is refused rather than billed to the computer's sign-in, unless an administrator turns on **Members can use this computer's AI sign-in** (**Settings → Missions → Permissions**). It only applies to members whose missions are trusted: a confined mission never uses the computer's sign-in ([Several accounts](multi-user.md#who-pays-for-a-members-missions)).
 
 How sign-in works, who may use which account, instance accounts, assigning an account to a user, and how it interacts with quotas and Auto switch are in [Subscription accounts](subscription-accounts.md).
 
@@ -241,10 +245,19 @@ A turn waiting on a permission card you have not answered is never stopped by ei
 
 A fast loop is caught without a setting: an agent that keeps making the same tool call and getting the same result (six of its last twenty calls) is told, in its running turn, to report what it cannot do instead of trying again. If it goes on (twelve of the last twenty), the mission is stopped with the cause *same tool call repeated*, and its Kanban task is not replayed automatically. Tools made to wait, such as reading a background job's output, are not counted.
 
+Two optional ceilings, off by default, stop a model that loops on varied calls, which the check above does not catch. Both are in **Settings → Missions**:
+
+- **Tool calls per turn (limit)** (`TIMON_MAX_STEPS_PER_TURN`, `0` turns it off): the most tool calls one turn may make. The count starts again at each turn.
+- **Token budget per mission** (`TIMON_MISSION_TOKEN_BUDGET`, `0` turns it off): the most input plus output tokens a mission may use across all its turns. Timon adds what each turn used, including for Codex, whose provider reports its session total rather than the turn's.
+
+At 80 % of a ceiling the agent is told, in its running turn, to wrap up or report what blocks it. At 100 % the mission is stopped with the cause *tool call limit reached* or *token budget reached*, shown on its Kanban task, which is not replayed automatically. Timon keeps these counts in memory: a restart of the daemon starts them again at zero.
+
 Two more govern an autonomous mission (a Kanban task, a routine, a sub-mission) whose turn has ended:
 
 - **Idle time before reap** (10 min by default, `TIMON_REAP_IDLE_MS`): the mission is ended and frees its slot once its turn has ended and nothing has been heard from it for this long.
 - **Idle time before reap, background job running** (1 h by default, `TIMON_REAP_BG_MS`): a mission whose CLI still runs a process it started, such as a test suite launched in the background, is spared past the idle time, up to this ceiling measured from the end of its turn.
+
+Once you write in a routine or wake conversation, it counts as your conversation: it is no longer ended to make room for other missions, and it is freed only after an hour of quiet (`TIMON_REAP_CHAT_IDLE_MS`), like any conversation you open. You can pick it up again afterwards. A Kanban task mission keeps the rules above.
 
 The same tab holds **Worktree creation without progress** (2 min by default, `TIMON_WORKTREE_ADD_STALL_MS`): how long a Kanban task's worktree creation may go without git reporting any checkout progress before it is stopped and the task blocked. See [Kanban](kanban.md).
 

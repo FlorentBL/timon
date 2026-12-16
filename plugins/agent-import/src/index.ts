@@ -44,6 +44,7 @@ export {
 } from './hermes/manifest.js';
 export { readHermesManifest, readHermesProfile } from './hermes/source.js';
 export { readDirSource } from './readers/dir.js';
+export { readAgentFolder, FOLDER_LIST_MAX } from './folder.js';
 export { redactArgs, sanitizeUrl, scrubText } from './redact.js';
 
 export function apply(ctx: PluginContext): void {
@@ -58,5 +59,6 @@ export function apply(ctx: PluginContext): void {
 export {
   BUILTIN_SOURCES, manifestFromSource, skippedWarnings, openbotSource, openbotToManifest, decodeSchedule,
   OPENBOT_FORMAT, OPENBOT_MANIFEST_FILE, OPENBOT_SOURCE_ID, OPENBOT_VERSION, OPENBOT_WANTS,
+  markdownAgentsSource, yamlAgentsSource,
   type AdapterTree, type AdapterManifest, type SourceAdapter, type SourceAdapterResult,
 } from './sources/index.js';

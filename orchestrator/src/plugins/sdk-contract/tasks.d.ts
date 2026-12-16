@@ -1,5 +1,6 @@
 // Generated from packages/sdk/src/contract/tasks.ts by packages/sdk/scripts/gen-daemon-contract.mjs: do not edit.
 import type { WriteOrigin as TaskOrigin } from './origin.js';
+import type { PluginRemoteOrigin } from './missions.js';
 export type TaskType = 'code' | 'review' | 'merge' | 'research' | 'doc' | 'chore';
 /** A task as a plugin reads it: the board's row, plus its links to other systems. */
 export type PluginTask = {
@@ -106,6 +107,14 @@ export type PluginTaskInput = {
      * Not combinable with `groupId`, `todoId`, `pipeline`, `base` or overrides.
      */
     mirror?: boolean;
+    /**
+     * API 32 — the task is placed by another machine (`PluginRemoteOrigin`).
+     * Its missions, and those of the review, merge and iterations chained after
+     * it, run as remote missions (see `PluginMissionInput.remote`). A launch
+     * this machine cannot fence fully blocks the task with the cause, rather
+     * than running it unfenced. Set at creation, never changed; not on a mirror.
+     */
+    remote?: PluginRemoteOrigin;
 };
 export type PluginTaskPatch = {
     title?: string;

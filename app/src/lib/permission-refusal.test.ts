@@ -21,6 +21,16 @@ test('any other refusal shows the daemon reason and hint', () => {
   assert.match(refusalText({ error: 'forbidden' }) ?? '', /not allowed/);
 });
 
+test('a role too low on a shared project is worded, not printed as "forbidden"', () => {
+  const body = {
+    error: 'forbidden', code: 'project_role_denied', permission: null,
+    reason: 'your role on this project does not allow this action', hint: 'Ask a manager of the project for a role that allows it.',
+  };
+  assert.match(refusalText(body) ?? '', /role on this project.*manager of the project/);
+  assert.doesNotMatch(refusalText(body) ?? '', /role that allows it/);
+  assert.equal(responseErrorText(body, 'fallback'), refusalText(body));
+});
+
 test('a body that is not a refusal keeps its error, else the fallback', () => {
   assert.equal(refusalText({ error: 'branch not found' }), null);
   assert.equal(responseErrorText({ error: 'branch not found' }, 'fallback'), 'branch not found');
