@@ -2052,7 +2052,7 @@ async function main(): Promise<void> {
   const taskReading = winService ? await (earlyTask && !updateApproved && restoreId === null ? earlyTask : readWindowsTask()) : null;
   const taskState = taskReading?.state ?? null;
   if (taskState) {
-    console.log(`[desktop] boot task: schtasks ${taskState.schtasks ? 'sees' : 'does not see'} it, ScheduledTasks ${taskState.lookup === 'not asked' ? 'not asked' : `says ${taskState.lookup}`}`);
+    console.log(`[desktop] boot task: schtasks ${taskState.schtasks ? 'sees' : 'does not see'} it, ${taskState.lookup === 'not asked' ? 'ScheduledTasks not asked' : `${taskState.lookupBy === 'schtasks' ? 'schtasks /XML' : 'ScheduledTasks'} says ${taskState.lookup}`}`);
     if (taskState.confirmedAbsent) {
       const forgotten = forgetMissingWindowsService(cfg.home);
       if (forgotten.length > 0) console.log(`[desktop] the boot task was deleted outside Timon: forgot ${forgotten.join(', ')}`);

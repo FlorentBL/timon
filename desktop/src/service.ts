@@ -336,6 +336,7 @@ const execLaunchctl: ServiceExec = (args) => promisify(execFile)('launchctl', ar
 // `windowsHide`, each call flashes a console on the user's desktop (#116).
 const execSchtasks: ServiceExec = (args) => promisify(execFile)('schtasks', args, { timeout: 15_000, windowsHide: true });
 const execPowershell: ServiceExec = (args) => promisify(execFile)('powershell', args, { timeout: 30_000, windowsHide: true });
+const execNet: ServiceExec = (args) => promisify(execFile)('net', args, { timeout: 15_000, windowsHide: true });
 
 /**
  * `kickstart -k` fails when launchd has not loaded the agent yet (first run
@@ -354,6 +355,9 @@ async function kickstartMacAgent(run: ServiceExec, uid: number, mac: MacServiceS
   await run(['kickstart', target]);
 }
 
+/** The task's definition: the shape reads it, and a second opinion on presence needs no column resources. */
+const TASK_XML_QUERY = ['/Query', '/TN', WINDOWS_TASK, '/XML', 'ONE'];
+
 /** Whether Task Scheduler knows the boot task. A failed query counts as absent: both leave nothing to wait on. */
 export async function windowsTaskExists(exec: ServiceExec = execSchtasks): Promise<boolean> {
   return exec(['/Query', '/TN', WINDOWS_TASK]).then(() => true, () => false);
@@ -368,7 +372,7 @@ export async function windowsTaskExists(exec: ServiceExec = execSchtasks): Promi
  */
 export async function readWindowsTaskShape(exec: ServiceExec = execSchtasks): Promise<WindowsTaskShape | null> {
   try {
-    const { stdout } = await exec(['/Query', '/TN', WINDOWS_TASK, '/XML', 'ONE']);
+    const { stdout } = await exec(TASK_XML_QUERY);
     return windowsTaskShape(stdout);
   } catch { return null; }
 }
@@ -391,27 +395,56 @@ const TASK_LOOKUP = ['-NoProfile', '-NonInteractive', '-Command',
 export type WindowsTaskLookup = 'present' | 'absent' | 'unknown' | 'not asked';
 
 /**
- * What the two ways of asking Task Scheduler say about the boot task.
+ * The second opinion from `schtasks /XML` alone, when it is certain: its
+ * definition printed means `present`; a failure whose message holds Windows'
+ * own text for "file not found" (error 2, the code of a missing task, read
+ * from `net helpmsg 2` in the user's language) means `absent`. Anything else
+ * (access denied, the service stopped, a timeout, a message `net` cannot
+ * give) is `null`, and the PowerShell lookup decides as before.
+ */
+async function schtasksXmlVerdict(query: ServiceExec, helpmsg: ServiceExec): Promise<'present' | 'absent' | null> {
+  try {
+    await query(TASK_XML_QUERY);
+    return 'present';
+  } catch (error) {
+    const failure = error as { code?: unknown; stderr?: unknown } | null;
+    // Killed on its timeout: no exit code, and no verdict either.
+    if (typeof failure?.code !== 'number' || typeof failure.stderr !== 'string') return null;
+    const notFound = await helpmsg(['helpmsg', '2']).then(({ stdout }) => stdout.trim(), () => '');
+    // A few letters would match any message: Windows' text is a whole sentence.
+    return notFound.length >= 8 && failure.stderr.includes(notFound) ? 'absent' : null;
+  }
+}
+
+/**
+ * What the ways of asking Task Scheduler say about the boot task.
  * `exists` is lenient — either one seeing it is enough, so a `schtasks` that
  * fails on a localised console or a timeout does not send the user to a repair
  * offer for a task that is there. `confirmedAbsent` needs both to agree, and is
  * the only verdict allowed to delete anything (TIM-0108): a failed lookup is
  * `unknown`, never "gone". A task `schtasks` sees settles both verdicts, so
  * PowerShell is not started then (`not asked`): it took 1.4 to 1.8 s at every
- * launch on the Windows VM (10/12/2026), before the window.
+ * launch on the Windows VM (10/12/2026), before the window, and about 4.3 s in
+ * Windows Sandbox (16/12/2026). When it does not see it, `schtasks /XML`
+ * answers first (`schtasksXmlVerdict`, `lookupBy: 'schtasks'`): it needs no
+ * column resources, and its "not found" is told apart from other failures in
+ * any language; PowerShell runs only when that stays unsure.
  */
 export async function windowsTaskState(
   query: ServiceExec = execSchtasks,
   lookup: ServiceExec = execPowershell,
-): Promise<{ schtasks: boolean; lookup: WindowsTaskLookup; exists: boolean; confirmedAbsent: boolean }> {
+  helpmsg: ServiceExec = execNet,
+): Promise<{ schtasks: boolean; lookup: WindowsTaskLookup; lookupBy: 'schtasks' | 'ScheduledTasks' | null; exists: boolean; confirmedAbsent: boolean }> {
   const schtasks = await windowsTaskExists(query);
-  const found: WindowsTaskLookup = schtasks ? 'not asked' : await lookup(TASK_LOOKUP).then(
+  const quick = schtasks ? null : await schtasksXmlVerdict(query, helpmsg);
+  const found: WindowsTaskLookup = schtasks ? 'not asked' : quick ?? await lookup(TASK_LOOKUP).then(
     ({ stdout }) => /^present\s*$/m.test(stdout) ? 'present' : /^absent\s*$/m.test(stdout) ? 'absent' : 'unknown',
     () => 'unknown',
   );
   return {
     schtasks,
     lookup: found,
+    lookupBy: schtasks ? null : quick ? 'schtasks' : 'ScheduledTasks',
     exists: schtasks || found === 'present',
     confirmedAbsent: !schtasks && found === 'absent',
   };
@@ -427,8 +460,11 @@ export type WindowsTaskReading = { state: Awaited<ReturnType<typeof windowsTaskS
  * the release check hashes the daemon files. The shape of a task neither
  * lookup sees is `null`, as when it was only asked for an existing task.
  */
-export async function readWindowsTask(query: ServiceExec = execSchtasks, lookup: ServiceExec = execPowershell): Promise<WindowsTaskReading> {
-  const [state, shape] = await Promise.all([windowsTaskState(query, lookup), readWindowsTaskShape(query)]);
+export async function readWindowsTask(query: ServiceExec = execSchtasks, lookup: ServiceExec = execPowershell, helpmsg: ServiceExec = execNet): Promise<WindowsTaskReading> {
+  // The shape and the second opinion ask the same `/XML` query: run once.
+  let xml: ReturnType<ServiceExec> | null = null;
+  const shared: ServiceExec = (args) => args.join('\0') === TASK_XML_QUERY.join('\0') ? xml ??= query(args) : query(args);
+  const [state, shape] = await Promise.all([windowsTaskState(shared, lookup, helpmsg), readWindowsTaskShape(shared)]);
   return { state, shape: state.exists ? shape : null };
 }
 
