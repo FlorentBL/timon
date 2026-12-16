@@ -21,7 +21,7 @@ export const tools = [
         output_schema: { type: 'object', description: 'JSON Schema for format json.' },
         timeout_ms: { type: 'integer', minimum: 100, maximum: 240000 },
         fallback: { enum: ['none', 'series'], description: 'Opt in to the mission series fallback on subscription quota errors in text-only requests.' },
-        max_tokens: { type: 'integer', minimum: 1, maximum: 32768, description: 'Maximum reported output tokens accepted in the result.' },
+        max_accepted_output_tokens: { type: 'integer', minimum: 1, maximum: 32768, description: 'After generation, reject the answer if output token usage is unavailable or above this threshold.' },
         idempotency_key: { type: 'string', maxLength: 200 },
         images: { type: 'array', maxItems: 4, items: {
           type: 'object', required: ['media_type', 'data'], additionalProperties: false,

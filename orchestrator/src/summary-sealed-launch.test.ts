@@ -138,11 +138,15 @@ test('a disposable prompt uses a fresh sealed launch and discards its scratch af
       const { args, env } = spawned[0]!;
       assert.equal(readFileSync(args[args.indexOf('--append-system-prompt-file') + 1]!, 'utf8'), 'Return a string.');
       assert.equal(env.TIMON_API_TOKEN, undefined);
+      assert.equal(env.CLAUDE_CODE_MAX_OUTPUT_TOKENS, '160');
       assert.equal(args.includes('--resume'), false);
       assert.equal(args.includes('--no-session-persistence'), true);
       assert.equal(sealFor(basename(claudeScratch(args)))?.tokenRef() !== undefined, true);
     });
-    const result = await runMinimalPrompt({ backend: 'claude', model: 'haiku', prompt: 'A new prompt.', instructions: 'Return a string.' }, new AbortController().signal);
+    const result = await runMinimalPrompt({
+      backend: 'claude', model: 'haiku', prompt: 'A new prompt.', instructions: 'Return a string.',
+      maxOutputTokensPerRequest: 160,
+    }, new AbortController().signal);
     assert.equal(result.text, 'The summary.');
     assert.match(spawned[0]!.stdin, /A new prompt\./);
     assert.equal(existsSync(claudeScratch(spawned[0]!.args)), false);

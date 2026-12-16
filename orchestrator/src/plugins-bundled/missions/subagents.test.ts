@@ -48,7 +48,23 @@ test('rejects scope expansion, arbitrary schema keywords and invalid outputs wit
   await assert.rejects(run(caller, { ...input, format: 'json', output_schema: { $ref: 'remote' } }, signal), { code: 'subagent_format_invalid' });
   assert.equal(started, 0);
   await assert.rejects(run(caller, { ...input, format: 'json', output_schema: { type: 'boolean' } }, signal), { code: 'subagent_format_invalid' });
-  await assert.rejects(run(caller, { ...input, max_tokens: 3 }, signal), { code: 'subagent_output_limit' });
+});
+
+test('the output token threshold checks reported usage and stays out of the model prompt', async () => {
+  const run = createSubagentRunner({ resolveBackend, execute: async ({ prompt, instructions, maxOutputTokensPerRequest }) => {
+    assert.equal(instructions, 'Return a short plain-text answer.');
+    assert.equal(maxOutputTokensPerRequest, prompt === 'Over the threshold.' ? 3 : 4);
+    return { text: 'OK', usage: { ...usage, output_tokens: prompt === 'No reported usage.' ? null : 4 } };
+  } });
+  const signal = new AbortController().signal;
+  assert.equal((await run(caller, { ...input, max_accepted_output_tokens: 4 }, signal)).data, 'OK');
+  await assert.rejects(run(caller, {
+    ...input, prompt: 'Over the threshold.', max_accepted_output_tokens: 3,
+  }, signal), { code: 'subagent_output_limit', message: /exceeded the acceptance threshold/ });
+  await assert.rejects(run(caller, {
+    ...input, prompt: 'No reported usage.', max_accepted_output_tokens: 4,
+  }, signal), { code: 'subagent_output_limit', message: /did not report/ });
+  await assert.rejects(run(caller, { ...input, max_tokens: 4 }, signal), { code: 'subagent_request_invalid' });
 });
 
 test('parallel calls obey the global and per-account caps without blocking another account in the queue', async () => {

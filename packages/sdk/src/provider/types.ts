@@ -235,6 +235,8 @@ export type BuildSpawnOpts = {
     minimalContext?: boolean;
     /** Validated JSON Schema a minimal launch can hand to its CLI from a scratch file. */
     outputSchema?: Record<string, unknown>;
+    /** Per-model-request output limit for a minimal launch. Only dialects with a native limit use it. */
+    maxOutputTokensPerRequest?: number;
     /** This launch runs inside a fence that refuses Unix sockets: a store the
      *  CLI reaches over one (a keychain behind the D-Bus session bus, an
      *  ssh-agent) is out of its reach, and a provider may point it at another

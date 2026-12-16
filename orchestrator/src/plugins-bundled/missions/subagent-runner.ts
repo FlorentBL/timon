@@ -21,6 +21,7 @@ export type PromptInput = {
   instructions: string;
   images?: ImageAttachment[];
   outputSchema?: Record<string, unknown>;
+  maxOutputTokensPerRequest?: number;
 };
 
 export type PromptResult = {
@@ -62,6 +63,7 @@ export async function runMinimalPrompt(input: PromptInput, signal: AbortSignal):
     oneShot: true, minimalContext: true, timonMcp: false, readOnlyTools: true,
     ...(input.images?.length ? { images: input.images } : {}),
     ...(input.outputSchema ? { outputSchema: input.outputSchema } : {}),
+    ...(input.maxOutputTokensPerRequest !== undefined ? { maxOutputTokensPerRequest: input.maxOutputTokensPerRequest } : {}),
   };
   const seal = openLaunchSeal(id, backend.name, opts, () => '');
   try {
@@ -146,6 +148,6 @@ export async function runMinimalPrompt(input: PromptInput, signal: AbortSignal):
   }
 }
 
-export function outputLimit(): SubagentError {
-  return new SubagentError(422, 'subagent_output_limit', 'The answer exceeded its output budget.');
+export function outputLimit(message = 'The CLI response exceeded the size limit.'): SubagentError {
+  return new SubagentError(422, 'subagent_output_limit', message);
 }

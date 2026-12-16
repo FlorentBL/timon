@@ -190,7 +190,10 @@ test('agent_update refuses an empty update', async () => {
 
 test('the disposable subagent tool and command post the same request outside mission spawning', async () => {
   await withDaemon(async (base, seen) => {
-    const body = { backend: 'witness', model: 'witness-model', prompt: 'Return true.', format: 'json', output_schema: { type: 'boolean' } };
+    const body = {
+      backend: 'witness', model: 'witness-model', prompt: 'Return true.',
+      format: 'json', output_schema: { type: 'boolean' }, max_accepted_output_tokens: 80,
+    };
     const result = await cli(base, ['subagent', 'run'], {}, JSON.stringify(body));
     assert.equal(result.code, 0, result.out);
     const [reply] = await session(base, [{ method: 'tools/call', params: { name: 'subagent_run', arguments: body } }], true);

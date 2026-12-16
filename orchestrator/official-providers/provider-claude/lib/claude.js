@@ -500,6 +500,9 @@ const legacy = {
             cwd: opts.cfg.cwd,
             env: opts.minimalContext ? {
                 ...env, ANTHROPIC_API_KEY: '', ANTHROPIC_AUTH_TOKEN: '', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
+                ...(opts.maxOutputTokensPerRequest !== undefined ? {
+                    CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(opts.maxOutputTokensPerRequest),
+                } : {}),
             } : withToolSearchEnv(withThinkingEnv(env, thinking.env)),
             initialStdin: streamJsonUser(opts.message, opts.images),
         };

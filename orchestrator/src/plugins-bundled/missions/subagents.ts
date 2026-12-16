@@ -21,7 +21,7 @@ const request = z.object({
     data: z.base64().min(4).max(2_800_000),
   }).strict()).max(4).optional(),
   timeout_ms: z.number().int().min(100).max(MAX_TIMEOUT_MS).default(DEFAULT_TIMEOUT_MS),
-  max_tokens: z.number().int().min(1).max(32_768).optional(),
+  max_accepted_output_tokens: z.number().int().min(1).max(32_768).optional(),
   fallback: z.enum(['none', 'series']).default('none'),
   idempotency_key: id.optional(),
 }).strict().refine(({ images }) => !images || images.reduce((total, image) => total + image.data.length, 0) <= 4_000_000);
@@ -197,9 +197,10 @@ export function createSubagentRunner({ execute = runMinimalPrompt, resolveBacken
       const timeout = setTimeout(() => controller.abort(expired()), input.timeout_ms);
       const attempt = (requested: Target, resolved: string) => enqueue({
         backend: resolved, model: requested.model, prompt: input.prompt,
-        instructions: format.instructions + (input.max_tokens ? ` Aim for at most ${input.max_tokens} output tokens.` : ''),
+        instructions: format.instructions,
         images: input.images,
         ...(format.outputSchema ? { outputSchema: format.outputSchema } : {}),
+        ...(input.max_accepted_output_tokens !== undefined ? { maxOutputTokensPerRequest: input.max_accepted_output_tokens } : {}),
       }, controller.signal, () => {
         if (!caller.stillAllowed() || resolveBackend(requested.backend, requested.model, caller.ownerId) !== resolved) {
           throw new SubagentError(403, 'subagent_refused', 'The caller no longer has access to this launch.');
@@ -222,7 +223,14 @@ export function createSubagentRunner({ execute = runMinimalPrompt, resolveBacken
           answer = await attempt(fallback, resolved);
         }
         controller.signal.throwIfAborted();
-        if (input.max_tokens !== undefined && (answer.usage.output_tokens === null || answer.usage.output_tokens > input.max_tokens)) throw outputLimit();
+        if (input.max_accepted_output_tokens !== undefined) {
+          if (answer.usage.output_tokens === null) {
+            throw outputLimit('The CLI did not report the output token count needed to accept the answer.');
+          }
+          if (answer.usage.output_tokens > input.max_accepted_output_tokens) {
+            throw outputLimit('The reported output token count exceeded the acceptance threshold.');
+          }
+        }
         return { kind: 'untrusted_data', ...actual, data: format.decode(answer.text), usage: answer.usage, duration_ms: Date.now() - now };
       };
       const entry: Call = { hash, controller, waiters: 0, finishedAt: null, promise: complete().finally(() => {

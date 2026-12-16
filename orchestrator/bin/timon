@@ -984,6 +984,7 @@ Tasks (Kanban backlog):
 
   timon backends [--json]                      backends and models actually available
   timon subagent run < request.json            run one tool-free prompt on a CLI subscription
+                                               optional JSON field max_accepted_output_tokens checks reported usage
 
 Series fallback plan (quota exhausted mid-chantier):
   timon series fallback list [--series ID]     rules in effect (default: THIS mission's series)
@@ -6553,7 +6554,7 @@ async function main() {
         break;
       case 'subagent': {
         if (rest.length !== 1 || rest[0] !== 'run' || process.stdin.isTTY) {
-          process.stderr.write('usage: timon subagent run < request.json\n');
+          process.stderr.write('usage: timon subagent run < request.json\nOptional JSON field max_accepted_output_tokens checks reported output tokens after the call.\n');
           process.exit(64);
         }
         let payload;
