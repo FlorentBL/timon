@@ -26,7 +26,7 @@ import {
   MAC_TRUST_SCRIPT, macCommand, runInput, type Exec, type InputAction, type InputPlatform, type PointerMotion, type SystemCommand,
 } from './computer-use-input.js';
 import {
-  CUA_SCREEN_LOCKED, cuaCapture, cuaMarkPixels, cuaMarkSelection, cuaCommandError, cuaElementAt, cuaElementCall, cuaEntry, cuaFindApp, cuaKey, cuaLaunchArgs, cuaRow, cuaScroll, cuaToken, cuaTree, frontCuaWindow, parseCuaApps, parseCuaWindows,
+  CUA_SCREEN_LOCKED, cuaCapture, cuaMarkPixels, cuaMarkSelection, cuaCommandError, cuaElementAt, cuaElementCall, cuaEntry, cuaFindApp, cuaKey, cuaLaunchArgs, cuaLaunchedWindows, cuaPackagedAumid, cuaRow, cuaScroll, cuaToken, cuaTree, frontCuaWindow, parseCuaApps, parseCuaWindows,
   type CuaAppInfo, type CuaMark, type CuaPort, type CuaSessionPort, type CuaWindow,
 } from './computer-use-cua-engine.js';
 import {
@@ -127,6 +127,8 @@ const ACTION_THUMB_TIMEOUT_MS = 2_000;
 const CUA_RETRY_MS = 15_000;
 /** `list_apps` is read at most this often: it names the bundle behind each process. */
 const CUA_APPS_TTL_MS = 30_000;
+/** How long a Store application has to show a window after Cua activated it (a cold start of Paint takes a few seconds). */
+const CUA_OPEN_WINDOW_MS = 10_000;
 /** What the Cua branch takes: the commands that read or act on another application's window. */
 const CUA_ROUTED = new Set(['list_windows', 'focus_window', 'open_app', 'wait_for', 'a11y_tree', 'a11y_action', 'screenshot', 'move', 'click', 'double_click', 'drag', 'type', 'key', 'scroll']);
 
@@ -1452,16 +1454,38 @@ export class ComputerUseService {
       }
       mode = this.requireDrivable(identity, access, 'That application');
     }
+    const packaged = cuaPackagedAumid(found, this.deps.platform) !== null;
     const launched = (await state.session.call('launch_app', cuaLaunchArgs(found, this.deps.platform))).data;
-    const windows = parseCuaWindows({ windows: launched?.windows });
+    const pid = typeof launched?.pid === 'number' && launched.pid > 0 ? launched.pid : found.pid;
+    let windows = cuaLaunchedWindows(launched, pid, found.name);
+    if (packaged && !windows.length) windows = await this.cuaAwaitWindow(actor, state, found.name, pid);
     const windowId = windows[0]?.id;
     if (windowId) state.current = windowId;
     if (windows[0]) state.touched = windows[0];
-    const pid = typeof launched?.pid === 'number' ? launched.pid : found.pid;
     return {
-      name: typeof launched?.name === 'string' ? launched.name : found.name, bundleId: found.bundle ?? '', launched: !found.running,
+      // Cua names a packaged launch by its activation id: the name the list gave is the one the agent knows.
+      name: !packaged && typeof launched?.name === 'string' ? launched.name : found.name, bundleId: found.bundle ?? '', launched: !found.running,
       ...(pid ? { pid } : {}), ...(windowId ? { windowId } : {}), ...(mode === 'virtual' ? { virtual: true } : {}),
     };
+  }
+
+  /**
+   * A Store application's windows, once its activation answered without one. Windows may start it a moment after the
+   * activation returns, so a short wait for a window of its process stands between the call and the answer. No window
+   * in time, or no process at all: it did not start, and the agent is told so rather than "launched".
+   */
+  private async cuaAwaitWindow(actor: ComputerActor, state: CuaState, name: string, pid: number | undefined): Promise<CuaWindow[]> {
+    const failed = (): ComputerCommandError => new ComputerCommandError(`${name} could not be started: no window of it appeared.`, 502, 'app_launch_failed');
+    if (!pid) throw failed();
+    const clock: PollClock = { now: () => this.now(), sleep: this.deps.sleep ?? ((ms) => new Promise<void>((resolve) => setTimeout(resolve, ms))) };
+    const { found } = await pollUntil(clock, CUA_OPEN_WINDOW_MS, WAIT_FOR_POLL_MS, async () => {
+      const wins = parseCuaWindows((await state.session.call('list_windows')).data).filter((w) => w.pid === pid && w.onScreen);
+      return wins.length ? wins : null;
+    }, () => {
+      if (actor === 'agent' && this.stopped) throw new ComputerCommandError('Computer use was stopped by the user.', 409, 'computer_stopped');
+    });
+    if (!found) throw failed();
+    return found;
   }
 
   /** The screen-size-independent part of `wait_for`: a window, the application in front, or an element, through Cua's reads. */

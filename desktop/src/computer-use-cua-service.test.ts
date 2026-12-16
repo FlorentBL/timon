@@ -247,6 +247,57 @@ test('open_app on Linux sends Cua the launch path, never the desktop id it ignor
   assert.deepEqual(cua.of('launch_app')[3]!.args, { name: 'Notes' }, 'no launch path: the name');
 });
 
+// What Cua 0.73 lists on Windows 11: a Store app's bundle_id is its family name alone, its launch path holds the full id.
+const WIN_APPS = { apps: [
+  { name: 'Paint', bundle_id: 'Microsoft.Paint_8wekyb3d8bbwe', kind: 'uwp', running: false, launch_path: 'shell:appsFolder\\Microsoft.Paint_8wekyb3d8bbwe!App' },
+  { name: 'Notepad++', bundle_id: null, kind: 'desktop', running: false, launch_path: 'C:\\Program Files\\Notepad++\\notepad++.exe' },
+] };
+const PAINT_ALLOWED = [{ app: 'Paint', mode: 'foreground' as const }, { app: 'Notepad++', mode: 'foreground' as const }];
+
+test('open_app on Windows activates a Store application by its full id, never by its family name, which Explorer opens as a folder', async () => {
+  // Cua's own answer to an activation: the windows carry neither the process nor the application.
+  const cua = fakeCua({ list_apps: () => ok(WIN_APPS), launch_app: () => ok({ pid: 11028, name: 'Microsoft.Paint_8wekyb3d8bbwe!App', windows: [{ window_id: 197008, title: 'Untitled - Paint', is_on_screen: true, layer: 0, z_index: 0 }] }) });
+  const { run } = setup(cua.port, { platform: 'win32' }, PAINT_ALLOWED);
+  for (const app of ['Paint', 'Microsoft.Paint_8wekyb3d8bbwe']) {
+    const opened = await run('open_app', { app }) as { name: string; windowId?: string; pid?: number; launched: boolean };
+    assert.deepEqual([opened.name, opened.windowId, opened.pid, opened.launched], ['Paint', '197008', 11028, true], app);
+  }
+  assert.deepEqual(cua.of('launch_app').map((c) => c.args), Array(2).fill({ aumid: 'Microsoft.Paint_8wekyb3d8bbwe!App' }));
+});
+
+test('open_app on Windows waits for a Store application\'s window when the activation answers before it', async () => {
+  let looks = 0;
+  const paint = { window_id: 197008, pid: 11028, app_name: 'PaintApp.exe', title: 'Untitled - Paint', is_on_screen: true, layer: 0, z_index: 3 };
+  const cua = fakeCua({
+    list_apps: () => ok(WIN_APPS),
+    launch_app: () => ok({ pid: 11028, name: 'Microsoft.Paint_8wekyb3d8bbwe!App', windows: [] }),
+    list_windows: () => { looks += 1; return ok({ windows: looks < 3 ? [CALC] : [CALC, paint] }); },
+  });
+  const { run } = setup(cua.port, { platform: 'win32' }, PAINT_ALLOWED);
+  const opened = await run('open_app', { app: 'Paint' }) as { windowId?: string };
+  assert.equal(opened.windowId, '197008');
+  assert.equal(looks, 3);
+});
+
+test('open_app on Windows answers app_launch_failed, not launched, when no window of the Store application appears', async () => {
+  for (const launched of [{ pid: 11028, windows: [] }, { pid: 0, name: 'Microsoft.Paint_8wekyb3d8bbwe', windows: [] }]) {
+    const cua = fakeCua({ list_apps: () => ok(WIN_APPS), launch_app: () => ok(launched) });
+    const { run, clock } = setup(cua.port, { platform: 'win32' }, PAINT_ALLOWED);
+    const started = clock.now;
+    await assert.rejects(run('open_app', { app: 'Paint' }), (e: unknown) => e instanceof ComputerCommandError && e.code === 'app_launch_failed' && /Paint could not be started/.test(e.message));
+    assert.ok(clock.now - started <= 10_000, 'the wait is bounded');
+  }
+});
+
+test('open_app on Windows still starts a classic application by its path, without waiting for a window', async () => {
+  const cua = fakeCua({ list_apps: () => ok(WIN_APPS), launch_app: () => ok({ pid: 5120, name: 'notepad++.exe', windows: [] }) });
+  const { run } = setup(cua.port, { platform: 'win32' }, PAINT_ALLOWED);
+  const opened = await run('open_app', { app: 'Notepad++' }) as { name: string; pid?: number; windowId?: string };
+  assert.deepEqual(cua.of('launch_app')[0]!.args, { name: 'C:\\Program Files\\Notepad++\\notepad++.exe' });
+  assert.deepEqual([opened.name, opened.pid, opened.windowId], ['notepad++.exe', 5120, undefined]);
+  assert.equal(cua.of('list_windows').length, 0);
+});
+
 test('wait_for window and element poll through Cua', async () => {
   let n = 0;
   const cua = fakeCua({ get_window_state: () => { n += 1; return ok(n < 2 ? { snapshot_id: 's00000001', elements: [] } : ELEMENTS); } });
