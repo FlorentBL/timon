@@ -29,6 +29,7 @@ const { installedProgram } = await import('../tests/helpers/witness-cli.js');
 installedProgram('acme-oneshot-cli');
 const { getHost } = await import('./host/index.js');
 const { oneShotPrompt } = await import('./summary.js');
+const { runMinimalPrompt } = await import('./plugins-bundled/missions/subagent-runner.js');
 const { sealFor, SealedEnvError } = await import('./backends/launch-seal.js');
 const { registerDialect, registerProfile } = await import('./backends/registry.js');
 const { readManifest } = await import('./plugins/manifest.js');
@@ -129,6 +130,31 @@ test('Claude: a one-shot that asks for a tool keeps it, in plan mode, still with
     assert.equal('timon' in mcp.mcpServers || 'timon_ask' in mcp.mcpServers, false);
     assert.equal(existsSync(claudeScratch(args)), false);
   });
+});
+
+test('a disposable prompt uses a fresh sealed launch and discards its scratch after receiving data', async () => {
+  await withFakeCli(CLAUDE_ANSWER, async (spawned, during) => {
+    during.push(() => {
+      const { args, env } = spawned[0]!;
+      assert.equal(readFileSync(args[args.indexOf('--append-system-prompt-file') + 1]!, 'utf8'), 'Return a string.');
+      assert.equal(env.TIMON_API_TOKEN, undefined);
+      assert.equal(args.includes('--resume'), false);
+      assert.equal(args.includes('--no-session-persistence'), true);
+      assert.equal(sealFor(basename(claudeScratch(args)))?.tokenRef() !== undefined, true);
+    });
+    const result = await runMinimalPrompt({ backend: 'claude', model: 'haiku', prompt: 'A new prompt.', instructions: 'Return a string.' }, new AbortController().signal);
+    assert.equal(result.text, 'The summary.');
+    assert.match(spawned[0]!.stdin, /A new prompt\./);
+    assert.equal(existsSync(claudeScratch(spawned[0]!.args)), false);
+  });
+});
+
+test('a disposable prompt refuses an unexpected tool catalogue and kills its process', async () => {
+  const init = JSON.stringify({ type: 'system', subtype: 'init', tools: ['Bash'], mcp_servers: [] });
+  await withFakeCli([init], async (spawned) => {
+    await assert.rejects(runMinimalPrompt({ backend: 'claude', model: 'haiku', prompt: 'A prompt.', instructions: 'Return a string.' }, new AbortController().signal), { code: 'subagent_refused' });
+    assert.equal(existsSync(claudeScratch(spawned[0]!.args)), false);
+  }, true);
 });
 
 /* ── A provider plugin of a third party: every way a one-shot can end ───── */
