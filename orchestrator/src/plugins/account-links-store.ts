@@ -23,6 +23,7 @@ import { userAllows } from '../users/permissions.js';
 import { pluginActivity } from './plugin-activity.js';
 import { readStoredRemoteOrigin, type RemoteOrigin } from '../remote-origin.js';
 import type { Assert, Equals } from '../type-equality.js';
+import { closeAccountLinkCard, raiseAccountLinkCard } from './account-link-cards.js';
 
 import type {
   PluginAccountLink, PluginAccountLinkAction, PluginAccountLinkEndReason, PluginAccountLinkError as ContractPluginAccountLinkError,
@@ -251,6 +252,12 @@ function announce(event: AccountLinkBusEventName, row: AccountLinkRow, reasonCod
   bus.publish({
     kind: 'account_link', event, linkId: row.id, pluginId: row.plugin_id, userId: row.user_id, subject: row.subject, reasonCode,
   });
+  // The holder's card lives as long as the request waits: a link never accepted had one.
+  if (event === 'requested') {
+    raiseAccountLinkCard({ id: row.id, pluginId: row.plugin_id, userId: row.user_id, expiresAt: row.expires_at });
+  } else if (event === 'accepted' || event === 'declined' || (event === 'revoked' && row.accepted_at === null)) {
+    closeAccountLinkCard(row.id);
+  }
 }
 
 export type AccountLinkRequestInput = {

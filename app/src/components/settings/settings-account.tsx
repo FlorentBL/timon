@@ -9,7 +9,7 @@
  */
 import { useState, type ReactElement } from 'react';
 import { useRouter } from 'next/navigation';
-import { KeyRound, LogOut, UserRound } from 'lucide-react';
+import { Handshake, KeyRound, LogOut, UserRound } from 'lucide-react';
 import { UserAvatar } from '@/components/user-avatar';
 import { useMe } from '@/hooks/use-me';
 import { actingUser } from '@/lib/auth';
@@ -18,6 +18,7 @@ import { forgetAllChatMissions } from '@/lib/chat-mission-cache';
 import { forgetAccountPrivateStorage } from '@/lib/account-private-storage';
 import type { SettingsAccountView } from '@/lib/settings-layout';
 import { t } from '@/lib/i18n';
+import { useAccountLinks } from '@/lib/use-account-links';
 import { cn } from '@/lib/utils';
 
 const ACTIVE = 'bg-foreground/[0.08] font-medium text-foreground';
@@ -37,6 +38,10 @@ export function SettingsAccount({
   const caps = useCapabilities();
   const router = useRouter();
   const [busy, setBusy] = useState(false);
+  // Plugins acting for the account: a view only once one asked.
+  const { links } = useAccountLinks({ enabled: Boolean(me?.user) });
+  const waiting = links?.filter(({ status }) => status === 'pending').length ?? 0;
+  const showLinks = (links?.length ?? 0) > 0 || view === 'plugin-links';
 
   const user = me?.user;
   if (!user) return null;
@@ -70,6 +75,18 @@ export function SettingsAccount({
         <UserRound className="size-4 shrink-0" aria-hidden />
         {t('session.profile')}
       </button>
+      {showLinks && (
+        <button type="button" aria-current={view === 'plugin-links' ? 'page' : undefined} onClick={() => onSelect('plugin-links')} className={cn(ROW, view === 'plugin-links' && ACTIVE)} data-settings-account="plugin-links">
+          <Handshake className="size-4 shrink-0" aria-hidden />
+          <span className="min-w-0 flex-1 truncate">{t('session.pluginLinks')}</span>
+          {waiting > 0 && (
+            <span className="shrink-0 rounded-full bg-amber-500/15 px-1.5 text-[10.5px] font-medium tabular-nums text-amber-600 dark:text-amber-300">
+              <span aria-hidden>{waiting}</span>
+              <span className="sr-only">{t('session.pluginLinksWaiting', { count: waiting })}</span>
+            </span>
+          )}
+        </button>
+      )}
       {/* The licence page is the active machine's: its admin decides. */}
       {actingUser(me)?.is_superadmin && isPageSurfaceAllowed(caps, '/license') && (
         <button type="button" aria-current={view === 'license' ? 'page' : undefined} onClick={() => onSelect('license')} className={cn(ROW, view === 'license' && ACTIVE)}>

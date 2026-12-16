@@ -9,6 +9,8 @@ import {
   fetchPluginRights, grantPluginRight, pluginPermissionLabel, withdrawPluginRight, type PluginRight, type PluginRightWithdrawal,
 } from '@/lib/plugin-permission-requests';
 import { spawnWindowMinutes } from '@/lib/plugin-spawn';
+import { useAccountLinks } from '@/lib/use-account-links';
+import { PluginAccountLinksRight } from './account-links-list';
 import { PluginPermissionDialog, type PluginPermissionReviewTarget } from './permission-dialog';
 
 type PluginIdentity = Extract<PluginPermissionReviewTarget, { plugin: unknown }>['plugin'];
@@ -49,6 +51,8 @@ function Rights({ plugin, myEmail }: { plugin: PluginIdentity; myEmail: string }
   const heading = useRef<HTMLHeadingElement>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
   const pluginId = plugin.id;
+  const accountLinks = useAccountLinks({ all: true, pluginId });
+  const hasAccountLinks = (accountLinks.links?.length ?? 0) > 0 || accountLinks.error !== null;
 
   useEffect(() => {
     const abort = new AbortController();
@@ -103,7 +107,7 @@ function Rights({ plugin, myEmail }: { plugin: PluginIdentity; myEmail: string }
     }
   }
 
-  if (!rights.length && !loadError && !withdrawError) return null;
+  if (!rights.length && !hasAccountLinks && !loadError && !withdrawError) return null;
   return (
     <section className="space-y-2" aria-label={t('pluginPermissions.section')}>
       <h3 ref={heading} tabIndex={-1} className="m-0 text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
@@ -111,7 +115,7 @@ function Rights({ plugin, myEmail }: { plugin: PluginIdentity; myEmail: string }
       </h3>
       {loadError && <p role="status" className="text-sm text-muted-foreground">{loadError}</p>}
       {withdrawError && <p role="alert" className="text-sm text-destructive">{withdrawError}</p>}
-      {rights.length > 0 && (
+      {(rights.length > 0 || hasAccountLinks) && (
         <ul className="m-0 flex list-none flex-col rounded-lg bg-card p-1.5" aria-busy={saving !== null}>
           {rights.map(({ scope, state, name, requestId, attachmentId, withdraw: canWithdraw, max, windowMs, payer }) => {
             const detail = scope.kind === 'http:outbound' ? scope.host : scope.kind === 'mcp:attach' ? name ?? scope.server : null;
@@ -183,6 +187,7 @@ function Rights({ plugin, myEmail }: { plugin: PluginIdentity; myEmail: string }
               </li>
             );
           })}
+          <PluginAccountLinksRight plugin={plugin} state={accountLinks} />
         </ul>
       )}
       <PluginPermissionDialog

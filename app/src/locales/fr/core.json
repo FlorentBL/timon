@@ -579,7 +579,9 @@
     "passwordSaving": "Enregistrement…",
     "account": "Compte",
     "profile": "Profil",
-    "license": "Licence"
+    "license": "Licence",
+    "pluginLinks": "Plugins qui agissent pour vous",
+    "pluginLinksWaiting": "{count, plural, one {# demande en attente} other {# demandes en attente}}"
   },
   "profile": {
     "eyebrow": "Compte",

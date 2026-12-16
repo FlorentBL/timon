@@ -176,6 +176,10 @@
       "title": "Le plugin `{pluginId}` veut donner à l’agent `{agent}` le serveur MCP {server}",
       "body": "L’agent chargerait les outils de {host} à sa prochaine mission. Un superadmin connecté peut examiner la demande."
     },
+    "plugin_account_link_requested": {
+      "title": "Le plugin `{pluginId}` demande à agir pour votre compte",
+      "body": "Examinez ce qu’il ferait et pour combien de temps, puis autorisez-le ou refusez."
+    },
     "plugin_spawn_quota": {
       "title": "Le plugin `{pluginId}` a atteint son quota de lancements",
       "body": "{count} missions en {minutes} min{extra, plural, =0 {} other {, et `{via}` en a demandé # de plus}}. Relevez `pluginPolicy.spawn.max` si c’est attendu."

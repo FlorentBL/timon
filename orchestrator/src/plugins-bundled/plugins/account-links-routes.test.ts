@@ -16,6 +16,7 @@ import { createTestAccount, grantTestPermissions } from '../../../tests/helpers/
 import { paidTestLicense } from '../../../tests/helpers/paid-license.js';
 import { dbApi } from '../../db.js';
 import { setLicenseState } from '../../license/runtime.js';
+import { accountLinkCardAnchor, accountLinkCardsSettled } from '../../plugins/account-link-cards.js';
 import { getAccountLinkRow, insertAccountLinkRequest } from '../../plugins/account-links-store.js';
 import { hashSessionToken, issueSessionToken, SESSION_COOKIE } from '../../users/session.js';
 import { createDaemonAuthMiddleware } from '../http/auth.js';
@@ -136,6 +137,22 @@ test('Bob declines; a superadmin revokes anyone\'s link as superadmin', async ()
   const held = request(ada.user.id);
   assert.equal((await call(`${BASE}/${held.id}/revoke`, 'POST', root.headers)).status, 200);
   assert.equal(getAccountLinkRow(held.id)?.end_reason, 'superadmin');
+});
+
+test('a request raises a card for its holder only, which closes once it is answered or withdrawn', async () => {
+  const card = (id: string) => dbApi.listActiveNotifications('action_required').find(({ anchor }) => anchor === accountLinkCardAnchor(id));
+  for (const [answer, headers] of [['accept', bob.headers], ['decline', bob.headers], ['revoke', root.headers]] as const) {
+    const link = request(bob.user.id);
+    await accountLinkCardsSettled();
+    const raised = card(link.id);
+    assert.ok(raised, `a card for the request answered by ${answer}`);
+    assert.equal(raised.owner_user_id, bob.user.id, 'the holder\'s card, not the requester\'s');
+    assert.equal(raised.source, `plugin:${PLUGIN}`);
+    assert.equal(raised.expires_at, link.expires_at, 'it lapses with the request');
+    assert.equal((await call(`${BASE}/${link.id}/${answer}`, 'POST', headers)).status, 200);
+    await accountLinkCardsSettled();
+    assert.equal(card(link.id), undefined, `${answer} closes the card`);
+  }
 });
 
 test('an unknown or malformed link id reads as not found', async () => {
