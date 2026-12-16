@@ -5,7 +5,7 @@ import { chmod, mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { replaceFile } from './replace-file.js';
 import { authorizedBearer } from './native-browser-protocol.js';
-import { ComputerCommandError, parseAllAppsScope, parseAllowedApps, parseComputerActor, parseComputerCommand, parseComputerMode, type AllAppsScope, type AllowedApp, type ComputerActor, type ComputerCommand, type ComputerUseMode } from './computer-use-protocol.js';
+import { ComputerCommandError, parseAllAppsScope, parseAllowedApps, parseComputerActor, parseComputerRequest, parseComputerMode, type AllAppsScope, type AllowedApp, type ComputerActor, type ComputerRequest, type ComputerUseMode } from './computer-use-protocol.js';
 import { pointerLabel } from './computer-use-pointer.js';
 
 export interface ComputerProviderDescriptor {
@@ -35,7 +35,7 @@ async function readBody(request: IncomingMessage): Promise<Record<string, unknow
 
 export async function startComputerServer(
   home: string,
-  handle: (actor: ComputerActor, command: ComputerCommand, allowedApps: AllowedApp[], mode: ComputerUseMode, everything: AllAppsScope | null, agent: string | undefined) => Promise<unknown>,
+  handle: (actor: ComputerActor, command: ComputerRequest, allowedApps: AllowedApp[], mode: ComputerUseMode, everything: AllAppsScope | null, agent: string | undefined) => Promise<unknown>,
 ): Promise<{ descriptor: ComputerProviderDescriptor; close: () => Promise<void> }> {
   const token = randomBytes(32).toString('hex');
   const server = createServer(async (request, response) => {
@@ -51,7 +51,7 @@ export async function startComputerServer(
         throw new ComputerCommandError('Unknown computer provider route.', 404, 'not_found');
       }
       const body = await readBody(request);
-      const command = parseComputerCommand(body.command, body.args);
+      const command = parseComputerRequest(body.command, body.args);
       const mode = parseComputerMode(body.mode);
       // The agent's name labels the ghost pointer and nothing else.
       const result = await handle(parseComputerActor(body.actor), command, parseAllowedApps(body.allowedApps, mode), mode, parseAllAppsScope(body.allApps, body.excludedApps, mode), pointerLabel(body.agent));

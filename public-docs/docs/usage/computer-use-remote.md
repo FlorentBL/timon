@@ -73,7 +73,7 @@ An agent that runs on a machine with no desktop, and has no target computer set,
 - A command delivered at the very moment the host's connection closes is lost: the agent gets `computer_host_timeout` after 35 seconds and can try again.
 - The host runs one command at a time per agent daemon; commands wait in order.
 - The queue and the list of hosts live in the agent's daemon's memory: after it restarts, hosts reappear within 15 seconds.
-- A screenshot is the host's whole screen. Close what the agent must not see before sharing.
+- Screenshots from an updated host contain only the selected application window. [Action rules](computer-use.md#set-action-rules) are configured on the daemon running the agent. The host still applies its own sharing and application permissions.
 - The same cautions as for a local agent apply, and more so: the agent acts with your accounts on a computer you may not be looking at. Share the host only with the agents you trust, in the applications they need, and keep the background mode for applications that have a rich accessibility tree.
 
 ## Security

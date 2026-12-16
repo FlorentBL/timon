@@ -15,10 +15,11 @@ import { WINDOWS_MSAA_LIB } from './computer-use-a11y-win32-msaa.js';
  */
 export const WINDOWS_UIA_LIB = WINDOWS_MSAA_LIB + String.raw`
 $script:uiaReady = $false
+$script:uiaApprovals = @{}
 function Initialize-TimonUia {
   if ($script:uiaReady) { return }
   Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
-  Add-Type -Namespace TimonUia -Name Native -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDPIAware(); [DllImport("user32.dll")] public static extern uint GetDpiForSystem();'
+  Add-Type -Namespace TimonUia -Name Native -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDPIAware(); [DllImport("user32.dll")] public static extern uint GetDpiForSystem(); [DllImport("user32.dll", EntryPoint="GetWindowLongW")] public static extern int GetWindowLong(IntPtr hwnd, int index);'
   # Aware, so UI Automation reports physical pixels; they are converted to points below.
   try { [void][TimonUia.Native]::SetProcessDPIAware() } catch { }
   $script:uiaScale = 1.0
@@ -29,7 +30,7 @@ function Initialize-TimonUia {
       $A::ClassNameProperty, $A::NativeWindowHandleProperty, $A::HasKeyboardFocusProperty, $A::IsKeyboardFocusableProperty, $A::IsPasswordProperty,
       $A::IsInvokePatternAvailableProperty, $A::IsValuePatternAvailableProperty, $A::IsTogglePatternAvailableProperty,
       $A::IsSelectionItemPatternAvailableProperty, $A::IsExpandCollapsePatternAvailableProperty, $A::IsScrollItemPatternAvailableProperty,
-      [System.Windows.Automation.ValuePattern]::ValueProperty, [System.Windows.Automation.ValuePattern]::IsReadOnlyProperty,
+      [System.Windows.Automation.ValuePattern]::IsReadOnlyProperty,
       [System.Windows.Automation.ExpandCollapsePattern]::ExpandCollapseStateProperty)) { $cr.Add($p) }
   $cr.TreeScope = [System.Windows.Automation.TreeScope]::Element
   $script:uiaCache = $cr
@@ -55,8 +56,8 @@ function Get-TimonUiaRole($typeName) {
 }
 # NotSupported is matched by reference: with -eq a boolean on the left converts the sentinel to $true,
 # so every true property (IsInvokePatternAvailable, IsKeyboardFocusable, IsPassword...) read as absent.
-function Get-TimonUiaCached($el, $property) {
-  try { $v = $el.GetCachedPropertyValue($property); if ([object]::ReferenceEquals($v, [System.Windows.Automation.AutomationElement]::NotSupported)) { return $null }; return $v } catch { return $null }
+function Get-TimonUiaCached($el, $property, [bool]$ignoreDefault = $false) {
+  try { $v = $el.GetCachedPropertyValue($property, $ignoreDefault); if ([object]::ReferenceEquals($v, [System.Windows.Automation.AutomationElement]::NotSupported)) { return $null }; return $v } catch { return $null }
 }
 function Get-TimonUiaActions($el) {
   $A = [System.Windows.Automation.AutomationElement]
@@ -109,8 +110,21 @@ function Add-TimonUiaNode($el, [string]$path, [int]$depth, $state) {
   $role = Get-TimonUiaRole $typeName
   $name = [string](Get-TimonUiaCached $el $A::NameProperty)
   $node = @{ path = $path; role = $role; name = $name; enabled = ((Get-TimonUiaCached $el $A::IsEnabledProperty) -ne $false); actions = (Get-TimonUiaActions $el) }
-  if ((Get-TimonUiaCached $el $A::IsPasswordProperty) -ne $true) {
-    $value = Get-TimonUiaCached $el ([System.Windows.Automation.ValuePattern]::ValueProperty)
+  $isPassword = Get-TimonUiaCached $el $A::IsPasswordProperty $true
+  # Classic edit controls can set ES_PASSWORD while their UIA provider reports IsPassword=false.
+  if ($isPassword -eq $false -and $typeName -eq 'ControlType.Edit') {
+    $hwnd = Get-TimonUiaCached $el $A::NativeWindowHandleProperty
+    if ($hwnd) {
+      try {
+        $style = [TimonUia.Native]::GetWindowLong([IntPtr][long]$hwnd, -16)
+        $isPassword = if ($style -eq 0) { $null } else { ($style -band 0x20) -ne 0 }
+      }
+      catch { $isPassword = $null }
+    }
+  }
+  if ($isPassword -eq $false -and (Get-TimonUiaCached $el $A::IsValuePatternAvailableProperty) -eq $true) {
+    $value = $null
+    try { $value = $el.GetCurrentPropertyValue([System.Windows.Automation.ValuePattern]::ValueProperty, $true) } catch { }
     if ($value -is [string] -and $value -ne '') { $node.value = $value }
   }
   if ((Get-TimonUiaCached $el $A::HasKeyboardFocusProperty) -eq $true) { $node.focused = $true }
@@ -145,7 +159,7 @@ function Get-TimonMsaaTarget($msaa, $steps, [int]$k) {
   for ($m = $k + 1; $m -lt $steps.Length; $m++) { [void]$rest.Add([int]$steps[$m]) }
   return @{ msaaRoot = $msaa; steps = @($rest) }
 }
-function Get-TimonUiaElement($id, [string]$path) {
+function Get-TimonUiaElement($id, [string]$path, [bool]$strict = $false) {
   $el = Get-TimonUiaRoot $id
   if ($null -eq $el) { return $null }
   $steps = $path.Split('.')
@@ -153,13 +167,13 @@ function Get-TimonUiaElement($id, [string]$path) {
     $want = [int]$steps[$k]
     # The same choice as the walk: a Chromium web area whose MSAA root answers is an MSAA path.
     if (Test-TimonChromiumWebArea $el) {
-      $msaa = Get-TimonMsaaRoot $el
+      $msaa = Get-TimonMsaaRoot $el $strict
       if ($null -ne $msaa) { return (Get-TimonMsaaTarget $msaa $steps $k) }
     }
     $first = Get-TimonUiaFirstChild $el
     if ($null -eq $first) {
       # No UIA children: the rest of the path, if any, is an MSAA path under this web area.
-      $msaa = Get-TimonMsaaRoot $el
+      $msaa = Get-TimonMsaaRoot $el $strict
       if ($null -eq $msaa) { return $null }
       return (Get-TimonMsaaTarget $msaa $steps $k)
     }
@@ -177,11 +191,55 @@ function Invoke-TimonUiaTree($q) {
   Add-TimonUiaNode $root '0' 0 $state
   return @{ truncated = $state.truncated; nodes = @($state.nodes) }
 }
-function Invoke-TimonUiaAct($q) {
+function Invoke-TimonA11yTarget($q) {
   Initialize-TimonUia
-  $el = Get-TimonUiaElement $q.id ([string]$q.path)
+  $prepare = $q.q -eq 'a11y_prepare'
+  if ($prepare -and -not $script:timonPersistent) { return @{ stale = $true } }
+  $held = $null
+  if ($null -ne $q.identity) {
+    $held = $script:uiaApprovals[[string]$q.identity]
+    $script:uiaApprovals.Remove([string]$q.identity)
+    if ($null -eq $held -or $held.until -le [DateTime]::UtcNow) { return @{ stale = $true } }
+  }
+  $strict = $prepare -or $null -ne $held
+  if ($strict -and [TimonInput]::Pid([long]$q.id) -ne [int]$q.pid) { return @{ stale = $true } }
+  try { $el = Get-TimonUiaElement $q.id ([string]$q.path) $strict }
+  catch [System.Windows.Automation.ElementNotAvailableException] { return @{ stale = $true } }
   if ($null -eq $el) { return @{ stale = $true } }
-  if ($el -is [hashtable]) { return Invoke-TimonMsaaAct $q $el.msaaRoot $el.steps }
+  $msaa = $el -is [hashtable]
+  if ($msaa) {
+    $el = [TimonMsaa]::Resolve($el.msaaRoot, [int[]]@($el.steps))
+    if ($null -eq $el) { return @{ stale = $true } }
+  }
+  if ($prepare) {
+    if ($msaa -and $el.Id -ne 0) { return @{ stale = $true } }
+    if (-not $msaa -and $el.GetRuntimeId().Length -eq 0) { return @{ stale = $true } }
+    $now = [DateTime]::UtcNow
+    foreach ($key in @($script:uiaApprovals.Keys)) {
+      if ($script:uiaApprovals[$key].until -le $now) { $script:uiaApprovals.Remove($key) }
+    }
+    if ($script:uiaApprovals.Count -ge 64) { return @{ stale = $true } }
+    $id = [Guid]::NewGuid().ToString()
+    $script:uiaApprovals[$id] = @{ el = $el; msaa = $msaa; until = $now.AddSeconds(45) }
+    return @{ identity = $id }
+  }
+  if ($null -ne $held) {
+    if ($held.msaa -ne $msaa) { return @{ stale = $true } }
+    if ($msaa) {
+      if (-not [TimonMsaa]::SameControl($held.el, $el)) { return @{ stale = $true } }
+    } else {
+      # A RuntimeId can be reused. Require the original reference to still answer a live query.
+      try {
+        [void]$held.el.GetCurrentPropertyValue([System.Windows.Automation.AutomationElement]::ProcessIdProperty)
+        if (-not $held.el.Equals($el)) { return @{ stale = $true } }
+      } catch { return @{ stale = $true } }
+    }
+    if ($held.until -le [DateTime]::UtcNow) { return @{ stale = $true } }
+  }
+  if ($msaa) { return Invoke-TimonMsaaAct $q $el }
+  return Invoke-TimonUiaAct $q $el
+}
+function Invoke-TimonUiaAct($q, $el) {
   $possible = Get-TimonUiaActions $el
   $unsupported = @{ unsupported = $true; actions = @($possible) }
   try {

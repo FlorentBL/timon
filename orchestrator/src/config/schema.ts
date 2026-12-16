@@ -433,6 +433,16 @@ export const GoogleSchema = z.object({
   confirmedActions: z.boolean().default(false).describe("Let missions someone is watching use Google's tools that ask a confirmation first (sending mail, deleting an event, sharing a file); needs an agent provider that relays MCP confirmations. Unattended missions never get them."),
 });
 
+const ComputerActionRuleSchema = z.object({
+  command: z.enum(['click', 'double_click', 'move', 'drag', 'scroll', 'type', 'key', 'a11y_action', 'focus_window', 'open_app', 'minimize_timon']),
+  shortcut: z.string().trim().min(1).max(100).optional(),
+  action: z.enum(['press', 'focus', 'set_value', 'select', 'expand', 'collapse', 'show_menu', 'scroll_into_view']).optional(),
+  decision: z.enum(['allow', 'confirm', 'deny']),
+}).strict().refine((rule) => (rule.shortcut === undefined || rule.command === 'key')
+  && (rule.action === undefined || rule.command === 'a11y_action'), { message: 'A shortcut matches a key command and an action matches an accessibility command.' });
+
+export type ComputerActionRule = z.infer<typeof ComputerActionRuleSchema>;
+
 export const TimonConfigSchema = z.object({
   version: z.literal(CONFIG_VERSION).default(CONFIG_VERSION).describe("Configuration schema version."),
   profile: ProfileSchema.default(() => profileForPlatform(process.platform)).describe("Host platform profile; defaults to the profile of the running operating system."),
@@ -463,6 +473,9 @@ export const TimonConfigSchema = z.object({
   ui: UiSchema.prefault({}).describe("Instance UI visibility and home preferences."),
   telemetry: TelemetrySchema.prefault({}).describe("Anonymous usage statistics sent to the Timon team."),
   google: GoogleSchema.prefault({}).describe("Google connector for agents."),
+  computerUse: z.object({
+    actionRules: z.array(ComputerActionRuleSchema).max(100).default([]).describe('Ordered rules for computer-use actions, first match wins.'),
+  }).strict().prefault({}).describe('Rules for computer actions requested by agents on this daemon.'),
   /** Overrides of the `settings.ts` registry, same `TIMON_*` keys. */
   settings: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).default({}).describe("Registry overrides keyed by setting name; environment overrides still take precedence."),
 });

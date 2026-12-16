@@ -68,7 +68,8 @@ async function post(path: string, auth: { cookie?: string; bearer?: string }, bo
   const res = await fetch(`${root}${path}`, { method: 'POST', headers, body: JSON.stringify(body) });
   return { status: res.status, json: await res.json() as any };
 }
-const click = (token: string) => post('/api/computer/click', { bearer: token }, { x: 10, y: 10 });
+// A move, not a click: a click with no action rule is refused by default before the application check these tests are about.
+const click = (token: string) => post('/api/computer/move', { bearer: token }, { x: 10, y: 10 });
 const decide = (id: string, auth: { cookie?: string; bearer?: string }, decision: 'applied' | 'dismissed', choice?: string) =>
   post(`/api/layout/proposals/${id}/resolve`, auth, { decision, ...(choice ? { choice } : {}) });
 const cards = (missionId: string) => dbApi.listLayoutProposals({ ownerUserId: alice.id, missionId }).filter((row) => row.kind === COMPUTER_USE_PROPOSAL_KIND);
