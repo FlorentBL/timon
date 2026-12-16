@@ -151,7 +151,9 @@ function olderThan(a, b) {
  */
 export function createPiProvider(services, log, timings = {}) {
   const { runtime } = services;
-  const binaryName = PI.binary.names[0];
+  // The manifest's declaration is optional in its type; Pi's always names `pi`, the fallback only
+  // keeps the checked JS sound.
+  const binaryName = PI.binary?.names[0] ?? 'pi';
   /** Open sessions by mission, so that killing a mission lets go of its pipes. @type {Map<string, RpcSessionDriver>} */
   const sessions = new Map();
   /** The bridge each launch prepared, taken by the session that opens on it. @type {Map<string, import('./rpc-driver.js').BridgeLaunch>} */
