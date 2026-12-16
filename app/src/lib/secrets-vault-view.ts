@@ -22,6 +22,10 @@ import {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const EXPIRY_WARNING_DAYS = 7;
+/** A value handed to agents that none of them used for this long probably serves nothing. */
+export const UNUSED_DAYS = 30;
+/** A value older than this is worth renewing at its provider. */
+export const STALE_DAYS = 180;
 
 /** An agent of the instance and the project it belongs to, if any. */
 export type AgentRef = { name: string; project?: string | null };
@@ -34,7 +38,11 @@ export type ItemAlert =
   | { kind: 'unusable'; backends: string[] }
   | { kind: 'unopened'; agent: string }
   | { kind: 'expired'; at: number }
-  | { kind: 'expiring'; at: number; days: number };
+  | { kind: 'expiring'; at: number; days: number }
+  /** Handed to agents, unused for `days` days; `never` when no use was ever recorded. */
+  | { kind: 'unused'; days: number; never: boolean }
+  /** The value has not changed for `months` months. */
+  | { kind: 'stale'; months: number; since: number };
 
 export type VaultItem = {
   row: SecretSummary;
@@ -58,6 +66,32 @@ export function alertOf(row: SecretSummary, group: SecretGroup, now: number = Da
   const maker = createdByAgent(row.note);
   if (maker && isDaemonOnly(row) && backendConditions(row).length === 0 && !group.general) {
     return { kind: 'unopened', agent: maker };
+  }
+  return usageAlert(row, now);
+}
+
+/** When the value last changed: the daemon's own date, else the creation. */
+export function valueSetAt(row: SecretSummary): number | null {
+  return row.value_set_at ?? row.created_at ?? null;
+}
+
+/**
+ * The quieter advice, after anything that blocks: a value agents receive but
+ * never use (likely left over), then a value nobody renewed for months. A value
+ * kept for Timon alone or for a backend has no recorded use to judge by.
+ */
+function usageAlert(row: SecretSummary, now: number): ItemAlert | null {
+  if (!row.configured) return null;
+  const delivered = recipientsOf(row).length > 0 && backendConditions(row).length === 0;
+  const born = row.created_at ?? null;
+  if (delivered && born !== null && now - born >= UNUSED_DAYS * DAY_MS) {
+    const last = row.last_used_at ?? null;
+    if (last === null) return { kind: 'unused', days: Math.floor((now - born) / DAY_MS), never: true };
+    if (now - last >= UNUSED_DAYS * DAY_MS) return { kind: 'unused', days: Math.floor((now - last) / DAY_MS), never: false };
+  }
+  const since = valueSetAt(row);
+  if (since !== null && now - since >= STALE_DAYS * DAY_MS) {
+    return { kind: 'stale', months: Math.floor((now - since) / (30 * DAY_MS)), since };
   }
   return null;
 }

@@ -54,6 +54,9 @@ export type SecretSummary = {
   configured: boolean;
   created_at?: number;
   updated_at: number;
+  /** When the value itself last changed (ms epoch). A daemon older than this
+   *  field leaves it out; access changes never move it. */
+  value_set_at?: number;
   /** Last injection or brokered call that went through (ms epoch), or null. */
   last_used_at?: number | null;
   note?: string | null;

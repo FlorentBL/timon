@@ -2683,7 +2683,10 @@
         "expiring": "{count, plural, one {ends in # day} other {ends in # days}}",
         "expired": "ended",
         "unopened": "to open",
-        "unusable": "unusable"
+        "unusable": "unusable",
+        "unused": "unused · {count} d",
+        "neverUsed": "never used",
+        "stale": "to renew"
       },
       "alert": {
         "unopened": "{agent} created it and is waiting for it.",
@@ -2695,10 +2698,16 @@
         "extend": "Extend",
         "unusable": "Nothing can use it as it is.",
         "unusableDetail": "Timon makes the call with it, but it is reserved to the {backend} backend, which the call never reaches.",
-        "unreserve": "Remove the reservation"
+        "unreserve": "Remove the reservation",
+        "unused": "No agent has used it for {count, plural, one {# day} other {# days}}.",
+        "neverUsed": "No agent has used it since it was added, {count, plural, one {# day} other {# days}} ago.",
+        "unusedDetail": "If nothing needs it any more, delete it: a secret that no longer serves is one more that could leak.",
+        "stale": "This value has not changed for {count, plural, one {# month} other {# months}}.",
+        "staleDetail": "Renewing a key now and then limits the harm if it ever leaked: make a new one where it comes from, then paste it here."
       },
       "field": {
         "value": "Value",
+        "valueSet": "Changed",
         "note": "Note",
         "lastUse": "Last use",
         "created": "Created",
@@ -2720,6 +2729,28 @@
       "close": "Close",
       "search": "Search",
       "pick": "Pick a secret to see who can use it."
+    },
+    "import": {
+      "button": "Import a .env file",
+      "title": "Import a .env file",
+      "hint": "Pick the file or paste its content. The values go straight into the vault; they are never shown here.",
+      "pickFile": "Choose a file…",
+      "orPaste": "or paste it below",
+      "paste": "Content of the .env file",
+      "found": "{count, plural, one {# variable} other {# variables}} in {file}",
+      "another": "Another file",
+      "line": "line {line}",
+      "problem": {
+        "name": "name not accepted",
+        "empty": "empty value",
+        "exists": "already in the vault",
+        "repeated": "repeated further down"
+      },
+      "nobody": "Nobody for now: I open them one by one",
+      "give": "Give them to",
+      "submit": "{count, plural, =0 {Import} one {Import # secret} other {Import # secrets}}",
+      "done": "{count, plural, one {# secret imported.} other {# secrets imported.}}",
+      "failed": "{count, plural, one {# secret could not be imported} other {# secrets could not be imported}}: {names}."
     },
     "title": "Secrets",
     "new": "New",

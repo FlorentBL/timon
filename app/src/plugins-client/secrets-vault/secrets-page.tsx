@@ -37,6 +37,7 @@ import { listBackendRows, listSecretRows } from './api';
 import { ApartDialog } from './apart-dialog';
 import { ConditionDialog, type ConditionRequest } from './condition-dialog';
 import { EMPTY_ENV, type VaultEnv } from './env';
+import { ImportDialog } from './import-dialog';
 import { NewSecretDialog } from './new-secret-dialog';
 import { PluginGrantDialog } from './plugin-grant-dialog';
 import { ReplaceDialog } from './replace-dialog';
@@ -57,6 +58,7 @@ export function SecretsClient({ footer, compact = false }: { footer?: React.Reac
   const [env, setEnv] = useState<VaultEnv>(EMPTY_ENV);
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
+  const [importing, setImporting] = useState(false);
   const [replacing, setReplacing] = useState<{ id: string; name: string; label: string } | null>(null);
   const [revealing, setRevealing] = useState<{ id: string; name: string } | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -114,6 +116,7 @@ export function SecretsClient({ footer, compact = false }: { footer?: React.Reac
 
   const groups = useMemo(() => groupSecrets(secrets), [secrets]);
   const items = useMemo(() => buildItems(groups, env.agents), [groups, env.agents]);
+  const existingNames = useMemo(() => new Set(groups.map((g) => g.name)), [groups]);
   const [folder, setFolder] = useState<FolderId>('all');
   const [query, setQuery] = useState('');
   const rowById = (id: string | null): SecretSummary | null => secrets.find((s) => s.id === id) ?? null;
@@ -169,6 +172,7 @@ export function SecretsClient({ footer, compact = false }: { footer?: React.Reac
             empty={!loading && secrets.length === 0}
             onOpen={openItem}
             onNew={() => setCreating(true)}
+            onImport={() => setImporting(true)}
             sentence={sentence}
           />
         </div>
@@ -202,6 +206,13 @@ export function SecretsClient({ footer, compact = false }: { footer?: React.Reac
           setCreating(false);
           openName(name);
         }}
+      />
+      <ImportDialog
+        open={importing}
+        env={env}
+        existing={existingNames}
+        run={run}
+        onClose={() => setImporting(false)}
       />
       <ReplaceDialog target={replacing} run={run} onClose={() => setReplacing(null)} />
       <RevealDialog secret={revealing} onClose={() => setRevealing(null)} />

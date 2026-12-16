@@ -71,6 +71,29 @@ test('"to check" holds what asks for something, and nothing else', () => {
   assert.equal(alertOf(g.rows[0]!, g, NOW)?.kind, 'expired');
 });
 
+test('a value agents receive but none used for a month is flagged; one kept for Timon is not', () => {
+  const alert = (over: Partial<SecretSummary>) => {
+    const g = groupSecrets([row({ id: 'u', name: 'U', ...over })])[0]!;
+    return alertOf(g.rows[0]!, g, NOW);
+  };
+  assert.deepEqual(alert({ grants: [everyone], created_at: NOW - 40 * DAY, last_used_at: null }), { kind: 'unused', days: 40, never: true });
+  assert.deepEqual(alert({ grants: [everyone], created_at: NOW - 90 * DAY, last_used_at: NOW - 31 * DAY }), { kind: 'unused', days: 31, never: false });
+  assert.equal(alert({ grants: [everyone], created_at: NOW - 90 * DAY, last_used_at: NOW - 2 * DAY }), null);
+  assert.equal(alert({ grants: [everyone], created_at: NOW - 10 * DAY, last_used_at: null }), null);
+  // Nobody receives it, or only a backend: there is no use to count.
+  assert.equal(alert({ created_at: NOW - 40 * DAY }), null);
+  assert.equal(alert({ grants: [everyone], conditions: [{ kind: 'backend', ref: 'codex' }], created_at: NOW - 40 * DAY }), null);
+});
+
+test('a value unchanged for six months is worth renewing; access changes do not reset it', () => {
+  const g = groupSecrets([
+    row({ id: 'v', name: 'V', grants: [everyone], created_at: NOW - 400 * DAY, value_set_at: NOW - 200 * DAY, updated_at: NOW, last_used_at: NOW - DAY }),
+  ])[0]!;
+  assert.deepEqual(alertOf(g.rows[0]!, g, NOW), { kind: 'stale', months: 6, since: NOW - 200 * DAY });
+  const fresh = groupSecrets([row({ id: 'w', name: 'W', grants: [everyone], created_at: NOW - 400 * DAY, value_set_at: NOW - 20 * DAY, last_used_at: NOW })])[0]!;
+  assert.equal(alertOf(fresh.rows[0]!, fresh, NOW), null);
+});
+
 test('the search reads the name, the note and the sentence', () => {
   const sentence = (i: (typeof ITEMS)[number]) => whoLine(i, tEn);
   assert.deepEqual(searchItems(ITEMS, 'project api', sentence).map((i) => i.row.id), ['g2']);

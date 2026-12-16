@@ -6,7 +6,7 @@
  * is the theme's tokens only; `primary` marks what asks for an action.
  */
 import { useEffect, useRef } from 'react';
-import { AlertCircle, Ban, Folder, Lock, Plus, Puzzle, Search, Users } from 'lucide-react';
+import { AlertCircle, Ban, FileUp, Folder, Lock, Plus, Puzzle, Search, Users } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { t } from '@/lib/i18n';
 import {
@@ -36,7 +36,16 @@ export function alertTag(alert: ItemAlert): string {
   if (alert.kind === 'expiring') return t('secretsPage.vault.tag.expiring', { count: alert.days });
   if (alert.kind === 'expired') return t('secretsPage.vault.tag.expired');
   if (alert.kind === 'unopened') return t('secretsPage.vault.tag.unopened');
+  if (alert.kind === 'unused') return alert.never ? t('secretsPage.vault.tag.neverUsed') : t('secretsPage.vault.tag.unused', { count: alert.days });
+  if (alert.kind === 'stale') return t('secretsPage.vault.tag.stale');
   return t('secretsPage.vault.tag.unusable');
+}
+
+/** Advice reads quieter than what blocks: muted, not the action colour. */
+export function alertTone(alert: ItemAlert): string {
+  if (alert.kind === 'unusable' || alert.kind === 'expired') return 'text-destructive';
+  if (alert.kind === 'unused' || alert.kind === 'stale') return 'text-muted-foreground';
+  return 'text-primary';
 }
 
 export function SecretFolders({
@@ -92,6 +101,7 @@ export function SecretItems({
   empty,
   onOpen,
   onNew,
+  onImport,
   sentence,
 }: {
   items: VaultItem[];
@@ -105,6 +115,7 @@ export function SecretItems({
   empty: boolean;
   onOpen: (item: VaultItem) => void;
   onNew: () => void;
+  onImport: () => void;
   sentence: (item: VaultItem) => string;
 }): React.ReactElement {
   const search = useRef<HTMLInputElement>(null);
@@ -141,6 +152,17 @@ export function SecretItems({
             className="h-9 w-full rounded-lg bg-muted pl-8 pr-3 text-[13px] outline-none [@media_(pointer:coarse)]:text-[16px] placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-ring"
           />
         </div>
+        <Button
+          size="sm"
+          variant="ghost"
+          className="h-9 w-9 shrink-0 rounded-lg p-0 text-muted-foreground hover:text-foreground"
+          title={t('secretsPage.import.button')}
+          aria-label={t('secretsPage.import.button')}
+          onClick={onImport}
+          data-secrets-import-open
+        >
+          <FileUp className="h-4 w-4" />
+        </Button>
         <Button size="sm" className="h-9 shrink-0 gap-1.5 rounded-lg px-3.5" onClick={onNew}>
           <Plus className="h-3.5 w-3.5" />
           {t('secretsPage.new')}
@@ -175,11 +197,7 @@ export function SecretItems({
                   <span className="block truncate text-[12px] text-muted-foreground">{sentence(item)}</span>
                 </span>
                 {item.alert ? (
-                  <span
-                    className={`shrink-0 whitespace-nowrap text-[11.5px] ${
-                      item.alert.kind === 'unusable' || item.alert.kind === 'expired' ? 'text-destructive' : 'text-primary'
-                    }`}
-                  >
+                  <span className={`shrink-0 whitespace-nowrap text-[11.5px] ${alertTone(item.alert)}`}>
                     {alertTag(item.alert)}
                   </span>
                 ) : null}

@@ -22,7 +22,7 @@ import {
   type SecretGroup,
   type SecretSummary,
 } from '@/lib/secrets';
-import { userNote, whoLine, type VaultItem } from '@/lib/secrets-vault-view';
+import { userNote, valueSetAt, whoLine, type VaultItem } from '@/lib/secrets-vault-view';
 import { addRecipient, deleteRow, removeCondition } from './api';
 import type { ConditionRequest } from './condition-dialog';
 import type { VaultEnv } from './env';
@@ -105,6 +105,7 @@ export function SecretSheet({
   // The tabs written for a name work on one value through a group of that value alone.
   const alone = useMemo(() => groupSecrets([row])[0]!, [row]);
   const end = expiryOf(row);
+  const changed = valueSetAt(row);
   const backends = backendConditions(row);
   const recipients = recipientsOf(row);
   const day = (ms: number): string => formatDate(ms, 'long');
@@ -210,6 +211,30 @@ export function SecretSheet({
             </Button>
           }
         />
+      ) : alert?.kind === 'unused' ? (
+        <Banner
+          title={
+            alert.never
+              ? t('secretsPage.vault.alert.neverUsed', { count: alert.days })
+              : t('secretsPage.vault.alert.unused', { count: alert.days })
+          }
+          detail={t('secretsPage.vault.alert.unusedDetail')}
+          action={
+            <Button size="sm" variant="outline" disabled={run.busy} onClick={() => void remove()}>
+              {t('secretsPage.vault.delete')}
+            </Button>
+          }
+        />
+      ) : alert?.kind === 'stale' ? (
+        <Banner
+          title={t('secretsPage.vault.alert.stale', { count: alert.months })}
+          detail={t('secretsPage.vault.alert.staleDetail')}
+          action={
+            <Button size="sm" onClick={() => onReplace(row)}>
+              {t('secretsPage.replaceValue')}
+            </Button>
+          }
+        />
       ) : null}
 
       <Card>
@@ -228,6 +253,12 @@ export function SecretSheet({
             <span className="text-primary">{t('secretsPage.notConfigured')}</span>
           )}
         </Field>
+        {row.configured && changed !== null ? (
+          <Field label={t('secretsPage.vault.field.valueSet')}>
+            {day(changed)}
+            <span className="text-muted-foreground"> · {formatRelativeTime(changed)}</span>
+          </Field>
+        ) : null}
         {userNote(row.note) ? <Field label={t('secretsPage.vault.field.note')}>{userNote(row.note)}</Field> : null}
       </Card>
 
