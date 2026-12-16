@@ -36,8 +36,9 @@ function authorize(req: Request) {
       const live = reauthenticate(req, auth)?.auth;
       return live?.missionId === missionId && missionCanRun(missionId, ownerId);
     };
+    // `missionId` sends the run's lifecycle to this mission's thread; the operator branch has none and writes nothing.
     if (missionCanRun(missionId, ownerId)) return {
-      key: JSON.stringify([ownerId, missionId]), ownerId, stillAllowed,
+      key: JSON.stringify([ownerId, missionId]), ownerId, missionId, stillAllowed,
       seriesFallback(backend: string) {
         const task = dbApi.getTaskByMission(missionId);
         const fallback = fallbackFor(backend, {
