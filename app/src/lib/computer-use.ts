@@ -59,7 +59,11 @@ export interface ComputerSetup {
   needsRestart: boolean;
   /** The Cua Driver engine, when the desktop drives the computer through it: install state and, on macOS, its own grants. */
   cua?: ComputerCuaSetup | null;
+  /** What drives the computer right now: Cua Driver when it answers, else the legacy scripts. Absent when unreachable. */
+  engine?: ComputerEngine;
 }
+
+export type ComputerEngine = 'cua' | 'legacy';
 
 /** What the desktop reports about Cua Driver. The grants are null where the system has none to give (Windows, Linux). */
 export interface ComputerCuaSetup {
@@ -137,6 +141,8 @@ export function parseComputerSetup(raw: unknown): ComputerSetup {
     checks,
     needsRestart: inner.needsRestart === true,
     cua: parseCuaSetup(inner.cua),
+    // The desktop names the engine only when Cua Driver answers: no name is the legacy path.
+    engine: inner.engine === 'cua' ? 'cua' : 'legacy',
   };
 }
 

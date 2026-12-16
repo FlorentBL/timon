@@ -5,7 +5,10 @@
  *
  * Cua's installer is run with `--no-connect` (Timon never lets it wire Cua's MCP server into Claude
  * Code, Codex or Cursor), `--no-test`, and with telemetry off in the environment; telemetry is then
- * switched off again in the driver's own settings, which is what counts.
+ * switched off again in the driver's own settings, which is what counts. On Windows it also gets
+ * `-NoAutoStart`: install.ps1 otherwise registers a `cua-driver-serve` scheduled task that runs at
+ * every logon with the highest privileges, behind a UAC prompt, and Timon never uses that daemon (it
+ * starts its own, on its own pipe, see `cuaSocketPath`).
  *
  * Effects go through {@link CuaDeps}, so the tests run a scripted CLI.
  */
@@ -84,7 +87,7 @@ export function cuaInstallerCommand(platform: NodeJS.Platform): { command: strin
   if (platform === 'win32') {
     return {
       command: 'powershell.exe',
-      args: ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', `& ([scriptblock]::Create((irm ${CUA_INSTALL_PS1_URL}))) -NoConnect`],
+      args: ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', `& ([scriptblock]::Create((irm ${CUA_INSTALL_PS1_URL}))) -NoConnect -NoTest -NoAutoStart`],
     };
   }
   return {
@@ -113,18 +116,23 @@ export async function installCua(deps: CuaDeps = realCuaDeps(), consent = false)
   const out = await deps.run(command, args, INSTALL_TIMEOUT_MS, INSTALLER_ENV);
   const binary = findCuaDriver(deps.environment);
   if (out.code !== 0 || !binary) {
-    throw new CuaError('absent', 'The Cua Driver installer did not finish.', { hint: `Run it yourself: ${command === '/bin/bash' ? `/bin/bash -c "$(curl -fsSL ${CUA_INSTALL_SH_URL})"` : `irm ${CUA_INSTALL_PS1_URL} | iex`}` });
+    throw new CuaError('absent', 'The Cua Driver installer did not finish.', { hint: `Run it yourself: ${command === '/bin/bash' ? `/bin/bash -c "$(curl -fsSL ${CUA_INSTALL_SH_URL})"` : args[args.length - 1]}` });
   }
   await disableTelemetry(deps, binary);
   return readCuaSetup(deps);
 }
 
-/** `cua-driver update --apply`, which delegates to the same official installer. Needs the person's agreement. */
+/**
+ * `cua-driver update --apply`, which delegates to the same official installer. Needs the person's agreement.
+ * On Windows the installer is run directly instead: `update --apply` pipes install.ps1 into `iex`, which
+ * takes no switch, so it would register the logon task this module keeps out.
+ */
 export async function updateCua(deps: CuaDeps = realCuaDeps(), consent = false): Promise<CuaSetupState> {
   requireConsent(consent, 'Updating Cua Driver');
   const binary = findCuaDriver(deps.environment);
   if (!binary) throw new CuaError('absent', 'Cua Driver is not installed.');
-  const out = await deps.run(binary, ['update', '--apply'], INSTALL_TIMEOUT_MS, INSTALLER_ENV);
+  const installer = deps.environment.platform === 'win32' ? cuaInstallerCommand('win32') : { command: binary, args: ['update', '--apply'] };
+  const out = await deps.run(installer.command, installer.args, INSTALL_TIMEOUT_MS, INSTALLER_ENV);
   if (out.code !== 0) throw new CuaError('refused', 'The Cua Driver update did not finish.', { refusal: 'update_failed' });
   await disableTelemetry(deps, findCuaDriver(deps.environment) ?? binary);
   return readCuaSetup(deps);

@@ -22,12 +22,13 @@ import {
 } from './computer-use-windows.js';
 import { isOwnProcess, isTimonApp, isTimonPage } from './computer-use-timon-page.js';
 import { AppOpenError, openApp, resolveApp } from './computer-use-apps.js';
+import { appxCommand, appxFamiliesOf, findByExe, listedWindowsApps, parseAppx, windowsExeOf, type AppxApp } from './computer-use-apps-win32.js';
 import {
   MAC_TRUST_SCRIPT, macCommand, runInput, type Exec, type InputAction, type InputPlatform, type PointerMotion, type SystemCommand,
 } from './computer-use-input.js';
 import {
   CUA_SCREEN_LOCKED, cuaCapture, cuaMarkPixels, cuaMarkSelection, cuaCommandError, cuaElementAt, cuaElementCall, cuaEntry, cuaFindApp, cuaKey, cuaLaunchArgs, cuaLaunchedWindows, cuaPackagedAumid, cuaRow, cuaScroll, cuaToken, cuaTree, frontCuaWindow, parseCuaApps, parseCuaWindows,
-  type CuaAppInfo, type CuaMark, type CuaPort, type CuaSessionPort, type CuaWindow,
+  type CuaAppEntry, type CuaAppInfo, type CuaMark, type CuaPort, type CuaSessionPort, type CuaWindow,
 } from './computer-use-cua-engine.js';
 import {
   WAIT_FOR_ELEMENT_POLL_MS, WAIT_FOR_POLL_MS, appMatches, firstElementMatching, pictureDigest, pollUntil, textMatches, type PollClock,
@@ -181,6 +182,16 @@ interface Lane {
 const LEGACY_SCREEN = new Set(['click', 'double_click', 'move', 'drag', 'type', 'key', 'scroll', 'focus_window', 'open_app']);
 /** A person's gestures that change the engine, the grants or the stop: nothing else runs meanwhile. */
 const EXCLUSIVE = new Set(['resume', 'request_permissions', 'restart_app', 'reset_permission', 'repair_permissions', 'cua_install', 'cua_update', 'cua_grant']);
+
+/** What `open_app` answers when nothing matches: the spellings this system's applications really have. */
+export function appNotFoundMessage(platform: NodeJS.Platform, spec: string): string {
+  const ways = platform === 'win32'
+    ? 'the name shown in the Start menu such as Paint, its process such as mspaint.exe, or a Store package family such as Microsoft.Paint_8wekyb3d8bbwe'
+    : platform === 'linux'
+      ? 'the name shown in the applications menu, its command such as gnome-calculator, or its desktop id such as org.gnome.Calculator'
+      : 'the name shown in the Dock, a bundle identifier such as com.apple.TextEdit, or the path of the .app';
+  return `No application matches "${spec.slice(0, 80)}". Check its name with the user (${ways}).`;
+}
 
 /** What one agent has with Cua: its session, the window it works in and the last capture it can aim at. */
 interface CuaState {
@@ -966,7 +977,7 @@ export class ComputerUseService {
       if (!(error instanceof AppOpenError)) throw error instanceof ComputerCommandError ? error : new ComputerCommandError('Opening the application failed.', 502, 'app_launch_failed');
       if (error.kind === 'unsupported') throw new ComputerCommandError(openUnsupportedMessage(platform, this.cuaUp, this.cuaProblem), 501, 'open_app_unsupported');
       if (error.kind === 'not_found') {
-        throw new ComputerCommandError(`${error.message} Check its name with the user (the name shown in the Dock, a bundle identifier such as com.apple.TextEdit, or the path of the .app).`, 404, 'app_not_found');
+        throw new ComputerCommandError(appNotFoundMessage(platform, spec), 404, 'app_not_found');
       }
       throw new ComputerCommandError(error.message, 502, 'app_launch_failed');
     }
@@ -1515,9 +1526,14 @@ export class ComputerUseService {
   private async cuaOpen(actor: ComputerActor, state: CuaState, spec: string, access: AppAccess): Promise<unknown> {
     let listed;
     try { listed = (await state.session.call('list_apps')).data; } catch (error) { if (error instanceof CuaError && error.code !== 'timeout') return LEGACY; throw error; }
-    const found = cuaFindApp(listed, spec);
-    if (!found) throw new ComputerCommandError(`No application matches "${spec.slice(0, 80)}". Check its name with the user (the name shown in the Dock, a bundle identifier such as com.apple.TextEdit, or the path of the .app).`, 404, 'app_not_found');
-    const identity: AppIdentity = { name: found.name, ...(found.bundle ? { bundle: found.bundle } : {}) };
+    let found = cuaFindApp(listed, spec);
+    let exe: string | null = null;
+    if (this.deps.platform === 'win32') ({ found, exe } = await this.windowsApp(listed, spec, found));
+    if (!found) throw new ComputerCommandError(appNotFoundMessage(this.deps.platform, spec), 404, 'app_not_found');
+    // Its process joins its names: an application allowed as `mspaint.exe` (what its window says) opens as `Paint`.
+    const identity: AppIdentity = {
+      name: found.name, ...(found.bundle ? { bundle: found.bundle } : {}), ...(exe && exe.toLowerCase() !== found.name.toLowerCase() ? { exe } : {}),
+    };
     let mode: ComputerUseMode = 'foreground';
     if (actor === 'agent') {
       let own: readonly number[] = [];
@@ -1544,6 +1560,32 @@ export class ComputerUseService {
       name: !packaged && typeof launched?.name === 'string' ? launched.name : found.name, bundleId: found.bundle ?? '', launched: !found.running,
       ...(pid ? { pid } : {}), ...(windowId ? { windowId } : {}), ...(mode === 'virtual' ? { virtual: true } : {}),
     };
+  }
+
+  /**
+   * Windows: the process an application's launch starts, and the application a process name designates when
+   * no name or package matched (`mspaint.exe` for Paint). Several applications behind one process name are
+   * refused rather than picked. An unreadable manifest names no process: the application is judged on its
+   * other names only.
+   */
+  private async windowsApp(listed: Record<string, unknown> | null, spec: string, found: CuaAppEntry | null): Promise<{ found: CuaAppEntry | null; exe: string | null }> {
+    if (found) {
+      const families = appxFamiliesOf([found]);
+      return { found, exe: windowsExeOf(found, families.length ? await this.readAppx(families) : []) };
+    }
+    const apps = listedWindowsApps(listed);
+    const appx = appxFamiliesOf(apps).length ? await this.readAppx([]) : [];
+    const hits = findByExe(apps, spec, appx);
+    if (hits.length > 1) {
+      const names = hits.map((hit) => hit.app.name || hit.app.bundle || '').filter(Boolean).slice(0, 5).join(', ');
+      throw new ComputerCommandError(`"${spec.slice(0, 80)}" is the process of several applications (${names}). Open one of them by its name.`, 404, 'app_not_found');
+    }
+    return hits[0] ? { found: hits[0].app, exe: hits[0].exe } : { found: null, exe: null };
+  }
+
+  /** The applications of these Store packages (every installed one when empty), from their manifests. */
+  private async readAppx(families: readonly string[]): Promise<AppxApp[]> {
+    try { return parseAppx((await this.exec(appxCommand(families))).stdout); } catch { return []; }
   }
 
   /**
