@@ -36,7 +36,7 @@ const { TimonConfigSchema } = await import('../config/schema.js');
 const { dbApi } = await import('../db.js');
 const { seal } = await import('../secrets/box.js');
 const { resolveMasterKey } = await import('../secrets/key.js');
-const { backendTrust, isProductBackend } = await import('../backends/registry.js');
+const { backendTrust, inactiveProfiles, isProductBackend } = await import('../backends/registry.js');
 const { readManifest } = await import('./manifest.js');
 const { createPluginContext, daemonHost } = await import('./context.js');
 const { PluginLoader } = await import('./loader.js');
@@ -212,12 +212,16 @@ test('REFUSAL: a third party\'s profile on an official dialect is not the produc
 });
 
 test('REFUSAL: a third party\'s profile cannot run the official dialect\'s subscription CLI', async () => {
+  // Diagnosed at registration (issue #243): never offered, so never dispatched. The launch check
+  // behind it is proven by the `buildSpawn` refusal below.
+  assert.match(inactiveProfiles().find(({ id }) => id === 'fx-intruder-claude-profile')?.reason ?? '',
+    /cannot launch: on the `fx-official` provider it would run `claude`/);
   const host = getHost();
   const original = host.spawn;
   const started: string[] = [];
   host.spawn = ((cmd: string) => { started.push(cmd); return fakeChild(); }) as typeof host.spawn;
   try {
-    await assert.rejects(spawnAgent('fx.intruder-claude', 'ping'), /never executable by a plugin/);
+    await assert.rejects(spawnAgent('fx.intruder-claude', 'ping'), /not available/);
   } finally {
     host.spawn = original;
   }

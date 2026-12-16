@@ -109,7 +109,7 @@ test('a fenced agy on a home without sign-in starts, writes in its own folder an
       timonHome: th, home, cwd, missionId: MISSION, backend: 'antigravity', platform: 'linux',
     }, { mode: 'enforce', fence, warn: () => {} });
     assert.ok(launch.fence?.state === 'fenced' && launch.fence.tmpDir);
-    const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, HOME: home, TMPDIR: launch.fence.tmpDir, AGY_ADC_AUTH: '', GEMINI_API_KEY: '', ...antigravityKeychainEnv('linux') };
+    const env: NodeJS.ProcessEnv = { PATH: process.env.PATH, HOME: home, TMPDIR: launch.fence.tmpDir, AGY_ADC_AUTH: '', GEMINI_API_KEY: '', ...antigravityKeychainEnv('linux', launch.fence.policy.unixSockets === 'deny') };
     const child = spawn(launch.cmd, launch.args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
     child.stderr.resume();
     const replies = new Map<number, (reply: Reply) => void>();

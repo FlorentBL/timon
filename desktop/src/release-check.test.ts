@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { RELEASE_MANIFEST_VERSION, digest, productFiles, verifyRelease, verifyReleaseAsync } from '../scripts/release-integrity.mjs';
-import { checkWithWindow, verifyReleaseInWorker } from './release-check.js';
+import { checkWithWindow, describeCheck, verifyReleaseInWorker } from './release-check.js';
 import { waitingPage } from './waiting-page.js';
 
 const pair = generateKeyPairSync('ed25519');
@@ -34,7 +34,18 @@ function syncMessage(root: string): string {
 
 test('TODO #439: the worker accepts an intact release and returns the signed inventory', async (t) => {
   const root = release(t);
-  assert.deepEqual(await verifyReleaseInWorker(root, publicKey), verifyRelease(root, publicKey));
+  const { manifest, stats } = await verifyReleaseInWorker(root, publicKey);
+  assert.deepEqual(manifest, verifyRelease(root, publicKey));
+  // What the check cost reaches the desktop log: the files and bytes it hashed, and where the time went.
+  assert.equal(stats.files, 3);
+  assert.equal(stats.bytes, Buffer.byteLength('{"type":"module"}export {};#!/usr/bin/env node'));
+  for (const key of ['inventoryMs', 'readMs', 'hashMs'] as const) assert.ok((stats[key] ?? -1) >= 0, key);
+});
+
+test('the log line says where a slow check spent its time', () => {
+  assert.equal(describeCheck(6164.4, null), 'release check: 6164 ms');
+  assert.equal(describeCheck(6164, { files: 1203, bytes: 13_748_815, inventoryMs: 62.3, readMs: 6020.6, hashMs: 29.4 }),
+    'release check: 6164 ms (1203 files, 13.1 MiB: inventory 62 ms, reads 6021 ms of which hashing 29 ms)');
 });
 
 test('the concurrent check returns what the synchronous one does, one read or many at a time', async (t) => {

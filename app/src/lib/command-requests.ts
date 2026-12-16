@@ -31,6 +31,8 @@ export type CommandRequestView = {
   taskId: string | null;
   /** The buttons, in this order; `allow` only while an agent can still run it. */
   choices: CommandDecision[];
+  /** The daemon forbids this command to every agent, and why: the card offers no `allow` and says so. */
+  agentForbidden: 'timon' | 'machine' | null;
   status: CommandRequestStatus;
   createdAt: number;
   resolvedAt: number | null;
@@ -77,6 +79,7 @@ export function parseCommandRequest(raw: unknown): CommandRequestView | null {
     missionTitle: str(p.missionTitle) ?? '',
     taskId: str(p.taskId),
     choices,
+    agentForbidden: p.agentForbidden === 'timon' || p.agentForbidden === 'machine' ? p.agentForbidden : null,
     status: isStatus(p.status) ? p.status : 'pending',
     createdAt: typeof p.createdAt === 'number' ? p.createdAt : 0,
     resolvedAt: typeof p.resolvedAt === 'number' ? p.resolvedAt : null,

@@ -19,6 +19,7 @@ import {
   insertStep,
   killTerminalSession,
   scopeKey,
+  typedAtPrompt,
   type TerminalOpenRequest,
   type TerminalScope,
   type TerminalSession,
@@ -147,7 +148,8 @@ export function TerminalWorkspace({
     }
     setPendingInsert(null);
     setActiveId(step.sessionId);
-    setInsert({ nonce: ++insertNonce.current, text: pendingInsert, sessionId: step.sessionId });
+    const shell = sessions.find((s) => s.id === step.sessionId)?.shell;
+    setInsert({ nonce: ++insertNonce.current, text: typedAtPrompt(shell, pendingInsert), sessionId: step.sessionId });
   }, [pendingInsert, load.phase, sessions, activeId, creating, create]);
 
   // Leaving the tab drops what was to be typed there: coming back remounts its

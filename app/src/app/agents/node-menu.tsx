@@ -78,7 +78,7 @@ export function NodeMenu({ target, agents, poles, hierarchy, mainAgent, fold, pi
         value={query}
         onChange={(e) => setQuery(e.target.value)}
         placeholder={t('agentsPage.menuSearch')}
-        className="my-1 h-8 w-full rounded border border-input bg-card px-2 text-[12.5px]"
+        className="my-1 h-8 w-full rounded border border-input bg-card px-2 text-[12.5px] [@media_(pointer:coarse)]:text-[16px]"
       />
       <div className="max-h-64 overflow-y-auto">
         {entries.filter((e) => !q || e.label.toLowerCase().includes(q)).map((e) => (

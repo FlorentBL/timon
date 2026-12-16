@@ -48,15 +48,17 @@ import { randomUUID } from 'node:crypto';
 import { createCopilotModels } from './models.js';
 import { createCopilotUsage } from './usage.js';
 import { manifestBackend } from './manifest.js';
+import { MODES_WITH_JUDGE } from './assisted.js';
 /** What the core reads about this provider (C1, C2): the manifest's entry, the one place it is
  *  written (`manifest.js`; why its values are what they are: `profile.js`). */
 const COPILOT = manifestBackend('copilot');
 /**
- * Hard guardrails, applied whatever the mode: a `--deny-tool` wins over every
- * allow rule, `--allow-all-tools` included. They matter most in
- * `bypassPermissions`, the one mode that allows everything; in the other modes
- * the allowlist already leaves these commands out. `shell(<stem>:*)` matches
- * the stem followed by a space, a bare `shell(<command>)` that command.
+ * Hard guardrails, applied in every mode but `bypassPermissions`: a `--deny-tool`
+ * wins over every allow rule and over the review. They matter most in `auto`, where
+ * the review could approve them; in the other modes the allowlist already leaves
+ * these commands out. Bypass blocks no command: whoever picks it takes its risk
+ * (decision of 06/12/2026). `shell(<stem>:*)` matches the stem followed by a space,
+ * a bare `shell(<command>)` that command.
  */
 const COPILOT_DENY_RULES = [
     'shell(sudo:*)',
@@ -244,36 +246,63 @@ export function copilotRules(policy, formsServer) {
      * `agent.permission_mode` → the CLI's allow/deny flags, frozen at spawn.
      *
      * In prompt mode the CLI never asks: a tool no rule allows is refused on the
-     * spot. Three profiles, in step with codex's sandbox levels:
+     * spot. Four profiles:
      *
      *  - `plan`, `read-only`: read files and call the Timon bridge; no write, no
      *    shell, no URL, no Copilot memory.
+     *  - `auto`, `workspace-write`: Copilot's own judge, assisted approval
+     *    (`--assisted-approval`, `assisted.js`), over the workspace allowlist below.
+     *    What the allowlist covers runs without a review (and without spending one);
+     *    any other command, a path outside the working folders and a URL fetch go to
+     *    the review, which approves what it judges safe and refuses the rest with its
+     *    reason, read by the agent. No `--allow-all-tools`: when an organisation
+     *    switches assisted approval off, the CLI only warns, and that flag would then
+     *    approve every tool unreviewed; without it, the allowlist still holds. No
+     *    `--allow-all-urls` nor `--allow-all-paths` either: assisted approval leaves
+     *    both untouched, so they would bypass the judge. A CLI older than assisted
+     *    approval (`options.assisted` false) gets the allowlist alone.
      *  - `bypassPermissions`, `danger-full-access`: skip Copilot's tool, URL and
-     *    path checks. Explicit deny rules still apply.
-     *  - every other mode (`auto`, `default`, `acceptEdits`, none): the workspace.
-     *    Reads, writes — the CLI keeps file tools to the working directory, the
-     *    temporary directory and `--add-dir` —, the mission's MCP servers,
+     *    path checks.
+     *  - every other mode (`default`, `acceptEdits`, `dontAsk`, none): the workspace
+     *    allowlist. Reads, writes in the same folders, the mission's MCP servers,
      *    `WORKSPACE_SHELL_ALLOW` and the agent's own grants. No URL rule: web
      *    fetches and commands naming a URL are refused.
+     *
+     * `COPILOT_DENY_RULES` go out in every profile but bypass: a `--deny-tool` wins
+     * over the allowlist and over the review.
+     *
+     * @param {string | undefined} permissionMode
+     * @param {readonly string[]} mcpServers
+     * @param {readonly string[] | undefined} [allowedTools]
+     * @param {{ assisted?: boolean }} [options] `assisted`: the installed CLI has assisted approval (default true)
      */
-    function permissionArgs(permissionMode, mcpServers, allowedTools) {
+    function permissionArgs(permissionMode, mcpServers, allowedTools, options = {}) {
         const args = [];
-        if (permissionMode === 'plan' || permissionMode === 'read-only') {
-            args.push('--allow-tool=read');
-            for (const server of READ_ONLY_MCP)
-                args.push(`--allow-tool=${server}`);
-            args.push('--deny-tool=write', '--deny-tool=shell', '--deny-tool=url', '--deny-tool=memory');
-        }
-        else if (permissionMode === 'bypassPermissions' || permissionMode === 'danger-full-access') {
-            args.push('--allow-all-tools', '--allow-all-paths', '--allow-all-urls');
-        }
-        else {
+        const workspaceAllowlist = () => {
             args.push('--allow-tool=read', '--allow-tool=write');
             for (const server of mcpServers)
                 args.push(`--allow-tool=${server}`);
             const shell = new Set([...WORKSPACE_SHELL_ALLOW, ...shellGrantsFromAllowedTools(allowedTools)]);
             for (const rule of shell)
                 args.push(`--allow-tool=${rule}`);
+        };
+        if (permissionMode === 'plan' || permissionMode === 'read-only') {
+            args.push('--allow-tool=read');
+            for (const server of READ_ONLY_MCP)
+                args.push(`--allow-tool=${server}`);
+            args.push('--deny-tool=write', '--deny-tool=shell', '--deny-tool=url', '--deny-tool=memory');
+        }
+        else if (permissionMode === 'auto' || permissionMode === 'workspace-write') {
+            if (options.assisted !== false)
+                args.push('--assisted-approval');
+            workspaceAllowlist();
+        }
+        else if (permissionMode === 'bypassPermissions' || permissionMode === 'danger-full-access') {
+            args.push('--allow-all-tools', '--allow-all-paths', '--allow-all-urls');
+            return args;
+        }
+        else {
+            workspaceAllowlist();
         }
         for (const rule of COPILOT_DENY_RULES)
             args.push(`--deny-tool=${rule}`);
@@ -389,8 +418,9 @@ const NO_INTERACTIVE_APPROVAL = /no interactive user response was available/i;
  * command, so this says only why and how to open it. The CLI's own sentence
  * stays at the end, for whoever searches for it.
  */
-export const ALLOWLIST_REFUSAL_TEXT = "Refused: this is outside what the agent may do on Copilot. Copilot has no Allow/Deny card in Timon, "
-    + "so a command or path outside the agent's allowlist is refused on the spot and retrying it asks nobody. "
+export const ALLOWLIST_REFUSAL_TEXT = "Refused: this is outside what the agent may do on Copilot. Copilot has no Allow/Deny card in Timon: "
+    + "in auto mode its safety review refuses what it does not judge safe, in the other modes a command or path outside "
+    + "the agent's allowlist is refused on the spot, and retrying it asks nobody. "
     + "To allow a command, add it to the agent's allowed tools (for example `Bash(npm test:*)`), "
     + "or switch the agent to bypassPermissions.";
 function readableToolResult(text) {
@@ -517,11 +547,18 @@ export function createEventMapper(events) {
 /**
  * The GitHub Copilot provider, written against `ctx.provider` only.
  *
+ * `options.judge` is the installed CLI's assisted approval (`assisted.js`), asked at each `auto`
+ * launch; without it (a test, a caller that knows nothing of the version) the judge is assumed.
+ * `options.supportedModes` is what the plugin declares for the CLI it found (`MODES_WITH_JUDGE` by
+ * default): the plugin replaces the definition when a version check changes it (`index.js`).
+ *
  * @param {import('@timon-ai/sdk/provider').ProviderServices} services `ctx.provider`
+ * @param {{ judge?: { available(): Promise<boolean> }, supportedModes?: readonly import('@timon-ai/sdk/provider').PermissionMode[] }} [options]
  * @returns {import('@timon-ai/sdk/provider').NativeProviderDefinition}
  */
-export function createCopilotProvider(services) {
+export function createCopilotProvider(services, options = {}) {
     const { runtime } = services;
+    const judge = options.judge;
     const mapCopilotEvent = createEventMapper(runtime.events);
     const { discover } = createCopilotModels(services);
     const { getCopilotUsage } = createCopilotUsage(services);
@@ -562,6 +599,11 @@ export function createCopilotProvider(services) {
             const mcpFile = scratch.writeFile('mcp-config.json', JSON.stringify(mcpConfig));
             const formsServer = plan.servers.find((server) => server.role === 'forms')?.name ?? 'timon_ask';
             const rules = copilotRules(plan.commandPolicy, formsServer);
+            const mode = opts.cfg.permission_mode;
+            // Only an `auto` launch needs to know: `copilot --version` is not spawned for the others.
+            const assisted = !opts.readOnlyTools && judge && (mode === 'auto' || mode === 'workspace-write')
+                ? await judge.available()
+                : true;
 
             const args = [
                 '--output-format', 'json',
@@ -576,7 +618,7 @@ export function createCopilotProvider(services) {
                 '--disable-builtin-mcps',
                 ...(opts.readOnlyTools
                     ? rules.readOnlyToolArgs(Object.keys(mcpConfig.mcpServers))
-                    : rules.permissionArgs(opts.cfg.permission_mode, Object.keys(mcpConfig.mcpServers), opts.cfg.allowed_tools)),
+                    : rules.permissionArgs(mode, Object.keys(mcpConfig.mcpServers), opts.cfg.allowed_tools, { assisted })),
             ];
             if (opts.cfg.model)
                 args.push('--model', opts.cfg.model);
@@ -610,10 +652,11 @@ export function createCopilotProvider(services) {
                 return /No session, task, or name matched/i.test(stderr);
             },
         },
-        // Rights are frozen at spawn by allowlists (`--allow-tool` / `--deny-tool`);
-        // prompt mode has no approval round trip (see permissionArgs). `mcp-bridge` would promise
-        // an Allow/Deny card this CLI cannot route.
-        permission: { model: 'sandbox' },
+        // Rights are frozen at spawn by allowlists (`--allow-tool` / `--deny-tool`), plus the CLI's
+        // own review in `auto`; prompt mode has no approval round trip to Timon (see permissionArgs).
+        // `mcp-bridge` would promise an Allow/Deny card this CLI cannot route. `auto` is declared
+        // only while the installed CLI has assisted approval (`assisted.js`).
+        permission: { model: 'sandbox', supportedModes: options.supportedModes ?? MODES_WITH_JUDGE },
         // `session.error` carries a category and an HTTP status, never a reopening
         // time — the same promise as grok's.
         limits: { reporting: 'textual' },
@@ -643,7 +686,9 @@ export function createCopilotProvider(services) {
             // which does not exist under Timon: retrying the same command fails again,
             // and a task gets marked failed over a read it could have done otherwise.
             permissionsHint: "- **Copilot refusals**: \"Permission denied because no interactive user response was available\" "
-                + "means the command is not on your allowlist; nobody can approve it and retrying it fails again. "
+                + "means the call is outside what your mode allows on Copilot (in `auto`, a call Copilot's safety review did not "
+                + "judge safe, with its reason; in the other modes, a command off the allowlist or a path outside your working "
+                + "folder and extra folders); nobody can approve it and retrying it fails again. "
                 + "Use your file tools or an allowed command (`git`, `timon`, `ls`, `cat`, `grep`, `head`…) instead; "
                 + "if nothing allowed can do it, close the task naming the refused command.\n"
                 + "- **Commit messages**: never add a `Copilot-Session:` trailer (nor any session or task id) to a commit message, "

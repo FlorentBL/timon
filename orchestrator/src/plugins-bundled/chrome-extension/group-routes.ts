@@ -16,7 +16,7 @@ import { z } from 'zod';
 import { apiError } from '../../api-error.js';
 import { canonicalAgentName, listAgents, loadConfig, spawnAgent, teamVisibleAgents, BackendExhaustedError } from '../../agent.js';
 import { extensionGrant } from '../../chrome-extension/auth.js';
-import { CHROME_ORIGIN } from '../../chrome-extension/origin.js';
+import { chromeOrigin } from '../../chrome-extension/origin.js';
 import { pageContextsSchema } from '../../chrome-extension/page-context.js';
 import { imageSchema } from '../../chrome-extension/image-attachment.js';
 import { GROUP_MEMBERS_MAX, GROUP_PROJECTS_MAX, groupGuidance, orchestratorOf, registerGroup } from '../../chrome-extension/group.js';
@@ -26,6 +26,9 @@ import { listProjects, readMeta } from '../../projects.js';
 import { dbApi } from '../../db.js';
 import { requestHasPermission, viewerFromRequest } from '../../users/identity.js';
 import { scopedDb } from '../../users/scoped-db.js';
+import { filterVisibleAgents } from '../../users/agent-access.js';
+import { visibleProjectSlugs } from '../../users/project-access.js';
+import { rejectIfAgentDenied } from '../../users/sharing-gate.js';
 import { sendMissionTurn } from '../missions/routes.js';
 
 const MESSAGE_MAX = 20_000;
@@ -40,6 +43,8 @@ const GroupBody = z.object({
   group_id: z.string().uuid().optional(),
   /** The conversations of an earlier group message, by agent. */
   missions: z.record(Name, z.string().uuid()).optional(),
+  /** The browser window of the panel the person typed in: the agents open their tabs there. */
+  window_id: z.number().int().min(0).optional(),
 }).strict().refine((b) => b.agents.length + b.projects.length > 0, { message: 'name at least one agent or project' });
 
 type Target = { agent: string; lead: boolean; project?: string; projectName?: string };
@@ -53,7 +58,10 @@ export function registerGroupRoutes(app: Router): void {
       return;
     }
     const grant = extensionGrant(req)!;
-    const visible = teamVisibleAgents(listAgents(), null).filter((a) => !a.ephemeral);
+    // Project sharing: neither an agent nor a project the person may not see is named back.
+    const viewer = viewerFromRequest(req);
+    const visible = filterVisibleAgents(viewer, teamVisibleAgents(listAgents(), null)).filter((a) => !a.ephemeral);
+    const visibleProjects = visibleProjectSlugs(viewer);
 
     // Who is addressed: the named agents, then each project's orchestrator (which splits the work itself).
     const targets = new Map<string, Target>();
@@ -67,7 +75,7 @@ export function registerGroupRoutes(app: Router): void {
       targets.set(agent, { agent, lead: known.role === 'orchestrator' });
     }
     for (const slug of body.data.projects) {
-      if (!listProjects().includes(slug)) {
+      if (!listProjects().includes(slug) || (visibleProjects !== null && !visibleProjects.has(slug))) {
         res.status(404).json(apiError('project_not_found', 'project not found'));
         return;
       }
@@ -81,6 +89,10 @@ export function registerGroupRoutes(app: Router): void {
     if (targets.size > GROUP_MEMBERS_MAX) {
       res.status(400).json(apiError('group_too_large', `A message reaches at most ${GROUP_MEMBERS_MAX} agents.`));
       return;
+    }
+    // Seeing an agent is not starting a turn on it: a reader of its project is refused.
+    for (const target of targets.values()) {
+      if (rejectIfAgentDenied(req, res, target.agent, 'launch')) return;
     }
 
     // The conversations to continue are the person's own, and belong to the agent they are named for.
@@ -122,7 +134,7 @@ export function registerGroupRoutes(app: Router): void {
         const mission = existing.get(target.agent);
         if (mission) {
           const turn = plan.turnFor(mission.id, backendOf(target.agent, mission.backend_override), extra);
-          const outcome = await sendMissionTurn(mission, { input: turn.input, images: turn.images }, CHROME_ORIGIN, turn.shown);
+          const outcome = await sendMissionTurn(mission, { input: turn.input, images: turn.images }, chromeOrigin(body.data.window_id), turn.shown);
           if (outcome.status >= 300) {
             const failure = outcome.body as { error?: unknown; message?: unknown };
             return { ...base, mission_id: mission.id, error: { code: typeof failure.error === 'string' ? failure.error : 'send_failed', message: typeof failure.message === 'string' ? failure.message : 'The message was not delivered.' } };
@@ -133,7 +145,7 @@ export function registerGroupRoutes(app: Router): void {
         const missionId = randomUUID();
         const first = plan.turnFor(missionId, backendOf(target.agent), extra);
         await spawnAgent(target.agent, first.input, undefined, {
-          missionId, ownerUserId: grant.user.id, origin: CHROME_ORIGIN, presentation: first.shown.presentation, images: first.images,
+          missionId, ownerUserId: grant.user.id, origin: chromeOrigin(body.data.window_id), presentation: first.shown.presentation, images: first.images,
           missionLabel: body.data.message.trim().slice(0, 200), explicitResume: null,
         });
         return { ...base, mission_id: missionId, spawned: true };

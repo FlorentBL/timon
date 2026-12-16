@@ -7,6 +7,10 @@
 //      cache, everything goes to the network as usual.
 //   2. carry Web Push: show permission requests and deep-link to the
 //      Allow/Deny card on click.
+//   3. serve the standalone apps added to a phone's home screen: their pages
+//      (`/standalone/<id>`) lie in this worker's scope `/`, so no second
+//      worker is registered for them; the notifications their pages send go
+//      through it and a click opens the app's own window.
 //
 // The payload is produced by orchestrator/src/push.ts and is either
 //   { kind: 'notification', id, title, body, tag, url, urgent, permissionId, machineId }
@@ -295,9 +299,38 @@ function openTarget(target) {
     .catch(() => self.clients.openWindow(absolute));
 }
 
+/**
+ * A notification a standalone app's page sent (`standalone-app-context.tsx`):
+ * a click brings back THAT app's window, else opens it. Never a machine switch
+ * and never a Timon tab navigated away: the app reads its own daemon, and on a
+ * phone the URL lies in the scope of the app added to the home screen, which
+ * the system opens in place of the browser.
+ */
+const STANDALONE_APP_ID = /^app_[a-z0-9]{16}$/;
+
+function openStandaloneApp(id) {
+  const path = `/standalone/${id}`;
+  const absolute = new URL(path, self.location.origin).href;
+  return self.clients
+    .matchAll({ type: 'window', includeUncontrolled: true })
+    .then((clientList) => {
+      for (const client of clientList) {
+        const url = new URL(client.url);
+        if (url.origin === self.location.origin && url.pathname.replace(/\/$/, '') === path) return client.focus();
+      }
+      return self.clients.openWindow(absolute);
+    })
+    .catch(() => self.clients.openWindow(absolute));
+}
+
 self.addEventListener('notificationclick', (event) => {
   const data = event.notification.data || {};
   event.notification.close();
+
+  if (typeof data.standaloneApp === 'string' && STANDALONE_APP_ID.test(data.standaloneApp)) {
+    event.waitUntil(openStandaloneApp(data.standaloneApp));
+    return;
+  }
 
   // Approve / Deny button: answer in place, the app does not open.
   if ((event.action === 'allow' || event.action === 'deny') && data.permissionId) {

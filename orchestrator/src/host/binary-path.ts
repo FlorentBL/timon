@@ -514,6 +514,11 @@ function firstExecutable(
   return null;
 }
 
+/** A file resolved earlier on this machine is still one to run: there, executable, and outside the folders a mission writes. */
+export function usableExecutable(file: string): boolean {
+  return !missionWritableProblem(file) && isExecutableFile(file, process.platform);
+}
+
 function isExecutableFile(candidate: string, platform: NodeJS.Platform): boolean {
   try {
     if (!statSync(candidate).isFile()) return false;

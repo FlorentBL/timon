@@ -5,15 +5,23 @@
  */
 import { ManifestError, parseManifest, type AgentImportManifest } from '../manifest.js';
 import { listNames, type AdapterTree, type SourceAdapter } from './adapter.js';
+import { markdownAgentsSource } from './markdown-agents.js';
 import { openbotSource } from './openbot.js';
+import { yamlAgentsSource } from './yaml-agents.js';
 
 export * from './adapter.js';
 export {
   OPENBOT_FORMAT, OPENBOT_MANIFEST_FILE, OPENBOT_SOURCE_ID, OPENBOT_VERSION, OPENBOT_WANTS,
   decodeSchedule, openbotSource, openbotToManifest,
 } from './openbot.js';
+export { MARKDOWN_SOURCE_ID, markdownAgentsSource, markdownAgentsToManifest, splitFrontMatter } from './markdown-agents.js';
+export { YAML_SOURCE_ID, YAML_WANTS, yamlAgentsSource, yamlAgentsToManifest } from './yaml-agents.js';
 
-export const BUILTIN_SOURCES: readonly SourceAdapter[] = [openbotSource];
+/**
+ * In the order the engine tries them: the first whose `detect` matches reads
+ * the archive. Markdown last, since a `.md` file sits in almost any archive.
+ */
+export const BUILTIN_SOURCES: readonly SourceAdapter[] = [openbotSource, yamlAgentsSource, markdownAgentsSource];
 
 /** What the manifest schema holds: 200 warnings of 500 characters. */
 const WARNINGS_MAX = 200;

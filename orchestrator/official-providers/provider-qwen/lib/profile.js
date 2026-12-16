@@ -31,8 +31,8 @@ export const QWEN_PROFILE = {
   subscription: {
     note: 'Calls go through the account Qwen Code itself is signed in to (`/auth` in `qwen` on the host: '
       + 'Qwen OAuth with a chat.qwen.ai plan, or a Coding Plan key). A standard API key set up there is '
-      + 'billed by the token. Qwen Code asks Timon before an edit or a command: the request appears as an '
-      + 'Allow / Deny card.',
+      + 'billed by the token. In Auto, Qwen Code\'s own classifier decides each command and only what it '
+      + 'cannot settle reaches Timon; in Ask, every edit and command appears as an Allow / Deny card.',
   },
   // No model is named: the list depends on the sign-in (Qwen OAuth, Coding Plan, a key) and comes
   // from the agent (`session/new`). An empty field means "the agent's own default".

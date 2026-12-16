@@ -131,8 +131,14 @@ export type CatalogBackend = {
    *  (Pi): the editor says the mode holds. Absent → no claim. */
   permissionModeApplied?: boolean;
   /** The only permission modes the provider honours: the selectors offer only
-   *  these, and the daemon runs any other in `plan`. Absent → every mode. */
+   *  these. `auto` is listed only by a CLI with a judge of its own; the daemon
+   *  runs an unlisted `auto` in `acceptEdits`, any other unlisted mode in
+   *  `plan`. Absent → every mode. */
   supportedPermissionModes?: string[];
+  /** Modes this machine leaves out of `supportedPermissionModes`, and why:
+   *  `fenced` = Timon's isolation turns off the CLI's own sandbox, where their
+   *  judge lives (Codex's Auto-review). Absent → none. */
+  modeUnavailable?: Readonly<Record<string, 'fenced'>>;
   rateLimitReporting?: 'structured' | 'textual' | 'none';
   /** Can the backend report the account's usage? */
   accountUsage?: boolean;
@@ -542,6 +548,26 @@ export function supportedPermissionModesFor(cat: BackendCatalog, backend: Backen
   return cat.backends.find((b) => b.id === backend)?.supportedPermissionModes ?? null;
 }
 
+/** The modes `backend` cannot run on this machine and why (`modeUnavailable`), or null when none. */
+export function unavailableModesFor(cat: BackendCatalog, backend: BackendName | null | undefined): Readonly<Record<string, 'fenced'>> | null {
+  if (!backend) return null;
+  return cat.backends.find((b) => b.id === backend)?.modeUnavailable ?? null;
+}
+
+/**
+ * Why `mode` (unset reads as `auto`, the product default) runs as another one
+ * on this machine, when the reason is the machine's and not the provider's:
+ * `fenced` for a mode Timon's isolation takes away. Null otherwise.
+ */
+export function unavailableModeReason(
+  unavailable: Readonly<Record<string, 'fenced'>> | null,
+  mode: string | null | undefined,
+): 'fenced' | null {
+  if (!unavailable) return null;
+  const asked = mode || 'auto';
+  return unavailable[SANDBOX_MODE_NAMES[asked] ?? asked] ?? null;
+}
+
 /** The sandbox names, as the mode they mean (the daemon's `canonicalPermissionMode`). */
 const SANDBOX_MODE_NAMES: Readonly<Record<string, string>> = {
   'read-only': 'plan',
@@ -551,13 +577,46 @@ const SANDBOX_MODE_NAMES: Readonly<Record<string, string>> = {
 
 /**
  * The mode an agent asking for `mode` really runs in, as the daemon resolves it
- * (`resolveSupportedPermissionMode`): on a backend with a list, any mode outside
- * it runs in `plan`. Null when it runs as asked — nothing to tell the person.
+ * (`resolveSupportedPermissionMode`): on a backend with a list, `auto` that the
+ * backend does not list runs in `acceptEdits` when it lists that one (a CLI
+ * with no judge of its own still edits the project without asking), and any
+ * other mode outside the list runs in `plan`. An unset mode is the product's
+ * default and resolves as `auto` would: `auto` itself when listed. Null when it
+ * runs as asked — nothing to tell the person.
  */
-export function unsupportedModeRunsAs(supported: readonly string[] | null, mode: string | null | undefined): 'plan' | null {
+export function unsupportedModeRunsAs(
+  supported: readonly string[] | null,
+  mode: string | null | undefined,
+): 'plan' | 'acceptEdits' | 'auto' | null {
   if (!supported) return null;
-  const named = (mode && SANDBOX_MODE_NAMES[mode]) ?? mode;
-  return named && supported.includes(named) ? null : 'plan';
+  const unset = !mode;
+  const asked = mode || 'auto';
+  const named = SANDBOX_MODE_NAMES[asked] ?? asked;
+  if (supported.includes(named)) return unset ? 'auto' : null;
+  return named === 'auto' && supported.includes('acceptEdits') ? 'acceptEdits' : 'plan';
+}
+
+/** The mode an agent stored with `mode` runs in on a backend that honours `supported`. */
+export function effectivePermissionMode(supported: readonly string[] | null, mode: string): string {
+  return unsupportedModeRunsAs(supported, mode) ?? mode;
+}
+
+/**
+ * The mode a new agent starts in: `auto`, the CLI's own judge, when the
+ * backend has one (a backend that lists nothing honours every mode), else what
+ * `auto` runs as there.
+ */
+export function defaultPermissionModeFor(supported: readonly string[] | null): string {
+  return effectivePermissionMode(supported, 'auto');
+}
+
+/** The modes of `all` a backend offers, in `all`'s order; `keep` stays whatever the backend says. */
+export function offeredPermissionModes<M extends string>(
+  all: readonly M[],
+  supported: readonly string[] | null,
+  keep: readonly M[] = [],
+): M[] {
+  return supported ? all.filter((m) => keep.includes(m) || supported.includes(m)) : [...all];
 }
 
 /** Does the agent decide its permissions on its own? False while the

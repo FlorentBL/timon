@@ -144,6 +144,26 @@ test('a refusal in a CLI\'s output is the fence\'s only when the policy refuses 
   assert.equal(fenceRefusalInOutput(`permission denied: ${join(PROJECT, 'a')}`, p, { osAllows: yes }), null, 'the fence opens the working folder');
 });
 
+test('no write refusal is inferred from a path that merely shares a line with the words (#424)', POSIX_ONLY, () => {
+  const p = policy();
+  const yes = () => true;
+  const outside = join(HOME, 'other-repo', 'doc.md');
+  // A search hit quoting the words: the path is the file searched, not a refused one.
+  assert.equal(fenceRefusalInOutput(`${outside}:32:- Permission denied is what the fence says`, p, { osAllows: yes }), null);
+  // One JSON line carrying another mission's text: a real refusal of that mission, plus paths it read.
+  const json = JSON.stringify({ text: `read ${outside} then cat: ${join(HOME, 'other-repo', 'x')}: ok`, trace: 'bash failed: Permission denied' });
+  assert.equal(fenceRefusalInOutput(json, p, { osAllows: yes }), null);
+  assert.equal(fenceRefusalInOutput(`Permission denied while reading the notes in ${outside}`, p, { osAllows: yes }), null);
+  // The output of a command that only reads cannot be a refused write.
+  const dotfile = join(HOME, '.gitconfig');
+  const line = `fatal: could not lock config file ${dotfile}: Operation not permitted`;
+  assert.deepEqual(fenceRefusalInOutput(line, p, { osAllows: yes }), { path: dotfile, access: 'write' });
+  assert.equal(fenceRefusalInOutput(line, p, { osAllows: yes, readOnly: true }), null);
+  // A refused read still counts for a read-only command.
+  const token = join(TH, 'daemon-token');
+  assert.deepEqual(fenceRefusalInOutput(`cat: ${token}: Permission denied`, p, { osAllows: yes, readOnly: true }), { path: token, access: 'read' });
+});
+
 test('the structured refusal: Timon home and credentials are never grantable, the rest is', () => {
   const p = policy();
   const base = { stage: 'run' as const, policy: p, mechanism: 'seatbelt' as const, missionId: MISSION, agent: 'a', backend: 'codex', timonHome: TH, home: HOME };
@@ -215,9 +235,41 @@ test('a refusal naming no path is a suspicion; one naming a path is left to the 
   assert.equal(pathlessRefusalIn(`Operation not permitted ${'x'.repeat(400)}`)?.length, 200);
   const message = fenceSuspicionMessage({
     missionId: MISSION, agent: 'a', backend: 'codex', mechanism: 'seatbelt', stage: 'run',
-    said: 'Operation not permitted (os error 1)', setting: { category: 'system', tab: 'security' },
+    said: 'Operation not permitted (os error 1)', unguarded: false, setting: { category: 'system', tab: 'security' },
   });
   assert.match(message, /the macOS sandbox \(Seatbelt\)/);
   assert.match(message, /Settings › System › Security/);
   assert.match(message, /extra folders/);
+  const unguarded = fenceSuspicionMessage({
+    missionId: MISSION, agent: 'a', backend: 'codex', mechanism: 'landlock', stage: 'run',
+    said: 'Operation not permitted (os error 1)', unguarded: true, setting: { category: 'system', tab: 'security' },
+  });
+  assert.match(unguarded, /full access/);
+  assert.match(unguarded, /Timon's own files/);
+  assert.doesNotMatch(unguarded, /extra folders/, 'nothing else is closed to add');
+});
+
+test('an unguarded mission: a refusal names the protection of Timon\'s files, the path and the setting that lifts it', () => {
+  const p = policy({ unguarded: true });
+  assert.equal(p.unguarded, true);
+  const base = { stage: 'run' as const, policy: p, mechanism: 'landlock' as const, missionId: MISSION, agent: 'a', backend: 'codex', timonHome: TH, home: HOME };
+  const token = fenceRefusal({ ...base, path: join(TH, 'daemon-token'), access: 'write' });
+  assert.equal(token.unguarded, true);
+  assert.equal(token.kept, true);
+  assert.equal(token.grantable, false);
+  const said = fenceRefusalMessage(token);
+  assert.match(said, /protection of Timon's files \(Landlock\)/);
+  assert.match(said, /write to ~\/\.timon\/daemon-token/);
+  assert.match(said, /Mission isolation to Off in Settings › System › Security/);
+  assert.doesNotMatch(said, /This is intended|defect of Timon/);
+  // The refusal is confirmed by the policy: the home and the credentials are open, the Timon home is not.
+  assert.equal(fenceRefusalInOutput(`cat: ${join(HOME, '.ssh', 'id_ed25519')}: Permission denied`, p, { osAllows: () => true }), null);
+  assert.deepEqual(
+    fenceRefusalInOutput(`echo: ${join(TH, 'daemon-token')}: Operation not permitted`, p, { osAllows: () => true }),
+    { path: join(TH, 'daemon-token'), access: 'read' },
+  );
+  // A hole in the mission's own folders is still a defect, whatever the level.
+  assert.match(fenceRefusalMessage(fenceRefusal({ ...base, path: join(TH, 'provider-runs', 'x', 'y'), access: 'write' })), /defect of Timon/);
+  // A guarded mission keeps the wording it had.
+  assert.equal(fenceRefusal({ ...base, policy: policy(), path: join(TH, 'daemon-token'), access: 'read' }).unguarded, false);
 });

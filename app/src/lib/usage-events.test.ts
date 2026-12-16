@@ -53,9 +53,11 @@ test('setup is not a completed setup, the desktop shell is the desktop surface',
 });
 
 test('a signed-out page reports nothing', () => {
-  const h = fakeHost('/login');
-  startUsageReporting(h.host, h.fetcher)();
-  assert.deepEqual(h.sent, []);
+  for (const path of ['/login', '/verify-email']) {
+    const h = fakeHost(path);
+    startUsageReporting(h.host, h.fetcher)();
+    assert.deepEqual(h.sent, [], path);
+  }
 });
 
 test('a failing report never throws', async () => {

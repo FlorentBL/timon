@@ -89,22 +89,33 @@ export function verifyRelease(root, publicKey) {
 export const RELEASE_READS_IN_FLIGHT = 8;
 // `verifyRelease` with the files read concurrently: the same checks, in the
 // same order, and the same first failure — every digest is computed before
-// the first mismatch, in inventory order, is reported.
-export async function verifyReleaseAsync(root, publicKey, inFlight = RELEASE_READS_IN_FLIGHT) {
+// the first mismatch, in inventory order, is reported. `stats`, when given,
+// receives what the check cost, for the desktop log: a slow first launch must
+// say whether it waited on the inventory, the reads or the hashing.
+export async function verifyReleaseAsync(root, publicKey, inFlight = RELEASE_READS_IN_FLIGHT, stats = undefined) {
+  const started = performance.now();
   const { manifest, actual } = signedInventory(root, publicKey);
+  const listed = performance.now();
   const results = new Array(actual.length);
   let next = 0;
+  let bytes = 0;
+  let hashMs = 0;
   const lane = async () => {
     while (next < actual.length) {
       const index = next++;
       try {
-        results[index] = { digest: createHash('sha256').update(await readFile(join(root, actual[index]))).digest('hex') };
+        const content = await readFile(join(root, actual[index]));
+        const hashing = performance.now();
+        results[index] = { digest: createHash('sha256').update(content).digest('hex') };
+        hashMs += performance.now() - hashing;
+        bytes += content.length;
       } catch (error) {
         results[index] = { error };
       }
     }
   };
   await Promise.all(Array.from({ length: Math.max(1, Math.min(inFlight, actual.length)) }, lane));
+  if (stats) Object.assign(stats, { files: actual.length, bytes, inventoryMs: listed - started, readMs: performance.now() - listed, hashMs });
   actual.forEach((name, index) => {
     const result = results[index];
     if ('error' in result) throw result.error;

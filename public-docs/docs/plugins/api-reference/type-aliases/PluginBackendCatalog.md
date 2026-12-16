@@ -66,6 +66,16 @@ agents' tools read it.
 
 > **models**: [`CatalogModel`](CatalogModel.md)[]
 
+#### modeUnavailable?
+
+> `optional` **modeUnavailable?**: `object`
+
+Modes left out of `supportedPermissionModes` on this machine, and why: `fenced` = Timon's isolation turns their judge off.
+
+##### Index Signature
+
+\[`mode`: `string`\]: `"fenced"`
+
 #### nativeCompact?
 
 > `optional` **nativeCompact?**: `boolean`

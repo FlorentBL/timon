@@ -30,14 +30,15 @@ export function ComputerUseBanner({
 }): React.ReactElement | null {
   if (!status.active && !status.stopped) return null;
   const stopped = status.stopped;
+  const waiting = !stopped && status.screenLocked === true;
   return (
     <div
       role="status"
-      data-computer-use-banner={stopped ? 'stopped' : 'active'}
+      data-computer-use-banner={stopped ? 'stopped' : waiting ? 'screen-locked' : 'active'}
       className="fixed bottom-4 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-lg bg-amber-500/15 px-3.5 py-2.5 text-[12.5px] text-amber-900 shadow-lg backdrop-blur dark:text-amber-100"
     >
       <MousePointer2 className="size-4 shrink-0" aria-hidden />
-      <span>{stopped ? t('computerIndicator.stoppedTitle') : t('computerIndicator.title')}</span>
+      <span>{stopped ? t('computerIndicator.stoppedTitle') : waiting ? t('computerIndicator.screenLocked') : t('computerIndicator.title')}</span>
       {stopped ? (
         <Button size="sm" variant="outline" disabled={busy} onClick={onResume}>
           {t('computerIndicator.resume')}

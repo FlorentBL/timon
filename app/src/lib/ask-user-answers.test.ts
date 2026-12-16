@@ -7,7 +7,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  askAnswersOf,
   askFormComplete,
+  askFormStateFromAnswers,
   askQuestionAnswered,
   buildAskAnswers,
   isFreeTextQuestion,
@@ -76,6 +78,39 @@ test('the form cannot be sent while a question has neither a pick nor text; an o
   assert.equal(askFormComplete([choice], {}, {}), false);
   assert.equal(askFormComplete([choice], {}, { [choice.question]: 'my own' }), true);
   assert.equal(askFormComplete([choice, multi], { [choice.question]: 'Both', [multi.question]: ['lint'] }, {}), true);
+});
+
+test('a decided card reads its answers back from the stored decision, whatever their shape', () => {
+  const cases: Array<[Record<string, string | string[]>, Record<string, string>]> = [
+    [{ [choice.question]: 'Both', [multi.question]: ['lint', 'types'] }, { [open.question]: 'mails' }],
+    [{ [choice.question]: 'None', [multi.question]: ['types'] }, { [open.question]: 'a', [choice.question]: 'but later', [multi.question]: 'lint later' }],
+    [{ [choice.question]: '', [multi.question]: [] }, { [open.question]: 'a', [choice.question]: 'Only mails', [multi.question]: 'none of these' }],
+  ];
+  for (const [picks, custom] of cases) {
+    const answers = buildAskAnswers([open, choice, multi], picks, custom);
+    const stored = askAnswersOf(JSON.parse(JSON.stringify({ behavior: 'allow', updatedInput: { answers } })));
+    assert.deepEqual(askFormStateFromAnswers([open, choice, multi], stored!), { picks, custom });
+  }
+});
+
+test('a refusal, a card that is no form and a malformed decision carry no answers', () => {
+  assert.equal(askAnswersOf({ behavior: 'deny', message: 'no' }), null);
+  assert.equal(askAnswersOf({ behavior: 'allow', updatedInput: { command: 'ls' } }), null);
+  assert.equal(askAnswersOf({ behavior: 'deny', updatedInput: { answers: { a: 'b' } } }), null);
+  assert.equal(askAnswersOf({ behavior: 'allow', updatedInput: { answers: ['a'] } }), null);
+  assert.equal(askAnswersOf(undefined), null);
+});
+
+test('stored answers are read defensively: unknown labels dropped, a bare text kept as text', () => {
+  assert.deepEqual(
+    askFormStateFromAnswers([choice, multi, open], {
+      [choice.question]: 'my own words',
+      [multi.question]: { choices: ['lint', 'gone', 3], text: 7 },
+      [open.question]: null,
+    }),
+    { picks: { [choice.question]: '', [multi.question]: ['lint'] }, custom: { [choice.question]: 'my own words', [open.question]: '' } },
+  );
+  assert.deepEqual(askFormStateFromAnswers([choice], {}), { picks: { [choice.question]: '' }, custom: {} });
 });
 
 test('only the two listed actors give a badge', () => {

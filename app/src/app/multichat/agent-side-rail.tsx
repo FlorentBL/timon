@@ -340,7 +340,7 @@ export function AgentSideRail({
             aria-controls="mc-rail-list"
             spellCheck={false}
             autoComplete="off"
-            className="peer h-7 w-full rounded-md border border-border/60 bg-background/50 pl-7 pr-7 text-[11px] text-foreground outline-none transition-colors placeholder:text-muted-foreground/70 focus:border-primary/60 focus-visible:ring-1 focus-visible:ring-ring"
+            className="peer h-7 w-full rounded-md border border-border/60 bg-background/50 pl-7 pr-7 text-[11px] text-foreground outline-none transition-colors placeholder:text-muted-foreground/70 focus:border-primary/60 focus-visible:ring-1 focus-visible:ring-ring [@media_(pointer:coarse)]:text-[16px]"
           />
           {query ? (
             <button

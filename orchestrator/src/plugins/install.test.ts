@@ -680,7 +680,7 @@ test('remove closes the spawn and launch cards of the plugin and the children it
 test('a daemon in another process follows the file: the pass that sees the removal withdraws the grants', async () => {
   const { CONFIG_FILE, setConfig, resetConfig } = await import('../config/load.js');
   const { TimonConfigSchema } = await import('../config/schema.js');
-  const { assertFetchAllowed, assertSpawnApproved, grantedKanbanProjects, narrowLivePluginGrants, PluginPolicyError, resetPluginPolicyState } = await import('./policy.js');
+  const { assertFetchAllowed, assertSpawnApproved, grantedKanbanProjects, narrowLivePluginGrants, PluginPolicyError, pluginSpawnGrant, resetPluginPolicyState } = await import('./policy.js');
   const f = fixture();
   const saved = existsSync(CONFIG_FILE) ? readFileSync(CONFIG_FILE, 'utf8') : null;
   mkdirSync(dirname(CONFIG_FILE), { recursive: true });
@@ -711,10 +711,11 @@ test('a daemon in another process follows the file: the pass that sees the remov
     });
     await loader.update();
 
-    assert.throws(() => assertSpawnApproved('example-widget'), PluginPolicyError);
+    // The grants, read alone: neither plugin is mounted here, so neither spawns anyway.
+    assert.equal(pluginSpawnGrant('example-widget'), 'none');
     assert.deepEqual(grantedKanbanProjects('example-widget'), []);
     assert.throws(() => assertFetchAllowed('example-widget', 'https://api.widget.example/'), PluginPolicyError);
-    assert.doesNotThrow(() => assertSpawnApproved('other'));
+    assert.equal(pluginSpawnGrant('other'), 'approved');
     assert.deepEqual(grantedKanbanProjects('other'), ['beta']);
     assert.doesNotThrow(() => assertFetchAllowed('other', 'https://api.other.example/'));
     await loader.dispose();
@@ -730,7 +731,10 @@ test('a daemon in another process follows the file: the pass that sees the remov
 /** No test boots the real daemon: without this wiring, every test above passes and the hole stays open. */
 test('the daemon narrows its live grants on every pass and closes the cards of a package gone from disk', () => {
   const boot = readFileSync(new URL('../kernel-boot.ts', import.meta.url), 'utf8');
-  assert.match(boot, /beforePass: \(\) => \{ narrowLivePluginGrants\(\); narrowLiveDeveloperMode\(\); \}/);
+  const beforePass = /beforePass: \(\) => \{([\s\S]*?)\n\s*\},/.exec(boot)?.[1] ?? '';
+  for (const call of ['narrowLivePluginGrants()', 'sweepPluginSpawnApprovers()', 'narrowLiveDeveloperMode()']) {
+    assert.ok(beforePass.includes(call), `beforePass runs ${call}`);
+  }
   const onRemoved = /onRemoved: \(id\) => \{([^}]*)\}/.exec(boot)?.[1] ?? '';
   for (const close of ['closePluginSecretCards(id)', 'closePluginSpawnCards(id)', 'closePluginLaunchCard(id)']) {
     assert.ok(onRemoved.includes(close), `${close} is not called by onRemoved`);

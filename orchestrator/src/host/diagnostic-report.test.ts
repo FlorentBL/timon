@@ -2,12 +2,13 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { TimonConfigSchema } from '../config/schema.js';
 import {
-  buildDiagnosticReport, diagnosticFindings, doctorOutcome, doctorSummary, knownSecretValues, probeFailureReason, redactReport, type DiagnosticFacts,
+  buildDiagnosticReport, DAEMON_PROBE_TIMEOUT_MS, diagnosticFindings, doctorOutcome, doctorSummary, knownSecretValues, probeDaemon, probeFailureReason, redactReport, type DiagnosticFacts,
 } from './diagnostic-report.js';
 import { parseDsregcmd } from './machine.js';
 import { instanceId } from './packaged-service.js';
@@ -128,10 +129,64 @@ test('the daemon port held by someone else is named, with its owner', () => {
   assert.doesNotMatch(other[0]!.text, /still starting/);
 });
 
+test('#345: a Windows daemon, listed as [node.exe], holds its port busy rather than as an intruder', () => {
+  const held = (name: string) => diagnosticFindings(facts({
+    daemonPort: {
+      origin: 'http://127.0.0.1:3010',
+      health: { kind: 'none', error: 'connected, but no reply within 4000 ms: the daemon is still starting, or busy' },
+      port: { available: false, detail: `port occupied; listener PID(s) 206696 [${name}] (application identity unverified)` },
+    },
+  }))[0]!.text;
+  for (const name of ['node.exe', 'NODE.EXE', 'electron.exe', 'timon.exe', 'node', 'electron', 'timon']) {
+    assert.match(held(name), /still starting, or busy/, `${name} is the daemon's own executable`);
+  }
+  for (const name of ['python.exe', 'nodemon.exe', 'node.exe.bak', 'xnode']) {
+    assert.match(held(name), /its port is taken — port occupied/, `${name} is not the daemon`);
+    assert.doesNotMatch(held(name), /still starting/);
+  }
+});
+
+test('#345: the probe waits out a busy daemon and still fails fast on a closed port', { timeout: 20_000 }, async () => {
+  const home = mkdtempSync(join(tmpdir(), 'timon-probe-'));
+  // Answers after 2 s, as a daemon caught in an event-loop stall does.
+  const slow = createServer((_req, res) => {
+    setTimeout(() => {
+      res.setHeader('content-type', 'application/json');
+      res.end(JSON.stringify({ service: 'timon', instance: instanceId(home) }));
+    }, 2000);
+  });
+  slow.listen(0, '127.0.0.1');
+  await once(slow, 'listening');
+  const { port } = slow.address() as AddressInfo;
+  try {
+    assert.ok(DAEMON_PROBE_TIMEOUT_MS >= 3000 && DAEMON_PROBE_TIMEOUT_MS <= 5000, 'a busy daemon is waited for, a wedged one still bounded');
+    assert.deepEqual(await probeDaemon(`http://127.0.0.1:${port}`, home), { kind: 'ours' });
+    assert.deepEqual(await probeDaemon(`http://127.0.0.1:${port}`, home, 300), {
+      kind: 'none', error: 'connected, but no reply within 300 ms: the daemon is still starting, or busy',
+    });
+  } finally {
+    slow.closeAllConnections();
+    slow.close();
+    await once(slow, 'close');
+  }
+  const closed = createServer();
+  closed.listen(0, '127.0.0.1');
+  await once(closed, 'listening');
+  const free = (closed.address() as AddressInfo).port;
+  closed.close();
+  await once(closed, 'close');
+  const started = Date.now();
+  const refused = await probeDaemon(`http://127.0.0.1:${free}`, home);
+  assert.deepEqual(refused, { kind: 'none', error: 'connection refused: nothing listens on the port' });
+  assert.ok(Date.now() - started < 1000, 'nothing listening never waits for the timeout');
+  rmSync(home, { recursive: true, force: true });
+});
+
 test('a probe failure names its cause instead of "fetch failed"', () => {
   assert.equal(probeFailureReason(new TypeError('fetch failed', { cause: { code: 'ECONNREFUSED' } })), 'connection refused: nothing listens on the port');
   assert.equal(probeFailureReason(new TypeError('fetch failed', { cause: { code: 'ECONNRESET' } })), 'connection reset: the daemon closed it without replying');
   assert.equal(probeFailureReason(Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' })), 'connected, but no reply in time: the daemon is still starting, or busy');
+  assert.equal(probeFailureReason(Object.assign(new Error('aborted'), { name: 'TimeoutError' }), 4000), 'connected, but no reply within 4000 ms: the daemon is still starting, or busy');
   assert.equal(probeFailureReason(new TypeError('fetch failed', { cause: { code: 'EHOSTUNREACH' } })), 'EHOSTUNREACH: fetch failed');
   assert.equal(probeFailureReason(new Error('odd')), 'odd');
 });

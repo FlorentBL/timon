@@ -38,6 +38,16 @@ The MCP servers the session must declare to the agent (Timon's own, by name).
 
 ***
 
+### modes?
+
+> `readonly` `optional` **modes?**: [`AcpModesExpectation`](AcpModesExpectation.md)
+
+The agent's own session modes, and the one the session must run in for each permission mode the provider
+offers. Give it for every agent that announces modes: an agent left in a mode of its own that approves edits
+by itself never asks Timon, and a permission mode such as `plan` then promises what the agent does not do.
+
+***
+
 ### permission?
 
 > `readonly` `optional` **permission?**: `object`

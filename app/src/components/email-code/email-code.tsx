@@ -34,6 +34,12 @@ export type EmailCodeHostProps = {
   /** After an accepted code, once "confirmed" has shown for `settleMs`. */
   onVerified: () => void;
   changeEmail: () => void;
+  /**
+   * The address cannot change here (an invited person's, fixed by the
+   * invitation): the product's button says "Back", which is all `changeEmail`
+   * does then.
+   */
+  emailFixed?: boolean;
   /** A refusal learnt elsewhere: the reset checks its code with the new password, then comes back here. */
   failure?: CodeFailure | null;
   /** How long the accepted code shows before `onVerified`; `0` moves on at once. */
@@ -63,7 +69,7 @@ export function useNow(): number {
 }
 
 export function EmailCodeHost({
-  purpose, email, resendAt: initialResendAt, verify, resend, onVerified, changeEmail, failure: initialFailure = null, settleMs = 900,
+  purpose, email, resendAt: initialResendAt, verify, resend, onVerified, changeEmail, emailFixed = false, failure: initialFailure = null, settleMs = 900,
 }: EmailCodeHostProps): ReactElement {
   const claimed = useSlotEntries(EMAIL_CODE_SLOT).length > 0;
   const now = useNow();
@@ -159,7 +165,7 @@ export function EmailCodeHost({
 
   return (
     <EmailCodeProvider value={value}>
-      {claimed ? <SlotSingle name={EMAIL_CODE_SLOT} /> : <ProductEmailCode />}
+      {claimed ? <SlotSingle name={EMAIL_CODE_SLOT} /> : <ProductEmailCode emailFixed={emailFixed} />}
     </EmailCodeProvider>
   );
 }
@@ -172,7 +178,7 @@ function aroundEmail(purpose: EmailCodePurpose): [string, string] {
 }
 
 /** The product's code screen: the mockup's six boxes in two groups of three. */
-export function ProductEmailCode(): ReactElement | null {
+export function ProductEmailCode({ emailFixed = false }: { emailFixed?: boolean }): ReactElement | null {
   const code = useEmailCode();
   const field = useRef<HTMLInputElement>(null);
   const [focused, setFocused] = useState(false);
@@ -261,7 +267,7 @@ export function ProductEmailCode(): ReactElement | null {
       <div className="mt-5 flex gap-[22px] text-[13.5px] text-muted-foreground">
         <button type="button" className="inline-flex items-center gap-1.5 rounded-md hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" onClick={code.changeEmail}>
           <ArrowLeft className="h-4 w-4" aria-hidden />
-          {t('emailCode.change')}
+          {t(emailFixed ? 'emailCode.back' : 'emailCode.change')}
         </button>
         <button
           type="button"

@@ -59,6 +59,15 @@ export type PermissionMode = (typeof PERMISSION_MODES)[number];
 /** Where every mode a provider does not support lands: the one that runs no tool. */
 export const UNSUPPORTED_MODE_FALLBACK: PermissionMode = 'plan';
 
+/**
+ * Where `auto` lands on a provider that does not list it but lists this one.
+ * `auto` is the CLI's own judge (a classifier or a reviewing model that decides
+ * every action and only sends up the doubtful ones): a provider whose CLI has
+ * none leaves it out, and its agents keep editing the project without asking
+ * instead of falling to read-only.
+ */
+export const AUTO_MODE_FALLBACK: PermissionMode = 'acceptEdits';
+
 /** The sandbox names, as the mode they mean (`canonicalPermissionMode`). */
 const SANDBOX_NAMES: ReadonlyMap<string, PermissionMode> = new Map([
   ['read-only', 'plan'],
@@ -70,22 +79,26 @@ const SANDBOX_NAMES: ReadonlyMap<string, PermissionMode> = new Map([
  * The mode an agent really runs in on a provider that declares the only modes
  * it can honour (`PermissionStrategy.supportedModes`).
  *
- * Fail-closed: a mode in the list (or the sandbox name of one) runs as itself,
- * anything else — another mode, an unset one, a typo — runs in `plan`. A mode
- * is never raised: a provider that cannot ask for an approval does not turn
- * `default` into `bypassPermissions`. No list = the provider honours every
- * mode, and `mode` is returned untouched.
+ * Fail-closed: a mode in the list (or the sandbox name of one) runs as itself;
+ * `auto` the list leaves out runs in `acceptEdits` when the list has it
+ * (`AUTO_MODE_FALLBACK`: no judge, but no agent sent to read-only for it);
+ * any other mode — another one, a typo — runs in `plan`. An unset mode is the
+ * product's default, `auto`, and resolves as `auto` would: an agent nobody gave
+ * a mode keeps working when its provider declares its modes, instead of being
+ * sent to read-only. A mode is never raised: a provider that cannot ask for an
+ * approval does not turn `default` into `bypassPermissions`. No list = the
+ * provider honours every mode, and `mode` is returned untouched.
  */
 export function resolveSupportedPermissionMode(
   mode: string | null | undefined,
   supported: readonly string[] | null | undefined,
 ): string | undefined {
   if (!supported) return mode ?? undefined;
-  if (typeof mode === 'string') {
-    if (supported.includes(mode)) return mode;
-    const named = SANDBOX_NAMES.get(mode);
-    if (named && supported.includes(named)) return named;
-  }
+  const asked = typeof mode === 'string' && mode !== '' ? mode : 'auto';
+  if (supported.includes(asked)) return asked;
+  const named = SANDBOX_NAMES.get(asked) ?? asked;
+  if (supported.includes(named)) return named;
+  if (named === 'auto' && supported.includes(AUTO_MODE_FALLBACK)) return AUTO_MODE_FALLBACK;
   return UNSUPPORTED_MODE_FALLBACK;
 }
 

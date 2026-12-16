@@ -18,6 +18,22 @@ Raw arguments of the call, for the classifier and the card.
 
 ***
 
+### kind?
+
+> `readonly` `optional` **kind?**: `string` \| `null`
+
+The protocol's kind of the call (ACP: `execute`, `edit`, `read`…), when it has one.
+
+***
+
+### paths?
+
+> `readonly` `optional` **paths?**: readonly `string`[]
+
+Files the call names besides its input (ACP `locations`, the paths of its diffs).
+
+***
+
 ### scopes?
 
 > `readonly` `optional` **scopes?**: readonly [`ApprovalScope`](ApprovalScope.md)[]

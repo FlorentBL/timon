@@ -11,7 +11,7 @@
 import { dbApi, type MissionRow } from './db.js';
 import { loadConfig, type AgentConfig } from './agent-config.js';
 import { defaultBackendName } from './backends/index.js';
-import { catalogBackend, supportedPermissionModesOf } from './backends/catalog.js';
+import { catalogBackend, resolvedPermissionModeFor, supportedPermissionModesOf } from './backends/catalog.js';
 import { canonicalPermissionMode, effectiveLevel, permissionModeRefusal, type OverrideAuthority } from './users/privileged-overrides.js';
 
 /**
@@ -28,10 +28,11 @@ const SANDBOX_LADDER = ['plan', 'auto', 'bypassPermissions'] as const;
 
 export type MissionPermissionState = {
   /** The level the next turn really runs in, as its Claude name: on a backend
-   *  that declares its supported modes, the one it really runs (`plan` for any
-   *  other); a sandbox dialect runs `default` and `acceptEdits` in its
-   *  workspace-write sandbox, so it reads `auto` here, not the label the
-   *  agent's config carries. */
+   *  that declares its supported modes, the one it really runs (`acceptEdits`
+   *  for an `auto` it leaves out, `plan` for any other); a sandbox dialect runs
+   *  `default` and `acceptEdits` in its workspace-write sandbox, so it reads
+   *  `auto` here (`acceptEdits` where the provider has no judge), not the label
+   *  the agent's config carries. */
   mode: string;
   /** The level as written on the mission or the agent, before the backend
    *  had its say. Differs from `mode` only where the backend rounds it. */
@@ -77,14 +78,21 @@ export function missionPermissionState(
   const configured = canonicalPermissionMode(fromMission || cfg.permission_mode || 'default');
   const source = fromMission ? 'mission' : cfg.permission_mode ? 'agent' : 'default';
   const entry = catalogBackend(backend);
-  const ladder: readonly string[] = entry?.permissionModel === 'sandbox' ? SANDBOX_LADDER : BRIDGE_LADDER;
+  // A sandbox's workspace-write rung is named `auto` only where the provider has
+  // a judge behind it; without one it is `acceptEdits` (`AUTO_MODE_FALLBACK`).
+  const ladder: readonly string[] = entry?.permissionModel === 'sandbox'
+    ? [...new Set(SANDBOX_LADDER.map((m) => resolvedPermissionModeFor(backend, m) ?? m))]
+    : BRIDGE_LADDER;
   // A rung the backend would run as another one is not a choice.
   const supported = supportedPermissionModesOf(backend);
+  const level = effectiveLevel(configured, backend);
   return {
     // The same rounding the permission ceiling applies: showing the label
     // would name a level the sandbox does not have (a tester read
     // `acceptEdits` on the agent and a mode the mission did not run in).
-    mode: effectiveLevel(configured, backend),
+    // Then the backend's own name for it: the ceiling ranks a sandbox's
+    // workspace-write as `auto`, a provider without a judge calls it `acceptEdits`.
+    mode: resolvedPermissionModeFor(backend, level) ?? level,
     configured,
     source,
     backend,

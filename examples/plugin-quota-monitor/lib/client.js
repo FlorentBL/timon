@@ -184,8 +184,11 @@ function quotaRings(entry) {
   if (short && long) {
     return { value: short.utilization, outerValue: long.utilization }
   }
-  const only = short || long || Object.values(windows).find(Boolean) || null
-  return { value: only ? only.utilization : entry.risk, outerValue: null }
+  const only = short || long || null
+  if (only) return { value: only.utilization, outerValue: null }
+  if (entry.risk !== null && entry.risk !== undefined) return { value: entry.risk, outerValue: null }
+  const first = Object.values(windows).find(Boolean) || null
+  return { value: first ? first.utilization : null, outerValue: null }
 }
 
 /** Quotas measure the Claude product, not its parent company. Other providers

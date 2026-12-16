@@ -50,6 +50,7 @@
     "request": {
       "title": "{agent} asks you to run a command",
       "titleFrom": "{agent} · {project} asks you to run a command",
+      "permissionTitle": "{agent} asks to run a command",
       "badge": "command",
       "allow": "Allow",
       "paste": "Paste into a terminal",
@@ -57,6 +58,10 @@
       "copy": "Copy the command",
       "copied": "Command copied to the clipboard.",
       "hint": "Pasted without Enter: read it, then press Enter yourself.",
+      "forbidden": {
+        "timon": "The agent cannot run this command: it would restart Timon.",
+        "machine": "The agent cannot run this command: it acts on the whole machine."
+      },
       "ran": "I ran it",
       "ranSend": "Send to the agent",
       "ranCancel": "Cancel",

@@ -24,6 +24,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { reportDirectoryPick, useDirectoryPicker } from '@/components/directory-browser';
 import { LogoField } from '@/components/logo-field';
@@ -39,9 +40,9 @@ export type ProjectField = keyof ProjectEditFields;
 /** The fields a saved project can still change: all but its slug. */
 type SavedField = Exclude<ProjectField, 'slug'>;
 
-export const EMPTY_FIELDS: ProjectEditFields = { slug: '', name: '', color: '', icon: '', workspace: '', cwd: '', speech: '' };
+export const EMPTY_FIELDS: ProjectEditFields = { slug: '', name: '', color: '', icon: '', workspace: '', cwd: '', speech: '', status: '' };
 
-const SAVED_FIELDS: readonly SavedField[] = ['name', 'color', 'icon', 'workspace', 'cwd', 'speech'];
+const SAVED_FIELDS: readonly SavedField[] = ['name', 'color', 'icon', 'workspace', 'cwd', 'speech', 'status'];
 
 /** The pause in the typing after which a text field saves. */
 export const SAVE_PAUSE_MS = 600;
@@ -505,6 +506,17 @@ function ProjectForm({ values, errors, workspaces, creating, disabled, onType, o
           {directoryPicker.dialog}
         </div>
       </Field>
+      {!creating && (
+        <Field field="status" label={t('projectPanel.archived')} error={errors.status} htmlFor="project-field-status-input" aside={t('projectPanel.archivedHint')}>
+          <Switch
+            id="project-field-status-input"
+            checked={values.status.trim().toLowerCase() === 'archived'}
+            disabled={disabled}
+            onCheckedChange={(checked) => onChoose('status', checked ? 'archived' : 'active')}
+            data-project-status-switch=""
+          />
+        </Field>
+      )}
       <Field field="speech" label={t('projectPanel.description')} error={errors.speech} htmlFor="project-field-speech-input">
         <Textarea
           {...text('speech')}

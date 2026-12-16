@@ -5,11 +5,13 @@
  * cross, Escape) or a click on the dimmed page around the dialog; a click
  * outside never discards a row still being typed, it says so instead.
  */
-import type { ReactElement, ReactNode, RefObject } from 'react';
+import { useEffect, useRef, type ReactElement, type ReactNode, type RefObject } from 'react';
 import { X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { t } from '@/lib/i18n';
+import { captureSettingsReturn } from '@/lib/settings-navigation';
+import { TERMINAL_SHOWN_EVENT } from '@/lib/terminal-web';
 import { cn } from '@/lib/utils';
 
 export function SettingsDialogFrame({
@@ -22,6 +24,7 @@ export function SettingsDialogFrame({
   unsavedRef: RefObject<boolean>;
   children: ReactNode;
 }): ReactElement {
+  const steppedAside = useStepAsideForTerminal(onClose, unsavedRef);
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent
@@ -30,6 +33,9 @@ export function SettingsDialogFrame({
         // from a link or a reload, that button wore the keyboard ring as if it
         // had been tabbed to. Tab still reaches it first.
         onOpenAutoFocus={(event) => { event.preventDefault(); (event.currentTarget as HTMLElement).focus(); }}
+        // Stepping aside for a terminal: the focus belongs to the terminal now,
+        // not to the button that opened it.
+        onCloseAutoFocus={(event) => { if (steppedAside.current) event.preventDefault(); }}
         onPointerDownOutside={(event) => {
           const target = event.target;
           // Toasts live in their own portal: a click on one is not a click on the page.
@@ -52,6 +58,34 @@ export function SettingsDialogFrame({
       </DialogContent>
     </Dialog>
   );
+}
+
+/**
+ * A terminal opened from Settings (a provider's "Sign in") is an island of
+ * the page underneath: the modal would cover it and keep it from being typed
+ * in, a higher z-index alone would not lift its focus trap. So the dialog
+ * closes and a toast offers the way back to where it stood. A row still
+ * holding an unsaved value keeps the dialog open: closing would discard it.
+ */
+function useStepAsideForTerminal(onClose: () => void, unsavedRef: RefObject<boolean>): RefObject<boolean> {
+  const steppedAside = useRef(false);
+  useEffect(() => {
+    const onShown = () => {
+      if (unsavedRef.current) {
+        toast(t('settingsDialog.terminalBehind'));
+        return;
+      }
+      const reopen = captureSettingsReturn();
+      steppedAside.current = true;
+      onClose();
+      toast(t('settingsDialog.terminalAside'), {
+        action: { label: t('settingsDialog.backToSettings'), onClick: reopen },
+      });
+    };
+    window.addEventListener(TERMINAL_SHOWN_EVENT, onShown);
+    return () => window.removeEventListener(TERMINAL_SHOWN_EVENT, onShown);
+  }, [onClose, unsavedRef]);
+  return steppedAside;
 }
 
 export function SettingsCloseButton({ onClose }: { onClose: () => void }): ReactElement {

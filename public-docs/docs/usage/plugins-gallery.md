@@ -27,11 +27,35 @@ timon plugin enable acme-example
 
 Toggles update the desired configuration and the loader reconciles the plugin without restarting the daemon. Installing or enabling third-party code through the UI requires a superadmin account.
 
+### What stops when a plugin is off
+
+Disabling a plugin, or losing the licence that covers it, also stops the work it started, at once:
+
+- its running missions are stopped, and their agents can no longer use Timon;
+- its Kanban tasks, waiting or running, are blocked with the reason *the plugin is disabled or no longer covered by the licence*;
+- its routines and triggers are paused. They are not deleted.
+
+This holds even if you approved the plugin to start missions by hand: a plugin that is off starts nothing. A restart of Timon changes nothing either.
+
+When the plugin is on again, or the licence covers it again, its blocked tasks go back to the queue and its paused routines and triggers resume. A routine or trigger you switched off or edited yourself in the meantime stays as you left it, and so does a task you moved. A stopped mission does not restart: its task starts a new one. Removing the plugin instead (`timon plugin remove`) leaves its routines and triggers off and its tasks blocked for good.
+
 A refused plugin displays its reason. An incompatible contract, invalid signature or missing licence cannot be repaired by toggling repeatedly. A Timon module your licence does not include says **Not included in your licence**, with its switch off. Core modules needed for the daemon have no usable off switch, and neither have the product theme and the product layout: without them the interface has no colours or no screen at all. Change either in Appearance instead.
 
 A built-in plugin can also run with part of it missing because this machine lacks a tool. Its card then says what is lost — for example the Kanban without Git refuses the code, review and merge tasks of a Git project. The **Git** plugin is the Branches, Graph and Publish widgets of the chat's [Git stack](git.md) and the branch shown above the message box, and works whether the Kanban is on or off. It needs Git on the machine, and its card in the gallery shows whether your licence includes it. The **Files** widget plugin (`@timon/files-widget`) is the Files card of the chat, the agent's working folder; it relies on the built-in Agents module, and turning it off removes the card without touching the folder or the agent. The **Skills** (`@timon/skills-widget`) and **MCP** (`@timon/mcp-widget`) widget plugins are, likewise, the Skills and MCP cards of the chat: turning one off removes its card, while the agent's skills and MCP servers, and the Capabilities pages, stay as they are.
 
 With several accounts, a restricted role sees a card of the chat's columns only if it holds the card's permission: `widget:missions` for the missions list, mission details and agent tasks, `widget:workflows` for Trace, and `widget:git`, `widget:files-widget`, `widget:skills-widget`, `widget:mcp-widget`, `widget:docker-supervision`, `widget:orchestrator-self` or `widget:video-factory` for the others. It opens the card, not the plugin's page. Without `widget:git`, the branch shown above the message box is hidden too, and the project's branches, changes and commits cannot be read. Driving containers from a card also takes `projects:manage`, and restarting the daemon `settings:write`.
+
+## Install a page as an app
+
+A page plugin can offer to become an app of your computer: a window of its own, with its own name and icon in the Start menu, the applications menu or the Dock. Its sheet then shows an **App** row; **Install** opens a dialog where you choose the app's name and logo, drawn by an agent or imported, with a preview at every size. Once it is installed, **Manage** on the same row opens it, updates its name or logo, repairs its launcher or uninstalls it. The desktop app is needed to install one; a browser can only open an installed app in a tab. See [Install a plugin as an app](standalone-apps.md).
+
+## Review a plugin permission request
+
+A signed-in superadmin can open the installed plugin's details in **Plugins** and choose **Allow** on a pending row under **Rights**. The notification of a refused mission opens those details. For mission spawning and MCP attachment requests, **Allow** is also available on the notification. The dialog shows the plugin name and ID, its signature status, the scope, and the reason. An outbound HTTP request identifies the host or wildcard. An MCP attachment request identifies the agent and the exact server URL. When the plugin supplies a reason, the dialog labels it as text written by the plugin.
+
+Choose **Allow** in the dialog to save the permission and apply it immediately. Retry the original operation after approval. **Refuse** closes the request without changing the configuration. The refusal lasts until Timon restarts or the plugin is removed or replaced. **Cancel** leaves the request pending. See [Plugin permissions](../plugins/permissions.md#operator-policy) for the limits that still apply.
+
+After MCP approval, new missions for the selected agent can use the remote server's tools. To remove an individual approval or attachment, use **Withdraw** on its row. See [View or withdraw a plugin's rights](../plugins/permissions.md#view-or-withdraw-a-plugins-rights).
 
 ## Team packs
 
@@ -56,6 +80,8 @@ An archive can be:
 Timon refuses an archive larger than 25 MB, one that unpacks to more than 200 MB or 10,000 files, one that holds links or tries to write outside its folder, one with a file name Windows refuses (`CON`, `aux.txt`, a `:` in a name, a name ending with a dot or a space — refused on every OS, since a plugin must install on all three), and a `.zip` that is password-protected, split into several parts, or in the zip64 format. The message on screen says which.
 
 Timon reads the package without running any of it and opens its sheet: name, version, author, kind, the permissions it asks for, where it plugs in, and its signature status — **Verified signature**, **Unsigned** (with whether it would load on this installation, see [Developer mode](#developer-mode-load-unsigned-plugins)) or **Altered package**. An altered package, or one whose manifest Timon cannot use, cannot be installed.
+
+A plugin that starts missions has a **Start missions** block on its sheet: each mission uses this machine's AI subscriptions, within a limit every plugin shares (5 missions per hour by default). A plugin signed by its publisher is already allowed. For an unsigned one, tick **Allow it to start missions** to allow it with the install; left unticked, its first mission is refused and a notification asks you, with **Allow** on it. Once installed, the plugin's own sheet lists it under **Rights**, on a **Start missions** row with **Allow** or **Withdraw**, and that notification opens the sheet ([Review a plugin permission request](#review-a-plugin-permission-request)). See [Allowing an unsigned plugin to start missions](../plugins/permissions.md#allowing-an-unsigned-plugin-to-start-missions).
 
 Nothing is installed until you click **Install** on that sheet. Read the disclaimer above the button: third-party plugins are not made, reviewed or guaranteed by Timon, and Timon is not responsible for what they do. Once installed, a plugin runs inside Timon with the rights of your account, so only install plugins from authors you trust.
 
@@ -100,7 +126,7 @@ Drop a plugin folder or `.tgz` archive into the plugins folder and it is listed 
 timon plugin add ./my-plugin
 ```
 
-`timon plugin add` takes a folder, a `.tgz` or `.zip` archive, or an npm package name, and asks for confirmation before activating. Host plugins run inside the daemon process. See [Testing and installation](../plugins/testing.md) for signature and developer-mode requirements.
+`timon plugin add` takes a folder, a `.tgz` or `.zip` archive, or an npm package name, and asks for confirmation before activating. A plugin that starts missions gets a second question, **Allow it to start missions?**; `--approve-spawn` answers yes from a script, and `--yes` alone never does. Host plugins run inside the daemon process. See [Testing and installation](../plugins/testing.md) for signature and developer-mode requirements.
 
 Removing a widget from a layout is different from disabling its plugin: the widget palette can restore a removed card, while an unavailable plugin cannot render it. Themes must also be selected in Appearance before their palette is used.
 

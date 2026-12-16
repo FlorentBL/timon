@@ -96,9 +96,30 @@ function linksWithin(scene: AgentsCanvasScene, ids: readonly string[]) {
   return scene.links.filter((link) => inside.has(link.source) && inside.has(link.target));
 }
 
+/**
+ * The links a group is laid out with: its own, plus one from the hub to every
+ * member of a workspace whose manager is outside it. Reporting lines need not
+ * follow the workspaces (a lead-less workspace whose projects report to agents
+ * of no workspace): left as roots, those members were packed side by side as
+ * so many constellations, a honeycomb beside the hub that swelled the ring.
+ * Placement only: no link is added to the scene. The free group keeps its
+ * roots apart, whoever reports to nobody there is nobody's.
+ */
+function placementLinks(scene: AgentsCanvasScene, group: ArrangementGroup) {
+  const links = linksWithin(scene, group.members);
+  if (group.workspace === null) return links;
+  const parentOf = new Map<string, string>();
+  for (const link of links) if (link.source !== link.target && !parentOf.has(link.target)) parentOf.set(link.target, link.source);
+  // The hub's own root stays one: hanging it under the hub would close a loop.
+  const above = new Set([group.hub]);
+  for (let id = parentOf.get(group.hub); id != null && !above.has(id); id = parentOf.get(id)) above.add(id);
+  const adopted = group.members.filter((id) => !parentOf.has(id) && !above.has(id)).map((id) => ({ source: group.hub, target: id }));
+  return adopted.length ? [...links, ...adopted] : links;
+}
+
 /** The reporting graph of one group, as the constellation draws it: rings round the hub, fans round a project. */
 function radialGroup(scene: AgentsCanvasScene, group: ArrangementGroup, scale: number): Placed {
-  const placed = layoutForest(group.members, linksWithin(scene, group.members), { scale, cx: 0, cy: 0, preferCenter: group.hub });
+  const placed = layoutForest(group.members, placementLinks(scene, group), { scale, cx: 0, cy: 0, preferCenter: group.hub });
   const origin = placed.get(group.hub) ?? { x: 0, y: 0 };
   const local = new Map<string, CanvasPoint>();
   for (const id of group.members) {

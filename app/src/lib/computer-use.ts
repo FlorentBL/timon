@@ -8,6 +8,8 @@ export interface ComputerStatus {
   active: boolean;
   /** The human stop is in force: agent commands are refused until a resume. */
   stopped: boolean;
+  /** An agent's action was just refused because the screen is locked or asleep: it waits for the person. */
+  screenLocked?: boolean;
 }
 
 const IDLE: ComputerStatus = { active: false, stopped: false };
@@ -18,7 +20,7 @@ export function parseComputerStatus(raw: unknown): ComputerStatus {
   const body = raw as Record<string, unknown>;
   // The daemon may wrap the desktop's answer in `result`.
   const inner = body.result && typeof body.result === 'object' ? (body.result as Record<string, unknown>) : body;
-  return { active: inner.active === true, stopped: inner.stopped === true };
+  return { active: inner.active === true, stopped: inner.stopped === true, ...(inner.screenLocked === true ? { screenLocked: true } : {}) };
 }
 
 /** One status poll. Desktop absent, feature off, signed out: idle, never an error. */
@@ -55,6 +57,40 @@ export interface ComputerSetup {
   checks: Partial<Record<ComputerCheckKey, ComputerCheck>>;
   /** macOS: Screen Recording was just granted and only a restart makes it work. */
   needsRestart: boolean;
+  /** The Cua Driver engine, when the desktop drives the computer through it: install state and, on macOS, its own grants. */
+  cua?: ComputerCuaSetup | null;
+}
+
+/** What the desktop reports about Cua Driver. The grants are null where the system has none to give (Windows, Linux). */
+export interface ComputerCuaSetup {
+  installed: boolean;
+  version: string | null;
+  versionOk: boolean;
+  updateAvailable: boolean;
+  latestVersion: string | null;
+  accessibility: boolean | null;
+  screenRecording: boolean | null;
+  /** False when macOS answers for another app (Timon) instead of Cua Driver. */
+  ownerOk: boolean | null;
+  ready: boolean;
+}
+
+function parseCuaSetup(raw: unknown): ComputerCuaSetup | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const c = raw as Record<string, unknown>;
+  const flag = (v: unknown): boolean | null => (typeof v === 'boolean' ? v : null);
+  const text = (v: unknown): string | null => (typeof v === 'string' && v.length <= 40 ? v : null);
+  return {
+    installed: c.installed === true,
+    version: text(c.version),
+    versionOk: c.versionOk === true,
+    updateAvailable: c.updateAvailable === true,
+    latestVersion: text(c.latestVersion),
+    accessibility: flag(c.accessibility),
+    screenRecording: flag(c.screenRecording),
+    ownerOk: flag(c.ownerOk),
+    ready: c.ready === true,
+  };
 }
 
 export const COMPUTER_UNREACHABLE: ComputerSetup = { reachable: false, platform: '', available: false, checks: { desktop: 'missing' }, needsRestart: false };
@@ -77,6 +113,7 @@ export function parseComputerSetup(raw: unknown): ComputerSetup {
     available: inner.available === true,
     checks,
     needsRestart: inner.needsRestart === true,
+    cua: parseCuaSetup(inner.cua),
   };
 }
 
@@ -116,7 +153,19 @@ export async function fetchComputerWindows(): Promise<ComputerWindow[] | null> {
   }
 }
 
-export type ComputerAppMode = 'foreground' | 'background';
+/**
+ * How an application is driven: `foreground` (the screen, the real pointer and keyboard), `virtual`
+ * ("Foreground, free pointer", macOS: its own window, the person keeps their pointer and keyboard) or
+ * `background` (accessibility only). A copy of the daemon's `ComputerUseMode`.
+ */
+export type ComputerAppMode = 'foreground' | 'virtual' | 'background';
+
+export function isComputerAppMode(value: unknown): value is ComputerAppMode {
+  return value === 'foreground' || value === 'virtual' || value === 'background';
+}
+
+/** A stored mode read defensively: anything unknown is the foreground. */
+export const computerAppMode = (value: unknown): ComputerAppMode => (isComputerAppMode(value) ? value : 'foreground');
 
 /** An allowed application with the mode it is driven in. */
 export interface AllowedApp { app: string; mode: ComputerAppMode }
@@ -136,7 +185,7 @@ export function normalizeAllowedApps(raw: unknown, fallback: ComputerAppMode = '
     else if (item && typeof item === 'object' && typeof (item as { app?: unknown }).app === 'string') {
       app = (item as { app: string }).app;
       const own = (item as { mode?: unknown }).mode;
-      if (own === 'foreground' || own === 'background') mode = own;
+      if (isComputerAppMode(own)) mode = own;
     }
     app = app.trim();
     if (!app || seen.has(app.toLowerCase())) continue;
@@ -205,23 +254,45 @@ export function excludedAppsToSave(list: readonly string[]): string[] | null {
 /** How rich an application's accessibility tree is: `rich` can be driven in the background. */
 export type AppVerdict = 'rich' | 'poor' | 'empty';
 
-/** The mode a verdict suggests: only a rich tree works without the screen. */
-export const modeForVerdict = (verdict: AppVerdict): ComputerAppMode => (verdict === 'rich' ? 'background' : 'foreground');
+/**
+ * What the desktop knows of an open window's application: how rich its accessibility tree is, and, on a Mac
+ * where the free pointer is possible, whether the application is known to take it (`works`) or to ignore it
+ * (`refuses`); absent when nothing is known.
+ */
+export interface AppProbe { verdict: AppVerdict; virtualInput?: 'works' | 'refuses' }
+
+/**
+ * The mode a probe suggests: a rich tree works without the screen (background); otherwise the free pointer
+ * when the application is known to take it, so the person keeps their mouse; otherwise the foreground.
+ */
+export function modeForVerdict(probe: AppVerdict | AppProbe): ComputerAppMode {
+  const { verdict, virtualInput } = typeof probe === 'string' ? { verdict: probe, virtualInput: undefined } : probe;
+  if (verdict === 'rich') return 'background';
+  return virtualInput === 'works' ? 'virtual' : 'foreground';
+}
 
 /** Reads an `a11y_probe_app` answer defensively. */
 export function parseProbeVerdict(raw: unknown): AppVerdict | null {
-  const result = raw && typeof raw === 'object' ? (raw as Record<string, unknown>).result : undefined;
-  const verdict = result && typeof result === 'object' ? (result as Record<string, unknown>).verdict : undefined;
-  return verdict === 'rich' || verdict === 'poor' || verdict === 'empty' ? verdict : null;
+  return parseAppProbe(raw)?.verdict ?? null;
 }
 
-/** Asks the desktop whether an open window's application is eligible for the background. Null when it cannot answer. */
-export async function probeComputerApp(windowId: string): Promise<AppVerdict | null> {
+/** Reads an `a11y_probe_app` answer defensively, with what is known of the free pointer. */
+export function parseAppProbe(raw: unknown): AppProbe | null {
+  const result = raw && typeof raw === 'object' ? (raw as Record<string, unknown>).result : undefined;
+  const fields = result && typeof result === 'object' ? result as Record<string, unknown> : {};
+  const verdict = fields.verdict;
+  if (verdict !== 'rich' && verdict !== 'poor' && verdict !== 'empty') return null;
+  const virtualInput = fields.virtualInput === 'works' || fields.virtualInput === 'refuses' ? fields.virtualInput : undefined;
+  return { verdict, ...(virtualInput ? { virtualInput } : {}) };
+}
+
+/** Asks the desktop what an open window's application allows (background, free pointer). Null when it cannot answer. */
+export async function probeComputerApp(windowId: string): Promise<AppProbe | null> {
   try {
     const r = await fetch('/api/ui/computer/a11y_probe_app', {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ windowId }),
     });
-    return r.ok ? parseProbeVerdict(await r.json()) : null;
+    return r.ok ? parseAppProbe(await r.json()) : null;
   } catch {
     return null;
   }
@@ -250,6 +321,26 @@ export async function resetComputerPermission(kind: ComputerPermissionKind): Pro
   }
 }
 
+/** "Repair permissions": clears both macOS entries of the app that holds the grants, starts it again, and asks again. */
+export async function repairComputerPermissions(): Promise<boolean> {
+  try {
+    return (await fetch('/api/ui/computer/repair_permissions', { method: 'POST' })).ok;
+  } catch {
+    return false;
+  }
+}
+
+/** The Cua Driver gestures of the setup card; each runs only because the person clicked its button. */
+export type ComputerCuaGesture = 'cua_install' | 'cua_update' | 'cua_grant';
+
+export async function runComputerCuaGesture(command: ComputerCuaGesture): Promise<boolean> {
+  try {
+    return (await fetch(`/api/ui/computer/${command}`, { method: 'POST' })).ok;
+  } catch {
+    return false;
+  }
+}
+
 /** "Restart Timon", after Screen Recording was granted. */
 export async function restartComputerApp(): Promise<boolean> {
   try {
@@ -268,11 +359,68 @@ const UI_ALLOWED: Record<'GET' | 'POST', ReadonlySet<string>> = {
   GET: new Set(['status']),
   // The person's setup of the machine: system prompts and the restart they may need.
   // list_windows is read-only: a person fills the agent's allowed applications from it. focus_window stays the agent's.
-  POST: new Set(['status', 'list_windows', 'a11y_probe_app', 'stop', 'resume', 'request_permissions', 'reset_permission', 'restart_app']),
+  POST: new Set(['status', 'list_windows', 'a11y_probe_app', 'stop', 'resume', 'request_permissions', 'reset_permission', 'repair_permissions', 'cua_install', 'cua_update', 'cua_grant', 'cursor_settings', 'restart_app']),
 };
 
 export function uiComputerPath(method: 'GET' | 'POST', command: string): string | null {
   return UI_ALLOWED[method].has(command) ? `/api/computer/${command}` : null;
+}
+
+/** The agent's cursor and virtual screen, as Settings → Computer use shows them. A copy of the desktop's `AgentCursorSettings`. */
+export interface CursorSettings {
+  enabled: boolean;
+  style: 'adaptive' | 'signature_arc';
+  timing: 'steady' | 'relaxed' | 'calm' | 'fitts' | 'deliberate' | 'native' | 'fixed';
+  glideMs: number;
+  virtualDisplay: boolean;
+  displayWidth: number;
+  displayHeight: number;
+}
+
+export const CURSOR_STYLES: readonly CursorSettings['style'][] = ['adaptive', 'signature_arc'];
+export const CURSOR_TIMINGS: readonly CursorSettings['timing'][] = ['steady', 'relaxed', 'calm', 'fitts', 'deliberate', 'native', 'fixed'];
+export const CURSOR_GLIDE_MAX_MS = 5000;
+export const CURSOR_DISPLAY_MIN = 640;
+export const CURSOR_DISPLAY_MAX = 7680;
+
+const inRange = (v: unknown, min: number, max: number): v is number => typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max;
+
+/** What a save may carry: known keys with valid values only; null when anything else comes (the route answers 400). */
+export function cursorSettingsBody(raw: unknown): Record<string, unknown> | null {
+  if (raw === null || raw === undefined) return {};
+  if (typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    const ok = key === 'enabled' || key === 'virtualDisplay' ? typeof value === 'boolean'
+      : key === 'style' ? CURSOR_STYLES.includes(value as CursorSettings['style'])
+      : key === 'timing' ? CURSOR_TIMINGS.includes(value as CursorSettings['timing'])
+      : key === 'glideMs' ? inRange(value, 0, CURSOR_GLIDE_MAX_MS)
+      : key === 'displayWidth' || key === 'displayHeight' ? inRange(value, CURSOR_DISPLAY_MIN, CURSOR_DISPLAY_MAX)
+      : false;
+    if (!ok) return null;
+    out[key] = value;
+  }
+  return out;
+}
+
+/** Reads a `cursor_settings` answer; null when the desktop did not answer. */
+export function parseCursorSettings(raw: unknown): CursorSettings | null {
+  const result = raw && typeof raw === 'object' ? (raw as Record<string, unknown>).result : undefined;
+  if (!result || typeof result !== 'object') return null;
+  const body = cursorSettingsBody(Object.fromEntries(Object.entries(result as Record<string, unknown>).filter(([k]) => k !== 'engine')));
+  const r = result as Record<string, unknown>;
+  if (!body || typeof r.enabled !== 'boolean' || typeof r.virtualDisplay !== 'boolean' || !CURSOR_STYLES.includes(r.style as CursorSettings['style']) || !CURSOR_TIMINGS.includes(r.timing as CursorSettings['timing'])) return null;
+  return { enabled: r.enabled, style: r.style as CursorSettings['style'], timing: r.timing as CursorSettings['timing'], glideMs: r.glideMs as number, virtualDisplay: r.virtualDisplay, displayWidth: r.displayWidth as number, displayHeight: r.displayHeight as number };
+}
+
+/** The current settings (an empty change), or a change: the desktop answers with the settings in force. Null when it cannot. */
+export async function sendCursorSettings(patch: Partial<CursorSettings> = {}): Promise<CursorSettings | null> {
+  try {
+    const r = await fetch('/api/ui/computer/cursor_settings', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(patch) });
+    return r.ok ? parseCursorSettings(await r.json()) : null;
+  } catch {
+    return null;
+  }
 }
 
 /** The only bodies the UI proxy forwards: a window id for the probe, a fixed kind for the reset, nothing for every other command. */
@@ -281,6 +429,7 @@ export function uiComputerBody(command: string, raw: unknown): Record<string, un
     const kind = raw && typeof raw === 'object' ? (raw as Record<string, unknown>).kind : undefined;
     return kind === 'accessibility' || kind === 'screen' ? { kind } : null;
   }
+  if (command === 'cursor_settings') return cursorSettingsBody(raw);
   if (command !== 'a11y_probe_app') return {};
   const id = raw && typeof raw === 'object' ? (raw as Record<string, unknown>).windowId : undefined;
   return typeof id === 'string' && /^[A-Za-z0-9:_.-]{1,64}$/.test(id) ? { windowId: id } : null;

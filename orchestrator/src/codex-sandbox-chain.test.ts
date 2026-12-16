@@ -36,6 +36,10 @@ process.on('exit', () => rmSync(AUTH_DIR, { recursive: true, force: true }));
 const { workspaceWriteRoots } = await import('../official-providers/provider-codex/lib/codex.js');
 const { mountOfficialProviders, buildUnderSeal } = await import('../tests/helpers/official-providers.js');
 await mountOfficialProviders();
+// The ladder of an unfenced codex: where the fence applies (macOS runners have Seatbelt), Auto is
+// withdrawn (`unfencedOnlyModes`), which `permission-mode-fence.test.ts` covers.
+const { setMissionFenceProbeForTest } = await import('./backends/catalog.js');
+setMissionFenceProbeForTest(() => false);
 type AgentConfig = import('./agent.js').AgentConfig;
 
 const PROJECT = 'sandboxchain';

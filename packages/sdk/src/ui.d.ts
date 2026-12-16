@@ -877,9 +877,12 @@ declare module '@timon/ui' {
    * Escape, and the update flow. `highlights` are plain text, written by hand at
    * the release, at most five, possibly none: then show `notesUrl` alone.
    * `download` is the desktop app's download (`null` in a browser or a window
-   * on another machine, where `actions` links the installer). `step` says where
+   * on another machine, where `actions` drive the update of the server Timon
+   * runs on, then link the installer for the computer the page runs on; only
+   * the link when the server cannot be updated from there). `step` says where
    * the flow stands (`offer`, `idle`, `downloading`, `verifying`,
-   * `download-failed`, `ready`, `missions`, `installing`, `restarting`, …);
+   * `download-failed`, `ready`, `missions`, `installing`, `restarting`,
+   * `server-command`, `refused`, …);
    * `line` and `command` are what to say under it, `alert` whether it is a
    * refusal. Paint `actions` as they come, the main one first, and call `run()`
    * — or open `href` — on a click. At `missions` they are "Install anyway" and
@@ -949,6 +952,21 @@ declare module '@timon/ui' {
   };
   /** The bubble a `chat.message.action` occupant is painted under; null elsewhere. Client API 15. */
   export function useChatMessage(): ChatMessageView | null;
+  /** The conversation a chat column shows (client API 24). */
+  export type ChatMissionView = {
+    /** The conversation this chat column shows; null before one is picked. */
+    missionId: string | null;
+    agentId: string;
+    /** The project the column's agent belongs to; null when it has none. */
+    project: string | null;
+  };
+  /**
+   * The conversation shown in the chat column a widget (`chat.left.widget`,
+   * `chat.right.widget`) is painted in; null outside a chat column. Read-only:
+   * two chats open side by side give each widget the mission of its own
+   * column. Client API 24.
+   */
+  export function useChatMission(): ChatMissionView | null;
   /** The earlier message the next turn answers. */
   export type ComposerReply = { eventId: number; role: 'agent' | 'user'; excerpt: string };
   /**
@@ -1523,6 +1541,55 @@ declare module '@timon/ui' {
    * resolve to `false` without opening anything.
    */
   export function useOpenInNewWindow(): ((route?: string) => Promise<boolean>) | null;
+
+  /**
+   * The window of a standalone app (client API 30), as its page sees it: the
+   * page of a `kind: page` plugin a person installed as an app of their
+   * system (manifest `standalone`), shown alone under its own title bar.
+   */
+  export type StandaloneAppValue = {
+    /** The app's id (`app_…`), the one of its link `timon://app/<id>`. */
+    id: string;
+    /** The name the person gave the app. */
+    name: string;
+    /** What the manifest declared in `standalone.permissions`. */
+    permissions: readonly ('notifications' | 'badge' | 'tray' | 'alwaysOnTop')[];
+    /**
+     * The count on the app's icon (Dock, taskbar, launcher); `0` or `null`
+     * clears it, a count above 9999 shows 9999. Needs `badge`. Resolves to
+     * `true` once shown, `false` when refused or where nothing can show it.
+     */
+    setBadge(count: number | null): Promise<boolean>;
+    /**
+     * A notification of the system, under the app's name and logo: a title
+     * (one line, 120 characters at most) and a body (500 at most). Needs
+     * `notifications`. Resolves to `true` once sent.
+     */
+    notify(notification: { title: string; body?: string }): Promise<boolean>;
+    /**
+     * What the window's title says after the app's name (an open folder, a
+     * conversation): one line, 120 characters at most; `null` for the name
+     * alone. The page's own title goes with the page.
+     */
+    setTitle(title: string | null): void;
+    /**
+     * The app as this computer's email app: `mailto:` links clicked anywhere
+     * open the app's window with `?mailto=<link>` in its address, for the page
+     * to open a new message. In the desktop only; `null` in a browser and in
+     * an older desktop. `get` resolves to whether links open in this app now;
+     * `set(true)` asks the person in the desktop's own dialog (nothing changes
+     * without their yes), `set(false)` gives the links back. Both resolve to
+     * whether the app is the email app afterwards.
+     */
+    mailHandler: { get(): Promise<boolean>; set(enabled: boolean): Promise<boolean> } | null;
+  };
+  /**
+   * The window of the standalone app the calling page is shown in (client
+   * API 30); `null` everywhere else, Timon's own layout included: hide what
+   * builds on it there. A gesture the manifest did not declare resolves to
+   * `false` and sends nothing.
+   */
+  export function useStandaloneApp(): StandaloneAppValue | null;
 
   /**
    * A `nav.item` entry drawn like the product's own (client API 15). Props:

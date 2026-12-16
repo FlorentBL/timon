@@ -66,6 +66,7 @@ import { useNotice, useNotices } from '@/components/notices/notice-context';
 import { useUpdateDialog } from '@/components/updates/update-dialog-context';
 import { canRecallPrompt, isTextareaWrapped, usePromptHistory } from '@/lib/prompt-history';
 import { MessageActionButton, useChatMessage, useComposerReply } from '@/components/chat/message-actions';
+import { useChatMission } from '@/components/chat/chat-mission';
 import { useModelPicker } from '@/components/model-picker/picker-context';
 import { useProviderCliCards } from '@/components/provider-cli/provider-cli-context';
 import { useTaskForm } from '@/components/task-form/task-form-context';
@@ -106,6 +107,7 @@ import { useProjectSignal } from '@/components/project-signal/project-signal';
 import { ProjectSignalAction, ProjectSignalLine } from '@/components/project-signal/signal-line';
 import { useWidgetAttention, useWidgetCount, useWidgetInFront, useWidgetMenu } from '@/components/widget-host/widget-self';
 import { onAccountSwitch } from '@/lib/account-change';
+import { useStandaloneApp } from '@/components/standalone/standalone-app-context';
 
 /** What `@timon/ui` exposes. One object, so `platform-globals` and the served
  *  module cannot list different members. */
@@ -167,6 +169,9 @@ export const UI_KIT = {
   // The bubble a `chat.message.action` occupant sits under, the reply the
   // composer is about to send, and the product's own action button (client API 15).
   useChatMessage, useComposerReply, MessageActionButton,
+  // The conversation a chat column shows, for the widgets painted in it
+  // (`chat.left.widget`, `chat.right.widget`; client API 24).
+  useChatMission,
   // The built-in browser a `browser.toolbar` / `browser.drawer` occupant is
   // painted in (client API 13), its recording (`@timon/browser-recording`),
   // the picture a `browser.surface` layer sits on and the annotations
@@ -281,6 +286,9 @@ export const UI_KIT = {
   // The signed-in account became another one (client API 20): a module cache of what a
   // plugin read from the daemon empties itself, as the product's own stores do. No id given.
   onAccountChange: onAccountSwitch,
+  // The window of a standalone app (client API 30): the badge on its icon, a
+  // notification, the title after its name; `null` outside such a window.
+  useStandaloneApp,
 };
 
 /**

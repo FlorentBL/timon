@@ -4,11 +4,16 @@ import { ComputerCommandError, parseComputerCommand } from './computer-use-proto
 import { ComputerUseService } from './computer-use-service.js';
 import { createFakeA11yBackend } from './computer-use-a11y-fake.js';
 import type { SystemCommand } from './computer-use-input.js';
-import { isTimonPage, originMarkers } from './computer-use-timon-page.js';
-import { parseClientStacking, readAccessibilityTitle, readForegroundWindow, readWindowTitleAt } from './computer-use-windows.js';
+import { isOwnProcess, isTimonPage, originMarkers } from './computer-use-timon-page.js';
+import { parseClientStacking, readAccessibilityTitle, readForegroundWindow, readWindowAt } from './computer-use-windows.js';
+import { windowTitle } from './window-machine.js';
 
 const ORIGINS = ['http://127.0.0.1:3110', 'http://127.0.0.1:3010'];
 const TIMON_TITLE = 'Timon beta - Agentic Workstation';
+/** The desktop window once it names its machine, written by the app's own title function. */
+const DESKTOP_TITLE = windowTitle('Timon', 'Office VPS');
+/** The desktop app's own process in the simulated machines; no other window is owned by it unless a test says so. */
+const OWN_PID = 4321;
 
 test('a title starting with the product name is a Timon page, in every browser and in the desktop app', () => {
   for (const title of [
@@ -22,6 +27,9 @@ test('a title starting with the product name is a Timon page, in every browser a
     `${TIMON_TITLE} and 2 more pages - Personal - Microsoft​ Edge`,
     `(3) ${TIMON_TITLE} - Google Chrome`,
     `  ● ${TIMON_TITLE}`,
+    DESKTOP_TITLE,
+    'Office VPS — Timon',
+    'Atelier — Timon ',
   ]) assert.equal(isTimonPage(title), true, title);
 });
 
@@ -35,7 +43,17 @@ test('other windows are not Timon pages, a folder or a word that merely contains
     'timon e2e',
     'Docs - Firefox',
     'About Timon - Google Search - Google Chrome',
+    'notes — timon',
+    'Office VPS — Timonerie',
+    'Office VPS — Timon — Visual Studio Code',
   ]) assert.equal(isTimonPage(title, ORIGINS), false, title);
+});
+
+test('a process of the desktop app owns a Timon window, an unknown or foreign process does not', () => {
+  assert.equal(isOwnProcess(OWN_PID, [OWN_PID, 99]), true);
+  assert.equal(isOwnProcess(77, [OWN_PID]), false);
+  assert.equal(isOwnProcess(undefined, [OWN_PID]), false);
+  assert.equal(isOwnProcess(0, [0]), false, 'pid 0 is no process');
 });
 
 test('a title carrying the host and port of an app of this home is a Timon page, whatever the loopback spelling', () => {
@@ -59,11 +77,14 @@ test('origin markers: loopback aliases, a remote host, nothing too broad and not
 const display = { width: 1440, height: 900, scaleFactor: 1 };
 const isMacForeground = (command: SystemCommand): boolean => command.file === 'osascript' && command.args.some((arg) => arg.includes('frontmostApplication') && !arg.includes('CGWindowList'));
 
-/** A window on the simulated screen, in points (the display's scale is 1, so in pixels too). */
-interface Shown { title: string; x: number; y: number; width: number; height: number }
+/** A window on the simulated screen, in points (the display's scale is 1, so in pixels too), and the process owning it. */
+interface Shown { title: string; x: number; y: number; width: number; height: number; pid?: number }
 
-/** What the screen shows: the window in front, the windows from the top of the stack down, and whether the window under a point can be read. */
-interface Screen { front: string; stack?: Shown[]; unreadable?: boolean }
+/**
+ * What the screen shows: the window in front and its process, the windows from the top of the stack
+ * down, and whether the window under a point can be read.
+ */
+interface Screen { front: string; frontPid?: number; stack?: Shown[]; unreadable?: boolean }
 
 const isMacWindowAt = (command: SystemCommand): boolean => command.file === 'osascript' && command.args.some((arg) => arg.includes('kCGWindowAlpha'));
 const isMacAxTitle = (command: SystemCommand): boolean => command.file === 'osascript' && command.args.some((arg) => arg.includes("axText(window, 'AXTitle')"));
@@ -73,16 +94,21 @@ const LINUX_FIRST_ID = 1001;
 function machine(platform: 'darwin' | 'win32' | 'linux', screenOrTitle: string | Screen) {
   const screen: Screen = typeof screenOrTitle === 'string' ? { front: screenOrTitle } : screenOrTitle;
   const title = screen.front;
-  const stack = screen.stack ?? [{ title, x: 0, y: 0, width: display.width, height: display.height }];
-  const titleAt = (x: number, y: number): string => stack.find((w) => w.title && x >= w.x && y >= w.y && x < w.x + w.width && y < w.y + w.height)?.title ?? '';
+  const stack = screen.stack ?? [{ title, x: 0, y: 0, width: display.width, height: display.height, ...(screen.frontPid ? { pid: screen.frontPid } : {}) }];
+  const windowAt = (x: number, y: number): Shown | undefined => stack.find((w) => w.title && x >= w.x && y >= w.y && x < w.x + w.width && y < w.y + w.height);
+  const answerAt = (x: number, y: number): string => {
+    const w = windowAt(x, y);
+    return JSON.stringify(w ? { title: w.title, ...(w.pid ? { pid: w.pid } : {}) } : { title: '' });
+  };
+  const frontPid = screen.frontPid ? { pid: screen.frontPid } : {};
   const inputs: SystemCommand[] = [];
   const exec = async (command: SystemCommand): Promise<{ stdout: string }> => {
     if (platform === 'darwin') {
-      if (isMacForeground(command)) return { stdout: JSON.stringify({ bundle: 'com.google.Chrome', name: 'Google Chrome', exe: 'Google Chrome', title }) };
+      if (isMacForeground(command)) return { stdout: JSON.stringify({ bundle: 'com.google.Chrome', name: 'Google Chrome', exe: 'Google Chrome', title, ...frontPid }) };
       if (isMacWindowAt(command)) {
         if (screen.unreadable) return { stdout: '' };
         const [x, y] = JSON.parse(command.args[4]!) as [number, number];
-        return { stdout: JSON.stringify({ title: titleAt(x, y) }) };
+        return { stdout: answerAt(x, y) };
       }
       if (command.args.length > 4) inputs.push(command);
       return { stdout: 'true\n' };
@@ -90,8 +116,8 @@ function machine(platform: 'darwin' | 'win32' | 'linux', screenOrTitle: string |
     if (platform === 'win32') {
       const query = command.env?.TIMON_CU_QUERY;
       const parsed = query ? JSON.parse(query) as { q: string; x?: number; y?: number } : null;
-      if (parsed?.q === 'foreground') return { stdout: JSON.stringify({ name: 'Google Chrome', exe: 'chrome', title }) };
-      if (parsed?.q === 'at') return { stdout: screen.unreadable ? '' : JSON.stringify({ title: titleAt(parsed.x!, parsed.y!) }) };
+      if (parsed?.q === 'foreground') return { stdout: JSON.stringify({ name: 'Google Chrome', exe: 'chrome', title, ...frontPid }) };
+      if (parsed?.q === 'at') return { stdout: screen.unreadable ? '' : answerAt(parsed.x!, parsed.y!) };
       if (command.env?.TIMON_CU_STEPS) inputs.push(command);
       return { stdout: '' };
     }
@@ -113,7 +139,7 @@ function machine(platform: 'darwin' | 'win32' | 'linux', screenOrTitle: string |
       return { stdout: w ? `\n  Absolute upper-left X:  ${w.x}\n  Absolute upper-left Y:  ${w.y}\n  Width: ${w.width}\n  Height: ${w.height}\n  Map State: IsViewable\n` : '' };
     }
     if (command.file === 'xdotool' && verb === 'getactivewindow') return { stdout: '4242\n' };
-    if (command.file === 'xdotool' && verb === 'getwindowpid') return { stdout: '77\n' };
+    if (command.file === 'xdotool' && verb === 'getwindowpid') return { stdout: `${(id === '4242' ? screen.frontPid : shown(id)?.pid) ?? 77}\n` };
     if (command.file === 'xdotool' && verb === 'getwindowname') return { stdout: `${id === '4242' ? title : shown(id)?.title ?? ''}\n` };
     if (command.file === 'xprop') return { stdout: 'WM_CLASS(STRING) = "Navigator", "firefox"\n' };
     if (command.file === 'ps') return { stdout: 'firefox\n' };
@@ -126,6 +152,7 @@ function machine(platform: 'darwin' | 'win32' | 'linux', screenOrTitle: string |
     capture: async () => Buffer.from([0xff, 0xd8]), screenPermission: () => 'granted', sleep: async () => {}, activeMs: 30,
     a11y: createFakeA11yBackend({}, 'unsupported'),
     timonOrigins: () => ORIGINS,
+    ownPids: () => [OWN_PID],
   });
   const browser = platform === 'darwin' ? 'Google Chrome' : platform === 'win32' ? 'chrome' : 'firefox';
   const run = (command: string, args?: unknown, actor: 'agent' | 'human' = 'agent') => service.handle(actor, parseComputerCommand(command, args), [browser]);
@@ -165,6 +192,25 @@ for (const platform of ['darwin', 'win32', 'linux'] as const) {
     await timon.run('screenshot');
     await timon.run('click', { x: 10, y: 10 }, 'human');
     assert.equal(timon.inputs.length, 1, 'a person\'s click is never judged');
+  });
+
+  test(`${platform}: every action of an agent is refused on the desktop window titled with its machine`, async () => {
+    const { run, inputs } = machine(platform, DESKTOP_TITLE);
+    for (const [command, args] of ACTIONS) {
+      await assert.rejects(run(command, args), (e: ComputerCommandError) => e.code === 'computer_timon_page' && e.statusCode === 403, command);
+    }
+    assert.equal(inputs.length, 0, 'nothing reached the mouse or the keyboard');
+  });
+
+  test(`${platform}: a window owned by the desktop app is refused whatever its title, a foreign process's is not`, async () => {
+    const own = machine(platform, { front: 'Untitled', frontPid: OWN_PID });
+    for (const [command, args] of ACTIONS) {
+      await assert.rejects(own.run(command, args), (e: ComputerCommandError) => e.code === 'computer_timon_page', command);
+    }
+    assert.equal(own.inputs.length, 0);
+    const foreign = machine(platform, { front: 'Untitled', frontPid: OWN_PID + 1 });
+    await foreign.run('click', { x: 10, y: 10 });
+    assert.equal(foreign.inputs.length, 1);
   });
 }
 
@@ -228,6 +274,18 @@ for (const platform of ['darwin', 'win32', 'linux'] as const) {
     assert.equal(inputs.length, 5);
   });
 
+  test(`${platform}: an action aimed at the desktop window behind an allowed browser is refused by its process`, async () => {
+    const behind: Screen = {
+      front: 'Docs - Google Chrome',
+      stack: [CORNER.stack![0]!, CORNER.stack![1]!, { title: 'Untitled', x: 200, y: 0, width: 1240, height: 900, pid: OWN_PID }],
+    };
+    const { run, inputs } = machine(platform, behind);
+    await assert.rejects(run('click', ON_TIMON), (e: ComputerCommandError) => e.code === 'computer_timon_page'
+      && /^The window under that point shows a Timon page/.test(e.message));
+    await run('click', ON_BROWSER);
+    assert.equal(inputs.length, 1, 'only the click on the browser went through');
+  });
+
   test(`${platform}: a window under the point that cannot be read lets the action through, as an unreadable title in front does`, async () => {
     const { run, inputs } = machine(platform, { ...CORNER, unreadable: true });
     await run('click', ON_TIMON);
@@ -238,17 +296,21 @@ for (const platform of ['darwin', 'win32', 'linux'] as const) {
 test('the window under a point is asked in points on macOS and in physical pixels on Windows', async () => {
   const seen: SystemCommand[] = [];
   const exec = async (command: SystemCommand) => { seen.push(command); return { stdout: JSON.stringify({ title: 'Docs' }) }; };
-  assert.equal(await readWindowTitleAt('darwin', exec, { x: 100.5, y: 50 }, 2), 'Docs');
+  assert.deepEqual(await readWindowAt('darwin', exec, { x: 100.5, y: 50 }, 2), { title: 'Docs' });
   assert.deepEqual(JSON.parse(seen[0]!.args[4]!), [100.5, 50]);
-  assert.equal(await readWindowTitleAt('win32', exec, { x: 100.5, y: 50 }, 1.5), 'Docs');
+  assert.deepEqual(await readWindowAt('win32', exec, { x: 100.5, y: 50 }, 1.5), { title: 'Docs' });
   assert.deepEqual(JSON.parse(seen[1]!.worker!.input), { q: 'at', x: 151, y: 75 });
   const failing = async (): Promise<{ stdout: string }> => { throw new Error('gone'); };
-  assert.equal(await readWindowTitleAt('win32', failing, { x: 1, y: 1 }, 1), null, 'a failed read is unreadable, not an empty screen');
+  assert.equal(await readWindowAt('win32', failing, { x: 1, y: 1 }, 1), null, 'a failed read is unreadable, not an empty screen');
+  const owned = async () => ({ stdout: JSON.stringify({ title: 'Docs', pid: 812 }) });
+  assert.deepEqual(await readWindowAt('win32', owned, { x: 1, y: 1 }, 1), { title: 'Docs', pid: 812 }, 'the owning process comes with the title');
+  const bogus = async () => ({ stdout: JSON.stringify({ title: 'Docs', pid: -3 }) });
+  assert.deepEqual(await readWindowAt('win32', bogus, { x: 1, y: 1 }, 1), { title: 'Docs' }, 'a pid that is no process is dropped');
 });
 
 test('the Windows worker finds the window under a point the way a click does', async () => {
   const { WINDOWS_WORKER_SCRIPT } = await import('./computer-use-input.js');
-  for (const piece of ['WindowFromPoint(p)', 'GetAncestor(WindowFromPoint(p), 2)', 'GetWindow(h, 2)', 'GetWindowLong(h, -20) & 32', "'at' {"]) {
+  for (const piece of ['WindowFromPoint(p)', 'GetAncestor(WindowFromPoint(p), 2)', 'GetWindow(h, 2)', 'GetWindowLong(h, -20) & 32', "'at' {", '$result.pid = [TimonInput]::Pid($h)', '$result.pid = [TimonInput]::Pid($fg)']) {
     assert.ok(WINDOWS_WORKER_SCRIPT.includes(piece), piece);
   }
   assert.equal(/^[ \t]*#/m.test(WINDOWS_WORKER_SCRIPT), false, 'comment lines do not travel in the capped environment variable');
@@ -282,4 +344,30 @@ test('macOS: an accessibility action is judged on the AXTitle of its window too'
   await press();
   assert.equal(backend.acts.length, 1);
   assert.equal(await readAccessibilityTitle('win32', async () => ({ stdout: '{"title":"x"}' }), '10:1'), null, 'macOS only');
+});
+
+test('Windows: pressing Allow through accessibility in the desktop window is refused, by its process and by its title', async () => {
+  const tree = [{ path: '0', role: 'button', name: 'Allow', enabled: true, actions: ['press'] }];
+  // The issue's machine: the desktop window named after its machine, no AXTitle to read on Windows.
+  const windows = [
+    { id: '100', title: DESKTOP_TITLE, app: 'Timon', exe: 'Timon', focused: true, pid: OWN_PID },
+    { id: '200', title: 'Settings', app: 'Timon', exe: 'Timon', focused: false, pid: OWN_PID },
+    { id: '300', title: DESKTOP_TITLE, app: 'Timon', exe: 'Timon', focused: false },
+    { id: '400', title: 'Docs - Google Chrome', app: 'Google Chrome', exe: 'chrome', focused: false, pid: 812 },
+  ];
+  const backend = createFakeA11yBackend({ '100': tree, '200': tree, '300': tree, '400': tree });
+  const service = new ComputerUseService({
+    platform: 'win32', env: {}, display: () => display, cursor: () => ({ x: 0, y: 0 }),
+    capture: async () => Buffer.from([0xff, 0xd8]), screenPermission: () => 'granted', sleep: async () => {}, activeMs: 30,
+    a11y: backend, ownPids: () => [OWN_PID],
+    exec: async (command) => (JSON.parse(command.env?.TIMON_CU_QUERY ?? '{}').q === 'windows' ? { stdout: JSON.stringify(windows) } : { stdout: '' }),
+  });
+  // Timon itself on the allowed list, in the background mode the issue used.
+  const press = (id: string) => service.handle('agent', parseComputerCommand('a11y_action', { id, action: 'press' }), [{ app: 'Timon', mode: 'background' }, 'chrome']);
+  for (const id of ['100#0', '200#0', '300#0']) {
+    await assert.rejects(press(id), (e: ComputerCommandError) => e.code === 'computer_timon_page' && /That window shows a Timon page/.test(e.message), id);
+  }
+  assert.equal(backend.acts.length, 0, 'no button of the desktop window was pressed');
+  await press('400#0');
+  assert.equal(backend.acts.length, 1);
 });

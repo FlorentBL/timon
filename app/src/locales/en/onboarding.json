@@ -273,7 +273,7 @@
           "default": "Ask for every sensitive tool",
           "acceptEdits": "Accept file edits, ask for the rest",
           "plan": "Read-only: plans, changes nothing",
-          "auto": "Auto: Timon’s classifier decides, a card only when unsure",
+          "auto": "Auto: the LLM’s own judge decides, a card only when in doubt",
           "bypassPermissions": "Allow everything, no checks at all"
         },
         "bypassWarning": "No approval card at all: it can do anything on this machine.",

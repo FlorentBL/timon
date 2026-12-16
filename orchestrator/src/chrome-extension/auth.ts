@@ -19,6 +19,8 @@ import type { NextFunction, Request, Response } from 'express';
 import { apiError } from '../api-error.js';
 import { isAppRelayRequest } from '../http-peer.js';
 import type { UserRow } from '../db.js';
+import { freeAccountAllowed, FREE_ACCOUNT_RESTRICTED_MESSAGE } from '../users/free-access.js';
+import { trackLiveConnection } from '../users/live-connections.js';
 import { extensionIdOfOrigin, extensionIsPaired, extensionOrigin, isExtensionToken, lookupExtensionToken, type ExtensionTokenRow } from './store.js';
 
 export const CHROME_EXTENSION_PREFIX = '/api/chrome-extension';
@@ -47,9 +49,36 @@ export function extensionGrant(req: Request): ExtensionGrant | undefined {
   return grants.get(req);
 }
 
-function bearerOf(req: Request): string | undefined {
+function bearerOf(req: Pick<Request, 'headers'>): string | undefined {
   const header = req.headers.authorization;
   return typeof header === 'string' ? /^Bearer\s+(\S+)$/i.exec(header.trim())?.[1] : undefined;
+}
+
+/**
+ * The extension token that opened `req` still acts for its account: the same
+ * token row, live, and an account the licence serves. What an open stream of
+ * the extension is re-checked against (`users/live-connections.ts`).
+ */
+export function extensionStillGranted(req: Pick<Request, 'headers'>, tokenId: string | undefined): ExtensionGrant | null {
+  const given = bearerOf(req);
+  const found = given && isExtensionToken(given) ? lookupExtensionToken(given) : null;
+  if (!found || found.kind !== 'live' || found.row.id !== tokenId || !freeAccountAllowed(found.user.id)) return null;
+  return { token: found.row, user: found.user };
+}
+
+/**
+ * Registers an open stream of the extension: it closes when the token is
+ * revoked, the account disabled or no longer served. Returns what forgets it.
+ */
+export function trackExtensionStream(req: Request, res: Response): () => void {
+  const grant = extensionGrant(req);
+  if (!grant) return () => {};
+  return trackLiveConnection({
+    kind: 'extension',
+    userId: grant.user.id,
+    stillAllowed: () => extensionStillGranted(req, grant.token.id) !== null,
+    close: () => { res.destroy(); },
+  });
 }
 
 function allowOrigin(res: Response, extensionId: string): void {
@@ -165,6 +194,12 @@ export function gateChromeExtension(req: Request, res: Response, next: NextFunct
   // A browser always names its origin: it must be the extension this token was granted to.
   if (origin !== undefined && originId !== found.row.extension_id) {
     res.status(403).json(apiError('extension_origin_mismatch', 'this token belongs to another extension'));
+    return;
+  }
+  // Same rule as a session: an account the licence no longer serves keeps its
+  // token and its data, but the extension stops acting for it until it does.
+  if (!freeAccountAllowed(found.user.id)) {
+    res.status(403).json(apiError('free_account_restricted', FREE_ACCOUNT_RESTRICTED_MESSAGE));
     return;
   }
   if (originId) allowOrigin(res, originId);

@@ -109,6 +109,7 @@ export function bindDialect(dialect: AnyDialect, profile: BoundProfile): Backend
       : {}),
     ...(dialect.isSessionNotFoundError ? { isSessionNotFoundError: dialect.isSessionNotFoundError.bind(dialect) } : {}),
     ...(dialect.setModel ? { setModel: dialect.setModel.bind(dialect) } : {}),
+    ...(dialect.answerHostRequest ? { answerHostRequest: dialect.answerHostRequest.bind(dialect) } : {}),
     ...(dialect.maxPromptBytes ? { maxPromptBytes: dialect.maxPromptBytes } : {}),
   };
 }

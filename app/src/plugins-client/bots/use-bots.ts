@@ -15,6 +15,7 @@ import { useSyncExternalStore } from 'react';
 import { isGlobalAgent } from '@/app/agents-grid/agents-grid-client';
 import { AGENTS_CHANGED_EVENT } from '@/lib/agents-changed';
 import { mainBotOf, type Bot, type BotProject, type Team } from './types';
+import { sharedGet } from '@/lib/shared-read';
 
 /** An agent of this view: any agent but a workspace hub. Ephemeral agents
  *  are left out — they are the throwaway product of a mission, and they would
@@ -79,7 +80,7 @@ function publish(next: BotsSnapshot): void {
 async function read(): Promise<void> {
   const at = epoch;
   const [agentsRes, teamsRes, projectsRes] = await Promise.all([
-    fetch('/api/ui/agents', { cache: 'no-store' }).catch(() => null),
+    sharedGet('/api/ui/agents').catch(() => null),
     fetch('/api/ui/teams', { cache: 'no-store' }).catch(() => null),
     fetch('/api/ui/projects', { cache: 'no-store' }).catch(() => null),
   ]);

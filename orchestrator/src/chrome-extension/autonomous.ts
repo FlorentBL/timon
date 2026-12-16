@@ -5,7 +5,7 @@
  * Same mechanics as the lent tabs (`tab-lease.ts`): the extension announces itself (presence), keeps one
  * stream open on its own token, and answers each command with a POST. What differs is the grant. A lent tab
  * is the person's gesture, one tab at a time; autonomous mode is a standing setting the person switches on
- * in the extension, OFF by default, so everything here refuses until the extension says it is on.
+ * in the extension, ON by default (an explicit choice to switch it off is kept), so everything here refuses once the extension says it is off.
  *
  * Everything lives in memory on purpose (a connection must not survive a daemon restart, and a stale one
  * must never act), except two small facts worth keeping: the last label of each profile, so a closed profile
@@ -34,7 +34,7 @@ const RESOLVE_RETRY_MS = 20_000;
 
 /** Tools the extension executes. `list_profiles` and `switch_profile` are answered here, from the registry. */
 export const EXTENSION_TOOLS = [
-  'tabs_context', 'tabs_create', 'tabs_close', 'navigate', 'get_page_text', 'read_page', 'find', 'computer', 'form_input', 'javascript_exec',
+  'tabs_context', 'tabs_create', 'tabs_close', 'navigate', 'get_page_text', 'read_page', 'find', 'computer', 'form_input', 'upload_file', 'handle_dialog', 'wait_for', 'downloads', 'console_messages', 'network_requests', 'javascript_exec',
 ] as const;
 export const LOCAL_TOOLS = ['list_profiles', 'switch_profile'] as const;
 export const AUTONOMOUS_TOOLS = [...LOCAL_TOOLS, ...EXTENSION_TOOLS] as const;
@@ -49,11 +49,12 @@ export type PresenceInput = {
   profileKey?: string | null;
   label: string; account: string | null; enabled: boolean; paused: boolean; javascript: boolean; agents: AutonomousAgent[];
 };
-export type AutonomousCommand = { id: string; agent: string; tool: ExtensionTool; args: Record<string, unknown>; deadline: number };
+/** `panel_window_id`: set when the turn behind the command was typed in the side panel of that browser window. */
+export type AutonomousCommand = { id: string; agent: string; tool: ExtensionTool; args: Record<string, unknown>; deadline: number; panel_window_id?: number };
 export type AutonomousResult = { ok: boolean; error?: string; data?: unknown };
 
 export type AutonomousErrorCode =
-  | 'not_connected' | 'profile_not_connected' | 'profile_not_paired' | 'profile_open_failed' | 'profile_open_timeout' | 'autonomous_off' | 'paused' | 'javascript_off' | 'timeout' | 'disconnected' | 'unknown_profile' | 'ambiguous_profile';
+  | 'not_connected' | 'profile_not_connected' | 'profile_not_paired' | 'profile_open_failed' | 'profile_open_timeout' | 'autonomous_off' | 'paused' | 'javascript_off' | 'upload_remote' | 'timeout' | 'disconnected' | 'unknown_profile' | 'ambiguous_profile';
 
 export class AutonomousError extends Error {
   constructor(readonly code: AutonomousErrorCode, message: string) {
@@ -403,7 +404,7 @@ async function connectionFor(userId: string, agent: string, now: number, waitMs:
  */
 export async function dispatchAgentCommand(
   userId: string, agent: string, tool: ExtensionTool, args: Record<string, unknown>,
-  opts: { now?: number; timeoutMs?: number; openWaitMs?: number } = {},
+  opts: { now?: number; timeoutMs?: number; openWaitMs?: number; panelWindowId?: number | null } = {},
 ): Promise<AutonomousResult> {
   const conn = await connectionFor(userId, agent, opts.now ?? Date.now(), opts.openWaitMs ?? PROFILE_OPEN_WAIT_MS);
   const now = opts.now ?? Date.now();
@@ -416,10 +417,13 @@ export async function dispatchAgentCommand(
   if (tool === 'javascript_exec' && !conn.javascript) {
     throw new AutonomousError('javascript_off', 'javascript_exec is switched off in the Timon extension settings. Use get_page_text, read_page or find instead.');
   }
+  if (tool === 'upload_file' && conn.remoteOrigin) {
+    throw new AutonomousError('upload_remote', `upload_file only works when Chrome runs on the same computer as Timon: this profile is on ${conn.remoteOrigin}, which cannot read the files of this one.`);
+  }
   const targets = [...(listeners.get(conn.tokenId) ?? [])];
   const timeoutMs = opts.timeoutMs ?? AUTONOMOUS_TIMEOUT_MS;
   const id = randomUUID();
-  const command: AutonomousCommand = { id, agent, tool, args, deadline: now + timeoutMs };
+  const command: AutonomousCommand = { id, agent, tool, args, deadline: now + timeoutMs, ...(typeof opts.panelWindowId === 'number' ? { panel_window_id: opts.panelWindowId } : {}) };
   return new Promise<AutonomousResult>((resolve, reject) => {
     const timer = setTimeout(() => {
       pending.delete(id);

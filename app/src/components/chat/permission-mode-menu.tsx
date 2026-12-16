@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { apiErrorMessage } from '@/lib/api-error';
 import { t as i18n } from '@/lib/i18n';
+import { permissionModeHint, permissionModeLabel } from '@/lib/permission-modes';
 import { cn } from '@/lib/utils';
 import { MENU_DIMMED, MENU_FOLLOWS } from '@/lib/menu-colours';
 
@@ -24,18 +25,6 @@ export type PermissionModeState = {
   /** What this account may pick, lowest first. */
   choices: string[];
 };
-
-/** Levels the menu knows how to name. Anything else is shown by its raw name:
- *  a mode set by an administrator must stay legible, not vanish. */
-const KNOWN = ['plan', 'default', 'acceptEdits', 'auto', 'bypassPermissions', 'dontAsk'] as const;
-
-export function permissionModeLabel(mode: string): string {
-  return (KNOWN as readonly string[]).includes(mode) ? i18n(`chatPage.permMode.label.${mode}`) : mode;
-}
-
-function permissionModeHint(mode: string): string | null {
-  return (KNOWN as readonly string[]).includes(mode) ? i18n(`chatPage.permMode.hint.${mode}`) : null;
-}
 
 export function parsePermissionModeState(raw: unknown): PermissionModeState | null {
   if (typeof raw !== 'object' || raw === null) return null;
@@ -67,6 +56,7 @@ export function PermissionModeMenu({
   missionId,
   compact = false,
   className,
+  labelClassName,
   refreshKey,
   fetchImpl = fetch,
 }: {
@@ -74,6 +64,8 @@ export function PermissionModeMenu({
   compact?: boolean;
   /** The trigger's shape, from the host: the composer paints it as a pill. */
   className?: string;
+  /** Passed to the mode's name, so a narrow host can show the icon alone. */
+  labelClassName?: string;
   /** Changes when the level may have moved under the menu (a turn ended, the
    *  backend changed): the level is read again. */
   refreshKey?: string;
@@ -178,7 +170,7 @@ export function PermissionModeMenu({
           )}
         >
           <Icon aria-hidden className={cn('shrink-0', compact ? 'size-3' : 'size-3.5')} />
-          <span className="truncate">{busy ? '…' : permissionModeLabel(state.mode)}</span>
+          <span className={cn('truncate', labelClassName)}>{busy ? '…' : permissionModeLabel(state.mode)}</span>
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" side="top" className="w-64">

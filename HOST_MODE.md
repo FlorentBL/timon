@@ -76,7 +76,14 @@ service onto the new release:
   (`host/packaged-apply.ts`): same runner — stage, rewrite the unit or plist,
   restart, health check, rollback — logged to
   `desktop-runtime/update-apply.log`. `timon service install` from a newer
-  package takes the same path.
+  package takes the same path. On Linux the runner gets a transient user unit
+  of its own (`systemd-run --user`, without `--wait`) and the CLI follows it
+  with `systemctl --user show` until it ends: `--wait` makes `systemd-run`
+  require the D-Bus user bus, which a Debian server lacks right after the
+  package pulled in `dbus-user-session` (the socket only appears once the user
+  manager restarts), whereas both commands reach the manager through its
+  private socket without it. What stops the launch itself is written to the
+  same log.
 
 Then the data migration still waits for `timon update approve <version>`.
 `timon update status` and `timon doctor` report a service that lags behind the

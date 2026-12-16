@@ -74,3 +74,25 @@ test('a refusal naming no path: the words of the CLI, the fence as the likely ca
   assert.match(fenceSuspicionNotice({ said: 'EPERM', mechanism: 'landlock', backend: 'codex' }), /clôture des missions \(Landlock\)/);
   setLocale('en');
 });
+
+test('a mission in full access: the protection of Timon\'s files, the path, and the one setting that lifts it', () => {
+  setLocale('en');
+  const kept = fenceRefusalNotice({ ...BASE, display: '~/.timon/daemon-token', stage: 'run', timonHome: true, kept: true, grantable: false, unguarded: true });
+  assert.match(kept, /protection of Timon’s files \(Landlock\)/);
+  assert.match(kept, /read ~\/\.timon\/daemon-token/);
+  assert.match(kept, /Mission isolation to Off in Settings → System → Security/);
+  assert.doesNotMatch(kept, /This is intended|defect of Timon|chatPage\./);
+  // A hole in the mission's own folders is still a defect, whatever the level.
+  const hole = fenceRefusalNotice({ ...BASE, stage: 'launch', timonHome: true, kept: false, grantable: false, unguarded: true });
+  assert.match(hole, /defect of Timon/);
+  const denied = fenceRefusalNotice({ ...BASE, display: '~/private', stage: 'run', timonHome: false, grantable: false, unguarded: true });
+  assert.match(denied, /Even in full access/);
+  assert.doesNotMatch(denied, /credentials|chatPage\./);
+  const suspected = fenceSuspicionNotice({ said: 'EPERM', mechanism: 'landlock', backend: 'codex', unguarded: true });
+  assert.match(suspected, /full access/);
+  assert.doesNotMatch(suspected, /extra folders|chatPage\./);
+  setLocale('fr');
+  // french-ok: the French message is what this line checks
+  assert.match(fenceRefusalNotice({ ...BASE, stage: 'run', timonHome: true, kept: true, unguarded: true }), /protection des fichiers de Timon/);
+  setLocale('en');
+});

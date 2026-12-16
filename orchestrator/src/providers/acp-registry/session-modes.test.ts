@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { InstalledAgent } from './store.js';
 
-const { registryAgentSpec } = await import('./service.js');
+const { registryAgentSpec, registrySupportedModes } = await import('./service.js');
 const { defineProvider } = await import('../../backends/acp/provider.js');
 const { createAcpReplayPeer } = await import('../../../../packages/provider-testing/src/acp-checks.js');
 type Step = import('../../../../packages/provider-testing/src/acp-checks.js').AcpScriptStep;
@@ -83,7 +83,63 @@ test('Mistral Vibe: the mode config option is used when the session announces no
   ]);
 });
 
-test('a registry agent with no table keeps the mode it opens in', async () => {
-  assert.equal(registryAgentSpec(installed('some-agent'), '/opt/agent', null).sessionModes, undefined);
-  assert.deepEqual(await open('some-agent', 'bypassPermissions'), []);
+/** An agent nobody wrote a table for, announcing modes the way Devin does, opened in a mode that approves edits. */
+const PERMISSIVE_SESSION = {
+  sessionId: 's-1',
+  modes: { currentModeId: 'accept-edits', availableModes: ['accept-edits', 'smart', 'ask', 'yolo'].map((id) => ({ id, name: id })) },
+};
+
+test('a registry agent with no table is held in its asking mode, whatever the permission mode', async () => {
+  // Left in `accept-edits`, its edits would never reach the gate: `plan` would be a lie.
+  for (const mode of ['plan', 'default', 'acceptEdits', 'auto', 'dontAsk', 'bypassPermissions']) {
+    assert.deepEqual((await open('some-agent', mode, PERMISSIVE_SESSION)).map((m) => m.params), [{ sessionId: 's-1', modeId: 'ask' }], mode);
+  }
+});
+
+test('a registry agent with no table falls back on `default`, and tries its own `plan` first', async () => {
+  const session = {
+    sessionId: 's-1',
+    modes: { currentModeId: 'auto-edit', availableModes: ['auto-edit', 'default', 'plan', 'yolo'].map((id) => ({ id, name: id })) },
+  };
+  const sent = async (mode: string) => (await open('some-agent', mode, session)).map((m) => m.params);
+  assert.deepEqual(await sent('bypassPermissions'), [{ sessionId: 's-1', modeId: 'default' }]);
+  assert.deepEqual(await sent('plan'), [{ sessionId: 's-1', modeId: 'plan' }]);
+});
+
+test('a registry agent that announces no asking mode keeps its own', async () => {
+  const session = { sessionId: 's-1', modes: { currentModeId: 'build', availableModes: [{ id: 'build', name: 'build' }] } };
+  assert.deepEqual(await open('some-agent', 'plan', session), []);
+});
+
+test('only an agent with no table has its permissions marked unverified, and Auto is offered only where a table maps it', () => {
+  const unverified = (id: string) => registryAgentSpec(installed(id), '/opt/agent', null).declares?.unverified;
+  assert.deepEqual(unverified('some-agent')?.map((u) => u.subject), ['permissions']);
+  assert.ok((unverified('some-agent')?.[0]?.note.length ?? 0) <= 200, 'a note is one sentence of 200 characters at most');
+  assert.equal(unverified('devin'), undefined);
+  assert.equal(unverified('mistral-vibe'), undefined);
+  assert.deepEqual(registrySupportedModes('some-agent'), ['plan', 'default', 'acceptEdits', 'dontAsk', 'bypassPermissions']);
+  assert.deepEqual(registrySupportedModes('devin'), ['plan', 'default', 'acceptEdits', 'dontAsk', 'bypassPermissions']);
+  assert.ok(registrySupportedModes('mistral-vibe').includes('auto'));
+});
+
+test('Devin: each permission mode selects the ACP mode it maps to, and bypass only for bypassPermissions', async () => {
+  const devin = {
+    sessionId: 's-1',
+    modes: { currentModeId: 'accept-edits', availableModes: ['accept-edits', 'smart', 'ask', 'plan', 'bypass'].map((id) => ({ id, name: id })) },
+  };
+  const sent = async (mode: string) => (await open('devin', mode, devin)).map((m) => m.params);
+  assert.deepEqual(await sent('bypassPermissions'), [{ sessionId: 's-1', modeId: 'bypass' }]);
+  assert.deepEqual(await sent('default'), [{ sessionId: 's-1', modeId: 'ask' }]);
+  assert.deepEqual(await sent('plan'), [{ sessionId: 's-1', modeId: 'plan' }]);
+  assert.deepEqual(await sent('acceptEdits'), [], 'Devin already opens in accept-edits');
+  assert.deepEqual(await sent('dontAsk'), [{ sessionId: 's-1', modeId: 'ask' }], 'dontAsk never selects bypass');
+  assert.deepEqual(await sent('auto'), [{ sessionId: 's-1', modeId: 'ask' }], 'smart is never selected: Auto is not offered');
+});
+
+test('a table entry whose id the agent no longer announces falls back on the asking mode', async () => {
+  const renamed = {
+    sessionId: 's-1',
+    modes: { currentModeId: 'accept-edits', availableModes: ['accept-edits', 'ask', 'full-access'].map((id) => ({ id, name: id })) },
+  };
+  assert.deepEqual((await open('devin', 'bypassPermissions', renamed)).map((m) => m.params), [{ sessionId: 's-1', modeId: 'ask' }]);
 });

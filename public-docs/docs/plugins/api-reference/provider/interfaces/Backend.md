@@ -158,6 +158,37 @@ Account consumption, or `null` if the probe does not apply to the
 
 ***
 
+### answerHostRequest()?
+
+> `optional` **answerHostRequest**(`proc`, `requestId`, `answer`): `void`
+
+Answers a `host_request` the live process emitted and waits on, by
+`requestId`. Must not throw, and must do nothing once the process's stdin
+is closed: the daemon also answers `cancel` to a process that is dying.
+
+OPTIONAL: absent ⇒ the backend cannot answer, and the daemon declines the
+request without asking anyone (nobody could hear the answer).
+
+#### Parameters
+
+##### proc
+
+`ChildProcessWithoutNullStreams`
+
+##### requestId
+
+`string`
+
+##### answer
+
+[`HostRequestAnswer`](../type-aliases/HostRequestAnswer.md)
+
+#### Returns
+
+`void`
+
+***
+
 ### buildSpawn()
 
 > **buildSpawn**(`opts`): `Promise`\<[`SpawnResult`](../type-aliases/SpawnResult.md)\>

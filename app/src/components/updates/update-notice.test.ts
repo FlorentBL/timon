@@ -57,14 +57,46 @@ function fakeShell(initial: unknown = { phase: 'idle' }, { installs = [] as unkn
   };
 }
 
+type Answer = { status: number; body: unknown };
+
+/**
+ * The daemon's update of its own machine (`/api/ui/updates/remote/*`),
+ * recorded: each POST takes the next queued answer, else moves the state as
+ * the daemon would; `set` changes what the next read sees.
+ */
+function fakeServer(initial: Record<string, unknown> = {}, answers: Record<string, Answer[]> = {}) {
+  const host = { os: 'linux', format: 'deb', supported: true, reason: null };
+  let state: Record<string, unknown> = { phase: 'idle', version: null, received: null, total: null, commands: [], code: null, message: null, host, ...initial };
+  const posts: Array<[string, unknown]> = [];
+  const queues = Object.fromEntries(Object.entries(answers).map(([key, list]) => [key, [...list]]));
+  return {
+    posts,
+    set: (next: Record<string, unknown>) => { state = { ...state, ...next }; },
+    handle: (url: string, init?: RequestInit): Response => {
+      if (!init?.method || init.method === 'GET') return Response.json(state);
+      const action = url.split('/').at(-1)!;
+      posts.push([action, JSON.parse(String(init.body ?? '{}'))]);
+      const queued = queues[action]?.shift();
+      if (queued) {
+        if (queued.status === 200) state = { ...state, ...(queued.body as Record<string, unknown>) };
+        return Response.json(queued.status === 200 ? state : queued.body, { status: queued.status });
+      }
+      if (action === 'download') state = { ...state, phase: 'downloading', version: '0.1.8-rc.1', received: 0, total: 100 };
+      if (action === 'cancel') state = { ...state, phase: 'idle', version: null };
+      return Response.json(state);
+    },
+  };
+}
+
 type MountOptions = {
   dismissed?: string[];
   shell?: ReturnType<typeof fakeShell> | null;
+  server?: ReturnType<typeof fakeServer> | null;
   buildExpiresAt?: string | null;
   withLicenseNotices?: boolean;
 };
 
-async function mount(status: UpdateStatus | null, { dismissed = [], shell = null, buildExpiresAt = OFFER_STATUS.buildExpiresAt, withLicenseNotices = false }: MountOptions = {}) {
+async function mount(status: UpdateStatus | null, { dismissed = [], shell = null, server = null, buildExpiresAt = OFFER_STATUS.buildExpiresAt, withLicenseNotices = false }: MountOptions = {}) {
   const { JSDOM } = await import('jsdom');
   const dom = new JSDOM('<html><body><div id="root"></div></body></html>', { url: 'http://localhost/', pretendToBeVisual: true });
   // The desktop app on Linux. Set on the navigator: jsdom ignores a `userAgent`
@@ -110,6 +142,7 @@ async function mount(status: UpdateStatus | null, { dismissed = [], shell = null
       return Response.json({ dismissed: [...closed] });
     }
     if (url === '/api/ui/capabilities') return Response.json({ beta: true, surfaces: { all: true } });
+    if (server && url.startsWith('/api/ui/updates/remote')) return server.handle(url, init);
     return Response.json({}, { status: 404 });
   });
 
@@ -509,7 +542,7 @@ test('the window: Timon x.y.z and its date, the highlights as text, the full cha
       ['Updates install from the app', 'A notice card at the bottom left', 'Faster boot']);
     assert.equal(inWindow('[data-update-changelog]')?.getAttribute('href'), 'https://docs.timon-ai.com/changelog');
     assert.equal(inWindow('[data-update-changelog]')?.textContent, 'See the full changelog');
-    assert.deepEqual(windowActions(), ['Download the installer'], 'a browser downloads nothing: one link');
+    assert.deepEqual(windowActions(), ['Download for this computer'], 'a daemon that cannot update its machine from here: one link, for this computer');
     assert.ok(!inWindow('[role="progressbar"]'));
   } finally {
     await m.unmount();
@@ -639,5 +672,94 @@ test('a plugin that takes updates.dialog paints the window from useUpdateDialog(
     assert.equal(document.getElementById(windowEl()?.getAttribute('aria-labelledby') ?? '')?.textContent, 'Timon 0.1.8-rc.1');
   } finally {
     await m.unmount();
+  }
+});
+
+// A browser on another computer, or a desktop window showing a remote
+// machine: "Update" downloaded the installer onto the browser's machine, never
+// onto the server it drives. The daemon now updates its own machine.
+const VERSION = '0.1.8-rc.1';
+
+test('in a browser Update acts on the server: download, progress, Install on the server, missions guard, restart', async () => {
+  const server = fakeServer({}, {
+    install: [
+      { status: 409, body: { error: '2 mission(s) are working.', code: 'missions_running', params: { working: 2, live: 3 } } },
+      { status: 200, body: { phase: 'applying', version: VERSION } },
+    ],
+  });
+  const m = await mount(OFFER_STATUS, { server });
+  try {
+    await m.until(() => labels().join() === 'Update', 'the card');
+    await m.click(action(0));
+    await m.until(() => windowEl() !== null, 'the update window');
+    await m.until(() => server.posts.length === 1, 'the server download');
+    assert.deepEqual(server.posts, [['download', {}]], 'no URL, path or version crosses');
+    assert.deepEqual(m.opened, [], 'nothing downloads onto this computer');
+    await m.until(() => /Downloading on the server… 0%/.test(inWindow('[data-update-line]')?.textContent ?? ''), 'the progress');
+    // Cancel first, then the fallback for this computer, at the left.
+    assert.deepEqual(windowActions(), ['Download for this computer', 'Cancel']);
+    assert.equal(windowAction('installer')?.getAttribute('href'), OFFER_STATUS.available!.artifacts[1]!.url);
+
+    server.set({ phase: 'downloading', received: 50, total: 100 });
+    await m.until(() => /Downloading on the server… 50%/.test(text()), 'the card follows the server');
+    server.set({ phase: 'ready', received: 100, total: 100 });
+    await m.until(() => windowActions().join() === 'Download for this computer,Install on the server', 'verified on the server');
+    assert.match(inWindow('[data-update-line]')?.textContent ?? '', /verified on the server/);
+
+    await m.click(windowAction('install'));
+    await m.until(() => /2 missions are running/.test(inWindow('[data-update-line]')?.textContent ?? ''), 'the running missions');
+    assert.deepEqual(windowActions(), ['Wait', 'Install anyway'], 'no link beside a question');
+    await m.click(windowAction('install-anyway'));
+    await m.until(() => /restarting on Timon 0\.1\.8-rc\.1/.test(inWindow('[data-update-line]')?.textContent ?? ''), 'the restart said');
+    assert.deepEqual(server.posts.slice(1), [['install', { version: VERSION, force: false }], ['install', { version: VERSION, force: true }]]);
+  } finally {
+    await m.unmount();
+  }
+});
+
+test('a server that needs a password shows the command to run there, and Finish the update applies it', async () => {
+  const command = "sudo apt-get install -y '/srv/timon/updates/0.1.8-rc.1/timon.deb'";
+  const server = fakeServer({ phase: 'needs_privileges', version: VERSION, commands: [command, 'timon upgrade'] }, {
+    apply: [
+      { status: 409, body: { error: 'not installed', code: 'nothing_to_apply' } },
+      { status: 200, body: { phase: 'applying', version: VERSION } },
+    ],
+  });
+  const m = await mount(OFFER_STATUS, { server });
+  try {
+    await m.until(() => text().includes(`${command} && timon upgrade`), 'the command of the server');
+    assert.match(text(), /administrator password/);
+    assert.deepEqual(labels(), ['Copy', 'Finish the update']);
+    await m.click(action(1));
+    await m.until(() => /not installed on the server yet/.test(text()), 'nothing to apply yet');
+    await m.click(action(1));
+    await m.until(() => /restarting on Timon/.test(text()), 'applied');
+    assert.deepEqual(server.posts, [['apply', { version: VERSION, force: false }], ['apply', { version: VERSION, force: false }]]);
+  } finally {
+    await m.unmount();
+  }
+});
+
+test('an account that may not update the server is told so; a Windows server keeps the link, for this computer', async () => {
+  const refused = fakeServer({}, { download: [{ status: 403, body: { error: 'forbidden', code: 'permission' } }] });
+  const m = await mount(OFFER_STATUS, { server: refused });
+  try {
+    await m.until(() => labels().join() === 'Update', 'the card');
+    await m.click(action(0));
+    await m.until(() => /Only an administrator/.test(inWindow('[data-update-line]')?.textContent ?? ''), 'the refusal');
+    assert.deepEqual(windowActions(), ['Download for this computer']);
+  } finally {
+    await m.unmount();
+  }
+  const windows = fakeServer({ host: { os: 'win', format: 'nsis', supported: false, reason: 'On Windows…' } });
+  const w = await mount(OFFER_STATUS, { server: windows });
+  try {
+    await w.until(() => labels().join() === 'Update', 'the card');
+    await w.click(action(0));
+    await w.until(() => /This Windows server/.test(inWindow('[data-update-line]')?.textContent ?? ''), 'why not from here');
+    assert.deepEqual(windowActions(), ['Download for this computer']);
+    assert.deepEqual(windows.posts, [], 'nothing asked of the server');
+  } finally {
+    await w.unmount();
   }
 });

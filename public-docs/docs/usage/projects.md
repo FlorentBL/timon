@@ -19,10 +19,12 @@ Creating a project, opening one from its card, or choosing **Project settings…
 Its head shows the project's logo, its name, its workspace and when it was last active. Its **…** menu holds **Delete** (see [Deleting a project](#deleting-a-project)). Below it, everything follows in one scroll, section after section; a section with nothing to show for the project is left out:
 
 - **Project**: the project's form, every field open: logo, name, slug, colour, workspace, working directory and description. Each change is saved by itself: a text field when you leave it or pause typing, a choice (the workspace, **Auto**, the logo, a folder) as soon as you make it. **Saving…** then **Saved** shows beside the project's name; a change Timon refuses shows its reason under the field, with what you typed kept. **Auto**, next to the colour, puts the project back on the colour drawn from its name. The workspace is picked from a menu of your workspaces, or **None** to leave the project unsorted. The slug is set at creation and cannot be changed.
+- **Archived**: a switch that archives the project, or brings it back. It saves at once, like the other fields (see [Archived projects](#archived-projects)). Left out while you create a project.
 - **Agents**: the project's agents and what each one is doing. Click an agent, or the chat button at the end of its line, to open its conversation: the mission it is running, otherwise its chat.
 - **To do**: one line per thing that waits for you (containers stopped, commits to push, commands waiting for your decision, a repository never published, the code index watcher stopped or never built), each with its action as a button on the right. Only what waits for you is coloured: amber for what can wait a little, red for what is broken. Then **Missions in progress**, the missions the project's agents are running, each opening its conversation.
 - **Git**: the project's git line, the same as on its card: the branch, what is left to push, and its buttons (**Push**, **Publish** to create the remote repository, **git fetch**, open the remote's page). Left out when the folder is not a git repository.
 - **Services**: the project's other lines, the same as on its card: the Docker containers (start, restart, stop, open their address), the code index while its module is on, and the lines plugins add (a CI, for example).
+- **Usage**: the tokens the project's missions consumed over the last 7 days, one line per backend and account, with input and output apart. Tokens served from the backend's prompt cache, when it reports them, are shown as **cached**, not added to the input. The menu at the right of the label changes the period (24 hours, 7 days or 30 days). Left out while the project consumed nothing in the last 7 days.
 - **Integrations**: the settings plugins add to the project.
 
 To create a project, use **New project**: the same form opens, empty, on the name (the slug follows it until you edit it). The name and the slug are required. Fill in what you need, then click **Create the project**: a slug already used by another project, or a missing name, is shown under its field. The panel then stays open on the new project's form, which saves each change by itself from then on.
@@ -47,10 +49,25 @@ timon project list
 timon project roles PROJECT_SLUG
 ```
 
+To see what a project consumed, per backend and account:
+
+```bash
+timon project usage PROJECT_SLUG --since 7d
+timon project usage PROJECT_SLUG --since 24h --json
+```
+
+`--since` takes a duration (`30m`, `12h`, `7d`, `2w`), a date or an epoch in milliseconds, and defaults to 7 days. The figure adds up the turns of the missions that ran the project's tasks; a conversation opened outside the project's Kanban is not counted. Codex reports its tokens cumulatively for a session, so Timon counts the difference between two turns of the same session, not their sum. Codex turns recorded before this version are counted as reported, so a period that reaches back before the update can overstate them. Cache tokens are listed apart. It is a count of tokens, not a share of your subscription's quota.
+
 To assign an existing agent to a role:
 
 ```bash
 timon project set-role PROJECT_SLUG code PROJECT_AGENT
+```
+
+An agent whose working directory is not the project's is refused, since its tasks would create their worktrees in the wrong repository. When the sharing is intended (a generic agent, such as a researcher or an ops agent, that serves every project), add `--force`; agents do the same with `force: true` on the `project_set_role` tool. Both need the `projects:manage` permission.
+
+```bash
+timon project set-role PROJECT_SLUG research SHARED_AGENT --force
 ```
 
 To register or edit a project from the terminal, and to see the workspaces it can belong to:
@@ -107,6 +124,19 @@ Select **Show all**, or the box again, to see every project.
 The toolbar stands at the top right of the view. Type in the search field to show only the projects whose name, identifier or workspace matches; press **F3**, **Ctrl+F**, **Ctrl+K** or **/** (**Cmd+F**, **Cmd+K** on a Mac) anywhere on the view to put the cursor in it, its text selected. These keys replace the browser's own search on the Agents page only: on the **Canvas** they open the agent search instead.
 
 The funnel next to the search field sorts the projects inside each workspace section; its tooltip names the current order, and its menu checks it: **Activity** (what an agent waits on, then the most recent work), **Urgency** (what needs you now, then the projects with the most problems) or **Name**. The **Indications** button shows or hides the state lines (git, the containers, a plugin's) of every card and every line of the list at once (they are hidden until you show them); the To do band still counts them. The last two buttons switch between **Cards** and **List**. In the list, each project is one line with its avatar, name, last activity, agents, state lines, main action and **…** menu, still grouped by workspace; asleep projects are shown in full, and a section collapses the same way as with cards. Timon remembers these choices in this browser.
+
+## Archived projects
+
+Archive a project you no longer work on without deleting it: switch **Archived** on in the project's panel. An archived project carries an **Archived** badge beside its name and is hidden from the Projects view; the **archived · N** button in the toolbar shows the archived projects again, and hides them once more. Timon remembers that choice in this browser. This is the project's stored status, not the per-browser **Hide** of the card's **…** menu.
+
+From the terminal, or from an agent through the `project_update` tool:
+
+```bash
+timon project update acme-app --status archived
+timon project update acme-app --status active
+```
+
+The tool accepts `active` or `archived` and refuses any other value.
 
 ## Docker containers
 

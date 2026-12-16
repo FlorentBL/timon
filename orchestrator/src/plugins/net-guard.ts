@@ -200,6 +200,13 @@ export type GuardedFetchOptions = {
   destination(url: URL): DestinationPolicy;
   lookup?: AddressLookup;
   maxRedirects?: number;
+  /**
+   * Silence allowed on the socket, headers and body alike, before the request
+   * is cut. Default five minutes. `0` = none: for a stream that legitimately
+   * waits on a person (an MCP response held open while a confirmation card is
+   * answered); the caller then ends it through `init.signal`.
+   */
+  idleMs?: number;
 };
 
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
@@ -207,7 +214,7 @@ const NULL_BODY = new Set([101, 204, 205, 304]);
 // Undici's own body/headers timeout: an idle socket is not kept forever.
 const IDLE_MS = 300_000;
 
-function send(url: URL, addresses: ResolvedAddress[], method: string, headers: Headers, body: Buffer | undefined, signal: AbortSignal): Promise<IncomingMessage> {
+function send(url: URL, addresses: ResolvedAddress[], method: string, headers: Headers, body: Buffer | undefined, signal: AbortSignal, idleMs: number): Promise<IncomingMessage> {
   const pinned: LookupFunction = (_hostname, options, callback) => {
     const wanted = typeof options === 'object' && options?.family ? options.family : 0;
     const pool = addresses.filter((entry) => !wanted || entry.family === wanted);
@@ -230,7 +237,7 @@ function send(url: URL, addresses: ResolvedAddress[], method: string, headers: H
   };
   return new Promise((resolve, reject) => {
     const request = (url.protocol === 'https:' ? httpsRequest : httpRequest)(options, resolve);
-    request.setTimeout(IDLE_MS, () => request.destroy(new Error('Request idle timeout')));
+    if (idleMs > 0) request.setTimeout(idleMs, () => request.destroy(new Error('Request idle timeout')));
     request.on('error', reject);
     request.end(body);
   });
@@ -275,7 +282,7 @@ export async function guardedFetch(input: Parameters<typeof globalThis.fetch>[0]
     const policy = options.destination(url);
     const addresses = await resolveDestination(url, policy, options.lookup);
     request.signal.throwIfAborted();
-    const incoming = await send(url, addresses, method, headers, body, request.signal);
+    const incoming = await send(url, addresses, method, headers, body, request.signal, options.idleMs ?? IDLE_MS);
     const status = incoming.statusCode ?? 0;
     const location = incoming.headers.location;
     if (!REDIRECTS.has(status) || !location || request.redirect === 'manual') return toResponse(incoming, url, method, hop > 0);

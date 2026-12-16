@@ -1,4 +1,5 @@
 import type { WriteOrigin as TaskOrigin } from './origin.js';
+import type { PluginRemoteOrigin } from './missions.js';
 
 // Spelled out from the constant of `db.ts`, which proves at compilation that both agree (TODO #512, volet 3).
 export type TaskType = 'code' | 'review' | 'merge' | 'research' | 'doc' | 'chore';
@@ -20,6 +21,12 @@ export type PluginTask = {
   blocked_reason: string | null;
   done_comment: string | null;
   done_summary: string | null;
+  /** Task this one was created for (a review or merge points at its code task); `null` for a root. */
+  parent_task_id: string | null;
+  /** Head of the verification chain this task belongs to; `null` when it heads none. */
+  verification_root_id: string | null;
+  /** Review iteration, 1-based. */
+  iteration: number;
   group_id: string | null;
   /** Group of the series plan this task belongs to; `null` = none. */
   plan_group: string | null;
@@ -105,6 +112,14 @@ export type PluginTaskInput = {
    * Not combinable with `groupId`, `todoId`, `pipeline`, `base` or overrides.
    */
   mirror?: boolean;
+  /**
+   * API 32 — the task is placed by another machine (`PluginRemoteOrigin`).
+   * Its missions, and those of the review, merge and iterations chained after
+   * it, run as remote missions (see `PluginMissionInput.remote`). A launch
+   * this machine cannot fence fully blocks the task with the cause, rather
+   * than running it unfenced. Set at creation, never changed; not on a mirror.
+   */
+  remote?: PluginRemoteOrigin;
 };
 
 export type PluginTaskPatch = {

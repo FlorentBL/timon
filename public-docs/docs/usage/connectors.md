@@ -47,6 +47,23 @@ Agents on opencode and Hermes do not receive a remote server that Timon relays, 
 
 When a server signs in with OAuth, the secret the publisher gives Timon at registration is kept in the secrets vault too. A sign-in you started stays open for 10 minutes, even if Timon restarts in the meantime: it is kept sealed in the secrets vault until the publisher sends you back. If the vault is switched off, a restart cancels it and you start the sign-in again.
 
+## When a server asks you to confirm
+
+Some MCP servers ask you, not the agent, before they act, for example before sending a mail or trashing a file. When the agent's backend passes such a request on to Timon, a card appears in the conversation and the agent waits for your answer. The card names the server and the agent that called it, and shows the server's message.
+
+- **A form.** The server may ask for a few fields: text, an email address, a web address, a date, a number, a yes or no, or a choice among values. Required fields are marked with `*`, and **Accept** stays unavailable until they are filled in correctly. A field the server describes in a way Timon cannot show leaves only **Decline** and **Cancel**.
+- **A web page.** The server may instead ask you to finish on one of its pages: open the link, finish there, then come back and accept.
+
+**Accept** sends your answer, with the values you entered, to the server. **Decline** tells it you refuse the action; **Cancel** that you do not answer. Only you can accept, from your own session: an agent, a plugin or an automation never accepts in your place. The card shows the time left: with no answer within 15 minutes (by default), Timon cancels the request and the agent goes on without it. **Delay before an MCP confirmation is cancelled**, under **Settings → Missions → Permissions**, changes that delay. Stopping the agent's turn cancels it too, and so does the end of the agent's process or of the mission.
+
+When the card opens, Timon also posts a notification in the notification centre (and a push to your devices when push is set up), so you do not have to be looking at the conversation to notice it. The notification closes by itself as soon as the request is answered, cancelled or expired.
+
+A mission nobody watches does not wait: in a Kanban task, a night series or a routine, Timon declines the request at once, without a card, and the agent reads the server's refusal. To let an agent send a mail or change a file through such a server, run it from a conversation.
+
+Each request leaves a line in the mission's history: the server, its message, the answer (accept, decline or cancel), why it closed (your answer, the delay, a stopped turn, a mission nobody watches) and, for an accepted form, the names of the fields you filled in, never their values. The mission's trace shows the wait as its own step, named after the server.
+
+Which agents pass these requests on to you depends on their backend: Claude Code does; Codex declines them itself; on Pi they are always declined (see [Pi](pi.md)). A backend that cannot carry your answer back gets a decline from Timon, so its tool call never hangs.
+
 ## What a connector receives
 
 A connector receives what your agents send it: the requests they make and the data they include. The publisher processes that data under its own privacy policy and terms, linked from each card. Timon only lists servers whose publisher is verified by the official MCP registry. Each one is reviewed before it ships, and its address and sign-in are checked. The publishers' logos ship with Timon, so nothing is loaded from a publisher's site to display them.

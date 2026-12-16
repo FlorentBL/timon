@@ -24,3 +24,13 @@ By `authMethods[].id`, the most precise reading.
 > `readonly` **fallback**: `string`
 
 When none of the announced ids is known.
+
+***
+
+### socketsDenied?
+
+> `readonly` `optional` **socketsDenied?**: `string`
+
+Said instead of the other two when the launch ran inside a fence that refuses Unix sockets
+(`BuildSpawnOpts.unixSocketsDenied`): a sign-in the agent keeps behind one (a keychain over
+D-Bus) is then out of its reach, and signing in again would not help. Absent = the same words.

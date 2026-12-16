@@ -62,6 +62,8 @@ Cards are kept as long as the mission's chat attachments: they are removed with 
 | *This document is no longer kept* | The mission ended a while ago and the card was removed. |
 | *Documents are switched off on this Timon* | The documents module is disabled on this install. |
 
+If the frame of a card shows a short error such as `{"error":"unauthorized"}` instead of the document, Timon could not serve it to this window: reload the window, or sign in again if your session expired. Include that text when you report the problem.
+
 ## For agents and prompt writers
 
 An agent uses `ui_render` when text cannot render what it wants to show. The document is a single self-contained HTML page: inline `<style>` and `<script>`, pictures as `data:` URLs, no external file, no network.

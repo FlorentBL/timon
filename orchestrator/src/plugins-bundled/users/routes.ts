@@ -37,6 +37,7 @@ import { createNotification } from '../../notifications.js';
 import { readAvatar, saveAvatar } from '../../uploads.js';
 import { generateTemporaryPassword, hashPassword, needsRehash, verifyAccountPassword, verifyPassword } from '../../users/password.js';
 import { galleryPlugins, loaderFromApp } from '../../plugins/runtime.js';
+import { pluginDeclaresPublicPath } from '../../plugins/public-paths.js';
 import {
   forbidden,
   requireAuth,
@@ -53,6 +54,7 @@ import { resolveChromeChoice } from '../../users/surfaces.js';
 import { installationTheme } from '../../users/public-theme.js';
 import { MODEL_FAVORITES_MAX, ModelFavoritesBodySchema } from '../../users/model-favorites.js';
 import { onboardingStep } from '../../onboarding-events.js';
+import { SeriesPlanDefaultBodySchema, normalizeSeriesPlanDefault } from '../../users/series-plan-default.js';
 import { PLAN_PRESET_NAME_MAX, PLAN_PRESETS_MAX, PlanPresetsBodySchema } from '../../users/plan-presets.js';
 import { DismissNoticeBodySchema, NoticesFirstOpenedBodySchema } from '../../users/dismissed-notices.js';
 import {
@@ -213,6 +215,8 @@ function mePayload(req: Request, signedOut = false): {
   welcome: MeWelcome;
   /** The address was made without its mailed code: the app offers to confirm it. */
   emailUnverified: boolean;
+  /** An invited person's session reaches nothing else until the code is in (`users/email-code-gate.ts`). */
+  emailCodeRequired: boolean;
 } {
   const needsSetup = dbApi.countUsers() === 0;
   const user = signedOut ? null : req.auth?.user ?? null;
@@ -227,6 +231,7 @@ function mePayload(req: Request, signedOut = false): {
     can,
     welcome: meWelcome(user?.id ?? null),
     emailUnverified: user ? dbApi.userEmailUnverified(user.id) : false,
+    emailCodeRequired: user ? dbApi.userEmailCodePending(user.id) : false,
   };
 }
 
@@ -289,9 +294,20 @@ export function registerRoutes(app: Router, options: UserRoutesOptions = {}): vo
    * Which plugin serves the accounts beyond the first superadmin, if any. Public:
    * the invitation page has no session yet and must know whose routes to call,
    * rather than trust a plugin id written in the link it was sent.
+   *
+   * `inviteLookup` says how that page reads an invitation: `body` when the
+   * plugin opened `POST /invite/lookup` (the token travels in the request
+   * body, out of every log and history that keeps addresses), `path` for a
+   * plugin that only knows `GET /invite/:token`. Absent without a provider.
    */
   app.get('/api/auth/account-provider', (_req, res) => {
-    res.json({ provider: accountProviderHolder() });
+    const provider = accountProviderHolder();
+    if (!provider) {
+      res.json({ provider: null });
+      return;
+    }
+    const inviteLookup = pluginDeclaresPublicPath(provider, 'POST', '/invite/lookup') ? 'body' : 'path';
+    res.json({ provider, inviteLookup });
   });
 
   /**
@@ -416,6 +432,39 @@ export function registerRoutes(app: Router, options: UserRoutesOptions = {}): vo
       return;
     }
     res.json({ presets: dbApi.userPlanPresetsSet(userId, parsed.data.presets) });
+  });
+
+  /**
+   * The caller's default series plan and its skip switch (`kanban_plan`, issue
+   * #203). Same authentication as the presets: `requireAuth`, identity from
+   * `req.auth.user` only, a daemon-token with no account reads `null` and
+   * cannot write.
+   */
+  app.get('/api/prefs/series-plan-default', (req, res) => {
+    const auth = requireAuth(req, res);
+    if (!auth) return;
+    res.json({ value: dbApi.userSeriesPlanDefaultGet(auth.user?.id) });
+  });
+
+  /** Body: `{ value: { mode, primaryPresetId?, fallbackPresetId?, skipDialog? } | null }`, zod-strict. */
+  app.put('/api/prefs/series-plan-default', (req, res) => {
+    const auth = requireAuth(req, res);
+    if (!auth) return;
+    const userId = auth.user?.id;
+    if (!userId) {
+      forbidden(req, res, { kind: 'account_required' });
+      return;
+    }
+    const parsed = SeriesPlanDefaultBodySchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json(apiError(
+        'series_plan_default_invalid',
+        'value must be null or { mode, primaryPresetId?, fallbackPresetId?, skipDialog? } with a known execution mode',
+      ));
+      return;
+    }
+    const value = parsed.data.value ? normalizeSeriesPlanDefault(parsed.data.value) : null;
+    res.json({ value: dbApi.userSeriesPlanDefaultSet(userId, value) });
   });
 
   /**
@@ -707,7 +756,7 @@ export function registerRoutes(app: Router, options: UserRoutesOptions = {}): vo
     setSession(res, user.id, req.header('user-agent') ?? undefined);
     // Signed in again after the upgrade: the mascot is offered next.
     if (dbApi.userWelcomeStage(user.id) === 'signin') dbApi.setUserWelcomeStage(user.id, 'mascot');
-    res.json({ user: toPublicUser(user) });
+    res.json({ user: toPublicUser(user), emailCodeRequired: dbApi.userEmailCodePending(user.id) });
   });
 
   /**

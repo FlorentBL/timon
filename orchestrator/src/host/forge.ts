@@ -357,7 +357,7 @@ export type IssueSummary = {
 
 export type IssueDetails = IssueSummary & {
   body: string;
-  /** The body was longer than `FORGE_BODY_LIMIT` and was cut. */
+  /** The body was longer than `ISSUE_BODY_LIMIT` and was cut. */
   bodyTruncated: boolean;
   stateReason: IssueStateReason | null;
 };
@@ -559,6 +559,10 @@ export const ISSUE_LIST_LIMIT = 50;
 export const FORGE_TITLE_LIMIT = 500;
 /** Most characters kept of a description written on the forge. */
 export const FORGE_BODY_LIMIT = 8_000;
+/** Most characters kept of one issue's body: GitHub's own ceiling, so an issue
+ *  read on its own arrives whole. Its last sections (acceptance criteria) are
+ *  what an agent plans from; a cut there loses them. */
+export const ISSUE_BODY_LIMIT = 65_536;
 /** Most unresolved review threads kept, and characters of each one's text. */
 export const REVIEW_THREAD_LIMIT = 20;
 export const REVIEW_THREAD_BODY_LIMIT = 1_000;
@@ -914,8 +918,8 @@ export function parseIssueDetails(stdout: string): IssueDetails | null {
   const clean = boundedText(parsed.data.body, Number.POSITIVE_INFINITY);
   return {
     ...issueSummaryOf(parsed.data),
-    body: clean.slice(0, FORGE_BODY_LIMIT),
-    bodyTruncated: clean.length > FORGE_BODY_LIMIT,
+    body: clean.slice(0, ISSUE_BODY_LIMIT),
+    bodyTruncated: clean.length > ISSUE_BODY_LIMIT,
     stateReason: parsed.data.stateReason,
   };
 }

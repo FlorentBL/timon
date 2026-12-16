@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import type { ComposerQuote } from './composer-draft';
 
 async function harness() {
   const { JSDOM } = await import('jsdom');
@@ -10,12 +11,18 @@ async function harness() {
   globals.IS_REACT_ACT_ENVIRONMENT = true;
   const React = await import('react');
   const { createRoot } = await import('react-dom/client');
-  const { useComposerDraft, draftKey } = await import('./composer-draft');
+  const { useComposerDraft, useComposerQuotes, draftKey } = await import('./composer-draft');
 
-  let current: { text: string; set: (v: string, opts?: { store?: boolean }) => void } | null = null;
+  let current: {
+    text: string;
+    set: (v: string, opts?: { store?: boolean }) => void;
+    quotes: ComposerQuote[];
+    setQuotes: (quotes: ComposerQuote[]) => void;
+  } | null = null;
   function Probe({ id, mission }: { id: string; mission?: string }) {
     const [text, set] = useComposerDraft(draftKey(id, mission));
-    current = { text, set };
+    const [quotes, setQuotes] = useComposerQuotes(draftKey(id, mission));
+    current = { text, set, quotes, setQuotes };
     return null;
   }
   const root = createRoot(document.getElementById('root')!);
@@ -23,8 +30,32 @@ async function harness() {
   const unmount = () => React.act(async () => { root.render(null); });
   const type = (v: string) => React.act(async () => { current!.set(v); });
   const show = (v: string) => React.act(async () => { current!.set(v, { store: false }); });
-  return { mount, unmount, type, show, text: () => current!.text, store: dom.window.localStorage, root, React };
+  const setQuotes = (quotes: ComposerQuote[]) => React.act(async () => { current!.setQuotes(quotes); });
+  return {
+    mount, unmount, type, show, text: () => current!.text,
+    quotes: () => current!.quotes, setQuotes, store: dom.window.localStorage, root, React,
+  };
 }
+
+test('selected quotes survive reload in their own conversation and remove independently of text', async () => {
+  const h = await harness();
+  const quote = { id: 'quote-1', eventId: 25, author: 'Nova', excerpt: 'A line', markdown: '**A line**' };
+  try {
+    await h.mount('alice', 'm1');
+    await h.type('My question');
+    await h.setQuotes([quote]);
+    await h.mount('alice', 'm2');
+    assert.deepEqual(h.quotes(), []);
+    await h.unmount();
+    await h.mount('alice', 'm1');
+    assert.deepEqual(h.quotes(), [quote]);
+    await h.setQuotes([]);
+    assert.equal(h.text(), 'My question');
+    assert.equal(h.store.length, 1);
+  } finally {
+    await h.React.act(async () => { h.root.unmount(); });
+  }
+});
 
 test('a typed draft survives unmount and remount, and sending empties it', async () => {
   const h = await harness();

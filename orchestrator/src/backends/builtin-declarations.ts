@@ -78,9 +78,9 @@ export type BuiltinDeclarations = Omit<ProviderDeclarations, 'binary'> & {
   readonly signInThen?: string;
   /**
    * Variables the sign-in command runs with, by POSIX system: written in front of it (`NAME=value cmd`),
-   * so that the CLI saves its sign-in where the missions Timon starts will read it (`agy` keeps it in its
-   * own file rather than the Linux keychain, which the mission fence cannot reach). Values are plain words
-   * a shell reads as written; Windows has no such form and takes none.
+   * so that the CLI saves its sign-in where the missions Timon starts will read it (a file of its own
+   * rather than a keychain the mission fence cannot reach). Values are plain words a shell reads as
+   * written; Windows has no such form and takes none.
    */
   readonly signInEnv?: SignInEnv;
   /**

@@ -16,6 +16,35 @@ A line-oriented CLI: it talks, one JSON object per line, and listens on
 
 ## Methods
 
+### answerHostRequest()?
+
+> `optional` **answerHostRequest**(`io`, `requestId`, `answer`): `void`
+
+Answers a `host_request` event `parseLine` produced (an MCP elicitation…),
+on the process that emitted it. Must not throw, and must write nothing once
+stdin is closed. Absent = the CLI never waits on its host, or this codec
+cannot answer: the daemon then declines every request at once.
+
+#### Parameters
+
+##### io
+
+[`SessionStdio`](SessionStdio.md)
+
+##### requestId
+
+`string`
+
+##### answer
+
+[`HostRequestAnswer`](HostRequestAnswer.md)
+
+#### Returns
+
+`void`
+
+***
+
 ### extractSessionId()
 
 > **extractSessionId**(`ev`): `string` \| `null`

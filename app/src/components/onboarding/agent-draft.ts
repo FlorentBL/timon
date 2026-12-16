@@ -10,7 +10,7 @@ import {
   defaultLookFor, ROLES,
   type AgentLook, type MascotMission, type MascotRole,
 } from '@/components/mascot/agent-look';
-import type { BackendCatalog, BackendName } from '@/lib/backends';
+import { unsupportedModeRunsAs, type BackendCatalog, type BackendName } from '@/lib/backends';
 import type { AgentCreationView } from './onboarding-profile';
 import { pick, type Random } from '@/components/mascot/random-look';
 
@@ -67,11 +67,21 @@ export type DevTab = typeof DEV_TABS[number];
 
 /**
  * What "before an important action" means for the agent's permission mode:
- * asking keeps every sensitive tool behind a card; acting lets Timon's
- * classifier decide, a card only when unsure. "Act silently" is the same
- * mode — the silence is in what it reports, never a bypass of the checks.
+ * asking keeps every sensitive tool behind a card; acting lets the CLI's own
+ * judge decide, a card only when in doubt (acceptEdits on a CLI with no judge,
+ * `creationPatch`). "Act silently" is the same mode — the silence is in what
+ * it reports, never a bypass of the checks.
  */
 export const AUTONOMY_PERMISSION: Readonly<Record<Autonomy, PermissionMode>> = { ask: 'default', report: 'auto', silent: 'auto' };
+
+/**
+ * The mode `mode` runs in on an engine that honours `supported` (null = every
+ * mode): the one the sheet checks and the one written, so a new agent is
+ * never stored in a mode its engine does not have.
+ */
+export function draftPermission(mode: PermissionMode, supported: readonly string[] | null | undefined): PermissionMode {
+  return unsupportedModeRunsAs(supported ?? null, mode) ?? mode;
+}
 
 /* ---------- The draft ---------- */
 
@@ -111,7 +121,8 @@ export function initialDraft(): AgentDraft {
     name: '', nameAuto: false, customLook: null,
     template: null, missions: [], other: '',
     tools: [], triggers: ['chat'], at: '08:00', autonomy: 'ask', notify: ['timon'], question: 1,
-    tab: 'base', role: 'orchestrator', folder: '', model: null, effort: '', permission: 'acceptEdits', skills: [], mcp: [], rules: '',
+    // `auto` runs as acceptEdits on an engine with no judge of its own (`draftPermission`).
+    tab: 'base', role: 'orchestrator', folder: '', model: null, effort: '', permission: 'auto', skills: [], mcp: [], rules: '',
   };
 }
 
@@ -303,6 +314,8 @@ export type CreationContext = {
   /** The ids the sheet listed: only those can have been unchecked. */
   shownSkills: readonly string[];
   shownMcp: readonly string[];
+  /** The permission modes of the engine the agent runs on; absent or null = every mode. */
+  supportedModes?: readonly string[] | null;
 };
 
 const keepHidden = (current: readonly string[], shown: readonly string[], checked: readonly string[]): string[] => (
@@ -313,9 +326,9 @@ export function creationPatch(view: AgentCreationView, draft: AgentDraft, ctx: C
   const patch: AgentConfigPatch = { look: lookOf(view, draft) };
   const directives = directivesOf(view, draft);
   if (directives) patch.directives = directives;
-  if (view === 'interview') patch.permission_mode = AUTONOMY_PERMISSION[draft.autonomy];
+  if (view === 'interview') patch.permission_mode = draftPermission(AUTONOMY_PERMISSION[draft.autonomy], ctx.supportedModes);
   if (view !== 'sheet') return patch;
-  patch.permission_mode = draft.permission;
+  patch.permission_mode = draftPermission(draft.permission, ctx.supportedModes);
   if (draft.model) { patch.backend = draft.model.backend; patch.model = draft.model.model; }
   // Unset stays the model's default: the field is simply not written.
   if (draft.effort) patch.reasoningEffort = draft.effort;

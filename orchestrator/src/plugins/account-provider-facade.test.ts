@@ -18,13 +18,18 @@ const { resolveDirectory } = await import('../users/directory.js');
 
 type Facade = ReturnType<typeof createAccountProviderFacade>;
 
-function facade(pluginId: string, opts: { trusted?: boolean; granted?: boolean } = {}): { provider: Facade; unload: () => void } {
+function facade(
+  pluginId: string,
+  opts: { trusted?: boolean; granted?: boolean; callerUserId?: () => string | null; delegatedCaller?: () => boolean } = {},
+): { provider: Facade; unload: () => void } {
   const disposers: Array<() => void> = [];
   const provider = createAccountProviderFacade({
     pluginId,
     assertPermission: () => { if (opts.granted === false) throw new PluginPermissionError(pluginId, 'accounts:provision'); },
     trusted: opts.trusted ?? true,
     onUnload: (fn) => { disposers.push(fn); },
+    callerUserId: opts.callerUserId,
+    delegatedCaller: opts.delegatedCaller,
   });
   return { provider, unload: () => { for (const fn of disposers.splice(0)) fn(); } };
 }
@@ -141,6 +146,26 @@ test('a session is opened for an active member, never for a superadmin or an ina
   unload();
 });
 
+test('a mission or the daemon token never provisions, changes or signs in an account; a person or an invitation does', () => {
+  let delegated = true;
+  const { provider, unload } = facade('delegation-plugin', { delegatedCaller: () => delegated });
+  const refused = (err: unknown) => err instanceof AccountProviderError && err.code === 'refused';
+  assert.throws(() => provider.provision({ email: 'by-mission@example.com', name: 'M', password: 'long-enough' }), refused);
+  assert.equal(dbApi.getUserByEmail('by-mission@example.com'), undefined);
+  assert.equal(accountProviderHolder(), null, 'a refused call does not claim the provider');
+  // A person at a screen, or the anonymous visitor accepting an invitation link.
+  delegated = false;
+  const invited = provider.provision({ email: 'by-invite@example.com', name: 'I', password: 'long-enough', status: 'invited' });
+  provider.update(invited.id, { status: 'active' });
+  provider.openSession(invited.id, fakeReq, fakeRes());
+  delegated = true;
+  assert.throws(() => provider.update(invited.id, { status: 'disabled' }), refused);
+  assert.throws(() => provider.openSession(invited.id, fakeReq, fakeRes()), refused);
+  assert.throws(() => provider.list(), refused);
+  assert.equal(dbApi.getUserById(invited.id)!.status, 'active');
+  unload();
+});
+
 test('the holder hears when an account is disabled, and stops hearing once unloaded', () => {
   const { provider, unload } = facade('listener-plugin');
   const member = provider.provision({ email: 'listened@example.com', name: 'L', password: 'long-enough' });
@@ -191,8 +216,9 @@ test('the holder reads the accounts, superadmins included, but never a credentia
   assert.ok(listed.some((a) => a.id === member.id && a.isSuperadmin === false));
   assert.ok(listed.some((a) => a.id === boss.id && a.isSuperadmin === true));
   for (const account of listed) {
-    assert.deepEqual(Object.keys(account).sort(), ['createdAt', 'email', 'id', 'isSuperadmin', 'lastLoginAt', 'name', 'status']);
+    assert.deepEqual(Object.keys(account).sort(), ['createdAt', 'email', 'emailUnverified', 'id', 'isSuperadmin', 'lastLoginAt', 'name', 'status']);
   }
+  assert.equal(provider.get(member.id)?.emailUnverified, true, 'an account the provider creates waits for its code');
   assert.equal(provider.get(member.id)?.email, 'reader-member@example.com');
   assert.equal(provider.get('no-such-id'), undefined);
   assert.equal(provider.findByEmail(' Reader-Member@Example.com ')?.id, member.id);
@@ -247,7 +273,7 @@ test('the holder writes and reads the audit log in its own name, bounded', () =>
   const lines = provider.auditLog(10).filter((a) => a.actor === 'plugin:auditing-plugin');
   // Both lines share a millisecond: the log's order between them is not the point.
   assert.deepEqual(lines.map((a) => [a.action, a.target]).sort(), [['group.delete', null], ['role.create', 'role:abc']]);
-  assert.deepEqual(Object.keys(lines[0]!).sort(), ['action', 'actor', 'at', 'id', 'target', 'userId'], 'no IP address leaves the core');
+  assert.deepEqual(Object.keys(lines[0]!).sort(), ['action', 'actor', 'at', 'id', 'operationId', 'target', 'userId'], 'no IP address leaves the core');
   for (const bad of ['', '  ', 'x'.repeat(201), 42 as never]) {
     assert.throws(() => provider.audit(bad), (err: unknown) => err instanceof AccountProviderError && err.code === 'invalid');
   }
@@ -308,4 +334,44 @@ test('only the holder, signed and granted, serves the directory', () => {
   const denied = facade('directory-denied', { granted: false });
   assert.throws(() => denied.provider.serveDirectory(() => []), PluginPermissionError);
   assert.equal(accountProviderHolder(), null);
+});
+
+test('the holder confirms a member\'s address when its code cannot arrive: audited, once, never a superadmin\'s', () => {
+  const boss = createTestAccount(dbApi, { email: 'confirm-boss@example.com', name: 'Boss', passwordHash: 'x', isSuperadmin: true });
+  const { provider, unload } = facade('email-confirmer', { callerUserId: () => boss.id });
+  const invited = provider.provision({ email: 'confirm-invited@example.com', name: 'Guest', password: 'placeholder-pass', status: 'invited' });
+  provider.update(invited.id, { password: 'chosen-password', status: 'active' });
+  // Accepting the invitation limits the session to the code screen.
+  provider.openSession(invited.id, fakeReq, fakeRes());
+  assert.equal(dbApi.userEmailCodePending(invited.id), true);
+
+  const confirmed = provider.confirmEmail(invited.id);
+  assert.equal(confirmed.emailUnverified, false);
+  assert.equal(dbApi.userEmailUnverified(invited.id), false);
+  assert.equal(dbApi.userEmailCodePending(invited.id), false, 'the session is no longer limited');
+  const lines = () => dbApi.listAuditLog(100).filter((a) => a.action === 'user.email_confirmed_by_admin' && a.target === `user:${invited.id}`);
+  assert.equal(lines().length, 1);
+  assert.equal(lines()[0]!.actor, 'plugin:email-confirmer');
+  assert.equal(lines()[0]!.user_id, boss.id, 'the superadmin who asked is named');
+
+  assert.equal(provider.confirmEmail(invited.id).emailUnverified, false);
+  assert.equal(lines().length, 1, 'an address already confirmed changes nothing');
+
+  dbApi.setUserEmailUnverified(boss.id, true);
+  assert.throws(() => provider.confirmEmail(boss.id), (err: unknown) => err instanceof AccountProviderError && err.code === 'refused');
+  assert.equal(dbApi.userEmailUnverified(boss.id), true, 'a superadmin confirms their own address with its code');
+  for (const bad of ['no-such-id', '', '  ', 'x'.repeat(129), 42 as never, null as never]) {
+    assert.throws(() => provider.confirmEmail(bad), (err: unknown) => err instanceof AccountProviderError && err.code === 'invalid');
+  }
+  unload();
+
+  const unsigned = facade('confirm-unsigned', { trusted: false });
+  assert.throws(() => unsigned.provider.confirmEmail(invited.id), (err: unknown) => err instanceof AccountProviderError && err.code === 'not_trusted');
+  const denied = facade('confirm-denied', { granted: false });
+  assert.throws(() => denied.provider.confirmEmail(invited.id), PluginPermissionError);
+  const holder = facade('confirm-holder');
+  holder.provider.list();
+  const other = facade('confirm-other');
+  assert.throws(() => other.provider.confirmEmail(invited.id), (err: unknown) => err instanceof AccountProviderError && err.code === 'held');
+  holder.unload();
 });

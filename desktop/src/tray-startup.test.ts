@@ -70,33 +70,43 @@ function closedHandler(): string {
   }).outputText;
 }
 
-test('closing the window without a tray quits even with hidden browser sessions', () => {
+const quitIfNothingLeft = (() => {
+  const node = parsed.statements.find((statement) => ts.isFunctionDeclaration(statement) && statement.name?.text === 'quitIfNothingLeft');
+  assert.ok(node);
+  return ts.transpileModule(node.getText(parsed), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
+})();
+
+test('closing the window without a tray quits even with hidden browser sessions, not while an app window is open', () => {
   for (const hasTray of [false, true]) {
     for (const uninstalling of [false, true]) {
       // TODO #478: a box-then-quit sequence closes the window itself, then quits once.
       for (const quittingAfterProblem of [false, true]) {
         // Multi-window V3: only the last window closing can quit.
         for (const others of [0, 1]) {
-          let quits = 0;
-          const removed: number[] = [];
-          const detached: number[] = [];
-          const machineNames = new Map([[7, 'Office VPS']]);
-          const context = {
-            id: 7, tray: hasTray ? {} : null, uninstalling, quittingAfterProblem, machineNames,
-            windows: { remove: (id: number) => { removed.push(id); }, get size() { return others; } },
-            layoutKeeper: null,
-            browserOwners: new Map([[7, 70]]),
-            detachBrowser: (id: number) => { detached.push(id); },
-            record: { pages: { everyPage: () => [] } },
-            contentsOf: () => null,
-            nativeBrowser: { hasSessions: true },
-            app: { quit: () => { quits++; } },
-          };
-          runInNewContext(closedHandler(), context);
-          assert.deepEqual(removed, [7], 'the closed window is forgotten');
-          assert.equal(machineNames.has(7), false, 'and the machine name its top bar showed');
-          assert.deepEqual(detached, [70], 'its presented tab returns to the browser host before the window is forgotten');
-          assert.equal(quits, others === 0 && !hasTray && !uninstalling && !quittingAfterProblem ? 1 : 0);
+          // A standalone app's window keeps the shell, as Timon's own windows do.
+          for (const apps of [0, 1]) {
+            let quits = 0;
+            const removed: number[] = [];
+            const detached: number[] = [];
+            const machineNames = new Map([[7, 'Office VPS']]);
+            const context = {
+              id: 7, tray: hasTray ? {} : null, uninstalling, quittingAfterProblem, machineNames,
+              windows: { remove: (id: number) => { removed.push(id); }, get size() { return others; } },
+              standalone: { size: apps },
+              layoutKeeper: null,
+              browserOwners: new Map([[7, 70]]),
+              detachBrowser: (id: number) => { detached.push(id); },
+              record: { pages: { everyPage: () => [] } },
+              contentsOf: () => null,
+              nativeBrowser: { hasSessions: true },
+              app: { quit: () => { quits++; } },
+            };
+            runInNewContext(`${quitIfNothingLeft}\n${closedHandler()}`, context);
+            assert.deepEqual(removed, [7], 'the closed window is forgotten');
+            assert.equal(machineNames.has(7), false, 'and the machine name its top bar showed');
+            assert.deepEqual(detached, [70], 'its presented tab returns to the browser host before the window is forgotten');
+            assert.equal(quits, others === 0 && apps === 0 && !hasTray && !uninstalling && !quittingAfterProblem ? 1 : 0);
+          }
         }
       }
     }

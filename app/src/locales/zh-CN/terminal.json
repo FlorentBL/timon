@@ -50,6 +50,7 @@
     "request": {
       "title": "{agent} 请求你运行一条命令",
       "titleFrom": "{agent} · {project} 请求你运行一条命令",
+      "permissionTitle": "{agent} 请求运行一条命令",
       "badge": "命令",
       "allow": "允许",
       "paste": "粘贴到终端",

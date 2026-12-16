@@ -634,6 +634,16 @@ export const CHAT_SECRET_REQUEST_SLOT = 'chat.secret';
 export const CHAT_FENCE_GRANT_SLOT = 'chat.fence';
 
 /**
+ * Slot of an MCP elicitation of a conversation: a server the agent calls asks
+ * the person to confirm an action or fill in a few fields, and the turn waits.
+ * A boot slot like `chat.secret`: a replacement registers when the plugins
+ * load, before any request is in a thread. The occupant reads
+ * `useElicitation()` and answers through it; the host posts the answer from
+ * the person's session, and the daemon checks the values against the form.
+ */
+export const CHAT_ELICITATION_SLOT = 'chat.elicitation';
+
+/**
  * Slot of a Kanban item's tile (TODO #837): one TO DO idea or one task, in a
  * board column (`card`) or a TO DO widget's list (`row`). One slot for both
  * natures — the occupant reads `useKanbanCard()`, a union on `kind`. A boot
@@ -935,6 +945,7 @@ function declareBootSlots(): void {
   declareSlot(PROJECT_SIGNAL_SLOT, 'list');
   declareSlot(CHAT_SECRET_REQUEST_SLOT, 'single');
   declareSlot(CHAT_FENCE_GRANT_SLOT, 'single');
+  declareSlot(CHAT_ELICITATION_SLOT, 'single');
   // Deprecated, never painted: declared so that its former occupants still load.
   declareSlot(UPDATES_BANNER_SLOT, 'single');
   declareSlot(NOTICES_SLOT, 'list');

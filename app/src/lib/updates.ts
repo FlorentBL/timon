@@ -38,7 +38,12 @@ export type UpdateOffer = {
 
 export type UpdateStatus = {
   installed: string;
+  /** The channel the check reads: the build's, or the one `TIMON_UPDATE_CHANNEL` picks. */
   channel: 'beta' | 'stable' | 'dev';
+  /** The channel stamped on the build; absent from a daemon older than the setting. */
+  buildChannel?: 'beta' | 'stable' | 'dev';
+  /** `TIMON_UPDATE_CHANNEL`; absent from a daemon older than the setting. */
+  channelSetting?: 'auto' | 'stable' | 'beta';
   enabled: boolean;
   state: 'off' | 'dev' | 'unchecked' | 'up_to_date' | 'available' | 'failed';
   checkedAt: string | null;
@@ -67,11 +72,13 @@ export function clientOs(userAgent: string): UpdateOs | null {
 /**
  * The installers offered to this browser, the one to download first. On the
  * daemon's own system the daemon's architecture wins (the desktop app and its
- * daemon share a machine); elsewhere a universal build, then x64.
+ * daemon share a machine); elsewhere a universal build, then the architecture
+ * most machines of that system have: Apple Silicon on a Mac (a browser cannot
+ * tell a Mac Intel apart), x64 on Linux and Windows.
  */
 export function installersFor(offer: UpdateOffer, os: UpdateOs | null, host: UpdateStatus['host']): UpdateArtifact[] {
   if (!os) return [];
-  const archOrder = [...(host.os === os ? [host.arch] : []), 'universal', 'x64', 'arm64'];
+  const archOrder = [...(host.os === os ? [host.arch] : []), 'universal', ...(os === 'mac' ? ['arm64', 'x64'] : ['x64', 'arm64'])];
   const rank = (artifact: UpdateArtifact): number => {
     const format = FORMAT_ORDER[os].indexOf(artifact.format);
     const arch = archOrder.indexOf(artifact.arch);

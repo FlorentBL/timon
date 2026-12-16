@@ -12,6 +12,7 @@ import { chatSenderName } from '@/lib/main-agent';
 import { agentLabel } from '@/lib/agent-display-name-rule';
 import { LiveAgentMascot } from '@/components/mascot/live-agent-mascot';
 import { defaultLookFor, normalizeAgentLook, type AgentLook } from '@/components/mascot/agent-look';
+import { sharedGet } from '@/lib/shared-read';
 
 /**
  * Visual identity of an agent, shared outside the chat.
@@ -189,7 +190,7 @@ export function useAgentIdentities(opts: { daemonAsMain?: boolean } = {}): {
 
   useEffect(() => {
     let off = false;
-    fetch('/api/ui/agents', { cache: 'no-store' })
+    sharedGet('/api/ui/agents')
       .then((r) => (r.ok ? r.json() : { agents: [] }))
       .then((j: { agents?: AgentIdentitySource[] }) => {
         if (!off) setAgents(j.agents ?? []);

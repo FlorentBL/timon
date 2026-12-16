@@ -33,8 +33,9 @@
  */
 import { z } from 'zod';
 import {
-  PLUGIN_ROUTE_PATH_MAX, deleteMcp, getMcp, listMcp, missionTransport, pluginRoutePathRefusal, redactMcpServer, upsertMcp,
-  upsertPluginRouteMcp, type McpHttpConfig, type McpServer, type McpStdioConfig, type McpStoredServer,
+  PLUGIN_ROUTE_PATH_MAX, deleteMcp, getMcp, isGoogleMcpServer, listMcp, McpManagedServerError, missionTransport,
+  pluginRoutePathRefusal, redactMcpServer, upsertMcp, upsertPluginRouteMcp, type McpHttpConfig, type McpServer,
+  type McpStdioConfig, type McpStoredServer,
 } from '../mcp.js';
 import { MCP_PLUGIN_ROUTE_API_VERSION, PLUGIN_API_VERSION } from './manifest.js';
 import { mcpDeclarationRefusal } from '../users/skills-mcp-guard.js';
@@ -165,7 +166,7 @@ export function mcpServersFor(scope: McpServerCallerScope): ScopedMcpServers {
         createdBy: existing ? existing.created_by : { mission_id: origin, agent: origin },
       });
     } catch (err) {
-      throw new PluginMcpServerError('invalid', (err as Error).message);
+      throw new PluginMcpServerError(err instanceof McpManagedServerError ? 'forbidden' : 'invalid', (err as Error).message);
     }
   };
 
@@ -227,6 +228,7 @@ export function mcpServersFor(scope: McpServerCallerScope): ScopedMcpServers {
       if (!existing) return false;
       if (scope.job && !mine(existing)) throw new PluginMcpServerError('not_found', `MCP server not found: ${serverId}`);
       await assertMayWrite(serverId, existing);
+      if (isGoogleMcpServer(serverId)) throw new PluginMcpServerError('forbidden', new McpManagedServerError(serverId).message);
       return deleteMcp(serverId);
     },
   };

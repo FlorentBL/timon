@@ -2,6 +2,7 @@
 // of the manifest, which validates it: deriving it (`z.infer`) would put zod and the
 // daemon's manifest checks in every plugin's types. A compile-time guard in the daemon
 // proves that both say the same thing.
+import type { PluginGoogleDecl } from './google.js';
 import type { PluginPermission } from './permissions.js';
 
 // Kept equal to the daemon's own constant by a compile-time guard: bump both together.
@@ -12,7 +13,7 @@ import type { PluginPermission } from './permissions.js';
  * `apiVersion` is `<=` its own. The minor of `@timon-ai/sdk`'s version is this
  * number.
  */
-export const PLUGIN_API_VERSION = 24;
+export const PLUGIN_API_VERSION = 32;
 
 /**
  * What a plugin is; spelled out from `PLUGIN_KINDS`. Not exported by the SDK:
@@ -141,6 +142,55 @@ export type PluginHttpDecl = {
   hosts: PluginHttpHostDecl[];
 };
 
+/**
+ * What the window of a standalone app may ask the desktop for (API 30):
+ * system notifications, a count on its icon, an icon in the system tray, and
+ * staying above other windows. Shown when the app is installed; the desktop
+ * grants none of them to a window whose plugin did not declare it.
+ */
+export type PluginStandalonePermission = 'notifications' | 'badge' | 'tray' | 'alwaysOnTop';
+
+/**
+ * API 30 — `kind: page` only: the plugin's page installed as an app of the
+ * system, with its own window, name and icon (Dock, taskbar, launcher).
+ *
+ * - `enabled`: offered as an app; `false` keeps the block without offering it.
+ * - `route`: the page the window opens, RELATIVE to the plugin's `route`:
+ *   `''` for the page itself, else lowercase segments (`inbox`, `inbox/unread`).
+ *   Never a leading `/`, a host, a scheme, a query, `..`, a space or a control
+ *   character.
+ * - `defaultName`: the name offered at install, one that is a valid file name
+ *   on Windows, macOS and Linux (1 to 64 characters).
+ * - `icon`: an SVG or PNG file of the package (`app-icon.svg`).
+ * - `minSize`: the smallest size of the window, in pixels.
+ * - `permissions`: what the window may ask the desktop for.
+ *
+ * The block refuses keys it does not know.
+ */
+export type PluginStandaloneDecl = {
+  enabled: boolean;
+  route: string;
+  defaultName: string;
+  icon: string;
+  minSize?: {
+    width: number;
+    height: number;
+  } | undefined;
+  permissions: PluginStandalonePermission[];
+};
+
+/**
+ * API 26 — a remote MCP server the plugin may ask to attach to an agent (needs
+ * `mcp:attach`). `url` is a public `http(s)` endpoint without credentials,
+ * a query or a fragment. Timon checks the address at approval and at each launch.
+ */
+export type PluginMcpServerDecl = {
+  id: string;
+  name?: string | undefined;
+  url: string;
+  why?: string | undefined;
+};
+
 /** One anonymous path: `GET` or `POST`, relative to `/api/plugins/<id>`, `/segment` or `/:param`. */
 export type PluginPublicPathDecl = { method: 'GET' | 'POST'; path: string };
 
@@ -183,15 +233,28 @@ export type PluginManifest = {
   team?: {
     manifest: string;
   } | undefined;
+  /** API 30 — `kind: page` only: the page installed as an app of the system. */
+  standalone?: PluginStandaloneDecl | undefined;
   secrets?: PluginSecretDecl[] | undefined;
   http?: PluginHttpDecl | undefined;
+  /** API 26 — remote MCP servers `ctx.permissions.request` may ask to attach to an agent. Requires `mcp:attach`. */
+  mcpServers?: PluginMcpServerDecl[] | undefined;
   /** API 15 — folder of the package holding the migrations of `ctx.sql` (`NNN-name.sql`). Requires `storage:sql`. */
   migrations?: string | undefined;
   /** API 22 — business events of other plugins listened to (`ctx.businessEvents.on`), full names `<plugin>:<name>@<version>`. Requires `events:listen`. */
   listens?: string[] | undefined;
+  /** API 22 — the Google scopes `ctx.google` may ask for, and why. Requires `google:use`. */
+  google?: PluginGoogleDecl | undefined;
   /** API 15 — routes reachable without a session, under the plugin prefix. Requires `http:public`. */
   routes?: PluginRoutesDecl | undefined;
   license: {
     required: boolean;
+    /**
+     * API 32 — the licence features this plugin needs, each an exact name
+     * (lowercase letters, digits, `.`, `_`, `-`; no wildcard). The plugin
+     * loads only while the licence in force includes every one of them, and
+     * `ctx.license.entitled` answers only for a feature listed here.
+     */
+    features?: string[] | undefined;
   };
 };

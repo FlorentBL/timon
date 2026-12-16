@@ -11,6 +11,6 @@ The full, maintained statement is [`../PRIVACY.md`](../PRIVACY.md). In short:
 - What it stores stays in the browser (`chrome.storage`): the pairing with the local daemon, the person's choices, and the rules the
   person writes (synchronised by Chrome across their own signed-in browsers). "Sign out" removes the pairing.
 - It reads a page only when the person attaches it, asks about a selection or lends the tab, or when an agent the person allowed
-  works in its own window. It never reads password or payment fields, and never types in a password field.
+  works in the tabs it opened (grouped under its name in the person's window when asked from the side panel, otherwise in a window of its own). It never reads password or payment fields, and never types in a password field.
 - Dictation uses Chrome's own speech recognition, which may send audio to Google; it is off until the person accepts an explanation.
 - Contact: open an issue at https://github.com/ai-timon/timon/issues

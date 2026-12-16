@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
 import { getHost } from './host/index.js';
+import { contentLanded } from './squash-proof.js';
 import { loadConfig } from './agent-config.js';
 import { integrationOfTask } from './chain-landing.js';
 import { localTargetOf } from './git-integration.js';
@@ -189,6 +190,8 @@ export function evaluateMergeClose(input: {
       if (!head) { undecided.push(`branch ${branch} not found`); continue; }
       const contained = isAncestor(git, head, base);
       if (contained === null) { undecided.push(`ancestry of ${branch} unknown`); continue; }
+      // A squash merge leaves no ancestry: accept content already applied in the base.
+      if (!contained && contentLanded(repoPath, head, base)) { heads.push({ branch, head }); continue; }
       if (!contained) {
         return {
           refusal:
@@ -218,7 +221,8 @@ export function evaluateMergeClose(input: {
       }
       if (inBase === null) undecided.push(`ancestry of ${sha} unknown`);
       for (const { branch, head } of heads) {
-        const carries = isAncestor(git, head, commit);
+        let carries = isAncestor(git, head, commit);
+        if (carries === false && contentLanded(repoPath, head, commit)) carries = true;
         if (carries === false) {
           return {
             refusal:
@@ -277,6 +281,35 @@ export function branchWork(repoPath: string | null, branch: string | null): Bran
     if (list.code !== 0) return { start: null, head, commits: [] };
     const commits = list.stdout.trim().split('\n').filter((l) => l.length > 0);
     return { start, head, commits };
+  } catch {
+    return null;
+  }
+}
+
+/** One commit of a coder's branch, as a doc brief quotes it. */
+export type BranchCommit = { sha: string; subject: string; body: string };
+
+/**
+ * The messages of the coder's own commits on `branch` (`branchWork`), oldest
+ * first, at most `limit` of them (the newest kept). Null when git cannot read
+ * the branch: a disposed worktree whose branch was deleted, or no repository.
+ */
+export function branchCommitMessages(repoPath: string | null, branch: string | null, limit: number): BranchCommit[] | null {
+  const work = branchWork(repoPath, branch);
+  if (!work || !repoPath) return null;
+  if (work.commits.length === 0) return [];
+  const shas = work.commits.slice(0, Math.max(1, limit));
+  try {
+    const r = gitIn(repoPath)(['log', '--no-color', '--no-walk=unsorted', '--format=%H%x1f%s%x1f%b%x1e', ...shas]);
+    if (r.code !== 0) return null;
+    return r.stdout.split('\x1e')
+      .map((rec) => rec.replace(/^\n/, ''))
+      .filter((rec) => rec.length > 0)
+      .map((rec) => {
+        const [sha = '', subject = '', body = ''] = rec.split('\x1f');
+        return { sha, subject, body: body.trim() };
+      })
+      .reverse();
   } catch {
     return null;
   }

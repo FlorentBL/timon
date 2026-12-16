@@ -20,7 +20,9 @@ const BRANCH: AskUserQuestion = {
 };
 const CHECKS: AskUserQuestion = { question: 'Which checks?', multiSelect: true, options: [{ label: 'lint' }, { label: 'types' }] };
 
-async function mount(ctx: TestContext, questions: AskUserQuestion[], state: AskFormState = 'pending') {
+type Filled = { picks: Record<string, string | string[]>; custom: Record<string, string> };
+
+async function mount(ctx: TestContext, questions: AskUserQuestion[], state: AskFormState = 'pending', filled?: Filled) {
   const { JSDOM } = await import('jsdom');
   const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost/chat', pretendToBeVisual: true });
   const saved = new Map<string, PropertyDescriptor | undefined>();
@@ -41,9 +43,9 @@ async function mount(ctx: TestContext, questions: AskUserQuestion[], state: AskF
 
   function Harness() {
     const [picks, setPicks] = React.useState<Record<string, string | string[]>>(
-      () => Object.fromEntries(questions.map((q) => [q.question, q.multiSelect ? [] : ''])),
+      () => filled?.picks ?? Object.fromEntries(questions.map((q) => [q.question, q.multiSelect ? [] : ''])),
     );
-    const [custom, setCustom] = React.useState<Record<string, string>>({});
+    const [custom, setCustom] = React.useState<Record<string, string>>(filled?.custom ?? {});
     return React.createElement(AskUserForm, {
       questions, picks, setPicks, custom, setCustom, state, busy: false,
       onSubmit: () => { submitted.push(buildAskAnswers(questions, picks, custom)); },
@@ -149,6 +151,25 @@ test('a card decided before this form existed still reads: no header, no actor, 
   assert.match(f.text(), /answered/);
   await f.click(f.tabs()[1]!);
   assert.match(f.text(), /Old two\?/);
+});
+
+test('an answered card still shows what was answered: the picks, the typed text, a tick on each tab', async (ctx) => {
+  const { askAnswersOf, askFormStateFromAnswers } = await import('@/lib/ask-user-answers');
+  // The card as a reload finds it: nothing but the stored resolution to read.
+  const stored = askAnswersOf({
+    behavior: 'allow',
+    updatedInput: { answers: { 'Which branch?': { choice: 'Switch it myself', text: 'after the demo' }, 'Which checks?': ['types'] } },
+  })!;
+  const f = await mount(ctx, [BRANCH, CHECKS], 'allowed', askFormStateFromAnswers([BRANCH, CHECKS], stored));
+  assert.ok(!f.action(), 'a decided card has no buttons');
+  assert.equal(f.option('Switch it myself').checked, true);
+  assert.equal(f.option('Switch it myself').disabled, true, 'shown, not editable');
+  assert.equal(f.option('Leave it').checked, false);
+  assert.equal(document.querySelector('textarea')!.value, 'after the demo');
+  assert.deepEqual(f.tabs().map((b) => b.querySelectorAll('svg').length), [1, 1], 'every answered question is ticked');
+  await f.click(f.tabs()[1]!);
+  assert.deepEqual([f.option('lint').checked, f.option('types').checked], [false, true]);
+  assert.ok(!document.querySelector('textarea'), 'no empty field on a decided card');
 });
 
 async function ctxAct(fn: () => void) {

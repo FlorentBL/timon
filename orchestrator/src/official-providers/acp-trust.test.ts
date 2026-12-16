@@ -23,7 +23,7 @@ process.env.TIMON_RESOURCE_GUARD_ENABLED = '0';
 const FAKE = join(dirname(fileURLToPath(import.meta.url)), '..', 'backends', 'acp', '__fixtures__', 'fake-acp-agent.mjs');
 
 const { mountOfficialProviders, stubCliBinaries } = await import('../../tests/helpers/official-providers.js');
-await stubCliBinaries('opencode', 'hermes-acp', 'agy', 'qwen');
+await stubCliBinaries('opencode', 'hermes-acp', 'agy', 'qwen', 'kimi');
 const { getHost } = await import('../host/index.js');
 const { spawnAgent, upsertAgent, killAgent } = await import('../agent.js');
 const { config } = await import('../config/load.js');
@@ -48,7 +48,7 @@ createTestAccount(dbApi, { email: 'acp-witness@example.test', name: 'Witness', p
 assert.deepEqual(config().pluginPolicy.exec.allow, [], 'the witness runs under the default policy: nothing on the operator\'s allowlist');
 {
   const mounted = await mountOfficialProviders();
-  assert.ok(mounted.includes('provider-acp') && mounted.includes('provider-qwen'));
+  assert.ok(mounted.includes('provider-acp') && mounted.includes('provider-qwen') && mounted.includes('provider-kimi-code'));
 }
 
 const AGENTS = [
@@ -57,6 +57,8 @@ const AGENTS = [
   { backend: 'antigravity', args: ['acp'] },
   // Its own plugin (`provider-qwen`), on the same ACP runtime.
   { backend: 'qwen', args: ['--acp', '--approval-mode', 'default'] },
+  // Its own plugin too (`provider-kimi-code`): the mode travels in the session, never in argv.
+  { backend: 'kimi-code', args: ['acp'] },
 ] as const;
 
 for (const { backend } of AGENTS) {

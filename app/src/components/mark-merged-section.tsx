@@ -50,7 +50,7 @@ export function MarkMergedSection({ taskId, onMerged, done = false }: {
           placeholder={t('taskForm.markMerged.shaPlaceholder')}
           spellCheck={false}
           autoComplete="off"
-          className="min-w-0 flex-1 rounded-md border border-border bg-background px-3 py-1.5 text-sm tabular-nums focus:outline-none focus:ring-1 focus:ring-primary"
+          className="min-w-0 flex-1 rounded-md border border-border bg-background px-3 py-1.5 text-sm tabular-nums focus:outline-none focus:ring-1 focus:ring-primary [@media_(pointer:coarse)]:text-[16px]"
         />
         <Button type="button" size="sm" variant="secondary" disabled={!valid || busy} onClick={() => void mark()}>
           {busy ? t('taskForm.markMerged.marking') : t('taskForm.markMerged.action')}

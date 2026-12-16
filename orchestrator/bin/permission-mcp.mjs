@@ -33,6 +33,7 @@
 import readline from 'node:readline';
 import http from 'node:http';
 import { URL } from 'node:url';
+import { compactRequested, compactTools } from './mcp-compact.mjs';
 
 const ORCH = process.env.TIMON_ORCH_URL || 'http://localhost:3000';
 const MISSION_ID = process.env.TIMON_MISSION_ID || '';
@@ -302,7 +303,7 @@ const KANBAN_PLAN_TOOL = {
     + 'The human picks how the work runs — sequentially in this mission, sequentially in one fresh mission, or as Kanban tasks (full pipeline, code-self, code-group) — so it covers the sequential modes too, not only the Kanban ones. '
     + "DO NOT ENUMERATE backends or models yourself, and do not ask about them with `question`: the UI builds its menus from the live catalog, your values would be stale. Send only the chantier's title and its volets. "
     + 'When the volets differ in difficulty, give each a short `group` name (e.g. "simple" / "complex", 6 groups max): the human can then pick models per group, the general settings staying the default. Still no model names from you. '
-    + 'Returns {plan:{mode, roles:{<role>:{backend,model,fallbackBackend,fallbackModel}}, groups?:{<group>:{<role>:{…}}}}, commands:[...], note?, integration?:{mode,branch,base_ref,note}} — `commands` being the exact `timon` commands to run, in order, to materialize the plan; `integration` is there when the project lands through a pull request. If the human cancels, the tool errors. '
+    + 'Returns {plan:{mode, roles:{<role>:{backend,model,fallbackBackend,fallbackModel}}, groups?:{<group>:{<role>:{…}}}}, commands:[...], note?, integration?:{mode,branch,base_ref,note}} — when the account saved a default plan with \"Skip the series plan dialog\" on, it returns that plan at once (its `plan.note` says so) instead of blocking; pass `ask: true` only if the person wants to choose this time. `commands` being the exact `timon` commands to run, in order, to materialize the plan; `integration` is there when the project lands through a pull request. If the human cancels, the tool errors. '
     + MESSAGE_HINT
     + '(Formerly `ask_series_plan`.)',
   inputSchema: {
@@ -335,8 +336,28 @@ const KANBAN_PLAN_TOOL = {
         maxLength: 200,
         description: "Optional integration branch for the chantier, as a short English topic (`kanban-branch-field`) or with the project's prefix (`feat/kanban-branch-field`): no id, no `timon/`. Only read when the project lands through pull requests; the human may change it, and the daemon numbers it (`-2`) when an earlier job holds it. Omit it to derive the name from the title.",
       },
+      ask: {
+        type: 'boolean',
+        description: 'Set true ONLY when the person asked to choose the plan this time. By default an account that saved a default plan and turned on "Skip the series plan dialog" gets that plan back at once, with a `plan.note` saying it was applied without asking.',
+      },
     },
     required: ['chantier', 'volets'],
+  },
+};
+
+/** The short descriptions of the compact catalogue (`mcp-compact.mjs`). */
+const COMPACT = {
+  request: 'Harness-only. Never call it.',
+  question: {
+    d: 'Ask the human 1-4 questions and wait for the answers. Each question has a header (max 12 chars) and 2-4 '
+      + 'options; omit options for a free-text answer. An action option sets actor (agent or user). Not for '
+      + 'planning work: use kanban_plan. Returns {answers}.',
+    p: { message: 'Markdown posted above the form: your report or comparison.' },
+  },
+  kanban_plan: {
+    d: 'Open the Kanban planner and wait for the human. Call it FIRST before creating tasks or starting a series. '
+      + 'Send the title and the volets only, never backends or models. Returns the commands to run.',
+    p: { message: 'Markdown posted above the form.' },
   },
 };
 
@@ -375,9 +396,10 @@ rl.on('line', async (line) => {
   }
 
   if (msg.method === 'tools/list') {
+    const tools = [...(LIST_REQUEST ? [REQUEST_TOOL] : []), QUESTION_TOOL, KANBAN_PLAN_TOOL];
     return send({
       jsonrpc: '2.0', id,
-      result: { tools: [...(LIST_REQUEST ? [REQUEST_TOOL] : []), QUESTION_TOOL, KANBAN_PLAN_TOOL] },
+      result: { tools: compactRequested() ? compactTools(tools, COMPACT) : tools },
     });
   }
 
@@ -448,6 +470,7 @@ rl.on('line', async (line) => {
         const tuid = 'ask_series_plan_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
         const form = { kind: 'series_plan', chantier: args.chantier, volets: args.volets };
         if (typeof args.branch === 'string' && args.branch.trim()) form.branch = args.branch;
+        if (args.ask === true) form.ask = true;
         const decision = await callOrchestrator(FORM_CARD_TOOL, withMessage({ form }, args), tuid, signal);
         if (decision?.behavior === 'allow') {
           const u = decision.updatedInput ?? {};

@@ -34,15 +34,24 @@ async function registered(plugin: BundledClientPlugin) {
   return entry.island;
 }
 
-/** `sample` = params the parser accepts, every declared key set. */
-async function assertDeclared(plugin: BundledClientPlugin, sample: IslandParams): Promise<void> {
+/**
+ * `sample` = params the parser accepts, every declared key set. `dropped` =
+ * keys still declared so an older proposal or saved layout that carries them
+ * is not refused, which the parser then discards.
+ */
+async function assertDeclared(plugin: BundledClientPlugin, sample: IslandParams, dropped: readonly string[] = []): Promise<void> {
   const { params, parseParams } = await registered(plugin);
   assert.ok(params, `${plugin.module} declares its params`);
   const parsed = parseParams(sample);
   assert.ok(parsed, `${plugin.module} accepts its sample`);
+  for (const name of dropped) {
+    assert.ok(name in params, `${plugin.module}: dropped param ${name} is still declared`);
+    assert.ok(!(name in parsed), `${plugin.module}: dropped param ${name} is not kept`);
+  }
   // What the browser stores is what `islands_get` shows, and an agent hands
   // back: every key it keeps must be one the daemon lets through.
-  assert.deepEqual(Object.keys(parsed).sort(), Object.keys(params).sort(), `${plugin.module}: declared keys = parsed keys`);
+  const kept = Object.keys(params).filter((name) => !dropped.includes(name)).sort();
+  assert.deepEqual(Object.keys(parsed).sort(), kept, `${plugin.module}: declared keys = parsed keys`);
   for (const [name, spec] of Object.entries(params)) {
     const { [name]: _omitted, ...without } = sample;
     const refused = parseParams(without) === null;
@@ -60,7 +69,8 @@ async function assertDeclared(plugin: BundledClientPlugin, sample: IslandParams)
 
 test('the built-in browser declares the params its parser requires', async () => {
   const { browserEmbeddedClient } = await import('./browser-embedded');
-  await assertDeclared(browserEmbeddedClient, { agent: 'timon.coder', mission: '189df702-728f', display: 'mobile' });
+  // `mission` is dropped: the view follows the conversation the chat shows.
+  await assertDeclared(browserEmbeddedClient, { agent: 'timon.coder', mission: '189df702-728f', display: 'mobile' }, ['mission']);
 });
 
 test('a file declares the params its parser requires', async () => {

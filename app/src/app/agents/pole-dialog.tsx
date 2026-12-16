@@ -110,7 +110,7 @@ export function PoleDialog({ pole, agents, mode, onClose, onSaved }: {
             <select
               value={lead}
               onChange={(e) => setLead(e.target.value)}
-              className="h-9 rounded-md border border-input bg-card px-2 text-[13px] font-normal"
+              className="h-9 rounded-md border border-input bg-card px-2 text-[13px] font-normal [@media_(pointer:coarse)]:text-[16px]"
             >
               <option value="">{t('agentsPage.poleNoLead')}</option>
               {agents.map((a) => <option key={a} value={a}>{labelOf(a)}</option>)}

@@ -2,12 +2,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import React from 'react';
 import { JSDOM } from 'jsdom';
+import { textWithQuotes, type ComposerQuote } from '@/lib/composer-draft';
 
 async function setup() {
   const dom = new JSDOM(`
     <main>
       <div id="thread">
-        <div data-chat-quote-source>
+        <div data-chat-quote-source="Nova" data-event-id="123">
           <p>Start. <strong>Exact excerpt</strong> elsewhere.</p>
           <p>Last paragraph.</p>
         </div>
@@ -16,7 +17,7 @@ async function setup() {
         <div data-chat-quote-source><pre id="multiline" data-lang="sh"></pre></div>
         <div data-chat-quote-source><ol start="4"><li>First item</li><li><em>Second item</em></li><li>Third item</li></ol></div>
       </div>
-      <div id="other-thread"><div data-chat-quote-source>Other conversation</div></div>
+      <div id="other-thread"><div data-chat-quote-source="Atlas" data-event-id="123">Other conversation</div></div>
       <textarea id="composer"></textarea>
       <textarea id="other-composer"></textarea>
       <div id="root"></div>
@@ -33,6 +34,7 @@ async function setup() {
   }
   const { createRoot } = await import('react-dom/client');
   const { QuoteSelection } = await import('./quote-selection');
+  const { ReplyStrip } = await import('./reply-quote');
 
   const thread = document.querySelector<HTMLDivElement>('#thread')!;
   const otherThread = document.querySelector<HTMLDivElement>('#other-thread')!;
@@ -59,6 +61,8 @@ async function setup() {
 
   const root = createRoot(document.getElementById('root')!);
   const drafts = { left: 'Can you explain this?', right: 'Separate draft' };
+  const quotes: Record<keyof typeof drafts, ComposerQuote[]> = { left: [], right: [] };
+  const outbound = (side: keyof typeof drafts) => textWithQuotes(drafts[side], quotes[side]);
   const threadRef = { current: thread };
   const render = (key = 'first-mission', twoPanels = false) => React.act(async () => {
     root.render(React.createElement(React.Fragment, null,
@@ -66,15 +70,23 @@ async function setup() {
         key,
         threadRef,
         composerRef: { current: composer },
-        setInput: (value) => { drafts.left = typeof value === 'function' ? value(drafts.left) : value; },
+        onQuote: (quote) => { quotes.left.unshift(quote); },
       }),
       twoPanels && React.createElement(QuoteSelection, {
         key: 'other-mission',
         threadRef: { current: otherThread },
         composerRef: { current: otherComposer },
-        setInput: (value) => { drafts.right = typeof value === 'function' ? value(drafts.right) : value; },
+        onQuote: (quote) => { quotes.right.unshift(quote); },
       }),
     ));
+  });
+
+  const renderStrip = (quote: ComposerQuote) => React.act(async () => {
+    root.render(React.createElement(ReplyStrip, {
+      quote,
+      threadRef,
+      onCancel: () => { quotes.left = quotes.left.filter(({ id }) => id !== quote.id); },
+    }));
   });
 
   function setRange(start: Node, end: Node, endOffset = end.textContent!.length) {
@@ -102,7 +114,7 @@ async function setup() {
     }
   };
   return {
-    render, select, setRange, button, clickQuote, done, drafts,
+    render, renderStrip, select, setRange, button, clickQuote, done, drafts, quotes, outbound,
     beginning, first, last, second, human, other, thread, composer, otherComposer, multiline, listStart, listEnd,
   };
 }
@@ -121,7 +133,10 @@ test('quotes only a selection within one agent message in the current thread', a
     assert.equal(ui.button()?.textContent?.trim(), 'Quote in chat');
     await ui.clickQuote();
 
-    assert.equal(ui.drafts.left, '> **Exact excerpt**\n\nCan you explain this?');
+    assert.equal(ui.drafts.left, 'Can you explain this?');
+    assert.equal(ui.quotes.left[0]?.author, 'Nova');
+    assert.equal(ui.quotes.left[0]?.eventId, 123);
+    assert.equal(ui.outbound('left'), '> **Exact excerpt**\n\nCan you explain this?');
     assert.equal(document.activeElement, ui.composer);
     assert.equal(ui.button(), null);
   } finally {
@@ -135,7 +150,7 @@ test('quotes the last paragraph when the endpoint is at the start of the next bl
     await ui.render();
     await ui.select(ui.last, ui.second, 0);
     await ui.clickQuote();
-    assert.equal(ui.drafts.left, '> Last paragraph.\n\nCan you explain this?');
+    assert.equal(ui.outbound('left'), '> Last paragraph.\n\nCan you explain this?');
   } finally {
     await ui.done();
   }
@@ -147,7 +162,7 @@ test('quotes multiple lines without adding empty lines at the edges', async () =
     await ui.render();
     await ui.select(ui.multiline, ui.multiline);
     await ui.clickQuote();
-    assert.equal(ui.drafts.left, '> ```sh\n>   # First line\n>\n> Second line\n> ```\n\nCan you explain this?');
+    assert.equal(ui.outbound('left'), '> ```sh\n>   # First line\n>\n> Second line\n> ```\n\nCan you explain this?');
   } finally {
     await ui.done();
   }
@@ -163,9 +178,9 @@ test('revalidates the excerpt when the click arrives before a selection event', 
       ui.setRange(plain, plain);
       ui.button()!.click();
     });
-    assert.equal(ui.drafts.left, 'Can you explain this?');
+    assert.deepEqual(ui.quotes.left, []);
     await ui.clickQuote();
-    assert.equal(ui.drafts.left, '> Exact excerpt\n\nCan you explain this?');
+    assert.equal(ui.outbound('left'), '> Exact excerpt\n\nCan you explain this?');
   } finally {
     await ui.done();
   }
@@ -179,8 +194,9 @@ test('each panel quotes only into its own draft', async () => {
     assert.equal(document.querySelectorAll('button').length, 1);
     await ui.clickQuote();
 
-    assert.equal(ui.drafts.left, 'Can you explain this?');
-    assert.equal(ui.drafts.right, '> Other conversation\n\nSeparate draft');
+    assert.equal(ui.outbound('left'), 'Can you explain this?');
+    assert.equal(ui.drafts.right, 'Separate draft');
+    assert.equal(ui.outbound('right'), '> Other conversation\n\nSeparate draft');
     assert.equal(document.activeElement, ui.otherComposer);
   } finally {
     await ui.done();
@@ -208,11 +224,11 @@ test('reconstructs paragraph breaks, emphasis and ordered list markers', async (
     await ui.render();
     await ui.select(ui.beginning, ui.last);
     await ui.clickQuote();
-    assert.equal(ui.drafts.left, '> Start. **Exact excerpt** elsewhere.\n>\n> Last paragraph.\n\nCan you explain this?');
+    assert.equal(ui.outbound('left'), '> Start. **Exact excerpt** elsewhere.\n>\n> Last paragraph.\n\nCan you explain this?');
 
     await ui.select(ui.listStart, ui.listEnd);
     await ui.clickQuote();
-    assert.match(ui.drafts.left, /^> 5\. \*Second item\*\n> 6\. Third item\n\n/);
+    assert.match(ui.outbound('left'), /^> 5\. \*Second item\*\n> 6\. Third item\n\n> Start\./);
   } finally {
     await ui.done();
   }
@@ -231,9 +247,31 @@ test('the keyboard shortcut inserts the quote and updates the live status', asyn
     });
     await React.act(async () => document.body.dispatchEvent(shortcut));
     assert.ok(shortcut.defaultPrevented);
-    assert.equal(ui.drafts.left, '> Last paragraph.\n\nCan you explain this?');
+    assert.equal(ui.outbound('left'), '> Last paragraph.\n\nCan you explain this?');
     assert.equal(document.activeElement, ui.composer);
     assert.equal(status.textContent, 'Quote added to the draft.');
+  } finally {
+    await ui.done();
+  }
+});
+
+test('a quote strip goes to the source in its own thread and cancels without editing the draft', async () => {
+  const ui = await setup();
+  try {
+    await ui.render();
+    await ui.select(ui.first, ui.first);
+    await ui.clickQuote();
+    await ui.renderStrip(ui.quotes.left[0]!);
+    const source = ui.thread.querySelector<HTMLElement>('[data-event-id="123"]')!;
+    let scrolled = false;
+    source.scrollIntoView = () => { scrolled = true; };
+
+    const goTo = document.querySelector<HTMLButtonElement>('button[title="Show the message"]')!;
+    assert.match(goTo.textContent ?? '', /Quoted excerpt · Nova/);
+    goTo.click();
+    assert.ok(scrolled);
+    document.querySelector<HTMLButtonElement>('button[aria-label="Remove quote"]')!.click();
+    assert.equal(ui.outbound('left'), 'Can you explain this?');
   } finally {
     await ui.done();
   }

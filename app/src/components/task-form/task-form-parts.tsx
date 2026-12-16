@@ -9,10 +9,11 @@
  */
 
 import { useAgentLabels } from '@/lib/agent-label';
-import { useEffect, useId, useMemo, useRef, useState, type ComponentType, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type ComponentType, type KeyboardEvent, type ReactNode } from 'react';
 import { Check, ChevronDown, Eye, Pencil, Search } from 'lucide-react';
 import { AnchoredPopover } from '@/components/anchored-popover';
 import { cn } from '@/lib/utils';
+import { toggleTaskItem } from '@/lib/markdown-task-list';
 import { t } from '@/lib/i18n';
 import { mdToSafeHtml } from '@/lib/markdown';
 import { AgentAvatar, agentIdentity } from '@/components/agent-avatar';
@@ -27,7 +28,7 @@ export { Field, PAPER_CLASS } from '@/components/form-field';
 export { AttachmentsField, type AttachmentItem } from '@/components/attachments-field';
 
 export const INPUT_CLASS =
-  'w-full rounded-lg bg-muted/50 px-3 py-1.5 text-[13px] text-foreground placeholder:text-muted-foreground/70 outline-none transition-colors hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60';
+  'w-full rounded-lg bg-muted/50 px-3 py-1.5 text-[13px] text-foreground placeholder:text-muted-foreground/70 outline-none transition-colors hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 [@media_(pointer:coarse)]:text-[16px]';
 
 /** A control of the right column: white on the block's tint in the light theme, a shade darker on hover. */
 export const FIELD_PAPER_CLASS = 'bg-white hover:bg-white/60 dark:bg-muted/50 dark:hover:bg-muted/80';
@@ -60,11 +61,38 @@ export function ChoiceButton({ pressed, onClick, children, className, style }: {
 // ─── Description ────────────────────────────────────────────────────────────
 
 /** The description, written in Markdown and previewed through the chat's sanitised renderer. */
-export function DescriptionField({ id, value, onChange }: { id: string; value: string; onChange: (value: string) => void }) {
+export function DescriptionField({ id, value, onChange, onToggleTask, taskBoxesDisabled = false }: {
+  id: string;
+  value: string;
+  onChange: (value: string) => void;
+  /** Called with the new source when a person ticks a `- [ ]` box of the preview. */
+  onToggleTask?: (next: string) => void;
+  /** Keeps the preview's boxes inert (a save in flight). */
+  taskBoxesDisabled?: boolean;
+}) {
+  const previewRef = useRef<HTMLDivElement>(null);
   // A stored description opens as it reads; an empty one opens ready to write.
   const [preview, setPreview] = useState(() => value.trim() !== '');
   // The same pipe as the chat bubbles: marked, then DOMPurify — never raw HTML.
   const html = useMemo(() => (preview && value.trim() ? mdToSafeHtml(value) : ''), [preview, value]);
+  // The renderer draws its boxes disabled (a chat message must not be edited
+  // by a click); here the source is the person's own, so they come alive.
+  useEffect(() => {
+    const boxes = previewRef.current?.querySelectorAll<HTMLInputElement>('input[type="checkbox"]');
+    boxes?.forEach((box) => {
+      box.disabled = !onToggleTask || taskBoxesDisabled;
+      box.style.cursor = box.disabled ? '' : 'pointer';
+    });
+  }, [html, onToggleTask, taskBoxesDisabled]);
+  const onPreviewChange = (e: ChangeEvent<HTMLDivElement>) => {
+    const box = e.target;
+    if (!onToggleTask || !(box instanceof HTMLInputElement) || box.type !== 'checkbox' || !previewRef.current) return;
+    const index = Array.from(previewRef.current.querySelectorAll('input[type="checkbox"]')).indexOf(box);
+    const next = index < 0 ? null : toggleTaskItem(value, index);
+    // Not found in the source (raw HTML, say): put the box back as it was.
+    if (next === null) { box.checked = !box.checked; return; }
+    onToggleTask(next);
+  };
   return (
     <Field
       label={t('taskForm.description')}
@@ -94,7 +122,7 @@ export function DescriptionField({ id, value, onChange }: { id: string; value: s
       {preview ? (
         html ? (
           // `chat-bubble` carries the rendered Markdown's typography (globals.css).
-          <div data-task-description-preview="" className={cn('chat-bubble min-h-[12rem] rounded-lg px-3.5 py-2.5 text-[13px] [&_h1]:text-[15px] [&_h2]:text-[14px] [&_h3]:text-[13px]', PAPER_CLASS)} dangerouslySetInnerHTML={{ __html: html }} />
+          <div ref={previewRef} onChange={onPreviewChange} data-task-description-preview="" className={cn('chat-bubble min-h-[12rem] rounded-lg px-3.5 py-2.5 text-[13px] [&_h1]:text-[15px] [&_h2]:text-[14px] [&_h3]:text-[13px]', PAPER_CLASS)} dangerouslySetInnerHTML={{ __html: html }} />
         ) : (
           <p className={cn('min-h-[12rem] rounded-lg px-3.5 py-2.5 text-[13px] text-muted-foreground', PAPER_CLASS)}>{t('taskForm.previewEmpty')}</p>
         )
@@ -136,6 +164,8 @@ export type ChoiceOption<V extends string | number> = {
   color?: string;
   /** Colours the label (a text utility), e.g. a high priority. */
   textClass?: string;
+  /** One line under the label in the list, for a choice whose name is not enough. */
+  hint?: string;
 };
 
 /**
@@ -230,7 +260,14 @@ export function ChoiceSelect<V extends string | number>({ id, label, value, opti
                 )}
               >
                 {OptionIcon && <OptionIcon className="size-3.5 flex-none" style={{ color: o.color }} />}
-                <span className={cn('min-w-0 flex-1 truncate', o.textClass ?? 'text-foreground')}>{o.label}</span>
+                {o.hint ? (
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className={cn('truncate', o.textClass ?? 'text-foreground')}>{o.label}</span>
+                    <span data-choice-hint="" className="text-[11.5px] leading-snug text-muted-foreground">{o.hint}</span>
+                  </span>
+                ) : (
+                  <span className={cn('min-w-0 flex-1 truncate', o.textClass ?? 'text-foreground')}>{o.label}</span>
+                )}
                 {selected && <Check className="size-3.5 flex-none text-primary" aria-hidden />}
               </button>
             );
@@ -312,7 +349,7 @@ export function AgentPicker({ agents, value, onChange, invalid }: {
             data-agent-search=""
             aria-label={t('taskForm.agentFilter')}
             placeholder={t('taskForm.agentFilter')}
-            className="h-7 min-w-0 flex-1 bg-transparent text-[13px] text-foreground outline-none placeholder:text-muted-foreground/70"
+            className="h-7 min-w-0 flex-1 bg-transparent text-[13px] text-foreground outline-none placeholder:text-muted-foreground/70 [@media_(pointer:coarse)]:text-[16px]"
           />
         </div>
         <div id={listId} role="listbox" aria-label={t('taskForm.agent')} className="min-h-0 flex-1 overflow-y-auto p-1.5">

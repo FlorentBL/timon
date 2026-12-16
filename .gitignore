@@ -63,3 +63,6 @@ app/src/locales/.generated/
 # The maintainers' internal notes repository is cloned here. No trailing slash:
 # a task worktree links it, and git sees a link as a file.
 /docs
+
+# The Google agent client a release build injects (never committed).
+orchestrator/src/plugins-bundled/google-connector/agent-client.generated.json

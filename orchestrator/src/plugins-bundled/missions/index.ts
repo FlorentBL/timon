@@ -14,6 +14,7 @@ import type { Context } from '@deepseek-ai/cordis';
 import type { ModuleManifest } from '../../kernel/registry.js';
 import { registerRoutes } from './routes.js';
 import { startPermissionExpiry } from '../../permissions.js';
+import { startElicitationExpiry } from '../../elicitations.js';
 import { startStdioBridgeLifecycle } from '../../mcp-stdio-bridges.js';
 import { startMissionTitles } from '../../mission-titles.js';
 import { purgeChatAttachments } from '../../chat-attachments.js';
@@ -26,6 +27,13 @@ import { startEgressProxy } from '../../egress/service.js';
 import { pruneEgressJournal } from '../../egress/journal.js';
 import { registerEgressRoutes } from '../../egress/routes.js';
 import { registerFenceGrantRoutes } from './fence-grant-routes.js';
+import { registerMissionShareRoutes } from './share-routes.js';
+import { stopMissionsOfAccount, stopMissionsOfBlockedAccounts, stopMissionsOutOfProject } from '../../account-revocation.js';
+import { killAgent } from '../../agent.js';
+import { onProjectMembershipChange } from '../../users/project-access.js';
+import { LIVE_CONNECTION_SWEEP_MS } from '../../users/live-connections.js';
+import { onAccountChange } from '../../users/account-changes.js';
+import { bus, type BusEvent } from '../../bus.js';
 
 export const manifest: ModuleManifest = {
   name: '@timon/missions',
@@ -98,7 +106,7 @@ function purgeProviderSessions(): void {
   }
 }
 
-/** The temporary folders fenced missions were handed as `TMPDIR`, once the mission is over. */
+/** The temporary folders missions were handed as `TMPDIR`, fenced or not, once the mission is over. */
 function purgeMissionTmp(): void {
   const removed = purgeMissionTmpDirs(TIMON_HOME, missionLifetime);
   if (removed.length) console.log(`[fence] ${removed.length} temporary folder(s) of finished missions removed`);
@@ -109,6 +117,8 @@ function purgeMissionTmp(): void {
 export function apply(ctx: Context): void {
   // Mounted at the root: the routes already carry their public prefix,
   // moving them would break the front proxy, the CLI and the agents.
+  // Shares first: `/api/missions/shared` must not be read as a mission id.
+  registerMissionShareRoutes(ctx.http.router());
   registerRoutes(ctx.http.router());
   registerEgressRoutes(ctx.http.router());
   registerFenceGrantRoutes(ctx.http.router());
@@ -117,6 +127,8 @@ export function apply(ctx: Context): void {
   // zombie missions (done by `boot.ts` after the audit): otherwise the cards of
   // dead missions would stay open forever.
   ctx.effect(() => startPermissionExpiry());
+  // Same for the MCP elicitations a mission left open.
+  ctx.effect(() => startElicitationExpiry());
 
   // The stdio MCP servers the daemon runs for a mission end with it (TODO #1071).
   ctx.effect(() => startStdioBridgeLifecycle());
@@ -127,6 +139,28 @@ export function apply(ctx: Context): void {
 
   // Missions' outbound traffic, journaled per mission, never blocked (TODO #590).
   ctx.effect(() => startEgressProxy());
+
+  // A mission stops with its account's access: at once when the account is
+  // disabled, at the next sweep for a licence that no longer serves it.
+  ctx.effect(() => {
+    const sweep = (): void => {
+      try { stopMissionsOfBlockedAccounts(); stopMissionsOutOfProject(); }
+      catch (err) { console.warn(`[access] mission sweep failed: ${(err as Error).message}`); }
+    };
+    const timer = setInterval(sweep, LIVE_CONNECTION_SWEEP_MS);
+    timer.unref?.();
+    const onEvent = (ev: BusEvent): void => { if (ev.kind === 'license_changed') sweep(); };
+    bus.on('event', onEvent);
+    const offAccount = onAccountChange((change) => {
+      if (change.status !== 'active') stopMissionsOfAccount(change.userId);
+    });
+    // Removed from a project: that account's missions on it stop now, not at the next sweep.
+    const offMembership = onProjectMembershipChange((userId) => {
+      try { stopMissionsOutOfProject(Date.now(), killAgent, userId); }
+      catch (err) { console.warn(`[access] project mission sweep failed: ${(err as Error).message}`); }
+    });
+    return () => { clearInterval(timer); bus.off('event', onEvent); offAccount(); offMembership(); };
+  });
 
   ctx.effect(() => {
     const purge = (): void => { purgeOnce(); purgeProviderSessions(); purgeMissionTmp(); pruneEgress(); };

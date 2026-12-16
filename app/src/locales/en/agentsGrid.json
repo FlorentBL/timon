@@ -45,6 +45,9 @@
     "hideHiddenProjects": "Hide the set-aside projects again",
     "showHiddenProjects": "Show hidden projects",
     "hiddenProjects": "hidden · {count}",
+    "hideArchivedProjects": "Hide archived projects again",
+    "showArchivedProjects": "Show archived projects",
+    "archivedProjects": "archived · {count}",
     "loading": "Loading…",
     "noMatchingProject": "No project matches the filter.",
     "workspaceBar": {
@@ -61,6 +64,7 @@
       "actions": "Actions for {name}",
       "edit": "Edit the project",
       "hidden": "Hidden from the grid",
+      "archived": "Archived",
       "activeAgo": "active {age} ago",
       "noActivity": "no activity yet",
       "agentTip": "{name} · {role}",

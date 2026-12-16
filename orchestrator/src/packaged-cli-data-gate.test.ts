@@ -186,6 +186,67 @@ test('timon doctor from a packaged CLI says the update is pending, still lists i
   assert.equal(existsSync(backupsDir(home)), false);
 });
 
+test('timon service from a packaged CLI still runs while the update waits for approval: starting the service is how it gets approved', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'timon-packaged-service-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const dbPath = join(home, 'timon.db');
+  const seed = new Database(dbPath);
+  seed.exec("CREATE TABLE notes (value TEXT); INSERT INTO notes VALUES ('kept')");
+  seed.close();
+  writeDataVersion(home, '0.1.0');
+  const before = readFileSync(dbPath);
+
+  // Read-only: `status` reaches the same module loading as `start`, without touching a supervisor.
+  const status = await runPackagedCli(home, ['service', 'status', '--json']);
+  assert.doesNotMatch(status.stdout + status.stderr, /PackagedCliUpdatePendingError|not yet approved/);
+  assert.ok(JSON.parse(status.stdout), status.stdout + status.stderr);
+  assert.deepEqual(readFileSync(dbPath), before);
+  assert.equal(readDataVersion(home), '0.1.0');
+  assert.equal(existsSync(updateApprovalFile(home)), false);
+});
+
+test('timon service stop while the update waits: what runs after the stop leaves the data unopened', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'timon-packaged-stop-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const dbPath = join(home, 'timon.db');
+  const seed = new Database(dbPath);
+  seed.exec("CREATE TABLE notes (value TEXT); INSERT INTO notes VALUES ('kept')");
+  seed.close();
+  writeDataVersion(home, '0.1.0');
+  const before = readFileSync(dbPath);
+  const entries = readdirSync(home).sort();
+
+  // The modules `service stop` loads, and the mission sweep it runs once the supervisor stopped the daemon.
+  const witness = join(home, 'packaged-stop-witness.mjs');
+  const module = (name: string) => JSON.stringify(new URL(name, import.meta.url).href);
+  writeFileSync(witness, `
+    Object.defineProperty(process.versions, 'electron', { value: '38.0.0' });
+    try {
+      const { config } = await import(${module('./config/load.ts')});
+      const { createGenericHost } = await import(${module('./host/generic.ts')});
+      await import(${module('./host/cooperative-stop.ts')});
+      const { daemonOrigin } = await import(${module('./host/diagnostic-report.ts')});
+      const { endMissionsOfStoppedDaemon } = await import(${module('./host/mission-processes.ts')});
+      const cfg = config();
+      daemonOrigin(cfg);
+      console.log('swept ' + (await endMissionsOfStoppedDaemon(process.env.TIMON_HOME, createGenericHost(cfg))));
+      process.exit(0);
+    } catch (error) {
+      console.log(error.name + ': ' + error.message);
+      process.exit(3);
+    }
+  `);
+  const env: NodeJS.ProcessEnv = { ...process.env, TIMON_HOME: home, TIMON_RESOURCE_GUARD_ENABLED: '0' };
+  delete env.TIMON_DESKTOP_EMBEDDED;
+  delete env.TIMON_DESKTOP_SERVICE;
+  const { stdout } = await promisify(execFile)(process.execPath, ['--import', 'tsx', witness], { env, timeout: 60_000 });
+  assert.match(stdout, /^swept null$/m);
+  rmSync(witness);
+  assert.deepEqual(readFileSync(dbPath), before);
+  assert.deepEqual(readdirSync(home).sort(), entries);
+  assert.equal(readDataVersion(home), '0.1.0');
+});
+
 /**
  * The other packaged process of TODO #592 (the daemon, in practice): it takes the data lock, waits
  * for the word, then copies and migrates as db.ts does.

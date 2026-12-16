@@ -24,11 +24,13 @@
  * (`host/isolation.ts`) is what confines a process.
  */
 import { realpathSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { basename, isAbsolute, parse, relative, resolve, sep } from 'node:path';
+import { homedir, tmpdir } from 'node:os';
+import { basename, isAbsolute, join, parse, relative, resolve, sep } from 'node:path';
 import type { AgentExtraDir } from './agent-extra-dirs.js';
 import { registeredProjects } from './browser-project.js';
 import { db } from './db.js';
+import { isFenceSegment } from './host/isolation.js';
+import { seriesOfRepositories, seriesSlotRepository, seriesWorktreesRoot } from './series-ground.js';
 import type { RegisteredProject } from './task-project.js';
 
 /** What a running mission may write without asking, and which project it works for. */
@@ -37,8 +39,12 @@ export type WriteScope = {
   cwd: string | null;
   /** The projects the mission works for (its agent's, its task's); empty when it has none. */
   projects: readonly string[];
-  /** The agent's and the project's extra folders, as the launch handed them. */
+  /** The agent's and the project's extra folders, as the launch handed them (the vault included). */
   extraDirs: readonly AgentExtraDir[];
+  /** The series this mission pilots: its worktree folder (`timon pr branch`) is the mission's ground. */
+  seriesId?: string | null;
+  /** The mission's own temporary folder (`mission-tmp.ts`): its `TMPDIR`, removed with it, so its ground. */
+  tmpDir?: string | null;
 };
 
 /** One write into another project's folder. */
@@ -71,19 +77,28 @@ export function isInside(root: string, child: string, platform: Platform = proce
   return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel));
 }
 
-/** The path as the disk resolves it (symbolic links followed), or as written when it does not exist yet. */
-function realOrResolved(path: string): string {
-  try {
-    return realpathSync.native(path);
-  } catch {
-    // A file about to be created: resolve its folder instead.
-    const parent = resolve(path, '..');
-    if (parent === path) return path;
+/**
+ * The path as the disk resolves it (symbolic links followed). A path that does
+ * not exist yet is resolved from its deepest existing folder, so a link higher
+ * up (`project/link/new/file.txt`, the link leading out of the project) still
+ * counts where it leads.
+ */
+export function realOrResolved(path: string): string {
+  const absolute = resolve(path);
+  const rest: string[] = [];
+  let at = absolute;
+  for (;;) {
+    let real: string;
     try {
-      return resolve(realpathSync.native(parent), basename(path));
+      real = realpathSync.native(at);
     } catch {
-      return resolve(path);
+      const parent = resolve(at, '..');
+      if (parent === at) return absolute;
+      rest.push(basename(at));
+      at = parent;
+      continue;
     }
+    return rest.length ? resolve(real, ...rest.reverse()) : real;
   }
 }
 
@@ -340,6 +355,109 @@ export function writeTargetsOf(toolName: string, input: unknown, cwd: string, ho
   return [...new Set(targets)];
 }
 
+/**
+ * What a session driver says of a call besides its input: ACP's `kind` and the
+ * files the request names (`locations`, the paths of its diffs). For such a
+ * call the tool name is the request's TITLE (`File ../other/x.txt`), which no
+ * name-based reading recognises as a write.
+ */
+export type SessionCall = { readonly kind: string | null; readonly paths: readonly string[] };
+
+/** ACP kinds that change files. */
+const WRITE_KINDS = new Set(['edit', 'delete', 'move']);
+/** ACP kinds that change nothing: what they name is read, never written. */
+const READ_KINDS = new Set(['read', 'search', 'think', 'fetch']);
+const COMMAND_FIELDS = ['command', 'commandline', 'cmd', 'script'];
+const WORKDIR_FIELDS = ['workdir', 'cwd', 'working_directory', 'workingdirectory'];
+
+/** A field of `input` by any of `names`, whatever its case (agy says `CommandLine`, opencode `command`). */
+function fieldOf(input: unknown, names: readonly string[]): unknown {
+  if (!isRecord(input)) return undefined;
+  for (const [key, value] of Object.entries(input)) {
+    if (names.includes(key.toLowerCase())) return value;
+  }
+  return undefined;
+}
+
+/** The command line of an `execute` call: its input's, or its title (agy titles a call with its command). */
+function sessionCommandOf(title: string, input: unknown): string | null {
+  const raw = fieldOf(input, COMMAND_FIELDS);
+  const text = typeof raw === 'string' ? raw
+    : Array.isArray(raw) && raw.every((p) => typeof p === 'string') ? raw.join(' ')
+      : title.trim();
+  return text && text.length <= MAX_INPUT_CHARS ? text : null;
+}
+
+export type CallTargets = {
+  /** Absolute paths the call may write. */
+  targets: string[];
+  /** The call writes (by its kind) yet names no path Timon can read: it cannot be placed. */
+  unread: boolean;
+};
+
+/**
+ * The paths a tool call may write, with what a session driver says of it.
+ * Without `call` (claude, codex), or for a kind that says nothing, the reading
+ * of `writeTargetsOf`. A write kind reads the files the request names, relative
+ * ones against `cwd`, and its input as an edit tool's; an `execute` reads its
+ * command with the shell reading. A write it cannot place is `unread`: the
+ * caller must not take it for a write inside the project.
+ */
+export function callWriteTargets(
+  toolName: string,
+  input: unknown,
+  cwd: string,
+  call?: SessionCall | null,
+  home: string = homedir(),
+): CallTargets {
+  const kind = call?.kind?.trim().toLowerCase() || null;
+  if (!call || !kind || !(WRITE_KINDS.has(kind) || READ_KINDS.has(kind) || kind === 'execute')) {
+    return { targets: writeTargetsOf(toolName, input, cwd, home), unread: false };
+  }
+  if (READ_KINDS.has(kind)) return { targets: [], unread: false };
+  if (kind === 'execute') {
+    const command = sessionCommandOf(toolName, input);
+    if (command === null) return { targets: [], unread: true };
+    const own = fieldOf(input, WORKDIR_FIELDS);
+    const base = typeof own === 'string' && own ? resolve(cwd, expandHome(own, home) ?? cwd) : cwd;
+    return { targets: shellWriteTargets(command, base, home), unread: false };
+  }
+  const targets: string[] = [];
+  for (const raw of call.paths.slice(0, 64)) {
+    const text = raw.trim().replace(/^file:\/\//, '');
+    const expanded = text && !text.includes('\n') ? expandHome(text, home) : null;
+    if (expanded) targets.push(resolve(cwd, expanded));
+  }
+  // Its input read as an edit tool's, whatever its title says.
+  targets.push(...writeTargetsOf('edit', input, cwd, home));
+  const unique = [...new Set(targets)];
+  return { targets: unique, unread: unique.length === 0 };
+}
+
+/** The tools that only change files, by the name claude or pi gives them. */
+const FILE_EDIT_TOOLS = new Set(['edit', 'multiedit', 'write', 'notebookedit']);
+
+/**
+ * The files a call changes when it is a file edit and nothing else, null for
+ * any other call (a shell command, a fetch, an MCP tool). A session driver's
+ * call is an edit by its kind (edit, delete, move), read with the files it
+ * names (`callWriteTargets`); otherwise by its tool name. What `acceptEdits`
+ * lets through with no card (decision of 05/12/2026): a command never is one.
+ */
+export function fileEditTargets(
+  toolName: string,
+  input: unknown,
+  cwd: string,
+  call?: SessionCall | null,
+  home: string = homedir(),
+): CallTargets | null {
+  const kind = call?.kind?.trim().toLowerCase() || null;
+  if (call && kind) return WRITE_KINDS.has(kind) ? callWriteTargets(toolName, input, cwd, call, home) : null;
+  if (!FILE_EDIT_TOOLS.has(toolName.trim().toLowerCase())) return null;
+  const targets = writeTargetsOf(toolName, input, cwd, home);
+  return { targets, unread: targets.length === 0 };
+}
+
 /* ── Projects ────────────────────────────────────────────────────────────── */
 
 export type ProjectRoot = { slug: string; root: string };
@@ -368,7 +486,8 @@ export function projectRoots(
   return out;
 }
 
-function knownRoots(): ProjectRoot[] {
+/** `projectRoots()`, cached a few seconds: read on every tool call. */
+export function knownRoots(): ProjectRoot[] {
   const now = Date.now();
   if (!cachedRoots || now - cachedRoots.at > ROOTS_TTL_MS) cachedRoots = { at: now, roots: projectRoots() };
   return cachedRoots.roots;
@@ -416,10 +535,103 @@ export function projectWrites(
   return [...out.values()];
 }
 
+/**
+ * The series (`series-ground.ts`) whose checkout is a worktree of the
+ * repository of one of `slugs`: the fence opens them to a mission of those
+ * projects, as `outsideProjectPaths` counts them in its ground.
+ */
+export function projectSeriesIds(
+  slugs: readonly string[],
+  roots: readonly ProjectRoot[] = knownRoots(),
+  platform: Platform = process.platform,
+  seriesRoot: string = seriesWorktreesRoot(),
+): string[] {
+  const own = roots.filter((r) => slugs.includes(r.slug)).map((r) => r.root);
+  if (!own.length) return [];
+  return seriesOfRepositories((repo) => {
+    const real = realOrResolved(repo);
+    return own.some((r) => isInside(r, real, platform) || isInside(real, r, platform));
+  }, seriesRoot);
+}
+
 /** What a tool call writes into other projects, for the mission `scope`. */
-export function toolCallProjectWrites(scope: WriteScope, toolName: string, input: unknown): ProjectWrite[] {
+export function toolCallProjectWrites(scope: WriteScope, toolName: string, input: unknown, call?: SessionCall | null): ProjectWrite[] {
   if (!scope.cwd) return [];
-  return projectWrites(scope, writeTargetsOf(toolName, input, scope.cwd));
+  return projectWrites(scope, callWriteTargets(toolName, input, scope.cwd, call).targets);
+}
+
+/**
+ * The paths a tool call writes outside the mission's own ground: its working
+ * directory, the folders of its projects, its `write` extra folders (the vault
+ * among them, `vaultWriteDirs`), the worktree of the series it pilots or of a
+ * series of its projects' repository (`series-ground.ts`), its own temporary
+ * folder (`mission-tmp.ts`), and the system's
+ * temporary folder (where scripts and tests make their scratch homes), save
+ * another project's folder that would live there. A call for which this is
+ * not empty is what claude's write-guard hook holds back in `auto` and
+ * `acceptEdits`. Same reading as the guard, so the same limit: a call it cannot read
+ * writes nothing it knows of.
+ */
+export function outsideProjectWrites(
+  scope: WriteScope,
+  toolName: string,
+  input: unknown,
+  roots: readonly ProjectRoot[] = knownRoots(),
+  platform: Platform = process.platform,
+  temp: string = tmpdir(),
+  home: string = homedir(),
+): string[] {
+  // No working directory to resolve against: every write is outside a ground it does not have.
+  return outsideProjectPaths(scope, writeTargetsOf(toolName, input, scope.cwd ?? home, home), roots, platform, temp);
+}
+
+/** Which of `targets` (absolute paths a call writes) lie outside the mission's own ground (`outsideProjectWrites`). */
+export function outsideProjectPaths(
+  scope: WriteScope,
+  targets: readonly string[],
+  roots: readonly ProjectRoot[] = knownRoots(),
+  platform: Platform = process.platform,
+  temp: string = tmpdir(),
+  seriesRoot: string = seriesWorktreesRoot(),
+): string[] {
+  if (!targets.length) return [];
+  const cwdProject = scope.cwd ? deepestProject(realOrResolved(scope.cwd), roots, platform)?.slug ?? null : null;
+  // A folder is matched under both spellings: a file not created yet keeps the
+  // spelling it was written with, while a folder like macOS's temp is a link.
+  const spellings = (dirs: readonly string[]) => dirs.flatMap((d) => [resolve(d), realOrResolved(d)]);
+  const granted = spellings([
+    ...(scope.cwd ? [scope.cwd] : []),
+    ...scope.extraDirs.filter((d) => d.mode === 'write').map((d) => d.path),
+    ...(scope.seriesId && isFenceSegment(scope.seriesId) ? [join(seriesRoot, scope.seriesId)] : []),
+    ...(scope.tmpDir ? [scope.tmpDir] : []),
+  ]);
+  const scratch = spellings([temp]);
+  const ownRoots = roots.filter((r) => scope.projects.includes(r.slug) || r.slug === cwdProject).map((r) => r.root);
+  const series = spellings([seriesRoot]);
+  // Another series' checkout is the mission's when it is a worktree of one of its projects' repositories.
+  const ownSeries = (path: string): boolean => {
+    if (!ownRoots.length) return false;
+    for (const root of series) {
+      if (!isInside(root, path, platform)) continue;
+      const id = relative(fold(root, platform), fold(path, platform)).split(sep)[0];
+      if (!id || !isFenceSegment(id)) return false;
+      const repo = seriesSlotRepository(join(root, id));
+      if (!repo) return false;
+      const real = realOrResolved(repo);
+      return ownRoots.some((r) => isInside(r, real, platform) || isInside(real, r, platform));
+    }
+    return false;
+  };
+  return targets.filter((raw) => {
+    // Read as the disk resolves it, so a link in the project cannot lead outside.
+    const path = realOrResolved(raw);
+    if (granted.some((g) => isInside(g, path, platform))) return false;
+    if (ownSeries(path)) return false;
+    // A project's folder is its project's, even under the temporary folder.
+    const owner = deepestProject(path, roots, platform);
+    if (owner) return !(scope.projects.includes(owner.slug) || owner.slug === cwdProject);
+    return !scratch.some((t) => isInside(t, path, platform));
+  });
 }
 
 /* ── Messages ────────────────────────────────────────────────────────────── */
@@ -435,6 +647,42 @@ export function unattendedRefusalMessage(writes: readonly ProjectWrite[]): strin
     + 'A mission nobody watches never writes into another project. Do not retry it another way. '
     + 'If the change is really needed, say so in your report (or ask the agent that sent you): '
     + 'an agent of that project should make it, or a person can add the folder to this agent\'s extra folders.';
+}
+
+/** The refusal an unattended mission in `auto` reads for a write outside its project. */
+export function outsideProjectRefusalMessage(paths: readonly string[]): string {
+  return `Refused by Timon: this would write outside this mission's project: ${paths.slice(0, 3).join(', ')}`
+    + `${paths.length > 3 ? ` and ${paths.length - 3} more` : ''}. `
+    + 'A mission nobody watches only writes in its own project, its extra folders and the temporary folder. '
+    + 'Do not retry it another way. If the change is really needed, say so in your report (or ask the agent that sent you).';
+}
+
+/** Stands, in the paths of a refusal or of the thread, for the file of a write that names none. */
+export const UNREAD_WRITE_PATH = '(a file the request does not name)';
+
+/** The refusal an unattended mission in `auto` reads for a write Timon cannot place. */
+export function unreadWriteRefusalMessage(): string {
+  return 'Refused by Timon: this request changes files but names none Timon can read, '
+    + 'so it cannot tell whether they lie in this mission\'s project. '
+    + 'A mission nobody watches only writes where it can be checked. '
+    + 'Retry with a tool that names the file, inside the project; if the change is really needed elsewhere, say so in your report.';
+}
+
+/** What every refusal of a mission nobody watches ends on: report it, never get around it. */
+const UNATTENDED_TAIL = 'Nothing ran. Do not try to reach the same result another way (another command, tool or script). '
+  + 'Go on with what you can do, and name this action and why you needed it in your report '
+  + '(or ask the agent that sent you): a person can run it or allow it.';
+
+/** The refusal an unattended mission in `auto` reads: its CLI's own judge sent the call up, and nobody can approve it. */
+export function judgedUnattendedRefusalMessage(): string {
+  return 'Refused by Timon: your CLI\'s permission judge found this action doubtful and asked for a person\'s approval, '
+    + `but this mission runs unattended: nobody is there to give it. ${UNATTENDED_TAIL}`;
+}
+
+/** The refusal an unattended mission in `acceptEdits` reads for anything but a file edit inside its project. */
+export function editsOnlyUnattendedRefusalMessage(): string {
+  return 'Refused by Timon: this mission runs in acceptEdits, where only file edits inside its project go through '
+    + `without a person, and it runs unattended: nobody is there to approve anything else. ${UNATTENDED_TAIL}`;
 }
 
 /** The refusal a person gave, as the agent reads it. */

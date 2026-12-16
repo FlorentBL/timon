@@ -20,6 +20,7 @@ import * as select from '../components/ui/select';
 import { HUD_SURFACE } from '../components/cockpit/hud-surface';
 import { NativeViewCover } from './native-view-cover';
 import { useOpenInNewWindow } from './open-window';
+import { useStandaloneApp } from '../components/standalone/standalone-app-context';
 import { useGlassScope } from '../components/glass-scope';
 import { useAgentMenuItem } from '../plugins-client/bots/agent-menu-slot';
 import { useAgentsView } from './agents-views';
@@ -39,6 +40,7 @@ import { useProjectSignal } from '../components/project-signal/project-signal';
 import { ProjectSignalAction, ProjectSignalLine } from '../components/project-signal/signal-line';
 import { useWidgetAttention, useWidgetCount, useWidgetInFront, useWidgetMenu } from '../components/widget-host/widget-self';
 import { onAccountSwitch } from './account-change';
+import { useChatMission } from '../components/chat/chat-mission';
 import { PLATFORM_MODULE_SOURCES, platformModuleExports } from './plugin-host/platform-modules';
 import { PLATFORM_MODULES } from './plugin-host/modules';
 
@@ -165,6 +167,18 @@ test('V5: UI_KIT opens a page in a new window with the product\'s own hook', () 
   assert.ok(platformModuleExports('ui.js').includes('useOpenInNewWindow'));
   assert.equal(snapshot.modules['ui.js']?.useOpenInNewWindow?.since, 14);
   assert.ok(declarations.includes('export function useOpenInNewWindow(): ((route?: string) => Promise<boolean>) | null;'));
+});
+
+test('API 30: UI_KIT hands the page of a standalone app its window, with the product\'s own hook', () => {
+  const declarations = readFileSync(join(process.cwd(), '../packages/sdk/src/ui.d.ts'), 'utf8');
+  assert.equal(UI_KIT.useStandaloneApp, useStandaloneApp);
+  assert.ok(platformModuleExports('ui.js').includes('useStandaloneApp'));
+  assert.ok(snapshot.apiVersion >= 30);
+  assert.equal(snapshot.modules['ui.js']?.useStandaloneApp?.since, 30);
+  assert.ok(declarations.includes('export function useStandaloneApp(): StandaloneAppValue | null;'));
+  for (const member of ['setBadge(count: number | null): Promise<boolean>;', 'notify(notification: { title: string; body?: string }): Promise<boolean>;', 'setTitle(title: string | null): void;']) {
+    assert.ok(declarations.includes(member), member);
+  }
 });
 
 test('UI_KIT tells a widget where the frosted glass sits, with the product\'s own hook', () => {
@@ -427,4 +441,15 @@ test('the pull request window opens in wave 20, with its slot', () => {
   const declarations = readFileSync(join(process.cwd(), '../packages/sdk/src/ui.d.ts'), 'utf8');
   assert.ok(declarations.includes('export function usePullRequestDialog(): PullRequestDialogValue | null;'));
   assert.ok(declarations.includes('run(id: PullRequestActionId): void;'));
+});
+
+test('useChatMission joins the browser contract at wave 24', () => {
+  // A widget that reads its column's conversation must declare 24, or a host
+  // 23 would load it and its browser half would die on the missing export.
+  const declarations = readFileSync(join(process.cwd(), '../packages/sdk/src/ui.d.ts'), 'utf8');
+  assert.ok(snapshot.apiVersion >= 24);
+  assert.equal(UI_KIT.useChatMission, useChatMission);
+  assert.ok(platformModuleExports('ui.js').includes('useChatMission'));
+  assert.equal(snapshot.modules['ui.js']?.useChatMission?.since, 24);
+  assert.ok(declarations.includes('export function useChatMission(): ChatMissionView | null;'));
 });

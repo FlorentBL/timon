@@ -76,6 +76,14 @@ package omits it.
 
 ***
 
+### google?
+
+> `optional` **google?**: [`PluginGoogleDecl`](PluginGoogleDecl.md)
+
+API 22 — the Google scopes `ctx.google` may ask for, and why. Requires `google:use`.
+
+***
+
 ### http?
 
 > `optional` **http?**: [`PluginHttpDecl`](PluginHttpDecl.md)
@@ -110,6 +118,15 @@ package omits it.
 
 > **license**: `object`
 
+#### features?
+
+> `optional` **features?**: `string`[]
+
+API 32 — the licence features this plugin needs, each an exact name
+(lowercase letters, digits, `.`, `_`, `-`; no wildcard). The plugin
+loads only while the licence in force includes every one of them, and
+`ctx.license.entitled` answers only for a feature listed here.
+
 #### required
 
 > **required**: `boolean`
@@ -127,6 +144,14 @@ API 22 — business events of other plugins listened to (`ctx.businessEvents.on`
 ### mascot?
 
 > `optional` **mascot?**: [`PluginMascotDecl`](PluginMascotDecl.md)
+
+***
+
+### mcpServers?
+
+> `optional` **mcpServers?**: [`PluginMcpServerDecl`](PluginMcpServerDecl.md)[]
+
+API 26 — remote MCP servers `ctx.permissions.request` may ask to attach to an agent. Requires `mcp:attach`.
 
 ***
 
@@ -204,6 +229,14 @@ API 15 — routes reachable without a session, under the plugin prefix. Requires
 ### settings
 
 > **settings**: [`PluginSetting`](PluginSetting.md)[]
+
+***
+
+### standalone?
+
+> `optional` **standalone?**: [`PluginStandaloneDecl`](PluginStandaloneDecl.md)
+
+API 30 — `kind: page` only: the page installed as an app of the system.
 
 ***
 

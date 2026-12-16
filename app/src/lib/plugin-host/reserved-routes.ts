@@ -13,11 +13,11 @@
 /** First segments the product serves, or will serve while a module is on. */
 export const RESERVED_ROUTE_SEGMENTS: readonly string[] = Object.freeze([
   'activate', 'activity', 'agents', 'agents-grid', 'api', 'apps', 'bots', 'brain', 'browser',
-  'capabilities', 'chat', 'company', 'confirm-email', 'dashboard', 'dreams', 'edit', 'events',
+  'capabilities', 'chat', 'company', 'confirm-email', 'connectors', 'dashboard', 'dreams', 'edit', 'events',
   'invite', 'islands', 'kanban', 'license', 'login', 'mcp', 'memory', 'messages', 'missions',
-  'multichat', 'notifications', 'onboarding', 'pipelines', 'plugins', 'profile', 'projects',
-  'remote', 'routines', 'secrets', 'settings', 'setup', 'skills', 'terminal', 'trace', 'triggers',
-  'workflows',
+  'multichat', 'notifications', 'oauth', 'onboarding', 'pipelines', 'plugins', 'profile', 'projects',
+  'remote', 'routines', 'secrets', 'settings', 'setup', 'skills', 'standalone', 'terminal', 'trace', 'triggers',
+  'verify-email', 'workflows',
 ]);
 
 /**

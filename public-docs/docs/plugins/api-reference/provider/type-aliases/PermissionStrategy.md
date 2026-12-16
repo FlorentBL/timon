@@ -30,6 +30,22 @@ Only a session protocol can say it: `model: 'protocol'`.
 
 ***
 
+### fenceUnixSockets?
+
+> `readonly` `optional` **fenceUnixSockets?**: () => `boolean`
+
+Whether the mission fence opens Unix sockets to this provider's next launch, asked at each
+launch: a CLI whose sign-in sits behind one (a keychain over the D-Bus session bus) can then
+reach it, once a person allowed it on the provider's page. Heard from a provider the release
+ships only: a third-party one would open Docker or ssh-agent to its missions. A throw is a
+no. Absent = the fence's own rule (the setting and its exceptions).
+
+#### Returns
+
+`boolean`
+
+***
+
 ### model
 
 > `readonly` **model**: [`PermissionModel`](PermissionModel.md)
@@ -52,8 +68,30 @@ Absent = the CLI has no such sandbox, or none Timon ever turns on.
 > `readonly` `optional` **supportedModes?**: readonly [`PermissionMode`](PermissionMode.md)[]
 
 The only permission modes this provider can honour, `plan` among them. A CLI
-that cannot ask for an approval mid-turn may know nothing between read-only
-and run-everything (Grok: `['plan', 'bypassPermissions']`). Timon then runs
-every other mode in `plan`, never higher: the launch receives the resolved
-mode, the permission ceiling judges it, and the screens offer only these.
-Absent = every mode is honoured as such.
+that cannot ask for an approval mid-turn and has no judge of its own leaves
+`auto` out (Grok: `['plan', 'default', 'acceptEdits', 'bypassPermissions']`).
+Timon runs every other mode in `plan`, never higher, except `auto` (see
+below): the launch receives the resolved mode, the permission ceiling judges
+it, and the screens offer only these. Absent = every mode is honoured as such.
+
+List `auto` ONLY when the CLI has a judge of its own (a classifier or a
+reviewing model that decides every action and only sends up the doubtful
+ones), and put that judge behind it at launch. A CLI without one leaves
+`auto` out and lists `acceptEdits`: an agent set to `auto` then runs in
+`acceptEdits` (`AUTO_MODE_FALLBACK`), not in `plan`. An agent with no mode
+set resolves as `auto`, the product's default.
+
+***
+
+### unfencedOnlyModes?
+
+> `readonly` `optional` **unfencedOnlyModes?**: readonly [`PermissionMode`](PermissionMode.md)[]
+
+Modes the provider honours only OUTSIDE Timon's mission fence: their judge
+lives in the CLI's own sandbox, which a fenced launch turns off
+(`nestedSandbox`, required with it). Where the fence applies (Landlock on
+Linux, Seatbelt on macOS, isolation not off), these modes leave the
+supported list: the screens stop offering them, and an agent set to one
+runs as the list resolves it (`auto` in `acceptEdits`). Each must be one of
+`supportedModes` (of every mode when that is absent), never `plan`.
+Absent = every supported mode is honoured, fenced or not.

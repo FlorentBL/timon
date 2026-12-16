@@ -143,7 +143,7 @@ export function AgencyApplicationSheet({ open, onOpenChange, accountEmail, onSen
             <select
               id={id('country')} name="country" autoComplete="country"
               value={draft.country} onChange={(event) => change('country', event.target.value)} {...describe('country')}
-              className="flex h-9 w-full rounded-md border border-input bg-muted/40 px-3 py-1 text-base focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring md:text-sm"
+              className="flex h-9 w-full rounded-md border border-input bg-muted/40 px-3 py-1 text-base focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring md:text-sm [@media_(pointer:coarse)]:text-[16px]"
             >
               <option value="">{t('agencyApplication.countryPlaceholder')}</option>
               {countries.map((country) => <option key={country.code} value={country.code}>{country.name}</option>)}

@@ -1,7 +1,7 @@
 'use client';
 
 import type { ComponentType } from 'react';
-import { register, type AgentsViewOptions, type IslandContentOptions, type SlotChildren, type WidgetOptions } from './slots';
+import { CHAT_ELICITATION_SLOT, register, type AgentsViewOptions, type IslandContentOptions, type SlotChildren, type WidgetOptions } from './slots';
 import { isSlotAdmissible, slotAdmissionError } from './slot-compat';
 import { fetchCapabilities } from '@/lib/capabilities';
 import { sharedGet } from '@/lib/shared-read';
@@ -221,6 +221,12 @@ export function clientContext(id: string, declaredSlots: readonly string[], subs
         Component?: ComponentType,
       ): () => void {
         if (!isSlotAdmissible(declaredSlots, options.slot)) throw slotAdmissionError(id, options.slot, declaredSlots);
+        if (options.slot === CHAT_ELICITATION_SLOT) {
+          // An accept is the person's own confirmation sent to an MCP server: a
+          // third-party card could give it in their place. The daemon hides
+          // elicitations from plugins for the same reason.
+          throw new Error(`Plugin ${id} cannot occupy ${CHAT_ELICITATION_SLOT}: answering an MCP elicitation is the person's own gesture, drawn by Timon only.`);
+        }
         if (options.slot === 'root' && !mayOccupyRoot) {
           throw new Error(`Plugin ${id} is not allowed in slot root: replacing the whole interface is reserved to a layout, under a licence that includes White Label.`);
         }

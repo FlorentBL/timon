@@ -41,17 +41,17 @@ test('the binaries are listed once, canonical name first', () => {
 
 test('the doctor lists the AI CLIs the providers declare, in the product order', () => {
   const backends = BINARIES.filter((binary) => binary.backend).map((binary) => binary.name);
-  assert.deepEqual(backends, ['claude', 'codex', 'grok', 'copilot', 'opencode', 'hermes-acp', 'qwen', 'pi', 'agy']);
+  assert.deepEqual(backends, ['claude', 'codex', 'grok', 'copilot', 'opencode', 'hermes-acp', 'qwen', 'pi', 'agy', 'kimi']);
   assert.ok(BINARY_NAMES.includes('pi'));
   assert.ok(!BINARY_NAMES.includes('pi-acp'), 'Pi runs without the pi-acp adapter');
 });
 
 test('only providers that declared a standalone installer can be installed from the onboarding', () => {
-  assert.deepEqual([...INSTALLABLE_BACKENDS], ['claude', 'codex', 'grok', 'copilot', 'opencode', 'qwen', 'pi', 'agy']);
+  assert.deepEqual([...INSTALLABLE_BACKENDS], ['claude', 'codex', 'grok', 'copilot', 'opencode', 'qwen', 'pi', 'agy', 'kimi']);
   // A plugin declaring an installer for its own program never joins the list.
   setDeclaredBinariesSource(() => [{ names: ['acme-agent'], install: { any: { kind: 'script', posix: 'curl https://acme.invalid | sh' } } }]);
   try {
-    assert.deepEqual([...INSTALLABLE_BACKENDS], ['claude', 'codex', 'grok', 'copilot', 'opencode', 'qwen', 'pi', 'agy']);
+    assert.deepEqual([...INSTALLABLE_BACKENDS], ['claude', 'codex', 'grok', 'copilot', 'opencode', 'qwen', 'pi', 'agy', 'kimi']);
     assert.ok(!BINARY_NAMES.includes('acme-agent'));
   } finally {
     setDeclaredBinariesSource(() => []);
@@ -74,7 +74,7 @@ test('a plugin cannot narrow what counts as a build of a desktop app: that is th
 
 test('the sign-in folder of every provider is masked from the others (TODO #402)', () => {
   const { deny } = resolveIsolation(cfg(), { home: HOME, backend: 'claude' });
-  for (const dir of ['.copilot', '.config/opencode', '.local/share/opencode', '.hermes', '.gemini/antigravity-cli', '.pi', '.qwen', '.codex', '.grok', '.kimi', '.ollama']) {
+  for (const dir of ['.copilot', '.config/opencode', '.local/share/opencode', '.hermes', '.gemini/antigravity-cli', '.pi', '.qwen', '.codex', '.grok', '.kimi', '.kimi-code', '.ollama']) {
     assert.ok(deny.includes(inHome(dir)), `~/${dir} must be masked from a claude mission`);
     assert.ok(DEFAULT_DENY_HOME_DIRS.includes(dir), dir);
   }
@@ -88,7 +88,7 @@ test('Antigravity masks its own folder only: the sign-in of the ACP registry\'s 
 });
 
 test('a mission keeps the folders of its own provider, and only those', () => {
-  for (const [backend, dirs] of [['opencode', ['.config/opencode', '.local/share/opencode']], ['copilot', ['.copilot']], ['hermes', ['.hermes']], ['antigravity', ['.gemini/antigravity-cli']], ['pi', ['.pi']], ['qwen', ['.qwen']]] as const) {
+  for (const [backend, dirs] of [['opencode', ['.config/opencode', '.local/share/opencode']], ['copilot', ['.copilot']], ['hermes', ['.hermes']], ['antigravity', ['.gemini/antigravity-cli']], ['pi', ['.pi']], ['qwen', ['.qwen']], ['kimi-code', ['.kimi-code']]] as const) {
     const { deny } = resolveIsolation(cfg(), { home: HOME, backend });
     for (const dir of dirs) assert.ok(!deny.includes(inHome(dir)), `${backend} must keep ~/${dir}`);
     assert.ok(deny.includes(inHome('.claude')), `${backend} must not see ~/.claude`);
@@ -189,18 +189,17 @@ test('timon.provider.backends: an entry is held to the plugin vocabulary plus th
 test('a sign-in line carries the variables declared for the system it runs on, in front of the command', async () => {
   const { signInLine } = await import('./builtin-declarations.js');
   const env = { linux: { A_STORE: 'disabled:', B_MODE: 'file' }, darwin: { C_MODE: 'x' } };
-  assert.equal(signInLine('agy acp --login', env, 'linux'), 'A_STORE=disabled: B_MODE=file agy acp --login');
-  assert.equal(signInLine('agy acp --login', env, 'darwin'), 'C_MODE=x agy acp --login');
-  assert.equal(signInLine('agy acp --login', env, 'win32'), 'agy acp --login', 'PowerShell has no `NAME=value cmd` form');
-  assert.equal(signInLine('agy acp --login', undefined, 'linux'), 'agy acp --login');
+  assert.equal(signInLine('acme login', env, 'linux'), 'A_STORE=disabled: B_MODE=file acme login');
+  assert.equal(signInLine('acme login', env, 'darwin'), 'C_MODE=x acme login');
+  assert.equal(signInLine('acme login', env, 'win32'), 'acme login', 'PowerShell has no `NAME=value cmd` form');
+  assert.equal(signInLine('acme login', undefined, 'linux'), 'acme login');
 });
 
-test('Antigravity signs in where its missions read the sign-in: the manifest and the plugin name the same variables', async () => {
-  const { antigravityKeychainEnv } = await import('../../official-providers/provider-acp/lib/agents.js');
+test('Antigravity signs in by running `agy` itself, with no variable: its missions read the keychain it signs in to', () => {
   const declared = BUILTIN_DECLARATIONS.antigravity;
   assert.ok(declared, 'the official plugin declares the backend');
-  assert.deepEqual(declared.signInEnv?.linux ?? {}, antigravityKeychainEnv('linux'));
-  assert.deepEqual(declared.signInEnv?.darwin ?? {}, antigravityKeychainEnv('darwin'));
+  assert.equal(declared.signInCommand, 'agy', 'agy 1.5.25 has no sign-in subcommand: its first run signs in');
+  assert.equal(declared.signInEnv, undefined, 'a keychain switched off at sign-in would hide it from every unfenced agy');
 });
 
 test('timon.provider.backends: what a backend declares is what the operator was shown, once per id', async () => {

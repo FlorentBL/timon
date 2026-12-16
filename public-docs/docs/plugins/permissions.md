@@ -5,14 +5,16 @@ sidebar_position: 14
 
 Declare permissions in `timon.permissions`. Request only the capabilities your extension uses. Missing capabilities fail rather than returning fabricated data.
 
+What the window of a page installed as an app may do on the person's desktop (notifications, a badge, a tray icon) is declared apart, in `standalone.permissions`: see [Page](page.md#permissions-of-the-window).
+
 | Permission | Surface |
 | --- | --- |
-| `missions:spawn` | Start missions as the caller; the operator's `pluginPolicy.spawn` approval and quota apply (see the operator policy below) |
+| `missions:spawn` | Start missions as the caller; the operator's `pluginPolicy.spawn` approval and quota apply (see the operator policy below). In a request the caller's account must hold `missions:spawn` too, which a mission's token never does: otherwise `code: 'forbidden'` |
 | `missions:read` | Read the caller's missions and `ctx.traces.get` as a skeleton: ids, agents, statuses, costs, senders, recipients, kinds and timestamps, but not what was said (see `missions:transcript`); events `mission_started` and `turn_complete` |
 | `missions:control` | Redirect (`send`), stop (`kill`), `fork` and `stopScope` the missions the caller can see. `send` and `kill` check no account right beyond seeing the mission ([Controlling missions](missions-control.md)). Requires `apiVersion: 10` |
 | `missions:transcript` | Everything that was said: `search` and `summarize`, the full `ctx.traces.get` (mission prompts and channel metadata, mission summaries, message bodies, task descriptions, reports and block reasons), span payloads, the summary returned by `fork`, and the transcript events. Requires `apiVersion: 10` |
-| `todos:write`, `todos:read` | Create, edit, close, promote and delete TO DO ideas and tie them to external tickets (`ctx.kanban.todos`); list and read caller-scoped ideas, their links and their lifecycle events. Promoting an idea into a task also needs `kanban:write`. `list`, `promote` and `delete` require `apiVersion: 10`; `ctx.kanban.todos.attachments` (list, add, read and remove an idea's files) requires `apiVersion: 15` |
-| `kanban:write`, `kanban:read` | Create, edit, close and link tasks; read caller-scoped tasks, their links and their lifecycle events ([Syncing the Kanban](kanban-sync.md)) |
+| `todos:write`, `todos:read` | Create, edit, close, promote and delete TO DO ideas and tie them to external tickets (`ctx.kanban.todos`); list and read caller-scoped ideas, their links and their lifecycle events. Promoting an idea into a task also needs `kanban:write`, in your manifest and, in a request, on the caller's account. `list`, `promote` and `delete` require `apiVersion: 10`; `ctx.kanban.todos.attachments` (list, add, read and remove an idea's files) requires `apiVersion: 15` |
+| `kanban:write`, `kanban:read` | Create, edit, close and link tasks; read caller-scoped tasks, their links and their lifecycle events ([Syncing the Kanban](kanban-sync.md)). In a request every write also needs `kanban:write` on the caller's account |
 | `kanban:delete` | Delete tasks (`ctx.kanban.delete`). Sensitive: a plugin that only syncs does not need it |
 | `kanban:read:project` | Let a plugin's background jobs read the tasks of the projects you grant it in `pluginPolicy.kanban.projects`. Sensitive: reading only, and nothing is readable until you list the projects in your configuration |
 | `triggers:disable` | List the triggers you may see and switch one off (`ctx.triggers`), so a plugin can retire the hand-made rules it replaces; it cannot create, edit, delete or re-enable one |
@@ -31,6 +33,7 @@ Declare permissions in `timon.permissions`. Request only the capabilities your e
 | `storage` | Plugin-scoped key/value storage and data directory |
 | `accounts:provision` | **Sensitive.** Add accounts to the install and open their browser sessions (`ctx.accountProvider`), for a plugin that manages a team's accounts. Signed plugins only, one plugin at a time ([Administration](administration.md#adding-accounts)). Requires `apiVersion: 15` |
 | `accounts:permissions-source` | **Sensitive.** Answer which rights each account holds (`ctx.permissionSource`), from the plugin's own directory. Signed plugins only, one plugin at a time ([Administration](administration.md#providing-the-accounts-rights)). Requires `apiVersion: 15` |
+| `projects:membership-source` | **Sensitive.** Name the members of each project, by account or by group, and read how Timon decides (`ctx.projectMembership`). Its first registration makes every project reachable by its members only. Signed plugins only, one plugin at a time ([Project sharing](project-sharing.md)). Requires `apiVersion: 31` |
 | `http:public` | **Sensitive.** Open the paths declared in the manifest's `routes.publicPaths` to callers without a session, under the plugin's own prefix ([Manifest](manifest.md#routes-reachable-without-a-session)). Requires `apiVersion: 15` |
 | `storage:sql` | The plugin's own SQLite database (`ctx.sql`), created and migrated by Timon from the manifest's `migrations` folder ([Database](manifest.md#database-and-migrations)). Requires `apiVersion: 15` |
 | `settings` | Declared plugin settings |
@@ -73,7 +76,8 @@ Declare permissions in `timon.permissions`. Request only the capabilities your e
 | `forge:read` | **Sensitive.** Read the GitHub repository of a project whose integration opens pull requests: open issues carrying a label, one issue, open pull requests, one pull request and its checks (`ctx.forge`), with the project's account, which the plugin never sees ([The GitHub repository of a project](forge.md)). Requires `apiVersion: 19` |
 | `forge:propose` | **Sensitive.** Propose a comment on an issue or a pull request of such a project (`ctx.forge.propose`): a person reads it and publishes or discards it in **Publish on GitHub**; the plugin never publishes. Requires `apiVersion: 19` |
 | `http:public-images` | **Sensitive.** Fetch an image from any public host with `ctx.fetchPublicImage`, without an entry in `pluginPolicy.http` ([Images from public hosts](#images-from-public-hosts)). Does not open `ctx.fetch`. Requires `apiVersion: 20` |
-| `license:read` | The edition, `lite` or `expert`, and nothing of the licence itself (`ctx.license.edition`). Not sensitive. Requires `apiVersion: 10` |
+| `mcp:attach` | **Sensitive.** Ask, with `ctx.permissions.request`, to give one agent the tools of a remote MCP server the manifest declares in `mcpServers`. Nothing is attached until a person approves ([Attaching an MCP server to an agent](#attaching-an-mcp-server-to-an-agent-api-26)). Requires `apiVersion: 26` |
+| `license:read` | The edition, `lite` or `expert` (`ctx.license.edition`), and from `apiVersion: 32` whether the licence includes a feature the manifest lists in `license.features` (`ctx.license.entitled`); nothing of the licence itself. Not sensitive. Requires `apiVersion: 10` |
 | `docs:read` | Search and read the local copy of the public documentation (`ctx.docs`). Not sensitive. Requires `apiVersion: 10` |
 
 ## Sensitive permissions
@@ -84,6 +88,7 @@ Some permissions act on other people's work, validate an action, hand out a secr
 | --- | --- |
 | `accounts:provision` | Adds accounts to the install and opens their sessions: the plugin that holds it decides who gets in. |
 | `accounts:permissions-source` | Answers which rights every account holds. |
+| `projects:membership-source` | Decides who reaches each project, and switches the install to members-only. |
 | `http:public` | Opens routes to anyone, without a session. |
 | `missions:control` | Kills, forks and sends into running missions. |
 | `missions:transcript` | Reads what the agents said: prompts, summaries, message bodies, spans. |
@@ -141,6 +146,7 @@ Some permissions act on other people's work, validate an action, hand out a secr
 | `forge:read` | A project's issues and pull requests, read with the project's GitHub account, private repositories included. |
 | `forge:propose` | Puts a public comment, to be published under the project's GitHub account, before a person. |
 | `http:public-images` | Reaches any public host with no allowlist: the host sees the address the plugin asks for. |
+| `mcp:attach` | Asks to give an agent the tools of a remote MCP server; each attachment waits for a person's consent. |
 
 A plugin holding `browser:recordings:read` sees the steps of your recordings **as your review left them**: the plain values you typed into ordinary fields, values flagged as possible secrets that you have not masked yet, and the identifier of the saved login used on a site. Passwords, one-time codes and card details stay masked placeholders: they are never recorded. It reaches only the recordings of the person using it, inside that person's request. `browser:recordings:write` also edits (mask, parameter, delete steps) and deletes them; neither permission can press **Learn**.
 
@@ -150,12 +156,14 @@ In the app, a plugin with an entry in a browser panel's address bar, drawer or p
 
 A plugin holding `dictation:engine` receives the audio of every dictation that uses its engine. Its manifest says where that audio goes (`dictation.engines[].egress`: it stays in the window, it goes to the daemon of the active machine, or to the hosts it names), and the install screen shows it. The window enforces it for connections: a plugin's interface reaches the app's own origin and, over HTTPS, the hosts a `page` engine declares, and nothing else. It still runs inside the app's page, with your session, like every other plugin interface. Sending audio to a host also needs `http:outbound` and a host the operator allows (`pluginPolicy.http.allow`, or `pluginPolicy.http.byPlugin` for that plugin). Install only engines you trust with your voice.
 
-Declare a sensitive permission only when the plugin cannot work without it. Every other permission is ordinary. `docs:read` reads the documentation that is public on docs.timon-ai.com, and `license:read` returns only the edition.
+Declare a sensitive permission only when the plugin cannot work without it. Every other permission is ordinary. `docs:read` reads the documentation that is public on docs.timon-ai.com, and `license:read` returns only the edition and whether the licence includes a feature the plugin lists.
 
 The integration families require API 3; `realtime:publish` requires API 4; `todos:*` and `webhooks:receive` require API 6; `connections:register`, `connections:users:read`, `agents:*` and `mcp:issue` require API 7; a webhook `auth` other than `standard`, and a webhook handler's reply body, require API 8; `ui-documents:*` require API 9; `memory:*`, `missions:control`, `missions:transcript`, `questions:*`, `notifications:*`, `ctx.kanban.todos.list`, `promote` and `delete`, `projects:*`, `series:*`, `worktrees:*`, `agents:docs:*`, `messages:*`, `skills:*`, `mcp-servers:*`, `backends:read`, the agent rename, delete, picture and events, `layout:*`, `chat:*`, `onboarding:read` and the automation permissions (`routines:*`, `triggers:read|write|execute`, `pipelines:*`, `workflows:read|run`) require API 10. `dictation:engine` and `kind: dictation` require API 14. `forge:read` and `forge:propose` require API 19. `http:public-images` requires API 20. The `plugin` transport of `ctx.mcpServers.put` requires API 22. See the generated SDK reference for exact method shapes.
 
+## Operator policy
+
 :::warning Operator policy is an additional ceiling
-`host:exec` and `http:outbound` are denied by default even when declared, and so is `missions:spawn` for an unsigned plugin. The operator must configure `pluginPolicy` in `timon.config.json`. A signed plugin that declares `missions:spawn` is approved by its signature and only held to the quota. An address a user registered in an approved [per-user connection](connections.md) is also reachable by `ctx.fetch`, through Timon's address checks. `http:public-images` is on by default: see [Images from public hosts](#images-from-public-hosts).
+`host:exec` and `http:outbound` are denied by default even when declared, and so is `missions:spawn` for an unsigned plugin. The operator controls these rights through `pluginPolicy` in `timon.config.json`. A signed plugin that declares `missions:spawn` is approved by its signature and only held to the quota. An address a user registered in an approved [per-user connection](connections.md) is also reachable by `ctx.fetch`, through Timon's address checks. `http:public-images` is on by default: see [Images from public hosts](#images-from-public-hosts).
 :::
 
 `ctx.host.exec` runs the program with the system variables it needs (`PATH`, the home folder, locale, proxies…), never with Timon's own environment: no secret of the vault, no token. Pass anything else as an argument or read it from your plugin's settings.
@@ -175,7 +183,119 @@ The integration families require API 3; `realtime:publish` requires API 4; `todo
 
 A signed plugin, or one built into Timon, that declares `missions:spawn` may start missions without an entry in `spawn.approved`: the publisher's signature stands for the approval. An unsigned plugin (developer mode) still needs one, and its refusal says it is unsigned. `spawn.denied` refuses a plugin whatever else says, signature included; `"autoApproveSigned": false` puts every plugin back behind `spawn.approved`. The quota (`max` per `windowMs`) applies to every plugin, signed ones included. The spawn approval names the plugin, and `timon plugin remove` withdraws it (a `spawn.denied` entry stays), as does a different package taking the id after the previous one left another way, so a package installed later under the same id starts unapproved; limits apply per time window. `http.allow` opens a host to every plugin holding `http:outbound`; `http.byPlugin` opens it to one plugin only, and is where the install sheet writes the hosts the administrator ticks ([Secrets](secrets.md#what-the-administrator-sees-at-install)). It also covers the tasks that run which your plugin creates or re-queues from a background job, a webhook handler or an event handler: they start missions, so they share the same approval and the same quota ([Syncing the Kanban](kanban-sync.md)). So do your routines, your triggers' task actions, and pipeline or workflow runs started with nobody in front ([Automations](automations.md)). An HTTP wildcard covers subdomains, not the apex. Empty allowlists refuse access.
 
+### Allowing an unsigned plugin to start missions
+
+Nobody has to edit `spawn.approved` by hand. A superadmin signed in to the app allows a plugin in one of these places. Each writes the plugin's id into `spawn.approved` and, from the app, applies it at once, without a restart:
+
+- the install sheet, whose **Start missions** box is unticked by default and only shown when neither the signature nor the configuration has decided. If the install fails, the approval is taken back;
+- the notification raised by a refused mission: **Allow** reviews the request, with the plugin's reason when it gave one, and the notification itself opens the plugin's sheet;
+- the plugin's sheet in **Plugins**, whose **Rights** section has a **Start missions** row with the quota every plugin shares, and **Allow** or **Withdraw** ([View or withdraw a plugin's rights](#view-or-withdraw-a-plugins-rights));
+- `timon plugin add <spec> --approve-spawn` (with `--approver <email>` when the instance has several superadmins), or the question asked after **Install and activate?**. `--yes` alone never allows it. A daemon already running applies what the command wrote after its restart; the plugin's sheet applies it at once.
+
+None of them can be used by an agent, a mission or the plugin itself, so a plugin cannot approve itself. An id in `spawn.denied` cannot be allowed this way: remove it from the file first. A plugin allowed by its signature has nothing to withdraw; `spawn.denied` or `"autoApproveSigned": false` stops it.
+
+### Whose subscription a plugin's missions use
+
+A mission started by a plugin's background job (a timer, a webhook, an event) runs on the AI subscription of **the person who allowed the plugin to start missions**: the subscription accounts they own and the ones shared with them, all of them for a superadmin. The mission still belongs to the plugin in the missions list; only the account it runs on follows that person. An instance account, one that belongs to nobody, stays usable as before.
+
+Timon remembers that person when the approval comes from the app: the install sheet's **Start missions** box, the plugin's sheet or the notification. `timon plugin add <spec> --approve-spawn` approves for a superadmin: the only one, or the one you name with `--approver <email>`. With several superadmins and no `--approver`, the terminal asks which one, and without a terminal nothing is approved. An approval written another way (an edit of `timon.config.json`, or a signature standing for it) names nobody: on an instance with a single superadmin, the plugin's missions run on that superadmin's subscription; with several, a mission on someone's account is refused with a message saying to allow the plugin from its sheet in **Plugins**. Withdrawing the approval forgets the person, and if their account is disabled the plugin's missions are refused rather than moved to someone else's subscription.
+
+The plugin's sheet in **Plugins** shows, under **Start missions**, whose subscription its missions use, or that nobody is named and they are refused. **Use my subscription** names you, without withdrawing the right first. The person only decides which accounts the plugin may spend: its missions keep the model and backend set on the agent they run, so changing that agent's model never asks for a new approval. An approval given from the app before Timon recorded its author gets that author back on its own.
+
 Backend CLIs, daemon CLIs, credential helpers and generic launchers cannot be opened through this allowlist. The check is not an inspection of executable contents or all argument semantics: allowlisting a tool still requires trust. Catch policy errors and show the rule to the user instead of retrying indefinitely.
+
+A refused spawn or HTTP call to a declared host can create a permission request. A signed-in superadmin can [review it in the app](../usage/plugins-gallery.md#review-a-plugin-permission-request). An approval saves the grant in `timon.config.json` and applies it immediately. Retry the original operation after approval. An HTTP grant covers the approved `http.hosts` entry for that plugin alone. A declared wildcard covers its subdomains. Mission quotas and explicit `spawn.denied` entries still apply.
+
+### View or withdraw a plugin's rights
+
+Sign in as a superadmin, open **Plugins**, and select an installed plugin.
+The **Rights** section shows declared mission spawning, outbound HTTP hosts,
+and MCP servers with their current status, including pending and refused
+requests. For MCP, the row identifies the target agent when there is one. The
+mission row also says how many missions a plugin may start per time window.
+
+Choose **Allow** to review a pending request or to grant a declared spawn or
+HTTP right where the policy permits it. Choose **Withdraw** to remove a
+plugin-specific approval from `timon.config.json` or to detach an MCP server
+from the agent on that row. Spawn and HTTP withdrawals take effect immediately.
+New missions for that agent no longer load the detached server. Other agents'
+attachments are independent.
+
+A signature, the shared HTTP allowlist, or a broader host pattern can still
+grant access after you withdraw an individual approval. The row shows the
+effective source. To block signature-based spawning for one plugin, use
+`pluginPolicy.spawn.denied` in the operator policy. Shared HTTP access is
+controlled by `pluginPolicy.http.allow`.
+
+### Requesting approval at run time (API 26)
+
+The host half can ask for approval before attempting the operation. Declare
+`apiVersion: 26` and the permission in the manifest, then pass a short reason
+for the superadmin. Use one line of up to 300 characters and leave out
+credentials and other private data.
+
+```js
+const answer = await ctx.permissions.request({
+  permission: 'http:outbound',
+  host: 'status.example.com',
+  reason: 'Read the status service for a project report.',
+});
+```
+
+For `missions:spawn`, pass `permission` and `reason`. For `http:outbound`, also
+pass a hostname covered by `http.hosts` or a wildcard named there. A concrete
+hostname requests its exact entry if present, or the narrowest declared
+wildcard that covers it. Approval applies to that manifest entry.
+
+- `{ status: 'granted', id: null }` means the live policy already allows the
+  permission. The operation still checks caller rights and applicable quotas.
+- `{ status: 'pending', id }` means a superadmin can decide. Repeating the
+  request for the same scope returns the same ID and keeps the first reason
+  supplied. Check again the next time the user needs the feature.
+- `{ status: 'denied', id: null }` covers an explicit spawn denial, a previous
+  refusal, an HTTP host outside the manifest, or a full request queue. Refusals
+  are remembered until the daemon restarts or the plugin is removed. An
+  operator can still grant a scope directly where the policy permits it.
+
+The promise resolves without waiting for a decision. A malformed request or
+a permission missing from the manifest rejects the promise. Iterating over
+`ctx.permissions` still yields the declared permissions. See the [permission
+request example](examples.md#permission-request) for spawn and HTTP.
+
+### Attaching an MCP server to an agent (API 26)
+
+In the manifest's `timon` object, declare `mcp:attach` and name the remote server:
+
+```json
+{
+  "apiVersion": 26,
+  "permissions": ["mcp:attach"],
+  "mcpServers": [{ "id": "catalogue", "url": "https://mcp.example.com/catalogue" }]
+}
+```
+
+Give each server a unique lowercase ID. The URL must use HTTP or HTTPS and
+point to a public address. Leave out credentials, query strings and fragments.
+Local servers started with a command (stdio) are outside this permission.
+
+```js
+const answer = await ctx.permissions.request({
+  permission: 'mcp:attach',
+  server: 'catalogue',
+  agent: 'inventory.reader',
+  reason: 'Give the inventory agent tools to look up product records.',
+});
+```
+
+A signed-in superadmin reviews the target agent and exact URL in the
+[permission dialog](../usage/plugins-gallery.md#review-a-plugin-permission-request).
+Each approval applies to one existing agent. `granted` means the agent is
+already configured with the server at the declared URL. `pending` returns the
+request ID, and `denied` covers an unknown agent or server, a refused request,
+or a full request queue. New missions can use the tools after approval. Timon
+checks the endpoint's public address at approval and at launch. Disabling or
+removing the plugin, replacing its package, or changing the approved URL
+withdraws the attachment. Enabling or installing again requires fresh consent.
 
 :::danger Identity belongs to a request
 The host plugin loads once. Call **`ctx.user()` inside the route handler** to read the current caller; never cache a user at plugin activation.

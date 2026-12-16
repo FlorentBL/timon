@@ -1335,6 +1335,8 @@
   },
   "settingsDialog": {
     "backToSettings": "Back to settings",
+    "terminalAside": "Settings closed so you can use the terminal.",
+    "terminalBehind": "The terminal opened behind Settings. Save or discard your change, then close Settings to reach it.",
     "navGroup": {
       "agents": "Agents",
       "machine": "This computer"
@@ -1485,7 +1487,8 @@
       "TIMON_ALLOW_HTTP": "insecure plain http https tls",
       "TIMON_LOG_SYSTEM_PROMPT": "debug prompt log verbose",
       "TIMON_GPT_LIVE_ENABLED": "voice conversation openai realtime",
-      "TIMON_PERMISSION_FORM_TIMEOUT_MS": "form question expire expiry timeout countdown autonomous"
+      "TIMON_PERMISSION_FORM_TIMEOUT_MS": "form question expire expiry timeout countdown autonomous",
+      "TIMON_ELICITATION_TIMEOUT_MS": "mcp confirmation confirm elicitation server gmail calendar drive cancel expire timeout"
     }
   },
   "fallbackSettings": {
@@ -1575,6 +1578,9 @@
     "interruptionStopped": "turn stopped by hand from the chat (the conversation stays resumable)",
     "interruptionTimeout": "mission killed: turn silent too long",
     "interruptionTurnBudget": "mission stopped: turn budget reached while still working",
+    "interruptionToolLoop": "mission stopped: the agent kept repeating the same tool call",
+    "interruptionStepLimit": "mission stopped: the turn reached its limit of tool calls",
+    "interruptionTokenBudget": "mission stopped: the mission reached its token budget",
     "interruptionCrash": "mission killed: unexpected stop",
     "interruptionUnknown": "mission killed: undetermined cause (no usable signal)",
     "interruptionDefault": "mission interrupted",
@@ -1852,6 +1858,9 @@
     "fenceRefusedTimonHomeKept": "The mission fence ({mechanism, select, seatbelt {the macOS sandbox} other {Landlock}}) does not let this mission {access, select, write {write to} other {read}} {path}. This is intended: the fence always keeps Timon’s own files (its configuration, secrets and tokens) from missions; nothing needs to change.",
     "fenceRefusedGrantable": "{stage, select, launch {Mission not started: the} other {The}} mission fence ({mechanism, select, seatbelt {the macOS sandbox} other {Landlock}}) does not let this mission {access, select, write {write to} other {read}} {path}, which its {backend} CLI needs. To allow it, add the folder to this agent's writable exceptions in {settingsPath}; it applies from the next mission.",
     "fenceRefusedProtected": "{stage, select, launch {Mission not started: the} other {The}} mission fence ({mechanism, select, seatbelt {the macOS sandbox} other {Landlock}}) does not let this mission {access, select, write {write to} other {read}} {path}, which its {backend} CLI needs. The fence always keeps this folder from missions (credentials, or a path listed in host.isolation.deny); see {settingsPath}.",
+    "fenceRefusedTimonFiles": "The protection of Timon’s files ({mechanism, select, seatbelt {the macOS sandbox} other {Landlock}}) does not let this mission {access, select, write {write to} other {read}} {path}. In full access a mission reaches everything else; Timon’s own files (its configuration, secrets and tokens) stay out of its reach. Setting Mission isolation to Off in {settingsPath} lifts it, for every mission.",
+    "fenceRefusedProtectedUnguarded": "{stage, select, launch {Mission not started: the} other {The}} mission fence ({mechanism, select, seatbelt {the macOS sandbox} other {Landlock}}) does not let this mission {access, select, write {write to} other {read}} {path}, which its {backend} CLI needs. Even in full access the fence keeps this folder from missions (another Timon home, or a path listed in host.isolation.deny); see {settingsPath}.",
+    "fenceSuspectedUnguarded": "The {backend} CLI stopped on “{said}” without naming a path. This mission runs in full access: the mission fence ({mechanism, select, seatbelt {the macOS sandbox} other {Landlock}}) only keeps Timon’s own files from it, which is the cause only if the command touched them. Setting Mission isolation to Off in {settingsPath} lifts that protection too.",
     "fenceSuspected": "The {backend} CLI stopped on “{said}” without naming a path. This mission runs in the mission fence ({mechanism, select, seatbelt {the macOS sandbox} other {Landlock}}), which may be what refused it: add the folder the agent needs to its extra folders, on the agent's page, or see Mission isolation in {settingsPath}.",
     "backendFailed": "The {backend} backend stopped without answering (exit code {code}). Check that it is signed in and allowed to run on this machine.",
     "backendFailedDetail": "Its last words: {detail}",
@@ -1889,6 +1898,8 @@
     "queuedMessageNotDelivered": "Queued message not delivered",
     "queuedMessageRetry": "HTTP {status} — it will go out at the next turn",
     "copyMissionId": "Copy ID",
+    "jumpToLatest": "Jump to the latest message",
+    "newMessagesBelow": "New messages",
     "copyCliSessionId": "Copy CLI session ID",
     "newMissionWith": "Start a new mission with",
     "renameMission": "Rename",
@@ -1943,11 +1954,12 @@
     "backendModelOfConv": "Backend + model of this conversation",
     "currentlyRunning": "currently: {model}",
     "perMissionOverride": "Per-mission override; does not affect the agent's config",
-    "thinkingLevelIcon": "Reasoning level",
     "composerProject": "Project {name}",
     "projectSettings": "Project settings…",
     "copyMarkdown": "Copy as Markdown",
     "quoteSelection": "Quote in chat",
+    "quotedExcerpt": "Quoted excerpt",
+    "quoteRemove": "Remove quote",
     "quoteAdded": "Quote added to the draft.",
     "reply": "Reply",
     "replyToAgent": "In reply to the agent",
@@ -1976,7 +1988,7 @@
       "changed": "Permission mode: {mode}, from your next message",
       "changeFailed": "Could not change the permission mode",
       "bypassTitle": "Bypass permissions?",
-      "bypassConfirm": "The agent will run every tool without asking, with no Allow/Deny card and no classifier, until you pick another mode.",
+      "bypassConfirm": "The agent will run every tool without asking, with no Allow/Deny card and no judge, until you pick another mode.",
       "bypassCancel": "Cancel",
       "bypassAccept": "Bypass permissions",
       "label": {
@@ -1991,7 +2003,7 @@
         "plan": "Read only: the agent plans and proposes, it changes nothing",
         "default": "Asks before every tool that is not pre-approved",
         "acceptEdits": "Edits files freely, asks for the rest",
-        "auto": "The classifier allows safe actions and asks only when in doubt",
+        "auto": "The LLM's own judge decides each action and asks you only when in doubt",
         "bypassPermissions": "Runs every tool without asking",
         "dontAsk": "Refuses every tool that is not pre-approved"
       }
@@ -2095,6 +2107,7 @@
       "title": "Chat appearance",
       "flatBubbles": "Flat bubbles (no border)",
       "flatInput": "Flat input (no border)",
+      "showTitle": "Conversation title",
       "toolCalls": "Tool calls",
       "enterWhileWorking": "Enter while the agent works",
       "enterWhileWorkingMode": {
@@ -2108,7 +2121,6 @@
       },
       "controls": "Composer controls",
       "model": "Model",
-      "effort": "Thinking effort",
       "permission": "Permission mode",
       "branch": "Git branch",
       "context": "Context used",
@@ -2216,9 +2228,6 @@
     "count": "{count} of {total, plural, one {# agent} other {# agents}}",
     "empty": "There is no other agent.",
     "noMatch": "No agent matches.",
-    "apply": "Apply",
-    "applying": "Applying…",
-    "saved": "Orchestration updated",
     "denied": "The daemon refused the change: {reason}",
     "failed": "Could not update the list: {reason}",
     "reasonUnknown": "no reason given",
@@ -2410,7 +2419,10 @@
     "permissionsSelfBadgeHint": "This agent decides tool uses itself: the sandbox its own configuration sets applies, and TIMON shows no Allow/Deny card for it.",
     "permissionModeLabel": "Permission mode",
     "permissionModeIgnored": "This mode is ignored: the backend applies its own permission configuration. For opencode, edit the permission key of its opencode.json file.",
-    "permissionModeRunsAsPlan": "This backend cannot run {mode}: the agent runs as plan (read-only). Choose one of the modes it supports."
+    "permissionModeRunsAsPlan": "This backend cannot run {mode}: the agent runs as plan (read-only). Choose one of the modes it supports.",
+    "permissionModeRunsAsAcceptEdits": "This backend has no judge of its own: the agent runs in Accept edits.",
+    "permissionModeFencedAuto": "Auto runs as Accept edits: under Timon's isolation, {backend}'s reviewer is never consulted.",
+    "permissionModeFencedBackend": "the CLI"
   },
   "route": {
     "unknown": "No page is registered for {path}.",
@@ -4152,10 +4164,10 @@
     "lostConversation": "Its whole conversation and its trace.",
     "lostSearch": "Agents no longer find it when they search past missions.",
     "lostFiles": "Its attachments and the files it produced in Timon.",
+    "lostCliHistory": "The history the agent's CLI kept of its sessions, except a session another mission still uses.",
     "keptTasks": "Its tasks stay on the board.",
     "keptChildren": "The missions it launched stay.",
     "keptLearnings": "What the agents learned from it stays in their memory.",
-    "keptCliHistory": "The history the agent's CLI keeps of its own sessions is not erased.",
     "deleteAction": "Delete"
   },
   "setupChat": {
@@ -4242,6 +4254,7 @@
     "apps": "Allowed applications: {apps}",
     "noApps": "none",
     "modeForeground": "foreground",
+    "modeVirtual": "free pointer",
     "modeBackground": "background",
     "removed": "removed: {apps}",
     "openAs": "\"{typed}\" is open as \"{name}\" on this computer.",
@@ -4251,7 +4264,14 @@
     "applied": "Computer use updated",
     "stateApplied": "Allowed — access updated",
     "stale": "This request cannot be applied: {reasons}",
-    "expired": "This request has expired: ask the agent to propose it again."
+    "expired": "This request has expired: ask the agent to propose it again.",
+    "refused": "An action on {app} was refused because the agent may not control it in this mode. Allow it, and the agent carries on where it stopped.",
+    "identifier": "Identifier: {id}",
+    "allowConversation": "For this conversation",
+    "allowAlways": "Always",
+    "scopes": "For this conversation: until this conversation ends, without changing the agent's settings. Always: added to the agent's allowed applications.",
+    "stateConversation": "Allowed for this conversation",
+    "stateAlways": "Allowed always — access updated"
   },
   "triggerProposal": {
     "badge": "script",
@@ -4634,9 +4654,33 @@
       "install": "Restart and install",
       "verified": "Downloaded and verified",
       "verifiedWindows": "Downloaded and verified. The installation takes a few minutes: Timon closes, then reopens by itself.",
-      "installer": "Download the installer",
+      "installer": "Download for this computer",
       "allInstallers": "All installers",
       "progress": "Download progress"
+    },
+    "remote": {
+      "download": "Download on the server",
+      "progress": "Downloading on the server… {percent} ({received} of {total})",
+      "verifying": "The server is verifying the installer…",
+      "ready": "Downloaded and verified on the server. Installing restarts Timon there; this page reconnects by itself.",
+      "install": "Install on the server",
+      "installing": "Installing on the server…",
+      "restarting": "The server is restarting on Timon {version}. This page reconnects by itself.",
+      "needsPrivileges": "The server needs an administrator password to install the package. Run this command on the server:",
+      "handedOver": "The installer is running on the server. When it is done, run this command there:",
+      "manual": "The server cannot install the package by itself. Run this command on the server:",
+      "manualNoCommand": "The server cannot install the package by itself. Update it on the machine.",
+      "finishOnServer": "The update could not be finished from here. Run this command on the server:",
+      "finish": "Finish the update",
+      "notInstalledYet": "The new version is not installed on the server yet. Run the command first.",
+      "installFailed": "The installation on the server failed. It still runs Timon {installed}.",
+      "noOffer": "No installer is published for the server's system.",
+      "notDownloaded": "The verified installer is no longer on the server. Download it again.",
+      "refused": "Only an administrator signed in to Timon can update the server.",
+      "failed": "The server did not answer. Try again in a moment.",
+      "unsupported": "This server cannot be updated from here. Run timon upgrade on it.",
+      "unsupportedWindows": "This Windows server is updated from its Timon app, or with timon upgrade on it.",
+      "unsupportedAppImage": "This server runs an AppImage: replace its file on the machine to update it."
     }
   },
   "missionIsolation": {
@@ -4660,9 +4704,32 @@
     },
     "summary": {
       "landlock": "Missions run in a Landlock fence (kernel ABI {abi}).",
+      "namespaces": "Missions run in a namespace fence (no Landlock on this kernel).",
       "seatbelt": "Missions run in a Seatbelt fence.",
       "off": "Turned off.",
       "unfenced": "No fence on this machine: {reason}."
+    },
+    "accounts": {
+      "title": "Other accounts' missions",
+      "tone": {
+        "confined": "Confined",
+        "refused": "Refused here",
+        "trusted": "Trusted"
+      },
+      "confined": "They run in a strict fence: their home folder is closed outside their project, with no Unix socket and no full access.",
+      "refused": "Only a superadmin can start missions on this computer: {reason}.",
+      "trusted": "They run like yours (host.isolation.accounts is \"trusted\"): their permissions do not hold against their missions."
+    },
+    "remote": {
+      "title": "Missions from other computers",
+      "tone": {
+        "qualified": "Fenced",
+        "refused": "Refused here",
+        "unisolated": "Unisolated"
+      },
+      "qualified": "A mission another computer causes runs in the strict fence, whoever owns it.",
+      "refused": "No mission another computer causes runs here: {reason, select, windows {Windows has no mission fence} off {the mission isolation is turned off} no_fence {this computer cannot fence a mission} landlock_abi {this computer's fence is only partial (Linux 6.2 or later is needed)} partial_fence {the fence of a kernel without Landlock is not qualified yet} unix_sockets {Unix sockets are allowed for every mission} other {this computer cannot fence it fully}}.",
+      "unisolated": "Unisolated execution (host.isolation.remoteExecution is \"unisolated\"): a mission another computer causes runs like a local one."
     },
     "mode": {
       "title": "Mode",

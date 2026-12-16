@@ -44,6 +44,7 @@ import { bundledNodeExecutable, fetchNode, nodeRuntimeSpec } from './fetch-node.
 import { SHELL_LOCALES_BUILD, copyShellLocales } from './shell-locales.mjs';
 import { GLIBC_FLOOR, assertGlibcFloor, containerBuildEnv, containerCommand, elfFilesUnder, nativeBuildImage } from './native-linux.mjs';
 import { pruneNativeBuild } from './native-build.mjs';
+import { describePrune, pruneStagedTree } from './staged-prune.mjs';
 
 const desktopDir = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const repoRoot = resolve(desktopDir, '..');
@@ -321,6 +322,11 @@ function prepareTree({ name, modules, standalone }, version) {
       ship = join(stage, `${name}-standalone`);
       assembleStandalone(name, source, standalone, staged, modules, ship, stage);
     }
+    // Every file costs Windows Defender a scan at each install and update
+    // (TODO #1273): what no runtime opens does not travel.
+    console.log(`[prepare] ${name}: ${describePrune(ship, pruneStagedTree(ship))}`);
+    // The entries still find every package they require once pruned.
+    if (standalone) assertEntriesResolve(ship, standalone.entries.map((entry) => join(ship, entry)));
 
     rmSync(target, { recursive: true, force: true });
     mkdirSync(BUILD_RESOURCES, { recursive: true });

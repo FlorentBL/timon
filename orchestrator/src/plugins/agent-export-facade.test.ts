@@ -158,3 +158,33 @@ test('the id is stable: kept across a rename and an editor save, never taken fro
     assert.notEqual((await as(reader, () => plugin.agents.export(`${name}-twin`))).id, first);
   } finally { await dispose(); }
 });
+
+// Last: registering a membership source turns the install members-only for good.
+test('members-only: an agent of a project the account may not see answers like a missing one', async () => {
+  const { createTestAccount } = await import('../../tests/helpers/accounts.js');
+  const { createProject } = await import('../projects.js');
+  const { registerProjectMembershipSource } = await import('../users/project-access.js');
+  const { caller } = await import('../../tests/helpers/facade-kit.js');
+  createProject('export-x', { name: 'Export X' });
+  createProject('export-y', { name: 'Export Y' });
+  const place = (name: string, project: string) => {
+    upsertAgent({ name, system_prompt: `You are ${name}.`, config: { role: 'coder', project } });
+    return name;
+  };
+  const onX = place('export-x-dev', 'export-x');
+  const onY = place('export-y-dev', 'export-y');
+  const dave = createTestAccount(dbApi, { email: 'export-dave@test.local', name: 'Dave', passwordHash: 'unused' });
+  const daveCaller = caller(dave.id, ['agents:read']);
+  const handle = registerProjectMembershipSource('export-team', (userId) => (
+    userId === dave.id ? [{ project: 'export-x', role: 'reader' }] : []
+  ));
+  const { plugin, dispose } = await pluginWith(['agents:export'], 'export-sharing');
+  try {
+    assert.equal((await as(daveCaller, () => plugin.agents.export(onX))).name, onX, 'a reader of X exports X\'s agent');
+    await assert.rejects(as(daveCaller, () => plugin.agents.export(onY)), code('not_found'));
+    assert.equal((await as(admin, () => plugin.agents.export(onY))).name, onY, 'a superadmin still reaches every project');
+  } finally {
+    handle.release();
+    await dispose();
+  }
+});

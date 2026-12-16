@@ -267,3 +267,69 @@ test('coming back during a preparation shows the agent working, with its stream 
     await chat.close();
   }
 });
+
+/* Google content (docs/ADR-GOOGLE-AGENTS-CONNECTOR.md §6): read from the daemon, never from this cache. */
+const GOOGLE_TOOL = 'mcp__google-gmail-01234567__get_thread';
+const googleCall = (id: number) => ev(id, 'assistant', {
+  type: 'assistant', message: { content: [{ type: 'tool_use', id: 'call-g', name: GOOGLE_TOOL, input: { thread_id: 't1' } }] },
+});
+const googleResult = (id: number, content: string, mark: Record<string, unknown>) => ev(id, 'user', {
+  type: 'user',
+  message: { content: [{ type: 'tool_result', tool_use_id: 'call-g', content, timon_google: { source: 'google', account: '0123456789abcdef', service: 'gmail', ...mark } }] },
+});
+/** Opens the Google call's chip (tool calls are stacked by default): its body is the Google block. */
+async function openGoogleCall(chat: Awaited<ReturnType<typeof chatDom>>) {
+  const chip = document.querySelector<HTMLButtonElement>('.tool-chip');
+  assert.ok(chip, 'the call is in the thread');
+  const React = await import('react');
+  await React.act(async () => { chip.click(); });
+  await chat.settle();
+  assert.ok(document.querySelector('.google-content'), 'drawn in the Google block');
+}
+
+test('a conversation holding Google content is read again from the daemon, not from the cache', async () => {
+  const chat = await chatDom();
+  try {
+    chat.answer(() => Response.json(detail({
+      has_more: false, oldest_event_id: 100,
+      events: [userSays(100, 'my mail'), googleCall(101), googleResult(102, 'Invoice from ACME', { expires_at: Date.now() + 86_400_000 }), agentSays(103, 'you have one invoice')],
+    })));
+    await chat.mount();
+    await chat.settle();
+    await openGoogleCall(chat);
+    assert.match(chat.text(), /Invoice from ACME/);
+    await chat.unmount();
+    assert.equal(hasCachedChatMission('m1'), false, 'not kept for the way back');
+    chat.reads.length = 0;
+    chat.answer(() => Response.json(detail({
+      has_more: false, oldest_event_id: 100,
+      events: [userSays(100, 'my mail'), googleCall(101), googleResult(102, 'Google content expired (30-day rule)', { expires_at: Date.now() - 1, erased_at: Date.now(), erased_reason: 'disconnected' }), agentSays(103, 'you have one invoice')],
+    })));
+    await chat.mount();
+    await chat.settle();
+    assert.deepEqual(chat.reads, ['?tail=300'], 'the tail page, where the disconnect erased it');
+    await openGoogleCall(chat);
+    assert.doesNotMatch(chat.text(), /Invoice from ACME/);
+    assert.match(chat.text(), /Google content expired \(30-day rule\)/);
+    assert.match(chat.text(), /you have one invoice/, 'the rest of the conversation stays');
+  } finally {
+    await chat.close();
+  }
+});
+
+test('a Google result past its date is never drawn, even before the daemon erases it', async () => {
+  const chat = await chatDom();
+  try {
+    chat.answer(() => Response.json(detail({
+      has_more: false, oldest_event_id: 100,
+      events: [userSays(100, 'my mail'), googleCall(101), googleResult(102, 'Invoice from ACME', { expires_at: Date.now() - 1 }), agentSays(103, 'done')],
+    })));
+    await chat.mount();
+    await chat.settle();
+    await openGoogleCall(chat);
+    assert.doesNotMatch(chat.text(), /Invoice from ACME/);
+    assert.match(chat.text(), /Google content expired/);
+  } finally {
+    await chat.close();
+  }
+});

@@ -57,13 +57,13 @@ On macOS, Claude Code first saves an account's sign-in in your login keychain. A
 
 What a mission runs on is decided by the daemon when the mission starts:
 
-| The agent, task or selector says | Mission of an administrator | Mission of another user | Mission with no owner (routine, system or plugin job) |
+| The agent, task or selector says | Mission of an administrator | Mission of another user | Mission with no owner (system job, routine created by Timon itself) |
 |---|---|---|---|
 | A specific account (`Claude · Perso`) | That account. | That account, if it is theirs or assigned to them; otherwise refused. | Only an [instance account](#instance-accounts); otherwise refused. |
-| The plain provider (`Claude`) | The provider's sign-in on the Timon machine. | Their own account, else the oldest one assigned to them, else the machine's sign-in (see the note below). | The first instance account of that provider, else the machine's sign-in. |
+| The plain provider (`Claude`) | The provider's sign-in on the Timon machine. | Their own account, else the oldest one assigned to them, else refused (see the note below). | The first instance account of that provider, else the machine's sign-in. |
 
-:::caution A user with no account can be refused
-As soon as an **administrator** has created an account for a provider (for anyone, or for the instance), a user who has no account of their own on it is **refused** instead of running on the machine's sign-in: the mission fails with *No account is assigned to the owner of this mission; ask an administrator to assign one*. A user adding their own account does not trigger this for the others.
+:::caution A user with no account is refused
+The machine's sign-in is the subscription of whoever signed it in, so a user who has no account of their own and none assigned is **refused** instead of being billed to it: the mission fails with a message that says to add an account or ask an administrator. An administrator who wants members to use the machine's sign-in turns on **Members can use this computer's AI sign-in** (**Settings → Missions → Permissions**, `TIMON_MEMBERS_USE_HOST_SIGNIN`). Even then, as soon as an **administrator** has created an account for a provider (for anyone, or for the instance), a user with no account on it is refused again (*No account is assigned to the owner of this mission; ask an administrator to assign one*); a user adding their own account does not do this for the others. The setting is read at every turn: turning it off stops a member's conversation on the machine's sign-in at its next message. An installation updated from a version where members already ran missions on the machine's sign-in has the setting turned on once. The setting only applies to members whose missions are trusted (`host.isolation.accounts: trusted`): a [confined](mission-isolation.md#missions-of-other-accounts) mission never runs on the machine's sign-in, so with the default configuration every member needs an account of their own or an assigned one.
 :::
 
 Other rules:
@@ -71,11 +71,12 @@ Other rules:
 - **A mission keeps its account.** The first turn decides and the choice is frozen: an account created or assigned later does not move a conversation in progress, because its session lives in that account's folder. Choosing another account or provider explicitly for the next turn resolves again. Every later turn still checks that the account exists, is allowed and is signed in.
 - **Codex on Windows:** choosing another account explicitly also replaces the conversation’s sign-in when symbolic links are unavailable; no administrator rights are needed.
 - **Using someone else's account is recorded.** The first time a mission runs on an account its owner does not own, the audit log gets a `backend_account.use` line.
+- **Tasks and routines run as the person they belong to.** A Kanban task, a scheduled one included, and the task a routine opens belong to whoever created them, and their mission is held to that person's accounts when it starts: an account taken away in the meantime refuses the task, it never falls back to the machine's sign-in. A plugin's job runs on the accounts of the person who allowed the plugin to start missions.
 - **Agents do not choose who pays.** A mission token cannot create, rename, delete, assign or sign in accounts; this is done from a signed-in browser session, or by an administrator with `timon backend-account`.
 
 ## Instance accounts
 
-An instance account has **no owner**: it is for the missions nobody launched from an account, such as routines, system jobs and plugin jobs. An administrator creates one with **For → The instance**.
+An instance account has **no owner**: it is for the missions nobody launched from an account, such as system jobs, the routines Timon created itself, and the jobs of a plugin no person allowed. An administrator creates one with **For → The instance**.
 
 - A mission with no owner can only run on an instance account, or on the machine's sign-in when the provider has none.
 - When several exist for a provider, the oldest one is used for those missions.
@@ -118,7 +119,7 @@ Wherever Timon stores a backend, an account is written `claude@<account id>` (fo
 ## Quotas, fallback and Auto switch
 
 - **Each account has its own gauge.** The **LLM quotas** widget lists, next to the provider's sign-in of the Timon machine, every signed-in account you may use (`Claude · Perso`), measured on that account's own subscription. The strip under the chat composer of a mission running on an account shows that account's figures. An account that is not signed in has no gauge, and another user's account never appears, nor in the widget's trend.
-- **A gap after a long pause.** On Linux and Windows, Timon renews a Claude account's expired session when it reads its usage, as the CLI would. On macOS only the account's missions renew it: when none has run for several hours, its gauge keeps its last reading (or shows *probe temporarily unavailable*) until the next one.
+- **A gap after a long pause.** On Linux and Windows, Timon renews a Claude account's expired session when it reads its usage, as the CLI would, and takes the same lock as the CLI to do it: while a mission is renewing the session, the gauge waits for the mission's renewal instead of renewing it a second time, which would sign every mission on the account out. On macOS only the account's missions renew it: when none has run for several hours, its gauge keeps its last reading (or shows *probe temporarily unavailable*) until the next one.
 - **macOS: the gauge appears after the first mission.** Timon reads a Claude account's usage from the sign-in it moved into the account's folder ([Sign in](#sign-in)); the gauge itself never asks the keychain. Right after you sign an account in, its gauge says its sign-in is still in the macOS keychain; it shows figures once a mission has run on the account. With [isolation](mission-isolation.md) turned off, the sign-in stays in the keychain: the gauge then uses what the last mission's start read there, until that session expires or Timon restarts, and the next mission brings it back. The same goes for a Claude sign-in made in Timon (**Sign in** on the Claude page), unless Timon keeps a long-lived token for it, which the gauge then uses.
 
 - **Automatic fallback never moves an account.** The [Auto switch](settings.md#providers-and-fallback-choices) levels, the model-equivalence step and the last-resort model apply to the plain provider only. A mission set on an account, or whose plain `Claude` resolves to one, does not slide to another subscription when its quota runs out.

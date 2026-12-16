@@ -55,6 +55,21 @@ export function resolveApiUrl(home, envUrl, explicitUrl, { packaged = false } = 
   return 'http://localhost:3000';
 }
 
+/**
+ * Where `/api/update/*` of THIS home's daemon answers. The update token is
+ * this home's capability: no profile or `TIMON_API` URL may receive it, so
+ * only the local resolution counts, with the same `packaged` fallback as every
+ * other command (a server installed from a terminal has no config file and
+ * listens on the first-launch port). `port`: the `PORT` of the service's own
+ * environment, which wins when the CLI runs inside it.
+ */
+export function updateApiUrl(home, { packaged = false, port } = {}) {
+  const target = new URL(resolveApiUrl(home, undefined, undefined, { packaged }));
+  const override = Number(port);
+  if (validPort(override)) target.port = String(override);
+  return target.origin;
+}
+
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 
 /** URL hostnames of the addresses currently assigned to this machine. */

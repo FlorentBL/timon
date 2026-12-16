@@ -1,4 +1,4 @@
-import { fixedComposition, singleSuperadmin } from './capabilities.js';
+import { fixedComposition, singleSuperadmin, whiteLabelAllowed } from './capabilities.js';
 import type { LicenseState } from './license.js';
 
 /**
@@ -10,8 +10,9 @@ import type { LicenseState } from './license.js';
  * `force: true`, which the UI only sends after a confirmation.
  *
  * "Less" is narrower on any axis: a lower edition, a module or plugin grant
- * that no longer covers what the current one does. A different `plan` alone
- * is not a downgrade — plan ids are billing labels, not capability tiers.
+ * that no longer covers what the current one does, White Label lost. A
+ * different `plan` alone is not a downgrade —
+ * plan ids are billing labels, not capability tiers.
  */
 function narrower(current: readonly string[] | '*', next: readonly string[] | '*'): boolean {
   if (next === '*') return false;
@@ -25,5 +26,8 @@ export function isDowngrade(current: LicenseState, next: LicenseState): boolean 
   if ((!fixedComposition(current) && fixedComposition(next)) || (!singleSuperadmin(current) && singleSuperadmin(next))) return true;
   if (next.users !== null && (current.users === null || next.users < current.users)) return true;
   if (current.edition === 'expert' && next.edition === 'lite') return true;
+  // Only the features this daemon honours count: dropping a claim nothing
+  // here reads takes nothing away, and would only ask a needless confirmation.
+  if (whiteLabelAllowed(current) && !whiteLabelAllowed(next)) return true;
   return narrower(current.modules, next.modules) || narrower(current.plugins, next.plugins);
 }

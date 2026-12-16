@@ -117,7 +117,12 @@ test('the plugin declares one provider and one profile, and nothing the user did
   const definition = /** @type {any} */ (ctx.registered.providers.get('cursor'))
   assert.deepEqual(definition.declares.binary.names, ['cursor-agent', 'agent'], 'the canonical name first, then the alias the identity guards')
   assert.deepEqual(definition.declares.credentialDirs, ['.cursor', '.config/cursor'])
-  assert.deepEqual(definition.permission, { model: 'protocol', byAgent: false }, 'every tool use goes through the card and the classifier')
+  assert.deepEqual(definition.permission, {
+    model: 'protocol',
+    byAgent: false,
+    // No Auto: Cursor has no judge of its own that Timon could hand an action to.
+    supportedModes: ['plan', 'default', 'acceptEdits', 'dontAsk', 'bypassPermissions'],
+  }, 'every tool use goes through the card and the classifier')
   assert.match('cursor-agent 2026.10.16-0a1b2c3', new RegExp(definition.declares.binary.identity.pattern, 'm'))
   assert.doesNotMatch('grok 1.0.13 (5e9a58528b76) [stable]', new RegExp(definition.declares.binary.identity.pattern, 'm'), 'grok\'s `agent` is not Cursor\'s')
   assert.deepEqual(definition.declares.unverified.map((/** @type {{ subject: string }} */ c) => c.subject),

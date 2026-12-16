@@ -61,7 +61,8 @@
  */
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { basename, delimiter, dirname, join, posix, resolve, win32 } from 'node:path';
-import { fencedSystemFolders, missionWritableProblem } from './mission-writable.js';
+import { fencedSystemFolders, missionWritableProblem, missionWritableRoots } from './mission-writable.js';
+import { hostCache } from './host-cache.js';
 
 /** A configuration value and the scope git read it from. `value` is null for
  *  a key written without `=` (an implicit `true`). */
@@ -431,13 +432,29 @@ export function neutralGitEnv(
   const env: NodeJS.ProcessEnv = { ...base };
   for (const key of Object.keys(env)) {
     if (!(platform === 'win32' ? key.toUpperCase() === 'PATH' : key === 'PATH')) continue;
-    const entries = (env[key] ?? '').split(separator);
-    env[key] = entries.filter((dir) => !missionWritableProblem(
-      platform === 'win32' ? win32.normalize(dir || '.') : dir,
-      { platform, ...(options.timonHome ? { timonHome: options.timonHome } : {}) },
-    )).join(separator);
+    env[key] = trustedPath(env[key] ?? '', separator, platform, options.timonHome);
   }
   return env;
+}
+
+/**
+ * Every git call of the daemon filters the same PATH: the answer is kept for
+ * one window of `host-cache.ts`, keyed on everything it reads but the disk
+ * (the PATH, the platform, the home, the write list of the live
+ * configuration), so a changed PATH or configuration is filtered anew at once.
+ */
+const trustedPaths = hostCache<string>();
+
+function trustedPath(value: string, separator: string, platform: NodeJS.Platform, timonHome: string | undefined): string {
+  const key = JSON.stringify([platform, timonHome ?? null, separator, value, missionWritableRoots()]);
+  const known = trustedPaths.get(key);
+  if (known !== undefined) return known;
+  const trusted = value.split(separator).filter((dir) => !missionWritableProblem(
+    platform === 'win32' ? win32.normalize(dir || '.') : dir,
+    { platform, ...(timonHome ? { timonHome } : {}) },
+  )).join(separator);
+  trustedPaths.set(key, trusted);
+  return trusted;
 }
 
 /** Commands that start a transport to the repository they name, or to the

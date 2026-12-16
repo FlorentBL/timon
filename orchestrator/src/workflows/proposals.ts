@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { bus } from '../bus.js';
+import { postCardMessage } from '../chat-post.js';
 import { dbApi, type WorkflowRow } from '../db.js';
 import { parseWorkflowDefinition, type WorkflowDefinition } from './schema.js';
 
@@ -55,6 +56,8 @@ export function proposeWorkflow(
   missionId: string,
   definition: unknown,
   rationale: unknown,
+  /** The agent's `message`, posted in its chat right before the proposal shows (`chat-post.ts`). */
+  message: string | null = null,
 ): WorkflowProposal {
   if (!missionId) throw new Error('mission token required');
   if (typeof rationale !== 'string' || !rationale.trim()) throw new Error('rationale required');
@@ -68,6 +71,7 @@ export function proposeWorkflow(
     created_at: Date.now(),
   };
   dbApi.pluginKvSet(PLUGIN_ID, proposalKey(workflow.id, missionId), JSON.stringify(proposal));
+  postCardMessage(missionId, message, 'workflow_propose');
   bus.publish({ kind: 'workflow_proposal', workflowId: workflow.id, missionId });
   return proposal;
 }

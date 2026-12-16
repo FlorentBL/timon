@@ -50,6 +50,7 @@
     "request": {
       "title": "{agent} te demande de lancer une commande",
       "titleFrom": "{agent} · {project} te demande de lancer une commande",
+      "permissionTitle": "{agent} demande à lancer une commande",
       "badge": "commande",
       "allow": "Autoriser",
       "paste": "Coller dans un terminal",
@@ -57,6 +58,10 @@
       "copy": "Copier la commande",
       "copied": "Commande copiée dans le presse-papiers.",
       "hint": "Collée sans Entrée : relis-la, puis valide toi-même avec Entrée.",
+      "forbidden": {
+        "timon": "L'agent ne peut pas lancer cette commande : elle redémarrerait Timon.",
+        "machine": "L'agent ne peut pas lancer cette commande : elle agit sur toute la machine."
+      },
       "ran": "Je l'ai lancée",
       "ranSend": "Envoyer à l'agent",
       "ranCancel": "Annuler",

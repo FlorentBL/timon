@@ -33,5 +33,52 @@
     "reset": "remise à zéro : {when}",
     "overage": "dépassement :",
     "overageTitle": "Crédits de dépassement utilisés ce mois-ci : {used} sur {limit} {currency}"
+  },
+  "elicitation": {
+    "title": "{server} demande votre confirmation",
+    "subtitle": "Serveur MCP appelé par {agent}",
+    "openLink": "Ouvrir {host}",
+    "urlHint": "Terminez sur cette page, puis acceptez ici.",
+    "unacceptable": "Timon ne sait pas afficher tous les champs que cette demande exige : refusez-la ou annulez-la.",
+    "unusableUrl": "Cette demande n'a pas d'adresse web utilisable : refusez-la ou annulez-la.",
+    "required": "Obligatoire",
+    "choose": "Choisir…",
+    "accept": "Accepter",
+    "decline": "Refuser",
+    "cancel": "Annuler",
+    "expiresIn": "Expire dans {time}",
+    "expiring": "Expiration…",
+    "expiresHint": "Sans réponse d'ici là, Timon annule la demande et l'agent continue sans elle.",
+    "state": {
+      "accepted": "Acceptée",
+      "declined": "Refusée",
+      "cancelled": "Annulée",
+      "expired": "Expirée, personne n'a répondu",
+      "closed": "Close, le tour s'est arrêté",
+      "withdrawn": "Retirée, l'agent n'attend plus",
+      "gone": "N'attend plus de réponse"
+    },
+    "fieldErrors": {
+      "required": "Obligatoire",
+      "email": "Saisissez une adresse e-mail",
+      "url": "Saisissez une adresse web",
+      "date": "Saisissez une date",
+      "dateTime": "Saisissez une date et une heure",
+      "number": "Saisissez un nombre",
+      "integer": "Saisissez un nombre entier",
+      "minLength": "Au moins {limit} caractères",
+      "maxLength": "Au plus {limit} caractères",
+      "minimum": "Au moins {limit}",
+      "maximum": "Au plus {limit}",
+      "choice": "Choisissez parmi les propositions"
+    },
+    "errors": {
+      "gone": "Cette demande n'attend plus de réponse.",
+      "withdrawn": "L'agent n'attendait plus cette réponse : elle n'a pas été envoyée.",
+      "forbidden": "Vous seul pouvez accepter cette demande, depuis votre session.",
+      "invalid": "Le formulaire du serveur a refusé ces valeurs.",
+      "invalidWith": "Le formulaire du serveur a refusé ces valeurs : {message}",
+      "network": "Timon n'a pas pu envoyer votre réponse. Réessayez."
+    }
   }
 }

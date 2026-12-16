@@ -136,6 +136,7 @@
       "removeApp": "Remove {app}",
       "modeFor": "Mode for {app}",
       "modeForeground": "foreground",
+      "modeVirtual": "free pointer",
       "modeBackground": "background",
       "request": "{agent} on {machine} asks to control {apps}",
       "requestAllApps": "all applications (except the ones you exclude on its side)",
