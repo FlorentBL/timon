@@ -313,6 +313,8 @@ export type BusEvent =
    */
   | { kind: 'account_link'; event: AccountLinkBusEventName; linkId: string; pluginId: string; userId: string;
       subject: string; reasonCode: PluginAccountLinkEndReason | null }
+  | { kind: 'plugin_connection'; event: 'created' | 'updated' | 'removed' | 'approved' | 'rejected';
+      connectionId: string; pluginId: string; ownerUserId: string; origin: ProjectEventOrigin }
   | { kind: 'backends_changed' }
   /**
    * An actor actually moved to its fallback backend (`backend-fallback.ts`): a

@@ -395,6 +395,11 @@
       "arity": 1,
       "since": 3
     },
+    "connections.createOwn": {
+      "type": "function",
+      "arity": 2,
+      "since": 33
+    },
     "connections.forUser": {
       "type": "function",
       "arity": 1,
@@ -425,10 +430,20 @@
       "arity": 1,
       "since": 7
     },
+    "connections.removeOwn": {
+      "type": "function",
+      "arity": 1,
+      "since": 33
+    },
     "connections.update": {
       "type": "function",
       "arity": 2,
       "since": 3
+    },
+    "connections.updateOwn": {
+      "type": "function",
+      "arity": 2,
+      "since": 33
     },
     "connections.userSecret": {
       "type": "function",
