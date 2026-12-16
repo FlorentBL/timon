@@ -3806,7 +3806,8 @@
       "signature": "ProviderMcpOptions",
       "members": {
         "permissionPrompt?": "boolean | undefined",
-        "compactCatalog?": "boolean | undefined"
+        "compactCatalog?": "boolean | undefined",
+        "toolset?": "\"full\" | \"core\" | undefined"
       }
     },
     "ProviderEnvPlan": {

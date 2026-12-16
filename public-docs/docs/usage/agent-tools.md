@@ -29,6 +29,27 @@ An agent sees each tool under its server's name, in a shape chosen by its CLI:
 
 It is the same tool either way. When you write a prompt or a skill, the short name (`kanban_plan`, `question`) is enough: the agent finds it in its own list.
 
+## Using Timon tools with a small context window
+
+To leave more room for conversation and files, select your local model in [Pi](pi.md#models). If your server supports the **Anthropic** protocol, you can also [add it as a compatible endpoint](add-a-provider.md#from-settings). In either setup, Timon starts with a small set of tool definitions called the **core**.
+
+| Backend | When Timon uses the core toolset |
+| --- | --- |
+| Pi | Every mission. Timon also uses shorter tool descriptions and schemas when Pi reports a context window of 32,768 tokens or less for the selected model. |
+| Claude Code | When the profile launches with `ENABLE_TOOL_SEARCH=false`. Timon sets this by default for non-Anthropic endpoints, including local servers, Z.ai and Kimi. With Tool Search enabled, Claude Code discovers tools through its own search. |
+
+A Kanban task starts with the **task** core for work such as closing the task, messaging agents and reading skills. Other missions use the **chat** core, which also includes tools for planning tasks and delegating missions. Timon also loads tools explicitly allowed by name and leaves out denied tools.
+
+For example, ask “Check Timon's memory and CPU limits.” The agent can find and open the tool itself.
+
+1. `tool_list` with `{"keyword":"health"}` searches Timon's tools. A family name such as `kanban` lists that group. With no keyword it lists all available families and marks loaded tools with `(open)`.
+2. `tool_get` with `{"names":["health"]}` loads `health` and returns its full instructions. The agent can request several names together or a whole family with `{"names":["family:kanban"]}`. To save context, request only the names needed for the next step.
+3. The agent calls `health` under the usual permissions. **Pi** can continue automatically in the same Timon turn. **Claude Code** may need the next turn to see the tool. If the agent pauses with a progress note, reply “Continue with the tools you just opened.”
+
+Timon remembers the tools opened in this mission, even after its CLI restarts. A new mission or a fork starts with its own initial set.
+
+Other backends keep their usual discovery methods. Antigravity receives a compact catalogue with all the Timon tool names. Codex and Grok search the full catalogue themselves.
+
 ## The `timon` server
 
 Whatever the `timon` command does in a terminal, a tool of the same name does for an agent: `timon agent update` is `agent_update`, `timon skill put` is `skill_put`, and so on. This is what lets an agent work on an install where the `timon` command is not on the PATH, such as the desktop app. Only the commands that read or change secrets, licences, the service, users and groups, and local files (`plugin add`, `app`, `import`) have no tool.
