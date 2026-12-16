@@ -1,9 +1,10 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { catalogBackend } from '../../backends/catalog.js';
 import { resolveLaunchBackend } from '../../backends/account-launch.js';
 import { backendRunsMinimalPrompt } from '../../backends/registry.js';
 import { outputLimit, runMinimalPrompt, SubagentError, type PromptInput, type PromptResult } from './subagent-runner.js';
+import { recordSubagentEvent, SUBAGENT_FINISHED_EVENT, SUBAGENT_STARTED_EVENT, subagentOutcome } from './subagent-lifecycle.js';
 
 const DEFAULT_TIMEOUT_MS = 60_000;
 const MAX_TIMEOUT_MS = 240_000;
@@ -107,7 +108,8 @@ function responseFormat({ format, output_schema }: z.infer<typeof request>): For
 }
 
 type Target = { backend: string; model: string };
-type Caller = { key: string; ownerId: string | null; stillAllowed(): boolean; seriesFallback?(backend: string): Target | null };
+/** `missionId`: the launching mission, whose thread receives the run's lifecycle; absent for the local CLI. */
+type Caller = { key: string; ownerId: string | null; missionId?: string; stillAllowed(): boolean; seriesFallback?(backend: string): Target | null };
 type Job = { backend: string; start(): void };
 type Reply = { kind: 'untrusted_data'; backend: string; model: string; data: unknown; usage: PromptResult['usage']; duration_ms: number };
 type Call = { hash: string; controller: AbortController; promise: Promise<Reply>; waiters: number; finishedAt: number | null };
@@ -126,7 +128,9 @@ function target(backend: string, model: string, ownerId: string | null): string 
   return resolved;
 }
 
-export function createSubagentRunner({ execute = runMinimalPrompt, resolveBackend = target, maxActive = 12, maxPerBackend = 4 } = {}) {
+export function createSubagentRunner({
+  execute = runMinimalPrompt, resolveBackend = target, maxActive = 12, maxPerBackend = 4, report = recordSubagentEvent,
+} = {}) {
   const queue: Job[] = [];
   const running = new Map<string, number>();
   const replay = new Map<string, Call>();
@@ -207,8 +211,10 @@ export function createSubagentRunner({ execute = runMinimalPrompt, resolveBacken
           throw new SubagentError(403, 'subagent_refused', 'The caller no longer has access to this launch.');
         }
       });
+      // Read by the finish event too, which must name what actually ran and what it cost.
+      let actual: Target = { backend, model: input.model };
+      let usage: PromptResult['usage'] | null = null;
       const complete = async (): Promise<Reply> => {
-        let actual: Target = { backend, model: input.model };
         let answer: PromptResult;
         try { answer = await attempt(input, backend); }
         catch (error) {
@@ -223,6 +229,7 @@ export function createSubagentRunner({ execute = runMinimalPrompt, resolveBacken
           actual = { backend: resolved, model: fallback.model };
           answer = await attempt(fallback, resolved);
         }
+        usage = answer.usage;
         controller.signal.throwIfAborted();
         if (input.max_accepted_output_tokens !== undefined) {
           if (answer.usage.output_tokens === null) {
@@ -234,10 +241,27 @@ export function createSubagentRunner({ execute = runMinimalPrompt, resolveBacken
         }
         return { kind: 'untrusted_data', ...actual, data: format.decode(answer.text), usage: answer.usage, duration_ms: Date.now() - now };
       };
+      // One lifecycle per actual run: a caller joining it by idempotency key adds no line.
+      const { missionId } = caller;
+      const runId = randomUUID();
+      if (missionId) report(missionId, {
+        type: SUBAGENT_STARTED_EVENT, run_id: runId, backend, model: input.model, format: input.format,
+        started_at: now, deadline_at: now + input.timeout_ms,
+      });
       const entry: Call = { hash, controller, waiters: 0, finishedAt: null, promise: complete().finally(() => {
         clearTimeout(timeout);
         entry.finishedAt = Date.now();
       }) };
+      if (missionId) {
+        const finish = (outcome: { status: 'done'; error_code: null } | ReturnType<typeof subagentOutcome>): void => {
+          const finishedAt = entry.finishedAt ?? Date.now();
+          report(missionId, {
+            type: SUBAGENT_FINISHED_EVENT, run_id: runId, ...outcome, ...actual,
+            started_at: now, finished_at: finishedAt, duration_ms: finishedAt - now, usage,
+          });
+        };
+        void entry.promise.then(() => finish({ status: 'done', error_code: null }), (error: unknown) => finish(subagentOutcome(error)));
+      }
       call = entry;
       if (key) {
         if (replay.size >= 64) {

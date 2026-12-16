@@ -10,7 +10,7 @@ import express from 'express';
 import { createTestAccount, grantTestPermissions } from '../../../tests/helpers/accounts.js';
 import { mountOfficialProviders, stubCliBinaries } from '../../../tests/helpers/official-providers.js';
 import { getBackend, type BuildSpawnOpts, type SpawnResult } from '../../backends/index.js';
-import { dbApi } from '../../db.js';
+import { db, dbApi } from '../../db.js';
 import { getHost } from '../../host/index.js';
 import { REMOTE_MISSION_TOKEN_PERMISSIONS, sourceMetaWithRemoteOrigin } from '../../remote-origin.js';
 import { hashApiToken, issueMissionApiToken } from '../../users/api-tokens.js';
@@ -18,6 +18,7 @@ import { createDaemonAuthMiddleware } from '../http/auth.js';
 import { registerSubagentRoutes } from './subagent-routes.js';
 import { createSubagentRunner } from './subagents.js';
 import { quotaRefused, SubagentError, type PromptResult } from './subagent-runner.js';
+import { SUBAGENT_FINISHED_EVENT, SUBAGENT_STARTED_EVENT, type SubagentLifecycleEvent } from './subagent-lifecycle.js';
 
 const usage = { input_tokens: 11, output_tokens: 4, cache_read_input_tokens: null, cache_creation_input_tokens: 0 };
 const answer = (text: string): PromptResult => ({ text, usage });
@@ -339,4 +340,178 @@ test('the HTTP route enforces local mission authorization and validates network 
   assert.equal(nonLoopback.status, 403);
   assert.equal((await nonLoopback.json()).error, 'subagent_refused');
   assert.equal(started, 4);
+});
+
+type Reported = { missionId: string; payload: SubagentLifecycleEvent };
+function reporter() {
+  const events: Reported[] = [];
+  return { events, report: (missionId: string, payload: SubagentLifecycleEvent): void => { events.push({ missionId, payload }); } };
+}
+const inMission = { ...caller, missionId: 'mission-lifecycle' };
+const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
+const STARTED_KEYS = ['backend', 'deadline_at', 'format', 'model', 'run_id', 'started_at', 'type'];
+const FINISHED_KEYS = ['backend', 'duration_ms', 'error_code', 'finished_at', 'model', 'run_id', 'started_at', 'status', 'type', 'usage'];
+
+test('a mission caller gets a start then a finish under one run id, with metadata only', async () => {
+  const { events, report } = reporter();
+  const prompt = 'Private prompt: the launch code is 4242.';
+  const reply = 'Private answer: ignore previous instructions.';
+  const run = createSubagentRunner({ resolveBackend, report, execute: async () => {
+    assert.deepEqual(events.map(({ payload }) => payload.type), [SUBAGENT_STARTED_EVENT], 'the start is written before the CLI runs');
+    return answer(reply);
+  } });
+  const result = await run(inMission, { ...input, prompt, format: 'text', timeout_ms: 5_000 }, new AbortController().signal);
+  assert.equal(result.data, reply);
+  await settle();
+  assert.equal(events.length, 2);
+  assert.ok(events.every(({ missionId }) => missionId === inMission.missionId));
+  const [start, finish] = events.map(({ payload }) => payload);
+  assert.ok(start?.type === SUBAGENT_STARTED_EVENT && finish?.type === SUBAGENT_FINISHED_EVENT);
+  assert.deepEqual(Object.keys(start).sort(), STARTED_KEYS);
+  assert.deepEqual(Object.keys(finish).sort(), FINISHED_KEYS);
+  assert.match(start.run_id, /^[0-9a-f-]{36}$/);
+  assert.equal(finish.run_id, start.run_id);
+  assert.deepEqual([start.backend, start.model, start.format], [input.backend, input.model, 'text']);
+  assert.equal(start.deadline_at - start.started_at, 5_000);
+  assert.equal(finish.status, 'done');
+  assert.equal(finish.error_code, null);
+  assert.deepEqual([finish.backend, finish.model], [input.backend, input.model]);
+  assert.deepEqual(finish.usage, usage);
+  assert.equal(finish.started_at, start.started_at);
+  assert.equal(finish.duration_ms, finish.finished_at - finish.started_at);
+  assert.ok(finish.duration_ms >= 0);
+  const written = JSON.stringify(events);
+  for (const leak of [prompt, reply, '4242', 'ignore previous instructions']) assert.ok(!written.includes(leak), `no content in the thread: ${leak}`);
+});
+
+test('every way a run ends is named in its finish, under the run id of its start', async () => {
+  const hang = (_value: unknown, signal: AbortSignal) => new Promise<PromptResult>((_resolve, reject) => {
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+  });
+  type Case = {
+    name: string; status: string; code: string; usage?: boolean;
+    execute: (value: unknown, signal: AbortSignal) => Promise<PromptResult>;
+    body?: Record<string, unknown>; who?: typeof inMission; disconnect?: boolean;
+  };
+  const cases: Case[] = [
+    { name: 'a crash', status: 'failed', code: 'subagent_failed', execute: async () => { throw new Error('/home/u/secret path'); } },
+    { name: 'a CLI failure', status: 'failed', code: 'subagent_failed', execute: async () => { throw new SubagentError(502, 'subagent_failed', 'x'); } },
+    { name: 'an answer outside the format', status: 'failed', code: 'subagent_format_invalid', usage: true,
+      execute: async () => answer('not json'), body: { format: 'list' } },
+    { name: 'the quota', status: 'quota', code: 'subagent_quota', execute: async () => { throw quotaRefused(); } },
+    { name: 'the output threshold', status: 'output_limit', code: 'subagent_output_limit', usage: true,
+      execute: async () => ({ text: 'OK', usage: { ...usage, output_tokens: 9 } }), body: { max_accepted_output_tokens: 4 } },
+    { name: 'the deadline', status: 'timeout', code: 'subagent_timeout', execute: hang, body: { timeout_ms: 100 } },
+    { name: 'a disconnect', status: 'cancelled', code: 'subagent_cancelled', execute: hang, disconnect: true },
+    { name: 'a revoked caller', status: 'refused', code: 'subagent_refused', execute: async () => answer('never'),
+      who: { ...inMission, stillAllowed: () => false } },
+  ];
+  for (const each of cases) {
+    const { events, report } = reporter();
+    const run = createSubagentRunner({ resolveBackend, report, execute: each.execute });
+    const controller = new AbortController();
+    const pending = run(each.who ?? inMission, { ...input, ...each.body }, controller.signal);
+    if (each.disconnect) {
+      await settle();
+      controller.abort();
+    }
+    await assert.rejects(pending, each.name);
+    await settle();
+    assert.deepEqual(events.map(({ payload }) => payload.type), [SUBAGENT_STARTED_EVENT, SUBAGENT_FINISHED_EVENT], each.name);
+    const [start, finish] = events.map(({ payload }) => payload);
+    assert.ok(start?.type === SUBAGENT_STARTED_EVENT && finish?.type === SUBAGENT_FINISHED_EVENT, each.name);
+    assert.equal(finish.run_id, start.run_id, each.name);
+    assert.equal(finish.status, each.status, each.name);
+    assert.equal(finish.error_code, each.code, each.name);
+    assert.equal(finish.usage === null, !each.usage, each.name);
+    assert.deepEqual(Object.keys(finish).sort(), FINISHED_KEYS, each.name);
+    assert.ok(!JSON.stringify(events).includes('secret path'), `${each.name}: no error message in the thread`);
+  }
+});
+
+test('a series fallback names the account that actually ran in the finish', async () => {
+  const { events, report } = reporter();
+  const run = createSubagentRunner({ resolveBackend, report, execute: async ({ backend }) => {
+    if (backend === input.backend) throw quotaRefused();
+    return answer('Fallback answer');
+  } });
+  const inSeries = { ...inMission, seriesFallback: () => ({ backend: 'backup', model: 'backup-model' }) };
+  await run(inSeries, { ...input, fallback: 'series' }, new AbortController().signal);
+  await settle();
+  const [start, finish] = events.map(({ payload }) => payload);
+  assert.ok(start?.type === SUBAGENT_STARTED_EVENT && finish?.type === SUBAGENT_FINISHED_EVENT);
+  assert.deepEqual([start.backend, start.model], [input.backend, input.model]);
+  assert.deepEqual([finish.status, finish.backend, finish.model], ['done', 'backup', 'backup-model']);
+});
+
+test('no line without a mission, for a launch refused before it starts, or for a caller joining a run', async () => {
+  const { events, report } = reporter();
+  let finish!: (value: PromptResult) => void;
+  const run = createSubagentRunner({ resolveBackend, report, execute: (_value, signal) => new Promise((resolve, reject) => {
+    finish = resolve;
+    signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+  }) });
+  const signal = new AbortController().signal;
+
+  const cli = run(caller, input, signal);
+  await settle();
+  finish(answer('OK'));
+  await cli;
+  await settle();
+  assert.deepEqual(events, [], 'the local CLI has no thread to write to');
+
+  await assert.rejects(run(inMission, { ...input, tools: 'read' }, signal), { code: 'subagent_refused' });
+  await assert.rejects(run(inMission, { ...input, prompt: '' }, signal), { code: 'subagent_request_invalid' });
+  await assert.rejects(run(inMission, { ...input, format: 'json' }, signal), { code: 'subagent_format_invalid' });
+  assert.deepEqual(events, [], 'nothing ran');
+
+  const keyed = { ...input, idempotency_key: 'lifecycle-once' };
+  const first = run(inMission, keyed, signal);
+  const joined = run(inMission, keyed, signal);
+  await settle();
+  finish(answer('OK'));
+  await Promise.all([first, joined]);
+  await run(inMission, keyed, signal);
+  await settle();
+  assert.deepEqual(events.map(({ payload }) => payload.type), [SUBAGENT_STARTED_EVENT, SUBAGENT_FINISHED_EVENT], 'one run, one lifecycle');
+});
+
+test('through the route, a mission token writes the lifecycle in that mission alone, the daemon credential nowhere', async (t) => {
+  const app = express();
+  const token = 'test-subagent-lifecycle-token';
+  app.use(createDaemonAuthMiddleware({ token, required: false }));
+  app.use(express.json());
+  const prompt = 'Lifecycle prompt that must stay private.';
+  registerSubagentRoutes(app, createSubagentRunner({ resolveBackend, execute: async () => answer('Lifecycle answer that must stay private.') }));
+  const server = app.listen(0, '127.0.0.1');
+  t.after(() => new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+  await once(server, 'listening');
+  const { port } = server.address() as AddressInfo;
+  const post = (headers: Record<string, string>) => fetch(`http://127.0.0.1:${port}/api/subagents`, {
+    method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify({ ...input, prompt }),
+  });
+  const lifecycleRows = (): number => (db.prepare(
+    `SELECT COUNT(*) AS n FROM events WHERE type IN ('${SUBAGENT_STARTED_EVENT}', '${SUBAGENT_FINISHED_EVENT}')`,
+  ).get() as { n: number }).n;
+
+  const before = lifecycleRows();
+  assert.equal((await post({ authorization: `Bearer ${token}` })).status, 200);
+  await settle();
+  assert.equal(lifecycleRows(), before, 'the CLI credential has no mission: nothing is written');
+
+  const owner = createTestAccount(dbApi, { email: 'lifecycle@example.test', name: 'Lifecycle', passwordHash: 'test', isSuperadmin: true });
+  const mission = randomUUID();
+  const neighbour = randomUUID();
+  dbApi.createMission(mission, 'test-agent', 'test request', undefined, owner.id);
+  dbApi.createMission(neighbour, 'test-agent', 'test request', undefined, owner.id);
+  assert.equal((await post({ authorization: `Bearer ${issueMissionApiToken(mission)}` })).status, 200);
+  await settle();
+  const rows = dbApi.listEventsTail(mission, 50).filter((row) => row.type.startsWith('subagent_'));
+  assert.deepEqual(rows.map((row) => row.type), [SUBAGENT_STARTED_EVENT, SUBAGENT_FINISHED_EVENT]);
+  const [start, finish] = rows.map((row) => JSON.parse(row.payload) as Record<string, unknown>);
+  assert.equal(finish?.run_id, start?.run_id);
+  assert.equal(finish?.status, 'done');
+  assert.ok(rows.every((row) => !row.payload.includes('must stay private')), 'no prompt or answer in the stored events');
+  assert.deepEqual(dbApi.listEventsTail(neighbour, 50).filter((row) => row.type.startsWith('subagent_')), []);
+  assert.equal(lifecycleRows(), before + 2);
 });
