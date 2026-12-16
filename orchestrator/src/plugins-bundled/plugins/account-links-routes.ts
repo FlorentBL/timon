@@ -62,25 +62,35 @@ function view(row: AccountLinkRow) {
   return { ...projectAccountLink(row), pluginId: row.plugin_id };
 }
 
-const STATUS: Partial<Record<PluginAccountLinkError['code'], number>> = {
-  invalid: 400, forbidden: 409, link_not_found: 404, link_revoked: 409, link_expired: 409,
-  account_inactive: 409, quota_exceeded: 409,
-};
+/** A literal code per refusal, so the screens word each one in the reader's language. */
+function refusal(err: PluginAccountLinkError): [number, ReturnType<typeof apiError>] {
+  switch (err.code) {
+    case 'link_not_found': return [404, apiError('account_link_not_found', err.message)];
+    case 'forbidden': return [409, apiError('account_link_already_accepted', err.message)];
+    case 'link_revoked': return [409, apiError('account_link_ended', err.message)];
+    case 'link_expired': return [409, apiError('account_link_expired', err.message)];
+    case 'account_inactive': return [409, apiError('account_link_account_inactive', err.message)];
+    case 'quota_exceeded': return [409, apiError('account_link_quota_exceeded', err.message)];
+    case 'invalid': return [400, apiError('account_link_invalid', err.message)];
+    default: return [409, apiError('account_link_refused', err.message)];
+  }
+}
 
 function refuse(res: Response, err: unknown): void {
   if (err instanceof PluginAccountLinkError) {
-    res.status(STATUS[err.code] ?? 409).json(apiError(err.code, err.message));
+    const [status, body] = refusal(err);
+    res.status(status).json(body);
     return;
   }
   console.error('[account-links] request failed:', err instanceof Error ? err.name : 'error');
-  res.status(500).json(apiError('internal_error', 'the account link could not be changed'));
+  res.status(500).json(apiError('account_link_failed', 'the account link could not be changed'));
 }
 
 /** The link `req.params.linkId` names, or a 400/404 already sent. */
 function linkParam(req: Request, res: Response): string | null {
   const parsed = linkIdSchema.safeParse(req.params.linkId);
   if (!parsed.success) {
-    res.status(404).json(apiError('link_not_found', 'no link has this id'));
+    res.status(404).json(apiError('account_link_not_found', 'no link has this id'));
     return null;
   }
   return parsed.data;
@@ -134,7 +144,7 @@ export function registerAccountLinkRoutes(router: Router): void {
     const row = getAccountLinkRow(linkId);
     const holder = row?.user_id === person.id;
     if (!row || (!holder && !person.isSuperadmin)) {
-      res.status(404).json(apiError('link_not_found', 'no link has this id'));
+      res.status(404).json(apiError('account_link_not_found', 'no link has this id'));
       return;
     }
     try {

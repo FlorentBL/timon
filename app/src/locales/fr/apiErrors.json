@@ -1,5 +1,14 @@
 {
   "apiErrors": {
+    "account_link_not_found": "Ce lien de plugin n’existe pas, ou n’est pas le vôtre.",
+    "account_link_already_accepted": "Cette demande a déjà été acceptée.",
+    "account_link_ended": "Cette demande a été retirée ou a déjà reçu une réponse.",
+    "account_link_expired": "Cette demande a expiré : le plugin doit la refaire.",
+    "account_link_account_inactive": "Votre compte ne peut pas laisser un plugin agir pour lui ici pour l’instant.",
+    "account_link_quota_exceeded": "Ce plugin détient déjà autant de liens qu’il le peut.",
+    "account_link_invalid": "Le lien de plugin n’est pas valide.",
+    "account_link_refused": "Timon a refusé de modifier ce lien de plugin.",
+    "account_link_failed": "Le lien de plugin n’a pas pu être modifié. Réessayez.",
     "image_refused": "L'image a été refusée ({reason}).",
     "mission_fence_refused": "Timon a refusé de lancer cette mission : l'isolation des missions est réglée sur obligatoire, et cette machine ne peut pas la clôturer. Changez le mode dans les réglages de sécurité, ou corrigez ce que signale le diagnostic.",
     "mission_confinement_required": "Timon a refusé de lancer cette mission : elle a été lancée par un compte que Timon confine, et {missing, select, off {l’isolation des missions est désactivée} partial_fence {la clôture de cet ordinateur n’est que partielle (Linux 6.2 ou plus récent est requis)} host_sign_in {elle utiliserait la connexion propre à cet ordinateur de son outil d’IA, qui appartient à l’administrateur : donnez au compte un compte d’abonnement à lui} home_folder {son agent travaille dans le dossier personnel entier : donnez-lui un dossier de projet} other {cet ordinateur ne peut pas la clôturer}}. Un superadmin en voit le détail dans les réglages Sécurité.",

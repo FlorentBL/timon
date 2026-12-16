@@ -1,5 +1,14 @@
 {
   "apiErrors": {
+    "account_link_not_found": "This plugin link does not exist, or is not yours.",
+    "account_link_already_accepted": "This request was already accepted.",
+    "account_link_ended": "This request was withdrawn or already answered.",
+    "account_link_expired": "This request lapsed: the plugin must ask again.",
+    "account_link_account_inactive": "Your account cannot let a plugin act for it here now.",
+    "account_link_quota_exceeded": "This plugin already holds as many links as it may.",
+    "account_link_invalid": "The plugin link is invalid.",
+    "account_link_refused": "Timon refused to change this plugin link.",
+    "account_link_failed": "The plugin link could not be changed. Try again.",
     "image_refused": "The picture was refused ({reason}).",
     "mission_fence_refused": "Timon refused to start this mission: the mission isolation is set to required, and this machine cannot fence it. Change the mode in the Security settings, or fix what the diagnostic reports.",
     "mission_confinement_required": "Timon refused to start this mission: it was started by an account Timon confines, and {missing, select, off {the mission isolation is turned off} partial_fence {this computer's fence is only partial (Linux 6.2 or later is needed)} host_sign_in {it would use this computer's own sign-in of its AI tool, which belongs to the administrator: give the account a subscription account of its own} home_folder {its agent works in the whole home folder: give it a project folder} other {this computer cannot fence it}}. A superadmin sees the details in the Security settings.",
