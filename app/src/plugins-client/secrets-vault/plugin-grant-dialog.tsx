@@ -4,8 +4,8 @@
  * Consent of a plugin to one secret, opened by its notification card
  * (`/secrets?grant=<NAME>&plugin=<id>`, TODO #597).
  *
- * Since #531 (1-B) a plugin reads only what is granted to `agent:plugin:<id>`;
- * a `global` grant no longer reaches it. The card used to name a CLI command as
+ * Since #531 (1-B) a plugin reads only what is granted to `plugin:<id>`;
+ * a grant to every agent no longer reaches it. The card used to name a CLI command as
  * the only way back. This dialog is the same decision made where the operator
  * already is: it names the secret, the plugin and what the plugin will be able
  * to do with it, and grants nothing until *Grant* is clicked. The daemon keeps
@@ -15,7 +15,6 @@
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
 import {
   Dialog,
   DialogContent,
@@ -28,12 +27,13 @@ import { cn } from '@/lib/utils';
 import { apiErrorMessage } from '@/lib/api-error';
 import { t } from '@/lib/i18n';
 import {
-  PLUGIN_AGENT_PREFIX,
   consentTarget,
-  grantKey,
   grantedToPlugin,
+  isDaemonOnly,
   parseBrokerSpec,
-  scopeBadge,
+  pluginRecipientLabel,
+  recipientLabel,
+  recipientsOf,
   type PluginGrantRequest,
   type SecretSummary,
 } from '@/lib/secrets';
@@ -91,7 +91,8 @@ export function PluginGrantDialog({
   const target = secrets ? consentTarget(secrets, name) : null;
   const secret = target?.secret ?? target?.candidates.find((s) => s.id === picked) ?? null;
   const already = secret ? grantedToPlugin(secret, pluginId) : false;
-  const plugin = pluginLabel && pluginLabel !== pluginId ? `${pluginLabel} (${pluginId})` : pluginId;
+  // "Plugin Mob" — the plugin as the operator reads it, never its `plugin:<id>` address.
+  const plugin = pluginRecipientLabel(pluginLabel && pluginLabel !== pluginId ? pluginLabel : pluginId, t);
   const hosts = secret?.mode === 'broker' ? parseBrokerSpec(secret.broker_spec)?.hosts ?? [] : [];
 
   async function grant() {
@@ -101,7 +102,7 @@ export function PluginGrantDialog({
       const res = await fetch(`/api/ui/secrets/${encodeURIComponent(secret.id)}/grants`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ scope: { scope_kind: 'agent', scope_ref: `${PLUGIN_AGENT_PREFIX}${pluginId}` } }),
+        body: JSON.stringify({ scope: `plugin:${pluginId}` }),
       });
       if (!res.ok) throw new Error(await errorText(res));
       toast.success(t('secretsPage.pluginGrant.done', { name, plugin }));
@@ -141,14 +142,10 @@ export function PluginGrantDialog({
                     )}
                   >
                     <input type="radio" checked={picked === s.id} onChange={() => setPicked(s.id)} />
-                    <span className="flex flex-wrap gap-1">
-                      {s.grants.length === 0 ? (
-                        <Badge variant="outline">{t('secretsPage.daemonOnly')}</Badge>
-                      ) : (
-                        s.grants.map((g) => (
-                          <Badge key={grantKey(g)} variant="outline">{scopeBadge(g, t)}</Badge>
-                        ))
-                      )}
+                    <span>
+                      {isDaemonOnly(s)
+                        ? t('secretsPage.phrase.daemonOnly')
+                        : recipientsOf(s).map((g) => recipientLabel(g, t)).join(', ')}
                     </span>
                   </label>
                 ))}

@@ -32,6 +32,7 @@ import { nodeRuntime } from '../../host/node-runtime.js';
 // disabled — the compose container publishes exactly the same endpoint.
 import { composeStackAvailable, resolveTts } from '../tts/index.js';
 import { daemonMessage } from '../../daemon-message.js';
+import { daemonSecretEnv } from '../../secrets/daemon-secret.js';
 
 export const manifest: ModuleManifest = {
   name: '@timon/web-app',
@@ -115,6 +116,9 @@ export function envOf(cfg: TimonConfig, ttsUrl: string | null = null): Record<st
     // `process.env`: the registry value set from Settings must be copied in,
     // and a value off in the registry must not be left on by the inheritance.
     TIMON_ALLOW_HTTP: settingBool('TIMON_ALLOW_HTTP') ? '1' : '0',
+    // The remote API's master key, read by the app from its own environment:
+    // it may live in the vault, the environment still wins.
+    ...daemonSecretEnv(['TIMON_REMOTE_MASTER']),
   };
 }
 

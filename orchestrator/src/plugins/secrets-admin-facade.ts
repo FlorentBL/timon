@@ -14,15 +14,16 @@
  *  - `grant` and `revoke` are a superadmin's, in a request: a job and a plain
  *    `secrets:manage` account are refused (the route says the same for grant;
  *    revoke gets the same guard here).
- *  - `grant` never targets `global`, `agent:plugin:*` nor `backend:*`, and
- *    `revoke` never lifts a `backend:*` reservation (that would widen a key). A `global` grant
- *    reaches every agent, and `agent:plugin:<id>` is a plugin's own address —
+ *  - `grant` never targets `everyone`, `plugin:*` nor a condition (`backend:*`;
+ *    `global` and `agent:plugin:*` are the legacy spellings of the first two), and
+ *    `revoke` never lifts a condition (that would widen a key). An `everyone` grant
+ *    reaches every agent, and `plugin:<id>` is a plugin's own address —
  *    the only grant `get` honours for a plugin (TODO #531, 1-B): either would
  *    let a plugin hand out, or read, a value it was never given.
  *  - `httpCall` goes through `brokerHttpCall` as the agent `plugin:<id>`, the
  *    address `get` uses. It needs `http:outbound` too (checked by the
  *    context), and the call is the INTERSECTION of three things (TODO #531,
- *    4-B): the grant `agent:plugin:<id>` (a `global` one does not reach a
+ *    4-B): the grant `plugin:<id>` (an `everyone` one does not reach a
  *    plugin), the identity's own hosts, and `pluginPolicy.http.allow`, checked
  *    on the final URL before the value is opened. Redirects are not followed,
  *    the value is masked in the answer, and every call is journalled.
@@ -30,9 +31,9 @@
 import { z } from 'zod';
 import { dbApi, type SecretWithGrants } from '../db.js';
 import { BrokerDeniedError, brokerHttpCall } from '../secrets/broker.js';
-import { isValidSecretName, secretScopeFor, type SecretGrant } from '../secrets/resolve.js';
+import { isValidSecretName, secretScopeFor, type CanonicalScope } from '../secrets/resolve.js';
 import {
-  createSecret, formatSecretScope, parseSecretScope, revokeSecret, grantSecret, SecretStoreError, toPublicSecret, updateSecret,
+  createSecret, formatSecretScope, parseScopeSpec, revokeSecret, grantSecret, SecretStoreError, toPublicSecret, updateSecret,
   type PublicSecret,
 } from '../secrets/store.js';
 import { noteGlobalOnlySecret, pluginSecretTarget } from '../secrets/plugins.js';
@@ -188,18 +189,23 @@ export function secretsAdminFor(scope: AdminCallerScope): ScopedSecretsAdmin {
     grant(name, wanted) {
       needSuperadmin('granting a secret');
       const spec = parseAdminInput(ScopeSchema, wanted);
-      let grant: SecretGrant;
-      try { grant = parseSecretScope(spec); } catch (err) { throw storeError(err); }
-      if (grant.scope_kind === 'global') {
-        throw new PluginAdminError('forbidden', 'a plugin does not grant a secret to everyone: that is done in the Secrets page');
+      let scoped: CanonicalScope;
+      try { scoped = parseScopeSpec(spec); } catch (err) { throw storeError(err); }
+      // A reservation decides which backend's process a key enters (TODO #531,
+      // 5-B): the operator's call, in the Secrets page or the CLI.
+      if ('condition' in scoped) {
+        throw new PluginAdminError('forbidden', 'a plugin does not set a condition on a secret: that is done in the Secrets page');
       }
+      const grant = scoped.grant;
+      // Whatever its case or spacing, an `agent:` address of a plugin is a plugin's own.
       if (grant.scope_kind === 'agent' && (grant.scope_ref ?? '').trim().toLowerCase().startsWith('plugin:')) {
         throw new PluginAdminError('forbidden', 'a plugin does not grant a secret to a plugin');
       }
-      // A reservation decides which backend's process a key enters (TODO #531,
-      // 5-B): the operator's call, in the Secrets page or the CLI.
-      if (grant.scope_kind === 'backend') {
-        throw new PluginAdminError('forbidden', 'a plugin does not reserve a secret to a backend: that is done in the Secrets page');
+      if (grant.scope_kind === 'everyone') {
+        throw new PluginAdminError('forbidden', 'a plugin does not grant a secret to everyone: that is done in the Secrets page');
+      }
+      if (grant.scope_kind === 'plugin') {
+        throw new PluginAdminError('forbidden', 'a plugin does not grant a secret to a plugin');
       }
       const row = rowNamed(name);
       try {
@@ -212,16 +218,16 @@ export function secretsAdminFor(scope: AdminCallerScope): ScopedSecretsAdmin {
     revoke(name, wanted) {
       needSuperadmin('revoking a secret grant');
       const spec = parseAdminInput(ScopeSchema, wanted);
-      let grant: SecretGrant;
-      try { grant = parseSecretScope(spec); } catch (err) { throw storeError(err); }
-      // Lifting a reservation WIDENS the key: its other grants would then reach
+      let scoped: CanonicalScope;
+      try { scoped = parseScopeSpec(spec); } catch (err) { throw storeError(err); }
+      // Lifting a condition WIDENS the key: its other grants would then reach
       // every backend their missions run (TODO #531, 5-B).
-      if (grant.scope_kind === 'backend') {
-        throw new PluginAdminError('forbidden', 'a plugin does not lift a backend reservation: that is done in the Secrets page');
+      if ('condition' in scoped) {
+        throw new PluginAdminError('forbidden', 'a plugin does not lift a condition on a secret: that is done in the Secrets page');
       }
       const row = rowNamed(name);
       try {
-        const secret = revokeSecret(row.id, grant);
+        const secret = revokeSecret(row.id, scoped.grant);
         auditPluginAction(scope, 'secret.revoke', `secret:${row.id}`);
         return view(secret);
       } catch (err) { throw storeError(err); }

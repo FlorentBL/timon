@@ -25,7 +25,7 @@ A value is stored.
 
 > **grants**: `string`[]
 
-`global`, `project:<slug>` or `agent:<name>`. Empty = the daemon alone.
+`everyone`, `project:<slug>`, `agent:<name>` or `plugin:<id>`. Empty = the daemon alone.
 
 ***
 

@@ -34,7 +34,7 @@
 import { dbApi, type SecretWithGrants } from '../db.js';
 import { vaultEnabled } from '../secrets/availability.js';
 import type { InjectedSecret } from '../secrets/env.js';
-import { isBackendReserved, isValidSecretName, resolveSecretsFor, secretReachesBackend, type SecretTarget } from '../secrets/resolve.js';
+import { isBackendReserved, isExpired, isValidSecretName, resolveSecretsFor, secretReachesBackend, type SecretTarget } from '../secrets/resolve.js';
 import { readSecretValue } from '../secrets/store.js';
 import { probeLaunchContext, type BackendLaunchContext, type BackendProfile, type EnvResolver, type SecretRef } from './types.js';
 import { managedEnvReason } from './managed-profile.js';
@@ -183,6 +183,8 @@ export function probeProfileEnv(profile: BackendProfile, target?: SecretTarget):
   for (const name of refs) {
     const rowsNamed = injectable(name, rows);
     if (rowsNamed.length === 0) return missingEntryReason(name);
+    // Every entry lapsed: say so, rather than "not granted" for a key that was.
+    if (rowsNamed.every((row) => isExpired(row))) return `vault entry ${name} has expired`;
     const candidates = target
       ? entriesFor(name, rowsNamed, profileTarget(profile, target))
       : rowsNamed.filter((row) => secretReachesBackend(row, profile.id)).sort(byRecency);

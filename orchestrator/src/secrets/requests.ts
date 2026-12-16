@@ -377,5 +377,6 @@ export function withRequestedSecrets(vault: InjectedSecrets, requested: Injected
   return {
     env: { ...vault.env, ...requested.env },
     injected: [...vault.injected.filter((s) => !names.has(s.name)), ...requested.injected],
+    ...(vault.expired ? { expired: vault.expired.filter((s) => !names.has(s.name)) } : {}),
   };
 }

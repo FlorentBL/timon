@@ -57,7 +57,7 @@ async function withDom(run: (env: {
 
 // The same secret and host named by the bundle and by two children: a box is still its own.
 const vault = (id: string): Vault => ({
-  scope: `agent:plugin:${id}`,
+  scope: `plugin:${id}`,
   secrets: [
     { name: 'ACME_TOKEN', mode: 'read', why: null, present: true, otherMode: false, state: 'grantable' },
     { name: 'ACME_OLD', mode: 'broker', why: null, present: true, otherMode: false, state: 'granted' },

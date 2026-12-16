@@ -9,7 +9,7 @@
  *    client sends back every line it was shown, with the state it was shown
  *    in; any difference (a secret created or granted meanwhile, a host opened
  *    by hand) is a 409, never a silent substitute;
- *  - a secret is granted only as `agent:plugin:<id>` — never `global`, which no
+ *  - a secret is granted only as `plugin:<id>` — never `everyone`, which no
  *    longer reaches plugins anyway (`secrets/resolve.ts`) — and only on a vault
  *    entry that already exists: a missing one is "to create", never created
  *    here, because its value is not something an install sheet should carry;
@@ -58,7 +58,7 @@ export type PluginHostRequest = {
 };
 
 export type PluginVaultRequests = {
-  /** The grant a ticked secret receives (`agent:plugin:<id>`), for the "to create" link. */
+  /** The grant a ticked secret receives (`plugin:<id>`), for the "to create" link. */
   scope: string;
   secrets: PluginSecretRequest[];
   hosts: PluginHostRequest[];
@@ -82,7 +82,7 @@ type Manifest = Pick<PluginManifest, 'id' | 'secrets' | 'http'>;
 const vaultMode = (mode: 'read' | 'broker'): SecretMode => (mode === 'read' ? 'inject' : 'broker');
 
 export function pluginGrantScope(pluginId: string): string {
-  return `agent:${PLUGIN_AGENT_PREFIX}${pluginId}`;
+  return `${PLUGIN_AGENT_PREFIX}${pluginId}`;
 }
 
 function secretRows(pluginId: string, name: string, mode: 'read' | 'broker'): {
@@ -137,7 +137,7 @@ export function pluginVaultRequests(manifest: Manifest, view: VaultViewOptions =
 /** The checked consent, ready to write. Computed before anything is written anywhere. */
 export type VaultGrantPlan = {
   pluginId: string;
-  /** Vault rows to grant to `agent:plugin:<id>`. */
+  /** Vault rows to grant to `plugin:<id>`. */
   secrets: Array<{ id: string; name: string }>;
   /** The new `byPlugin[id]`, or `undefined` when the manifest declares no host (left untouched). */
   hosts: string[] | undefined;

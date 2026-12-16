@@ -11,6 +11,9 @@ export type TelegramChannelConfig = {
   api_token_env?: string;
   agent_routing?: Record<string, string>;
   allowed_chat_ids?: number[];
+  /** Minutes without a message after which a chat's next message opens a new
+   *  mission (default 30; 0 = never, only `/new` starts a new one). */
+  conversation_idle_minutes?: number;
   forward_notifications?: ForwardNotifications;
 };
 
