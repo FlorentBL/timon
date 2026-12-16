@@ -165,7 +165,7 @@ To share each project with part of the team only, the same plugin names the memb
 
 ## Acting for a linked account
 
-A plugin that serves other machines (a fleet, a federation) sometimes has to act on this machine for one of its accounts while that person is not signed in here: answer a question their agent asks, stop or talk to one of their missions, start one, open a task. It declares the sensitive permission `accounts:act-for` (`apiVersion: 31`, signed plugins only), and a superadmin of this machine links the account first:
+A plugin that serves other machines sometimes has to act on this machine for one of its accounts while that person is not signed in here: answer a question their agent asks, stop or talk to one of their missions, start one, open a task. It declares the sensitive permission `accounts:act-for` (`apiVersion: 33`, signed plugins only), and a superadmin of this machine links the account first:
 
 ```js
 // In a route a superadmin calls from their browser, on your plugin's page:
