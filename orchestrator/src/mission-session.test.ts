@@ -6,11 +6,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { MissionSession, permissionHost, questionHost } from './mission-session.js';
-import type { NormalizedEvent, SessionDriver, TurnOutcome } from './backends/index.js';
+import type { ImageAttachment, NormalizedEvent, SessionDriver, TurnOutcome } from './backends/index.js';
 
 type Script = {
   start?: () => Promise<void>;
-  prompt?: (text: string) => Promise<TurnOutcome>;
+  prompt?: (text: string, images?: ImageAttachment[]) => Promise<TurnOutcome>;
+  acceptsImages?: boolean;
 };
 
 function fakeDriver(script: Script = {}): SessionDriver & { log: string[]; closed: number } {
@@ -22,11 +23,11 @@ function fakeDriver(script: Script = {}): SessionDriver & { log: string[]; close
     async start() {
       log.push('start');
       await script.start?.();
-      return { sessionId: 's', capabilities: { loadSession: false, resume: false, mcp: true, image: false }, resumed: false };
+      return { sessionId: 's', capabilities: { loadSession: false, resume: false, mcp: true, image: script.acceptsImages ?? false }, resumed: false };
     },
-    async prompt(text: string) {
+    async prompt(text: string, images?: ImageAttachment[]) {
       log.push(`prompt:${text}`);
-      return script.prompt ? script.prompt(text) : { stopReason: 'end_turn' };
+      return script.prompt ? script.prompt(text, images) : { stopReason: 'end_turn' };
     },
     async cancel() { log.push('cancel'); },
     close() { driver.closed += 1; },
@@ -51,6 +52,31 @@ function deps() {
 }
 
 const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 20));
+
+test('plugin first turns send images only when the session accepts them', async () => {
+  const image = { media_type: 'image/gif', data: 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7' };
+  for (const acceptsImages of [true, false]) {
+    const h = deps();
+    const received = Promise.withResolvers<{ text: string; images?: ImageAttachment[] }>();
+    const driver = fakeDriver({
+      acceptsImages,
+      prompt: async (text, images) => {
+        received.resolve({ text, images });
+        return { stopReason: 'end_turn' };
+      },
+    });
+    new MissionSession(driver, h.d).begin('Support brief', [image], true);
+    const turn = await received.promise;
+    if (acceptsImages) assert.deepEqual(turn, { text: 'Support brief', images: [image] });
+    else {
+      assert.equal(turn.images, undefined);
+      assert.match(turn.text, /backend cannot receive images.*unavailable in this turn/);
+      assert.ok(turn.text.endsWith('Support brief'));
+    }
+    assert.equal(h.turns, 1);
+    assert.deepEqual(h.failures, []);
+  }
+});
 
 test('the handshake comes first, then turns one at a time in the order they were sent', async () => {
   let release!: () => void;

@@ -1,0 +1,26 @@
+# Agents of the market study crew.
+market_researcher:
+  role: >
+    Senior market researcher
+  goal: >
+    Find the five most relevant trends about {topic} this year
+  backstory: >
+    You have spent ten years reading industry reports. You always cite
+    your sources and you say when the evidence is thin.
+  tools:
+    - SearchTool
+    - ScrapeWebsiteTool
+  llm: provider/large-model
+  verbose: true
+  allow_delegation: false
+
+report_writer:
+  role: Report writer
+  goal: Turn the research into a clear report for {audience}
+  backstory: You write short, structured reports that busy readers finish.
+  llm:
+    model: provider/small-model
+    temperature: 0.2
+
+settings:
+  max_rpm: 10

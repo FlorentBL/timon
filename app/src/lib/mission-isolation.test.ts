@@ -10,7 +10,7 @@ import { test } from 'node:test';
 import { setLocale } from './i18n';
 import './i18n-test-locales';
 import {
-  draftsProblem, exceptionsSummary, fromDrafts, isFenceRefusal, isolationSummary, isolationTone, toDrafts,
+  accountsSummary, accountsTone, draftsProblem, exceptionsSummary, fromDrafts, isFenceRefusal, isolationSummary, isolationTone, toDrafts,
   type MissionIsolationStatus,
 } from './mission-isolation';
 
@@ -36,6 +36,7 @@ test('the summary names the mechanism, or the reason there is none', () => {
   try {
     assert.equal(isolationSummary(status({ enforced: true, mechanism: 'landlock', abi: 6 })), 'Missions run in a Landlock fence (kernel ABI 6).');
     assert.equal(isolationSummary(status({ enforced: true, mechanism: 'seatbelt' })), 'Missions run in a Seatbelt fence.');
+    assert.equal(isolationSummary(status({ enforced: true, mechanism: 'namespaces' })), 'Missions run in a namespace fence (no Landlock on this kernel).');
     assert.equal(isolationSummary(status({})), 'No fence on this machine: kernel without Landlock.');
     assert.equal(isolationSummary(status({ state: 'off' })), 'Turned off.');
     setLocale('fr');
@@ -85,8 +86,28 @@ test('a name the fence would ignore, or the same one twice, is refused before sa
   ]), null);
 });
 
+test('the other accounts\' row is green only when their missions run confined', () => {
+  const confined = { policy: 'confined', launch: 'confined', reason: null, limits: ['network: …'] } as const;
+  const refused = { policy: 'confined', launch: 'refused', reason: 'no mission fence on Windows yet', limits: [] } as const;
+  const trusted = { policy: 'trusted', launch: 'trusted', reason: null, limits: [] } as const;
+  assert.equal(accountsTone(confined), 'active');
+  assert.equal(accountsTone(refused), 'inactive');
+  assert.equal(accountsTone(trusted), 'inactive', 'trusting every account is no protection');
+  setLocale('en');
+  try {
+    assert.match(accountsSummary(confined), /^They run in a strict fence/);
+    assert.equal(accountsSummary(refused), 'Only a superadmin can start missions on this computer: no mission fence on Windows yet.');
+    assert.match(accountsSummary(trusted), /their permissions do not hold against their missions/);
+    setLocale('fr');
+    assert.match(accountsSummary(refused), /^Seul un superadmin peut lancer des missions/); // french-ok: the French locale under test
+  } finally {
+    setLocale('en');
+  }
+});
+
 test('a launch refused by the fence is recognised by its code, nothing else', () => {
   assert.equal(isFenceRefusal({ error: 'Mission refused: …', code: 'mission_fence_refused' }), true);
+  assert.equal(isFenceRefusal({ error: 'Mission refused: …', code: 'mission_confinement_required', params: { missing: 'no_fence' } }), true);
   assert.equal(isFenceRefusal({ error: 'Mission refused: host.isolation.filesystem is "enforce"' }), false);
   assert.equal(isFenceRefusal({ error: 'backend claude is out of quota', code: 'backend_exhausted' }), false);
   assert.equal(isFenceRefusal(null), false);

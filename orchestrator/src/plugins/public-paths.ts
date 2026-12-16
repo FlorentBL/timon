@@ -62,6 +62,16 @@ export function matchPluginPublicPath(method: string, path: string): string | nu
 }
 
 /**
+ * Whether `pluginId` opened `method` + `path` (relative to its prefix, `/invite/lookup`)
+ * to anonymous callers. Lets the core tell a page which form of a plugin's
+ * public route to call, from what the plugin declared rather than from a guess.
+ */
+export function pluginDeclaresPublicPath(pluginId: string, method: 'GET' | 'POST', path: string): boolean {
+  const full = `/api/plugins/${pluginId}${path}`;
+  return (entries.get(pluginId) ?? []).some((e) => e.method === method && e.re.test(full));
+}
+
+/**
  * The core's guards in front of an anonymous plugin path. Answers the request
  * itself and returns `false` when it refuses it.
  */

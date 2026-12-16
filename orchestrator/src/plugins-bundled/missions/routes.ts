@@ -18,7 +18,7 @@ import { readAgentDisplayName } from '../../agent-display-name.js';
 import { messageDateTime } from '../../message-dates.js';
 import { asBackendName, defaultBackendName } from '../../backends/index.js';
 import { config } from '../../config/load.js';
-import { db, dbApi, MISSION_ARCHIVED_FILTERS, SPAN_CURSOR_PATTERN, viewerSeesAll, type EventRow, type MissionRow } from '../../db.js';
+import { db, dbApi, MISSION_ARCHIVED_FILTERS, missionsUnbounded, SPAN_CURSOR_PATTERN, type EventRow, type MissionRow } from '../../db.js';
 import { handleSpawn } from '../../http-helpers.js';
 import { agentCommunicationAllowed } from '../../users/agent-permissions.js';
 import { createDelegationHandler } from '../../mission-delegation.js';
@@ -56,6 +56,7 @@ import { bus } from '../../bus.js';
 import { providerMediaRoots } from '../../backends/provider-media.js';
 import { viewerFromRequest, type DbViewer, type RequestAuth, isPersonAuth } from '../../users/identity.js';
 import { scopedDb } from '../../users/scoped-db.js';
+import { missionAccess, readMission } from '../../users/mission-shares.js';
 import { auditRequest, requestActor } from '../../users/audit-actor.js';
 import { conversionFormRefusal, conversionMissionOf, conversionToolCardRefusal } from '../../users/conversion-mission.js';
 import { backfillTraceSpans, rebuildMissionSpans } from '../../trace-span-backfill.js';
@@ -63,6 +64,7 @@ import { recordRequestDelivery } from '../../agent-request-replies.js';
 import { stopScope, StopBodySchema, UnknownScopeError } from '../../scope-stop.js';
 import { buildTraceView } from '../../trace-view.js';
 import { forbidden, rejectIfDenied, rejectUnlessAny, requireAuth } from '../../users/identity.js';
+import { rejectIfAgentDenied } from '../../users/sharing-gate.js';
 import { RESTRICTED, canonicalPermissionMode, isKnownPermissionMode, overrideAuthority, permissionModeRefusal, rejectOverride } from '../../users/privileged-overrides.js';
 import { missionPermissionState, missionPermissionSwitchable } from '../../mission-permission-mode.js';
 import { resolvedPermissionModeFor } from '../../backends/catalog.js';
@@ -933,7 +935,7 @@ export function registerRoutes(
     // A reader confined to its own missions gets no timing: the `db` phase of
     // a `?task_id=` page, even an empty one, would measure work done on rows
     // it cannot see (TIM-0161). One who sees every mission learns nothing new.
-    if (!viewer || viewerSeesAll(viewer, 'missions')) sendTimedJson(res, timing, body);
+    if (missionsUnbounded(viewer)) sendTimedJson(res, timing, body);
     else res.json(body);
   });
 
@@ -1164,11 +1166,15 @@ export function registerRoutes(
       return;
     }
     const timing = new ServerTiming();
-    const m = scopedDb(viewerFromRequest(req)).getMission(req.params.id);
-    if (!m) {
+    // Reading, not control: a conversation shared with the caller opens here,
+    // read-only (`users/mission-shares.ts`). Every mutation keeps `getMission`.
+    const reached = missionAccess(req.params.id, viewerFromRequest(req));
+    if (!reached) {
       res.status(404).json(apiError('mission_not_found', 'mission not found'));
       return;
     }
+    const m = reached.mission;
+    const readOnly = reached.access === 'read';
     const lightView = view === 'status';
     const delta = query && isDeltaQuery(query) ? readHistoryDelta(m.id, query.after) : null;
     const paging = query && !isDeltaQuery(query) ? query : null;
@@ -1210,6 +1216,15 @@ export function registerRoutes(
       status: m.status, process_alive: isRunning(m.id), turn_active: turnActive,
       turn_complete: turnComplete, interrupted_reason: m.interrupted_reason,
     });
+    // The parent that waits on this child (`mission_wait`) is reading its end
+    // state right here: its `mission_complete` return is consumed, so it must
+    // not come back later as a wake digest. Same end-of-turn test as the wait.
+    if (
+      req.auth?.kind === 'api-token' && req.auth.missionId && req.auth.missionId === m.parent_mission_id &&
+      ((m.status !== 'running' && m.status !== 'queued') || (turnComplete && !turnActive))
+    ) {
+      dbApi.pickMissionReturnRead(m.id, req.auth.missionId);
+    }
     const pendingForMission = listPendingPermissions(m.id);
     const pa = pendingForMission.length
       ? pendingForMission.reduce((a, b) => (a.created_at < b.created_at ? a : b))
@@ -1256,8 +1271,11 @@ export function registerRoutes(
       turn_active: turnActive,
       turn_preparing: turnPreparing(m.id),
       turn_since: turn?.turnSince ?? null,
+      // A reader sees that the mission waits, never the card it could not answer.
       pending_action_at: pa?.created_at ?? null,
-      pending_action_id: pa?.id ?? null,
+      pending_action_id: readOnly ? null : pa?.id ?? null,
+      // `read`: shared with the caller, who reads it and does nothing else in it.
+      access: reached.access,
       // Tool and clock only (TODO #1094): the CLI and MCP readers learn the
       // mission waits on a person without the command it would run.
       pending_permission: pendingPermissionSummary(m.id),
@@ -1283,7 +1301,7 @@ export function registerRoutes(
   // reply names an earlier message that left its context (`reply-to.ts`).
   // Same scope as reading the mission; another mission's row is a 404.
   app.get('/api/missions/:id/messages/:eventId', (req, res) => {
-    const mission = scopedDb(viewerFromRequest(req)).getMission(req.params.id);
+    const mission = readMission(req.params.id, viewerFromRequest(req));
     if (!mission) {
       res.status(404).json(apiError('mission_not_found', 'mission not found'));
       return;
@@ -1302,7 +1320,7 @@ export function registerRoutes(
   });
 
   app.get('/api/missions/:id/spans', (req, res) => {
-    const mission = scopedDb(viewerFromRequest(req)).getMission(req.params.id);
+    const mission = readMission(req.params.id, viewerFromRequest(req));
     if (!mission) {
       res.status(404).json(apiError('mission_not_found', 'mission not found'));
       return;
@@ -1339,7 +1357,7 @@ export function registerRoutes(
   });
 
   app.get('/api/missions/:id/spans/:spanId', (req, res) => {
-    const mission = scopedDb(viewerFromRequest(req)).getMission(req.params.id);
+    const mission = readMission(req.params.id, viewerFromRequest(req));
     const span = mission ? dbApi.getSpan(mission.id, req.params.spanId) : undefined;
     if (!mission || !span) {
       res.status(404).json(apiError('span_not_found', 'span not found'));
@@ -1352,7 +1370,8 @@ export function registerRoutes(
   // as every read: someone else's mission and an absent one are both a 404.
   // Only files this daemon kept are served, by the name it minted.
   app.get('/api/missions/:id/media/:file', (req, res) => {
-    const mission = scopedDb(viewerFromRequest(req)).getMission(req.params.id);
+    // A shared reader sees the pictures of the conversation it reads.
+    const mission = readMission(req.params.id, viewerFromRequest(req));
     if (!mission) {
       res.status(404).json(apiError('mission_not_found', 'mission not found'));
       return;
@@ -1670,10 +1689,14 @@ export function registerRoutes(
       return;
     }
     const body = parsed.data;
+    const targetAgent = body.agent ?? source.agent_name;
+    // The fork starts work on the target agent: that needs `launch` on its
+    // project, like a spawn, or a reader would run X's agents through a fork.
+    if (rejectIfAgentDenied(req, res, targetAgent, 'launch')) return;
     try {
       const out = await runFork({
         sourceMissionId: source.id,
-        targetAgent: body.agent ?? source.agent_name,
+        targetAgent,
         continuation: body.message,
         backendOverride: body.backend ?? null,
         modelOverride: body.model ?? null,

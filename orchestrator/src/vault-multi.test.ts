@@ -190,6 +190,8 @@ test('a write route refuses an anonymous caller and a read route stays open', as
     assert.equal(root.configuredVaults().length, 0);
     assert.equal((await fetch(`${base}/api/vault/vaults`)).status, 200);
   } finally {
+    // fetch keeps its sockets alive: without this the process never exits.
+    server.closeAllConnections();
     server.close();
   }
 });

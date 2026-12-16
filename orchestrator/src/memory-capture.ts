@@ -24,6 +24,7 @@ import {
 import { renderTranscript, oneShotPrompt } from './summary.js';
 import { settingBool, settingStr } from './settings.js';
 import { oneShotTarget } from './backends/index.js';
+import { isReadOnlySource } from './read-only-mission.js';
 
 const LIBRARIAN_NAME = 'TIMON.librarian';
 
@@ -99,6 +100,8 @@ export function missionWorthCapturing(missionId: string): boolean {
   if (!mission) return false;
   // Skip archiving / system missions (no lesson, and avoids wasting the LLM).
   if (isLibrarianMission(mission.agent_name)) return false;
+  // A read-only mission answers text nobody vouches for: what it read must never become a rule.
+  if (isReadOnlySource(mission.source_meta)) return false;
   const task = dbApi.getTaskByMission(missionId);
   if (task && task.type === 'doc') return false;
   if (dbApi.countUserMessages(missionId) < MIN_USER_TURNS) return false;

@@ -86,6 +86,20 @@ Under **Accept edits**, each command or MCP tool `agy` asks about gets a card, r
 
 Under **Bypass permissions**, no card ever opens: Timon allows each command, MCP tool or write outside the project that `agy` asks about, and notes it in the thread. Only the agent's own **Denied tools** still hold: a command or tool they cover is refused, the agent is told not to reach the same result another way, and `agy` ends its turn there. The commands Timon forbids on other backends in every other mode (`sudo`, restarting the Timon service…) are not refused in Bypass.
 
+### Approve everything inside Antigravity (at your own risk)
+
+By default, **Bypass permissions** keeps the gate in Timon's hands, as above. If you want `agy` to stop asking altogether, open **Antigravity (Google)** in **Settings → AI models → Providers** and turn on **Let Bypass permissions approve everything inside Antigravity** in its **Settings** section. The switch is off by default.
+
+When it is on, an Antigravity agent in **Bypass permissions** starts `agy acp` with `--dangerously-skip-permissions`, the flag `agy` documents to approve every tool permission request without prompting. Other modes are not affected: **Accept edits**, **Default** and **Plan** keep their cards, and a daemon one-shot (a summary, for instance) never gets the flag. The setting is read at each launch, so a mission already running keeps the mode it started in.
+
+What you give up, and what stays:
+
+- `agy` answers its own requests: Timon no longer sees the commands, so the agent's **Denied tools** stop applying, and the thread no longer notes what was allowed.
+- **Mission isolation** (the file protection around the process, **Settings → System → Security**) stays applied exactly as before.
+- Everything the agent does runs on your Google account. You take every risk of it, including any restriction or ban by Google, with no liability on Timon. Read [Google's terms](https://antigravity.google/terms/) first.
+
+**Auto** stays unavailable for Antigravity, for the reason given above.
+
 Once Timon allows a command, `agy` runs it outside its own terminal sandbox, with the network and the repository's `.git` within reach: `npm install`, `git commit` and `git push` work. Reads and edits in the project never ask, in **Bypass permissions** and **Accept edits**.
 
 What `agy` asks about appears as an **Allow / Deny** card, or is settled by Timon's permission mode without one: **Allow** lets that one action through, **Deny** refuses it and Antigravity carries on without it. On a shell command or a file edit, **Allow for this session** and **Always allow** let Timon answer the next ones it covers without a card ([what an approval covers](./agents.md#allow-for-this-session-always-allow)). On an autonomous mission with nobody to answer, a card left open ends in a refusal after the usual delay.
@@ -103,7 +117,7 @@ What `agy` asks about appears as an **Allow / Deny** card, or is settled by Timo
 
 Timon reads the command line `agy` gives (or the title it puts on the call). The program's case and its `.exe` or `.cmd` suffix do not matter. A line of several commands (`&&`, `;`, `|`) is allowed only when each of them is, and a line that writes into a file (`>`) or runs a substitution (`$(…)`) still gets its card. An allowed command or tool goes through in **Default** and **Accept edits**, on a mission nobody watches too; in **Plan** it still gets its card. A denied one (for example `Bash(rm:*)` or `PowerShell(Remove-Item:*)`) is refused before any card, in every mode, **Bypass permissions** included. A denied rule also catches the command after `env`, `sudo` or a path (`/bin/rm`). List each name you mean: `Bash(rm:*)` does not cover PowerShell's `Remove-Item`. A write into another project's folder still gets its card, whatever the agent allows.
 
-Replies stream into the chat and tool calls appear with their results. **Stop** in a chat ends the current turn and keeps the conversation. After a restart, the mission reopens its Antigravity conversation without replaying the old messages. Timon's MCP servers and the ones configured for the agent, stdio or HTTP, are handed to Antigravity. `agy` shows its model the MCP tools of a session only up to a size budget, about 57 KB of tool descriptions in all, so Timon's own servers give Antigravity a compact catalogue: every tool, with a short description. The model reads a tool's full help with the `tool_help` tool of the `timon` server.
+Replies stream into the chat and tool calls appear with their results. **Stop** in a chat ends the current turn and keeps the conversation. After a restart, the mission reopens its Antigravity conversation without replaying the old messages. Timon's MCP servers and the ones configured for the agent, stdio or HTTP, are handed to Antigravity. `agy` shows its model the MCP tools of a session only up to a size budget, about 57 KB of tool descriptions in all, so Timon's own servers give Antigravity a compact catalogue: every tool, with a short description. The model reads a tool's full help, and the fields of its object parameters, with the `tool_help` tool of the `timon` server.
 
 ## Limitations
 

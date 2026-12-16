@@ -20,7 +20,7 @@ export type FenceExceptions = { agents: Record<string, FenceException>; projects
 
 export type MissionIsolationStatus = {
   configured: IsolationMode;
-  mechanism: 'landlock' | 'seatbelt' | 'none';
+  mechanism: 'landlock' | 'seatbelt' | 'namespaces' | 'none';
   abi: number;
   enforced: boolean;
   state: 'ready' | 'unsupported' | 'tampered' | 'off';
@@ -30,6 +30,29 @@ export type MissionIsolationStatus = {
   gaps: string[];
   unixSockets: UnixSockets;
   exceptions: { agents: string[]; projects: string[] };
+  /** Missions of accounts other than a superadmin; absent from a daemon older than the setting. */
+  accounts?: AccountsIsolation;
+  /** Missions another computer causes; absent from a daemon older than the setting. */
+  remoteExecution?: RemoteExecutionIsolation;
+};
+
+/** Why this computer refuses missions another computer causes (`host.isolation.remoteExecution`). */
+export type RemoteExecutionRefusal =
+  | 'windows' | 'off' | 'no_fence' | 'landlock_abi' | 'partial_fence'
+  | 'bypass' | 'unix_sockets' | 'host_sign_in' | 'home_folder';
+
+export type RemoteExecutionIsolation = {
+  state: 'qualified' | 'refused' | 'unisolated';
+  policy: 'isolated' | 'unisolated';
+  reason: RemoteExecutionRefusal | null;
+  detail: string | null;
+};
+
+export type AccountsIsolation = {
+  policy: 'confined' | 'trusted';
+  launch: 'confined' | 'refused' | 'trusted';
+  reason: string | null;
+  limits: readonly string[];
 };
 
 export type IsolationSettingsState = {
@@ -91,10 +114,39 @@ export function isolationTone(status: MissionIsolationStatus): IsolationTone {
 export function isolationSummary(status: MissionIsolationStatus): string {
   if (status.enforced) {
     if (status.mechanism === 'seatbelt') return t('missionIsolation.summary.seatbelt');
+    if (status.mechanism === 'namespaces') return t('missionIsolation.summary.namespaces');
     return t('missionIsolation.summary.landlock', { abi: status.abi });
   }
   if (status.state === 'off') return t('missionIsolation.summary.off');
   return t('missionIsolation.summary.unfenced', { reason: status.reason ?? '' });
+}
+
+/**
+ * The chip of the other accounts' row: green only when their missions run
+ * confined. Refused here and trusted both leave the operator something to
+ * decide, so they read in amber, never as protection.
+ */
+export function accountsTone(accounts: AccountsIsolation): 'active' | 'inactive' {
+  return accounts.launch === 'confined' ? 'active' : 'inactive';
+}
+
+/** The status line of the other accounts' row; the daemon's reason stays in English, like the gaps. */
+export function accountsSummary(accounts: AccountsIsolation): string {
+  if (accounts.launch === 'confined') return t('missionIsolation.accounts.confined');
+  if (accounts.launch === 'trusted') return t('missionIsolation.accounts.trusted');
+  return t('missionIsolation.accounts.refused', { reason: accounts.reason ?? '' });
+}
+
+/** The chip of the remote missions' row: green only when they run under the strict fence. */
+export function remoteExecutionTone(remote: RemoteExecutionIsolation): 'active' | 'inactive' {
+  return remote.state === 'qualified' ? 'active' : 'inactive';
+}
+
+/** The status line of the remote missions' row, the cause translated from its code. */
+export function remoteExecutionSummary(remote: RemoteExecutionIsolation): string {
+  if (remote.state === 'qualified') return t('missionIsolation.remote.qualified');
+  if (remote.state === 'unisolated') return t('missionIsolation.remote.unisolated');
+  return t('missionIsolation.remote.refused', { reason: remote.reason ?? 'other' });
 }
 
 /** How many agents and projects carry an exception, for the Exceptions row. */
@@ -158,5 +210,7 @@ export function draftsProblem(drafts: readonly ExceptionDraft[]): string | null 
  * the reader's language (`apiErrors.mission_fence_refused`).
  */
 export function isFenceRefusal(body: unknown): boolean {
-  return parseApiError(body)?.code === 'mission_fence_refused';
+  const code = parseApiError(body)?.code;
+  // A confined account's mission refused for want of a guarantee (`apiErrors.mission_confinement_required`).
+  return code === 'mission_fence_refused' || code === 'mission_confinement_required';
 }

@@ -28,8 +28,11 @@ test('installers: the preferred format first, the daemon architecture on its own
   assert.deepEqual(installersFor(offer, 'linux', { os: 'linux', arch: 'arm64' }).map((a) => a.key)[0], 'linux-arm64-appimage');
   // The .pkg installs the command line and the service: it goes before the .dmg.
   assert.deepEqual(installersFor(offer, 'mac', { os: 'mac', arch: 'arm64' }).map((a) => a.key), ['mac-arm64-pkg', 'mac-x64-pkg', 'mac-arm64-dmg']);
-  // A browser on another system than the daemon: no architecture is assumed beyond x64 first.
-  assert.equal(installersFor(offer, 'mac', { os: 'linux', arch: 'x64' })[0]?.key, 'mac-x64-pkg');
+  // The daemon on a Mac Intel: its own architecture, not the Apple Silicon build the list also carries.
+  assert.deepEqual(installersFor(offer, 'mac', { os: 'mac', arch: 'x64' }).map((a) => a.key), ['mac-x64-pkg', 'mac-arm64-pkg', 'mac-arm64-dmg']);
+  // A browser on another system than the daemon: a Mac is taken for Apple Silicon (the page cannot tell), the others for x64.
+  assert.equal(installersFor(offer, 'mac', { os: 'linux', arch: 'x64' })[0]?.key, 'mac-arm64-pkg');
+  assert.equal(installersFor(offer, 'linux', { os: 'mac', arch: 'arm64' })[0]?.key, 'linux-x64-appimage');
   assert.deepEqual(installersFor(offer, 'win', { os: 'linux', arch: 'x64' }).map((a) => a.key), ['win-x64-nsis']);
   assert.deepEqual(installersFor(offer, null, { os: 'linux', arch: 'x64' }), []);
 });
