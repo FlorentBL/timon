@@ -502,6 +502,7 @@ function invalidateCache(st: DiscState): void {
   st.debounceTimer = setTimeout(() => {
     st.cached = null;
   }, 2000);
+  st.debounceTimer.unref();
 }
 
 function initWatcher(root: string, st: DiscState): void {
@@ -515,6 +516,15 @@ function initWatcher(root: string, st: DiscState): void {
   } catch {
     // Vault inaccessible — disc stays empty, no crash
   }
+}
+
+/** Closes every watcher and pending timer (see closeVaultGraphWatchers). */
+export function closeVaultDiscWatchers(): void {
+  for (const st of states.values()) {
+    st.watcher?.close();
+    if (st.debounceTimer) clearTimeout(st.debounceTimer);
+  }
+  states.clear();
 }
 
 function discOf(vault: ResolvedVault): VaultDiscData {
