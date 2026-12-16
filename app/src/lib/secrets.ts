@@ -160,14 +160,14 @@ export function pluginRecipientLabel(plugin: string, translate: Translate): stri
   return translate('secretsPage.recipient.pluginNamed', { name: plugin });
 }
 
-/** One recipient as a short phrase: "All agents", "Project timonteam". */
+/** One recipient as a short phrase: "All agents", "Project webshop". */
 export function recipientLabel(grant: SecretGrant, translate: Translate): string {
   const g = normalizeGrant(grant);
   if (g.scope_kind === 'everyone') return translate(RECIPIENT_LABEL_KEYS.everyone);
   return translate(RECIPIENT_NAMED_KEYS[g.scope_kind as Exclude<RecipientKind, 'everyone'>], { name: g.scope_ref ?? '' });
 }
 
-/** One recipient inside a sentence: "the project timonteam", "the plugin Mob". */
+/** One recipient inside a sentence: "the project webshop", "the plugin Notes". */
 export function recipientThe(grant: SecretGrant, translate: Translate): string {
   const g = normalizeGrant(grant);
   if (g.scope_kind === 'everyone') return translate('secretsPage.phrase.theAgents');

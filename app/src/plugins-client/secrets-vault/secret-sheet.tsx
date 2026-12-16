@@ -351,7 +351,7 @@ function Quiet({ children, onClick }: { children: React.ReactNode; onClick: () =
   );
 }
 
-/** The title of a value's dialogs: "Project timonteam", "All agents"… */
+/** The title of a value's dialogs: "Project webshop", "All agents"… */
 export function valueTitle(row: SecretSummary): string {
   if (isDaemonOnly(row)) return t('secretsPage.vault.who.nobody');
   return recipientsOf(row).map((g) => recipientLabel(g, t)).join(', ');
