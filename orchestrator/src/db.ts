@@ -8995,25 +8995,6 @@ export const dbApi = {
       )
       .get({ mission: missionId }) !== undefined;
   },
-  /** Most recent system:init payload across all missions — used at boot
-   *  to re-seed the MCP discovery cache so the UI lists claude.ai
-   *  connectors without waiting for a fresh spawn. */
-  getLatestInitPayload(): unknown {
-    const row = db
-      .prepare(
-        // A scoped read-only mission's init lists only the server Timon wrote for it
-        // (`scopedReadOnlyLaunch`): it says nothing about the user's own servers.
-        `SELECT e.payload FROM events e LEFT JOIN missions m ON m.id = e.mission_id
-         WHERE e.type = 'system' AND e.payload LIKE '%"subtype":"init"%'
-           AND NOT (CASE WHEN COALESCE(m.source_channel, '') LIKE 'plugin:%' AND COALESCE(json_valid(m.source_meta), 0)
-             THEN COALESCE(json_type(m.source_meta, '$.timon_read_only') = 'object', 0) ELSE 0 END)
-         ORDER BY e.id DESC LIMIT 1`,
-      )
-      .get() as { payload: string } | undefined;
-    if (!row) return null;
-    try { return JSON.parse(row.payload); } catch { return null; }
-  },
-
   // ── settings ───────────────────────────────────────────────────────────────
   /** Overridden keys only. A missing key = the registry default. */
   getAllSettings(): Record<string, string> {

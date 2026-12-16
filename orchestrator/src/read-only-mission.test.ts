@@ -241,7 +241,11 @@ test('a scoped launch\'s init is not taken for the user\'s own MCP servers', asy
   const ordinary = await launch('claude.reader', undefined, { explicitResume: null });
   dbApi.insertEvent(ordinary.missionId, 'system', { ...init, mcp_servers: [{ name: 'claude.ai Notes', status: 'connected' }], tools: [] });
   dbApi.insertEvent(missionId, 'system', init);
-  assert.deepEqual((dbApi.getLatestInitPayload() as { mcp_servers: unknown }).mcp_servers, [{ name: 'claude.ai Notes', status: 'connected' }]);
+  const { latestInitSteps } = await import('./init-replay.js');
+  const search = latestInitSteps();
+  let step = search.next();
+  while (!step.done) step = search.next();
+  assert.deepEqual((step.value.payload as { mcp_servers: unknown }).mcp_servers, [{ name: 'claude.ai Notes', status: 'connected' }]);
 });
 
 test('a backend without the scoped command lane refuses even a read-only fallback', async () => {
