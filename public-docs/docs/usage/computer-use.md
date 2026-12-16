@@ -13,7 +13,7 @@ Computer use needs the **Timon desktop app** running on the machine to control. 
 2. Switch on **Computer use**.
 3. Follow the setup card that appears under the switch: it checks each requirement (desktop app connected, system permissions, input tool) and marks it ✅ or ❌. On macOS, **Allow** shows the system prompt; when macOS asks for it, **Restart Timon** reopens the app. Elsewhere the card gives the exact steps or the install command. It updates by itself when you come back from System Settings.
 
-Only that agent gets the screen and input tools; other agents are unaffected. Switching it off removes them at the agent's next conversation. The agent can list and focus windows, read a window as a tree of elements and act on them, take a screenshot (a JPEG, 1024 px wide by default, of the whole screen or of [one window](#capture-one-window)), move the pointer, click, double-click, drag, scroll, type text and press key combinations. To keep the cost in tokens down, it chains the steps it can predict in a single call and looks at the screen only when the next step depends on it.
+Only that agent gets the screen and input tools. Switching it off removes them at the agent's next conversation. The agent can list and focus windows, read a window as a tree of elements and act on them, take a [window screenshot](#capture-one-window) 1024 px wide by default, move the pointer, click, double-click, drag, scroll, type text and press key combinations. It can chain predictable steps in a single call and look at the screen when the next step depends on it.
 
 ## Choose the applications it may use
 
@@ -26,15 +26,33 @@ The foreground application is checked just before each action. A window change i
 - **Add from open windows** lists the applications that have a window open right now: click one to add it. Timon reads its accessibility tree first and pre-fills the mode (see below).
 - Only a person can edit the list. An agent cannot add to it, whatever its account holds; it can only remove entries, and it can **ask you** to add some, as the next section describes.
 
-**Known limit:** a screenshot of the whole screen shows everything on it, not only the allowed application in front. The agent can [capture one window](#capture-one-window) instead, but that capture is cut from the screen, so whatever covers the window shows in it too. Close or hide whatever the agent must not see before you let it work.
-
 ## Capture one window
 
-The agent can capture a single window instead of the whole screen: `computer_screenshot` and the capture that ends `computer_actions` take a `windowId`, an id from `computer_list_windows`, or `front` for the window in front. On a wide screen this keeps the text readable without a larger, costlier image: a 5120 × 1440 screen shrunk to 1024 px is 288 px tall, while one window of it keeps the whole 1024 px.
+`computer_screenshot` and the capture that ends `computer_actions` sample the front window by default. To choose another window, pass its `windowId` from `computer_list_windows`. Use `front` to explicitly select the window in front. The capture and its conversation thumbnail contain only the selected window. If the desktop cannot capture that window independently, the request fails with `computer_capture_isolation_unavailable`.
 
-- The window's application must be allowed in the foreground mode, like the application in front, which every screenshot already needs. Otherwise the capture is refused with `computer_app_not_allowed` or `computer_background_only`.
-- Only the part of the window on the main screen is captured. A minimised window, or one on another screen, is refused with `window_not_visible`: the agent brings it forward with `computer_focus_window`, or captures the whole screen.
-- The coordinates of the next clicks, moves, drags and scrolls are pixels of that capture, and they stay inside the window. The next screenshot, of a window or of the screen, sets the frame again: the agent takes one after a window moves.
+- The window's application must allow screenshots in its [configured mode](#choose-a-mode-per-application).
+- With the system's built-in capture, bring the window fully onto the primary display. A partially visible, minimized or off-screen window can return `window_not_visible`.
+- The coordinates of the next clicks, moves, drags and scrolls are pixels of that capture. If another window covers the point, foreground input can return `computer_capture_target_changed`. Bring the target to the front and take a new capture.
+
+## Set action rules
+
+Timon checks action rules for every agent command, including each step of `computer_actions`. The application permissions still apply. By default, routine keys and common editing shortcuts are allowed. Enter, Delete and shortcuts such as Alt+F4 and Cmd+Q require a one-time confirmation. An unrecognized shortcut is refused. In an unattended mission, a confirmation-only command is refused. In a live conversation, the approval card expires after 30 seconds.
+
+To configure the rules for the daemon running the agent, add `computerUse.actionRules` to `timon.config.json`. The first matching rule wins. Each rule has a `command` and a `decision` (`allow`, `confirm` or `deny`). A `key` rule can match one exact `shortcut`, regardless of case, modifier order or common aliases. An `a11y_action` rule can match an `action`, such as `press` or `set_value`. A rule without either filter applies to every call of its command. Commands available for rules are `click`, `double_click`, `move`, `drag`, `scroll`, `type`, `key`, `a11y_action`, `focus_window` and `open_app`.
+
+```json
+{
+  "computerUse": {
+    "actionRules": [
+      { "command": "key", "shortcut": "ctrl+enter", "decision": "confirm" },
+      { "command": "key", "shortcut": "cmd+q", "decision": "deny" },
+      { "command": "a11y_action", "action": "set_value", "decision": "confirm" }
+    ]
+  }
+}
+```
+
+The rules match the command and its shortcut or accessibility action. To require approval for every click, add a `click` rule with `decision: "confirm"`.
 
 ### Allow every application
 
@@ -77,7 +95,7 @@ The rules, per application:
 - Screenshots, cursor position, click, double-click, move, drag, type, key and scroll need the application **in front** allowed in the foreground mode. Otherwise: `computer_background_only` when it is allowed in the background ("Notes is allowed in the background only: use a11y_tree / a11y_action"), `computer_app_not_allowed` when it is not on the list.
 - `focus_window` is judged on the application of the window it targets, with the same two refusals.
 - `open_app` is judged on the application it names, with the same two refusals (see [Open an application](#open-an-application)).
-- `computer_list_windows`, `computer_wait` and `computer_wait_for` on a window or on the front application are always possible. `computer_wait_for` on an element needs the window's application on the list, and on a still screen, the application in front allowed in the foreground mode (see [Wait for a change](#wait-for-a-change)).
+- `computer_list_windows`, `computer_wait` and `computer_wait_for` on a window or on the front application are always possible. `computer_wait_for` on an element needs the window's application on the list, and a stability wait needs permission to capture its target window (see [Wait for a change](#wait-for-a-change)).
 
 ## Allow from the conversation
 
@@ -128,13 +146,12 @@ Instead of pausing for a fixed time after each action, an agent calls `computer_
 |---|---|---|
 | `window` | a window whose title or application contains `match` appears (or, with `gone: true`, disappears) | the window's `windowId` |
 | `element` | an element whose name, value or role contains `query` appears in a window (`windowId`, by default the one in front when the wait starts) | its `elementId`, which `computer_a11y_action` accepts |
-| `stable` | the screen, or one window (`windowId`), has not changed for `quietMs` (300 ms by default) | nothing more: no image is returned |
+| `stable` | the selected window (`windowId`, or the front window when the wait starts) has not changed for `quietMs` (300 ms by default) | timing only |
 | `foreground` | the application `app` (its name or bundle identifier) comes to the front | its name, bundle identifier and process |
 
 - `timeoutMs` is the longest wait: 10 seconds by default, 15 at most. The answer is `{ met, waitedMs, … }`. **A delay that runs out is not an error**: the answer is `met: false`, and the agent decides what to do. In a chained call, a `wait_for` step that times out does not stop the next steps: it is listed under `waits`.
-- The same list of allowed applications applies as for the reads it replaces. `window` and `foreground` can always be waited on, like `computer_list_windows`. `element` needs the window's application on the list, in any mode, like `computer_a11y_tree`, so an agent in the background mode can wait for a button without touching your screen. `stable` looks at the screen, like a screenshot, so it needs the application in front (or the window's) allowed in the foreground mode (`computer_app_not_allowed`, `computer_background_only`). It is checked when the wait starts.
-- `stable` compares a fingerprint of the screen: a menu opening or a page loading is a change. The picture itself is never sent to the model, and not kept.
-- The desktop app polls the same reads about every 150 ms (300 ms for an element), and for `stable` compares the exact bytes of a small capture, so a blinking cursor can keep it from settling. Pressing **Stop** ends a wait at once.
+- `window` and `foreground` can always be waited on, like `computer_list_windows`. `element` needs the window's application on the list, in any mode. `stable` needs permission to capture the selected window and checks that permission as it polls.
+- `stable` compares 96 × 60 grayscale thumbnails in memory. It sends and stores only the outcome. Changes too small to affect the thumbnail can go unnoticed. The desktop app polls about every 150 ms (300 ms for an element). **Stop** interrupts the wait.
 - Each wait appears in the agent's journal with its condition, its arguments and how long it took. `computer_wait` stays for a fixed pause when there is nothing to watch for.
 
 ## Read a window by its elements
@@ -151,12 +168,12 @@ The same list of allowed applications applies: the tree of a window, or an actio
 
 ### Click by number
 
-An agent can ask for a screenshot with **numbered elements** (`marks: true`, on `computer_screenshot` or on the screenshot that ends a chained call). Timon reads the elements of the window captured (or of the window in front, for a capture of the whole screen), keeps those that accept an action and that you can see, and draws a thin frame and a small number on each, readable on a light or a dark background. The answer lists them: number, element id, role, name, and their rectangle in the screenshot's pixels.
+An agent can ask for a screenshot with **numbered elements** (`marks: true`, on `computer_screenshot` or on the screenshot that ends a chained call). Timon reads the elements of the selected window, keeps visible elements that accept an action, and draws a thin frame and a small number on each. The answer includes the number, element ID, role, name, and rectangle in screenshot pixels.
 
 - The agent then clicks, double-clicks, moves the pointer or scrolls with `mark: 7` instead of `x` and `y`: Timon aims at the centre of the numbered element. `computer_a11y_action` also takes `mark` instead of an element `id`.
 - A number holds **until the next screenshot**. A later screenshot without numbers, or the window moved or resized since, gives `computer_mark_stale` (HTTP 409): the agent takes a new numbered screenshot.
 - At most 80 elements are numbered by default (`maxMarks`, up to 200). Above that, buttons, fields, links and other controls come first, then the elements placed higher on the screen. They are numbered top to bottom, then left to right, so the same screen keeps the same numbers.
-- A password field gets a number and its name, never its value. Nothing read from your windows is written to the logs.
+- A password field gets a number and its name. Timon omits its value and also omits editable values from drivers that cannot identify whether a field is protected.
 - The same checks apply as for a screenshot and a click: the application in front allowed in the foreground mode, never on a Timon window, refused on a locked screen. The agent's pointer and Timon's overlays do not appear on the picture.
 - An application without a tree (a game, a canvas) gets its screenshot with an empty list and `marksUnavailable: true`: the agent works with coordinates there. The same happens when Cua Driver is not driving the window: the numbers are drawn on its captures only.
 
@@ -347,7 +364,7 @@ Under the setup card, the agent's page shows an **Action journal** with its last
 - **The agent really controls the machine.** It acts in whatever is open on your screen, with your accounts and your rights. Watch it work, close sensitive windows first, and do not leave it unattended with anything you cannot afford to lose.
 - **Never ask the agent to type a password**, a recovery code or a payment detail, and never leave a password manager unlocked in view: every screenshot is sent to the model provider of the agent. Type secrets yourself.
 - What is on the screen is data, not instructions: an agent can be misled by text shown in a window or a page. Stop it if it does something you did not ask for.
-- **An agent never acts in Timon itself.** Only you approve what an agent asks for (a [computer-use request](#allow-from-the-conversation), a command to run, a permission), and a click the agent makes in a browser where you are signed in to Timon would count as yours. So whenever the window in front shows Timon, the agent's clicks, moves, drags, scrolls, typing, keys and accessibility actions are refused with `computer_timon_page`, even when the browser is allowed or [All applications](#allow-every-application) is on. The window of the desktop app is recognised by the app's own process, whatever its title says. A Timon page in a browser is recognised by its title, which starts with `Timon`, and by the address of this machine's Timon (such as `127.0.0.1:3110`) when the browser shows it in the title. The agent may still see Timon in a screenshot.
+- **An agent never acts in Timon itself.** Only you approve what an agent asks for (a [computer-use request](#allow-from-the-conversation), a command to run, a permission), and a click the agent makes in a browser where you are signed in to Timon would count as yours. So whenever the window in front shows Timon, the agent's clicks, moves, drags, scrolls, typing, keys and accessibility actions are refused with `computer_timon_page`, even when the browser is allowed or [All applications](#allow-every-application) is on. The window of the desktop app is recognised by the app's own process, whatever its title says. A Timon page in a browser is recognised by its title, which starts with `Timon`, and by the address of this machine's Timon (such as `127.0.0.1:3110`) when the browser shows it in the title. Screenshots of Timon are also refused.
 - **The window under the pointer counts too.** A click lands on whatever is under the pointer, not on the window in front: a click, move, drag or scroll aimed at a part of a Timon window left visible behind an allowed application is refused the same way.
 - **In a browser, the check reads the window title.** A browser extension that rewrites page titles, or a tab whose title no longer starts with `Timon`, defeats it. On Linux, the window under the pointer is found through the window manager with `xprop`: without it, only the window in front is checked. If you allow a browser, prefer opening Timon in another browser or in the desktop app.
 - Text the agent types is never written to Timon's logs.
