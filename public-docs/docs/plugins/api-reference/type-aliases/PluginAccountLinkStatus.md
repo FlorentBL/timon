@@ -3,9 +3,11 @@
 
 # Type Alias: PluginAccountLinkStatus
 
-> **PluginAccountLinkStatus** = `"active"` \| `"expired"` \| `"revoked"` \| `"suspended"`
+> **PluginAccountLinkStatus** = `"pending"` \| `"active"` \| `"suspended"` \| `"expired"` \| `"revoked"`
 
-`active` acts; the others refuse with the matching code. `suspended` is an
-active link whose account can no longer act here (disabled, deleted,
-suspended by the licence, or no longer allowed to use this plugin): it acts
-again once the account does, until it expires.
+`pending`: asked, not answered yet; it acts on nothing and expires after
+24 hours. `active` acts. `suspended`: an accepted link that cannot act now
+because the plugin is inactive (disabled, or no longer covered by the
+licence) or the account is (disabled, suspended by the licence, no longer
+allowed to use this plugin); it acts again when the cause goes, until it
+expires. `expired` and `revoked` are final; a declined request is `revoked`.

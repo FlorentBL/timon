@@ -407,7 +407,7 @@ export type { PluginAdminErrorCode } from './contract/admin.js';
  */
 export type {
   PluginAccountActionOptions, PluginAccountActions, PluginAccountLink, PluginAccountLinkAction, PluginAccountLinkEndReason,
-  PluginAccountLinkErrorCode, PluginAccountLinkEvent, PluginAccountLinkEventKind, PluginAccountLinkEventMap,
+  PluginAccountLinkError, PluginAccountLinkErrorCode, PluginAccountLinkEvent, PluginAccountLinkEventKind, PluginAccountLinkEventMap,
   PluginAccountLinkLimits, PluginAccountLinkRequest, PluginAccountLinks, PluginAccountLinkStatus, PluginLinkedMissionInput,
   PluginLinkedTaskInput,
 } from './contract/account-links.js';

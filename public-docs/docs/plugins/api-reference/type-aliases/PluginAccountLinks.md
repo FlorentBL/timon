@@ -25,22 +25,6 @@
 
 ***
 
-### confirm()
-
-> **confirm**(`input`): `Promise`\<[`PluginAccountLink`](PluginAccountLink.md)\>
-
-#### Parameters
-
-##### input
-
-[`PluginAccountLinkInput`](PluginAccountLinkInput.md)
-
-#### Returns
-
-`Promise`\<[`PluginAccountLink`](PluginAccountLink.md)\>
-
-***
-
 ### get()
 
 > **get**(`linkId`): `Promise`\<[`PluginAccountLink`](PluginAccountLink.md) \| `undefined`\>
@@ -69,11 +53,35 @@ This plugin's links, newest first, at most 500.
 
 ***
 
+### request()
+
+> **request**(`input`): `Promise`\<[`PluginAccountLink`](PluginAccountLink.md)\>
+
+Asks the holder of `userId` to accept a link; returns it `pending`. Only
+in a request a person made from a browser session of this machine, for
+their own account, or by an administrator for another account (the holder
+still accepts). A job, a public route, a paired device, a mission's token
+and the daemon token are refused with `forbidden`. At most 20 requests of
+a plugin, and 3 for one account, wait at once (`quota_exceeded`); a new
+request for the same account and subject replaces the one still waiting.
+
+#### Parameters
+
+##### input
+
+[`PluginAccountLinkRequest`](PluginAccountLinkRequest.md)
+
+#### Returns
+
+`Promise`\<[`PluginAccountLink`](PluginAccountLink.md)\>
+
+***
+
 ### revoke()
 
 > **revoke**(`linkId`): `Promise`\<`boolean`\>
 
-`true` when the link was active and is now revoked.
+`true` when the link was pending or accepted and is now revoked.
 
 #### Parameters
 
