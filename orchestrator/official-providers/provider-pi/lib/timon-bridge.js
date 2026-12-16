@@ -14,6 +14,10 @@
  *    `pi.registerTool`, named `mcp__<server>__<tool>`. Pi's MCP layer is NOT used: `pi-mcp-adapter`,
  *    common among Pi users, turns the built-in one off (`-builtin:mcp`) and makes servers registered
  *    with `registerMcpServer` proxy-only, so the tools would never reach the model;
+ *  - it follows a server whose list grows (`notifications/tools/list_changed`, sent by Timon's
+ *    `tool_get`): it reads the list again and declares the new tools, at the end of Pi's list,
+ *    before the call that opened them returns. Nothing is ever withdrawn. Pi copies its tools when
+ *    a run starts, so the bridge tells the driver (`BRIDGE_TOOLS`), which prompts once more;
  *  - it stops the servers it started when Pi ends: their stdin is closed, then each is killed by
  *    pid (`ChildProcess.kill`), never by POSIX process group, which Windows does not have;
  *  - it is the gate of every tool call (`tool_call`, Pi's own tools included): the mission's
@@ -47,6 +51,13 @@ export const BRIDGE_FORMAT = 2;
 export const BRIDGE_REPORT = `${BRIDGE_COMMAND}:report `;
 /** Title of a permission dialog, followed by the launch's nonce. */
 export const BRIDGE_PERMISSION = `${BRIDGE_COMMAND}:permission `;
+/**
+ * Prefix of the `notify` that says a server opened tools during the run (`{ nonce, added }`, Pi's names):
+ * Pi copies its tool list when a run starts, so the driver runs one more prompt for the model to see them.
+ */
+export const BRIDGE_TOOLS = `${BRIDGE_COMMAND}:tools `;
+/** What a server sends when its tool list grew (Timon's `tool_get`). */
+const LIST_CHANGED = 'notifications/tools/list_changed';
 /** What a nonce looks like: the driver's is 32 hex characters. */
 const NONCE = /^[A-Za-z0-9_-]{16,128}$/;
 
@@ -544,6 +555,16 @@ class McpClient {
     this.nextId = 0;
     /** @type {string | null} Why the client cannot be used any more. */
     this.dead = null;
+    /** @type {((method: string) => void) | null} What the server's notifications go to. */
+    this.onNotification = null;
+    /** @type {Promise<void>} The last re-read of the tool list: a call waits for it before it returns. */
+    this.refreshing = Promise.resolve();
+  }
+
+  /** @param {Json} message a notification of the server's (a `method`, no `id`) */
+  notified(message) {
+    if (typeof message.method !== 'string') return;
+    try { this.onNotification?.(message.method); } catch { /* a listener's fault is not the server's */ }
   }
 
   /** @param {string} _method @param {Json} _params @param {AbortSignal} [_signal] @returns {Promise<unknown>} */
@@ -648,6 +669,7 @@ export class McpStdioClient extends McpClient {
     if (!isRecord(message)) return;
     if (typeof message.method === 'string') {
       if (message.id !== undefined) this.send(answerServerRequest(message));
+      else this.notified(message);
       return;
     }
     const waiter = typeof message.id === 'number' ? this.pending.get(message.id) : undefined;
@@ -778,7 +800,8 @@ export class McpHttpClient extends McpClient {
   /**
    * The answer to `id` in an event stream. The server's own requests met on the way (an
    * elicitation in the stream of a `tools/call`) are answered by a POST, as Streamable HTTP wants:
-   * left unanswered, the server would hold the stream, and the call, open. Notifications are skipped.
+   * left unanswered, the server would hold the stream, and the call, open. Notifications go to
+   * `onNotification`, as over stdio: a `tool_get` announces its new tools in the stream of its call.
    * @param {Response} response @param {number} id
    */
   async fromStream(response, id) {
@@ -802,6 +825,8 @@ export class McpHttpClient extends McpClient {
             if (message.id === id) return message;
           } else if (message.id !== undefined && message.id !== null) {
             this.reply(answerServerRequest(message));
+          } else {
+            this.notified(message);
           }
         }
       }
@@ -835,14 +860,88 @@ export class McpHttpClient extends McpClient {
 /* ── The extension ───────────────────────────────────────────────────── */
 
 /**
- * Connects to every server, declares its tools, and says how it went.
+ * What the bridge declared to Pi: every name taken, and, per server, Pi's name of each of its tools.
+ * @typedef {{ taken: Set<string>, byServer: Map<string, Map<string, string>> }} Declared
+ */
+
+/**
+ * Declares the tools of one server Pi does not hold yet, in the order the server lists them, and
+ * returns Pi's names of those it declared. A tool already declared is left as it is (a new
+ * description would not reach a run already going), and a tool gone from the list stays: what the
+ * conversation was shown keeps working, and Pi's list only ever grows at its end.
+ * @param {PiApi} pi @param {BridgeServer} server @param {McpStdioClient | McpHttpClient} client @param {McpTool[]} tools
+ * @param {Declared} declared @param {Map<string, { server: string, annotations: Json }>} hints
+ * @returns {string[]}
+ */
+export function declareTools(pi, server, client, tools, declared, hints) {
+  let mine = declared.byServer.get(server.name);
+  if (!mine) {
+    mine = new Map();
+    declared.byServer.set(server.name, mine);
+  }
+  /** @type {string[]} */
+  const added = [];
+  for (const tool of tools) {
+    if (mine.has(tool.name)) continue;
+    const name = mcpToolName(server.name, tool.name, (n) => declared.taken.has(n));
+    try {
+      pi.registerTool({
+        name,
+        label: typeof tool.title === 'string' && tool.title ? tool.title : `${server.name} ${tool.name}`,
+        description: typeof tool.description === 'string' && tool.description ? tool.description : `${tool.name} (MCP server ${server.name})`,
+        parameters: toolParameters(tool.inputSchema),
+        ...(isRecord(tool.annotations) ? { annotations: tool.annotations } : {}),
+        /** @param {string} _id @param {unknown} params @param {AbortSignal | undefined} signal */
+        execute: async (_id, params, signal) => {
+          const result = await client.callTool(tool.name, params, signal);
+          // A call that opened tools (`tool_get`) returns once they are declared: the run that
+          // follows, and the driver's notice, then hold them.
+          await client.refreshing;
+          return toPiResult(result);
+        },
+      });
+      declared.taken.add(name);
+      mine.set(tool.name, name);
+      if (isRecord(tool.annotations)) hints.set(name, { server: server.name, annotations: tool.annotations });
+      added.push(name);
+    } catch (err) {
+      process.stderr.write(`[${BRIDGE_COMMAND}] ${server.name}: tool ${tool.name} not declared (${describe(err)})\n`);
+    }
+  }
+  return added;
+}
+
+/**
+ * Reads the list of a server that says it grew, and declares what is new. One re-read at a time per
+ * server: two notices in a row read it twice, never declare a tool twice.
+ * @param {PiApi} pi @param {BridgeServer} server @param {McpStdioClient | McpHttpClient} client
+ * @param {Declared} declared @param {Map<string, { server: string, annotations: Json }>} hints
+ * @param {(added: string[]) => void} onAdded told Pi's names of the tools declared
+ */
+export function followListChanges(pi, server, client, declared, hints, onAdded) {
+  client.onNotification = (method) => {
+    if (method !== LIST_CHANGED || client.dead) return;
+    client.refreshing = client.refreshing.then(async () => {
+      const tools = await within(client.listTools(), HANDSHAKE_TIMEOUT_MS, 'tools/list');
+      const added = declareTools(pi, server, client, tools, declared, hints);
+      if (added.length) onAdded(added);
+    }).catch((err) => {
+      process.stderr.write(`[${BRIDGE_COMMAND}] ${server.name}: its new tools could not be read (${describe(err)})\n`);
+    });
+  };
+}
+
+/**
+ * Connects to every server, declares its tools, and says how it went. With `onAdded`, a server whose
+ * list grows later has its new tools declared too (`followListChanges`).
  * @param {PiApi} pi @param {BridgeServer[]} servers @param {(McpStdioClient | McpHttpClient)[]} clients filled as servers start
  * @param {Map<string, { server: string, annotations: Json }>} [hints] filled with each declared tool's MCP annotations and its server, for the gate
+ * @param {(added: string[]) => void} [onAdded]
  * @returns {Promise<ServerReport[]>}
  */
-export async function bridgeServers(pi, servers, clients, hints = new Map()) {
-  /** @type {Set<string>} */
-  const taken = new Set();
+export async function bridgeServers(pi, servers, clients, hints = new Map(), onAdded) {
+  /** @type {Declared} */
+  const declared = { taken: new Set(), byServer: new Map() };
   const connected = await Promise.all(servers.map(async (server) => {
     const client = server.type === 'http' ? new McpHttpClient(server) : new McpStdioClient(server);
     clients.push(client);
@@ -860,28 +959,10 @@ export async function bridgeServers(pi, servers, clients, hints = new Map()) {
   const report = [];
   // Declared in the order Timon listed the servers, whichever answered first.
   for (const { server, client, tools, error } of connected) {
-    let declared = 0;
-    for (const tool of tools) {
-      const name = mcpToolName(server.name, tool.name, (n) => taken.has(n));
-      try {
-        pi.registerTool({
-          name,
-          label: typeof tool.title === 'string' && tool.title ? tool.title : `${server.name} ${tool.name}`,
-          description: typeof tool.description === 'string' && tool.description ? tool.description : `${tool.name} (MCP server ${server.name})`,
-          parameters: toolParameters(tool.inputSchema),
-          ...(isRecord(tool.annotations) ? { annotations: tool.annotations } : {}),
-          /** @param {string} _id @param {unknown} params @param {AbortSignal | undefined} signal */
-          execute: async (_id, params, signal) => toPiResult(await client.callTool(tool.name, params, signal)),
-        });
-        taken.add(name);
-        if (isRecord(tool.annotations)) hints.set(name, { server: server.name, annotations: tool.annotations });
-        declared += 1;
-      } catch (err) {
-        process.stderr.write(`[${BRIDGE_COMMAND}] ${server.name}: tool ${tool.name} not declared (${describe(err)})\n`);
-      }
-    }
+    const count = declareTools(pi, server, client, tools, declared, hints).length;
     if (error) process.stderr.write(`[${BRIDGE_COMMAND}] ${server.name}: ${error}\n`);
-    report.push({ server: server.name, tools: declared, ...(error ? { error } : {}) });
+    else if (onAdded) followListChanges(pi, server, client, declared, hints, onAdded);
+    report.push({ server: server.name, tools: count, ...(error ? { error } : {}) });
   }
   return report;
 }
@@ -926,7 +1007,17 @@ export default function timonBridge(pi) {
         // Whatever way Pi goes (a signal, an exit nobody announced), a server still there is killed with it.
         process.once('exit', killAll);
       }
-      const report = await bridgeServers(pi, servers, clients, hints);
+      // Pi's `ctx.ui` is read again at each use, so the command's context still reaches the driver
+      // later, from inside a run. Only the nonce makes the notice the bridge's (any extension can notify).
+      /** @param {string[]} added */
+      const announce = (added) => {
+        try {
+          ctx.ui.notify(`${BRIDGE_TOOLS}${JSON.stringify({ nonce, added })}`, 'info');
+        } catch (err) {
+          process.stderr.write(`[${BRIDGE_COMMAND}] the new tools could not be announced (${describe(err)})\n`);
+        }
+      };
+      const report = await bridgeServers(pi, servers, clients, hints, announce);
       ctx.ui.notify(`${BRIDGE_REPORT}${JSON.stringify({ nonce, servers: report })}`, 'info');
     },
   });

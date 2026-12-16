@@ -4,8 +4,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { t } from '@/lib/i18n';
-import { CRON_PRESETS } from '../routines/routines-page';
 import { requestJson, triggerApi, TRIGGERS_API } from './api';
+import { SchedulePicker } from './schedule-picker';
 import { TriggerModal, TriggerModalTitle } from './modal';
 import {
   ACTION_TYPES, AUTH_SCHEMES, EVENT_KINDS, EVENT_VARIABLES, FILTER_OPS, MAX_ACTIONS, SCHEDULE_VARIABLES, TASK_TYPES, URGENCIES,
@@ -18,7 +18,10 @@ export const INPUT = 'w-full rounded-md border border-border bg-background px-3 
 const SELECT = 'w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm [@media_(pointer:coarse)]:text-[16px] focus:outline-none focus:ring-1 focus:ring-primary';
 const LABEL = 'mb-1 block text-[11px] text-muted-foreground';
 const HINT = 'mt-1 text-[11px] leading-relaxed text-muted-foreground';
+/** The sections of the editor, in the order a draft problem's `step` counts them. */
 const STEPS = ['source', 'filter', 'action'] as const;
+const SECTION = 'rounded-xl bg-muted/50 px-3.5 py-3';
+const SECTION_TITLE = 'mb-2.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground';
 
 export type SavedTrigger = { trigger: TriggerPublic; secret?: string; outbound_secret?: string };
 
@@ -66,30 +69,10 @@ function SourceStep({ draft, set, editing, slugTouched, onSlug, groups, eventVar
   const origin = typeof window === 'undefined' ? '' : window.location.origin;
   return (
     <div className="space-y-3">
-      <Field label={t('triggersPage.editor.name')} htmlFor="trigger-name">
-        <input
-          id="trigger-name" autoFocus value={draft.name} className={INPUT}
-          placeholder={t(`triggersPage.editor.namePlaceholder.${draft.source}`)}
-          onChange={(e) => set({ name: e.target.value, ...(draft.source === 'webhook' && !editing && !slugTouched ? { slug: slugify(e.target.value) } : {}) })}
-        />
-      </Field>
-
       {draft.source === 'schedule' && (
         <>
-          <Field label={t('triggersPage.editor.cron')} htmlFor="trigger-cron">
-            {/* code-font: a cron expression */}
-            <input id="trigger-cron" value={draft.cron} onChange={(e) => set({ cron: e.target.value })} className={cn(INPUT, 'font-mono')} placeholder="0 9 * * *" />
-            <div className="mt-1.5 flex flex-wrap gap-1">
-              {CRON_PRESETS.map((preset) => (
-                <button
-                  key={preset.expr} type="button" onClick={() => set({ cron: preset.expr })}
-                  className="rounded-md border border-border bg-muted/30 px-2 py-0.5 text-[10.5px] text-muted-foreground hover:text-foreground"
-                >
-                  {t(preset.labelKey)}
-                </button>
-              ))}
-            </div>
-          </Field>
+          {/* An expression the picker cannot hold leaves the draft's cron empty: saving then says so. */}
+          <SchedulePicker cron={draft.cron || '0 9 * * *'} tz={draft.tz} onChange={(value) => set({ cron: value.cron ?? '' })} idPrefix="trigger" />
           <Field label={t('triggersPage.editor.tz')} htmlFor="trigger-tz" hint={t('triggersPage.editor.tzHint')}>
             {/* i18n-exempt: time zone name */}
             <input id="trigger-tz" value={draft.tz} onChange={(e) => set({ tz: e.target.value })} className={INPUT} placeholder="Europe/Paris" />
@@ -546,13 +529,12 @@ export function TriggerEditor({ source, trigger, agents, workflows = null, onClo
     ? EVENT_VARIABLES[draft.event]
     : (selectedEvent?.fields ?? []).filter((field) => !field.includes('.') && PATH_RE.test(field)).map((field) => `{payload.${field}}`);
   const plugin = draft.source === 'event' && !isEventKind(draft.event) ? pluginPayload(selectedEvent) : null;
-  const [step, setStep] = useState(0);
   const [slugTouched, setSlugTouched] = useState(editing);
   const [problem, setProblem] = useState<DraftProblem | null>(null);
   const [serverError, setServerError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   // Escape on a modified draft asks first: a reflex keystroke must not throw
-  // away a filter and actions built over three steps. The explicit ✕ and
+  // away a filter and actions built with care. The explicit ✕ and
   // Cancel still close at once — that is what they say.
   const dirty = JSON.stringify(draft) !== JSON.stringify(initial);
   const [confirmingDiscard, setConfirmingDiscard] = useState(false);
@@ -603,19 +585,14 @@ export function TriggerEditor({ source, trigger, agents, workflows = null, onClo
     setConfirmingDiscard(false);
   };
 
-  function check(upTo: number): boolean {
-    const built = draftToBody(draft);
-    if (!built.ok && built.problem.step <= upTo) {
-      setProblem(built.problem);
-      setStep(built.problem.step);
-      return false;
-    }
-    return true;
-  }
-
   async function save() {
     const built = draftToBody(draft);
-    if (!built.ok) { setProblem(built.problem); setStep(built.problem.step); return; }
+    if (!built.ok) {
+      setProblem(built.problem);
+      // The section the problem is in comes into view: one page, no step to go back to.
+      document.querySelector(`[data-trigger-section="${STEPS[built.problem.step]}"]`)?.scrollIntoView?.({ block: 'nearest' });
+      return;
+    }
     setSaving(true);
     setServerError(null);
     const { source: _source, ...patch } = built.body;
@@ -627,11 +604,10 @@ export function TriggerEditor({ source, trigger, agents, workflows = null, onClo
     onSaved(res.data);
   }
 
-  const last = step === STEPS.length - 1;
   return (
     <TriggerModal onClose={onClose} escapeCloses={!dirty} onEscapeRefused={escapeRefused}>
       <form
-        onSubmit={(e) => { e.preventDefault(); if (last) void save(); else if (check(step)) setStep(step + 1); }}
+        onSubmit={(e) => { e.preventDefault(); void save(); }}
         className="flex min-h-0 flex-1 flex-col"
       >
         <div className="mb-3 flex items-center justify-between">
@@ -641,39 +617,36 @@ export function TriggerEditor({ source, trigger, agents, workflows = null, onClo
           <button type="button" onClick={onClose} aria-label={t('routinesPage.close')} className="text-muted-foreground hover:text-foreground">✕</button>
         </div>
 
-        <ol className="mb-4 flex gap-2 text-[11.5px]">
-          {STEPS.map((name, index) => (
-            <li key={name}>
-              <button
-                type="button"
-                aria-current={index === step ? 'step' : undefined}
-                onClick={() => { if (index <= step || check(index - 1)) setStep(index); }}
-                className={cn(
-                  'rounded-full border px-2.5 py-0.5',
-                  index === step ? 'border-primary text-foreground' : 'border-border text-muted-foreground hover:text-foreground',
-                )}
-              >
-                {t('triggersPage.editor.stepN', { n: index + 1, label: t(`triggersPage.editor.steps.${name}`) })}
-              </button>
-            </li>
-          ))}
-        </ol>
-
-        <div className="min-h-0 flex-1 overflow-auto pr-1">
-          {step === 0 && (
+        <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-auto pr-1">
+          <Field label={t('triggersPage.editor.name')} htmlFor="trigger-name">
+            <input
+              id="trigger-name" autoFocus value={draft.name} className={INPUT}
+              placeholder={t(`triggersPage.editor.namePlaceholder.${draft.source}`)}
+              onChange={(e) => set({ name: e.target.value, ...(draft.source === 'webhook' && !editing && !slugTouched ? { slug: slugify(e.target.value) } : {}) })}
+            />
+          </Field>
+          <section className={SECTION} data-trigger-section="source" aria-label={t('triggersView.sheet.when')}>
+            <div className={SECTION_TITLE}>{t('triggersView.sheet.when')}</div>
             <SourceStep
               plugin={plugin} draft={draft} set={set} editing={editing} slugTouched={slugTouched}
               groups={groups} eventVariables={eventVariables} unavailable={draft.event === initial.event ? trigger?.unavailable : null}
               onSlug={(slug) => { setSlugTouched(true); set({ slug: slug.toLowerCase() }); }}
             />
-          )}
-          {step === 1 && <FilterStep draft={draft.filter} source={draft.source} plugin={plugin} set={(filter) => set({ filter })} />}
-          {step === 2 && (
+          </section>
+          {/* A schedule receives no payload: there is nothing to filter. */}
+          {draft.source !== 'schedule' ? (
+            <section className={SECTION} data-trigger-section="filter" aria-label={t('triggersView.sheet.if')}>
+              <div className={SECTION_TITLE}>{t('triggersView.sheet.if')}</div>
+              <FilterStep draft={draft.filter} source={draft.source} plugin={plugin} set={(filter) => set({ filter })} />
+            </section>
+          ) : null}
+          <section className={SECTION} data-trigger-section="action" aria-label={t('triggersView.sheet.then')}>
+            <div className={SECTION_TITLE}>{t('triggersView.sheet.then')}</div>
             <ActionStep draft={draft} agents={agents} workflows={workflows} plugin={plugin}
               variables={source === 'schedule' ? SCHEDULE_VARIABLES : source === 'event' ? eventVariables : []}
               set={(actions) => set({ actions })}
             />
-          )}
+          </section>
         </div>
 
         {problem && <p role="alert" className="mt-3 text-[12px] text-destructive">{t(problem.key, problem.vars)}</p>}
@@ -687,11 +660,9 @@ export function TriggerEditor({ source, trigger, agents, workflows = null, onClo
           </div>
         ) : (
           <div className="mt-4 flex justify-end gap-2">
-            <Button type="button" variant="ghost" size="sm" onClick={step === 0 ? onClose : () => setStep(step - 1)}>
-              {t(step === 0 ? 'routinesPage.cancel' : 'triggersPage.editor.back')}
-            </Button>
-            <Button type="submit" size="sm" disabled={saving}>
-              {t(last ? (saving ? 'routinesPage.saving' : editing ? 'routinesPage.save' : 'triggersPage.editor.create') : 'triggersPage.editor.next')}
+            <Button type="button" variant="ghost" size="sm" onClick={onClose}>{t('routinesPage.cancel')}</Button>
+            <Button type="submit" size="sm" disabled={saving} data-trigger-save="">
+              {t(saving ? 'routinesPage.saving' : editing ? 'routinesPage.save' : 'triggersPage.editor.create')}
             </Button>
           </div>
         )}

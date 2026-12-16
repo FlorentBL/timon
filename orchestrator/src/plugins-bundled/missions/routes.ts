@@ -74,6 +74,8 @@ import type { PromptPresentation } from '../../prompt-presentation.js';
 import { servedIconUrl } from '../../uploads.js';
 import { TitleModelBodySchema, effectiveTitleModel, instanceTitleModel, parseTitleModelChoice, serializeTitleModelChoice, titleBackends, titleChoiceRefusal } from '../../mission-title-model.js';
 import { apiError } from '../../api-error.js';
+import { timonToolAccess } from '../../mcp-tool-access.js';
+import { MAX_TOOLSET_NAMES, McpToolsetBodySchema, readMissionToolset, writeMissionToolset } from '../../mcp-toolset-store.js';
 import { launchErrorStatus, missionLaunchErrorBody } from '../../resources.js';
 import { findReplyTarget, messageTextOf, resolveReplyTo } from '../../reply-to.js';
 import { projectWritesOf } from '../../cross-project-writes.js';
@@ -155,13 +157,13 @@ function extractFromMission(
  * underlying call so "someone else's" and "absent" are the same answer.
  * `:read:all` and superadmin pass, exactly as for `GET /api/missions/:id`.
  */
-function ownedMissionOr404(req: Request, res: Response): { id: string } | null {
+function ownedMissionOr404(req: Request, res: Response): { id: string; agentName: string } | null {
   const m = scopedDb(viewerFromRequest(req)).getMission(req.params.id as string);
   if (!m) {
     res.status(404).json(apiError('mission_not_found', 'mission not found'));
     return null;
   }
-  return { id: m.id };
+  return { id: m.id, agentName: m.agent_name };
 }
 
 /** One line of a mission brief, for a card. Collapses whitespace so a
@@ -1933,6 +1935,93 @@ export function registerRoutes(
     res.json({ ok: true, mode, previous });
   });
 
+  /*
+   * Which tools of the `timon` MCP server a mission may use (`mcp-tool-access.ts`), read by that server when it
+   * serves its core toolset and opens the rest on demand. Authentication: an anonymous request is refused; a
+   * mission token reads its own mission only, whatever its owner's other missions; a person or the CLI reads a
+   * mission they own (`ownedMissionOr404`). Names only: nothing here is a secret, nothing changes.
+   */
+  app.get('/api/missions/:id/tool-rules', async (req, res) => {
+    const auth = requireAuth(req, res);
+    if (!auth) return;
+    const id = req.params.id as string;
+    if (auth.kind === 'api-token' && auth.missionId && auth.missionId !== id) {
+      res.status(403).json(apiError('mission_scope', 'a mission reads its own tool rules only'));
+      return;
+    }
+    const owned = ownedMissionOr404(req, res);
+    if (!owned) return;
+    const agent = owned.agentName;
+    if (!agent) {
+      res.status(404).json(apiError('mission_not_found', 'mission not found'));
+      return;
+    }
+    try {
+      res.json({ ok: true, ...(await timonToolAccess(owned.id, agent)) });
+    } catch {
+      res.status(500).json(apiError('tool_rules_unreadable', 'the agent\'s tool rules cannot be read'));
+    }
+  });
+
+  /*
+   * The tools the `timon` MCP server lists for a mission served its core toolset, in order (`mcp-toolset-store.ts`):
+   * the server writes it at each `tool_get` that opens a tool and replays it when a new process of the same mission
+   * starts. Authentication: an anonymous request is refused. Reading: a mission token reads its own mission only; a
+   * person or the CLI reads a mission they own. Writing: the mission's own token only, never a person's session nor
+   * the daemon token, so that no other caller can change what a conversation is shown.
+   */
+  app.get('/api/missions/:id/mcp-toolset', (req, res) => {
+    const auth = requireAuth(req, res);
+    if (!auth) return;
+    if (auth.kind === 'api-token' && auth.missionId && auth.missionId !== req.params.id) {
+      res.status(403).json(apiError('mission_scope', 'a mission reads its own toolset only'));
+      return;
+    }
+    const owned = ownedMissionOr404(req, res);
+    if (!owned) return;
+    res.json({ ok: true, names: readMissionToolset(owned.id) });
+  });
+
+  app.put('/api/missions/:id/mcp-toolset', async (req, res) => {
+    const auth = requireAuth(req, res);
+    if (!auth) return;
+    if (auth.kind !== 'api-token' || auth.missionId !== req.params.id) {
+      res.status(403).json(apiError('mission_scope', 'only the mission\'s own token writes its toolset'));
+      return;
+    }
+    const owned = ownedMissionOr404(req, res);
+    if (!owned) return;
+    const parsed = McpToolsetBodySchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json(apiError('invalid_toolset', `names: up to ${MAX_TOOLSET_NAMES} tool names`));
+      return;
+    }
+    const agent = owned.agentName;
+    if (!agent) {
+      res.status(404).json(apiError('mission_not_found', 'mission not found'));
+      return;
+    }
+    try {
+      const refusal = await writeMissionToolset(owned.id, agent, parsed.data.names);
+      // One literal per code: `api-error-codes.test.ts` checks each against its translated message.
+      if (refusal?.code === 'duplicate_tool') {
+        res.status(400).json(apiError('duplicate_tool', refusal.message));
+        return;
+      }
+      if (refusal?.code === 'unknown_tool') {
+        res.status(400).json(apiError('unknown_tool', refusal.message, { names: refusal.names }));
+        return;
+      }
+      if (refusal?.code === 'tool_denied') {
+        res.status(400).json(apiError('tool_denied', refusal.message, { names: refusal.names }));
+        return;
+      }
+      res.json({ ok: true, names: parsed.data.names });
+    } catch {
+      res.status(500).json(apiError('tool_rules_unreadable', 'the agent\'s tool rules cannot be read'));
+    }
+  });
+
   /** What a switch onto `backend` would do to the context, without doing it.
    *  The UI asks before showing its confirmation: the user is entitled to
    *  know whether their thread crosses whole, and how big it is, BEFORE
@@ -2420,7 +2509,7 @@ export function registerRoutes(
         return;
       }
     }
-    const answeredBy = viewerFromRequest(req)?.id;
+    const answeredBy = isPersonAuth(req.auth) ? req.auth.user?.id : undefined;
     const ok = resolvePermission(
       req.params.id, decision, parseDecisionOrigin(body.origin),
       answeredBy ? { kind: 'user', id: answeredBy } : undefined,

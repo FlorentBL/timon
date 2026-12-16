@@ -142,6 +142,16 @@
     background: hsl(var(--primary) / 0.35);
   }
 
+  /* Find in the file preview (`lib/file-preview/find.ts`): every match, and
+     the current one stronger. Painted ranges, the document's nodes untouched. */
+  ::highlight(timon-preview-find) {
+    background-color: hsl(var(--primary) / 0.25);
+  }
+  ::highlight(timon-preview-find-current) {
+    background-color: hsl(var(--primary) / 0.6);
+    color: hsl(var(--primary-foreground));
+  }
+
   /* The desktop client's Chromium (Electron 33 = Chromium 130) gives
      `<button>` `align-items: flex-start` in its UA stylesheet; current
      browsers give `normal`. A `flex flex-col` button then sizes its children

@@ -100,6 +100,7 @@
           ],
           "seedsMainAgent": true,
           "readOnlyTools": true,
+          "minimalContext": true,
           "signInCommand": "claude",
           "signInThen": "/login",
           "installDocs": "https://docs.anthropic.com/en/docs/claude-code/setup",

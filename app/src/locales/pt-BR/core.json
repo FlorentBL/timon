@@ -3707,7 +3707,6 @@
     "promptPlaceholder": "O que o agente deve fazer a cada execução",
     "agent": "Agente *",
     "taskType": "Tipo de tarefa",
-    "cron": "Expressão cron *",
     "project": "Projeto (slug, opcional)",
     "enabled": "Ativada",
     "mcpServers": "Servidores MCP de cada tarefa",
@@ -3721,28 +3720,8 @@
     "updated": "Rotina atualizada",
     "created": "Rotina criada",
     "failed": "Falha: {status}",
-    "toggleFailed": "Não foi possível ativar ou desativar a rotina",
-    "deleteConfirm": "Excluir esta rotina?",
-    "deleted": "Rotina excluída",
-    "deleteFailed": "Não foi possível excluir a rotina",
     "conversionFailed": "Falha na conversão",
-    "workflowCreated": "Workflow criado",
-    "newButton": "+ Nova rotina",
-    "count": "{count, plural, one {# rotina} other {# rotinas}}",
-    "empty": "Nenhuma rotina configurada. Crie uma para que um cron coloque regularmente uma tarefa no Kanban.",
-    "disable": "Clique para desativar",
-    "enable": "Clique para ativar",
-    "next": "próxima: {date}",
-    "last": "última: {date}",
-    "delete": "excluir",
-    "presets": {
-      "every5": "A cada 5 min",
-      "hourly": "A cada hora",
-      "daily9": "Diária às 9h",
-      "daily2": "Diária às 2h (noite)",
-      "monday9": "Segunda às 9h",
-      "monthly": "Dia 1º do mês às 9h"
-    }
+    "workflowCreated": "Workflow criado"
   },
   "triggersPage": {
     "eventUnavailable": {
@@ -3751,37 +3730,13 @@
       "owner_cannot_use_plugin": "O proprietário do gatilho não pode usar este plugin."
     },
     "title": "Gatilhos",
-    "subtitle": "Uma fonte — um agendamento, um webhook ou um evento interno — executa ações: uma ideia no TO DO, uma tarefa para um agente, uma notificação.",
-    "tabsLabel": "Fontes de gatilhos",
-    "tabs": {
-      "routines": "Rotinas",
-      "webhooks": "Webhooks",
-      "events": "Eventos"
-    },
-    "tabHints": {
-      "routines": "Agendamentos (cron): cada execução dispara suas ações em um horário fixo.",
-      "webhooks": "Um serviço externo chama um endereço do Timon, assinado com um segredo.",
-      "events": "Algo acontece dentro do Timon: uma tarefa é encerrada, uma missão termina, um agente escreve, uma notificação chega."
-    },
     "redirecting": "A página Rotinas agora é a aba Rotinas de Gatilhos…",
     "loopback": {
-      "body": "O daemon escuta somente neste computador (loopback). Um webhook só é alcançável de fora por um túnel ou um proxy reverso que você mesmo configurar: o Timon não abre nada por conta própria.",
       "none": "Uma rota sem autenticação só responde a chamadas feitas neste computador, direto ao daemon: nunca a exponha por um túnel."
     },
-    "scheduleTriggers": "Gatilhos por agendamento",
-    "scheduleTriggersHint": "Um agendamento que cria uma ideia no TO DO, envia uma notificação ou entrega a um agente uma tarefa baseada em modelo.",
     "loading": "Carregando…",
     "forbidden": "Sua conta não pode gerenciar gatilhos (permissão triggers:manage).",
     "loadFailed": "Não foi possível carregar os gatilhos: {error}",
-    "count": "{count, plural, one {# gatilho} other {# gatilhos}}",
-    "empty": {
-      "schedule": "Nenhum gatilho por agendamento ainda.",
-      "webhook": "Nenhum webhook ainda. Crie um para que um serviço (GitHub, GitLab, um bot…) deposite trabalho no Timon.",
-      "event": "Nenhum gatilho por evento ainda."
-    },
-    "enable": "Clique para ativar",
-    "disable": "Clique para desativar",
-    "delete": "excluir",
     "deleteConfirm": "Excluir o gatilho \"{name}\"? O registro dele vai junto.",
     "deleted": "Gatilho excluído",
     "copyUrl": "Copiar o endereço do webhook",
@@ -3817,16 +3772,9 @@
       "webhook": "webhook",
       "event": "evento"
     },
-    "new": {
-      "schedule": "+ Novo gatilho por agendamento",
-      "webhook": "+ Novo webhook",
-      "event": "+ Novo gatilho por evento"
-    },
     "saved": "Gatilho salvo",
-    "rotate": "novo segredo",
     "rotateConfirm": "Dar a \"{name}\" um novo segredo? O atual deixa de funcionar imediatamente: o remetente precisa ser atualizado.",
     "rotateFailed": "O daemon não devolveu um segredo",
-    "rotateOutbound": "novo segredo de assinatura",
     "rotateOutboundConfirm": "Dar a \"{name}\" um novo segredo de assinatura? O destinatário recusa as chamadas até receber o novo.",
     "scriptApproval": {
       "unapproved": "Script não aprovado",
@@ -3857,14 +3805,6 @@
     "editor": {
       "newTitle": "Novo gatilho: {source}",
       "editTitle": "Editar gatilho: {source}",
-      "steps": {
-        "source": "Fonte",
-        "filter": "Filtro",
-        "action": "Ação"
-      },
-      "stepN": "{n}. {label}",
-      "next": "Avançar",
-      "back": "Voltar",
       "create": "Criar gatilho",
       "refused": "Recusado pelo daemon: {error}",
       "discardPrompt": "Descartar suas alterações neste gatilho?",
@@ -3876,7 +3816,6 @@
         "webhook": "Issues do GitHub",
         "event": "Alerta de tarefas bloqueadas"
       },
-      "cron": "Expressão cron *",
       "tz": "Fuso horário (opcional)",
       "tzHint": "Nome IANA. Vazio: o fuso horário do daemon.",
       "slug": "Nome da rota *",
@@ -4006,7 +3945,6 @@
       "dry_run": "simulação"
     },
     "test": {
-      "open": "enviar um exemplo",
       "title": "Enviar um exemplo — {name}",
       "payload": "Payload (JSON, colado)",
       "headers": "Cabeçalhos (JSON, opcional)",
@@ -4021,7 +3959,6 @@
       "done": "criado ({id})"
     },
     "journal": {
-      "open": "registro",
       "title": "Registro — {name}",
       "hint": "As últimas chamadas: recebida, ignorada pelo filtro, erro, duplicada (repetição ou nova tentativa já vista)…",
       "refresh": "Atualizar",

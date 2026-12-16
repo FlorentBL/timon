@@ -51,6 +51,14 @@ Optional image attachments for the first turn.
 
 ***
 
+### maxOutputTokensPerRequest?
+
+> `optional` **maxOutputTokensPerRequest?**: `number`
+
+Per-model-request output limit for a minimal launch. Only dialects with a native limit use it.
+
+***
+
 ### memoryDir?
 
 > `optional` **memoryDir?**: `string`
@@ -70,6 +78,14 @@ First user message of the turn. Backends that pass the prompt as argv
 
 ***
 
+### minimalContext?
+
+> `optional` **minimalContext?**: `boolean`
+
+Fresh subscription-only launch without project instructions or session history.
+
+***
+
 ### missionId
 
 > **missionId**: `string`
@@ -85,6 +101,14 @@ This launch is one of the daemon's own one-shot prompts (summary,
  a third party wrote. A provider whose agent arbitrates its own tool uses
  confines it here (ACP `AcpAgentSpec.oneShotEnv`): the daemon's refusal of
  every permission request never reaches such an agent. Absent = a mission.
+
+***
+
+### outputSchema?
+
+> `optional` **outputSchema?**: `Record`\<`string`, `unknown`\>
+
+Validated JSON Schema a minimal launch can hand to its CLI.
 
 ***
 
