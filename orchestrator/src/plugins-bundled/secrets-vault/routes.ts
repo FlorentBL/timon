@@ -56,7 +56,8 @@ import { pluginSecretTarget } from '../../secrets/plugins.js';
 import { vaultEnabled } from '../../secrets/availability.js';
 import { listHolders } from '../../secrets/holders.js';
 import { clearGlobalOnlySecret } from '../../secrets/plugins.js';
-import { rejectIfDenied, rejectUnlessAny, requireSuperadmin, isPersonAuth, requestHasPermission } from '../../users/identity.js';
+import { rejectIfDenied, rejectUnlessAny, requireSuperadmin, isPersonAuth, requestHasPermission, viewerFromRequest, forbidden } from '../../users/identity.js';
+import { scopedDb } from '../../users/scoped-db.js';
 import { GENERATE_ALPHABETS, GENERATE_MAX_LENGTH, GENERATE_MIN_LENGTH } from '../../secrets/generate.js';
 import { callerFromMissionRow, callerFromRequest } from './caller.js';
 import {
@@ -337,7 +338,7 @@ export function registerRoutes(router: Router, opts: SecretRouteOptions = {}): v
       });
       auditRequest(req, 'secret.provision', `secret:${secret.id}`);
       // Nobody receives it yet: the conversation says so, with the way to open it.
-      const mission = caller.missionId ? dbApi.getMission(caller.missionId) : undefined;
+      const mission = caller.missionId ? scopedDb(viewerFromRequest(req)).getMission(caller.missionId) : undefined;
       if (mission) raiseOpeningCard(secret, mission);
       res.status(201).json({ secret, generated });
     } catch (e) { fail(res, e); }
@@ -460,7 +461,7 @@ export function registerRoutes(router: Router, opts: SecretRouteOptions = {}): v
     if (!requireSuperadmin(req, res)) return;
     const parsed = OPEN_BODY.safeParse(req.body ?? {});
     if (!parsed.success) { res.status(400).json(apiError('invalid_request', 'expected { missionId, to: agent | project }')); return; }
-    const mission = dbApi.getMission(parsed.data.missionId);
+    const mission = scopedDb(viewerFromRequest(req)).getMission(parsed.data.missionId);
     const id = String(req.params['id'] ?? '');
     if (!mission) { res.status(404).json(apiError('secret_unknown', 'unknown mission')); return; }
     const caller = callerFromMissionRow(mission);
@@ -522,7 +523,12 @@ export function registerRoutes(router: Router, opts: SecretRouteOptions = {}): v
   router.use('/api/secrets', (req, res, next) => {
     // A mission is told what to do instead, not just that a right is missing.
     if (req.auth?.kind === 'api-token' && req.auth.missionId && !requestHasPermission(req, 'secrets:manage')) {
-      res.status(403).json(apiError('secret_manage_forbidden', 'A mission does not manage the vault. Use secret_request to ask the human for a value, or secret_create to deposit a generated one.'));
+      forbidden(req, res, {
+        kind: 'permission',
+        permission: 'secrets:manage',
+        reason: 'a mission does not manage the vault',
+        hint: 'Use secret_request to ask the human for a value, or secret_create to deposit a generated one.',
+      });
       return;
     }
     if (rejectIfDenied(req, res, 'secrets:manage')) return;
@@ -784,7 +790,7 @@ export function registerRoutes(router: Router, opts: SecretRouteOptions = {}): v
     // the date each secret reached this mission's target (agent, project), as
     // `GET /api/secrets/effective` would answer it for the mission. Names and
     // dates only; a mission that is gone has neither.
-    const mission = dbApi.getMission(missionId);
+    const mission = scopedDb(viewerFromRequest(req)).getMission(missionId);
     let granted: { secret_id: string; name: string; granted_at: number | null }[] = [];
     if (mission && vaultEnabled()) {
       const caller = callerFromMissionRow(mission);

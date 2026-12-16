@@ -619,7 +619,8 @@ test('mission journal: secrets:manage reads one mission\'s lines, a mission toke
   const seeded = await call('POST', '/api/secrets', { bearer: TOKEN, body: { name: 'JOURNAL_TOKEN', value: VALUE, grants: ['everyone'] } });
   assert.equal(seeded.status, 201, seeded.text);
   const id = (seeded.json as { id: string }).id;
-  dbApi.createMission('m-journal', 'journal.coder', 'journal');
+  // The card sits in a conversation its reader can open: the mission is theirs.
+  dbApi.createMission('m-journal', 'journal.coder', 'journal', undefined, managerId);
   dbApi.recordSecretAccess({ secret_id: id, name: 'JOURNAL_TOKEN', mission_id: 'm-journal', agent: 'journal.coder', at: 2000, kind: 'broker', outcome: 'ok' });
   dbApi.recordSecretAccess({ secret_id: id, name: 'JOURNAL_TOKEN', mission_id: 'm-journal', agent: 'journal.coder', at: 1000, kind: 'inject', outcome: 'ok' });
   dbApi.recordSecretAccess({ secret_id: id, name: 'JOURNAL_TOKEN', mission_id: 'm-other', agent: 'journal.coder', at: 1500, kind: 'inject', outcome: 'ok' });

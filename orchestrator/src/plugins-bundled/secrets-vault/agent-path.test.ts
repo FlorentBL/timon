@@ -244,10 +244,11 @@ test('a mission that tries to manage the vault is told what to use instead', asy
   for (const [method, path] of [['GET', '/api/secrets'], ['DELETE', `/api/secrets/${dbApi.getSecretsByName('AP_EXEC_OK')[0]!.id}`]] as const) {
     const r = await call(method, path, { bearer: alphaToken });
     assert.equal(r.status, 403);
-    const body = r.json as { code: string; error: string };
-    assert.equal(body.code, 'secret_manage_forbidden');
-    assert.match(body.error, /secret_request/);
-    assert.match(body.error, /secret_create/);
+    const body = r.json as { code: string; error: string; reason: string; hint: string };
+    assert.equal(body.error, 'forbidden');
+    assert.match(body.reason, /does not manage the vault/);
+    assert.match(body.hint, /secret_request/);
+    assert.match(body.hint, /secret_create/);
   }
   assert.ok(dbApi.getSecretsByName('AP_EXEC_OK').length === 1, 'nothing was deleted');
 });
