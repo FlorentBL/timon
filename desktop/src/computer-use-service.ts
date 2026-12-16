@@ -270,6 +270,8 @@ function timonPageRefusal(subject: string): ComputerCommandError {
 
 export class ComputerUseService {
   private stopped = false;
+  /** Counts stops, so a queued resume can tell a stop came after it was sent. */
+  private stops = 0;
   private lastAgentAt = 0;
   private activeTimer: NodeJS.Timeout | null = null;
   private frame: Frame | null = null;
@@ -332,6 +334,7 @@ export class ComputerUseService {
   /** Called by the global shortcut and the indicator's button: same effect as the `stop` command. */
   stop(): void {
     this.stopped = true;
+    this.stops++;
     this.cuaEndOverlays();
     if (this.activeTimer) { clearTimeout(this.activeTimer); this.activeTimer = null; }
     this.screenLocked = false;
@@ -541,7 +544,16 @@ export class ComputerUseService {
   ): Promise<unknown> {
     // A bare name takes `mode`, the agent's default.
     const apps = allowedApps.map((entry): AllowedApp => (typeof entry === 'string' ? { app: entry, mode } : entry));
+    // A person's stop skips the queue: waiting behind the command in progress and the agent commands queued
+    // after it would let them run. A gesture already sent to the system stays done.
+    if (actor === 'human' && command.command === 'stop') {
+      this.stop();
+      return Promise.resolve({ stopped: this.stopped });
+    }
+    // A person's resume still waits its turn; a stop sent after it skipped the queue and wins.
+    const stopsBefore = this.stops;
     const run = this.queue.then(() => {
+      if (actor === 'human' && command.command === 'resume' && this.stops !== stopsBefore) return { stopped: this.stopped };
       this.drawing = actor === 'agent';
       this.agent = this.drawing ? agent : undefined;
       return this.dispatch(actor, command, { apps, everything });

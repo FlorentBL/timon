@@ -17,8 +17,11 @@ export {
   type PluginHttpHostDecl,
   type PluginStandaloneDecl,
   type PluginStandalonePermission,
+  type PluginMcpServerDecl,
 } from './contract/manifest.js';
-export type { PluginPermission } from './contract/permissions.js';
+export type {
+  PluginPermission, PluginPermissions, PluginPermissionRequestInput, PluginPermissionRequestResult,
+} from './contract/permissions.js';
 /** A route error the webview translates: `res.status(404).json(apiError('not_found', 'not found'))` (client API 15). */
 export {
   apiError,
@@ -46,7 +49,7 @@ export type {
   PluginSyncEffect,
 } from './contract/effects.js';
 export type { PluginEventKind } from './contract/events.js';
-export type { PluginMissionInput } from './contract/missions.js';
+export type { PluginMissionInput, PluginRemoteOrigin } from './contract/missions.js';
 export type { PluginSecrets } from './contract/secrets.js';
 export type {
   PluginTodo,
@@ -252,7 +255,7 @@ export type {
   PluginMissionFork, PluginMissionForkInput, PluginMissionOrigin, PluginMissionSearchFilter,
   PluginMissionSearchResult, PluginMissionSendResult, PluginMissionSpawnOverrides,
   PluginMissionStartedEvent, PluginMissionSummary, PluginMissionTranscriptDeltaEvent,
-  PluginMissionTranscriptEvent, PluginMissionTurnCompleteEvent, PluginMissionTitleChangedEvent,
+  PluginMissionTranscriptEvent, PluginMissionTurnCompleteEvent, PluginMissionTitleChangedEvent, PluginReadOnlyMissionOptions,
   PluginStopReport, PluginStopScope, PluginTraceOptions,
 } from './contract/missions.js';
 
@@ -288,6 +291,8 @@ export type {
   PluginProjectEventKind, PluginProjectEventMap, PluginProjectInput, PluginProjectOrigin,
   PluginProjectPatch, PluginProjectRoles, PluginProjectUpdatedEvent, PluginProjectWarning,
   PluginProjectWrite, PluginRoleInput, PluginRoleSpec, PluginWorkspace,
+  PluginProjectRole, PluginProjectAction, PluginProjectGrant, PluginProjectAccess, PluginProjectAccessVia,
+  PluginProjectMembershipHandle, PluginProjectMembershipSource,
 } from './contract/projects.js';
 export type {
   PluginSeriesErrorCode, PluginSeriesFallbackInput, PluginSeriesFallbackResult, PluginSeriesRoleInput,
@@ -361,14 +366,19 @@ export type {
  * `ctx.users`, `backendAccounts` (`accounts:*`, a superadmin's
  * request), `ctx.plugins` and `ctx.modules` (`plugins:*`), `ctx.system`
  * (`system:read` / `system:logs`), `ctx.backup`, `ctx.browser`,
- * `ctx.docs`, `ctx.license` (edition only). Refusals carry a
+ * `ctx.docs`, `ctx.license` (edition, and from API 32 the licence features
+ * the manifest declares). Refusals carry a
  * `PluginAdminErrorCode`.
  */
 export type {
   PluginAccountChange,
+  PluginAccountOperation,
   PluginAccountProvider,
   PluginAccountUser,
+  PluginAuditDetail,
   PluginAuditEntry,
+  PluginAuditQuery,
+  PluginAuditValue,
   PluginBackendAccount,
   PluginDirectoryEntry,
   PluginDirectoryViewer,
@@ -376,6 +386,7 @@ export type {
   PluginPermissionAction,
   PluginPermissionCatalog,
   PluginPermissionChoice,
+  PluginPermissionExplanation,
   PluginPermissionSource,
   PluginPermissionSourceHandle,
   PluginProviderAccount,
@@ -393,6 +404,7 @@ export type { PluginBrowserSession } from './contract/browser.js';
 export type { PluginDocHit } from './contract/docs.js';
 export type {
   PluginDoctorReport, PluginLogKind, PluginLogsOptions, PluginSystemHealth,
+  PluginRemoteExecution, RemoteExecutionRefusal,
 } from './contract/system.js';
 export type { PluginEdition } from './contract/edition.js';
 export type {

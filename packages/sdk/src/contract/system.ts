@@ -74,6 +74,37 @@ export type ProfileLimits = {
 
 export type ResourceProfile = 'day' | 'night';
 
+/**
+ * API 32 — why this machine refuses missions another machine causes:
+ * `windows` (no fence; refused whatever the configuration says), `off`
+ * (isolation turned off), `no_fence` (no ready fence), `landlock_abi` (below
+ * ABI 3, a mission can empty files it may only read), `partial_fence` (the
+ * namespace fence of a kernel without Landlock, not qualified), `bypass` (the
+ * agent runs unguarded), `unix_sockets` (a Unix socket exception applies),
+ * `host_sign_in` (the operator's own sign-in of the AI tool), `home_folder`
+ * (the agent works in the whole home). The last three only come from a launch.
+ */
+export type RemoteExecutionRefusal =
+  | 'windows' | 'off' | 'no_fence' | 'landlock_abi' | 'partial_fence'
+  | 'bypass' | 'unix_sockets' | 'host_sign_in' | 'home_folder';
+
+/**
+ * API 32 — the `remote-execution` capability of this machine, what a fleet
+ * publishes so that the sender greys a machine out before sending it work.
+ * `qualified`: a remote mission runs here inside the strict fence (a given
+ * agent can still be refused, for `bypass`, `unix_sockets`, `host_sign_in` or
+ * `home_folder`). `refused`: none runs here, `reason` says why. `unisolated`:
+ * the operator accepted unisolated execution in the configuration file, and
+ * remote missions run like local ones. `detail` is English.
+ */
+export type PluginRemoteExecution = {
+  state: 'qualified' | 'refused' | 'unisolated';
+  /** `host.isolation.remoteExecution`, verbatim. */
+  policy: 'isolated' | 'unisolated';
+  reason: RemoteExecutionRefusal | null;
+  detail: string | null;
+};
+
 // Moved from `doctor.ts`, which re-exports it (TODO #512, volet 3).
 export type DoctorReport = {
   platform: NodeJS.Platform;
@@ -132,8 +163,11 @@ export type DoctorReport = {
   missionIsolation: {
     /** `host.isolation.filesystem`, verbatim. */
     configured: 'auto' | 'enforce' | 'off';
-    /** The mechanism that fences a mission launched now; `none` when missions run unfenced. */
-    mechanism: 'landlock' | 'seatbelt' | 'none';
+    /**
+     * The mechanism that fences a mission launched now; `none` when missions
+     * run unfenced. `namespaces` is the Linux launcher on a kernel without Landlock.
+     */
+    mechanism: 'landlock' | 'seatbelt' | 'namespaces' | 'none';
     /** Landlock ABI of the kernel, 0 when unknown, absent or not Landlock. */
     abi: number;
     /** `true` only when a mission launched now runs inside the fence. */
@@ -155,6 +189,30 @@ export type DoctorReport = {
     launcher: string | null;
     /** Paths the systemd masking policy would hide. Non-zero and unfenced = inert. */
     maskedPaths: number;
+    /**
+     * Missions started for an account other than a superadmin
+     * (`host.isolation.accounts`): whether they run confined, and whether this
+     * machine can start them at all. Optional: reports built before it lack it.
+     */
+    accounts?: {
+      /** `host.isolation.accounts`, verbatim. */
+      policy: 'confined' | 'trusted';
+      /**
+       * What such a launch does now: `confined` runs inside the strict fence,
+       * `refused` is not started on this machine, `trusted` runs as the operator's own.
+       */
+      launch: 'confined' | 'refused' | 'trusted';
+      /** Why they are refused, in English; null otherwise. */
+      reason: string | null;
+      /** What a confined mission still reaches on this machine, one English line each; empty unless `launch` is `confined`. */
+      limits: string[];
+    };
+    /**
+     * Missions another machine causes (`host.isolation.remoteExecution`):
+     * whether this machine can run them under the strict fence. Optional:
+     * reports built before it lack it.
+     */
+    remoteExecution?: PluginRemoteExecution;
   };
   /**
    * Free space on the filesystem of `timonHome`: a full or failing

@@ -18,6 +18,7 @@ export const PRODUCT_BACKEND_HOME_DIRS: Readonly<Record<string, readonly string[
   "qwen": Object.freeze([".qwen"]),
   "pi": Object.freeze([".pi"]),
   "antigravity": Object.freeze([".gemini/antigravity-cli"]),
+  "kimi-code": Object.freeze([".kimi-code"]),
   "kimi": Object.freeze([".kimi"]),
   "zai": Object.freeze([]),
   "ollama-cloud": Object.freeze([".ollama"]),

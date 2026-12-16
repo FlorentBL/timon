@@ -40,6 +40,8 @@ test('events older than the hot window go to the archive, without losing reads',
   const old = Date.now() - 30 * DAY;
   const backdate = db.prepare('UPDATE events SET timestamp = ? WHERE id = ?');
   for (const id of ids.slice(0, 5)) backdate.run(old, id);
+  assert.equal(dbApi.eventsArchiveAttached(), false);
+  assert.equal(dbApi.getLastEventId(MISSION), ids[9], 'without an archive, the hot table answers');
 
   const moved = archiveOldEvents();
   assert.equal(moved, 5);
@@ -53,6 +55,33 @@ test('events older than the hot window go to the archive, without losing reads',
   const all = dbApi.listEvents(MISSION);
   assert.equal(all.length, 10, 'listEvents must stitch hot + archive together');
   assert.deepEqual(all.map((e) => e.id), ids, 'and return the events in chronological order');
+  assert.equal(dbApi.getLastEventId(MISSION), ids[9], 'a partly archived mission keeps its last hot id');
+});
+
+test('a fully archived mission keeps its last event id, its replayed context and its cached summary', async () => {
+  const mission = randomUUID();
+  dbApi.createMission(mission, 'agent-temoin', 'fully archived');
+  const ids = ['first', 'second', 'third'].map((text) =>
+    dbApi.insertEvent(mission, 'user', { message: { content: [{ type: 'text', text }] } }).id);
+  dbApi.setMissionSummary(mission, 'a summary', dbApi.getLastEventId(mission));
+  db.prepare('UPDATE events SET timestamp = ? WHERE mission_id = ?').run(Date.now() - 30 * DAY, mission);
+  assert.ok(archiveOldEvents() >= 3);
+  assert.equal((db.prepare('SELECT COUNT(*) AS n FROM events WHERE mission_id = ?').get(mission) as { n: number }).n, 0);
+
+  assert.equal(dbApi.getLastEventId(mission), ids[2]);
+
+  // A recovered turn replays the history up to that id.
+  const { mountOfficialProviders } = await import('../tests/helpers/official-providers.js');
+  await mountOfficialProviders();
+  const { planSwitchContext } = await import('./agent.js');
+  const plan = await planSwitchContext(mission, 'claude', 'transcript', dbApi.getLastEventId(mission));
+  for (const text of ['first', 'second', 'third']) assert.ok(plan.transcript.includes(text), text);
+
+  // The summary still covers every event: no new provider round-trip.
+  const { summarizeMission } = await import('./summary.js');
+  const out = await summarizeMission(mission);
+  assert.equal(out.cached, true);
+  assert.equal(out.summary, 'a summary');
 });
 
 test('a second pass moves nothing more', () => {

@@ -2,8 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, sign } from 'node:crypto';
 import {
-  RELEASES_SIGNATURE_DOMAIN, NOTES_MAX, addInstallSignature, boundNotes, channelsFor, compareVersions, composeReleasesPayload, keyIdFor,
-  p256KeyPair, reissueReleasesPayload, releaseKeyPair, serializeEnvelope, signReleasesPayload, validateReleasesPayload, verifyInstallManifest, verifyReleaseManifest,
+  RELEASES_SIGNATURE_DOMAIN, NOTES_MAX, REQUIRED_ARTIFACT_KEYS, addInstallSignature, boundNotes, channelsFor, compareVersions, composeReleasesPayload, keyIdFor,
+  missingArtifactKeys, p256KeyPair, reissueReleasesPayload, releaseKeyPair, serializeEnvelope, signReleasesPayload, validateReleasesPayload, verifyInstallManifest, verifyReleaseManifest,
 } from './release-manifest.mjs';
 
 // A throwaway pair per run: no test ever touches ~/.timon-release.
@@ -246,4 +246,22 @@ test('a final version can be published on beta alone, then promoted to stable by
   assert.equal(promoted.expiresAt, new Date(later.getTime() + 60 * 86_400_000).toISOString());
   // The invariant still holds: beta never below stable.
   assert.throws(() => reissueReleasesPayload({ channels: { beta: entry('0.1.7'), stable: entry('0.1.8') }, now }), /never less than stable/);
+});
+
+test('the required installers name each system and architecture; old lists stay valid without the new ones', () => {
+  const full = Object.fromEntries(REQUIRED_ARTIFACT_KEYS.map((key) => [key, {}]));
+  assert.deepEqual(missingArtifactKeys(full), []);
+  assert.deepEqual(missingArtifactKeys({ ...full, 'mac-x64-dmg': {} }), [], 'an extra format is fine');
+  // Another architecture's installer never stands in for a required one.
+  const { 'mac-x64-pkg': _intel, ...withoutIntel } = full;
+  assert.deepEqual(missingArtifactKeys(withoutIntel), ['mac-x64-pkg']);
+  const { 'linux-arm64-deb': _armDeb, 'linux-arm64-appimage': _armImage, ...withoutArm } = full;
+  assert.deepEqual(missingArtifactKeys(withoutArm), ['linux-arm64-appimage', 'linux-arm64-deb']);
+  assert.deepEqual(missingArtifactKeys({}), [...REQUIRED_ARTIFACT_KEYS]);
+  assert.ok(REQUIRED_ARTIFACT_KEYS.includes('mac-x64-pkg') && REQUIRED_ARTIFACT_KEYS.includes('linux-arm64-deb'));
+  // Every required key is one the payload schema accepts...
+  const artifacts = Object.fromEntries(REQUIRED_ARTIFACT_KEYS.map((key) => [key, { name: `${key}.bin`, url: `https://github.com/acme/timon/releases/download/v0.1.8/${key}.bin`, size: 1, sha256: sha }]));
+  assert.ok(validateReleasesPayload(composeReleasesPayload({ entry: entry('0.1.8', { artifacts }), now }).payload));
+  // ...and a list that predates the later architectures still verifies: the requirement is for composing, not reading.
+  assert.ok(validateReleasesPayload(composeReleasesPayload({ entry: entry('0.1.7'), now }).payload));
 });
