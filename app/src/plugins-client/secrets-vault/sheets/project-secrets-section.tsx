@@ -25,6 +25,9 @@ import { ReadState, SecretList, SecretRow, SheetNote, tr, untilLabel, useSecrets
 /** The creators read at most this many orphans for: each is one journal read. */
 const MAX_ORPHANS_READ = 20;
 
+/** One shared empty list: a fresh `[]` per render would change `orphans` every time and loop the effect below. */
+const NO_SECRETS: readonly AudienceSecret[] = [];
+
 export function ProjectSecretsSection({ slug, agents }: { slug: string; agents: readonly string[] }): ReactElement {
   const { loaded, reload } = useSecretsRead((signal) => fetchAudiences(signal), [slug]);
   const [creators, setCreators] = useState<Record<string, string | null>>({});
@@ -32,7 +35,7 @@ export function ProjectSecretsSection({ slug, agents }: { slug: string; agents: 
   const [busy, setBusy] = useState<string | null>(null);
   const agentKey = agents.join('\n');
 
-  const secrets: AudienceSecret[] = loaded.state === 'ready' ? loaded.data.secrets : [];
+  const secrets: readonly AudienceSecret[] = loaded.state === 'ready' ? loaded.data.secrets : NO_SECRETS;
   const orphans = useMemo(() => secrets.filter(hasNoRecipient).slice(0, MAX_ORPHANS_READ), [secrets]);
 
   useEffect(() => {
