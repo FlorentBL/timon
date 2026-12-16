@@ -1,4 +1,83 @@
 {
+  "accountLinks": {
+    "review": "查看",
+    "revoke": "撤销",
+    "revoking": "正在撤销…",
+    "withdrawRequest": "撤回请求",
+    "revokeOf": "撤销 {name}",
+    "withdrawOf": "撤回 {name} 的请求",
+    "reviewOf": "查看 {name} 的请求",
+    "actions": {
+      "questionsResolve": "回答你的任务会话提出的问题",
+      "missionsSend": "向你的任务会话发送消息",
+      "missionsKill": "停止你的任务会话",
+      "missionsSpawn": "以你的名义启动任务会话",
+      "kanbanAdd": "以你的名义创建任务"
+    },
+    "status": {
+      "pending": "等待答复，截至 {date}",
+      "active": "有效期至 {date}",
+      "suspended": "已暂停：{reason}",
+      "expired": "已于 {date} 过期",
+      "revoked": "已于 {date} 结束：{reason}"
+    },
+    "reasons": {
+      "declined": "已拒绝",
+      "holder": "已被持有人撤销",
+      "superadmin": "已被管理员撤销",
+      "plugin": "已被插件撤回",
+      "replaced": "已被更新的关联取代",
+      "pluginRemoved": "插件已被移除",
+      "pluginInactive": "插件已关闭",
+      "accountInactive": "该账号目前无法在此操作",
+      "pluginAccessWithdrawn": "该账号已不能再使用此插件"
+    },
+    "dialog": {
+      "requestTitle": "有插件请求代表你操作",
+      "requestDescription": "查看它会做什么以及持续多久。你可以随时在设置中撤销。",
+      "detailTitle": "代表账号操作的插件",
+      "detailDescription": "此关联允许插件做什么，以及到何时为止。",
+      "loading": "正在加载…",
+      "unavailable": "此请求已不再等待你的答复。",
+      "close": "关闭",
+      "allow": "允许",
+      "allowing": "正在允许…",
+      "refuse": "拒绝",
+      "refusing": "正在拒绝…"
+    },
+    "facts": {
+      "account": "账号",
+      "subject": "对象",
+      "remote": "来自另一台机器：{machine}",
+      "status": "状态",
+      "actions": "它可以",
+      "duration": "时长",
+      "days": "自你答复起 {days, plural, other {# 天}}",
+      "daysUntil": "{days, plural, other {# 天}}，至 {date}",
+      "limits": "上限",
+      "limitsValue": "每小时启动 {spawns} 次、发送 {sends} 条消息，同时运行 {running} 个任务会话"
+    },
+    "settings": {
+      "title": "授权",
+      "empty": "没有插件代表你操作。"
+    },
+    "rights": {
+      "title": "代表账号操作",
+      "active": "{count} 个有效",
+      "pending": "{count} 个待答复",
+      "suspended": "{count} 个已暂停",
+      "none": "没有生效的关联",
+      "show": "显示",
+      "dialogTitle": "{plugin} 代表这些账号操作",
+      "dialogDescription": "每个账号答复自己的请求。撤销会立即结束关联。",
+      "revokeAll": "全部撤销"
+    },
+    "errors": {
+      "signIn": "你的会话已过期，请重新登录。",
+      "load": "无法加载插件关联，请重试。",
+      "answer": "Timon 无法确认答复。请重新打开该关联以查看其状态。"
+    }
+  },
   "pluginsPage": {
     "kind": {
       "widget": "小组件",

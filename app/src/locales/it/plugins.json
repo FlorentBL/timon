@@ -1,4 +1,83 @@
 {
+  "accountLinks": {
+    "review": "Esamina",
+    "revoke": "Revoca",
+    "revoking": "Revoca in corso…",
+    "withdrawRequest": "Ritira la richiesta",
+    "revokeOf": "Revoca {name}",
+    "withdrawOf": "Ritira la richiesta di {name}",
+    "reviewOf": "Esamina la richiesta di {name}",
+    "actions": {
+      "questionsResolve": "Rispondere alle domande delle tue missioni",
+      "missionsSend": "Inviare messaggi alle tue missioni",
+      "missionsKill": "Fermare le tue missioni",
+      "missionsSpawn": "Avviare missioni a tuo nome",
+      "kanbanAdd": "Creare attività a tuo nome"
+    },
+    "status": {
+      "pending": "In attesa di risposta fino al {date}",
+      "active": "Attivo fino al {date}",
+      "suspended": "Sospeso: {reason}",
+      "expired": "Scaduto il {date}",
+      "revoked": "Terminato il {date}: {reason}"
+    },
+    "reasons": {
+      "declined": "rifiutato",
+      "holder": "revocato dal titolare",
+      "superadmin": "revocato da un amministratore",
+      "plugin": "ritirato dal plugin",
+      "replaced": "sostituito da un collegamento più recente",
+      "pluginRemoved": "il plugin è stato rimosso",
+      "pluginInactive": "il plugin è disattivato",
+      "accountInactive": "l’account non può agire qui ora",
+      "pluginAccessWithdrawn": "l’account non può più usare il plugin"
+    },
+    "dialog": {
+      "requestTitle": "Un plugin chiede di agire per te",
+      "requestDescription": "Esamina cosa farebbe e per quanto tempo. Puoi revocarlo in qualsiasi momento nelle impostazioni.",
+      "detailTitle": "Plugin che agisce per un account",
+      "detailDescription": "Cosa questo collegamento consente al plugin, e fino a quando.",
+      "loading": "Caricamento…",
+      "unavailable": "Questa richiesta non attende più la tua risposta.",
+      "close": "Chiudi",
+      "allow": "Consenti",
+      "allowing": "Autorizzazione…",
+      "refuse": "Rifiuta",
+      "refusing": "Rifiuto…"
+    },
+    "facts": {
+      "account": "Account",
+      "subject": "Per",
+      "remote": "Da un’altra macchina: {machine}",
+      "status": "Stato",
+      "actions": "Potrebbe",
+      "duration": "Durata",
+      "days": "{days, plural, one {# giorno} other {# giorni}} dalla tua risposta",
+      "daysUntil": "{days, plural, one {# giorno} other {# giorni}}, fino al {date}",
+      "limits": "Limiti",
+      "limitsValue": "{spawns} avvii e {sends} messaggi all’ora, {running} missioni alla volta"
+    },
+    "settings": {
+      "title": "Autorizzazioni",
+      "empty": "Nessun plugin agisce per te."
+    },
+    "rights": {
+      "title": "Agisce per account",
+      "active": "{count} attivi",
+      "pending": "{count} in attesa",
+      "suspended": "{count} sospesi",
+      "none": "Nessun collegamento in vigore",
+      "show": "Mostra",
+      "dialogTitle": "{plugin} agisce per questi account",
+      "dialogDescription": "Ogni account risponde alle proprie richieste. La revoca termina subito un collegamento.",
+      "revokeAll": "Revoca tutti"
+    },
+    "errors": {
+      "signIn": "La sessione è scaduta. Accedi di nuovo.",
+      "load": "Impossibile caricare i collegamenti dei plugin. Riprova.",
+      "answer": "Timon non ha potuto confermare la risposta. Riapri il collegamento per verificarne lo stato."
+    }
+  },
   "pluginsPage": {
     "kind": {
       "widget": "Widget",
