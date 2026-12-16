@@ -46,13 +46,13 @@ Setting or lifting a condition is for a superadmin.
 
 A secret reserved to a backend is only handed to that backend's own process. A secret [used by Timon](#variable-or-used-by-timon) is only served by the broker, which never serves a reserved secret. Together, nothing could ever use the secret, so Timon refuses to save the pair: creating a secret like that, adding a backend condition to it, or switching a reserved secret to "used by Timon" answers `secret_broker_backend_condition`, and says what to remove. A reserved secret that is an environment variable stays allowed.
 
-A secret that was saved this way before the refusal existed is not changed. The page puts it under **To handle** with **Fix**, and the lists carry `unusable` with the reason `broker_with_backend_condition`.
+A secret that was saved this way before the refusal existed is not changed. The page files it under **To check**, marked `unusable`, and its sheet offers **Remove the reservation**; the lists carry `unusable` with the reason `broker_with_backend_condition`.
 
 ## Separate values
 
 A name can hold more than one value. `GITHUB_TOKEN` can have a general value for all agents and a **separate value** for one project, one agent or one plugin.
 
-Add one from the secret's sheet, under **Access**, with **+ A separate value for a project, an agent or a plugin**.
+Add one from the secret's sheet: open **Advanced**, then **+ Another value for a project, an agent or a plugin**. On the page, each value is its own item: `GITHUB_TOKEN · Project acme` and `GITHUB_TOKEN · All agents · except acme`.
 
 When several values of the same name reach the same agent, **the most precise one wins**:
 
@@ -62,11 +62,11 @@ When several values of the same name reach the same agent, **the most precise on
 
 Between two values at the same level, the one reserved to the backend wins, then the most recently written one. An agent only ever sees one variable per name.
 
-The sheet says it in a sentence: "Their own value goes to the agent acme.coder. Every other agent receives the general value."
+The sheet of the separate value says it under **Who can use it**: "Its own value, instead of the one all agents receive."
 
 ## Variable or used by Timon
 
-Each secret is used in one of two ways, chosen under **Use** in its sheet.
+Each secret is used in one of two ways, chosen under **Advanced** in its sheet, at **How agents use it**.
 
 - **Environment variable.** The agent receives the value in its environment, under the name of the secret. Anything the agent runs can read it.
 - **Used by Timon, never shown.** Timon makes the call in the agent's place, so the agent never holds the value. An agent calls a service with the tool `timon_http_call`, naming the secret, and Timon adds the credential itself. Git can use the same secret through `git config credential.helper "timon git-credential"`.
@@ -80,24 +80,30 @@ The sheet offers templates, so you never write the injection by hand:
 - **GitHub (git)**: Timon answers git's credential requests inside mission worktrees;
 - **Advanced mode (JSON)**: edit the specification directly.
 
-## To handle
+## The page
 
-The top of the page shows the secrets that need you, before the full list:
+The page is laid out like a password manager, in three columns.
 
-- a secret an agent created and nobody receives yet, with **Open to…**;
-- a secret used by Timon that is also reserved to a backend, which nothing can use, with **Fix**;
-- a secret that ends within a week, with **Extend**;
-- a secret that has already ended.
+**Folders**, on the left:
 
-Below, **All** lists one line per name, in plain words: who receives it, a separate value if there is one, a condition, and when it was last used. Type in the search box to filter, for example `project acme` or `agent acme.coder`. **New** creates a secret: give it a name (capital letters, digits and underscores, starting with a letter, as for an environment variable) and a value, then open it.
+- **All secrets**;
+- **To check**: what needs you. A secret an agent created and nobody can use yet, a secret whose access ends within a week or has ended, a secret used by Timon that is also reserved to a backend, which nothing can use;
+- under **Who can use it**: **All agents**, one folder per project, **Plugins** when a plugin has one, and **No agent**. A secret given to an agent is filed under that agent's project; a secret an agent created and nobody can use yet, under the project of that agent; a secret reserved to a backend, under **No agent**.
 
-Click a line to open its sheet:
+**The list**, in the middle: one item per value, with its name and one line saying who can use it ("All agents", "Project acme", "Agent acme.coder", "Codex only", "No agent"). A word on the right says what needs you: `to open`, `ends in 3 days`, `ended`, `unusable`. Type in the search box (or press **/**) to filter by name, note or that line, for example `project acme`. **New** creates a secret: give it a name (capital letters, digits and underscores, starting with a letter, as for an environment variable) and a value, then open it.
 
-- **Access**: the general value, the separate values, the conditions, and a sentence that sums up who receives it. Add a recipient, a separate value or a condition here.
-- **Use**: variable or used by Timon, with the hosts and the template.
-- **History**: the journal of this secret (see [What is recorded](#what-is-recorded)).
+**The sheet** of the selected value, on the right:
 
-**Replace** changes the value. **Show** reveals it: only a superadmin signed in from a browser, who confirms their password. The value hides again after a few seconds and every reveal is logged.
+- first, what needs you, with one button: **Give access to** the agent that created it, **Extend** an end date, or **Remove the reservation** of a secret nothing can use;
+- **Value**: hidden. The eye shows it, the pencil replaces it;
+- **Who can use it**, in words, with **Change access** to add or remove a recipient;
+- **Last use** (the arrow opens the journal, see [What is recorded](#what-is-recorded)) and the creation date;
+- **Advanced**, folded: the end of access, the backend it is reserved to, how agents use it (variable or used by Timon, with the hosts and the template), and another value of the same name for a project, an agent or a plugin;
+- **Delete this secret**, which deletes this value only.
+
+**Show** reveals the value: only a superadmin signed in from a browser, who confirms their password. The value hides again after a few seconds and every reveal is logged.
+
+In **Settings → Secrets**, the page shows one column at a time; opening a secret there goes to the full page.
 
 ## In the agent, project and mission sheets
 
@@ -120,7 +126,7 @@ An agent works with secrets through a few tools. The [agent tools](agent-tools.m
 
 ## What is recorded
 
-The journal of a secret (the **History** tab) lists, with the date and the mission:
+The journal of a secret (the arrow beside **Last use** in its sheet) lists, with the date and the mission:
 
 - received in an environment, or used in a call made by Timon;
 - value shown, created, requested, erased, typed into a page of the built-in browser, used with `exec`;
