@@ -10,11 +10,6 @@
       "arity": 1,
       "since": 33
     },
-    "accountLinks.confirm": {
-      "type": "function",
-      "arity": 1,
-      "since": 33
-    },
     "accountLinks.get": {
       "type": "function",
       "arity": 1,
@@ -23,6 +18,11 @@
     "accountLinks.list": {
       "type": "function",
       "arity": 0,
+      "since": 33
+    },
+    "accountLinks.request": {
+      "type": "function",
+      "arity": 1,
       "since": 33
     },
     "accountLinks.revoke": {

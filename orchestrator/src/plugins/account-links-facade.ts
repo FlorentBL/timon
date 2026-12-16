@@ -1,7 +1,7 @@
 /**
- * `ctx.accountLinks` (API 31, sensitive `accounts:act-for`, signed plugins
+ * `ctx.accountLinks` (API 33, sensitive `accounts:act-for`, signed plugins
  * only): a plugin that serves other machines acts here for ONE local account,
- * with nobody signed in, after a superadmin of this machine confirmed it.
+ * with nobody signed in, after that account's holder accepted it.
  *
  * Why a door of its own rather than a delegated session: a session would hand
  * the plugin everything the account may do, for as long as it lives, to anyone
@@ -9,12 +9,14 @@
  *
  *  - it names its account, its subject (what the link stands for in the
  *    plugin) and a closed list of actions, and lasts 1 to 90 days;
- *  - it is written by the core, from a superadmin's browser session only: the
- *    plugin's own tables, a paired peer, a device, a mission's token or the
- *    daemon token never create one;
- *  - each action is checked again at every call: link live and carrying the
- *    action, account active and allowed to use the plugin, the account's own
- *    right where the routes ask for one, the plugin's manifest permission;
+ *  - the plugin only ASKS (`request`, a `pending` row). The holder accepts or
+ *    declines through the core's own routes (`account-links-routes.ts`), from
+ *    a browser session of this machine; an administrator cannot accept for
+ *    them, and nothing the plugin serves receives that click;
+ *  - each action is checked again at every call: link accepted, live, not
+ *    suspended and carrying the action, account active and allowed to use the
+ *    plugin, the account's own right where the routes ask for one, the
+ *    plugin's manifest permission;
  *  - each action reaches the account's OWN rows only (`scopedDb` with a
  *    viewer that is never a superadmin and never holds an `:all` grant), and
  *    goes through the same facade a request would (`questionsFor`,
@@ -29,14 +31,17 @@
  * handler may act; a request carried by a mission's token or the daemon token,
  * or made for another account, may not.
  */
-import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { db, dbApi, type DbViewer, type UserRow } from '../db.js';
-import { freeAccountAllowed } from '../users/free-access.js';
+import { dbApi, type DbViewer, type UserRow } from '../db.js';
 import { userAllows } from '../users/permissions.js';
 import {
   currentPluginCaller, currentPluginOwnerUserId, currentPluginUser, inPluginRequest, pluginCallBySession,
 } from './als.js';
+import {
+  ACCOUNT_LINK_ACTIONS, ACCOUNT_LINK_MAX_DAYS, accountLinkAccountProblem, accountLinkStatus, actionsOf,
+  getAccountLinkRow, insertAccountLinkRequest, listAccountLinkRows, PluginAccountLinkError, projectAccountLink,
+  revokeAccountLink, type AccountLinkRow,
+} from './account-links-store.js';
 import { assertReadOnlySpawn, type ScopedMissionControl, type MissionControlCallerScope } from './missions-facade.js';
 import { assertSpawnAllowed } from './policy.js';
 import type { QuestionCallerScope, ScopedQuestions } from './questions-facade.js';
@@ -46,45 +51,14 @@ import type { PluginMissionInput } from './sdk-contract/missions.js';
 import type { PluginTask } from './sdk-contract/tasks.js';
 
 import type {
-  PluginAccountActions, PluginAccountLink, PluginAccountLinkAction, PluginAccountLinkErrorCode,
-  PluginAccountLinks, PluginAccountLinkStatus, PluginLinkedMissionInput, PluginLinkedTaskInput,
+  PluginAccountActions, PluginAccountLinkAction, PluginAccountLinks, PluginLinkedMissionInput, PluginLinkedTaskInput,
 } from './sdk-contract/account-links.js';
 export type {
-  PluginAccountActions, PluginAccountLink, PluginAccountLinkAction, PluginAccountLinkErrorCode,
-  PluginAccountLinkInput, PluginAccountLinks, PluginAccountLinkStatus, PluginLinkedMissionInput,
-  PluginLinkedTaskInput,
+  PluginAccountActions, PluginAccountLink, PluginAccountLinkAction, PluginAccountLinkEndReason,
+  PluginAccountLinkErrorCode, PluginAccountLinkRequest, PluginAccountLinks, PluginAccountLinkStatus,
+  PluginLinkedMissionInput, PluginLinkedTaskInput,
 } from './sdk-contract/account-links.js';
-
-export class PluginAccountLinkError extends Error {
-  constructor(readonly code: PluginAccountLinkErrorCode, message: string) {
-    super(message);
-    this.name = 'PluginAccountLinkError';
-  }
-}
-
-db.exec(`
-CREATE TABLE IF NOT EXISTS plugin_account_links (
-  id TEXT PRIMARY KEY,
-  plugin_id TEXT NOT NULL,
-  user_id TEXT NOT NULL,
-  subject TEXT NOT NULL,
-  actions TEXT NOT NULL,
-  confirmed_by TEXT NOT NULL,
-  confirmed_at INTEGER NOT NULL,
-  expires_at INTEGER NOT NULL,
-  revoked_at INTEGER
-);
-CREATE INDEX IF NOT EXISTS plugin_account_links_owner ON plugin_account_links (plugin_id, user_id, subject);
-`);
-
-type LinkRow = {
-  id: string; plugin_id: string; user_id: string; subject: string; actions: string;
-  confirmed_by: string; confirmed_at: number; expires_at: number; revoked_at: number | null;
-};
-
-export const ACCOUNT_LINK_ACTIONS = [
-  'questions.resolve', 'missions.send', 'missions.kill', 'missions.spawn', 'kanban.add',
-] as const satisfies readonly PluginAccountLinkAction[];
+export { ACCOUNT_LINK_ACTIONS, ACCOUNT_LINK_MAX_DAYS, PluginAccountLinkError } from './account-links-store.js';
 
 /** The manifest permission each action needs, the same one its facade needs elsewhere. */
 const MANIFEST_PERMISSION: Record<PluginAccountLinkAction, PluginPermission> = {
@@ -108,24 +82,17 @@ const ACCOUNT_RIGHT: Partial<Record<PluginAccountLinkAction, string>> = {
  */
 const LINKED_VIEWER_RIGHTS = ['missions:spawn', 'missions:read', 'missions:stop', 'kanban:read', 'kanban:write', 'agents:communicate'] as const;
 
-export const ACCOUNT_LINK_MAX_DAYS = 90;
-const DAY_MS = 24 * 60 * 60 * 1000;
-/** Active links one plugin may hold at once. */
-export const ACCOUNT_LINK_MAX_ACTIVE = 1_000;
-const LIST_LIMIT = 500;
-/** Ended links stay readable (and audited) this long, then go. */
-const ENDED_RETENTION_MS = ACCOUNT_LINK_MAX_DAYS * DAY_MS;
-
 const LINK_ID = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
-// Printable, single line: the subject is shown to a superadmin and written in the audit log.
+// Printable, single line: the subject and the reason are shown to the holder and the subject is written in the audit log.
 const PRINTABLE = /^[^\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+$/u;
 
-const linkInputSchema = z.strictObject({
+const requestSchema = z.strictObject({
   userId: z.string().min(1).max(200),
   subject: z.string().trim().min(1).max(200).regex(PRINTABLE, 'must be printable, on one line'),
   actions: z.array(z.enum(ACCOUNT_LINK_ACTIONS)).min(1).max(ACCOUNT_LINK_ACTIONS.length)
     .refine((list) => new Set(list).size === list.length, 'each action at most once'),
   days: z.number().int().min(1).max(ACCOUNT_LINK_MAX_DAYS),
+  reason: z.string().trim().min(1).max(300).regex(PRINTABLE, 'must be printable, on one line').optional(),
 });
 
 // Strict: a field the contract does not offer (`model`, `backend`, `allow`,
@@ -157,13 +124,6 @@ function parsed<T>(schema: z.ZodType<T>, value: unknown, what: string): T {
   throw new PluginAccountLinkError('invalid', `invalid ${what}: ${detail}`);
 }
 
-function actionsOf(row: LinkRow): PluginAccountLinkAction[] {
-  try {
-    const list = JSON.parse(row.actions) as unknown;
-    return Array.isArray(list) ? list.filter((a): a is PluginAccountLinkAction => (ACCOUNT_LINK_ACTIONS as readonly unknown[]).includes(a)) : [];
-  } catch { return []; }
-}
-
 export type AccountLinkHost = {
   missions: { spawn(input: PluginMissionInput & { channel: string; ownerUserId?: string | null }): Promise<string> };
   tasks?: { open(scope: TaskCallerScope): ScopedTasks };
@@ -187,33 +147,14 @@ export function createAccountLinksFacade(opts: {
     if (!opts.trusted) throw new PluginAccountLinkError('forbidden', 'only a signed plugin may act for an account');
   };
 
-  /** Why `user` cannot act here now, or `null`. */
-  const accountProblem = (user: UserRow | undefined): string | null => {
-    if (!user) return 'the account no longer exists';
-    if (user.status !== 'active') return 'the account is not active';
-    if (!freeAccountAllowed(user.id)) return 'the account is suspended on this machine';
-    if (!userAllows(user, dbApi.listPermissionsForUser(user.id), actor)) return 'the account may not use this plugin';
-    return null;
-  };
-
-  const statusOf = (row: LinkRow, now: number): PluginAccountLinkStatus => {
-    if (row.revoked_at !== null) return 'revoked';
-    if (row.expires_at <= now) return 'expired';
-    return accountProblem(dbApi.getUserById(row.user_id)) ? 'suspended' : 'active';
-  };
-
-  const view = (row: LinkRow, now = Date.now()): PluginAccountLink => Object.freeze({
-    id: row.id, userId: row.user_id, subject: row.subject, actions: actionsOf(row), status: statusOf(row, now),
-    confirmedBy: row.confirmed_by, confirmedAt: row.confirmed_at, expiresAt: row.expires_at, revokedAt: row.revoked_at,
-  });
-
-  const row = (linkId: unknown): LinkRow | undefined => {
+  const row = (linkId: unknown): AccountLinkRow | undefined => {
     if (!LINK_ID.safeParse(linkId).success) return undefined;
-    return db.prepare('SELECT * FROM plugin_account_links WHERE id = ? AND plugin_id = ?').get(linkId, pluginId) as LinkRow | undefined;
+    const found = getAccountLinkRow(linkId as string);
+    return found?.plugin_id === pluginId ? found : undefined;
   };
 
   /** Who acts for whom: the caller lends nothing, but may not turn one account's link against another. */
-  const callerMayUse = (link: LinkRow): void => {
+  const callerMayUse = (link: AccountLinkRow): void => {
     const caller = currentPluginCaller();
     if (caller?.kind === 'mission' || caller?.kind === 'service') {
       throw new PluginAccountLinkError('forbidden', 'a mission\'s token or the daemon token never acts through an account link');
@@ -224,19 +165,24 @@ export function createAccountLinksFacade(opts: {
     }
   };
 
-  /** The link, live and carrying `action`, and the account behind it as the facades must see it. */
-  const resolve = (linkId: string, action: PluginAccountLinkAction): { link: LinkRow; user: UserRow; viewer: DbViewer } => {
+  /** The link, accepted, live and carrying `action`, and the account behind it as the facades must see it. */
+  const resolve = (linkId: string, action: PluginAccountLinkAction): { link: AccountLinkRow; user: UserRow; viewer: DbViewer } => {
     enter();
     opts.assert(MANIFEST_PERMISSION[action]);
     const link = row(linkId);
     if (!link) throw new PluginAccountLinkError('link_not_found', 'no link of this plugin has this id');
     callerMayUse(link);
-    if (link.revoked_at !== null) throw new PluginAccountLinkError('link_revoked', 'the link was revoked');
-    if (link.expires_at <= Date.now()) throw new PluginAccountLinkError('link_expired', 'the link expired: a superadmin must confirm it again');
+    const { status, reasonCode } = accountLinkStatus(link);
+    if (status === 'revoked') throw new PluginAccountLinkError('link_revoked', 'the link was revoked');
+    if (status === 'expired') throw new PluginAccountLinkError('link_expired', 'the link expired: the plugin must ask again');
+    if (status === 'pending') throw new PluginAccountLinkError('link_pending', 'the account\'s holder has not accepted the link');
+    if (status === 'suspended' && reasonCode === 'plugin_inactive') {
+      throw new PluginAccountLinkError('link_suspended', 'the link is suspended while the plugin is inactive');
+    }
     if (!actionsOf(link).includes(action)) throw new PluginAccountLinkError('action_not_granted', `the link does not allow \`${action}\``);
     const user = dbApi.getUserById(link.user_id);
-    const problem = accountProblem(user);
-    if (problem || !user) throw new PluginAccountLinkError('account_inactive', problem ?? 'the account no longer exists');
+    const problem = accountLinkAccountProblem(user, pluginId);
+    if (problem || !user) throw new PluginAccountLinkError('account_inactive', problem?.text ?? 'the account no longer exists');
     const grants = dbApi.listPermissionsForUser(user.id);
     const right = ACCOUNT_RIGHT[action];
     if (right && !userAllows(user, grants, right)) {
@@ -318,63 +264,48 @@ export function createAccountLinksFacade(opts: {
   });
 
   return {
-    async confirm(input) {
+    async request(input) {
       enter();
+      // A person in front of this machine's browser: the holder sees the card
+      // at once, and no job, peer or token fills someone's inbox with requests.
       const by = currentPluginUser();
-      if (!inPluginRequest() || !pluginCallBySession() || !by) {
-        throw new PluginAccountLinkError('forbidden', 'a link is confirmed by a superadmin signed in from a browser session of this machine');
+      const caller = currentPluginCaller();
+      if (!inPluginRequest() || !pluginCallBySession() || !by || caller?.kind === 'mission' || caller?.kind === 'service') {
+        throw new PluginAccountLinkError('forbidden', 'a link is requested in a request a person made from a browser session of this machine');
       }
-      const superadmin = dbApi.getUserById(by.id);
-      if (!superadmin || superadmin.status !== 'active' || !superadmin.is_superadmin) {
-        throw new PluginAccountLinkError('forbidden', 'a link is confirmed by a superadmin');
+      const requester = dbApi.getUserById(by.id);
+      if (!requester || requester.status !== 'active') throw new PluginAccountLinkError('forbidden', 'the requesting account is not active');
+      const clean = parsed(requestSchema, input, 'link request');
+      if (clean.userId !== requester.id && !requester.is_superadmin) {
+        throw new PluginAccountLinkError('forbidden', 'a person requests a link for their own account; only an administrator asks for another');
       }
-      const clean = parsed(linkInputSchema, input, 'link');
-      const user = dbApi.getUserById(clean.userId);
-      const problem = accountProblem(user);
-      if (problem) throw new PluginAccountLinkError('account_inactive', problem);
-      const now = Date.now();
-      const id = randomUUID();
-      db.transaction(() => {
-        db.prepare('DELETE FROM plugin_account_links WHERE plugin_id = ? AND COALESCE(revoked_at, expires_at) < ?')
-          .run(pluginId, now - ENDED_RETENTION_MS);
-        // A new confirmation is a new generation: the previous link of this account and subject ends here.
-        db.prepare(`UPDATE plugin_account_links SET revoked_at = ?
-          WHERE plugin_id = ? AND user_id = ? AND subject = ? AND revoked_at IS NULL AND expires_at > ?`)
-          .run(now, pluginId, clean.userId, clean.subject, now);
-        const active = (db.prepare(`SELECT COUNT(*) AS n FROM plugin_account_links
-          WHERE plugin_id = ? AND revoked_at IS NULL AND expires_at > ?`).get(pluginId, now) as { n: number }).n;
-        if (active >= ACCOUNT_LINK_MAX_ACTIVE) {
-          throw new PluginAccountLinkError('invalid', `a plugin holds at most ${ACCOUNT_LINK_MAX_ACTIVE} active links`);
-        }
-        db.prepare(`INSERT INTO plugin_account_links
-          (id, plugin_id, user_id, subject, actions, confirmed_by, confirmed_at, expires_at, revoked_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL)`)
-          .run(id, pluginId, clean.userId, clean.subject, JSON.stringify(clean.actions), superadmin.id, now, now + clean.days * DAY_MS);
-      }).immediate();
-      audit(superadmin.id, 'plugin.account_link.confirm', `link:${id} user:${clean.userId}`);
-      return view(row(id)!, now);
+      const problem = accountLinkAccountProblem(dbApi.getUserById(clean.userId), pluginId);
+      if (problem) throw new PluginAccountLinkError('account_inactive', problem.text);
+      const created = insertAccountLinkRequest({
+        pluginId, userId: clean.userId, subject: clean.subject, actions: clean.actions, days: clean.days,
+        reason: clean.reason ?? null, requestedBy: requester.id,
+      });
+      audit(requester.id, 'plugin.account_link.request', `link:${created.id} user:${clean.userId}`);
+      return projectAccountLink(created);
     },
 
     async list() {
       enter();
       const now = Date.now();
-      return (db.prepare('SELECT * FROM plugin_account_links WHERE plugin_id = ? ORDER BY confirmed_at DESC, rowid DESC LIMIT ?')
-        .all(pluginId, LIST_LIMIT) as LinkRow[]).map((r) => view(r, now));
+      return listAccountLinkRows({ pluginId }).map((r) => projectAccountLink(r, now));
     },
 
     async get(linkId) {
       enter();
       const found = row(linkId);
-      return found ? view(found) : undefined;
+      return found ? projectAccountLink(found) : undefined;
     },
 
     async revoke(linkId) {
       enter();
       const found = row(linkId);
       if (!found) return false;
-      const now = Date.now();
-      const changed = db.prepare('UPDATE plugin_account_links SET revoked_at = ? WHERE id = ? AND plugin_id = ? AND revoked_at IS NULL AND expires_at > ?')
-        .run(now, found.id, pluginId, now).changes > 0;
+      const changed = revokeAccountLink(found, 'plugin');
       if (changed) {
         const owner = currentPluginOwnerUserId(pluginId);
         audit(owner && owner !== actor ? owner : null, 'plugin.account_link.revoke', `link:${found.id} user:${found.user_id}`);

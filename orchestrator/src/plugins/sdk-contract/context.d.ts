@@ -2,7 +2,7 @@
 /**
  * The `PluginContext` type — everything a plugin can do through the daemon.
  */
-import type { PluginAccountLinks } from './account-links.js';
+import type { PluginAccountLinkEventKind, PluginAccountLinkEventMap, PluginAccountLinks } from './account-links.js';
 import type { PluginAccountUser, PluginBackendAccount } from './accounts.js';
 import type { PluginAgentDoc, PluginAgentEventKind, PluginAgentEventMap, PluginAgent, PluginAgentAvatar, PluginAgentDeleteOptions, PluginAgentExport, PluginTeam, PluginTeamInput, PluginAgentInput, PluginAgentPatch } from './agents.js';
 import type { PluginAutomationEventKind, PluginAutomationEventMap, PluginOwnPipeline, PluginPipeline, PluginPipelineInput, PluginPipelineRun, PluginPipelineRunStatus, PluginRoutine, PluginRoutineInput, PluginRoutinePatch, PluginOwnTrigger, PluginTriggerCreated, PluginTriggerInfo, PluginTriggerInput, PluginTriggerTestOptions, PluginTriggerTestResult, PluginWorkflow, PluginWorkflowDetail, PluginWorkflowRun, PluginWorkflowRunStatus } from './automation.js';
@@ -123,17 +123,17 @@ export type PluginContext = {
      */
     projectMembership: PluginProjectMembershipSource;
     /**
-     * API 33 — act for ONE local account a superadmin of this machine confirmed,
-     * without that person being signed in: `accounts:act-for` (sensitive),
-     * signed plugins only. Errors of the link carry a `code`
-     * (`PluginAccountLinkErrorCode`).
+     * API 33 — act for ONE local account that accepted it, without that person
+     * being signed in: `accounts:act-for` (sensitive), signed plugins only.
+     * Errors of the link carry a `code` (`PluginAccountLinkErrorCode`).
      *
-     * `confirm` only in a request a signed-in superadmin made from a browser
-     * session of this machine: never a paired device, a mission's token, the
-     * daemon token, an anonymous caller or a job (`forbidden`). The account must
-     * be active and allowed to use this plugin. A link lasts 1 to 90 days and
-     * names the actions it allows (`PluginAccountLinkAction`); `revoke` ends it
-     * from anywhere.
+     * `request` asks; the link stays `pending` and acts on nothing until the
+     * account's holder accepts it in Timon's own screens, signed in from a
+     * browser session of this machine. Nobody accepts for someone else, an
+     * administrator included, and the plugin never accepts. A link lasts 1 to
+     * 90 days from its acceptance and names the actions it allows
+     * (`PluginAccountLinkAction`); the holder, an administrator or the plugin
+     * (`revoke`) ends it, and removing the plugin revokes them all.
      *
      * `actFor(linkId)` returns those actions. The caller lends them nothing: a
      * public route, a job or an event handler acts with the account's rights and
@@ -825,6 +825,12 @@ export type PluginContext = {
          * only for the accounts granted to this plugin. They run as the plugin itself.
          */
         on<K extends PluginGoogleEventKind>(kind: K, handler: (ev: PluginGoogleEventMap[K]) => void | Promise<void>): () => void;
+        /**
+         * API 33: `account_link_accepted|declined|revoked|suspended|resumed` also
+         * need `accounts:act-for`; only for this plugin's own links. They run as
+         * the plugin itself.
+         */
+        on<K extends PluginAccountLinkEventKind>(kind: K, handler: (ev: PluginAccountLinkEventMap[K]) => void | Promise<void>): () => void;
         on(kind: PluginEventKind, handler: (ev: unknown) => void): () => void;
     };
     /** Durable, ordered, optionally signed outgoing calls. */

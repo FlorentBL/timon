@@ -38,7 +38,7 @@ export type PluginRequestIdentity = {
   person?: true;
   /**
    * The person's own browser session on this machine, not a paired device.
-   * Only `identityFromRequest` sets it; `ctx.accountLinks.confirm` needs it.
+   * Only `identityFromRequest` sets it; `ctx.accountLinks.request` needs it.
    */
   session?: true;
   /**

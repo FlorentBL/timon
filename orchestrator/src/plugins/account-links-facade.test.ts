@@ -1,12 +1,14 @@
 /**
- * `ctx.accountLinks` (API 31) as a THIRD-PARTY plugin reaches it. The refusals
- * come first, because they are the contract: nobody but a superadmin's browser
- * session confirms a link (not an anonymous caller, a job, a paired device, a
- * mission's token or the daemon token); an unconfirmed account, a link of
- * another plugin, a revoked or expired link, a missing action, an inactive
- * account or a missing right act on nothing. Then what a link does: it acts for
+ * `ctx.accountLinks` (API 33) as a THIRD-PARTY plugin reaches it. The refusals
+ * come first, because they are the contract: a plugin only ASKS, from a request
+ * a person made in a browser session of this machine (never a job, an
+ * anonymous caller, a paired device, a mission's token or the daemon token);
+ * the request acts on nothing until its holder accepts it, and nobody else
+ * accepts it, an administrator included. A link of another plugin, a revoked,
+ * expired or suspended link, a missing action, an inactive account or a
+ * missing right act on nothing. Then what an accepted link does: it acts for
  * its account only, on that account's own rows, with nothing the caller chose
- * beyond what the contract offers.
+ * beyond what the contract offers. Last, its lifecycle as the plugin hears it.
  */
 import { createTestAccount, grantTestPermissions } from '../../tests/helpers/accounts.js';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
@@ -24,6 +26,10 @@ process.env.TIMON_RESOURCE_GUARD_ENABLED = '0';
 const { readManifest, PLUGIN_API_VERSION } = await import('./manifest.js');
 const { createPluginContext, daemonHost, PluginPermissionError } = await import('./context.js');
 const { PluginAccountLinkError } = await import('./account-links-facade.js');
+const {
+  acceptAccountLink, declineAccountLink, announceAccountLinkActivity, revokePluginAccountLinks, resetAccountLinkAnnouncements,
+} = await import('./account-links-store.js');
+const { expectPluginTree, resetPluginActivity, settlePluginTree } = await import('./plugin-activity.js');
 const { PluginQuestionError } = await import('./questions-facade.js');
 const { PluginMissionError } = await import('./missions-facade.js');
 const { runPluginRequest } = await import('./als.js');
@@ -34,15 +40,17 @@ const { setConfig } = await import('../config/load.js');
 const { agentDir } = await import('../paths.js');
 import type { PluginRequestIdentity } from './als.js';
 import type { PluginMissionInput } from './sdk-contract/missions.js';
+import type { PluginAccountLinkEvent } from './sdk-contract/account-links.js';
 
-const ID = 'acme-fleet';
+const ID = 'acme-relay';
 const OTHER = 'acme-other';
 setConfig(TimonConfigSchema.parse({ pluginPolicy: { spawn: { approved: [ID, OTHER] } } }));
 
+const RIGHTS = [`plugin:${ID}`, `plugin:${OTHER}`, 'kanban:write', 'missions:spawn'];
 function account(name: string, opts: { superadmin?: boolean; rights?: string[] } = {}) {
   const id = randomUUID();
   const user = createTestAccount(dbApi, { id, email: `${name}-${id}@example.test`, name, passwordHash: 'unused', isSuperadmin: opts.superadmin === true });
-  if (!opts.superadmin) grantTestPermissions(dbApi, id, opts.rights ?? [`plugin:${ID}`, `plugin:${OTHER}`, 'kanban:write', 'missions:spawn']);
+  if (!opts.superadmin) grantTestPermissions(dbApi, id, opts.rights ?? RIGHTS);
   return user;
 }
 const root = account('root', { superadmin: true });
@@ -57,9 +65,10 @@ writeFileSync(join(agentDir('worker'), 'system-prompt.md'), 'Test agent.');
 dbApi.createMission('m-ada', 'worker', 'work', undefined, ada.id);
 dbApi.createMission('m-bob', 'worker', 'work', undefined, bob.id);
 
-type User = { id: string; email: string; name: string };
+type User = { id: string; email: string; name: string; is_superadmin?: number | boolean };
 /** A person's browser session, as `identityFromRequest` builds it. */
-function session(user: User, superadmin = false): PluginRequestIdentity {
+function session(user: User): PluginRequestIdentity {
+  const superadmin = Boolean(user.is_superadmin);
   return {
     viewer: { id: user.id, isSuperadmin: superadmin, permissions: dbApi.listPermissionsForUser(user.id) },
     user: { id: user.id, email: user.email, name: user.name, is_superadmin: superadmin },
@@ -67,8 +76,8 @@ function session(user: User, superadmin = false): PluginRequestIdentity {
   };
 }
 /** The same person through a paired device: a person, never a session of this machine. */
-function device(user: User, superadmin = false): PluginRequestIdentity {
-  const { session: _session, ...rest } = session(user, superadmin);
+function device(user: User): PluginRequestIdentity {
+  const { session: _session, ...rest } = session(user);
   return rest;
 }
 /** A mission's token: its launcher's identity, but no person in front. */
@@ -86,7 +95,7 @@ const DAEMON_TOKEN: PluginRequestIdentity = {
 const ANONYMOUS: PluginRequestIdentity = { viewer: null, user: undefined, ownerUserId: null };
 const as = <T>(identity: PluginRequestIdentity, fn: () => Promise<T>) => runPluginRequest(identity, fn);
 
-const ALL = ['accounts:act-for', 'questions:answer', 'missions:control', 'missions:spawn', 'kanban:write'];
+const ALL = ['accounts:act-for', 'questions:answer', 'missions:control', 'missions:spawn', 'kanban:write', 'events:subscribe'];
 
 type Spawned = PluginMissionInput & { channel: string; ownerUserId?: string | null };
 async function pluginWith(id: string, permissions: string[], opts: { signed?: boolean } = {}) {
@@ -104,8 +113,9 @@ async function pluginWith(id: string, permissions: string[], opts: { signed?: bo
   const plugin = createPluginContext(inner, { manifest: res.manifest, version: '1.0.0', publisher }, stub);
   return { plugin, spawned, dispose: () => holder.fiber.dispose() };
 }
+type Plugin = Awaited<ReturnType<typeof pluginWith>>['plugin'];
 
-async function codeOf(fn: () => Promise<unknown>): Promise<string | undefined> {
+async function codeOf(fn: () => Promise<unknown> | unknown): Promise<string | undefined> {
   try { await fn(); } catch (err) {
     if (err instanceof PluginAccountLinkError) return err.code;
     if (err instanceof PluginQuestionError || err instanceof PluginMissionError) return `${err.name}:${err.code}`;
@@ -119,131 +129,230 @@ const LINK = (userId: string, overrides: Record<string, unknown> = {}) => ({
   userId, subject: 'peer:abc remote:ada', actions: ['questions.resolve', 'missions.send', 'missions.kill', 'missions.spawn', 'kanban.add'], days: 30, ...overrides,
 });
 
+/** The holder asks for themselves from the plugin's page, then accepts in the core. */
+async function linked(plugin: Plugin, user: User, overrides: Record<string, unknown> = {}) {
+  const pending = await as(session(user), () => plugin.accountLinks.request(LINK(user.id, overrides)));
+  acceptAccountLink(pending.id, user.id);
+  return (await plugin.accountLinks.get(pending.id))!;
+}
+const flush = () => new Promise<void>((resolve) => setImmediate(() => setImmediate(resolve)));
+
 test('a manifest written before API 33 cannot declare accounts:act-for', () => {
   const res = readManifest({ timon: { id: 'old', apiVersion: 32, permissions: ['accounts:act-for'] } });
   assert.equal(res.ok, false);
   if (!res.ok) assert.match(res.message, /accounts:act-for.*apiVersion: 33/);
 });
 
-test('without accounts:act-for, or unsigned, nothing is confirmed, listed or acted on', async () => {
-  const bare = await pluginWith(ID, ['questions:answer']);
-  assert.equal(await codeOf(() => as(session(root, true), () => bare.plugin.accountLinks.confirm(LINK(ada.id)))), 'permission');
+test('without accounts:act-for, or unsigned, nothing is requested, listed or acted on', async () => {
+  const bare = await pluginWith(ID, ['questions:answer', 'events:subscribe']);
+  assert.equal(await codeOf(() => as(session(ada), () => bare.plugin.accountLinks.request(LINK(ada.id)))), 'permission');
   assert.equal(await codeOf(() => bare.plugin.accountLinks.list()), 'permission');
   assert.throws(() => bare.plugin.accountLinks.actFor(randomUUID()), PluginPermissionError);
+  assert.throws(() => bare.plugin.events.on('account_link_accepted', () => {}), PluginPermissionError);
   await bare.dispose();
   const unsigned = await pluginWith(ID, ALL, { signed: false });
-  assert.equal(await codeOf(() => as(session(root, true), () => unsigned.plugin.accountLinks.confirm(LINK(ada.id)))), 'forbidden');
+  assert.equal(await codeOf(() => as(session(ada), () => unsigned.plugin.accountLinks.request(LINK(ada.id)))), 'forbidden');
   assert.equal(await codeOf(() => unsigned.plugin.accountLinks.list()), 'forbidden');
   await unsigned.dispose();
 });
 
-test('only a superadmin signed in from a browser session of this machine confirms a link', async () => {
+test('a link is requested only in a request a person made from a browser session of this machine', async () => {
   const { plugin, dispose } = await pluginWith(ID, ALL);
-  const confirm = () => plugin.accountLinks.confirm(LINK(ada.id));
-  assert.equal(await codeOf(confirm), 'forbidden', 'a job');
-  assert.equal(await codeOf(() => as(ANONYMOUS, confirm)), 'forbidden', 'an anonymous caller');
-  assert.equal(await codeOf(() => as(device(root, true), confirm)), 'forbidden', 'a paired device, even the superadmin\'s');
-  assert.equal(await codeOf(() => as(missionToken(root), confirm)), 'forbidden', 'a mission\'s token');
-  assert.equal(await codeOf(() => as(DAEMON_TOKEN, confirm)), 'forbidden', 'the daemon token');
-  assert.equal(await codeOf(() => as(session(ada), confirm)), 'forbidden', 'an account that is not a superadmin, for itself');
+  const request = () => plugin.accountLinks.request(LINK(ada.id, { subject: 'who-asks' }));
+  assert.equal(await codeOf(request), 'forbidden', 'a job');
+  assert.equal(await codeOf(() => as(ANONYMOUS, request)), 'forbidden', 'a public route');
+  assert.equal(await codeOf(() => as(device(ada), request)), 'forbidden', 'a paired device');
+  assert.equal(await codeOf(() => as(missionToken(ada), request)), 'forbidden', 'a mission\'s token');
+  assert.equal(await codeOf(() => as(DAEMON_TOKEN, request)), 'forbidden', 'the daemon token');
+  assert.equal(await codeOf(() => as(session(bob), request)), 'forbidden', 'another account that is not an administrator');
   assert.deepEqual(await plugin.accountLinks.list(), [], 'nothing was written');
-  const link = await as(session(root, true), confirm);
-  assert.equal(link.userId, ada.id);
-  assert.equal(link.status, 'active');
-  assert.equal(link.confirmedBy, root.id);
-  assert.ok(link.expiresAt - link.confirmedAt === 30 * 24 * 60 * 60 * 1000);
-  assert.ok(dbApi.listAuditLog(50).some((r) => r.action === 'plugin.account_link.confirm' && r.user_id === root.id && r.actor === `plugin:${ID}`));
+
+  const own = await as(session(ada), request);
+  assert.equal(own.status, 'pending');
+  assert.equal(own.requestedBy, ada.id);
+  assert.equal(own.acceptedBy, null);
+  assert.ok(own.expiresAt - own.requestedAt === 24 * 60 * 60 * 1000, 'a request lapses after a day');
+  const forBob = await as(session(root), () => plugin.accountLinks.request(LINK(bob.id, { subject: 'for-bob', reason: 'Answer from the other desk' })));
+  assert.equal(forBob.status, 'pending', 'an administrator only asks for someone else');
+  assert.equal(forBob.requestedBy, root.id);
+  assert.equal(forBob.reason, 'Answer from the other desk');
+  assert.ok(dbApi.listAuditLog(50).some((r) => r.action === 'plugin.account_link.request' && r.user_id === root.id && r.actor === `plugin:${ID}`));
+  await plugin.accountLinks.revoke(own.id);
+  await plugin.accountLinks.revoke(forBob.id);
   await dispose();
 });
 
-test('a confirmation is validated by schema and names an account that can act', async () => {
+test('a pending link acts on nothing, and only its holder accepts it — not an administrator for Bob', async () => {
   const { plugin, dispose } = await pluginWith(ID, ALL);
-  const asRoot = <T>(fn: () => Promise<T>) => as(session(root, true), fn);
+  const pending = await as(session(root), () => plugin.accountLinks.request(LINK(bob.id, { subject: 'pending' })));
+  const acts = plugin.accountLinks.actFor(pending.id);
+  assert.equal(await codeOf(() => acts.missions.kill('m-bob')), 'link_pending');
+  assert.equal(await codeOf(() => acts.kanban.add({ title: 't', agent: 'worker' })), 'link_pending');
+  assert.equal(await codeOf(() => acceptAccountLink(pending.id, root.id)), 'link_not_found', 'the administrator who asked');
+  assert.equal(await codeOf(() => acceptAccountLink(pending.id, ada.id)), 'link_not_found', 'another account');
+  assert.equal(await codeOf(() => declineAccountLink(pending.id, root.id)), 'link_not_found');
+  assert.equal((await plugin.accountLinks.get(pending.id))?.status, 'pending');
+
+  const accepted = acceptAccountLink(pending.id, bob.id);
+  assert.equal(accepted.accepted_by, bob.id);
+  const link = (await plugin.accountLinks.get(pending.id))!;
+  assert.equal(link.status, 'active');
+  assert.equal(link.expiresAt - link.acceptedAt!, 30 * 24 * 60 * 60 * 1000, 'the days count from the acceptance');
+  assert.equal(await codeOf(() => acceptAccountLink(pending.id, bob.id)), 'forbidden', 'accepted once');
+  dbApi.createMission('m-bob-stop', 'worker', 'work', undefined, bob.id);
+  assert.ok(['killed', 'closed'].includes((await acts.missions.kill('m-bob-stop')).outcome), 'the accepted link acts');
+  await dispose();
+});
+
+test('a declined or lapsed request never acts', async () => {
+  const { plugin, dispose } = await pluginWith(ID, ALL);
+  const declined = await as(session(ada), () => plugin.accountLinks.request(LINK(ada.id, { subject: 'declined' })));
+  declineAccountLink(declined.id, ada.id);
+  const after = (await plugin.accountLinks.get(declined.id))!;
+  assert.equal(after.status, 'revoked');
+  assert.equal(after.reasonCode, 'declined');
+  assert.equal(await codeOf(() => acceptAccountLink(declined.id, ada.id)), 'link_revoked');
+  assert.equal(await codeOf(() => plugin.accountLinks.actFor(declined.id).missions.kill('m-ada')), 'link_revoked');
+
+  const lapsed = await as(session(ada), () => plugin.accountLinks.request(LINK(ada.id, { subject: 'lapsed' })));
+  db.prepare('UPDATE plugin_account_links SET expires_at = ? WHERE id = ?').run(Date.now() - 1, lapsed.id);
+  assert.equal((await plugin.accountLinks.get(lapsed.id))?.status, 'expired');
+  assert.equal(await codeOf(() => acceptAccountLink(lapsed.id, ada.id)), 'link_expired');
+  await dispose();
+});
+
+test('a request is validated by schema, names an account that can act, and waits within the caps', async () => {
+  const { plugin, dispose } = await pluginWith(ID, ALL);
+  const asRoot = <T>(fn: () => Promise<T>) => as(session(root), fn);
   for (const bad of [
     LINK(ada.id, { days: 0 }), LINK(ada.id, { days: 91 }), LINK(ada.id, { days: 1.5 }),
     LINK(ada.id, { actions: [] }), LINK(ada.id, { actions: ['missions.fork'] }), LINK(ada.id, { actions: ['kanban.add', 'kanban.add'] }),
     LINK(ada.id, { subject: '' }), LINK(ada.id, { subject: 'two\nlines' }), LINK(ada.id, { subject: 'x'.repeat(201) }),
-    LINK(ada.id, { permissions: ['*'] }),
+    LINK(ada.id, { reason: 'x'.repeat(301) }), LINK(ada.id, { reason: 'a‮b' }),
+    LINK(ada.id, { permissions: ['*'] }), LINK(ada.id, { status: 'active' }),
   ]) {
-    assert.equal(await codeOf(() => asRoot(() => plugin.accountLinks.confirm(bad as never))), 'invalid', JSON.stringify(bad).slice(0, 120));
+    assert.equal(await codeOf(() => asRoot(() => plugin.accountLinks.request(bad as never))), 'invalid', JSON.stringify(bad).slice(0, 120));
   }
-  assert.equal(await codeOf(() => asRoot(() => plugin.accountLinks.confirm(LINK(randomUUID())))), 'account_inactive');
+  assert.equal(await codeOf(() => asRoot(() => plugin.accountLinks.request(LINK(randomUUID())))), 'account_inactive');
   const gone = account('gone');
   dbApi.setUserStatus(gone.id, 'disabled');
-  assert.equal(await codeOf(() => asRoot(() => plugin.accountLinks.confirm(LINK(gone.id)))), 'account_inactive');
+  assert.equal(await codeOf(() => asRoot(() => plugin.accountLinks.request(LINK(gone.id)))), 'account_inactive');
   const stranger = account('stranger', { rights: ['kanban:write'] });
-  assert.equal(await codeOf(() => asRoot(() => plugin.accountLinks.confirm(LINK(stranger.id)))), 'account_inactive', 'not allowed to use the plugin');
+  assert.equal(await codeOf(() => asRoot(() => plugin.accountLinks.request(LINK(stranger.id)))), 'account_inactive', 'not allowed to use the plugin');
+
+  // Three requests wait for one account at most; asking again for a subject replaces its request.
+  const carol = account('carol');
+  const first = await as(session(carol), () => plugin.accountLinks.request(LINK(carol.id, { subject: 's1' })));
+  const again = await as(session(carol), () => plugin.accountLinks.request(LINK(carol.id, { subject: 's1' })));
+  assert.equal((await plugin.accountLinks.get(first.id))?.status, 'revoked', 'replaced by the newer request');
+  await as(session(carol), () => plugin.accountLinks.request(LINK(carol.id, { subject: 's2' })));
+  await as(session(carol), () => plugin.accountLinks.request(LINK(carol.id, { subject: 's3' })));
+  assert.equal(await codeOf(() => as(session(carol), () => plugin.accountLinks.request(LINK(carol.id, { subject: 's4' })))), 'quota_exceeded');
+  declineAccountLink(again.id, carol.id);
+  assert.equal((await as(session(carol), () => plugin.accountLinks.request(LINK(carol.id, { subject: 's4' })))).status, 'pending');
   await dispose();
 });
 
-test('an unconfirmed account, another plugin\'s link, a revoked or an expired link act on nothing', async () => {
-  const fleet = await pluginWith(ID, ALL);
+test('another plugin\'s link, a revoked or an expired link act on nothing', async () => {
+  const relay = await pluginWith(ID, ALL);
   const other = await pluginWith(OTHER, ALL);
   const { id: q } = requestQuestion('m-ada');
-  const resolveWith = (p: typeof fleet.plugin, linkId: string) => () => p.accountLinks.actFor(linkId).questions.resolve(q, { cancel: true });
-  assert.equal(await codeOf(resolveWith(fleet.plugin, randomUUID())), 'link_not_found', 'no link for this account');
-  assert.equal(await codeOf(resolveWith(fleet.plugin, 'not-a-uuid')), 'link_not_found');
-  const othersLink = await as(session(root, true), () => other.plugin.accountLinks.confirm(LINK(ada.id)));
-  assert.equal(await codeOf(resolveWith(fleet.plugin, othersLink.id)), 'link_not_found', 'a link belongs to the plugin it was confirmed for');
-  assert.equal(await fleet.plugin.accountLinks.get(othersLink.id), undefined);
+  const resolveWith = (p: Plugin, linkId: string) => () => p.accountLinks.actFor(linkId).questions.resolve(q, { cancel: true });
+  assert.equal(await codeOf(resolveWith(relay.plugin, randomUUID())), 'link_not_found', 'no link for this account');
+  assert.equal(await codeOf(resolveWith(relay.plugin, 'not-a-uuid')), 'link_not_found');
+  const othersLink = await linked(other.plugin, ada);
+  assert.equal(await codeOf(resolveWith(relay.plugin, othersLink.id)), 'link_not_found', 'a link belongs to the plugin that asked for it');
+  assert.equal(await relay.plugin.accountLinks.get(othersLink.id), undefined);
+  assert.equal(await relay.plugin.accountLinks.revoke(othersLink.id), false);
 
-  const revoked = await as(session(root, true), () => fleet.plugin.accountLinks.confirm(LINK(ada.id, { subject: 'revoked' })));
-  assert.equal(await fleet.plugin.accountLinks.revoke(revoked.id), true, 'a job may revoke');
-  assert.equal(await fleet.plugin.accountLinks.revoke(revoked.id), false);
-  assert.equal(await codeOf(resolveWith(fleet.plugin, revoked.id)), 'link_revoked');
+  const revoked = await linked(relay.plugin, ada, { subject: 'revoked' });
+  assert.equal(await relay.plugin.accountLinks.revoke(revoked.id), true, 'a job may revoke');
+  assert.equal(await relay.plugin.accountLinks.revoke(revoked.id), false);
+  assert.equal((await relay.plugin.accountLinks.get(revoked.id))?.reasonCode, 'plugin');
+  assert.equal(await codeOf(resolveWith(relay.plugin, revoked.id)), 'link_revoked');
 
-  const expired = await as(session(root, true), () => fleet.plugin.accountLinks.confirm(LINK(ada.id, { subject: 'expired' })));
+  const expired = await linked(relay.plugin, ada, { subject: 'expired' });
   db.prepare('UPDATE plugin_account_links SET expires_at = ? WHERE id = ?').run(Date.now() - 1, expired.id);
-  assert.equal(await codeOf(resolveWith(fleet.plugin, expired.id)), 'link_expired');
-  assert.equal((await fleet.plugin.accountLinks.get(expired.id))?.status, 'expired');
+  assert.equal(await codeOf(resolveWith(relay.plugin, expired.id)), 'link_expired');
+  assert.equal((await relay.plugin.accountLinks.get(expired.id))?.status, 'expired');
 
   assert.equal(listPending('m-ada').some((p) => p.id === q), true, 'the question still waits');
   expirePendingForMission('m-ada');
-  await fleet.dispose(); await other.dispose();
+  await relay.dispose(); await other.dispose();
 });
 
-test('confirming again ends the previous generation of the same account and subject', async () => {
+test('accepting a newer request ends the previous generation of the same account and subject', async () => {
   const { plugin, dispose } = await pluginWith(ID, ALL);
-  const first = await as(session(root, true), () => plugin.accountLinks.confirm(LINK(ada.id, { subject: 'regen' })));
-  const second = await as(session(root, true), () => plugin.accountLinks.confirm(LINK(ada.id, { subject: 'regen', actions: ['missions.kill'] })));
+  const first = await linked(plugin, ada, { subject: 'regen' });
+  const second = await linked(plugin, ada, { subject: 'regen', actions: ['missions.kill'] });
   assert.notEqual(first.id, second.id);
-  assert.equal((await plugin.accountLinks.get(first.id))?.status, 'revoked');
+  const old = await plugin.accountLinks.get(first.id);
+  assert.equal(old?.status, 'revoked');
+  assert.equal(old?.reasonCode, 'replaced');
   assert.equal(await codeOf(() => plugin.accountLinks.actFor(first.id).missions.kill('m-ada')), 'link_revoked');
   await dispose();
 });
 
 test('a link refuses the action it does not carry, an inactive account and a missing right', async () => {
   const { plugin, dispose } = await pluginWith(ID, ALL);
-  const narrow = await as(session(root, true), () => plugin.accountLinks.confirm(LINK(ada.id, { subject: 'narrow', actions: ['questions.resolve'] })));
+  const narrow = await linked(plugin, ada, { subject: 'narrow', actions: ['questions.resolve'] });
   assert.equal(await codeOf(() => plugin.accountLinks.actFor(narrow.id).missions.kill('m-ada')), 'action_not_granted');
   assert.equal(await codeOf(() => plugin.accountLinks.actFor(narrow.id).kanban.add({ title: 't', agent: 'worker' })), 'action_not_granted');
 
-  const readerLink = await as(session(root, true), () => plugin.accountLinks.confirm(LINK(reader.id)));
+  const readerLink = await linked(plugin, reader);
   assert.equal(await codeOf(() => plugin.accountLinks.actFor(readerLink.id).kanban.add({ title: 't', agent: 'worker' })), 'account_right_missing');
   assert.equal(await codeOf(() => plugin.accountLinks.actFor(readerLink.id).missions.spawn({ agent: 'worker', mission: 'go' })), 'account_right_missing');
+  await dispose();
+});
 
+test('a link is suspended while its account or its plugin cannot act, and resumes after', async () => {
+  const { plugin, dispose } = await pluginWith(ID, ALL);
   const later = account('later');
-  const laterLink = await as(session(root, true), () => plugin.accountLinks.confirm(LINK(later.id)));
+  const link = await linked(plugin, later);
+  const kill = () => plugin.accountLinks.actFor(link.id).missions.kill('m-none');
+  const state = async () => { const l = await plugin.accountLinks.get(link.id); return `${l?.status}:${l?.reasonCode}`; };
+
   dbApi.setUserStatus(later.id, 'disabled');
-  assert.equal((await plugin.accountLinks.get(laterLink.id))?.status, 'suspended');
-  assert.equal(await codeOf(() => plugin.accountLinks.actFor(laterLink.id).kanban.add({ title: 't', agent: 'worker' })), 'account_inactive');
+  assert.equal(await state(), 'suspended:account_inactive');
+  assert.equal(await codeOf(kill), 'account_inactive');
+  dbApi.setUserStatus(later.id, 'active');
+  assert.equal(await state(), 'active:null');
+
+  grantTestPermissions(dbApi, later.id, ['kanban:write', 'missions:spawn']);
+  assert.equal(await state(), 'suspended:plugin_access_withdrawn');
+  assert.equal(await codeOf(kill), 'account_inactive');
+  grantTestPermissions(dbApi, later.id, RIGHTS);
+  assert.equal(await state(), 'active:null');
+
+  // The loader settled without the plugin: disabled, or no longer licensed.
+  expectPluginTree();
+  settlePluginTree([], [ID]);
+  try {
+    assert.equal(await state(), 'suspended:plugin_inactive');
+    assert.equal(await codeOf(kill), 'link_suspended');
+    settlePluginTree([ID], [ID]);
+    assert.equal(await state(), 'active:null');
+    assert.equal(await codeOf(kill), 'PluginMissionError:not_found', 'the link acts again');
+  } finally {
+    resetPluginActivity();
+  }
   await dispose();
 });
 
 test('the caller lends nothing: a mission\'s token, the daemon token or another person may not use a link', async () => {
   const { plugin, dispose } = await pluginWith(ID, ALL);
-  const link = await as(session(root, true), () => plugin.accountLinks.confirm(LINK(ada.id, { subject: 'callers' })));
+  const link = await linked(plugin, ada, { subject: 'callers' });
   const kill = () => plugin.accountLinks.actFor(link.id).missions.kill('m-ada');
   assert.equal(await codeOf(() => as(missionToken(ada), kill)), 'forbidden', 'even a mission of the same account');
   assert.equal(await codeOf(() => as(DAEMON_TOKEN, kill)), 'forbidden');
   assert.equal(await codeOf(() => as(session(bob), kill)), 'forbidden', 'another person');
-  assert.equal(await codeOf(() => as(device(root, true), kill)), 'forbidden', 'a superadmin\'s paired device is another person too');
+  assert.equal(await codeOf(() => as(device(root), kill)), 'forbidden', 'a superadmin\'s paired device is another person too');
   await dispose();
 });
 
 test('a link reaches its account\'s own rows only, from a public route or a job', async () => {
   const { plugin, dispose } = await pluginWith(ID, ALL);
-  const link = await as(session(root, true), () => plugin.accountLinks.confirm(LINK(ada.id, { subject: 'rows' })));
+  const link = await linked(plugin, ada, { subject: 'rows' });
   const acts = plugin.accountLinks.actFor(link.id);
   const mine = requestQuestion('m-ada');
   const bobs = requestQuestion('m-bob');
@@ -260,14 +369,15 @@ test('a link reaches its account\'s own rows only, from a public route or a job'
 
 test('a superadmin\'s link does not reach other people\'s rows either', async () => {
   const { plugin, dispose } = await pluginWith(ID, ALL);
-  const link = await as(session(root, true), () => plugin.accountLinks.confirm(LINK(root.id, { subject: 'root-self' })));
+  const link = await linked(plugin, root, { subject: 'root-self' });
+  assert.equal(link.acceptedBy, root.id, 'an administrator accepts for their own account');
   assert.equal(await codeOf(() => plugin.accountLinks.actFor(link.id).missions.kill('m-ada')), 'PluginMissionError:not_found');
   await dispose();
 });
 
 test('a task opened through a link belongs to the account and takes no override', async () => {
   const { plugin, dispose } = await pluginWith(ID, ALL);
-  const link = await as(session(root, true), () => plugin.accountLinks.confirm(LINK(ada.id, { subject: 'tasks' })));
+  const link = await linked(plugin, ada, { subject: 'tasks' });
   const acts = plugin.accountLinks.actFor(link.id);
   for (const extra of [{ model: 'x' }, { backend: 'claude' }, { permissionMode: 'bypassPermissions' }, { extraAllowedTools: ['Bash'] },
     { extraMcp: ['m'] }, { extraSkills: ['s'] }, { pipeline: 'code-self' }, { mirror: true }, { fallbackBackend: 'none' }]) {
@@ -284,7 +394,7 @@ test('a task opened through a link belongs to the account and takes no override'
 
 test('a mission started through a link belongs to the account, on the plugin\'s channel, with no override', async () => {
   const { plugin, spawned, dispose } = await pluginWith(ID, ALL);
-  const link = await as(session(root, true), () => plugin.accountLinks.confirm(LINK(ada.id, { subject: 'spawn' })));
+  const link = await linked(plugin, ada, { subject: 'spawn' });
   const acts = plugin.accountLinks.actFor(link.id);
   for (const extra of [{ model: 'x' }, { backend: 'claude' }, { allow: ['Bash'] }, { extraMcp: ['m'] }, { extraSkills: ['s'] }, { meta: { owner: bob.id } }]) {
     assert.equal(await codeOf(() => acts.missions.spawn({ agent: 'worker', mission: 'go', ...extra } as never)), 'invalid', Object.keys(extra)[0]);
@@ -300,12 +410,61 @@ test('a mission started through a link belongs to the account, on the plugin\'s 
 
 test('a link of an account acts for that same person in their own request', async () => {
   const { plugin, dispose } = await pluginWith(ID, ALL);
-  const link = await as(session(root, true), () => plugin.accountLinks.confirm(LINK(ada.id, { subject: 'own' })));
+  const link = await linked(plugin, ada, { subject: 'own' });
   const q = requestQuestion('m-ada');
   const out = await as(session(ada), () => plugin.accountLinks.actFor(link.id).questions.resolve(q.id, { cancel: true }));
   assert.equal(out.status, 'cancelled');
   const listed = await plugin.accountLinks.list();
   assert.ok(listed.some((l) => l.id === link.id && l.status === 'active'));
+  await dispose();
+});
+
+test('the plugin hears its own links accepted, declined, revoked, suspended and resumed, and no other plugin does', async () => {
+  resetAccountLinkAnnouncements();
+  const relay = await pluginWith(ID, ALL);
+  const other = await pluginWith(OTHER, ALL);
+  const heard: PluginAccountLinkEvent[] = [];
+  const overheard: PluginAccountLinkEvent[] = [];
+  for (const kind of ['account_link_accepted', 'account_link_declined', 'account_link_revoked', 'account_link_suspended', 'account_link_resumed'] as const) {
+    relay.plugin.events.on(kind, (ev) => { heard.push(ev); });
+    other.plugin.events.on(kind, (ev) => { overheard.push(ev); });
+  }
+  const dave = account('dave');
+  const link = await linked(relay.plugin, dave, { subject: 'heard' });
+  const declined = await as(session(dave), () => relay.plugin.accountLinks.request(LINK(dave.id, { subject: 'no' })));
+  declineAccountLink(declined.id, dave.id);
+  assert.deepEqual(announceAccountLinkActivity(ID, true), [], 'nothing to resume that was never suspended');
+  assert.ok(announceAccountLinkActivity(ID, false).includes(link.id));
+  assert.ok(announceAccountLinkActivity(ID, true).includes(link.id));
+  await relay.plugin.accountLinks.revoke(link.id);
+  await flush();
+  // Earlier tests left other accepted links of this plugin: Dave's are the ones followed here.
+  const daves = heard.filter((ev) => ev.userId === dave.id);
+  assert.deepEqual(daves.map((ev) => `${ev.kind}:${ev.reasonCode}`), [
+    'account_link_accepted:null', 'account_link_declined:declined', 'account_link_suspended:plugin_inactive',
+    'account_link_resumed:null', 'account_link_revoked:plugin',
+  ]);
+  assert.equal(daves[0]?.linkId, link.id);
+  assert.equal(daves[0]?.subject, 'heard');
+  assert.ok(heard.every((ev) => ev.kind === 'account_link_suspended' || ev.kind === 'account_link_resumed' || ev.userId === dave.id));
+  assert.deepEqual(overheard, []);
+  await relay.dispose(); await other.dispose();
+});
+
+test('removing the plugin revokes every link it held, waiting or accepted', async () => {
+  const { plugin, dispose } = await pluginWith(OTHER, ALL);
+  const erin = account('erin');
+  const accepted = await linked(plugin, erin, { subject: 'kept' });
+  const waiting = await as(session(erin), () => plugin.accountLinks.request(LINK(erin.id, { subject: 'waiting' })));
+  const revoked = revokePluginAccountLinks(OTHER);
+  assert.ok(revoked.includes(accepted.id) && revoked.includes(waiting.id));
+  for (const id of [accepted.id, waiting.id]) {
+    const link = await plugin.accountLinks.get(id);
+    assert.equal(link?.status, 'revoked');
+    assert.equal(link?.reasonCode, 'plugin_removed');
+  }
+  assert.equal(await codeOf(() => plugin.accountLinks.actFor(accepted.id).missions.kill('m-none')), 'link_revoked');
+  assert.deepEqual(revokePluginAccountLinks(OTHER), [], 'idempotent');
   await dispose();
 });
 
