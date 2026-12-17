@@ -340,6 +340,10 @@ test('the rings open their detail on click, under them on the line and beside th
       assert.equal(chart.hasAttribute('tabindex'), false, 'trend chart is not focusable or selectable');
       assert.equal(chart.hasAttribute('aria-keyshortcuts'), false, 'trend chart advertises no keyboard selection shortcuts');
       assert.equal(chart.getAttribute('class'), 'h-16 w-full select-none outline-none touch-pan-y', 'trend chart is non-selectable and carries no border or focus ring');
+      const formatSnapshot = (ms: number) =>
+        new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(ms));
+      assert.ok(!panel.querySelector('[data-history-timestamp]'), 'no hovered snapshot timestamp renders while idle');
+      assert.match(footer?.textContent ?? '', /last 7 days/, 'idle trend header shows last 7 days');
       const idleTooltip = panel.querySelector<HTMLElement>('[role="tooltip"]');
       assert.equal(idleTooltip?.textContent, 'Hover over the chart to inspect usage.', 'idle tooltip shows hover-only hint without static provider labels');
       assert.ok(idleTooltip?.firstElementChild?.className.includes('text-muted-foreground'), 'idle hint uses accessible muted foreground token');
@@ -359,6 +363,12 @@ test('the rings open their detail on click, under them on the line and beside th
       await React.act(async () => {
         hitArea!.dispatchEvent(new dom.window.MouseEvent('pointermove', { bubbles: true, clientX: 90, clientY: 3 }));
       });
+      assert.equal(
+        panel.querySelector('[data-history-timestamp]')?.textContent,
+        formatSnapshot(now - 5 * day),
+        'hovering older plot space shows the older snapshot timestamp in the Trend header',
+      );
+      assert.doesNotMatch(footer?.textContent ?? '', /last 7 days/, 'last 7 days is replaced by the hovered snapshot timestamp');
       assert.match(panel.querySelector('[role="tooltip"]')?.textContent ?? '', /Claude 10%/, 'blank plot space selects the older reading');
       await React.act(async () => {
         hitArea!.dispatchEvent(new dom.window.MouseEvent('pointermove', { bubbles: true, clientX: 257, clientY: 3 }));
@@ -367,14 +377,22 @@ test('the rings open their detail on click, under them on the line and beside th
       assert.ok(hoverGuide, 'hover draws the time guide');
       assert.equal(hoverGuide.getAttribute('stroke-opacity'), '0.65', 'hover guide uses clear 0.65 stroke opacity');
       assert.equal(chart.querySelectorAll('[data-hover-point]').length, entries.length, 'hover marks each provider');
+      const timestampEl = panel.querySelector<HTMLElement>('[data-history-timestamp]');
+      assert.ok(timestampEl, 'hovered snapshot timestamp renders in the Trend header');
+      assert.ok(
+        entries.some((_, idx) => timestampEl.textContent === formatSnapshot(historyAt + idx * 60_000)),
+        'Trend header shows the hovered snapshot date and time',
+      );
+      assert.ok(
+        timestampEl.className.includes('font-medium')
+          && timestampEl.className.includes('tabular-nums')
+          && timestampEl.className.includes('text-foreground'),
+        'Trend header timestamp renders in font-medium tabular-nums text-foreground',
+      );
+      assert.equal(timestampEl.style.color, '', 'Trend header timestamp never sets an inline color');
       const tooltip = panel.querySelector<HTMLElement>('[role="tooltip"]');
       assert.match(tooltip?.textContent ?? '', /Claude 20%/, 'moving across blank plot space updates the tooltip');
-      const timestampEl = tooltip?.firstElementChild as HTMLElement | null;
-      assert.ok(
-        timestampEl?.className.includes('font-medium') && timestampEl.className.includes('text-foreground'),
-        'tooltip timestamp renders in font-medium text-foreground',
-      );
-      assert.equal(timestampEl?.style.color ?? '', '', 'tooltip timestamp never sets an inline color');
+      assert.ok(!(tooltip?.textContent ?? '').includes(timestampEl.textContent ?? ''), 'tooltip shows provider KPIs without duplicating the timestamp');
       const tooltipItems = Array.from(tooltip?.querySelectorAll<HTMLElement>('[data-tooltip-item]') ?? []);
       assert.equal(tooltipItems.length, entries.length, 'hover tooltip renders an item per active series');
       for (const [index, entry] of entries.entries()) {
@@ -398,6 +416,8 @@ test('the rings open their detail on click, under them on the line and beside th
         chart.dispatchEvent(new dom.window.MouseEvent('pointerout', { bubbles: true, relatedTarget: dom.window.document.body }));
       });
       assert.ok(!chart.querySelector('[data-hover-guide]'), 'pointer leave clears the time guide');
+      assert.ok(!panel.querySelector('[data-history-timestamp]'), 'pointer leave clears the hovered snapshot timestamp');
+      assert.match(footer?.textContent ?? '', /last 7 days/, 'pointer leave restores last 7 days in the Trend header');
       assert.equal(tooltip?.textContent, 'Hover over the chart to inspect usage.', 'pointer leave clears the usage KPIs');
       await React.act(async () => { button.click(); });
       assert.ok(!document.querySelector('[role="dialog"]'), 'a second click closes it');
@@ -625,10 +645,16 @@ test('cockpit widget separates measured two-column tiles from unmeasured rows, m
     await React.act(async () => {
       chart.firstElementChild!.dispatchEvent(new dom.window.MouseEvent('pointermove', { bubbles: true, clientX: 295, clientY: 10 }));
     });
-    assert.match(document.querySelector('[role="tooltip"]')?.textContent ?? '', /Claude 42%/, 'hovering over the timeline reveals provider label and percentage in tooltip');
+    assert.equal(
+      document.querySelector('[data-history-timestamp]')?.textContent,
+      new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(now - 5 * 60_000)),
+      'cockpit trend header shows hovered snapshot timestamp',
+    );
+    assert.equal(document.querySelector('[role="tooltip"]')?.textContent, 'Claude 42%', 'hovering over the timeline reveals provider label and percentage in tooltip');
     await React.act(async () => {
       chart.dispatchEvent(new dom.window.MouseEvent('pointerout', { bubbles: true, relatedTarget: dom.window.document.body }));
     });
+    assert.ok(!document.querySelector('[data-history-timestamp]'), 'leaving the cockpit chart clears hovered timestamp');
     assert.equal(document.querySelector('[role="tooltip"]')?.textContent, 'Hover over the chart to inspect usage.', 'leaving the chart resets the tooltip');
   } finally {
     await React.act(async () => { root.unmount(); });

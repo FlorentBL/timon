@@ -4,9 +4,10 @@ import { apply } from '../../../examples/plugin-quota-monitor/lib/client.js';
 
 const now = Date.now();
 const monthlyResetIso = new Date(now + 18 * 86400000).toISOString();
-const expectedMonthlyReset = new Intl.DateTimeFormat('en', {
+const formatSnapshot = (ms) => new Intl.DateTimeFormat('en', {
   month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
-}).format(new Date(monthlyResetIso));
+}).format(new Date(ms));
+const expectedMonthlyReset = formatSnapshot(monthlyResetIso);
 const entries = Array.from({ length: 14 }, (_, i) => ({
   backend: `provider-${i}`,
   label: i === 1 ? 'Antigravity (Google)' : `Provider ${i}`,
@@ -150,18 +151,38 @@ window.quotaTest = {
     chart.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
     await frame();
     assert(
-      !chart.querySelector('[data-hover-guide]') && tooltip.textContent === 'Hover over the chart to inspect usage.',
+      !chart.querySelector('[data-hover-guide]')
+        && !footer.querySelector('[data-history-timestamp]')
+        && tooltip.textContent === 'Hover over the chart to inspect usage.',
       'clicking or pressing keys must not select the trend chart',
     );
+    const chartTopBeforeHover = chart.getBoundingClientRect().top;
     chart.dispatchEvent(new PointerEvent('pointermove', {
       bubbles: true, clientX: chartBox.left + chartBox.width * 0.5, clientY: chartBox.top + chartBox.height / 2,
     }));
     await frame();
+    const olderTimestamp = footer.querySelector('[data-history-timestamp]');
+    assert(
+      olderTimestamp && olderTimestamp.textContent === formatSnapshot(now - 3600000),
+      `trend hover did not show older snapshot timestamp in header (${olderTimestamp?.textContent})`,
+    );
+    assert(!footer.textContent.includes('last 7 days'), 'last 7 days did not yield to hovered snapshot timestamp');
+    assert(!tooltip.textContent.includes(olderTimestamp.textContent), 'tooltip must not duplicate snapshot timestamp');
+    assert(close(chart.getBoundingClientRect().top, chartTopBeforeHover), 'hovered timestamp shifted trend layout');
     assert(tooltip.textContent.includes('Provider 0 20%'), 'trend hover did not inspect older point');
     chart.dispatchEvent(new PointerEvent('pointermove', {
       bubbles: true, clientX: chartBox.right, clientY: chartBox.top + chartBox.height / 2,
     }));
     await frame();
+    const latestTimestamp = footer.querySelector('[data-history-timestamp]');
+    assert(
+      latestTimestamp && latestTimestamp.textContent === formatSnapshot(now),
+      `trend hover did not show latest snapshot timestamp in header (${latestTimestamp?.textContent})`,
+    );
+    assert(
+      getComputedStyle(latestTimestamp).color === getComputedStyle(antigravityTitle).color,
+      'hovered timestamp does not use foreground contrast color',
+    );
     assert(tooltip.textContent.includes('Provider 0 40%'), 'trend hover did not inspect latest point');
     const tooltipItem = tooltip.querySelector('[data-tooltip-item="provider-0"]');
     const tooltipSwatch = tooltipItem?.querySelector('[aria-hidden="true"]');
@@ -174,8 +195,13 @@ window.quotaTest = {
     );
     chart.dispatchEvent(new PointerEvent('pointerout', { bubbles: true, relatedTarget: document.body }));
     await frame();
-    assert(!chart.querySelector('[data-hover-guide]') && tooltip.textContent === 'Hover over the chart to inspect usage.',
-      'trend hover did not reset on leave');
+    assert(
+      !chart.querySelector('[data-hover-guide]')
+        && !footer.querySelector('[data-history-timestamp]')
+        && footer.textContent.includes('last 7 days')
+        && tooltip.textContent === 'Hover over the chart to inspect usage.',
+      'trend hover did not reset on leave',
+    );
     const box = panel.getBoundingClientRect();
     assert(header.getBoundingClientRect().top >= box.top - 1 && footer.getBoundingClientRect().bottom <= box.bottom + 1,
       'header or trend is clipped');

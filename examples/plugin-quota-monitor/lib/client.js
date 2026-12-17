@@ -466,11 +466,10 @@ const SIX_DAYS_MS = 6 * 24 * 60 * 60 * 1000
 function resetLabel(iso, windowName) {
   const date = new Date(iso)
   if (!Number.isFinite(date.getTime())) return t('resetUnknown')
-  const showCalendarDate = windowName === 'monthly' || date.getTime() - Date.now() > SIX_DAYS_MS
-  const options = showCalendarDate
-    ? { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }
-    : { weekday: 'short', hour: '2-digit', minute: '2-digit' }
-  return new Intl.DateTimeFormat(getLocale(), options).format(date)
+  const useCalendarDate = windowName === 'monthly' || date.getTime() - Date.now() > SIX_DAYS_MS
+  return useCalendarDate
+    ? new Intl.DateTimeFormat(getLocale(), { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(date)
+    : new Intl.DateTimeFormat(getLocale(), { weekday: 'short', hour: '2-digit', minute: '2-digit' }).format(date)
 }
 
 // The usage endpoint reports credits in minor units (900 = 9.00 EUR).
@@ -646,13 +645,19 @@ function QuotaHistory({ history, entries, className = '' }) {
     setHoveredAt(cutoff + fraction * HISTORY_WINDOW_MS)
   }
   const formattedAt = selected
-    ? new Intl.DateTimeFormat(getLocale(), { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(selected.at))
+    ? new Intl.DateTimeFormat(getLocale(), { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(selected.at))
     : null
 
   return h('section', { className: cn('mt-4 min-w-0', className) },
     h('div', { className: 'mb-2 flex items-baseline justify-between gap-3' },
       h('span', { className: 'font-medium', style: LABEL }, t('history')),
-      h('span', { className: 'text-muted-foreground', style: SMALL }, t('lastSevenDays'))),
+      selected
+        ? h('span', {
+          'data-history-timestamp': '',
+          className: 'font-medium tabular-nums text-foreground',
+          style: LABEL,
+        }, formattedAt)
+        : h('span', { className: 'text-muted-foreground', style: SMALL }, t('lastSevenDays'))),
     h('div', {
       id: tooltipId,
       role: 'tooltip',
@@ -660,21 +665,19 @@ function QuotaHistory({ history, entries, className = '' }) {
       style: SMALL,
     },
     selected
-      ? h(React.Fragment, null,
-        h('span', { className: 'font-medium text-foreground' }, formattedAt),
-        activePoints.map(({ item, point }) => h('span', {
-          key: item.backend,
-          'data-tooltip-item': item.backend,
-          className: 'inline-flex min-w-0 items-center gap-1.5 text-foreground',
-        },
-        h('span', {
-          className: 'size-2 shrink-0 rounded-full',
-          'aria-hidden': 'true',
-          style: { backgroundColor: item.color },
-        }),
-        h('span', { className: 'break-words text-foreground' },
-          `${item.label} `,
-          h('span', { className: 'tabular-nums' }, `${Math.round(clamp(point.risk))}%`)))))
+      ? activePoints.map(({ item, point }) => h('span', {
+        key: item.backend,
+        'data-tooltip-item': item.backend,
+        className: 'inline-flex min-w-0 items-center gap-1.5 text-foreground',
+      },
+      h('span', {
+        className: 'size-2 shrink-0 rounded-full',
+        'aria-hidden': 'true',
+        style: { backgroundColor: item.color },
+      }),
+      h('span', { className: 'break-words text-foreground' },
+        `${item.label} `,
+        h('span', { className: 'tabular-nums' }, `${Math.round(clamp(point.risk))}%`))))
       : h('span', { className: 'text-muted-foreground' }, allPoints.length ? t('historyHint') : t('historyEmpty'))),
     h('svg', {
       viewBox: '0 0 300 64',
