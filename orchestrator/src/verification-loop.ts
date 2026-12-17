@@ -171,18 +171,6 @@ export function roleAgentForProject(
   return resolveRoleAgent(slug, role, { cwd, spec, inherit });
 }
 
-/** True if a task of the given type already depends on `taskId`.
- *  O(n) over the kanban — acceptable as long as tasks stay in the hundreds. */
-function hasChildTask(taskId: string, type: 'review' | 'merge'): boolean {
-  for (const t of dbApi.listTasks()) {
-    if (t.type !== type) continue;
-    let deps: string[];
-    try { deps = JSON.parse(t.deps) as string[]; } catch { continue; }
-    if (deps.includes(taskId)) return true;
-  }
-  return false;
-}
-
 /**
  * The repair iteration answering a `changes_requested` review: a `code` task of
  * the SAME verification chain at iteration N+1.
@@ -209,7 +197,7 @@ async function handleCodeDone(task: TaskRow): Promise<void> {
     console.log(`[verification] code ${task.id} pipeline=${task.pipeline} — skip review`);
     return;
   }
-  if (hasChildTask(task.id, 'review')) return;
+  if (dbApi.hasChildTask(task.id, 'review')) return;
   // Marked merged by hand (TIM-0109): reviewing a branch already integrated
   // would only start a chain nobody needs.
   if (task.merged_commit_sha) {
@@ -352,7 +340,7 @@ async function handleCodeDone(task: TaskRow): Promise<void> {
  *  created by doc-task.ts when the merge is DONE). Idempotent: skipped if a
  *  merge already depends on this review. */
 async function spawnMergeTask(review: TaskRow): Promise<void> {
-  if (hasChildTask(review.id, 'merge')) {
+  if (dbApi.hasChildTask(review.id, 'merge')) {
     console.log(`[verification] review ${review.id} pass → merge already exists, skip`);
     return;
   }
@@ -600,7 +588,7 @@ export async function reconcileMissingMerges(): Promise<void> {
     if (!task.verification_root_id) continue;
     if (isCodeOnlyPipeline(task.pipeline)) continue;
     if (parseReviewVerdict(task.done_comment).verdict !== 'pass') continue;
-    if (hasChildTask(task.id, 'merge')) continue;
+    if (dbApi.hasChildTask(task.id, 'merge')) continue;
     // We do not start a further iteration here: if the root has already moved
     // on (code iter N+1), the chain is living its life and this review is a
     // legitimate dead end.
@@ -640,7 +628,7 @@ export async function reconcileMissingReviews(): Promise<void> {
     if (task.type !== 'code') continue;
     if (task.updated_at < cutoff) continue;
     if (isCodeOnlyPipeline(task.pipeline)) continue;
-    if (hasChildTask(task.id, 'review')) continue;
+    if (dbApi.hasChildTask(task.id, 'review')) continue;
     // Already integrated by its coder (merge by reference into a series
     // branch): `handleCodeDone` skips it by design, so selecting it only
     // replayed the same no-op catch-up every 120 s for the whole 6 h window

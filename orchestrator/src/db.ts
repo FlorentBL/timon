@@ -4126,6 +4126,14 @@ const listTasksByTodoStmt = db.prepare(
 const listTasksByVerificationRootStmt = db.prepare(
   `SELECT * FROM tasks WHERE verification_root_id = ? ORDER BY created_at ASC`,
 );
+const hasChildTaskStmt = db.prepare(
+  `SELECT 1 FROM tasks WHERE type = ?
+     AND CASE WHEN json_valid(deps) AND json_type(deps) = 'array'
+       THEN EXISTS (SELECT 1 FROM json_each(deps) WHERE value = ?)
+       ELSE 0
+     END
+   LIMIT 1`,
+);
 const listChainDependentsStmt = db.prepare(
   `SELECT * FROM tasks WHERE type IN ('review', 'merge')
      AND EXISTS (SELECT 1 FROM json_each(tasks.deps) WHERE value = ?)
@@ -6447,6 +6455,9 @@ export const dbApi = {
       `SELECT * FROM tasks WHERE ${where} ORDER BY priority DESC, created_at ASC`,
     ).all(...params) as TaskRow[];
   },
+  hasChildTask(taskId: string, type: 'review' | 'merge'): boolean {
+    return hasChildTaskStmt.get(type, taskId) !== undefined;
+  },
   /** Tasks eligible for dispatch: PENDING, deps satisfied (caller checks deps),
    *  scheduled_at in the past or unset. */
   listPendingReady(): TaskRow[] {
@@ -7981,6 +7992,13 @@ export const dbApi = {
   listEvents(missionId: string): EventRow[] {
     if (listEventsUnionStmt) return listEventsUnionStmt.all(missionId, missionId) as EventRow[];
     return listEventsStmt.all(missionId) as EventRow[];
+  },
+  /** Rows consumed by `renderTranscript`, in event order through the optional cutoff. */
+  listTranscriptEvents(missionId: string, throughEventId?: number): EventRow[] {
+    const where = "type IN ('user', 'assistant')";
+    return scanMissionEvents(missionId, throughEventId === undefined
+      ? { where, order: 'ASC' }
+      : { where: `${where} AND id <= ?`, params: [throughEventId], order: 'ASC' }) as EventRow[];
   },
   /** The events a conversation is rebuilt from: {@link listEvents} without the
    *  per-token rows, then only the last `init` / `rate_limit_event` of each

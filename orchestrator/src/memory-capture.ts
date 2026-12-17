@@ -114,7 +114,7 @@ async function captureMission(missionId: string): Promise<void> {
   if (!mission) return;
   const agent = mission.agent_name;
 
-  const transcript = renderTranscript(dbApi.listEvents(missionId));
+  const transcript = renderTranscript(dbApi.listTranscriptEvents(missionId));
   if (!transcript.trim()) return;
   const capped = transcript.length > TRANSCRIPT_CHAR_CAP
     ? transcript.slice(-TRANSCRIPT_CHAR_CAP)
