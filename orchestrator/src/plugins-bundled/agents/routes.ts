@@ -861,8 +861,10 @@ export function registerRoutes(app: express.IRouter): void {
         ...dbApi.missionPendingWork(m.id, m.agent_name, m.status),
       };
     };
-    const byAgent = new Map<string, Entry>();
-    const bump = (name: string, candidate: Entry) => {
+    // Rank first. Only the displayed mission needs the extra reads.
+    type Candidate = Omit<Entry, keyof ReturnType<typeof fineOf>> & { details: () => ReturnType<typeof fineOf> };
+    const byAgent = new Map<string, Candidate>();
+    const bump = (name: string, candidate: Candidate) => {
       const cur = byAgent.get(name);
       if (!cur || STATE_RANK[candidate.state] > STATE_RANK[cur.state]) {
         byAgent.set(name, candidate);
@@ -898,7 +900,7 @@ export function registerRoutes(app: express.IRouter): void {
           at: turn?.turnSince ?? m.started_at,
           started_at: m.started_at,
           pending_count: pendingForMission.length,
-          ...fineOf(m, turn),
+          details: () => fineOf(m, turn),
         });
       } else if (
         m.ended_at &&
@@ -912,7 +914,7 @@ export function registerRoutes(app: express.IRouter): void {
           at: m.ended_at,
           started_at: m.started_at,
           pending_count: 0,
-          ...fineOf(m, null),
+          details: () => fineOf(m, null),
         });
       }
     }
@@ -922,6 +924,7 @@ export function registerRoutes(app: express.IRouter): void {
     // longer sees (removed from it since its mission) is not shown.
     const visible = agentVisibility(viewerFromRequest(req));
     const out = [...byAgent.values()]
+      .map(({ details, ...entry }): Entry => ({ ...entry, ...details() }))
       .flatMap((e) => {
         const a = getAgent(e.name);
         if (visible && a && !visible(a)) return [];
