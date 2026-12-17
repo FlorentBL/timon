@@ -291,7 +291,8 @@ export function taskRowVisible<T extends Pick<TaskRow, 'owner_user_id' | 'projec
   return projectRowVisible(row, viewer, 'tasks', projectRowScopeOf(viewer) ? taskProjectOf(row) : null);
 }
 
-function taskScopeSql(viewer: DbViewer | null | undefined, alias = ''): { sql: string; params: unknown[] } {
+/** The scoped-read rule of a task, in SQL: `taskRowVisible`'s twin, to AND into a WHERE clause. */
+export function taskScopeSql(viewer: DbViewer | null | undefined, alias = ''): { sql: string; params: unknown[] } {
   if (projectRowScopeOf(viewer)) taskQueryRegistry = missionRegistry();
   return projectRowSql(viewer, 'tasks', taskProjectSql(alias), `${alias}owner_user_id`);
 }
@@ -2546,6 +2547,10 @@ if (!taskCols.includes('trace_id')) db.exec(`ALTER TABLE tasks ADD COLUMN trace_
 if (!taskCols.includes('todo_id')) db.exec(`ALTER TABLE tasks ADD COLUMN todo_id INTEGER`);
 // The closure counts the sibling chains of an idea before closing it (TODO #462).
 db.exec(`CREATE INDEX IF NOT EXISTS idx_tasks_todo_id ON tasks(todo_id)`);
+// The board's DONE window reads the latest closed tasks first, and a card
+// counts the chain tasks pointing at it: without these, both scan the table.
+db.exec(`CREATE INDEX IF NOT EXISTS idx_tasks_updated ON tasks(updated_at)`);
+db.exec(`CREATE INDEX IF NOT EXISTS idx_tasks_verification_root ON tasks(verification_root_id) WHERE verification_root_id IS NOT NULL`);
 // Short human-facing summary the agent gives when it closes the task (1-2
 // sentences). Shown on the return card in the chat; `done_comment` stays the
 // full report for the pilot. Rewritten on every close, NULL when absent.
