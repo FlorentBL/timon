@@ -42,6 +42,13 @@ function scopeName(key: string | null): string {
   return scope.kind === 'project' ? scope.slug : scope.name;
 }
 
+/** The scope `?project=` asks for, or none. */
+function preselectedScope(): string | null {
+  if (typeof window === 'undefined') return null;
+  const project = new URLSearchParams(window.location.search).get('project');
+  return project ? scopeKey({ kind: 'project', slug: project }) : null;
+}
+
 /**
  * `/terminal`: the user's shells, full page — the natural home on a phone.
  * Shells belong to a project (or an agent without one): the picker lists
@@ -50,18 +57,18 @@ function scopeName(key: string | null): string {
  */
 export function TerminalPage(): ReactElement {
   const touch = useTouchKeyboard();
-  const [scopes, setScopes] = useState<Array<string | null>>([null]);
-  const [selected, setSelected] = useState<string | null>(null);
+  // `?project=` is read before the first render: a workspace mounted first on
+  // no project would read its sessions and could start a shell outside the one asked for.
+  const [initial] = useState(preselectedScope);
+  const [scopes, setScopes] = useState<Array<string | null>>(() => [...new Set([null, initial])]);
+  const [selected, setSelected] = useState<string | null>(initial);
   useEffect(() => {
-    const project = new URLSearchParams(window.location.search).get('project');
-    const preselected = project ? scopeKey({ kind: 'project', slug: project }) : null;
-    setSelected(preselected);
     void fetchTerminalStatus().then((status) => {
-      const keys = new Set<string | null>([null, preselected]);
+      const keys = new Set<string | null>([null, initial]);
       for (const s of status.sessions) keys.add(s.scope ?? null);
       setScopes([...keys]);
     }).catch(() => { /* the workspace below shows the error */ });
-  }, []);
+  }, [initial]);
   const frame = useRef<HTMLDivElement>(null);
   const [frameEl, setFrameEl] = useState<HTMLDivElement | null>(null);
   useEffect(() => setFrameEl(frame.current), []);
