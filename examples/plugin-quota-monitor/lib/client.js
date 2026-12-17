@@ -574,8 +574,10 @@ function QuotaRows({ entries, compact = false, warning = 70, critical = 90 }) {
         h('div', { className: 'min-w-0 flex-1' },
           h('div', { className: 'flex items-baseline justify-between gap-2' },
             h('span', { className: 'truncate text-xs font-semibold text-foreground', title: entry.label }, entry.label),
-            h('span', { className: 'shrink-0 tabular-nums text-muted-foreground', style: SMALL },
-              risk === null ? t('unknown') : `${Math.round(risk)}%`)),
+            entry.state === 'unsupported' && risk === null
+              ? null
+              : h('span', { className: 'shrink-0 tabular-nums text-muted-foreground', style: SMALL },
+                risk === null ? t('unknown') : `${Math.round(risk)}%`)),
           h('div', { className: 'mt-0.5 text-muted-foreground', style: SMALL },
             entry.state === 'disconnected'
               ? h('div', { role: 'status' },

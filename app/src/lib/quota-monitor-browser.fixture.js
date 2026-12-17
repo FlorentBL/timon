@@ -8,21 +8,31 @@ const formatSnapshot = (ms) => new Intl.DateTimeFormat('en', {
   month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
 }).format(new Date(ms));
 const expectedMonthlyReset = formatSnapshot(monthlyResetIso);
-const entries = Array.from({ length: 14 }, (_, i) => ({
-  backend: `provider-${i}`,
-  label: i === 1 ? 'Antigravity (Google)' : `Provider ${i}`,
-  brand: 'unknown',
-  state: 'available',
-  risk: i === 1 ? 100 : 40,
-  usage: {
-    windows: i === 0
-      ? {
-          five_hour: { utilization: 25, resets_at: new Date(now + 3600000).toISOString() },
-          weekly: { utilization: 40, resets_at: new Date(now + 86400000).toISOString() },
-        }
-      : { monthly: { utilization: i === 1 ? 100 : 40, resets_at: monthlyResetIso } },
+const entries = [
+  ...Array.from({ length: 14 }, (_, i) => ({
+    backend: `provider-${i}`,
+    label: i === 1 ? 'Antigravity (Google)' : `Provider ${i}`,
+    brand: 'unknown',
+    state: 'available',
+    risk: i === 1 ? 100 : 40,
+    usage: {
+      windows: i === 0
+        ? {
+            five_hour: { utilization: 25, resets_at: new Date(now + 3600000).toISOString() },
+            weekly: { utilization: 40, resets_at: new Date(now + 86400000).toISOString() },
+          }
+        : { monthly: { utilization: i === 1 ? 100 : 40, resets_at: monthlyResetIso } },
+    },
+  })),
+  {
+    backend: 'acp:mistral-vibe',
+    label: 'Mistral Vibe',
+    brand: null,
+    state: 'unsupported',
+    risk: null,
+    usage: null,
   },
-}));
+];
 const registrations = [];
 apply({
   id: 'quota-monitor',
@@ -116,6 +126,9 @@ window.quotaTest = {
       firstBars[0].getBoundingClientRect().top + 4 < secondBars[0].getBoundingClientRect().top,
       'single-window bar did not push down below adjacent top window bar',
     );
+    const mistralRow = providers.querySelector('[data-quota-row="acp:mistral-vibe"]');
+    assert(mistralRow && mistralRow.textContent.includes('no probe for this provider'), 'unsupported provider subtitle missing');
+    assert(!mistralRow.textContent.includes('unknown'), 'unsupported provider must not display unknown badge');
     assert(close(parseFloat(getComputedStyle(panel).maxHeight), expected), `maxHeight is not ${expected}px`);
     assert(providers.scrollHeight > providers.clientHeight, 'provider list must overflow');
     assert(getComputedStyle(providers).overflowY === 'auto', 'provider list is not scrollable');

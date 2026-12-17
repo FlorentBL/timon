@@ -559,6 +559,15 @@ test('cockpit widget separates measured two-column tiles from unmeasured rows, m
       risk: null,
       usage: null,
     },
+    {
+      backend: 'grok',
+      label: 'Grok',
+      brand: 'xai',
+      state: 'unavailable',
+      risk: null,
+      error: 'upstream timeout',
+      usage: null,
+    },
   ];
   const history = {
     retentionDays: 90,
@@ -607,14 +616,20 @@ test('cockpit widget separates measured two-column tiles from unmeasured rows, m
     );
     assert.deepEqual(
       Array.from(unmeasuredRows.querySelectorAll<HTMLElement>('[data-quota-row]')).map((el) => el.getAttribute('data-quota-row')),
-      ['acp:mistral-vibe', 'copilot'],
-      'unsupported and disconnected providers render as compact rows below',
+      ['acp:mistral-vibe', 'copilot', 'grok'],
+      'unsupported, disconnected and unavailable providers render as compact rows below',
     );
 
     const mistralRow = unmeasuredRows.querySelector<HTMLElement>('[data-quota-row="acp:mistral-vibe"]');
     assert.ok(mistralRow, 'Mistral Vibe row is rendered');
     assert.match(mistralRow.textContent ?? '', /Mistral Vibe/);
-    assert.match(mistralRow.textContent ?? '', /unknown/);
+    assert.match(mistralRow.textContent ?? '', /no probe for this provider/);
+    assert.doesNotMatch(mistralRow.textContent ?? '', /unknown/, 'unsupported provider without risk omits the unknown label');
+    assert.equal(
+      mistralRow.querySelectorAll('div.flex.items-baseline > span').length,
+      1,
+      'unsupported provider header renders only the provider label span',
+    );
     const mistralLogo = mistralRow.querySelector<HTMLElement>('[role="img"] > span.absolute');
     assert.ok(mistralLogo, 'Mistral Vibe ring logo container exists');
     assert.doesNotMatch(mistralLogo.textContent ?? '', /\?/, 'Mistral Vibe never falls back to a question mark');
@@ -624,8 +639,14 @@ test('cockpit widget separates measured two-column tiles from unmeasured rows, m
     );
 
     const copilotRow = unmeasuredRows.querySelector<HTMLElement>('[data-quota-row="copilot"]');
+    assert.match(copilotRow?.textContent ?? '', /unknown/, 'disconnected provider still shows unknown quota');
     assert.match(copilotRow?.textContent ?? '', /Not signed in/);
     assert.match(copilotRow?.textContent ?? '', /copilot login/);
+
+    const grokRow = unmeasuredRows.querySelector<HTMLElement>('[data-quota-row="grok"]');
+    assert.match(grokRow?.textContent ?? '', /unknown/, 'unavailable provider still shows unknown quota');
+    assert.match(grokRow?.textContent ?? '', /probe temporarily unavailable/);
+    assert.match(grokRow?.textContent ?? '', /upstream timeout/);
 
     const chart = document.querySelector<SVGSVGElement>('svg[aria-label="Usage over the last seven days"]');
     assert.ok(chart, 'seven-day history chart renders');
