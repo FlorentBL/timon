@@ -6652,8 +6652,10 @@ export function ChatClient({
               )}
               {/* While it opens, the conversation is not known to be empty: no empty
                   state, and no loading text either (a switch must not flash one);
-                  the send button says it waits for the conversation. */}
-              {!purge && messages.length === 0 && !thinking && sendReady && (
+                  the send button says it waits for the conversation. Once the
+                  opening bind settled it is known, agent or not: a chat with no
+                  agent never becomes ready to send, and still shows it. */}
+              {!purge && messages.length === 0 && !thinking && settledOpening === opening && (
                 <p className="my-12 text-center text-[12.5px] text-muted-foreground/70">
                   {freshStart.current
                     ? i18n('chatSurface.newConversationEmpty')

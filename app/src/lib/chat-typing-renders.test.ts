@@ -129,10 +129,15 @@ function fakeWebRtc() {
   };
 }
 
-/** `agentRead` holds the agent's details back: the chat stays not ready to send until it resolves. */
-async function chatDom(opts: { thread?: typeof THREAD; agentRead?: Promise<void>; live?: ReturnType<typeof fakeWebRtc> } = {}) {
+/**
+ * `agentRead` holds the agent's details back: the chat stays not ready to send until it resolves.
+ * `search` opens the chat on another address than mission m1: no mission is listed then.
+ */
+async function chatDom(opts: { thread?: typeof THREAD; agentRead?: Promise<void>; live?: ReturnType<typeof fakeWebRtc>; search?: string } = {}) {
+  const search = opts.search ?? 'mission=m1';
+  const onM1 = opts.search === undefined;
   const { JSDOM } = await import('jsdom');
-  const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost/chat?mission=m1', pretendToBeVisual: true });
+  const dom = new JSDOM('<div id="root"></div>', { url: `http://localhost/chat${search ? `?${search}` : ''}`, pretendToBeVisual: true });
   dom.window.HTMLElement.prototype.scrollIntoView = () => {};
   const saved = new Map<string, PropertyDescriptor | undefined>();
   const install = (key: string, value: unknown) => {
@@ -182,7 +187,8 @@ async function chatDom(opts: { thread?: typeof THREAD; agentRead?: Promise<void>
   install('fetch', async (url: string, init?: RequestInit) => {
     if (init?.method === 'POST') postUrls.push(url);
     if (init?.method === 'POST' && typeof init.body === 'string') posts.push(init.body);
-    if (url.startsWith('/api/ui/missions?')) return Response.json({ missions: [{ id: 'm1', agent: 'a', started_at: 1, last_event_at: 2, running: false }] });
+    if (url.startsWith('/api/ui/missions?')) return Response.json({ missions: onM1 ? [{ id: 'm1', agent: 'a', started_at: 1, last_event_at: 2, running: false }] : [] });
+    if (url.startsWith('/api/ui/missions/latest?') && !onM1) return Response.json({ mission: null });
     if (url.startsWith('/api/ui/missions/m1?')) return Response.json(opts.thread ?? THREAD);
     if (url.startsWith('/api/ui/gpt-live/status') && opts.live) return Response.json({ enabled: true, hasKey: true, secretName: 'openai', model: 'gpt-live' });
     if (url.startsWith('/api/ui/gpt-live/session')) return Response.json({ sdp: 'answer' });
@@ -208,8 +214,8 @@ async function chatDom(opts: { thread?: typeof THREAD; agentRead?: Promise<void>
     root.render(
       React.createElement(AppRouterContext.Provider, { value: router as never },
         React.createElement(PathnameContext.Provider, { value: '/chat' },
-          React.createElement(SearchParamsContext.Provider, { value: new URLSearchParams('mission=m1') as never },
-            React.createElement(WidgetHost, null, React.createElement(Chat, { forcedMission: 'm1', compact: true }))))),
+          React.createElement(SearchParamsContext.Provider, { value: new URLSearchParams(search) as never },
+            React.createElement(WidgetHost, null, React.createElement(Chat, { forcedMission: onM1 ? 'm1' : undefined, compact: true }))))),
     );
   });
   const settle = async () => {
@@ -427,6 +433,27 @@ test('an edit sent before the chat is ready is refused: nothing is cut and the n
     assert.equal(box()?.value, 'New question from Alex', 'the edited text waits in its box');
   } finally {
     release();
+    await chat.close();
+  }
+});
+
+const emptyState = () => Array.from(document.querySelectorAll('p'))
+  .find((p) => /^(No messages in this mission|New conversation\. Type a message to start\.)/.test(p.textContent ?? ''));
+
+test('a chat with no agent and no mission shows its empty state once opened', async () => {
+  const chat = await chatDom({ search: '' });
+  try {
+    assert.ok(emptyState(), 'the empty state is on screen');
+  } finally {
+    await chat.close();
+  }
+});
+
+test('an agent with no conversation yet shows the new-conversation state', async () => {
+  const chat = await chatDom({ search: 'agent=sable' });
+  try {
+    assert.equal(emptyState()?.textContent, 'New conversation. Type a message to start.');
+  } finally {
     await chat.close();
   }
 });
