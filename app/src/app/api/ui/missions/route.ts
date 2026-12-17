@@ -28,6 +28,9 @@ export async function GET(req: Request): Promise<Response> {
   // Only these missions, in place of a page; validated by the daemon.
   const ids = url.searchParams.get('ids');
   if (ids) qs.set('ids', ids);
+  // `agent`: per-agent sums of the page, and only the rows the Agents canvas draws.
+  const totals = url.searchParams.get('totals');
+  if (totals) qs.set('totals', totals);
   return proxyJson('GET', `/api/missions?${qs}`);
 }
 
