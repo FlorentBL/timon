@@ -130,7 +130,8 @@ const SWEEP_INTERVAL_MS = (): number => settingNum('TIMON_WAKE_SWEEP_MS');
 /** A pending message WITHOUT `to_mission` older than this is STALE: we never
  *  wake for it and we expire it. Prevents a fresh orchestrator from surfacing
  *  an obsolete backlog (old notifications of finished tasks) on every
- *  boot/wake.
+ *  boot/wake. A plain `msg` is exempt from the expiry: it never wakes anyone,
+ *  and the docs promise it waits in the inbox (issue #489).
  *
  *  Messages that DO carry a live `to_mission` escape this expiry
  *  (see deliverablePending / expireStalePending): they are addressed to a
