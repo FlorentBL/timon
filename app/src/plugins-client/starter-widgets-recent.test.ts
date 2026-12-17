@@ -45,7 +45,7 @@ test('the tile reads the 12 rows it shows, and shows what a 200-row read showed'
     await React.act(async () => { root.render(React.createElement(RecentMissions)); });
     await React.act(async () => { await new Promise((r) => setTimeout(r, 20)); });
     assert.deepEqual(asked, ['/api/ui/missions?limit=12']);
-    const shown = [...host.querySelectorAll('li')].map((li) => li.textContent);
+    const shown = Array.from(host.querySelectorAll('li')).map((li) => li.textContent);
     const before = page(200).slice(0, 12).map((m) => m.title);
     assert.deepEqual(shown, before, 'same rows, same order as the 200-row read');
   } finally {

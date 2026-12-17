@@ -15,7 +15,7 @@ const rows = [
 ];
 /** What the daemon sends with `?totals=agent` for the same page. */
 const summed = {
-  missions: [rows[0]],
+  missions: rows.slice(0, 1),
   agent_totals: {
     sable: { events: 6, cost: 0.75, tokens_in: 150, tokens_out: 25, last: { id: 'a1b2c3d4-sable-new', status: 'running' } },
     prune: { events: 0, cost: 0, tokens_in: 7, tokens_out: 0, last: { id: 'e5f6a7b8-prune', status: 'completed' } },
