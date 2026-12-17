@@ -27,6 +27,10 @@ import { dbApi } from './db.js';
 import { config } from './config/load.js';
 import { memoryPresetSettings, resourceMemoryInfo } from './resource-memory-presets.js';
 import { BROWSER_HOST_SETTING } from './host/browser-host-service.js';
+import {
+  SQLITE_CACHE_BOUNDS, SQLITE_CACHE_DEFAULT_MB, SQLITE_CACHE_SETTING,
+  SQLITE_MMAP_BOUNDS, SQLITE_MMAP_DEFAULT_MB, SQLITE_MMAP_SETTING,
+} from './sqlite-memory.js';
 
 export type SettingType = 'bool' | 'int' | 'float' | 'string';
 
@@ -617,6 +621,17 @@ export const SETTINGS: SettingDef[] = [
   { key: 'TIMON_REMOTE_MCP', type: 'bool', default: false, group: 'Infra', hidden: true,
     label: 'MCP access for outside AI apps',
     description: "Experimental, off by default, env or config only. Serves /mcp and its OAuth 2.1 server so an outside AI app connects with one address, and shows that address on the MCP page. Off: those routes answer 404 and the section is not shown. The remote MCP tokens plugins hand their missions keep working either way." },
+  // Hidden: `db.ts` reads them before the database opens (`sqlite-memory.ts`),
+  // so a value saved in the table could never be the one in force.
+  { key: SQLITE_CACHE_SETTING, type: 'int', default: SQLITE_CACHE_DEFAULT_MB, group: 'Infra', hidden: true,
+    min: SQLITE_CACHE_BOUNDS.min, max: SQLITE_CACHE_BOUNDS.max, unit: 'MB',
+    label: 'Database page cache',
+    description: "Env or config only, read at start. Memory SQLite keeps for recently read pages of timon.db." },
+  { key: SQLITE_MMAP_SETTING, type: 'int', default: SQLITE_MMAP_DEFAULT_MB, group: 'Infra', hidden: true,
+    min: SQLITE_MMAP_BOUNDS.min, max: SQLITE_MMAP_BOUNDS.max, unit: 'MB',
+    label: 'Database memory map',
+    description: "Env or config only, read at start. How much of timon.db SQLite reads through a memory map rather "
+      + "than file reads. 0 turns the map off." },
   { key: 'TIMON_ORCH_URL', type: 'string', default: 'http://localhost:3000', group: 'Infra', advanced: true,
     label: 'Orchestrator URL for agents',
     description: "Injected into TIMON MCPs launched in missions." },
