@@ -67,6 +67,8 @@ In the file, a registry setting goes under `settings`, by its name. For example,
 }
 ```
 
+Two settings are read only from the environment or `settings` in the file, never from Settings, and apply at the next start: `TIMON_SQLITE_CACHE_MB` (64 by default, 1 to 4096) is the memory the database keeps for pages it read recently, and `TIMON_SQLITE_MMAP_MB` (256 by default, 0 to 2047) is how much of the database file is read through a memory map. Mapped pages are the system's file cache: they count in the daemon's memory use, and the system takes them back when memory runs short. Set `TIMON_SQLITE_MMAP_MB` to 0 if the Timon home sits on a network drive or a disk that reports errors.
+
 `modules` controls bundled modules; `plugins` controls third-party plugins by manifest ID. Values can be `true`, `false`, `"auto"` or an options object with `enabled`. Plugin toggles recompose the loader without a daemon restart. Changes to daemon addresses, host configuration or process environment require an operator-managed restart.
 
 :::warning Paths and credentials
