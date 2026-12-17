@@ -347,6 +347,49 @@ test('pr land: the CLI takes the route of the MCP tool, with the same body', asy
   });
 });
 
+test('pr reconcile: the CLI takes the routes of the MCP tool, task then series then landing, and stops on a refusal', async () => {
+  await withDaemon(async (base, seen) => {
+    const posted = () => seen.filter((x) => x.method === 'POST' && x.url.endsWith('/reconcile')).map((x) => [x.url, x.body]);
+    await session(base, [{ method: 'tools/call', params: { name: 'pr_reconcile', arguments: { id: 't1' } } }], true);
+    const viaMcp = posted();
+    assert.deepEqual(viaMcp, [['/api/tasks/t1/pull-request/reconcile', {}]]);
+    seen.length = 0;
+    assert.equal((await cli(base, ['pr', 'reconcile', 't1'])).code, 0);
+    assert.deepEqual(posted(), viaMcp);
+    seen.length = 0;
+    assert.equal((await cli(base, ['pr', 'reconcile'])).code, 64);
+    assert.equal((await cli(base, ['pr', 'reconcile', 'a', 'b'])).code, 64);
+    assert.equal(seen.length, 0);
+  });
+  const notFound = { status: 404, body: { error: 'no task', code: 'pr_target_not_found' } };
+  await withDaemon(async (base, seen) => {
+    const urls = () => seen.filter((x) => x.method === 'POST').map((x) => x.url);
+    await session(base, [{ method: 'tools/call', params: { name: 'pr_reconcile', arguments: { id: 'j1' } } }], true);
+    assert.deepEqual(urls(), [
+      '/api/tasks/j1/pull-request/reconcile',
+      '/api/series/j1/pull-request/reconcile',
+      '/api/kanban/landings/j1/reconcile',
+    ]);
+    seen.length = 0;
+    assert.equal((await cli(base, ['pr', 'reconcile', 'j1'])).code, 2);
+    assert.deepEqual(urls(), [
+      '/api/tasks/j1/pull-request/reconcile',
+      '/api/series/j1/pull-request/reconcile',
+      '/api/kanban/landings/j1/reconcile',
+    ]);
+  }, notFound);
+  const refused = { status: 409, body: { error: 'no pull request found', code: 'pr_not_opened' } };
+  await withDaemon(async (base, seen) => {
+    const urls = () => seen.filter((x) => x.method === 'POST').map((x) => x.url);
+    await session(base, [{ method: 'tools/call', params: { name: 'pr_reconcile', arguments: { id: 't1' } } }], true);
+    assert.deepEqual(urls(), ['/api/tasks/t1/pull-request/reconcile']);
+    seen.length = 0;
+    assert.equal((await cli(base, ['pr', 'reconcile', 't1'])).code, 2);
+    assert.deepEqual(urls(), ['/api/tasks/t1/pull-request/reconcile']);
+  }, refused);
+});
+
+
 test('pr branch: the CLI takes the route of the MCP tool, THIS series by default', async () => {
   await withDaemon(async (base, seen) => {
     const posted = () => seen.filter((x) => x.method === 'POST' && x.url.endsWith('/integration-branch'));

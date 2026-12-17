@@ -4016,6 +4016,14 @@ const markIntegrationReopenedStmt = db.prepare(`
 const setIntegrationHeadStmt = db.prepare(`
   UPDATE integrations SET head_sha = ?, checks = NULL, updated_at = ? WHERE id = ? AND state = 'open'
 `);
+const setIntegrationPullRequestStmt = db.prepare(`
+  UPDATE integrations
+  SET pr_number = COALESCE(pr_number, ?),
+      pr_url = COALESCE(pr_url, ?),
+      head_sha = COALESCE(head_sha, ?),
+      updated_at = ?
+  WHERE id = ?
+`);
 const insertLandingRepairStmt = db.prepare(`
   INSERT INTO landing_repairs (id, integration_id, kind, task_id, state, head_before, created_by, created_at, updated_at)
   VALUES (?, ?, ?, ?, 'running', ?, ?, ?, ?)
@@ -7149,6 +7157,19 @@ export const dbApi = {
     const opened = markIntegrationReopenedStmt.run(pr.number, pr.url, pr.headSha, Date.now(), id).changes > 0;
     if (opened) publishIntegrationChange(id, ['state', 'pull_request']);
     return opened;
+  },
+  /** Records the pull request metadata discovered on the forge without
+   *  overwriting fields already recorded on the row. */
+  setIntegrationPullRequest(id: string, pr: { number: number; url: string; headSha: string | null }): boolean {
+    const before = getIntegrationByIdStmt.get(id) as IntegrationRow | undefined;
+    if (!before) return false;
+    const changed = (before.pr_number === null)
+      || (before.pr_url === null)
+      || (before.head_sha === null && pr.headSha !== null);
+    if (!changed) return false;
+    const updated = setIntegrationPullRequestStmt.run(pr.number, pr.url, pr.headSha, Date.now(), id).changes === 1;
+    if (updated) publishIntegrationChange(id, ['pull_request']);
+    return updated;
   },
   /** Records the head a repair pushed to the open pull request, and forgets
    *  the checks read before it; false unless the pull request is open. */

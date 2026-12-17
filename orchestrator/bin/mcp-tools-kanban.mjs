@@ -164,6 +164,24 @@ export const tools = [
     },
   },
   {
+    name: 'pr_reconcile',
+    title: 'Reconcile a job\'s pull request',
+    description:
+      'Reconciles a Kanban job in `pr` integration mode with a pull request opened or merged directly on the forge ' +
+      '(CLI `timon pr reconcile`). The daemon never accepts a caller-supplied URL: it checks the project\'s configured ' +
+      'account and remote URL, queries the forge for a pull request matching the job\'s integration branch, target ' +
+      'branch, repository, creation window and commit lineage, then moves an open match to `open` (so the poller tracks ' +
+      'it and the `landing: pr` merge task can close as DONE) or a merged match to `merged` (closing linked ideas and ' +
+      'queuing documentation). Refused fail-closed with 409 when nothing matches. Needs projects:manage.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: { type: 'string', description: 'A task of the job, its series id, or its job id (`/api/kanban/landings`).' },
+      },
+      required: ['id'],
+    },
+  },
+  {
     name: 'pr_branch',
     title: 'Prepare a sequential job\'s branch',
     description:
@@ -326,6 +344,19 @@ export const handlers = {
     if (args.title !== undefined) payload.title = args.title;
     if (args.body !== undefined) payload.body = args.body;
     return await call('POST', `/api/kanban/landings/${enc(args.id)}/land`, payload);
+  },
+  async pr_reconcile(args, { call }) {
+    try {
+      return await call('POST', `/api/tasks/${enc(args.id)}/pull-request/reconcile`, {});
+    } catch (err) {
+      if (!/ → 404 .*\[pr_target_not_found\]/.test(String(err?.message))) throw err;
+    }
+    try {
+      return await call('POST', `/api/series/${enc(args.id)}/pull-request/reconcile`, {});
+    } catch (err) {
+      if (!/ → 404 .*\[pr_target_not_found\]/.test(String(err?.message))) throw err;
+    }
+    return await call('POST', `/api/kanban/landings/${enc(args.id)}/reconcile`, {});
   },
   async pr_branch(args, { call }) {
     return await call('POST', `/api/series/${enc(args.series_id ?? 'current')}/integration-branch`, { branch: args.branch });

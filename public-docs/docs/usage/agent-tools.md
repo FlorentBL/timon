@@ -69,6 +69,7 @@ Whatever the `timon` command does in a terminal, a tool of the same name does fo
 | Create or edit a project, list the workspaces and the project's roles | `project_create`, `project_update`, `workspace_list`, `project_list`, `project_roles`, `project_set_role` |
 | Read or change how a project's Kanban jobs land (local merge or pull request) and check which GitHub account gh signs in as | `project_integration_get`, `project_integration_set` |
 | Open the pull request of a job that lands through one, after Timon's checks ([Land a job through a pull request](pull-requests.md)) | `pr_open` |
+| Adopt a pull request opened or merged directly on GitHub for a job's branch ([Adopt a pull request opened on GitHub](pull-requests.md#adopt-a-pull-request-opened-on-github)) | `pr_reconcile` |
 | Land a job whose work was kept on its branch: merged into the local target, or its pull request opened ([Land a branch you kept](pull-requests.md#land-a-branch-you-kept)) | `pr_land` |
 | Get the integration branch of a job run sequentially, and a working folder on it ([Land a job through a pull request](pull-requests.md#a-job-run-sequentially)) | `pr_branch` |
 | Create the demo project (a small sample repository to try the agents on) | `project_demo_create` |

@@ -242,6 +242,9 @@ Pull requests (projects whose jobs land through one, see set-integration):
                                              (fast-forward or merge commit, refused on a conflict or a dirty
                                              checkout of the target), or its pull request opened (title needed;
                                              a new one when the previous one was closed without a merge)
+  timon pr reconcile <task-id|series-id|job-id>
+                                             adopts an open or merged pull request opened directly on the
+                                             forge for the job's integration branch, target and repository
 
 Projects (agent roles per project):
   timon project list                           lists configured projects
@@ -963,6 +966,12 @@ usage: timon pr open <task-id|series-id> --title TEXT [--body TEXT | --body-file
 
 ```text
 usage: timon pr land <job-id|series-id> [--title TEXT] [--body TEXT | --body-file PATH]
+```
+
+### timon pr reconcile task-id|series-id|job-id
+
+```text
+usage: timon pr reconcile <task-id|series-id|job-id>
 ```
 
 ### timon pr branch branch [--series ID]

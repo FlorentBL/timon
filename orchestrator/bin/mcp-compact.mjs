@@ -208,6 +208,7 @@ export const TIMON_COMPACT = {
   worktree_dispose: 'Remove a task\'s worktree.',
   pr_open: 'Open a job\'s pull request.',
   pr_land: 'Land a job kept on its branch.',
+  pr_reconcile: 'Reconcile a job\'s pull request from the forge.',
   pr_branch: 'A job\'s branch and worktree.',
   pipeline_list: 'List pipelines.',
   pipeline_get: 'Read a pipeline.',

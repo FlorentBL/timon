@@ -54,6 +54,7 @@ import { withJobLinks } from '../../forge-links.js';
 import {
   isPrRefusal, landIntegrationBranch, withKeptState, type LandDeps, type LandRefusalCode,
 } from '../../integration-land.js';
+import { reconcilePullRequest } from '../../pr-open.js';
 import { resolveSeriesId } from '../../series-service.js';
 import { refusalBody as prRefusalBody } from './pr-routes.js';
 import {
@@ -257,5 +258,30 @@ export function registerLandingRoutes(app: Router, deps: PreviewDeps & RepairDep
       const [landing] = withKeptState(withRepairs(withJobLinks([integrationView(fresh)], viewerFromRequest(req))));
       res.json({ ...out, landing });
     } catch (err) { failed(res, 'landing a job', err); }
+  });
+
+  app.post('/api/kanban/landings/:id/reconcile', async (req, res) => {
+    if (!requireAuth(req, res)) return;
+    if (rejectIfDenied(req, res, 'projects:manage')) return;
+    const row = landingToLand(req, res);
+    if (!row) return;
+    const body = EmptyBody.safeParse(req.body ?? {});
+    if (!body.success) { invalid(res, zodDetail(body.error)); return; }
+    try {
+      const out = await reconcilePullRequest(
+        { target: 'integration', id: row.id },
+        deps.notify && !deps.notifyMerged ? { ...deps, notifyMerged: deps.notify } : deps,
+      );
+      if (!out.ok) {
+        res.status(out.status).json(prRefusalBody(out.code, out.reason));
+        return;
+      }
+      if (!out.existing) {
+        auditRequest(req, 'integration.pr_reconciled', `${out.repository}#${out.pr.number}`);
+      }
+      const fresh = dbApi.getIntegrationById(row.id) ?? row;
+      const [landing] = withKeptState(withRepairs(withJobLinks([integrationView(fresh)], viewerFromRequest(req))));
+      res.json({ ...out, landing });
+    } catch (err) { failed(res, 'reconciling a pull request', err); }
   });
 }
