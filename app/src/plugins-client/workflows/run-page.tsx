@@ -33,11 +33,14 @@ function useRun(runId: string) {
   const [status, setStatus] = useState<'loading' | 'ready' | 'missing'>('loading');
   // One read of a run at a time: a call that comes while one runs asks for a
   // single read after it (so the events it missed are seen), never a parallel
-  // one whose late answer could paint an older state. One gate per run.
-  const gate = useMemo(() => ({ busy: false, again: false, shown: false }), [runId]);
-  const currentGate = useRef(gate);
-  currentGate.current = gate;
+  // one whose late answer could paint an older state. One gate per run: a new
+  // run gets a fresh one, and a read of the old run finds itself outdated.
+  const currentGate = useRef({ runId, busy: false, again: false, shown: false });
+  if (currentGate.current.runId !== runId) currentGate.current = { runId, busy: false, again: false, shown: false };
   const load = useCallback(async () => {
+    const gate = currentGate.current;
+    // A call from a handler still bound to the run left behind.
+    if (gate.runId !== runId) return;
     if (gate.busy) { gate.again = true; return; }
     gate.busy = true;
     try {
@@ -58,7 +61,7 @@ function useRun(runId: string) {
         } catch { if (currentGate.current === gate && !gate.shown) setStatus('missing'); }
       } while (gate.again && currentGate.current === gate);
     } finally { gate.busy = false; }
-  }, [runId, gate]);
+  }, [runId]);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => sseOn('workflow_run', (event) => {
     if (typeof document !== 'undefined' && document.hidden) return;
