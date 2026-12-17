@@ -10,6 +10,7 @@ import { X } from 'lucide-react';
 import { toast } from 'sonner';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
 import { t } from '@/lib/i18n';
+import { registerSettingsOverlay } from '@/lib/secondary-poll';
 import { captureSettingsReturn } from '@/lib/settings-navigation';
 import { TERMINAL_SHOWN_EVENT } from '@/lib/terminal-web';
 import { cn } from '@/lib/utils';
@@ -24,6 +25,8 @@ export function SettingsDialogFrame({
   unsavedRef: RefObject<boolean>;
   children: ReactNode;
 }): ReactElement {
+  // The lists under the window stop reading while nobody can see them.
+  useEffect(registerSettingsOverlay, []);
   const steppedAside = useStepAsideForTerminal(onClose, unsavedRef);
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>

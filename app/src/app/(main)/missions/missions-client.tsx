@@ -41,6 +41,7 @@ import { nestMissionRows } from '@/lib/missions-page-groups';
 import { setMissionArchived } from '@/lib/mission-archive';
 import { MissionArchivedBadge, MissionPinnedMark } from '@/components/chat/mission-marks';
 import { sharedGet } from '@/lib/shared-read';
+import { startSecondaryPoll } from '@/lib/secondary-poll';
 import { createMissionDetailReader } from '@/lib/mission-detail-reader';
 import { onAccountSwitch } from '@/lib/account-change';
 
@@ -275,21 +276,26 @@ export function MissionsClient() {
   // conversations are a small share of the latest 200 missions.
   const originRef = useRef(filters.origin);
   originRef.current = filters.origin;
-  const fetchAll = useCallback(async () => {
+  /** Bumped by every read: only the latest one started may land (a gesture's
+   *  read can run beside the poll's). */
+  const readSeq = useRef(0);
+  const fetchAll = useCallback(async (signal?: AbortSignal) => {
     const origin = originRef.current;
+    const ticket = ++readSeq.current;
     const qs = new URLSearchParams({ limit: '200', ancestors: '1' });
     if (origin !== 'all') qs.set('origin', origin);
     try {
       const [mr, ar] = await Promise.all([
-        fetch(`/api/ui/missions?${qs}`, { cache: 'no-store' }).then((r) =>
+        fetch(`/api/ui/missions?${qs}`, { cache: 'no-store', signal }).then((r) =>
           r.ok ? r.json() : { missions: [] },
         ),
         sharedGet('/api/ui/agents').then((r) =>
           r.ok ? r.json() : { agents: [] },
         ),
       ]);
-      // A poll started before the filter changed must not overwrite its result.
-      if (origin !== originRef.current) return;
+      // A poll started before the filter changed, or dropped while in flight,
+      // must not overwrite what is shown.
+      if (signal?.aborted || ticket !== readSeq.current || origin !== originRef.current) return;
       const shaped = (mr.missions || []).map((m: RawMission) => shape(m));
       setMissions(shaped);
       setAncestors(Array.isArray(mr.ancestors) ? mr.ancestors.map((m: RawMission) => shape(m)) : []);
@@ -299,11 +305,8 @@ export function MissionsClient() {
     }
   }, []);
 
-  useEffect(() => {
-    fetchAll();
-    const id = setInterval(fetchAll, 3000);
-    return () => clearInterval(id);
-  }, [fetchAll, filters.origin]);
+  // One read at a time, none behind Settings or a hidden window.
+  useEffect(() => startSecondaryPoll(fetchAll, 3000), [fetchAll, filters.origin]);
 
   const missionsRef = useRef(missions);
   missionsRef.current = missions;
