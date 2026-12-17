@@ -741,16 +741,27 @@ export interface ChainCapHold {
  * queue, and the dispatcher ran a fourth round.
  */
 export function chainCapHold(
-  task: Pick<TaskRow, 'id' | 'type' | 'verification_root_id'>,
+  task: Pick<TaskRow, 'id' | 'type' | 'verification_root_id' | 'status' | 'blocked_reason' | 'blocked_reason_code'>,
   getTask: (id: string) => TaskRow | undefined = (id) => dbApi.getTask(id),
 ): ChainCapHold | null {
   if (task.type !== 'code' && task.type !== 'review') return null;
-  const rootId = task.verification_root_id;
-  if (!rootId || rootId === task.id) return null;
-  const root = getTask(rootId);
+  const rootId = task.verification_root_id ?? task.id;
+  const root = rootId === task.id ? task : getTask(rootId);
   if (!root || root.status !== 'BLOCKED') return null;
   const code = decodeDaemonMessage(root.blocked_reason_code);
   if (code?.code !== 'verification_cap_reached') return null;
+  if (rootId === task.id) {
+    // Replaying the root reuses its first review. Only the last round can
+    // still hold it, even if an older cap is recorded on the card.
+    if (task.type !== 'code') return null;
+    const chain = dbApi.listTasksByVerificationRoot(rootId);
+    const last = Math.max(0, ...chain.map((t) => t.iteration));
+    if (!chain.some((t) => t.iteration === last && t.status === 'DONE' && reviewReachesCap(t) !== null)) return null;
+    return {
+      rootId, code,
+      reason: `Chain root ${rootId} reached the review cap. Retrying it would repeat the first round without a new review. Create a new repair task with the latest feedback.`,
+    };
+  }
   const reason = [
     `Chain root ${rootId} is blocked on the cap of ${MAX_ITERATIONS} review rounds: no further round runs.`,
     `A person lifts the cap by moving the root off BLOCKED, then puts this task back in the queue.`,

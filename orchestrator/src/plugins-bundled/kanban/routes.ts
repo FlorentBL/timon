@@ -467,6 +467,17 @@ export function mergedShaRefusal(task: TaskRow, sha: string): string | null {
   return `Commit ${sha} is not in ${task.base_branch} of this repository. Check the sha of the merge.`;
 }
 
+function rejectCappedRequeue(req: express.Request, res: express.Response, task: TaskRow): boolean {
+  const hold = chainCapHold(task);
+  if (!hold) return false;
+  auditRequest(req, 'task.requeue_refused', task.id);
+  const reason = hold.rootId === task.id
+    ? hold.reason
+    : `Chain root ${hold.rootId} reached the review cap. A person must move that root off BLOCKED before retrying this task.`;
+  res.status(409).json(apiError('verification_cap_held', `task refused: ${reason}`));
+  return true;
+}
+
 /** Answers 409 when a `merge` or `full` code task may not go DONE yet; true if it did. */
 function rejectUnprovenClose(res: express.Response, task: TaskRow, sha: string | null): boolean {
   // First: until its pull request is open, the PR task has nothing to prove.
@@ -1742,13 +1753,7 @@ export function registerRoutes(app: Router, deps: KanbanRouteDeps = {}): void {
         return;
       }
     }
-    const hold = chainCapHold(task);
-    if (hold) {
-      auditRequest(req, 'task.requeue_refused', task.id);
-      res.status(409).json(apiError('verification_cap_held',
-        `task refused: chain root ${hold.rootId} reached the review cap; a person lifts it by moving that root off BLOCKED, then retries this task`));
-      return;
-    }
+    if (rejectCappedRequeue(req, res, task)) return;
     if (reassigned || body.backend_override !== undefined) {
       dbApi.updateTask(task.id, {
         agentName: body.agent_name,
@@ -1835,19 +1840,8 @@ export function registerRoutes(app: Router, deps: KanbanRouteDeps = {}): void {
         return;
       }
     }
-    // The review cap is lifted on the chain's root, never by requeuing one of
-    // its rounds: a pilot reading `changes_requested` took a DONE last round
-    // back to PENDING and got a fourth round. The dispatcher would block the
-    // round again; refusing here says why at once, and spares a pilot a wake
-    // per retry.
     if (normalizeTaskStatusInput(body.status) === 'PENDING' && task.status !== 'PENDING') {
-      const hold = chainCapHold(task);
-      if (hold) {
-        auditRequest(req, 'task.requeue_refused', task.id);
-        res.status(409).json(apiError('verification_cap_held',
-          `task refused: chain root ${hold.rootId} reached the review cap; a person lifts it by moving that root off BLOCKED, then requeues this task`));
-        return;
-      }
+      if (rejectCappedRequeue(req, res, task)) return;
     }
     // A running task put back in the queue while its mission still runs: the
     // next tick would launch a second agent in the same worktree (TODO #1263,
