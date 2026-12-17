@@ -30,7 +30,7 @@ const { bus } = await import('./bus.js');
 const { runTaskChain, startTaskChain, reconcileUnchainedTasks, MAX_CHAIN_ATTEMPTS } = await import('./task-chain.js');
 const { watchMissionComplete } = await import('./dispatcher.js');
 const { evaluateGroupCompleteForTask } = await import('./wake.js');
-const { reconcileMissingReviews } = await import('./verification-loop.js');
+const { reconcileMissingReviews, runVerificationChain } = await import('./verification-loop.js');
 const { openChainBarrier, hasOpenChainBarrier, awaitChainBarriers } = await import('./chain-barrier.js');
 
 type Type = 'code' | 'review' | 'merge' | 'doc' | 'chore';
@@ -87,6 +87,51 @@ function childrenOf(taskId: string, type: Type): string[] {
     .filter((t) => t.type === type && (JSON.parse(t.deps) as string[]).includes(taskId))
     .map((t) => t.id);
 }
+
+function finishedCode(repo: string) {
+  const id = mkTask('code', { project: 'demo' });
+  dbApi.setTaskWorktree(id, repo, 'feat', 'main');
+  dbApi.updateTaskStatus(id, 'DONE', { doneComment: 'ready for review' });
+  return dbApi.getTask(id)!;
+}
+
+test('task closure and review catch-up overlapping during git diff create one review', async () => {
+  const code = finishedCode(mkGitRepo());
+  // Both enter before the real git subprocess can report its result.
+  await Promise.all([runTaskChain(code.id), reconcileMissingReviews()]);
+  assert.equal(childrenOf(code.id, 'review').length, 1);
+});
+
+test('two code tasks finishing together on one chain share a single live review', async () => {
+  const repo = mkGitRepo();
+  const root = finishedCode(repo);
+  const next = finishedCode(repo);
+  dbApi.setTaskVerificationMeta(next.id, 2, root.id);
+  await Promise.all([runVerificationChain(root), runVerificationChain(dbApi.getTask(next.id)!)]);
+  const reviews = dbApi.listTasksByVerificationRoot(root.id).filter((task) => task.type === 'review');
+  assert.equal(reviews.length, 1);
+});
+
+test('a child review added during git diff counts even outside the verification chain', async () => {
+  const code = finishedCode(mkGitRepo());
+  const closing = runVerificationChain(code);
+  const manual = mkTask('review', { deps: [code.id] });
+  await closing;
+  assert.deepEqual(childrenOf(code.id, 'review'), [manual]);
+});
+
+test('concurrent callers share a failed review creation and reconciliation can retry', async (t) => {
+  const code = finishedCode(mkGitRepo());
+  const failure = t.mock.method(dbApi, 'createTask', () => { throw new Error('review insert failed'); });
+  await Promise.all([
+    assert.rejects(runVerificationChain(code), /review insert failed/),
+    assert.rejects(runVerificationChain(code), /review insert failed/),
+  ]);
+  assert.equal(failure.mock.callCount(), 1);
+  failure.mock.restore();
+  await reconcileMissingReviews();
+  assert.equal(childrenOf(code.id, 'review').length, 1);
+});
 
 test('review changes_requested → code iteration created at closing, without mission_complete', async () => {
   const { reviewId } = mkReviewChain('verdict: changes_requested\n{"suggested_fixes":"corrige X"}');

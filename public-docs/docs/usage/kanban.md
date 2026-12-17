@@ -349,7 +349,7 @@ chains landed (for example 1/7). A blocked sibling task keeps the idea open; a
 
 ![Full pipeline: code, then review when the code has a diff, then merge on a pass verdict, then doc when an agent holds the librarian role. Changes requested return to another code round, three rounds at most, then the task is blocked. code-self and code-group have no automatic review.](/img/diagrams/kanban-pipeline.svg)
 
-The stages are described step by step in [How Timon works](how-timon-works.md#the-kanban-pipeline).
+In the `full` pipeline, Timon creates at most one automatic review per coding round. If the reviewer requests changes, the next coding round gets its own review. See [How Timon works](how-timon-works.md#the-kanban-pipeline) for each stage.
 
 A project can also land its jobs through a pull request instead of a local merge: see [Land a job through a pull request](pull-requests.md).
 
