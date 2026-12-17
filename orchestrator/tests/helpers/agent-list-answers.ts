@@ -225,8 +225,13 @@ export async function listAnswers(n: number): Promise<Record<string, string>> {
     }
     actual[`${key} GET /api/agents/:name`] = hash(details);
     const overview = providersOverview({ plugins: [], acpAgents: [], viewer: { id: 'admin', isSuperadmin: true } });
-    const counts = overview.providers.map((p) => [p.id, p.agentCount]);
-    assert.ok(counts.some(([, count]) => Number(count) > 0), 'some provider counts agents');
+    // The provider list itself depends on the platform (setup cards differ on
+    // Windows, macOS and Linux): only the providers that hold agents are pinned.
+    const counts = overview.providers
+      .filter((p) => Number(p.agentCount) > 0)
+      .map((p) => [p.id, p.agentCount])
+      .sort(([a], [b]) => String(a).localeCompare(String(b)));
+    assert.ok(counts.length > 0, 'some provider counts agents');
     actual[`${key} provider agent counts`] = hash(counts);
   }
   return actual;
