@@ -19,7 +19,7 @@ const EXTRA = [
 const OWNED_READS = [
   'listTasks', 'getTask', 'listTasksByRoutine',
   'listNotifications', 'getNotification', 'countActiveNotifications',
-  'countActiveByType', 'listActiveNotifications',
+  'countActiveByType', 'countActiveNotificationsSummary', 'listActiveNotifications',
   'listProjectTodo', 'getProjectTodo', 'countOpenProjectTodo', 'countProjectTodo', 'listTodoIntegrations',
   'listInbox', 'listAllInbox', 'getMessage', 'listMessagesForMission', 'pickMessage',
   'listBrowserSessions', 'getBrowserSession',

@@ -2149,6 +2149,11 @@ db.exec(`CREATE INDEX IF NOT EXISTS idx_computer_journal_mission ON computer_jou
     }
     db.exec(`CREATE INDEX IF NOT EXISTS idx_${table}_owner ON ${table}(owner_user_id)`);
   }
+  // A scoped reader's notification centre asks for its active rows only. With
+  // `idx_notifications_owner` alone, SQLite walked every row the account ever
+  // received to find the few not dismissed; this one reaches them directly and
+  // covers the per-type counts.
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_notifications_owner_active ON notifications(owner_user_id, dismissed_at, type)`);
 }
 
 // TIM-0161: a restricted reader's `?task_id=` walks this index, which starts
@@ -9413,15 +9418,27 @@ export const dbApi = {
     ).get(...owner.params) as { n: number }).n;
   },
   countActiveByType(viewer?: DbViewer | null): Record<NotificationType, number> {
+    return dbApi.countActiveNotificationsSummary(viewer).counts;
+  },
+  /**
+   * `countActiveByType` and `countActiveNotifications` in one read: the total
+   * is the sum of the groups, so the centre pays one query and one scope build
+   * instead of two.
+   */
+  countActiveNotificationsSummary(viewer?: DbViewer | null): { counts: Record<NotificationType, number>; total: number } {
     const owner = notificationScopeSql(viewer);
     const rows = (owner.sql === '1=1'
       ? countActiveByTypeStmt.all()
       : db.prepare(
           `SELECT type, COUNT(*) as n FROM notifications WHERE dismissed_at IS NULL AND ${owner.sql} GROUP BY type`,
         ).all(...owner.params)) as Array<{ type: string; n: number }>;
-    const result: Record<string, number> = { action_required: 0, alert: 0, report: 0 };
-    for (const r of rows) result[r.type] = r.n;
-    return result as Record<NotificationType, number>;
+    const counts: Record<string, number> = { action_required: 0, alert: 0, report: 0 };
+    let total = 0;
+    for (const r of rows) {
+      counts[r.type] = r.n;
+      total += r.n;
+    }
+    return { counts: counts as Record<NotificationType, number>, total };
   },
 
   // ── web push ───────────────────────────────────────────────────────────────
