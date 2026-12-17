@@ -14,7 +14,7 @@ import { mountBundledClients } from '../mount';
 import { dockerSignalClient, gitSignalClient, grepaiSignalClient } from '../project-signals';
 import { dockerProblems, dockerTone } from './docker-readings';
 import { gitLineText, gitProblems, gitTone, type GitGestures } from './git-readings';
-import { GREPAI_STALE_AFTER_MS, indexProblems, indexTone, type Watcher } from './grepai-readings';
+import { GREPAI_STALE_AFTER_MS, indexDetail, indexProblems, indexSignal, indexTone, type Watcher } from './grepai-readings';
 import { lineTone } from './signal';
 
 setLocale('en');
@@ -98,6 +98,15 @@ test('each line takes the colour its pastille had', () => {
   assert.equal(indexTone(stale, false), 'warn');
   assert.equal(indexTone(watcher('stopped'), false), 'alert');
   assert.equal(indexTone(watcher('stopped'), true), 'neutral', 'asleep, an index left cold is expected');
+});
+
+test('a watcher the daemon gave up on says it keeps crashing, with its last error', () => {
+  const supervision = { restarts: 5, retry_at: null, gave_up: true, last_error: 'Error: failed to load index' };
+  const crashing = { ...watcher('stopped'), supervision };
+  assert.equal(indexSignal(crashing).text, 'watcher keeps crashing, automatic restart paused');
+  assert.match(indexDetail(crashing), /failed to load index/);
+  assert.equal(indexSignal({ ...crashing, supervision: { ...supervision, gave_up: false, retry_at: 1 } }).text, 'watcher stopped');
+  assert.equal(indexSignal(watcher('stopped')).text, 'watcher stopped', 'an older daemon sends no supervision');
 });
 
 function caps(modules: Array<Pick<ModuleState, 'id' | 'active'>>): Capabilities {
