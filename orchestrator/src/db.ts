@@ -65,6 +65,7 @@ import {
   type InterruptionReason,
 } from './interruption.js';
 import { bestRateLimit, isOverloadedEvent, rateLimitFromEvent, type RateLimitHit } from './rate-limit.js';
+import { isFailedResult } from './turn-retry.js';
 import { extractSearchFragments, toMissionFtsQuery } from './mission-search.js';
 import { missionOriginSql, type MissionOrigin, type MissionOriginFilter } from './mission-origin.js';
 import type { MissionTitleOrigin, MissionTitleSource } from './mission-title-source.js';
@@ -8338,6 +8339,13 @@ export const dbApi = {
   getLastResultModel(missionId: string): string | null {
     const row = latestResultPayloadStmt.get(missionId) as { payload: string } | undefined;
     return row ? resultModelOf(row.payload) : null;
+  },
+  /** A persistent session can stay running after a failed turn. A new input
+   *  supersedes the failure even before the next result arrives. */
+  lastTurnFailed(missionId: string): boolean {
+    const row = latestTurnEdgeStmt.get(missionId) as { type: string; payload: string } | undefined;
+    if (row?.type !== 'result') return false;
+    try { return isFailedResult(JSON.parse(row.payload)); } catch { return false; }
   },
   /** True when the mission's last turn ended on a failure Timon had scheduled
    *  for a replay (`timon_retry`, agent.ts) and nothing came after: no replay

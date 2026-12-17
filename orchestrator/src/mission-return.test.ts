@@ -77,6 +77,29 @@ test('(a) end of turn: the return leaves at once, marker set', () => {
   assert.equal(dbApi.isMissionReturnNotified(id), true);
 });
 
+test('a delegated turn can fail while the session stays open, then succeed on the next turn', () => {
+  const id = delegated();
+  const notice = '⚠ NOT_FOUND (code 404): Requested entity was not found.';
+  report(id, notice);
+  dbApi.insertEvent(id, 'result', {
+    type: 'result', subtype: 'error', is_error: true, result: notice, stop_reason: 'end_turn', api_error_status: 404,
+  });
+  handleMissionTurnComplete(id);
+  assert.equal(returnsOf(id)[0]?.status, 'failed');
+  assert.equal(returnsOf(id)[0]?.final_text, notice);
+  assert.equal(enqueueMissionReturn(id, 'completed'), false);
+
+  dbApi.markMissionReturnNotified(id, false);
+  dbApi.insertEvent(id, 'user', { message: { content: 'Try again' } });
+  assert.equal(dbApi.lastTurnFailed(id), false, 'a new input supersedes the failed turn');
+  report(id, 'Done.');
+  dbApi.insertEvent(id, 'result', { type: 'result', subtype: 'success', is_error: false, result: 'Done.' });
+  handleMissionTurnComplete(id);
+  const sent = returnsOf(id);
+  assert.equal(sent.length, 2);
+  assert.equal(sent.find((message) => message.final_text === 'Done.')?.status, 'completed');
+});
+
 test('(b) the death following a reported turn stacks NOTHING', () => {
   const id = delegated();
   handleMissionTurnComplete(id);
