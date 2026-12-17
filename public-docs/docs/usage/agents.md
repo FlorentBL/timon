@@ -201,7 +201,7 @@ When an agent's head is its mascot, the mascot shows what the agent is doing, wh
 | Happy, briefly | The agent just finished its turn. |
 | Celebrating, briefly | One of the agent's tasks was just marked done. |
 
-Menus and long lists show the mascot's plain look, without its state. A mascot that is off screen, or whose agent is asleep, does not move.
+Menus and long lists show the mascot's plain look, without its state. A mascot that is off screen, or whose agent is asleep, does not move. While you work in another window and Timon stays in view, mascots keep moving with fewer frames per second, to spare your computer; they move smoothly again as soon as you come back.
 
 To keep the mascots still, turn off **Settings → Appearance → Animate mascots**: they still show their state with their eyes, without moving. If your system asks to reduce motion, mascots never move, whatever this setting says.
 
