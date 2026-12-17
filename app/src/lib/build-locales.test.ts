@@ -84,21 +84,23 @@ test('the pseudo-locale accents and lengthens, placeholders intact', () => {
   assert.ok(!buildLocales({ sourceDir: sources() }).manifest.some((entry) => entry.tag === 'en-XA'), 'only on request');
 });
 
-test('writing: dictionaries, manifest and the generated English index; a removed language is cleaned up', () => {
+test('writing: dictionaries, manifest and catalog, no English index; a removed language is cleaned up', () => {
   const root = sources();
   const out = mkdtempSync(join(tmpdir(), 'locales-out-'));
   const publicDir = join(out, 'public');
   const generatedDir = join(out, 'generated');
   write(join(root, 'de', 'meta.json'), { name: 'Deutsch' });
+  // Left by a build from before English was fetched: it would put 600 KB back in the root layout.
+  mkdirSync(generatedDir, { recursive: true });
+  writeFileSync(join(generatedDir, 'en.ts'), 'export const EN_NAMESPACES = [];\n');
   writeLocales({ sourceDir: root, publicDir, generatedDir });
   assert.ok(existsSync(join(publicDir, 'de.json')));
+  assert.ok(existsSync(join(publicDir, 'en.json')), 'English is a served file like the others');
   const manifest = JSON.parse(readFileSync(join(publicDir, 'manifest.json'), 'utf8')) as { tag: string; hash: string }[];
   assert.deepEqual(manifest.map((entry) => entry.tag), ['de', 'en', 'fr']);
   assert.match(manifest[0]?.hash ?? '', /^[0-9a-f]{12}$/);
-  const index = readFileSync(join(generatedDir, 'en.ts'), 'utf8');
-  assert.match(index, /import ns0 from '\.\.\/en\/core\.json';/);
-  assert.match(index, /import ns1 from '\.\.\/en\/files\.json';/);
-  assert.doesNotMatch(index, /desktop|meta/);
+  assert.match(readFileSync(join(generatedDir, 'catalog.ts'), 'utf8'), /export const LOCALE_CATALOG/);
+  assert.equal(existsSync(join(generatedDir, 'en.ts')), false, 'the stale English index is deleted');
 
   const again = writeLocales({ sourceDir: root, publicDir, generatedDir });
   assert.equal(again.written, 0, 'nothing rewritten when nothing changed');

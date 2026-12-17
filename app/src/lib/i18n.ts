@@ -5,17 +5,18 @@
  *
  * No language is listed here. The languages present are the folders of
  * `src/locales/` that hold a `meta.json`; `scripts/build-locales.mjs` turns
- * them into the generated catalog and English index read below.
+ * them into the served dictionaries and the generated catalog read below.
  *
- * English ships with the bundle (`t()` is synchronous and some modules call
- * it while they load); every other language loads on demand through the
- * loader of the side it runs on: `fetch` in the browser, the disk on the
- * server (`locale-server.ts`), the sources in the tests (`i18n-sources.ts`).
+ * Every language, English included, loads on demand through the loader of
+ * the side it runs on: `fetch` in the browser, the disk on the server
+ * (`locale-server.ts`), the sources in the tests (`i18n-sources.ts`, and the
+ * test preload for English). English used to ship inside the root layout's
+ * bundle, 600 KB on every page; nothing calls `t()` while a module loads, and
+ * `LocaleProvider` holds the first render until the dictionaries are in.
  */
-import { EN_NAMESPACES } from '@/locales/.generated/en';
 import { LOCALE_CATALOG } from '@/locales/.generated/catalog';
 import {
-  SOURCE_LOCALE, localeChain, lookup, mergeDictionaries, translate,
+  SOURCE_LOCALE, localeChain, lookup, translate,
   type Dictionary, type LocaleInfo, type LocaleLayer, type MessageVars, type TextDirection,
 } from './i18n-core';
 
@@ -53,7 +54,7 @@ function shared(): SharedState {
   let state = scope[STATE_KEY];
   if (!state) {
     state = {
-      dictionaries: new Map([[SOURCE_LOCALE, mergeDictionaries(...(EN_NAMESPACES as Dictionary[]))]]),
+      dictionaries: new Map(),
       pending: new Map(),
       loader: null,
       catalog: LOCALE_CATALOG,
@@ -65,9 +66,14 @@ function shared(): SharedState {
 
 let currentLocale: Locale = DEFAULT_LOCALE;
 
-/** The browser's loader: an immutable URL per content hash, cached at will. */
+/** Where the browser fetches a language: an immutable URL per content hash, cached at will. */
+export function localeUrl(info: LocaleInfo): string {
+  return `/locales/${encodeURIComponent(info.tag)}.json?v=${encodeURIComponent(info.hash)}`;
+}
+
+/** The browser's loader. */
 const fetchLoader: LocaleLoader = async (info) => {
-  const response = await fetch(`/locales/${encodeURIComponent(info.tag)}.json?v=${encodeURIComponent(info.hash)}`);
+  const response = await fetch(localeUrl(info));
   if (!response.ok) throw new Error(`locale ${info.tag}: HTTP ${response.status}`);
   return (await response.json()) as Dictionary;
 };
@@ -111,6 +117,24 @@ export function isLocaleLoaded(tag: Locale): boolean {
   return shared().dictionaries.has(tag);
 }
 
+/** Drops a loaded language (tests, tooling): the next `loadLocale` fetches it again. */
+export function forgetLocale(tag: Locale): void {
+  shared().dictionaries.delete(tag);
+}
+
+/**
+ * The languages `tag` is read through, present in the catalog: itself, its
+ * fallbacks, English. What `loadLocale(tag)` fetches.
+ */
+export function localesToLoad(tag: Locale): LocaleInfo[] {
+  return localeChain(tag, shared().catalog).flatMap((next) => localeInfo(next) ?? []);
+}
+
+/** Whether `tag` and every language it falls back on, English included, are loaded. */
+export function isLocaleReady(tag: Locale): boolean {
+  return localesToLoad(tag).every((info) => isLocaleLoaded(info.tag));
+}
+
 /** Switches to a language already loaded; one that is not keeps the current one. */
 export function setLocale(tag: Locale): void {
   if (isLocaleLoaded(tag)) currentLocale = tag;
@@ -140,7 +164,7 @@ function ensureLoaded(tag: Locale): Promise<void> {
  * A language absent from the catalog loads nothing and keeps the current one.
  */
 export async function loadLocale(tag: Locale): Promise<void> {
-  await Promise.all(localeChain(tag, shared().catalog).map(ensureLoaded));
+  await Promise.all(localesToLoad(tag).map((info) => ensureLoaded(info.tag)));
   setLocale(tag);
 }
 
