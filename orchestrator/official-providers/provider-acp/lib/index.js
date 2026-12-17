@@ -11,6 +11,7 @@
  * profiles themselves are in `profiles.js`. Pi has a plugin of its own (`provider-pi`).
  */
 import { join } from 'node:path'
+import { withAgyStartDiagnosis } from './antigravity-start.js'
 import { ACP_AGENTS, ACP_SUPPORTED_MODES, antigravityLaunchArgs, antigravityReadings } from './agents.js'
 import { ANTIGRAVITY_PROFILE, HERMES_PROFILE, OPENCODE_PROFILE } from './profiles.js'
 
@@ -133,7 +134,7 @@ export function apply(ctx) {
       : agent
     const definition = withSupportedModes(acp.defineProvider(ctx.provider, spec))
     // Only Antigravity reports a quota; the row has no field for it (`agents.js`).
-    if (agent.id === 'antigravity') ctx.provider.registerProvider(withAntigravityKeychain(ctx, definition))
+    if (agent.id === 'antigravity') ctx.provider.registerProvider(withAgyStartDiagnosis(withAntigravityKeychain(ctx, definition), ctx.provider.runtime))
     else if (agent.id === 'opencode') ctx.provider.registerProvider(withOpencodeStateFolders(definition, ctx.provider.scratch))
     else ctx.provider.registerProvider(definition)
   }

@@ -45,6 +45,7 @@ import { connect } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { join, posix, resolve, win32 } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { agyStartFailure } from './antigravity-start.js';
 
 /** The one method this probe calls on agy's language server. */
 export const QUOTA_METHOD_PATH = '/exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary';
@@ -601,7 +602,10 @@ export function createAntigravityUsage(opts) {
       signIn = true;
       return sessionId;
     } catch (err) {
-      if (err instanceof AcpRpcError && err.code === RPC_AUTH_REQUIRED) {
+      if (!(err instanceof AcpRpcError)) throw err;
+      const failure = agyStartFailure(err);
+      if (failure) throw failure;
+      if (err.code === RPC_AUTH_REQUIRED) {
         signIn = false;
         throw notSignedIn();
       }
