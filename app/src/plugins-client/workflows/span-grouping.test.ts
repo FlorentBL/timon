@@ -16,6 +16,7 @@ function span(kind: string, node: string | null): TraceSpan {
   } as TraceSpan;
 }
 const ids = (spans: TraceSpan[] | undefined) => (spans ?? []).map((item) => item.id);
+const idsAt = (list: TraceSpan[], ...at: number[]) => at.map((index) => list[index]!.id);
 
 test('an empty trace gives no group and no orphan', () => {
   const { byNode, orphan } = spansByNode([]);
@@ -27,16 +28,16 @@ test('spans keep their arrival order per node, across interleaved nodes and a re
   const list = [span('node', 'a'), span('llm', 'b'), span('tool', 'a'), span('node', 'a'), span('llm', 'a'), span('tool', 'b')];
   const { byNode, orphan } = spansByNode(list);
   assert.deepEqual([...byNode.keys()], ['a', 'b']);
-  assert.deepEqual(ids(byNode.get('a')), [list[0].id, list[2].id, list[3].id, list[4].id]);
-  assert.deepEqual(ids(byNode.get('b')), [list[1].id, list[5].id]);
+  assert.deepEqual(ids(byNode.get('a')), idsAt(list, 0, 2, 3, 4));
+  assert.deepEqual(ids(byNode.get('b')), idsAt(list, 1, 5));
   assert.deepEqual(orphan, []);
 });
 
 test("the run's own span is left out and spans without a node are orphans, in order", () => {
   const list = [span('workflow', null), span('llm', null), span('workflow', 'a'), span('tool', 'a'), span('tool', null)];
   const { byNode, orphan } = spansByNode(list);
-  assert.deepEqual(ids(byNode.get('a')), [list[3].id]);
-  assert.deepEqual(ids(orphan), [list[1].id, list[4].id]);
+  assert.deepEqual(ids(byNode.get('a')), idsAt(list, 3));
+  assert.deepEqual(ids(orphan), idsAt(list, 1, 4));
 });
 
 test('the grouped spans are the very objects the run sent', () => {
