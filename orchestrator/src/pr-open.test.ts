@@ -10,7 +10,7 @@
 import './test-home.js';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, beforeEach, test } from 'node:test';
@@ -40,7 +40,29 @@ function commit(cwd: string, file: string, message: string, opts: { force?: bool
 
 type Fixture = { repo: string; branch: string; taskId: string; seriesId: string; slug: string; integrationId: string };
 
+const DEFAULT_BRANCH = 'feat/topic';
 let counter = 0;
+let templateRepo: string | null = null;
+
+function ensureTemplateRepo(): string {
+  if (!templateRepo) {
+    const repo = join(root, 'template-repo');
+    execFileSync('git', ['init', '-q', '-b', 'main', repo]);
+    git(repo, 'config', 'user.name', 'Acme Bot');
+    git(repo, 'config', 'user.email', 'bot@acme.test');
+    git(repo, 'config', 'commit.gpgsign', 'false');
+    writeFileSync(join(repo, '.gitignore'), '/docs\n');
+    git(repo, 'add', '.gitignore');
+    git(repo, 'commit', '-q', '-m', 'chore: start');
+    git(repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+    git(repo, 'remote', 'add', 'origin', REMOTE_URL);
+    git(repo, 'checkout', '-q', '-b', DEFAULT_BRANCH);
+    commit(repo, 'src/x.ts', 'feat(x): add x');
+    git(repo, 'checkout', '-q', 'main');
+    templateRepo = repo;
+  }
+  return templateRepo;
+}
 
 /** A repository whose `origin/main` is the base and `feat/topic` one commit
  *  ahead of it, a project in `pr` mode and the task and integration row the
@@ -48,19 +70,10 @@ let counter = 0;
 function fixture(opts: { branch?: string; mode?: 'pr' | 'branch' | 'local'; gitignore?: string } = {}): Fixture {
   counter += 1;
   const repo = join(root, `repo-${counter}`);
-  execFileSync('git', ['init', '-q', '-b', 'main', repo]);
-  git(repo, 'config', 'user.name', 'Acme Bot');
-  git(repo, 'config', 'user.email', 'bot@acme.test');
-  git(repo, 'config', 'commit.gpgsign', 'false');
-  writeFileSync(join(repo, '.gitignore'), opts.gitignore ?? '/docs\n');
-  git(repo, 'add', '.gitignore');
-  git(repo, 'commit', '-q', '-m', 'chore: start');
-  git(repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
-  git(repo, 'remote', 'add', 'origin', REMOTE_URL);
-  const branch = opts.branch ?? 'feat/topic';
-  git(repo, 'checkout', '-q', '-b', branch);
-  commit(repo, 'src/x.ts', 'feat(x): add x');
-  git(repo, 'checkout', '-q', 'main');
+  const branch = opts.branch ?? DEFAULT_BRANCH;
+  cpSync(ensureTemplateRepo(), repo, { recursive: true });
+  if (opts.gitignore !== undefined) writeFileSync(join(repo, '.gitignore'), opts.gitignore);
+  if (branch !== DEFAULT_BRANCH) git(repo, 'branch', '-m', DEFAULT_BRANCH, branch);
 
   const slug = `acme-${counter}`;
   dbApi.upsertProject(slug, { cwd: repo });
