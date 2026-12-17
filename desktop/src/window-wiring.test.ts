@@ -540,7 +540,7 @@ function windowWiring() {
     windowScheme: () => 'dark', windowBackground: () => '#000000',
     layoutKeeper: { changed: () => {} }, watchDisplays: () => {}, enterMachine: () => null,
     layoutPages: (record: unknown) => { layouts.push(record); },
-    process: { platform: 'win32' }, framelessWindows: true, framelessWindowOptions, sendWindowFrame: () => {},
+    process: { platform: 'win32' }, framelessWindows: true, framelessWindowOptions, sendWindowFrame: () => {}, handOverStartupFrame: () => {},
     setImmediate: (run: Listener) => { timers.push({ kind: 'immediate', delay: 0, run }); },
     setTimeout: (run: Listener, delay: number) => { timers.push({ kind: 'timeout', delay, run }); },
   };

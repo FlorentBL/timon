@@ -482,7 +482,7 @@ The window waited two minutes for the interface and nothing listens on the daemo
 
 ## Slow start behind an antivirus
 
-At every launch, the desktop app checks that the files of its installation are intact before it starts anything, and the background service does the same when it starts. Each file is read in full: an antivirus that scans every read can stretch this to a minute on a managed work PC. Since the version that follows 0.1.5, a small **Checking the installation…** window shows while it runs, instead of an app that seems frozen.
+At every launch, the desktop app checks that the files of its installation are intact before it starts anything, and the background service does the same when it starts. Each file is read in full: an antivirus that scans every read can stretch this to a minute on a managed work PC. Timon's window shows from the start of the check, at its usual place and size, with **Checking the installation…** in its corner card, instead of an app that seems frozen. It stays until the interface is ready, saying the step under way.
 
 Excluding the Timon folders from real-time scanning shortens the start. The check itself still runs on every launch.
 

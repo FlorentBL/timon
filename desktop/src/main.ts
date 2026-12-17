@@ -10,7 +10,8 @@
  * replace Timon.app during an update. In embedded mode (§5.2) the daemon is our child and dies with us,
  * which is why the window says so.
  */
-import { checkWithWindow, describeCheck, verifyReleaseInWorker, type CheckedRelease } from './release-check.js';
+import { describeCheck, verifyReleaseInWorker, type CheckedRelease } from './release-check.js';
+import { FRAME_HANDOVER_MS, StartupFrame, type FrameWindow } from './startup-frame.js';
 import { assignBootstrapPorts } from './bootstrap.js';
 import { spawn } from 'node:child_process';
 import { accessSync, constants, createReadStream, mkdirSync, realpathSync, existsSync, lstatSync, readFileSync, statSync } from 'node:fs';
@@ -59,7 +60,7 @@ import {
 } from './embedded.js';
 import { daemonRuntime, type DaemonRuntime } from './daemon-runtime.js';
 import { isTransientLoadError, giveUpMessage } from './window-load.js';
-import { waitingUrl } from './waiting-page.js';
+import { isChatRoute, waitingUrl, type PageStep } from './waiting-page.js';
 import { FIRST_RUN_THEME } from './first-run-theme.js';
 import { StartupView, probeUi } from './startup-view.js';
 import { DaemonRevival, giveUpBox, recordingExec, requestAppRearm, serviceProgram, type GiveUpVerdict, type RelaunchOutcome } from './app-rearm.js';
@@ -268,7 +269,9 @@ let stopBrowserProvider: (() => Promise<void>) | null = null;
 let stopComputerUse: (() => Promise<void>) | null = null;
 /** Until the installed release is verified, no other window opens (TODO #439). */
 let releasePending = false;
+/** The startup frame's window, from the release check until the first interface window replaces it. */
 let releaseCheckWindow: BrowserWindow | null = null;
+let startupFrame: StartupFrame | null = null;
 /** The check window was closed by us as the only window: the next `window-all-closed` is not a quit (macOS). */
 let releaseCheckWindowRetired = false;
 /** No window destroyed and no quit while an error box is open (TODO #478). */
@@ -908,6 +911,7 @@ function createWindow(url: string, begin: 'service' | 'interface', opening: Wind
     id, window: w, origin: windowOrigin, machineId: opening.machineId, pages: new ViewPool<MachinePage>(), closing: false, route: null,
   });
   console.log(`[desktop] window ${id} opened on machine ${record.machineId ?? '(cookie)'}; ${windows.size} open`);
+  handOverStartupFrame();
   w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   w.webContents.on('will-navigate', (event) => event.preventDefault());
   // The pages follow the window's content area: no view resizes on its own.
@@ -1190,13 +1194,14 @@ function openLayout(url: string, begin: 'service' | 'interface'): void {
 }
 
 function showWindow(url: string): void {
-  if (releasePending) { releaseCheckWindow?.show(); releaseCheckWindow?.focus(); return; }
+  // Within its first 200 ms the frame is not open yet: the click opens it at once.
+  if (releasePending) { startupFrame?.show(); releaseCheckWindow?.show(); releaseCheckWindow?.focus(); return; }
   if (updateWindow) { updateWindow.window.show(); updateWindow.window.focus(); return; }
   openPendingLink();
   standalone?.resume();
   checkLaunchersOnce();
   // Started for an app's window: Timon answering does not open its own on top of it.
-  if (appOnlyLaunch && liveWindows().length === 0) return;
+  if (appOnlyLaunch && liveWindows().length === 0) { retireStartupFrame(); return; }
   const open = liveWindows();
   if (open.length > 0) {
     for (const { pages } of open) {
@@ -1293,7 +1298,7 @@ function showStartingWindow(url: string): void {
   if (releasePending || updateWindow || liveWindows().length > 0) return;
   // An app's window waits on its own page.
   openPendingLink();
-  if (appOnlyLaunch) return;
+  if (appOnlyLaunch) { retireStartupFrame(); return; }
   openLayout(url, 'service');
 }
 
@@ -1335,7 +1340,8 @@ function buildTray(cfg: DesktopConfig, uiUrl: string): void {
 /** "About Timon" (TODO #582): version and the speech-model licences, opened by the tray, the macOS menu bar or Settings › System. */
 function openAbout(): void {
   // The menu bar exists before the release is verified, and no other window opens until then (TODO #439).
-  if (releasePending) { releaseCheckWindow?.show(); releaseCheckWindow?.focus(); return; }
+  // Within its first 200 ms the frame is not open yet: the click opens it at once.
+  if (releasePending) { startupFrame?.show(); releaseCheckWindow?.show(); releaseCheckWindow?.focus(); return; }
   showAboutWindow({
     version: app.getVersion(),
     electron: process.versions.electron ?? '',
@@ -1750,15 +1756,27 @@ async function completeApprovedUpdate(cfg: DesktopConfig): Promise<void> {
 }
 
 /**
- * The release check outlasted its delay: a small local page says what Timon is
- * doing, instead of an app that looks frozen for up to a minute (TODO #439).
- * Returns what retires it.
+ * The startup frame (`startup-frame.ts`): from the release check on, a local
+ * page at the place and size of the first interface window says what Timon
+ * is doing, instead of no window at all, then a window that looks frozen
+ * (TODO #439). `null` when this launch must not show Timon's window.
  */
-function showReleaseCheckWindow(): () => void {
-  const scheme = windowScheme(desktopHome);
-  const check = new BrowserWindow({ width: 480, height: 340, resizable: false, maximizable: false, fullscreenable: false,
+function openStartupFrame(step: PageStep): FrameWindow | null {
+  if (appOnlyLaunch || updateWindow || liveWindows().length > 0) return null;
+  const layout = layoutKeeper?.current ?? { windows: [], lastMachine: null };
+  // The window the layout opens first: its place, its machine's mode, whether it shows a chat.
+  const first = placeSavedWindows(layout.windows, displayAreas())[0] ?? { placement: cascadeFrom(null, []), machineId: null, route: null };
+  const place = first.placement;
+  const scheme = windowScheme(desktopHome, first.machineId);
+  const chat = first.route !== null && isChatRoute(pageUrl('http://127.0.0.1', { route: first.route }));
+  const check = new BrowserWindow({
+    width: place.width, height: place.height,
+    ...(place.x !== undefined && place.y !== undefined ? { x: place.x, y: place.y } : {}),
     title: DISPLAY_NAME, icon: APP_ICON_PATH, backgroundColor: windowBackground(scheme), autoHideMenuBar: true,
-    webPreferences: { sandbox: true, nodeIntegration: false, contextIsolation: true } });
+    ...framelessWindowOptions(process.platform, framelessWindows),
+    webPreferences: { sandbox: true, nodeIntegration: false, contextIsolation: true },
+  });
+  if (place.maximized || place.fullScreen) check.maximize();
   releaseCheckWindow = check;
   // A local page without script: nothing may open or navigate from it.
   check.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -1769,13 +1787,33 @@ function showReleaseCheckWindow(): () => void {
     // Nothing else is open yet: closing it is leaving Timon.
     if (!retired) app.quit();
   });
-  void check.loadURL(waitingUrl(uiLocale(), scheme, 'verifying', false, firstRun)).catch(() => { /* closed meanwhile */ });
-  return () => {
+  const paint = (next: PageStep) => {
     if (check.isDestroyed()) return;
-    retired = true;
-    if (BrowserWindow.getAllWindows().length === 1) releaseCheckWindowRetired = true;
-    check.destroy();
+    void check.loadURL(waitingUrl(uiLocale(), scheme, next, false, firstRun, framelessWindows, false, chat)).catch(() => { /* closed meanwhile */ });
   };
+  paint(step);
+  return {
+    paint,
+    close: () => {
+      if (check.isDestroyed()) return;
+      retired = true;
+      if (BrowserWindow.getAllWindows().length === 1) releaseCheckWindowRetired = true;
+      check.destroy();
+    },
+  };
+}
+
+/** Something else owns the screen now (the update window, an app-only launch): the frame goes at once. */
+function retireStartupFrame(): void {
+  startupFrame?.retire();
+  startupFrame = null;
+}
+
+/** The first interface window exists: the frame under it goes once that window has painted its own waiting page. */
+function handOverStartupFrame(): void {
+  const frame = startupFrame;
+  startupFrame = null;
+  if (frame) setTimeout(() => frame.retire(), FRAME_HANDOVER_MS);
 }
 
 /**
@@ -1800,12 +1838,16 @@ async function verifyInstalledRelease(): Promise<void> {
   const publicKey = readFileSync(join(app.getAppPath(), 'release-public-key.pem'), 'utf8');
   const started = Date.now();
   releasePending = true;
+  // Static and local: the frame runs no file of the release under check.
+  startupFrame = new StartupFrame({ verifying: true, open: openStartupFrame });
   let stats: CheckedRelease['stats'] | null = null;
   try {
-    ({ stats } = await checkWithWindow({
-      verify: () => verifyReleaseInWorker(join(process.resourcesPath, 'orchestrator'), publicKey),
-      show: showReleaseCheckWindow,
-    }));
+    ({ stats } = await verifyReleaseInWorker(join(process.resourcesPath, 'orchestrator'), publicKey));
+    startupFrame?.verified();
+  } catch (error) {
+    // The failure's box comes next, alone, as before the frame.
+    retireStartupFrame();
+    throw error;
   } finally {
     releasePending = false;
     console.log(`[desktop] ${describeCheck(Date.now() - started, stats)}`);
@@ -1998,6 +2040,7 @@ async function main(): Promise<void> {
     const installedDaemon = localDaemonGet(originOf(cfg.daemon.listen), cfg.home);
     // The AppImage this update replaced waits beside it until approval: refusing can put it back.
     const previous = process.platform === 'linux' && !preApproved ? await previousAppImage(process.env.APPIMAGE) : null;
+    retireStartupFrame();
     updateWindow = new UpdateWindow(offer,
       join(process.resourcesPath, 'orchestrator', 'scripts', 'release-notes.json'), uiLocale(),
       windowScheme(desktopHome),
@@ -2052,7 +2095,7 @@ async function main(): Promise<void> {
   const taskReading = winService ? await (earlyTask && !updateApproved && restoreId === null ? earlyTask : readWindowsTask()) : null;
   const taskState = taskReading?.state ?? null;
   if (taskState) {
-    console.log(`[desktop] boot task: schtasks ${taskState.schtasks ? 'sees' : 'does not see'} it, ScheduledTasks ${taskState.lookup === 'not asked' ? 'not asked' : `says ${taskState.lookup}`}`);
+    console.log(`[desktop] boot task: schtasks ${taskState.schtasks ? 'sees' : 'does not see'} it, ${taskState.lookup === 'not asked' ? 'ScheduledTasks not asked' : `${taskState.lookupBy === 'schtasks' ? 'schtasks /XML' : 'ScheduledTasks'} says ${taskState.lookup}`}`);
     if (taskState.confirmedAbsent) {
       const forgotten = forgetMissingWindowsService(cfg.home);
       if (forgotten.length > 0) console.log(`[desktop] the boot task was deleted outside Timon: forgot ${forgotten.join(', ')}`);
@@ -3029,7 +3072,8 @@ function startShell(): void {
   app.on('session-created', (created) => keepDictionariesLocal(created, process.platform));
   // Taken from a browser host after Electron was ready: the default session was created before the listener.
   if (app.isReady()) keepDictionariesLocal(session.defaultSession, process.platform);
-  app.whenReady().then(main).catch(async (e: unknown) => {
+  // A startup that opened no interface window (a daemon of another install on the port, a quit) leaves no frame behind.
+  app.whenReady().then(main).then(retireStartupFrame).catch(async (e: unknown) => {
     console.error('[desktop] startup failed', e);
     // Quit only once the box is closed: on Linux the copied report would go with the app.
     await reportProblemThenQuit(e instanceof DaemonStartTimeoutError
