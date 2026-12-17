@@ -426,24 +426,47 @@ function extendFold(missionId: string, base: PreludeFold, cut: number): PreludeF
   return fold;
 }
 
-function rememberFold(missionId: string, fold: PreludeFold): void {
-  preludeFolds.delete(missionId);
-  preludeFolds.set(missionId, fold);
-  while (preludeFolds.size > PRELUDE_FOLD_CACHE_MAX) {
-    const oldest = preludeFolds.keys().next().value;
+function rememberIn<T>(folds: Map<string, T>, missionId: string, fold: T): void {
+  folds.delete(missionId);
+  folds.set(missionId, fold);
+  while (folds.size > PRELUDE_FOLD_CACHE_MAX) {
+    const oldest = folds.keys().next().value;
     if (oldest === undefined) break;
-    preludeFolds.delete(oldest);
+    folds.delete(oldest);
   }
+}
+
+function rememberFold(missionId: string, fold: PreludeFold): void {
+  rememberIn(preludeFolds, missionId, fold);
+}
+
+/**
+ * The fold of a cut behind the one kept above. Opening a chat asks a short
+ * tail page, then a wider one that cuts earlier: without a fold of its own,
+ * that earlier cut swept the whole journal again at every opening. Kept in
+ * memory only, with the rewind count it was built under: a rewind or its undo
+ * changes which past rows the chat view holds, and the fold is then rebuilt.
+ */
+interface EarlierFold { fold: PreludeFold; rewindEdits: number }
+const earlierFolds = new Map<string, EarlierFold>();
+
+function earlierFold(missionId: string, cut: number): PreludeFold {
+  const rewindEdits = dbApi.rewindEdits();
+  const kept = earlierFolds.get(missionId);
+  const base = kept && kept.rewindEdits === rewindEdits && kept.fold.upTo <= cut ? kept.fold : emptyFold();
+  const fold = base.upTo === cut ? base : extendFold(missionId, base, cut);
+  rememberIn(earlierFolds, missionId, { fold, rewindEdits });
+  return fold;
 }
 
 /** The fold of every row before `cut`, read from where the last opening stopped. */
 function preludeFold(missionId: string, cut: number): PreludeFold {
   const known = preludeFolds.get(missionId) ?? loadStoredFold(missionId);
   // A cut behind the known one (a wider tail asked later) cannot be un-folded:
-  // it is read whole, and the further fold stays.
+  // it is read from the earlier fold, else whole, and the further fold stays.
   if (known && known.upTo > cut) {
     rememberFold(missionId, known);
-    return extendFold(missionId, emptyFold(), cut);
+    return earlierFold(missionId, cut);
   }
   const fold = known && known.upTo === cut ? known : extendFold(missionId, known ?? emptyFold(), cut);
   if (fold !== known) storeFold(missionId, fold);
@@ -454,6 +477,7 @@ function preludeFold(missionId: string, cut: number): PreludeFold {
 /** Forget the folds held in memory, as a daemon restart does; the stored ones stay (tests). */
 export function clearPreludeFolds(): void {
   preludeFolds.clear();
+  earlierFolds.clear();
 }
 
 /** Cards requested before `cut` and settled nowhere in the journal, with their updates. */

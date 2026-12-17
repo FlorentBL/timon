@@ -4577,6 +4577,13 @@ export function missionScanQuery(missionId: string, scan: MissionEventScan): { s
   return { sql, args };
 }
 
+/**
+ * Counts the rewinds and their undos (`dbApi.rewindEdits`): the only writes
+ * that change which past rows a chat-view read sees. Bumped before the
+ * transaction, so a failed one only costs a reader a needless rebuild.
+ */
+let rewindEdits = 0;
+
 function scanMissionEvents(missionId: string, scan: MissionEventScan): unknown[] {
   const { sql, args } = missionScanQuery(missionId, scan);
   let stmt = missionScanStmts.get(sql);
@@ -7975,6 +7982,7 @@ export const dbApi = {
    * Returns the id of the `rewind` event.
    */
   rewindMission(missionId: string, fromEventId: number): number {
+    rewindEdits += 1;
     return db.transaction(() => {
       const rewindId = dbApi.insertEvent(missionId, 'rewind', { type: 'rewind', from_event_id: fromEventId }).id;
       for (const table of listEventsUnionStmt ? ['events', 'archive.events'] : ['events']) {
@@ -8012,6 +8020,10 @@ export const dbApi = {
   /** Rows of one mission under a condition (mission-history-page.ts), archive included. */
   scanMissionEvents(missionId: string, scan: MissionEventScan): unknown[] {
     return scanMissionEvents(missionId, scan);
+  },
+  /** Rewinds and undos since the daemon started: a value read from rows already written may be stale once it moves. */
+  rewindEdits(): number {
+    return rewindEdits;
   },
   /** The stored fold of a mission's prelude (mission-history-page.ts). */
   getMissionPreludeFold(missionId: string): { version: number; up_to: number; state: string } | null {
@@ -8459,6 +8471,7 @@ export const dbApi = {
    * sent, even one whose launch failed). Returns the number of rows restored.
    */
   undoRewind(missionId: string): number | null {
+    rewindEdits += 1;
     return db.transaction(() => {
       const p = db.prepare(`SELECT session_id, rewind_event_id, series_from FROM mission_rewind_pending WHERE mission_id = ?`)
         .get(missionId) as { session_id: string | null; rewind_event_id: number; series_from: number | null } | undefined;
