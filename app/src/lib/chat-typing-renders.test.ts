@@ -354,6 +354,18 @@ test('the slash menu follows the caret and Enter picks the skill instead of send
   }
 });
 
+test('a lone slash loads the skills and lists them', async () => {
+  const chat = await chatDom();
+  try {
+    await chat.type('/');
+    await chat.settle();
+    const listed = Array.from(document.querySelectorAll('li button')).map((b) => b.textContent ?? '');
+    assert.ok(listed.some((text) => text.startsWith('/indigo-notes')), 'the skills list is on screen');
+  } finally {
+    await chat.close();
+  }
+});
+
 test('the field grows with the draft', async () => {
   const chat = await chatDom();
   try {
