@@ -24,7 +24,9 @@ export function canvasAgentTotals(
   agent: string,
 ): CanvasAgentTotals {
   if (body.agent_totals && typeof body.agent_totals === 'object') {
-    const t = body.agent_totals[agent];
+    // Own keys only: an agent named `constructor` or `__proto__` must not
+    // read what every object inherits.
+    const t = Object.prototype.hasOwnProperty.call(body.agent_totals, agent) ? body.agent_totals[agent] : undefined;
     return t
       ? { events: t.events, cost: t.cost, tokIn: t.tokens_in, tokOut: t.tokens_out, lastAction: lastActionOf(t.last) }
       : { events: 0, cost: 0, tokIn: 0, tokOut: 0, lastAction: lastActionOf(undefined) };
