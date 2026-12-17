@@ -42,6 +42,10 @@ import { setMissionArchived } from '@/lib/mission-archive';
 import { MissionArchivedBadge, MissionPinnedMark } from '@/components/chat/mission-marks';
 import { sharedGet } from '@/lib/shared-read';
 import { startSecondaryPoll } from '@/lib/secondary-poll';
+import { firstBatchLeftRowsOut, LIST_FIRST_BATCH } from '@/lib/list-first-batch';
+
+/** The latest missions the page lists, filtered and summed on screen. */
+const MISSIONS_PAGE = 200;
 import { createMissionDetailReader } from '@/lib/mission-detail-reader';
 import { onAccountSwitch } from '@/lib/account-change';
 
@@ -248,6 +252,9 @@ export function MissionsClient() {
   // head their children's group, as in the Missions widget, never a row alone.
   const [ancestors, setAncestors] = useState<Row[]>([]);
   const [agents, setAgents] = useState<Agent[]>([]);
+  // The list holds only its first rows, or none yet, the rest on its way:
+  // counts and the empty row say so instead of "none".
+  const [filling, setFilling] = useState(true);
   const [filters, setFilters] = useState({
     agent: 'all',
     project: 'all',
@@ -279,27 +286,50 @@ export function MissionsClient() {
   /** Bumped by every read: only the latest one started may land (a gesture's
    *  read can run beside the poll's). */
   const readSeq = useRef(0);
+  /** The origin whose list was last shown whole: read again, it comes whole at once. */
+  const wholeFor = useRef<string | null>(null);
   const fetchAll = useCallback(async (signal?: AbortSignal) => {
     const origin = originRef.current;
     const ticket = ++readSeq.current;
-    const qs = new URLSearchParams({ limit: '200', ancestors: '1' });
-    if (origin !== 'all') qs.set('origin', origin);
-    try {
-      const [mr, ar] = await Promise.all([
-        fetch(`/api/ui/missions?${qs}`, { cache: 'no-store', signal }).then((r) =>
-          r.ok ? r.json() : { missions: [] },
-        ),
-        sharedGet('/api/ui/agents').then((r) =>
-          r.ok ? r.json() : { agents: [] },
-        ),
-      ]);
-      // A poll started before the filter changed, or dropped while in flight,
-      // must not overwrite what is shown.
-      if (signal?.aborted || ticket !== readSeq.current || origin !== originRef.current) return;
-      const shaped = (mr.missions || []).map((m: RawMission) => shape(m));
-      setMissions(shaped);
+    // A poll started before the filter changed, or dropped while in flight,
+    // must not overwrite what is shown.
+    const current = () => !signal?.aborted && ticket === readSeq.current && origin === originRef.current;
+    // The agents (project badges and filter) land on their own: the rows
+    // never wait for them.
+    void sharedGet('/api/ui/agents')
+      .then((r) => (r.ok ? r.json() : { agents: [] }))
+      .then((ar) => { if (current()) setAgents(ar.agents || []); })
+      .catch(() => { /* keep state */ });
+    const read = async (limit: number) => {
+      const qs = new URLSearchParams({ limit: String(limit), ancestors: '1' });
+      if (origin !== 'all') qs.set('origin', origin);
+      const r = await fetch(`/api/ui/missions?${qs}`, { cache: 'no-store', signal });
+      return r.ok ? r.json() : null;
+    };
+    const show = (mr: { missions?: RawMission[]; ancestors?: unknown }, partial: boolean) => {
+      setMissions((mr.missions || []).map((m: RawMission) => shape(m)));
       setAncestors(Array.isArray(mr.ancestors) ? mr.ancestors.map((m: RawMission) => shape(m)) : []);
-      setAgents(ar.agents || []);
+      setFilling(partial);
+      if (!partial) wholeFor.current = origin;
+    };
+    try {
+      // The first read of a list asks for what fills a screen, then for the
+      // whole page, which replaces it; a later one for the whole page at once.
+      const short = wholeFor.current !== origin;
+      const first = await read(short ? LIST_FIRST_BATCH : MISSIONS_PAGE);
+      if (!current()) return;
+      if (!first) {
+        // Unreadable: no list to show, but no false "loading" either.
+        if (short) setFilling(false);
+        return;
+      }
+      const partial = short && firstBatchLeftRowsOut(first, (first.missions || []).length, LIST_FIRST_BATCH);
+      show(first, partial);
+      if (!partial) return;
+      const whole = await read(MISSIONS_PAGE);
+      if (!current()) return;
+      if (whole) show(whole, false);
+      else setFilling(false);
     } catch {
       /* keep state */
     }
@@ -526,15 +556,16 @@ export function MissionsClient() {
         {t('missionsPage.description')}
       </p>
       <div className="mt-4 grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
-        <Stat label={t('missionsPage.title')} value={formats.number.format(stats.count)} />
-        <Stat label={t('missionsPage.stats.totalCost')} value={formats.totalCost.format(stats.cost)} unit="USD" />
-        <Stat label={t('missionsPage.stats.tokens')} value={formats.compact.format(stats.tok)} unit={t('missionsPage.stats.inOut')} />
+        {/* Sums of the whole list: none is given while it fills. */}
+        <Stat label={t('missionsPage.title')} value={filling ? '…' : formats.number.format(stats.count)} />
+        <Stat label={t('missionsPage.stats.totalCost')} value={filling ? '…' : formats.totalCost.format(stats.cost)} unit="USD" />
+        <Stat label={t('missionsPage.stats.tokens')} value={filling ? '…' : formats.compact.format(stats.tok)} unit={t('missionsPage.stats.inOut')} />
         <Stat
           label={t('missionsPage.stats.successRate')}
-          value={stats.succ === null ? '—' : formats.percent.format(stats.succ)}
+          value={filling ? '…' : stats.succ === null ? '—' : formats.percent.format(stats.succ)}
           accent
-          delta={stats.failed ? t('missionsPage.stats.failed', { count: stats.failed, formattedCount: formats.number.format(stats.failed) }) : t('missionsPage.stats.allGreen')}
-          bad={stats.failed > 0}
+          delta={filling ? undefined : stats.failed ? t('missionsPage.stats.failed', { count: stats.failed, formattedCount: formats.number.format(stats.failed) }) : t('missionsPage.stats.allGreen')}
+          bad={!filling && stats.failed > 0}
         />
       </div>
 
@@ -635,8 +666,9 @@ export function MissionsClient() {
         </Button>
         <div className="flex-1" />
         <span className="tabular-nums text-[12px] text-muted-foreground">
-          <b className="font-medium text-foreground">{formats.number.format(rows.length)}</b>{' '}
-          {t('missionsPage.missionCount', { count: rows.length })}
+          <b className="font-medium text-foreground">{filling ? '…' : formats.number.format(rows.length)}</b>{' '}
+          {/* The plural word while the count is still unknown. */}
+          {t('missionsPage.missionCount', { count: filling ? 2 : rows.length })}
         </span>
       </div>
 
@@ -738,7 +770,7 @@ export function MissionsClient() {
                   colSpan={8}
                   className="py-10 text-center text-[12.5px] text-muted-foreground/70"
                 >
-                  {t('missionsPage.empty')}
+                  {filling ? t('missionRail.listLoading') : t('missionsPage.empty')}
                 </td>
               </tr>
             )}
