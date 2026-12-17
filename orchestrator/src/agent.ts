@@ -55,7 +55,7 @@ import { computerUseSection } from './computer-use-method.js';
 import { describeSkill } from './skill-registry.js';
 import { listSkillFiles, remoteSkillFiles, REMOTE_SKILL_FILES_BUDGET, REMOTE_SKILL_FILES_PROMPT_BUDGET, skillFilesOnDisk } from './skill-files.js';
 import {
-  dropAgentSkillAttachments, heldAgentSkillAttachments, isSkillId, ownAgentSkills, resolveAgentSkills,
+  dropAgentSkillAttachments, heldAgentSkillAttachments, isSkillId, ownAgentSkills, ownAgentSkillsByName, resolveAgentSkills,
   restoreAgentSkillAttachments, setAgentSkills,
   type AgentSkillsDraft, type AgentSkillsWrite, type ResolvedSkill, type SkillMode, type SkillVia,
 } from './skill-attachments.js';
@@ -329,6 +329,7 @@ import {
   canonicalAgentName,
   findAgentFolder,
   loadConfig,
+  loadListedAgentConfig,
   missionModel,
   configuredAgentCwd,
   loadSoul,
@@ -5951,6 +5952,26 @@ export type AgentSummary = {
 export type AgentDetails = AgentSummary & { system_prompt: string };
 
 
+/** The fields of `getAgent` the activity strip shows, resolved the same way
+ *  (same config lookup, same project inference), without reading the system
+ *  prompt or the skills. `cwd` places the agent for project sharing. */
+export function getActivityBadge(name: string): Pick<AgentSummary,
+  'display_name' | 'project' | 'cwd' | 'emoji' | 'color' | 'icon_url' | 'role' | 'role_emoji'> | null {
+  validName(name);
+  if (!existsSync(agentDir(name))) return null;
+  const cfg = loadConfig(name);
+  return {
+    display_name: readAgentDisplayName(cfg.display_name),
+    cwd: cfg.cwd ?? null,
+    project: cfg.project ?? projectFromCwd(cfg.cwd),
+    emoji: cfg.emoji ?? null,
+    color: cfg.color ?? null,
+    icon_url: servedIconUrl(cfg.icon_url),
+    role: (cfg.role as AgentRoleId | undefined) ?? null,
+    role_emoji: null,
+  };
+}
+
 export function getAgent(name: string): AgentDetails | null {
   validName(name);
   if (!existsSync(agentDir(name))) return null;
@@ -7008,9 +7029,30 @@ just works against the user's local daemon.
 `;
 }
 
-export function listAgents(): AgentSummary[] {
+/** The agent folders, by their exact names on disk. A hidden folder (`.stfolder`
+ *  from a sync tool…) is not an agent, and no route could act on it. The names
+ *  feed `loadListedAgentConfig`, which trusts them: never pass user input. */
+function listedAgentFolders(): string[] {
   if (!existsSync(AGENTS_DIR)) return [];
-  const entries = readdirSync(AGENTS_DIR);
+  return readdirSync(AGENTS_DIR).filter((name) =>
+    isValidAgentName(name) && statSync(join(AGENTS_DIR, name)).isDirectory(),
+  );
+}
+
+/** Agents per backend id, as `listAgents` would count them (same folders, same
+ *  implicit default), without building every agent's profile or reading skills. */
+export function agentBackendCounts(): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const name of listedAgentFolders()) {
+    const backend = loadListedAgentConfig(name).backend ?? implicitBackendName();
+    if (backend) counts.set(backend, (counts.get(backend) ?? 0) + 1);
+  }
+  return counts;
+}
+
+export function listAgents(): AgentSummary[] {
+  const entries = listedAgentFolders();
+  const skills = ownAgentSkillsByName(entries);
   const out: AgentSummary[] = [];
   // One catalogue read per backend, not per agent: the lookup rebuilds every entry.
   const supportedModes = new Map<string, readonly string[] | undefined>();
@@ -7019,12 +7061,7 @@ export function listAgents(): AgentSummary[] {
     return resolveSupportedPermissionMode(mode, supportedModes.get(backend)) ?? null;
   };
   for (const name of entries) {
-    // A hidden folder (`.stfolder` from a sync tool…) is not an agent, and no
-    // route could act on it.
-    if (!isValidAgentName(name)) continue;
-    const full = join(AGENTS_DIR, name);
-    if (!statSync(full).isDirectory()) continue;
-    const cfg = loadConfig(name);
+    const cfg = loadListedAgentConfig(name);
     const backend = cfg.backend ?? implicitBackendName();
     out.push({
       name,
@@ -7037,7 +7074,7 @@ export function listAgents(): AgentSummary[] {
       effective_permission_mode: effectiveMode(backend, cfg.permission_mode),
       allowed_tools: cfg.allowed_tools ?? [],
       disallowed_tools: cfg.disallowed_tools ?? [],
-      skills: ownAgentSkills(name),
+      skills: skills.get(name) ?? [],
       mcp_servers: cfg.mcp_servers ?? [],
       excluded_mcp_servers: cfg.excluded_mcp_servers ?? [],
       has_system_prompt: existsSync(agentSystemPrompt(name)),

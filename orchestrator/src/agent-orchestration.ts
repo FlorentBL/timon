@@ -47,18 +47,24 @@ const key = (name: string): string => name.toLowerCase();
 
 /** The agents below `root` through `reports_to`, transitively. A hand-edited
  *  cycle is walked once, never forever. */
-function subtree(root: OrchestrationAgent, roster: readonly OrchestrationAgent[]): string[] {
+function childrenOf(roster: readonly OrchestrationAgent[]): Map<string, OrchestrationAgent[]> {
   const children = new Map<string, OrchestrationAgent[]>();
   for (const a of roster) {
     if (!a.reports_to) continue;
     const parent = key(a.reports_to);
-    children.set(parent, [...(children.get(parent) ?? []), a]);
+    const siblings = children.get(parent);
+    if (siblings) siblings.push(a);
+    else children.set(parent, [a]);
   }
+  return children;
+}
+
+function subtree(root: OrchestrationAgent, roster: readonly OrchestrationAgent[], children = childrenOf(roster)): string[] {
   const seen = new Set<string>([key(root.name)]);
   const out: string[] = [];
   const queue = [root.name];
-  while (queue.length) {
-    for (const child of children.get(key(queue.shift()!)) ?? []) {
+  for (let cursor = 0; cursor < queue.length; cursor++) {
+    for (const child of children.get(key(queue[cursor]!)) ?? []) {
       if (seen.has(key(child.name))) continue;
       seen.add(key(child.name));
       out.push(child.name);
@@ -74,14 +80,38 @@ export function resolveOrchestrates(
   roster: readonly OrchestrationAgent[],
   main: string | null,
 ): EffectiveOrchestrates | null {
-  const agent = roster.find((a) => key(a.name) === key(agentName));
+  return resolveWith(agentName, roster, main);
+}
+
+/** `resolveOrchestrates` for many names of one roster, indexed once instead of
+ *  scanned per name. Same answers: the first agent matching a name (as `find`),
+ *  the last spelling for a canonical name (as `new Map`), children in roster order. */
+export function displayResolver(roster: readonly OrchestrationAgent[], main: string | null) {
+  const first = new Map<string, OrchestrationAgent>();
+  const known = new Map<string, string>();
+  for (const row of roster) {
+    const k = key(row.name);
+    if (!first.has(k)) first.set(k, row);
+    known.set(k, row.name);
+  }
+  const index = { first, known, children: childrenOf(roster) };
+  return (name: string) => resolveWith(name, roster, main, index);
+}
+
+function resolveWith(
+  agentName: string,
+  roster: readonly OrchestrationAgent[],
+  main: string | null,
+  index?: { first: Map<string, OrchestrationAgent>; known: Map<string, string>; children: Map<string, OrchestrationAgent[]> },
+): EffectiveOrchestrates | null {
+  const agent = index ? index.first.get(key(agentName)) : roster.find((a) => key(a.name) === key(agentName));
   if (!agent) return null;
   if (agent.orchestrates !== undefined && agent.orchestrates !== null) {
     // Hand-edited garbage fails CLOSED: nobody, not everybody.
     const parsed = orchestratesSchema.safeParse(agent.orchestrates);
     if (!parsed.success) return { orchestrates: [], source: 'explicit' };
     if (parsed.data === '*') return { orchestrates: '*', source: 'explicit' };
-    const known = new Map(roster.map((a) => [key(a.name), a.name]));
+    const known = index?.known ?? new Map(roster.map((a) => [key(a.name), a.name]));
     const names = new Set<string>();
     for (const n of parsed.data) {
       const canonical = known.get(key(n));
@@ -91,7 +121,7 @@ export function resolveOrchestrates(
   }
   if (main && key(main) === key(agent.name)) return { orchestrates: '*', source: 'main' };
   if (agent.orchestrator === true) return { orchestrates: '*', source: 'orchestrator' };
-  return { orchestrates: subtree(agent, roster), source: 'reports_to' };
+  return { orchestrates: subtree(agent, roster, index?.children), source: 'reports_to' };
 }
 
 /**
