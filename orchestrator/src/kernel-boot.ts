@@ -96,6 +96,7 @@ import { PluginLoader } from './plugins/loader.js';
 import { closePluginSpawnCards, narrowLivePluginGrants } from './plugins/policy.js';
 import { expectPluginTree, pluginTreeSettled, settlePluginTree } from './plugins/plugin-activity.js';
 import { resumePluginWork, suspendPluginWork } from './plugins/plugin-standby.js';
+import { announceAccountLinkActivity } from './plugins/account-links-store.js';
 import { sweepPluginSpawnApprovers } from './plugins/spawn-approver.js';
 import { closePluginMcpAttachRequests } from './plugins/mcp-attach.js';
 import { narrowLiveDeveloperMode } from './plugins/install.js';
@@ -293,10 +294,17 @@ export async function boot(opts: { listen?: boolean; catalog?: readonly ModuleDe
           try { suspendPluginWork(id, cause, killAgent); } catch (err) {
             console.warn(`[plugins] ${id}: could not hold its work: ${(err as Error).message}`);
           }
+          // Its accepted account links read as suspended now; the holders and the plugin hear it.
+          try { announceAccountLinkActivity(id, false); } catch (err) {
+            console.warn(`[plugins] ${id}: could not announce its suspended account links: ${(err as Error).message}`);
+          }
         }
         for (const id of activated) {
           try { resumePluginWork(id); } catch (err) {
             console.warn(`[plugins] ${id}: could not resume its work: ${(err as Error).message}`);
+          }
+          try { announceAccountLinkActivity(id, true); } catch (err) {
+            console.warn(`[plugins] ${id}: could not announce its resumed account links: ${(err as Error).message}`);
           }
         }
       },

@@ -57,6 +57,14 @@ Choose **Allow** in the dialog to save the permission and apply it immediately. 
 
 After MCP approval, new missions for the selected agent can use the remote server's tools. To remove an individual approval or attachment, use **Withdraw** on its row. See [View or withdraw a plugin's rights](../plugins/permissions.md#view-or-withdraw-a-plugins-rights).
 
+## A plugin that asks to act for you
+
+A signed plugin can ask to act for your account: answer your missions' questions, send messages to them, stop them, start missions or create tasks in your name. The request reaches you, and only you, as a notification with **Review**. The dialog is Timon's own: it shows the plugin and its signature, what the link is for (and the other machine it serves, if any), each action in plain words, how many days it lasts once you accept, its limits per hour, and the plugin's reason as a quote it wrote itself. **Allow** starts the link; **Refuse** ends the request. A request you leave unanswered lapses after a day. An administrator can ask on your behalf, but only you can answer.
+
+**Settings → Security → Linked plugins** lists your links, one row per link, with its state and when it ends; a request still waiting for your answer comes first, and its count shows next to **Security** in the column. Choose a row for the detail, or the unlink button to revoke it at once. A link is suspended while its plugin is turned off, and resumes when it is turned back on; removing the plugin ends all its links.
+
+A superadmin sees, in the plugin's sheet under **Rights**, an **Acts for accounts** row counting its links. **Show** lists them for every account, with a revoke button on each and **Revoke all**.
+
 ## Team packs
 
 A team pack brings a whole team of agents. The **Team** filter lists them; a pack's card names its agents and the projects it is installed in. Turning one on for the first time opens its assistant on the **Agents** page: see [Add a team](import-agents.md#add-a-team).

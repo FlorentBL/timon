@@ -803,7 +803,8 @@
     "passwordSaving": "正在保存…",
     "account": "账号",
     "profile": "个人资料",
-    "license": "许可证"
+    "license": "许可证",
+    "pluginLinksWaiting": "{count, plural, other {# 个请求待答复}}"
   },
   "profile": {
     "eyebrow": "账号",

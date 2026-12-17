@@ -1,4 +1,83 @@
 {
+  "accountLinks": {
+    "review": "Bekijken",
+    "revoke": "Intrekken",
+    "revoking": "Intrekken…",
+    "withdrawRequest": "Verzoek intrekken",
+    "revokeOf": "{name} intrekken",
+    "withdrawOf": "Verzoek van {name} intrekken",
+    "reviewOf": "Verzoek van {name} bekijken",
+    "actions": {
+      "questionsResolve": "De vragen van je missies beantwoorden",
+      "missionsSend": "Berichten naar je missies sturen",
+      "missionsKill": "Je missies stoppen",
+      "missionsSpawn": "Missies starten in jouw naam",
+      "kanbanAdd": "Taken aanmaken in jouw naam"
+    },
+    "status": {
+      "pending": "Wacht op antwoord tot {date}",
+      "active": "Actief tot {date}",
+      "suspended": "Opgeschort: {reason}",
+      "expired": "Verlopen op {date}",
+      "revoked": "Beëindigd op {date}: {reason}"
+    },
+    "reasons": {
+      "declined": "geweigerd",
+      "holder": "ingetrokken door de houder",
+      "superadmin": "ingetrokken door een beheerder",
+      "plugin": "ingetrokken door de plugin",
+      "replaced": "vervangen door een nieuwere koppeling",
+      "pluginRemoved": "de plugin is verwijderd",
+      "pluginInactive": "de plugin staat uit",
+      "accountInactive": "het account kan hier nu niet handelen",
+      "pluginAccessWithdrawn": "het account mag de plugin niet meer gebruiken"
+    },
+    "dialog": {
+      "requestTitle": "Een plugin vraagt namens jou te handelen",
+      "requestDescription": "Bekijk wat hij zou doen en hoelang. Je kunt het altijd intrekken in je instellingen.",
+      "detailTitle": "Plugin die namens een account handelt",
+      "detailDescription": "Wat deze koppeling de plugin toestaat, en tot wanneer.",
+      "loading": "Laden…",
+      "unavailable": "Dit verzoek wacht niet meer op je antwoord.",
+      "close": "Sluiten",
+      "allow": "Toestaan",
+      "allowing": "Toestaan…",
+      "refuse": "Weigeren",
+      "refusing": "Weigeren…"
+    },
+    "facts": {
+      "account": "Account",
+      "subject": "Voor",
+      "remote": "Vanaf een andere machine: {machine}",
+      "status": "Status",
+      "actions": "Hij zou kunnen",
+      "duration": "Duur",
+      "days": "{days, plural, one {# dag} other {# dagen}} vanaf je antwoord",
+      "daysUntil": "{days, plural, one {# dag} other {# dagen}}, tot {date}",
+      "limits": "Limieten",
+      "limitsValue": "{spawns} starts en {sends} berichten per uur, {running} missies tegelijk"
+    },
+    "settings": {
+      "title": "Autorisaties",
+      "empty": "Geen plugin handelt namens jou."
+    },
+    "rights": {
+      "title": "Handelt namens accounts",
+      "active": "{count} actief",
+      "pending": "{count} wachtend",
+      "suspended": "{count} opgeschort",
+      "none": "Geen geldige koppeling",
+      "show": "Tonen",
+      "dialogTitle": "{plugin} handelt namens deze accounts",
+      "dialogDescription": "Elk account beantwoordt zijn eigen verzoeken. Intrekken beëindigt een koppeling meteen.",
+      "revokeAll": "Alles intrekken"
+    },
+    "errors": {
+      "signIn": "Je sessie is verlopen. Meld je opnieuw aan.",
+      "load": "De pluginkoppelingen konden niet worden geladen. Probeer het opnieuw.",
+      "answer": "Timon kon het antwoord niet bevestigen. Open de koppeling opnieuw om de status te controleren."
+    }
+  },
   "pluginsPage": {
     "kind": {
       "widget": "Widget",

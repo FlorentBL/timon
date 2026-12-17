@@ -1,10 +1,11 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent, type ReactElement } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactElement } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { SlotKeyed, useSlotEntry } from '@/lib/plugin-host/render';
 import { t } from '@/lib/i18n';
+import { sseOn } from '@/lib/sse-stream';
 import { cn } from '@/lib/utils';
 import {
   connectionAction, connectionChanges, createConnection, deleteConnection, patchConnection, reopensApproval, updateConnection,
@@ -195,6 +196,16 @@ function TypeBlock({ type, connections, approvalRequired, onChanged }: {
 }): ReactElement {
   // One form at a time: `new`, or the id of the connection being edited.
   const [open, setOpen] = useState<string | null>(null);
+  const section = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get('newConnection') !== type.id) return;
+    setOpen('new');
+    section.current?.scrollIntoView?.({ block: 'start' });
+    // Closing and reopening Settings must not reopen a discarded form.
+    url.searchParams.delete('newConnection');
+    window.history.replaceState(window.history.state, '', url);
+  }, [type.id]);
   const entry = useSlotEntry(FORM_SLOT, type.id);
   // Only the plugin that declared the type may replace its form: another
   // plugin's form would collect keys meant for someone else.
@@ -222,7 +233,7 @@ function TypeBlock({ type, connections, approvalRequired, onChanged }: {
     return result;
   }, [editing, onChanged]);
   return (
-    <section className="space-y-2">
+    <section ref={section} className="space-y-2">
       <div className="flex items-center justify-between gap-4">
         <div className="min-w-0">
           <h3 className="text-[13px] font-medium">{type.label}</h3>
@@ -303,8 +314,10 @@ export function PluginConnectionsSettings(): ReactElement {
   const [approvals, setApprovals] = useState<UserConnection[] | null>(null);
   const [policy, setPolicy] = useState<'admin' | 'owner'>('admin');
   const [loaded, setLoaded] = useState(false);
+  const generation = useRef(0);
 
   const load = useCallback(async () => {
+    const request = ++generation.current;
     const read = async <T,>(path: string): Promise<T | null> => {
       const response = await fetch(path, { cache: 'no-store' });
       return response.ok ? await response.json() as T : null;
@@ -315,14 +328,20 @@ export function PluginConnectionsSettings(): ReactElement {
       // 403 for anyone but an administrator: the section then stays hidden.
       read<{ connections: UserConnection[] }>('/api/ui/plugin-connections/approvals'),
     ]);
+    // A pairing can finish while the first read is still in flight.
+    if (request !== generation.current) return;
     setTypes(typeBody?.types ?? []);
     setConnections(ownBody?.connections ?? []);
     setPolicy(ownBody?.approvalPolicy === 'owner' ? 'owner' : 'admin');
     setApprovals(adminBody?.connections ?? null);
     setLoaded(true);
   }, []);
-  useEffect(() => { void load(); }, [load]);
   const refresh = useCallback(() => { void load(); }, [load]);
+  useEffect(() => {
+    const unsubscribe = sseOn('plugin_connections_changed', refresh);
+    refresh();
+    return unsubscribe;
+  }, [refresh]);
   const typeById = useMemo(() => new Map(types.map((type) => [type.id, type])), [types]);
   // An administrator's change, or anyone's under the `owner` policy, is
   // approved on save; everyone else waits for an administrator.

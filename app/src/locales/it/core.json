@@ -789,7 +789,8 @@
     "passwordSaving": "Salvataggio…",
     "account": "Account",
     "profile": "Profilo",
-    "license": "Licenza"
+    "license": "Licenza",
+    "pluginLinksWaiting": "{count, plural, one {# richiesta in attesa} other {# richieste in attesa}}"
   },
   "profile": {
     "eyebrow": "Account",

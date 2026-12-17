@@ -789,7 +789,8 @@
     "passwordSaving": "Opslaan…",
     "account": "Account",
     "profile": "Profiel",
-    "license": "Licentie"
+    "license": "Licentie",
+    "pluginLinksWaiting": "{count, plural, one {# verzoek wacht} other {# verzoeken wachten}}"
   },
   "profile": {
     "eyebrow": "Account",

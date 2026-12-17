@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type RefObject } from 'react';
 import { useSearchParams } from 'next/navigation';
 import {
-  Brain, ChevronLeft, Cpu, Gauge, Globe, KeyRound, LayoutPanelLeft, Puzzle, Rocket, ScrollText, Wrench, type LucideIcon,
+  Brain, ChevronLeft, Cpu, Gauge, Globe, KeyRound, LayoutPanelLeft, Puzzle, Rocket, ScrollText, Shield, Wrench, type LucideIcon,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -34,6 +34,8 @@ import { WebUiSettings } from '@/components/webui-settings';
 import { SettingsAccount } from '@/components/settings/settings-account';
 import { ProfileClient } from '@/app/(main)/profile/profile-client';
 import { LicenseClient } from '@/app/(main)/license/license-client';
+import { AccountLinksSettings } from '@/components/plugin-permissions/account-links-list';
+import { useAccountLinks } from '@/lib/use-account-links';
 import { SettingsCloseButton, SettingsDialogFrame } from '@/components/settings/settings-dialog-frame';
 import { SettingsSearchField, SettingsSearchResultsView } from '@/components/settings/settings-search';
 import { SettingsRow, type Setting } from '@/components/settings/settings-row';
@@ -79,6 +81,7 @@ const CATEGORY_ICONS: Readonly<Record<SettingsCategoryId, LucideIcon>> = {
   network: Globe,
   system: Wrench,
   secrets: KeyRound,
+  security: Shield,
   plugins: Puzzle,
 };
 
@@ -226,6 +229,7 @@ function SettingsPanel({ onClose, unsavedRef }: { onClose: () => void; unsavedRe
     desktop,
     secrets: hasSecrets,
     superadmin: actingUser(me)?.is_superadmin === true,
+    signedIn: Boolean(me?.user),
     // While the account is read, the tab stays: a link to a provider's page must not land on another tab.
     // The pane itself waits for the level (`providers-settings.tsx`).
     providers: providerAccess(me) ?? undefined,
@@ -263,6 +267,9 @@ function SettingsPanel({ onClose, unsavedRef }: { onClose: () => void; unsavedRe
     });
   }, [drafts, byKey, unsavedRef]);
   const firstNative = layout.find((c) => c.id !== 'plugins');
+  // A plugin waiting for the account's answer shows on Security, where it is given.
+  const { links } = useAccountLinks({ enabled: Boolean(me?.user) });
+  const waitingLinks = links?.filter(({ status }) => status === 'pending').length ?? 0;
 
   return (
     <div className="flex min-h-0 w-full flex-col md:flex-row">
@@ -328,6 +335,7 @@ function SettingsPanel({ onClose, unsavedRef }: { onClose: () => void; unsavedRe
                       key={category.id}
                       category={category}
                       active={!accountView && category.id === resolved?.category.id}
+                      waiting={category.id === 'security' ? waitingLinks : 0}
                       onSelect={() => select({ category: category.id, tab: null })}
                     />
                   ))}
@@ -500,10 +508,13 @@ function SettingsPanel({ onClose, unsavedRef }: { onClose: () => void; unsavedRe
 function CategoryItem({
   category,
   active,
+  waiting,
   onSelect,
 }: {
   category: SettingsCategory;
   active: boolean;
+  /** Plugin requests waiting for the account's answer in this category. */
+  waiting: number;
   onSelect: () => void;
 }): ReactElement {
   const Icon = CATEGORY_ICONS[category.id];
@@ -521,7 +532,13 @@ function CategoryItem({
         )}
       >
         <Icon className="size-4 shrink-0" aria-hidden />
-        <span className="truncate">{categoryLabel(category.id)}</span>
+        <span className="min-w-0 flex-1 truncate">{categoryLabel(category.id)}</span>
+        {waiting > 0 && (
+          <span className="shrink-0 rounded-full bg-amber-500/15 px-1.5 text-[10.5px] font-medium tabular-nums text-amber-600 dark:text-amber-300">
+            <span aria-hidden>{waiting}</span>
+            <span className="sr-only">{t('session.pluginLinksWaiting', { count: waiting })}</span>
+          </span>
+        )}
       </button>
     </li>
   );
@@ -600,6 +617,8 @@ function TabContent({
         return <DeveloperModeSettings />;
       case 'isolation':
         return <MissionIsolationSettings />;
+      case 'accountLinks':
+        return <AccountLinksSettings />;
       case 'privacy':
         return (
           <div className="flex flex-col gap-8">

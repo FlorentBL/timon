@@ -196,6 +196,23 @@ test('a plugin job runs on its recorded approver\'s accounts and grants, never o
   }
 });
 
+test('a mission a plugin starts for an account through a link runs on that account\'s subscription, never on its approver\'s', () => {
+  // Such a mission is owned by the account (`account-links-facade.ts`): its owner, not its channel, picks the subscription.
+  approve('relay', true);
+  recordPluginSpawnApprover('relay', ada.id);
+  const carol = user('carol@example.com');
+  try {
+    assert.equal(resolveLaunchBackend(`claude@${adaClaude.id}`, 'plugin:relay').backend, `claude@${adaClaude.id}`,
+      'the plugin\'s own job runs on its approver\'s account');
+    refusal(() => resolveLaunchBackend(`claude@${adaClaude.id}`, carol.id), 'forbidden');
+    refusal(() => resolveLaunchBackend('claude', carol.id), 'unassigned');
+    assert.equal(resolveLaunchBackend('claude', bob.id).backend, `claude@${bobClaude.id}`, 'an account with its own subscription runs on it');
+  } finally {
+    forgetPluginSpawnApprover('relay');
+    approve('relay', false);
+  }
+});
+
 test('a recorded approver only counts while the approval stands', () => {
   recordPluginSpawnApprover('stale', bob.id);
   approve('stale', false);

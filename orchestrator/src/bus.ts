@@ -8,6 +8,8 @@ import { ASSISTANT_DELTA } from './backends/types.js';
 import { redactDeep } from './secrets/redact.js';
 import { dropRedactStream, flushRedactStream, redactStreamChunk } from './secrets/redact-stream.js';
 import type { ProjectEventOrigin } from './plugins/sdk-contract/origin.js';
+import type { PluginAccountLinkEndReason } from './plugins/sdk-contract/account-links.js';
+import type { AccountLinkBusEventName } from './plugins/account-links-store.js';
 import type { OnboardingStepAction, OnboardingStepDetail, OnboardingStepName } from './onboarding-events.js';
 import type { UsageKind } from './onboarding-usage-kind.js';
 export type { ProjectEventOrigin } from './plugins/sdk-contract/origin.js';
@@ -302,6 +304,17 @@ export type BusEvent =
    */
   | { kind: 'standalone_app'; event: 'installed' | 'updated' | 'uninstalled'; appId: string; pluginId: string;
       ownerUserId: string; changed: readonly ('name' | 'logo')[]; origin: ProjectEventOrigin }
+  /**
+   * A plugin's link to act for an account moved (`plugins/account-links-store.ts`):
+   * requested, accepted, declined, revoked, suspended or resumed. The plugin
+   * that holds it hears of it (`account-link-events.ts`); the global stream
+   * relays ids and the change to the holder and to a superadmin, never the
+   * subject.
+   */
+  | { kind: 'account_link'; event: AccountLinkBusEventName; linkId: string; pluginId: string; userId: string;
+      subject: string; reasonCode: PluginAccountLinkEndReason | null }
+  | { kind: 'plugin_connection'; event: 'created' | 'updated' | 'removed' | 'approved' | 'rejected';
+      connectionId: string; pluginId: string; ownerUserId: string; origin: ProjectEventOrigin }
   | { kind: 'backends_changed' }
   /**
    * An actor actually moved to its fallback backend (`backend-fallback.ts`): a

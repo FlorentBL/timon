@@ -17,6 +17,8 @@ This works the same on Free and on a paid licence. When the setting is absent or
 
 A superadmin can also use the switch in **Settings › Plugins › Developer mode**, which applies at once ([Developer mode](../usage/plugins-gallery.md#developer-mode-load-unsigned-plugins)). An edit of `timon.config.json` that turns the mode off also applies at once: unsigned plugins stop within a couple of seconds. An edit that turns it on applies when Timon restarts.
 
+To test [pairing](connections.md#finish-pairing-inside-your-plugin) in developer mode, your unsigned plugin can declare `connections:users:write` (API 33) and call `createOwn`, `updateOwn` and `removeOwn` for its own registered types during a superadmin's browser request.
+
 :::warning Timon 0.1.7 and earlier
 In Timon 0.1.7 and earlier, a Free installation installs an unsigned plugin but does not load it, whatever the value of `developer.unsignedPlugins`. Loading it on Free needs a later version; until you have one, an unsigned plugin loads only on an installation where a licence key is activated.
 :::
@@ -50,7 +52,7 @@ npm install --save-dev @timon-ai/sdk @timon-ai/provider-testing
 node --test test/
 ```
 
-Take the bench whose minor version matches your SDK: `0.32.x` of both describes API 32 ([Which version](overview.md#which-version)). The SDK is under the MIT licence. The bench is under AGPL-3.0 with the plugin exception: it stays in `devDependencies`, and your package's `files` leaves your tests and the bench out of what you ship ([Licences](overview.md#licences)).
+Take the bench whose minor version matches your SDK: `0.33.x` of both describes API 33 ([Which version](overview.md#which-version)). The SDK is under the MIT licence. The bench is under AGPL-3.0 with the plugin exception: it stays in `devDependencies`, and your package's `files` leaves your tests and the bench out of what you ship ([Licences](overview.md#licences)).
 
 ## Verify actual behaviour
 

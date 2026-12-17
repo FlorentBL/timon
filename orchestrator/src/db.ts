@@ -2585,6 +2585,11 @@ if (!taskCols.includes('landing')) db.exec(`ALTER TABLE tasks ADD COLUMN landing
 // remote missions. Written by the plugin facade alone, at creation; no route
 // maps it. NULL = local work.
 if (!taskCols.includes('remote_origin')) db.exec(`ALTER TABLE tasks ADD COLUMN remote_origin TEXT`);
+// JSON, like a mission's `source_meta`: `{ account_link, plugin }` on a task a
+// plugin opened for an account through an account link, so the plugin's
+// standby finds it although its owner is the account (`plugin-standby.ts`).
+// Written by the plugin facade alone, at creation. NULL = nothing to say.
+if (!taskCols.includes('source_meta')) db.exec(`ALTER TABLE tasks ADD COLUMN source_meta TEXT`);
 // One row per integration branch of a repository. The branch is created here
 // (state 'branch'); the later steps of the pull request pipeline fill the PR
 // columns and move the state to 'open', 'merged' or 'closed'. Keyed by the
@@ -3134,6 +3139,8 @@ export type TaskRow = {
   landing?: string | null;
   /** see migration: JSON `{ machine }` when another machine placed the task. */
   remote_origin?: string | null;
+  /** see migration: JSON `{ account_link, plugin }` on a task an account link opened. */
+  source_meta?: string | null;
 };
 
 /** What a job's pilot is told of its integration: its pull request opened,
@@ -3934,6 +3941,10 @@ const setTaskBaseBranchStmt = db.prepare(
 // Only once: a remote task never goes back to local.
 const setTaskRemoteOriginStmt = db.prepare(
   `UPDATE tasks SET remote_origin = ?, updated_at = ? WHERE id = ? AND remote_origin IS NULL`,
+);
+// Only once, like the remote mark: the source of a task does not change.
+const setTaskSourceMetaStmt = db.prepare(
+  `UPDATE tasks SET source_meta = ?, updated_at = ? WHERE id = ? AND source_meta IS NULL`,
 );
 const setTaskIntegrationStmt = db.prepare(
   `UPDATE tasks SET integration_mode = ?, base_ref = ?, updated_at = ? WHERE id = ?`,
@@ -6963,6 +6974,10 @@ export const dbApi = {
   /** Marks a task placed by another machine (`remote-origin.ts`). Never cleared. */
   setTaskRemoteOrigin(id: string, origin: RemoteOrigin): void {
     setTaskRemoteOriginStmt.run(JSON.stringify(origin), Date.now(), id);
+  },
+  /** Writes the source of a task an account link opened (see migration). Never changed after. */
+  setTaskSourceMeta(id: string, meta: { account_link: string; plugin: string }): void {
+    setTaskSourceMetaStmt.run(JSON.stringify(meta), Date.now(), id);
   },
   /** Whether a mission, by its own mark or its lineage, is caused by another machine. */
   missionRemoteOrigin(missionId: string): RemoteOrigin | null {

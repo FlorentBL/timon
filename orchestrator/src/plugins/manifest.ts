@@ -242,17 +242,33 @@ import { classifyAddress } from './net-guard.js';
  * the licence features it needs, loads only while the licence includes them,
  * and can check one at any time (docs/SDK-COMPAT.md §171). A daemon before it
  * would drop the block and load the plugin ungated, hence the floor.
+ * Missions also accept first-turn images and scoped GitHub issue operations
+ * in read-only mode.
+ *
+ * 33 — `ctx.accountLinks` and the sensitive `accounts:act-for`: a plugin asks
+ * to act for one local account, the account's holder accepts or declines in
+ * the core's own screens, and the plugin then acts for it within the actions
+ * accepted. Before it, no daemon knew the permission. Same contract:
+ * built-in, signed and developer-mode plugins can manage connections of their
+ * own types during pairing in a superadmin's browser session
+ * (`connections:users:write`).
  */
-export const PLUGIN_API_VERSION = 32;
+export const PLUGIN_API_VERSION = 33;
 
 /** First contract that knows `license.features` and `ctx.license.entitled`. */
 export const LICENSE_FEATURES_API_VERSION = 32;
+
+/** First contract that lets a plugin write the connections of its own types during pairing. */
+const USER_CONNECTION_WRITES_API_VERSION = 33;
 
 /** First contract that knows the `standalone` block of a `page` plugin. */
 export const STANDALONE_API_VERSION = 30;
 
 /** First contract whose `registerProfile` refuses, rather than keeps inactive, a profile that could never launch. */
 export const PROFILE_LAUNCH_DIAGNOSTIC_API_VERSION = 28;
+
+/** First contract that knows `ctx.accountLinks` and the `accounts:act-for` permission. */
+export const ACCOUNT_LINKS_API_VERSION = 33;
 
 /** First contract that knows `ctx.fetchPublicImage` and the `http:public-images` permission. */
 export const PUBLIC_IMAGES_API_VERSION = 20;
@@ -387,6 +403,8 @@ export const PLUGIN_PERMISSIONS = [
   'accounts:permissions-source',
   // API 31 — the source of project memberships (`ctx.projectMembership`), sensitive, signed plugins only.
   'projects:membership-source',
+  // API 33 — acts for one local account that accepted it (`ctx.accountLinks`), sensitive, signed plugins only.
+  'accounts:act-for',
   // API 15 — anonymous routes under the plugin's own prefix (manifest `routes.publicPaths`), sensitive.
   'http:public',
   'plugins:read',
@@ -429,6 +447,7 @@ export const PLUGIN_PERMISSIONS = [
   'connections:write',
   'connections:register',
   'connections:users:read',
+  'connections:users:write',
   'webhooks:receive',
   'agents:read',
   'agents:manage',
@@ -496,6 +515,7 @@ export const SENSITIVE_PLUGIN_PERMISSIONS = Object.freeze([
   'accounts:provision', // adds accounts to the install and opens their sessions: who holds it decides who gets in
   'accounts:permissions-source', // answers which rights every account holds
   'projects:membership-source', // decides who reaches each project, and switches the install to members-only
+  'accounts:act-for', // answers, stops, talks to and starts work for an account that accepted it, with nobody signed in
   'http:public', // opens routes to anyone, without a session
   // Work of other people
   'missions:control', // kills, forks and sends into running missions
@@ -532,6 +552,7 @@ export const SENSITIVE_PLUGIN_PERMISSIONS = Object.freeze([
   'secrets:broker', // calls an API or fetches a git credential under a brokered identity
   'mcp:issue', // issues bearer tokens for the remote MCP
   'connections:users:read', // other accounts' connections and their secrets
+  'connections:users:write', // opens an approved destination for the plugin
   'events:listen', // receives the payloads another plugin publishes: reading that plugin's data
   'events:publish:users', // publishes events under another account's identity, so that account's workflows run
   'accounts:read', // lists accounts
@@ -1519,6 +1540,12 @@ export function readManifest(
   }
   if (manifest.license.features !== undefined && manifest.apiVersion < LICENSE_FEATURES_API_VERSION) {
     return fail('manifest', `\`license.features\` needs \`apiVersion: ${LICENSE_FEATURES_API_VERSION}\` or later`);
+  }
+  if (manifest.permissions.includes('accounts:act-for') && manifest.apiVersion < ACCOUNT_LINKS_API_VERSION) {
+    return fail('manifest', `permission \`accounts:act-for\` needs \`apiVersion: ${ACCOUNT_LINKS_API_VERSION}\` or later`);
+  }
+  if (manifest.permissions.includes('connections:users:write') && manifest.apiVersion < USER_CONNECTION_WRITES_API_VERSION) {
+    return fail('manifest', `permission \`connections:users:write\` needs \`apiVersion: ${USER_CONNECTION_WRITES_API_VERSION}\` or later`);
   }
   // `ctx.fetchPublicImage` is contract 20: a manifest written for an older one cannot know it.
   if (manifest.permissions.includes('http:public-images') && manifest.apiVersion < PUBLIC_IMAGES_API_VERSION) {

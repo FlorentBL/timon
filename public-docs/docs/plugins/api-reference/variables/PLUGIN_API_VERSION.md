@@ -3,7 +3,7 @@
 
 # Variable: PLUGIN\_API\_VERSION
 
-> `const` **PLUGIN\_API\_VERSION**: `32` = `32`
+> `const` **PLUGIN\_API\_VERSION**: `33` = `33`
 
 The plugin API version this SDK describes. A manifest declares the minimum
 it targets (`apiVersion`); a Timon daemon accepts any manifest whose

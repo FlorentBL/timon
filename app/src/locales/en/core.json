@@ -579,7 +579,8 @@
     "passwordSaving": "Saving…",
     "account": "Account",
     "profile": "Profile",
-    "license": "License"
+    "license": "License",
+    "pluginLinksWaiting": "{count, plural, one {# request waiting} other {# requests waiting}}"
   },
   "profile": {
     "eyebrow": "Account",
@@ -1353,6 +1354,7 @@
       "network": "Access & network",
       "system": "System",
       "secrets": "Secrets",
+      "security": "Security",
       "plugins": "Plugins"
     },
     "tab": {
@@ -1401,7 +1403,6 @@
       "system": {
         "installation": "Installation",
         "updates": "Updates",
-        "security": "Security",
         "backup": "Backups & trash",
         "diagnostics": "Logs & retention",
         "desktop": "Desktop app",
@@ -1410,6 +1411,10 @@
       "secrets": {
         "vault": "Vault",
         "connections": "Connections"
+      },
+      "security": {
+        "isolation": "Mission isolation",
+        "account-links": "Linked plugins"
       }
     }
   },
@@ -1467,7 +1472,6 @@
       "system": {
         "installation": "version about installation service daemon task launchagent systemd path data folder log port export import backup update",
         "updates": "update upgrade new version release check download installer changelog notes automatic",
-        "security": "security isolation fence sandbox confinement landlock seatbelt mission unix sockets docker ssh agent exception enforce",
         "backup": "backup backups archive nightly restore keep retention days trash deleted agent recover undo purge",
         "diagnostics": "diagnostics logs debug misc infra troubleshooting retention",
         "desktop": "uninstall remove delete electron app",
@@ -1476,6 +1480,10 @@
       "secrets": {
         "vault": "api keys tokens passwords credentials vault environment variables",
         "connections": "plugin connections services gateway url api key approval network"
+      },
+      "security": {
+        "isolation": "security isolation fence sandbox confinement landlock seatbelt mission unix sockets docker ssh agent exception enforce",
+        "account-links": "plugins acting for you act on my behalf account link linked authorization authorize request accept revoke unlink"
       }
     },
     "rowKeywords": {

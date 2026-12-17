@@ -34,6 +34,7 @@ What the window of a page installed as an app may do on the person's desktop (no
 | `accounts:provision` | **Sensitive.** Add accounts to the install and open their browser sessions (`ctx.accountProvider`), for a plugin that manages a team's accounts. Signed plugins only, one plugin at a time ([Administration](administration.md#adding-accounts)). Requires `apiVersion: 15` |
 | `accounts:permissions-source` | **Sensitive.** Answer which rights each account holds (`ctx.permissionSource`), from the plugin's own directory. Signed plugins only, one plugin at a time ([Administration](administration.md#providing-the-accounts-rights)). Requires `apiVersion: 15` |
 | `projects:membership-source` | **Sensitive.** Name the members of each project, by account or by group, and read how Timon decides (`ctx.projectMembership`). Its first registration makes every project reachable by its members only. Signed plugins only, one plugin at a time ([Project sharing](project-sharing.md)). Requires `apiVersion: 31` |
+| `accounts:act-for` | **Sensitive.** Request a link to one local account, which acts only once that account's holder accepts it in Timon, then act through it (`ctx.accountLinks`): answer its questions, talk to or stop its missions, start a mission or open a task it owns, with its rights, within the link's ceilings and nothing more, while nobody is signed in. The holder sees and revokes it at any time. Signed plugins only ([Administration](administration.md#acting-for-a-linked-account)). Requires `apiVersion: 33` |
 | `http:public` | **Sensitive.** Open the paths declared in the manifest's `routes.publicPaths` to callers without a session, under the plugin's own prefix ([Manifest](manifest.md#routes-reachable-without-a-session)). Requires `apiVersion: 15` |
 | `storage:sql` | The plugin's own SQLite database (`ctx.sql`), created and migrated by Timon from the manifest's `migrations` folder ([Database](manifest.md#database-and-migrations)). Requires `apiVersion: 15` |
 | `settings` | Declared plugin settings |
@@ -51,6 +52,7 @@ What the window of a page installed as an app may do on the person's desktop (no
 | `transports:register` | **Sensitive.** Messaging transport registration |
 | `connections:read`, `connections:write` | Integration connections |
 | `connections:register`, `connections:users:read` | `connections:users:read` is **sensitive**. Declare a per-user connection type; read one account's connections and keys ([Per-user connections](connections.md)) |
+| `connections:users:write` | **Sensitive.** Create approved connections, edit and remove them for the current superadmin in a browser session. Available to built-in plugins, signed plugins and unsigned plugins loaded in [developer mode](testing.md#developer-admission). Only the plugin's own registered types are eligible ([Per-user connections](connections.md)). Requires `apiVersion: 33` |
 | `webhooks:receive` | Receive signed calls from services outside Timon ([Receiving webhooks](webhooks.md)) |
 | `mcp:issue` | **Sensitive.** Issue restricted tokens that give an agent on another machine Timon's tools for one running mission ([Timon tools for a remote agent](remote-mcp.md)) |
 | `realtime:publish` | Signal your browser half that data changed, to its owner account only ([Live updates](realtime.md)) |
@@ -89,6 +91,7 @@ Some permissions act on other people's work, validate an action, hand out a secr
 | `accounts:provision` | Adds accounts to the install and opens their sessions: the plugin that holds it decides who gets in. |
 | `accounts:permissions-source` | Answers which rights every account holds. |
 | `projects:membership-source` | Decides who reaches each project, and switches the install to members-only. |
+| `accounts:act-for` | Answers, stops, talks to and starts work for an account whose holder accepted it, with nobody signed in. |
 | `http:public` | Opens routes to anyone, without a session. |
 | `missions:control` | Kills, forks and sends into running missions. |
 | `missions:transcript` | Reads what the agents said: prompts, summaries, message bodies, spans. |
@@ -122,6 +125,7 @@ Some permissions act on other people's work, validate an action, hand out a secr
 | `secrets:broker` | Calls an API or fetches a git credential under a brokered identity. |
 | `mcp:issue` | Issues bearer tokens for the remote MCP. |
 | `connections:users:read` | Other accounts' connections and their secrets. |
+| `connections:users:write` | Opens an approved network destination for the plugin during a superadmin's browser request. |
 | `events:listen` | Receives the business events another plugin publishes, with their payload: reading that plugin's data. |
 | `events:publish:users` | Publishes business events under another account's identity, so that account's workflows, triggers and listeners receive them. |
 | `accounts:read` | Lists accounts. |

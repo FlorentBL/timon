@@ -789,7 +789,8 @@
     "passwordSaving": "저장 중…",
     "account": "계정",
     "profile": "프로필",
-    "license": "라이선스"
+    "license": "라이선스",
+    "pluginLinksWaiting": "{count, plural, other {요청 #개 대기 중}}"
   },
   "profile": {
     "eyebrow": "계정",

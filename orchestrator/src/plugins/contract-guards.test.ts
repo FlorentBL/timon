@@ -38,6 +38,7 @@ const rel = (p: string): string => relative(SRC, p).split('\\').join('/');
  * the module whose guard proves them. Adding a derivation is adding it here.
  */
 const DERIVED_TWINS: Record<string, string> = {
+  PluginAccountLinkEventKind: 'plugins/account-link-events.ts',
   PluginAgentEventKind: 'plugins/agent-events.ts',
   PluginAgentAvatarMode: 'agent-look.ts',
   PluginAgentLook: 'agent-look.ts',
