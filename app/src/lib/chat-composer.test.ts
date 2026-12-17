@@ -15,8 +15,9 @@ import {
   CHAT_COMPOSER_ACTION_SLOT,
   CHAT_COMPOSER_SLOT,
   mountComposerSlot,
-  type ChatComposerValue,
+  type ChatComposerPageValue,
 } from '@/components/chat/composer';
+import { useComposerDraftStore } from './composer-draft';
 
 const Plugin = () => React.createElement('p', null, 'composer du plugin');
 
@@ -117,7 +118,9 @@ test('the composer recalls the quoted passage and leaves Escape to an active IME
   const quote = { id: 'q1', eventId: 1, author: 'Nova', excerpt: 'Selected passage', markdown: '**Selected passage**' };
   const question = 'Can you explain this?';
   function Fixture({ initialInput }: { initialInput: string }) {
-    const [input, setInput] = React.useState(initialInput);
+    const draft = useComposerDraftStore('fixture');
+    const setInput = draft.set;
+    React.useEffect(() => { setInput(initialInput, { store: false }); }, [setInput, initialInput]);
     const [quotes, setQuotes] = React.useState([quote]);
     const value = {
       agent: { name: 'nova', model: 'sonnet', kind: 'live', status: 'idle' },
@@ -125,7 +128,7 @@ test('the composer recalls the quoted passage and leaves Escape to an active IME
       currentMissionId: null,
       effBackend: 'claude',
       effModel: 'sonnet',
-      input, setInput, quotes, setQuotes,
+      draft, setInput, quotes, setQuotes, allSkills: [],
       placeholder: 'Write a message',
       send: () => { setInput(''); setQuotes([]); },
       taRef: React.useRef<HTMLTextAreaElement>(null),
@@ -134,10 +137,8 @@ test('the composer recalls the quoted passage and leaves Escape to an active IME
       pendingImages: [],
       pendingFiles: [],
       audioLevels: [],
-      setCaret: () => {},
-      setSlashDismissed: () => {},
       gptLive: null,
-    } as unknown as ChatComposerValue;
+    } as unknown as ChatComposerPageValue;
     return React.createElement(ChatComposerSlot, { value });
   }
   const mount = (key: string, initialInput = question) => React.act(async () => {
@@ -173,6 +174,92 @@ test('the composer recalls the quoted passage and leaves Escape to an active IME
     assert.ok(sendButton && !sendButton.disabled, 'a quote alone selects the send action');
     await React.act(async () => { sendButton.click(); });
     assert.equal(quoteShown(), false);
+  } finally {
+    await React.act(async () => root.unmount());
+    window.close();
+    for (const [key, descriptor] of saved) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else Reflect.deleteProperty(globalThis, key);
+    }
+  }
+});
+
+test('an early draft can be typed while the conversation opens, and nothing leaves before it is ready', async () => {
+  const { JSDOM } = await import('jsdom');
+  const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost/', pretendToBeVisual: true });
+  const { window } = dom;
+  const saved = new Map<string, PropertyDescriptor | undefined>();
+  const globals = {
+    window, document: window.document, Node: window.Node, Element: window.Element,
+    HTMLElement: window.HTMLElement, React,
+    IS_REACT_ACT_ENVIRONMENT: true,
+    requestAnimationFrame: window.requestAnimationFrame.bind(window),
+    getComputedStyle: window.getComputedStyle.bind(window),
+  };
+  for (const [key, value] of Object.entries(globals)) {
+    saved.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+    Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
+  }
+  resetSlotsForTests();
+  const { createRoot } = await import('react-dom/client');
+  const { WidgetHost } = await import('@/components/widget-host/widget-host');
+  const root = createRoot(document.querySelector('#root')!);
+  const sent: string[] = [];
+  function Fixture({ ready, narrow }: { ready: boolean; narrow: boolean }) {
+    const draft = useComposerDraftStore('early-fixture');
+    const setInput = draft.set;
+    React.useEffect(() => { setInput('Bonjour Sable', { store: false }); }, [setInput]);
+    const value = {
+      agent: { name: 'sable', model: 'sonnet', kind: 'live', status: 'idle' },
+      liveStats: { model: null },
+      currentMissionId: null,
+      effBackend: 'claude',
+      effModel: 'sonnet',
+      narrow, dense: narrow,
+      draft, setInput, quotes: [], setQuotes: () => {}, allSkills: [],
+      placeholder: 'Write a message',
+      send: () => { sent.push(draft.get()); setInput(''); },
+      sendReady: ready,
+      taRef: React.useRef<HTMLTextAreaElement>(null),
+      threadRef: React.useRef<HTMLDivElement>(null),
+      fileRef: React.useRef<HTMLInputElement>(null),
+      pendingImages: [],
+      pendingFiles: [],
+      audioLevels: [],
+      gptLive: null,
+    } as unknown as ChatComposerPageValue;
+    return React.createElement(ChatComposerSlot, { value });
+  }
+  const render = (ready: boolean, narrow: boolean) => React.act(async () => {
+    root.render(React.createElement(WidgetHost, null, React.createElement(Fixture, { key: String(narrow), ready, narrow })));
+  });
+  const input = () => document.querySelector<HTMLTextAreaElement>('textarea')!;
+  const dock = () => document.querySelector<HTMLElement>('[data-composer-dock]')!;
+  const press = async (key: string) => {
+    const event = new window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+    await React.act(async () => { input().dispatchEvent(event); });
+  };
+  try {
+    // A wide window, then a phone-sized one: the same rule.
+    for (const narrow of [false, true]) {
+      sent.length = 0;
+      await render(false, narrow);
+      assert.equal(input().disabled, false, 'the field takes keys before the conversation is there');
+      assert.equal(input().readOnly, false);
+      assert.equal(dock().dataset.sendReady, 'false');
+      await press('Enter');
+      const waiting = document.querySelector<HTMLButtonElement>('button[aria-label="You can send once the conversation is loaded"]');
+      assert.ok(waiting?.disabled, 'the send button says why it waits');
+      await React.act(async () => { waiting!.click(); });
+      assert.deepEqual(sent, [], 'nothing sent before ready');
+      assert.equal(input().value, 'Bonjour Sable', 'the early draft stays in the field');
+
+      await render(true, narrow);
+      assert.equal(dock().dataset.sendReady, 'true');
+      assert.equal(input().value, 'Bonjour Sable', 'the same words, once ready');
+      await press('Enter');
+      assert.deepEqual(sent, ['Bonjour Sable']);
+    }
   } finally {
     await React.act(async () => root.unmount());
     window.close();

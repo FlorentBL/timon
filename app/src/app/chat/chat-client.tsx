@@ -150,7 +150,6 @@ import { annotationCardView, applyAnnotationStatus, readAnnotationStatus, userEv
 import { AnnotationCard } from '@/components/chat/annotation-card';
 import { compressForChat } from '@/lib/chat-image';
 import { MAX_IMAGE_UPLOAD_BYTES } from '@/lib/image-upload';
-import { applySlash, slashSpanAt } from '@/lib/slash-caret';
 import {
   MAX_ATTACHMENT_BYTES,
   MAX_TURN_BYTES,
@@ -233,8 +232,9 @@ import { QueuedTurnsPanel } from '@/components/chat/queued-turns-panel';
 import { regionalTag } from '@/lib/intl';
 import { BRAND } from '@/lib/brand';
 import { formatMsgTime } from '@/lib/message-time';
-import { draftKey, textWithQuotes, useComposerDraft, useComposerQuotes } from '@/lib/composer-draft';
+import { textWithQuotes, useChatDraft, useComposerQuotes } from '@/lib/composer-draft';
 import { useComposerFiles, useComposerImages } from '@/lib/composer-attachments';
+import { chatOpening, chatSendReady } from '@/lib/chat-send-ready';
 import {
   attachmentPreviewUrl,
   attachmentsForTurn,
@@ -317,7 +317,6 @@ import {
 import { ComposerTrays, composerTrayClass } from '@/components/chat/composer-trays';
 import { JumpToLatest } from '@/components/chat/jump-to-latest';
 import { useDelegations } from '@/hooks/use-delegations';
-import { COMPOSER_MAX_HEIGHT, fitTextarea } from '@/lib/textarea-autosize';
 import { copyToClipboard } from '@/lib/clipboard';
 import { sseOn, streamClientQuery } from '@/lib/sse-stream';
 import { RAIL_FALLBACK_POLL_MS, RAIL_FRAMES, RAIL_REFRESH_DEBOUNCE_MS, railFrameMatters } from '@/lib/mission-rail-refresh';
@@ -341,7 +340,6 @@ import type {
   PendingImage,
   RateLimitInfo,
   SkillItem,
-  SkillSource,
 } from '@/components/chat/chat-types';
 import { machineLocalStorage, machineScopedStorage } from '@/lib/machines/machine-storage';
 import { startChatBind } from '@/lib/chat-bind-timing';
@@ -1473,10 +1471,21 @@ export function ChatClient({
    *  rewound to: its new text, and the images the original carried. */
   const editedTurn = useRef<{ text: string; images: Array<{ media_type: string; data: string }> } | null>(null);
   const [currentMissionId, setCurrentMissionId] = useState<string | null>(null);
+  // Typing works from the first paint; sending waits for the conversation
+  // and its agent (`lib/chat-send-ready.ts`).
+  const opening = chatOpening(hostAgentId, missionParam);
+  const [settledOpening, setSettledOpening] = useState<string | null>(null);
+  const sendReady = chatSendReady({ opening, settled: settledOpening, agentId, agentReadFor: agentDetailsFor });
+  const sendReadyRef = useRef(sendReady);
+  sendReadyRef.current = sendReady;
   // A draft belongs to the conversation on screen: the bound mission, or the
-  // pinned one while binding, else the agent's not-yet-started conversation.
-  const draftOwner = draftKey(agentId, currentMissionId ?? forcedMission);
-  const [input, setInput] = useComposerDraft(draftOwner);
+  // pinned or requested one while binding, else the agent's not-yet-started
+  // conversation. The page reads the draft when it acts (send, dictation) and
+  // never subscribes to it: a keystroke renders the composer, not the conversation.
+  const [composerDraft, draftOwner] = useChatDraft({
+    agentId, hostAgentId, missionId: currentMissionId ?? forcedMission ?? null, requestedMission: missionParam, ready: sendReady,
+  });
+  const setInput = composerDraft.set;
   const [quotes, setQuotes] = useComposerQuotes(draftOwner);
   const [recording, setRecording] = useState(false);
   /** Which recognizer dictates (lib/dictation/recognition): Web Speech in a
@@ -1487,13 +1496,12 @@ export function ChatClient({
   const dictationUnavailable = dictationRoute === 'unavailable-desktop';
   /** The draft's owner and revision, captured when a dictation starts
    *  (lib/dictation/draft-contract): a late transcript never overwrites an
-   *  edit, nor lands in another conversation. The two live refs are what the
-   *  recognizer's callbacks compare against — state would be a render late. */
+   *  edit, nor lands in another conversation. The live ref and the draft
+   *  store are what the recognizer's callbacks compare against — state would
+   *  be a render late. */
   const dictationDraftRef = useRef<DictationDraft | null>(null);
   const draftOwnerRef = useRef(draftOwner);
   draftOwnerRef.current = draftOwner;
-  const liveInputRef = useRef(input);
-  liveInputRef.current = input;
   const [audioLevels, setAudioLevels] = useState<number[]>(() => Array.from({ length: 16 }, () => 0.08));
   /** False when the audio level isn't measurable — on mobile, the mic
    *  belongs to the recognition engine. Frozen bars read as a dead
@@ -2262,69 +2270,6 @@ export function ChatClient({
   const [allSkills, setAllSkills] = useState<SkillItem[]>([]);
   const [allMcp, setAllMcp] = useState<McpItem[]>([]);
 
-  // ── Composer slash autocomplete ─────────────────────────────────────
-  // Purely visual aid while typing: ZERO execution here. The popup opens
-  // as long as the message is a "bare" slash (`/partial`, no space). The
-  // actual expansion/execution happens on the orchestrator side ON SEND.
-  const [slashSel, setSlashSel] = useState(0);
-  const [slashDismissed, setSlashDismissed] = useState(false);
-  /** Caret position, reported by the composer on every input and selection
-   *  change. The popup used to key off the whole input matching `^/xxx$`,
-   *  which is why it never opened mid-sentence. */
-  const [caret, setCaret] = useState(0);
-  /** The `/token` the caret sits in, wherever it is in the message: opening
-   *  the menu is a typing aid, so it only needs a slash that starts a word.
-   *  `start` is that slash's index — `acceptSlash` splices over exactly that
-   *  span instead of replacing the whole sentence. */
-  const slashHere = useMemo(() => slashSpanAt(input, caret), [input, caret]);
-  const slashQuery = slashHere?.query ?? null;
-  const slashSuggestions = useMemo(() => {
-    if (slashQuery === null) return [] as SkillItem[];
-    // The project's own skills come first: they are what one reaches for
-    // inside a project, and the shared ones are the fallback.
-    const rank: Record<SkillSource, number> = { project: 0, timon: 1, 'claude-user': 2, plugin: 3 };
-    return allSkills
-      .filter((s) => !s.shadowed
-        && (s.id.toLowerCase().includes(slashQuery)
-          || (s.title || '').toLowerCase().includes(slashQuery)))
-      .sort((a, b) => (rank[a.source] - rank[b.source]) || a.id.localeCompare(b.id))
-      .slice(0, 8);
-  }, [slashQuery, allSkills]);
-  const slashOpen = slashQuery !== null && !slashDismissed && slashSuggestions.length > 0;
-  // Resets the selection when the list changes; re-arms the popup when
-  // leaving the bare-slash state (send, space, deletion).
-  useEffect(() => { setSlashSel(0); }, [slashQuery]);
-  useEffect(() => { if (slashQuery === null) setSlashDismissed(false); }, [slashQuery]);
-  const acceptSlash = useCallback((id: string) => {
-    const here = slashHere;
-    if (!here) return;
-    const { text: next, caret: at } = applySlash(input, caret, here, id);
-    setInput(next);
-    setCaret(at);
-    setSlashDismissed(true);
-    // The caret goes back where the insertion ended, not at the end of the
-    // message: picking a skill mid-sentence must leave the rest of it alone.
-    requestAnimationFrame(() => {
-      const ta = taRef.current;
-      if (ta) { ta.focus(); ta.setSelectionRange(at, at); }
-    });
-  }, [slashHere, caret, input]);
-  // Robust Escape: a CAPTURE-phase listener intercepts Escape before any
-  // parent (drawer/Radix which would otherwise close instead of the
-  // popup) and stops its propagation. The textarea's onKeyDown handler
-  // isn't enough when an ancestor captures the key upstream.
-  useEffect(() => {
-    if (!slashOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        setSlashDismissed(true);
-      }
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, [slashOpen]);
   // Compact-and-fork dialog. Opened from the status line "Compact"
   // button once the context window crosses 40 %.
   /** LLM picker modal. A single state for both uses: choosing the LLM of
@@ -2751,27 +2696,30 @@ export function ChatClient({
       lastCtxNudgePct.current = ctxPct;
     }
   }, [liveStats.lastContextTokens, liveStats.model, liveStats.contextWindows, backendCatalog, effBackend, effModel, currentMissionId, agentDetailsFor, agentId]);
+  // Secondary pickers should not compete with the thread on initial load.
+  // An explicit slash promotes skills, not the unrelated MCP catalogue.
+  const [skillsRequested, setSkillsRequested] = useState(false);
+  const onSlashTyped = useCallback(() => setSkillsRequested(true), []);
+  const allowSkills = afterConversation || skillsRequested;
   useEffect(() => {
-    // Waits for the agent: its cwd changes the answer, and reading once
-    // without it then once with it doubled both requests on every opening.
-    if (!agentSettled) return;
-    // agent's cwd → the API adds its project's skills/commands.
+    if (!agentSettled || !allowSkills) return;
+    let cancelled = false;
     const qs = agent.cwd ? `?cwd=${encodeURIComponent(agent.cwd)}` : '';
-    (async () => {
-      try {
-        const [sr, mr] = await Promise.all([
-          sharedGet(`/api/ui/skills${qs}`).then((r) =>
-            r.ok ? r.json() : { skills: [] },
-          ),
-          sharedGet('/api/ui/mcp').then((r) =>
-            r.ok ? r.json() : { servers: [] },
-          ),
-        ]);
-        setAllSkills(sr.skills || []);
-        setAllMcp(mr.servers || []);
-      } catch { /* empty */ }
-    })();
-  }, [agent.cwd, agentSettled]);
+    void sharedGet(`/api/ui/skills${qs}`).then(async (r) => {
+      const payload = r.ok ? await r.json() : { skills: [] };
+      if (!cancelled) setAllSkills(payload.skills || []);
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [agent.cwd, agentSettled, allowSkills]);
+  useEffect(() => {
+    if (!agentSettled || !afterConversation) return;
+    let cancelled = false;
+    void sharedGet('/api/ui/mcp').then(async (r) => {
+      const payload = r.ok ? await r.json() : { servers: [] };
+      if (!cancelled) setAllMcp(payload.servers || []);
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [agent.cwd, agentSettled, afterConversation]);
 
   async function patchAgentConfig(patch: {
     skills?: string[];
@@ -3077,7 +3025,11 @@ export function ChatClient({
       // `fresh`: what is on screen is stale (a rewind cut it): neither cache it
       // nor start from a cached copy, reload the thread from the daemon.
       if (fresh) forgetChatMission(missionId);
-      else cacheShownMission();
+      else {
+        // Reading the target first marks it most recent: caching the conversation left must not evict it.
+        getCachedChatMission(missionId);
+        cacheShownMission();
+      }
       cacheEpoch.current = chatCacheEpoch();
       const mine = ++bindGeneration.current;
       const clearView = () => {
@@ -3294,16 +3246,19 @@ export function ChatClient({
   // still triggers a rebind — previously agentId didn't change so the effect
   // was skipped and the view stayed on the old conversation.
   useEffect(() => {
+    const target = chatOpening(hostAgentId, missionParam);
     if (initialFresh && !missionParam) {
       setMissionAgent(null);
       freshStart.current = true;
       markConversationShown();
+      setSettledOpening(target);
       void refreshMissions(); // populate the sidebar list without binding
       return;
     }
     // Already showing the requested mission — just refresh the sidebar list,
     // no need to rebind and re-replay the full event log.
     if (missionParam && activeMissionId.current === missionParam) {
+      setSettledOpening(target);
       void refreshMissions();
       return;
     }
@@ -3314,6 +3269,8 @@ export function ChatClient({
       } finally {
         // Bound, empty or failed: the side panels may start either way.
         markConversationShown();
+        // Sending may start too, for this opening only: a newer one waits for its own bind.
+        if (!cancelled) setSettledOpening(target);
       }
     })();
     async function bindInitialMission() {
@@ -3321,8 +3278,9 @@ export function ChatClient({
       // with the rail, instead of after the list (it is the one thing the
       // page is opened for). The list only matters if that id is unknown.
       if (missionParam) {
+        const binding = bindMission(missionParam);
         void refreshMissions();
-        if (await bindMission(missionParam)) return;
+        if (await binding) return;
         if (cancelled) return;
       }
       // No mission named: the daemon picks the agent's latest one in a light
@@ -3333,8 +3291,9 @@ export function ChatClient({
         const latest = await fetchLatestMission(hostAgentId);
         if (cancelled) return;
         if (latest !== undefined) {
+          const binding = latest ? bindMission(latest.id) : null;
           void refreshMissions();
-          if (latest) await bindMission(latest.id);
+          if (binding) await binding;
           else {
             setMissionAgent(null);
             freshStart.current = true;
@@ -3627,15 +3586,6 @@ export function ChatClient({
     programmaticUntil.current = performance.now() + 250;
     el.scrollTop = el.scrollHeight;
   }, [streamText]);
-
-  const lastInputLen = useRef(0);
-  function autoresize() {
-    const t = taRef.current;
-    if (!t) return;
-    fitTextarea(t, COMPOSER_MAX_HEIGHT, input.length < lastInputLen.current);
-    lastInputLen.current = input.length;
-  }
-  useEffect(autoresize, [input]);
 
   function fmtTimeAt(ms?: number) {
     if (!ms) return nowTime();
@@ -5184,6 +5134,18 @@ export function ChatClient({
   }, [stopping, turnResumable]);
 
   const send = useCallback(async (mode?: WorkingEnterMode) => {
+    // Before the conversation and its agent are known, a send would spawn a
+    // new mission instead of writing into the one opening. The draft stays in
+    // the field; a retry, edit or voice turn asked for meanwhile is dropped,
+    // or the next Enter would send its text in place of the draft.
+    if (!sendReadyRef.current) {
+      editedTurn.current = null;
+      replayTurnText.current = null;
+      voiceTurnText.current = null;
+      voiceTurnContext.current = '';
+      toast(i18n('chatPage.sendWhenLoaded'));
+      return;
+    }
     // A GPT-Live turn arrives here with its own words: it must leave the
     // draft and its attachments exactly where the user left them.
     // Retry after the provider gave up (TODO #459): the same words again, with
@@ -5207,7 +5169,7 @@ export function ChatClient({
     // draft (TODO #468): its text after the user's words, its images with
     // theirs.
     const boxed = keepDraft ? [] : listPendingAttachments(draftOwner);
-    const draftText = keepDraft ? (replay ?? spoken ?? '') : textWithQuotes(input, quotes);
+    const draftText = keepDraft ? (replay ?? spoken ?? '') : textWithQuotes(composerDraft.get(), quotes);
     const fromBox = attachmentsForTurn(draftText.trim(), boxed);
     const txt = fromBox.text;
     const imgs: PendingImage[] = edited ? edited.images.map((image) => ({
@@ -5549,7 +5511,7 @@ export function ChatClient({
     // deps, a fallback spawn would restart on a stale value — exactly the
     // downgrade we're trying to prevent.
   }, [
-    input, quotes, setQuotes, pendingImages, pendingFiles, draftOwner, agentId, currentSessionId, refreshMissions,
+    composerDraft, quotes, setQuotes, pendingImages, pendingFiles, draftOwner, agentId, currentSessionId, refreshMissions,
     pendingModelOverride, pendingBackendOverride, pendingReasoningEffort,
     missionModel, missionBackend, missionReasoningEffort, contextPrefix, acceptsFiles, effBackend, thinking,
   ]);
@@ -5622,8 +5584,8 @@ export function ChatClient({
      *  desktop's engine an `audio-capture` is a real capture failure. */
     const webSpeech = dictationRoute === 'web-speech';
     manualStopRef.current = false;
-    dictationBaseRef.current = input;
-    dictationDraftRef.current = beginDictationDraft(draftOwner, input);
+    dictationBaseRef.current = composerDraft.get();
+    dictationDraftRef.current = beginDictationDraft(draftOwner, dictationBaseRef.current);
     texteSessionRef.current = '';
     dicteeFataleRef.current = false;
     sttOkRef.current = false;
@@ -5672,7 +5634,7 @@ export function ChatClient({
       const next = composeDictation(dictationBaseRef.current, text);
       const draft = dictationDraftRef.current;
       const written = draft
-        ? writeDictationDraft(draft, { owner: draftOwnerRef.current, text: liveInputRef.current }, next)
+        ? writeDictationDraft(draft, { owner: draftOwnerRef.current, text: composerDraft.get() }, next)
         : null;
       if (!written) {
         // The user typed in the field, or left for another conversation: the
@@ -5685,7 +5647,6 @@ export function ChatClient({
         return;
       }
       dictationDraftRef.current = written;
-      liveInputRef.current = next;
       sttOkRef.current = true;
       derniereActiviteRef.current = Date.now();
       armSilenceTimer();
@@ -5773,7 +5734,7 @@ export function ChatClient({
     // recognition engine requires exclusive access to the mic (cf.
     // lib/stt-mic-exclusif). The local engine opens it from `onstart`.
     if (webSpeech) void startAudioVisualiser();
-  }, [clearDictationTimers, dictationRoute, dictationUnavailable, draftOwner, input, recording, startAudioVisualiser, stopAudioVisualiser]);
+  }, [clearDictationTimers, dictationRoute, dictationUnavailable, draftOwner, composerDraft, recording, startAudioVisualiser, stopAudioVisualiser]);
   /** The post-conflict relaunch originates from a recognition callback,
    *  which can't capture a fresh `toggleDictation` closure. */
   const toggleDictationRef = useRef(toggleDictation);
@@ -5842,7 +5803,7 @@ export function ChatClient({
       stopAudioVisualiser();
       const draft = dictationDraftRef.current;
       dictationDraftRef.current = null;
-      const restored = draft ? cancelDictationDraft(draft, { owner: draftOwnerRef.current, text: liveInputRef.current }) : null;
+      const restored = draft ? cancelDictationDraft(draft, { owner: draftOwnerRef.current, text: composerDraft.get() }) : null;
       if (restored !== null) setInput(restored);
     };
     window.addEventListener('keydown', onKeyDown);
@@ -5935,6 +5896,14 @@ export function ChatClient({
 
   const gptLive = useGptLive({
     onDelegation: ({ id, request, context, consumed }) => {
+      // Before the chat can send, `send` would drop the turn while the
+      // delegation stayed queued, and the next typed turn's answer would be
+      // read aloud as its reply: GPT-Live is told at once instead.
+      if (!sendReadyRef.current) {
+        toast(i18n('chatPage.sendWhenLoaded'));
+        gptLive.reply(id, i18n('chatPage.sendWhenLoaded'), false);
+        return;
+      }
       // The request becomes the mission's user message: its live bubbles go,
       // or the thread would show the same words twice.
       const gone = new Set(consumed.map((turn) => turn.id));
@@ -6305,6 +6274,8 @@ export function ChatClient({
   const submitEdit = useCallback(async (eventId: number, text: string): Promise<boolean> => {
     const missionId = activeMissionId.current;
     if (!missionId) return false;
+    // Not before the send could follow: the thread would be cut with nothing put back.
+    if (!sendReadyRef.current) { toast(i18n('chatPage.sendWhenLoaded')); return false; }
     const r = await fetch(`/api/ui/missions/${encodeURIComponent(missionId)}/rewind`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -6679,7 +6650,12 @@ export function ChatClient({
                   {i18n(purge.key, { days: purge.days })}
                 </p>
               )}
-              {!purge && messages.length === 0 && !thinking && (
+              {/* While it opens, the conversation is not known to be empty: no empty
+                  state, and no loading text either (a switch must not flash one);
+                  the send button says it waits for the conversation. Once the
+                  opening bind settled it is known, agent or not: a chat with no
+                  agent never becomes ready to send, and still shows it. */}
+              {!purge && messages.length === 0 && !thinking && settledOpening === opening && (
                 <p className="my-12 text-center text-[12.5px] text-muted-foreground/70">
                   {freshStart.current
                     ? i18n('chatSurface.newConversationEmpty')
@@ -6820,12 +6796,13 @@ export function ChatClient({
               applyReasoningEffort,
               dense,
               narrow: larg,
-              input,
+              draft: composerDraft,
               setInput,
               quotes,
               setQuotes,
               placeholder,
               send,
+              sendReady,
               taRef,
               threadRef: scrollRef,
               fileRef,
@@ -6837,13 +6814,8 @@ export function ChatClient({
               addAnyFiles,
               attachmentBox: draftOwner,
               capturePastedText,
-              setCaret,
-              slashOpen,
-              slashSuggestions,
-              slashSel,
-              setSlashSel,
-              setSlashDismissed,
-              acceptSlash,
+              allSkills,
+              onSlashTyped,
               recording,
               toggleDictation,
               dictationUnavailable,

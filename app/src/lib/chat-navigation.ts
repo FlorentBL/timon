@@ -13,6 +13,7 @@
  * it re-renders the root layout on the server and re-parses the app's JS.
  */
 import { preloadChatMission } from './chat-mission-preload';
+import { getCachedChatMission } from './chat-mission-cache';
 import { preloadWorkspace } from '@/components/workspace-layout-provider';
 
 const CHAT_PATH = '/chat';
@@ -52,7 +53,11 @@ function preloadTarget(to: URL): void {
   const mission = to.searchParams.get('mission');
   // Ahead of the render the URL change triggers: the log is on its way while
   // React works out the new tree.
-  if (mission) preloadChatMission(mission);
+  // A cache hit paints immediately and requests only the delta. On reset,
+  // bindMission still fetches the tail. Keep the workspace preload below.
+  // Reading the entry marks it most recent: caching the conversation being
+  // left must not evict the one about to open.
+  if (mission && !getCachedChatMission(mission)) preloadChatMission(mission);
   // The agent's project, and the layout the screen takes there. Without an
   // agent the route resolves its owner first, then names it.
   if (to.searchParams.get('agent')) preloadWorkspace(CHAT_PATH, to.searchParams);

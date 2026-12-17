@@ -1989,6 +1989,7 @@
     "replyTargetNotLoaded": "Ce message est plus haut : remontez pour le charger.",
     "replyRefused": "Impossible de répondre à ce message dans cette conversation.",
     "send": "Envoyer",
+    "sendWhenLoaded": "Vous pourrez envoyer dès que la conversation est chargée",
     "permMode": {
       "title": "Mode de permission de cette mission : ce que l'agent peut faire sans vous demander",
       "ariaLabel": "Mode de permission : {mode}",
