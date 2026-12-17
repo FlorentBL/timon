@@ -52,10 +52,15 @@ const subscribers = new Set<() => void>();
 let timer: ReturnType<typeof setInterval> | null = null;
 let stopStateEvents: (() => void) | null = null;
 
+/** A state event came while a read was in flight: its answer may predate it. */
+let owed = false;
+
 async function refresh(): Promise<void> {
   // An SSE burst (mission_complete + turn_complete almost together) must not
-  // pile up requests: the one in flight is left to finish.
-  if (inFlight) return;
+  // pile up requests: the one in flight is left to finish, then ONE more read
+  // runs, since what it answers may predate the event (a permission card
+  // raised meanwhile would otherwise wait for the next tick).
+  if (inFlight) { owed = true; return; }
   inFlight = true;
   try {
     const r = await fetch('/api/ui/agents/active', { cache: 'no-store' });
@@ -72,6 +77,9 @@ async function refresh(): Promise<void> {
     /* network down: keep the last known state, the next tick retries */
   } finally {
     inFlight = false;
+    const again = owed && subscribers.size > 0;
+    owed = false;
+    if (again) void refresh();
   }
 }
 
@@ -84,6 +92,7 @@ function start(): void {
 }
 
 function stop(): void {
+  owed = false;
   if (timer) { clearInterval(timer); timer = null; }
   stopStateEvents?.();
   stopStateEvents = null;
