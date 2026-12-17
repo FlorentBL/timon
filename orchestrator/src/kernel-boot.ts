@@ -69,6 +69,7 @@ import { inspectListenPort } from './host/listen-port.js';
 import { endRecordedMissionProcesses, missionProcessDir, sweepOpsFor } from './host/mission-processes.js';
 import { bus } from './bus.js';
 import { markHttpListening } from './http-ready.js';
+import { traceBootStep } from './boot-trace.js';
 import { backendNames, onBackendsChanged, onCatalogModelsChanged, primeModelDiscovery } from './backends/index.js';
 import { onProviderSignInChanged, primeProviderSignIn, setSignInEnv } from './backends/sign-in-state.js';
 import { mainAgentAuthEnv } from './doctor.js';
@@ -174,6 +175,7 @@ export async function boot(opts: { listen?: boolean; catalog?: readonly ModuleDe
   // make them predictable. A key that does not arrive must have been announced
   // at startup, not discovered ten minutes later.
   if (decisions.some((d) => d.disabled && d.id === SECRETS_MODULE_ID)) console.log(VAULT_DISABLED_NOTICE);
+  traceBootStep('config, licence and module plan ready');
 
   const app = express();
   // Dedicated update-token auth precedes daemon auth. db.ts has already required
@@ -225,14 +227,20 @@ export async function boot(opts: { listen?: boolean; catalog?: readonly ModuleDe
   await ctx.plugin({ name: 'timon-bus-bridge', apply: applyBusBridge });
   await ctx.plugin(Loader);
 
+  traceBootStep('kernel services mounted');
   for (const entry of toLoaderEntries(decisions)) {
+    const started = performance.now();
     await ctx.loader.create(entry);
+    // Only the slow ones: one line per module would drown the log for nothing.
+    const took = performance.now() - started;
+    if (took >= SLOW_BOOT_MODULE_MS) traceBootStep(`module ${entry.name} took ${Math.round(took)} ms`);
   }
 
   // An unsatisfied `inject` leaves a module PENDING **silently** (a pitfall
   // documented by Cordis and by dsh). The audit turns that silence into a
   // named startup failure.
   await auditActivation(ctx);
+  traceBootStep('bundled modules active');
 
   // THIRD-PARTY plugins mount after the bundled modules, never before: their
   // facades (routes, kanban, missions) rely on services the tree has just
@@ -325,6 +333,7 @@ export async function boot(opts: { listen?: boolean; catalog?: readonly ModuleDe
   }
   // No pass ended: no plugin is active, and its work must not wait forever.
   if (!pluginTreeSettled()) settlePluginTree([], []);
+  traceBootStep('third-party plugins loaded');
   // After the plugins: an account provider plugin that just mounted serves the accounts again.
   try { noticeSuspendedAccounts(); } catch (err) { console.warn('[users] suspended accounts notice failed:', (err as Error).message); }
   // Before anything picks a default backend (main agent seeding waits on `providersLoaded`).
@@ -335,6 +344,7 @@ export async function boot(opts: { listen?: boolean; catalog?: readonly ModuleDe
   // and the models of the providers that list them. Neither blocks the boot.
   reportBackendBinaries();
   primeModelDiscovery();
+  traceBootStep('providers ready');
 
   // Bundled modules become switchable live, like third-party ones since P.3.
   // Installed AFTER the plugin loader: what it publishes describes the whole
@@ -356,6 +366,7 @@ export async function boot(opts: { listen?: boolean; catalog?: readonly ModuleDe
   });
   attachBundledReconciler(app, reconciler);
   reconciler.watch();
+  traceBootStep('module reconciler ready');
 
   // ── After the tree: the gestures that need EVERYTHING in place ──────────────
   // Missions of a remote backend that left a resume state still live on their
@@ -369,12 +380,14 @@ export async function boot(opts: { listen?: boolean; catalog?: readonly ModuleDe
   } catch (err) {
     console.warn('[timon] remote mission reattachment failed:', (err as Error).message);
   }
+  traceBootStep('remote missions reattached');
   // The CLIs of the missions failed just below may still run, reparented,
   // when the previous daemon died without ending them (TODO #565). Ended
   // before the sweep announces those missions over.
   try {
     const leftovers = await endRecordedMissionProcesses(missionProcessDir(TIMON_HOME), sweepOpsFor(host));
     if (leftovers.ended.length) console.log(`[timon] ended ${leftovers.ended.length} mission process(es) a previous daemon left running`);
+    traceBootStep(`recorded mission processes checked (${leftovers.ended.length} ended, ${leftovers.dropped} dropped, ${leftovers.kept} kept)`);
   } catch (err) {
     console.warn('[timon] leftover mission process sweep failed:', (err as Error).message);
   }
@@ -384,6 +397,7 @@ export async function boot(opts: { listen?: boolean; catalog?: readonly ModuleDe
   } catch (err) {
     console.warn('[timon] leftover mission descendants sweep failed:', (err as Error).message);
   }
+  traceBootStep('leftover mission processes ended');
   try {
     const ids = sweepZombieMissions(reattached, bootedAt);
     if (ids.length) console.log(`[timon] swept ${ids.length} zombie mission(s) on boot`);
@@ -397,6 +411,7 @@ export async function boot(opts: { listen?: boolean; catalog?: readonly ModuleDe
   // recomposes modules and plugins, which must exist.
   startLicenseRefresh({ app, recompose: applyLicensedSurfaces });
   startMissionSearchBackfill();
+  traceBootStep('zombie sweep done, background loops started');
 
   if (opts.listen !== false) {
     const port = apiPort();
@@ -415,6 +430,7 @@ export async function boot(opts: { listen?: boolean; catalog?: readonly ModuleDe
         server.on('upgrade', (req, socket, head) => ctx.http.handleUpgrade(req, socket, head));
       }
       console.log(`[timon] orchestrator (kernel) listening on http://localhost:${port}`);
+      traceBootStep('listening');
       markHttpListening();
       // The app and the browser host start beside the daemon: give them time to offer the browser.
       setTimeout(() => {
@@ -438,6 +454,9 @@ export async function boot(opts: { listen?: boolean; catalog?: readonly ModuleDe
   }
   return ctx;
 }
+
+/** A bundled module whose activation takes longer gets its own `[boot-trace]` line. */
+const SLOW_BOOT_MODULE_MS = 50;
 
 /** How long after the listen the start-up log says who provides the built-in browser. */
 const BROWSER_BOOT_REPORT_DELAY_MS = 30_000;
@@ -488,6 +507,8 @@ installDaemonShutdown({
   signals: stopSignalsFor(process.platform),
   release: async () => { await root?.fiber.dispose(); },
 });
+// Every module of the daemon is evaluated by now, `db.ts` and its migrations included.
+traceBootStep('modules loaded, database open');
 try {
   root = await boot();
 } catch (err) {

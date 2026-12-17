@@ -5,6 +5,7 @@
  *
  * One line per refused start: the supervisor relaunches it for as long as the other one lives.
  */
+import { traceBootStep } from './boot-trace.js';
 import { HOME_HELD_EXIT_CODE, HomeHeldError, holdHomeLock, recordServiceHeldOut, releaseHomeLock } from './home-lock.js';
 import { TIMON_HOME } from './paths.js';
 
@@ -17,3 +18,4 @@ try {
   process.exit(HOME_HELD_EXIT_CODE);
 }
 process.on('exit', () => releaseHomeLock(TIMON_HOME));
+traceBootStep('home lock held');

@@ -15,6 +15,7 @@ import { agentPackageCacheDir, isFenceAgent } from './host/isolation.js';
 import type { NodeRuntime } from './host/node-runtime.js';
 import { baseBackendId } from './backends/instance-id.js';
 import { launchProvenance } from './backends/launch-provenance.js';
+import { drain } from './sliced-work.js';
 
 /** The orchestrator folder this code runs from: `src/` or `dist/` sit right below it, `bin/` beside them. */
 const ORCHESTRATOR_ROOT = resolve(import.meta.dirname, '..');
@@ -194,6 +195,15 @@ export function purgeMissionTmpDirs(
   lifetimeOf: (missionId: string) => { live: boolean } | null,
   now: number = Date.now(),
 ): string[] {
+  return drain(purgeMissionTmpDirsSteps(timonHome, lifetimeOf, now));
+}
+
+/** `purgeMissionTmpDirs` one folder per step: a folder's decision and its removal stay in the same step. */
+export function* purgeMissionTmpDirsSteps(
+  timonHome: string,
+  lifetimeOf: (missionId: string) => { live: boolean } | null,
+  now: number = Date.now(),
+): Generator<void, string[]> {
   const root = join(timonHome, 'tmp', 'missions');
   let names: string[];
   try {
@@ -203,6 +213,7 @@ export function purgeMissionTmpDirs(
   }
   const removed: string[] = [];
   for (const name of names) {
+    yield;
     const dir = join(root, name);
     try {
       const stat = statSync(dir);

@@ -21,6 +21,7 @@ import { dirname, isAbsolute, join, parse, relative, resolve, toNamespacedPath }
 import { protectedHomeDirProblem } from './credential-home-dirs.js';
 import { isDirectoryLink, linkDirectory, removeDirectoryLink } from '../host/directory-link.js';
 import { TIMON_HOME } from '../paths.js';
+import { drain } from '../sliced-work.js';
 import { PROVIDER_PROFILES, providerSharedCacheDir } from '../host/isolation.js';
 import { holdsSealReference, type LaunchSeal } from './launch-seal.js';
 import { forgetProviderMediaRoots } from './provider-media.js';
@@ -330,9 +331,19 @@ export function purgeProviderScratch(
   ttlMs: number,
   now: number = Date.now(),
 ): ScratchPurgeOutcome {
+  return drain(purgeProviderScratchSteps(lifetimeOf, ttlMs, now));
+}
+
+/** `purgeProviderScratch` one folder per step: a folder's decision and its removal stay in the same step. */
+export function* purgeProviderScratchSteps(
+  lifetimeOf: (missionId: string) => ScratchMissionLifetime | null,
+  ttlMs: number,
+  now: number = Date.now(),
+): Generator<void, ScratchPurgeOutcome> {
   const out: ScratchPurgeOutcome = { removed: [], keptLive: 0, keptRecent: 0 };
   for (const { root, pluginId } of missionRoots()) {
     for (const missionId of listDir(root)) {
+      yield;
       const dir = join(root, missionId);
       let since: number | null;
       try {
@@ -371,11 +382,20 @@ export function trimProviderCaches(
   lifetimeOf: (missionId: string) => ScratchMissionLifetime | null,
   now: number = Date.now(),
 ): CacheTrimOutcome {
+  return drain(trimProviderCachesSteps(lifetimeOf, now));
+}
+
+/** `trimProviderCaches` one mission per step: a mission's decision and its trim stay in the same step. */
+export function* trimProviderCachesSteps(
+  lifetimeOf: (missionId: string) => ScratchMissionLifetime | null,
+  now: number = Date.now(),
+): Generator<void, CacheTrimOutcome> {
   const out: CacheTrimOutcome = { missions: 0, bytes: 0 };
   for (const { root, pluginId } of missionRoots()) {
     const dirs = pluginId ? sharedCacheDirs(pluginId) : [];
     if (!dirs.length) continue;
     for (const missionId of listDir(root)) {
+      yield;
       const missionDir = join(root, missionId);
       try {
         const stat = lstatSync(missionDir);

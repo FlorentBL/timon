@@ -10,6 +10,7 @@ import './home-lock-boot.js';
 import './rejection-boot.js';
 import './data-restore-boot.js';
 import { waitForDataUpdate } from './data-update-boot.js';
+import { traceBootStep } from './boot-trace.js';
 import { releaseDataOpenLock } from './data-open-lock.js';
 import { DB_PATH, TIMON_HOME } from './paths.js';
 import { freeBytes, holdOnStorageFailure, lowDiskWarning, storageFailureMonitor } from './storage-failure.js';
@@ -20,7 +21,9 @@ if (lowDisk) console.warn(lowDisk);
 let kernel: typeof import('./kernel-boot.js');
 try {
   await waitForDataUpdate();
+  traceBootStep('data update checked, loading the kernel');
   kernel = await import('./kernel-boot.js');
+  traceBootStep('kernel booted');
   // db.ts releases it after its migrations; this only matters if it was evaluated before the wait
   // took the lock, which would otherwise hold every packaged CLI back for the daemon's lifetime.
   releaseDataOpenLock(TIMON_HOME);

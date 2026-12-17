@@ -8,7 +8,7 @@
 import type { Context } from '@deepseek-ai/cordis';
 import type { ModuleManifest } from '../../kernel/registry.js';
 import { registerRoutes } from './routes.js';
-import { holdLegacyMissionServersToPublic, migrateMcpHeadersToVault, migrateMcpOAuthTokensToVault, refreshToolsCacheFromInit, relabelLocalClaudeStubs } from '../../mcp.js';
+import { holdLegacyMissionServersToPublic, migrateMcpHeadersToVault, migrateMcpOAuthTokensToVault, relabelLocalClaudeStubs } from '../../mcp.js';
 import { whenProvidersLoaded } from '../../backends/registry.js';
 import { seedDefaultAgent } from '../../agent.js';
 import { backfillAgentRoles } from '../../agent-role-backfill.js';
@@ -17,7 +17,8 @@ import { migrateDirectivesToDocs } from '../../agent-directives-migration.js';
 import { migrateConfigSkills, migrateTrashedAgentSkills } from '../../agent-skills-migration.js';
 import { sweepDeletedAgentGrants } from '../../agent-grants-migration.js';
 import { migrateInjectedMcpStubs } from '../../injected-mcp-migration.js';
-import { dbApi } from '../../db.js';
+import { replayLatestInit } from '../../init-replay.js';
+import { whenHttpListening } from '../../http-ready.js';
 import { reconcileMainSeat, watchMainSeat } from '../../main-seat.js';
 import { purgeExpiredAgentTrash } from '../../agent-trash.js';
 import { dropTrashedAgentBrowserProfiles } from '../../browser-profiles.js';
@@ -42,6 +43,7 @@ export function apply(ctx: Context): void {
 
   ctx.effect(() => {
     let active = true;
+    let cancelReplay = (): void => undefined;
     // The default backend exists only after the release providers have registered.
     void whenProvidersLoaded().then(() => {
       if (!active) return;
@@ -103,15 +105,11 @@ export function apply(ctx: Context): void {
 
       // Replays the MCP discovery of the last `init` observed: without it, the UI only lists
       // the claude.ai connectors at the next agent spawn, so not at all
-      // after a plain restart.
-      try {
-        const last = dbApi.getLatestInitPayload();
-        if (last) refreshToolsCacheFromInit(last);
-      } catch (err) {
-        console.warn('[timon] init backfill failed:', (err as Error).message);
-      }
+      // after a plain restart. Once the API listens: on a large home the search reads the whole
+      // events table, and the start used to wait for it (`init-replay.ts`).
+      cancelReplay = whenHttpListening(() => { void replayLatestInit(() => !active); });
     }).catch((error: Error) => console.error(`[agents] initialization failed: ${error.message}`));
-    return () => { active = false; };
+    return () => { active = false; cancelReplay(); };
   });
 
   // The seat holder can lose its folder, its role or its project, and a new
