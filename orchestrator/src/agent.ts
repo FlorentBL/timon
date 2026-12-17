@@ -55,7 +55,7 @@ import { computerUseSection } from './computer-use-method.js';
 import { describeSkill } from './skill-registry.js';
 import { listSkillFiles, remoteSkillFiles, REMOTE_SKILL_FILES_BUDGET, REMOTE_SKILL_FILES_PROMPT_BUDGET, skillFilesOnDisk } from './skill-files.js';
 import {
-  dropAgentSkillAttachments, heldAgentSkillAttachments, isSkillId, ownAgentSkills, resolveAgentSkills,
+  dropAgentSkillAttachments, heldAgentSkillAttachments, isSkillId, ownAgentSkills, ownAgentSkillsByName, resolveAgentSkills,
   restoreAgentSkillAttachments, setAgentSkills,
   type AgentSkillsDraft, type AgentSkillsWrite, type ResolvedSkill, type SkillMode, type SkillVia,
 } from './skill-attachments.js';
@@ -7009,9 +7009,19 @@ just works against the user's local daemon.
 `;
 }
 
-export function listAgents(): AgentSummary[] {
+/** The agent folders, by their exact names on disk. A hidden folder (`.stfolder`
+ *  from a sync tool…) is not an agent, and no route could act on it. The names
+ *  feed `loadListedAgentConfig`, which trusts them: never pass user input. */
+function listedAgentFolders(): string[] {
   if (!existsSync(AGENTS_DIR)) return [];
-  const entries = readdirSync(AGENTS_DIR);
+  return readdirSync(AGENTS_DIR).filter((name) =>
+    isValidAgentName(name) && statSync(join(AGENTS_DIR, name)).isDirectory(),
+  );
+}
+
+export function listAgents(): AgentSummary[] {
+  const entries = listedAgentFolders();
+  const skills = ownAgentSkillsByName(entries);
   const out: AgentSummary[] = [];
   // One catalogue read per backend, not per agent: the lookup rebuilds every entry.
   const supportedModes = new Map<string, readonly string[] | undefined>();
@@ -7020,11 +7030,6 @@ export function listAgents(): AgentSummary[] {
     return resolveSupportedPermissionMode(mode, supportedModes.get(backend)) ?? null;
   };
   for (const name of entries) {
-    // A hidden folder (`.stfolder` from a sync tool…) is not an agent, and no
-    // route could act on it.
-    if (!isValidAgentName(name)) continue;
-    const full = join(AGENTS_DIR, name);
-    if (!statSync(full).isDirectory()) continue;
     const cfg = loadListedAgentConfig(name);
     const backend = cfg.backend ?? implicitBackendName();
     out.push({
@@ -7038,7 +7043,7 @@ export function listAgents(): AgentSummary[] {
       effective_permission_mode: effectiveMode(backend, cfg.permission_mode),
       allowed_tools: cfg.allowed_tools ?? [],
       disallowed_tools: cfg.disallowed_tools ?? [],
-      skills: ownAgentSkills(name),
+      skills: skills.get(name) ?? [],
       mcp_servers: cfg.mcp_servers ?? [],
       excluded_mcp_servers: cfg.excluded_mcp_servers ?? [],
       has_system_prompt: existsSync(agentSystemPrompt(name)),
