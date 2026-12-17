@@ -6,10 +6,18 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
 import { waitUntil } from '../../lib/test-wait';
 import type { BackendCatalog } from '@/lib/backends';
+import type { Dictionary } from '@/lib/i18n';
 import type { TaskFormSource } from './task-form-model';
 import type { TaskAttachment } from '@/lib/task-attachments';
+
+// Compiled components resolve `sonner`'s CommonJS build under `tsx`; patching
+// that instance lets us observe the toasts `BlockedReasonField` fires.
+const { toast } = createRequire(import.meta.url)('sonner') as typeof import('sonner');
 
 const CATALOG: BackendCatalog = {
   defaultBackend: 'claude',
@@ -58,6 +66,7 @@ async function mount(opts: {
   /** What `GET /api/ui/tasks/:id` answers, read again on a permission event. */
   reread?: () => Partial<TaskFormSource>;
   catalog?: BackendCatalog;
+  locale?: string;
 } = {}) {
   const { JSDOM } = await import('jsdom');
   const dom = new JSDOM('<button id="opener">open</button><div id="root"></div>', { url: 'http://localhost/', pretendToBeVisual: true });
@@ -74,7 +83,14 @@ async function mount(opts: {
   install('getComputedStyle', dom.window.getComputedStyle.bind(dom.window));
   install('requestAnimationFrame', dom.window.requestAnimationFrame.bind(dom.window));
   install('cancelAnimationFrame', dom.window.cancelAnimationFrame.bind(dom.window));
-  install('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+  const resizeCallbacks = new Set<ResizeObserverCallback>();
+  install('ResizeObserver', class {
+    private cb: ResizeObserverCallback;
+    constructor(cb: ResizeObserverCallback) { this.cb = cb; }
+    observe() { resizeCallbacks.add(this.cb); }
+    unobserve() {}
+    disconnect() { resizeCallbacks.delete(this.cb); }
+  });
   install('EventSource', FakeEventSource);
   install('IS_REACT_ACT_ENVIRONMENT', true);
   // jsdom lays nothing out: every element counts as visible to the focus trap.
@@ -112,9 +128,14 @@ async function mount(opts: {
   const React = await import('react');
   install('React', React);
   const { createRoot } = await import('react-dom/client');
-  const { setLocale, getLocale } = await import('@/lib/i18n');
+  const { setLocale, getLocale, loadLocale, setLocaleLoader } = await import('@/lib/i18n');
   const previousLocale = getLocale();
-  setLocale('en');
+  if (opts.locale) {
+    setLocaleLoader(async (info) => JSON.parse(await readFile(join(process.cwd(), 'public', 'locales', `${info.tag}.json`), 'utf8')) as Dictionary);
+    await loadLocale(opts.locale);
+  } else {
+    setLocale('en');
+  }
   const slots = await import('@/lib/plugin-host/slots');
   slots.resetSlotsForTests();
   const { invalidateBackendCatalog } = await import('@/lib/backends');
@@ -170,6 +191,7 @@ async function mount(opts: {
     await React.act(async () => { root.unmount(); });
     await new Promise((r) => setTimeout(r, 0));
     slots.resetSlotsForTests();
+    setLocaleLoader(null);
     setLocale(previousLocale);
     dom.window.close();
     for (const [k, descriptor] of saved) {
@@ -177,8 +199,13 @@ async function mount(opts: {
       else delete (globalThis as Record<string, unknown>)[k];
     }
   };
+  const notifyResize = async () => {
+    await React.act(async () => {
+      for (const cb of resizeCallbacks) cb([], {} as ResizeObserver);
+    });
+  };
   return {
-    React, dom, calls, opener, $, button, tab, click, key, setValue, addFiles, title, until, show, unmount,
+    React, dom, calls, opener, $, button, tab, click, key, setValue, addFiles, title, until, show, unmount, notifyResize,
     closed: () => closed, saved: () => savedCount,
   };
 }
@@ -575,3 +602,156 @@ test('the popup lays its zones out on DetailShell: header, body, attachments, ra
     await m.unmount();
   }
 });
+
+test('a non-blocked task renders no blocked-reason block, neither on creation nor on edition', async () => {
+  let m = await mount({ task: TASK });
+  try {
+    assert.equal(m.$('[data-task-blocked-reason]'), null);
+    assert.equal(m.$('[data-copy-blocked-reason]'), null);
+    assert.equal(m.$('[data-blocked-reason-toggle]'), null);
+    assert.equal(m.$('[data-task-interrupted]'), null);
+  } finally { await m.unmount(); }
+
+  m = await mount();
+  try {
+    assert.equal(m.$('[data-task-blocked-reason]'), null);
+  } finally { await m.unmount(); }
+});
+
+test('a short blocked reason renders selectable text without a toggle and copies with toast feedback', async () => {
+  const reason = 'Step 1 failed\nStep 2 refused by policy';
+  const m = await mount({ task: { ...TASK, status: 'BLOCKED', blocked_reason: reason } });
+  const origSuccess = toast.success;
+  const origError = toast.error;
+  const successes: string[] = [];
+  const errors: string[] = [];
+  const copied: string[] = [];
+  toast.success = ((msg: unknown) => { successes.push(String(msg)); return ''; }) as typeof toast.success;
+  toast.error = ((msg: unknown) => { errors.push(String(msg)); return ''; }) as typeof toast.error;
+  try {
+    Object.defineProperty(globalThis.navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: async (text: string) => { copied.push(text); } },
+    });
+    const para = m.$('[data-task-blocked-reason]');
+    assert.ok(para, 'the blocked reason block is shown');
+    assert.equal(para.textContent, reason);
+    assert.ok(para.className.includes('whitespace-pre-wrap'), 'preserves line breaks');
+    assert.ok(para.className.includes('select-text'), 'allows text selection inside the dialog');
+    assert.ok(para.className.includes('line-clamp-5'), 'clamped by default');
+    assert.equal(m.$('[data-blocked-reason-toggle]'), null, 'no Show more toggle on a 2-line reason');
+
+    const copyBtn = m.$<HTMLButtonElement>('[data-copy-blocked-reason]');
+    assert.ok(copyBtn);
+    assert.equal(copyBtn.getAttribute('aria-label'), 'Copy blocked reason');
+    await m.click(copyBtn);
+    assert.deepEqual(copied, [reason]);
+    assert.deepEqual(successes, ['Copied to clipboard']);
+    assert.deepEqual(errors, []);
+    assert.equal(m.calls.some((c) => c.method === 'PUT'), false, 'clicking Copy never submits the form');
+
+    // A narrow viewport where layout metrics report scrollHeight > clientHeight reveals Show more even on short text.
+    Object.defineProperty(para, 'clientHeight', { configurable: true, value: 96 });
+    Object.defineProperty(para, 'scrollHeight', { configurable: true, value: 180 });
+    await m.notifyResize();
+    assert.ok(m.$('[data-blocked-reason-toggle]'), 'real layout overflow reveals Show more');
+
+    // When both Clipboard API and execCommand refuse, an error toast informs the user.
+    Object.defineProperty(globalThis.navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: async () => { throw new Error('NotAllowedError'); } },
+    });
+    Object.defineProperty(document, 'execCommand', { configurable: true, value: () => false });
+    await m.click(copyBtn);
+    assert.deepEqual(errors, ['Could not copy (clipboard denied by the browser)']);
+  } finally {
+    toast.success = origSuccess;
+    toast.error = origError;
+    await m.unmount();
+  }
+});
+
+test('a long multi-line blocked reason clamps to 5 lines, toggles Show more / Show less, and copies the full text while clamped', async () => {
+  const fullReason = Array.from({ length: 8 }, (_, idx) => `Line ${idx + 1}: detailed CLI failure diagnostic`).join('\n');
+  const m = await mount({ task: { ...TASK, status: 'BLOCKED', blocked_reason: fullReason } });
+  const origSuccess = toast.success;
+  const copied: string[] = [];
+  toast.success = (() => '') as typeof toast.success;
+  try {
+    Object.defineProperty(globalThis.navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: async (text: string) => { copied.push(text); } },
+    });
+    const para = m.$('[data-task-blocked-reason]')!;
+    assert.ok(para.className.includes('line-clamp-5'), 'starts clamped');
+    assert.ok(para.className.includes('whitespace-pre-wrap'), 'keeps line breaks while clamped');
+
+    const toggle = m.$<HTMLButtonElement>('[data-blocked-reason-toggle]');
+    assert.ok(toggle, 'shows the expand toggle for an 8-line reason');
+    assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+    assert.equal(toggle.textContent?.trim(), 'Show more');
+
+    // Copying while clamped still writes the full untruncated text.
+    await m.click(m.$('[data-copy-blocked-reason]'));
+    assert.deepEqual(copied, [fullReason]);
+
+    // Expanding lifts the 5-line clamp while keeping whitespace-pre-wrap; collapsing restores it.
+    await m.click(toggle);
+    assert.equal(toggle.getAttribute('aria-expanded'), 'true');
+    assert.equal(toggle.textContent?.trim(), 'Show less');
+    assert.equal(para.className.includes('line-clamp-5'), false);
+    assert.ok(para.className.includes('whitespace-pre-wrap'));
+
+    await m.click(toggle);
+    assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+    assert.equal(toggle.textContent?.trim(), 'Show more');
+    assert.ok(para.className.includes('line-clamp-5'));
+  } finally {
+    toast.success = origSuccess;
+    await m.unmount();
+  }
+});
+
+test('blocked_reason_code and interrupted_reason localize through daemonMessageText and interruptionLabel in English and French', async () => {
+  const codedTask: TaskFormSource = {
+    ...TASK,
+    status: 'BLOCKED',
+    blocked_reason: 'raw English fallback that must be replaced by the localized code',
+    blocked_reason_code: JSON.stringify({ code: 'merge_sha_missing', params: { guard: 'merge' } }),
+    interrupted_reason: 'timeout',
+  };
+  const origSuccess = toast.success;
+  toast.success = (() => '') as typeof toast.success;
+
+  let m = await mount({ task: codedTask, locale: 'en' });
+  try {
+    const para = m.$('[data-task-blocked-reason]')!;
+    assert.match(para.textContent ?? '', /^Merge guard: DONE is rejected without merged_commit_sha/);
+    const badge = m.$('[data-task-interrupted="timeout"]');
+    assert.ok(badge, 'interrupted_reason badge is rendered alongside the blocked reason');
+    assert.match(badge.textContent ?? '', /mission killed: turn silent too long/);
+  } finally {
+    await m.unmount();
+  }
+
+  const copiedFr: string[] = [];
+  m = await mount({ task: codedTask, locale: 'fr' });
+  try {
+    Object.defineProperty(globalThis.navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: async (text: string) => { copiedFr.push(text); } },
+    });
+    const para = m.$('[data-task-blocked-reason]')!;
+    // french-ok: verifying French localization of daemonMessageText and taskForm labels
+    assert.match(para.textContent ?? '', /^Garde de merge : DONE est refusé sans merged_commit_sha/);
+    // french-ok: verifying French localization of taskForm.blockedReason
+    assert.ok(document.body.textContent?.includes('Raison du blocage'));
+    await m.click(m.$('[data-copy-blocked-reason]'));
+    // french-ok: Copy button copies the full localized daemonMessageText output
+    assert.match(copiedFr[0] ?? '', /^Garde de merge : DONE est refusé sans merged_commit_sha/);
+  } finally {
+    toast.success = origSuccess;
+    await m.unmount();
+  }
+});
+
