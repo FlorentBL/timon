@@ -9,6 +9,7 @@
  */
 import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { resolve } from 'node:path';
 import { forgetAllChatMissions } from './chat-mission-cache';
 
 afterEach(() => forgetAllChatMissions());
@@ -89,8 +90,47 @@ const THREAD = {
   ]).flat(),
 };
 
+/**
+ * A stand-in for the browser's WebRTC, enough for a GPT-Live session to open:
+ * `sent` collects what the page puts on the event channel, `receive` plays an
+ * event from OpenAI.
+ */
+function fakeWebRtc() {
+  const sent: Record<string, unknown>[] = [];
+  let onMessage: ((event: { data: string }) => void) | null = null;
+  const channel = {
+    readyState: 'open',
+    send: (raw: string) => { sent.push(JSON.parse(raw) as Record<string, unknown>); },
+    close() {},
+    addEventListener(type: string, listener: (event: { data: string }) => void) { if (type === 'message') onMessage = listener; },
+  };
+  class FakePeer {
+    iceGatheringState = 'complete';
+    localDescription: { sdp: string } | null = null;
+    addEventListener() {}
+    removeEventListener() {}
+    addTrack() {}
+    createDataChannel() { return channel; }
+    async createOffer() { return { type: 'offer', sdp: 'offer' }; }
+    async setLocalDescription() { this.localDescription = { sdp: 'offer' }; }
+    async setRemoteDescription() {}
+    close() {}
+  }
+  const stream = { getAudioTracks: () => [], getTracks: () => [] };
+  return {
+    sent,
+    globals: {
+      RTCPeerConnection: FakePeer,
+      MediaStream: class {},
+      Audio: class { autoplay = false; srcObject: unknown = null; play() { return Promise.resolve(); } },
+      mediaDevices: { getUserMedia: async () => stream },
+    },
+    receive(event: Record<string, unknown>) { onMessage?.({ data: JSON.stringify(event) }); },
+  };
+}
+
 /** `agentRead` holds the agent's details back: the chat stays not ready to send until it resolves. */
-async function chatDom(opts: { thread?: typeof THREAD; agentRead?: Promise<void> } = {}) {
+async function chatDom(opts: { thread?: typeof THREAD; agentRead?: Promise<void>; live?: ReturnType<typeof fakeWebRtc> } = {}) {
   const { JSDOM } = await import('jsdom');
   const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost/chat?mission=m1', pretendToBeVisual: true });
   dom.window.HTMLElement.prototype.scrollIntoView = () => {};
@@ -101,13 +141,25 @@ async function chatDom(opts: { thread?: typeof THREAD; agentRead?: Promise<void>
   };
   for (const key of [
     'window', 'self', 'document', 'navigator', 'HTMLElement', 'HTMLInputElement', 'HTMLTextAreaElement', 'Element',
-    'Node', 'NodeFilter', 'DocumentFragment', 'MutationObserver', 'CustomEvent', 'Event',
+    'Node', 'NodeFilter', 'DocumentFragment', 'DOMParser', 'MutationObserver', 'CustomEvent', 'Event',
     'localStorage', 'getComputedStyle', 'requestAnimationFrame', 'cancelAnimationFrame',
   ] as const) install(key, dom.window[key]);
   install('CSS', { escape: (value: string) => value });
   install('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }));
   install('EventSource', class { close() {} addEventListener() {} removeEventListener() {} });
   install('IS_REACT_ACT_ENVIRONMENT', true);
+  if (opts.live) {
+    // jsdom has no WebGL: the live sphere's 3D scene is left out, the session itself is not.
+    const { createRequire } = await import('node:module');
+    const nodeRequire = createRequire(resolve('src/lib/chat-typing-renders.test.ts'));
+    const sphere = nodeRequire.resolve('../components/cockpit/voice-sphere');
+    nodeRequire.cache[sphere] = { id: sphere, filename: sphere, loaded: true, exports: { __esModule: true, default: () => null } } as unknown as NodeJS.Module;
+    const { mediaDevices, ...rest } = opts.live.globals;
+    for (const [key, value] of Object.entries(rest)) install(key, value);
+    Object.defineProperty(dom.window.navigator, 'mediaDevices', { value: mediaDevices, configurable: true });
+    // The live sphere asks the window itself about reduced motion.
+    Object.defineProperty(dom.window, 'matchMedia', { value: globalThis.matchMedia, configurable: true });
+  }
   // React reports every commit to this hook, as it does to its DevTools.
   const commits: Renders[] = [];
   let previous = new Set<Fiber>();
@@ -130,6 +182,8 @@ async function chatDom(opts: { thread?: typeof THREAD; agentRead?: Promise<void>
     if (init?.method === 'POST' && typeof init.body === 'string') posts.push(init.body);
     if (url.startsWith('/api/ui/missions?')) return Response.json({ missions: [{ id: 'm1', agent: 'a', started_at: 1, last_event_at: 2, running: false }] });
     if (url.startsWith('/api/ui/missions/m1?')) return Response.json(opts.thread ?? THREAD);
+    if (url.startsWith('/api/ui/gpt-live/status') && opts.live) return Response.json({ enabled: true, hasKey: true, secretName: 'openai', model: 'gpt-live' });
+    if (url.startsWith('/api/ui/gpt-live/session')) return Response.json({ sdp: 'answer' });
     if (url.startsWith('/api/ui/agents/')) await opts.agentRead;
     if (url.startsWith('/api/ui/skills')) return Response.json({ skills: [{ id: 'indigo-notes', title: 'Indigo notes', source: 'timon' }] });
     return Response.json({ modules: [], ui: { hidden: [] }, agents: [], missions: [], items: [] });
@@ -298,6 +352,40 @@ test('the field grows with the draft', async () => {
     for (const char of 'Cannelle') await chat.type(char);
     assert.equal(ta.style.height, `${20 + 'Cannelle'.length}px`);
   } finally {
+    await chat.close();
+  }
+});
+
+test('a voice request handed over before the chat is ready is answered at once, never with a later typed turn', async () => {
+  let release!: () => void;
+  const agentRead = new Promise<void>((resolve) => { release = resolve; });
+  const live = fakeWebRtc();
+  const chat = await chatDom({ agentRead, live });
+  try {
+    const start = document.querySelector<HTMLButtonElement>('button[aria-label="Start a voice conversation (GPT-Live)"]');
+    assert.ok(start, 'the composer offers GPT-Live');
+    await chat.React.act(async () => { start.click(); });
+    await chat.settle();
+    await chat.React.act(async () => {
+      live.receive({ type: 'session.started' });
+      live.receive({ type: 'session.input_transcript.delta', delta: 'Ask Indigo about the garden' });
+      live.receive({ type: 'session.delegation.created', delegation: { id: 'd1' } });
+    });
+    await chat.settle();
+    const replies = () => live.sent.filter((event) => event.type === 'session.commentary.append' && event.delegation_id === 'd1');
+    assert.equal(replies().length, 1, 'GPT-Live hears at once that the chat cannot send yet');
+    assert.equal(replies()[0]!.content, 'You can send once the conversation is loaded');
+    assert.equal(chat.posts.some((body) => body.includes('Ask Indigo')), false, 'the request did not reach the mission');
+
+    release();
+    await chat.settle();
+    for (const char of 'Mousse') await chat.type(char);
+    assert.equal(await chat.press('Enter'), true);
+    await chat.settle();
+    assert.ok(chat.posts.some((body) => body.includes('Mousse')), 'the typed turn goes out');
+    assert.equal(replies().length, 1, 'nothing more is read aloud for the refused request');
+  } finally {
+    release();
     await chat.close();
   }
 });

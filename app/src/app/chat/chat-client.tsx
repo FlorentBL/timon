@@ -5896,6 +5896,14 @@ export function ChatClient({
 
   const gptLive = useGptLive({
     onDelegation: ({ id, request, context, consumed }) => {
+      // Before the chat can send, `send` would drop the turn while the
+      // delegation stayed queued, and the next typed turn's answer would be
+      // read aloud as its reply: GPT-Live is told at once instead.
+      if (!sendReadyRef.current) {
+        toast(i18n('chatPage.sendWhenLoaded'));
+        gptLive.reply(id, i18n('chatPage.sendWhenLoaded'), false);
+        return;
+      }
       // The request becomes the mission's user message: its live bubbles go,
       // or the thread would show the same words twice.
       const gone = new Set(consumed.map((turn) => turn.id));
