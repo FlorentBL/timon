@@ -368,8 +368,12 @@ export function spansByNode(spans: TraceSpan[]): { byNode: Map<string, TraceSpan
   const orphan: TraceSpan[] = [];
   for (const span of spans) {
     if (span.kind === 'workflow') continue;
-    if (span.workflow_node_id) byNode.set(span.workflow_node_id, [...(byNode.get(span.workflow_node_id) ?? []), span]);
-    else orphan.push(span);
+    if (!span.workflow_node_id) { orphan.push(span); continue; }
+    // One list per node, appended to: copying it on each span was quadratic
+    // on a node that gathers thousands of spans.
+    const list = byNode.get(span.workflow_node_id);
+    if (list) list.push(span);
+    else byNode.set(span.workflow_node_id, [span]);
   }
   return { byNode, orphan };
 }

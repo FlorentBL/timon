@@ -45,3 +45,14 @@ test('the grouped spans are the very objects the run sent', () => {
   assert.equal(byNode.get('a')?.[0], list[0]);
   assert.equal(orphan[0], list[1]);
 });
+
+test('twenty thousand spans on one node are grouped in order, in one pass', () => {
+  const list = Array.from({ length: 20_000 }, () => span('llm', 'a'));
+  const started = performance.now();
+  const { byNode } = spansByNode(list);
+  const elapsed = performance.now() - started;
+  assert.deepEqual(ids(byNode.get('a')), ids(list));
+  // Copying the node's list on each span (two hundred million copies here)
+  // took about 1.5 s; appending takes under a millisecond.
+  assert.ok(elapsed < 250, `grouping took ${elapsed.toFixed(1)} ms`);
+});
