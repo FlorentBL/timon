@@ -10,6 +10,7 @@ import { useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { formatSettingsParam, type SettingsAccountView, type SettingsTarget } from './settings-layout';
 import { ADD_PROVIDER_PARAM, PROVIDER_PARAM, type AddProviderChoice } from './providers';
+import { loadSettingsDialog } from '@/components/settings/settings-dialog-load';
 
 export const SETTINGS_PARAM = 'settings';
 
@@ -71,6 +72,7 @@ export function providersListHref(): string {
  */
 export function openSettingsFromAnywhere(target: SettingsTarget = DEFAULT_TARGET): void {
   if (typeof window === 'undefined') return;
+  void loadSettingsDialog().catch(() => undefined);
   window.history.pushState(window.history.state, '', settingsHref(target));
 }
 
@@ -103,6 +105,10 @@ export function useSettingsNavigation(): {
   // Opening pushes, so Back closes the dialog; switching tabs replaces, so
   // Back does not replay every tab visited.
   const open = useCallback((target: SettingsTarget = DEFAULT_TARGET) => {
+    // The dialog's code downloads beside the navigation, not after it. Every
+    // caller opens on an allowed gesture (the gear, or the shortcut once the
+    // capabilities said yes); a failure is retried by the host.
+    void loadSettingsDialog().catch(() => undefined);
     router.push(settingsHref(target), { scroll: false });
   }, [router]);
   const select = useCallback((target: SettingsTarget) => {
