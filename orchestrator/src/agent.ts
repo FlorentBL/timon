@@ -329,6 +329,7 @@ import {
   canonicalAgentName,
   findAgentFolder,
   loadConfig,
+  loadListedAgentConfig,
   missionModel,
   configuredAgentCwd,
   loadSoul,
@@ -7024,7 +7025,7 @@ export function listAgents(): AgentSummary[] {
     if (!isValidAgentName(name)) continue;
     const full = join(AGENTS_DIR, name);
     if (!statSync(full).isDirectory()) continue;
-    const cfg = loadConfig(name);
+    const cfg = loadListedAgentConfig(name);
     const backend = cfg.backend ?? implicitBackendName();
     out.push({
       name,

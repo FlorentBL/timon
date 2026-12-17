@@ -323,7 +323,13 @@ function agentFolderEntries(): string[] {
 }
 
 export function loadConfig(agentName: string): AgentConfig {
-  const path = agentConfig(canonicalAgentName(agentName));
+  return loadListedAgentConfig(canonicalAgentName(agentName));
+}
+
+/** Only for an exact, validated folder name just returned by readdirSync.
+ * For user input or a name from a mission, always use loadConfig instead. */
+export function loadListedAgentConfig(name: string): AgentConfig {
+  const path = agentConfig(name);
   if (!existsSync(path)) return {};
   return JSON.parse(readFileSync(path, 'utf8')) as AgentConfig;
 }
