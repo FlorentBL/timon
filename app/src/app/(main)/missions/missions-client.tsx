@@ -42,6 +42,7 @@ import { setMissionArchived } from '@/lib/mission-archive';
 import { MissionArchivedBadge, MissionPinnedMark } from '@/components/chat/mission-marks';
 import { sharedGet } from '@/lib/shared-read';
 import { startSecondaryPoll } from '@/lib/secondary-poll';
+import { useIslandRouteVisible } from '@/components/islands/island-workspace';
 import { firstBatchLeftRowsOut, LIST_FIRST_BATCH } from '@/lib/list-first-batch';
 
 /** The latest missions the page lists, filtered and summed on screen. */
@@ -335,8 +336,10 @@ export function MissionsClient() {
     }
   }, []);
 
-  // One read at a time, none behind Settings or a hidden window.
-  useEffect(() => startSecondaryPoll(fetchAll, 3000), [fetchAll, filters.origin]);
+  // One read at a time, none behind Settings, a hidden window or another tab
+  // of the island; one at once when the page shows again.
+  const shown = useIslandRouteVisible();
+  useEffect(() => (shown ? startSecondaryPoll(fetchAll, 3000) : undefined), [fetchAll, filters.origin, shown]);
 
   const missionsRef = useRef(missions);
   missionsRef.current = missions;
