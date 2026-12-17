@@ -21,7 +21,20 @@ export type Watcher = CwdReport & {
   indexed_at: number | null;
   index_age_ms: number | null;
   index_bytes: number | null;
+  /** Automatic relaunches of the watcher; absent from an older daemon. */
+  supervision?: {
+    restarts: number;
+    retry_at: number | null;
+    gave_up: boolean;
+    last_error: string | null;
+  } | null;
 };
+
+/** The daemon stopped relaunching a watcher that died after each relaunch:
+ *  saying "stopped" would hide that restarting it by hand is unlikely to help. */
+function gaveUp(watcher: Watcher): boolean {
+  return watcher.state === 'stopped' && watcher.supervision?.gave_up === true;
+}
 
 /** Beyond this, the index is deemed doubtful even if a watcher runs. */
 export const GREPAI_STALE_AFTER_MS = 24 * 60 * 60 * 1000;
@@ -36,6 +49,7 @@ export function indexSignal(watcher: Watcher | null): Signal {
       : { tone: 'ok', text: t('agentsGrid.upToDate', { age: age ? ` · ${age}` : '' }) };
   }
   if (watcher.state === 'not-indexed') return { tone: 'idle', text: t('agentsGrid.neverIndexed') };
+  if (gaveUp(watcher)) return { tone: 'alert', text: t('agentsGrid.watcherKeepsCrashing') };
   return { tone: 'alert', text: t('agentsGrid.watcherStopped', { age: age ? ` · ${age}` : '' }) };
 }
 
@@ -48,6 +62,10 @@ export function indexDetail(watcher: Watcher | null): string {
       : t('agentsGrid.upToDate', { age: age ? ` · ${age}` : '' });
   }
   if (watcher.state === 'not-indexed') return t('agentsGrid.neverIndexed');
+  if (gaveUp(watcher)) {
+    const error = watcher.supervision?.last_error;
+    return error ? t('agentsGrid.watcherKeepsCrashingError', { error }) : t('agentsGrid.watcherKeepsCrashing');
+  }
   return t('agentsGrid.watcherStopped', { age: age ? ` · ${age}` : '' });
 }
 

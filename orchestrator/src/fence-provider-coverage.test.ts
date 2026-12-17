@@ -67,7 +67,11 @@ type HostFence = import('./host/types.js').HostFence;
 type SpawnResult = import('./backends/types.js').SpawnResult;
 
 // Stand-ins of the daemon's private files, so that a refusal is about a path that exists.
-for (const name of ['daemon-token', 'timon.db']) writeFileSync(join(TIMON_HOME, name), '');
+// `timon.db` is already there: importing the modules above opened it, and with its memory map on, truncating a
+// mapped file kills the process (SIGBUS), so only a file that is missing is created.
+for (const name of ['daemon-token', 'timon.db']) {
+  if (!existsSync(join(TIMON_HOME, name))) writeFileSync(join(TIMON_HOME, name), '');
+}
 await mountOfficialProviders();
 setConfig({ ...config(), host: { ...config().host, isolation: { ...config().host.isolation, filesystem: 'auto' } } });
 

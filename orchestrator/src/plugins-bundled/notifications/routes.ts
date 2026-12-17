@@ -80,8 +80,8 @@ export function registerRoutes(app: Router): void {
       agent: agents.get(n.id) ?? null,
       presentation: backendBinaryPresentation(n, binaries),
     }));
-    const counts = scope.countActiveByType();
-    res.json({ notifications, counts, total_active: scope.countActiveNotifications() });
+    const { counts, total } = scope.countActiveNotificationsSummary();
+    res.json({ notifications, counts, total_active: total });
   });
 
   app.post('/api/notifications', (req, res) => {

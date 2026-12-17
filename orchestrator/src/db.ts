@@ -53,6 +53,7 @@ import {
 import { prepareOwnerOnlyFile, tightenToOwner } from './host/owner-only.js';
 import { assertDataUpdateApproved, assertPackagedCliMayOpen, packagedCli, packagedDaemon, protectDataBeforeOpen, timonVersion, unpackagedDataNotice } from './data-version.js';
 import { holdDataOpenLock, releaseDataOpenLock } from './data-open-lock.js';
+import { readConfigFileSettings, sqliteMemoryPragmas } from './sqlite-memory.js';
 import { bus, type IntegrationChange, type TaskDeletedSnapshot } from './bus.js';
 import {
   BACKEND_FALLBACK_REASONS,
@@ -125,6 +126,11 @@ for (const suffix of ['-wal', '-shm']) tightenToOwner(`${DB_PATH}${suffix}`);
 export const db = new Database(DB_PATH);
 db.pragma('journal_mode = WAL');
 db.pragma('foreign_keys = ON');
+{
+  const memory = sqliteMemoryPragmas({ env: process.env, configSettings: readConfigFileSettings(join(TIMON_HOME, 'timon.config.json')) });
+  db.pragma(`cache_size = ${memory.cacheSize}`);
+  db.pragma(`mmap_size = ${memory.mmapSize}`);
+}
 
 /**
  * A task's project: its own `project` column, else its agent's. The agent's
@@ -291,7 +297,8 @@ export function taskRowVisible<T extends Pick<TaskRow, 'owner_user_id' | 'projec
   return projectRowVisible(row, viewer, 'tasks', projectRowScopeOf(viewer) ? taskProjectOf(row) : null);
 }
 
-function taskScopeSql(viewer: DbViewer | null | undefined, alias = ''): { sql: string; params: unknown[] } {
+/** The scoped-read rule of a task, in SQL: `taskRowVisible`'s twin, to AND into a WHERE clause. */
+export function taskScopeSql(viewer: DbViewer | null | undefined, alias = ''): { sql: string; params: unknown[] } {
   if (projectRowScopeOf(viewer)) taskQueryRegistry = missionRegistry();
   return projectRowSql(viewer, 'tasks', taskProjectSql(alias), `${alias}owner_user_id`);
 }
@@ -2142,6 +2149,11 @@ db.exec(`CREATE INDEX IF NOT EXISTS idx_computer_journal_mission ON computer_jou
     }
     db.exec(`CREATE INDEX IF NOT EXISTS idx_${table}_owner ON ${table}(owner_user_id)`);
   }
+  // A scoped reader's notification centre asks for its active rows only. With
+  // `idx_notifications_owner` alone, SQLite walked every row the account ever
+  // received to find the few not dismissed; this one reaches them directly and
+  // covers the per-type counts.
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_notifications_owner_active ON notifications(owner_user_id, dismissed_at, type)`);
 }
 
 // TIM-0161: a restricted reader's `?task_id=` walks this index, which starts
@@ -2546,6 +2558,10 @@ if (!taskCols.includes('trace_id')) db.exec(`ALTER TABLE tasks ADD COLUMN trace_
 if (!taskCols.includes('todo_id')) db.exec(`ALTER TABLE tasks ADD COLUMN todo_id INTEGER`);
 // The closure counts the sibling chains of an idea before closing it (TODO #462).
 db.exec(`CREATE INDEX IF NOT EXISTS idx_tasks_todo_id ON tasks(todo_id)`);
+// The board's DONE window reads the latest closed tasks first, and a card
+// counts the chain tasks pointing at it: without these, both scan the table.
+db.exec(`CREATE INDEX IF NOT EXISTS idx_tasks_updated ON tasks(updated_at)`);
+db.exec(`CREATE INDEX IF NOT EXISTS idx_tasks_verification_root ON tasks(verification_root_id) WHERE verification_root_id IS NOT NULL`);
 // Short human-facing summary the agent gives when it closes the task (1-2
 // sentences). Shown on the return card in the chat; `done_comment` stays the
 // full report for the pilot. Rewritten on every close, NULL when absent.
@@ -9402,15 +9418,27 @@ export const dbApi = {
     ).get(...owner.params) as { n: number }).n;
   },
   countActiveByType(viewer?: DbViewer | null): Record<NotificationType, number> {
+    return dbApi.countActiveNotificationsSummary(viewer).counts;
+  },
+  /**
+   * `countActiveByType` and `countActiveNotifications` in one read: the total
+   * is the sum of the groups, so the centre pays one query and one scope build
+   * instead of two.
+   */
+  countActiveNotificationsSummary(viewer?: DbViewer | null): { counts: Record<NotificationType, number>; total: number } {
     const owner = notificationScopeSql(viewer);
     const rows = (owner.sql === '1=1'
       ? countActiveByTypeStmt.all()
       : db.prepare(
           `SELECT type, COUNT(*) as n FROM notifications WHERE dismissed_at IS NULL AND ${owner.sql} GROUP BY type`,
         ).all(...owner.params)) as Array<{ type: string; n: number }>;
-    const result: Record<string, number> = { action_required: 0, alert: 0, report: 0 };
-    for (const r of rows) result[r.type] = r.n;
-    return result as Record<NotificationType, number>;
+    const counts: Record<string, number> = { action_required: 0, alert: 0, report: 0 };
+    let total = 0;
+    for (const r of rows) {
+      counts[r.type] = r.n;
+      total += r.n;
+    }
+    return { counts: counts as Record<NotificationType, number>, total };
   },
 
   // ── web push ───────────────────────────────────────────────────────────────

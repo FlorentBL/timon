@@ -13,7 +13,7 @@ import { asBackendName, backendCatalog } from '../../backends/index.js';
 import { codeCloseRefusal, effectiveMergeSha, evaluateCodeDone, inspectGitBranch, mergeCloseRefusal, pullRequestCloseRefusal, shaInBase, taskRepo } from '../../code-gate.js';
 export { codeCloseRefusal, effectiveMergeSha, mergeCloseRefusal, pullRequestCloseRefusal } from '../../code-gate.js';
 import { config } from '../../config/load.js';
-import { FALLBACK_SCOPES, TASK_TYPES, db, dbApi, isCodeOnlyPipeline, isFallbackScope, isTaskType, normalizeTaskStatusInput, rowVisible, taskProjectOf, type MissionRunnerRow, type TaskDeleteOutcome, type TaskDeleteResult, type TaskRow, type TaskType } from '../../db.js';
+import { FALLBACK_SCOPES, TASK_TYPES, db, dbApi, isCodeOnlyPipeline, isFallbackScope, isTaskType, normalizeTaskStatusInput, rowVisible, taskProjectOf, type MissionRunnerRow, type TaskDeleteOutcome, type TaskDeleteResult, type TaskRow, type TaskStatus, type TaskType } from '../../db.js';
 import { forbidden, forbiddenBody, isPersonAuth, rejectIfDenied, requireAuth, viewerFromRequest, type ForbiddenBody } from '../../users/identity.js';
 import { scopedDb } from '../../users/scoped-db.js';
 import { describeRouting, missionLlm, previewTaskRouting, resolveTaskLlm, type SeriesLlmChoice, type TaskLlmCache, type TaskRouting } from '../../dispatcher.js';
@@ -62,6 +62,10 @@ import { apiError, type ApiErrorBody } from '../../api-error.js';
 import { pendingPermissionSummaries, type PendingPermissionSummary } from '../../permissions.js';
 import { withLandingBranchLock } from '../../landing-lock.js';
 import { dispatchWaitOf, type DispatchWait } from '../../dispatch-wait.js';
+import {
+  listLinkRows, listScopedTasks, listTasksCut, listTaskWindow,
+  type LinkRow, type ProjectMatch, type QueryRow, type TaskListScope,
+} from './task-list-query.js';
 
 /** `:id` of a series route, resolved by the shared rule (`series-service.ts`). */
 function resolveSeriesParam(req: express.Request): string | null {
@@ -225,7 +229,7 @@ export type TaskLink = { id: string; kind: 'dep' | 'chain' };
  * (TIM-0078). Computed over `all`, not the DONE window, so a card still counts
  * the children the window left out.
  */
-export function withDependents<T extends TaskRow>(rows: readonly T[], all: readonly TaskRow[]): (T & { dependents: TaskLink[] })[] {
+export function withDependents<T extends TaskRow>(rows: readonly T[], all: readonly LinkRow[]): (T & { dependents: TaskLink[] })[] {
   const byTask = new Map<string, Map<string, TaskLink['kind']>>();
   const link = (target: string, from: string, kind: TaskLink['kind']) => {
     if (target === from) return;
@@ -291,34 +295,6 @@ function parseDoneLimit(raw: unknown): number | null {
   return n > 0 ? n : null;
 }
 
-/**
- * The board's window over DONE tasks: every unfinished task, the `limit` most
- * recently closed ones (only those `matches` keeps when the board filters on
- * an agent or a project), and every task of a series one of those belongs to —
- * a series graph opened from any card on screen must still see all its nodes.
- * `doneTotal` is what the DONE column counts, window or not. Order is the
- * list's own.
- */
-export function windowDoneTasks(
-  tasks: readonly TaskRow[],
-  limit: number,
-  matches: ((task: TaskRow) => boolean) | null,
-): { tasks: TaskRow[]; doneTotal: number } {
-  const done = tasks
-    .filter((t) => t.status === 'DONE' && (!matches || matches(t)))
-    .sort((a, b) => b.updated_at - a.updated_at);
-  const kept = new Set(done.slice(0, limit).map((t) => t.id));
-  const series = new Set<string>();
-  for (const t of tasks) {
-    if ((t.status !== 'DONE' || kept.has(t.id)) && t.series_id) series.add(t.series_id);
-  }
-  return {
-    tasks: tasks.filter((t) =>
-      t.status !== 'DONE' || kept.has(t.id) || (!!t.series_id && series.has(t.series_id))),
-    doneTotal: done.length,
-  };
-}
-
 /** A project slug as it travels in a URL (same shape `projects.ts` accepts). */
 const ProjectSlugSchema = z.string().regex(/^[A-Za-z0-9._-]{1,64}$/);
 
@@ -351,7 +327,7 @@ export function doneTaskFilter(
   project: string | null,
   agentProjects: () => ReadonlyMap<string, string | null> = agentProjectMap,
   query: string | null = null,
-): ((task: TaskRow) => boolean) | null {
+): ((task: QueryRow) => boolean) | null {
   const needle = query?.trim().toLowerCase() || null;
   if (!agent && !project && !needle) return null;
   const byAgent = project ? agentProjects() : null;
@@ -1271,13 +1247,6 @@ export function registerRoutes(app: Router, deps: KanbanRouteDeps = {}): void {
         return;
       }
     }
-    const scope = scopedDb(viewerFromRequest(req));
-    const listed = scope
-      .listTasks(status as Parameters<typeof dbApi.listTasks>[0])
-      .map(boardStatusRow);
-    const inProject = project === null ? null : doneTaskFilter(null, project);
-    const all = listed.filter((t) =>
-      (todoId === null || t.todo_id === todoId) && (!inProject || inProject(t)));
     const doneLimit = parseDoneLimit(req.query.done_limit);
     const doneAgent = typeof req.query.done_agent === 'string' && req.query.done_agent ? req.query.done_agent : null;
     let doneProject: string | null = null;
@@ -1290,11 +1259,42 @@ export function registerRoutes(app: Router, deps: KanbanRouteDeps = {}): void {
       doneProject = parsed.data;
     }
     const doneQuery = typeof req.query.done_q === 'string' ? req.query.done_q.trim().slice(0, 200) : '';
+    // Filters, order and windows run in SQL (`task-list-query.ts`): the board
+    // polls this route, and reading the whole table froze the daemon.
+    const viewer = viewerFromRequest(req);
+    const scope = scopedDb(viewer);
+    const storedStatus = status as TaskStatus | undefined;
+    const byAgent = project !== null || doneProject !== null ? agentProjectMap() : null;
+    const projectMatch = (slug: string): ProjectMatch => ({
+      slug,
+      agents: [...(byAgent ?? [])].flatMap(([agent, p]) => (p === slug ? [agent] : [])),
+    });
+    const listScope: TaskListScope = {
+      viewer,
+      ...(storedStatus ? { status: storedStatus } : {}),
+      todoId,
+      project: project === null ? null : projectMatch(project),
+    };
     const doneWindow = doneLimit === null
       ? null
-      : windowDoneTasks(all, doneLimit, doneTaskFilter(doneAgent, doneProject, undefined, doneQuery || null));
-    const cut = limit === null ? null : limitTaskList(doneWindow?.tasks ?? all, limit);
-    const tasks = cut?.tasks ?? doneWindow?.tasks ?? all;
+      : listTaskWindow(listScope, doneLimit, {
+        agent: doneAgent,
+        project: doneProject === null ? null : projectMatch(doneProject),
+        query: doneQuery ? doneTaskFilter(null, null, undefined, doneQuery) : null,
+        descriptionChars: TASK_PREVIEW_CHARS.description,
+      });
+    let tasks: TaskRow[];
+    let cut: { tasks: TaskRow[]; total: number } | null = null;
+    if (doneWindow) {
+      const windowed = doneWindow.tasks.map(boardStatusRow);
+      cut = limit === null ? null : limitTaskList(windowed, limit);
+      tasks = cut?.tasks ?? windowed;
+    } else if (limit !== null) {
+      cut = listTasksCut(listScope, limit);
+      tasks = cut.tasks.map(boardStatusRow);
+    } else {
+      tasks = listScopedTasks(listScope).map(boardStatusRow);
+    }
     // Effective backend + model per task (override → role → config → default),
     // resolved on the server side because the client does not have the agent config. Cache shared
     // over the batch: the tasks reuse the same agents/projects.
@@ -1308,8 +1308,9 @@ export function registerRoutes(app: Router, deps: KanbanRouteDeps = {}): void {
     const listChain = (rootId: string) => dbApi.listVerificationChain(rootId);
     // Only the number: the card shows a paperclip, the dialog reads the list.
     const attachmentCounts = countTaskAttachments(tasks);
-    // `listed`, not `all`: a todo_id filter must not hide a task's dependents.
-    const rows = withDependents(tasks, listed);
+    // Over every task the viewer reads (stored status aside), not the filtered
+    // list: a todo_id or project filter must not hide a task's dependents.
+    const rows = withDependents(tasks, listLinkRows(viewer, storedStatus, tasks.map((t) => t.id)));
     const pending = readablePendingPermissions(rows, scope);
     const withLlm = rows.map((t) => {
       const { backend, model, runner } = taskExecution(t, cache);

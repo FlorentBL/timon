@@ -47,6 +47,7 @@ export function scopedDb(viewer: DbViewer | null) {
     dismissAllNotifications: (type?: NotificationType) => dbApi.dismissAllNotifications(type, viewer),
     countActiveNotifications: () => dbApi.countActiveNotifications(viewer),
     countActiveByType: () => dbApi.countActiveByType(viewer),
+    countActiveNotificationsSummary: () => dbApi.countActiveNotificationsSummary(viewer),
 
     listProjectTodo: (opts: Omit<Parameters<typeof dbApi.listProjectTodo>[0] & object, 'viewer'> = {}) =>
       dbApi.listProjectTodo({ ...opts, viewer }),
