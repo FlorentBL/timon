@@ -7,14 +7,14 @@
  *
  * Costs are bounded: redraws go round robin under a budget per animation
  * frame; a still tile is drawn once, then only when its props change; live
- * tiles redraw at 15 to 30 fps by size; the loop sleeps while the tab is
- * hidden or nothing is live.
+ * tiles redraw at 15 to 30 fps by size, about half as often while the window
+ * is not focused; the loop sleeps while the tab is hidden or nothing is live.
  */
 import * as THREE from 'three';
 import { baseExpression, buildEyeAtlas, COLS, D_IN, D_RANGE, ROWS } from './eyes';
 import { base64Bytes, decodeArray, decodeFloats, shapeData, type BodyData, type ModelData, type ShapeData } from './model-data';
 import { CENTER_Y, FRAME, MAX_PIECES, piecesFor, placePiece, skullLift, skullMetrics, skullScale, standsUp, type Piece, type SkullMetrics } from './place';
-import { createSim, settle, shellsFor, stepSim, supersampleFor, type Sim } from './sim';
+import { createSim, settle, shellsFor, stepSim, supersampleFor, unfocusedFps, type Sim } from './sim';
 import { createTile, MAX_PX, type Tile } from './tile';
 
 const SH_MAX = 22;
@@ -646,11 +646,14 @@ export function createEngine(data: ModelData): Mascot3DEngine {
     let used = 0;
     const n = list.length;
     const start = n ? cursor % n : 0;
+    // Window in view but not focused: live heads go on moving and are drawn less often (`unfocusedFps`). Read
+    // here rather than kept from `blur` events: focus moving into a frame of the page blurs the window, not the page.
+    const focused = document.hasFocus();
     const b0 = performance.now();
     for (let k = 0; k < n && used < BUDGET_MAX && (used < BUDGET_MIN || performance.now() - b0 < BUDGET_MS); k += 1) {
       const t = list[(start + k) % n]!;
       if (!t.canvas.isConnected) continue;
-      const due = t.dirty && (!t.live || now - t.drawnAt >= 1000 / t.fps);
+      const due = t.dirty && (!t.live || now - t.drawnAt >= 1000 / (focused ? t.fps : unfocusedFps(t.fps)));
       if (!due) continue;
       draw(t);
       used += 1;
