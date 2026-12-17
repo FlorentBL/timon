@@ -5952,6 +5952,26 @@ export type AgentSummary = {
 export type AgentDetails = AgentSummary & { system_prompt: string };
 
 
+/** The fields of `getAgent` the activity strip shows, resolved the same way
+ *  (same config lookup, same project inference), without reading the system
+ *  prompt or the skills. `cwd` places the agent for project sharing. */
+export function getActivityBadge(name: string): Pick<AgentSummary,
+  'display_name' | 'project' | 'cwd' | 'emoji' | 'color' | 'icon_url' | 'role' | 'role_emoji'> | null {
+  validName(name);
+  if (!existsSync(agentDir(name))) return null;
+  const cfg = loadConfig(name);
+  return {
+    display_name: readAgentDisplayName(cfg.display_name),
+    cwd: cfg.cwd ?? null,
+    project: cfg.project ?? projectFromCwd(cfg.cwd),
+    emoji: cfg.emoji ?? null,
+    color: cfg.color ?? null,
+    icon_url: servedIconUrl(cfg.icon_url),
+    role: (cfg.role as AgentRoleId | undefined) ?? null,
+    role_emoji: null,
+  };
+}
+
 export function getAgent(name: string): AgentDetails | null {
   validName(name);
   if (!existsSync(agentDir(name))) return null;

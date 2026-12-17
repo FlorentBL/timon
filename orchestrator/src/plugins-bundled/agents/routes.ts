@@ -9,7 +9,7 @@ import express from 'express';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { createRole, deleteRole, isSafeRoleIconSvg, listRoles, getRole, resetRoleDirectives, updateRole } from '../../agent-roles.js';
-import { canonicalAgentName, createEphemeralAgent, deleteAgent, getAgent, restoreAgent, setAgentOrchestrates, teamVisibleAgents, clientTurnState, getTurnState, isAutonomousMission, listAgents, missionTurnActive, loadConfig, patchAgentConfig, renamedTriggerReason, restartAgentSparingCaller, spawnAgent, upsertAgent } from '../../agent.js';
+import { canonicalAgentName, createEphemeralAgent, deleteAgent, getActivityBadge, getAgent, restoreAgent, setAgentOrchestrates, teamVisibleAgents, clientTurnState, getTurnState, isAutonomousMission, listAgents, missionTurnActive, loadConfig, patchAgentConfig, renamedTriggerReason, restartAgentSparingCaller, spawnAgent, upsertAgent } from '../../agent.js';
 import { config } from '../../config/load.js';
 import { dropTrashedAgentBrowserProfiles, resolveBrowserProfile } from '../../browser-profiles.js';
 import { resolveBrowserProject } from '../../browser-project.js';
@@ -920,13 +920,15 @@ export function registerRoutes(app: express.IRouter): void {
     }
 
     // Surface the agent's project too (UI may want to colour-group). Cheap
-    // join: getAgent is a JSON-file read. An agent of a project the caller no
-    // longer sees (removed from it since its mission) is not shown.
+    // join: getActivityBadge reads the config only, not the system prompt
+    // nor the skills that getAgent would load for nothing. An agent of a
+    // project the caller no longer sees (removed from it since its mission)
+    // is not shown.
     const visible = agentVisibility(viewerFromRequest(req));
     const out = [...byAgent.values()]
       .map(({ details, ...entry }): Entry => ({ ...entry, ...details() }))
       .flatMap((e) => {
-        const a = getAgent(e.name);
+        const a = getActivityBadge(e.name);
         if (visible && a && !visible(a)) return [];
         return [{
           ...e,
