@@ -7019,6 +7019,17 @@ function listedAgentFolders(): string[] {
   );
 }
 
+/** Agents per backend id, as `listAgents` would count them (same folders, same
+ *  implicit default), without building every agent's profile or reading skills. */
+export function agentBackendCounts(): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const name of listedAgentFolders()) {
+    const backend = loadListedAgentConfig(name).backend ?? implicitBackendName();
+    if (backend) counts.set(backend, (counts.get(backend) ?? 0) + 1);
+  }
+  return counts;
+}
+
 export function listAgents(): AgentSummary[] {
   const entries = listedAgentFolders();
   const skills = ownAgentSkillsByName(entries);
