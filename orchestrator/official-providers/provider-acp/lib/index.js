@@ -40,6 +40,7 @@ const OPENCODE_STATE_VARS = Object.freeze({ XDG_CACHE_HOME: 'cache', XDG_STATE_H
  * @returns {import('@timon-ai/sdk/provider').NativeProviderDefinition}
  */
 export function withOpencodeStateFolders(definition, scratch) {
+  if (!('launch' in definition)) throw new Error('opencode requires a process launcher')
   return {
     ...definition,
     async launch(spawn, profile) {
@@ -129,6 +130,7 @@ export function withSupportedModes(definition) {
 export function apply(ctx) {
   const { acp } = ctx.provider.runtime
   for (const agent of ACP_AGENTS) {
+    /** @type {import('@timon-ai/sdk/provider').AcpAgentSpec} */
     const spec = agent.id === 'antigravity'
       ? { ...agent, launchArgs: (spawn) => antigravityLaunchArgs(spawn, skipPermissionsOn(ctx)) }
       : agent

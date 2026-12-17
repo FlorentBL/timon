@@ -123,6 +123,7 @@ function label(/** @type {unknown} */ value) {
  * @typedef {{ state: 'ok'; usage: AccountUsage } | { state: 'pending' } | { state: 'invalid'; reason: string }} QuotaReading
  */
 
+/** @type {Readonly<Record<string, number>>} */
 const UNIT_SECONDS = {
   s: 1, sec: 1, secs: 1, second: 1, seconds: 1,
   m: 60, min: 60, mins: 60, minute: 60, minutes: 60,
@@ -132,6 +133,7 @@ const UNIT_SECONDS = {
   mo: 30 * 86_400, mos: 30 * 86_400, month: 30 * 86_400, months: 30 * 86_400,
 };
 
+/** @type {Readonly<Record<string, number>>} */
 const NAMED_WINDOW_SECONDS = {
   hourly: 3_600,
   five_hour: 5 * 3_600,
