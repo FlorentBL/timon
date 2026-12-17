@@ -1855,15 +1855,22 @@ export function buildEffectivePrompt(
 /** Agents whose archive could not be written, warned once each: a full disk would log every event. */
 const agentLogFailures = new Set<string>();
 
-function appendAgentLog(agentName: string, entry: unknown): void {
+export function appendAgentLog(agentName: string, entry: unknown): void {
   try {
-    mkdirSync(agentMemoryDir(agentName), { recursive: true });
+    const file = agentLog(agentName);
     // Output redaction (SECRETS-VAULT.md §7): `log.jsonl` is an archive that
     // outlives the mission and travels — memory synthesis reads it, and it is the
     // one agent file kept by `timon export` (AGENT_ARCHIVE_FILES). A token landing
     // there is a leak with a long shelf life.
     const maxBytes = Math.max(0, settingNum('TIMON_AGENT_LOG_MAX_MB')) * 1024 * 1024;
-    appendCappedLine(agentLog(agentName), JSON.stringify(redactDeep(entry)), maxBytes);
+    const line = JSON.stringify(redactDeep(entry));
+    try {
+      appendCappedLine(file, line, maxBytes);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+      mkdirSync(agentMemoryDir(agentName), { recursive: true });
+      appendCappedLine(file, line, maxBytes);
+    }
     agentLogFailures.delete(agentName);
   } catch (err) {
     // An archive nothing reads back is never worth a mission's end handler,
