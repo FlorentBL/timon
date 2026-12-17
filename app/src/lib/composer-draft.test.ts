@@ -177,11 +177,11 @@ test('words typed while a named conversation opens stay with it, even when it be
     const opening = { agentId: 'sable', hostAgentId: 'sable', missionId: null, requestedMission: 'm-prune', ready: false };
     await h.render(opening);
     assert.equal(h.owner(), h.draftKey('sable', 'm-prune'), 'before the bind: under the mission asked for, not the new conversation');
-    await h.type('Bonjour Prune');
+    await h.type('Hello Prune');
     // The mission turns out to be Indigo's: the view switches agent once bound.
     await h.render({ ...opening, agentId: 'indigo', missionId: 'm-prune', ready: true });
-    assert.equal(h.text(), 'Bonjour Prune');
-    assert.equal(h.loadDraft(h.draftKey('indigo', 'm-prune')), 'Bonjour Prune');
+    assert.equal(h.text(), 'Hello Prune');
+    assert.equal(h.loadDraft(h.draftKey('indigo', 'm-prune')), 'Hello Prune');
     assert.equal(h.loadDraft(h.draftKey('sable', 'm-prune')), '', 'nothing left under the early key');
     assert.equal(h.loadDraft(h.draftKey('sable')), '', 'the agent\'s new conversation draft is untouched');
   } finally {
@@ -192,10 +192,10 @@ test('words typed while a named conversation opens stay with it, even when it be
 test('leaving before the conversation is known keeps the early words under that conversation', async () => {
   const h = await chatHarness();
   await h.render({ agentId: 'sable', hostAgentId: 'sable', missionId: null, requestedMission: 'm-mousse', ready: false });
-  await h.type('Pour Mousse');
+  await h.type('For Mousse');
   // The person opens another conversation meanwhile: this chat goes away unbound.
   await h.close();
-  assert.equal(h.loadDraft(h.draftKey('sable', 'm-mousse')), 'Pour Mousse');
+  assert.equal(h.loadDraft(h.draftKey('sable', 'm-mousse')), 'For Mousse');
   assert.equal(h.loadDraft(h.draftKey('sable')), '', 'not in the agent\'s new conversation');
   // Coming back (same storage), the bound conversation shows them.
   const { createRoot } = await import('react-dom/client');
@@ -209,7 +209,7 @@ test('leaving before the conversation is known keeps the early words under that 
   }
   const root = createRoot(document.getElementById('root')!);
   await React.act(async () => { root.render(React.createElement(Back)); });
-  assert.equal(shown, 'Pour Mousse');
+  assert.equal(shown, 'For Mousse');
   await React.act(async () => { root.unmount(); });
 });
 
@@ -217,20 +217,20 @@ test('the agent\'s latest conversation: early words follow it, an old new-conver
   const typed = await chatHarness();
   try {
     await typed.render({ agentId: 'cannelle', hostAgentId: 'cannelle', missionId: null, requestedMission: null, ready: false });
-    await typed.type('Vite, une question');
+    await typed.type('A quick question');
     await typed.render({ agentId: 'cannelle', hostAgentId: 'cannelle', missionId: 'm-latest', requestedMission: null, ready: true });
-    assert.equal(typed.text(), 'Vite, une question');
+    assert.equal(typed.text(), 'A quick question');
     assert.equal(typed.loadDraft(typed.draftKey('cannelle')), '');
   } finally {
     await typed.close();
   }
   const untouched = await chatHarness();
   try {
-    untouched.saveDraft(untouched.draftKey('cannelle'), 'idée pour plus tard');
+    untouched.saveDraft(untouched.draftKey('cannelle'), 'an idea for later');
     await untouched.render({ agentId: 'cannelle', hostAgentId: 'cannelle', missionId: null, requestedMission: null, ready: false });
     await untouched.render({ agentId: 'cannelle', hostAgentId: 'cannelle', missionId: 'm-latest', requestedMission: null, ready: true });
     assert.equal(untouched.text(), '', 'nothing typed meanwhile: the bound conversation keeps its own (empty) draft');
-    assert.equal(untouched.loadDraft(untouched.draftKey('cannelle')), 'idée pour plus tard');
+    assert.equal(untouched.loadDraft(untouched.draftKey('cannelle')), 'an idea for later');
   } finally {
     await untouched.close();
   }
@@ -239,12 +239,12 @@ test('the agent\'s latest conversation: early words follow it, an old new-conver
 test('an early draft never overwrites the one already waiting in the bound conversation', async () => {
   const h = await chatHarness();
   try {
-    h.saveDraft(h.draftKey('indigo', 'm-alex'), 'déjà là');
+    h.saveDraft(h.draftKey('indigo', 'm-alex'), 'already there');
     await h.render({ agentId: 'sable', hostAgentId: 'sable', missionId: null, requestedMission: 'm-alex', ready: false });
-    await h.type('nouveau');
+    await h.type('new words');
     await h.render({ agentId: 'indigo', hostAgentId: 'sable', missionId: 'm-alex', requestedMission: 'm-alex', ready: true });
-    assert.equal(h.text(), 'déjà là');
-    assert.equal(h.loadDraft(h.draftKey('sable', 'm-alex')), 'nouveau', 'the early words stay where they were typed, not lost');
+    assert.equal(h.text(), 'already there');
+    assert.equal(h.loadDraft(h.draftKey('sable', 'm-alex')), 'new words', 'the early words stay where they were typed, not lost');
   } finally {
     await h.close();
   }
