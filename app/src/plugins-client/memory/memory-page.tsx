@@ -601,14 +601,17 @@ function MarkdownEditor({ title, getUrl, putUrl, placeholder }: {
     return () => { cancelled = true; };
   }, [getUrl]);
 
+  // Read at unmount only: a title that changes (another language) is no reason to save early.
+  const titleRef = useRef(title);
+  titleRef.current = title;
   useEffect(() => () => {
     const left = pending.current;
     pending.current = null;
     if (!left) return;
     void fetch(left.url, { method: 'PUT', headers: { 'content-type': 'text/plain; charset=utf-8' }, body: left.body })
-      .then(async (r) => { if (!r.ok) throw new Error(t('memoryPage.saveError', { title, error: await responseErrorMessage(r) })); })
+      .then(async (r) => { if (!r.ok) throw new Error(t('memoryPage.saveError', { title: titleRef.current, error: await responseErrorMessage(r) })); })
       .catch((e) => { toast.error(String((e as Error).message || e)); });
-  }, [title]);
+  }, []);
 
   useEffect(() => {
     if (saved !== 'saving') return;
