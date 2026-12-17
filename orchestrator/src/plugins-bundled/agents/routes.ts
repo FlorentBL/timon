@@ -631,7 +631,7 @@ export function registerRoutes(app: express.IRouter): void {
       return !agent || visible(agent);
     });
     if (!req.auth || AGENT_READ.some((permission) => requestHasPermission(req, permission))) {
-      const effective = effectiveOrchestration();
+      const effective = effectiveOrchestration(undefined, { roster, main });
       res.json({ agents: agents.map((a) => ({ ...withEffectiveOrchestration(a, effective.get(a.name)), main: a.name === main })), main_seat });
       return;
     }

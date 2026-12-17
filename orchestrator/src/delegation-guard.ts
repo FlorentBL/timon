@@ -58,9 +58,12 @@ export function delegationRefusal(req: Request, target: string, claimedMission?:
 }
 
 /** Effective lists of every agent, from one roster read (list + detail routes). */
-export function effectiveOrchestration(names?: readonly string[]): Map<string, EffectiveOrchestrates> {
-  const roster = listAgents();
-  const main = mainAgentName();
+export function effectiveOrchestration(
+  names?: readonly string[],
+  snapshot?: { roster: ReturnType<typeof listAgents>; main: string | null },
+): Map<string, EffectiveOrchestrates> {
+  const roster = snapshot ? snapshot.roster : listAgents();
+  const main = snapshot ? snapshot.main : mainAgentName();
   const out = new Map<string, EffectiveOrchestrates>();
   for (const a of roster) {
     if (names && !names.includes(a.name)) continue;
