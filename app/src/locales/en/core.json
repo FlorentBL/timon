@@ -2967,6 +2967,7 @@
     "expired": "Expired",
     "held": "Held",
     "empty": "No messages here.",
+    "loading": "Loading the messages…",
     "noAgent": "Pick an agent to open its inbox.",
     "noSelection": "Select a message to read it.",
     "back": "Back to list",
