@@ -7566,9 +7566,11 @@ function MessageBody({
   // only, and again when the highlight.js grammars land after a replay.
   const highlighter = useHighlighterVersion();
   const html = msg.content + useAgentTextHtml(msg.text);
+  // Stacked calls are folded chips: each one builds its HTML when it is opened (`ToolCallStack`), not here.
+  const stacked = appearance.toolCalls === 'stacked';
   const tools = useMemo(
-    () => (hideToolNoise ? undefined : msg.tools?.map((tool) => toolView(tool, highlighter))),
-    [msg.tools, hideToolNoise, highlighter],
+    () => (hideToolNoise || stacked ? undefined : msg.tools?.map((tool) => toolView(tool, highlighter))),
+    [msg.tools, hideToolNoise, stacked, highlighter],
   );
   // The consecutive computer-use calls of this bubble become one card (not in the stacked mode, which
   // is already one row). The journal is read once the first of them is answered, and again as they grow.
@@ -7913,18 +7915,20 @@ function MessageBody({
           {/* Stacked groups the whole turn into one row, so it is decided
               HERE and not inside each call: a per-call component could only
               ever give back the column of lines the mode removes. */}
-          {tools?.length ? (
-            appearance.toolCalls === 'stacked' ? (
+          {!hideToolNoise && msg.tools?.length ? (
+            stacked ? (
               (stackedSegments ?? []).map((segment, index, all) => {
                 if (segment.kind === 'computer') {
                   return <ComputerCard key={segment.tools[0]!.id} tools={segment.tools} missionId={missionId ?? null} journal={computerJournal} />;
                 }
                 const ids = new Set(segment.tools.map((tool) => tool.id));
-                const stackTools = tools.filter((tool) => ids.has(tool.id));
+                const stackTools = msg.tools!.filter((tool) => ids.has(tool.id));
                 return (
                   <ToolCallStack
                     key={`stack-${segment.tools[0]!.id}`}
-                    tools={stackTools.map((tool) => ({ ...tool, icon: toolIconFor(tool.name, tool.detail) }))}
+                    tools={stackTools.map((tool) => ({
+                      ...tool, icon: toolIconFor(tool.name, tool.detail), body: () => toolView(tool, highlighter),
+                    }))}
                     running={runningInline.filter((r) => ids.has(r.id))}
                     live={live && index === all.length - 1}
                   />
@@ -7934,8 +7938,8 @@ function MessageBody({
               (computerBlocks && computerCalls
                 ? computerBlocks.map((block) => block.kind === 'computer'
                   ? <ComputerCard key={block.tools[0]!.id} tools={block.tools} missionId={missionId ?? null} journal={computerJournal} />
-                  : tools.filter((tool) => tool.id === block.tool.id).map(drawTool))
-                : tools.map(drawTool))
+                  : (tools ?? []).filter((tool) => tool.id === block.tool.id).map(drawTool))
+                : (tools ?? []).map(drawTool))
             )
           ) : null}
         </div>
