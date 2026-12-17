@@ -15,7 +15,7 @@ compile.
 | Slot | What it shows |
 |---|---|
 | `cockpit.widget` | **one** widget that takes the shape of its zone: in a compact zone, its rings (side by side on the top bar's row, `topbar.widget`, where it starts; stacked in a sidebar) and, on click, the details in the platform's anchored popover (`AnchoredPopover`); in a wide zone (cockpit, chat column), the tile |
-| `settings.section` | a settings category: visible providers, thresholds |
+| `settings.section` | a settings category: visible providers and thresholds |
 
 The registration carries `bar: true` (admitted on the bar's row),
 `placedByDefault` (placed in the bar on every view, even a layout saved
@@ -23,15 +23,26 @@ before) and `formerKeys: ['']` (the earlier tile, with no key, gives way if the
 user had placed it). The component reads `compact` and `orientation` from its
 props.
 
+The compact popover (`472 px` wide) keeps its heading at the top and the
+seven-day **Trend** pinned at the bottom while measured providers scroll in a
+two-column tile grid with bottom-aligned quota bars above compact unprobed
+rows; in a wide zone, the seven-day trend sits above the same provider tiles.
+Each provider shows concentric usage rings — short-term hourly or daily quota
+inside and weekly or monthly quota outside, or a single ring when one window is
+reported — around a scaled brand mark (including fallbacks for Mistral Vibe and
+other known backends), and the borderless chart pairs a high-contrast
+dual-theme palette and visible point markers with a hover-only time guide and
+usage tooltip.
+
 ## Capabilities used
 
 - `usage:read`: `ctx.usage.list()`, one `UsageEntry` per active backend,
   never exposing a token or a path;
 - `storage`: 90 days of history in `ctx.storage.kv`, one 15-minute slice per
   backend, purged beyond the retention;
-- `settings`: thresholds, hidden providers and retention, declared in the
-  manifest and editable from `/settings` as well as from the plugin's
-  category.
+- `settings`: warning and critical thresholds, hidden providers and retention,
+  declared in the manifest and editable from `/settings` as well as from the
+  plugin's category.
 
 The plugin's own routes (`ctx.router()`, mounted on
 `/api/plugins/quota-monitor/`): `/all`, `/history`, `/providers`.

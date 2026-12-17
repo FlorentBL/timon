@@ -41,6 +41,8 @@ const t = createTranslator({
     history: 'Trend',
     lastSevenDays: 'last 7 days',
     historyLabel: 'Usage over the last seven days',
+    historyHint: 'Hover over the chart to inspect usage.',
+    historyEmpty: 'No usage history yet.',
     extraCredits: 'Extra credits',
     resetUnknown: 'reset unknown',
     providers: 'Providers',
@@ -85,6 +87,8 @@ const t = createTranslator({
     history: 'Tendance',
     lastSevenDays: '7 derniers jours',
     historyLabel: 'Usage sur les sept derniers jours',
+    historyHint: 'Survolez le graphique pour voir l’usage.',
+    historyEmpty: 'Aucun historique d’usage.',
     extraCredits: 'Crédits additionnels',
     resetUnknown: 'réinitialisation inconnue',
     providers: 'Fournisseurs',
@@ -129,6 +133,8 @@ const t = createTranslator({
     history: '趋势',
     lastSevenDays: '最近 7 天',
     historyLabel: '最近七天的用量',
+    historyHint: '将鼠标悬停在图表上以查看用量。',
+    historyEmpty: '暂无用量历史。',
     extraCredits: '额外额度',
     resetUnknown: '重置时间未知',
     providers: '提供商',
@@ -177,24 +183,85 @@ function clamp(value) {
   return Math.max(0, Math.min(100, value))
 }
 
+function usageWindows(entry) {
+  return (entry.usage && entry.usage.windows) || {}
+}
+
+function quotaRisk(entry) {
+  const windows = usageWindows(entry)
+  const values = Object.values(windows)
+    .filter((window) => window && Number.isFinite(window.utilization))
+    .map((window) => window.utilization)
+  const extra = entry.usage && entry.usage.extra
+  if (extra && extra.is_enabled && Number.isFinite(extra.utilization)) values.push(extra.utilization)
+  if (values.length) return Math.max(...values)
+  if (entry.risk !== null && entry.risk !== undefined) return entry.risk
+  const first = Object.values(windows).find(Boolean) || null
+  return first ? first.utilization : null
+}
+
+function quotaWindows(entry) {
+  const windows = usageWindows(entry)
+  return Object.entries(windows).filter(([, window]) => window)
+}
+
 function quotaRings(entry) {
-  const windows = (entry.usage && entry.usage.windows) || {}
+  const windows = usageWindows(entry)
   const short = windows.five_hour || windows.daily || null
-  const long = windows.seven_day || windows.weekly || null
+  const long = windows.seven_day || windows.weekly || windows.monthly || null
   if (short && long) {
     return { value: short.utilization, outerValue: long.utilization }
   }
   const only = short || long || null
   if (only) return { value: only.utilization, outerValue: null }
-  if (entry.risk !== null && entry.risk !== undefined) return { value: entry.risk, outerValue: null }
-  const first = Object.values(windows).find(Boolean) || null
-  return { value: first ? first.utilization : null, outerValue: null }
+  return { value: quotaRisk(entry), outerValue: null }
 }
 
 /** Quotas measure the Claude product, not its parent company. Other providers
- * keep the brand declared by the runtime catalogue. */
-function quotaBrand(brand) {
-  return brand === 'anthropic' ? 'claude' : brand
+ * keep the brand declared by the runtime catalogue, or fall back to matching
+ * their backend id or display label when the runtime omits `brand`. */
+function quotaBrand(brand, backend = '', label = '') {
+  const named = String(brand || '').trim().toLowerCase()
+  if (named) return named === 'anthropic' ? 'claude' : named
+  const normalized = String(backend || '')
+    .trim()
+    .toLowerCase()
+    .replace(/^acp:/, '')
+    .replace(/@.*$/, '')
+  const map = {
+    antigravity: 'gemini',
+    codex: 'openai',
+    copilot: 'github',
+    claude: 'claude',
+    grok: 'grok',
+    hermes: 'nous',
+    opencode: 'opencode',
+  }
+  if (map[normalized]) return map[normalized]
+  const haystack = `${normalized} ${String(label || '').trim().toLowerCase()}`
+  const matchers = [
+    ['mistral', 'mistral'],
+    ['gemini', 'gemini'],
+    ['antigravity', 'gemini'],
+    ['deepseek', 'deepseek'],
+    ['ollama', 'ollama'],
+    ['qwen', 'qwen'],
+    ['zhipu', 'zhipu'],
+    ['moonshot', 'moonshot'],
+    ['grok', 'grok'],
+    ['claude', 'claude'],
+    ['anthropic', 'claude'],
+    ['openai', 'openai'],
+    ['codex', 'openai'],
+    ['github', 'github'],
+    ['copilot', 'github'],
+    ['opencode', 'opencode'],
+    ['hermes', 'nous'],
+  ]
+  for (const [needle, resolved] of matchers) {
+    if (haystack.includes(needle)) return resolved
+  }
+  return ''
 }
 
 /**
@@ -322,7 +389,7 @@ function createQuotaStore(ctx) {
  * The brand logo sits in the centre; the percentage reads next to the ring,
  * not inside it — at 28 px, a number centred under a logo is unreadable.
  */
-function QuotaRing({ value, outerValue = null, size = 34, brand, stale = false, warning = 70, critical = 90 }) {
+function QuotaRing({ value, outerValue = null, size = 34, brand, backend, label, stale = false, warning = 70, critical = 90 }) {
   const hasOuter = outerValue !== null && outerValue !== undefined
   const stroke = hasOuter ? 3 : Math.max(3, Math.round(size / 8))
   const outerRadius = (size - stroke) / 2
@@ -344,6 +411,8 @@ function QuotaRing({ value, outerValue = null, size = 34, brand, stale = false, 
         style: { transition: 'stroke-dashoffset 300ms ease' },
       }) : null)
   }
+  const logoBrand = quotaBrand(brand, backend, label)
+  const logoSize = size * (hasOuter ? 0.36 : 0.44)
   const knownValues = [value, outerValue].filter((item) => item !== null && item !== undefined)
   const risk = knownValues.length ? Math.max(...knownValues) : null
   return h('span', {
@@ -355,8 +424,8 @@ function QuotaRing({ value, outerValue = null, size = 34, brand, stale = false, 
   h('svg', { width: size, height: size, viewBox: `0 0 ${size} ${size}`, 'aria-hidden': 'true' },
     hasOuter ? ring(outerValue, outerRadius) : null,
     ring(value, innerRadius)),
-  h('span', { className: 'absolute grid place-items-center', style: { width: size * (hasOuter ? 0.36 : 0.44), height: size * (hasOuter ? 0.36 : 0.44) } },
-    h(BrandMark, { brand: quotaBrand(brand), className: 'size-full' })),
+  h('span', { className: 'absolute grid place-items-center', style: { width: logoSize, height: logoSize } },
+    h(BrandMark, { brand: logoBrand, className: 'size-full' })),
   stale ? h('span', {
     className: 'absolute -bottom-0.5 -right-0.5 grid size-3 place-items-center rounded-full bg-background',
     style: { color: 'hsl(var(--warning, 38 92% 50%))' },
@@ -392,10 +461,15 @@ function errorLabel(error) {
 }
 
 
-function resetLabel(iso) {
+const SIX_DAYS_MS = 6 * 24 * 60 * 60 * 1000
+
+function resetLabel(iso, windowName) {
   const date = new Date(iso)
   if (!Number.isFinite(date.getTime())) return t('resetUnknown')
-  return new Intl.DateTimeFormat(getLocale(), { weekday: 'short', hour: '2-digit', minute: '2-digit' }).format(date)
+  const useCalendarDate = windowName === 'monthly' || date.getTime() - Date.now() > SIX_DAYS_MS
+  return useCalendarDate
+    ? new Intl.DateTimeFormat(getLocale(), { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(date)
+    : new Intl.DateTimeFormat(getLocale(), { weekday: 'short', hour: '2-digit', minute: '2-digit' }).format(date)
 }
 
 // The usage endpoint reports credits in minor units (900 = 9.00 EUR).
@@ -421,39 +495,90 @@ function Bar({ value, warning, critical }) {
 }
 
 function QuotaRows({ entries, compact = false, warning = 70, critical = 90 }) {
-  return h('div', { className: 'flex flex-col gap-1' }, entries.map((entry) => {
-    const windows = Object.entries((entry.usage && entry.usage.windows) || {}).filter(([, w]) => w)
+  const prepared = entries.map((entry) => {
+    const windows = quotaWindows(entry)
     const extra = entry.usage && entry.usage.extra
     const measured = (entry.state === 'available' || entry.state === 'stale')
-      && (windows.length > 0 || (extra && extra.is_enabled))
-    const rings = quotaRings(entry)
-    return h('div', { key: entry.backend, className: cn('flex gap-3 py-3', compact && 'py-2.5') },
-      h(QuotaRing, { ...rings, size: compact ? 32 : 38, brand: entry.brand, stale: entry.stale, warning, critical }),
-      h('div', { className: 'min-w-0 flex-1' },
-        h('div', { className: 'flex items-baseline justify-between gap-3' },
-          h('span', { className: 'truncate text-xs font-semibold text-foreground' }, entry.label),
-          h('span', { className: 'tabular-nums text-muted-foreground', style: SMALL },
-            entry.risk === null ? t('unknown') : `${Math.round(entry.risk)}%`)),
-        measured
-          ? h('div', { className: 'mt-1.5 space-y-1.5' },
-            windows.map(([windowName, window]) => h('div', { key: windowName },
-              h('div', { className: 'mb-0.5 flex justify-between gap-2 text-muted-foreground', style: SMALL },
+      && (windows.length > 0 || Boolean(extra && extra.is_enabled))
+    return { entry, windows, extra, measured, rings: quotaRings(entry), risk: quotaRisk(entry) }
+  })
+  const measuredEntries = prepared.filter((item) => item.measured)
+  const unmeasuredEntries = prepared.filter((item) => !item.measured)
+
+  return h('div', { className: cn('flex flex-col gap-2', !compact && 'mt-3') },
+    measuredEntries.length > 0
+      ? h('div', { 'data-quota-grid': 'measured', className: 'grid grid-cols-2 gap-2' },
+        measuredEntries.map(({ entry, windows, extra, rings, risk }) => h('div', {
+          key: entry.backend,
+          'data-quota-tile': entry.backend,
+          className: 'flex min-w-0 flex-col gap-2 rounded-lg bg-muted/40 p-2.5',
+        },
+        h('div', { className: 'flex items-center gap-2' },
+          h(QuotaRing, {
+            ...rings,
+            size: compact ? 32 : 38,
+            brand: entry.brand,
+            backend: entry.backend,
+            label: entry.label,
+            stale: entry.stale,
+            warning,
+            critical,
+          }),
+          h('span', {
+            className: 'min-w-0 flex-1 truncate text-xs font-semibold text-foreground',
+            title: entry.label,
+          }, entry.label),
+          h('span', {
+            className: 'shrink-0 font-medium tabular-nums text-muted-foreground',
+            style: SMALL,
+          }, risk === null ? t('unknown') : `${Math.round(risk)}%`)),
+        h('div', { 'data-quota-bars': '', className: 'mt-auto flex flex-col gap-1.5' },
+          windows.map(([windowName, window]) => {
+            const label = windowLabel(windowName)
+            return h('div', { key: windowName },
+              h('div', { className: 'mb-0.5 flex items-baseline justify-between gap-1 text-muted-foreground', style: SMALL },
                 // Known provider windows are localized; unfamiliar names stay readable.
-                h('span', null, windowLabel(windowName)),
-                h('span', null, resetLabel(window.resets_at))),
-              h(Bar, { value: window.utilization, warning, critical }))),
-            extra && extra.is_enabled
-              ? h('div', null,
-                h('div', { className: 'mb-0.5 flex justify-between gap-2 text-muted-foreground', style: SMALL },
-                  h('span', null, t('extraCredits')),
-                  h('span', { className: 'tabular-nums' },
-                    `${money(extra.used_credits, extra.currency)} / ${money(extra.monthly_limit, extra.currency)}`)),
-                h(Bar, { value: extra.utilization, warning, critical }))
-              : null)
-          // No numbers rather than a zero gauge: an absent probe and an empty
-          // quota must never look alike. A missing CLI session is idle, not
-          // an error — no destructive colour, no retry copy.
-          : h('div', { className: 'mt-1 text-muted-foreground', style: SMALL },
+                h('span', { className: 'min-w-0 truncate', title: label }, label),
+                h('span', { className: 'shrink-0 tabular-nums' }, resetLabel(window.resets_at, windowName))),
+              h(Bar, { value: window.utilization, warning, critical }))
+          }),
+          extra && extra.is_enabled
+            ? h('div', null,
+              h('div', { className: 'mb-0.5 flex items-baseline justify-between gap-1 text-muted-foreground', style: SMALL },
+                h('span', { className: 'min-w-0 truncate', title: t('extraCredits') }, t('extraCredits')),
+                h('span', { className: 'shrink-0 tabular-nums' },
+                  `${money(extra.used_credits, extra.currency)} / ${money(extra.monthly_limit, extra.currency)}`)),
+              h(Bar, { value: extra.utilization, warning, critical }))
+            : null))))
+      : null,
+    unmeasuredEntries.length > 0
+      ? h('div', { 'data-quota-rows': 'unmeasured', className: 'flex flex-col gap-1.5' },
+        // No numbers rather than a zero gauge: an absent probe and an empty
+        // quota must never look alike. A missing CLI session is idle, not
+        // an error — no destructive colour, no retry copy.
+        unmeasuredEntries.map(({ entry, rings, risk }) => h('div', {
+          key: entry.backend,
+          'data-quota-row': entry.backend,
+          className: 'flex items-start gap-2.5 rounded-lg bg-muted/30 px-2.5 py-2',
+        },
+        h(QuotaRing, {
+          ...rings,
+          size: 28,
+          brand: entry.brand,
+          backend: entry.backend,
+          label: entry.label,
+          stale: entry.stale,
+          warning,
+          critical,
+        }),
+        h('div', { className: 'min-w-0 flex-1' },
+          h('div', { className: 'flex items-baseline justify-between gap-2' },
+            h('span', { className: 'truncate text-xs font-semibold text-foreground', title: entry.label }, entry.label),
+            entry.state === 'unsupported' && risk === null
+              ? null
+              : h('span', { className: 'shrink-0 tabular-nums text-muted-foreground', style: SMALL },
+                risk === null ? t('unknown') : `${Math.round(risk)}%`)),
+          h('div', { className: 'mt-0.5 text-muted-foreground', style: SMALL },
             entry.state === 'disconnected'
               ? h('div', { role: 'status' },
                 h('p', null, t('notSignedIn')),
@@ -465,41 +590,186 @@ function QuotaRows({ entries, compact = false, warning = 70, critical = 90 }) {
             entry.error && entry.state !== 'disconnected'
               ? h('p', { className: 'mt-0.5 break-words text-destructive' },
                 t('errorDetail', { message: errorLabel(entry.error) }))
-              : null)))
-  }))
+              : null)))))
+      : null)
 }
 
-function QuotaHistory({ history, visibleBackends }) {
-  const cutoff = Date.now() - 7 * 24 * 60 * 60_000
-  const points = ((history && history.points) || []).filter((p) => p.at >= cutoff && visibleBackends.has(p.backend))
-  if (points.length < 2) return null
-  const minAt = Math.min(...points.map((p) => p.at))
-  const maxAt = Math.max(...points.map((p) => p.at))
-  const span = Math.max(1, maxAt - minAt)
+const HISTORY_WINDOW_MS = 7 * 24 * 60 * 60_000
+const HISTORY_SNAPSHOT_TOLERANCE_MS = 30 * 60_000
+// Curated series palette with >= 3:1 WCAG 1.4.11 contrast on both dark (#1d2026) and light (#ffffff) surfaces.
+const HISTORY_SERIES_PALETTE = [
+  'hsl(217 91% 60%)',
+  'hsl(0 84% 60%)',
+  'hsl(160 84% 34%)',
+  'hsl(271 91% 65%)',
+  'hsl(32 95% 44%)',
+  'hsl(192 91% 36%)',
+]
+
+function historySeriesColor(index) {
+  if (index < HISTORY_SERIES_PALETTE.length) return HISTORY_SERIES_PALETTE[index]
+  return `hsl(${((217 + index * 137.508) % 360).toFixed(1)} 78% 56%)`
+}
+
+function QuotaHistory({ history, entries, className = '' }) {
+  const [hoveredAt, setHoveredAt] = React.useState(null)
+  const now = Date.now()
+  const cutoff = now - HISTORY_WINDOW_MS
+  const labels = new Map(entries.map((entry) => [entry.backend, entry.label]))
+  const points = ((history && history.points) || []).filter((point) =>
+    Number.isFinite(point.at) && Number.isFinite(point.risk)
+      && point.at >= cutoff && point.at <= now && labels.has(point.backend))
   const grouped = new Map()
   for (const point of points) grouped.set(point.backend, [...(grouped.get(point.backend) || []), point])
+  const series = [...grouped.entries()].map(([backend, values], index) => ({
+    backend,
+    label: labels.get(backend) || backend,
+    values: values.sort((a, b) => a.at - b.at),
+    color: historySeriesColor(index),
+  }))
+  const allPoints = series.flatMap((item) => item.values).sort((a, b) => a.at - b.at)
+  const nearest = (values, at) => values.reduce((best, point) =>
+    !best || Math.abs(point.at - at) < Math.abs(best.at - at) ? point : best, null)
+  const selected = hoveredAt === null ? null : nearest(allPoints, hoveredAt)
+  const activePoints = selected
+    ? series.map((item) => ({ item, point: nearest(item.values, selected.at) }))
+      .filter(({ item, point }) => point && (Math.abs(point.at - selected.at) <= HISTORY_SNAPSHOT_TOLERANCE_MS
+        || point.backend === selected.backend))
+    : []
+  const xFor = (at) => 4 + Math.max(0, Math.min(1, (at - cutoff) / HISTORY_WINDOW_MS)) * 292
+  const yFor = (risk) => 56 - clamp(risk) * 0.48
+  const tooltipId = React.useId()
+  const selectAtPointer = (event) => {
+    if (!allPoints.length) return
+    const bounds = event.currentTarget.getBoundingClientRect()
+    if (bounds.width <= 0) return
+    const fraction = Math.max(0, Math.min(1, (event.clientX - bounds.left) / bounds.width))
+    setHoveredAt(cutoff + fraction * HISTORY_WINDOW_MS)
+  }
+  const formattedAt = selected
+    ? new Intl.DateTimeFormat(getLocale(), { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(selected.at))
+    : null
 
-  return h('section', { className: 'mt-4' },
+  return h('section', { className: cn('mt-4 min-w-0', className) },
     h('div', { className: 'mb-2 flex items-baseline justify-between gap-3' },
       h('span', { className: 'font-medium', style: LABEL }, t('history')),
-      h('span', { className: 'text-muted-foreground', style: SMALL }, t('lastSevenDays'))),
-    h('svg', {
-      viewBox: '0 0 300 64', role: 'img', 'aria-label': t('historyLabel'),
-      className: 'h-16 w-full overflow-visible',
+      selected
+        ? h('span', {
+          'data-history-timestamp': '',
+          className: 'font-medium tabular-nums text-foreground',
+          style: LABEL,
+        }, formattedAt)
+        : h('span', { className: 'text-muted-foreground', style: SMALL }, t('lastSevenDays'))),
+    h('div', {
+      id: tooltipId,
+      role: 'tooltip',
+      className: 'mb-1 flex min-h-4 min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground',
+      style: SMALL,
     },
-    h('path', { d: 'M0 32H300', stroke: 'currentColor', strokeOpacity: 0.12, strokeDasharray: '3 4' }),
-    [...grouped.entries()].map(([backend, values], index) => h('path', {
-      key: backend,
-      d: values.map((point, pointIndex) => {
-        const x = ((point.at - minAt) / span) * 300
-        const y = 62 - clamp(point.risk) * 0.6
+    selected
+      ? activePoints.map(({ item, point }) => h('span', {
+        key: item.backend,
+        'data-tooltip-item': item.backend,
+        className: 'inline-flex min-w-0 items-center gap-1.5 text-foreground',
+      },
+      h('span', {
+        className: 'size-2 shrink-0 rounded-full',
+        'aria-hidden': 'true',
+        style: { backgroundColor: item.color },
+      }),
+      h('span', { className: 'break-words text-foreground' },
+        `${item.label} `,
+        h('span', { className: 'tabular-nums' }, `${Math.round(clamp(point.risk))}%`))))
+      : h('span', { className: 'text-muted-foreground' }, allPoints.length ? t('historyHint') : t('historyEmpty'))),
+    h('svg', {
+      viewBox: '0 0 300 64',
+      preserveAspectRatio: 'none',
+      role: 'img',
+      'aria-label': t('historyLabel'),
+      'aria-describedby': tooltipId,
+      onPointerMove: selectAtPointer,
+      onPointerLeave: () => setHoveredAt(null),
+      className: 'h-16 w-full select-none outline-none touch-pan-y',
+    },
+    h('rect', { x: 0, y: 0, width: 300, height: 64, fill: 'transparent', pointerEvents: 'all' }),
+    [1, 2, 3, 4, 5, 6].map((day) => h('line', {
+      key: day,
+      x1: 4 + (day / 7) * 292,
+      y1: 5,
+      x2: 4 + (day / 7) * 292,
+      y2: 59,
+      stroke: 'currentColor',
+      strokeOpacity: 0.12,
+    })),
+    h('path', { d: 'M0 32H300', stroke: 'currentColor', strokeOpacity: 0.18, strokeDasharray: '3 4' }),
+    series.map((item) => h('path', {
+      key: item.backend,
+      'data-series': item.backend,
+      d: item.values.map((point, pointIndex) => {
+        const x = xFor(point.at)
+        const y = yFor(point.risk)
         return `${pointIndex === 0 ? 'M' : 'L'}${x.toFixed(1)} ${y.toFixed(1)}`
       }).join(' '),
       fill: 'none',
-      stroke: index === 0 ? 'hsl(var(--primary))' : 'hsl(var(--muted-foreground))',
-      strokeOpacity: index === 0 ? 0.9 : Math.max(0.3, 0.7 - index * 0.1),
-      strokeWidth: '2',
+      stroke: item.color,
+      strokeWidth: 2,
+      strokeLinecap: 'round',
+      strokeLinejoin: 'round',
       vectorEffect: 'non-scaling-stroke',
+    })),
+    series.map((item) => {
+      const firstPoint = item.values[0]
+      const lastPoint = item.values[item.values.length - 1]
+      if (!firstPoint || !lastPoint) return null
+      const firstX = xFor(firstPoint.at)
+      const lastX = xFor(lastPoint.at)
+      const lastY = yFor(lastPoint.risk)
+      const collapsed = item.values.length === 1 || Math.abs(lastX - firstX) <= 1
+      return h(React.Fragment, { key: item.backend },
+        collapsed
+          ? h('line', {
+            x1: Math.max(4, lastX - 5),
+            y1: lastY,
+            x2: Math.min(296, lastX + 5),
+            y2: lastY,
+            stroke: item.color,
+            strokeOpacity: 0.45,
+            strokeWidth: 1.5,
+            strokeLinecap: 'round',
+            vectorEffect: 'non-scaling-stroke',
+            pointerEvents: 'none',
+          })
+          : null,
+        h('circle', {
+          'data-series-point': item.backend,
+          cx: lastX,
+          cy: lastY,
+          r: collapsed ? 3 : 2.5,
+          fill: item.color,
+          pointerEvents: 'none',
+        }))
+    }),
+    selected ? h('line', {
+      'data-hover-guide': '',
+      x1: xFor(selected.at),
+      y1: 5,
+      x2: xFor(selected.at),
+      y2: 59,
+      stroke: 'currentColor',
+      strokeOpacity: 0.65,
+      strokeDasharray: '2 2',
+      pointerEvents: 'none',
+    }) : null,
+    activePoints.map(({ item, point }) => h('circle', {
+      key: item.backend,
+      'data-hover-point': item.backend,
+      cx: xFor(point.at),
+      cy: yFor(point.risk),
+      r: 3,
+      fill: item.color,
+      stroke: 'hsl(var(--background))',
+      strokeWidth: 1.5,
+      pointerEvents: 'none',
     }))))
 }
 
@@ -512,6 +782,12 @@ function RefreshIcon() {
   }, h('path', { d: 'M21 12a9 9 0 1 1-3-6.7L21 8' }), h('path', { d: 'M21 3v5h-5' }))
 }
 
+function compactPopoverMaxHeight() {
+  if (typeof window === 'undefined') return 640
+  const viewportHeight = window.visualViewport?.height || window.innerHeight
+  return Math.min(viewportHeight * 0.68, 640)
+}
+
 /**
  * The rings, in a compact zone: side by side on the top bar's line, stacked in
  * a sidebar. A click opens the detail in the platform's anchored popover —
@@ -522,11 +798,25 @@ function makeCompact(store) {
   return function QuotaCompact({ vertical = false }) {
     const { data, history, failed } = store.useQuota()
     const [open, setOpen] = React.useState(false)
+    const [maxHeight, setMaxHeight] = React.useState(compactPopoverMaxHeight)
     const anchor = React.useRef(null)
     const panelId = React.useId()
     const entries = (data && data.entries) || []
     const risk = (data && data.highestRisk && data.highestRisk.utilization) ?? null
     const thresholds = (data && data.thresholds) || { warning: 70, critical: 90 }
+    React.useEffect(() => {
+      if (!open) return undefined
+      const update = () => {
+        setMaxHeight(compactPopoverMaxHeight())
+      }
+      update()
+      window.addEventListener('resize', update)
+      window.visualViewport?.addEventListener('resize', update)
+      return () => {
+        window.removeEventListener('resize', update)
+        window.visualViewport?.removeEventListener('resize', update)
+      }
+    }, [open])
     return h(React.Fragment, null,
       h('button', {
         ref: anchor,
@@ -548,6 +838,8 @@ function makeCompact(store) {
           ...quotaRings(entry),
           size: 34,
           brand: entry.brand,
+          backend: entry.backend,
+          label: entry.label,
           stale: entry.stale,
           warning: thresholds.warning,
           critical: thresholds.critical,
@@ -560,25 +852,32 @@ function makeCompact(store) {
         onClose: () => setOpen(false),
         anchorRef: anchor,
         placement: vertical ? 'beside' : 'below',
+        width: 472,
+        maxHeight,
         id: panelId,
         label: t('title'),
-        className: 'p-3',
+        className: 'p-0',
       },
-        h('div', { className: 'mb-1 flex items-center justify-between gap-3' },
-          h('span', { className: 'text-sm font-semibold' }, t('title')),
-          h('button', {
-            type: 'button',
-            onClick: () => void store.refresh(true),
-            className: 'rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-            'aria-label': t('refresh'),
-          }, h(RefreshIcon)),
-        ),
-        failed && !data
-          ? h('div', { className: 'py-5 text-center text-xs' },
-            h('p', { className: 'text-muted-foreground' }, t('loadFailed')),
-            h('p', { className: 'mt-1 break-words text-destructive' }, errorLabel(failed)))
-          : h(QuotaRows, { entries, compact: true, warning: thresholds.warning, critical: thresholds.critical }),
-        h(QuotaHistory, { history, visibleBackends: new Set(entries.map((entry) => entry.backend)) })))
+        h('div', { className: 'flex min-h-0 flex-1 flex-col' },
+          h('div', { className: 'flex shrink-0 items-center justify-between gap-3 px-3 pb-2 pt-3' },
+            h('span', { className: 'text-sm font-semibold' }, t('title')),
+            h('button', {
+              type: 'button',
+              onClick: () => void store.refresh(true),
+              className: 'rounded-md p-1.5 text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              'aria-label': t('refresh'),
+            }, h(RefreshIcon)),
+          ),
+          h('div', { className: 'min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-3' },
+            failed && !data
+              ? h('div', { className: 'py-5 text-center text-xs' },
+                h('p', { className: 'text-muted-foreground' }, t('loadFailed')),
+                h('p', { className: 'mt-1 break-words text-destructive' }, errorLabel(failed)))
+              : h(QuotaRows, { entries, compact: true, warning: thresholds.warning, critical: thresholds.critical })),
+          failed && !data
+            ? null
+            : h('div', { className: 'shrink-0 px-3 pb-3 pt-3' },
+              h(QuotaHistory, { history, entries, className: 'mt-0' })))))
   }
 }
 
@@ -615,8 +914,8 @@ function makeWidget(store) {
         h('p', { className: 'text-muted-foreground' }, t('loadFailed')),
         h('p', { className: 'mt-1 break-words text-destructive' }, errorLabel(failed)))
       : h(React.Fragment, null,
-        h(QuotaRows, { entries, warning: thresholds.warning, critical: thresholds.critical }),
-        h(QuotaHistory, { history, visibleBackends: new Set(entries.map((entry) => entry.backend)) })))
+        h(QuotaHistory, { history, entries }),
+        h(QuotaRows, { entries, warning: thresholds.warning, critical: thresholds.critical })))
   }
 }
 
