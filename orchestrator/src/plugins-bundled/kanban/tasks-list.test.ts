@@ -335,3 +335,42 @@ test('TIM-0109: a done code task whose chain has not landed is flagged awaiting_
   assert.equal(flag(self), undefined);
   assert.equal(flag(longId), undefined, 'no branch: no chain will ever exist');
 });
+
+test('a DONE task outside the window still counts as a dependent; malformed deps link nothing', async () => {
+  const target = randomUUID();
+  dbApi.createTask(target, 'still open', 'acme.bare', {});
+  const oldChild = randomUUID();
+  dbApi.createTask(oldChild, 'old child', 'acme.bare', { deps: [target] });
+  dbApi.updateTaskStatus(oldChild, 'DONE', { doneComment: 'ok' });
+  db.prepare('UPDATE tasks SET updated_at = 1 WHERE id = ?').run(oldChild);
+  const broken = randomUUID();
+  dbApi.createTask(broken, 'broken deps', 'acme.bare', {});
+  db.prepare(`UPDATE tasks SET deps = ? WHERE id = ?`).run(`not json ${target}`, broken);
+  const objectDeps = randomUUID();
+  dbApi.createTask(objectDeps, 'object deps', 'acme.bare', {});
+  db.prepare(`UPDATE tasks SET deps = ? WHERE id = ?`).run(JSON.stringify({ a: target }), objectDeps);
+  try {
+    const body = await get<{ tasks: (Row & { dependents: { id: string; kind: string }[] })[] }>('/api/tasks?done_limit=1');
+    assert.ok(!body.tasks.some((t) => t.id === oldChild), 'the child is out of the window');
+    assert.deepEqual(body.tasks.find((t) => t.id === target)?.dependents, [{ id: oldChild, kind: 'dep' }]);
+  } finally {
+    db.prepare(`DELETE FROM tasks WHERE id IN (?, ?)`).run(broken, objectDeps);
+  }
+});
+
+test('done_q folds case beyond ASCII and reads only the description preview', async () => {
+  const accented = randomUUID();
+  // Greek capitals: SQLite's own LIKE would not fold them, the board does.
+  dbApi.createTask(accented, 'ΩMEGA release', 'acme.bare', {});
+  dbApi.updateTaskStatus(accented, 'DONE', { doneComment: 'ok' });
+  const deep = randomUUID();
+  dbApi.createTask(deep, 'deep word', 'acme.bare', {
+    description: `${'x'.repeat(TASK_PREVIEW_CHARS.description + 10)} needle-past-preview`,
+  });
+  dbApi.updateTaskStatus(deep, 'DONE', { doneComment: 'ok' });
+  const folded = await get<{ tasks: Row[]; done_total: number }>(`/api/tasks?done_limit=5&done_q=${encodeURIComponent('ωmega')}`);
+  assert.equal(folded.done_total, 1);
+  assert.ok(folded.tasks.some((t) => t.id === accented));
+  const hidden = await get<{ done_total: number }>('/api/tasks?done_limit=5&done_q=needle-past-preview');
+  assert.equal(hidden.done_total, 0, 'the board only sees the preview: the count must agree');
+});

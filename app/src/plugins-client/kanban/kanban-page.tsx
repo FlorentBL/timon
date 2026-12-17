@@ -46,6 +46,7 @@ import { KanbanCardHost } from './kanban-card-slot';
 import type { Agent, Task, TaskStatus } from './kanban-task';
 import type { ProjectTodo } from './project-todo-types';
 import { movesTodoLanding, useLandingChanges } from './landing-events';
+import { useBoardRefresh } from './board-refresh';
 import { confirmAction } from '@/components/confirm-dialog/confirm-dialog-context';
 import { subscribeMissionsPermissionChanges } from '@/lib/pending-permission-events';
 import { sharedGet } from '@/lib/shared-read';
@@ -157,16 +158,18 @@ export function KanbanClient({ defaultAgent }: { defaultAgent?: string }) {
   useEffect(() => {
     if (!filtersReady) return;
     fetchData();
-    const id = setInterval(fetchData, 5000);
-    return () => clearInterval(id);
   }, [fetchData, filtersReady]);
+
+  const latestFetch = useRef(fetchData);
+  latestFetch.current = fetchData;
+  // Read again on a task's start or close, and slowly otherwise; never while
+  // the tab is hidden (`board-refresh.ts`).
+  useBoardRefresh(() => { void latestFetch.current(); }, filtersReady);
 
   // A permission card opening or closing on a running task's mission is read
   // at once: the card's "waiting" line must not lag the chat by a poll.
   const runningMissions = useRef<ReadonlySet<string>>(new Set());
   runningMissions.current = new Set(tasks.flatMap((t) => (t.status === 'IN_PROGRESS' && t.mission_id ? [t.mission_id] : [])));
-  const latestFetch = useRef(fetchData);
-  latestFetch.current = fetchData;
   useEffect(() => subscribeMissionsPermissionChanges(
     () => runningMissions.current,
     () => { void latestFetch.current(); },
