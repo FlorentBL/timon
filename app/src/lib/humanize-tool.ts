@@ -74,6 +74,8 @@ function describeBash(command: string): string {
   }
   if (/\bmake\s+test\b/.test(c)) return t('humanizeTool.fullSuite');
   if (/\b(phpunit|pest|vitest|jest|pytest)\b/.test(c)) return t('humanizeTool.tests');
+  // `npm test` piped into `grep` to filter the output is a test run, not a search.
+  if (/\b(npm|pnpm|yarn)\s+(run\s+)?test\b|\bnode\s+--test\b/.test(c)) return t('humanizeTool.tests');
   if (/\bplaywright\b/.test(c)) return t('humanizeTool.e2e');
 
   // ── quality / build ──────────────────────────────────────────────────────
@@ -104,10 +106,13 @@ function describeBash(command: string): string {
   if (/\b(mysql|psql|sqlite3)\b/.test(c)) return t('humanizeTool.queryDatabase');
 
   // ── reading / search ─────────────────────────────────────────────────────
-  if (/\b(rg|grep|ug)\b/.test(c)) return t('humanizeTool.searchText');
-  if (/\bfind\b/.test(c)) return t('humanizeTool.findFiles');
-  if (/\b(cat|head|tail|sed -n|less)\b/.test(c)) return t('humanizeTool.readFile');
-  if (/\bls\b/.test(c)) return t('humanizeTool.listFolder');
+  // Only the head of a pipeline carries the intent: in `cmd | grep x`, the
+  // grep merely filters the output of `cmd`.
+  const head = c.split('|')[0]!.trim();
+  if (/\b(rg|grep|ug)\b/.test(head)) return t('humanizeTool.searchText');
+  if (/\bfind\b/.test(head)) return t('humanizeTool.findFiles');
+  if (/\b(cat|head|tail|sed -n|less)\b/.test(head)) return t('humanizeTool.readFile');
+  if (/\bls\b/.test(head)) return t('humanizeTool.listFolder');
   if (/\bcurl\b|\bwget\b/.test(c)) return t('humanizeTool.queryUrl');
 
   // ── TIMON ─────────────────────────────────────────────────────────────────
