@@ -183,7 +183,7 @@ import { modelNotAppliedNotice, type ModelNotAppliedPayload } from '@/lib/model-
 import { sessionlessTurnNotice, type SessionlessTurnPayload } from '@/lib/sessionless-turn-notice';
 import { triggerUnattendedNotice, type TriggerUnattendedPayload } from '@/lib/trigger-unattended-notice';
 import { COMPUTER_USE_GRANTED_EVENT, computerUseGrantedNotice, type ComputerUseGrantedPayload } from '@/lib/computer-use-granted-notice';
-import { createStreamPresentation } from '@/lib/stream-presentation';
+import { createStreamPresentation, createStreamTextStore, type StreamTextStore } from '@/lib/stream-presentation';
 import { StreamingMarkdown } from '@/components/chat/streaming-markdown';
 import { parseGeneratedMedia, parseMediaBlock, type ChatMediaBlock } from '@/lib/chat-media';
 import { chipInput } from '@/lib/chat-post';
@@ -2021,17 +2021,21 @@ export function ChatClient({
      the thread, and are discarded as soon as the full `assistant` message
      arrives — that one is authoritative and enters `messages`. An
      un-flushed buffer would show the same text twice, which is worse than
-     no streaming at all. */
-  const [streamText, setStreamText] = useState('');
+     no streaming at all.
+     The text lives in a store only the provisional bubble reads: painted
+     about thirty times a second, it used to render this whole page each
+     time. The page renders when the bubble comes and goes. */
+  const streamText = useMemo(() => createStreamTextStore(), []);
+  const streaming = useSyncExternalStore(streamText.subscribe, streamText.has, streamText.has);
   const streamPresentation = useMemo(() => {
     let motionQuery: MediaQueryList | undefined;
-    return createStreamPresentation(setStreamText, {
+    return createStreamPresentation(streamText.set, {
       request: (callback) => requestAnimationFrame(callback),
       cancel: (id) => cancelAnimationFrame(id),
       now: () => performance.now(),
       reducedMotion: () => (motionQuery ??= window.matchMedia('(prefers-reduced-motion: reduce)')).matches,
     });
-  }, []);
+  }, [streamText]);
   const resetStream = useCallback(() => streamPresentation.reset(), [streamPresentation]);
   const pushStreamDelta = useCallback((text: string, mode: 'append' | 'replace') => {
     streamPresentation.push(text, mode);
@@ -3648,9 +3652,9 @@ export function ChatClient({
   // unlike the messages one: the bubble grows every frame for several
   // minutes, so sticking the thread to the bottom unconditionally would
   // make reading back impossible — we only follow if the user is already
-  // there.
-  useEffect(() => {
-    if (!streamText) return;
+  // there. Called by the bubble once each new text is on screen: the page
+  // does not render for it.
+  const followStream = useCallback(() => {
     const el = scrollRef.current;
     if (!el) return;
     const distanceToBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
@@ -3659,7 +3663,7 @@ export function ChatClient({
     if (distanceToBottom > FOLLOW_SLACK) return;
     programmaticUntil.current = performance.now() + 250;
     el.scrollTop = el.scrollHeight;
-  }, [streamText]);
+  }, []);
 
   function fmtTimeAt(ms?: number) {
     if (!ms) return nowTime();
@@ -6324,7 +6328,7 @@ export function ChatClient({
   const storedFace = useAgentLiveState(face.look ? agent.name : null);
   // The bubble being written, or the "thinking" bubble that stands for it; an
   // inline turn writes into its last message instead.
-  const writing = Boolean(streamText) || (thinking && !inlineRunning);
+  const writing = streaming || (thinking && !inlineRunning);
   const purge = purgeNotice(
     historyPurge && historyPurge.missionId === currentMissionId ? historyPurge.days : null,
     messages.length,
@@ -6772,11 +6776,12 @@ export function ChatClient({
                   onRetryTurn={m.id === retryableLineId ? retryTurn : undefined}
                 />
               ))}
-              {streamText && (
+              {streaming && (
                 <StreamingBubble
                   agentName={agent.name}
                   accent={accentColor}
                   text={streamText}
+                  onPainted={followStream}
                   iconUrl={avatarIconUrl}
                   iconFallback={avatarFallback}
                   roleKey={agentRole}
@@ -6790,7 +6795,7 @@ export function ChatClient({
               {/* Setup: the bare "thinking" is its one sign of life, and none
                   at all while a card waits for the person — the card is the
                   agent's turn. */}
-              {thinking && !streamText && !inlineRunning && !(setup && awaitingUser) && (
+              {thinking && !streaming && !inlineRunning && !(setup && awaitingUser) && (
                 <Thinking
                   agentName={agent.name}
                   accent={accentColor}
@@ -8588,7 +8593,8 @@ const RunningToolBar = memo(function RunningToolBar({
 const StreamingBubble = memo(function StreamingBubble({
   agentName,
   accent,
-  text,
+  text: store,
+  onPainted,
   iconUrl,
   iconFallback,
   roleKey,
@@ -8597,13 +8603,20 @@ const StreamingBubble = memo(function StreamingBubble({
 }: {
   agentName: string;
   accent: string;
-  text: string;
+  /** The text being written: this bubble alone renders as it grows. */
+  text: StreamTextStore;
+  /** Each new text is on screen: the page keeps the thread at its end. */
+  onPainted: () => void;
   iconUrl?: string | null;
   iconFallback: string;
   roleKey?: string | null;
   compact?: boolean;
   wide?: boolean;
 }) {
+  const text = useSyncExternalStore(store.subscribe, store.get, store.get);
+  useEffect(() => {
+    if (text) onPainted();
+  }, [text, onPainted]);
   // The bubble being written must wear the same skin as the one that will
   // replace it, otherwise a frame appears and vanishes at every turn.
   const { flatBubbles } = useChatAppearance();
