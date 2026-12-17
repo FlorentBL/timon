@@ -23,8 +23,9 @@ const CONSENT_TOAST_ID = 'local-dictation-consent';
  * Settings → Interface → Voice dictation paints it under the engine's card
  * (TODO #492). A start without a model is answered with the consent card. The
  * card goes through the app's single toaster rather than the `overlay` slot:
- * `/chat`, `/agents` and `/multichat` render without `AppFrame`, which is
- * what paints `overlay`, and the composer's microphone lives there. Nothing
+ * a consent ask belongs on top of every surface, not behind an occupant a
+ * plugin may or may not have registered there, and the composer's microphone
+ * lives in the chat surfaces regardless of which chrome they render. Nothing
  * is registered outside the desktop app — a browser has no model to manage.
  * The settings dialog itself hides from a viewer without `/settings`.
  */

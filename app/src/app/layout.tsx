@@ -26,6 +26,7 @@ import { FIRST_RUN_ALLOWED, FIRST_RUN_SCHEME_KEY } from '@/lib/first-run-gate';
 import { BetaLockScreen } from '@/components/beta-lock-screen';
 import { betaLock, type BetaLock } from '@/lib/license';
 import { SlotSingle } from '@/lib/plugin-host/render';
+import { OverlayLayer } from '@/lib/plugin-host/ui-layout';
 import { ThemeFloor } from '@/lib/plugin-host/theme-floor';
 import { ThemeColorSync } from '@/components/theme-color-sync';
 import { Toaster } from '@/components/ui/sonner';
@@ -367,6 +368,13 @@ export default async function RootLayout({
               one host for every page, beside the toaster, inside the shell
               so they follow it when the browser panel is pinned. */}
           <NoticesHost />
+          {/* The overlay slot (a mascot with no route filtering of its own),
+              mounted here rather than inside `AppFrame`: Agents, Multichat,
+              Chat, Notifications, Events and Projects render their own
+              chrome without going through it, and an overlay plugin never
+              painted there. `OverlayLayer` gates itself off the
+              unauthenticated/onboarding/standalone surfaces on its own. */}
+          <OverlayLayer />
           {/* Shown only while an agent controls the mouse and keyboard, with
               the stop button. Then the update window's preview
               (`?update-preview=1`): paints nothing unless the address asks
