@@ -97,7 +97,9 @@ async function mount(ctx: TestContext, opts: { slowFirstRead?: boolean; failRead
       await act(() => { button?.click(); });
       await flush();
     },
-    status: () => Array.from(doc.querySelectorAll('section span.text-muted-foreground')).map((s) => s.textContent ?? '').join('|'),
+    /** The status line beside each editor's title. */
+    statusLines: () => Array.from(doc.querySelectorAll('section > div:first-child > span:nth-child(2)')) as HTMLElement[],
+    status: () => Array.from(doc.querySelectorAll('section > div:first-child > span:nth-child(2)')).map((s) => s.textContent ?? '').join('|'),
   };
 }
 
@@ -155,4 +157,22 @@ test('a failed read is never saved over the file as an empty text', async (t) =>
   await w.wait(1600);
   assert.ok(!w.puts.some((p) => p.url.endsWith('instructions.md')), `the file was overwritten after a failed read: ${JSON.stringify(w.puts)}`);
   assert.match(w.status(), /could not be read/, 'the failed read is said on screen');
+});
+
+test('a failed read is shown as an error, and Retry reads the file again', async (t) => {
+  const opts = { failRead: true };
+  const w = await mount(t, opts);
+  const failed = w.statusLines().find((s) => /could not be read/.test(s.textContent ?? ''));
+  assert.ok(failed, 'the failed read is said on screen');
+  assert.ok(failed.classList.contains('text-destructive'), `the failure is in the error colour: ${failed.className}`);
+  const retry = Array.from(w.doc.querySelectorAll('section button')).find((b) => b.textContent === 'Retry') as HTMLElement | undefined;
+  assert.ok(retry, 'a Retry button is offered');
+  opts.failRead = false;
+  await w.flush();
+  retry.click();
+  await w.flush();
+  assert.equal(w.editor()!.value, 'Sable: initial', 'the file is read again');
+  assert.equal(w.editor()!.readOnly, false, 'and can be edited');
+  assert.doesNotMatch(w.status(), /could not be read/);
+  assert.equal(w.doc.querySelectorAll('section button').length, 0, 'Retry leaves once the file is read');
 });

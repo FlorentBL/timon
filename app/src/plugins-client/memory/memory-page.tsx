@@ -578,6 +578,8 @@ function MarkdownEditor({ title, getUrl, putUrl, placeholder }: {
   // Editable only once the file is read: a keystroke before would be replaced
   // by the read, and a failed read must never be saved over the file as empty.
   const [read, setRead] = useState<'loading' | 'ready' | 'failed'>('loading');
+  // Bumped by Retry: the read runs again for the same file.
+  const [attempt, setAttempt] = useState(0);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // The text still waiting for its delayed save, sent at once if the editor
   // goes away first (another project, another view): leaving never drops it.
@@ -599,7 +601,7 @@ function MarkdownEditor({ title, getUrl, putUrl, placeholder }: {
       }
     })();
     return () => { cancelled = true; };
-  }, [getUrl]);
+  }, [getUrl, attempt]);
 
   // Read at unmount only: a title that changes (another language) is no reason to save early.
   const titleRef = useRef(title);
@@ -645,10 +647,16 @@ function MarkdownEditor({ title, getUrl, putUrl, placeholder }: {
     <section>
       <div className="mb-2 flex items-center gap-2">
         <span className="text-[12px] font-semibold">{title}</span>
-        <span className="text-[10.5px] text-muted-foreground">
+        <span role={read === 'failed' ? 'alert' : undefined}
+          className={cn('text-[10.5px]', read === 'failed' ? 'text-destructive' : 'text-muted-foreground')}>
           {read === 'loading' ? t('memoryPage.loading') : read === 'failed' ? t('memoryPage.readFailed')
             : saved === 'saving' ? t('memoryPage.saving') : saved === 'saved' ? t('memoryPage.saved') : saved === 'error' ? t('memoryPage.saveFailed') : ''}
         </span>
+        {read === 'failed' && (
+          <Button type="button" variant="ghost" size="sm" className="h-6 px-2" onClick={() => setAttempt((n) => n + 1)}>
+            {t('memoryPage.retryRead')}
+          </Button>
+        )}
       </div>
       <div className="grid gap-px overflow-hidden rounded-lg border border-border md:grid-cols-2">
         <textarea
