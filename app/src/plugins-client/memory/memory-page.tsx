@@ -584,6 +584,16 @@ function MarkdownEditor({ title, getUrl, putUrl, placeholder }: {
   // The text still waiting for its delayed save, sent at once if the editor
   // goes away first (another project, another view): leaving never drops it.
   const pending = useRef<{ url: string; body: string } | null>(null);
+  // Saves go out one after the other: two PUTs in flight together (the
+  // delayed one, then the one sent on leaving) could land in either order and
+  // leave the older text on disk.
+  const saving = useRef<Promise<unknown>>(Promise.resolve());
+  const put = useCallback((url: string, body: string) => {
+    const next = saving.current.catch(() => undefined)
+      .then(() => fetch(url, { method: 'PUT', headers: { 'content-type': 'text/plain; charset=utf-8' }, body }));
+    saving.current = next;
+    return next;
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -610,10 +620,10 @@ function MarkdownEditor({ title, getUrl, putUrl, placeholder }: {
     const left = pending.current;
     pending.current = null;
     if (!left) return;
-    void fetch(left.url, { method: 'PUT', headers: { 'content-type': 'text/plain; charset=utf-8' }, body: left.body })
+    void put(left.url, left.body)
       .then(async (r) => { if (!r.ok) throw new Error(t('memoryPage.saveError', { title: titleRef.current, error: await responseErrorMessage(r) })); })
       .catch((e) => { toast.error(String((e as Error).message || e)); });
-  }, []);
+  }, [put]);
 
   useEffect(() => {
     if (saved !== 'saving') return;
@@ -635,13 +645,13 @@ function MarkdownEditor({ title, getUrl, putUrl, placeholder }: {
     timer.current = setTimeout(async () => {
       pending.current = null;
       try {
-        const r = await fetch(putUrl, { method: 'PUT', headers: { 'content-type': 'text/plain; charset=utf-8' }, body: content });
+        const r = await put(putUrl, content);
         if (!r.ok) throw new Error(t('memoryPage.saveError', { title, error: await responseErrorMessage(r) }));
         setOriginal(content); setSaved('saved');
       } catch (e) { setSaved('error'); toast.error(String((e as Error).message || e)); }
     }, 1200);
     return () => { if (timer.current) clearTimeout(timer.current); };
-  }, [content, original, putUrl, title]);
+  }, [content, original, putUrl, title, put]);
 
   return (
     <section>

@@ -13,7 +13,7 @@ import test, { type TestContext } from 'node:test';
 
 type Pending = { resolve: (body: string) => void };
 
-async function mount(ctx: TestContext, opts: { slowFirstRead?: boolean; failRead?: boolean } = {}) {
+async function mount(ctx: TestContext, opts: { slowFirstRead?: boolean; failRead?: boolean; holdPuts?: boolean } = {}) {
   const { JSDOM } = await import('jsdom');
   const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost/memory?project=sable', pretendToBeVisual: true });
   const saved = new Map<string, PropertyDescriptor | undefined>();
@@ -28,6 +28,8 @@ async function mount(ctx: TestContext, opts: { slowFirstRead?: boolean; failRead
   install('IS_REACT_ACT_ENVIRONMENT', true);
   const puts: { url: string; body: string }[] = [];
   const held: Pending[] = [];
+  /** With `holdPuts`, each save waits here until the test lets it land. */
+  const heldPuts: (() => void)[] = [];
   let firstRead = true;
   const disk = new Map<string, string>([
     ['/api/ui/projects/sable/memory/instructions.md', 'Sable: initial'],
@@ -41,8 +43,9 @@ async function mount(ctx: TestContext, opts: { slowFirstRead?: boolean; failRead
     if (url.startsWith('/api/ui/projects/') && url.includes('/memory/')) {
       if (init?.method === 'PUT') {
         puts.push({ url, body: String(init.body) });
-        disk.set(url, String(init.body));
-        return new Response('{}', { status: 200 });
+        const write = () => { disk.set(url, String(init.body)); return new Response('{}', { status: 200 }); };
+        if (opts.holdPuts) return new Promise<Response>((resolve) => { heldPuts.push(() => resolve(write())); });
+        return write();
       }
       const text = disk.get(url) ?? '';
       if (opts.failRead && url.endsWith('instructions.md')) return new Response('{"error":"busy"}', { status: 503 });
@@ -81,7 +84,7 @@ async function mount(ctx: TestContext, opts: { slowFirstRead?: boolean; failRead
   const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLTextAreaElement.prototype, 'value')?.set;
   const editor = () => doc.querySelector('textarea') as HTMLTextAreaElement | null;
   return {
-    doc, puts, held, flush,
+    doc, puts, held, heldPuts, disk, flush,
     editor,
     type: async (value: string) => {
       const field = editor();
@@ -137,6 +140,23 @@ test('leaving the project less than 1.2 s after typing does not lose the text', 
   const saved = w.puts.some((p) => p.body.includes('a line from Prune'));
   const shown = w.editor()!.value.includes('a line from Prune');
   assert.ok(saved || shown, `text lost on leaving: no save was sent (${w.puts.length} PUT) and the field shows ${JSON.stringify(w.editor()!.value)}`);
+});
+
+test('leaving while a save is in flight sends the next one only after it, and the last text wins', async (t) => {
+  const w = await mount(t, { holdPuts: true });
+  await w.type('Sable: first line from Alex');
+  await w.wait(1400);
+  assert.equal(w.puts.length, 1, 'the delayed save is in flight');
+  await w.type('Sable: first line from Alex, then Mousse');
+  await w.wait(100);
+  await w.pick('Cannelle');
+  assert.equal(w.puts.length, 1, 'the save sent on leaving waits for the one in flight');
+  w.heldPuts.shift()?.();
+  await w.flush();
+  assert.equal(w.puts.length, 2, 'then it goes out');
+  w.heldPuts.shift()?.();
+  await w.flush();
+  assert.equal(w.disk.get('/api/ui/projects/sable/memory/instructions.md'), 'Sable: first line from Alex, then Mousse');
 });
 
 test('erasing back to the saved text does not stay on "saving…"', async (t) => {
