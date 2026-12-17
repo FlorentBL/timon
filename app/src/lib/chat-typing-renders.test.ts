@@ -80,6 +80,8 @@ const agentSays = (id: number, text: string) => ev(id, 'assistant', { type: 'ass
 
 /** A long conversation, so a page re-render has a real thread to reconcile. */
 const THREAD = {
+  // The detail names its agent, as the daemon's does: the chat sends only once it knows who answers.
+  agent_name: 'sable',
   running: false,
   turn_active: false,
   has_more: false,
@@ -323,12 +325,15 @@ test('the page sends what was typed, then the field and its stored draft are emp
   const chat = await chatDom();
   try {
     for (const char of 'Prune') await chat.type(char);
-    assert.equal(localStorage.length > 0, true, 'the draft is stored while typed');
+    // The prompt history keeps sent prompts on purpose: only drafts count here.
+    const drafts = () => [...Array(localStorage.length).keys()].map((i) => localStorage.key(i)!)
+      .filter((key) => key.startsWith('timon.composer-draft.'));
+    assert.equal(drafts().length > 0, true, 'the draft is stored while typed');
     assert.equal(await chat.press('Enter'), true, 'Enter sends');
     await chat.settle();
     assert.ok(chat.posts.some((body) => body.includes('Prune')), 'the turn carries the typed text');
     assert.equal(chat.textarea().value, '');
-    assert.equal([...Array(localStorage.length).keys()].some((i) => (localStorage.getItem(localStorage.key(i)!) ?? '').includes('Prune')), false,
+    assert.equal(drafts().some((key) => (localStorage.getItem(key) ?? '').includes('Prune')), false,
       'sending leaves no draft behind');
   } finally {
     await chat.close();
