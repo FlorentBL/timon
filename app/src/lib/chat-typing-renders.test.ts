@@ -133,7 +133,16 @@ function fakeWebRtc() {
  * `agentRead` holds the agent's details back: the chat stays not ready to send until it resolves.
  * `search` opens the chat on another address than mission m1: no mission is listed then.
  */
-async function chatDom(opts: { thread?: typeof THREAD; agentRead?: Promise<void>; live?: ReturnType<typeof fakeWebRtc>; search?: string } = {}) {
+async function chatDom(opts: {
+  thread?: typeof THREAD;
+  agentRead?: Promise<void>;
+  live?: ReturnType<typeof fakeWebRtc>;
+  search?: string;
+  /** Browser speech recognition, for dictation. */
+  speech?: unknown;
+  /** A phone: touch pointer, 390 px wide, the full (not compact) chat. */
+  phone?: boolean;
+} = {}) {
   const search = opts.search ?? 'mission=m1';
   const onM1 = opts.search === undefined;
   const { JSDOM } = await import('jsdom');
@@ -153,6 +162,21 @@ async function chatDom(opts: { thread?: typeof THREAD; agentRead?: Promise<void>
   install('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }));
   install('EventSource', class { close() {} addEventListener() {} removeEventListener() {} });
   install('IS_REACT_ACT_ENVIRONMENT', true);
+  install('FileReader', dom.window.FileReader);
+  if (opts.speech) Object.defineProperty(dom.window, 'SpeechRecognition', { value: opts.speech, configurable: true });
+  if (opts.phone) {
+    const phoneMedia = (query: string) => ({
+      matches: /pointer: coarse|hover: none|max-width/.test(query),
+      addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {},
+    });
+    install('matchMedia', phoneMedia);
+    Object.defineProperty(dom.window, 'matchMedia', { value: phoneMedia, configurable: true });
+    Object.defineProperty(dom.window, 'innerWidth', { value: 390, configurable: true });
+    // jsdom lays nothing out: every box measures a phone's width, so the chat lays itself out narrow.
+    install('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+    dom.window.HTMLElement.prototype.getBoundingClientRect = () =>
+      ({ width: 390, height: 800, top: 0, left: 0, right: 390, bottom: 800, x: 0, y: 0, toJSON() { return this; } });
+  }
   if (opts.live) {
     // jsdom has no WebGL: the live sphere's 3D scene is left out, the session itself is not.
     const { createRequire } = await import('node:module');
@@ -210,12 +234,15 @@ async function chatDom(opts: { thread?: typeof THREAD; agentRead?: Promise<void>
   setLocale('en');
   const router = { push() {}, replace() {}, refresh() {}, back() {}, forward() {}, prefetch() {} };
   const root = createRoot(document.getElementById('root')!);
+  const chat = React.createElement(WidgetHost, null, React.createElement(Chat, { forcedMission: onM1 ? 'm1' : undefined, compact: !opts.phone }));
+  // The full chat (not compact) paints its theme-aware parts too.
+  const { ThemeProvider } = await import('../components/theme-provider');
+  const themed = opts.phone ? React.createElement(ThemeProvider, { initialScheme: 'dark', children: chat }) : chat;
   await React.act(async () => {
     root.render(
       React.createElement(AppRouterContext.Provider, { value: router as never },
         React.createElement(PathnameContext.Provider, { value: '/chat' },
-          React.createElement(SearchParamsContext.Provider, { value: new URLSearchParams(search) as never },
-            React.createElement(WidgetHost, null, React.createElement(Chat, { forcedMission: onM1 ? 'm1' : undefined, compact: true }))))),
+          React.createElement(SearchParamsContext.Provider, { value: new URLSearchParams(search) as never }, themed))),
     );
   });
   const settle = async () => {
@@ -465,6 +492,116 @@ test('an agent with no conversation yet shows the new-conversation state', async
   const chat = await chatDom({ search: 'agent=sable' });
   try {
     assert.equal(emptyState()?.textContent, 'New conversation. Type a message to start.');
+  } finally {
+    await chat.close();
+  }
+});
+
+/** The browser's speech recognition: `say` plays what it heard. */
+function fakeSpeech() {
+  type Handler = ((event: unknown) => void) | null;
+  const heard: { instance: { onresult: Handler; onend: Handler } | null } = { instance: null };
+  class FakeRecognition {
+    lang = '';
+    continuous = false;
+    interimResults = false;
+    onstart: Handler = null;
+    onresult: Handler = null;
+    onerror: Handler = null;
+    onend: Handler = null;
+    constructor() { heard.instance = this; }
+    start() { this.onstart?.({}); }
+    stop() { this.onend?.({}); }
+    abort() { this.onend?.({}); }
+  }
+  return {
+    Recognition: FakeRecognition,
+    say(text: string) {
+      const result = Object.assign([{ transcript: text, confidence: 1 }], { isFinal: true });
+      heard.instance?.onresult?.({ resultIndex: 0, results: [result] });
+    },
+  };
+}
+
+test('dictation writes what was heard into the field', async () => {
+  const speech = fakeSpeech();
+  const chat = await chatDom({ speech: speech.Recognition });
+  try {
+    // The mic shares its place with the send button: it is offered on an empty field.
+    const mic = document.querySelector<HTMLButtonElement>('button[aria-label="Dictate a message"]');
+    assert.ok(mic, 'the composer offers dictation');
+    await chat.React.act(async () => { mic.click(); });
+    await chat.React.act(async () => { speech.say('Ask Indigo about the garden'); });
+    assert.equal(chat.textarea().value, 'Ask Indigo about the garden');
+    const stop = document.querySelector<HTMLButtonElement>('button[aria-label="Stop dictation"]');
+    assert.ok(stop, 'the mic button now stops the dictation');
+    await chat.React.act(async () => { stop.click(); });
+    assert.ok(!document.querySelector('button[aria-label="Stop dictation"]'), 'the dictation ended');
+    assert.ok(document.querySelector('button[aria-label="Send"]'), 'the dictated words are ready to send');
+  } finally {
+    await chat.close();
+  }
+});
+
+/** A file event the browser would fire on the field, carrying `file`. */
+function fileEvent(type: 'paste' | 'drop', file: File) {
+  const event = new window.Event(type, { bubbles: true, cancelable: true });
+  const transfer = type === 'paste'
+    ? { clipboardData: { items: [{ kind: 'file', getAsFile: () => file }], getData: () => '' } }
+    : { dataTransfer: { types: ['Files'], files: [file] } };
+  for (const [key, value] of Object.entries(transfer)) Object.defineProperty(event, key, { value });
+  return event;
+}
+
+for (const gesture of ['paste', 'drop'] as const) {
+  test(`a file ${gesture === 'paste' ? 'pasted into' : 'dropped on'} the field goes out with the next message`, async () => {
+    const chat = await chatDom();
+    try {
+      const file = new window.File([`Notes from Prune (${gesture})`], `prune-${gesture}.txt`, { type: 'text/plain' });
+      await chat.React.act(async () => { chat.textarea().dispatchEvent(fileEvent(gesture, file)); });
+      await chat.settle();
+      assert.match(document.body.textContent ?? '', new RegExp(`prune-${gesture}\\.txt`), 'the file waits beside the field');
+      for (const char of 'For Mousse') await chat.type(char);
+      assert.equal(await chat.press('Enter'), true);
+      await chat.settle();
+      const turn = chat.posts.find((body) => body.includes('For Mousse'));
+      assert.ok(turn, 'the message goes out');
+      assert.match(turn, new RegExp(`"name":"prune-${gesture}\\.txt"`), 'with the file');
+    } finally {
+      await chat.close();
+    }
+  });
+}
+
+test('the field keeps the focus after a send, ready for the next message', async () => {
+  const chat = await chatDom();
+  try {
+    const field = chat.textarea();
+    field.focus();
+    for (const char of 'Alex') await chat.type(char);
+    assert.equal(await chat.press('Enter'), true);
+    await chat.settle();
+    assert.ok(chat.posts.some((body) => body.includes('Alex')));
+    assert.equal(chat.textarea(), field, 'the same field, not a new one');
+    assert.equal(document.activeElement, field, 'the focus is still in the field');
+  } finally {
+    await chat.close();
+  }
+});
+
+test('on a phone, Enter breaks the line and the send button sends', async () => {
+  const chat = await chatDom({ phone: true });
+  try {
+    for (const char of 'Hello Cannelle') await chat.type(char);
+    assert.equal(await chat.press('Enter'), false, 'Enter is left to the keyboard: a new line');
+    await chat.settle();
+    assert.equal(chat.posts.some((body) => body.includes('Hello Cannelle')), false);
+    const send = document.querySelector<HTMLButtonElement>('button[aria-label="Send"]');
+    assert.ok(send, 'the send button is on screen');
+    await chat.React.act(async () => { send.click(); });
+    await chat.settle();
+    assert.ok(chat.posts.some((body) => body.includes('Hello Cannelle')), 'the message goes out');
+    assert.equal(chat.textarea().value, '');
   } finally {
     await chat.close();
   }
