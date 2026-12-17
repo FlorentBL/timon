@@ -17,6 +17,8 @@
     "indexProject": "Indicizza il progetto (grepai index)",
     "index": "Indicizza",
     "watcherStopped": "watcher fermo{age}",
+    "watcherKeepsCrashing": "il watcher continua a bloccarsi, riavvio automatico sospeso",
+    "watcherKeepsCrashingError": "il watcher continua a bloccarsi, riavvio automatico sospeso · {error}",
     "restartGrepaiWatcher": "Riavvia il watcher di grepai",
     "start": "Avvia",
     "dockerContainers": "Container Docker",

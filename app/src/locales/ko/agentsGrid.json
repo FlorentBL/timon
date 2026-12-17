@@ -17,6 +17,8 @@
     "indexProject": "프로젝트 인덱싱 (grepai index)",
     "index": "인덱싱",
     "watcherStopped": "감시자 중지됨{age}",
+    "watcherKeepsCrashing": "감시자가 계속 비정상 종료됨, 자동 재시작 일시 중지",
+    "watcherKeepsCrashingError": "감시자가 계속 비정상 종료됨, 자동 재시작 일시 중지 · {error}",
     "restartGrepaiWatcher": "grepai 감시자 다시 시작",
     "start": "시작",
     "dockerContainers": "Docker 컨테이너",

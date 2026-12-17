@@ -60,6 +60,21 @@ export type WatcherStatus = CwdReport & {
   index_age_ms: number | null;
   /** size of the index in bytes (reveals an empty/corrupted index) */
   index_bytes: number | null;
+  /** What automatic relaunches know of this watcher, null while it has not
+   *  needed one (or has lived long enough since). */
+  supervision: WatcherSupervision | null;
+};
+
+export type WatcherSupervision = {
+  /** consecutive automatic relaunches not followed by a watcher that lived */
+  restarts: number;
+  /** epoch ms before which no automatic relaunch is tried, null once given up */
+  retry_at: number | null;
+  /** the watcher kept dying: automatic relaunches are paused until a manual
+   *  start or a change of the project */
+  gave_up: boolean;
+  /** last error line the watcher wrote, when the host keeps its log */
+  last_error: string | null;
 };
 
 /** Window for waiting on the process to appear after `systemd-run`. */
@@ -194,7 +209,7 @@ function buildStatus(slug: string, watchers: WatcherLookup, now: number): Watche
   if (!cwd) {
     return {
       slug, state: 'no-cwd', desired, cwd: null, ...reportOf(resolved), has_grepai: false, pid: null,
-      indexed_at: null, index_age_ms: null, index_bytes: null,
+      indexed_at: null, index_age_ms: null, index_bytes: null, supervision: null,
     };
   }
 
@@ -224,6 +239,7 @@ function buildStatus(slug: string, watchers: WatcherLookup, now: number): Watche
     indexed_at,
     index_age_ms: indexed_at === null ? null : Math.max(0, now - indexed_at),
     index_bytes,
+    supervision: restartGuard.view(slug),
   };
 }
 
@@ -265,15 +281,26 @@ export function watcherUnit(slug: string): string {
  *  unit would remain and block the next start under the same name.
  *
  *  Idempotent: if a watcher already runs on this cwd, its status is returned
- *  without relaunching anything (two watchers on the same index would step on each other). */
+ *  without relaunching anything (two watchers on the same index would step on each other).
+ *
+ *  This is the manual start: it also clears the relaunch history, so a
+ *  watcher reconciliation gave up on is supervised again. */
 export async function startWatcher(slug: string): Promise<WatcherStatus> {
-  let current = getStatus(slug);
+  const current = getStatus(slug);
   if (current.state === 'no-cwd') throw new Error(`project "${slug}" has no usable cwd`);
   // A start counts as consent to supervision: reconciliation takes
   // this project back over (and will relaunch it at the next boot).
   writeDesired(slug, 'auto');
-  attempts.delete(slug);
-  current = getStatus(slug);
+  restartGuard.forget(slug);
+  return launchWatcher(slug);
+}
+
+/** The launch itself, shared by the manual start and reconciliation. The
+ *  latter must not go through `startWatcher`: clearing the history at every
+ *  relaunch is what let a crashing watcher be respawned forever. */
+async function launchWatcher(slug: string): Promise<WatcherStatus> {
+  const current = getStatus(slug);
+  if (current.state === 'no-cwd') throw new Error(`project "${slug}" has no usable cwd`);
   if (current.state === 'running') return current;
 
   // The project folder may not exist (project known by the DB alone).
@@ -320,6 +347,7 @@ export async function stopWatcher(slug: string): Promise<WatcherStatus> {
   // memorised even before signalling the process, so that a concurrent
   // reconciliation pass does not relaunch it right away.
   writeDesired(slug, 'off');
+  restartGuard.forget(slug);
   const current = freshStatus(slug);
   if (current.pid === null) return current;
 
@@ -392,16 +420,181 @@ export async function rebuildProject(slug: string): Promise<WatcherStatus> {
    rebuilds the expected state: "every indexed and not disabled project has a
    living watcher". */
 
-/** Consecutive relaunch attempts per project, reset to zero as soon as the
- *  watcher is seen alive. A watcher that dies as soon as relaunched (broken
- *  binary, unreadable repo) would otherwise be respawned every 2 min forever. */
-const attempts = new Map<string, number>();
-const MAX_ATTEMPTS = 3;
+/** How automatic relaunches back off. A watcher that dies at once (corrupted
+ *  index, broken binary, unreadable repo) used to be respawned at every pass
+ *  for every project: on 17/12/2026 fifteen watchers failing on a truncated
+ *  `index.gob` cost one fork every 5 s, forever. */
+export type RestartPolicy = {
+  /** wait after the first relaunch, doubled after each next one */
+  baseMs: number;
+  /** longest wait between two relaunches */
+  capMs: number;
+  /** relaunches without a watcher that lived, after which supervision gives up */
+  maxRestarts: number;
+  /** how long a relaunched watcher must live for its history to be cleared */
+  stableMs: number;
+};
+
+export const RESTART_POLICY: RestartPolicy = {
+  baseMs: 2 * 60_000,
+  capMs: 30 * 60_000,
+  maxRestarts: 5,
+  stableMs: 60_000,
+};
+
+type RestartRecord = {
+  restarts: number;
+  lastStartAt: number;
+  retryAt: number;
+  gaveUp: boolean;
+  /** the project as it was at the last relaunch: a change there (another
+   *  cwd, a new `grepai init`) is a reason to try again */
+  fingerprint: string;
+  lastError: string | null;
+};
+
+export type RestartDecision =
+  /** relaunch now */
+  | 'start'
+  /** backing off: not before `retry_at` */
+  | 'wait'
+  /** gives up on this pass: to be logged once */
+  | 'give-up'
+  /** already given up */
+  | 'gave-up';
+
+/**
+ * Exponential backoff and circuit breaker for automatic relaunches, one
+ * record per project. In memory on purpose: a daemon restart allows one more
+ * round of at most `maxRestarts` relaunches, which costs little, while a
+ * persisted breaker would outlive the fix (a grepai upgrade) it waits for.
+ */
+export class RestartGuard {
+  private readonly records = new Map<string, RestartRecord>();
+
+  constructor(
+    private readonly policy: RestartPolicy = RESTART_POLICY,
+    private readonly now: () => number = Date.now,
+  ) {}
+
+  /** The watcher is alive: once it has lived `stableMs` since the last
+   *  relaunch, its history is cleared. A watcher seen alive a few ms after
+   *  its spawn proves nothing — that is how the old counter was fooled. */
+  seenRunning(slug: string): void {
+    const r = this.records.get(slug);
+    if (r && this.now() - r.lastStartAt >= this.policy.stableMs) this.records.delete(slug);
+  }
+
+  decide(slug: string, fingerprint: string): RestartDecision {
+    const r = this.records.get(slug);
+    if (!r) return 'start';
+    if (r.fingerprint !== fingerprint) { this.records.delete(slug); return 'start'; }
+    if (r.gaveUp) return 'gave-up';
+    if (this.now() < r.retryAt) return 'wait';
+    // A relaunch whose watcher is dead again by now has failed.
+    if (r.restarts >= this.policy.maxRestarts) { r.gaveUp = true; return 'give-up'; }
+    return 'start';
+  }
+
+  /** Records an automatic relaunch and schedules the earliest next one. */
+  started(slug: string, fingerprint: string): void {
+    const t = this.now();
+    const prev = this.records.get(slug);
+    const restarts = (prev?.restarts ?? 0) + 1;
+    const wait = Math.min(this.policy.baseMs * 2 ** (restarts - 1), this.policy.capMs);
+    this.records.set(slug, { restarts, lastStartAt: t, retryAt: t + wait, gaveUp: false, fingerprint, lastError: prev?.lastError ?? null });
+  }
+
+  noteError(slug: string, line: string | null): void {
+    const r = this.records.get(slug);
+    if (r) r.lastError = line;
+  }
+
+  /** Manual start or stop, project no longer supervised: a clean slate. */
+  forget(slug: string): void {
+    this.records.delete(slug);
+  }
+
+  view(slug: string): WatcherSupervision | null {
+    const r = this.records.get(slug);
+    if (!r) return null;
+    return { restarts: r.restarts, retry_at: r.gaveUp ? null : r.retryAt, gave_up: r.gaveUp, last_error: r.lastError };
+  }
+}
+
+const restartGuard = new RestartGuard();
 
 /** Delay between two starts. grepai's initial scan is heavy (local
  *  embeddings): launching 7 watchers at once at boot brings the machine to its knees at
  *  the very moment the user has just switched it back on. */
 const STAGGER_MS = 5000;
+
+/** What a reconciliation pass needs from the outside world, injected so the
+ *  pass is tested without a process, a project or a clock. */
+export type ReconcileDeps = {
+  list: () => WatcherStatus[];
+  launch: (slug: string) => Promise<WatcherStatus>;
+  fingerprint: (w: WatcherStatus) => string;
+  lastError: (slug: string) => string | null;
+  guard: RestartGuard;
+  sleep: (ms: number) => Promise<void>;
+  log: (line: string) => void;
+  warn: (line: string) => void;
+};
+
+export async function reconcilePass(deps: ReconcileDeps): Promise<void> {
+  let started = 0;
+  for (const w of deps.list()) {
+    if (w.state === 'running') { deps.guard.seenRunning(w.slug); continue; }
+    // `not-indexed` is excluded on purpose: starting a watcher on a
+    // project never initialised (`grepai init`) is the user's decision, not
+    // bringing things back into line — and its initial scan is expensive.
+    if (w.state !== 'stopped' || w.desired === 'off') { deps.guard.forget(w.slug); continue; }
+
+    const fingerprint = deps.fingerprint(w);
+    const decision = deps.guard.decide(w.slug, fingerprint);
+    if (decision === 'give-up') {
+      const error = deps.lastError(w.slug);
+      deps.guard.noteError(w.slug, error);
+      const restarts = deps.guard.view(w.slug)?.restarts ?? 0;
+      deps.warn(`[grepai] watcher ${w.slug} died after each of ${restarts} restarts — automatic restart paused until a manual start or a change of the project${error ? `; last error: ${error}` : ''}`);
+      continue;
+    }
+    if (decision !== 'start') continue;
+
+    if (started > 0) await deps.sleep(STAGGER_MS);
+    started++;
+    // Recorded before the outcome is known: a watcher seen alive right after
+    // its spawn may die a second later, only a later pass can tell.
+    deps.guard.started(w.slug, fingerprint);
+    try {
+      const status = await deps.launch(w.slug);
+      const next = deps.guard.view(w.slug);
+      const attempt = next ? ` (restart ${next.restarts}, next one not before ${new Date(next.retry_at ?? 0).toISOString()})` : '';
+      if (status.state === 'running') deps.log(`[grepai] watcher restarted — ${w.slug} (pid ${status.pid})${attempt}`);
+      else deps.warn(`[grepai] watcher ${w.slug} did not stay up${attempt}`);
+    } catch (err) {
+      deps.warn(`[grepai] restart of ${w.slug} failed: ${(err as Error).message}`);
+    }
+  }
+}
+
+/** `config.yaml` changes on a new `grepai init`, a rebuild or a hand edit;
+ *  the index itself does not count, since a watcher may rewrite it before dying. */
+function projectFingerprint(w: WatcherStatus): string {
+  let config = 0;
+  try { config = statSync(join(w.cwd ?? '', '.grepai', 'config.yaml')).mtimeMs; } catch { /* no config */ }
+  return `${w.cwd ?? ''}\0${config}`;
+}
+
+/** The last line of the watcher's log that names an error, for the warning
+ *  and the UI: on 17/12/2026 it said `failed to load index`, which tells the
+ *  user to rebuild rather than restart. */
+function lastErrorLine(slug: string): string | null {
+  const lines = tailWatcherLog(slug, 20).split('\n').map((l) => l.trim()).filter(Boolean);
+  const hit = [...lines].reverse().find((l) => /error/i.test(l));
+  return hit ? hit.slice(0, 300) : null;
+}
 
 /** A single pass at a time: the boot pass can last several dozen
  *  seconds (stagger), the interval must not overlap it. */
@@ -411,36 +604,16 @@ export async function reconcileWatchers(): Promise<void> {
   if (reconciling) return;
   reconciling = true;
   try {
-    let started = 0;
-    for (const w of listStatuses()) {
-      if (w.state === 'running') { attempts.delete(w.slug); continue; }
-      // `not-indexed` is excluded on purpose: starting a watcher on a
-      // project never initialised (`grepai init`) is the user's decision, not
-      // bringing things back into line — and its initial scan is expensive.
-      if (w.state !== 'stopped' || w.desired === 'off') continue;
-
-      const tries = attempts.get(w.slug) ?? 0;
-      if (tries >= MAX_ATTEMPTS) continue;
-
-      if (started > 0) await new Promise((r) => setTimeout(r, STAGGER_MS));
-      started++;
-      // The counter is set AFTER the call: `startWatcher` resets it to zero
-      // (an explicit start erases the failure history), so incrementing it
-      // before would be pointless.
-      try {
-        const status = await startWatcher(w.slug);
-        if (status.state === 'running') {
-          console.log(`[grepai] watcher restarted — ${w.slug} (pid ${status.pid})`);
-          continue;
-        }
-      } catch (err) {
-        console.warn(`[grepai] restart of ${w.slug} failed: ${(err as Error).message}`);
-      }
-      attempts.set(w.slug, tries + 1);
-      if (tries + 1 >= MAX_ATTEMPTS) {
-        console.warn(`[grepai] watcher ${w.slug} keeps dying after ${MAX_ATTEMPTS} attempts — giving up until the next manual start`);
-      }
-    }
+    await reconcilePass({
+      list: listStatuses,
+      launch: launchWatcher,
+      fingerprint: projectFingerprint,
+      lastError: lastErrorLine,
+      guard: restartGuard,
+      sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+      log: (line) => console.log(line),
+      warn: (line) => console.warn(line),
+    });
   } finally {
     reconciling = false;
   }
