@@ -2142,6 +2142,11 @@ db.exec(`CREATE INDEX IF NOT EXISTS idx_computer_journal_mission ON computer_jou
     }
     db.exec(`CREATE INDEX IF NOT EXISTS idx_${table}_owner ON ${table}(owner_user_id)`);
   }
+  // A scoped reader's notification centre asks for its active rows only. With
+  // `idx_notifications_owner` alone, SQLite walked every row the account ever
+  // received to find the few not dismissed; this one reaches them directly and
+  // covers the per-type counts.
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_notifications_owner_active ON notifications(owner_user_id, dismissed_at, type)`);
 }
 
 // TIM-0161: a restricted reader's `?task_id=` walks this index, which starts
