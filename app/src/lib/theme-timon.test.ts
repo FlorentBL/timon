@@ -103,10 +103,59 @@ test('the glows stay very light, and their floor copy is the package\'s, word fo
 
 test('the floor paints Timon\'s tokens before hydration for an account that wears it, after the product\'s', () => {
   const worn = renderToStaticMarkup(React.createElement(Floor, { theme: TIMON_THEME_PLUGIN }));
-  assert.ok(worn.includes('@layer timon-floor'));
+  assert.equal(worn.split('@layer timon-floor').length - 1, 2, 'the product\'s part and Timon\'s, both in the floor\'s layer');
   assert.ok(worn.lastIndexOf('--surface-0: 266 15% 10.5%') > worn.indexOf('--surface-0: 220 12% 11%'), 'after the product\'s, so it wins in the layer');
   const product = renderToStaticMarkup(React.createElement(Floor, { theme: '@timon/ui-theme' }));
   assert.ok(!product.includes('266 15% 10.5%'), 'an account on the product theme gets the product floor only');
   assert.ok(worn.includes('radial-gradient'), 'the account that wears Timon gets its glows from the first paint');
   assert.ok(!product.includes('radial-gradient'), 'an account on the product theme gets no Timon glow');
+});
+
+test('the floor follows a theme chosen without a reload: leaving Timon takes its glows off, coming back brings them back', async (t) => {
+  const { JSDOM } = await import('jsdom');
+  const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost/' });
+  const saved = new Map<string, PropertyDescriptor | undefined>();
+  const install = (key: string, value: unknown) => {
+    saved.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+    Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
+  };
+  for (const key of ['window', 'document', 'navigator', 'HTMLElement', 'Element', 'Node', 'Event']) {
+    install(key, key === 'window' ? dom.window : (dom.window as unknown as Record<string, unknown>)[key]);
+  }
+  install('IS_REACT_ACT_ENVIRONMENT', true);
+  let theme = '@timon/ui-theme';
+  install('fetch', async (input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.includes('/api/ui/plugins')) return Response.json({ plugins: [] });
+    if (url.includes('/api/ui/auth/me')) return Response.json({ prefs: { theme, layout: '@timon/ui-layout', scheme: 'dark' } });
+    return new Response('not found', { status: 404 });
+  });
+  const { createRoot } = await import('react-dom/client');
+  const { resetClientPluginsForTests, syncClientPlugins } = await import('./plugin-host/loader');
+  resetClientPluginsForTests();
+  const root = createRoot(dom.window.document.getElementById('root')!);
+  t.after(async () => {
+    await React.act(async () => { root.unmount(); });
+    resetClientPluginsForTests();
+    dom.window.close();
+    for (const [key, descriptor] of saved) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else Reflect.deleteProperty(globalThis, key);
+    }
+  });
+  const floor = () => dom.window.document.getElementById('root')!.innerHTML;
+
+  // The server read Timon for the first paint.
+  await React.act(async () => { root.render(React.createElement(Floor, { theme: TIMON_THEME_PLUGIN })); });
+  assert.ok(floor().includes('radial-gradient'), 'the glows from the first paint');
+
+  // The person picks the product theme in Settings > Appearance, which syncs the plugins.
+  await React.act(async () => { await syncClientPlugins(); });
+  assert.ok(!floor().includes('radial-gradient'), 'no Timon glow once the active theme is not Timon');
+  assert.ok(!floor().includes('266 15% 10.5%'), 'nor Timon\'s tokens');
+  assert.ok(floor().includes('--surface-0: 220 12% 11%'), 'the product floor stays');
+
+  theme = TIMON_THEME_PLUGIN;
+  await React.act(async () => { await syncClientPlugins(); });
+  assert.ok(floor().includes('radial-gradient'), 'back on Timon, the glows are back');
 });
