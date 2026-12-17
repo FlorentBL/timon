@@ -568,6 +568,16 @@ function AgentView({ agent }: { agent: string }) {
   );
 }
 
+/**
+ * The file version an answer names: its strong `ETag`. A weak one is the web
+ * server's own tag of the body (an older daemon sends only that), not a
+ * version of the file, so it is never sent back.
+ */
+function fileVersion(r: Response): string | null {
+  const etag = r.headers.get('etag');
+  return etag && !etag.startsWith('W/') ? etag : null;
+}
+
 /* ───────── reusable markdown editor (curated project files) ───────── */
 function MarkdownEditor({ title, getUrl, putUrl, placeholder }: {
   title: string; getUrl: string; putUrl: string; placeholder?: string;
@@ -588,9 +598,29 @@ function MarkdownEditor({ title, getUrl, putUrl, placeholder }: {
   // delayed one, then the one sent on leaving) could land in either order and
   // leave the older text on disk.
   const saving = useRef<Promise<unknown>>(Promise.resolve());
-  const put = useCallback((url: string, body: string) => {
+  // The version of the file this editor last read or wrote, sent back with
+  // each save: the daemon refuses a save when the file changed elsewhere since
+  // (another window, an agent), instead of erasing that text. Null when the
+  // daemon names none: saves then go out exactly as they always did.
+  const version = useRef<string | null>(null);
+  // Set when a save was refused for that reason: the person's text stays in
+  // the editor and nothing more is sent until they choose. `theirs` is the
+  // version now on disk, the only one "Overwrite" may replace.
+  const [conflict, setConflict] = useState<{ theirs: string | null } | null>(null);
+  const [resolving, setResolving] = useState(false);
+  /** `ifMatch` undefined: the version this editor holds at send time. */
+  const put = useCallback((url: string, body: string, ifMatch?: string | null) => {
     const next = saving.current.catch(() => undefined)
-      .then(() => fetch(url, { method: 'PUT', headers: { 'content-type': 'text/plain; charset=utf-8' }, body }));
+      .then(async () => {
+        // Read when the save goes out, not when it is queued: the save before
+        // it in the queue may have moved the version.
+        const expected = ifMatch === undefined ? version.current : ifMatch;
+        const headers: Record<string, string> = { 'content-type': 'text/plain; charset=utf-8' };
+        if (expected) headers['if-match'] = expected;
+        const r = await fetch(url, { method: 'PUT', headers, body });
+        if (r.ok) version.current = fileVersion(r);
+        return r;
+      });
     saving.current = next;
     return next;
   }, []);
@@ -605,6 +635,7 @@ function MarkdownEditor({ title, getUrl, putUrl, placeholder }: {
         if (!r.ok && r.status !== 404) throw new Error(String(r.status));
         const t = r.ok ? await r.text() : '';
         if (cancelled) return;
+        version.current = fileVersion(r);
         setContent(t); setOriginal(t); setSaved('idle'); setRead('ready');
       } catch {
         if (!cancelled) setRead('failed');
@@ -625,14 +656,25 @@ function MarkdownEditor({ title, getUrl, putUrl, placeholder }: {
       .catch((e) => { toast.error(String((e as Error).message || e)); });
   }, [put]);
 
+  // Also while a conflict is open: the person's text is saved nowhere yet.
+  const unsaved = saved === 'saving' || conflict !== null;
   useEffect(() => {
-    if (saved !== 'saving') return;
+    if (!unsaved) return;
     const hold = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = true; };
     window.addEventListener('beforeunload', hold);
     return () => { window.removeEventListener('beforeunload', hold); };
-  }, [saved]);
+  }, [unsaved]);
 
   useEffect(() => {
+    // Reading the file again (after a conflict): it replaces the text, nothing to save.
+    if (read !== 'ready') return;
+    if (conflict) {
+      // Nothing goes out while the person has not chosen; leaving still tries
+      // once with the version they read, which the daemon refuses again
+      // rather than erase the other text.
+      pending.current = content === original ? null : { url: putUrl, body: content };
+      return;
+    }
     if (content === original) {
       // Typed back to the saved text: nothing is waiting any more.
       pending.current = null;
@@ -646,26 +688,66 @@ function MarkdownEditor({ title, getUrl, putUrl, placeholder }: {
       pending.current = null;
       try {
         const r = await put(putUrl, content);
+        if (r.status === 409) {
+          // Changed elsewhere since it was read: keep this text, say so, and
+          // let the person choose (`pending` is set again by the effect).
+          setConflict({ theirs: fileVersion(r) }); setSaved('idle');
+          return;
+        }
         if (!r.ok) throw new Error(t('memoryPage.saveError', { title, error: await responseErrorMessage(r) }));
         setOriginal(content); setSaved('saved');
       } catch (e) { setSaved('error'); toast.error(String((e as Error).message || e)); }
     }, 1200);
     return () => { if (timer.current) clearTimeout(timer.current); };
-  }, [content, original, putUrl, title, put]);
+  }, [content, original, putUrl, title, put, conflict, read]);
+
+  /** Write this editor's text over the version the refusal named, and only that one. */
+  const overwrite = async () => {
+    if (!conflict || resolving) return;
+    const body = content;
+    setResolving(true);
+    try {
+      const r = await put(putUrl, body, conflict.theirs);
+      if (r.status === 409) { setConflict({ theirs: fileVersion(r) }); return; }
+      if (!r.ok) throw new Error(t('memoryPage.saveError', { title, error: await responseErrorMessage(r) }));
+      setConflict(null); setOriginal(body); setSaved('saved');
+    } catch (e) {
+      toast.error(String((e as Error).message || e));
+    } finally { setResolving(false); }
+  };
+
+  /** Drop this editor's text for the version saved elsewhere: the person chose it. */
+  const reload = () => {
+    if (resolving) return;
+    pending.current = null;
+    setConflict(null);
+    setAttempt((n) => n + 1);
+  };
 
   return (
     <section>
-      <div className="mb-2 flex items-center gap-2">
+      <div className="mb-2 flex flex-wrap items-center gap-2">
         <span className="text-[12px] font-semibold">{title}</span>
-        <span role={read === 'failed' ? 'alert' : undefined}
-          className={cn('text-[10.5px]', read === 'failed' ? 'text-destructive' : 'text-muted-foreground')}>
+        <span role={read === 'failed' || conflict ? 'alert' : undefined}
+          className={cn('text-[10.5px]', read === 'failed' || conflict ? 'text-destructive' : 'text-muted-foreground')}>
           {read === 'loading' ? t('memoryPage.loading') : read === 'failed' ? t('memoryPage.readFailed')
+            : conflict ? t('memoryPage.conflict')
             : saved === 'saving' ? t('memoryPage.saving') : saved === 'saved' ? t('memoryPage.saved') : saved === 'error' ? t('memoryPage.saveFailed') : ''}
         </span>
         {read === 'failed' && (
           <Button type="button" variant="ghost" size="sm" className="h-6 px-2" onClick={() => setAttempt((n) => n + 1)}>
             {t('memoryPage.retryRead')}
           </Button>
+        )}
+        {conflict && read === 'ready' && (
+          <>
+            <Button type="button" variant="outline" size="sm" className="h-6 px-2" disabled={resolving} onClick={reload}>
+              {t('memoryPage.conflictReload')}
+            </Button>
+            <Button type="button" variant="ghost" size="sm" className="h-6 px-2" disabled={resolving} onClick={() => { void overwrite(); }}>
+              {t('memoryPage.conflictOverwrite')}
+            </Button>
+          </>
         )}
       </div>
       <div className="grid gap-px overflow-hidden rounded-lg border border-border md:grid-cols-2">
