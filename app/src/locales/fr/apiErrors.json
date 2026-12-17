@@ -184,6 +184,7 @@
     "path_required": "Un chemin est requis.",
     "rule_not_found": "Règle introuvable.",
     "memory_file_not_found": "Fichier de mémoire introuvable.",
+    "memory_file_conflict": "Ce fichier de mémoire a changé ailleurs depuis son ouverture.",
     "proposal_not_found": "Cette proposition n'existe plus.",
     "permission_request_gone": "Cette demande de permission a déjà reçu une réponse ou a expiré.",
     "permission_fields_required": "Une demande de permission a besoin d'une mission, d'un outil et d'un appel d'outil.",
