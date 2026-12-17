@@ -156,7 +156,6 @@ function SettingsPanel({ onClose, unsavedRef }: { onClose: () => void; unsavedRe
     const data = await r.json() as { settings?: Setting[]; resourceMemory?: ResourceMemoryInfo | null };
     setSettings(data.settings ?? []);
     setResourceMemory(data.resourceMemory ?? null);
-    setDrafts({});
     setLoading(false);
     return true;
   }, []);
@@ -173,7 +172,11 @@ function SettingsPanel({ onClose, unsavedRef }: { onClose: () => void; unsavedRe
     return sseOn('plugins_changed', () => { void loadPlugins(); });
   }, [loadPlugins]);
 
+  // Read at save time: the saved row's draft is dropped only if it did not change meanwhile.
+  const draftsRef = useRef(drafts);
+  draftsRef.current = drafts;
   const save = useCallback(async (key: string, value: string | null) => {
+    const sent = draftsRef.current[key];
     setSaving(key);
     const r = await fetch('/api/ui/settings', {
       method: 'PUT',
@@ -188,6 +191,12 @@ function SettingsPanel({ onClose, unsavedRef }: { onClose: () => void; unsavedRe
     }
     toast.success(value === null ? t('settingsPage.resetToDefault') : t('settingsPage.saved'));
     await load();
+    // Only this row's draft goes: what is typed in other rows stays until saved.
+    setDrafts((d) => {
+      if (!(key in d) || d[key] !== sent) return d;
+      const { [key]: _saved, ...rest } = d;
+      return rest;
+    });
   }, [load]);
 
   const onDraft = useCallback((key: string, value: string) => {

@@ -7,7 +7,7 @@
  * Live through the `workflow_run` bus event, with a slow poll as a net.
  */
 import Link from 'next/link';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Ban, ExternalLink, Layers, LoaderCircle, UserCheck } from 'lucide-react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
@@ -31,16 +31,36 @@ type RunDetail = { run: WorkflowRun; workflow: Pick<Workflow, 'id' | 'slug' | 'n
 function useRun(runId: string) {
   const [detail, setDetail] = useState<RunDetail | null>(null);
   const [status, setStatus] = useState<'loading' | 'ready' | 'missing'>('loading');
+  // One read of a run at a time: a call that comes while one runs asks for a
+  // single read after it (so the events it missed are seen), never a parallel
+  // one whose late answer could paint an older state. One gate per run: a new
+  // run gets a fresh one, and a read of the old run finds itself outdated.
+  const currentGate = useRef({ runId, busy: false, again: false, shown: false });
+  if (currentGate.current.runId !== runId) currentGate.current = { runId, busy: false, again: false, shown: false };
   const load = useCallback(async () => {
+    const gate = currentGate.current;
+    // A call from a handler still bound to the run left behind.
+    if (gate.runId !== runId) return;
+    if (gate.busy) { gate.again = true; return; }
+    gate.busy = true;
     try {
-      const response = await fetch(`/api/ui/workflows/runs/${encodeURIComponent(runId)}`, { cache: 'no-store' });
-      if (!response.ok) { setStatus('missing'); return; }
-      const value = await response.json() as RunDetail;
-      const base = `/api/ui/workflows/runs/${encodeURIComponent(runId)}/spans/`;
-      value.spans = value.spans.map((span) => ({ ...span, payload_url: `${base}${encodeURIComponent(span.id)}` }));
-      setDetail((previous) => (previous && sameJson(previous, value) ? previous : value));
-      setStatus('ready');
-    } catch { setStatus('missing'); }
+      do {
+        gate.again = false;
+        try {
+          const response = await fetch(`/api/ui/workflows/runs/${encodeURIComponent(runId)}`, { cache: 'no-store' });
+          if (currentGate.current !== gate) return;
+          // Once the run is shown, only its absence hides it: a passing failure keeps it on screen.
+          if (!response.ok) { if (!gate.shown || response.status === 404) setStatus('missing'); continue; }
+          const value = await response.json() as RunDetail;
+          if (currentGate.current !== gate) return;
+          const base = `/api/ui/workflows/runs/${encodeURIComponent(runId)}/spans/`;
+          value.spans = value.spans.map((span) => ({ ...span, payload_url: `${base}${encodeURIComponent(span.id)}` }));
+          setDetail((previous) => (previous && sameJson(previous, value) ? previous : value));
+          setStatus('ready');
+          gate.shown = true;
+        } catch { if (currentGate.current === gate && !gate.shown) setStatus('missing'); }
+      } while (gate.again && currentGate.current === gate);
+    } finally { gate.busy = false; }
   }, [runId]);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => sseOn('workflow_run', (event) => {
