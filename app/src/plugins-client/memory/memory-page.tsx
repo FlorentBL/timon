@@ -744,7 +744,7 @@ function MarkdownEditor({ title, getUrl, putUrl, placeholder }: {
             <Button type="button" variant="outline" size="sm" className="h-6 px-2" disabled={resolving} onClick={reload}>
               {t('memoryPage.conflictReload')}
             </Button>
-            <Button type="button" variant="ghost" size="sm" className="h-6 px-2" disabled={resolving} onClick={() => { void overwrite(); }}>
+            <Button type="button" variant="outline" size="sm" className="h-6 px-2" disabled={resolving} onClick={() => { void overwrite(); }}>
               {t('memoryPage.conflictOverwrite')}
             </Button>
           </>
