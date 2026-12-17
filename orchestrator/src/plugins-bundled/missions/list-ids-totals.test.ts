@@ -151,6 +151,43 @@ test('the helpers: sums in page order, the canvas rows with their parents', () =
     a: { events: 3, cost: 0.75, tokens_in: 3, tokens_out: 4, last: { id: 'c', status: 'running' } },
     b: { events: 0, cost: 0, tokens_in: 1, tokens_out: 1, last: { id: 'p', status: 'completed' } },
   });
+  assert.deepEqual(agentMissionTotals([]), {});
   assert.deepEqual(missionsTheCanvasDraws(rows, () => false).map((m) => m.id), ['c', 'p']);
   assert.deepEqual(missionsTheCanvasDraws(rows, (id) => id === 'o').map((m) => m.id), ['c', 'p', 'o'], 'a live process counts as running');
+});
+
+test('an agent named like an object key (`__proto__`, `constructor`) gets its own sums, and the prototype stays untouched', async () => {
+  const keyRows = ['__proto__', 'constructor', '__proto__'].map((agent_name, i) => ({
+    id: `k${i}`, agent_name, status: 'completed', event_count: i + 1, total_cost_usd: 0.5, tokens_in: 10, tokens_out: 1,
+  }));
+  const sums = agentMissionTotals(keyRows);
+  assert.equal(Object.getPrototypeOf(sums), Object.prototype);
+  assert.deepEqual(Object.keys(sums), ['__proto__', 'constructor']);
+  assert.deepEqual(Object.getOwnPropertyDescriptor(sums, '__proto__')?.value, { events: 4, cost: 1, tokens_in: 20, tokens_out: 2, last: { id: 'k0', status: 'completed' } });
+  assert.deepEqual(Object.getOwnPropertyDescriptor(sums, 'constructor')?.value, { events: 2, cost: 0.5, tokens_in: 10, tokens_out: 1, last: { id: 'k1', status: 'completed' } });
+  assert.equal(({} as Record<string, unknown>).events, undefined, 'Object.prototype is not written');
+  assert.equal(JSON.parse(JSON.stringify(sums)).__proto__.events, 4, 'the JSON carries the `__proto__` row');
+
+  // Through the route: a mission of each, newest, on top of the other agents'.
+  const keyIds = new Map<string, string>();
+  for (const [i, agent] of ['__proto__', 'constructor'].entries()) {
+    const id = randomUUID();
+    keyIds.set(agent, id);
+    dbApi.createMission(id, agent, `brief ${agent}`, undefined, alexId);
+    db.prepare(`UPDATE missions SET started_at = ?, total_cost_usd = ?, tokens_in = ?, tokens_out = ? WHERE id = ?`)
+      .run(2_000_000 + i * 1000, 0.5, 30, 3, id);
+    dbApi.finishMission(id, 'completed', 0);
+  }
+  const full = await list('/api/missions?limit=200');
+  const read = await list('/api/missions?limit=200&totals=agent');
+  const byAgent = read.agent_totals!;
+  for (const agent of ['__proto__', 'constructor']) {
+    assert.ok(Object.prototype.hasOwnProperty.call(byAgent, agent), `own \`${agent}\` row`);
+    const row = full.missions.find((m) => m.id === keyIds.get(agent))!;
+    assert.deepEqual(Object.getOwnPropertyDescriptor(byAgent, agent)?.value, {
+      events: row.event_count || 0, cost: 0.5, tokens_in: 30, tokens_out: 3, last: { id: keyIds.get(agent), status: 'completed' },
+    }, agent);
+  }
+  assert.ok(Object.prototype.hasOwnProperty.call(byAgent, 'sable.main'), 'the other agents keep their rows');
+  assert.equal(({} as Record<string, unknown>).cost, undefined, 'Object.prototype is not written');
 });

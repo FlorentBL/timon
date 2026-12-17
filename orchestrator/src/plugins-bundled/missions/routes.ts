@@ -302,15 +302,22 @@ export function agentMissionTotals(rows: readonly {
   id: string; agent_name: string; status: string;
   event_count: number | null; total_cost_usd: number | null; tokens_in: number | null; tokens_out: number | null;
 }[]): Record<string, AgentMissionTotals> {
-  const out: Record<string, AgentMissionTotals> = {};
+  // A Map, not a plain object: an agent may be named `__proto__` or
+  // `constructor`, which on `{}` would read the prototype instead of a row.
+  // `Object.fromEntries` then writes every name as an own property.
+  const out = new Map<string, AgentMissionTotals>();
   for (const m of rows) {
-    const t = out[m.agent_name] ??= { events: 0, cost: 0, tokens_in: 0, tokens_out: 0, last: { id: m.id, status: m.status } };
+    let t = out.get(m.agent_name);
+    if (!t) {
+      t = { events: 0, cost: 0, tokens_in: 0, tokens_out: 0, last: { id: m.id, status: m.status } };
+      out.set(m.agent_name, t);
+    }
     t.events += m.event_count || 0;
     t.cost += m.total_cost_usd || 0;
     t.tokens_in += m.tokens_in || 0;
     t.tokens_out += m.tokens_out || 0;
   }
-  return out;
+  return Object.fromEntries(out);
 }
 
 /** The rows of a page the Agents canvas draws: running ones, and the page rows they name as parent. */
