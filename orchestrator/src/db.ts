@@ -5255,8 +5255,8 @@ const recentEventCountStmt = db.prepare(
   `SELECT COUNT(*) as n FROM events WHERE timestamp >= ?`,
 );
 const sparklineStmt = db.prepare(
-  `SELECT (timestamp / 3600000) as bucket, COUNT(*) as count
-   FROM events WHERE timestamp >= ?
+  `SELECT CAST((timestamp - ?) / 3600000 AS INTEGER) as bucket, COUNT(*) as count
+   FROM events WHERE timestamp BETWEEN ? AND ?
    GROUP BY bucket ORDER BY bucket ASC`,
 );
 const activityByAgentStmt = db.prepare(
@@ -9881,7 +9881,8 @@ export const dbApi = {
   getStats(viewer?: DbViewer | null) {
     const now = Date.now();
     const todayMs = new Date().setHours(0, 0, 0, 0);
-    const h24Ago = now - 86400_000;
+    // Integer millisecond timestamps. Use 24 adjacent hours ending at now.
+    const firstMs = now - 86_400_000 + 1;
     const missionOwner = missionScopeSql(viewer, 'm.');
     const taskOwner = taskScopeSql(viewer);
     const scopedMissions = missionOwner.sql !== '1=1';
@@ -9904,12 +9905,12 @@ export const dbApi = {
       : recentEventCountStmt.get(now - 60_000)) as { n: number };
     const sparklineRaw = (scopedMissions
       ? db.prepare(
-          `SELECT (e.timestamp / 3600000) as bucket, COUNT(*) as count
+          `SELECT CAST((e.timestamp - ?) / 3600000 AS INTEGER) as bucket, COUNT(*) as count
              FROM events e JOIN missions m ON e.mission_id = m.id
-            WHERE e.timestamp >= ? AND ${missionOwner.sql}
+            WHERE e.timestamp BETWEEN ? AND ? AND ${missionOwner.sql}
             GROUP BY bucket ORDER BY bucket ASC`,
-        ).all(h24Ago, ...missionOwner.params)
-      : sparklineStmt.all(h24Ago)) as { bucket: number; count: number }[];
+        ).all(firstMs, firstMs, now, ...missionOwner.params)
+      : sparklineStmt.all(firstMs, firstMs, now)) as { bucket: number; count: number }[];
     const activityByAgent = (scopedMissions
       ? db.prepare(
           `SELECT m.agent_name as agent, COUNT(e.id) as count
@@ -9926,11 +9927,10 @@ export const dbApi = {
         ).all(...taskOwner.params)
       : taskCountsStmt.all()) as { status: string; n: number }[];
 
-    const startBucket = Math.floor(h24Ago / 3_600_000);
     const bucketMap = new Map(sparklineRaw.map((r) => [r.bucket, r.count]));
     const sparkline = Array.from({ length: 24 }, (_, i) => ({
       hour: i,
-      count: bucketMap.get(startBucket + i) ?? 0,
+      count: bucketMap.get(i) ?? 0,
     }));
 
     const taskCounts = { PENDING: 0, IN_PROGRESS: 0, DONE: 0, BLOCKED: 0 };
