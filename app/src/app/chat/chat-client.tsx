@@ -243,8 +243,8 @@ import {
 } from '@/lib/pending-attachments';
 import { anchorRevealing, anchorToPin, olderAnchor, THREAD_WINDOW_STEP, threadWindowStart } from '@/lib/thread-window';
 import {
-  belowHistoryFloor, contextWindowsWithShortKeys, cursorAfterPage, historyPageUrl, mergeOlderMessages, NO_HISTORY,
-  OLDER_PAGES_MAX, parseHistoryEvents, parseHistoryPrelude, type HistoryCursor, type HistoryEvent,
+  belowHistoryFloor, CHAT_FIRST_PAGE, contextWindowsWithShortKeys, cursorAfterPage, historyPageUrl, mergeOlderMessages,
+  needsWholePage, NO_HISTORY, OLDER_PAGES_MAX, parseHistoryEvents, parseHistoryPrelude, type HistoryCursor, type HistoryEvent,
 } from '@/lib/chat-history-page';
 import { turnText, type VoiceSpeaker, type VoiceTurn } from '@/lib/gpt-live/bridge';
 import { delegationAnswer, relayStep, type RelayReader, type UndelegatedWatch } from '@/lib/gpt-live/relay';
@@ -821,6 +821,10 @@ function trunc(s: string, n: number) {
  * who is watching it arrive has not decided to leave.
  */
 const FOLLOW_SLACK = 160;
+
+/** Rows of the mission list's first read (`?first=`): more than a tall rail
+ *  shows. The whole list (300) follows at once. */
+const MISSION_RAIL_FIRST = 30;
 
 /**
  * Render a tool_use block from a claude assistant message into something
@@ -1840,6 +1844,9 @@ export function ChatClient({
   // The person's pins older than the list (`?pinned=1`): kept apart too, for
   // the same reason — the bind picks by activity, never a pin of long ago.
   const [missionPins, setMissionPins] = useState<MissionSummary[]>([]);
+  // The list holds only its first rows (`?first=`), the rest on its way: the
+  // rail's filters and counts say so instead of "none".
+  const [missionsPartial, setMissionsPartial] = useState(false);
   // A title the daemon writes (generated at the end of a first turn, renamed
   // from another tab) lands in the rail at once, without waiting for the poll.
   useEffect(() => sseOn('mission_title_changed', (ev) => {
@@ -2808,6 +2815,8 @@ export function ChatClient({
   /** True once a project-wide response has been applied: a later
    *  agent-only response must never shrink the rail. */
   const missionsProjectScoped = useRef(false);
+  /** The list (its query) last shown whole: read again, it comes whole at once. */
+  const missionsWholeFor = useRef<string | null>(null);
 
   const refreshMissions = useCallback(async (): Promise<MissionSummary[]> => {
     // A config loaded with `project: null` designates a cross-cutting
@@ -2833,22 +2842,35 @@ export function ChatClient({
       const qs = new URLSearchParams({ limit: '300', ancestors: '1', pinned: '1' });
       if (projectSlug) qs.set('project', projectSlug);
       else qs.set('agent', agentId);
-      // Shared while in flight: the bind, the poll and the project switch
-      // all ask at the same instant on mount.
-      const r = await sharedGet('/api/ui/missions?' + qs);
-      if (!r.ok) return [];
-      const j = await r.json();
-      const list: MissionSummary[] = j.missions || [];
-      // Pure recency sort: the mission whose last message (any event) is the
-      // most recent floats to the top, regardless of agent, role or whether
-      // it's a Kanban task or a direct chat. The person's pins are put first
-      // by the rail alone (`lib/mission-rail-groups.ts`), not here: the bind
-      // reads this order to pick the latest mission.
-      list.sort((a, b) => {
-        const ta = a.last_event_at ?? a.started_at;
-        const tb = b.last_event_at ?? b.started_at;
-        return tb - ta;
-      });
+      const scope = qs.toString();
+      /** Reads the list, `first` rows only when given; `null` when unreadable. */
+      const read = async (first: number | null) => {
+        const url = new URLSearchParams(qs);
+        if (first !== null) url.set('first', String(first));
+        // Shared while in flight: the bind, the poll and the project switch
+        // all ask at the same instant on mount.
+        const r = await sharedGet('/api/ui/missions?' + url);
+        if (!r.ok) return null;
+        const j = await r.json();
+        const list: MissionSummary[] = j.missions || [];
+        // Pure recency sort: the mission whose last message (any event) is the
+        // most recent floats to the top, regardless of agent, role or whether
+        // it's a Kanban task or a direct chat. The person's pins are put first
+        // by the rail alone (`lib/mission-rail-groups.ts`), not here: the bind
+        // reads this order to pick the latest mission.
+        list.sort((a, b) => {
+          const ta = a.last_event_at ?? a.started_at;
+          const tb = b.last_event_at ?? b.started_at;
+          return tb - ta;
+        });
+        return {
+          list,
+          ancestors: Array.isArray(j.ancestors) ? (j.ancestors as MissionSummary[]) : [],
+          pins: Array.isArray(j.pinned_missions) ? (j.pinned_missions as MissionSummary[]) : [],
+          // An older daemon ignores `first`: its answer is the whole list.
+          partial: j.partial === true,
+        };
+      };
       // The visible rail should only show this agent-only list if it's
       // the best info we'll have: while the config fetch is in flight, the
       // real project arrives shortly and will replace this list with the
@@ -2857,15 +2879,29 @@ export function ChatClient({
       // fallback (below, on the return value) stays immediate though:
       // rebinding this agent's latest mission doesn't depend on knowing
       // its project.
-      const fresh = seq === missionsReqSeq.current;
-      const shrinks = !projectSlug && missionsProjectScoped.current;
-      if ((projectSlug || agentReadyRef.current) && fresh && !shrinks) {
+      const show = (page: NonNullable<Awaited<ReturnType<typeof read>>>) => {
+        const fresh = seq === missionsReqSeq.current;
+        const shrinks = !projectSlug && missionsProjectScoped.current;
+        if (!((projectSlug || agentReadyRef.current) && fresh && !shrinks)) return;
         if (projectSlug) missionsProjectScoped.current = true;
-        setMissions(list);
-        setMissionAncestors(Array.isArray(j.ancestors) ? j.ancestors : []);
-        setMissionPins(Array.isArray(j.pinned_missions) ? j.pinned_missions : []);
-      }
-      return list;
+        setMissions(page.list);
+        setMissionAncestors(page.ancestors);
+        setMissionPins(page.pins);
+        setMissionsPartial(page.partial);
+        if (!page.partial) missionsWholeFor.current = scope;
+      };
+      // The first read of a list asks for what fills a screen, then for the
+      // whole page; a later one (poll, gesture) for the whole page at once,
+      // never shrinking the rail back to its first rows.
+      const first = await read(missionsWholeFor.current === scope ? null : MISSION_RAIL_FIRST);
+      if (!first) return [];
+      show(first);
+      if (!first.partial) return first.list;
+      // The caller (the bind's fallback) picks from the whole list.
+      const whole = await read(null);
+      if (!whole) return first.list;
+      show(whole);
+      return whole.list;
     } catch {
       return [];
     }
@@ -3032,13 +3068,8 @@ export function ChatClient({
       }
       cacheEpoch.current = chatCacheEpoch();
       const mine = ++bindGeneration.current;
-      const clearView = () => {
-        activeStream.current?.close();
-        activeStream.current = null;
-        activeMissionId.current = null;
-        hideQueue();
-        liveThread.current = null;
-        gptLiveStopRef.current();
+      /** What a replay builds: emptied before one, so none adds to another. */
+      const resetThread = () => {
         seenEvents.current = new Set();
         turnSeq.current = 0;
         setMessages([]);
@@ -3049,11 +3080,20 @@ export function ChatClient({
         setHasOlderHistory(false);
         setAgentTodos([]);
         setSubagentRuns([]);
+        setStats({ tok: 0, cost: 0 });
+        setLiveStats({ model: null, lastContextTokens: 0, contextWindows: {}, totalIn: 0, totalOut: 0, rateLimits: {}, extraUsage: null });
+      };
+      const clearView = () => {
+        activeStream.current?.close();
+        activeStream.current = null;
+        activeMissionId.current = null;
+        hideQueue();
+        liveThread.current = null;
+        gptLiveStopRef.current();
+        resetThread();
         // Another conversation opens at its end, whatever was being read in the
         // one being left.
         stickToBottom.current = true;
-        setStats({ tok: 0, cost: 0 });
-        setLiveStats({ model: null, lastContextTokens: 0, contextWindows: {}, totalIn: 0, totalOut: 0, rateLimits: {}, extraUsage: null });
         setThinking(false);
         setMissionBackend(null);
         setMissionModel(null);
@@ -3121,25 +3161,9 @@ export function ChatClient({
         // the cached conversation staying on screen until it is in.
         forgetChatMission(missionId);
       }
-      try {
-        // A chat switch read it already, while the previous conversation
-        // was still on screen (`chat-mission-preload.ts`).
-        const r = await (
-          takePreloadedChatMission(missionId)
-          ?? fetch(missionDetailUrl(missionId), { cache: 'no-store' })
-        );
-        timer.phase('request');
-        if (bindGeneration.current !== mine) return false;
-        if (!r.ok) {
-          if (cached) clearView();
-          return false;
-        }
-        const body = await r.text();
-        const detail = JSON.parse(body);
-        timer.phase('json');
-        if (bindGeneration.current !== mine) return false;
-        if (cached) clearView();
-        cacheBytes.current += body.length;
+      /** Builds the conversation from a tail page, as a single read would. */
+      const showPage = (detail: Record<string, unknown>, bytes: number): string | null => {
+        cacheBytes.current += bytes;
         const owner = applyMissionDetail(missionId, detail);
         // LLM overrides of THIS mission, before replaying the events: the
         // replay contains past `model_switch` events, which must be able
@@ -3176,7 +3200,57 @@ export function ChatClient({
         lastEventId.current = newestEventId(pageEvents);
         setHasOlderHistory(historyCursor.current.hasMore);
         replayHistory([...(prelude?.events ?? []), ...pageEvents]);
+        return owner;
+      };
+      try {
+        // A chat switch read it already, while the previous conversation
+        // was still on screen (`chat-mission-preload.ts`): the whole page.
+        // Otherwise a screenful first, the whole page right after it.
+        const preloaded = takePreloadedChatMission(missionId);
+        const short = preloaded === null;
+        const r = await (
+          preloaded
+          ?? fetch(short ? historyPageUrl(missionId, null, CHAT_FIRST_PAGE) : missionDetailUrl(missionId), { cache: 'no-store' })
+        );
+        timer.phase('request');
+        if (bindGeneration.current !== mine) return false;
+        if (!r.ok) {
+          if (cached) clearView();
+          return false;
+        }
+        const body = await r.text();
+        let detail = JSON.parse(body) as Record<string, unknown>;
+        timer.phase('json');
+        if (bindGeneration.current !== mine) return false;
+        if (cached) clearView();
+        let owner = showPage(detail, body.length);
         timer.phase('replay');
+        if (short && needsWholePage(detail)) {
+          timer.painted(() => bindGeneration.current === mine);
+          // The whole page replaces the screenful, read and built the way a
+          // single read is: what ends on screen is the same thread. Until
+          // then the bind is not settled: no stream, no send, no cache entry.
+          const whole = await fetch(missionDetailUrl(missionId), { cache: 'no-store' })
+            .then(async (res) => {
+              if (!res.ok) return null;
+              const text = await res.text();
+              return { bytes: text.length, detail: JSON.parse(text) as Record<string, unknown> };
+            })
+            .catch(() => null);
+          if (bindGeneration.current !== mine) return false;
+          if (whole !== null) {
+            detail = whole.detail;
+            // The rows above land over what is being read, not under it.
+            const el = scrollRef.current;
+            if (el && !stickToBottom.current) olderRestore.current = el.scrollHeight - el.scrollTop;
+            resetThread();
+            owner = showPage(detail, whole.bytes);
+            timer.completed(() => activeMissionId.current === missionId);
+          }
+          // Unreadable: the screenful stays, and "show older" pages from it.
+          settle(detail, owner);
+          return true;
+        }
         settle(detail, owner);
         timer.painted(() => activeMissionId.current === missionId);
         return true;
@@ -6148,6 +6222,7 @@ export function ChatClient({
       missions: railMissions,
       missionAncestors,
       missionPins,
+      missionsPartial,
       delegations,
       currentMissionId,
       thinking,
@@ -6157,7 +6232,7 @@ export function ChatClient({
       onKill: killMission,
       onMissionsChanged: reloadMissions,
     }),
-    [agentId, agent, railSlug, agentRole, projectColor, projectIcon, railMissions, missionAncestors, missionPins, delegations, currentMissionId, thinking, choisirMission, nouvelleConversation, newMission, killMission, reloadMissions],
+    [agentId, agent, railSlug, agentRole, projectColor, projectIcon, railMissions, missionAncestors, missionPins, missionsPartial, delegations, currentMissionId, thinking, choisirMission, nouvelleConversation, newMission, killMission, reloadMissions],
   );
 
   // What only the mission sheet reads: a separate memo so the cost and tokens,

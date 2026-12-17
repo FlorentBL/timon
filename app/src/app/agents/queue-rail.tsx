@@ -7,7 +7,7 @@ import { useChatRail } from '@/components/chat/chat-rails';
 import { t } from '@/lib/i18n';
 import { chatHref } from '@/lib/chat-island-params';
 import { ALL_FILTER } from '@/lib/kanban-filters';
-import { filterQueueByProject, readQueueRailProject, writeQueueRailProject } from '@/lib/queue-rail-filter';
+import { filterQueueByProject, queueMissionIds, readQueueRailProject, writeQueueRailProject } from '@/lib/queue-rail-filter';
 import { sharedGet } from '@/lib/shared-read';
 import { useEffect, useMemo, useState } from 'react';
 import { sseOn } from '@/lib/sse-stream';
@@ -124,8 +124,15 @@ export function QueueRail({ handle, className }: WidgetProps) {
         const tj = (await tr.json()) as { tasks: Task[] };
         if (cancelled) return;
         setTasks(tj.tasks ?? []);
-        // Missions enrich linked task rows only and never decide membership.
-        const mr = await fetch('/api/ui/missions?limit=200', { cache: 'no-store' });
+        // Missions enrich linked task rows only and never decide membership:
+        // only those of the in-progress tasks are read. A daemon that does
+        // not know `ids` answers with its latest missions, read as before.
+        const wanted = queueMissionIds(tj.tasks ?? []);
+        if (wanted.length === 0) {
+          if (!cancelled) setMissions([]);
+          return;
+        }
+        const mr = await fetch(`/api/ui/missions?${new URLSearchParams({ ids: wanted.join(',') })}`, { cache: 'no-store' });
         if (!mr.ok) {
           console.error('Task queue activity refresh failed', mr.status);
           return;

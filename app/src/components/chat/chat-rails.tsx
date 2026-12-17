@@ -132,6 +132,8 @@ export type ChatRailValue = {
   missionAncestors: MissionSummary[];
   /** The person's pinned missions older than the list: the rail heads with them. */
   missionPins?: MissionSummary[];
+  /** `missions` holds only the list's first rows, the rest on its way. */
+  missionsPartial?: boolean;
   /**
    * The child missions of the conversation whose return has not come back
    * yet. The page reads them ONCE (`useDelegations`) and passes them down
@@ -206,6 +208,7 @@ function MissionsWidget() {
       missions={chat.missions}
       ancestors={chat.missionAncestors}
       pinned={chat.missionPins}
+      loading={chat.missionsPartial}
       currentMissionId={chat.currentMissionId}
       thinking={chat.thinking}
       onPick={chat.onPick}

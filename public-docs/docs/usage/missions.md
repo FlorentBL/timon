@@ -89,6 +89,12 @@ From the API, `GET /api/missions/find?q=<words or id>` returns the same rows (`l
 
 `pinned=1` adds, on the first page only, a `pinned_missions` array: the missions you pinned that the page does not carry because they are older, read with the same filters. Each mission of every array carries `pinned` and `pinned_at` (when you pinned it, in milliseconds, or `null`). Like the archive, pins belong to a signed-in person: for an agent or the command line, `pinned_missions` is empty.
 
+`first=N` (1 to 1000) returns only the N missions of the page that spoke last (latest event, else start), with `partial: true` when it held some back; this is what the chat reads first to fill the screen at once, before the whole page. `has_more` and `next_cursor` still describe the whole page, and with `pinned=1` or `ancestors=1` the pins and parents it held back come in `pinned_missions` and `ancestors`.
+
+`ids=<id>,<id>,…` (up to 200) returns only those missions, newest start first, in place of a page (`has_more` is `false`): this is what the task queue reads to show whether its running tasks are thinking or waiting for you. Missions you cannot see, and unknown ids, are left out.
+
+`totals=agent` adds `agent_totals`: per agent, the events, cost and tokens of the page's missions and its newest mission (`last`, with its `id` and `status`). `missions` then carries only the page's running missions and the missions of the page they were started from. The Agents page reads its totals this way instead of reading every mission of the page.
+
 `task_id` keeps the missions of one Kanban task, for example `GET /api/missions?task_id=<task id>`, and combines with `agent`, `project`, `status`, `origin` and `before`. Like every filter, it only returns the missions your account can see.
 
 ### Pinning a mission

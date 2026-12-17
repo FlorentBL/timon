@@ -243,6 +243,7 @@ const SpansQuerySchema = z.object({
  */
 export const MISSION_LIST_MAX = 1000;
 const MISSION_LIST_CURSOR = /^(\d{1,15}),([A-Za-z0-9._:-]{1,128})$/;
+const MISSION_IDS_MAX = 200;
 const MissionListQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(MISSION_LIST_MAX).default(100),
   task_id: z.string().min(1).max(128).optional(),
@@ -262,7 +263,86 @@ const MissionListQuerySchema = z.object({
    * filters. A pin must head the list however long ago the mission ran.
    */
   pinned: z.enum(['0', '1']).optional().transform((v) => v === '1'),
+  /**
+   * Only the `first` rows of the page the chat rail shows on top (latest
+   * activity first, `missionsShownFirst`), flagged `partial: true` when rows
+   * were held back: what fills a screen comes at once, the whole page in a
+   * second read. An older daemon ignores it and sends the whole page.
+   */
+  first: z.coerce.number().int().min(1).max(MISSION_LIST_MAX).optional(),
+  /**
+   * Comma-separated mission ids: only those missions (within the caller's
+   * scope, archived or not, newest start first), in place of a page. For a
+   * screen that enriches a few known rows (the task queue) without reading
+   * the latest hundreds. An older daemon ignores it and sends the page.
+   */
+  ids: z.string().max(MISSION_IDS_MAX * 129).transform((value) => value.split(',').filter(Boolean))
+    .pipe(z.array(z.string().min(1).max(128)).min(1).max(MISSION_IDS_MAX)).optional(),
+  /**
+   * `agent`: per agent, the sums of the page (`agent_totals`), and in
+   * `missions` only the rows the Agents canvas still draws (running ones and
+   * the page rows they name as parent), instead of every row shaped. The
+   * sums cover the same page as a full read. An older daemon ignores it and
+   * sends the page.
+   */
+  totals: z.enum(['agent']).optional(),
 });
+
+/** Per agent, the sums a full page would give its reader, and its newest row. */
+export type AgentMissionTotals = {
+  events: number;
+  cost: number;
+  tokens_in: number;
+  tokens_out: number;
+  last: { id: string; status: string };
+};
+
+/** The sums of `rows` per agent, in page order (the first row of an agent is its newest). */
+export function agentMissionTotals(rows: readonly {
+  id: string; agent_name: string; status: string;
+  event_count: number | null; total_cost_usd: number | null; tokens_in: number | null; tokens_out: number | null;
+}[]): Record<string, AgentMissionTotals> {
+  // A Map, not a plain object: an agent may be named `__proto__` or
+  // `constructor`, which on `{}` would read the prototype instead of a row.
+  // `Object.fromEntries` then writes every name as an own property.
+  const out = new Map<string, AgentMissionTotals>();
+  for (const m of rows) {
+    let t = out.get(m.agent_name);
+    if (!t) {
+      t = { events: 0, cost: 0, tokens_in: 0, tokens_out: 0, last: { id: m.id, status: m.status } };
+      out.set(m.agent_name, t);
+    }
+    t.events += m.event_count || 0;
+    t.cost += m.total_cost_usd || 0;
+    t.tokens_in += m.tokens_in || 0;
+    t.tokens_out += m.tokens_out || 0;
+  }
+  return Object.fromEntries(out);
+}
+
+/** The rows of a page the Agents canvas draws: running ones, and the page rows they name as parent. */
+export function missionsTheCanvasDraws<R extends { id: string; status: string; parent_mission_id?: string | null }>(
+  rows: readonly R[], alive: (id: string) => boolean,
+): R[] {
+  const running = new Set(rows.filter((m) => m.status === 'running' || alive(m.id)).map((m) => m.id));
+  const parents = new Set(rows.filter((m) => running.has(m.id)).map((m) => m.parent_mission_id).filter((id): id is string => !!id));
+  return rows.filter((m) => running.has(m.id) || parents.has(m.id));
+}
+
+/**
+ * The `first` rows of a page in the chat rail's order: latest activity
+ * (`last_event_at`, else `started_at`) first, ties kept in page order, as the
+ * rail's stable sort keeps them. So the rows of a partial page are the top of
+ * the full one, and completing it only adds rows below.
+ */
+export function missionsShownFirst<R extends { started_at: number; last_event_at: number | null }>(rows: readonly R[], first: number): R[] {
+  return rows
+    .map((row, index) => ({ row, index, at: row.last_event_at ?? row.started_at }))
+    .sort((a, b) => b.at - a.at || a.index - b.index)
+    .slice(0, first)
+    .sort((a, b) => a.index - b.index)
+    .map(({ row }) => row);
+}
 
 /** How many pinned missions `?pinned=1` returns past the page: pins are a handful, not a list. */
 export const MISSION_PINNED_MAX = 100;
@@ -750,12 +830,15 @@ export function registerRoutes(
       archived: req.query.archived,
       ancestors: req.query.ancestors,
       pinned: req.query.pinned,
+      first: req.query.first,
+      ids: req.query.ids,
+      totals: req.query.totals,
     });
     if (!query.success) {
       res.status(400).json({ ...apiError('invalid_query', 'invalid query'), issues: query.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`) });
       return;
     }
-    const { limit, task_id: taskFilter, before, archived, ancestors: withAncestors, pinned: withPinned } = query.data;
+    const { limit, task_id: taskFilter, before, archived, ancestors: withAncestors, pinned: withPinned, first, ids: wantedIds, totals } = query.data;
     const archivedFor = archiveOwner(req) ?? undefined;
     const projectFilter = typeof req.query.project === 'string' ? req.query.project : null;
     const agentFilter = typeof req.query.agent === 'string' ? req.query.agent : null;
@@ -787,16 +870,25 @@ export function registerRoutes(
       : projectFilter
         ? listAgents().filter((a) => a.project === projectFilter).map((a) => a.name)
         : undefined;
-    const fetched = scope.listMissions(limit + 1, agentNames, statusFilter ?? undefined, originFilter, page);
-    const hasMore = fetched.length > limit;
-    const rows = hasMore ? fetched.slice(0, limit) : fetched;
-    const last = rows[rows.length - 1];
+    // Named missions replace the page: no other page follows them.
+    const fetched = wantedIds
+      ? scope.listMissionRowsByIds(wantedIds)
+      : scope.listMissions(limit + 1, agentNames, statusFilter ?? undefined, originFilter, page);
+    const hasMore = !wantedIds && fetched.length > limit;
+    const pageRows = hasMore ? fetched.slice(0, limit) : fetched;
+    const last = pageRows[pageRows.length - 1];
+    // The cursor and `has_more` describe the whole page, partial or not.
     const nextCursor = hasMore && last ? missionListCursor(last) : null;
+    const partial = first !== undefined && first < pageRows.length;
+    const listed = partial ? missionsShownFirst(pageRows, first) : pageRows;
+    // The sums cover the page; only the rows the canvas draws are shaped.
+    const rows = totals === 'agent' ? missionsTheCanvasDraws(listed, isRunning) : listed;
     // The person's pins the first page does not carry, read with its filters
     // (scope, project, status, origin, archive). A later page adds none: the
-    // first one already did.
+    // first one already did. A partial page returns here the pins it held
+    // back, so the rail heads with all of them from the start.
     const pageIds = new Set(rows.map((m) => m.id));
-    const pinnedRows = withPinned && !before && archivedFor
+    const pinnedRows = withPinned && !before && !wantedIds && archivedFor
       ? scope.listMissions(MISSION_PINNED_MAX, agentNames, statusFilter ?? undefined, originFilter, { ...page, pinnedOnly: true })
         .filter((m) => !pageIds.has(m.id))
       : [];
@@ -931,6 +1023,8 @@ export function registerRoutes(
       missions,
       has_more: hasMore,
       next_cursor: nextCursor,
+      ...(partial ? { partial: true } : {}),
+      ...(totals === 'agent' ? { agent_totals: agentMissionTotals(listed) } : {}),
       ...(withAncestors ? { ancestors: ancestorRows.map(shape) } : {}),
       ...(withPinned ? { pinned_missions: pinnedRows.map(shape) } : {}),
     };

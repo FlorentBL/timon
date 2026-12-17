@@ -10,6 +10,19 @@
 /** Journal rows of a page (chat view). The thread mounts 60 messages; a step
  *  of an agent turn takes several rows (text, tool call, tool result). */
 export const CHAT_HISTORY_PAGE = 300;
+/** Rows of the first read of a conversation opened without a cached copy:
+ *  enough to fill a tall screen. The whole page (`CHAT_HISTORY_PAGE`) is read
+ *  next and replaces it, so what ends on screen is what one read showed. */
+export const CHAT_FIRST_PAGE = 40;
+
+/**
+ * Whether a short first page calls for the whole one: only when the journal
+ * goes on before it. A daemon too old to page sends the whole journal
+ * without `has_more`: it is complete already.
+ */
+export function needsWholePage(raw: unknown): boolean {
+  return record(raw)?.has_more === true;
+}
 /** Pages one "show older" may read to reach a screenful of older messages. */
 export const OLDER_PAGES_MAX = 4;
 

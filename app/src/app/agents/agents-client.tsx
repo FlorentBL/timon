@@ -27,6 +27,7 @@ import { canvasDensity, captionRoom, DESKTOP_DENSITY, nodeGeometry } from './can
 import { drawsElbowLinks, holdsNodesStill } from './canvas-arrangement-styles';
 import { circleRingLayer } from './canvas-circle-ring';
 import { BEAM_CSS, beamLayer, delegationsUnderWay, resolveShownNode, type DelegatedMission } from './canvas-beams';
+import { canvasAgentTotals } from './canvas-totals';
 import { LINK_TONE_CSS, WORKSPACE_HALO_CSS, workspaceHaloLayer } from './canvas-workspace-halo';
 import { amplifiedWorkspace, linkTone, type HaloLanding } from '@/lib/workspace-halo';
 import { onNodeKey } from './canvas-node-keys';
@@ -2227,21 +2228,24 @@ export function AgentsClient() {
     // ─── live stats refresh ───
     async function refreshNodeStats() {
       try {
-        const r = await fetch('/api/ui/missions?limit=500', { cache: 'no-store' });
+        // The sums of the latest 500 missions per agent, and only the rows
+        // the canvas draws (running ones and their parents). An older daemon
+        // ignores `totals` and sends the 500 rows, summed here instead.
+        const r = await fetch('/api/ui/missions?limit=500&totals=agent', { cache: 'no-store' });
         if (!r.ok) return;
-        const { missions } = await r.json();
+        const body = await r.json();
+        const missions = Array.isArray(body.missions) ? body.missions : [];
         state.totalCost = 0;
         state.totalEvents = 0;
         missionTitlesRef.current = new Map((missions as MissionTitleFields[]).map((m) => [m.id, missionDisplayTitle(m)]));
         beams.setDelegations(delegationsUnderWay(missions as DelegatedMission[]));
         state.nodes.forEach((n) => {
-          const mine = missions.filter((m: any) => m.agent_name === n.id);
-          n.events = mine.reduce((s: number, m: any) => s + (m.event_count || 0), 0);
-          n.cost = mine.reduce((s: number, m: any) => s + (m.total_cost_usd || 0), 0);
-          n.tokIn = mine.reduce((s: number, m: any) => s + (m.tokens_in || 0), 0);
-          n.tokOut = mine.reduce((s: number, m: any) => s + (m.tokens_out || 0), 0);
-          const last = mine[0];
-          n.lastAction = last ? `mission ${last.id.slice(0, 8)} · ${last.status}` : '—';
+          const totals = canvasAgentTotals(body, n.id);
+          n.events = totals.events;
+          n.cost = totals.cost;
+          n.tokIn = totals.tokIn;
+          n.tokOut = totals.tokOut;
+          n.lastAction = totals.lastAction;
           state.totalCost += n.cost;
           state.totalEvents += n.events;
         });
