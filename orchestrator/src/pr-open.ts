@@ -255,28 +255,61 @@ async function checkRemoteUrl(repo: string, remote: string, expected: string): P
 }
 
 async function repositoryIdentity(repo: string): Promise<{ name: string; email: string } | null> {
-  const name = (await gitRead(repo, ['config', '--get', 'user.name'])).stdout.trim();
-  const email = (await gitRead(repo, ['config', '--get', 'user.email'])).stdout.trim();
+  const r = await gitRead(repo, ['config', '--null', '--get-regexp', '^user\\.(name|email)$']);
+  if (r.code !== 0) return null;
+  let name = '';
+  let email = '';
+  for (const entry of r.stdout.split('\0')) {
+    const nl = entry.indexOf('\n');
+    if (nl < 0) continue;
+    const key = entry.slice(0, nl);
+    const value = entry.slice(nl + 1).trim();
+    if (key === 'user.name') name = value;
+    else if (key === 'user.email') email = value;
+  }
   return name && email ? { name, email } : null;
 }
 
 const FIELD = '\x1f';
 const RECORD = '\x1e';
 
-async function commitRecords(repo: string, range: string, format: string): Promise<string[][] | null> {
+type BranchCommit = {
+  hash: string;
+  authorName: string;
+  authorEmail: string;
+  committerName: string;
+  committerEmail: string;
+  message: string;
+};
+
+async function readBranchCommits(repo: string, range: string): Promise<BranchCommit[] | null> {
+  const format = ['%h', '%an', '%ae', '%cn', '%ce', '%B'].join(FIELD);
   const r = await gitRead(repo, ['log', '--no-color', `--format=${format}${RECORD}`, range]);
   if (r.code !== 0) return null;
-  return r.stdout.split(RECORD).map((rec) => rec.replace(/^\n/, '')).filter((rec) => rec.length > 0).map((rec) => rec.split(FIELD));
+  return r.stdout
+    .split(RECORD)
+    .map((rec) => rec.replace(/^\n/, ''))
+    .filter((rec) => rec.length > 0)
+    .map((rec) => {
+      const [hash = '', authorName = '', authorEmail = '', committerName = '', committerEmail = '', ...rest] = rec.split(FIELD);
+      return { hash, authorName, authorEmail, committerName, committerEmail, message: rest.join(FIELD) };
+    });
 }
 
-async function checkIdentity(repo: string, range: string): Promise<PrCheck> {
-  const expected = await repositoryIdentity(repo);
+function checkIdentity(
+  expected: { name: string; email: string } | null,
+  commits: readonly BranchCommit[] | null,
+): PrCheck {
   if (!expected) return { name: 'commit_identity', ok: false, detail: 'the repository configures no user.name and user.email to compare the commits with' };
-  const records = await commitRecords(repo, range, ['%h', '%an', '%ae', '%cn', '%ce'].join(FIELD));
-  if (!records) return { name: 'commit_identity', ok: false, detail: 'cannot read the commits of the branch' };
-  const wrong = records.filter(([, an, ae, cn, ce]) => an !== expected.name || ae !== expected.email || cn !== expected.name || ce !== expected.email);
+  if (!commits) return { name: 'commit_identity', ok: false, detail: 'cannot read the commits of the branch' };
+  const wrong = commits.filter((c) => (
+    c.authorName !== expected.name
+    || c.authorEmail !== expected.email
+    || c.committerName !== expected.name
+    || c.committerEmail !== expected.email
+  ));
   if (wrong.length === 0) return { name: 'commit_identity', ok: true, detail: `every commit is by ${expected.name} <${expected.email}>` };
-  const shown = wrong.slice(0, 5).map(([h]) => h).join(', ');
+  const shown = wrong.slice(0, 5).map((c) => c.hash).join(', ');
   return {
     name: 'commit_identity',
     ok: false,
@@ -284,16 +317,15 @@ async function checkIdentity(repo: string, range: string): Promise<PrCheck> {
   };
 }
 
-async function checkMessages(repo: string, range: string, chainIds: readonly string[]): Promise<PrCheck> {
-  const records = await commitRecords(repo, range, ['%h', '%B'].join(FIELD));
-  if (!records) return { name: 'commit_messages', ok: false, detail: 'cannot read the commit messages of the branch' };
+function checkMessages(commits: readonly BranchCommit[] | null, chainIds: readonly string[]): PrCheck {
+  if (!commits) return { name: 'commit_messages', ok: false, detail: 'cannot read the commit messages of the branch' };
   const bad: string[] = [];
-  for (const [hash, message] of records) {
-    const found = leakProblems(message ?? '', chainIds);
+  for (const { hash, message } of commits) {
+    const found = leakProblems(message, chainIds);
     if (found.length > 0) bad.push(`${hash}: ${found.join(', ')}`);
   }
   return bad.length === 0
-    ? { name: 'commit_messages', ok: true, detail: `${records.length} message(s) carry no id and no TODO number` }
+    ? { name: 'commit_messages', ok: true, detail: `${commits.length} message(s) carry no id and no TODO number` }
     : { name: 'commit_messages', ok: false, detail: `messages carry internal references (${bad.slice(0, 5).join('; ')})` };
 }
 
@@ -432,38 +464,59 @@ export type PrChecksInput = {
   keepText?: boolean;
 };
 
+async function checkTarget(
+  repo: string,
+  row: IntegrationRow,
+  remoteUrl: string,
+  transport: GitTransport,
+  dryRun: boolean,
+): Promise<{ check: PrCheck; target: string | null }> {
+  const tracking = `refs/remotes/${row.remote}/${row.target}`;
+  if (dryRun) {
+    const target = await refSha(repo, tracking);
+    return {
+      target,
+      check: target
+        ? { name: 'target', ok: true, detail: `compared with ${row.remote}/${row.target} as last fetched (the preview fetches nothing)` }
+        : { name: 'target', ok: false, detail: `${row.remote}/${row.target} was never fetched into the repository` },
+    };
+  }
+  const fetched = await transport.fetchBranch(remoteUrl, row.target, tracking);
+  const target = fetched.ok ? await refSha(repo, tracking) : null;
+  return {
+    target,
+    check: fetched.ok
+      ? { name: 'target', ok: true, detail: `${row.remote}/${row.target} is up to date` }
+      : { name: 'target', ok: false, detail: `cannot fetch ${row.target} from the remote: ${fetched.reason}` },
+  };
+}
+
 /** Runs every pre-check of a pull request, in order; nothing is pushed here. */
 export async function runPrChecks(input: PrChecksInput): Promise<{ checks: PrCheck[]; head: string | null }> {
   const { row, chainIds, remoteUrl, account, forge, transport } = input;
   const repo = row.repo;
   const branch = row.branch;
+  const dryRun = input.dryRun === true;
   const checks: PrCheck[] = [];
 
   const nameProblem = integrationBranchRefusal(branch);
+  const [accountCheck, remoteUrlCheck, head, targetOutcome] = await Promise.all([
+    checkAccount(forge, account),
+    checkRemoteUrl(repo, row.remote, remoteUrl),
+    refSha(repo, `refs/heads/${branch}`),
+    checkTarget(repo, row, remoteUrl, transport, dryRun),
+  ]);
   checks.push(nameProblem
     ? { name: 'branch_name', ok: false, detail: nameProblem }
     : { name: 'branch_name', ok: true, detail: `${branch} is a public branch name` });
-  checks.push(await checkAccount(forge, account));
-  checks.push(await checkRemoteUrl(repo, row.remote, remoteUrl));
+  checks.push(accountCheck);
+  checks.push(remoteUrlCheck);
+  checks.push(targetOutcome.check);
+  const target = targetOutcome.target;
 
-  const head = await refSha(repo, `refs/heads/${branch}`);
-  const tracking = `refs/remotes/${row.remote}/${row.target}`;
-  let target: string | null;
-  if (input.dryRun) {
-    target = await refSha(repo, tracking);
-    checks.push(target
-      ? { name: 'target', ok: true, detail: `compared with ${row.remote}/${row.target} as last fetched (the preview fetches nothing)` }
-      : { name: 'target', ok: false, detail: `${row.remote}/${row.target} was never fetched into the repository` });
-  } else {
-    const fetched = await transport.fetchBranch(remoteUrl, row.target, tracking);
-    checks.push(fetched.ok
-      ? { name: 'target', ok: true, detail: `${row.remote}/${row.target} is up to date` }
-      : { name: 'target', ok: false, detail: `cannot fetch ${row.target} from the remote: ${fetched.reason}` });
-    target = fetched.ok ? await refSha(repo, tracking) : null;
-  }
   const text = (): PrCheck => (input.keepText
     ? { name: 'pr_text', ok: true, skipped: true, detail: 'the pull request keeps its title and description' }
-    : input.dryRun && input.title.trim() === ''
+    : dryRun && input.title.trim() === ''
       ? { name: 'pr_text', ok: true, skipped: true, detail: 'no title yet: the text is checked when the pull request is opened' }
       : checkText(input.title, input.body, chainIds));
 
@@ -475,19 +528,24 @@ export async function runPrChecks(input: PrChecksInput): Promise<{ checks: PrChe
     checks.push(text());
   } else {
     const range = `${target}..${head}`;
-    const count = await gitRead(repo, ['rev-list', '--count', range]);
-    const commits = count.code === 0 ? Number(count.stdout.trim()) : NaN;
-    checks.push(Number.isFinite(commits) && commits > 0
-      ? { name: 'commits', ok: true, detail: `${commits} commit(s) beyond ${row.remote}/${row.target}` }
-      : { name: 'commits', ok: false, detail: Number.isFinite(commits) ? `${branch} brings nothing beyond ${row.remote}/${row.target}` : 'cannot count the commits of the branch' });
-    checks.push(await checkIdentity(repo, range));
-    checks.push(await checkMessages(repo, range, chainIds));
+    const [expectedIdentity, commits, privatePathsCheck, publicTreeCheck, remoteBranchCheck] = await Promise.all([
+      repositoryIdentity(repo),
+      readBranchCommits(repo, range),
+      checkPrivatePaths(repo, `${target}...${head}`),
+      dryRun
+        ? Promise.resolve<PrCheck>({ name: 'public_tree', ok: true, skipped: true, detail: 'runs a script of the repository: checked only when the pull request is opened' })
+        : checkPublicTree(repo, branch, input.publicTree),
+      checkRemoteBranch(repo, transport, remoteUrl, row.remote, branch, head, dryRun),
+    ]);
+    checks.push(commits && commits.length > 0
+      ? { name: 'commits', ok: true, detail: `${commits.length} commit(s) beyond ${row.remote}/${row.target}` }
+      : { name: 'commits', ok: false, detail: commits ? `${branch} brings nothing beyond ${row.remote}/${row.target}` : 'cannot count the commits of the branch' });
+    checks.push(checkIdentity(expectedIdentity, commits));
+    checks.push(checkMessages(commits, chainIds));
     checks.push(text());
-    checks.push(await checkPrivatePaths(repo, `${target}...${head}`));
-    checks.push(input.dryRun
-      ? { name: 'public_tree', ok: true, skipped: true, detail: 'runs a script of the repository: checked only when the pull request is opened' }
-      : await checkPublicTree(repo, branch, input.publicTree));
-    checks.push(await checkRemoteBranch(repo, transport, remoteUrl, row.remote, branch, head, input.dryRun === true));
+    checks.push(privatePathsCheck);
+    checks.push(publicTreeCheck);
+    checks.push(remoteBranchCheck);
   }
   return { checks, head };
 }
