@@ -95,6 +95,48 @@ test('trace listing drops the spans of a rewound turn, its cost stays in the agg
   assert.equal(view.aggregates.cost_usd, 1);
 });
 
+test('the transcript scan matches the full log for hot, split, and archived missions', async () => {
+  const { mission, ids } = seed();
+  dbApi.rewindMission(mission, ids[2]!);
+  dbApi.insertEvent(mission, 'thinking_tokens', { tokens: 10 });
+  const malformed = dbApi.insertEvent(mission, 'assistant', {}).id;
+  db.prepare('UPDATE events SET payload = ? WHERE id = ?').run('{', malformed);
+  const toolCall = dbApi.insertEvent(mission, 'assistant', { message: { content: [
+    { type: 'tool_use', id: 'tool_1', name: 'Read', input: { path: 'example.md' } },
+  ] } }).id;
+  const toolResult = dbApi.insertEvent(mission, 'user', { message: { content: [
+    { type: 'tool_result', tool_use_id: 'tool_1', content: 'File contents' },
+  ] } }).id;
+  const lastId = dbApi.insertEvent(mission, 'tool_progress', { completed: true }).id;
+
+  const checkTranscript = () => {
+    const full = dbApi.listEvents(mission);
+    const selected = dbApi.listTranscriptEvents(mission);
+    assert.deepEqual(selected.map((row) => row.id), [ids[0], ids[1], malformed, toolCall, toolResult]);
+    const transcript = renderTranscript(selected);
+    assert.equal(transcript, renderTranscript(full));
+    assert.match(transcript, /### Tool result \(id=tool_1\)\nFile contents$/);
+    assert.equal(renderTranscript(dbApi.listTranscriptEvents(mission, toolCall)),
+      renderTranscript(full.filter((row) => row.id <= toolCall)));
+    assert.equal(dbApi.getLastEventId(mission), lastId);
+  };
+
+  checkTranscript();
+
+  const { attachEventsArchive } = await import('./db.js');
+  attachEventsArchive(join(process.env.TIMON_HOME!, 'archive-events.db'));
+  const archiveThrough = db.transaction((cutoff: number) => {
+    db.prepare(`INSERT INTO archive.events (id, mission_id, type, timestamp, payload, rewound_by)
+                SELECT id, mission_id, type, timestamp, payload, rewound_by FROM events
+                WHERE mission_id = ? AND id <= ?`).run(mission, cutoff);
+    db.prepare('DELETE FROM events WHERE mission_id = ? AND id <= ?').run(mission, cutoff);
+  });
+  archiveThrough(malformed);
+  checkTranscript();
+  archiveThrough(lastId);
+  checkTranscript();
+});
+
 test('an archived thread is cut too', async () => {
   const { attachEventsArchive } = await import('./db.js');
   attachEventsArchive(join(process.env.TIMON_HOME!, 'archive-events.db'));

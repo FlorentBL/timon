@@ -672,7 +672,7 @@ export async function summarizeMission(
     return { summary: mission.summary, cached: true, eventId: lastEventId };
   }
 
-  const events = dbApi.listEvents(missionId);
+  const events = dbApi.listTranscriptEvents(missionId);
   const transcript = renderTranscript(events);
   if (!transcript.trim()) {
     throw new Error('mission has no conversational events to summarize');

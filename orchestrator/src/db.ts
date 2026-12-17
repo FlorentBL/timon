@@ -7982,6 +7982,13 @@ export const dbApi = {
     if (listEventsUnionStmt) return listEventsUnionStmt.all(missionId, missionId) as EventRow[];
     return listEventsStmt.all(missionId) as EventRow[];
   },
+  /** Rows consumed by `renderTranscript`, in event order through the optional cutoff. */
+  listTranscriptEvents(missionId: string, throughEventId?: number): EventRow[] {
+    const where = "type IN ('user', 'assistant')";
+    return scanMissionEvents(missionId, throughEventId === undefined
+      ? { where, order: 'ASC' }
+      : { where: `${where} AND id <= ?`, params: [throughEventId], order: 'ASC' }) as EventRow[];
+  },
   /** The events a conversation is rebuilt from: {@link listEvents} without the
    *  per-token rows, then only the last `init` / `rate_limit_event` of each
    *  kind (mission-events-view.ts). Hot and archived rows alike. */

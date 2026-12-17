@@ -4151,8 +4151,7 @@ export async function planSwitchContext(
   // Lazy, like every other use of `summary.ts` here: that module imports
   // `agent.ts` back, and a static import would install the cycle at load.
   const { renderTranscript, estimateTokens } = await import('./summary.js');
-  const transcript = renderTranscript(dbApi.listEvents(missionId)
-    .filter((event) => throughEventId === undefined || event.id <= throughEventId));
+  const transcript = renderTranscript(dbApi.listTranscriptEvents(missionId, throughEventId));
   const transcriptTokens = estimateTokens(transcript);
   const transcriptBytes = Buffer.byteLength(transcript, 'utf8');
   const thresholdTokens = settingNum('TIMON_SWITCH_TRANSCRIPT_MAX_TOKENS');
