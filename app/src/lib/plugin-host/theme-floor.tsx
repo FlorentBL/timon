@@ -1,7 +1,7 @@
 import React, { type ReactElement } from 'react';
 import { DEFAULT_APPEARANCE, appearanceCss, type NativeAppearance } from '@/plugins-client/ui-theme-variants';
 import { THEME_TOKENS_CSS } from '@/plugins-client/ui-theme-tokens';
-import { TIMON_THEME_PLUGIN, TIMON_THEME_TOKENS_CSS } from '@/plugins-client/theme-timon-floor';
+import { TIMON_THEME_GLOW_CSS, TIMON_THEME_PLUGIN, TIMON_THEME_TOKENS_CSS } from '@/plugins-client/theme-timon-floor';
 
 /** Stable id: tests look for it, and a debugger needs to tell the two apart. */
 export const THEME_FLOOR_STYLE_ID = 'timon-theme-floor';
@@ -36,10 +36,11 @@ export const THEME_FLOOR_STYLE_ID = 'timon-theme-floor';
  * of its tokens is painted in the floor too, after the product's: the page
  * then has its colours before the plugin's bundle is fetched and its own
  * `<style>` mounts, instead of flashing the product palette first. Its glows
- * stay with the plugin.
+ * are copied too: the plugin's arrival then changes no computed value, which
+ * spares a whole-page restyle once the page is built (`theme-timon-floor.ts`).
  */
 export function ThemeFloor({ appearance = DEFAULT_APPEARANCE, theme }: { appearance?: NativeAppearance; theme?: string } = {}): ReactElement {
-  const timon = theme === TIMON_THEME_PLUGIN ? TIMON_THEME_TOKENS_CSS : '';
+  const timon = theme === TIMON_THEME_PLUGIN ? TIMON_THEME_TOKENS_CSS + TIMON_THEME_GLOW_CSS : '';
   return (
     <style
       id={THEME_FLOOR_STYLE_ID}

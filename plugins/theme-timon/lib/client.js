@@ -17,9 +17,10 @@ import React from 'react'
  * Light: a beige canvas instead of neutral grey, a copper apricot primary
  * (the peach cannot carry text on light), obsidian text.
  *
- * The app paints a copy of TOKENS in its floor before hydration, so the page
- * never shows the product palette first
- * (`app/src/plugins-client/theme-timon-floor.ts`); a test keeps the two equal.
+ * The app paints a copy of TOKENS and GLOW in its floor before hydration, so
+ * the page never shows the product palette first and this theme's arrival
+ * restyles nothing (`app/src/plugins-client/theme-timon-floor.ts`); a test
+ * keeps the copies equal.
  * Tokens left out (agenda hues, syntax palette but its background, success,
  * warning, info) come from the product floor.
  */
@@ -130,7 +131,8 @@ const TOKENS = `
 /**
  * Two wide, indirect lights on the page (copper/apricot, upper right and
  * lower left, a few percent): islands and cards are opaque, so they only
- * show in the gutters. Never in the floor.
+ * show in the gutters. Copied in the app's floor with TOKENS, so this
+ * `<style>` changes no computed value when it mounts.
  */
 const GLOW = `
 body {
