@@ -25,6 +25,9 @@ export async function GET(req: Request): Promise<Response> {
   // Only the rows that fill a screen, `partial: true` when some were held back.
   const first = url.searchParams.get('first');
   if (first) qs.set('first', first);
+  // Only these missions, in place of a page; validated by the daemon.
+  const ids = url.searchParams.get('ids');
+  if (ids) qs.set('ids', ids);
   return proxyJson('GET', `/api/missions?${qs}`);
 }
 
