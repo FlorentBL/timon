@@ -186,6 +186,7 @@
     "path_required": "A path is required.",
     "rule_not_found": "Rule not found.",
     "memory_file_not_found": "Memory file not found.",
+    "memory_file_conflict": "This memory file changed elsewhere since it was opened.",
     "proposal_not_found": "This proposal no longer exists.",
     "permission_request_gone": "This permission request was already answered or has expired.",
     "permission_fields_required": "A permission request needs a mission, a tool and a tool call.",

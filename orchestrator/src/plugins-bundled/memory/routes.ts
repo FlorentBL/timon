@@ -5,6 +5,7 @@
  *
  * Routes extracted verbatim from `index.ts` (step 1.4).
  */
+import { createHash } from 'node:crypto';
 import { normalizeAgentNameParam } from '../../agent-name-param.js';
 import express, { type Request, type Response, type Router } from 'express';
 import { z } from 'zod';
@@ -73,6 +74,24 @@ function docWriteTarget(req: Request<{ name: string; file: string }>, res: Respo
     return null;
   }
   return name;
+}
+
+/**
+ * The version of a project memory file, as a strong ETag: a digest of its
+ * text, so the same text always answers the same version whoever wrote it
+ * (the editor, the CLI, an agent writing the file directly), and a missing
+ * file one of its own.
+ */
+function memoryVersion(content: string | null): string {
+  if (content === null) return '"absent"';
+  return `"${createHash('sha256').update(content, 'utf8').digest('base64url').slice(0, 32)}"`;
+}
+
+/** `If-Match` as HTTP reads it: `*` for any existing file, else a list of versions. */
+function versionMatches(ifMatch: string, content: string | null): boolean {
+  const wanted = ifMatch.split(',').map((tag) => tag.trim()).filter(Boolean);
+  if (wanted.includes('*')) return content !== null;
+  return wanted.includes(memoryVersion(content));
 }
 
 /** Who acts, for a rule's lifecycle event: the agent of a mission, else the account. */
@@ -164,12 +183,16 @@ export function registerRoutes(app: Router): void {
     if (rejectUnlessAny(req, res, AGENT_READ)) return;
     try {
       const content = readProjectMemory(req.params.slug, req.params.file);
+      // A missing file has a version too: an editor that found nothing and
+      // creates the file must not land over one another window created since.
+      res.set('ETag', memoryVersion(content));
       if (content === null) {
         res.status(404).json(apiError('memory_file_not_found', 'memory file not found'));
         return;
       }
       res.type('text/plain; charset=utf-8').send(content);
     } catch (err) {
+      res.removeHeader('ETag');
       res.status(400).json(apiError('memory_file_refused', (err as Error).message, { detail: (err as Error).message }));
     }
   });
@@ -178,8 +201,23 @@ export function registerRoutes(app: Router): void {
     if (rejectIfDenied(req, res, 'projects:manage')) return;
     try {
       const content = typeof req.body === 'string' ? req.body : '';
+      // Optimistic check: a write that names the version it read lands only on
+      // that version. Read, compare and write run in this one synchronous turn,
+      // so no other request of the daemon can slip between them. A write that
+      // names none (an older client, the CLI, an agent) lands as before.
+      const ifMatch = req.header('if-match');
+      if (ifMatch !== undefined) {
+        const current = readProjectMemory(req.params.slug, req.params.file);
+        if (!versionMatches(ifMatch, current)) {
+          res.set('ETag', memoryVersion(current));
+          res.status(409).json(apiError('memory_file_conflict', 'memory file changed since it was read'));
+          return;
+        }
+      }
       const info = writeProjectMemory(req.params.slug, req.params.file, content);
-      res.json(info);
+      const version = memoryVersion(content);
+      res.set('ETag', version);
+      res.json({ ...info, version });
     } catch (err) {
       res.status(400).json(apiError('memory_file_refused', (err as Error).message, { detail: (err as Error).message }));
     }
