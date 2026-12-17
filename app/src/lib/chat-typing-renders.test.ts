@@ -178,12 +178,15 @@ async function chatDom(opts: { thread?: typeof THREAD; agentRead?: Promise<void>
     onCommitFiberUnmount() {},
   });
   const posts: string[] = [];
+  const postUrls: string[] = [];
   install('fetch', async (url: string, init?: RequestInit) => {
+    if (init?.method === 'POST') postUrls.push(url);
     if (init?.method === 'POST' && typeof init.body === 'string') posts.push(init.body);
     if (url.startsWith('/api/ui/missions?')) return Response.json({ missions: [{ id: 'm1', agent: 'a', started_at: 1, last_event_at: 2, running: false }] });
     if (url.startsWith('/api/ui/missions/m1?')) return Response.json(opts.thread ?? THREAD);
     if (url.startsWith('/api/ui/gpt-live/status') && opts.live) return Response.json({ enabled: true, hasKey: true, secretName: 'openai', model: 'gpt-live' });
     if (url.startsWith('/api/ui/gpt-live/session')) return Response.json({ sdp: 'answer' });
+    if (url.startsWith('/api/ui/auth/me')) return Response.json({ user: { id: 'u-alex', email: 'alex@example.com', name: 'Alex', status: 'active', is_superadmin: false, created_at: 1, last_login_at: null, avatar_url: null } });
     if (url.startsWith('/api/ui/agents/')) await opts.agentRead;
     if (url.startsWith('/api/ui/skills')) return Response.json({ skills: [{ id: 'indigo-notes', title: 'Indigo notes', source: 'timon' }] });
     return Response.json({ modules: [], ui: { hidden: [] }, agents: [], missions: [], items: [] });
@@ -219,6 +222,8 @@ async function chatDom(opts: { thread?: typeof THREAD; agentRead?: Promise<void>
     React,
     commits,
     posts,
+    postUrls,
+    valueSetter,
     textarea,
     settle,
     /** A key pressed in the field; true when the composer took it. */
@@ -384,6 +389,42 @@ test('a voice request handed over before the chat is ready is answered at once, 
     await chat.settle();
     assert.ok(chat.posts.some((body) => body.includes('Mousse')), 'the typed turn goes out');
     assert.equal(replies().length, 1, 'nothing more is read aloud for the refused request');
+  } finally {
+    release();
+    await chat.close();
+  }
+});
+
+test('an edit sent before the chat is ready is refused: nothing is cut and the new text stays in its box', async () => {
+  let release!: () => void;
+  const agentRead = new Promise<void>((resolve) => { release = resolve; });
+  const thread = {
+    ...THREAD,
+    owner: { id: 'u-alex', name: 'Alex' },
+    events: [userSays(1, 'Old question from Alex'), agentSays(2, 'Old answer')],
+  };
+  const chat = await chatDom({ thread, agentRead });
+  try {
+    // The account is read once per page: read it again now that the fixture answers Alex.
+    const { refreshMe } = await import('../hooks/use-me');
+    await chat.React.act(async () => { await refreshMe(); });
+    await chat.settle();
+    const editButton = document.querySelector<HTMLButtonElement>('button[aria-label="Edit"]');
+    assert.ok(editButton, 'Alex may edit their own message');
+    await chat.React.act(async () => { editButton.click(); });
+    const box = () => document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Edit"]');
+    assert.ok(box(), 'the editor opens');
+    await chat.React.act(async () => {
+      chat.valueSetter.call(box()!, 'New question from Alex');
+      box()!.dispatchEvent(new window.Event('input', { bubbles: true }));
+    });
+    const send = Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Send');
+    assert.ok(send);
+    await chat.React.act(async () => { send.click(); });
+    await chat.settle();
+    assert.equal(chat.postUrls.some((url) => url.includes('/rewind')), false, 'the thread is not cut');
+    assert.equal(chat.posts.some((body) => body.includes('New question')), false, 'nothing is sent');
+    assert.equal(box()?.value, 'New question from Alex', 'the edited text waits in its box');
   } finally {
     release();
     await chat.close();
