@@ -28,6 +28,7 @@ import { randomUUID } from 'node:crypto';
 process.env.TIMON_HOME = mkdtempSync(join(tmpdir(), 'timon-mission-return-test-'));
 
 const { AGENTS_DIR } = await import('./paths.js');
+const { bus } = await import('./bus.js');
 const { dbApi } = await import('./db.js');
 const { enqueueMissionReturn } = await import('./mission-return.js');
 const { handleMissionTurnComplete, handleTaskDone } = await import('./wake.js');
@@ -85,6 +86,23 @@ test('(b) the death following a reported turn stacks NOTHING', () => {
   // What `notifyParentOnComplete` does at the idle reap, ten minutes
   // later: the duplicate that arrived in the middle of a conversation.
   assert.equal(enqueueMissionReturn(id, 'terminated'), false);
+  assert.equal(returnsOf(id).length, 1);
+});
+
+test('a failed publication rolls back the return and lets the fallback retry', () => {
+  const id = delegated();
+  const fail = (event: { kind: string }) => {
+    if (event.kind === 'agent_message') throw new Error('inbox unavailable');
+  };
+  bus.on('event', fail);
+  try {
+    assert.throws(() => handleMissionTurnComplete(id), /inbox unavailable/);
+  } finally {
+    bus.off('event', fail);
+  }
+  assert.equal(returnsOf(id).length, 0);
+  assert.equal(dbApi.isMissionReturnNotified(id), false);
+  assert.equal(enqueueMissionReturn(id, 'completed'), true);
   assert.equal(returnsOf(id).length, 1);
 });
 
