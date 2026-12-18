@@ -183,7 +183,7 @@ import { modelNotAppliedNotice, type ModelNotAppliedPayload } from '@/lib/model-
 import { sessionlessTurnNotice, type SessionlessTurnPayload } from '@/lib/sessionless-turn-notice';
 import { triggerUnattendedNotice, type TriggerUnattendedPayload } from '@/lib/trigger-unattended-notice';
 import { COMPUTER_USE_GRANTED_EVENT, computerUseGrantedNotice, type ComputerUseGrantedPayload } from '@/lib/computer-use-granted-notice';
-import { createStreamPresentation } from '@/lib/stream-presentation';
+import { createStreamPresentation, createStreamTextStore, type StreamTextStore } from '@/lib/stream-presentation';
 import { StreamingMarkdown } from '@/components/chat/streaming-markdown';
 import { parseGeneratedMedia, parseMediaBlock, type ChatMediaBlock } from '@/lib/chat-media';
 import { chipInput } from '@/lib/chat-post';
@@ -702,6 +702,11 @@ function isReplyRefusal(body: unknown): boolean {
  *  replay, history page); absent from an older daemon. */
 function eventIdOf(ev: { id?: unknown }): number | undefined {
   return typeof ev.id === 'number' && Number.isInteger(ev.id) && ev.id > 0 ? ev.id : undefined;
+}
+
+/** The key `ingest` drops a row already shown by (`seenEvents`); '' when it has none. */
+function eventSeenKey(type: unknown, timestamp: unknown): string {
+  return type && timestamp ? `${String(type)}@${String(timestamp)}` : '';
 }
 
 /**
@@ -2021,17 +2026,21 @@ export function ChatClient({
      the thread, and are discarded as soon as the full `assistant` message
      arrives — that one is authoritative and enters `messages`. An
      un-flushed buffer would show the same text twice, which is worse than
-     no streaming at all. */
-  const [streamText, setStreamText] = useState('');
+     no streaming at all.
+     The text lives in a store only the provisional bubble reads: painted
+     about thirty times a second, it used to render this whole page each
+     time. The page renders when the bubble comes and goes. */
+  const streamText = useMemo(() => createStreamTextStore(), []);
+  const streaming = useSyncExternalStore(streamText.subscribe, streamText.has, streamText.has);
   const streamPresentation = useMemo(() => {
     let motionQuery: MediaQueryList | undefined;
-    return createStreamPresentation(setStreamText, {
+    return createStreamPresentation(streamText.set, {
       request: (callback) => requestAnimationFrame(callback),
       cancel: (id) => cancelAnimationFrame(id),
       now: () => performance.now(),
       reducedMotion: () => (motionQuery ??= window.matchMedia('(prefers-reduced-motion: reduce)')).matches,
     });
-  }, []);
+  }, [streamText]);
   const resetStream = useCallback(() => streamPresentation.reset(), [streamPresentation]);
   const pushStreamDelta = useCallback((text: string, mode: 'append' | 'replace') => {
     streamPresentation.push(text, mode);
@@ -2276,6 +2285,10 @@ export function ChatClient({
   // Available skills + MCP servers for the side-panel pickers.
   const [allSkills, setAllSkills] = useState<SkillItem[]>([]);
   const [allMcp, setAllMcp] = useState<McpItem[]>([]);
+  // Both are read on demand: until a read has finished, an empty list is
+  // "not read yet" and the cards say they are loading, not that there is none.
+  const [skillsRead, setSkillsRead] = useState(false);
+  const [mcpRead, setMcpRead] = useState(false);
 
   // Compact-and-fork dialog. Opened from the status line "Compact"
   // button once the context window crosses 40 %.
@@ -2705,9 +2718,23 @@ export function ChatClient({
   }, [liveStats.lastContextTokens, liveStats.model, liveStats.contextWindows, backendCatalog, effBackend, effModel, currentMissionId, agentDetailsFor, agentId]);
   // Secondary pickers should not compete with the thread on initial load.
   // An explicit slash promotes skills, not the unrelated MCP catalogue.
-  const [skillsRequested, setSkillsRequested] = useState(false);
-  const onSlashTyped = useCallback(() => setSkillsRequested(true), []);
-  const allowSkills = afterConversation || skillsRequested;
+  // Neither is read before something shows it: each read walks the skill
+  // folders on the daemon, which answers nothing else meanwhile, and the
+  // cards are not on screen by default.
+  // The skills are read for the agent whose composer was focused (or typed
+  // in, or got a "/"): the read is under way before "/" is typed, so the menu
+  // lists them at once, and switching agents alone still reads nothing. The
+  // next agent's skills wait for its own first focus.
+  const [skillsWantedFor, setSkillsWantedFor] = useState<string | null>(null);
+  const onComposerEngaged = useCallback(() => setSkillsWantedFor(agentId), [agentId]);
+  useEffect(() => {
+    setSkillsWantedFor((wanted) => (wanted === agentId ? wanted : null));
+  }, [agentId]);
+  const [skillsCardShown, setSkillsCardShown] = useState(false);
+  const onSkillsShown = useCallback(() => setSkillsCardShown(true), []);
+  const [mcpCardShown, setMcpCardShown] = useState(false);
+  const onMcpShown = useCallback(() => setMcpCardShown(true), []);
+  const allowSkills = skillsWantedFor === agentId || (afterConversation && skillsCardShown);
   useEffect(() => {
     if (!agentSettled || !allowSkills) return;
     let cancelled = false;
@@ -2715,18 +2742,23 @@ export function ChatClient({
     void sharedGet(`/api/ui/skills${qs}`).then(async (r) => {
       const payload = r.ok ? await r.json() : { skills: [] };
       if (!cancelled) setAllSkills(payload.skills || []);
-    }).catch(() => {});
+    }).catch(() => {}).finally(() => {
+      // A failed read counts as finished: the card then says "none", as before.
+      if (!cancelled) setSkillsRead(true);
+    });
     return () => { cancelled = true; };
   }, [agent.cwd, agentSettled, allowSkills]);
   useEffect(() => {
-    if (!agentSettled || !afterConversation) return;
+    if (!agentSettled || !afterConversation || !mcpCardShown) return;
     let cancelled = false;
     void sharedGet('/api/ui/mcp').then(async (r) => {
       const payload = r.ok ? await r.json() : { servers: [] };
       if (!cancelled) setAllMcp(payload.servers || []);
-    }).catch(() => {});
+    }).catch(() => {}).finally(() => {
+      if (!cancelled) setMcpRead(true);
+    });
     return () => { cancelled = true; };
-  }, [agent.cwd, agentSettled, afterConversation]);
+  }, [agent.cwd, agentSettled, afterConversation, mcpCardShown]);
 
   async function patchAgentConfig(patch: {
     skills?: string[];
@@ -3648,9 +3680,9 @@ export function ChatClient({
   // unlike the messages one: the bubble grows every frame for several
   // minutes, so sticking the thread to the bottom unconditionally would
   // make reading back impossible — we only follow if the user is already
-  // there.
-  useEffect(() => {
-    if (!streamText) return;
+  // there. Called by the bubble once each new text is on screen: the page
+  // does not render for it.
+  const followStream = useCallback(() => {
     const el = scrollRef.current;
     if (!el) return;
     const distanceToBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
@@ -3659,7 +3691,7 @@ export function ChatClient({
     if (distanceToBottom > FOLLOW_SLACK) return;
     programmaticUntil.current = performance.now() + 250;
     el.scrollTop = el.scrollHeight;
-  }, [streamText]);
+  }, []);
 
   function fmtTimeAt(ms?: number) {
     if (!ms) return nowTime();
@@ -3769,7 +3801,7 @@ export function ChatClient({
     function foldCompaction(patch: Partial<CompactionTraceView>, timestamp: number) {
       setMessages((m) => foldCompactionInto(m, patch, timestamp));
     }
-    const seenKey = meta.type && meta.timestamp ? `${meta.type}@${meta.timestamp}` : '';
+    const seenKey = eventSeenKey(meta.type, meta.timestamp);
     if (seenKey && seenEvents.current.has(seenKey)) return;
     if (seenKey) seenEvents.current.add(seenKey);
 
@@ -5022,12 +5054,17 @@ export function ChatClient({
     lastStreamAt.current = Date.now();
     es.addEventListener('event', (e: MessageEvent) => {
       lastStreamAt.current = Date.now();
-      if (typeof e.data === 'string') cacheBytes.current += e.data.length;
       try {
         const ev = JSON.parse(e.data);
         // The replay of an opening stream reaches further back than the page
         // loaded: that row comes with its own page, in its place.
         if (typeof ev.timestamp === 'number' && belowHistoryFloor(ev.timestamp, historyCursor.current)) return;
+        // Only a row the thread does not hold yet weighs on the cache: the
+        // opening replay repeats rows of the page, of the cache or of the
+        // delta, which `ingest` drops, and counting them would evict a
+        // conversation too early.
+        const key = eventSeenKey(ev.type, ev.timestamp);
+        if (typeof e.data === 'string' && !(key && seenEvents.current.has(key))) cacheBytes.current += e.data.length;
         // A persisted event closes the current fragment (cf. endsStreamingBubble).
         if (endsStreamingBubble(ev.type)) resetStream();
         // Capture session_id from system:init so a future spawn-fallback
@@ -6245,11 +6282,15 @@ export function ChatClient({
       model: effModel,
       agentTodos,
       allSkills,
+      skillsRead,
       onToggleSkill: toggleSkill,
       allMcp,
+      mcpRead,
       onToggleMcp: toggleMcp,
+      onSkillsShown,
+      onMcpShown,
     }),
-    [currentSessionId, stats, effBackend, effModel, agentTodos, allSkills, toggleSkill, allMcp, toggleMcp],
+    [currentSessionId, stats, effBackend, effModel, agentTodos, allSkills, skillsRead, toggleSkill, allMcp, mcpRead, toggleMcp, onSkillsShown, onMcpShown],
   );
   useLayoutEffect(() => {
     if (!chrome) return;
@@ -6324,7 +6365,7 @@ export function ChatClient({
   const storedFace = useAgentLiveState(face.look ? agent.name : null);
   // The bubble being written, or the "thinking" bubble that stands for it; an
   // inline turn writes into its last message instead.
-  const writing = Boolean(streamText) || (thinking && !inlineRunning);
+  const writing = streaming || (thinking && !inlineRunning);
   const purge = purgeNotice(
     historyPurge && historyPurge.missionId === currentMissionId ? historyPurge.days : null,
     messages.length,
@@ -6772,11 +6813,12 @@ export function ChatClient({
                   onRetryTurn={m.id === retryableLineId ? retryTurn : undefined}
                 />
               ))}
-              {streamText && (
+              {streaming && (
                 <StreamingBubble
                   agentName={agent.name}
                   accent={accentColor}
                   text={streamText}
+                  onPainted={followStream}
                   iconUrl={avatarIconUrl}
                   iconFallback={avatarFallback}
                   roleKey={agentRole}
@@ -6790,7 +6832,7 @@ export function ChatClient({
               {/* Setup: the bare "thinking" is its one sign of life, and none
                   at all while a card waits for the person — the card is the
                   agent's turn. */}
-              {thinking && !streamText && !inlineRunning && !(setup && awaitingUser) && (
+              {thinking && !streaming && !inlineRunning && !(setup && awaitingUser) && (
                 <Thinking
                   agentName={agent.name}
                   accent={accentColor}
@@ -6890,7 +6932,8 @@ export function ChatClient({
               attachmentBox: draftOwner,
               capturePastedText,
               allSkills,
-              onSlashTyped,
+              onSlashTyped: onComposerEngaged,
+              onComposerEngaged,
               recording,
               toggleDictation,
               dictationUnavailable,
@@ -7552,9 +7595,11 @@ function MessageBody({
   // only, and again when the highlight.js grammars land after a replay.
   const highlighter = useHighlighterVersion();
   const html = msg.content + useAgentTextHtml(msg.text);
+  // Stacked calls are folded chips: each one builds its HTML when it is opened (`ToolCallStack`), not here.
+  const stacked = appearance.toolCalls === 'stacked';
   const tools = useMemo(
-    () => (hideToolNoise ? undefined : msg.tools?.map((tool) => toolView(tool, highlighter))),
-    [msg.tools, hideToolNoise, highlighter],
+    () => (hideToolNoise || stacked ? undefined : msg.tools?.map((tool) => toolView(tool, highlighter))),
+    [msg.tools, hideToolNoise, stacked, highlighter],
   );
   // The consecutive computer-use calls of this bubble become one card (not in the stacked mode, which
   // is already one row). The journal is read once the first of them is answered, and again as they grow.
@@ -7899,18 +7944,20 @@ function MessageBody({
           {/* Stacked groups the whole turn into one row, so it is decided
               HERE and not inside each call: a per-call component could only
               ever give back the column of lines the mode removes. */}
-          {tools?.length ? (
-            appearance.toolCalls === 'stacked' ? (
+          {!hideToolNoise && msg.tools?.length ? (
+            stacked ? (
               (stackedSegments ?? []).map((segment, index, all) => {
                 if (segment.kind === 'computer') {
                   return <ComputerCard key={segment.tools[0]!.id} tools={segment.tools} missionId={missionId ?? null} journal={computerJournal} />;
                 }
                 const ids = new Set(segment.tools.map((tool) => tool.id));
-                const stackTools = tools.filter((tool) => ids.has(tool.id));
+                const stackTools = msg.tools!.filter((tool) => ids.has(tool.id));
                 return (
                   <ToolCallStack
                     key={`stack-${segment.tools[0]!.id}`}
-                    tools={stackTools.map((tool) => ({ ...tool, icon: toolIconFor(tool.name, tool.detail) }))}
+                    tools={stackTools.map((tool) => ({
+                      ...tool, icon: toolIconFor(tool.name, tool.detail), body: () => toolView(tool, highlighter),
+                    }))}
                     running={runningInline.filter((r) => ids.has(r.id))}
                     live={live && index === all.length - 1}
                   />
@@ -7920,8 +7967,8 @@ function MessageBody({
               (computerBlocks && computerCalls
                 ? computerBlocks.map((block) => block.kind === 'computer'
                   ? <ComputerCard key={block.tools[0]!.id} tools={block.tools} missionId={missionId ?? null} journal={computerJournal} />
-                  : tools.filter((tool) => tool.id === block.tool.id).map(drawTool))
-                : tools.map(drawTool))
+                  : (tools ?? []).filter((tool) => tool.id === block.tool.id).map(drawTool))
+                : (tools ?? []).map(drawTool))
             )
           ) : null}
         </div>
@@ -8589,7 +8636,8 @@ const RunningToolBar = memo(function RunningToolBar({
 const StreamingBubble = memo(function StreamingBubble({
   agentName,
   accent,
-  text,
+  text: store,
+  onPainted,
   iconUrl,
   iconFallback,
   roleKey,
@@ -8598,13 +8646,20 @@ const StreamingBubble = memo(function StreamingBubble({
 }: {
   agentName: string;
   accent: string;
-  text: string;
+  /** The text being written: this bubble alone renders as it grows. */
+  text: StreamTextStore;
+  /** Each new text is on screen: the page keeps the thread at its end. */
+  onPainted: () => void;
   iconUrl?: string | null;
   iconFallback: string;
   roleKey?: string | null;
   compact?: boolean;
   wide?: boolean;
 }) {
+  const text = useSyncExternalStore(store.subscribe, store.get, store.get);
+  useEffect(() => {
+    if (text) onPainted();
+  }, [text, onPainted]);
   // The bubble being written must wear the same skin as the one that will
   // replace it, otherwise a frame appears and vanishes at every turn.
   const { flatBubbles } = useChatAppearance();

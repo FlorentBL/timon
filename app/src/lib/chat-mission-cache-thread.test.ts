@@ -7,7 +7,7 @@
  */
 import { afterEach, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CHAT_CACHE_MISSIONS, forgetAllChatMissions, forgetChatMission, hasCachedChatMission, putCachedChatMission } from './chat-mission-cache';
+import { CHAT_CACHE_MISSIONS, chatMissionCacheContents, forgetAllChatMissions, forgetChatMission, hasCachedChatMission, putCachedChatMission } from './chat-mission-cache';
 import { announceAccount } from './account-change';
 
 const ev = (id: number, type: string, payload: Record<string, unknown>) => ({ id, type, timestamp: id * 10, payload });
@@ -273,6 +273,31 @@ test('the stream opened after the delta replays rows already shown without doubl
     for (const text of ['first answer', 'second answer', 'third answer', 'fourth answer']) {
       assert.equal(chat.count(text), 1, text);
     }
+  } finally {
+    await chat.close();
+  }
+});
+
+test('rows the stream replays from what is already shown do not add to the cached size', async () => {
+  const chat = await visited();
+  try {
+    const before = chatMissionCacheContents().bytes;
+    const later = [userSays(103, 'third question'), agentSays(104, 'third answer')];
+    const deltaBody = JSON.stringify(detail({ running: true, reset: false, newest_event_id: 104, events: later }));
+    chat.answer(() => new Response(deltaBody, { headers: { 'content-type': 'application/json' } }));
+    await chat.mount();
+    await chat.settle();
+    const fresh = agentSays(105, 'fourth answer');
+    // The opening replay: two rows of the cache, the two of the delta, one new.
+    await chat.stream([...TAIL_EVENTS.slice(1), ...later, fresh]);
+    await chat.settle();
+    // Twice more, as a reconnection replays the same tail.
+    await chat.stream([...later, fresh]);
+    await chat.settle();
+    assert.equal(chat.count('fourth answer'), 1);
+    await chat.unmount();
+    const frame = JSON.stringify({ kind: 'event', missionId: 'm1', ...fresh });
+    assert.equal(chatMissionCacheContents().bytes, before + deltaBody.length + frame.length);
   } finally {
     await chat.close();
   }

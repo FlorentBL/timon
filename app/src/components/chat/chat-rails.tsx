@@ -168,9 +168,18 @@ export type ChatInfoValue = {
   model: string;
   agentTodos: AgentTodo[];
   allSkills: SkillItem[];
+  /** A read of the skills has finished: an empty `allSkills` means "none",
+   *  not "not read yet". */
+  skillsRead: boolean;
   onToggleSkill: (id: string) => void;
   allMcp: McpItem[];
+  /** A read of the MCP servers has finished, as `skillsRead`. */
+  mcpRead: boolean;
   onToggleMcp: (id: string) => void;
+  /** The Skills card is on screen: the chat reads the skills from then on. */
+  onSkillsShown: () => void;
+  /** The MCP card is on screen: the chat reads the servers from then on. */
+  onMcpShown: () => void;
 };
 
 const ChatRailContext = createContext<ChatRailValue | null>(null);
@@ -280,9 +289,11 @@ function MissionCardWidget() {
 function SkillsWidget() {
   const chat = useContext(ChatRailContext);
   const info = useContext(ChatInfoContext);
+  const shown = info?.onSkillsShown;
+  useEffect(() => { shown?.(); }, [shown]);
   if (!chat || !info) return null;
   return (
-    <SkillsCard agent={chat.agent} allSkills={info.allSkills} onToggleSkill={info.onToggleSkill} />
+    <SkillsCard agent={chat.agent} allSkills={info.allSkills} read={info.skillsRead} onToggleSkill={info.onToggleSkill} />
   );
 }
 
@@ -290,8 +301,10 @@ function SkillsWidget() {
 function McpWidget() {
   const chat = useContext(ChatRailContext);
   const info = useContext(ChatInfoContext);
+  const shown = info?.onMcpShown;
+  useEffect(() => { shown?.(); }, [shown]);
   if (!chat || !info) return null;
-  return <McpCard agent={chat.agent} allMcp={info.allMcp} onToggleMcp={info.onToggleMcp} />;
+  return <McpCard agent={chat.agent} allMcp={info.allMcp} read={info.mcpRead} onToggleMcp={info.onToggleMcp} />;
 }
 
 /** The agent's todo list: the client half of `@timon/missions` (it is
