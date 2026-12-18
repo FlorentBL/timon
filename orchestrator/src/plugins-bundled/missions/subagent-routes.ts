@@ -23,7 +23,7 @@ function missionCanRun(missionId: string, ownerId: string): boolean {
     && agentCommunicationAllowed(owner, dbApi.listPermissionsForUser(owner.id), 'missions:spawn');
 }
 
-function authorize(req: Request) {
+export function authorizeSubagent(req: Request) {
   const auth = req.auth;
   if (auth?.kind === 'daemon-token' && isLoopbackPeer(req)
       && req.get('origin') === undefined && req.get('sec-fetch-site') === undefined) {
@@ -56,7 +56,7 @@ export function registerSubagentRoutes(router: Pick<Router, 'post'>, run = runSu
   router.post('/api/subagents', async (req, res) => {
     // Only the local CLI's daemon credential or a token bound to a running local owned mission can launch.
     if (!requireAuth(req, res)) return;
-    const caller = authorize(req);
+    const caller = authorizeSubagent(req);
     if (!caller) {
       res.status(403).json({ error: 'subagent_refused', message: 'A running local owned mission or a CLI credential is required.' });
       return;

@@ -14,14 +14,16 @@ export interface NativeBrowserProviderDescriptor {
 }
 
 /** What the provider dispatches to: the engine, and the capture of its tabs. */
+type BrowserCommand = (body: Record<string, unknown>, signal?: AbortSignal) => Promise<unknown>;
+
 export interface ProviderTargets {
-  browser: { command(body: Record<string, unknown>): Promise<unknown> };
+  browser: { command: BrowserCommand };
   media: { command(body: Record<string, unknown>): Promise<unknown>; closeProfile(profileId: string): void };
 }
 
 /** One command of the daemon: a stream command goes to the capture, every other to the engine. */
-export function providerCommand(targets: () => ProviderTargets): (body: Record<string, unknown>) => Promise<unknown> {
-  return (body) => {
+export function providerCommand(targets: () => ProviderTargets): BrowserCommand {
+  return (body, signal) => {
     const { browser, media } = targets();
     if (typeof body.action === 'string' && body.action.startsWith('media')) {
       if (laneIdOf(body.laneId) !== MAIN_BROWSER_LANE) {
@@ -33,7 +35,7 @@ export function providerCommand(targets: () => ProviderTargets): (body: Record<s
     if (body.action === 'stop' && typeof body.profileId === 'string' && laneIdOf(body.laneId) === MAIN_BROWSER_LANE) {
       media.closeProfile(body.profileId);
     }
-    return browser.command(body);
+    return browser.command(body, signal);
   };
 }
 
@@ -56,7 +58,7 @@ async function readCommand(request: IncomingMessage): Promise<Record<string, unk
 }
 
 export async function startNativeBrowserServer(
-  home: string, command: (body: Record<string, unknown>) => Promise<unknown>,
+  home: string, command: BrowserCommand,
 ): Promise<{ descriptor: NativeBrowserProviderDescriptor; close: () => Promise<void> }> {
   const token = randomBytes(32).toString('hex');
   let descriptor: NativeBrowserProviderDescriptor;
@@ -72,7 +74,11 @@ export async function startNativeBrowserServer(
       if (request.method !== 'POST' || request.url !== '/command') {
         throw new BrowserCommandError('Unknown browser provider route.', 404);
       }
-      const result = await command(await readCommand(request));
+      const controller = new AbortController();
+      response.once('close', () => { if (!response.writableEnded) controller.abort(); });
+      const body = await readCommand(request);
+      if (response.destroyed) return;
+      const result = await command(body, controller.signal);
       response.end(JSON.stringify(result));
     } catch (error) {
       response.statusCode = error instanceof BrowserCommandError ? error.statusCode : 500;
