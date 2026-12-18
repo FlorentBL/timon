@@ -11,11 +11,12 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
 async function harness(t: TestContext, respond: (body: any) => { status?: number; error?: string; result?: unknown }) {
-  const requests: { path: string; auth?: string; body: Record<string, unknown> }[] = [];
+  const requests: { path: string; auth?: string; body: Record<string, unknown>; click?: string | string[] }[] = [];
+  const diagnostics: string[] = [];
   const server = createServer(async (req, res) => {
     let raw = ''; for await (const part of req) raw += part;
     const body = JSON.parse(raw);
-    requests.push({ path: req.url!, auth: req.headers.authorization, body });
+    requests.push({ path: req.url!, auth: req.headers.authorization, body, click: req.headers['x-timon-click'] });
     res.setHeader('content-type', 'application/json');
     const response = respond(body);
     res.statusCode = response.status ?? 200;
@@ -24,11 +25,12 @@ async function harness(t: TestContext, respond: (body: any) => { status?: number
   server.listen(0, '127.0.0.1'); await once(server, 'listening');
   t.after(() => server.close());
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  const client = (token: string) => {
+  const client = (token: string, timing = '0') => {
     const child = spawn(process.execPath, [fileURLToPath(new URL('../bin/browser-mcp.mjs', import.meta.url))], {
-      env: { ...process.env, TIMON_API_TOKEN: token, TIMON_ORCH_URL: origin }, stdio: ['pipe', 'pipe', 'pipe'],
+      env: { ...process.env, TIMON_API_TOKEN: token, TIMON_ORCH_URL: origin, TIMON_BROWSER_CLICK_TIMING: timing }, stdio: ['pipe', 'pipe', 'pipe'],
     });
     t.after(() => { child.kill(); });
+    createInterface({ input: child.stderr }).on('line', line => diagnostics.push(line));
     let id = 0;
     const replies = new Map<number, (value: any) => void>();
     const lines = createInterface({ input: child.stdout });
@@ -43,8 +45,27 @@ async function harness(t: TestContext, respond: (body: any) => { status?: number
       return reply;
     };
   };
-  return { requests, client };
+  return { requests, client, diagnostics };
 }
+
+test('only opted-in clicks share an opaque id across start and target or input', async (t) => {
+  const { requests, client, diagnostics } = await harness(t, () => ({ result: { result: { x: 12345, y: 12345 }, title: 'secret' } }));
+  const click = { name: 'click', arguments: { uid: '7' } };
+  await client('secret')('tools/call', click);
+  const rpc = client('secret', '1');
+  await rpc('tools/call', { name: 'list_pages' });
+  assert.ok(requests.every(req => !req.click));
+  await rpc('tools/call', click);
+  await rpc('tools/call', { name: 'click', arguments: { x: 12345, y: 12345 } });
+  // stderr and the JSON-RPC response travel through independent pipes.
+  await t.waitFor(() => assert.equal(diagnostics.length, 2));
+  const ids = requests.slice(-4).map(req => req.click);
+  assert.ok(ids[0] && ids[2]);
+  assert.notEqual(ids[0], ids[2]);
+  assert.deepEqual(ids, [ids[0], ids[0], ids[2], ids[2]]);
+  assert.doesNotMatch(diagnostics.join(''), /secret|12345|uid|expression/);
+  assert.deepEqual(diagnostics.map(line => JSON.parse(line).clickId), [ids[0], ids[2]]);
+});
 
 test('browser MCP uses only mission-authenticated commands and returns native screenshots as images', async (t) => {
   const { requests, client } = await harness(t, (body) => body.action === 'input'

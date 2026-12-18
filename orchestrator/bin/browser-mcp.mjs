@@ -2,6 +2,7 @@
 /** Browser-only MCP. Identity and the fixed profile are derived from the mission
  * token by the daemon. Never read daemon-token and never launch a local Chrome. */
 import readline from 'node:readline';
+import { randomUUID } from 'node:crypto';
 import { open, unlink } from 'node:fs/promises';
 import { basename, isAbsolute } from 'node:path';
 import { compactRequested, compactTools } from './mcp-compact.mjs';
@@ -104,12 +105,14 @@ function agentNote(name, value) {
   if (name !== 'navigate_page' && name !== 'take_snapshot') return null;
   return isGoogleSigninRejected(shownUrl(value)) ? GOOGLE_SIGNIN_REJECTED_NOTE : null;
 }
-async function command(action, extra = {}) {
+async function command(action, extra = {}, timing) {
   if (!token) throw new Error('A mission token is required. No fallback browser is permitted.');
+  const started = timing && performance.now();
   try {
     // Longer than the daemon's own wait for the desktop (NATIVE_BROWSER_COMMAND_TIMEOUT_MS), so its answer arrives first.
     const response = await fetch(`${origin}/api/native-browser/mission/command`, {
-      method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
+      method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}`,
+        ...(timing && { 'x-timon-click': timing.clickId }) },
       body: JSON.stringify({ ...extra, action }), signal: AbortSignal.timeout(COMMAND_TIMEOUT_MS), redirect: 'error',
     });
     const body = await response.json();
@@ -118,6 +121,8 @@ async function command(action, extra = {}) {
   } catch (error) {
     if (error?.name === 'TimeoutError' || error?.name === 'AbortError') throw new Error(COMMAND_TIMEOUT_NOTE);
     throw error;
+  } finally {
+    if (timing) timing.calls.push({ action, ms: performance.now() - started });
   }
 }
 function targetUid(uid) {
@@ -197,9 +202,9 @@ async function downloadFile(args) {
     if (!complete) await unlink(filePath).catch(() => {});
   }
 }
-async function run(name, args) {
+async function run(name, args, timing) {
   if (!tools.some(tool => tool.name === name)) throw new Error('Unknown browser tool.');
-  await command('start');
+  await command('start', {}, timing);
   switch (name) {
     case 'list_pages': return command('status');
     case 'navigate_page': return command(['back','forward','reload'].includes(args.type) ? args.type : 'navigate', { url: args.url });
@@ -210,10 +215,10 @@ async function run(name, args) {
     case 'take_snapshot': return command('snapshot', { role: args.role, name: args.name, limit: args.limit });
     case 'evaluate_script': return command('evaluate', { expression: `(${args.function})()` });
     case 'click': {
-      if (args.uid !== undefined) return command('target', { operation: 'click', uid: targetUid(args.uid) });
+      if (args.uid !== undefined) return command('target', { operation: 'click', uid: targetUid(args.uid) }, timing);
       const { x, y } = args;
       if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error('Supply a uid or valid coordinates.');
-      return command('input', { event: { type:'click',x,y,natural:true } });
+      return command('input', { event: { type:'click',x,y,natural:true } }, timing);
     }
     case 'fill': return fill(args.uid, args.value);
     case 'press_key': return command('input', { event:{type:'key',key:args.key} });
@@ -259,13 +264,17 @@ lines.on('line', async line => {
   let msg;
   try { msg=JSON.parse(line); } catch { return; }
   if (msg.id === undefined) return;
+  const timing = process.env.TIMON_BROWSER_CLICK_TIMING === '1' && msg.method === 'tools/call' && msg.params?.name === 'click'
+    ? { clickId: randomUUID(), layer: 'mcp', calls: [] } : undefined;
+  const started = timing && performance.now();
+  let ok = false;
   try {
     let result;
     if (msg.method === 'initialize') result={protocolVersion:'2025-06-18',capabilities:{tools:{}},serverInfo:{name:'timon-browser',version:'1.0.0'}};
     else if (msg.method === 'ping') result={};
     else if (msg.method === 'tools/list') result={tools:listed};
     else if (msg.method === 'tools/call') {
-      const value=await run(msg.params?.name,msg.params?.arguments ?? {});
+      const value=await run(msg.params?.name,msg.params?.arguments ?? {},timing);
       result={content:value?.screenshot
         ? [{type:'image',data:value.screenshot.data,mimeType:value.screenshot.mimeType}]
         : [{type:'text',text:JSON.stringify(value)}]};
@@ -273,5 +282,9 @@ lines.on('line', async line => {
       if (note) result.content.push({type:'text',text:note});
     } else return send({jsonrpc:'2.0',id:msg.id,error:{code:-32601,message:'Method not found'}});
     send({jsonrpc:'2.0',id:msg.id,result});
+    ok = true;
   } catch(error) { send({jsonrpc:'2.0',id:msg.id,result:{isError:true,content:[{type:'text',text:error.message}]}}); }
+  finally {
+    if (timing) console.error(JSON.stringify({ ...timing, ok, ms: performance.now() - started }));
+  }
 });
