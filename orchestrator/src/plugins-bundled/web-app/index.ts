@@ -100,8 +100,12 @@ export function appEntryArgs(appDir: string, entry: AppEntry, direct = false): s
 /** What the server prints once it listens (`app/src/server.ts`). */
 export const SERVER_READY = '[timon-app] http://';
 
-/** What `superviseApp` reads of the runtime it runs on; `nodeRuntime`'s input. */
-export type RuntimeFacts = { execPath: string; electron?: string | undefined; platform?: NodeJS.Platform };
+/**
+ * The Node process the daemon itself runs on: its binary, Electron's version
+ * when it is Electron, its platform. `nodeRuntime`'s input, and what tells a
+ * Node the package ships from any other.
+ */
+export type DaemonNodeProcess ={ execPath: string; electron?: string | undefined; platform?: NodeJS.Platform };
 
 /**
  * How the web server starts: the Node, its environment, the arguments, and the
@@ -117,7 +121,7 @@ export type RuntimeFacts = { execPath: string; electron?: string | undefined; pl
 export function serverLaunch(
   cfg: TimonConfig,
   appDir: string,
-  runtime: RuntimeFacts = { execPath: process.execPath, electron: process.versions.electron, platform: process.platform },
+  runtime: DaemonNodeProcess = { execPath: process.execPath, electron: process.versions.electron, platform: process.platform },
 ): { command: string; env: Record<string, string>; args: string[]; fallback?: { args: string[]; ready: string; reason: string } } {
   const node = nodeRuntime(cfg, runtime);
   const shipped = !cfg.host.binaries['node']
@@ -172,7 +176,7 @@ export function envOf(cfg: TimonConfig, ttsUrl: string | null = null): Record<st
  * live in `kernel/child-supervisor.ts` since step 3.2: `telegram` needs the
  * exact same thing.
  */
-export function superviseApp(host: Host, cfg: TimonConfig, appDir: string, runtime?: RuntimeFacts): () => void {
+export function superviseApp(host: Host, cfg: TimonConfig, appDir: string, runtime?: DaemonNodeProcess): () => void {
   console.log(`[web-app] Supervising Next app on ${cfg.app.listen.host}:${cfg.app.listen.port} (cwd ${appDir})`);
   const node = serverLaunch(cfg, appDir, runtime);
   if (node.fallback) console.log('[web-app] starting the compiled server without tsx; tsx stays the fallback');
