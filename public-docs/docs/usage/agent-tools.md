@@ -647,7 +647,9 @@ A secret is only open to the mission that asked for it, not to other missions of
 
 ### Agent pointer in the built-in browser
 
-Agents use **Fast** by default for clicks, hovers and drags. Your own mouse is unaffected.
+In **Settings → Access & network → Browser**, choose **Agent pointer speed**.
+The choice is saved immediately and applies to the next click, hover or drag.
+Agents use **Fast** by default. Your own mouse is unaffected.
 
 - **Instant** moves directly to the target.
 - **Fast** takes a short path of up to 48 ms.
