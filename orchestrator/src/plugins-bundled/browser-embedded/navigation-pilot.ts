@@ -104,7 +104,9 @@ export async function chooseNavigation(
         key: JSON.stringify(['browser', ownerId, missionId, profileId]), ownerId, missionId, stillAllowed,
       }, {
         ...selected, prompt, tools: 'none', fallback: 'none', format: 'json', timeout_ms: timeoutMs,
-        max_accepted_output_tokens: 128,
+        // Thinking counts as output: at 128 a small model was cut off before its answer most of the
+        // time (orchestrator/tests/browser-use-performance.md). The answer itself stays a few tokens.
+        max_accepted_output_tokens: 512,
         idempotency_key: createHash('sha256').update(JSON.stringify([selected, prompt])).digest('hex'),
         output_schema: {
           type: 'object', description: instructions, additionalProperties: false, required: ['pick'],

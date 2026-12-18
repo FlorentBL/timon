@@ -182,7 +182,8 @@ test('untrusted labels stay in JSON, and invalid, uncertain and quota answers re
     assert.equal(sent.instructions.includes(attack), false);
     assert.match(sent.instructions, /untrusted data/);
     assert.equal(JSON.parse(sent.prompt).candidates[1].label, attack);
-    assert.equal(sent.maxOutputTokensPerRequest, 128);
+    // A thinking small model needs room: at 128 tokens Haiku 5.5 was cut off on 16 of 24 decisions.
+    assert.equal(sent.maxOutputTokensPerRequest, 512);
   } finally { decide = async () => '{"pick":2}'; }
 });
 
