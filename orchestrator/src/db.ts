@@ -10146,6 +10146,22 @@ export const dbApi = {
       rules: (db.prepare(`SELECT COUNT(*) n FROM memory_rules`).get() as { n: number }).n,
     };
   },
+  /**
+   * The counters of `memoryCounts`, by the project and the agent each row names,
+   * for a caller that may see only some of them: the caller sums the groups it
+   * is allowed. One grouped read, not a row per learning.
+   */
+  memoryCountsByPlace(): { kind: 'learning' | 'pitfall' | 'rule'; project: string | null; agent: string | null; n: number }[] {
+    const learnings = db.prepare(`SELECT project, agent, kind, COUNT(*) n FROM learnings GROUP BY project, agent, kind`)
+      .all() as { project: string | null; agent: string | null; kind: string; n: number }[];
+    const rules = db.prepare(`SELECT project, agent, COUNT(*) n FROM memory_rules GROUP BY project, agent`)
+      .all() as { project: string | null; agent: string | null; n: number }[];
+    return [
+      // `learnings` counts every row, pitfalls included, as `memoryCounts` does.
+      ...learnings.map((r) => ({ kind: (r.kind === 'pitfall' ? 'pitfall' : 'learning') as 'learning' | 'pitfall', project: r.project, agent: r.agent, n: r.n })),
+      ...rules.map((r) => ({ kind: 'rule' as const, project: r.project, agent: r.agent, n: r.n })),
+    ];
+  },
   /** An agent's learnings grouped by hash (count = occurrences, text/kind =
    *  the most recent). Replaces groupLearnings(file) for the legacy route. */
   groupedLearnings(agent: string): { hash: string; kind: string; text: string; count: number; lastTs: string }[] {
