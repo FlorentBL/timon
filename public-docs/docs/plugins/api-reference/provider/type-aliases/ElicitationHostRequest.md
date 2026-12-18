@@ -13,6 +13,15 @@ sends the user to `url` and only asks whether they went through with it.
 
 ## Properties
 
+### elicitationId?
+
+> `optional` **elicitationId?**: `string`
+
+`url` mode: the server's id for this elicitation, which its later
+ completion notification (`HOST_REQUEST_COMPLETE`) names.
+
+***
+
 ### kind
 
 > **kind**: `"elicitation"`
