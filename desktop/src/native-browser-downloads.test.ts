@@ -119,3 +119,22 @@ test('a download list saved before lanes existed belongs to the main lane', asyn
     assert.equal(status.downloads.length, 0);
   } finally { await f.close(); }
 });
+
+test('closing a mission lane removes its downloads and files and keeps the other lanes\' ones', async () => {
+  const f = fixture();
+  try {
+    // The real teardown needs Electron views; this test is about what happens to the downloads.
+    f.engine.destroyLane = () => {};
+    f.add(A, 'mission-a', 'from a'); f.add(B, 'mission-b', 'from b'); f.add(M, 'main', 'from the panel');
+    let cancelled = false;
+    f.profile.downloads.get(A).item = { cancel: () => { cancelled = true; } };
+    await f.command('mission-a', 'laneClose');
+    assert.equal(f.profile.downloads.has(A), false);
+    assert.equal(existsSync(join(f.directory, 'timon-downloads', A)), false, 'the file went with the lane');
+    assert.ok(cancelled, 'a download still running was cancelled');
+    assert.ok(f.profile.downloads.has(B) && existsSync(join(f.directory, 'timon-downloads', B)), 'another mission lane keeps its download');
+    assert.ok(f.profile.downloads.has(M) && existsSync(join(f.directory, 'timon-downloads', M)), 'the panel keeps its download');
+    const saved = JSON.parse(readFileSync(join(f.directory, 'timon-downloads.json'), 'utf8')) as { id: string }[];
+    assert.deepEqual(saved.map(({ id }) => id).sort(), [B, M].sort());
+  } finally { await f.close(); }
+});

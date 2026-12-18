@@ -1513,6 +1513,24 @@ export class NativeBrowserEngine {
     this.tickets.revoke(profile.id, laneId);
     profile.lanes.delete(laneId);
     this.destroyLane(profile, lane);
+    this.removeLaneDownloads(profile, laneId);
+  }
+
+  /**
+   * Once a lane is closed nobody but the main panel can reach its downloads, and they would
+   * count against the profile's 100 until the user cleared them by hand.
+   */
+  private removeLaneDownloads(profile: ProfileSession, laneId: string): void {
+    let removed = false;
+    for (const download of [...profile.downloads.values()]) {
+      if (download.laneId !== laneId) continue;
+      download.item?.cancel();
+      profile.downloads.delete(download.id);
+      try { rmSync(join(profile.directory, 'timon-downloads', download.id), { force: true }); }
+      catch (error) { console.error('[native-browser] Could not remove browser download', error); }
+      removed = true;
+    }
+    if (removed) this.saveDownloads(profile);
   }
 
   private reapIdleLanes(profile: ProfileSession, now: number): void {
