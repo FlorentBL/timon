@@ -25,6 +25,7 @@ import { useSlotEntry } from '@/lib/plugin-host/render';
 import { slotEntry } from '@/lib/plugin-host/slots';
 import { useIslandGesture } from '@/lib/island-drag';
 import { useNativeViewsCovered } from '@/lib/native-view-cover';
+import { useIslandUnderPopup } from '@/lib/island-cover';
 
 export { BROWSER_ISLAND_KEY, BROWSER_ISLAND_TYPE, NativeBrowserPanel } from './native-browser-opener';
 import { apiErrorMessage, apiErrorMessageOrNull } from '@/lib/api-error';
@@ -196,12 +197,14 @@ export function NativeBrowserView({ agent, visible, available, capabilityError, 
   // an island drag or a window move runs it takes the modal path — view
   // detached, last capture shown — and comes back at the end of the gesture
   // (docs/ISLAND-WORKSPACE.md §9, §12). Same for a dialog, a sheet or a menu the
-  // app opens above it (TIM-0130). On the web the stream is DOM, which the
-  // layer covers: nothing to do there.
+  // app opens above it (TIM-0130), and for a popup island over its own island
+  // (a floating terminal). On the web the stream is DOM, which the layer
+  // covers: nothing to do there.
   const islandDragging = useIslandGesture();
   const appCovered = useNativeViewsCovered();
+  const underPopup = useIslandUnderPopup();
   const modal = !!drawer || !!status?.dialog || !!status?.fileChooser || !!status?.permissions?.length || !!status?.contextMenu
-    || (electron && (islandDragging || appCovered));
+    || (electron && (islandDragging || appCovered || underPopup));
   const overlay = !watchingLane && controlled && !modal && electron && display !== 'desktop' && viewport.width === area.width && viewport.height === area.height;
   // The stream captures the user's own tabs only: a mission's are followed by captures.
   const useShots = screenshotMode || watchingLane;
