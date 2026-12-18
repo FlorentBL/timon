@@ -656,3 +656,9 @@ Agents use **Fast** by default for clicks, hovers and drags. Your own mouse is u
 These times describe the animation. A slow page can take longer to respond. Timon skips
 intermediate points when the page falls behind and moves straight to the target when the
 window is hidden. In every mode the page receives the final movement before the press.
+
+The `TIMON_BROWSER_POINTER_MODE` environment variable or the same key under `settings`
+in `timon.config.json` accepts `instant`, `fast` or `natural`. The environment takes
+precedence over the file, then the saved setting applies. The older environment switch
+`TIMON_BROWSER_NATURAL_POINTER` still selects Instant with `0`, `false` or `off`, and
+Natural with `1`, `true` or `on`. The new variable wins if both are set in the same process.

@@ -314,6 +314,10 @@ export function registerNativeBrowserRoutes(app: Router, deps: {
     delete command.profileId;
     delete command.mediaActor;
     command.commandActor = commandActorOf(req);
+    delete command.pointerMode;
+    if (command.commandActor === 'agent' && (action === 'input' || action === 'target')) {
+      command.pointerMode = settingStr('TIMON_BROWSER_POINTER_MODE');
+    }
     // The binary the desktop launches is named here, by the daemon, and by nobody else.
     delete command.executable;
     if (action === 'chromeSigninStart') {

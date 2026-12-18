@@ -11,7 +11,7 @@ import { dbApi } from '../../db.js';
 import { bus } from '../../bus.js';
 import { apiError } from '../../api-error.js';
 import { config, resetConfig, setConfig } from '../../config/load.js';
-import { invalidateSettingsCache } from '../../settings.js';
+import { invalidateSettingsCache, setSetting } from '../../settings.js';
 import { createBrowserProfile, type BrowserProfile } from '../../browser-profiles.js';
 import { upsertBrowserCredential } from '../../browser-credentials.js';
 import { NativeBrowserError, type callNativeBrowser } from '../../native-browser-provider.js';
@@ -172,6 +172,32 @@ test('click timing requires opt-in and a valid header, never a body field', asyn
   assert.equal(calls.at(-1)?.command.clickTimingId, clickId);
   assert.doesNotMatch(logs.join(''), /secret/);
   assert.equal(JSON.parse(logs[0]!).clickId, clickId);
+});
+
+test('only agent commands receive the current pointer setting and callers cannot override it', async (t) => {
+  const profile = createBrowserProfile({ name: 'Pointer', owner_user_id: alice.id });
+  const mission = missionOn(profile);
+  const key = 'TIMON_BROWSER_POINTER_MODE';
+  for (const name of [key, 'TIMON_BROWSER_NATURAL_POINTER']) {
+    const previous = process.env[name];
+    delete process.env[name];
+    t.after(() => {
+      if (previous !== undefined) process.env[name] = previous;
+      invalidateSettingsCache();
+    });
+  }
+  t.after(() => { setSetting(key, null); });
+  const input = { action: 'input', event: { type: 'click', x: 8, y: 8, natural: true }, pointerMode: 'forged' };
+  for (const mode of ['instant', 'natural', 'fast']) {
+    assert.ok(setSetting(key, mode).ok);
+    for (const body of [input, { action: 'target', operation: 'hover', uid: '42', pointerMode: 'forged' }]) {
+      assert.equal((await post('mission/command', body, mission.auth)).status, 200);
+      assert.equal(calls.at(-1)?.command.pointerMode, mode);
+    }
+  }
+  assert.equal((await post(profile.id + '/command', { ...input, clientId: 'human-client' }, 'user')).status, 200);
+  assert.equal(calls.at(-1)?.command.pointerMode, undefined);
+  assert.equal(calls.at(-1)?.command.commandActor, 'human');
 });
 
 test('the lane limit setting is handed to the desktop when a lane opens', async () => {
