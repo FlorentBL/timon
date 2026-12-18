@@ -29,6 +29,7 @@ import { getHost } from './host/index.js';
 import { nodeRuntime } from './host/node-runtime.js';
 import type { ExecResult } from './host/types.js';
 import { concludeMerged, type Notify } from './integration-poller.js';
+import { integrationProject, integrationTaskProject } from './integration-project.js';
 import { readProjectIntegration, type ProjectIntegration } from './project-integration.js';
 import { issueLines, jobIssueClosings, pullRequestBody } from './issue-closing.js';
 import { notifyIntegrationOutcome } from './wake.js';
@@ -214,7 +215,8 @@ function resolveFromTask(task: TaskRow, agentCwd: (name: string) => string | nul
   if (!repo) return refuse(409, 'pr_refused', `the folder of agent ${task.agent_name} is unknown`);
   const row = dbApi.getIntegration(repo, branch);
   if (!row) return refuse(409, 'pr_refused', `${branch} was never created by Timon: dispatch the job first`);
-  return { row, chainIds: chainIdsOf(task.series_id, [task.id]), project: row.project ?? task.project };
+  const project = row.project ?? task.project ?? integrationTaskProject(row, task);
+  return { row, chainIds: chainIdsOf(task.series_id, [task.id]), project };
 }
 
 function resolveFromSeries(seriesId: string): Resolved | Refusal {
@@ -224,15 +226,15 @@ function resolveFromSeries(seriesId: string): Resolved | Refusal {
     return refuse(409, 'pr_refused', `the series has several integration branches (${rows.map((r) => r.branch).join(', ')}): name one of its tasks`);
   }
   const row = rows[0]!;
-  return { row, chainIds: chainIdsOf(seriesId, [seriesId]), project: row.project };
+  return { row, chainIds: chainIdsOf(seriesId, [seriesId]), project: integrationProject(row) };
 }
 
 function resolveFromIntegration(id: string): Resolved | Refusal {
   const row = dbApi.getIntegrationById(id);
   if (!row) return refuse(404, 'pr_target_not_found', 'no job with an integration branch has this id');
   const onBranch = dbApi.listTasksByBaseBranch(row.branch)
-    .filter((t) => !row.project || t.project === row.project).map((t) => t.id);
-  return { row, chainIds: chainIdsOf(row.series_id, row.series_id ? [row.series_id, ...onBranch] : onBranch), project: row.project };
+    .filter((t) => !row.project || !t.project || t.project === row.project).map((t) => t.id);
+  return { row, chainIds: chainIdsOf(row.series_id, row.series_id ? [row.series_id, ...onBranch] : onBranch), project: integrationProject(row) };
 }
 
 // ─── Checks ─────────────────────────────────────────────────────────────────
@@ -658,7 +660,8 @@ export async function openPullRequest(request: PrOpenRequest, deps: PrOpenDeps =
     if (!created.ok) {
       return refuse(502, 'pr_create_failed', `${branch} was pushed, the pull request was not created: ${created.reason}. Run the command again to retry.`, checks);
     }
-    const recorded = { number: created.pr.number, url: created.pr.url, headSha: head };
+    // Record the recovered project with the PR so the poller no longer depends on the agent.
+    const recorded = { number: created.pr.number, url: created.pr.url, headSha: head, project };
     const opened = reopening ? dbApi.markIntegrationReopened(row.id, recorded) : dbApi.markIntegrationOpen(row.id, recorded);
     if (opened) {
       // A task that opens it reports it to the pilot with its own return: the
@@ -837,7 +840,7 @@ export async function reconcilePullRequest(
 
     if (chosen.state === 'open') {
       const opened = dbApi.markIntegrationOpen(fresh.id, {
-        number: chosen.number, url: chosen.url, headSha: chosen.headRefOid,
+        number: chosen.number, url: chosen.url, headSha: chosen.headRefOid, project,
       });
       if (opened) {
         try {

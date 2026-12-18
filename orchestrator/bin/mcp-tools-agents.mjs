@@ -376,11 +376,13 @@ export const tools = [
     name: 'skill_reads',
     title: 'Skill reads of an agent',
     description:
-      'How often the agent\'s missions read each skill with skill_get over the last 30 days, counted on the ' +
-      'missions you may see (CLI `timon skill reads`): `missions` started in the window, and per skill id ' +
-      '`reads` and distinct `missions`. A skill never read is absent: cross with skill_resolve (mode include) ' +
-      'to find a catalogue skill whose description does not make the agent reach for it. Reads made natively ' +
-      '(a backend opening the skill file itself) are not counted.',
+      'How often the agent\'s missions read each skill over the last 30 days, counted on the missions you may ' +
+      'see (CLI `timon skill reads`): `missions` started in the window, `unmeasured_missions` (on a backend ' +
+      'without the Timon MCP, whose silence proves nothing), and per skill id `reads` and distinct `missions`. ' +
+      'A read counts when it goes through skill_get or when a tool call opens the SKILL.md by its absolute ' +
+      'path (Read, cat…). A read neither door sees (a relative path, a remote backend) is not counted, so the ' +
+      'figures are a minimum. A skill never read is absent: cross with skill_resolve (mode include) ' +
+      'to find a catalogue skill whose description does not make the agent reach for it.',
     inputSchema: { type: 'object', properties: { agent: { type: 'string' } }, required: ['agent'] },
   },
   {

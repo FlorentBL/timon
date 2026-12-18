@@ -439,6 +439,15 @@ export function isProductBackend(id: string): boolean {
 }
 
 /**
+ * The vault names the product's OWN CLI reads as its sign-in, for a read-only mission to keep.
+ * Exact id only: an account instance (`codex@work`) runs on its own sign-in, and a profile
+ * another plugin or the user defines is no built-in, whatever dialect it names.
+ */
+export function builtinSignInKeys(id: string): readonly string[] {
+  return Object.hasOwn(BUILTIN_DECLARATIONS, id) ? BUILTIN_DECLARATIONS[id]?.signInKeys ?? [] : [];
+}
+
+/**
  * What the product's OWN provider `id` declares in its plugin's manifest (`builtin-declarations.ts`, data only): the same vocabulary a provider plugin writes.
  */
 function builtinDeclarations(id: string): ProviderDeclarations | undefined {

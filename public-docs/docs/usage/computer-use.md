@@ -7,6 +7,8 @@ With **Computer use**, an agent can see the window of an approved application an
 
 Computer use needs the **Timon desktop app** running on the machine to control. It is off for every agent until you turn it on. An agent that runs on another machine, a server for instance, can drive your computer too: see [Control another computer](computer-use-remote.md).
 
+On a headless server, the web app's status checks return HTTP 200 and the banner stays hidden. If you open the desktop app on the same machine later, the web app detects it automatically and shows **Stop** or **Resume** when needed.
+
 ## Turn it on for one agent
 
 1. Open the agent's settings and go to **Permissions**.
@@ -346,7 +348,7 @@ Changes apply to the next action, without restarting Timon. On Linux, the drawin
 
 ## The agent's own cursor and virtual screen
 
-When Timon drives a window through Cua Driver, the agent gets a cursor of its own: an arrow labelled with the agent's name, drawn over the app, that glides to each target before the action. It never moves your real mouse.
+When Timon drives a window through Cua Driver, an arrow labelled with the agent's name glides to each target. On Windows, the arrow follows the target even when the window is on a second monitor or the screenshot is scaled. For a drag, it starts where the agent picks up the item. Your real mouse stays put.
 
 In **Settings → Computer use**, under **Agent cursor**, you can:
 

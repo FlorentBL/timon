@@ -173,6 +173,8 @@ A mission shown as "running" is only an open conversation: the agent's process s
 
 A finished mission shows no badge. Next to the badge, a letter icon counts the messages still waiting in the agent's inbox and an arrow icon the requests it received and has not answered yet.
 
+When an agent delegates a mission without a Kanban task, it receives the outcome of the turn. If the turn ends in an error, the return says `failed` even if the session stays open. A later turn in the same session can still succeed.
+
 On the Agents graph, the ring still pulses for an agent at work; a small dot on the node marks the other cases: green for a finished turn, grey for an open mission, red for an interrupted one. Hover the dot for the detail.
 
 The same fields (`liveness`, `interrupted_reason`, `pending_messages`, `open_deliveries`) come back from `GET /api/missions` and `GET /api/missions/:id`, and `timon status` reads them from the mission.
@@ -238,7 +240,9 @@ Outside the chat nothing is queued for you: the request is refused, with the rea
 | `steer_unsupported` | This agent cannot be redirected right now. | `timon send` or `mission_send`, or try again |
 | `steer_self` | An agent tried to redirect its own mission. | Act on the instruction directly |
 
-`timon send` and `mission_send` never stop a turn. If one is running, the agent takes the message between two steps or after the turn, depending on its backend; a backend that cannot take it refuses with `turn_in_progress`.
+`timon send` and `mission_send` never stop a turn. If one is running, the agent takes the message between two steps or after the turn, depending on its backend. A backend that cannot take it refuses with `turn_in_progress`.
+
+Once the agent has answered, you can send a follow-up immediately. For backends that start a new process for each turn, Timon waits up to 10 seconds for the previous process to exit. If it is still running then, the send returns `turn_in_progress`. Retry the message later.
 
 Each accepted steer returns how it landed: `method: "live"` when the agent reads the instruction inside the turn, `method: "restart"` when the turn was stopped and the instruction opened the next one. An agent can only steer missions of the account it works for; any other mission does not exist as far as it is concerned.
 
@@ -459,6 +463,8 @@ Agents on different browser profiles can browse at the same time. Each profile k
 Several missions can use the same profile at once. Each mission browses in its own tabs: what one agent opens, selects or closes never moves another agent's page, and a slow page in one mission does not make the others wait. They all share the profile's sign-ins and site data, so a site you signed in to works in every mission. The tabs of a mission close when it ends, or after 15 minutes without a browser command, in which case the agent starts again from a blank tab.
 
 The browser panel shows your own tabs. When agents browse on one of your profiles, a picto appears at the start of the address bar: it lists your tabs and each agent's, with the number of tabs and the sites open, and shows the set you choose. You can follow an agent's page there and lend a hand, for a click, a dialog or a sign-in form; the panel follows it with regular captures, so it never changes the size of the page the agent works on. Saved passwords, signing in with Chrome, recording and annotating stay in your own tabs. When the mission's tabs close, the panel comes back to yours. Only the profile's owner sees the agents' tabs.
+
+A file a page downloads belongs to the mission whose tab started it: another mission on the same profile cannot list, read, cancel or delete it. Your panel sees every download of the profile.
 
 By default a profile holds up to three missions browsing at the same time next to your panel; one more is refused until a mission ends. Change that number in **Settings** (**Built-in browser: simultaneous tab sets**, `TIMON_BROWSER_MAX_LANES`, from 2 to 16, your panel included); it applies from the next mission. Each set of tabs is a hidden window, so a high value costs memory on a small machine. Two sets of tabs on the same site share its stored data (a draft, a basket, a setting), so they can undo each other's work: the agent is warned when another one already has that site open, and the panel shows a discreet notice naming the site. Avoid giving two agents the same site of one profile.
 
