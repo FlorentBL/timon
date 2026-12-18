@@ -39,6 +39,7 @@ import {
 } from './native-browser-bubble.js';
 import { AnnotationOverlay } from './native-browser-annotation-overlay.js';
 import { clickHoldMs, glideParams, naturalPointerEnabled, pointerPath, type PointerPoint } from './native-browser-pointer.js';
+import { beginBrowserCdp, noteBrowserQueueExit, timeBrowserCommand } from './native-browser-click-timing.js';
 import { CHROME_SHIM_SOURCE } from './native-browser-chrome-shim.js';
 import { isValidAgentName, normalizeAgentName } from './agent-name-rule.js';
 
@@ -921,6 +922,10 @@ export class NativeBrowserEngine {
 
   /** A command stalled in one view cannot hold up another lane, even on the same session. */
   command(body: Record<string, unknown>): Promise<unknown> {
+    return timeBrowserCommand(body, () => this.queueCommand(body));
+  }
+
+  private queueCommand(body: Record<string, unknown>): Promise<unknown> {
     if (this.closing) return Promise.reject(new BrowserCommandError('Browser provider is shutting down.', 503));
     const profileId = profileIdOf(body.profileId);
     const laneId = laneIdOf(body.laneId);
@@ -932,6 +937,7 @@ export class NativeBrowserEngine {
     catch (error) { return Promise.reject(error); }
     if (lane) lane.lastActivity = Date.now();
     const run = async () => {
+      noteBrowserQueueExit();
       const current = this.laneOf(this.profiles.get(profileId), laneId);
       try { return await this.execute(profileId, laneId, body); }
       finally { if (current && !current.stopping) current.lastActivity = Date.now(); }
@@ -1888,8 +1894,10 @@ export class NativeBrowserEngine {
     if (!contents.debugger.isAttached()) contents.debugger.attach('1.3');
     let timeout: ReturnType<typeof setTimeout> | undefined;
     let uiReady: (() => void) | undefined;
+    const finish = beginBrowserCdp(method, parameters?.type);
+    let ok = false;
     try {
-      return await Promise.race([
+      const result = await Promise.race([
         this.untilCrash(tab, contents.debugger.sendCommand(method, parameters)),
         ...(method.startsWith('Input.') ? [new Promise<Record<string, never>>((resolve) => {
           uiReady = () => resolve({}); tab.uiWaiters.add(uiReady);
@@ -1905,7 +1913,10 @@ export class NativeBrowserEngine {
           timeout.unref();
         }),
       ]);
+      ok = true;
+      return result;
     } finally {
+      finish?.(ok);
       if (timeout) clearTimeout(timeout);
       if (uiReady) tab.uiWaiters.delete(uiReady);
     }

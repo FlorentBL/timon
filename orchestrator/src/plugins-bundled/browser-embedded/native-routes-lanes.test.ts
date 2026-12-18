@@ -132,8 +132,9 @@ test.after(() => { stopWatching(); server.close(); });
 const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/native-browser`;
 
 type Auth = 'user' | 'root' | 'daemon' | 'anonymous' | { token: string };
-async function post(path: string, body: object, auth: Auth) {
+async function post(path: string, body: object, auth: Auth, clickId?: string) {
   const headers: Record<string, string> = { 'content-type': 'application/json' };
+  if (clickId) headers['x-timon-click'] = clickId;
   if (auth === 'user') headers.cookie = `${SESSION_COOKIE}=${cookie}`;
   if (auth === 'root') headers.cookie = `${SESSION_COOKIE}=${rootCookie}`;
   if (auth === 'daemon') headers.authorization = 'Bearer lanes-test-daemon';
@@ -148,6 +149,30 @@ function missionOn(profile: BrowserProfile): { id: string; auth: { token: string
   return { id, auth: { token: issueMissionApiToken(id) }, lane: missionLaneId(id) };
 }
 const tabsOf = (result: { tabs?: { id: string; url: string }[] }) => (result.tabs ?? []).map((tab) => tab.url);
+
+test('click timing requires opt-in and a valid header, never a body field', async (t) => {
+  const previous = process.env.TIMON_BROWSER_CLICK_TIMING;
+  t.after(() => {
+    if (previous === undefined) delete process.env.TIMON_BROWSER_CLICK_TIMING;
+    else process.env.TIMON_BROWSER_CLICK_TIMING = previous;
+  });
+  const logs: string[] = [];
+  t.mock.method(console, 'error', (line: string) => logs.push(line));
+  const a = missionOn(createBrowserProfile({ name: 'Timing', owner_user_id: alice.id }));
+  const clickId = randomUUID();
+  const body = { action: 'evaluate', expression: 'secret', clickTimingId: randomUUID() };
+  delete process.env.TIMON_BROWSER_CLICK_TIMING;
+  await post('mission/command', body, a.auth, clickId);
+  assert.equal(calls.at(-1)?.command.clickTimingId, undefined);
+  process.env.TIMON_BROWSER_CLICK_TIMING = '1';
+  await post('mission/command', body, a.auth, 'secret');
+  assert.equal(calls.at(-1)?.command.clickTimingId, undefined);
+  assert.equal(logs.length, 0);
+  await post('mission/command', body, a.auth, clickId);
+  assert.equal(calls.at(-1)?.command.clickTimingId, clickId);
+  assert.doesNotMatch(logs.join(''), /secret/);
+  assert.equal(JSON.parse(logs[0]!).clickId, clickId);
+});
 
 test('the lane limit setting is handed to the desktop when a lane opens', async () => {
   const profile = createBrowserProfile({ name: 'Lanes limit', owner_user_id: alice.id });
