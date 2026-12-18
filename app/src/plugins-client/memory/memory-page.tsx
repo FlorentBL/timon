@@ -276,7 +276,8 @@ function summarizeRuns(rows: AuditRow[]): RunSummary[] {
   for (const row of rows) {
     let s = byRun.get(row.run_id);
     if (!s) {
-      s = { runId: row.run_id, ts: row.ts, project: row.project, counts: {}, total: 0 };
+      // No prototype: an action named like an Object member counts as any other.
+      s = { runId: row.run_id, ts: row.ts, project: row.project, counts: Object.create(null) as Record<string, number>, total: 0 };
       byRun.set(row.run_id, s);
     }
     s.ts = Math.max(s.ts, row.ts);
