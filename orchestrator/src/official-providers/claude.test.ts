@@ -47,6 +47,9 @@ test('a minimal launch uses only the response instructions and prompt, with no t
   });
   assert.match(launch.initialStdin!, /Return true\./);
   assert.equal(launch.env?.ANTHROPIC_API_KEY, '');
+  // Plan mode would answer with Sonnet whatever the requested model.
+  assert.equal(launch.args[launch.args.indexOf('--permission-mode') + 1], 'dontAsk');
+  assert.equal(launch.args[launch.args.indexOf('--model') + 1], 'haiku');
 });
 test('fenced, Claude Code\'s own sandbox is kept off by command-line settings, which outrank the user\'s and the project\'s', () => {
   const declaration = { offArgs: ['--settings', '{"sandbox":{"enabled":false}}'] };
