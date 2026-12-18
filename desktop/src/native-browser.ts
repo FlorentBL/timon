@@ -38,7 +38,7 @@ import {
   bubbleLabel, bubbleMessageOf, type AnnotationRoutes, type BubbleConversation, type BubbleHost, type BubbleScheme, type QueuedCapture,
 } from './native-browser-bubble.js';
 import { AnnotationOverlay } from './native-browser-annotation-overlay.js';
-import { clickHoldMs, glideParams, naturalPointerEnabled, pointerPath, type PointerPoint } from './native-browser-pointer.js';
+import { clickHoldMs, glideParams, playPointerPath, pointerMode, pointerPath, type PointerMode, type PointerPoint } from './native-browser-pointer.js';
 import { beginBrowserCdp, noteBrowserQueueExit, timeBrowserCommand } from './native-browser-click-timing.js';
 import { BrowserGesture } from './native-browser-gesture.js';
 import { CHROME_SHIM_SOURCE } from './native-browser-chrome-shim.js';
@@ -242,6 +242,18 @@ async function captureFrame(contents: Pick<WebContents, 'capturePage' | 'isDestr
 
 /** Where each tab's pointer last was, so the next movement starts from there. */
 const pointerPositions = new WeakMap<BrowserTab, PointerPoint>();
+const pendingPointerFrames = new WeakSet<BrowserTab>();
+
+/** Repeated moves on a hidden page otherwise wait for Chromium's next background frame
+ * (about a second each). A minimal capture requests a visible frame without showing the
+ * window. Discard the image and never block input or stack requests on a stalled renderer. */
+function requestPointerFrame(tab: BrowserTab): void {
+  const contents = tab.view.webContents;
+  if (contents.isDestroyed() || pendingPointerFrames.has(tab)) return;
+  pendingPointerFrames.add(tab);
+  void contents.capturePage({ x: 0, y: 0, width: 1, height: 1 })
+    .catch(() => {}).finally(() => pendingPointerFrames.delete(tab));
+}
 
 /** How long a right button waits for the page's `context-menu`: none comes when the page cancels it. */
 const CONTEXT_MENU_WAIT_MS = 500;
@@ -1212,7 +1224,7 @@ export class NativeBrowserEngine {
         await this.viewportSettled(tab);
         break;
       }
-      case 'input': await this.input(lane, tab, objectOf(body.event), gesture); break;
+      case 'input': await this.input(profile, lane, tab, body, objectOf(body.event), gesture); break;
       case 'screenshot': {
         // Not Page.captureScreenshot: on a page that paints nothing new, one call in two never
         // answers (TODO #473). capturePage reads the last composited frame, painted or not.
@@ -1282,7 +1294,7 @@ export class NativeBrowserEngine {
             since: typeof body.since === 'string' ? body.since : undefined,
           });
         }
-        await tab.accessibility.act(send, (event, verify) => this.input(lane, tab, event, gesture, verify), owner, body);
+        await tab.accessibility.act(send, (event, verify) => this.input(profile, lane, tab, body, event, gesture, verify), owner, body);
         break;
       }
       case 'evaluate': {
@@ -2372,20 +2384,28 @@ ${CHROME_SHIM_SOURCE}`, runImmediately: true,
    */
   private async glidePointer(
     lane: Lane, tab: BrowserTab, target: PointerPoint,
-    params: Record<string, unknown>, targetWidth: number | undefined, gesture: BrowserGesture,
+    params: Record<string, unknown>, targetWidth: number | undefined, mode: PointerMode, gesture: BrowserGesture,
   ): Promise<void> {
     const from = pointerPositions.get(tab) ?? {
       x: Math.min(lane.viewport.width - 1, Math.max(0, target.x + (Math.random() < 0.5 ? -1 : 1) * (60 + Math.random() * 140))),
       y: Math.min(lane.viewport.height - 1, Math.max(0, target.y + (Math.random() < 0.5 ? -1 : 1) * (40 + Math.random() * 100))),
     };
-    for (const step of pointerPath(from, target, { targetWidth, viewport: lane.viewport })) {
-      if (step.delayMs) await gesture.wait(() => new Promise<void>((resolve) => setTimeout(resolve, step.delayMs)));
+    const steps = pointerPath(from, target, { targetWidth, viewport: lane.viewport, mode });
+    // The gesture deadline bounds both the clock's waits and each acknowledgement.
+    await playPointerPath(steps, target, async step => {
       if (lane.stopping) throw new BrowserCommandError('The browser lane was closed.', 404);
       await gesture.wait(() => this.cdp(tab, 'Input.dispatchMouseEvent', { ...params, x: step.x, y: step.y, type: 'mouseMoved' }));
-    }
+      pointerPositions.set(tab, { x: step.x, y: step.y });
+    }, {
+      now: () => Date.now(),
+      wait: (ms) => gesture.wait(() => new Promise<void>((resolve) => setTimeout(resolve, ms))),
+    });
   }
 
-  private async input(lane: Lane, tab: BrowserTab, event: Record<string, unknown>, gesture: BrowserGesture, verify?: () => Promise<void>): Promise<void> {
+  private async input(
+    profile: ProfileSession, lane: Lane, tab: BrowserTab, body: Record<string, unknown>,
+    event: Record<string, unknown>, gesture: BrowserGesture, verify?: () => Promise<void>,
+  ): Promise<void> {
     let modifiers = 0;
     if (Array.isArray(event.modifiers)) {
       for (const modifier of event.modifiers) {
@@ -2451,10 +2471,20 @@ ${CHROME_SHIM_SOURCE}`, runImmediately: true,
     // The menu opens on press, on release under Windows: only that half waits.
     const opensMenu = event.type === 'click' || event.type === (process.platform === 'win32' ? 'up' : 'down');
     // Only the agents' tools ask for `natural`: a person driving the page already moves like one.
-    if (event.natural === true && event.type !== 'wheel' && event.type !== 'up' && naturalPointerEnabled()) {
-      await this.glidePointer(lane, tab, { x, y }, glideParams({ type: String(event.type), button: params.button, buttons: buttons as number }, { x, y, modifiers }), typeof event.targetWidth === 'number' ? event.targetWidth : undefined, gesture);
+    const mode = event.natural === true && body.commandActor !== 'human' && event.type !== 'wheel' && event.type !== 'up'
+      ? pointerMode(body.pointerMode) : undefined;
+    if (mode) {
+      // A hidden Chromium host can take a second to acknowledge each extra move. A presented
+      // tab belongs to the panel window, even while the lane's own host stays hidden.
+      const window = this.presentedOn(profile, lane)?.window ?? lane.host;
+      const visible = !window.isDestroyed() && window.isVisible() && !window.isMinimized();
+      if (!visible) requestPointerFrame(tab);
+      await this.glidePointer(lane, tab, { x, y },
+        glideParams({ type: String(event.type), button: params.button, buttons: buttons as number }, { x, y, modifiers }),
+        typeof event.targetWidth === 'number' ? event.targetWidth : undefined, visible ? mode : 'instant', gesture);
       // Hover can open an overlay or replace a target before the button goes down.
       await verify?.();
+      if (event.type === 'move') return;
     }
     const menu = button === 'right' && opensMenu ? nextContextMenu(tab.view.webContents, CONTEXT_MENU_WAIT_MS) : null;
     pointerPositions.set(tab, { x, y });
@@ -2464,7 +2494,7 @@ ${CHROME_SHIM_SOURCE}`, runImmediately: true,
       await gesture.press(() => this.cdp(tab, 'Input.dispatchMouseEvent', { ...params, type: 'mousePressed', clickCount,
         buttons: ({ left: 1, right: 2, middle: 4 } as Record<string, number>)[String(button)] }), release);
       if (event.type === 'click') {
-        if (event.natural === true && naturalPointerEnabled()) await gesture.wait(() => new Promise<void>((resolve) => setTimeout(resolve, clickHoldMs())));
+        if (mode === 'natural') await gesture.wait(() => new Promise<void>((resolve) => setTimeout(resolve, clickHoldMs())));
         await gesture.lift();
       }
     } else if (event.type === 'up' && gesture.held) {
@@ -2481,6 +2511,7 @@ ${CHROME_SHIM_SOURCE}`, runImmediately: true,
       }
       await this.cdp(tab, 'Input.dispatchMouseEvent', { ...params, type: 'mouseWheel', deltaX, deltaY });
     }
+    pointerPositions.set(tab, { x, y });
     // A failed dispatch leaves it to its own timer: it never holds a listener past CONTEXT_MENU_WAIT_MS.
     await menu;
   }

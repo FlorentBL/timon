@@ -51,6 +51,7 @@ const SETTINGS_GRAFT_DECLARES: Record<string, SlotMode> = {
   'settings.backup': 'list',
   'settings.agenttrash': 'list',
   'settings.notifications': 'list',
+  'settings.browser': 'list',
 };
 
 /**

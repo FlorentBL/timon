@@ -3,6 +3,21 @@
     "aria": {
       "embeddedBrowser": "Embedded browser"
     },
+    "pilot": {
+      "title": "Navigation pilot",
+      "description": "Suggests which link or tab to open when the destination is unclear. Links and tabs only. Your agent still checks, clicks and confirms.",
+      "off": "Off",
+      "inherit": "Mission account",
+      "model": "Other model",
+      "pickerLabel": "Navigation pilot model",
+      "loading": "Loading the navigation pilot…",
+      "statusOff": "Your agent chooses every link itself.",
+      "statusInherit": "A small model of the mission's own account. If none is free, your agent chooses.",
+      "statusModel": "The target and the link and tab labels are sent to {provider} ({model}). If it is unavailable, your agent chooses.",
+      "statusPicking": "Pick a model: the target and the link and tab labels will be sent to its provider.",
+      "statusUnavailable": "{model} is no longer available: your agent chooses.",
+      "saveError": "Could not save the navigation pilot."
+    },
     "native": {
       "title": "Browser",
       "profile": "Browser profile",

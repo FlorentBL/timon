@@ -42,6 +42,10 @@ class FakeWindow {
   private children = new Set<FakeView>();
   readonly contentView = { addChildView: (view: FakeView) => this.children.add(view), removeChildView: (view: FakeView) => this.children.delete(view) };
   destroyed = false;
+  // A shown host keeps the agent pointer's path, so a glide can be interrupted between moves.
+  isDestroyed() { return this.destroyed; }
+  isVisible() { return true; }
+  isMinimized() { return false; }
   setContentSize() {}
   destroy() { this.destroyed = true; assert.equal(this.children.size, 0); }
 }

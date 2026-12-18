@@ -227,6 +227,7 @@ const GRAFT_PLACEMENT: Readonly<Record<string, Placement>> = {
   Push: { category: 'interface', tab: 'notifications' },
   // `settings.voice` was declared without a tab to paint it: a graft there never showed.
   Voice: { category: 'interface', tab: 'voice' },
+  Browser: { category: 'network', tab: 'browser' },
 };
 
 /** `LLM fallback` holds two features: the quota switch and the breaker. The
@@ -468,6 +469,7 @@ const LEGACY_SLUGS: Readonly<Record<string, SettingsTarget>> = {
   notifications: { category: 'interface', tab: 'notifications' },
   voice: { category: 'interface', tab: 'voice' },
   webui: { category: 'network', tab: 'webui' },
+  browser: { category: 'network', tab: 'browser' },
   devices: { category: 'network', tab: 'devices' },
   desktop: { category: 'system', tab: 'desktop' },
   missions: { category: 'missions', tab: 'execution' },

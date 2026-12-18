@@ -10,11 +10,11 @@ an Electron instance using the 1920 × 1080 headless Ozone screen.
 ```bash
 (
 cd orchestrator || exit 1
-for pointer in 0 1; do
+for pointer in fast instant natural; do
   env -u DISPLAY -u WAYLAND_DISPLAY NODE_ENV=test TIMON_HOME="$(mktemp -d)" \
     TIMON_RESOURCE_GUARD_ENABLED=0 TIMON_ELECTRON_SMOKE_HEADLESS=1 \
     TIMON_TEST_TIMEOUT_MS=560000 TIMON_CLICK_BENCH=1 \
-    TIMON_BROWSER_NATURAL_POINTER="$pointer" TIMON_CLICK_SAMPLES=100 \
+    TIMON_BROWSER_POINTER_MODE="$pointer" TIMON_CLICK_SAMPLES=100 \
     TIMON_CLICK_BUDGET_MS=420000 npm test -- tests/browser-click-bench.test.ts || exit 1
 done
 )
@@ -27,6 +27,9 @@ To check cancellation on a slow renderer, add `TIMON_CLICK_CHECK_EXPIRY=1`.
 This mode accepts a timeout only if no press was sent and both counters stayed
 unchanged. It takes a fresh snapshot after the timeout. The default benchmark
 still requires one effect per call, including calls that timed out.
+The baseline below used the older switch, `TIMON_BROWSER_NATURAL_POINTER=1` or `0`,
+which the bench still accepts. `TIMON_CLICK_REPEAT=1` runs hidden hosts in batches of
+ten, so consecutive clicks reuse a hidden renderer instead of rotating after each one.
 The bench enables `TIMON_BROWSER_CLICK_TIMING=1` for its three layers internally.
 Outside the bench each process must opt in. The daemon forwards the switch to its
 browser MCP entry. A random UUID per click travels in the mission request header
@@ -168,3 +171,67 @@ late effect was observed. The other 1,280 clicks each had exactly one effect.
 Overall median 878.41 ms, p95 10,475.49 ms, wall 431.7 s. Cell timings match
 the reference within run-to-run spread: the deadline does not shorten slow
 moves, it only prevents the click from landing after the error.
+
+## After bounding pointer travel
+
+Same machine and stack, revision `dcce86209` with the bench changes in the following
+commit. The hidden slowness was not CDP lookup or queueing: each `mouseMoved` on a
+hidden host waited for Chromium's next background frame, about one second, and a path
+sent up to 48 of them one after another. The fix plays the path against a clock,
+drops points that are already late, always sends the exact final move before the
+press, moves straight to the target on a hidden host and asks that host for a 1 × 1
+frame without showing it. Human commands never receive the agent pointer mode.
+
+Fast is the default. Every cell completed 100 clicks in every mode. No run had a timeout,
+a missing or duplicated effect, a late effect or a move taking 500 ms or more.
+
+| Mode | Hidden batches | Clicks | Single effects | Median | p95 | Sum | Wall |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Natural pointer on (before) | rotate | 1290 | 100% | 871.68 | 10471.11 | 2547098.69 | 439592.96 |
+| Natural pointer off (before) | rotate | 2400 | 100% | 17.3 | 42.87 | 48912.66 | 38895.63 |
+| Fast | rotate | 2400 | 100% | 61.89 | 187.12 | 149772.81 | 50761.07 |
+| Fast | repeat | 2400 | 100% | 57.31 | 84.75 | 116245.51 | 33255.7 |
+| Instant | rotate | 2400 | 100% | 22.59 | 38.1 | 58083.82 | 40526.06 |
+| Natural | rotate | 2400 | 100% | 325.5 | 610.5 | 707063.15 | 189051.93 |
+| Natural | repeat | 2400 | 100% | 254.41 | 611.65 | 706291.99 | 189017.76 |
+
+Natural keeps its curve only on a shown host: 396–399 ms median for 48 px and
+590–594 ms for 1,000 px, including the 40–100 ms hold. On a hidden host it moves
+straight but still holds the press, 89–96 ms median. Hidden fast clicks keep a p95
+of 80–112 ms when lanes rotate because a renderer that has just woken takes longer to
+paint its first frame. With repeated clicks it falls to 36–38 ms.
+
+### Fast
+
+| Host / selector / distance | Page | n / 100 | Median | p95 | Sum | Single % | Timeouts | Mean move ms |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| hidden/uid/long | html | 100 | 23.61 | 81.34 | 3084.23 | 100 | 0 | 6.37 |
+| hidden/uid/long | modal | 100 | 24.61 | 86.45 | 3553.94 | 100 | 0 | 5.12 |
+| hidden/uid/long | spa | 100 | 20.12 | 93.76 | 3087 | 100 | 0 | 3.34 |
+| hidden/uid/short | html | 100 | 24.81 | 92.57 | 3466.1 | 100 | 0 | 5.73 |
+| hidden/uid/short | modal | 100 | 24.37 | 93.29 | 3930.54 | 100 | 0 | 6.2 |
+| hidden/uid/short | spa | 100 | 22.1 | 78.82 | 3382.23 | 100 | 0 | 4.41 |
+| hidden/xy/long | html | 100 | 19.31 | 98.91 | 3187.97 | 100 | 0 | 5.33 |
+| hidden/xy/long | modal | 100 | 19.9 | 94.53 | 3306.08 | 100 | 0 | 5.87 |
+| hidden/xy/long | spa | 100 | 20.75 | 100.05 | 3195.42 | 100 | 0 | 5.02 |
+| hidden/xy/short | html | 100 | 19.59 | 99.46 | 2959.61 | 100 | 0 | 3.9 |
+| hidden/xy/short | modal | 100 | 20.55 | 112.02 | 3412.42 | 100 | 0 | 6.23 |
+| hidden/xy/short | spa | 100 | 20.47 | 102.03 | 3647.81 | 100 | 0 | 4.82 |
+| visible/uid/long | html | 100 | 73.31 | 156.8 | 7956.21 | 100 | 0 | 17.91 |
+| visible/uid/long | modal | 100 | 76.65 | 293.11 | 10411.77 | 100 | 0 | 23.69 |
+| visible/uid/long | spa | 100 | 76.51 | 178.65 | 9279.63 | 100 | 0 | 24.72 |
+| visible/uid/short | html | 100 | 73.69 | 160.55 | 8209.53 | 100 | 0 | 18.99 |
+| visible/uid/short | modal | 100 | 76.44 | 294.03 | 10232.6 | 100 | 0 | 22.98 |
+| visible/uid/short | spa | 100 | 77.33 | 183.54 | 9125.18 | 100 | 0 | 25.98 |
+| visible/xy/long | html | 100 | 67.21 | 218.89 | 8803.77 | 100 | 0 | 15.61 |
+| visible/xy/long | modal | 100 | 69.58 | 208.24 | 9413.58 | 100 | 0 | 23.02 |
+| visible/xy/long | spa | 100 | 70.07 | 200.65 | 8851.82 | 100 | 0 | 17.91 |
+| visible/xy/short | html | 100 | 66.99 | 297.08 | 9551.1 | 100 | 0 | 17.34 |
+| visible/xy/short | modal | 100 | 66.88 | 194.79 | 9056.88 | 100 | 0 | 20.58 |
+| visible/xy/short | spa | 100 | 68.06 | 178.91 | 8667.41 | 100 | 0 | 15.93 |
+
+### Limits
+
+The hidden host is a virtual window state on the headless Ozone screen, not OS
+occlusion. Windows and macOS were not measured. A Natural pointer on a hidden host
+loses its curve by design: a curve there costs about a second per point.

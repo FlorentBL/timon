@@ -401,6 +401,10 @@ export function registerNativeBrowserRoutes(app: Router, deps: {
     delete command.profileId;
     delete command.mediaActor;
     command.commandActor = commandActorOf(req);
+    delete command.pointerMode;
+    if (command.commandActor === 'agent' && (action === 'input' || action === 'target')) {
+      command.pointerMode = settingStr('TIMON_BROWSER_POINTER_MODE');
+    }
     // The binary the desktop launches is named here, by the daemon, and by nobody else.
     delete command.executable;
     if (action === 'chromeSigninStart') {
@@ -612,6 +616,17 @@ export function registerNativeBrowserRoutes(app: Router, deps: {
     const refusal = conversion ? conversionBrowserRefusal(conversion, req.body) : null;
     if (refusal) throw new NativeBrowserError(refusal, 403);
     if (conversion) req.body = conversionBrowserCommand(req.body);
+    if (req.body?.action === 'chooseNavigation') {
+      const decision = { missionId: req.auth!.missionId!, profileId: profile.id, controller: new AbortController() };
+      decisions.add(decision);
+      try {
+        return { result: await chooseNavigation(req.body, {
+          req, profileId: profile.id, authorizedProfile: () => missionProfile(req).id, signal: decision.controller.signal,
+        }, deps.pilot) };
+      } finally {
+        decisions.delete(decision);
+      }
+    }
     if (process.env.TIMON_BROWSER_CLICK_TIMING === '1' && ['start', 'target', 'input'].includes(req.body?.action)) {
       const id = z.string().uuid().safeParse(req.get('x-timon-click'));
       if (id.success) {
@@ -625,17 +640,6 @@ export function registerNativeBrowserRoutes(app: Router, deps: {
         } finally {
           console.error(JSON.stringify({ ...timing, layer: 'daemon', action: req.body.action, ok, ms: performance.now() - started }));
         }
-      }
-    }
-    if (req.body?.action === 'chooseNavigation') {
-      const decision = { missionId: req.auth!.missionId!, profileId: profile.id, controller: new AbortController() };
-      decisions.add(decision);
-      try {
-        return { result: await chooseNavigation(req.body, {
-          req, profileId: profile.id, authorizedProfile: () => missionProfile(req).id, signal: decision.controller.signal,
-        }, deps.pilot) };
-      } finally {
-        decisions.delete(decision);
       }
     }
     return { result: await runCommand(req, profile) };

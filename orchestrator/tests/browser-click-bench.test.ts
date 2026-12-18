@@ -112,9 +112,9 @@ test('click baseline through stdio, mission routes, private provider and real he
   const { writeEngine } = await import('../../desktop/src/native-browser-smoke.fixture.js');
   const started = performance.now();
   const target = Number(process.env.TIMON_CLICK_SAMPLES ?? 100);
-  const pointer = process.env.TIMON_BROWSER_NATURAL_POINTER ?? '1';
+  const pointer = process.env.TIMON_BROWSER_POINTER_MODE ?? process.env.TIMON_BROWSER_NATURAL_POINTER ?? 'fast';
   assert.ok(Number.isInteger(target) && target >= 1 && target <= 100);
-  assert.ok(pointer === '1' || pointer === '0');
+  assert.ok(['fast', 'instant', 'natural', '1', '0'].includes(pointer));
   const budgetMs = Math.min(450_000, Number(process.env.TIMON_CLICK_BUDGET_MS ?? 420_000));
   assert.ok(budgetMs > 0);
   assert.ok(Number(process.env.TIMON_TEST_FILE_TIMEOUT_MS ?? Infinity) >= budgetMs + 100_000,
@@ -157,7 +157,7 @@ test('click baseline through stdio, mission routes, private provider and real he
   await writeEngine(home, { entries: ['native-browser', 'native-browser-server'] });
   const script = join(home, 'click.cjs');
   await copyFile(new URL('./browser-click.fixture.cjs', import.meta.url), script);
-  const env = smokeEnv({ ...process.env, TIMON_BROWSER_NATURAL_POINTER: pointer, HIDDEN_PROFILE: profiles[1]!.id }, true);
+  const env = smokeEnv({ ...process.env, HIDDEN_PROFILE: profiles[1]!.id }, true);
   delete env.ELECTRON_RUN_AS_NODE;
   const electron = spawn(smokeElectron(), smokeArgs(script, true), { cwd: home, env, timeout: budgetMs + 95_000 });
   const exited = once(electron, 'exit');
@@ -216,7 +216,7 @@ test('click baseline through stdio, mission routes, private provider and real he
     };
     return async () => {
       // Small batches give each scenario a share of the budget on a slow renderer.
-      const batch = visibility === 'hidden' ? 1 : 10;
+      const batch = visibility === 'hidden' && process.env.TIMON_CLICK_REPEAT !== '1' ? 1 : 10;
       for (let base = 0; base < target; base += batch) {
         for (const { scenario, samples } of cells) {
           if (performance.now() - started >= budgetMs) break;
