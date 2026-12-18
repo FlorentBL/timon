@@ -107,6 +107,8 @@ timon plugin add ./your-plugin-1.0.0.tgz
 timon plugin list
 ```
 
+`timon plugin add` asks for confirmation before it changes anything. Answering no, or running it without a terminal and without `--yes`, leaves an installed plugin as it was: same version, same vault grants, same allowed hosts.
+
 The plugin must show as `active`. Open it: the interface loads without error and says what to configure. Go through the first-run flow to a working state, then run `timon plugin disable <id>` and `timon plugin enable <id>`: the surfaces disappear and come back without a restart.
 
 **4. Sign and retest.** Signing goes through the distributor ([Publishing](publishing.md#sign-the-final-contents)). `timon plugin sign` signs the files `npm pack` ships, not the whole folder, so it runs in your working folder: its tests, `node_modules` and other files outside `files` are not covered. Add `"SIGNATURE"` to `files` before signing, or the archive ships without it. Run `timon plugin check . --strict` in the signed folder, then pack it with `npm pack` and install that exact archive once more before sending it.

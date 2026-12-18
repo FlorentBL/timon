@@ -14,6 +14,7 @@ import { randomUUID } from 'node:crypto';
 import { dbApi, type NotificationDismissOn, type NotificationType, type NotificationRow } from './db.js';
 import { bus, type BusEvent } from './bus.js';
 import { moduleActive } from './kernel/module-state.js';
+import { isHumanInput } from './agent-pair-breaker.js';
 import { isMirrorTask } from './task-mirror.js';
 import { sandboxCascadeNotice } from './sandbox-cascade.js';
 import { daemonMessage, decodeDaemonMessage, withDaemonMessageBody, type DaemonMessage } from './daemon-message.js';
@@ -244,16 +245,6 @@ function dismissRows(rows: readonly NotificationRow[], why: string): number {
   return closed;
 }
 
-/**
- * A user event the human typed: no origin, or one that only sections their
- * own text (`presentation` without kind/from). An agent's message relayed into
- * the conversation, a wake digest or a dispatcher prompt is not an answer.
- */
-function typedByHuman(payload: unknown): boolean {
-  const origin = (payload as { origin?: { kind?: unknown; from?: unknown } } | null)?.origin;
-  return !origin || !origin.kind || !origin.from;
-}
-
 /** Cards whose `expires_at` has passed: the TTL of an agent's `action_required`. */
 export function sweepExpiredNotifications(now = Date.now()): number {
   return dismissRows(dbApi.listExpiredNotifications(now), 'expired');
@@ -266,7 +257,9 @@ export function startNotificationResolver(): () => void {
     // An agent's card set to close on the human's answer: the human wrote in
     // its mission (SUG-0048).
     if (ev.kind === 'event' && ev.type === 'user') {
-      if (!typedByHuman(ev.payload)) return;
+      // Tool results are `user` events without an origin too: only `isHumanInput`
+      // tells them from typed text, else the `notify` call's own result closes its card.
+      if (!isHumanInput(ev.payload)) return;
       dismissRows(dbApi.listActiveNotificationsDismissedOn({ missionId: ev.missionId }, 'reply'), `reply in mission ${ev.missionId.slice(0, 8)}`);
       return;
     }

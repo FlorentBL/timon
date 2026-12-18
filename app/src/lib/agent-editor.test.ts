@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { waitUntil } from './test-wait';
 
-test('agent editor takes a free name, derives the identifier from it, and saves agents without inventing a cwd', async () => {
+test('agent editor derives identifiers, leaves cwd unset and saves tool denials', async () => {
   const { JSDOM } = await import('jsdom');
   const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost/agents', pretendToBeVisual: true });
   const saved = new Map<string, PropertyDescriptor | undefined>();
@@ -27,6 +27,7 @@ test('agent editor takes a free name, derives the identifier from it, and saves 
   const previousLocale = getLocale();
   setLocale('en');
   const posts: Array<{ name: string; config: Record<string, unknown> }> = [];
+  const zeus = { name: 'Zeus', role: 'researcher', memory_scope: 'AGENT', disallowed_tools: ['Write'] };
   let releaseCatalogs!: () => void;
   const catalogsReady = new Promise<void>((resolve) => { releaseCatalogs = resolve; });
   install('fetch', async (input: string | URL | Request, init?: RequestInit) => {
@@ -34,10 +35,12 @@ test('agent editor takes a free name, derives the identifier from it, and saves 
     await catalogsReady;
     if (url === '/api/ui/agents' && init?.method === 'POST') {
       posts.push(JSON.parse(String(init.body)));
+      const savedAgent = posts.at(-1)!;
+      if (savedAgent.name === zeus.name) Object.assign(zeus, savedAgent.config);
       return Response.json({ ok: true });
     }
     if (url === '/api/ui/agents') return Response.json({ agents: [{ name: 'Zeus' }] });
-    if (url === '/api/ui/agents/Zeus') return Response.json({ name: 'Zeus', role: 'researcher' });
+    if (url === '/api/ui/agents/Zeus') return Response.json(zeus);
     if (url === '/api/ui/agent-roles') return Response.json({
       roles: [{ id: 'research', label: 'Research', color: '#06b6d4', iconName: 'Telescope', default_model: 'sonnet', default_permission_mode: 'auto' }],
     });
@@ -129,6 +132,24 @@ test('agent editor takes a free name, derives the identifier from it, and saves 
     assert.equal(posts[3]?.config.role, 'researcher', 'editing other settings keeps the stored role ID');
     assert.equal(posts[3]!.config.display_name, null, 'the identifier shown in the Name field is not stored as a display name');
     assert.equal(Object.hasOwn(posts[3]!.config, 'cwd'), false, 'existing agent keeps cwd absent');
+    assert.deepEqual(posts[3]!.config.disallowed_tools, ['Write'], 'an unrelated save keeps tool denials');
+    assert.equal(Object.hasOwn(posts[3]!.config, 'memory_scope'), false, 'the daemon keeps the current scope');
+
+    await React.act(async () => { document.querySelector<HTMLButtonElement>('[data-tab="permissions"]')!.click(); });
+    const removeWrite = document.querySelector<HTMLButtonElement>('[role="tabpanel"] button[aria-label*="Write"]');
+    assert.ok(removeWrite, 'the stored denial appears in Permissions');
+    const deniedInput = removeWrite.closest('div')!.querySelector('input')!;
+    await React.act(async () => { removeWrite.click(); });
+    await clickSave('Enregistrer');
+    assert.deepEqual(posts[4]!.config.disallowed_tools, [], 'removing the last denial sends an explicit empty list');
+    assert.ok(!document.querySelector('[role="tabpanel"] button[aria-label*="Write"]'));
+    await typeIn(deniedInput, 'Bash');
+    await React.act(async () => {
+      deniedInput.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    });
+    await clickSave('Enregistrer');
+    assert.deepEqual(posts[5]!.config.disallowed_tools, ['Bash']);
+    assert.equal(Object.hasOwn(posts[5]!.config, 'denied_tools'), false);
   } finally {
     releaseCatalogs();
     await React.act(async () => { closeAgentEditor(); root.unmount(); });

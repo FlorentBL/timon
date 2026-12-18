@@ -123,12 +123,22 @@ export const FILE_EDIT_GUIDANCE = [
     'generators) and to read (`cat`, `grep`, `ls`).',
 ].join('\n');
 
-/** The system prompt the CLI appends to its own: the agent's, then the product's file-editing rule. */
+const RESUME_WARNING = 'The job may still be running. Its previous Timon token is no longer valid (HTTP 401). Check its output and any changes before retrying.';
+
+// The CLI can deliver a task notification to the model internally, before Timon sees its stream.
+export const BACKGROUND_GUIDANCE = [
+    '# Background jobs in Timon',
+    '',
+    'Keep Timon CLI and API calls in the foreground. A background job loses access when the mission process exits or is replaced.',
+    `A task marked unfinished_at_resume lost its connection to the session. ${RESUME_WARNING}`,
+].join('\n');
+
+/** A tool-free mission needs neither shell nor editing instructions. */
 export function appendedSystemPrompt(opts) {
     const base = opts.systemPrompt ?? '';
     if (opts.readOnlyTools)
         return base;
-    return base ? `${base.replace(/\s+$/, '')}\n\n${FILE_EDIT_GUIDANCE}\n` : `${FILE_EDIT_GUIDANCE}\n`;
+    return [base.trimEnd(), FILE_EDIT_GUIDANCE, BACKGROUND_GUIDANCE].filter(Boolean).join('\n\n') + '\n';
 }
 
 /** The calls claude's `PreToolUse` hook checks: every tool that writes a file, and the shell. */
@@ -590,6 +600,11 @@ const legacy = {
 
         if (type === 'stream_event')
             return partialTextDelta(obj);
+        if (type === 'system' && obj.subtype === 'task_notification'
+            && obj.status === 'stopped' && obj.reason === 'unfinished_at_resume') {
+            const summary = typeof obj.summary === 'string' && obj.summary ? `${obj.summary} ` : '';
+            return [{ type, payload: { ...obj, summary: summary + RESUME_WARNING } }];
+        }
         // The CLI retries a failed API request itself and says so on each
         // attempt. Read as a `provider_retry`, the turn goes on in the chat
         // instead of looking stalled, and the daemon counts what was spent.

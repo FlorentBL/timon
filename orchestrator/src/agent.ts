@@ -6,6 +6,7 @@ import { noteProviderSignedIn, noteProviderSignedOut } from './backends/sign-in-
 import { assertLicensedExecution } from './license/capabilities.js';
 import { licenseState } from './license/runtime.js';
 import { initializeTeamOnboarding } from './onboarding-team-state.js';
+import { missionTeamScope } from './team-scope.js';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import {
   readFileSync, existsSync, mkdirSync, appendFileSync, readdirSync,
@@ -141,12 +142,13 @@ import { remoteRunsConfined } from './remote-execution.js';
 import { issueMissionApiToken, ownerForSpawn, PLUGIN_OWNER_PREFIX } from './users/api-tokens.js';
 import { missionEgressEnv } from './egress/service.js';
 import { baseBackendId, isAccountInstanceId, splitBackendInstance } from './backends/instance-id.js';
-import { backendOwnerPlugin, backendTrust, type BackendTrust } from './backends/registry.js';
+import { backendOwnerPlugin, backendTrust, builtinSignInKeys, type BackendTrust } from './backends/registry.js';
 import { DEFAULT_BACKEND_CAPABILITIES } from './backends/types.js';
 import { cancelMissionElicitations, routeHostRequest, withdrawHostRequest } from './elicitations.js';
 import { BUILTIN_DECLARATIONS } from './backends/builtin-declarations.js';
 import { checkDaemonNode, chooseLaunchNode, launchInterpreter, NoTrustedNodeError, withLaunchPath, type DaemonNodeCheck } from './host/launch-path.js';
 import { withNpmNativeEnv } from './host/binary-path.js';
+import { usableJobRun, watchJobRunLaunch } from './host/job-run.js';
 import { missionProcessDir, trackMissionProcess } from './host/mission-processes.js';
 import { endMarkedProcesses, leftoverOpsFor, markPrefix, MISSION_MARK, missionMarkPrefix, newMissionMark } from './host/mission-leftovers.js';
 import { closeLaunchSeal, openLaunchSeal } from './backends/launch-seal.js';
@@ -233,25 +235,19 @@ export function missionEnv(opts: {
    */
   token?: string;
   /**
-   * The mission is issued no token at all (a read-only mission): none in its environment,
-   * whatever the daemon's or the spec's environment carried.
+   * A read-only mission keeps the provider's spec but no agent grants,
+   * daemon environment or mission token, even in inheritance mode.
    */
   withoutToken?: boolean;
 }): NodeJS.ProcessEnv {
   const project = opts.project ?? projectFromCwd(opts.cwd) ?? '';
-  if (opts.untrusted) return untrustedMissionEnv(opts, project);
+  if (opts.untrusted || opts.withoutToken) return restrictedMissionEnv(opts, project);
   // Ternary, not a discarded result: in inherit mode `secretsEnvFor` must not
   // even be called (no vault read, no master key on the launch path).
   const base = inheritEnvEnabled()
     ? { ...process.env }
     : { ...systemEnv(), ...(opts.secretsEnv ?? secretsEnvFor({ agent: opts.agentName, project: project || null })) };
   const inherited = { ...base, ...(opts.specEnv ?? {}) };
-  if (opts.withoutToken) {
-    const env: NodeJS.ProcessEnv = { ...inherited, ...missionEgressEnv(opts.missionId, inherited), ...missionIdentityEnv(opts, project) };
-    // Any case: Windows reads environment names without it.
-    for (const key of Object.keys(env)) if (key.toUpperCase() === 'TIMON_API_TOKEN') delete env[key];
-    return env;
-  }
   const token = opts.token ?? missionApiToken(opts.missionId);
   return {
     ...inherited,
@@ -294,7 +290,7 @@ export function missionIdentityEnv(
   };
 }
 
-function untrustedMissionEnv(
+function restrictedMissionEnv(
   opts: { missionId: string; agentName: string; specEnv?: NodeJS.ProcessEnv },
   project: string,
 ): NodeJS.ProcessEnv {
@@ -372,6 +368,8 @@ export type RunningAgent = {
    *  event). Used by /api/agents/active so the UI can tell "thinking" (mid-turn)
    *  from "idle" (mission running but waiting for the next user message). */
   turnActive: boolean;
+  /** Follow-ups share one deadline and one listener even if the CLI never exits. */
+  oneShotExit?: Promise<void>;
   /** Wall clock of the most recent turn boundary (turn started or `result`
    *  received). Drives the elapsed-time chip on the strip. */
   turnSince: number;
@@ -593,9 +591,8 @@ export function getTurnState(
 /**
  * A one-shot process that already printed its `result` but has not exited yet.
  * `turn_complete` leaves on that `result`, while the entry stays in `running`
- * until the close: a message sent meanwhile gets `turn_in_flight`, and a resume
- * is refused because the process is "still alive". Whoever delivers to the
- * mission must count it as busy until the close removes it.
+ * until exit. A direct send can wait briefly for it. The wake loop defers
+ * delivery until the process releases the session, however long that takes.
  */
 export function oneShotStillExiting(missionId: string): boolean {
   const a = running.get(missionId);
@@ -2008,6 +2005,8 @@ function resumeSessionIfSameBackend(
   if (!owner) return null;
   const targetOwner = ownerUserId ?? dbApi.getMission(missionId)?.owner_user_id ?? null;
   if (owner.ownerUserId !== targetOwner) return null;
+  // A local turn must never replay a peer's instructions with local privileges.
+  if (owner.id !== missionId && dbApi.missionRemoteOrigin(owner.id)?.machine !== dbApi.missionRemoteOrigin(missionId)?.machine) return null;
   // A memory rule this session saw was removed or rewritten since it began:
   // its history still carries the rule, so the new mission starts fresh
   // (memory-session-fence.ts). Checked here, where every new mission's resume
@@ -2246,6 +2245,8 @@ export class BackendExhaustedError extends Error {
 /** How long a handover waits for a session handshake (a line-oriented CLI has
  *  none) before giving the conversation back to the backend it was leaving. */
 const HANDOVER_START_TIMEOUT_MS = 120_000;
+/** The one-time check that the Windows job launcher runs here may take this long (the first mission only). */
+const JOB_RUN_PROBE_MS = 10_000;
 
 type MissionLaunch = {
   spec: SpawnResult;
@@ -2552,12 +2553,16 @@ async function spawnMissionProcess(
   // identities without `missionEnv` writing to the database — that function
   // is called from tests that must not fill `secret_access`. inheritEnv
   // skips the vault entirely, same as missionEnv.
-  const inherit = inheritEnvEnabled();
+  // Skip resolution itself: even opening a one-use binding would spend it.
+  const skipSecrets = readOnly || untrusted || inheritEnvEnabled();
   // What the user typed for THIS mission (`secret_request`, no grant) lies over
   // the vault slice; a `once` value is destroyed once it entered the environment.
-  const requested = inherit || untrusted ? null : requestedSecretsFor(missionId);
-  const vault = inherit || untrusted
-    ? null
+  const requested = skipSecrets ? null : requestedSecretsFor(missionId);
+  const signIn = readOnly && !untrusted ? builtinSignInKeys(backend.name) : [];
+  const vault = skipSecrets
+    // A read-only launch reaches the vault only through its CLI's sign-in names (`providerEnvPlan`):
+    // the journal records those, and the environment below never reads this slice.
+    ? signIn.length > 0 ? injectedSecretsFor({ agent: agentName, project: project || null }, signIn) : null
     : withRequestedSecrets(injectedSecretsFor({ agent: agentName, project: project || null }), requested ?? { env: {}, injected: [] });
   // `stdio: ['pipe','pipe','pipe']` guarantees all three streams; the
   // adapter itself returns node's generic type.
@@ -2588,8 +2593,14 @@ async function spawnMissionProcess(
   // A native build started in place of its npm launcher (C1 `npmNative`) gets what the launcher gave it.
   const procEnv = withNpmNativeEnv(launchEnv, backendBin) ?? launchEnv;
   // What the CLI starts inherits this mark, so that it can be found and ended with the mission
-  // (`endMissionLeftovers`). A systemd scope already does that; Windows has `killProcessTree`.
+  // (`endMissionLeftovers`). A systemd scope already does that; Windows has no environment to read,
+  // its CLI runs in a kill-on-close Job Object instead (`jobRun` below, #523).
   if (host.platform !== 'win32' && !missionScopeActive()) procEnv[MISSION_MARK] = newMissionMark(missionId);
+  // Windows: `proc.kill` ends the CLI's pid only, and a background job of its shell leaves the CLI's
+  // tree the moment the tool call returns. Every descendant of a job member stays in the job, so the
+  // CLI is started through the launcher and the end of the CLI, a kill or the daemon's death takes the lot.
+  // Before `assertSpawnPinned`: nothing may be awaited between that check and the spawn.
+  const jobRun = host.platform === 'win32' ? await usableJobRun(Date.now() + JOB_RUN_PROBE_MS) : null;
   // A `mktemp` lands in the mission's own folder, not in a /tmp every other
   // mission shares, fenced or not, and goes with the mission (`mission-tmp.ts`).
   // Fenced, it is the folder the fence granted; it is the same path.
@@ -2643,7 +2654,9 @@ async function spawnMissionProcess(
     cwd: cwd ?? process.cwd(),
     env: procEnv,
     stdio: ['pipe', 'pipe', 'pipe'],
+    ...(jobRun ? { jobRun } : {}),
   }) as ChildProcessWithoutNullStreams;
+  if (jobRun) watchJobRunLaunch(proc);
   // A CLI that dies at launch (a shebang whose interpreter is missing: exit 127)
   // closes its stdin before the prompt is written. Unheard, the EPIPE of that
   // write — or of any later one (next message, model switch) — is an uncaught
@@ -2665,7 +2678,9 @@ async function spawnMissionProcess(
     credentialStoreWritable: launch.fence?.state === 'fenced' && launch.fence.credentialStoreWritable,
   });
   proc.once('close', () => forgetMissionFence(missionId, proc));
-  journalInjectedSecrets({ missionId, agent: agentName, injected: vault?.injected ?? [], expired: vault?.expired });
+  // A read-only launch journals only the sign-in names its CLI actually kept in the environment.
+  const injected = readOnly ? (vault?.injected ?? []).filter((secret) => secret.name in procEnv) : vault?.injected ?? [];
+  journalInjectedSecrets({ missionId, agent: agentName, injected, expired: vault?.expired });
   requested?.consume();
   // On disk, for whoever comes after a daemon that dies without ending it.
   trackMissionProcess(proc, missionId, { dir: missionProcessDir(TIMON_HOME), host });
@@ -3422,6 +3437,20 @@ function logEndedLeftovers(ended: Map<string, number>, when: string): void {
   }
 }
 
+const PROCESS_EXIT_GRACE_MS = 5_000;
+
+/** A clean one-shot exit can still be flushing its session. Sending the stop
+ * signals here would interrupt that work and could turn success into a crash. */
+function waitForOneShotExit(live: RunningAgent): Promise<void> {
+  return live.oneShotExit ??= new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, PROCESS_EXIT_GRACE_MS * 2);
+    live.handle.onceExit(() => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+}
+
 /**
  * Waits out a process we already asked to stop (idle reaper, STOP, bounce,
  * hung turn). Its entry stays in `running` until it exits: writing to it loses
@@ -3542,6 +3571,11 @@ export async function sendToAgent(
     const settled = await outliveStoppingProcess(live);
     if (settled === 'stopping') return 'turn_in_flight';
     live = settled;
+  } else if (live && !live.backend.persistentProcess && !live.turnActive) {
+    await waitForOneShotExit(live);
+    // A stop requested during the wait must not be undone by this message.
+    if (live.terminationIntent || running.has(missionId)) return 'turn_in_flight';
+    live = undefined;
   }
   if (live) {
     if (live.backend.persistentProcess) {
@@ -3568,6 +3602,9 @@ export async function sendToAgent(
     // composer while a turn is in flight.
     return 'turn_in_flight';
   }
+  // Another sender may have claimed the next turn while we waited for exit,
+  // before its new process is registered in `running`.
+  if (backendSwitches.has(missionId) || compactionHook?.isActive(missionId)) return 'turn_in_flight';
   // Mission is between turns. For one-shot backends, re-spawn into the
   // same missionId with the provider's session id for context resume.
   const m = dbApi.getMission(missionId);
@@ -3620,6 +3657,9 @@ export async function sendToAgent(
     presentation,
     agentCommand: turn.agentCommand,
   };
+  // Two sends can wake on the same exit. Claim the session before the first
+  // await in the launch, until the new process is registered in `running`.
+  backendSwitches.add(missionId);
   try {
     const rewind = dbApi.getPendingRewind(missionId);
     if (rewind) {
@@ -3646,6 +3686,8 @@ export async function sendToAgent(
       dbApi.finishMission(missionId, terminalStatusOf(m.status), m.exit_code ?? -1, launchFailureCause(err));
     }
     throw err;
+  } finally {
+    backendSwitches.delete(missionId);
   }
 }
 
@@ -4464,7 +4506,7 @@ async function spawnRewoundTurn(
 /** Kills a process and waits for its exit. SIGTERM, then SIGKILL after
  *  the grace period, then we hand back control regardless: an HTTP
  *  request must never hang on a CLI that refuses to die. */
-function stopProcessAndWait(agent: RunningAgent, graceMs = 5_000): Promise<void> {
+function stopProcessAndWait(agent: RunningAgent, graceMs = PROCESS_EXIT_GRACE_MS): Promise<void> {
   return new Promise((resolve) => {
     const handle = agent.handle;
     if (handle.ended()) { resolve(); return; }
@@ -6229,7 +6271,14 @@ export function upsertAgent(input: {
     // The mascot look and the avatar mode are picked elsewhere too
     // (onboarding, the Avatar tab, `agent_update look`, `agent_set_look`),
     // and so is the display name (the rename popup of the Agents page).
-    for (const key of ['reports_to', 'team', 'orchestrator', 'orchestrates', 'directives', 'created_by', 'uid', 'look', 'avatar', 'extra_dirs', 'computer_use', 'computer_use_apps', 'computer_use_mode', 'computer_use_all_apps', 'computer_use_excluded_apps', 'computer_use_machine', 'display_name'] as const) {
+    // The editor leaves memory scope to set-scope. Older clients also omit
+    // tool denials, which must survive unless explicitly replaced or cleared.
+    for (const key of [
+      'reports_to', 'team', 'orchestrator', 'orchestrates', 'directives', 'created_by', 'uid',
+      'look', 'avatar', 'extra_dirs', 'computer_use', 'computer_use_apps', 'computer_use_mode',
+      'computer_use_all_apps', 'computer_use_excluded_apps', 'computer_use_machine', 'display_name',
+      'memory_scope', 'disallowed_tools',
+    ] as const) {
       if (!(key in config) && current[key] !== undefined) (config as Record<string, unknown>)[key] = current[key];
     }
   }
@@ -7241,18 +7290,9 @@ export function listAgents(): AgentSummary[] {
  * does not go through `scopedDb`.
  */
 export function teamVisibleAgents(agents: AgentSummary[], missionId: string | null): AgentSummary[] {
-  if (!missionId) return agents;
-  const mission = dbApi.getMission(missionId);
-  if (!mission) return agents;
-  const self = agents.find((a) => a.name === mission.agent_name);
-  const team = self?.team ?? null;
-  if (!team) return agents;
-  // Canonicalised like `sendAgentMessage` does: a pilot named with another
-  // case would drop out of the list the exemption exists to keep visible.
-  const keep = new Set<string>([canonicalAgentName(mission.agent_name)]);
-  if (mission.parent_agent) keep.add(canonicalAgentName(mission.parent_agent));
-  if (self?.reports_to) keep.add(canonicalAgentName(self.reports_to));
-  return agents.filter((a) => a.team === team || keep.has(canonicalAgentName(a.name)));
+  const scope = missionTeamScope(missionId);
+  if (!scope) return agents;
+  return agents.filter((a) => a.team === scope.team || scope.keep.has(canonicalAgentName(a.name)));
 }
 
 /* ────────────────────────────────────────────────────────────────────────────
