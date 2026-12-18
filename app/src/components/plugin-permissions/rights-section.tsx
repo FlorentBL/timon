@@ -120,18 +120,26 @@ function Rights({ plugin, myEmail }: { plugin: PluginIdentity; myEmail: string }
           {rights.map(({ scope, state, name, requestId, attachmentId, withdraw: canWithdraw, max, windowMs, payer }) => {
             const detail = scope.kind === 'http:outbound' ? scope.host : scope.kind === 'mcp:attach' ? name ?? scope.server : null;
             const agent = scope.kind === 'mcp:attach' ? scope.agent : undefined;
-            const label = detail ?? pluginPermissionLabel(scope);
+            // One row per project already allowed, then the row that opens the picker for one more.
+            const project = scope.kind === 'kanban:read:project' ? scope.project : undefined;
+            const label = project !== undefined ? t('pluginPermissions.kanbanProject', { project })
+              : detail ?? pluginPermissionLabel(scope);
             const actionLabel = agent ? t('pluginPermissions.mcpTarget', { server: label, agent }) : label;
             const key = scope.kind === 'http:outbound' ? scope.host
-              : scope.kind === 'mcp:attach' ? `${scope.kind}:${scope.server}:${agent ?? ''}` : scope.kind;
-            const status = t(STATUS_KEYS[state]);
+              : scope.kind === 'mcp:attach' ? `${scope.kind}:${scope.server}:${agent ?? ''}`
+                : project !== undefined ? `${scope.kind}:${project}` : scope.kind;
+            const status = scope.kind === 'kanban:read:project'
+              ? t(project !== undefined ? 'pluginPermissions.kanbanGranted' : 'pluginPermissions.kanbanAdd')
+              : t(STATUS_KEYS[state]);
             // What starting missions spends: said while the answer is still open or granted, not once refused by policy.
             const quota = scope.kind === 'missions:spawn' && max !== undefined && windowMs !== undefined && state !== 'denied'
               ? `${t('pluginsPage.spawn.lead')} ${t('pluginsPage.spawn.quota', { max, minutes: spawnWindowMinutes({ windowMs }) })}`
               : null;
             const withdrawal = scope.kind === 'mcp:attach'
               ? (state === 'attached' && agent && attachmentId ? { ...scope, agent, attachmentId } : null)
-              : (canWithdraw ? scope : null);
+              : scope.kind === 'kanban:read:project'
+                ? (canWithdraw && scope.project !== undefined ? { kind: scope.kind, project: scope.project } : null)
+                : (canWithdraw ? scope : null);
             let target: PluginPermissionReviewTarget | null = null;
             if (state === 'pending' && requestId) target = { requestId };
             else if (scope.kind !== 'mcp:attach' && (state === 'not-granted' || state === 'refused')) target = { plugin, scope };
