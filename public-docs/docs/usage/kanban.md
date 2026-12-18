@@ -80,7 +80,11 @@ tab tells what it already holds:
 - **Dependencies**: the tasks that must be done before this one starts, with a
   filter and their status.
 - **Capabilities**: extra skills, MCP servers and tools for this task only.
-  Nothing selected: the agent keeps its own.
+  Select a connector by name to add it to the servers requested by the project
+  role. The task uses the server ID, so renaming it keeps the selection.
+  [Account connector restrictions](agents.md#skills-and-tools) apply from the first turn.
+  If an older task saved a display name instead of an ID, remove that selection
+  and select the connector again.
 - **Schedule**: a start date, and **Clear** to remove it.
 
 On a wide screen a summary on the right repeats the agent, model, type,

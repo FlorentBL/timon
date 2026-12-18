@@ -444,23 +444,30 @@ export function DepsList({ candidates, selected, onToggle, filter }: {
 /** Toggle chips over a filtered list (skills, MCP servers). */
 export function ChipToggles({ label, options, values, onToggle, empty, noMatch, filter }: {
   label: string;
-  options: readonly string[];
+  options: readonly (string | { id: string; name?: string })[];
   values: readonly string[];
   onToggle: (value: string) => void;
   empty: string;
   noMatch: string;
   filter: string;
 }) {
-  // A value the catalogue no longer lists stays visible, so it can be removed.
-  const all = [...values.filter((v) => !options.includes(v)), ...options];
-  const shown = all.filter((o) => values.includes(o) || matchesFilter(filter, o));
+  // Only ids identify grants. Keep unlisted values removable without resolving old names to new grants.
+  const labels = new Map<string, string>();
+  const used = new Set([...values, ...options.map((o) => typeof o === 'string' ? o : o.id)]);
+  for (const option of options) {
+    const { id, name } = typeof option === 'string' ? { id: option } : option;
+    labels.set(id, name && !used.has(name) ? name : id);
+    if (name) used.add(name);
+  }
+  const all = [...values.filter((v) => !labels.has(v)), ...labels.keys()];
+  const shown = all.filter((id) => values.includes(id) || matchesFilter(filter, labels.get(id) ?? id));
   if (all.length === 0) return <p className="text-[13px] text-muted-foreground">{empty}</p>;
   if (shown.length === 0) return <p className="text-[13px] text-muted-foreground">{noMatch}</p>;
   return (
     <div role="group" aria-label={label} className="flex max-h-56 flex-wrap gap-1.5 overflow-y-auto">
       {shown.map((opt) => (
         <ChoiceButton key={opt} pressed={values.includes(opt)} onClick={() => onToggle(opt)} className="h-8 px-2.5 text-xs">
-          {opt}
+          {labels.get(opt) ?? opt}
         </ChoiceButton>
       ))}
     </div>

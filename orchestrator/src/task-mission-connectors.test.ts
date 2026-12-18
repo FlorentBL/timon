@@ -1,5 +1,5 @@
 /**
- * #1366: a task mission inherits no account connector from its FIRST launch. The dispatcher links
+ * A task only gets the requested account connectors from its first launch. The dispatcher links
  * the task to the mission row only after `spawnAgent` returns, so the first turn must read the task
  * from the source meta: real registry, the official providers mounted the way the loader mounts
  * them, a real `spawnAgent` with a recording host.
@@ -31,10 +31,14 @@ const { mountOfficialProviders } = await import('../tests/helpers/official-provi
 const { getHost } = await import('./host/index.js');
 const { spawnAgent, upsertAgent } = await import('./agent.js');
 const { dbApi } = await import('./db.js');
+const { taskMcpServers } = await import('./dispatcher.js');
 const { refreshToolsCacheFromInit } = await import('./mcp.js');
 const { taskIdOfMission } = await import('./browser-project.js');
 
-refreshToolsCacheFromInit({ tools: [], mcp_servers: [{ name: 'claude.ai Notes', status: 'connected' }] });
+refreshToolsCacheFromInit({
+  tools: [],
+  mcp_servers: ['Notes', 'Drive', 'Gmail'].map((name) => ({ name: `claude.ai ${name}`, status: 'connected' })),
+});
 createTestAccount(dbApi, { email: 'task-connectors@example.test', name: 'Owner', passwordHash: 'unused' });
 await mountOfficialProviders();
 
@@ -63,7 +67,7 @@ function fakeChild(): FakeChild {
   return child;
 }
 
-async function launch(source?: { channel: string; meta?: unknown }): Promise<{ args: string[]; missionId: string }> {
+async function launch(source?: { channel: string; meta?: unknown }, mcpServersOverride?: string[]) {
   const host = getHost();
   const original = host.spawn;
   const child = fakeChild();
@@ -73,7 +77,7 @@ async function launch(source?: { channel: string; meta?: unknown }): Promise<{ a
     return child;
   }) as typeof host.spawn;
   try {
-    await spawnAgent(AGENT, 'ping', source, { missionId: seen.missionId });
+    await spawnAgent(AGENT, 'ping', source, { missionId: seen.missionId, mcpServersOverride });
     return seen;
   } finally {
     host.spawn = original;
@@ -91,23 +95,34 @@ function settingsOf(args: string[]): Record<string, unknown> {
   return Object.assign({}, ...raw.map((r) => JSON.parse(r) as Record<string, unknown>));
 }
 
-function newTask(): string {
+async function launchTask(roleServers: string[] = [], extraMcpServers: string[] = []) {
   const id = randomUUID();
-  dbApi.createTask(id, 'code — first launch', AGENT, { type: 'code' });
-  return id;
+  dbApi.createTask(id, 'First launch', AGENT, { type: 'chore', extraMcpServers });
+  const task = dbApi.getTask(id);
+  assert.ok(task);
+  const run = await launch({ channel: 'dispatcher', meta: { task_id: id } }, taskMcpServers(roleServers, task));
+  assert.equal(dbApi.getMission(run.missionId)?.task_id, null, 'the dispatcher links the task only after the spawn');
+  return run.args;
 }
 
 test('a dispatched task excludes the account connectors at its first launch, before the task is linked', async () => {
-  const taskId = newTask();
-  const run = await launch({ channel: 'dispatcher', meta: { task_id: taskId } });
-  assert.equal(dbApi.getMission(run.missionId)?.task_id ?? null, null, 'the dispatcher links the task only after the spawn');
-  assert.ok(disallowed(run.args).includes('mcp__claude_ai_Notes__*'), disallowed(run.args).join(','));
-  assert.equal(settingsOf(run.args).disableClaudeAiConnectors, true, 'the only connector known is excluded');
+  const args = await launchTask();
+  assert.ok(disallowed(args).includes('mcp__claude_ai_Gmail__*'));
+  assert.equal(settingsOf(args).disableClaudeAiConnectors, true);
+});
+
+test('the first launch keeps role and task connectors while excluding other account tools', async () => {
+  const args = await launchTask(['ext-claude.ai-notes'], ['ext-claude.ai-drive']);
+  const blocked = disallowed(args);
+  assert.ok(blocked.includes('mcp__claude_ai_Gmail__*'));
+  assert.equal(blocked.includes('mcp__claude_ai_Notes__*'), false);
+  assert.equal(blocked.includes('mcp__claude_ai_Drive__*'), false);
+  assert.equal(settingsOf(args).disableClaudeAiConnectors, undefined);
 });
 
 test('a chat mission of the same agent keeps its connectors', async () => {
   const run = await launch();
-  assert.equal(disallowed(run.args).includes('mcp__claude_ai_Notes__*'), false);
+  assert.equal(disallowed(run.args).includes('mcp__claude_ai_Gmail__*'), false);
   assert.equal(settingsOf(run.args).disableClaudeAiConnectors, undefined);
 });
 
