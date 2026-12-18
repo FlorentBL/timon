@@ -1163,8 +1163,12 @@ export function blockIfGitMissing(task: TaskRow, capabilities?: readonly string[
   return true;
 }
 
+function agentConfigOrNull(agentName: string): AgentConfig | null {
+  try { return loadConfig(agentName); } catch { return null; }
+}
+
 function agentCwd(agentName: string): string | null {
-  try { return loadConfig(agentName).cwd ?? null; } catch { return null; }
+  return agentConfigOrNull(agentName)?.cwd ?? null;
 }
 
 /** Old tasks, and tasks written by other producers, get the same check before git or role seeding. */
@@ -1424,8 +1428,11 @@ export function plannedLanding(
  */
 export async function blockIfBaseUnavailable(task: TaskRow): Promise<boolean> {
   if (task.type !== 'code' && task.type !== 'merge') return false;
-  const cwd = agentCwd(task.agent_name);
+  const cfg = agentConfigOrNull(task.agent_name);
+  const cwd = cfg?.cwd;
   if (!cwd) return false;
+  // Use the same project to choose the landing and to record the PR branch.
+  const project = taskProjectSlug(task, cfg);
   const probe = await gitRepoProbe(cwd);
   // Going on without git would skip freezing the chain's base: wait instead.
   if (probe === 'unknown') { logGitWait(task, cwd); return true; }
@@ -1439,7 +1446,7 @@ export async function blockIfBaseUnavailable(task: TaskRow): Promise<boolean> {
     } else if (!inheritedBase(task)) {
       // A chain already under way (an ancestor has a base) keeps the mode it
       // started with: a setting changed mid-way never splits a chain.
-      const landing = projectLanding(task);
+      const landing = projectLanding({ ...task, project });
       if (landing.kind === 'refused') {
         const reason =
           `Integration branch ${landing.branch} is unavailable: ${landing.detail}. The task was not started, ` +
@@ -1534,7 +1541,7 @@ export async function blockIfBaseUnavailable(task: TaskRow): Promise<boolean> {
       remote: out.remote,
       target: out.target,
       mode: task.integration_mode ?? 'branch',
-      project: task.project,
+      project: task.integration_mode === 'pr' ? project : task.project,
       seriesId: task.series_id,
       baseSha: out.created ? out.sha : null,
     });

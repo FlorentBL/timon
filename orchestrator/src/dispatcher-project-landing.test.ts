@@ -25,6 +25,8 @@ const { agentDir } = await import('./paths.js');
 const { blockIfBaseUnavailable, projectLanding } = await import('./dispatcher.js');
 const { updateProjectIntegration, clearProjectIntegration } = await import('./project-integration.js');
 const { decodeDaemonMessage } = await import('./daemon-message.js');
+const { integrationVisibleTo } = await import('./integration-visibility.js');
+const { pullRequestSetting } = await import('./pr-open.js');
 
 function git(repo: string, ...args: string[]): string {
   return execFileSync('git', ['-C', repo, ...args], { stdio: 'pipe', encoding: 'utf8' }).trim();
@@ -106,6 +108,32 @@ test('pr project: a root task without a base gets the branch named after its tit
     const integration = dbApi.getIntegration(repo, 'feat/add-the-pull-request-task');
     assert.equal(integration?.mode, 'pr');
     assert.equal(integration?.project, project.slug);
+  } finally {
+    cleanup();
+  }
+});
+
+test('pr project: dispatch records the project of the assigned agent when the task omits it', async () => {
+  const { repo, cleanup } = mkRepo();
+  try {
+    const { slug, agent } = mkProject(repo, { pr: true });
+    updateProjectIntegration(slug, { remote_url: 'git@github.com:acme/app.git' });
+    const id = randomUUID();
+    const baseBranch = 'feat/implicit-project';
+    dbApi.createTask(id, 'Add x', agent, { type: 'code', baseBranch, ownerUserId: 'owner' });
+    const task = dbApi.getTask(id)!;
+    assert.equal(task.project, null);
+    assert.equal(await blockIfBaseUnavailable(task), false);
+    assert.equal(task.integration_mode, 'pr');
+    const row = dbApi.getIntegration(repo, baseBranch)!;
+    assert.equal(row.project, slug);
+    const setting = pullRequestSetting(row, row.project);
+    assert.ok('repository' in setting && setting.repository === 'acme/app');
+    assert.equal(integrationVisibleTo(null, row), false);
+    assert.equal(integrationVisibleTo({ id: 'owner', isSuperadmin: false }, row), true);
+    const other = mkProject(join(repo, 'elsewhere'));
+    dbApi.createTask(randomUUID(), 'Add y', other.agent, { type: 'code', baseBranch, ownerUserId: 'other', integrationMode: 'pr' });
+    assert.equal(integrationVisibleTo({ id: 'other', isSuperadmin: false }, row), false);
   } finally {
     cleanup();
   }

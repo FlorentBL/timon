@@ -3,6 +3,7 @@
  * browser stream that announces their changes read the same rule.
  */
 import { dbApi, taskRowVisible, type IntegrationRow } from './db.js';
+import { integrationProject, integrationTaskProject } from './integration-project.js';
 import { seriesVisibleTo } from './series-service.js';
 import { rowVisible, type DbViewer } from './users/owned.js';
 
@@ -16,6 +17,13 @@ export function integrationVisibleTo(viewer: DbViewer | null, row: IntegrationRo
   if (!viewer) return false;
   if (viewer.isSuperadmin) return true;
   if (row.series_id && seriesVisibleTo(viewer, row.series_id)) return true;
-  return dbApi.listTasksByBaseBranch(row.branch)
-    .some((t) => (row.project === null || t.project === row.project) && rowVisible(t, viewer, 'tasks') !== undefined && taskRowVisible(t, viewer) !== undefined);
+  const project = integrationProject(row);
+  // An unresolved PR must not grant access through a namesake branch in another repository.
+  if (row.mode === 'pr' && project === null) return false;
+  return dbApi.listTasksByBaseBranch(row.branch).some((task) => {
+    if (!rowVisible(task, viewer, 'tasks') || !taskRowVisible(task, viewer)) return false;
+    if (project === null) return true;
+    if (row.project && task.project) return task.project === project;
+    return integrationTaskProject(row, task) === project;
+  });
 }
