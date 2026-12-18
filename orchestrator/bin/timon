@@ -5313,29 +5313,49 @@ async function cmdPlugin(argv) {
         process.stderr.write('usage: timon plugin add <spec> [--yes] [--approve-spawn [--approver <email>]]\n');
         process.exit(64);
       }
-      // npm cannot install a .zip: it is extracted into the plugins folder
-      // first, as the gallery does, then goes through the same addPlugin.
-      let result;
-      let zipFolder = null;
-      // Refused when its engines.node excludes the DAEMON's Node, not this CLI's.
+      const yes = rest.includes('--yes');
+      if (!yes && !process.stdin.isTTY) {
+        process.stderr.write('no interactive terminal: rerun with --yes\n');
+        process.stdout.write('cancelled\n');
+        return;
+      }
+      const updateLine = (result) => result.updatesUnsigned ? 'update from an unsigned copy: data and settings kept\n' : '';
+      // Even a plugin with no facade permissions runs in the daemon's process.
+      const confirmAdd = async (result) => {
+        const { permissions: perms } = result.manifest;
+        const { SENSITIVE_PLUGIN_PERMISSIONS, dictationEgressLines } = await loadDist('plugins/manifest');
+        const sensitive = perms.filter((p) => SENSITIVE_PLUGIN_PERMISSIONS.includes(p));
+        const voice = dictationEgressLines(result.manifest);
+        const admission = result.signature.ok
+          ? `signature: valid (${result.signature.keyId})`
+          : `signature: ${result.signature.code.toUpperCase()} — ${result.signature.message}`;
+        return confirm(
+          `${result.id}@${result.version}\n`
+          + `requests: ${perms.length ? perms.join(', ') : 'no facade permission'}\n`
+          + (sensitive.length ? `SENSITIVE: ${sensitive.join(', ')} (act on your projects and agents, on missions, triggers or pipelines, validate requests, reach secrets, accounts, plugins or the machine itself, not just read your work)
+` : '')
+          + (voice.length ? `VOICE: ${voice.join('; ')}\n` : '')
+          + `${admission}\n`
+          + updateLine(result)
+          + 'This plugin runs IN the daemon process, with your account\'s rights:\n'
+          + 'it can reach anything you can, permissions notwithstanding.\n'
+          + 'Install and activate? [y/N] ',
+        );
+      };
       const runtime = await daemonNodeRuntime();
-      if (/\.zip$/i.test(spec)) {
-        const { PluginInstallSources, PluginSourceError } = await loadDist('plugins/install-sources');
-        try {
-          ({ result, folder: zipFolder } = await new PluginInstallSources({ install: { runtime } }).addZipFile(resolvePath(spec)));
-        } catch (err) {
-          if (!(err instanceof PluginSourceError) && !(err instanceof mod.PluginEngineError)) throw err;
-          process.stderr.write(`cannot install ${spec}: ${err.message}\n`);
-          process.exit(1);
-        }
-      } else {
-        try {
-          result = await mod.addPlugin(spec, undefined, { runtime });
-        } catch (err) {
-          if (!(err instanceof mod.PluginEngineError)) throw err;
-          process.stderr.write(`cannot install ${spec}: ${err.message}\n`);
-          process.exit(1);
-        }
+      const { PluginInstallSources, PluginSourceError } = await loadDist('plugins/install-sources');
+      const sources = new PluginInstallSources({ install: { runtime } });
+      let result;
+      try {
+        result = await sources.addFromCli(spec, yes ? undefined : confirmAdd);
+      } catch (err) {
+        if (!(err instanceof PluginSourceError) && !(err instanceof mod.PluginEngineError)) throw err;
+        process.stderr.write(`cannot install ${spec}: ${err.message}\n`);
+        process.exit(1);
+      }
+      if (!result) {
+        process.stdout.write('cancelled\n');
+        return;
       }
       // No daemon answered: the CLI's Node is only an estimate, said, not enforced.
       if (result.engineWarning) {
@@ -5347,49 +5367,8 @@ async function cmdPlugin(argv) {
         process.stderr.write(`${result.pkg} installed but NOT loaded (${result.refused})\n${result.message}\n`);
         process.exit(1);
       }
-      // Confirmation comes AFTER installation because the requested
-      // permissions live in the manifest, i.e. inside the package: we
-      // can't show them before having it. Nothing of the package has RUN by
-      // then: `--ignore-scripts` keeps npm from executing its lifecycle
-      // scripts, and only the daemon ever imports its host half. Decline ⇒
-      // we uninstall.
       const perms = result.manifest.permissions;
-      // Permissions that change work, not just read it, are named apart. A daemon
-      // build that predates the list simply shows none.
-      const { SENSITIVE_PLUGIN_PERMISSIONS: sensitiveList = [], dictationEgressLines = () => [] } = await loadDist('plugins/manifest');
-      const sensitive = perms.filter((p) => sensitiveList.includes(p));
-      // A dictation engine hears the user: where the voice goes is said before the yes.
-      const voice = dictationEgressLines(result.manifest);
-      // The signed release of an unsigned copy keeps what that copy held (`keepsPluginData`).
-      const update = result.updatesUnsigned ? 'update from an unsigned copy: data and settings kept\n' : '';
-      // Asked even with zero permissions, and that is the point (secu-5): the
-      // permissions govern the FACADE, not the process. A loaded plugin runs
-      // in the daemon's own Node process, so activating one is running its
-      // code as you — permissions or not (SECURITY.md §9).
-      if (!rest.includes('--yes')) {
-        const admission = result.signature.ok
-          ? `signature: valid (${result.signature.keyId})`
-          : `signature: ${result.signature.code.toUpperCase()} — ${result.signature.message}`;
-        const ok = await confirm(
-          `${result.id}@${result.version}\n`
-          + `requests: ${perms.length ? perms.join(', ') : 'no facade permission'}\n`
-          + (sensitive.length ? `SENSITIVE: ${sensitive.join(', ')} (act on your projects and agents, on missions, triggers or pipelines, validate requests, reach secrets, accounts, plugins or the machine itself, not just read your work)
-` : '')
-          + (voice.length ? `VOICE: ${voice.join('; ')}\n` : '')
-          + `${admission}\n`
-          + update
-          + 'This plugin runs IN the daemon process, with your account\'s rights:\n'
-          + 'it can reach anything you can, permissions notwithstanding.\n'
-          + 'Install and activate? [y/N] ',
-        );
-        if (!ok) {
-          await mod.removePlugin(result.pkg);
-          // The folder extracted from the zip is ours: it would linger as "available".
-          if (zipFolder) fs.rmSync(zipFolder, { recursive: true, force: true });
-          process.stdout.write('cancelled, package uninstalled\n');
-          return;
-        }
-      }
+      const update = updateLine(result);
       const spawnLine = await approvePluginSpawn(result, rest, approverSpec);
       if (json) {
         process.stdout.write(JSON.stringify({ ...result, spawn: spawnLine }, null, 2) + '\n');

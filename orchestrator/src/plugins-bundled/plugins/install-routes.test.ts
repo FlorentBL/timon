@@ -756,16 +756,20 @@ test('zip: `timon plugin add <file.zip>` lays the folder in the plugins folder a
   const dir = pluginFolder();
   const file = join(PC, `cli-${serial}.zip`);
   writeFileSync(file, zipOf(dir));
-  const { result, folder } = await sources.addZipFile(file);
+  const calls = npmCalls.length;
+  assert.equal(await sources.addFromCli(file, async () => false), null);
+  assert.equal(npmCalls.length, calls, 'a declined zip never reaches npm');
+  const result = await sources.addFromCli(file, async () => true);
+  assert.ok(result);
   assert.equal(result.refused, null);
   assert.equal(result.id, `acme-demo-${serial}`);
   assert.ok(result.signature.ok);
+  const folder = String(npmCalls.at(-1)?.at(-1));
   assert.ok(folder.startsWith(PLUGINS + sep));
-  assert.equal(npmCalls.at(-1)?.at(-1), folder);
-  await assert.rejects(sources.addZipFile(join(PC, 'missing.zip')), (err: unknown) => err instanceof PluginSourceError && err.code === 'not-found');
+  await assert.rejects(sources.addFromCli(join(PC, 'missing.zip'), async () => true), (err: unknown) => err instanceof PluginSourceError && err.code === 'not-found');
   const bad = join(PC, `bad-${serial}.zip`);
   writeFileSync(bad, buildZip([{ path: 'p/index.js', data: 'x' }]));
-  await assert.rejects(sources.addZipFile(bad), (err: unknown) => err instanceof PluginSourceError && err.code === 'layout');
+  await assert.rejects(sources.addFromCli(bad, async () => true), (err: unknown) => err instanceof PluginSourceError && err.code === 'layout');
 });
 
 // ── Named secrets and hosts (TODO #599, step 3): shown, then granted in one gesture ──
