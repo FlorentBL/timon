@@ -557,6 +557,9 @@ export function NativeBrowserView({ agent, visible, available, capabilityError, 
   const sharedSites = sharedLaneSites(lanes);
   const watched = lanes.find((each) => each.id === lane);
   const showLanes = lanes.length > 1 || watchingLane;
+  const missionLaneInfo = missionLane ? lanes.find((each) => each.id === missionLane) : undefined;
+  const missionLaneOpen = !!missionLaneInfo;
+  const missionLaneName = missionLaneInfo ? laneLabel(missionLaneInfo) : t('browserPanel.native.lanes.agent');
   const chooseLane = async (next: string, by: 'user' | 'auto' = 'user') => {
     if (by === 'user') {
       setDrawer(null);
@@ -646,6 +649,11 @@ export function NativeBrowserView({ agent, visible, available, capabilityError, 
     {watchingLane && <div data-browser-chrome="watching" className="flex h-7 shrink-0 items-center gap-1.5 pl-2.5 pr-1.5 text-[11px] text-muted-foreground">
       <Bot className="size-3 shrink-0" /><span role="status" className="min-w-0 flex-1 truncate">{t('browserPanel.native.lanes.watching', { agent: watched ? laneLabel(watched) : t('browserPanel.native.lanes.agent') })}</span>
       <button type="button" className="flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 font-medium text-foreground hover:bg-muted" aria-label={t('browserPanel.native.lanes.backToYours')} title={t('browserPanel.native.lanes.backToYours')} onClick={() => void chooseLane(MAIN_BROWSER_LANE)}><User className="size-3" />{t('browserPanel.native.lanes.yours')}</button>
+    </div>}
+    {/* On the user's own tabs while the chat shows a mission: one click back to its tabs, even after the
+        user turned away from them. Disabled while the agent has no tabs open (its lane is ephemeral). */}
+    {!watchingLane && missionLane && <div data-browser-chrome="agent-tabs" className="flex h-7 shrink-0 items-center px-1.5 text-[11px]">
+      <button type="button" disabled={!missionLaneOpen} className="flex min-w-0 items-center gap-1 rounded px-1.5 py-0.5 font-medium text-muted-foreground hover:bg-muted hover:text-foreground disabled:opacity-40 disabled:hover:bg-transparent" onClick={() => void chooseLane(missionLane)}><Bot className="size-3 shrink-0" /><span className="truncate">{t('browserPanel.native.lanes.showAgent', { agent: missionLaneName })}</span></button>
     </div>}
     {/* One line at most: the explanation of a shared site is its tooltip. */}
     {(sharedSites.length > 0 || laneNotice) && <div data-browser-chrome="lanes" role="status" title={sharedSites.length > 0 ? t('browserPanel.native.lanes.sharedSiteHint') : undefined} className="flex h-6 shrink-0 items-center gap-1.5 px-2.5 text-[11px] text-muted-foreground">

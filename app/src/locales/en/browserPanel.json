@@ -128,6 +128,7 @@
         "tabCount": "{count, plural, one {# tab} other {# tabs}}",
         "watching": "Showing {agent}'s tabs",
         "backToYours": "Back to your tabs",
+        "showAgent": "Show {agent}'s tabs",
         "sharedSite": "{site} is open in two sets of tabs",
         "sharedSiteHint": "Two sets of tabs on one site share its sign-ins and saved data, and can undo each other's work.",
         "sharedSiteNow": "Another set of tabs is on this site: they share its sign-ins and saved data.",

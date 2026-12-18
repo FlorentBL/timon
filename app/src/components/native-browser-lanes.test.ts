@@ -231,6 +231,15 @@ test('the chat shows a mission that drives the browser: the panel turns to its t
     assert.equal(laneStatusesSince(declined).length, 0, 'the user\'s choice holds while the agent keeps working');
     assert.doesNotMatch(text(), /Showing scout's tabs/);
 
+    // The way back stays one click away, and clicking it lifts the user's refusal.
+    const returnButton = button('Show scout\'s tabs');
+    assert.ok(returnButton && !returnButton.disabled, 'a button to the agent\'s tabs on the user\'s own tabs');
+    await act(() => returnButton!.click());
+    await until(() => !!document.querySelector('[data-browser-chrome="watching"]'), 'the agent\'s tabs shown again');
+    assert.equal(document.querySelector('[data-browser-chrome="agent-tabs"]'), null, 'no return button while watching the agent');
+    await act(() => button('Back to your tabs')!.click());
+    await until(() => document.querySelector('[data-browser-chrome="watching"]') === null, 'the user\'s tabs again');
+
     // The agent's tabs close (the mission ended, or they were reclaimed after a pause) and open again: followed again.
     setLaneOpen(false);
     const closed = commands.length;
