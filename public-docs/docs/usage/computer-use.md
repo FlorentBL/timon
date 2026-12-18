@@ -348,7 +348,7 @@ Changes apply to the next action, without restarting Timon. On Linux, the drawin
 
 ## The agent's own cursor and virtual screen
 
-When Timon drives a window through Cua Driver, the agent gets a cursor of its own: an arrow labelled with the agent's name, drawn over the app, that glides to each target before the action. It never moves your real mouse.
+When Timon drives a window through Cua Driver, an arrow labelled with the agent's name glides to each target. On Windows, the arrow follows the target even when the window is on a second monitor or the screenshot is scaled. For a drag, it starts where the agent picks up the item. Your real mouse stays put.
 
 In **Settings → Computer use**, under **Agent cursor**, you can:
 
