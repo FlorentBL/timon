@@ -466,6 +466,15 @@ function refusalText(text) {
   return text;
 }
 
+function warnOnMissionUnauthorized(status) {
+  // A 401 alone cannot distinguish a stale run from another invalid credential.
+  if (status !== 401 || !process.env.TIMON_MISSION_ID || !API_TOKEN || API_TOKEN !== process.env.TIMON_API_TOKEN?.trim()) return;
+  process.stderr.write(
+    "A background job may still have the previous run's token. Timon revokes it when the mission process exits or is replaced. "
+    + "Check what already finished, then make any remaining calls in the foreground of the active run.\n",
+  );
+}
+
 async function http(method, path, body, timeoutMs) {
   const init = { method, headers: { ...timonHeaders() } };
   if (timeoutMs) init.signal = AbortSignal.timeout(timeoutMs);
@@ -477,6 +486,7 @@ async function http(method, path, body, timeoutMs) {
   const text = await r.text();
   if (!r.ok) {
     process.stderr.write(`timon ${method} ${path} → ${r.status}\n`);
+    warnOnMissionUnauthorized(r.status);
     const line = refusalText(text);
     // The composed line is for a human (or agent) to act on; the raw body
     // stays right after it so a script that parses stderr as JSON keeps working.
@@ -502,6 +512,7 @@ async function httpRaw(method, path, body, timeoutMs) {
   }
   const r = await fetch(API + path, init);
   const text = await r.text();
+  warnOnMissionUnauthorized(r.status);
   let parsed;
   try { parsed = JSON.parse(text); } catch { parsed = text; }
   return { ok: r.ok, status: r.status, body: parsed };
