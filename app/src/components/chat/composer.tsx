@@ -207,6 +207,9 @@ export type ChatComposerPageValue =
     allSkills: SkillItem[];
     /** Called when a slash is typed, so the page can start loading the skills. */
     onSlashTyped?: () => void;
+    /** Called when the input gets the focus or a keystroke, so the page can
+     *  start loading the skills before a slash is typed. */
+    onComposerEngaged?: () => void;
   };
 
 const ChatComposerContext = createContext<ChatComposerValue | null>(null);
@@ -279,6 +282,20 @@ export function ChatComposerSlot({ value: page, variant }: { value: ChatComposer
   const input = useDraftText(page.draft);
   const slash = useSlashMenu(input, page.setInput, page.allSkills, page.taRef, page.onSlashTyped);
   const { taRef } = page;
+  // Watched here, around whatever occupies the slot, so a replacement input
+  // that keeps `taRef` warns the page as the bundled one does. A keystroke
+  // counts too: the input may already hold the focus when the agent changes.
+  const engaged = page.onComposerEngaged;
+  useEffect(() => {
+    if (!engaged) return;
+    const onEvent = (e: Event) => { if (e.target === taRef.current) engaged(); };
+    document.addEventListener('focusin', onEvent);
+    document.addEventListener('keydown', onEvent);
+    return () => {
+      document.removeEventListener('focusin', onEvent);
+      document.removeEventListener('keydown', onEvent);
+    };
+  }, [engaged, taRef]);
   const lastInputLen = useRef(0);
   useEffect(() => {
     const t = taRef.current;
@@ -1279,6 +1296,8 @@ function ComposerSettingsPills({
   // the right. The word stays for screen readers.
   const foldedLabel = '[@container_(max-width:30rem)]:sr-only';
   const foldedPill = '[@container_(max-width:30rem)]:px-1.5';
+  const foldedProvider = '[@container_(max-width:30rem)]:hidden';
+  const modelIconSize = compact ? 'size-3' : 'size-3.5';
 
   async function setEffort(level: string | null): Promise<void> {
     if (effortBusy || level === (reasoningEffort ?? null)) return;
@@ -1322,8 +1341,16 @@ function ComposerSettingsPills({
               !currentMissionId && hasOverride ? i18n('chatPage.perMissionOverride') : null,
             ].filter(Boolean).join('\n')}
           >
-            {/* The model's logo says which vendor is answering. */}
-            <BrandMark slug={effModel} className={cn('shrink-0', compact ? 'size-3' : 'size-3.5')} />
+            {/* Provider logo then model logo, plain currentColor, no separator.
+              * Under 30rem the provider logo folds first so the model stays visible. */}
+            {(effEntry?.icon || effEntry?.brand) && (
+              <BrandMark
+                icon={effEntry.icon}
+                brand={effEntry.brand}
+                className={cn('shrink-0', modelIconSize, foldedProvider)}
+              />
+            )}
+            <BrandMark slug={effModel} className={cn('shrink-0', modelIconSize)} />
             <span className="block min-w-0 truncate">{llmLabel}</span>
             <AccountStateBadge backend={effEntry} />
             {!currentMissionId && hasOverride && (

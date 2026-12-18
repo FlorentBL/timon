@@ -3,6 +3,7 @@
 import { glyphOf } from '@/components/agent-avatar';
 import { useAgentLabels } from '@/lib/agent-label';
 import { startSecondaryPoll } from '@/lib/secondary-poll';
+import { useIslandRouteVisible } from '@/components/islands/island-workspace';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Area,
@@ -72,8 +73,10 @@ export function DashboardClient() {
     } catch { /* keep state */ }
   }, []);
 
-  // One read at a time, so an older answer never lands over a newer one.
-  useEffect(() => startSecondaryPoll(refresh, 5000), [refresh]);
+  // One read at a time, so an older answer never lands over a newer one. None
+  // while another tab of the island hides the page; one at once on its return.
+  const shown = useIslandRouteVisible();
+  useEffect(() => (shown ? startSecondaryPoll(refresh, 5000) : undefined), [refresh, shown]);
 
   if (!stats) {
     return (

@@ -93,6 +93,10 @@ function TaskForm({ host }: { host: TaskFormValue }): ReactElement {
   const titleInput = useRef<HTMLInputElement>(null);
   const tabButtons = useRef<Partial<Record<TaskFormTab, HTMLButtonElement | null>>>({});
 
+  // The host hands a new agent array on each refresh of the page behind the
+  // form: the reads follow the agents' names, not the array.
+  const hostAgentNames = host.agents.map((a) => a.name).join('\n');
+  const firstHostAgent = host.agents[0]?.name;
   useEffect(() => {
     let cancelled = false;
     const read = <T,>(url: string, fallback: T) => fetch(url, { cache: 'no-store' })
@@ -101,7 +105,8 @@ function TaskForm({ host }: { host: TaskFormValue }): ReactElement {
       read<{ agents?: TaskFormAgent[] }>('/api/ui/agents', { agents: [] }),
       read<{ skills?: SkillSummary[] }>('/api/ui/skills', { skills: [] }),
       read<{ servers?: McpSummary[] }>('/api/ui/mcp', { servers: [] }),
-      read<{ tasks?: DepCandidate[] }>('/api/ui/tasks', { tasks: [] }),
+      // Id, title and status only: the board's enrichment is not read here.
+      read<{ tasks?: DepCandidate[] }>('/api/ui/tasks?view=deps', { tasks: [] }),
     ]).then(([ar, sr, mr, tr]) => {
       if (cancelled) return;
       const list = ar.agents ?? [];
@@ -110,10 +115,10 @@ function TaskForm({ host }: { host: TaskFormValue }): ReactElement {
       setMcps(mr.servers ?? []);
       setExistingTasks((tr.tasks ?? []).map((x) => ({ id: x.id, title: x.title, status: x.status })));
       // The agent list may land after the first paint, with no agent chosen yet.
-      setForm((f) => (f.agent_name ? f : { ...f, agent_name: host.defaultAgent ?? host.agents[0]?.name ?? list[0]?.name ?? '' }));
+      setForm((f) => (f.agent_name ? f : { ...f, agent_name: host.defaultAgent ?? firstHostAgent ?? list[0]?.name ?? '' }));
     });
     return () => { cancelled = true; };
-  }, [host.agents, host.defaultAgent]);
+  }, [hostAgentNames, firstHostAgent, host.defaultAgent]);
 
   // An edited task's files, its own and those inherited from the chain's root.
   const taskId = isEdit ? task.id : null;

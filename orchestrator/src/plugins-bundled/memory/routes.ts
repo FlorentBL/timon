@@ -11,6 +11,7 @@ import express, { type Request, type Response, type Router } from 'express';
 import { z } from 'zod';
 import { AGENT_DOC_MAX_BYTES, canonicalAgentName, deleteDoc, deleteMemory, getAgent, listDocs, listMemory, readDoc, readMemory, writeDoc, writeMemory } from '../../agent.js';
 import { dbApi } from '../../db.js';
+import { summarizeAuditRuns } from './audit-runs.js';
 import { delegatingAgent } from '../../delegation-guard.js';
 import { rejectIfDenied, rejectIfProjectDenied, rejectUnlessAny, viewerFromRequest } from '../../users/identity.js';
 import { placeVisibility, type SharedPlace } from '../../users/agent-access.js';
@@ -371,8 +372,12 @@ export function registerRoutes(app: Router): void {
       const runId = typeof req.query.run === 'string' ? req.query.run : undefined;
       const limit = req.query.limit ? Number(req.query.limit) : undefined;
       const sees = memoryVisibility(req);
-      const audit = dbApi.listMemoryAudit({ runId, limit });
-      res.json({ audit: sees === null ? audit : audit.filter(sees) });
+      const rows = dbApi.listMemoryAudit({ runId, limit });
+      const audit = sees === null ? rows : rows.filter(sees);
+      // `view=runs`: the same window and the same filter, summed up per pass
+      // (the memory page's latest passes) instead of every line.
+      if (req.query.view === 'runs') { res.json({ runs: summarizeAuditRuns(audit) }); return; }
+      res.json({ audit });
     } catch (err) { res.status(500).json(apiError('memory_read_failed', (err as Error).message, { detail: (err as Error).message })); }
   });
 

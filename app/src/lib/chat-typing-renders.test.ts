@@ -78,6 +78,39 @@ const ev = (id: number, type: string, payload: Record<string, unknown>) => ({ id
 const userSays = (id: number, text: string) => ev(id, 'user', { type: 'user', message: { content: text } });
 const agentSays = (id: number, text: string) => ev(id, 'assistant', { type: 'assistant', message: { content: [{ type: 'text', text }] } });
 
+/**
+ * React's renderer attaches to the hook it finds when it first loads and keeps it for the whole file:
+ * one hook object, handing each commit to the chat mounted at the time.
+ */
+let onCommit: ((root: { current: Fiber }) => void) | null = null;
+const DEVTOOLS_HOOK = {
+  supportsFiber: true,
+  renderers: new Map(),
+  inject: () => 1,
+  checkDCE() {},
+  onScheduleFiberRoot() {},
+  onCommitFiberRoot(_id: number, root: { current: Fiber }) { onCommit?.(root); },
+  onPostCommitFiberRoot() {},
+  onCommitFiberUnmount() {},
+};
+
+/** The mission's live stream: what the page listens to, and a way to play a frame on it. */
+class FakeStream {
+  static opened: FakeStream[] = [];
+  readyState = 1;
+  onerror: (() => void) | null = null;
+  private readonly listeners = new Map<string, Array<(e: { data: string }) => void>>();
+  constructor(readonly url: string) { FakeStream.opened.push(this); }
+  addEventListener(kind: string, listener: (e: { data: string }) => void) {
+    this.listeners.set(kind, [...(this.listeners.get(kind) ?? []), listener]);
+  }
+  removeEventListener() {}
+  close() { this.readyState = 2; }
+  emit(kind: string, body: unknown) {
+    for (const listener of this.listeners.get(kind) ?? []) listener({ data: JSON.stringify(body) });
+  }
+}
+
 /** A long conversation, so a page re-render has a real thread to reconcile. */
 const THREAD = {
   // The detail names its agent, as the daemon's does: the chat sends only once it knows who answers.
@@ -144,6 +177,8 @@ async function chatDom(opts: {
   speech?: unknown;
   /** A phone: touch pointer, 390 px wide, the full (not compact) chat. */
   phone?: boolean;
+  /** What reading m1 again answers once an edit rewound it. */
+  afterRewind?: () => Response;
 } = {}) {
   const search = opts.search ?? 'mission=m1';
   const onM1 = opts.search === undefined;
@@ -162,7 +197,8 @@ async function chatDom(opts: {
   ] as const) install(key, dom.window[key]);
   install('CSS', { escape: (value: string) => value });
   install('matchMedia', () => ({ matches: false, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }));
-  install('EventSource', class { close() {} addEventListener() {} removeEventListener() {} });
+  FakeStream.opened = [];
+  install('EventSource', FakeStream);
   install('IS_REACT_ACT_ENVIRONMENT', true);
   install('FileReader', dom.window.FileReader);
   if (opts.speech) Object.defineProperty(dom.window, 'SpeechRecognition', { value: opts.speech, configurable: true });
@@ -194,27 +230,25 @@ async function chatDom(opts: {
   // React reports every commit to this hook, as it does to its DevTools.
   const commits: Renders[] = [];
   let previous = new Set<Fiber>();
-  install('__REACT_DEVTOOLS_GLOBAL_HOOK__', {
-    supportsFiber: true,
-    renderers: new Map(),
-    inject: () => 1,
-    checkDCE() {},
-    onScheduleFiberRoot() {},
-    onCommitFiberRoot(_id: number, root: { current: Fiber }) {
-      const seen = new Set<Fiber>();
-      commits.push(renderedIn(root, previous, seen));
-      previous = seen;
-    },
-    onPostCommitFiberRoot() {},
-    onCommitFiberUnmount() {},
-  });
+  onCommit = (root) => {
+    const seen = new Set<Fiber>();
+    commits.push(renderedIn(root, previous, seen));
+    previous = seen;
+  };
+  install('__REACT_DEVTOOLS_GLOBAL_HOOK__', DEVTOOLS_HOOK);
   const posts: string[] = [];
   const postUrls: string[] = [];
+  let rewound = false;
   install('fetch', async (url: string, init?: RequestInit) => {
     if (init?.method === 'POST') postUrls.push(url);
     if (init?.method === 'POST' && typeof init.body === 'string') posts.push(init.body);
     if (url.startsWith('/api/ui/missions?')) return Response.json({ missions: onM1 ? [{ id: 'm1', agent: 'a', started_at: 1, last_event_at: 2, running: false }] : [] });
     if (url.startsWith('/api/ui/missions/latest?') && !onM1) return Response.json({ mission: null });
+    if (url === '/api/ui/missions/m1/rewind' && opts.afterRewind) {
+      rewound = true;
+      return Response.json({ restored: { text: 'Old question from Alex', images: [] } });
+    }
+    if (url.startsWith('/api/ui/missions/m1?') && rewound && opts.afterRewind) return opts.afterRewind();
     if (url.startsWith('/api/ui/missions/m1?')) return Response.json(opts.thread ?? THREAD);
     if (url.startsWith('/api/ui/gpt-live/status') && opts.live) return Response.json({ enabled: true, hasKey: true, secretName: 'openai', model: 'gpt-live' });
     if (url.startsWith('/api/ui/gpt-live/session')) return Response.json({ sdp: 'answer' });
@@ -316,6 +350,72 @@ test('a keystroke renders the composer, never the chat page nor its thread', asy
     assert.equal(totals.get('ChatClient'), undefined, 'the page did not render');
     assert.equal(totals.get('Message'), undefined, 'no bubble rendered');
     assert.ok(totals.get('ChatComposer'), 'the composer did');
+  } finally {
+    await chat.close();
+  }
+});
+
+/** The same long thread, with a turn running: the page opens the mission's stream. */
+const LIVE_THREAD = { ...THREAD, running: true, turn_active: true };
+
+async function liveStream(chat: Awaited<ReturnType<typeof chatDom>>) {
+  const { waitUntil } = await import('./test-wait');
+  const stream = FakeStream.opened.find((s) => s.url.startsWith('/api/ui/missions/m1/stream'));
+  assert.ok(stream, 'the mission stream is open');
+  // The text is painted frame by frame, at a pace that asks the window about reduced motion.
+  Object.defineProperty(window, 'matchMedia', { value: matchMedia, configurable: true });
+  const play = (kind: string, body: unknown) => chat.React.act(async () => { stream.emit(kind, body); });
+  const body = () => document.body.textContent ?? '';
+  return {
+    /** A fragment of the text being written, then the wait until it is painted. */
+    async delta(text: string, shown: string, mode: 'append' | 'replace' = 'append') {
+      await play('event_delta', { type: 'assistant_delta', missionId: 'm1', payload: { text, mode } });
+      await waitUntil(chat.React.act, () => body().includes(shown), `"${shown}" painted`);
+    },
+    play,
+    body,
+    until: (condition: () => boolean, what: string) => waitUntil(chat.React.act, condition, what),
+  };
+}
+
+const occurrences = (text: string, part: string) => text.split(part).length - 1;
+
+test('streamed text shows in one provisional bubble, which the final message replaces once', async () => {
+  const chat = await chatDom({ thread: LIVE_THREAD });
+  try {
+    const live = await liveStream(chat);
+    await live.delta('Mousse and ', 'Mousse and');
+    await live.delta('Prune share 🌱 the plot.', 'Mousse and Prune share 🌱 the plot.');
+    assert.equal(occurrences(live.body(), 'Mousse and Prune'), 1);
+    await live.delta('Cannelle waters it.', 'Cannelle waters it.', 'replace');
+    assert.equal(occurrences(live.body(), 'Mousse and Prune'), 0, 'a replaced fragment is gone');
+    await live.delta(' | a | b |\n|---|---|\n| 1 | 2 |', '12');
+    await live.play('event', { id: 900, type: 'assistant', timestamp: 9_000, payload: agentSays(900, 'Cannelle waters it every morning.').payload });
+    await live.until(() => live.body().includes('Cannelle waters it every morning.'), 'the final message');
+    assert.equal(occurrences(live.body(), 'Cannelle waters it'), 1, 'the provisional bubble left with its text');
+    await live.delta('Indigo next.', 'Indigo next.');
+    await live.play('turn_complete', {});
+    await live.until(() => !live.body().includes('Indigo next.'), 'the bubble of an ended turn to go');
+  } finally {
+    await chat.close();
+  }
+});
+
+test('a streamed fragment renders its bubble, never the chat page nor its thread', async () => {
+  const chat = await chatDom({ thread: LIVE_THREAD });
+  try {
+    const live = await liveStream(chat);
+    await live.delta('Mousse', 'Mousse');
+    chat.commits.length = 0;
+    let shown = 'Mousse';
+    for (const word of [' plants', ' Indigo', ' beans', ' beside', ' the', ' Sable', ' path', ' and', ' waits', '.']) {
+      shown += word;
+      await live.delta(word, shown);
+    }
+    const renders = (name: string) => chat.commits.reduce((n, commit) => n + (commit.get(name)?.count ?? 0), 0);
+    assert.ok(renders('StreamingMarkdown') >= 10, `the bubble followed the text (${renders('StreamingMarkdown')} renders)`);
+    assert.equal(renders('ChatClient'), 0, 'the page did not render');
+    assert.equal(renders('Message'), 0, 'no stable bubble rendered');
   } finally {
     await chat.close();
   }
@@ -477,6 +577,52 @@ test('an edit sent before the chat is ready is refused: nothing is cut and the n
     assert.equal(box()?.value, 'New question from Alex', 'the edited text waits in its box');
   } finally {
     release();
+    await chat.close();
+  }
+});
+
+test('an edit whose reload fails never sends the new text to a conversation of its own', async () => {
+  const thread = {
+    ...THREAD,
+    owner: { id: 'u-alex', name: 'Alex' },
+    events: [userSays(1, 'Old question from Alex'), agentSays(2, 'Old answer')],
+  };
+  let reloadFails = true;
+  // The full chat, which a conversation can be reopened in.
+  const chat = await chatDom({
+    thread,
+    phone: true,
+    afterRewind: () => (reloadFails ? new Response('boom', { status: 500 }) : Response.json({ ...thread, events: [] })),
+  });
+  try {
+    const { refreshMe } = await import('../hooks/use-me');
+    await chat.React.act(async () => { await refreshMe(); });
+    await chat.settle();
+    const editButton = document.querySelector<HTMLButtonElement>('button[aria-label="Edit"]');
+    assert.ok(editButton, 'Alex may edit their own message');
+    await chat.React.act(async () => { editButton.click(); });
+    const box = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Edit"]');
+    assert.ok(box, 'the editor opens');
+    await chat.React.act(async () => {
+      chat.valueSetter.call(box, 'New question from Alex');
+      box.dispatchEvent(new window.Event('input', { bubbles: true }));
+    });
+    const send = Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Send');
+    assert.ok(send);
+    await chat.React.act(async () => { send.click(); });
+    await chat.settle();
+    assert.ok(chat.postUrls.includes('/api/ui/missions/m1/rewind'), 'the thread was cut');
+    assert.equal(chat.postUrls.includes('/api/ui/missions'), false, 'no new conversation');
+    assert.equal(chat.posts.some((body) => body.includes('New question')), false, 'the new text is not sent anywhere');
+    assert.equal(chat.textarea().value, 'New question from Alex', 'the new text waits in the field');
+    // The conversation loads again: reopened, it still holds the new text, and nothing started elsewhere.
+    reloadFails = false;
+    const { announceBrowserAnnotationsPosted } = await import('./browser-panel-bus');
+    await chat.React.act(async () => { announceBrowserAnnotationsPosted({ agent: 'sable', missionId: 'm1' }); });
+    await chat.settle();
+    assert.equal(chat.textarea().value, 'New question from Alex', 'the reopened conversation holds the new text');
+    assert.equal(chat.postUrls.includes('/api/ui/missions'), false, 'still no new conversation');
+  } finally {
     await chat.close();
   }
 });

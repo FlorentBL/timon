@@ -11,7 +11,8 @@
  *
  * Idempotent: with nothing to repair it writes nothing, so it runs at every boot.
  */
-import { listAgents, loadConfig, patchAgentConfig } from './agent.js';
+import { listAgents, patchAgentConfig } from './agent.js';
+import { loadListedAgentConfig } from './agent-config.js';
 import { isInjectedMcpStubId } from './injected-mcp.js';
 import { purgeInjectedMcpStubs } from './mcp.js';
 
@@ -23,7 +24,8 @@ export function migrateInjectedMcpStubs(): InjectedMcpMigrationResult {
   try {
     for (const agent of listAgents()) {
       try {
-        const excluded = loadConfig(agent.name).excluded_mcp_servers;
+        // The exact folder name the listing just read: no second read of the folder per agent.
+        const excluded = loadListedAgentConfig(agent.name).excluded_mcp_servers;
         if (!excluded?.length) continue;
         // By id as well as by file: a configuration can still name a stub whose
         // file an earlier, interrupted run already removed.

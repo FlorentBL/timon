@@ -362,6 +362,22 @@ export function runDuration(run: { started_at: number; ended_at: number | null }
   return (run.ended_at ?? Date.now()) - run.started_at;
 }
 
+/** A run's spans by workflow node, in arrival order; the run's own span is left out, a span without a node goes to `orphan`. */
+export function spansByNode(spans: TraceSpan[]): { byNode: Map<string, TraceSpan[]>; orphan: TraceSpan[] } {
+  const byNode = new Map<string, TraceSpan[]>();
+  const orphan: TraceSpan[] = [];
+  for (const span of spans) {
+    if (span.kind === 'workflow') continue;
+    if (!span.workflow_node_id) { orphan.push(span); continue; }
+    // One list per node, appended to: copying it on each span was quadratic
+    // on a node that gathers thousands of spans.
+    const list = byNode.get(span.workflow_node_id);
+    if (list) list.push(span);
+    else byNode.set(span.workflow_node_id, [span]);
+  }
+  return { byNode, orphan };
+}
+
 export function safeJson(value: string | null | undefined): unknown {
   if (!value) return null;
   try {

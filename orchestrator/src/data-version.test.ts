@@ -1,6 +1,7 @@
 /** Versions, first copies and destructive migrations (fixtures: data-version-fixtures.ts). */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import Database from 'better-sqlite3';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -88,6 +89,66 @@ test('the first start of a newer version copies the database, WAL included, and 
   assert.equal(readDataVersion(files.home), '0.1.1');
   // Same version again: nothing to do.
   assert.equal(protectDataBeforeOpen(files, '0.1.1', quiet), 'current');
+});
+
+test('the copy keeps the whole schema and every row, passes the integrity check and is readable by its owner only', () => {
+  const files = home();
+  const live = seed(files, 'in the main file');
+  live.exec(`
+    CREATE TABLE events (id INTEGER PRIMARY KEY, mission_id TEXT NOT NULL, body TEXT);
+    CREATE INDEX events_mission ON events(mission_id, id);
+    CREATE TABLE counts (mission_id TEXT PRIMARY KEY, n INTEGER NOT NULL) WITHOUT ROWID;
+    CREATE TRIGGER events_count AFTER INSERT ON events BEGIN
+      INSERT INTO counts (mission_id, n) VALUES (new.mission_id, 1)
+        ON CONFLICT(mission_id) DO UPDATE SET n = n + 1;
+    END;
+    CREATE VIEW mission_sizes AS SELECT mission_id, n FROM counts;
+    CREATE VIRTUAL TABLE events_fts USING fts5(body);
+    PRAGMA user_version = 7;
+  `);
+  const insert = live.prepare('INSERT INTO events (mission_id, body) VALUES (?, ?)');
+  const indexed = live.prepare('INSERT INTO events_fts (body) VALUES (?)');
+  live.transaction(() => {
+    for (let i = 0; i < 500; i++) {
+      insert.run(`m${i % 7}`, `message ${i} ${'x'.repeat(i % 50)}`);
+      indexed.run(`message ${i}${i % 10 === 0 ? ' needle' : ''}`);
+    }
+  })();
+  // A checkpoint, then more writes: the copy must hold the main file and the -wal together.
+  live.pragma('wal_checkpoint(TRUNCATE)');
+  live.prepare('INSERT INTO notes (value) VALUES (?)').run('only in the wal');
+  insert.run('late', 'written after the checkpoint');
+  const shape = (path: string) => {
+    const db = new Database(path, { readonly: true });
+    try {
+      return {
+        integrity: db.pragma('integrity_check', { simple: true }),
+        userVersion: db.pragma('user_version', { simple: true }),
+        schema: db.prepare("SELECT type, name, tbl_name, sql FROM sqlite_schema ORDER BY type, name").all(),
+        events: createHash('sha256').update(JSON.stringify(db.prepare('SELECT * FROM events ORDER BY id').all())).digest('hex'),
+        sizes: db.prepare('SELECT * FROM mission_sizes ORDER BY mission_id').all(),
+        found: db.prepare("SELECT count(*) AS n FROM events_fts WHERE events_fts MATCH 'needle'").get(),
+        byIndex: db.prepare("SELECT count(*) AS n FROM events INDEXED BY events_mission WHERE mission_id = 'm3'").get(),
+      };
+    } finally {
+      db.close();
+    }
+  };
+  let expected: ReturnType<typeof shape>;
+  try {
+    expected = shape(files.dbPath);
+    writeDataVersion(files.home, '0.1.0');
+    assert.equal(protectDataBeforeOpen(files, '0.1.1', quiet), 'snapshot');
+  } finally {
+    live.close();
+  }
+  const copy = join(backupsDir(files.home), 'pre-0.1.1', 'timon.db');
+  assert.deepEqual(shape(copy), expected);
+  assert.equal(expected.integrity, 'ok');
+  assert.deepEqual(expected.found, { n: 50 });
+  assert.deepEqual(notes(copy), ['in the main file', 'only in the wal']);
+  // Windows has no POSIX mode bits: its owner-only access comes from the folder's ACL.
+  if (process.platform !== 'win32') assert.equal(statSync(copy).mode & 0o777, 0o600);
 });
 
 test('an older version leaves data-version and the copies alone', () => {

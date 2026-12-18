@@ -9,7 +9,7 @@ import { z } from 'zod';
 import { saveBackgroundImage, readBackgroundImage, deleteBackgroundImage } from '../../uploads.js';
 import { config } from '../../config/load.js';
 import { db, dbApi } from '../../db.js';
-import { exportTimon } from '../../export.js';
+import { exportInChild } from '../../export.js';
 import { isBetaBuild } from '../../license/build-policy.js';
 import { licenseState } from '../../license/runtime.js';
 import { TIMON_HOME } from '../../paths.js';
@@ -213,17 +213,14 @@ export function registerRoutes(app: Router): void {
       res.status(400).json(apiError('export_out_outside_home', 'out must be a path under TIMON_HOME'));
       return;
     }
-    try {
-      const result = exportTimon({
-        out,
-        withArchive,
-        profile: config().profile,
-        vacuumInto: (dest) => { db.exec(`VACUUM INTO '${dest.replace(/'/g, "''")}'`); },
-      });
-      res.json({ ok: true, ...result });
-    } catch (e) {
-      res.status(500).json(apiError('export_failed', (e as Error).message, { detail: (e as Error).message }));
-    }
+    // In a child process: the copy and the compression of a large install took
+    // the daemon's thread for as long as they lasted, and nothing else answered.
+    exportInChild({ out, withArchive, profile: config().profile }).then(
+      (result) => { res.json({ ok: true, ...result }); },
+      (e: unknown) => {
+        res.status(500).json(apiError('export_failed', (e as Error).message, { detail: (e as Error).message }));
+      },
+    );
   });
 
   /**

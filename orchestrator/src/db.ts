@@ -3779,6 +3779,14 @@ const listTasksStmt = db.prepare(`SELECT * FROM tasks ORDER BY priority DESC, cr
 const listTasksByStatusStmt = db.prepare(
   `SELECT * FROM tasks WHERE status = ? ORDER BY priority DESC, created_at ASC`,
 );
+// The verification catch-ups only look at recent closures of one type. Reading
+// the whole DONE history to keep a handful cost ~145 ms of blocked event loop
+// per read on a 3,000-task board, several times per 120 s pass. Same order as
+// `listTasks`.
+const listDoneTasksSinceStmt = db.prepare(
+  `SELECT * FROM tasks WHERE status = 'DONE' AND type = ? AND updated_at >= ?
+   ORDER BY priority DESC, created_at ASC`,
+);
 const listPendingReadyStmt = db.prepare(
   `SELECT * FROM tasks WHERE status = 'PENDING' AND mirror = 0 AND (scheduled_at IS NULL OR scheduled_at <= ?)
    ORDER BY priority DESC, created_at ASC`,
@@ -4152,11 +4160,53 @@ const hasChildTaskStmt = db.prepare(
      END
    LIMIT 1`,
 );
-const listChainDependentsStmt = db.prepare(
-  `SELECT * FROM tasks WHERE type IN ('review', 'merge')
-     AND EXISTS (SELECT 1 FROM json_each(tasks.deps) WHERE value = ?)
-   ORDER BY created_at ASC`,
+// Every review/merge → dependency link, in one pass: the chain walk used to
+// scan the table once per chain member, and the board walks one chain per DONE
+// code card (73 walks, about half a second, on a 3 000-task board). Only text
+// values link, as `value = ?` did; a malformed `deps` links nothing.
+const listChainLinksStmt = db.prepare(
+  `SELECT t.id AS id, dep.value AS dep
+     FROM tasks t, json_each(CASE WHEN json_valid(t.deps) THEN t.deps ELSE '[]' END) dep
+    WHERE t.type IN ('review', 'merge') AND dep.type = 'text'
+    ORDER BY t.created_at ASC, t.rowid ASC`,
 );
+
+/** See `dbApi.verificationChainLookup`. The walk is the one the per-member
+ *  scans made: same frontier order, dependents oldest first. */
+function verificationChainLookup(): (rootId: string) => TaskRow[] {
+  let dependentsOf: Map<string, string[]> | null = null;
+  const chains = new Map<string, TaskRow[]>();
+  return (rootId) => {
+    const known = chains.get(rootId);
+    if (known) return [...known];
+    if (!dependentsOf) {
+      dependentsOf = new Map();
+      for (const link of listChainLinksStmt.all() as { id: string; dep: string }[]) {
+        const list = dependentsOf.get(link.dep);
+        if (list) list.push(link.id);
+        else dependentsOf.set(link.dep, [link.id]);
+      }
+    }
+    const seen = new Map<string, TaskRow>();
+    const root = getTaskStmt.get(rootId) as TaskRow | undefined;
+    if (root) seen.set(root.id, root);
+    for (const t of listTasksByVerificationRootStmt.all(rootId) as TaskRow[]) seen.set(t.id, t);
+    const frontier = [...seen.keys()];
+    while (frontier.length > 0) {
+      const id = frontier.pop() as string;
+      for (const dependent of dependentsOf.get(id) ?? []) {
+        if (seen.has(dependent)) continue;
+        const row = getTaskStmt.get(dependent) as TaskRow | undefined;
+        if (!row) continue;
+        seen.set(row.id, row);
+        frontier.push(row.id);
+      }
+    }
+    const chain = [...seen.values()].sort((a, b) => a.created_at - b.created_at);
+    chains.set(rootId, chain);
+    return [...chain];
+  };
+}
 const listTaskDependentsStmt = db.prepare(
   `SELECT * FROM tasks WHERE EXISTS (SELECT 1 FROM json_each(tasks.deps) WHERE value = ?)
    ORDER BY created_at ASC`,
@@ -4595,6 +4645,13 @@ export function missionScanQuery(missionId: string, scan: MissionEventScan): { s
   return { sql, args };
 }
 
+/**
+ * Counts the rewinds and their undos (`dbApi.rewindEdits`): the only writes
+ * that change which past rows a chat-view read sees. Bumped before the
+ * transaction, so a failed one only costs a reader a needless rebuild.
+ */
+let rewindEdits = 0;
+
 function scanMissionEvents(missionId: string, scan: MissionEventScan): unknown[] {
   const { sql, args } = missionScanQuery(missionId, scan);
   let stmt = missionScanStmts.get(sql);
@@ -4705,9 +4762,34 @@ function missionListSql(whereSql: string, indexHint = ''): string {
 }
 const listMissionsStmt = db.prepare(missionListSql(''));
 /**
+ * The same page as `missionListSql`, same filter, order and LIMIT, with only
+ * what picks the rows a chat rail shows first: id, start, latest activity
+ * (same expression as the full list). The span and event aggregates of every
+ * candidate are skipped; the kept rows are then read whole by id.
+ */
+function missionHeadsSql(whereSql: string, indexHint = ''): string {
+  return `WITH page AS (
+            SELECT m.id, m.started_at FROM missions m ${indexHint}
+            LEFT JOIN tasks ot ON ot.id = m.task_id
+            ${whereSql}
+            ORDER BY m.started_at DESC, m.id DESC
+            LIMIT ?
+          )
+          SELECT p.id, p.started_at,
+                 CASE WHEN st.ready = 1 THEN st.last_event_at
+                      ELSE (SELECT MAX(e.timestamp) FROM events e WHERE e.mission_id = p.id) END AS last_event_at
+            FROM page p
+            LEFT JOIN mission_stats st ON st.mission_id = p.id
+           ORDER BY p.started_at DESC, p.id DESC`;
+}
+const listMissionHeadsStmt = db.prepare(missionHeadsSql(''));
+/** One row of `listMissionHeads`: what orders a page and the rail. */
+export type MissionListHead = { id: string; started_at: number; last_event_at: number | null };
+/**
  * The SQL of one `listMissions` page, its LIMIT left as the last parameter.
  * Exported for the test that reads its query plan. `'all'` = no filter at all
- * (the prepared statement), `'none'` = an empty agent list.
+ * (the prepared statement), `'none'` = an empty agent list. `columns: 'heads'`
+ * selects the same rows with `missionHeadsSql`.
  */
 export function missionListQuery(
   agentNames: string[] | undefined,
@@ -4715,6 +4797,7 @@ export function missionListQuery(
   viewer: DbViewer | null | undefined,
   origin: MissionOriginFilter | undefined,
   page: MissionListPage,
+  columns: 'full' | 'heads' = 'full',
 ): { sql: string; params: unknown[] } | 'all' | 'none' {
   const owner = missionScopeSql(viewer, 'm.');
   const scoped = owner.sql !== '1=1';
@@ -4781,7 +4864,7 @@ export function missionListQuery(
   // account before the owner filter drops them; the scan time would then tell
   // a restricted reader whether another account's task exists (TIM-0161).
   const hint = owner.owner && taskId !== undefined ? 'INDEXED BY idx_missions_owner_task' : '';
-  return { sql: missionListSql(whereSql, hint), params };
+  return { sql: (columns === 'heads' ? missionHeadsSql : missionListSql)(whereSql, hint), params };
 }
 const missionOriginStmt = db.prepare(
   `SELECT ${MISSION_ORIGIN_SQL} AS origin FROM missions m LEFT JOIN tasks ot ON ot.id = m.task_id WHERE m.id = ?`,
@@ -6473,6 +6556,10 @@ export const dbApi = {
       `SELECT * FROM tasks WHERE ${where} ORDER BY priority DESC, created_at ASC`,
     ).all(...params) as TaskRow[];
   },
+  /** DONE tasks of `type` last updated at or after `since`, in `listTasks` order. */
+  listDoneTasksSince(type: TaskType, since: number): TaskRow[] {
+    return listDoneTasksSinceStmt.all(type, since) as TaskRow[];
+  },
   hasChildTask(taskId: string, type: 'review' | 'merge', since = 0): boolean {
     return hasChildTaskStmt.get(type, since, taskId) !== undefined;
   },
@@ -7333,20 +7420,14 @@ export const dbApi = {
    *  hand carries no tag either, so `listTasksByVerificationRoot` alone cannot
    *  tell whether a chain has reached its merge. Oldest first. */
   listVerificationChain(rootId: string): TaskRow[] {
-    const seen = new Map<string, TaskRow>();
-    const root = getTaskStmt.get(rootId) as TaskRow | undefined;
-    if (root) seen.set(root.id, root);
-    for (const t of listTasksByVerificationRootStmt.all(rootId) as TaskRow[]) seen.set(t.id, t);
-    const frontier = [...seen.keys()];
-    while (frontier.length > 0) {
-      const id = frontier.pop() as string;
-      for (const t of listChainDependentsStmt.all(id) as TaskRow[]) {
-        if (seen.has(t.id)) continue;
-        seen.set(t.id, t);
-        frontier.push(t.id);
-      }
-    }
-    return [...seen.values()].sort((a, b) => a.created_at - b.created_at);
+    return verificationChainLookup()(rootId);
+  },
+  /** `listVerificationChain` for a batch of chains read at one moment (one
+   *  reply of the board): the review/merge links are read once, on the first
+   *  chain asked for, and each root's chain once. Nothing outlives the
+   *  returned function: a later reply gets a fresh one. */
+  verificationChainLookup(): (rootId: string) => TaskRow[] {
+    return verificationChainLookup();
   },
   /** True if at least one PENDING or IN_PROGRESS task remains in the group.
    *  DONE/BLOCKED do NOT count as active — a group entirely DONE/BLOCKED is
@@ -8001,6 +8082,7 @@ export const dbApi = {
    * Returns the id of the `rewind` event.
    */
   rewindMission(missionId: string, fromEventId: number): number {
+    rewindEdits += 1;
     return db.transaction(() => {
       const rewindId = dbApi.insertEvent(missionId, 'rewind', { type: 'rewind', from_event_id: fromEventId }).id;
       for (const table of listEventsUnionStmt ? ['events', 'archive.events'] : ['events']) {
@@ -8038,6 +8120,10 @@ export const dbApi = {
   /** Rows of one mission under a condition (mission-history-page.ts), archive included. */
   scanMissionEvents(missionId: string, scan: MissionEventScan): unknown[] {
     return scanMissionEvents(missionId, scan);
+  },
+  /** Rewinds and undos since the daemon started: a value read from rows already written may be stale once it moves. */
+  rewindEdits(): number {
+    return rewindEdits;
   },
   /** The stored fold of a mission's prelude (mission-history-page.ts). */
   getMissionPreludeFold(missionId: string): { version: number; up_to: number; state: string } | null {
@@ -8279,6 +8365,24 @@ export const dbApi = {
     return db.prepare(query.sql).all(...query.params, limit) as MissionListRow[];
   },
   /**
+   * The rows `listMissions` would return with the same arguments, in the same
+   * order, as `MissionListHead`s: enough to pick the rows a rail shows first
+   * before reading only those whole (`listMissionRowsByIds`).
+   */
+  listMissionHeads(
+    limit = 100,
+    agentNames?: string[],
+    status?: string,
+    viewer?: DbViewer | null,
+    origin?: MissionOriginFilter,
+    page: MissionListPage = {},
+  ): MissionListHead[] {
+    const query = missionListQuery(agentNames, status, viewer, origin, page, 'heads');
+    if (query === 'all') return listMissionHeadsStmt.all(limit) as MissionListHead[];
+    if (query === 'none') return [];
+    return db.prepare(query.sql).all(...query.params, limit) as MissionListHead[];
+  },
+  /**
    * The list rows of `ids` the viewer may read, whatever the list's filters:
    * the ancestors a page names without carrying them (`GET /api/missions?ancestors=1`).
    * Unknown and unreadable ids are left out; at most 500 ids per call.
@@ -8492,6 +8596,7 @@ export const dbApi = {
    * sent, even one whose launch failed). Returns the number of rows restored.
    */
   undoRewind(missionId: string): number | null {
+    rewindEdits += 1;
     return db.transaction(() => {
       const p = db.prepare(`SELECT session_id, rewind_event_id, series_from FROM mission_rewind_pending WHERE mission_id = ?`)
         .get(missionId) as { session_id: string | null; rewind_event_id: number; series_from: number | null } | undefined;

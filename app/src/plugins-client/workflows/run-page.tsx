@@ -21,7 +21,7 @@ import { AgentFacets } from './agent-facets';
 import { nodeTypeLabel } from './node-catalog';
 import { RunStatusBadge, TraceTimeline, type TraceGroup } from './trace-panel';
 import { WorkflowCanvas, type CanvasSelection } from './workflow-canvas';
-import { formatDuration, formatRelative, formatTokens, parseDefinition, runDuration, safeJson, sameJson, type NodeType, type RunNode, type TraceSpan, type Workflow, type WorkflowDefinition, type WorkflowRun } from './types';
+import { formatDuration, formatRelative, formatTokens, parseDefinition, runDuration, safeJson, sameJson, spansByNode, type NodeType, type RunNode, type TraceSpan, type Workflow, type WorkflowDefinition, type WorkflowRun } from './types';
 
 const ACTIVE = new Set(['pending', 'running', 'waiting']);
 
@@ -135,13 +135,7 @@ export function WorkflowRunPage({ slug, runId }: { slug: string; runId: string }
     if (!detail || !definition) return [];
     const latest = new Map<string, RunNode>();
     for (const row of detail.nodes) { const current = latest.get(row.node_id); if (!current || current.attempt < row.attempt) latest.set(row.node_id, row); }
-    const byNode = new Map<string, TraceSpan[]>();
-    const orphan: TraceSpan[] = [];
-    for (const span of detail.spans) {
-      if (span.kind === 'workflow') continue;
-      if (span.workflow_node_id) byNode.set(span.workflow_node_id, [...(byNode.get(span.workflow_node_id) ?? []), span]);
-      else orphan.push(span);
-    }
+    const { byNode, orphan } = spansByNode(detail.spans);
     const forNode = (id: string) => {
       const spans = byNode.get(id) ?? [];
       const rich = spans.filter((span) => span.kind !== 'node');

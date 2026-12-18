@@ -40,7 +40,7 @@ import { Focus, ListCollapse, ListTree, Scan } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
-import { onAgentStateEvent } from '@/lib/active-agents';
+import { readActiveAgents, subscribeActiveAgents } from '@/lib/active-agents';
 import { sseOn } from '@/lib/sse-stream';
 import { t as i18n } from '@/lib/i18n';
 import type { ActiveAgent, ActiveState } from '@/lib/agent-state';
@@ -487,7 +487,7 @@ export function AgentsClient() {
     filter: '',
   });
 
-  // Live agent-state mirror: poll /api/ui/agents/active and stamp a
+  // Live agent-state mirror: read the shared /api/ui/agents/active store and stamp a
   // `data-state` attribute on each matching <g.node>. The CSS rules below
   // pick that up to colour the pulse-ring / status-dot the same way the
   // chat topbar strip does, so the canvas reflects "thinking / needs you
@@ -500,11 +500,10 @@ export function AgentsClient() {
   // Fine state per agent (finished turn / open / cut), for the small dot on a node.
   const liveInfoRef = useRef<Map<string, ActiveAgent>>(new Map());
   // Repaints from the last poll; applyFilter calls it after a fold change
-  // rather than leaving the bubble stale until the next 4 s tick.
+  // rather than leaving the bubble stale until the states change again.
   const paintStatesRef = useRef<() => void>(() => {});
   useEffect(() => {
     let cancelled = false;
-    let timer: ReturnType<typeof setInterval> | null = null;
 
     function paint() {
       const svgEl = stageRef.current;
@@ -515,7 +514,7 @@ export function AgentsClient() {
         const id = g.getAttribute('data-id');
         if (!id) return;
         // Written only on change: every write re-styles the graph, and
-        // this runs every 4 s on every node.
+        // this runs on every node at each change of the states or the folds.
         const s = shown.get(id) ?? null;
         if (g.getAttribute('data-state') !== s) {
           if (s) g.setAttribute('data-state', s);
@@ -550,25 +549,24 @@ export function AgentsClient() {
     }
     paintStatesRef.current = paint;
 
-    async function refresh() {
-      try {
-        const r = await fetch('/api/ui/agents/active', { cache: 'no-store' });
-        if (!r.ok) return;
-        const j = (await r.json()) as { agents: ActiveAgent[] };
-        if (cancelled) return;
-        liveStatesRef.current = new Map(j.agents.map((a) => [a.name, a.state]));
-        liveInfoRef.current = new Map(j.agents.map((a) => [a.name, a]));
-        paint();
-      } catch { /* ignore */ }
+    // The shared reader of the states (the top bar's strip reads it too): one
+    // poll and one set of stream listeners for both, and a call here only
+    // when the answer changed. A fold change or a rebuilt scene repaints
+    // through `paintStatesRef`.
+    function update() {
+      if (cancelled) return;
+      const list = readActiveAgents();
+      liveStatesRef.current = new Map(list.map((a) => [a.name, a.state]));
+      liveInfoRef.current = new Map(list.map((a) => [a.name, a]));
+      paint();
     }
-    refresh();
-    timer = setInterval(refresh, 4000);
-    const stopStateEvents = onAgentStateEvent(() => { void refresh(); });
+    const unsubscribe = subscribeActiveAgents(update);
+    // What the strip already read is shown at once.
+    update();
     return () => {
       cancelled = true;
       paintStatesRef.current = () => {};
-      if (timer) clearInterval(timer);
-      stopStateEvents();
+      unsubscribe();
     };
   }, []);
 

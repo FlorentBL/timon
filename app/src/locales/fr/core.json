@@ -1991,6 +1991,7 @@
     "replyRefused": "Impossible de répondre à ce message dans cette conversation.",
     "send": "Envoyer",
     "sendWhenLoaded": "Vous pourrez envoyer dès que la conversation est chargée",
+    "sendNotLoaded": "Cette conversation n'a pas pu être chargée. Choisissez-la de nouveau dans la liste, ou commencez une nouvelle conversation.",
     "permMode": {
       "title": "Mode de permission de cette mission : ce que l'agent peut faire sans vous demander",
       "ariaLabel": "Mode de permission : {mode}",

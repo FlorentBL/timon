@@ -59,7 +59,7 @@ import { warnSandboxCascadeAhead } from './sandbox-cascade.js';
 import { parseReviewVerdict } from './review-verdict.js';
 import { execFileHost } from './host/index.js';
 import { integrateMergeMessage } from './worktree.js';
-import { branchWork } from './code-gate.js';
+import { branchWorkAsync } from './code-gate.js';
 
 const exec = execFileHost;
 const MAX_ITERATIONS = 3;
@@ -98,7 +98,7 @@ type IntegratedWork = { start: string; head: string; count: number; stat: string
  */
 async function integratedWork(task: TaskRow): Promise<IntegratedWork | null> {
   if (!task.worktree_path) return null;
-  const work = branchWork(task.worktree_path, task.branch_name);
+  const work = await branchWorkAsync(task.worktree_path, task.branch_name);
   if (!work?.start || work.commits.length === 0) return null;
   try {
     const r = await exec(
@@ -628,9 +628,7 @@ const RECONCILE_MAX_AGE_MS = 6 * 60 * 60 * 1000;
  */
 export async function reconcileMissingMerges(): Promise<void> {
   const cutoff = Date.now() - RECONCILE_MAX_AGE_MS;
-  for (const task of dbApi.listTasks()) {
-    if (task.type !== 'review' || task.status !== 'DONE') continue;
-    if (task.updated_at < cutoff) continue;
+  for (const task of dbApi.listDoneTasksSince('review', cutoff)) {
     if (!task.verification_root_id) continue;
     if (isCodeOnlyPipeline(task.pipeline)) continue;
     if (parseReviewVerdict(task.done_comment).verdict !== 'pass') continue;
@@ -670,9 +668,7 @@ export async function reconcileMissingMerges(): Promise<void> {
  */
 export async function reconcileMissingReviews(): Promise<void> {
   const cutoff = Date.now() - RECONCILE_MAX_AGE_MS;
-  for (const task of dbApi.listTasks('DONE')) {
-    if (task.type !== 'code') continue;
-    if (task.updated_at < cutoff) continue;
+  for (const task of dbApi.listDoneTasksSince('code', cutoff)) {
     if (isCodeOnlyPipeline(task.pipeline)) continue;
     // Already integrated by its coder (merge by reference into a series
     // branch): `handleCodeDone` skips it by design, so selecting it only
@@ -717,9 +713,7 @@ export async function reconcileMissingReviews(): Promise<void> {
  */
 export async function reconcileMissingChangesRequested(): Promise<void> {
   const cutoff = Date.now() - RECONCILE_MAX_AGE_MS;
-  for (const task of dbApi.listTasks('DONE')) {
-    if (task.type !== 'review') continue;
-    if (task.updated_at < cutoff) continue;
+  for (const task of dbApi.listDoneTasksSince('review', cutoff)) {
     if (!task.verification_root_id) continue;
     if (isCodeOnlyPipeline(task.pipeline)) continue;
     if (parseReviewVerdict(task.done_comment).verdict !== 'changes_requested') continue;

@@ -11,5 +11,7 @@ export async function GET(req: Request): Promise<Response> {
   const run = url.searchParams.get('run');
   if (run) qs.set('run', run);
   qs.set('limit', url.searchParams.get('limit') ?? '200');
+  // `view=runs`: the passes summed up by the daemon, not every line.
+  if (url.searchParams.get('view') === 'runs') qs.set('view', 'runs');
   return proxyJson('GET', `/api/memory/audit?${qs}`);
 }

@@ -259,6 +259,36 @@ type Entry = {
 };
 
 const entries = new Map<string, Entry>();
+/**
+ * Reads kept with nobody reading them, so that coming back to a panel shows
+ * its last state at once while it is read again. Past this, the reads left
+ * longest ago are forgotten: each held its answer twice (the data and its
+ * JSON), for every agent, project and repository the page ever showed.
+ */
+export const MAX_IDLE_GIT_READS = 32;
+
+/** Reads the store holds, read or not (the tests read it). */
+export function gitReadCount(): number {
+  return entries.size;
+}
+
+/**
+ * Forgets the reads nobody reads, oldest left first, down to `MAX_IDLE_GIT_READS`.
+ * A read in flight stays, and does not count: slow reads left behind must not
+ * crowd out the finished ones, which are what a panel shows when it comes back.
+ * Once landed they count, from the next reader that leaves.
+ */
+function forgetIdleReads(): void {
+  let idle = 0;
+  for (const e of entries.values()) if (e.listeners.size === 0 && !e.inFlight) idle += 1;
+  for (const [key, e] of entries) {
+    if (idle <= MAX_IDLE_GIT_READS) return;
+    if (e.listeners.size > 0 || e.inFlight) continue;
+    entries.delete(key);
+    ambientEntries.delete(e);
+    idle -= 1;
+  }
+}
 /** Bumped on account change: an answer read for the previous account is dropped. */
 let generation = 0;
 let subscriberCount = 0;
@@ -492,6 +522,12 @@ export function subscribeGit(resource: GitResource, id: string, listener: () => 
     e.listeners.delete(listener);
     subscriberCount -= 1;
     if (subscriberCount === 0 && detachTriggers) { detachTriggers(); detachTriggers = null; }
+    if (e.listeners.size === 0 && entries.get(keyOf(resource, id)) === e) {
+      // Last reader gone: to the end of the map, the order in which idle reads are forgotten.
+      entries.delete(keyOf(resource, id));
+      entries.set(keyOf(resource, id), e);
+      forgetIdleReads();
+    }
   };
 }
 

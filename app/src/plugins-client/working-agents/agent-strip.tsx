@@ -1,7 +1,7 @@
 'use client';
 
 import { ChatLink } from '@/components/chat/chat-link';
-import { useCallback, useState, type DragEvent, type ReactNode } from 'react';
+import { useCallback, useState, useSyncExternalStore, type DragEvent, type ReactNode } from 'react';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Columns2, Pin, PinOff, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { t } from '@/lib/i18n';
@@ -25,8 +25,9 @@ import { FileContextMenu, type FileMenuItem } from '@/components/chat/file-conte
  * - `avatar`, the face alone, for a narrow column (the nav rail): pin, close
  *   and the move entries live in its right-click menu.
  *
- * Elapsed times tick with the `now` the widget hands down, so every tab moves
- * on the same second.
+ * Elapsed times tick with one clock shared by every tab, so every tab moves
+ * on the same second. Only the counters re-render each second, and the clock
+ * runs only while a tab shows one.
  */
 function fmtElapsed(ms: number): string {
   const s = Math.max(0, Math.floor(ms / 1000));
@@ -37,6 +38,52 @@ function fmtElapsed(ms: number): string {
     ? t('missionsPage.duration.compactMinutesSeconds', { minutes: number.format(m), seconds: number.format(s % 60) })
     : t('missionsPage.duration.minutes', { minutes: number.format(m) });
   return t('missionsPage.duration.compactHoursMinutes', { hours: number.format(Math.floor(m / 60)), minutes: number.format(m % 60) });
+}
+
+/**
+ * The counters' clock: one interval of a second for every tab showing a
+ * counter, stopped when none does. It used to be state of the widget, set
+ * every second from its mount: the whole strip re-rendered each second, its
+ * tabs, avatars and menus with it, even with no counter on screen.
+ */
+const clock = { now: Date.now(), timer: null as ReturnType<typeof setInterval> | null, listeners: new Set<() => void>() };
+
+function subscribeClock(listener: () => void): () => void {
+  clock.listeners.add(listener);
+  if (!clock.timer) {
+    clock.now = Date.now();
+    clock.timer = setInterval(() => {
+      clock.now = Date.now();
+      for (const fn of clock.listeners) fn();
+    }, 1000);
+  }
+  return () => {
+    clock.listeners.delete(listener);
+    if (clock.listeners.size === 0 && clock.timer) { clearInterval(clock.timer); clock.timer = null; }
+  };
+}
+
+// Stopped, the clock is read afresh once its time is a second old: a counter mounted later does not start from a
+// stale time. Within a second the same value, as React asks of a store.
+function readClock(): number {
+  if (!clock.timer && Date.now() - clock.now >= 1000) clock.now = Date.now();
+  return clock.now;
+}
+
+/** Whether the counters' clock is running (the tests read it). */
+export function elapsedClockRunning(): boolean {
+  return clock.timer !== null;
+}
+
+/** The time since `at`, ticking each second on the shared clock. */
+function Elapsed({ at }: { at: number }) {
+  const now = useSyncExternalStore(subscribeClock, readClock, readClock);
+  const elapsed = fmtElapsed(now - at);
+  return (
+    <span className="text-[9.5px] tabular-nums text-muted-foreground/70 md:text-[10.5px]" title={t('chatSurface.elapsed', { duration: elapsed })}>
+      {elapsed}
+    </span>
+  );
 }
 
 /** The strip's avatar: the shared active face, at the tab's size. */
@@ -72,7 +119,6 @@ export function AgentChip({
   agent,
   identity,
   highlighted,
-  now,
   pinned,
   onTogglePin,
   onDismiss,
@@ -83,7 +129,6 @@ export function AgentChip({
   agent: ActiveAgent;
   identity: AgentIdentity;
   highlighted: boolean;
-  now: number;
   /** Tab pinned by the user: stays shown even when idle. */
   pinned: boolean;
   /** null = no pin on this tab: grouped by project, the pin holds the project. */
@@ -102,7 +147,7 @@ export function AgentChip({
   const pendingLabel = agent.pending_count > 0 ? t('chatSurface.pendingCount', { count: agent.pending_count }) : '';
   // An idle chip is synthetic (current or pinned agent with no mission
   // running): its `at` measures nothing, so no counter.
-  const elapsed = agent.state === 'idle' ? null : fmtElapsed(now - agent.at);
+  const counted = agent.state !== 'idle';
   const href = chatHref(agent.name, agent.mission_id);
   // Revealed on hover from `sm` up; always visible on touch (no hover there).
   const reveal = 'sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100';
@@ -112,7 +157,7 @@ export function AgentChip({
   const bus = useIslandBus();
   const missionId = agent.mission_id || null;
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
-  // Stable: the chip re-renders every second (its timer), the menu's listeners need not.
+  // Stable: the chip re-renders with every poll of the feed, the menu's listeners need not.
   const closeMenu = useCallback(() => setMenu(null), []);
   const toIsland = canDragToIsland(bus);
   const menuItems: FileMenuItem[] = [
@@ -206,11 +251,7 @@ export function AgentChip({
           </span>
           <span className="flex items-center gap-1">
             <span className={cn('text-[9.5px] md:text-[10.5px]', vis.textClass)}>{stateLabel}</span>
-            {elapsed && (
-              <span className="text-[9.5px] tabular-nums text-muted-foreground/70 md:text-[10.5px]" title={t('chatSurface.elapsed', { duration: elapsed })}>
-                {elapsed}
-              </span>
-            )}
+            {counted && <Elapsed at={agent.at} />}
           </span>
         </span>
       </>, cn('inline-flex items-center gap-1.5 py-1 pl-1.5 pr-0.5 no-underline md:gap-2', shape === 'row' && 'min-w-0 flex-1'))}

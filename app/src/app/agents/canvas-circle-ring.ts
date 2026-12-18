@@ -215,6 +215,11 @@ export function circleRingLayer(canvas: HTMLCanvasElement, options: CircleRingOp
   let size = { w: 0, h: 0, ratio: 1, stale: true };
   let colour: { rgb: Rgb; dark: boolean; at: number } | null = null;
   let sprite: HTMLCanvasElement | null = null;
+  /**
+   * The ring lay outside the canvas at the last paint, which left it cleared: the frames stop there, and the view
+   * moving or the canvas resizing paints it again. Clearing an empty canvas 30 times a second showed nothing.
+   */
+  let away = false;
 
   const still = () => motion?.matches ?? false;
   const paused = () => options.paused?.() ?? false;
@@ -263,6 +268,8 @@ export function circleRingLayer(canvas: HTMLCanvasElement, options: CircleRingOp
     if (!c) return;
     resize(c);
     c.clearRect(0, 0, size.w, size.h);
+    // Until the ring is placed below: a ring fading in from nothing runs its frames, wherever it was before.
+    away = false;
     const opacity = level(now) * HALO_STRENGTH;
     if (!painted || opacity <= 0) {
       if (fade.to === 0) painted = null;
@@ -271,7 +278,8 @@ export function circleRingLayer(canvas: HTMLCanvasElement, options: CircleRingOp
     const { x: cx, y: cy, r } = ringOnScreen(painted, options.view(), size.ratio);
     // The smoke reaches about 0.3 R past the core, swollen a little by its perspective.
     const reach = r * 1.5;
-    if (r < 2 || cx + reach < 0 || cy + reach < 0 || cx - reach > size.w || cy - reach > size.h) return;
+    away = r < 2 || cx + reach < 0 || cy + reach < 0 || cx - reach > size.w || cy - reach > size.h;
+    if (away) return;
     const { rgb, dark } = theme(now);
     const t = still() ? started : now / 1000;
     const layers = haloLayers(dark);
@@ -373,7 +381,7 @@ export function circleRingLayer(canvas: HTMLCanvasElement, options: CircleRingOp
     }
   }
 
-  const running = () => !!painted && !still() && !document.hidden;
+  const running = () => !!painted && !still() && !document.hidden && !away;
 
   function tick(now: number) {
     frame = 0;
@@ -382,6 +390,7 @@ export function circleRingLayer(canvas: HTMLCanvasElement, options: CircleRingOp
     if (now - last < FRAME_MS || paused()) return;
     last = now;
     paint(now);
+    if (away) halt();
   }
 
   function run() {
@@ -405,7 +414,7 @@ export function circleRingLayer(canvas: HTMLCanvasElement, options: CircleRingOp
   motion?.addEventListener?.('change', onMotion);
   const resizeObserver = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => {
     size.stale = true;
-    if (painted) paint(performance.now());
+    if (painted) { paint(performance.now()); run(); }
   });
   resizeObserver?.observe(canvas);
 
@@ -431,7 +440,10 @@ export function circleRingLayer(canvas: HTMLCanvasElement, options: CircleRingOp
     get shown() { return shown; },
     /** The view moved: the halo is painted again at once, so it never lags behind the graph. */
     moved() {
-      if (painted) paint(performance.now());
+      if (!painted) return;
+      paint(performance.now());
+      // Back in view after the frames stopped outside it: they start again.
+      run();
     },
     dispose() {
       halt();

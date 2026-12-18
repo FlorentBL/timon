@@ -168,6 +168,16 @@ export function useIslandBus(): IslandBusSnapshot {
   return useSyncExternalStore(subscribe, read, readServer);
 }
 
+/** The tabs on screen, outside React: a module store keeping what a tab still shows. */
+export function islandTabsOnScreen(): readonly IslandTab[] {
+  return snapshot.tabs;
+}
+
+/** Told whenever the tabs on screen change; the returned function stops it. */
+export function onIslandTabs(listener: () => void): () => void {
+  return subscribe(listener);
+}
+
 /** The tab of the workspace showing a content of `type` whose params match, or `null`. */
 export function islandTabOf(
   bus: IslandBusSnapshot,

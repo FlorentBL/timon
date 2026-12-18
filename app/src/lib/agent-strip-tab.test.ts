@@ -40,7 +40,8 @@ async function withDom<T>(run: (dom: Dom, react: typeof import('react')) => Prom
 
 const FACE: AgentIdentity = { name: 'timon.main', label: 'timon.main', accent: '#22c55e', iconUrl: '/api/uploads/main.png', fallback: 't', roleKey: null, known: true };
 
-// One clock for the fixture and the render: a slow run must not move the timer.
+// One clock for the fixture and the render: a slow run must not move the timer. The tab reads the time itself
+// (its counter ticks on a clock of its own), so the render sees this one.
 const NOW = Date.now();
 
 function agent(state: ActiveAgent['state']): ActiveAgent {
@@ -53,16 +54,19 @@ async function renderChip(a: ActiveAgent, opts: { pinned?: boolean; dismissable?
     const { AgentChip } = await import('@/plugins-client/working-agents/agent-strip');
     const host = document.getElementById('root')!;
     const root = createRoot(host);
+    const realNow = Date.now;
+    Date.now = () => NOW;
     try {
       await React.act(async () => {
         root.render(React.createElement(AgentChip, {
-          agent: a, identity: FACE, highlighted: false, now: NOW, pinned: opts.pinned ?? false,
+          agent: a, identity: FACE, highlighted: false, pinned: opts.pinned ?? false,
           onTogglePin: () => {}, onDismiss: opts.dismissable === false ? null : () => {},
         }));
       });
       await run(host);
     } finally {
       await React.act(async () => { root.unmount(); });
+      Date.now = realNow;
     }
   });
 }

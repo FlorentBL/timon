@@ -189,9 +189,38 @@ function route(missionId: string): string {
   return `/api/ui/missions/${encodeURIComponent(missionId)}/compact`;
 }
 
+/**
+ * Missions whose compaction state is kept with nobody showing it, so that
+ * coming back to a chat shows it at once. Past this, the ones left longest
+ * ago are forgotten, and read again if shown again: a page left open kept one
+ * entry for every mission it ever showed.
+ */
+export const MAX_IDLE_COMPACT_ENTRIES = 64;
+
 export function createCompactStore(deps: CompactStoreDeps) {
   const entries = new Map<string, Entry>();
   let unsubscribeProgress: (() => void) | null = null;
+  /** Entries with a listener: whether the page follows the progress stream at all. */
+  let watched = 0;
+
+  /** Nobody shows it, nobody waits for its end, and nothing runs: what forgetting it loses is one read. */
+  const isIdle = (e: Entry): boolean => e.listeners.size === 0 && e.settled.size === 0 && !e.poll
+    && !e.snapshot.starting && !isRunning(e.snapshot.operation);
+
+  /** Moves a mission left idle to the end, then forgets the idle ones left longest ago past the bound. */
+  function forgetIdle(missionId: string, e: Entry): void {
+    if (!isIdle(e) || entries.get(missionId) !== e) return;
+    entries.delete(missionId);
+    entries.set(missionId, e);
+    let idle = 0;
+    for (const other of entries.values()) if (isIdle(other)) idle += 1;
+    for (const [id, other] of entries) {
+      if (idle <= MAX_IDLE_COMPACT_ENTRIES) return;
+      if (!isIdle(other)) continue;
+      entries.delete(id);
+      idle -= 1;
+    }
+  }
 
   function entry(missionId: string): Entry {
     let e = entries.get(missionId);
@@ -243,6 +272,9 @@ export function createCompactStore(deps: CompactStoreDeps) {
       return;
     }
     const body = await res.json().catch(() => null) as { operation?: unknown } | null;
+    // Forgotten while the read was out (its chat left, past the bound): the
+    // answer would bring the entry back outside the bound. Shown again, it reads anew.
+    if (!entries.has(missionId)) return;
     const polled = readOperation(body?.operation);
     const current = entry(missionId).snapshot.operation;
     if (!polled && polling && isRunning(current)) {
@@ -272,9 +304,8 @@ export function createCompactStore(deps: CompactStoreDeps) {
   }
 
   function syncProgress(): void {
-    const watched = [...entries.values()].some((e) => e.listeners.size > 0);
-    if (watched && !unsubscribeProgress) unsubscribeProgress = deps.onProgress(onProgress);
-    else if (!watched && unsubscribeProgress) {
+    if (watched > 0 && !unsubscribeProgress) unsubscribeProgress = deps.onProgress(onProgress);
+    else if (watched === 0 && unsubscribeProgress) {
       unsubscribeProgress();
       unsubscribeProgress = null;
     }
@@ -287,6 +318,7 @@ export function createCompactStore(deps: CompactStoreDeps) {
 
     subscribe(missionId: string, fn: () => void): () => void {
       const e = entry(missionId);
+      if (e.listeners.size === 0) watched += 1;
       e.listeners.add(fn);
       syncProgress();
       if (!e.loaded) {
@@ -295,16 +327,21 @@ export function createCompactStore(deps: CompactStoreDeps) {
       }
       syncPoll(missionId);
       return () => {
-        e.listeners.delete(fn);
+        if (!e.listeners.delete(fn)) return;
+        if (e.listeners.size === 0) watched -= 1;
         syncPoll(missionId);
         syncProgress();
+        forgetIdle(missionId, e);
       };
     },
 
     onSettled(missionId: string, fn: (s: CompactSettled) => void): () => void {
       const e = entry(missionId);
       e.settled.add(fn);
-      return () => { e.settled.delete(fn); };
+      return () => {
+        e.settled.delete(fn);
+        forgetIdle(missionId, e);
+      };
     },
 
     async start(missionId: string, body: CompactRequest = {}): Promise<StartResult> {

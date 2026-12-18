@@ -90,6 +90,52 @@ export async function processIdentity(host: IdentityHost, pid: number): Promise<
   }
 }
 
+/** At most this many pids in one query: the filter stays far below the command-line limit. */
+const WINDOWS_BATCH = 200;
+
+/** The same identity as `WINDOWS_CREATION`, one `<pid> <identity>` line per process found. */
+const WINDOWS_CREATIONS = (pids: readonly number[]) =>
+  `Get-CimInstance Win32_Process -Filter '${pids.map((pid) => `ProcessId=${pid}`).join(' OR ')}' | ForEach-Object { if ($_.CreationDate) { [string]$_.ProcessId + ' ' + $_.CreationDate.ToUniversalTime().ToString('o') } }`;
+
+/**
+ * Windows: `processIdentity` for many pids, in one PowerShell per
+ * `WINDOWS_BATCH` instead of one each — every PowerShell costs about 2 s, and
+ * the boot sweep waits for them before the daemon listens. Never throws.
+ *
+ * The map tells "gone" from "unreadable", which one query per pid never had to:
+ * a pid the OS does not name in a query that succeeded maps to null (gone, as
+ * `processIdentity` would answer), and so does a pid that may not be signalled
+ * at all. A pid whose query failed, threw or timed out, or that was answered
+ * twice, is absent: nothing can be said about it, neither alive nor gone.
+ */
+export async function windowsProcessIdentities(host: IdentityHost, pids: readonly number[]): Promise<Map<number, string | null>> {
+  const asked = [...new Set(pids.filter(signallablePid))];
+  const named = new Map<number, string | null>(pids.filter((pid) => !signallablePid(pid)).map((pid) => [pid, null]));
+  for (let i = 0; i < asked.length; i += WINDOWS_BATCH) {
+    const chunk = asked.slice(i, i + WINDOWS_BATCH);
+    try {
+      const r = await host.execAsync('powershell', ['-NoProfile', '-NonInteractive', '-Command', WINDOWS_CREATIONS(chunk)], { timeout: 10_000, windowsHide: true });
+      if (r.code !== 0) continue;
+      const answers = new Map<number, string | null>(chunk.map((pid) => [pid, null]));
+      const twice = new Set<number>();
+      const seen = new Set<number>();
+      for (const line of r.stdout.replace(/^﻿/, '').split(/\r?\n/)) {
+        const m = /^(\d+) (.+)$/.exec(line.trim());
+        if (!m) continue;
+        const pid = Number(m[1]);
+        if (!answers.has(pid)) continue;
+        const said = m[2]!.trim();
+        if (seen.has(pid)) twice.add(pid);
+        seen.add(pid);
+        answers.set(pid, said.length <= MAX_IDENTITY ? said : null);
+      }
+      // A pid answered twice cannot be vouched for, alive or gone.
+      for (const [pid, said] of answers) if (!twice.has(pid)) named.set(pid, said);
+    } catch { /* this chunk stays unread: its pids are absent */ }
+  }
+  return named;
+}
+
 /** Written to a temporary name then renamed: a reader never sees half a record. */
 export function recordMissionProcess(dir: string, record: MissionProcessRecord): void {
   if (!signallablePid(record.pid)) return;
@@ -165,6 +211,12 @@ export function trackMissionProcess(
 export type SweepOps = {
   platform: Host['platform'];
   identity: (pid: number) => Promise<string | null>;
+  /**
+   * Windows: what `identity` says, for every pid at once (one PowerShell, not
+   * two per record). A pid is null when the OS says it is gone, and absent
+   * from the map when its identity could not be read.
+   */
+  identities?: (pids: number[]) => Promise<Map<number, string | null>>;
   table: () => Promise<ProcessEntry[]>;
   /** POSIX only. */
   signal: (pid: number, signal: NodeJS.Signals) => void;
@@ -178,7 +230,10 @@ export type SweepOps = {
   graceMs?: number;
 };
 
-/** `kept`: records of a daemon still alive, left in place. */
+/**
+ * `kept`: records left in place — a daemon still alive's, and on Windows those
+ * whose identity could not be read, retried at the next sweep.
+ */
 export type SweepResult = { ended: number[]; dropped: number; kept: number };
 
 /** Production seams over the host adapter. */
@@ -186,6 +241,7 @@ export function sweepOpsFor(host: IdentityHost): SweepOps {
   return {
     platform: host.platform,
     identity: (pid) => processIdentity(host, pid),
+    ...(host.platform === 'win32' ? { identities: (pids: number[]) => windowsProcessIdentities(host, pids) } : {}),
     table: () => readProcessTable(host),
     signal: (pid, signal) => process.kill(pid, signal),
     endTree: async (pid) => { await host.execAsync('taskkill', ['/T', '/F', '/PID', String(pid)], { timeout: 10_000, windowsHide: true }); },
@@ -216,6 +272,7 @@ export async function endRecordedMissionProcesses(dir: string, ops: SweepOps): P
   const signalled: { pid: number; name: string | null; identity?: string }[] = [];
   let table: ProcessEntry[] | undefined;
 
+  const entries: { path: string; record: MissionProcessRecord | null }[] = [];
   for (const name of names) {
     const path = join(dir, name);
     // A record being written right now (`recordMissionProcess`); a stale one
@@ -226,11 +283,31 @@ export async function endRecordedMissionProcesses(dir: string, ops: SweepOps): P
     }
     let record: MissionProcessRecord | null = null;
     try { record = parseMissionProcessRecord(name, readFileSync(path, 'utf8')); } catch { /* unreadable: dropped */ }
+    entries.push({ path, record });
+  }
+
+  // Windows: every identity the decisions below may need, read in one query
+  // before any of them. The decisions are the same, on readings taken a few
+  // seconds earlier at most: a process ended since (inside an earlier tree)
+  // only gets a `taskkill` that finds nothing, and a pid does not recycle that
+  // fast. A query that fails reads nobody: nothing is ended, nothing forgotten.
+  let known: Map<number, string | null> | undefined;
+  if (ops.identities) {
+    const pids = [...new Set(entries.flatMap(({ record }) => record ? [record.owner, record.pid] : []))];
+    known = pids.length ? await ops.identities(pids).catch(() => new Map<number, string | null>()) : new Map<number, string | null>();
+  }
+  const identityOf = (pid: number): Promise<string | null> => known ? Promise.resolve(known.get(pid) ?? null) : ops.identity(pid);
+
+  for (const { path, record } of entries) {
+    // Unreadable is not gone: dropping it would lose a living daemon's
+    // records, whose processes no later sweep could then end. Kept as is, it
+    // is decided at the next sweep, once the query answers.
+    if (record && known && (!known.has(record.owner) || !known.has(record.pid))) { kept++; continue; }
     // A living daemon's missions are its own business, even when that daemon
     // is the caller: it may have launched one before sweeping at boot.
-    if (record && await ops.identity(record.owner) === record.ownerIdentity) { kept++; continue; }
+    if (record && await identityOf(record.owner) === record.ownerIdentity) { kept++; continue; }
     rmSync(path, { force: true, recursive: true });
-    if (!record || self.has(record.pid) || await ops.identity(record.pid) !== record.identity) {
+    if (!record || self.has(record.pid) || await identityOf(record.pid) !== record.identity) {
       dropped++;
       continue;
     }

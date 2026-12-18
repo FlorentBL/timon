@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { textOfBlocksString } from './tool-result-blocks';
 import {
-  actionDetail, callOfResult, computerCommandOf, entriesOfGroup, computerThumbUrl, groupComputerCalls, splitStackedCalls, summarizeComputerCalls, thumbOfResult, uiComputerThumbPath,
+  actionDetail, callOfResult, computerCommandOf, entriesOfGroup, computerThumbUrl, fetchMissionComputerJournal, groupComputerCalls, splitStackedCalls, summarizeComputerCalls, thumbOfResult, uiComputerThumbPath,
   type ComputerCallLike, type ComputerCardEntry,
 } from './computer-card';
 
@@ -255,4 +255,56 @@ test('textOfBlocksString keeps every text block, drops images, leaves other stri
   for (const s of ['[{"type":"file","name":"a"}]', '[{"type":"PushEvent","id":"1"}]', '[{"type":"image","data":"x"}]']) {
     assert.equal(textOfBlocksString(s), s);
   }
+});
+
+const journalEntry = (command: string): ComputerCardEntry => ({ id: 1, at: 1000, command, args: {}, result: 'ok', duration_ms: 3, thumb: null });
+
+test('the journal read returns its entries, and null for a refusal, a failure or an unusable id', async (t) => {
+  const seen: string[] = [];
+  let answer: () => Response = () => Response.json({ entries: [journalEntry('a')] });
+  t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
+    seen.push(String(input));
+    return answer();
+  });
+  assert.deepEqual(await fetchMissionComputerJournal('m1'), [journalEntry('a')]);
+  answer = () => new Response(null, { status: 403 });
+  assert.equal(await fetchMissionComputerJournal('m1'), null);
+  answer = () => Response.json({ entries: 'nope' });
+  assert.equal(await fetchMissionComputerJournal('m1'), null);
+  answer = () => { throw new TypeError('offline'); };
+  assert.equal(await fetchMissionComputerJournal('m1'), null);
+  assert.equal(await fetchMissionComputerJournal('../etc'), null);
+  assert.deepEqual(seen, Array(4).fill('/api/ui/computer/journal?mission=m1'));
+});
+
+test('a settled journal read is never replayed: a later read sees the new entries', async (t) => {
+  let n = 0;
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ entries: [journalEntry(`e${++n}`)] }));
+  assert.deepEqual(await fetchMissionComputerJournal('m1'), [journalEntry('e1')]);
+  assert.deepEqual(await fetchMissionComputerJournal('m1'), [journalEntry('e2')]);
+  assert.equal(n, 2);
+});
+
+// Every bubble of a conversation with computer calls mounts its own journal read: ten bubbles reaching the screen
+// together sent ten identical requests.
+test('overlapping journal reads of one conversation leave as one request; each caller owns its entries', async (t) => {
+  const seen: string[] = [];
+  let release: () => void = () => {};
+  const gate = new Promise<void>((done) => { release = done; });
+  t.mock.method(globalThis, 'fetch', async (input: RequestInfo | URL) => {
+    seen.push(String(input));
+    await gate;
+    return Response.json({ entries: [journalEntry(String(input).endsWith('m1') ? 'one' : 'two')] });
+  });
+  const reads = Promise.all([
+    ...Array.from({ length: 10 }, () => fetchMissionComputerJournal('m1')),
+    fetchMissionComputerJournal('m2'),
+  ]);
+  release();
+  const all = await reads;
+  assert.deepEqual(seen, ['/api/ui/computer/journal?mission=m1', '/api/ui/computer/journal?mission=m2']);
+  for (const entries of all.slice(0, 10)) assert.deepEqual(entries, [journalEntry('one')]);
+  assert.deepEqual(all[10], [journalEntry('two')]);
+  all[0]?.push(journalEntry('mine'));
+  assert.equal(all[1]?.length, 1);
 });

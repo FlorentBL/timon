@@ -15,6 +15,32 @@ function nextBoundary(text: string, index: number): number {
   return /[\uD800-\uDBFF]/.test(text[index - 1] ?? '') ? index + 1 : index;
 }
 
+/**
+ * The painted text of the bubble being written, outside React state: the page
+ * that owns the stream only needs to know whether there is text, while the
+ * text itself changes about thirty times a second. The bubble subscribes to
+ * the text, the page to its presence (`useSyncExternalStore`).
+ */
+export function createStreamTextStore() {
+  let text = '';
+  const listeners = new Set<() => void>();
+  return {
+    get: (): string => text,
+    has: (): boolean => text !== '',
+    set(next: string) {
+      if (next === text) return;
+      text = next;
+      for (const listener of [...listeners]) listener();
+    },
+    subscribe(listener: () => void): () => void {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
+  };
+}
+
+export type StreamTextStore = ReturnType<typeof createStreamTextStore>;
+
 /** Smooth network bursts without delaying the authoritative final message. */
 export function createStreamPresentation(paint: (text: string) => void, clock: Scheduler) {
   let target = '';

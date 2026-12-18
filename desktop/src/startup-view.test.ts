@@ -215,3 +215,57 @@ test('after the app\'s own Windows update, the waiting page lists its steps unti
   view.restart();
   assert.doesNotMatch(page(loaded.at(-1)!), /Moving the files into place/);
 });
+
+test('the trace says where a slow opening waited: service, probes or the document, with no address', async () => {
+  let clock = 0;
+  const lines: string[] = [];
+  let finishLoad: () => void = () => undefined;
+  const answers = [false, false, true];
+  const target: ViewTarget = {
+    isDestroyed: () => false,
+    // The daemon and the port answer, the document itself comes 30 s later.
+    loadURL: (u) => u === `${UI}/chat/private-id` ? new Promise<void>((resolve) => { finishLoad = resolve; }) : Promise.resolve(),
+  };
+  const loaded: string[] = [];
+  const view = new StartupView(target, `${UI}/chat/private-id`, {
+    locale: () => 'en', scheme: () => 'dark',
+    probe: async () => { clock += 40; return answers.shift()!; },
+    sleep: async (ms) => { clock += ms; },
+    now: () => clock,
+    onGiveUp: () => undefined,
+    onLoaded: (u) => { loaded.push(u); },
+    trace: (line) => { lines.push(line); },
+  });
+  clock += 2_000; // the service took two seconds to answer
+  await view.begin();
+  assert.equal(view.loadRun, 1);
+  clock += 30_000;
+  finishLoad();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(lines, [
+    'service answered 2000 ms after the page was built; waiting for the interface',
+    // Three probes of 40 ms, two pauses of 500 ms between them.
+    'interface answered after 3 probe(s), slowest 40 ms; load starts at +1120 ms',
+    'interface load finished at +31120 ms',
+  ]);
+  assert.deepEqual(loaded, [`${UI}/chat/private-id`], 'the load is reported as before');
+  assert.ok(lines.every((line) => !line.includes('127.0.0.1') && !line.includes('private-id')));
+});
+
+test('a give-up is traced with the probes it made, and nothing traced when no one listens', async () => {
+  const lines: string[] = [];
+  let clock = 0;
+  const view = new StartupView({ isDestroyed: () => false, loadURL: async () => undefined }, UI, {
+    locale: () => 'en', scheme: () => 'dark', probe: async () => false,
+    sleep: async (ms) => { clock += ms; }, now: () => clock, onGiveUp: () => undefined,
+    trace: (line) => { lines.push(line); },
+  });
+  await view.begin();
+  assert.equal(view.state, 'failed');
+  assert.match(lines.at(-1)!, /^interface gave up at \+\d+ ms after \d+ probe\(s\), slowest 0 ms$/);
+  assert.equal(view.loadRun, 0);
+  // Without a trace callback the view behaves exactly as before.
+  const { view: quiet, loaded } = setup([true]);
+  await quiet.begin();
+  assert.equal(loaded.at(-1), UI);
+});

@@ -7,15 +7,17 @@ import { fetchCapabilities, isPageSurfaceAllowed } from '@/lib/capabilities';
 import { SETTINGS_PARAM, useSettingsNavigation } from '@/lib/settings-navigation';
 import { isSettingsShortcut } from '@/lib/settings-shortcut';
 import { detectTerminalPlatform } from '@/lib/terminal-keys';
+import { loadSettingsDialog } from './settings-dialog-load';
 
 /**
  * The dialog and its ~20 panes are fetched the first time `?settings=` shows
  * up, not with the root layout every page loads (docs/BUNDLE-SIZE.md). The
  * dialog itself still decides what an unknown target or a viewer without the
  * surface gets: this gate only checks that a target is asked for at all.
+ * The opening gesture has usually started the download already.
  */
 const SettingsDialog = dynamic(
-  () => import('./settings-dialog').then((m) => m.SettingsDialog),
+  () => loadSettingsDialog().then((m) => m.SettingsDialog),
   { ssr: false },
 );
 

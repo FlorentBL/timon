@@ -33,10 +33,14 @@ const SKILL_COLLAPSED = 6;
 export function SkillsCard({
   agent,
   allSkills,
+  read,
   onToggleSkill,
 }: {
   agent: Agent;
   allSkills: SkillItem[];
+  /** The skills are read on first need: until that read is done, an empty
+   *  list says nothing about the skills. */
+  read: boolean;
   onToggleSkill: (id: string) => void;
 }) {
   const [expandedSkills, setExpandedSkills] = useState<Set<SkillSource>>(new Set());
@@ -55,7 +59,9 @@ export function SkillsCard({
           <Settings2 className="size-3.5" />
         </Link>
       </div>
-      {allSkills.length === 0 ? (
+      {allSkills.length === 0 && !read ? (
+        <p role="status" className="text-[11.5px] text-muted-foreground/70">{i18n('common.loading')}</p>
+      ) : allSkills.length === 0 ? (
         <p className="text-[11.5px] text-muted-foreground/70">
           {i18n('chatCards.skillsEmpty')}{' '}
           <Link prefetch={false} href="/skills" className="text-primary">

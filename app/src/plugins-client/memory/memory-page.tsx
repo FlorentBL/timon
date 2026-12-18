@@ -270,6 +270,23 @@ type RunSummary = {
   total: number;
 };
 
+/** The latest twelve passes of journal lines that come newest first. */
+function summarizeRuns(rows: AuditRow[]): RunSummary[] {
+  const byRun = new Map<string, RunSummary>();
+  for (const row of rows) {
+    let s = byRun.get(row.run_id);
+    if (!s) {
+      // No prototype: an action named like an Object member counts as any other.
+      s = { runId: row.run_id, ts: row.ts, project: row.project, counts: Object.create(null) as Record<string, number>, total: 0 };
+      byRun.set(row.run_id, s);
+    }
+    s.ts = Math.max(s.ts, row.ts);
+    s.counts[row.action] = (s.counts[row.action] ?? 0) + 1;
+    s.total += 1;
+  }
+  return [...byRun.values()].sort((a, b) => b.ts - a.ts).slice(0, 12);
+}
+
 /**
  * The nightly curator's latest passes, clickable.
  *
@@ -284,24 +301,14 @@ function CurationRuns({ onOpenRun }: { onOpenRun: (runId: string) => void }) {
 
   useEffect(() => {
     let cancelled = false;
-    // Aggregated on the client: the audit endpoint returns decision lines,
-    // not passes. 400 lines easily cover the last few weeks.
-    fetch('/api/ui/memory/audit?limit=400', { cache: 'no-store' })
+    // The daemon sums the passes up over its last 400 lines (which easily
+    // cover the last few weeks) and sends only them; a daemon without
+    // `view=runs` sends the lines, summed up here the same way.
+    fetch('/api/ui/memory/audit?limit=400&view=runs', { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : { audit: [] }))
-      .then((j: { audit: AuditRow[] }) => {
+      .then((j: { runs?: RunSummary[]; audit?: AuditRow[] }) => {
         if (cancelled) return;
-        const byRun = new Map<string, RunSummary>();
-        for (const row of j.audit ?? []) {
-          let s = byRun.get(row.run_id);
-          if (!s) {
-            s = { runId: row.run_id, ts: row.ts, project: row.project, counts: {}, total: 0 };
-            byRun.set(row.run_id, s);
-          }
-          s.ts = Math.max(s.ts, row.ts);
-          s.counts[row.action] = (s.counts[row.action] ?? 0) + 1;
-          s.total += 1;
-        }
-        setRuns([...byRun.values()].sort((a, b) => b.ts - a.ts).slice(0, 12));
+        setRuns(Array.isArray(j.runs) ? j.runs : summarizeRuns(j.audit ?? []));
       })
       .catch(() => { if (!cancelled) setRuns([]); });
     return () => { cancelled = true; };
