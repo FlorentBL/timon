@@ -100,7 +100,17 @@ function mirrorExports(): Export[] {
   return out;
 }
 
-const specifier = (absolute: string): string => JSON.stringify(pathToFileURL(absolute.replace(/\.ts$/, '.js')).pathname);
+/**
+ * An import specifier is a module path, not a URL: `pathToFileURL(...).pathname`
+ * gives `/C:/…` on Windows (a leading slash `tsc` cannot resolve) and
+ * percent-encodes spaces. Forward slashes alone keep `C:/…` and `/home/…` valid.
+ */
+const specifier = (absolute: string): string => JSON.stringify(absolute.replace(/\\/g, '/').replace(/\.ts$/, '.js'));
+
+test('an import specifier keeps a Windows drive path absolute', () => {
+  assert.equal(specifier('C:\\Users\\me\\timon x\\provider.ts'), '"C:/Users/me/timon x/provider.js"');
+  assert.equal(specifier('/home/me/timon/provider.ts'), '"/home/me/timon/provider.js"');
+});
 
 test('every module of the SDK provider contract copies a daemon module', () => {
   const modules = mirror.mirrorModules();

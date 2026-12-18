@@ -129,6 +129,14 @@ export function localTargetOf(baseRef: string | null | undefined): string | null
   return baseRef?.startsWith(LOCAL_BASE_REF_PREFIX) ? baseRef.slice(LOCAL_BASE_REF_PREFIX.length) || null : null;
 }
 
+/** A frozen ref with several slashes can name a remote or a target with a
+ * slash. Only Git's remote list disambiguates it, so check again at dispatch. */
+export function integrationTargetRefusal(branch: string, ref: string, target?: string): string | null {
+  const slash = ref.indexOf('/');
+  const known = target ?? localTargetOf(ref) ?? (slash === ref.lastIndexOf('/') ? ref.slice(slash + 1) : null);
+  return branch === ref || branch === known ? `"${branch}" is the integration target. Name a topic branch instead.` : null;
+}
+
 /** `origin/main`, or `main` for a local target: how a person reads the base. */
 export function baseRefLabel(baseRef: string): string {
   return localTargetOf(baseRef) ?? baseRef;
@@ -228,6 +236,8 @@ export async function ensureIntegrationBranch(
     return { ok: false, code: 'invalid_base_ref', reason: `"${opts.baseRef}" is not a valid remote ref` };
   }
   const localTarget = localTargetOf(opts.baseRef);
+  const conflict = integrationTargetRefusal(opts.branch, opts.baseRef);
+  if (conflict) return { ok: false, code: 'invalid_branch', reason: conflict };
   if (localTarget !== null) return ensureLocalBranch(repo, opts.branch, localTarget, opts.mustExist === true);
   if (opts.mustExist && !(await localBranchSha(repo, opts.branch))) {
     return { ok: false, code: 'branch_missing', reason: `${opts.branch} does not exist in the repository` };
@@ -254,6 +264,8 @@ export async function ensureIntegrationBranch(
     };
   }
   const { remote, target } = split;
+  const targetConflict = integrationTargetRefusal(opts.branch, opts.baseRef, target);
+  if (targetConflict) return { ok: false, code: 'invalid_branch', reason: targetConflict };
 
   const existing = await localBranchSha(repo, opts.branch);
   if (existing) return { ok: true, created: false, sha: existing, remote, target };

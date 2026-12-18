@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os';
 
 const { upsertAgent, resolveSpawnResume } = await import('./agent.js');
 const { dbApi } = await import('./db.js');
+const { sourceMetaWithRemoteOrigin } = await import('./remote-origin.js');
 const { registerDialect, registerProfile } = await import('./backends/registry.js');
 const { invalidateSettingsCache } = await import('./settings.js');
 const { memoryDialect } = await import('../tests/helpers/example-dialects.js') as {
@@ -65,6 +66,16 @@ test('global store: the agent\'s latest session is still resumed', () => {
   const { agent, session } = agentWithPastSession('memory-global');
   assert.equal(resolveSpawnResume(agent, randomUUID(), undefined), session);
   assert.equal(resolveSpawnResume(agent, randomUUID(), session), session);
+});
+
+test('a remote wake and a local conversation cannot resume each other’s transcript', () => {
+  const { agent, session } = agentWithPastSession('memory-global');
+  const wake = randomUUID();
+  dbApi.createMission(wake, agent, 'peer request', { channel: 'wake', meta: sourceMetaWithRemoteOrigin({}, { machine: 'studio' }) });
+  assert.equal(resolveSpawnResume(agent, wake, session), null);
+  dbApi.setMissionSession(wake, 'peer-session');
+  assert.equal(resolveSpawnResume(agent, randomUUID(), 'peer-session'), null);
+  assert.equal(resolveSpawnResume(agent, wake, 'peer-session'), 'peer-session');
 });
 
 test('explicit null and a backend override still start fresh', () => {

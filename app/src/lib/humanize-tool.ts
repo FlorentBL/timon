@@ -54,14 +54,21 @@ function commandCore(cmd: string): string {
 
 /** Description of a shell command. */
 function describeBash(command: string): string {
-  const c = commandCore(command);
+  const full = commandCore(command);
+  // Only the head of a pipeline carries the intent: what follows a `|` filters
+  // or reshapes the output (`npm test | grep -E "kill|fail"`, `git log | grep tsc`),
+  // and its words must not pick the label. `||` is an "or", not a pipe.
+  const c = full.split(/(?<!\|)\|(?!\|)/)[0]!.trim();
 
   // ── FIRST what stops / destroys ──────────────────────────────────────────
   // These patterns come first because they often quote their target:
   // `pkill -9 -f 'artisan test|phpunit'` contains "phpunit" and would
   // otherwise be described as "runs tests", the exact opposite of the truth.
-  if (/\b(kill|pkill|killall)\b/.test(c)) return t('humanizeTool.stopProcess');
-  if (/\brm\s+-[rf]/.test(c)) return t('humanizeTool.deleteFiles');
+  // `xargs` is the one pipe stage that acts on its input instead of filtering.
+  if (/\b(kill|pkill|killall)\b/.test(c) || /\bxargs\s+(-\S+\s+)*(kill|pkill)\b/.test(full)) {
+    return t('humanizeTool.stopProcess');
+  }
+  if (/\brm\s+-[rf]/.test(c) || /\bxargs\s+(-\S+\s+)*rm\b/.test(full)) return t('humanizeTool.deleteFiles');
 
   // ── tests ────────────────────────────────────────────────────────────────
   if (/run-tests-chunked|scripts\/.*test/.test(c)) return t('humanizeTool.fullSuite');
@@ -106,13 +113,10 @@ function describeBash(command: string): string {
   if (/\b(mysql|psql|sqlite3)\b/.test(c)) return t('humanizeTool.queryDatabase');
 
   // ── reading / search ─────────────────────────────────────────────────────
-  // Only the head of a pipeline carries the intent: in `cmd | grep x`, the
-  // grep merely filters the output of `cmd`.
-  const head = c.split('|')[0]!.trim();
-  if (/\b(rg|grep|ug)\b/.test(head)) return t('humanizeTool.searchText');
-  if (/\bfind\b/.test(head)) return t('humanizeTool.findFiles');
-  if (/\b(cat|head|tail|sed -n|less)\b/.test(head)) return t('humanizeTool.readFile');
-  if (/\bls\b/.test(head)) return t('humanizeTool.listFolder');
+  if (/\b(rg|grep|ug)\b/.test(c)) return t('humanizeTool.searchText');
+  if (/\bfind\b/.test(c)) return t('humanizeTool.findFiles');
+  if (/\b(cat|head|tail|sed -n|less)\b/.test(c)) return t('humanizeTool.readFile');
+  if (/\bls\b/.test(c)) return t('humanizeTool.listFolder');
   if (/\bcurl\b|\bwget\b/.test(c)) return t('humanizeTool.queryUrl');
 
   // ── TIMON ─────────────────────────────────────────────────────────────────

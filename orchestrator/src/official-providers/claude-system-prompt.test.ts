@@ -4,11 +4,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import { FILE_EDIT_GUIDANCE } from '../../official-providers/provider-claude/lib/claude.js';
+import { BACKGROUND_GUIDANCE, FILE_EDIT_GUIDANCE } from '../../official-providers/provider-claude/lib/claude.js';
 const { mountOfficialProviders, buildUnderSeal } = await import('../../tests/helpers/official-providers.js');
 await mountOfficialProviders();
-/** What the file holds for an agent prompt: that prompt whole, then the product's file-editing rule. */
-const written = (prompt: string) => `${prompt}\n\n${FILE_EDIT_GUIDANCE}\n`;
+/** The agent prompt must arrive whole, followed by both tool instructions. */
+const written = (prompt: string) => `${prompt}\n\n${FILE_EDIT_GUIDANCE}\n\n${BACKGROUND_GUIDANCE}\n`;
 async function promptFile(prompt: string): Promise<string> {
   const spawn = await buildUnderSeal('claude', { agentName: 'prompt-test', missionId: randomUUID(), cfg: {},
     systemPrompt: prompt, message: 'hi', resumeSession: null });
