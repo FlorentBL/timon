@@ -42,7 +42,7 @@ export function electronBrowserHostSeams(): BrowserHostSeams {
     start: async (home, headless) => {
       const engine = new NativeBrowserEngine(home, { headless });
       // Its capture window streams hidden, headless platform included (measured): only `capturePage` needs a shown window.
-      const media = new NativeBrowserMedia(home, profileId => engine.mediaSource(profileId));
+      const media = new NativeBrowserMedia(home, (profileId, laneId) => engine.mediaSource(profileId, laneId));
       const provider = await startNativeBrowserServer(home, providerCommand(() => ({ browser: engine, media })));
       return {
         close: async () => {

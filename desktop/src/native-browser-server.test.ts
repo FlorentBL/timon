@@ -114,12 +114,13 @@ test('a stream command goes to the capture, a stop ends the profile streams befo
     },
   }));
   await command({ action: 'mediaStart', profileId: 'a' });
-  await assert.rejects(command({ action: 'mediaStart', profileId: 'a', laneId: 'mission-a' }), /requires the main lane/);
+  // The owner's panel watching an agent's lane streams it: the capture picks the lane's tab.
+  await command({ action: 'mediaOffer', profileId: 'a', laneId: 'mission-a' });
   await command({ action: 'laneClose', profileId: 'a', laneId: 'mission-a' });
   await command({ action: 'stop', profileId: 'a', laneId: 'mission-a' });
   await command({ action: 'navigate', profileId: 'a' });
   await command({ action: 'stop', profileId: 'a' });
-  assert.deepEqual(calls, ['media:mediaStart', 'browser:laneClose', 'browser:stop', 'browser:navigate', 'media:close:a', 'browser:stop']);
+  assert.deepEqual(calls, ['media:mediaStart', 'media:mediaOffer', 'browser:laneClose', 'browser:stop', 'browser:navigate', 'media:close:a', 'browser:stop']);
 });
 
 test('a coded refusal reaches the daemon with its code, an uncoded one without', async () => {
