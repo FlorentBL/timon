@@ -15,7 +15,7 @@ import assert from 'node:assert/strict';
 process.env.TIMON_HOME = mkdtempSync(join(tmpdir(), 'timon-mission-processes-'));
 const {
   endRecordedMissionProcesses, missionProcessDir, parseMissionProcessRecord, parseProcStartTime,
-  processIdentity, recordMissionProcess, sweepOpsFor, trackMissionProcess,
+  processIdentity, recordMissionProcess, sweepOpsFor, trackMissionProcess, windowsProcessIdentities,
 } = await import('./mission-processes.js');
 const { getHost } = await import('./index.js');
 type SweepOps = import('./mission-processes.js').SweepOps;
@@ -155,6 +155,205 @@ test('Windows ends the recorded tree with taskkill and sends no POSIX signal', a
   assert.deepEqual((await endRecordedMissionProcesses(dir, fake.ops)).ended, [100]);
   assert.deepEqual(fake.trees, [100]);
   assert.deepEqual(fake.signals, []);
+});
+
+/**
+ * One table of Windows records, every decision the sweep can take on one: the
+ * batched identity query must give exactly the decisions the per-pid one does.
+ */
+function windowsTable(): { dir: string; ids: Record<number, string> } {
+  const dir = freshDir();
+  put(dir, '100.json', record(100));                                          // alive and ours: ended
+  put(dir, '101.json', record(101));                                          // gone
+  put(dir, '102.json', record(102));                                          // pid reused by another program
+  put(dir, '103.json', record(103, { owner: 950, ownerIdentity: 'daemon-b' })); // another living daemon's (another user's)
+  put(dir, '104.json', record(104));                                          // a process the query cannot read
+  put(dir, '105.json', record(105, { owner: 951, ownerIdentity: 'daemon-c' })); // its daemon's pid reused: owner dead
+  put(dir, '7.json', record(7, { identity: 'me' }));                         // the caller itself
+  put(dir, '106.json', '{broken');                                             // malformed
+  return { dir, ids: { 100: 'id-100', 102: 'stranger', 103: 'id-103', 950: 'daemon-b', 105: 'id-105', 951: 'some-shell', 7: 'me' } };
+}
+const WINDOWS_DECISIONS = { ended: [100, 105], dropped: 5, kept: 1 };
+
+test('Windows, one identity query per pid: the decisions of every kind of record', async () => {
+  const { dir, ids } = windowsTable();
+  const asked: number[] = [];
+  const fake = fakeOps({ platform: 'win32', identity: async (pid) => { asked.push(pid); return ids[pid] ?? null; } });
+  const result = await endRecordedMissionProcesses(dir, fake.ops);
+  assert.deepEqual({ ...result, ended: [...result.ended].sort() }, WINDOWS_DECISIONS);
+  assert.deepEqual([...fake.trees].sort(), [100, 105]);
+  assert.deepEqual(readdirSync(dir), ['103.json']);
+  // Owner then process for each record whose daemon is gone (2 × 5), the owner
+  // alone for the kept one and the caller's own, nothing for the malformed one.
+  assert.equal(asked.length, 12);
+});
+
+test('Windows, one batched identity query: the very same decisions, one query in all', async () => {
+  const { dir, ids } = windowsTable();
+  const batches: number[][] = [];
+  const fake = fakeOps({
+    platform: 'win32',
+    identity: async () => { throw new Error('must not query one pid at a time'); },
+    identities: async (pids) => { batches.push(pids); return new Map(pids.map((pid) => [pid, ids[pid] ?? null])); },
+  });
+  const result = await endRecordedMissionProcesses(dir, fake.ops);
+  assert.deepEqual({ ...result, ended: [...result.ended].sort() }, WINDOWS_DECISIONS);
+  assert.deepEqual([...fake.trees].sort(), [100, 105]);
+  assert.deepEqual(readdirSync(dir), ['103.json']);
+  assert.equal(batches.length, 1);
+  assert.deepEqual([...batches[0]!].sort((a, b) => a - b), [7, 100, 101, 102, 103, 104, 105, 900, 950, 951]);
+});
+
+test('Windows, a batched query that fails ends nothing and forgets nothing', async () => {
+  for (const identities of [
+    async (): Promise<Map<number, string | null>> => { throw new Error('timed out'); },
+    async (): Promise<Map<number, string | null>> => new Map(),
+  ]) {
+    const { dir } = windowsTable();
+    const fake = fakeOps({ platform: 'win32', identity: async () => { throw new Error('must not query one pid at a time'); }, identities });
+    const result = await endRecordedMissionProcesses(dir, fake.ops);
+    // Every record is kept for the next sweep; only the malformed one, which
+    // no identity could ever make actionable, goes.
+    assert.deepEqual(result, { ended: [], dropped: 1, kept: 7 });
+    assert.deepEqual(fake.trees, []);
+    assert.deepEqual(readdirSync(dir).sort(), ['100.json', '101.json', '102.json', '103.json', '104.json', '105.json', '7.json']);
+  }
+});
+
+test('Windows, a batched query that read only part of the pids keeps the records it could not decide', async () => {
+  const dir = freshDir();
+  put(dir, '100.json', record(100, { owner: 950, ownerIdentity: 'daemon-b' }));  // both read: alive and ours, ended
+  put(dir, '101.json', record(101, { owner: 950, ownerIdentity: 'daemon-b' }));  // both read: gone, dropped
+  put(dir, '102.json', record(102, { owner: 951, ownerIdentity: 'daemon-c' }));  // owner unread: kept
+  put(dir, '103.json', record(103, { owner: 950, ownerIdentity: 'daemon-b' }));  // process unread: kept
+  const read = new Map<number, string | null>([[950, 'some-shell'], [100, 'id-100'], [101, null], [102, 'id-102']]);
+  const fake = fakeOps({ platform: 'win32', identity: async () => { throw new Error('must not query one pid at a time'); }, identities: async () => read });
+  assert.deepEqual(await endRecordedMissionProcesses(dir, fake.ops), { ended: [100], dropped: 1, kept: 2 });
+  assert.deepEqual(fake.trees, [100]);
+  assert.deepEqual(readdirSync(dir).sort(), ['102.json', '103.json']);
+});
+
+test('Windows, a pid a successful query does not name is gone: its record is dropped, nothing ended', async () => {
+  const dir = freshDir();
+  put(dir, '100.json', record(100));
+  const fake = fakeOps({ platform: 'win32', identities: async () => new Map([[OWNER, null], [100, null]]) });
+  assert.deepEqual(await endRecordedMissionProcesses(dir, fake.ops), { ended: [], dropped: 1, kept: 0 });
+  assert.deepEqual(fake.trees, []);
+  assert.deepEqual(readdirSync(dir), []);
+});
+
+test('Windows, end to end over the batched reader: a failed chunk keeps its records, a pid answered twice keeps its own', async () => {
+  const dir = freshDir();
+  // 209 records and their owner: two chunks of the query, 200 pids (the owner
+  // first) then the last 10.
+  for (let pid = 1000; pid < 1209; pid++) put(dir, `${pid}.json`, record(pid));
+  let calls = 0;
+  let failed: number[] = [];
+  const host = {
+    platform: 'win32' as const,
+    execAsync: async (_name: string, args: string[]) => {
+      calls++;
+      const pids = [...args.at(-1)!.matchAll(/ProcessId=(\d+)/g)].map((m) => Number(m[1]));
+      if (calls === 2) { failed = pids; return { code: 1, stdout: '', stderr: 'timed out' }; }
+      // The owner is gone; 1000 is alive under its identity, 1001 answered twice; the rest gone.
+      const lines = pids.flatMap((pid) => pid === 1000 ? ['1000 id-1000'] : pid === 1001 ? ['1001 id-1001', '1001 id-1001'] : []);
+      return { code: 0, stdout: lines.join('\r\n'), stderr: '' };
+    },
+  } as unknown as Parameters<typeof sweepOpsFor>[0];
+  const ops = { ...sweepOpsFor(host), endTree: async () => {}, self: [7, 8] };
+  const result = await endRecordedMissionProcesses(dir, ops);
+  assert.equal(calls, 2);
+  // Which records land in the failed chunk follows the directory's listing
+  // order, which the file system decides: the expectation is read from it.
+  assert.equal(failed.length, 10);
+  assert.ok(!failed.includes(OWNER));
+  const unread = readdirSync(dir).map((name) => Number(name.replace('.json', ''))).sort((a, b) => a - b);
+  // The failed chunk's 10 pids were never read, nor 1001: their records stay.
+  const expected = [...new Set([...failed, 1001])].sort((a, b) => a - b);
+  assert.deepEqual(unread, expected);
+  const ended = failed.includes(1000) ? [] : [1000];
+  assert.deepEqual(result, { ended, dropped: 209 - expected.length - ended.length, kept: expected.length });
+});
+
+test('Windows, nothing recorded is no query at all', async () => {
+  let calls = 0;
+  const fake = fakeOps({ platform: 'win32', identities: async () => { calls++; return new Map(); } });
+  await endRecordedMissionProcesses(freshDir(), fake.ops);
+  assert.equal(calls, 0);
+});
+
+test('windowsProcessIdentities asks every pid in one PowerShell and reads each line as processIdentity would', async () => {
+  const calls: { name: string; args: string[] }[] = [];
+  let reply: { code: number; stdout: string } = {
+    code: 0,
+    stdout: '﻿100 2026-12-17T08:00:00.1234560Z\r\n102 2026-12-17T09:00:00.0000000Z\r\n999 2026-12-17T10:00:00.0000000Z\r\n'
+      + `104 ${'x'.repeat(201)}\r\nnot a line\r\n`,
+  };
+  const host = {
+    platform: 'win32' as const,
+    execAsync: async (name: string, args: string[]) => { calls.push({ name, args }); return { ...reply, stderr: '' }; },
+  } as unknown as Parameters<typeof windowsProcessIdentities>[0];
+  const got = await windowsProcessIdentities(host, [100, 101, 102, 104]);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0]!.name, 'powershell');
+  assert.match(calls[0]!.args.at(-1)!, /-Filter 'ProcessId=100 OR ProcessId=101 OR ProcessId=102 OR ProcessId=104'/);
+  // Only the pids asked; one not listed, or answered with too long a text, is unknown.
+  assert.deepEqual([...got.entries()].sort((a, b) => a[0] - b[0]), [
+    [100, '2026-12-17T08:00:00.1234560Z'], [101, null], [102, '2026-12-17T09:00:00.0000000Z'], [104, null],
+  ]);
+  // A query that fails reads nobody: its pids are absent, not gone.
+  reply = { code: 1, stdout: '100 2026-12-17T08:00:00.1234560Z' };
+  assert.deepEqual([...(await windowsProcessIdentities(host, [100])).entries()], []);
+  const throwing = { platform: 'win32' as const, execAsync: async () => { throw new Error('spawn failed'); } } as unknown as typeof host;
+  assert.deepEqual([...(await windowsProcessIdentities(throwing, [100])).entries()], []);
+  // A pid answered twice cannot be vouched for, even when both lines agree: absent too.
+  reply = {
+    code: 0,
+    stdout: '100 2026-12-17T08:00:00.1234560Z\r\n100 2026-12-17T08:00:00.1234560Z\r\n102 2026-12-17T09:00:00.0000000Z\r\n',
+  };
+  assert.deepEqual([...(await windowsProcessIdentities(host, [100, 102])).entries()].sort((a, b) => a[0] - b[0]), [
+    [102, '2026-12-17T09:00:00.0000000Z'],
+  ]);
+  // Not a pid that may be signalled: never put in a query.
+  calls.length = 0;
+  assert.deepEqual([...(await windowsProcessIdentities(host, [1, 0])).values()], [null, null]);
+  assert.equal(calls.length, 0);
+});
+
+test('windowsProcessIdentities: a chunk that fails leaves only its own pids unread', async () => {
+  const asked = Array.from({ length: 250 }, (_, i) => 2000 + i);
+  let calls = 0;
+  const host = {
+    platform: 'win32' as const,
+    execAsync: async (_name: string, args: string[]) => {
+      calls++;
+      if (calls === 1) throw new Error('timed out');
+      const pids = [...args.at(-1)!.matchAll(/ProcessId=(\d+)/g)].map((m) => Number(m[1]));
+      return { code: 0, stdout: pids.filter((pid) => pid % 2 === 0).map((pid) => `${pid} at-${pid}`).join('\r\n'), stderr: '' };
+    },
+  } as unknown as Parameters<typeof windowsProcessIdentities>[0];
+  const got = await windowsProcessIdentities(host, asked);
+  assert.equal(calls, 2);
+  // The first 200 are absent; of the last 50, the named ones read, the others gone.
+  assert.deepEqual([...got.keys()].sort((a, b) => a - b), asked.slice(200));
+  for (const pid of asked.slice(200)) assert.equal(got.get(pid), pid % 2 === 0 ? `at-${pid}` : null);
+});
+
+test('windowsProcessIdentities words a live process as processIdentity does', { skip: process.platform !== 'win32' }, async () => {
+  const host = getHost();
+  const one = await processIdentity(host, process.pid);
+  assert.ok(one);
+  const many = await windowsProcessIdentities(host, [process.pid, process.ppid]);
+  assert.equal(many.get(process.pid), one);
+  assert.equal(many.get(process.ppid), await processIdentity(host, process.ppid));
+});
+
+test('sweepOpsFor batches the identity queries on Windows only', () => {
+  const host = { execAsync: async () => ({ code: 0, stdout: '', stderr: '' }) };
+  for (const platform of ['linux', 'darwin'] as const) {
+    assert.equal(sweepOpsFor({ ...host, platform } as unknown as Parameters<typeof sweepOpsFor>[0]).identities, undefined);
+  }
+  assert.equal(typeof sweepOpsFor({ ...host, platform: 'win32' } as unknown as Parameters<typeof sweepOpsFor>[0]).identities, 'function');
 });
 
 test('a record being written is left in place, a stale half-written one is removed', async () => {
