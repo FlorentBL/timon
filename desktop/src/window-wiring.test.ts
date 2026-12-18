@@ -924,6 +924,8 @@ test('context menu: a right click on a page pops the menu over its window, and n
   const w = { id: 'window' };
   const context = {
     w, contextMenuTemplate, uiLocale: () => 'en-US',
+    // No link is right-clicked here: the link actions are never called.
+    pageLinkActions: () => ({}),
     contents: { cut: () => {}, copy: () => {}, paste: () => {}, selectAll: () => {}, replaceMisspelling: () => {} },
     Menu: { buildFromTemplate: (items: MenuItemConstructorOptions[]) => ({ popup: (options: { window: unknown }) => popped.push({ items, window: options.window }) }) },
   };
