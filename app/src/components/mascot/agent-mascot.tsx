@@ -33,6 +33,8 @@ import { startMascotMotion, type MascotMotion } from './mascot-motion';
 import { isMascotState, stateExpression, type MascotState } from './mascot-states';
 import { usePrefersReducedMotion } from './reduced-motion';
 import { useMascot3D } from './mascot-style-pref';
+import { useMascotAnimation } from './mascot-animation-pref';
+import { watchOnScreen } from './use-on-screen';
 import { AgentMascot3D } from './three/agent-mascot-3d';
 
 // Screens import it from here, beside the mascot it drives.
@@ -66,6 +68,12 @@ export type AgentMascotProps = {
    * or the accessory centred and enlarged. Absent: the whole head.
    */
   part?: MascotDrawnPart | null;
+  /**
+   * The CSS blink of a still head, on by default. Off for a stand-in shown a
+   * moment while the 3D head loads. It runs only on screen, with "Animate
+   * mascots" on and no `prefers-reduced-motion` (`data-blink`).
+   */
+  blink?: boolean;
 };
 
 /** A part drawn on its own (`AgentMascotProps.part`). */
@@ -86,13 +94,17 @@ function seedOf(id: string): number {
 
 export function AgentMascot({
   shape = DEFAULT_LOOK.shape, color = DEFAULT_LOOK.color, eyes = DEFAULT_LOOK.eyes, acc = 'none',
-  size = 96, live = false, state = null, fit = false, shadow = true, label = null, className, part = null,
+  size = 96, live = false, state = null, fit = false, shadow = true, label = null, className, part = null, blink = true,
 }: AgentMascotProps): ReactElement {
   // SVG ids are document-wide: React's `:r1:` would break `url(#…)`.
   const id = `m${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
   const seed = seedOf(id);
   const reduced = usePrefersReducedMotion();
   const animated = live && !reduced;
+  const motionAllowed = useMascotAnimation();
+  // A still head blinks by CSS when the user lets mascots move. The browser runs that animation on every frame,
+  // even for a head scrolled out of view: a long list of heads paid for hundreds of blinks nobody saw.
+  const blinks = blink && !animated && !reduced && motionAllowed;
   // A pack registering or leaving changes what the ids below draw.
   const partsVersion = useMascotPartsVersion();
   const base: MascotEyesKey = isDrawableEyes(eyes) ? eyes : DEFAULT_LOOK.eyes;
@@ -144,6 +156,19 @@ export function AgentMascot({
   }, [animated, L]);
   useIsomorphicLayoutEffect(() => { motion.current?.setBase(base); }, [base]);
   useIsomorphicLayoutEffect(() => { motion.current?.setState(current); }, [current]);
+
+  // `data-blink` while the head may blink and is on screen. Set on the element, not rendered: scrolling a list
+  // re-renders nothing. Without IntersectionObserver every still head blinks, as before.
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg || !blinks) return undefined;
+    const stop = watchOnScreen(svg, (visible) => { svg.toggleAttribute('data-blink', visible); });
+    if (!stop) svg.setAttribute('data-blink', '');
+    return () => {
+      stop?.();
+      svg.removeAttribute('data-blink');
+    };
+  }, [blinks]);
 
   const blinkDelay = { '--timon-mascot-blink-delay': `${((seed % 5) * 0.7).toFixed(1)}s` } as CSSProperties;
 
@@ -263,7 +288,7 @@ function AgentMascotFromValue({ value: v, part = null }: { value: AgentMascotVal
   // stepping back so that the tool fits.
   if (threeD && part !== 'screen') {
     // The 2D drawing of the same character stands in while three.js and the models load.
-    const flat = <AgentMascot {...v.look} color={v.fur} size={v.size} state={v.state} shadow={v.shadow} />;
+    const flat = <AgentMascot {...v.look} color={v.fur} size={v.size} state={v.state} shadow={v.shadow} blink={false} />;
     return (
       <AgentMascot3D
         fallback={flat}
