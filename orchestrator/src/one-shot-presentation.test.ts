@@ -14,7 +14,7 @@ process.env.TIMON_RESOURCE_GUARD_ENABLED = '0';
 const { witnessCli } = await import('../tests/helpers/witness-cli.js');
 const WITNESS_CLI = witnessCli(tmpdir());
 
-const { spawnAgent, upsertAgent, sendToAgent, killAgent, isRunning } = await import('./agent.js');
+const { spawnAgent, upsertAgent, sendToAgent, killAgent } = await import('./agent.js');
 const { dbApi } = await import('./db.js');
 const { registerDialect, registerProfile } = await import('./backends/registry.js');
 const { composePrompt } = await import('./prompt-presentation.js');
@@ -75,9 +75,6 @@ test('a skill sent between two one-shot turns is persisted with its presentation
   const missionId = await spawnAgent(AGENT, 'hello');
   missions.push(missionId);
   await until(() => resultCount(missionId) === 1, 'the first result');
-  // The `result` line comes before the process exits; until the exit handler
-  // drops it from the registry, a second send is refused as `turn_in_flight`.
-  await until(() => !isRunning(missionId), 'the first process to leave');
 
   const turn = composePrompt([
     { kind: 'instruction', label: 'skillInvoked', labelVars: { id: 'geo' }, text: '[Skill] <skill id="geo">\nstep 1\n</skill>\n\n---\n\n' },

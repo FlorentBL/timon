@@ -372,6 +372,8 @@ export type RunningAgent = {
    *  event). Used by /api/agents/active so the UI can tell "thinking" (mid-turn)
    *  from "idle" (mission running but waiting for the next user message). */
   turnActive: boolean;
+  /** Follow-ups share one deadline and one listener even if the CLI never exits. */
+  oneShotExit?: Promise<void>;
   /** Wall clock of the most recent turn boundary (turn started or `result`
    *  received). Drives the elapsed-time chip on the strip. */
   turnSince: number;
@@ -593,9 +595,8 @@ export function getTurnState(
 /**
  * A one-shot process that already printed its `result` but has not exited yet.
  * `turn_complete` leaves on that `result`, while the entry stays in `running`
- * until the close: a message sent meanwhile gets `turn_in_flight`, and a resume
- * is refused because the process is "still alive". Whoever delivers to the
- * mission must count it as busy until the close removes it.
+ * until exit. A direct send can wait briefly for it. The wake loop defers
+ * delivery until the process releases the session, however long that takes.
  */
 export function oneShotStillExiting(missionId: string): boolean {
   const a = running.get(missionId);
@@ -3422,6 +3423,20 @@ function logEndedLeftovers(ended: Map<string, number>, when: string): void {
   }
 }
 
+const PROCESS_EXIT_GRACE_MS = 5_000;
+
+/** A clean one-shot exit can still be flushing its session. Sending the stop
+ * signals here would interrupt that work and could turn success into a crash. */
+function waitForOneShotExit(live: RunningAgent): Promise<void> {
+  return live.oneShotExit ??= new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, PROCESS_EXIT_GRACE_MS * 2);
+    live.handle.onceExit(() => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+}
+
 /**
  * Waits out a process we already asked to stop (idle reaper, STOP, bounce,
  * hung turn). Its entry stays in `running` until it exits: writing to it loses
@@ -3495,6 +3510,11 @@ export async function sendToAgent(
     const settled = await outliveStoppingProcess(live);
     if (settled === 'stopping') return 'turn_in_flight';
     live = settled;
+  } else if (live && !live.backend.persistentProcess && !live.turnActive) {
+    await waitForOneShotExit(live);
+    // A stop requested during the wait must not be undone by this message.
+    if (live.terminationIntent || running.has(missionId)) return 'turn_in_flight';
+    live = undefined;
   }
   if (live) {
     if (live.backend.persistentProcess) {
@@ -3521,6 +3541,9 @@ export async function sendToAgent(
     // composer while a turn is in flight.
     return 'turn_in_flight';
   }
+  // Another sender may have claimed the next turn while we waited for exit,
+  // before its new process is registered in `running`.
+  if (backendSwitches.has(missionId) || compactionHook?.isActive(missionId)) return 'turn_in_flight';
   // Mission is between turns. For one-shot backends, re-spawn into the
   // same missionId with the provider's session id for context resume.
   const m = dbApi.getMission(missionId);
@@ -3565,18 +3588,25 @@ export async function sendToAgent(
     presentation,
     agentCommand: turn.agentCommand,
   };
-  const rewind = dbApi.getPendingRewind(missionId);
-  if (rewind) {
-    await spawnRewoundTurn(nextTurn, rewind);
+  // Two sends can wake on the same exit. Claim the session before the first
+  // await in the launch, until the new process is registered in `running`.
+  backendSwitches.add(missionId);
+  try {
+    const rewind = dbApi.getPendingRewind(missionId);
+    if (rewind) {
+      await spawnRewoundTurn(nextTurn, rewind);
+      return 'delivered';
+    }
+    const backendId = m.backend_override ?? cfg.backend ?? defaultBackendName();
+    const replay = turn.replayContext && owesContextReplay(m, backendId);
+    if (turn.replayContext && !replay && !m.session_id) {
+      announceSessionlessTurn(missionId, backendId, missionModel(cfg, m));
+    }
+    await (replay ? spawnRecoveredTurn(nextTurn) : spawnTurn(nextTurn));
     return 'delivered';
+  } finally {
+    backendSwitches.delete(missionId);
   }
-  const backendId = m.backend_override ?? cfg.backend ?? defaultBackendName();
-  const replay = turn.replayContext && owesContextReplay(m, backendId);
-  if (turn.replayContext && !replay && !m.session_id) {
-    announceSessionlessTurn(missionId, backendId, missionModel(cfg, m));
-  }
-  await (replay ? spawnRecoveredTurn(nextTurn) : spawnTurn(nextTurn));
-  return 'delivered';
 }
 
 /**
@@ -4375,7 +4405,7 @@ async function spawnRewoundTurn(
 /** Kills a process and waits for its exit. SIGTERM, then SIGKILL after
  *  the grace period, then we hand back control regardless: an HTTP
  *  request must never hang on a CLI that refuses to die. */
-function stopProcessAndWait(agent: RunningAgent, graceMs = 5_000): Promise<void> {
+function stopProcessAndWait(agent: RunningAgent, graceMs = PROCESS_EXIT_GRACE_MS): Promise<void> {
   return new Promise((resolve) => {
     const handle = agent.handle;
     if (handle.ended()) { resolve(); return; }
