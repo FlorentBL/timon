@@ -16,6 +16,7 @@
  * Windows 10+), so as not to add a compression dependency.
  */
 import { fork } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import {
   cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync,
@@ -150,30 +151,74 @@ export function exportTimon(opts: {
 let exportQueue: Promise<unknown> = Promise.resolve();
 
 /**
+ * How long the daemon waits for an export worker before killing it. Generous:
+ * a large install with its archive takes minutes to copy and compress. Without
+ * a limit, a worker stuck on `tar` or held by an antivirus kept the request
+ * open and every later export waited behind it until the daemon restarted.
+ */
+export const EXPORT_WORKER_TIMEOUT_MS = 30 * 60_000;
+
+/** Test seams only: the route passes neither. */
+export type ExportChildOptions = { timeoutMs?: number; worker?: URL };
+
+/**
  * The same export, in a child process (`export-worker.ts`): the daemon keeps
  * answering while the databases are copied and the archive compressed. The
  * result counts only with the worker's reply and a clean exit, as for the
  * nightly backup.
+ *
+ * The daemon names the temporary archive itself: a worker that is killed, times
+ * out or never starts cannot clean up after itself, and the file it leaves is a
+ * copy of the whole database.
  */
-export function exportInChild(opts: { out: string; withArchive: boolean; profile: string }): Promise<ExportResult> {
-  const request: ExportRequest = { ...opts, tarPin: config().host.binaries.tar ?? null };
+export function exportInChild(
+  opts: { out: string; withArchive: boolean; profile: string },
+  seams: ExportChildOptions = {},
+): Promise<ExportResult> {
+  const timeoutMs = seams.timeoutMs ?? EXPORT_WORKER_TIMEOUT_MS;
+  const limitText = timeoutMs >= 60_000 ? `${Math.round(timeoutMs / 60_000)} min` : `${Math.round(timeoutMs / 1000)} s`;
   const run = (): Promise<ExportResult> => new Promise((accept, reject) => {
+    // Written beside its final name, then renamed by the worker on success.
+    const partial = `${opts.out}.${randomUUID()}.tmp`;
+    const request: ExportRequest = { ...opts, partial, tarPin: config().host.binaries.tar ?? null };
     const sourceMode = import.meta.url.endsWith('.ts');
-    const child = fork(new URL(sourceMode ? './export-worker.ts' : './export-worker.js', import.meta.url), [], {
+    let settled = false;
+    let timedOut = false;
+    let timer: NodeJS.Timeout | undefined;
+    const fail = (err: Error): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      // A send that failed leaves a worker that may still write: stop it first.
+      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+      // Whatever the worker had written is not an archive anyone asked for.
+      try { rmSync(partial, { force: true }); } catch { /* still held: nothing more to do from here */ }
+      reject(err);
+    };
+    const child = fork(seams.worker ?? new URL(sourceMode ? './export-worker.ts' : './export-worker.js', import.meta.url), [], {
       execPath: process.execPath,
       execArgv: sourceMode ? ['--import', 'tsx'] : [],
       env: { ...process.env, TIMON_HOME: resolve(TIMON_HOME) },
       stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
     });
+    timer = setTimeout(() => {
+      timedOut = true;
+      child.kill('SIGKILL');
+    }, timeoutMs);
+    timer.unref();
     let reply: ExportReply | undefined;
     child.once('message', (message: ExportReply) => { reply = message; });
-    child.once('error', reject);
+    child.once('error', fail);
     child.once('close', (code, signal) => {
-      if (code === 0 && reply?.state === 'done') accept(reply.result);
-      else if (code === 0 && reply?.state === 'failed') reject(new Error(reply.message));
-      else reject(new Error(`Export worker exited without proof (${signal ?? code})`));
+      if (timedOut) fail(new Error(`Export worker gave no answer within ${limitText} and was stopped`));
+      else if (code === 0 && reply?.state === 'done') {
+        settled = true;
+        clearTimeout(timer);
+        accept(reply.result);
+      } else if (code === 0 && reply?.state === 'failed') fail(new Error(reply.message));
+      else fail(new Error(`Export worker exited without proof (${signal ?? code})`));
     });
-    child.send(request, (err) => { if (err) reject(err); });
+    child.send(request, (err) => { if (err) fail(err); });
   });
   const next = exportQueue.then(run, run);
   exportQueue = next.catch(() => undefined);
@@ -205,7 +250,7 @@ function sleepSync(ms: number): void {
  * raises when an antivirus, an indexer or a dying daemon still holds a handle
  * on the file (TIM-0041). Any other error is not transient and goes up.
  */
-function retryBusy<T>(op: () => T, attempts = 8): T {
+export function retryBusy<T>(op: () => T, attempts = 8): T {
   for (let i = 0; ; i++) {
     try {
       return op();

@@ -5,12 +5,15 @@
  * the nightly backup does (`backup-worker.ts`): no daemon database module, the
  * databases are copied from read-only snapshots.
  */
-import { randomUUID } from 'node:crypto';
 import { renameSync, rmSync } from 'node:fs';
 import { loadConfig, setConfig } from './config/load.js';
-import { exportTimon, type ExportResult } from './export.js';
+import { exportTimon, retryBusy, type ExportResult } from './export.js';
 
-export type ExportRequest = { out: string; withArchive: boolean; profile: string; tarPin: string | null };
+/**
+ * `partial` is chosen by the daemon, which removes it when the worker ends
+ * without proof: a killed worker cannot clean up after itself.
+ */
+export type ExportRequest = { out: string; partial: string; withArchive: boolean; profile: string; tarPin: string | null };
 
 export type ExportReply =
   | { state: 'done'; result: ExportResult }
@@ -23,10 +26,11 @@ function run(request: ExportRequest): ExportReply {
   setConfig(cfg);
   // Written beside its final name, then renamed: an export that fails halfway,
   // or a worker that dies, never leaves a broken archive in place of a good one.
-  const partial = `${request.out}.${randomUUID()}.tmp`;
+  const { partial } = request;
   try {
     const result = exportTimon({ out: partial, withArchive: request.withArchive, profile: request.profile });
-    renameSync(partial, request.out);
+    // Windows briefly locks a fresh file (antivirus, indexer): retried, not failed.
+    retryBusy(() => renameSync(partial, request.out));
     return { state: 'done', result: { ...result, out: request.out } };
   } catch (err) {
     rmSync(partial, { force: true });
