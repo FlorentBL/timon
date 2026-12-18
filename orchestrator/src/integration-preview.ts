@@ -35,6 +35,7 @@ import { pullRequestSetting, runPrChecks, type PrCheck } from './pr-open.js';
 import { readProjectIntegration } from './project-integration.js';
 import type { DbViewer } from './users/owned.js';
 import { integrationVisibleTo } from './integration-visibility.js';
+import { integrationProject } from './integration-project.js';
 
 export { integrationVisibleTo };
 
@@ -182,7 +183,7 @@ export function integrationView(row: IntegrationRow): IntegrationView {
   const open = row.state === 'open';
   return {
     id: row.id,
-    project: row.project,
+    project: integrationProject(row),
     series_id: row.series_id,
     branch: row.branch,
     remote: row.remote,
@@ -220,9 +221,18 @@ export function listIntegrationViews(filter: IntegrationFilter, viewer: DbViewer
     rows = integrationsOfTodo(filter.todo, viewer);
     if (filter.series) rows = rows.filter((r) => r.series_id === filter.series);
   } else if (filter.series) rows = dbApi.listIntegrationsBySeries(filter.series);
-  else if (filter.project) rows = dbApi.listIntegrationsByProject(filter.project);
-  else rows = dbApi.listRecentIntegrations();
-  if (filter.project) rows = rows.filter((r) => r.project === filter.project);
+  else if (filter.project) {
+    // Keep the project's page full even if newer, unscoped jobs belong elsewhere.
+    const limit = 100;
+    rows = dbApi.listIntegrationsByProject(filter.project, limit);
+    const since = rows.length === limit ? rows[limit - 1]!.created_at : 0;
+    const legacy = dbApi.listUnscopedPrIntegrations(since)
+      .filter((r) => integrationProject(r) === filter.project);
+    if (legacy.length) rows = rows.concat(legacy).sort((a, b) => b.created_at - a.created_at).slice(0, limit);
+  } else rows = dbApi.listRecentIntegrations();
+  if (filter.project && (filter.series || filter.todo !== undefined)) {
+    rows = rows.filter((r) => integrationProject(r) === filter.project);
+  }
   return rows.filter((r) => integrationVisibleTo(viewer, r)).map(integrationView);
 }
 
@@ -263,9 +273,10 @@ async function readChecks(row: IntegrationRow, deps: PreviewDeps): Promise<Check
   if (stored && now - stored.read_at < CHECKS_MIN_INTERVAL_MS) {
     return { ok: true, integration: integrationView(row), fresh: false };
   }
-  if (!row.project) return { ok: false, code: 'checks_unavailable', reason: 'the job belongs to no project' };
+  const project = integrationProject(row);
+  if (!project) return { ok: false, code: 'checks_unavailable', reason: 'the job belongs to no project' };
   let read;
-  try { read = readProjectIntegration(row.project); } catch (err) {
+  try { read = readProjectIntegration(project); } catch (err) {
     return { ok: false, code: 'checks_unavailable', reason: (err as Error).message };
   }
   if (read.invalid) return { ok: false, code: 'checks_unavailable', reason: 'the project\'s integration setting is invalid' };
@@ -466,7 +477,7 @@ async function dryRun(row: IntegrationRow, title: string, body: string, deps: Pr
     return { ran: false, reason: `${row.branch} is under embargo or lands by hand: Timon never pushes it` };
   }
   if (row.state !== 'branch') return { ran: false, reason: `the pull request is already ${row.state}` };
-  const resolved = pullRequestSetting(row, row.project);
+  const resolved = pullRequestSetting(row, integrationProject(row));
   if ('refusal' in resolved) return { ran: false, reason: resolved.refusal };
   const forge = (deps.forge ?? ((dir) => githubForge(dir, deps.runners)))(resolved.setting.gh_config_dir);
   const transport = (deps.transport ?? ((r) => gitTransport(r, deps.runners)))(row.repo);

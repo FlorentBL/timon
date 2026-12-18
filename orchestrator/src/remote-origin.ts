@@ -34,9 +34,9 @@ export function parseRemoteOrigin(value: unknown): RemoteOrigin | null {
   return { machine: trimmed };
 }
 
-/** A stored mark (a task's `remote_origin` column): JSON of the origin. Malformed reads as remote, never as local. */
+/** A stored task or message mark. Malformed reads as remote, never as local. */
 export function readStoredRemoteOrigin(stored: string | null | undefined): RemoteOrigin | null {
-  if (!stored) return null;
+  if (stored == null) return null;
   try {
     return parseRemoteOrigin(JSON.parse(stored)) ?? { machine: 'unknown machine' };
   } catch {

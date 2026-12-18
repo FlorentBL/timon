@@ -45,6 +45,14 @@ The secret is shown **once**, when the trigger is created or when you ask for a 
 
 A webhook body is limited to 256 KB and must be JSON. Each route accepts 30 calls per minute by default (adjustable from 1 to 600 in the advanced settings).
 
+#### GitHub pull requests
+
+With the `github` scheme, Timon skips `pull_request` events while the pull request is a draft. Marking it ready for review sends `ready_for_review`, which can run the actions if it matches your filter. If you filter on `action`, include both `opened` and `ready_for_review` to cover pull requests that start out ready and those that start as drafts.
+
+An explicit condition on `pull_request.draft` takes precedence. Use **equals** with `true` for drafts only, or **in** with `true` and `false` to include both. The **Test** action follows the same rules.
+
+For each agent task in the trigger, further events for the same pull request and head commit reuse the task while it is pending or running. A new commit can start a new check immediately. Other actions, such as notifications, still run on each matching event.
+
 ### Events
 
 An event trigger listens to what happens inside Timon:
@@ -75,7 +83,7 @@ To avoid loops, what an event trigger creates never fires another trigger: an ev
 
 ## Filters
 
-A filter decides whether a call or an event runs the actions. Without a filter, everything does. A call that does not match is answered `200` with `{"status": "ignored", "reason": "filter"}` and recorded in the journal; nothing else happens.
+A filter decides whether a call or an event runs the actions. Without a filter, all events pass except [draft pull requests on GitHub](#github-pull-requests). A call that does not match is answered `200` with `{"status": "ignored", "reason": "filter"}` and recorded in the journal.
 
 A condition reads a value from the incoming data by its dotted path, such as `issue.title` or `sender.login`. Headers of a webhook call are available as `headers.<Name>`, for example `headers.X-GitHub-Event` (case does not matter). Secrets carried in headers are never visible to filters, templates or the journal.
 
@@ -151,7 +159,8 @@ timon trigger create --source schedule --name "X watcher" --cron "*/5 7-22 * * *
 - **Folder.** An absolute path inside a registered project (see [Projects](./projects.md)), checked when you save and again at every run, symbolic links resolved.
 - **Environment.** The program gets the usual system variables (PATH, HOME, language…) and `TIMON_HOME`, never the environment of the Timon daemon. To give it an API key, store the key in the secrets vault in **inject** mode, grant it globally or to that project, and list its name under **Secrets to inject**. Its value is replaced by `[secret NAME]` in everything Timon keeps of the output.
 - **Time limit.** 300 seconds by default, up to 3600. When it is reached, the program and what it started are stopped. On Windows, if the main process has already exited, Timon skips further attempts to stop its tree; a descendant still holding its output open may need to be stopped manually.
-- **No overlap.** If the previous run is still going, the tick does nothing (unless you allow overlapping runs). At most 8 scripts run at once on the machine.
+- **No overlap.** If the previous run of the same script action is still going, Timon skips that action unless you allow overlapping runs.
+- **Simultaneous runs.** Up to 8 scripts can run at once. If a scheduled trigger needs more slots than are free, all its actions wait together. Timon checks again every 30 seconds, starting with the oldest due schedules. This also applies when Timon starts after a shutdown.
 - **Outcome.** Each run adds an entry to the trigger's journal with its exit code, its duration and the end of its output. A run that fails (exit code other than 0, time limit, program not found) sends an **alert** with the end of its output, unless you untick it. After 5 failed runs in a row, the trigger switches itself off and tells you.
 
 The **Run scripts on the host** permission is part of full access; give it to a role in **Settings → Users** only to people you would trust with a terminal on this computer. Agents never get it, and plugins cannot create a script action. The same permission is needed on the owner's account to publish or run a workflow that has a **script** node; an agent can only propose such a node, which you accept in the workflow.

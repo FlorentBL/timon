@@ -219,6 +219,23 @@ test('C4: a Claude sign-in is read where the CLI keeps it, and its absence says 
   assert.equal((await definition.declares.authStatus!({ ...env, ANTHROPIC_API_KEY: 'sk-test' })).source, 'environment');
 });
 
+test('an unfinished background job at resume warns about lost access without changing its status', () => {
+  const notice = {
+    type: 'system', subtype: 'task_notification', task_id: 'b1', status: 'stopped',
+    reason: 'unfinished_at_resume', summary: 'Background shell command did not finish.',
+  };
+  const [event] = definition.codec.parseLine(JSON.stringify(notice));
+  const { summary } = event!.payload as typeof notice;
+  assert.deepEqual(event, { type: 'system', payload: { ...notice, summary } });
+  assert.ok(summary.startsWith(notice.summary));
+  assert.match(summary, /may still be running/);
+  assert.match(summary, /401/);
+  for (const other of [{ ...notice, reason: 'cancelled' }, { ...notice, status: 'completed', reason: undefined }]) {
+    const raw = JSON.stringify(other);
+    assert.deepEqual(definition.codec.parseLine(raw), [{ type: 'system', payload: JSON.parse(raw) }]);
+  }
+});
+
 test('a claude api_retry is a provider retry with its attempt, ceiling, delay and kind', () => {
   const events = definition.codec.parseLine(JSON.stringify({
     type: 'system', subtype: 'api_retry', attempt: 2, max_retries: 10, retry_delay_ms: 1200,
@@ -435,6 +452,13 @@ test('the appended system prompt contradicts auto mode\'s reminder to edit files
   }
   // A mission with no built-in tool has nothing to edit with: its prompt stays the agent's.
   assert.equal(await appendedPrompt('auto', { readOnlyTools: true }), 'Agent preamble.\n');
+});
+
+test('the agent knows how to handle unfinished background jobs even when the CLI reports them internally', async () => {
+  const text = await appendedPrompt('auto', { resumeSession: 'old-session' });
+  assert.match(text, /unfinished_at_resume/);
+  assert.match(text, /foreground/);
+  assert.match(text, /before retrying/);
 });
 
 test('the product\'s deny list reaches claude in every guarded mode, never in bypass', async () => {

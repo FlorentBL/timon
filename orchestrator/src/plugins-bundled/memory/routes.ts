@@ -19,6 +19,7 @@ import { rejectIfAgentDenied } from '../../users/sharing-gate.js';
 import { recordWriteOrigin } from '../../write-origin.js';
 import { promptRewriteRefusal, rejectOverride } from '../../users/privileged-overrides.js';
 import { scopedDb } from '../../users/scoped-db.js';
+import { allOf, teamPlaceVisibility } from '../../users/team-access.js';
 import { runBackfill } from '../../memory-backfill.js';
 import { MemoryRuleError, addMemoryRule } from '../../memory-rule-add.js';
 import { editMemoryRule, memoryOverview, removeMemoryRule, searchMemoryHits } from '../../memory-queries.js';
@@ -102,9 +103,17 @@ function requestActor(req: Request): { kind: string; id: string | null } {
   return req.auth?.user ? { kind: 'user', id: req.auth.user.id } : { kind: 'manual', id: null };
 }
 
-/** Whether the caller may see a memory row, by project sharing. */
+/**
+ * What the caller may see of memory rows: project sharing for its account, and
+ * the team boundary for a mission. Null when nothing is hidden.
+ */
+function memoryVisibility(req: Request): ((place: SharedPlace) => boolean) | null {
+  return allOf(placeVisibility(viewerFromRequest(req)), teamPlaceVisibility(req));
+}
+
+/** Whether the caller may see a memory row, by project sharing and team. */
 function visibleToCaller(req: Request, place: SharedPlace): boolean {
-  const sees = placeVisibility(viewerFromRequest(req));
+  const sees = memoryVisibility(req);
   return sees === null || sees(place);
 }
 
@@ -240,7 +249,7 @@ export function registerRoutes(app: Router): void {
 
   app.get('/api/memory/overview', (req, res) => {
     try {
-      res.json(memoryOverview(viewerFromRequest(req)));
+      res.json(memoryOverview(viewerFromRequest(req), teamPlaceVisibility(req)));
     } catch (err) {
       res.status(500).json(apiError('memory_read_failed', (err as Error).message, { detail: (err as Error).message }));
     }
@@ -316,8 +325,8 @@ export function registerRoutes(app: Router): void {
       if (typeof req.query.scope === 'string' && req.query.scope) opts.scope = req.query.scope;
       if (typeof req.query.project === 'string' && req.query.project) opts.project = req.query.project;
       if (typeof req.query.agent === 'string' && req.query.agent) opts.agent = req.query.agent;
-      // Project sharing: the rules of a project the caller may not see, or of its agents, are left out.
-      const sees = placeVisibility(viewerFromRequest(req));
+      // Project sharing: the rules of a project the caller may not see, or of its agents, are left out; so are those of an agent of another team, for a mission.
+      const sees = memoryVisibility(req);
       const rules = dbApi.listRules(opts);
       res.json({ rules: sees === null ? rules : rules.filter(sees) });
     } catch (err) { res.status(400).json(apiError('memory_rule_refused', (err as Error).message, { detail: (err as Error).message })); }
@@ -362,7 +371,7 @@ export function registerRoutes(app: Router): void {
     try {
       const runId = typeof req.query.run === 'string' ? req.query.run : undefined;
       const limit = req.query.limit ? Number(req.query.limit) : undefined;
-      const sees = placeVisibility(viewerFromRequest(req));
+      const sees = memoryVisibility(req);
       const rows = dbApi.listMemoryAudit({ runId, limit });
       const audit = sees === null ? rows : rows.filter(sees);
       // `view=runs`: the same window and the same filter, summed up per pass
@@ -387,7 +396,7 @@ export function registerRoutes(app: Router): void {
 
   app.get('/api/memory/search', (req, res) => {
     try {
-      res.json(searchMemoryHits(String((req.query.q as string) ?? ''), undefined, viewerFromRequest(req)));
+      res.json(searchMemoryHits(String((req.query.q as string) ?? ''), undefined, viewerFromRequest(req), teamPlaceVisibility(req)));
     } catch (err) {
       res.status(500).json(apiError('memory_search_failed', (err as Error).message, { detail: (err as Error).message }));
     }

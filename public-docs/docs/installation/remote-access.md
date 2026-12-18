@@ -134,6 +134,8 @@ sudo tailscale serve reset
 
 :::warning Serve, not Funnel
 `tailscale serve` shares with your tailnet only. **Tailscale Funnel** publishes the same service on the public internet: do not use it for Timon's web interface.
+
+If a Funnel does point at Timon, for instance so that Claude or ChatGPT on the web can reach the MCP address, Timon protects itself: a request that arrives through Funnel only reaches `/mcp` and the sign-in steps an AI connector needs (`/oauth/register`, `/oauth/token`, `/oauth/revoke` and the `.well-known` metadata). Every other address, the web interface, the API and the approval page `/oauth/authorize` included, answers `404`. You approve a connector from a device of your tailnet.
 :::
 
 Remove devices you no longer use from the tailnet: every device on it can reach the sign-in page.

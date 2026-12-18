@@ -21,9 +21,10 @@ test('claude passes the module’s list, plus the ask-form tools, to --allowedTo
   assert.ok(flag >= 0);
   const passed = spawn.args[flag + 1]!.split(',');
   assert.deepEqual(passed, ['Read', ...claudeAskToolNames(), ...PRE_APPROVED_MCP_TOOLS]);
-  // 85 of the `timon` servers (the 47 names PROVIDERS-SDK S1 counts, plus setup_create_tim, computer_use_propose,
-  // kanban_retry, secret_list, the two closing tools and the 32 reads of 09/12/2026) and the 18 of the `chrome` server.
-  assert.equal(passed.length - 1, 85 + 18);
+  // 96 of the `timon` servers (the 47 names PROVIDERS-SDK S1 counts, plus setup_create_tim, computer_use_propose,
+  // kanban_retry, secret_list, the two closing tools, the 32 reads of 09/12/2026 and the 11 reads held to the
+  // account and the team, TODO #1330) and the 18 of the `chrome` server.
+  assert.equal(passed.length - 1, 96 + 18);
   assert.equal(PRE_APPROVED_MCP_TOOLS.filter((name) => name.startsWith('mcp__chrome__')).length, 18);
   // The setup conversation calls them: a card in front of them stalls the first minutes of a fresh install.
   for (const name of ['setup_set_soul', 'setup_recruit_team', 'setup_create_tim', 'setup_finish', 'onboarding_profile_get', 'onboarding_profile_set']) {
@@ -43,10 +44,12 @@ test('a read of the timon server needs no card, a read that runs a program or a 
   for (const name of ['kanban_get', 'mission_status', 'mission_wait', 'mission_search', 'mission_egress', 'mission_permission_mode_get', 'trace_get', 'mcp_server_get']) {
     assert.ok(PRE_APPROVED_MCP_TOOLS.includes(`mcp__timon__${name}`), name);
   }
-  // Reads whose route does not yet hold them to the caller's account and team, or that write (`skill_get`).
-  for (const name of ['skill_get', 'memory_search', 'memory_rule_list', 'memory_show', 'agent_doc_list', 'agent_doc_get', 'skill_attachment_list', 'skill_resolve', 'agent_list', 'agent_trash_list', 'memory_overview', 'skill_reads']) {
-    assert.equal(PRE_APPROVED_MCP_TOOLS.includes(`mcp__timon__${name}`), false, name);
+  // Reads of agents, memory and skills, held to the caller's account and team by the daemon (`users/team-access.test.ts`).
+  for (const name of ['memory_search', 'memory_rule_list', 'memory_show', 'agent_doc_list', 'agent_doc_get', 'skill_attachment_list', 'skill_resolve', 'agent_list', 'agent_trash_list', 'memory_overview', 'skill_reads']) {
+    assert.ok(PRE_APPROVED_MCP_TOOLS.includes(`mcp__timon__${name}`), name);
   }
+  // `skill_get` journals the read: not a pure read.
+  assert.equal(PRE_APPROVED_MCP_TOOLS.includes('mcp__timon__skill_get'), false, 'skill_get');
   // A task's agent closes its own task, the daemon reads which from the token.
   assert.ok(PRE_APPROVED_MCP_TOOLS.includes('mcp__timon__kanban_mark_as_done'));
   assert.ok(PRE_APPROVED_MCP_TOOLS.includes('mcp__timon__kanban_mark_as_failed'));

@@ -28,6 +28,7 @@ import { betaLock, type BetaLock } from '@/lib/license';
 import { SlotSingle } from '@/lib/plugin-host/render';
 import { ThemeFloor } from '@/lib/plugin-host/theme-floor';
 import { ThemeColorSync } from '@/components/theme-color-sync';
+import { ViewportHeightSync } from '@/components/viewport-height-sync';
 import { Toaster } from '@/components/ui/sonner';
 import { AgentEditorModal } from '@/components/agent-editor/agent-editor-modal';
 import { UnsavedDocumentDialog } from '@/components/chat/unsaved-document-dialog';
@@ -350,6 +351,7 @@ export default async function RootLayout({
           {/* Under the slot, always: `@layer timon-floor` loses to whatever
               paints the slot, and catches the tokens nobody defined. */}
           <ThemeFloor appearance={initialAppearance} theme={me.theme} />
+          <ViewportHeightSync />
           <ThemeColorSync>
             <SlotSingle name="theme" />
           </ThemeColorSync>
