@@ -45,6 +45,14 @@ The secret is shown **once**, when the trigger is created or when you ask for a 
 
 A webhook body is limited to 256 KB and must be JSON. Each route accepts 30 calls per minute by default (adjustable from 1 to 600 in the advanced settings).
 
+#### GitHub pull requests
+
+With the `github` scheme, Timon skips `pull_request` events while the pull request is a draft. Marking it ready for review sends `ready_for_review`, which can run the actions if it matches your filter. If you filter on `action`, include both `opened` and `ready_for_review` to cover pull requests that start out ready and those that start as drafts.
+
+An explicit condition on `pull_request.draft` takes precedence. Use **equals** with `true` for drafts only, or **in** with `true` and `false` to include both. The **Test** action follows the same rules.
+
+For each agent task in the trigger, further events for the same pull request and head commit reuse the task while it is pending or running. A new commit can start a new check immediately. Other actions, such as notifications, still run on each matching event.
+
 ### Events
 
 An event trigger listens to what happens inside Timon:
@@ -75,7 +83,7 @@ To avoid loops, what an event trigger creates never fires another trigger: an ev
 
 ## Filters
 
-A filter decides whether a call or an event runs the actions. Without a filter, everything does. A call that does not match is answered `200` with `{"status": "ignored", "reason": "filter"}` and recorded in the journal; nothing else happens.
+A filter decides whether a call or an event runs the actions. Without a filter, all events pass except [draft pull requests on GitHub](#github-pull-requests). A call that does not match is answered `200` with `{"status": "ignored", "reason": "filter"}` and recorded in the journal.
 
 A condition reads a value from the incoming data by its dotted path, such as `issue.title` or `sender.login`. Headers of a webhook call are available as `headers.<Name>`, for example `headers.X-GitHub-Event` (case does not matter). Secrets carried in headers are never visible to filters, templates or the journal.
 

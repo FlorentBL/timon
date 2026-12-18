@@ -512,6 +512,14 @@ CREATE TABLE IF NOT EXISTS trigger_deliveries (
 );
 CREATE INDEX IF NOT EXISTS idx_trigger_deliveries_trigger ON trigger_deliveries(trigger_id, id);
 
+-- A pull request can generate many distinct deliveries while its check is
+-- running. Reserve the key before task creation publishes to listeners.
+CREATE TABLE IF NOT EXISTS trigger_pull_tasks (
+  task_id TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
+  key TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_trigger_pull_tasks_key ON trigger_pull_tasks(key);
+
 -- Calls of the "webhook" action waiting to be sent or retried. A row keeps
 -- the exact body it signs, so every retry carries the same webhook-id and bytes.
 CREATE TABLE IF NOT EXISTS trigger_outbox (
