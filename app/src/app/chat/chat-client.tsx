@@ -2285,6 +2285,10 @@ export function ChatClient({
   // Available skills + MCP servers for the side-panel pickers.
   const [allSkills, setAllSkills] = useState<SkillItem[]>([]);
   const [allMcp, setAllMcp] = useState<McpItem[]>([]);
+  // Both are read on demand: until a read has finished, an empty list is
+  // "not read yet" and the cards say they are loading, not that there is none.
+  const [skillsRead, setSkillsRead] = useState(false);
+  const [mcpRead, setMcpRead] = useState(false);
 
   // Compact-and-fork dialog. Opened from the status line "Compact"
   // button once the context window crosses 40 %.
@@ -2738,7 +2742,10 @@ export function ChatClient({
     void sharedGet(`/api/ui/skills${qs}`).then(async (r) => {
       const payload = r.ok ? await r.json() : { skills: [] };
       if (!cancelled) setAllSkills(payload.skills || []);
-    }).catch(() => {});
+    }).catch(() => {}).finally(() => {
+      // A failed read counts as finished: the card then says "none", as before.
+      if (!cancelled) setSkillsRead(true);
+    });
     return () => { cancelled = true; };
   }, [agent.cwd, agentSettled, allowSkills]);
   useEffect(() => {
@@ -2747,7 +2754,9 @@ export function ChatClient({
     void sharedGet('/api/ui/mcp').then(async (r) => {
       const payload = r.ok ? await r.json() : { servers: [] };
       if (!cancelled) setAllMcp(payload.servers || []);
-    }).catch(() => {});
+    }).catch(() => {}).finally(() => {
+      if (!cancelled) setMcpRead(true);
+    });
     return () => { cancelled = true; };
   }, [agent.cwd, agentSettled, afterConversation, mcpCardShown]);
 
@@ -6273,13 +6282,15 @@ export function ChatClient({
       model: effModel,
       agentTodos,
       allSkills,
+      skillsRead,
       onToggleSkill: toggleSkill,
       allMcp,
+      mcpRead,
       onToggleMcp: toggleMcp,
       onSkillsShown,
       onMcpShown,
     }),
-    [currentSessionId, stats, effBackend, effModel, agentTodos, allSkills, toggleSkill, allMcp, toggleMcp, onSkillsShown, onMcpShown],
+    [currentSessionId, stats, effBackend, effModel, agentTodos, allSkills, skillsRead, toggleSkill, allMcp, mcpRead, toggleMcp, onSkillsShown, onMcpShown],
   );
   useLayoutEffect(() => {
     if (!chrome) return;
