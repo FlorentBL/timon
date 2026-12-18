@@ -53,6 +53,7 @@ import type { ProjectAction } from '../users/project-access.js';
 import { projectRoleDenial, taskLaunchSlugs } from '../plugins-bundled/kanban/project-role.js';
 import { validateScheduledAt } from '../task-guards.js';
 import { gitTaskRefusal } from '../task-git.js';
+import { taskIntegrationBaseRefusal } from '../task-landing.js';
 import { taskWorkspaceRefusal } from '../task-workspace.js';
 import { isMirrorTask } from '../task-mirror.js';
 import { countTaskAttachments } from '../attachments.js';
@@ -348,6 +349,12 @@ export function tasksFor(scope: TaskCallerScope): ScopedTasks {
     const f = checked(input);
     // A card is work started on its project (`launch`), as on `POST /api/tasks`.
     if (input.mirror !== true) mustLaunch(input.project || null, f.agent);
+    if (f.base) {
+      const refusal = taskIntegrationBaseRefusal({
+        project: input.project ?? null, agent_name: f.agent, title: f.title, deps: input.deps,
+      }, f.base, readable);
+      if (refusal) throw new PluginTaskError('invalid', refusal);
+    }
     if (input.todoId !== undefined) {
       // Same rule as a trigger's task after its idea: one account only, so a
       // task cannot close someone else's notebook entry.
@@ -367,6 +374,7 @@ export function tasksFor(scope: TaskCallerScope): ScopedTasks {
       groupId: input.groupId ?? null,
       planGroup: typeof input.planGroup === 'string' && input.planGroup.trim() ? input.planGroup.trim() : null,
       project: input.project || null,
+      baseBranch: f.base,
       silentReturn: input.silentReturn === true,
       // A job's task was judged against the agent it names, with nobody in
       // front to see it run elsewhere: it runs there or not at all (TODO #1383).
@@ -385,7 +393,6 @@ export function tasksFor(scope: TaskCallerScope): ScopedTasks {
     // Same tick as the insert: the dispatcher never sees the task without its mark.
     if (f.remote) dbApi.setTaskRemoteOrigin(id, f.remote);
     if (scope.accountLink) dbApi.setTaskSourceMeta(id, { account_link: scope.accountLink, plugin: scope.pluginId });
-    if (f.base) dbApi.setTaskBaseBranch(id, f.base);
     if (input.todoId !== undefined) dbApi.setTaskTodoId(id, input.todoId);
     return id;
   };

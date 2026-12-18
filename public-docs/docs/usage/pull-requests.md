@@ -54,7 +54,11 @@ Once the project is in `pr` mode, its jobs land through a pull request and nothi
 
 If you omit `project` when creating a task with `kanban_add`, Timon uses the assigned agent's project for the pull request. If an earlier job reported “the job belongs to no project”, retry `pr_open` with its task ID while the agent still points to that project and repository.
 
-A task you create by hand in such a project without a base branch gets an integration branch named after its own title. A task whose base is the target branch itself (`main`) is blocked: in this mode no work starts from it. To add the final task by hand:
+When you create a task by hand, omit `base` to let Timon name the integration branch after the task title, or give it a topic branch such as `feat/add-csv-export`. Timon rejects the target itself (`main` or `origin/main`), names containing a task or commit ID, and reserved names such as `timon/task/…` at creation. A job that merges locally without an integration branch can still start from another task's branch.
+
+If a task is already blocked on a bad branch name, ask your agent to change its `base` with `kanban_update` and set `status` to `PENDING` to retry. The same fields work with `PUT /api/tasks/:id`. You can change the base only while the task is pending or blocked and has neither a worktree nor a recorded merge commit. Changing the base alone leaves the task's status unchanged.
+
+To add the final task by hand, use the job's integration branch.
 
 ```bash
 timon task create --type merge --landing pr --agent my-app.merger --base feat/add-csv-export \

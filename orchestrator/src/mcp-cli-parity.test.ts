@@ -58,6 +58,7 @@ const CASES: Array<[string, Record<string, unknown>, string, Record<string, unkn
   ['mission_reindex', {}, 'POST /api/missions/search/reindex'],
   ['trace_backfill', { days: 2 }, 'POST /api/trace/backfill', { days: 2 }],
   ['kanban_get', { id: 't' }, 'GET /api/tasks/t'],
+  ['kanban_update', { id: 't', base: 'feat/topic', status: 'PENDING' }, 'PUT /api/tasks/t', { base: 'feat/topic', status: 'PENDING' }],
   ['kanban_attach_series', { id: 't' }, 'POST /api/tasks/t/attach-series', { series: 'current' }],
   ['kanban_attach_series', { id: 't', series_id: 's1' }, 'POST /api/tasks/t/attach-series', { series: 's1' }],
   ['kanban_retry', { id: 't', agent_name: 'a', backend_override: 'b', model_override: 'm' }, 'POST /api/tasks/t/retry', { agent_name: 'a', backend_override: 'b', model_override: 'm' }],
