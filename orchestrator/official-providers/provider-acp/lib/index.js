@@ -16,6 +16,12 @@ import { ANTIGRAVITY_PROFILE, HERMES_PROFILE, OPENCODE_PROFILE } from './profile
 
 export const name = 'provider-acp'
 
+/**
+ * @typedef {import('@timon-ai/sdk/provider').NativeProviderDefinition} NativeProviderDefinition
+ * @typedef {import('@timon-ai/sdk/provider').ProcessDriverCodec} ProcessDriverCodec
+ * @typedef {Extract<NativeProviderDefinition, { transport: { kind: 'stdio-persistent' } }> & { codec: ProcessDriverCodec }} AcpDefinition
+ */
+
 /** The XDG folders opencode keeps its cache and its state in, moved into the profile's own folder. */
 const OPENCODE_STATE_VARS = Object.freeze({ XDG_CACHE_HOME: 'cache', XDG_STATE_HOME: 'state' })
 
@@ -34,9 +40,9 @@ const OPENCODE_STATE_VARS = Object.freeze({ XDG_CACHE_HOME: 'cache', XDG_STATE_H
  * A variable the profile sets itself is kept. A launch on an account gets no profile folder
  * (`scratch.profile` refuses it): it keeps the CLI's defaults.
  *
- * @param {import('@timon-ai/sdk/provider').NativeProviderDefinition} definition
+ * @param {AcpDefinition} definition
  * @param {import('@timon-ai/sdk/provider').ProviderServices['scratch']} scratch
- * @returns {import('@timon-ai/sdk/provider').NativeProviderDefinition}
+ * @returns {AcpDefinition}
  */
 export function withOpencodeStateFolders(definition, scratch) {
   return {
@@ -92,19 +98,48 @@ export function skipPermissionsOn(ctx) {
 }
 
 /**
- * Antigravity's definition: its quota reading and its sign-in check, which share that reading
+ * agy can report a provider failure as ordinary text and still end the turn normally.
+ * Check the assembled answer only at its start: a report can quote the same notice.
+ * Keep the detail in the original answer and only copy the status into the error.
+ *
+ * @param {import('@timon-ai/sdk/provider').NormalizedEvent} event
+ */
+function antigravityEvent(event) {
+  if (event.type !== 'result') return event
+  const p = /** @type {Record<string, unknown>} */ (event.payload)
+  if (p?.subtype !== 'success' || p.is_error !== false || typeof p.result !== 'string') return event
+  const notice = /^⚠\uFE0F?[ \t]+([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)* \(code (\d{3})\)):/.exec(p.result.trimStart())
+  if (!notice) return event
+  return {
+    ...event,
+    payload: { ...p, subtype: 'error', is_error: true, error: notice[1], api_error_status: Number(notice[2]) },
+  }
+}
+
+/**
+ * Antigravity's definition: its provider notices, its quota reading and its sign-in check, which share that reading
  * (`antigravityReadings`), and the fence opening Unix sockets to its launches once a person allowed the
  * keychain (`PermissionStrategy.fenceUnixSockets`). The core then tells the row that nothing refuses them
  * (`BuildSpawnOpts.unixSocketsDenied` unset), and `agy` keeps the session bus.
  *
  * @param {import('@timon-ai/sdk/provider').ProviderPluginContext} ctx
- * @param {import('@timon-ai/sdk/provider').NativeProviderDefinition} definition
- * @returns {import('@timon-ai/sdk/provider').NativeProviderDefinition}
+ * @param {AcpDefinition} definition
+ * @returns {AcpDefinition}
  */
 export function withAntigravityKeychain(ctx, definition) {
   const { usage, authStatus } = antigravityReadings(ctx.provider, () => quotaGaugeOn(ctx))
   return {
     ...definition,
+    codec: {
+      ...definition.codec,
+      openSession(args) {
+        const { host } = args
+        return definition.codec.openSession({
+          ...args,
+          host: { ...host, emit: (event) => host.emit(antigravityEvent(event)) },
+        })
+      },
+    },
     permission: { ...definition.permission, fenceUnixSockets: () => systemKeychainOpen(ctx) },
     usage,
     declares: { ...definition.declares, authStatus },
@@ -128,10 +163,12 @@ export function withSupportedModes(definition) {
 export function apply(ctx) {
   const { acp } = ctx.provider.runtime
   for (const agent of ACP_AGENTS) {
+    /** @type {import('@timon-ai/sdk/provider').AcpAgentSpec} */
     const spec = agent.id === 'antigravity'
       ? { ...agent, launchArgs: (spawn) => antigravityLaunchArgs(spawn, skipPermissionsOn(ctx)) }
       : agent
-    const definition = withSupportedModes(acp.defineProvider(ctx.provider, spec))
+    // The ACP factory always returns a persistent process with a session driver.
+    const definition = withSupportedModes(/** @type {AcpDefinition} */ (acp.defineProvider(ctx.provider, spec)))
     // Only Antigravity reports a quota; the row has no field for it (`agents.js`).
     if (agent.id === 'antigravity') ctx.provider.registerProvider(withAntigravityKeychain(ctx, definition))
     else if (agent.id === 'opencode') ctx.provider.registerProvider(withOpencodeStateFolders(definition, ctx.provider.scratch))

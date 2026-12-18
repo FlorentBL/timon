@@ -1546,7 +1546,7 @@ export function handleMissionTurnComplete(missionId: string): void {
   // (`handleTaskDone` / `handleTaskBlocked`). Doubling it here would produce the
   // second message this work removes.
   if (m.task_id) return;
-  enqueueMissionReturn(missionId, 'completed');
+  enqueueMissionReturn(missionId, dbApi.lastTurnFailed(missionId) ? 'failed' : 'completed');
   // `enqueueMessage` already publishes `agent_message` → the wake is scheduled by
   // the bus handler, as for a task return.
 }

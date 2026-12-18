@@ -57,6 +57,10 @@ Antigravity is also listed in the [ACP registry](../plugins/providers.md#agents-
 
 Timon does not pick a model for Antigravity: the default is `agy`'s own. The model picker lists what your plan offers (Gemini Flash at three thinking levels, and Claude and GPT-OSS models on the tested account). The list is asked from `agy` and refreshed at most every 12 hours; asking starts `agy` briefly, which leaves one empty conversation in its own history. A Gemini model also offers a **Thinking level**.
 
+## Provider errors
+
+If `agy` starts its final reply with a provider error such as `⚠ NOT_FOUND (code 404): Requested entity was not found.`, Timon marks the turn as failed. The message stays in the conversation. Check which tools already ran before you retry. Quoting the same notice later in a reply does not mark the turn as failed.
+
 ## Quota
 
 The LLM quotas widget and the strip under the chat composer show Antigravity's quota: one gauge per model group of your plan (for example **Gemini Models** and **Claude and GPT models**), each with the share of its weekly limit already used and when it resets. The models of a group share one weekly limit.

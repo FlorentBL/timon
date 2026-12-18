@@ -173,6 +173,8 @@ A mission shown as "running" is only an open conversation: the agent's process s
 
 A finished mission shows no badge. Next to the badge, a letter icon counts the messages still waiting in the agent's inbox and an arrow icon the requests it received and has not answered yet.
 
+When an agent delegates a mission without a Kanban task, it receives the outcome of the turn. If the turn ends in an error, the return says `failed` even if the session stays open. A later turn in the same session can still succeed.
+
 On the Agents graph, the ring still pulses for an agent at work; a small dot on the node marks the other cases: green for a finished turn, grey for an open mission, red for an interrupted one. Hover the dot for the detail.
 
 The same fields (`liveness`, `interrupted_reason`, `pending_messages`, `open_deliveries`) come back from `GET /api/missions` and `GET /api/missions/:id`, and `timon status` reads them from the mission.
