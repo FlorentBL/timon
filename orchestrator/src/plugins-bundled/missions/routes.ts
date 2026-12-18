@@ -10,7 +10,7 @@
  */
 import express, { type Request, type Response } from 'express';
 import { z } from 'zod';
-import { BackendExhaustedError, ContextTooLargeError, TurnInFlightError, clientTurnState, getTurnState, interruptAgent, isAutonomousMission, isRunning, rewindMissionTo, undoMissionRewind, killAgent, listAgents, loadConfig, respawnWithResume, sendToAgent, steerMission, planSwitchContext, setMissionModel, stderrExcerpt, switchMissionBackend, turnPreparing, whileTurnPrepares } from '../../agent.js';
+import { BackendExhaustedError, ContextTooLargeError, TurnInFlightError, clientTurnState, getTurnState, interruptAgent, isAutonomousMission, isRunning, rewindMissionTo, undoMissionRewind, killAgent, listAgents, loadConfig, respawnWithResume, sendToAgent, steerMission, planSwitchContext, setMissionModel, stderrExcerpt, switchMissionBackend, taskWorktreeReclaimed, turnPreparing, whileTurnPrepares } from '../../agent.js';
 import { missionModel } from '../../agent-config.js';
 import { sendAgentMessage, CrossTeamError, UnknownAgentError, UnknownMissionError, InvalidReplyError } from '../../agent-messages.js';
 import { cooldownReason, fallbackFor } from '../../backend-fallback.js';
@@ -636,6 +636,30 @@ async function deliverMissionTurn(
       }
       delivered = true;
       return { status: 200, body: { ok: true, resumed: true, ...skippedAttachmentsField(skipped) } };
+    }
+    if (outcome === 'cwd_unusable') {
+      // Refused before any state changed (#567): the row stays terminal, no
+      // `context_recovery` was written. Only a task worktree this mission's
+      // OWN `cwd_override` named, that Timon itself reclaimed after the task
+      // closed, gets the dedicated notice — recreating it would be wrong. Any
+      // other missing folder (the user's own, or an unrelated closed task on
+      // an agent whose cwd went missing on its own) keeps the generic one.
+      const reclaimed = !!sendCwd && taskWorktreeReclaimed(m.id, sendCwd);
+      const task = reclaimed && m.task_id ? dbApi.getTask(m.task_id) : undefined;
+      return {
+        status: 409,
+        body: task
+          ? { ...apiError(
+            'mission_task_closed',
+            'This task is finished and its working copy was cleaned up. Send new work to the orchestrator, or open a new task.',
+            { task_status: task.status },
+          ) }
+          : { ...apiError(
+            'cwd_unusable',
+            'Timon could not start this mission: its working directory is missing or cannot be opened. Restore the folder, or change the folder of the agent or of its project.',
+            { path: sendCwd ?? '' },
+          ) },
+      };
     }
     delivered = true;
     return { status: 200, body: { ok: true, ...skippedAttachmentsField(skipped) } };
