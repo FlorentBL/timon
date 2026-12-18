@@ -15,14 +15,16 @@
  * The archive is made with the system's `tar` (present on Linux, macOS and
  * Windows 10+), so as not to add a compression dependency.
  */
+import { fork } from 'node:child_process';
 import { createRequire } from 'node:module';
 import {
   cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync,
   renameSync, rmSync, statSync, writeFileSync,
 } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { config } from './config/load.js';
+import type { ExportReply, ExportRequest } from './export-worker.js';
 import { packagedCli, readDataVersion, timonVersion, writeDataVersion } from './data-version.js';
 import { createGenericHost } from './host/generic.js';
 import { tightenToOwner } from './host/owner-only.js';
@@ -142,6 +144,40 @@ export function exportTimon(opts: {
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
+}
+
+/** Exports started one after the other: two at once would compete for the disk and could name the same file. */
+let exportQueue: Promise<unknown> = Promise.resolve();
+
+/**
+ * The same export, in a child process (`export-worker.ts`): the daemon keeps
+ * answering while the databases are copied and the archive compressed. The
+ * result counts only with the worker's reply and a clean exit, as for the
+ * nightly backup.
+ */
+export function exportInChild(opts: { out: string; withArchive: boolean; profile: string }): Promise<ExportResult> {
+  const request: ExportRequest = { ...opts, tarPin: config().host.binaries.tar ?? null };
+  const run = (): Promise<ExportResult> => new Promise((accept, reject) => {
+    const sourceMode = import.meta.url.endsWith('.ts');
+    const child = fork(new URL(sourceMode ? './export-worker.ts' : './export-worker.js', import.meta.url), [], {
+      execPath: process.execPath,
+      execArgv: sourceMode ? ['--import', 'tsx'] : [],
+      env: { ...process.env, TIMON_HOME: resolve(TIMON_HOME) },
+      stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
+    });
+    let reply: ExportReply | undefined;
+    child.once('message', (message: ExportReply) => { reply = message; });
+    child.once('error', reject);
+    child.once('close', (code, signal) => {
+      if (code === 0 && reply?.state === 'done') accept(reply.result);
+      else if (code === 0 && reply?.state === 'failed') reject(new Error(reply.message));
+      else reject(new Error(`Export worker exited without proof (${signal ?? code})`));
+    });
+    child.send(request, (err) => { if (err) reject(err); });
+  });
+  const next = exportQueue.then(run, run);
+  exportQueue = next.catch(() => undefined);
+  return next;
 }
 
 function defaultVacuum(src: string, dest: string): void {
