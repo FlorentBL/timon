@@ -158,6 +158,53 @@ for (const phase of ['mousePressed', 'mouseReleased']) {
   });
 }
 
+const keyPress = { profileId: 'p1', action: 'input', event: { type: 'key', key: 'Enter' } };
+
+test('a key expired in the queue is never pressed, a lost keyDown acknowledgement leaves an unknown outcome and its keyUp', async t => {
+  const { engine, command, close } = await fixture();
+  t.after(close);
+  await command('start');
+  const events: unknown[] = [];
+  engine.cdp = async (_, method, params) => {
+    if (method === 'Input.dispatchKeyEvent') events.push(params?.type);
+    return {};
+  };
+  await assert.rejects(engine.command({ ...keyPress, deadlineMs: Date.now() - 1 }), hasCode('browser_command_timeout'));
+  assert.deepEqual(events, []);
+  const controller = new AbortController();
+  engine.cdp = async (_, _method, params) => {
+    events.push(params?.type);
+    if (params?.type === 'keyDown') {
+      controller.abort();
+      return new Promise<never>(() => {});
+    }
+    return {};
+  };
+  await assert.rejects(engine.command(keyPress, controller.signal), hasCode('browser_result_unknown'));
+  assert.deepEqual(events, ['keyDown', 'keyUp'], 'the key is released once, after one press');
+});
+
+test('a key acknowledged after its deadline reports an unknown outcome, one acknowledged in time answers', async t => {
+  const { engine, command, close } = await fixture();
+  t.after(close);
+  await command('start');
+  const events: unknown[] = [];
+  engine.cdp = async (_, _method, params) => {
+    events.push(params?.type);
+    return {};
+  };
+  await engine.command({ ...keyPress, deadlineMs: Date.now() + 5000 });
+  assert.deepEqual(events, ['keyDown', 'keyUp']);
+  engine.cdp = async (_, _method, params) => {
+    events.push(params?.type);
+    if (params?.type === 'keyDown') await new Promise((resolve) => setTimeout(resolve, 80));
+    return {};
+  };
+  events.length = 0;
+  await assert.rejects(engine.command({ ...keyPress, deadlineMs: Date.now() + 30 }), hasCode('browser_result_unknown'));
+  assert.deepEqual(events, ['keyDown', 'keyUp']);
+});
+
 test('a pending navigation cannot block another profile or expose the first profile’s tabs', { timeout: 5000 }, async () => {
   const { engine, command, close } = await fixture();
   const first = await command('start');

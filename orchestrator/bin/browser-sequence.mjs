@@ -209,7 +209,7 @@ function finalOf(state) {
 
 /**
  * Runs a parsed sequence. `io` holds the single tools' own calls, bounded by the budget passed in:
- * `status(budgetMs)`, `fill(step, budgetMs)`, `click(step, deadlineMs)`, `wait(args, budgetMs)`,
+ * `status(budgetMs)`, `fill(step, deadlineMs)`, `click(step, deadlineMs)`, `wait(args, budgetMs)`,
  * `upload(chooserId, files, budgetMs)`, plus the request's `signal`, `gestureBudgetMs` and `timeoutNote`.
  */
 export async function runSequence(plan, io) {
@@ -253,7 +253,7 @@ export async function runSequence(plan, io) {
           await io.wait({ ...step.wait, timeout: Math.max(1, Math.min(step.wait.timeout, remaining())) }, remaining() + 2000);
           break;
         }
-        case 'fill': await io.fill(step, remaining()); break;
+        case 'fill': await io.fill(step, Math.min(Date.now() + io.gestureBudgetMs, deadline)); break;
         case 'click': await io.click(step, Math.min(Date.now() + io.gestureBudgetMs, deadline)); break;
         case 'upload': {
           const chooser = state?.fileChooser;
