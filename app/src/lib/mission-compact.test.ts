@@ -200,6 +200,24 @@ test('chats shown one after another: the missions nobody shows are kept in a bou
   running = false;
 });
 
+test('chats left before their read came back do not grow the store past its bound', async () => {
+  const { MAX_IDLE_COMPACT_ENTRIES } = await import('./mission-compact');
+  const h = harness((call) => {
+    const id = decodeURIComponent(call.url.split('/missions/')[1]!.split('/')[0]!);
+    return json(200, { operation: { ...OP, id: `op-${id}`, missionId: id, phase: 'done' } });
+  }, 60_000);
+  for (let i = 0; i < 300; i += 1) h.store.subscribe(`q${i}`, () => {})();
+  await new Promise((r) => setTimeout(r, 50));
+  let kept = 0;
+  for (let i = 0; i < 300; i += 1) if (h.store.get(`q${i}`).operation !== null) kept += 1;
+  assert.ok(kept <= MAX_IDLE_COMPACT_ENTRIES, `${kept} entries are held after their reads landed`);
+  assert.equal(h.store.get('q299').operation?.id, 'op-q299', 'the latest left keeps its read');
+  // One forgotten meanwhile, shown again: read anew, and shown once read.
+  const back = h.store.subscribe('q0', () => {});
+  await until(() => h.store.get('q0').operation?.id === 'op-q0', 'the read of q0');
+  back();
+});
+
 test('the progress stream is followed while one chat at least shows a compaction', async () => {
   const h = harness(() => json(200, { operation: null }));
   const a = h.store.subscribe('a', () => {});

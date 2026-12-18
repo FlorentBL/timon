@@ -272,6 +272,9 @@ export function createCompactStore(deps: CompactStoreDeps) {
       return;
     }
     const body = await res.json().catch(() => null) as { operation?: unknown } | null;
+    // Forgotten while the read was out (its chat left, past the bound): the
+    // answer would bring the entry back outside the bound. Shown again, it reads anew.
+    if (!entries.has(missionId)) return;
     const polled = readOperation(body?.operation);
     const current = entry(missionId).snapshot.operation;
     if (!polled && polling && isRunning(current)) {
