@@ -31,6 +31,12 @@ const tools = [
   { name: 'navigate_page', description: 'Navigate the active tab in the assigned browser profile.', inputSchema: schema({ url: str, type: { type: 'string', enum: ['url','back','forward','reload'] } }) },
   { name: 'new_page', description: 'Open a tab in the assigned profile.', inputSchema: schema({ url: str }) },
   { name: 'select_page', description: 'Select a tab returned by list_pages.', inputSchema: schema({ pageId: str }, ['pageId']) },
+  { name: 'choose_navigation', description: 'Suggest a link or tab for an unclear destination. Send only short public captions from the current snapshot. Skip for known steps, forms and sensitive actions. A suggestion never clicks or grants approval. Check the target again before acting. On main decide yourself, on stopped halt.', inputSchema: schema({
+    target: { type: 'string', maxLength: 80 },
+    candidates: { type: 'array', minItems: 1, maxItems: 12, items: schema({
+      uid: str, role: { type: 'string', enum: ['link', 'tab'] }, label: { type: 'string', maxLength: 80 },
+    }, ['uid', 'role', 'label']) },
+  }, ['target', 'candidates']) },
   { name: 'close_page', description: 'Close a tab in the assigned profile.', inputSchema: schema({ pageId: str }, ['pageId']) },
   { name: 'take_screenshot', description: 'See the currently displayed page in this profile.', inputSchema: schema() },
   { name: 'take_snapshot', description: 'Read page text and accessible elements. Filter by exact role and/or part of the name (case insensitive). Pass the last snapshotId as since with the same filters for a diff or fresh snapshot. For missing targets use take_screenshot.', inputSchema: schema({
@@ -72,6 +78,7 @@ const COMPACT = {
   navigate_page: 'Navigate the active tab.',
   new_page: 'Open a tab.',
   select_page: 'Select a tab.',
+  choose_navigation: 'Suggest an unclear public link. Recheck before acting.',
   close_page: 'Close a tab.',
   take_screenshot: 'Screenshot the page.',
   take_snapshot: 'Read text and uids. Use since for a diff.',
@@ -88,7 +95,7 @@ const COMPACT = {
   hover: 'Hover a uid.',
   drag: 'Drag a uid onto another.',
   fill_form: 'Fill several fields.',
-  wait_for: 'Wait for text, URL, DOM or target (uid or CSS).',
+  wait_for: 'Wait for a page condition.',
   list_console_messages: 'Console messages.',
   get_console_message: 'One console message.',
   list_network_requests: 'Network requests.',
@@ -234,6 +241,7 @@ async function downloadFile(args) {
 }
 async function run(name, args, timing) {
   if (!tools.some(tool => tool.name === name)) throw new Error('Unknown browser tool.');
+  if (name === 'choose_navigation') return command('chooseNavigation', { target: args.target, candidates: args.candidates });
   await command('start', {}, timing);
   switch (name) {
     case 'list_pages': return command('status');

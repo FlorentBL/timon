@@ -218,6 +218,7 @@ test('the conversion mission opens and reads the pages its recording holds, and 
     { action: 'closeTab', tabId: 't1' },
     { action: 'screenshot' },
     { action: 'listCredentials' }, { action: 'fillCredential', credentialId: 'c1' },
+    { action: 'chooseNavigation', target: 'Contact', candidates: [{ role: 'link', uid: '1', label: 'Support' }] },
     { action: 'dialogRespond', dialogId: 'd', accept: true },
     { action: 'fileUploadBegin', chooserId: 'c', name: 'a', size: 1 },
     { action: 'downloadRead', downloadId: 'd', offset: 0, length: 1 },

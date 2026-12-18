@@ -132,6 +132,18 @@ test('browser MCP uses only mission-authenticated commands and returns native sc
   assert.equal(requests.length, count, 'no daemon-token fallback or unscoped browser request');
 });
 
+test('navigation suggestions ask once without starting a browser, selecting a provider or acting', async (t) => {
+  const { requests, client } = await harness(t, () => ({ result: { kind: 'main' } }));
+  const rpc = client('mission-only');
+  const candidates = [{ uid: '7', role: 'link', label: 'Help' }];
+  const response = await rpc('tools/call', { name: 'choose_navigation', arguments: {
+    candidates, target: 'Help', backend: 'foreign', profileId: 'other', action: 'input',
+  } });
+  assert.deepEqual(JSON.parse(response.result.content[0].text), { kind: 'main' });
+  assert.deepEqual(requests, [{ path: '/api/native-browser/mission/command', auth: 'Bearer mission-only',
+    body: { action: 'chooseNavigation', target: 'Help', candidates }, click: undefined, deadline: undefined }]);
+});
+
 test('credential and dialog MCP tools forward identifiers without accepting plaintext or human-only permission operations', async (t) => {
   const { requests, client } = await harness(t, (body) => ({ result: body.action === 'listCredentials'
     ? { credentials: [{ id: 'bc-test', origin: 'https://client.example', usernameHint: 'a•••' }] }
