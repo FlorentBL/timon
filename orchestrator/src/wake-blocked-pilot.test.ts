@@ -75,6 +75,15 @@ test('a task blocked before dispatch wakes the live pilot of its series, in its 
   assert.equal(takeRecaps('instance.main', taskId).length, 0, 'the main agent is not woken');
 });
 
+test('a remote task blocked before dispatch keeps its restriction on the system recap', () => {
+  const taskId = blockedBeforeDispatch(pilotMission(PILOT, true));
+  const peer = { machine: 'studio' };
+  dbApi.setTaskRemoteOrigin(taskId, peer);
+  handleTaskBlocked(taskId, 'Remote execution refused');
+  const [recap] = takeRecaps(PILOT, taskId);
+  assert.equal(dbApi.getMessage(recap.id)?.remote_origin, JSON.stringify(peer));
+});
+
 test('a pilot that cannot be resumed still names its agent', () => {
   const pilot = pilotMission(PILOT, false);
   const taskId = blockedBeforeDispatch(pilot);

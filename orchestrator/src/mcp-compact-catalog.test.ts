@@ -113,6 +113,7 @@ test('the timon server stops at a tool\'s own parameters: what an object holds i
   assert.ok(Object.keys(full('agent_set_look').look?.properties ?? {}).length > 0, 'the normal catalogue still describes its fields');
   assert.deepEqual(compact('widgets_propose').columns, { type: 'object' });
   assert.deepEqual(compact('kanban_add').deps, { type: 'array', items: { type: 'string' } }, 'a list still says what it is a list of');
+  assert.deepEqual(compact('kanban_update').base, { type: 'string' });
   for (const tool of catalogues.timon.compact) {
     for (const [key, value] of Object.entries(tool.inputSchema.properties ?? {})) {
       assert.equal(value.properties, undefined, `${tool.name}.${key}: no field of an object parameter is listed`);

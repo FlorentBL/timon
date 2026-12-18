@@ -16,7 +16,7 @@
  *
  * `node --test --import tsx src/mission-return.test.ts`
  */
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -28,14 +28,23 @@ import { randomUUID } from 'node:crypto';
 process.env.TIMON_HOME = mkdtempSync(join(tmpdir(), 'timon-mission-return-test-'));
 
 const { AGENTS_DIR } = await import('./paths.js');
+const { bus } = await import('./bus.js');
 const { dbApi } = await import('./db.js');
 const { enqueueMissionReturn } = await import('./mission-return.js');
-const { handleMissionTurnComplete, handleTaskDone } = await import('./wake.js');
+const { handleMissionTurnComplete, handleTaskBlocked, handleTaskDone } = await import('./wake.js');
 const { sendAgentMessage } = await import('./agent-messages.js');
 
 const PILOT = 'p.main';
 const WORKER = 'p.coder';
 for (const a of [PILOT, WORKER]) mkdirSync(join(AGENTS_DIR, a), { recursive: true });
+
+// Under a loaded machine (CI) the wake loop defers delivery to the pilot and re-arms a 30 s
+// retry timer for as long as a message stays pending, which keeps the test process alive until
+// the file times out. Nothing here needs those messages delivered, so expire them at the end.
+after(() => {
+  const pending = dbApi.listInbox(PILOT, { limit: 1000 }).map((m) => m.id);
+  if (pending.length > 0) dbApi.expirePendingMessages(pending);
+});
 
 type Payload = { kind?: string; mission_id?: string; status?: string; final_text?: string | null };
 
@@ -77,6 +86,29 @@ test('(a) end of turn: the return leaves at once, marker set', () => {
   assert.equal(dbApi.isMissionReturnNotified(id), true);
 });
 
+test('a delegated turn can fail while the session stays open, then succeed on the next turn', () => {
+  const id = delegated();
+  const notice = '⚠ NOT_FOUND (code 404): Requested entity was not found.';
+  report(id, notice);
+  dbApi.insertEvent(id, 'result', {
+    type: 'result', subtype: 'error', is_error: true, result: notice, stop_reason: 'end_turn', api_error_status: 404,
+  });
+  handleMissionTurnComplete(id);
+  assert.equal(returnsOf(id)[0]?.status, 'failed');
+  assert.equal(returnsOf(id)[0]?.final_text, notice);
+  assert.equal(enqueueMissionReturn(id, 'completed'), false);
+
+  dbApi.markMissionReturnNotified(id, false);
+  dbApi.insertEvent(id, 'user', { message: { content: 'Try again' } });
+  assert.equal(dbApi.lastTurnFailed(id), false, 'a new input supersedes the failed turn');
+  report(id, 'Done.');
+  dbApi.insertEvent(id, 'result', { type: 'result', subtype: 'success', is_error: false, result: 'Done.' });
+  handleMissionTurnComplete(id);
+  const sent = returnsOf(id);
+  assert.equal(sent.length, 2);
+  assert.equal(sent.find((message) => message.final_text === 'Done.')?.status, 'completed');
+});
+
 test('(b) the death following a reported turn stacks NOTHING', () => {
   const id = delegated();
   handleMissionTurnComplete(id);
@@ -85,6 +117,23 @@ test('(b) the death following a reported turn stacks NOTHING', () => {
   // What `notifyParentOnComplete` does at the idle reap, ten minutes
   // later: the duplicate that arrived in the middle of a conversation.
   assert.equal(enqueueMissionReturn(id, 'terminated'), false);
+  assert.equal(returnsOf(id).length, 1);
+});
+
+test('a failed publication rolls back the return and lets the fallback retry', () => {
+  const id = delegated();
+  const fail = (event: { kind: string }) => {
+    if (event.kind === 'agent_message') throw new Error('inbox unavailable');
+  };
+  bus.on('event', fail);
+  try {
+    assert.throws(() => handleMissionTurnComplete(id), /inbox unavailable/);
+  } finally {
+    bus.off('event', fail);
+  }
+  assert.equal(returnsOf(id).length, 0);
+  assert.equal(dbApi.isMissionReturnNotified(id), false);
+  assert.equal(enqueueMissionReturn(id, 'completed'), true);
   assert.equal(returnsOf(id).length, 1);
 });
 
@@ -114,6 +163,35 @@ test('(d) mission with a task: a single task_closed, no mission_complete', () =>
   assert.equal(sent.length, 1);
   assert.equal(sent[0]?.kind, 'task_closed');
 });
+
+for (const status of ['DONE', 'BLOCKED'] as const) {
+  test(`process exit during the ${status} report does not also send a mission return`, () => {
+    const taskId = randomUUID();
+    const id = randomUUID();
+    dbApi.createTask(taskId, 'Review', WORKER);
+    dbApi.createMission(id, WORKER, 'Review', { channel: 'dispatcher' });
+    dbApi.setMissionLineage(id, { parentAgent: PILOT, taskId });
+    dbApi.assignTaskMission(taskId, id);
+    dbApi.updateTaskStatus(taskId, status);
+    const exit = (event: { kind: string }) => {
+      if (event.kind !== 'agent_message') return;
+      bus.off('event', exit);
+      assert.equal(enqueueMissionReturn(id, 'terminated'), false);
+    };
+    bus.on('event', exit);
+    try {
+      if (status === 'DONE') handleTaskDone(taskId);
+      else handleTaskBlocked(taskId, 'Conflict');
+    } finally {
+      bus.off('event', exit);
+    }
+    const messages = dbApi.listInbox(PILOT).filter((m) => m.from_mission === id);
+    dbApi.expirePendingMessages(messages.map((m) => m.id));
+    assert.equal(messages.length, 1);
+    const payload = JSON.parse(messages[0]!.payload) as Payload;
+    assert.equal(payload.kind, status === 'DONE' ? 'task_closed' : 'wake_recap');
+  });
+}
 
 test('(e) second turn after `timon send`: a new return', () => {
   const id = delegated();

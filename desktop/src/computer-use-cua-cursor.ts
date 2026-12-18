@@ -172,7 +172,7 @@ export function parseCursorSettingsPatch(args: Record<string, unknown>): { patch
 
 // ── The cursor ──────────────────────────────────────────────────────────────
 
-/** The window an action aims at; `x`/`y` are pixels of that window's screenshot, as for `click`. */
+/** A window target for move_cursor. Windows takes screen coordinates, macOS and Linux take capture pixels. */
 export interface WindowAim { pid: number; windowId: number; x: number; y: number }
 
 export class AgentCursor {

@@ -1,12 +1,12 @@
 /**
  * `timon plugin add <file.zip>` run for real, end to end: the CLI in its own
  * process, the zip extracted into the plugins folder, the real npm install, and
- * the confirmation. The refusal comes first: a "no" at the `[y/N]` must leave
- * neither the package nor the folder extracted from the zip (TODO #345, #549).
+ * the confirmation. A refusal must leave the existing installation untouched.
  *
  * The CLI loads `dist/`; `tests/helpers/dist-from-src.mjs` points it at `src/`.
  */
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import '../test-home.js';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -24,22 +24,27 @@ const IMPORTS = [
   pathToFileURL(join(ORCH, 'tests', 'helpers', 'paid-license.ts')).href,
 ];
 
-function runTimon(args: string[], home: string, extra: NodeJS.ProcessEnv = {}): Promise<{ code: number | null; stdout: string; stderr: string }> {
+function runTimon(args: string[], home: string, answer?: 'y' | 'n'): Promise<{ code: number | null; stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {
     // A closed port by default: `add` asks the daemon for its Node, and a test never reaches the live one.
-    const env: NodeJS.ProcessEnv = { ...process.env, TIMON_HOME: home, TIMON_RESOURCE_GUARD_ENABLED: '0', TIMON_API: 'http://127.0.0.1:9', TIMON_API_TOKEN: '', ...extra };
+    const env: NodeJS.ProcessEnv = { ...process.env, TIMON_HOME: home, TIMON_RESOURCE_GUARD_ENABLED: '0', TIMON_API: 'http://127.0.0.1:9', TIMON_API_TOKEN: '' };
     delete env.TIMON_MISSION_ID;
     delete env.FORCE_COLOR;
     delete env.NO_COLOR;
-    const child = spawn(process.execPath, [...IMPORTS.flatMap((m) => ['--import', m]), TIMON, ...args], {
+    // Let readline handle a real answer over a pipe, without requiring a platform-specific PTY.
+    const imports = answer ? [...IMPORTS, 'data:text/javascript,process.stdin.isTTY=true'] : IMPORTS;
+    const child = spawn(process.execPath, [...imports.flatMap((m) => ['--import', m]), TIMON, ...args], {
       cwd: ORCH,
       env,
-      // No terminal on stdin: the CLI cannot ask, which it reads as a "no".
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: 'pipe',
     });
     let stdout = '';
     let stderr = '';
-    child.stdout.on('data', (c: Buffer) => { stdout += String(c); });
+    if (!answer) child.stdin.end();
+    child.stdout.on('data', (c: Buffer) => {
+      stdout += String(c);
+      if (answer && !child.stdin.writableEnded && stdout.includes('Install and activate?')) child.stdin.end(answer + '\n');
+    });
     child.stderr.on('data', (c: Buffer) => { stderr += String(c); });
     child.on('error', reject);
     child.on('close', (code) => resolve({ code, stdout, stderr }));
@@ -77,25 +82,65 @@ const installed = (home: string): Record<string, string> => {
 const folders = (home: string): string[] =>
   existsSync(join(home, 'plugins')) ? readdirSync(join(home, 'plugins')).filter((n) => !['package.json', 'package-lock.json', 'node_modules'].includes(n)) : [];
 
-test('a "no" at the [y/N] uninstalls the package and removes the folder extracted from the zip', async () => {
+test('a "no" at the [y/N] leaves a fresh install untouched', async () => {
   const home = mkdtempSync(join(tmpdir(), 'timon-cli-zip-'));
   const work = mkdtempSync(join(tmpdir(), 'timon-cli-zip-src-'));
   try {
     const zip = pluginZip(work, 1);
-    const r = await runTimon(['plugin', 'add', zip], home);
+    const r = await runTimon(['plugin', 'add', zip], home, 'n');
     assert.equal(r.code, 0, r.stderr);
-    assert.match(r.stderr, /acme-zip-demo-1@1\.0\.0/, 'the confirmation names the plugin');
-    assert.match(r.stderr, /requests: usage:read/);
-    assert.match(r.stderr, /Install and activate\? \[y\/N\]/);
-    assert.match(r.stderr, /no interactive terminal: rerun with --yes/);
-    assert.match(r.stdout, /cancelled, package uninstalled/);
-    assert.deepEqual(installed(home), {}, 'npm no longer lists the package');
-    assert.deepEqual(folders(home), [], 'the extracted folder is gone: it would linger as "available"');
-    assert.ok(!existsSync(join(home, 'plugins', 'node_modules', '@acme', 'zip-demo-1')));
+    assert.match(r.stdout, /acme-zip-demo-1@1\.0\.0/, 'the confirmation names the plugin');
+    assert.match(r.stdout, /requests: usage:read/);
+    assert.match(r.stdout, /Install and activate\? \[y\/N\]/);
+    assert.match(r.stdout, /cancelled/);
+    assert.ok(!existsSync(join(home, 'plugins')), 'nothing was installed or extracted into the watched tree');
   } finally {
     rmSync(home, { recursive: true, force: true });
     rmSync(work, { recursive: true, force: true });
   }
+});
+
+test('a non-interactive add keeps the linked checkout, vault grant and HTTP hosts', async () => {
+  const { TIMON_HOME: home } = await import('../paths.js');
+  const { resolveMasterKey } = await import('../secrets/key.js');
+  const { createSecret, getSecret } = await import('../secrets/store.js');
+  resolveMasterKey({ keyring: null });
+  const dir = mkdtempSync(join(tmpdir(), 'timon-cli-checkout-'));
+  const id = 'acme-linked';
+  writeFileSync(join(dir, 'package.json'), JSON.stringify({
+    name: id, version: '1.0.0', timon: { id, apiVersion: 1, kind: 'behavior', permissions: ['secrets:read', 'http:outbound'] },
+  }));
+  const add = ['plugin', 'add', dir];
+  const first = await runTimon([...add, '--yes'], home);
+  assert.equal(first.code, 0, first.stderr);
+  const config = join(home, 'timon.config.json');
+  const policy = JSON.stringify({ pluginPolicy: { http: { byPlugin: { [id]: ['api.example.org'] } } } });
+  writeFileSync(config, policy);
+  const secret = createSecret({ name: 'ACME_KEY', value: 'test', grants: [`agent:plugin:${id}`] });
+  const r = await runTimon(add, home);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stderr, /no interactive terminal: rerun with --yes/);
+  assert.deepEqual(getSecret(secret.id)?.grants, secret.grants);
+  assert.equal(readFileSync(config, 'utf8'), policy);
+  assert.equal(realpathSync(join(home, 'plugins', 'node_modules', id)), realpathSync(dir));
+});
+
+test('a zip update only replaces an installed folder after confirmation', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'timon-cli-zip-'));
+  const zip = pluginZip(home, 6);
+  const add = ['plugin', 'add', zip];
+  const first = await runTimon([...add, '--yes'], home);
+  assert.equal(first.code, 0, first.stderr);
+  const pkg = join(home, 'plugins', 'node_modules', '@acme', 'zip-demo-6', 'package.json');
+  const before = readFileSync(pkg, 'utf8');
+  pluginZip(home, 6, { version: '2.0.0' });
+  const declined = await runTimon(add, home, 'n');
+  assert.equal(declined.code, 0, declined.stderr);
+  assert.match(declined.stdout, /acme-zip-demo-6@2\.0\.0/);
+  assert.equal(readFileSync(pkg, 'utf8'), before);
+  const accepted = await runTimon(add, home, 'y');
+  assert.equal(accepted.code, 0, accepted.stderr);
+  assert.match(readFileSync(pkg, 'utf8'), /2\.0\.0/);
 });
 
 test('a zip that is not a plugin is refused before anything is installed', async () => {
@@ -104,7 +149,7 @@ test('a zip that is not a plugin is refused before anything is installed', async
   try {
     const bad = join(work, 'bad.zip');
     writeFileSync(bad, buildZip([{ path: 'p/index.js', data: 'x' }]));
-    const r = await runTimon(['plugin', 'add', bad], home);
+    const r = await runTimon(['plugin', 'add', bad], home, 'n');
     assert.equal(r.code, 1);
     assert.match(r.stderr, /cannot install .*bad\.zip: /);
     assert.deepEqual(installed(home), {});
