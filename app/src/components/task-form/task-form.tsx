@@ -621,7 +621,7 @@ function TaskForm({ host }: { host: TaskFormValue }): ReactElement {
             >
               <ChipToggles
                 label={t('taskForm.mcpServers')}
-                options={mcps.map((m) => m.name || m.id)}
+                options={mcps}
                 values={form.extra_mcp_servers}
                 onToggle={(v) => toggleInList('extra_mcp_servers', v)}
                 empty={t('taskForm.noMcpServers')}

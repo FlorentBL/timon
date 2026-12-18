@@ -65,6 +65,12 @@ export function enqueueMissionReturn(
   missionId: string,
   status: MissionReturnStatus,
 ): boolean {
+  // Serialize the check and the write even across connections. A failed
+  // enqueue must leave the turn eligible for the process-exit fallback.
+  return db.transaction(queueReturn).immediate(missionId, status);
+}
+
+function queueReturn(missionId: string, status: MissionReturnStatus): boolean {
   const m = dbApi.getMission(missionId);
   if (!m || !m.parent_agent) return false;
   if (m.parent_agent === m.agent_name) return false;
@@ -74,10 +80,13 @@ export function enqueueMissionReturn(
   // long after its run ended.
   if (m.workflow_node_id) return false;
   const task = m.task_id ? dbApi.getTask(m.task_id) : null;
-  if (task && dbApi.isTaskReturnNotified(task.id)) return false;
-  if (dbApi.isMissionReturnNotified(missionId)) return false;
+  if (task?.return_notified || m.return_notified) return false;
 
   const finalText = task ? null : dbApi.getMissionFinalText(missionId);
+  // enqueueMessage publishes synchronously. A listener can re-enter this
+  // path before it returns, so both markers must already be visible.
+  if (task) dbApi.markTaskReturnNotified(task.id);
+  dbApi.markMissionReturnNotified(missionId);
   dbApi.enqueueMessage({
     id: randomUUID(),
     fromMission: missionId,
@@ -116,9 +125,5 @@ export function enqueueMissionReturn(
       final_text: finalText ? truncateFinalReport(finalText, missionId) : null,
     }),
   });
-  // Idempotence on both levels: a re-emitted `mission_complete` (retry, boot
-  // reconcile) and the death that follows a reported turn must both stay silent.
-  if (task) dbApi.markTaskReturnNotified(task.id);
-  dbApi.markMissionReturnNotified(missionId);
   return true;
 }

@@ -58,11 +58,15 @@ export function isDesktopMissing(error: unknown): boolean {
 export type ComputerProvider = { version: 1; origin: string; token: string; pid: number };
 export type ComputerActor = 'agent' | 'human';
 
-/** This credential is local IPC, never returned through a browser-facing API. */
-export function readComputerProvider(home = TIMON_HOME): ComputerProvider | null {
+/**
+ * This credential is local IPC, never returned through a browser-facing API.
+ * A missing registration (undefined) is normal on a server. An unreadable or invalid one (null) is a failure.
+ */
+export function readComputerProvider(home = TIMON_HOME): ComputerProvider | null | undefined {
   try {
     const path = join(home, 'computer-native', 'provider.json');
-    const stat = statSync(path);
+    const stat = statSync(path, { throwIfNoEntry: false });
+    if (!stat) return undefined;
     if (!stat.isFile() || stat.size > 4096) return null;
     const value = JSON.parse(readFileSync(path, 'utf8')) as ComputerProvider;
     const url = new URL(value.origin);
@@ -257,6 +261,10 @@ export async function callNativeComputer(
   } = {},
 ): Promise<unknown> {
   const provider = readComputerProvider(options.home);
+  // The UI polls even on headless machines. Omit checks so setup still reports the desktop as missing.
+  if (provider === undefined && actor === 'human' && command === 'status') {
+    return { available: false, active: false, stopped: false };
+  }
   if (!provider) throw new NativeComputerError(apiError('computer_unavailable', `${NO_DESKTOP} Ask the user to open it.`), 503);
   const entered = (command === 'prepare_action' || command === 'confirmed_action') && args.args && typeof args.args === 'object'
     ? args.args as Record<string, unknown> : args;

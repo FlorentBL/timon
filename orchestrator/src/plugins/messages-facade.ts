@@ -39,6 +39,7 @@ import type { DbViewer } from '../users/owned.js';
 import { PLUGIN_OWNER_PREFIX } from '../users/api-tokens.js';
 import { agentDir } from '../paths.js';
 import { PluginAgentError, resolveOwnAgent } from './agents-facade.js';
+import { currentPluginCallerMission } from './als.js';
 
 import type { PluginMessage, PluginMessageErrorCode, ScopedMessages } from './sdk-contract/messages.js';
 export type { ScopedMessages } from './sdk-contract/messages.js';
@@ -136,8 +137,11 @@ export function messagesFor(scope: MessageCallerScope): ScopedMessages {
       throw err;
     }
   };
-  const enqueue = (m: Parameters<typeof dbApi.enqueueMessage>[0]): AgentMessageRow =>
-    dbApi.enqueueMessage({ ...m, ownerUserId: owner });
+  const enqueue = (m: Parameters<typeof dbApi.enqueueMessage>[0]): AgentMessageRow => {
+    // The shared system mission cannot identify the mission behind this call.
+    const caller = currentPluginCallerMission();
+    return dbApi.enqueueMessage({ ...m, ownerUserId: owner, remoteOrigin: caller ? dbApi.missionRemoteOrigin(caller) : null });
+  };
 
   return {
     async send(input) {

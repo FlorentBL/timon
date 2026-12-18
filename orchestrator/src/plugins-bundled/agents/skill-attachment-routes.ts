@@ -41,6 +41,7 @@ import { auditRequest } from '../../users/audit-actor.js';
 import { skillReadStats } from '../../skill-reads.js';
 import { rejectIfDenied, rejectIfProjectDenied, rejectUnlessAny, viewerFromRequest } from '../../users/identity.js';
 import { placeVisibility } from '../../users/agent-access.js';
+import { allOf, teamPlaceVisibility } from '../../users/team-access.js';
 import { rejectIfAgentDenied } from '../../users/sharing-gate.js';
 import {
   agentConfigRefusal, isAgentToken, isPrivilegedCaller, overrideAuthority, PRIVILEGED_CONFIG_PERMISSION, promptRewriteRefusal, rejectOverride,
@@ -151,7 +152,8 @@ export function registerSkillAttachmentRoutes(app: express.IRouter): void {
     if (!q.success) { res.status(400).json({ ...apiError('invalid_fields', 'invalid query', { fields: Object.keys(q.error.flatten().fieldErrors).join(', ') }), fields: q.error.flatten().fieldErrors }); return; }
     // Project sharing: an attachment to a project the caller may not see, or
     // to one of its agents, names it; it is left out.
-    const sees = placeVisibility(viewerFromRequest(req));
+    // A mission also leaves out those naming an agent of another team.
+    const sees = allOf(placeVisibility(viewerFromRequest(req)), teamPlaceVisibility(req));
     const attachments = listSkillAttachments(q.data);
     res.json({ attachments: sees === null ? attachments : attachments.filter((a) => sees(placeOf(a))) });
   });
@@ -205,7 +207,7 @@ export function registerSkillAttachmentRoutes(app: express.IRouter): void {
     const id = Number(req.params.id);
     const row = Number.isInteger(id) && id > 0 ? getSkillAttachment(id) : null;
     if (!row) { res.status(404).json(apiError('skill_attachment_not_found', 'skill attachment not found')); return; }
-    const sees = placeVisibility(viewerFromRequest(req));
+    const sees = allOf(placeVisibility(viewerFromRequest(req)), teamPlaceVisibility(req));
     if (sees !== null && !sees(placeOf(row))) { res.status(404).json(apiError('skill_attachment_not_found', 'skill attachment not found')); return; }
     if (rejectIfTargetDenied(req, res, row.scope, row.target)) return;
     // Removing an exclusion hands the agents it covered the skill it held back.
