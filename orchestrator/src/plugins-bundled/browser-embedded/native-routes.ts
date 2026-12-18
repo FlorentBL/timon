@@ -1,4 +1,5 @@
 import { scopedDb } from '../../users/scoped-db.js';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Request, Router } from 'express';
 import { z } from 'zod';
 import { dbApi, type DbViewer } from '../../db.js';
@@ -167,7 +168,19 @@ export function registerNativeBrowserRoutes(app: Router, deps: {
   /** The TIMON_BROWSER_MAX_LANES setting by default. */
   maxLanes?: () => number;
 } = {}): NativeBrowserRoutes {
-  const call = deps.call ?? callNativeBrowser;
+  const provider = deps.call ?? callNativeBrowser;
+  // A single MCP click spans several requests, and start can itself open a lane.
+  const timings = new AsyncLocalStorage<{
+    clickId: string; queueMs: number; calls: { action: string; ms: number }[];
+  }>();
+  const call: typeof callNativeBrowser = (profile, command, options) => {
+    const timing = timings.getStore();
+    if (!timing) return provider(profile, command, options);
+    const started = performance.now();
+    return provider(profile, { ...command, clickTimingId: timing.clickId }, options).finally(() => {
+      timing.calls.push({ action: String(command.action), ms: performance.now() - started });
+    });
+  };
   const laneMode = deps.laneMode ?? browserLaneMode;
   const maxLanes = deps.maxLanes ?? browserMaxLanes;
   const unavailable = deps.unavailable ?? (() => browserUnavailableRefusal());
@@ -185,7 +198,12 @@ export function registerNativeBrowserRoutes(app: Router, deps: {
   // Keyed by `profile:lane`: a slow page in one mission's lane does not hold up another's.
   const queues = new Map<string, Promise<unknown>>();
   const serial = async <T>(key: string, work: () => Promise<T>): Promise<T> => {
-    const pending = (queues.get(key) ?? Promise.resolve()).catch(() => {}).then(work);
+    const timing = timings.getStore();
+    const started = timing ? performance.now() : 0;
+    const pending = (queues.get(key) ?? Promise.resolve()).catch(() => {}).then(timing ? () => {
+      timing.queueMs += performance.now() - started;
+      return work();
+    } : work);
     queues.set(key, pending);
     try { return await pending; } finally { if (queues.get(key) === pending) queues.delete(key); }
   };
@@ -292,9 +310,14 @@ export function registerNativeBrowserRoutes(app: Router, deps: {
       command = { action, ...parsed.data, snapshotOwner: missionLaneId(req.auth.missionId) };
     }
     delete command.clientId;
+    delete command.clickTimingId;
     delete command.profileId;
     delete command.mediaActor;
     command.commandActor = commandActorOf(req);
+    delete command.pointerMode;
+    if (command.commandActor === 'agent' && (action === 'input' || action === 'target')) {
+      command.pointerMode = settingStr('TIMON_BROWSER_POINTER_MODE');
+    }
     // The binary the desktop launches is named here, by the daemon, and by nobody else.
     delete command.executable;
     if (action === 'chromeSigninStart') {
@@ -478,6 +501,21 @@ export function registerNativeBrowserRoutes(app: Router, deps: {
     const refusal = conversion ? conversionBrowserRefusal(conversion, req.body) : null;
     if (refusal) throw new NativeBrowserError(refusal, 403);
     if (conversion) req.body = conversionBrowserCommand(req.body);
+    if (process.env.TIMON_BROWSER_CLICK_TIMING === '1' && ['start', 'target', 'input'].includes(req.body?.action)) {
+      const id = z.string().uuid().safeParse(req.get('x-timon-click'));
+      if (id.success) {
+        const timing = { clickId: id.data, queueMs: 0, calls: [] };
+        const started = performance.now();
+        let ok = false;
+        try {
+          const result = await timings.run(timing, () => runCommand(req, profile));
+          ok = true;
+          return { result };
+        } finally {
+          console.error(JSON.stringify({ ...timing, layer: 'daemon', action: req.body.action, ok, ms: performance.now() - started }));
+        }
+      }
+    }
     return { result: await runCommand(req, profile) };
   }));
   app.post('/api/native-browser/:profileId/command', handle(async (req) => {

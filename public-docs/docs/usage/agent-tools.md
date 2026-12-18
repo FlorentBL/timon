@@ -645,6 +645,22 @@ How the agent then uses it matters:
 
 A secret is only open to the mission that asked for it, not to other missions of the same agent. One kept after the mission stays in the vault with no agent able to use it, until you open it to a project or an agent on the **Secrets** page. A mission nobody is watching (a Kanban task, a sub-mission, a routine) cannot ask: the request is refused at once, and the agent is told to have you store the secret on the **Secrets** page instead. Your account needs the `secrets:create` permission for your agents to ask.
 
-### Natural pointer in the built-in browser
+### Agent pointer in the built-in browser
 
-When an agent clicks, hovers or drags in the built-in browser, the pointer glides to the target along a slightly curved path, with a duration that depends on the distance and the size of the target, and a click is held for a few tens of milliseconds. It behaves the same on Windows, macOS and Linux. Your own mouse is never affected. To turn it off, start the daemon with `TIMON_BROWSER_NATURAL_POINTER=0` (`false` and `off` work too).
+In **Settings → Access & network → Browser**, choose **Agent pointer speed**.
+The choice is saved immediately and applies to the next click, hover or drag.
+Agents use **Fast** by default. Your own mouse is unaffected.
+
+- **Instant** moves directly to the target.
+- **Fast** takes a short path of up to 48 ms.
+- **Natural** follows a curve for up to 480 ms and holds a click for 40–100 ms.
+
+These times describe the animation. A slow page can take longer to respond. Timon skips
+intermediate points when the page falls behind and moves straight to the target when the
+window is hidden. In every mode the page receives the final movement before the press.
+
+The `TIMON_BROWSER_POINTER_MODE` environment variable or the same key under `settings`
+in `timon.config.json` accepts `instant`, `fast` or `natural`. The environment takes
+precedence over the file, then the saved setting applies. The older environment switch
+`TIMON_BROWSER_NATURAL_POINTER` still selects Instant with `0`, `false` or `off`, and
+Natural with `1`, `true` or `on`. The new variable wins if both are set in the same process.
