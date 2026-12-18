@@ -4005,6 +4005,9 @@ const listIntegrationsBySeriesStmt = db.prepare(
 const listIntegrationsByProjectStmt = db.prepare(
   `SELECT * FROM integrations WHERE project = ? ORDER BY created_at DESC LIMIT ?`,
 );
+const listUnscopedPrIntegrationsStmt = db.prepare(
+  `SELECT * FROM integrations WHERE project IS NULL AND mode = 'pr' AND created_at >= ? ORDER BY created_at DESC`,
+);
 const listRecentIntegrationsStmt = db.prepare(
   `SELECT * FROM integrations ORDER BY created_at DESC LIMIT ?`,
 );
@@ -4013,7 +4016,7 @@ const listRecentIntegrationsStmt = db.prepare(
 const setIntegrationChecksStmt = db.prepare(`UPDATE integrations SET checks = ? WHERE id = ?`);
 // Only from 'branch': a pull request recorded once is never replaced by another.
 const markIntegrationOpenStmt = db.prepare(`
-  UPDATE integrations SET state = 'open', pr_number = ?, pr_url = ?, head_sha = ?, updated_at = ?
+  UPDATE integrations SET state = 'open', pr_number = ?, pr_url = ?, head_sha = ?, project = COALESCE(project, ?), updated_at = ?
   WHERE id = ? AND state = 'branch'
 `);
 // Only from 'closed': the landing gesture opened a new pull request for a job
@@ -4023,7 +4026,7 @@ const markIntegrationOpenStmt = db.prepare(`
 // the new pull request lands; a pass still running on the closed row loses its
 // reservation and stops before its effect.
 const markIntegrationReopenedStmt = db.prepare(`
-  UPDATE integrations SET state = 'open', pr_number = ?, pr_url = ?, head_sha = ?, checks = NULL,
+  UPDATE integrations SET state = 'open', pr_number = ?, pr_url = ?, head_sha = ?, project = COALESCE(project, ?), checks = NULL,
     notified_state = NULL, cleaned_at = NULL, cleanup_started_at = NULL, cleanup_token = NULL, updated_at = ?
   WHERE id = ? AND state = 'closed'
 `);
@@ -7160,6 +7163,10 @@ export const dbApi = {
   listIntegrationsByProject(project: string, limit = 100): IntegrationRow[] {
     return listIntegrationsByProjectStmt.all(project, limit) as IntegrationRow[];
   },
+  /** Older PR jobs may need their project resolved from a task before filtering. */
+  listUnscopedPrIntegrations(since: number): IntegrationRow[] {
+    return listUnscopedPrIntegrationsStmt.all(since) as IntegrationRow[];
+  },
   /** Every integration branch, newest first. Unscoped: routes filter. */
   listRecentIntegrations(limit = 100): IntegrationRow[] {
     return listRecentIntegrationsStmt.all(limit) as IntegrationRow[];
@@ -7173,15 +7180,15 @@ export const dbApi = {
   },
   /** Records the pull request opened for an integration branch; false when
    *  the row is gone or already past the 'branch' state. */
-  markIntegrationOpen(id: string, pr: { number: number; url: string; headSha: string }): boolean {
-    const opened = markIntegrationOpenStmt.run(pr.number, pr.url, pr.headSha, Date.now(), id).changes > 0;
+  markIntegrationOpen(id: string, pr: { number: number; url: string; headSha: string; project?: string | null }): boolean {
+    const opened = markIntegrationOpenStmt.run(pr.number, pr.url, pr.headSha, pr.project ?? null, Date.now(), id).changes > 0;
     if (opened) publishIntegrationChange(id, ['state', 'pull_request']);
     return opened;
   },
   /** Records the new pull request of a job whose previous one was closed
    *  without a merge; false unless the row is still 'closed'. */
-  markIntegrationReopened(id: string, pr: { number: number; url: string; headSha: string }): boolean {
-    const opened = markIntegrationReopenedStmt.run(pr.number, pr.url, pr.headSha, Date.now(), id).changes > 0;
+  markIntegrationReopened(id: string, pr: { number: number; url: string; headSha: string; project?: string | null }): boolean {
+    const opened = markIntegrationReopenedStmt.run(pr.number, pr.url, pr.headSha, pr.project ?? null, Date.now(), id).changes > 0;
     if (opened) publishIntegrationChange(id, ['state', 'pull_request']);
     return opened;
   },

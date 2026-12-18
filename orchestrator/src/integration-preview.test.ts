@@ -16,12 +16,13 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { after, beforeEach, test } from 'node:test';
 import { dbApi } from './db.js';
+import { agentDir } from './paths.js';
 import {
   parsePullRequestChecks, type Forge, type ForgeChecksReader, type ForgeThreadsReader, type GitTransport,
   type PullRequestChecksOutcome, type ReviewThreadsOutcome,
 } from './host/forge.js';
 import {
-  CHECKS_MIN_INTERVAL_MS, PREVIEW_LIMITS, integrationView, previewIntegration, refreshIntegrationChecks, splitPatch,
+  CHECKS_MIN_INTERVAL_MS, PREVIEW_LIMITS, integrationView, listIntegrationViews, previewIntegration, refreshIntegrationChecks, splitPatch,
   type PreviewDeps,
 } from './integration-preview.js';
 import { updateProjectIntegration } from './project-integration.js';
@@ -198,6 +199,36 @@ test('the dry pre-checks write nothing and push nothing', async () => {
   assert.deepEqual(dbApi.getIntegrationById(f.id), before);
   assert.equal(git(f.repo, 'for-each-ref'), refsBefore);
   assert.deepEqual(out.pull_request, { title: 'Add x to the app', body: 'Because y.' });
+});
+
+test('legacy previews and checks recover the project only from a task in the same repository', async () => {
+  const f = fixture((repo) => { commitFiles(repo, { 'src/new.ts': 'x\n' }, 'feat(app): add x'); });
+  const branch = 'feat/implicit';
+  git(f.repo, 'branch', branch, f.branch);
+  const row = dbApi.recordIntegration({ repo: f.repo, branch, remote: 'origin', target: 'main', mode: 'pr' });
+  const agent = `${f.slug}.coder`;
+  mkdirSync(agentDir(agent), { recursive: true });
+  const config = join(agentDir(agent), 'config.json');
+  const viewer = { id: 'owner', isSuperadmin: false };
+  dbApi.createTask(randomUUID(), 'Add x', agent, { type: 'code', baseBranch: branch, integrationMode: 'pr', ownerUserId: viewer.id });
+  writeFileSync(config, JSON.stringify({ cwd: join(root, 'elsewhere'), project: f.slug }));
+  const unrelated = await previewIntegration(row, { prechecks: true }, deps());
+  assert.equal(unrelated.prechecks.ran, false);
+  assert.equal(calls.login, 0);
+  assert.deepEqual(listIntegrationViews({}, viewer), []);
+  assert.deepEqual(listIntegrationViews({ project: f.slug }, viewer), []);
+
+  writeFileSync(config, JSON.stringify({ cwd: f.repo, project: f.slug }));
+  const preview = await previewIntegration(row, { prechecks: true }, deps());
+  assert.ok(preview.prechecks.ran && preview.prechecks.ready, JSON.stringify(preview.prechecks));
+  assert.equal(preview.integration.project, f.slug);
+  assert.deepEqual(listIntegrationViews({ project: f.slug }, viewer), [preview.integration]);
+  assert.deepEqual(listIntegrationViews({ project: 'another-project' }, viewer), []);
+  assert.deepEqual(dbApi.getIntegrationById(row.id), row);
+  dbApi.markIntegrationOpen(row.id, { number: 7, url: 'https://github.com/acme/app/pull/7', headSha: git(f.repo, 'rev-parse', branch) });
+  const checks = await refreshIntegrationChecks(dbApi.getIntegrationById(row.id)!, deps());
+  assert.ok(checks.ok, JSON.stringify(checks));
+  assert.equal(calls.checks, 1);
 });
 
 test('the dry pre-checks still refuse what the opening would refuse', async () => {

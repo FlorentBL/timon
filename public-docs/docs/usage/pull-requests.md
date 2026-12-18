@@ -52,6 +52,8 @@ Once the project is in `pr` mode, its jobs land through a pull request and nothi
 - Reviews and merges run as usual, into the integration branch.
 - The plan ends with a final task, **Pull request — *job title***. It starts once every part of the job is merged into the branch: an agent brings the target branch in if it has moved, writes the title and the description, and opens the pull request as described below. The task is done as soon as the pull request is open; you review and merge it on the forge.
 
+If you omit `project` when creating a task with `kanban_add`, Timon uses the assigned agent's project for the pull request. If an earlier job reported “the job belongs to no project”, retry `pr_open` with its task ID while the agent still points to that project and repository.
+
 A task you create by hand in such a project without a base branch gets an integration branch named after its own title. A task whose base is the target branch itself (`main`) is blocked: in this mode no work starts from it. To add the final task by hand:
 
 ```bash
