@@ -29,7 +29,7 @@ dbApi.setMissionPermissionModeOverride(caller, 'auto');
   // grok's profile exists only where its CLI is found: the stand-in keeps the
   // test off the developer's own install, which a clean machine (the CI) lacks.
   const { mountOfficialProviders, stubCliBinaries } = await import('../../../tests/helpers/official-providers.js');
-  await stubCliBinaries('grok');
+  await stubCliBinaries('grok', 'opencode');
   await mountOfficialProviders();
 }
 
@@ -149,6 +149,106 @@ test('on a backend that declares its supported modes, the state, the choices and
     assert.equal(dbApi.getMission(grokMission)?.permission_mode_override, 'bypassPermissions');
   } finally {
     dbApi.setMissionPermissionModeOverride(caller, 'auto');
+  }
+});
+
+test('an ACP agent follows a level only through the session modes it announced (TODO #1291)', async () => {
+  const { recordAcpSessionModes, forgetAcpSessionModes } = await import('../../backends/acp/live-session-modes.js');
+  const acpMission = 'mission-acp';
+  dbApi.createMission(acpMission, 'acme.opencode', 'code', undefined, OWNER);
+  dbApi.setMissionLlmOverrides(acpMission, 'opencode', null);
+  const call = async (method: 'GET' | 'POST', body?: Record<string, unknown>) => {
+    let out: { status: number; json: Record<string, unknown> } | null = null;
+    await withRoute(PRIVILEGED, async (base) => {
+      const r = await fetch(`${base}/api/missions/${acpMission}/permission-mode`, {
+        method,
+        headers: { 'content-type': 'application/json' },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      });
+      out = { status: r.status, json: (await r.json()) as Record<string, unknown> };
+    });
+    return out!;
+  };
+  // No session has announced any mode: the level is fixed, and a change is refused.
+  const before = await call('GET');
+  assert.equal(before.json.switchable, false);
+  const fixed = await call('POST', { mode: 'plan' });
+  assert.equal(fixed.status, 409);
+  assert.equal(fixed.json.code, 'permission_mode_fixed');
+  assert.equal(dbApi.getMission(acpMission)?.permission_mode_override ?? null, null);
+
+  // An agent that announces `ask` and `edit`: plan maps to `ask`, acceptEdits to `edit`, default to a mode it lacks.
+  const table: Record<string, readonly string[]> = { plan: ['ask'], default: ['careful'], acceptEdits: ['edit'] };
+  recordAcpSessionModes(acpMission, (mode) => (mode ? table[mode] ?? null : null), {
+    announced: ['ask', 'edit'], current: 'ask', requested: [], applied: true,
+  });
+  try {
+    const state = await call('GET');
+    assert.equal(state.json.switchable, true);
+    assert.deepEqual(state.json.choices, ['plan', 'acceptEdits'], 'only the levels whose agent mode was announced');
+    const unreachable = await call('POST', { mode: 'default' });
+    assert.equal(unreachable.status, 409);
+    assert.equal(unreachable.json.code, 'permission_mode_not_announced');
+    assert.equal(dbApi.getMission(acpMission)?.permission_mode_override ?? null, null, 'nothing stored');
+    const ok = await call('POST', { mode: 'acceptEdits' });
+    assert.equal(ok.status, 200);
+    assert.equal(dbApi.getMission(acpMission)?.permission_mode_override, 'acceptEdits');
+    assert.deepEqual((await call('GET')).json.agentMode, { mode: 'ask', status: 'pending' }, 'selected before the next turn');
+    recordAcpSessionModes(acpMission, (mode) => (mode ? table[mode] ?? null : null), {
+      announced: ['ask', 'edit'], current: 'ask', requested: ['edit'], applied: false,
+    });
+    assert.deepEqual((await call('GET')).json.agentMode, { mode: 'ask', status: 'refused' }, 'the agent kept its own mode');
+  } finally {
+    forgetAcpSessionModes(acpMission);
+  }
+
+  // Through a real ACP session: once it closes on its own (the agent exited), the level is fixed again, and a
+  // session reopened on an agent that announces nothing never brings the earlier modes back.
+  dbApi.setMissionPermissionModeOverride(acpMission, null);
+  const { defineProvider } = await import('../../backends/acp/provider.js');
+  const { createAcpReplayPeer } = await import('../../../../packages/provider-testing/src/acp-checks.js');
+  const definition = defineProvider(
+    { mcp: async () => ({ servers: [] }) } as unknown as Parameters<typeof defineProvider>[0],
+    { id: 'acme', args: ['acp'], binary: { names: ['acme-agent'] }, sessionModes: { plan: 'ask', acceptEdits: 'edit' } },
+  );
+  if (definition.codec.kind !== 'driver') throw new Error('not a driver');
+  const codec = definition.codec;
+  const openOne = (announced: boolean) => {
+    const peer = createAcpReplayPeer([
+      { on: 'initialize', reply: { protocolVersion: 1, agentCapabilities: {}, authMethods: [] } },
+      { on: 'session/new', reply: { sessionId: 's-1', ...(announced ? { modes: { currentModeId: 'ask', availableModes: [{ id: 'ask', name: 'Ask' }, { id: 'edit', name: 'Edit' }] } } : {}) } },
+    ]);
+    const driver = codec.openSession({
+      io: peer.io,
+      spawn: { agentName: 'acme', systemPrompt: '', message: 'hi', resumeSession: null, missionId: acpMission, cfg: { cwd: tmpdir() } } as never,
+      host: { emit: () => undefined, requestPermission: async () => ({ allow: false }) },
+      profileId: 'acme',
+    });
+    return { driver, end: () => { driver.close(); peer.close(); } };
+  };
+  const first = openOne(true);
+  try {
+    await first.driver.start();
+    assert.equal((await call('GET')).json.switchable, true, 'the session announced its modes');
+  } finally {
+    first.end();
+  }
+  try {
+    assert.equal((await call('GET')).json.switchable, false, 'closed: nothing reaches the agent any more');
+    const closed = await call('POST', { mode: 'plan' });
+    assert.equal(closed.status, 409);
+    assert.equal(closed.json.code, 'permission_mode_fixed');
+    const second = openOne(false);
+    try {
+      await second.driver.start();
+      assert.equal((await call('GET')).json.switchable, false, 'the new session announced nothing');
+      assert.equal((await call('POST', { mode: 'acceptEdits' })).status, 409);
+      assert.equal(dbApi.getMission(acpMission)?.permission_mode_override ?? null, null, 'nothing stored');
+    } finally {
+      second.end();
+    }
+  } finally {
+    definition.lifecycle?.dispose?.(acpMission);
   }
 });
 

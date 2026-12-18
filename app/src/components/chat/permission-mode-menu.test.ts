@@ -254,3 +254,42 @@ test('a read that left before a change does not paint the old level over it', as
     await ui.unmount();
   }
 });
+
+/* ── An ACP agent that takes the level through its own session modes (TODO #1291). */
+
+test('the agent mode is parsed, and only a refusal is said', async () => {
+  const { agentKeptNotice, parsePermissionModeState } = await loadMenu();
+  const refused = parsePermissionModeState({ ...GUARDED, agentMode: { mode: 'ask', status: 'refused' } })!;
+  assert.deepEqual(refused.agentMode, { mode: 'ask', status: 'refused' });
+  assert.match(agentKeptNotice(refused) ?? '', /ask/);
+  assert.match(agentKeptNotice({ ...refused, agentMode: { mode: null, status: 'refused' } }) ?? '', /own mode/);
+  assert.equal(agentKeptNotice({ ...refused, agentMode: { mode: 'ask', status: 'pending' } }), null);
+  assert.equal(agentKeptNotice({ ...refused, agentMode: { mode: 'ask', status: 'applied' } }), null);
+  assert.equal(parsePermissionModeState({ ...GUARDED, agentMode: { mode: 'ask', status: 'weird' } })!.agentMode, undefined,
+    'an unknown status is dropped, never shown');
+  assert.equal(parsePermissionModeState(GUARDED)!.agentMode, undefined);
+});
+
+test('an agent that kept its own mode is said on the trigger and in the menu, and a new pick clears it', async () => {
+  const ui = await mount();
+  try {
+    const { PermissionModeMenu } = await loadMenu();
+    const calls: Call[] = [];
+    const state = { mode: 'plan', switchable: true, choices: ['plan', 'acceptEdits'], agentMode: { mode: 'accept-edits', status: 'refused' } };
+    await ui.render(ui.React.createElement(PermissionModeMenu, {
+      missionId: 'm1', fetchImpl: fakeFetch(state, calls, { status: 200, body: { ok: true, mode: 'acceptEdits' } }),
+    }));
+    await ui.until(() => trigger()?.dataset.agentKept === 'true', 'the trigger to say the agent kept its mode');
+    assert.match(trigger()!.getAttribute('title') ?? '', /accept-edits/);
+    const button = trigger()!;
+    button.focus();
+    await ui.key(button, 'Enter');
+    await ui.until(() => menuItems().length === 2, 'the menu to open');
+    const notice = document.querySelector<HTMLElement>('[data-testid="permission-mode-agent-kept"]');
+    assert.match(notice?.textContent ?? '', /accept-edits/);
+    await ui.key(document.querySelector<HTMLElement>('[role="menuitem"][data-mode="acceptEdits"]')!, 'Enter');
+    await ui.until(() => trigger()?.dataset.agentKept === undefined, 'the refusal to be cleared by the new pick');
+  } finally {
+    await ui.unmount();
+  }
+});

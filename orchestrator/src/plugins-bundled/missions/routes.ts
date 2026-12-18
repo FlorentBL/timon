@@ -66,7 +66,7 @@ import { buildTraceView } from '../../trace-view.js';
 import { forbidden, rejectIfDenied, rejectUnlessAny, requireAuth } from '../../users/identity.js';
 import { rejectIfAgentDenied } from '../../users/sharing-gate.js';
 import { RESTRICTED, canonicalPermissionMode, isKnownPermissionMode, overrideAuthority, permissionModeRefusal, rejectOverride } from '../../users/privileged-overrides.js';
-import { missionPermissionState, missionPermissionSwitchable } from '../../mission-permission-mode.js';
+import { missionPermissionReachable, missionPermissionState, missionPermissionSwitchable } from '../../mission-permission-mode.js';
 import { resolvedPermissionModeFor } from '../../backends/catalog.js';
 import type { UserEventOrigin } from '../../user-origin.js';
 import type { MissionTitleOrigin } from '../../mission-title-source.js';
@@ -2083,10 +2083,16 @@ export function registerRoutes(
       res.status(409).json(apiError('permission_mode_fixed', 'this backend cannot change its permission mode during a mission'));
       return;
     }
+    // Fail closed: an ACP agent keeps its own mode for a level that maps to none it announced.
+    if (!missionPermissionReachable(owned.id, mode)) {
+      res.status(409).json(apiError('permission_mode_not_announced', 'the agent announced no session mode for this permission mode', { mode }));
+      return;
+    }
     const previous = missionPermissionState(owned.id, RESTRICTED)?.mode ?? null;
     dbApi.setMissionPermissionModeOverride(owned.id, mode);
     // Takes effect from the next message: a one-shot CLI reads it at its next
-    // spawn, a persistent one is relaunched on its session by `sendToAgent`.
+    // spawn, a persistent one is relaunched on its session by `sendToAgent`, an
+    // ACP agent switches to the session mode it maps to before its next turn.
     res.json({ ok: true, mode, previous });
   });
 

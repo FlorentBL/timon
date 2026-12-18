@@ -2145,6 +2145,8 @@
       "nextMessage": "Obowiązuje od twojej następnej wiadomości",
       "changed": "Tryb uprawnień: {mode}, od twojej następnej wiadomości",
       "changeFailed": "Nie udało się zmienić trybu uprawnień",
+      "agentKept": "Agent nie przełączył się: nadal działa we własnym trybie „{agentMode}”.",
+      "agentKeptUnknown": "Agent nie przełączył się: nadal działa we własnym trybie.",
       "bypassTitle": "Pominąć uprawnienia?",
       "bypassConfirm": "Agent będzie uruchamiał każde narzędzie bez pytania, bez karty Zezwól/Odmów i bez klasyfikatora, dopóki nie wybierzesz innego trybu.",
       "bypassCancel": "Anuluj",

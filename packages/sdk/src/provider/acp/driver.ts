@@ -47,6 +47,16 @@ export type AcpDriverOptions = {
      * an order of preference: the first id the session announces is selected.
      */
     sessionMode?: string | readonly string[] | null;
+    /**
+     * The same mapping as `sessionMode`, read again before every turn: a
+     * permission mode changed mid-mission selects its agent mode before the next
+     * prompt, in the same session and the same process. Absent = the mode chosen
+     * at start holds for the whole session.
+     */
+    sessionModeNow?: () => string | readonly string[] | null;
+    /** Told what the session's own modes stand at: once it opens, then after
+     *  each switch `sessionModeNow` asked for. */
+    onSessionModes?: (state: AcpSessionModeState) => void;
     /** Session to reopen, or null for a fresh one. */
     resumeSession: string | null;
     /** MCP servers of the session, resolved lazily: building them reads the
@@ -109,6 +119,17 @@ export type AnnouncedModes = {
     readonly configId: string | null;
 };
 export declare function announcedModes(result: AcpRecord): AnnouncedModes | null;
+/** Where the session's own modes stand, as `AcpDriverOptions.onSessionModes` reports it. */
+export type AcpSessionModeState = {
+    /** The ids the agent announced; empty = it announced none, and no level reaches it. */
+    readonly announced: readonly string[];
+    /** The mode the session runs, as far as it is known. */
+    readonly current: string | null;
+    /** The ids the mission's permission mode asked for, in order of preference; empty = none. */
+    readonly requested: readonly string[];
+    /** The session runs the mode `requested` selects (true when nothing was asked). */
+    readonly applied: boolean;
+};
 /** Normalized event a driver emits when the session does not run the model or
  *  thinking level the mission asked for. Persisted: the chat says it. */
 export declare const MODEL_NOT_APPLIED = "model_not_applied";
