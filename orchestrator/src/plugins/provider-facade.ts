@@ -25,7 +25,7 @@ import { sealFor, type LaunchSeal } from '../backends/launch-seal.js';
 import { providerEnvPlan } from '../backends/provider-env.js';
 import { providerMcpPlan } from '../backends/provider-mcp.js';
 import {
-  activeProfiles, backendOwnerPlugin, isProductBackend, registerTrustedProfile, ownerCredentialDirEnv, ownerCredentialDirs, profileDeclarations, registeredBackendOwners, registerProvider,
+  activeProfiles, backendOwnerPlugin, builtinSignInKeys, isProductBackend, registerTrustedProfile, ownerCredentialDirEnv, ownerCredentialDirs, profileDeclarations, registeredBackendOwners, registerProvider,
   replaceProvider,
 } from '../backends/registry.js';
 import { envCredentialRoots, missionScratchPath, openMissionScratch, openProfileScratch } from '../backends/provider-scratch.js';
@@ -354,7 +354,7 @@ export function providerServicesFor(scope: ProviderFacadeScope): ProviderService
         // AND a backend the registry counts as the product's.
         trusted: scope.trusted && seal !== undefined && isProductBackend(seal.backend),
         // C6: what the provider declared its CLI needs from the daemon's environment.
-        ...(seal ? { passthrough: profileDeclarations(seal.backend)?.passthroughEnv ?? [] } : {}),
+        ...(seal ? { passthrough: profileDeclarations(seal.backend)?.passthroughEnv ?? [], signInKeys: builtinSignInKeys(seal.backend) } : {}),
       });
     },
   };

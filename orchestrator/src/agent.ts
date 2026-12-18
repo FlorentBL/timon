@@ -141,7 +141,7 @@ import { remoteRunsConfined } from './remote-execution.js';
 import { issueMissionApiToken, ownerForSpawn, PLUGIN_OWNER_PREFIX } from './users/api-tokens.js';
 import { missionEgressEnv } from './egress/service.js';
 import { baseBackendId, isAccountInstanceId, splitBackendInstance } from './backends/instance-id.js';
-import { backendOwnerPlugin, backendTrust, type BackendTrust } from './backends/registry.js';
+import { backendOwnerPlugin, backendTrust, builtinSignInKeys, type BackendTrust } from './backends/registry.js';
 import { DEFAULT_BACKEND_CAPABILITIES } from './backends/types.js';
 import { cancelMissionElicitations, routeHostRequest, withdrawHostRequest } from './elicitations.js';
 import { BUILTIN_DECLARATIONS } from './backends/builtin-declarations.js';
@@ -233,25 +233,19 @@ export function missionEnv(opts: {
    */
   token?: string;
   /**
-   * The mission is issued no token at all (a read-only mission): none in its environment,
-   * whatever the daemon's or the spec's environment carried.
+   * A read-only mission keeps the provider's spec but no agent grants,
+   * daemon environment or mission token, even in inheritance mode.
    */
   withoutToken?: boolean;
 }): NodeJS.ProcessEnv {
   const project = opts.project ?? projectFromCwd(opts.cwd) ?? '';
-  if (opts.untrusted) return untrustedMissionEnv(opts, project);
+  if (opts.untrusted || opts.withoutToken) return restrictedMissionEnv(opts, project);
   // Ternary, not a discarded result: in inherit mode `secretsEnvFor` must not
   // even be called (no vault read, no master key on the launch path).
   const base = inheritEnvEnabled()
     ? { ...process.env }
     : { ...systemEnv(), ...(opts.secretsEnv ?? secretsEnvFor({ agent: opts.agentName, project: project || null })) };
   const inherited = { ...base, ...(opts.specEnv ?? {}) };
-  if (opts.withoutToken) {
-    const env: NodeJS.ProcessEnv = { ...inherited, ...missionEgressEnv(opts.missionId, inherited), ...missionIdentityEnv(opts, project) };
-    // Any case: Windows reads environment names without it.
-    for (const key of Object.keys(env)) if (key.toUpperCase() === 'TIMON_API_TOKEN') delete env[key];
-    return env;
-  }
   const token = opts.token ?? missionApiToken(opts.missionId);
   return {
     ...inherited,
@@ -294,7 +288,7 @@ export function missionIdentityEnv(
   };
 }
 
-function untrustedMissionEnv(
+function restrictedMissionEnv(
   opts: { missionId: string; agentName: string; specEnv?: NodeJS.ProcessEnv },
   project: string,
 ): NodeJS.ProcessEnv {
@@ -2552,12 +2546,16 @@ async function spawnMissionProcess(
   // identities without `missionEnv` writing to the database — that function
   // is called from tests that must not fill `secret_access`. inheritEnv
   // skips the vault entirely, same as missionEnv.
-  const inherit = inheritEnvEnabled();
+  // Skip resolution itself: even opening a one-use binding would spend it.
+  const skipSecrets = readOnly || untrusted || inheritEnvEnabled();
   // What the user typed for THIS mission (`secret_request`, no grant) lies over
   // the vault slice; a `once` value is destroyed once it entered the environment.
-  const requested = inherit || untrusted ? null : requestedSecretsFor(missionId);
-  const vault = inherit || untrusted
-    ? null
+  const requested = skipSecrets ? null : requestedSecretsFor(missionId);
+  const signIn = readOnly && !untrusted ? builtinSignInKeys(backend.name) : [];
+  const vault = skipSecrets
+    // A read-only launch reaches the vault only through its CLI's sign-in names (`providerEnvPlan`):
+    // the journal records those, and the environment below never reads this slice.
+    ? signIn.length > 0 ? injectedSecretsFor({ agent: agentName, project: project || null }, signIn) : null
     : withRequestedSecrets(injectedSecretsFor({ agent: agentName, project: project || null }), requested ?? { env: {}, injected: [] });
   // `stdio: ['pipe','pipe','pipe']` guarantees all three streams; the
   // adapter itself returns node's generic type.
@@ -2665,7 +2663,9 @@ async function spawnMissionProcess(
     credentialStoreWritable: launch.fence?.state === 'fenced' && launch.fence.credentialStoreWritable,
   });
   proc.once('close', () => forgetMissionFence(missionId, proc));
-  journalInjectedSecrets({ missionId, agent: agentName, injected: vault?.injected ?? [], expired: vault?.expired });
+  // A read-only launch journals only the sign-in names its CLI actually kept in the environment.
+  const injected = readOnly ? (vault?.injected ?? []).filter((secret) => secret.name in procEnv) : vault?.injected ?? [];
+  journalInjectedSecrets({ missionId, agent: agentName, injected, expired: vault?.expired });
   requested?.consume();
   // On disk, for whoever comes after a daemon that dies without ending it.
   trackMissionProcess(proc, missionId, { dir: missionProcessDir(TIMON_HOME), host });
