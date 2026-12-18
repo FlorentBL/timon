@@ -70,7 +70,10 @@ tab tells what it already holds:
 - **General**: the type, the priority (5 urgent to 1 someday), the description,
   the attached files and the TO DO idea the task carries out (its number: the
   idea closes by itself when the task's work lands). The description accepts
-  Markdown: **Preview** shows it as the agent's brief will read.
+  Markdown: **Preview** shows it as the agent's brief will read. When an
+  existing task is blocked or closed, its **Blocked reason** (with **Copy** and
+  **Show more** for long errors, plus any interruption cause) and its
+  **Report** appear here as well.
 - **Execution**: the agent, chosen from cards with its picture and role; the
   model, with its logo (**Project role** shows the model the task inherits);
   the backend that goes with it; the permission mode, among those that backend

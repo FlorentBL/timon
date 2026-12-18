@@ -279,6 +279,12 @@ export function missionControlFor(scope: MissionControlCallerScope): ScopedMissi
           if (!resumed) throw new PluginMissionError('not_running', 'the mission has no live process and cannot be resumed');
           return { resumed: true };
         }
+        if (outcome === 'cwd_unusable') {
+          // #567: a gone working directory (usually a disposed task worktree) is refused
+          // outright, not silently reported as delivered — the fall-through below would
+          // otherwise tell the plugin its turn ran when nothing happened.
+          throw new PluginMissionError('not_running', 'the mission\'s working directory is gone and cannot be recreated');
+        }
         return { resumed: false };
       } catch (err) {
         if (err instanceof PluginMissionError) throw err;
