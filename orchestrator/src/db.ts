@@ -9691,13 +9691,18 @@ export const dbApi = {
    *  work; that mission will be resurrected to read it whatever its age — expiry
    *  only targets the obsolete backlog a NEW orchestrator would surface at boot.
    *  Without this clause the wake-loop filter would be useless: this reaper would
-   *  erase the messages 2 h later. */
+   *  erase the messages 2 h later.
+   *
+   *  EXEMPTION: a plain `msg` never expires. It never wakes anyone (see
+   *  `callsForTurn`), so it is no part of the backlog this reaper protects a
+   *  fresh orchestrator from, and the docs promise it waits in the inbox until
+   *  the recipient reads it (issue #489: 8 of 12 expired unread overnight). */
   expireStalePending(maxAgeMs: number): number {
     const cutoff = Date.now() - maxAgeMs;
     const r = db
       .prepare(
         `UPDATE agent_messages SET status = 'expired'
-          WHERE status = 'pending' AND created_at < ?
+          WHERE status = 'pending' AND created_at < ? AND kind <> 'msg'
             AND (to_mission IS NULL
                  OR NOT EXISTS (SELECT 1 FROM missions WHERE missions.id = agent_messages.to_mission))`,
       )

@@ -339,7 +339,8 @@ What a message does depends on its `kind`. A `request` wakes the agent it is
 addressed to and expects an answer; a `response` that answers a request goes
 back to the mission that asked. A plain `msg`, a `notification` and a `response`
 that answers nothing are informational: they wait in the recipient's inbox
-(`agent_recv_messages`) and never start or resume a turn. Use `request` when you
+(`agent_recv_messages`) and never start or resume a turn. A plain `msg` stays
+there until the agent reads it, however long that takes. Use `request` when you
 need the other agent to act.
 Two agents that keep messaging each other with no input from you are stopped:
 past 30 requests and answers between them within 30 minutes (both directions counted),
