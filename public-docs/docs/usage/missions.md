@@ -448,6 +448,8 @@ The **Copy selection** and **Paste into page** buttons of the options menu, and 
 
 ### How agents use it
 
+A click has 45 seconds in total, including time spent waiting for the browser and moving the pointer. If the time runs out or the mission stops before the press, Timon cancels the click. If the press may already have reached the page, Timon releases the button and reports an **unknown result**. The agent must take a new snapshot or screenshot and check what happened before continuing. For example, if a post may already be live, the agent should look for it and avoid submitting it again while the outcome is unclear.
+
 With `take_snapshot`, an agent reads the page's accessibility tree without adding markers to the page. A button can be identified by its label and the form, dialog or frame around it. The snapshot includes states such as required, checked and disabled. It omits field values. Text the site displays elsewhere on the page can still appear.
 
 For example, `take_snapshot({ "role": "button", "name": "save", "limit": 5 })` finds up to five buttons with “save” in their accessible name. The role must match exactly. Both filters ignore case. Filtered results omit the full page text. A snapshot holds at most 250 entries and 48 KiB. If `truncated` is true, narrow the search.

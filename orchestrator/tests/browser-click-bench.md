@@ -23,6 +23,10 @@ done
 Each run admits clicks for at most 420 s including setup (configurable up to 450 s).
 Allow the last gesture and verification to finish. The runner caps the file at 560 s.
 For a diagnostic run, use one sample per cell with `TIMON_CLICK_SPANS=1`.
+To check cancellation on a slow renderer, add `TIMON_CLICK_CHECK_EXPIRY=1`.
+This mode accepts a timeout only if no press was sent and both counters stayed
+unchanged. It takes a fresh snapshot after the timeout. The default benchmark
+still requires one effect per call, including calls that timed out.
 The bench enables `TIMON_BROWSER_CLICK_TIMING=1` for its three layers internally.
 Outside the bench each process must opt in. The daemon forwards the switch to its
 browser MCP entry. A random UUID per click travels in the mission request header
