@@ -582,9 +582,7 @@ const RECONCILE_MAX_AGE_MS = 6 * 60 * 60 * 1000;
  */
 export async function reconcileMissingMerges(): Promise<void> {
   const cutoff = Date.now() - RECONCILE_MAX_AGE_MS;
-  for (const task of dbApi.listTasks()) {
-    if (task.type !== 'review' || task.status !== 'DONE') continue;
-    if (task.updated_at < cutoff) continue;
+  for (const task of dbApi.listDoneTasksSince('review', cutoff)) {
     if (!task.verification_root_id) continue;
     if (isCodeOnlyPipeline(task.pipeline)) continue;
     if (parseReviewVerdict(task.done_comment).verdict !== 'pass') continue;
@@ -624,9 +622,7 @@ export async function reconcileMissingMerges(): Promise<void> {
  */
 export async function reconcileMissingReviews(): Promise<void> {
   const cutoff = Date.now() - RECONCILE_MAX_AGE_MS;
-  for (const task of dbApi.listTasks('DONE')) {
-    if (task.type !== 'code') continue;
-    if (task.updated_at < cutoff) continue;
+  for (const task of dbApi.listDoneTasksSince('code', cutoff)) {
     if (isCodeOnlyPipeline(task.pipeline)) continue;
     if (dbApi.hasChildTask(task.id, 'review')) continue;
     // Already integrated by its coder (merge by reference into a series
@@ -673,9 +669,7 @@ export async function reconcileMissingReviews(): Promise<void> {
  */
 export async function reconcileMissingChangesRequested(): Promise<void> {
   const cutoff = Date.now() - RECONCILE_MAX_AGE_MS;
-  for (const task of dbApi.listTasks('DONE')) {
-    if (task.type !== 'review') continue;
-    if (task.updated_at < cutoff) continue;
+  for (const task of dbApi.listDoneTasksSince('review', cutoff)) {
     if (!task.verification_root_id) continue;
     if (isCodeOnlyPipeline(task.pipeline)) continue;
     if (parseReviewVerdict(task.done_comment).verdict !== 'changes_requested') continue;

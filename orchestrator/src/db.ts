@@ -3765,6 +3765,14 @@ const listTasksStmt = db.prepare(`SELECT * FROM tasks ORDER BY priority DESC, cr
 const listTasksByStatusStmt = db.prepare(
   `SELECT * FROM tasks WHERE status = ? ORDER BY priority DESC, created_at ASC`,
 );
+// The verification catch-ups only look at recent closures of one type. Reading
+// the whole DONE history to keep a handful cost ~145 ms of blocked event loop
+// per read on a 3,000-task board, several times per 120 s pass. Same order as
+// `listTasks`.
+const listDoneTasksSinceStmt = db.prepare(
+  `SELECT * FROM tasks WHERE status = 'DONE' AND type = ? AND updated_at >= ?
+   ORDER BY priority DESC, created_at ASC`,
+);
 const listPendingReadyStmt = db.prepare(
   `SELECT * FROM tasks WHERE status = 'PENDING' AND mirror = 0 AND (scheduled_at IS NULL OR scheduled_at <= ?)
    ORDER BY priority DESC, created_at ASC`,
@@ -6454,6 +6462,10 @@ export const dbApi = {
     return db.prepare(
       `SELECT * FROM tasks WHERE ${where} ORDER BY priority DESC, created_at ASC`,
     ).all(...params) as TaskRow[];
+  },
+  /** DONE tasks of `type` last updated at or after `since`, in `listTasks` order. */
+  listDoneTasksSince(type: TaskType, since: number): TaskRow[] {
+    return listDoneTasksSinceStmt.all(type, since) as TaskRow[];
   },
   hasChildTask(taskId: string, type: 'review' | 'merge'): boolean {
     return hasChildTaskStmt.get(type, taskId) !== undefined;
