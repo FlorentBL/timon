@@ -6,7 +6,8 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { open, unlink } from 'node:fs/promises';
 import { basename, isAbsolute } from 'node:path';
-import { compactRequested, compactTools } from './mcp-compact.mjs';
+import { compactRequested, compactTool } from './mcp-compact.mjs';
+import { parseSequence, runSequence, RUN_SEQUENCE_COMPACT, RUN_SEQUENCE_TOOL } from './browser-sequence.mjs';
 
 const origin = process.env.TIMON_ORCH_URL || 'http://127.0.0.1:3000';
 const token = process.env.TIMON_API_TOKEN;
@@ -57,6 +58,7 @@ const tools = [
   { name: 'hover', description: 'Hover an element uid from take_snapshot.', inputSchema: schema({ uid: str }, ['uid']) },
   { name: 'drag', description: 'Drag an element onto another one, both identified by snapshot uids.', inputSchema: schema({ from_uid: str, to_uid: str }, ['from_uid','to_uid']) },
   { name: 'fill_form', description: 'Fill several inputs, textareas or selects at once, identified by snapshot uids.', inputSchema: schema({ elements: { type: 'array', minItems: 1, maxItems: 50, items: schema({ uid: str, value: str }, ['uid','value']) } }, ['elements']) },
+  RUN_SEQUENCE_TOOL,
   { name: 'wait_for', description: 'Wait on this tab for text (default), a URL substring, stable DOM, or a visible, enabled, gone or upload target (one uid or CSS selector). Upload needs a completed progress or status indicator. Times in ms, timeout defaults to 10000 and stableMs to 500.', inputSchema: schema({
     condition: { type: 'string', enum: ['text','visible','enabled','gone','url','stable','upload'] },
     uid: str, selector: { type: 'string', minLength: 1, maxLength: 1024 },
@@ -86,26 +88,37 @@ const COMPACT = {
   fill: 'Fill an input by uid.',
   press_key: 'Press a key.',
   scroll_page: 'Scroll the page.',
-  evaluate_script: 'Run a JS function in the page.',
+  evaluate_script: 'Run page JS.',
   resize_page: 'Resize the viewport.',
-  list_credentials: 'Saved logins, never passwords.',
+  list_credentials: 'Saved logins.',
   fill_credential: 'Fill a saved login by id.',
   handle_dialog: 'Answer a JS dialog.',
-  upload_file: 'Upload files to a file chooser.',
+  upload_file: 'Upload to a file chooser.',
   hover: 'Hover a uid.',
   drag: 'Drag a uid onto another.',
-  fill_form: 'Fill several fields.',
+  fill_form: 'Fill elements [{uid,value}].',
+  run_sequence: RUN_SEQUENCE_COMPACT,
   wait_for: 'Wait for a page condition.',
   list_console_messages: 'Console messages.',
   get_console_message: 'One console message.',
   list_network_requests: 'Network requests.',
   get_network_request: 'One network request.',
   emulate: 'Throttle network or CPU.',
-  performance_start_trace: 'Start a performance trace.',
-  performance_stop_trace: 'Stop the trace and summarise.',
-  download_file: 'Save a download to a path.',
+  performance_start_trace: 'Start a trace.',
+  performance_stop_trace: 'Stop the trace.',
+  download_file: 'Save a download.',
 };
-const listed = compactRequested() ? compactTools(tools, COMPACT) : tools;
+/** Tools whose short description spells out their list items: the nested schema would not fit the budget. */
+const COMPACT_SHALLOW = new Set(['fill_form', RUN_SEQUENCE_TOOL.name]);
+function compactCatalogue() {
+  return tools.map((tool) => {
+    const short = compactTool(tool, COMPACT[tool.name], { shallow: COMPACT_SHALLOW.has(tool.name) });
+    // The desktop checks the resource types: their list alone would cost a whole tool of the budget.
+    if (tool.name === 'list_network_requests') short.inputSchema.properties.resourceTypes = { type: 'array', items: { type: 'string' } };
+    return short;
+  });
+}
+const listed = compactRequested() ? compactCatalogue() : tools;
 // Copied from isGoogleSigninRejected in app/src/lib/google-signin.ts: `bin/` cannot import the
 // app's sources, so a test holds the two rules equal.
 const GOOGLE_ACCOUNTS_HOST = 'accounts.google.com';
@@ -151,7 +164,9 @@ async function command(action, extra = {}, timing) {
     answered = response.ok ? Object.hasOwn(body, 'result') : response.status < 500 || body.code === 'browser_command_timeout';
     if (body.code === 'browser_result_unknown') throw unknownResult();
     if (gesture && !answered) throw unknownResult();
-    if (!response.ok) throw new Error(body.error || `Browser request failed (${response.status}).`);
+    if (!response.ok) {
+      throw Object.assign(new Error(body.error || `Browser request failed (${response.status}).`), typeof body.code === 'string' ? { code: body.code } : {});
+    }
     if (body.result && observation === observationRequired && (action === 'snapshot' || action === 'screenshot')) observationRequired = undefined;
     return body.result;
   } catch (error) {
@@ -165,6 +180,28 @@ async function command(action, extra = {}, timing) {
 function targetUid(uid) {
   if (typeof uid !== 'string' || !/^\d{1,14}$/.test(uid)) throw new Error('Use an element uid from take_snapshot.');
   return uid;
+}
+function click(args, timing) {
+  if (args.uid !== undefined) return command('target', { operation: 'click', uid: targetUid(args.uid) }, timing);
+  const { x, y } = args;
+  if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error('Supply a uid or valid coordinates.');
+  return command('input', { event: { type:'click',x,y,natural:true } }, timing);
+}
+/** run_sequence: each step is the single tool's own call, under a budget cut from the sequence's. */
+async function sequence(args) {
+  const startedAt = Date.now();
+  const plan = parseSequence(args);
+  const { signal } = requests.getStore();
+  const within = (limits, work) => requests.run({ signal, ...limits }, work);
+  await within({ budgetMs: plan.timeoutMs }, () => command('start'));
+  return runSequence(plan, {
+    signal, startedAt, gestureBudgetMs: GESTURE_BUDGET_MS, timeoutNote: COMMAND_TIMEOUT_NOTE,
+    status: (budgetMs) => within({ budgetMs }, () => command('status')),
+    fill: (step, budgetMs) => within({ budgetMs }, () => fill(step.uid, step.value)),
+    click: (step, deadlineMs) => within({ deadlineMs }, () => click(step)),
+    wait: (wait, budgetMs) => within({ budgetMs }, () => command('wait', wait)),
+    upload: (chooserId, filePaths, budgetMs) => within({ budgetMs }, () => uploadFiles({ chooserId, filePaths })),
+  });
 }
 function fill(uid, value) {
   if (typeof value !== 'string' || value.length > 32_768) throw new Error('Supply a valid field value.');
@@ -242,6 +279,7 @@ async function downloadFile(args) {
 async function run(name, args, timing) {
   if (!tools.some(tool => tool.name === name)) throw new Error('Unknown browser tool.');
   if (name === 'choose_navigation') return command('chooseNavigation', { target: args.target, candidates: args.candidates });
+  if (name === 'run_sequence') return sequence(args);
   await command('start', {}, timing);
   switch (name) {
     case 'list_pages': return command('status');
@@ -252,12 +290,7 @@ async function run(name, args, timing) {
     case 'take_screenshot': return { screenshot: await command('screenshot') };
     case 'take_snapshot': return command('snapshot', { role: args.role, name: args.name, limit: args.limit, since: args.since });
     case 'evaluate_script': return command('evaluate', { expression: `(${args.function})()` });
-    case 'click': {
-      if (args.uid !== undefined) return command('target', { operation: 'click', uid: targetUid(args.uid) }, timing);
-      const { x, y } = args;
-      if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error('Supply a uid or valid coordinates.');
-      return command('input', { event: { type:'click',x,y,natural:true } }, timing);
-    }
+    case 'click': return click(args, timing);
     case 'fill': return fill(args.uid, args.value);
     case 'press_key': return command('input', { event:{type:'key',key:args.key} });
     case 'scroll_page': return command('input', { event:{type:'wheel',x:args.x ?? 100,y:args.y ?? 100,deltaX:args.deltaX ?? 0,deltaY:args.deltaY} });

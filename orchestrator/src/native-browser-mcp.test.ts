@@ -343,3 +343,201 @@ test('navigate_page and take_snapshot tell the agent to hand a Google refusal to
     assert.equal((await content('navigate_page', { url: 'https://example.com/' })).length, 1, url);
   }
 });
+
+/**
+ * A fake post editor behind the daemon route: a title and a body field, an attach button that opens a
+ * file chooser, an attachment marker, and a publish button (uid 15, or at 400,300) that counts publications.
+ * `react` lets a test turn a step into a surprise.
+ */
+function fakeEditor(react: (body: any, page: EditorPage) => Reply | Promise<Reply> | undefined = () => undefined) {
+  const page: EditorPage = { url: 'https://editor.test/new', tabs: ['t1'], active: 't1', fields: {}, chooser: null,
+    attached: 0, published: 0, dialog: null, stale: false };
+  const respond = async (body: any): Promise<Reply> => {
+    const surprise = await react(body, page);
+    if (surprise) return surprise;
+    const publish = () => { page.published++; page.url = 'https://editor.test/posts/1'; page.stale = true; return { result: {} }; };
+    switch (body.action) {
+      case 'start': return { result: { running: true } };
+      case 'status': return { result: { running: true, activeTabId: page.active, dialog: page.dialog, permissions: [],
+        fileChooser: page.chooser, tabs: page.tabs.map((id) => ({ id, url: id === 't1' ? page.url : 'https://editor.test/preview', title: 'Editor' })) } };
+      case 'snapshot': page.stale = false; return { result: { snapshotId: 's2', url: page.url } };
+      case 'target': {
+        if (page.stale) return { status: 409, code: 'browser_command_failed', error: 'Browser command failed: Stale target. Take a new snapshot.' };
+        if (body.operation === 'fill') { page.fields[body.uid] = body.value; return { result: {} }; }
+        if (body.uid === '13') { page.chooser = { id: 'chooser-1', tabId: 't1', multiple: false }; return { result: {} }; }
+        if (body.uid === '15') return publish();
+        return { status: 409, code: 'browser_command_failed', error: 'Browser command failed: Stale target. Take a new snapshot.' };
+      }
+      case 'input': return body.event?.type === 'click' && body.event.x === 400 && body.event.y === 300 ? publish() : { result: {} };
+      case 'fileUploadBegin': return { result: { uploadId: 'up-1', offset: 0 } };
+      case 'fileUploadChunk': return { result: { uploadId: body.uploadId, offset: body.offset + Buffer.from(body.data, 'base64').length } };
+      case 'fileUploadCommit': page.chooser = null; page.attached++; return { result: { files: 1 } };
+      case 'wait':
+        if (body.condition === 'upload') return page.attached ? { result: { ready: 'upload' } } : { status: 504, error: 'Timed out waiting for the page condition.' };
+        if (body.condition === 'url') return page.url.includes(body.url) ? { result: { ready: 'url' } } : { status: 504, error: 'Timed out waiting for the page condition.' };
+        return { result: { ready: body.condition } };
+      default: return { result: {} };
+    }
+  };
+  return { page, respond };
+}
+type EditorPage = { url: string; tabs: string[]; active: string; fields: Record<string, string>; chooser: { id: string; tabId: string; multiple: boolean } | null;
+  attached: number; published: number; dialog: { id: string; type: string } | null; stale: boolean };
+const sequenceOf = (reply: any) => JSON.parse(reply.result.content[0].text);
+const actions = (requests: { body: Record<string, unknown> }[]) => requests.map(({ body }) => body.action).filter((action) => action !== 'status');
+
+test('a sequence fills, uploads, waits and publishes an editor post once, through the single tools\' commands', async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), 'timon-browser-sequence-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const file = join(directory, 'cover.png');
+  await writeFile(file, 'png-bytes');
+  const editor = fakeEditor();
+  const { requests, client } = await harness(t, editor.respond);
+  const rpc = client('mission-editor');
+  const steps = [
+    { op: 'expect', origin: 'https://editor.test', url: '/new', condition: 'visible', uid: '11' },
+    { op: 'fill', uid: '11', value: 'Release notes' },
+    { op: 'fill', uid: '12', value: 'What changed.' },
+    { op: 'click', uid: '13' },
+    { op: 'upload', files: [file] },
+    { op: 'wait', condition: 'upload', uid: '14' },
+    { op: 'click', x: 400, y: 300 },
+    { op: 'wait', condition: 'url', url: '/posts/' },
+    { op: 'expect', url: '/posts/1' },
+  ];
+  const result = sequenceOf(await rpc('tools/call', { name: 'run_sequence', arguments: { steps } }));
+  assert.equal(result.stopped, undefined);
+  assert.equal(result.completed, steps.length);
+  assert.equal(result.actions, 5);
+  assert.deepEqual(result.steps.map((line: any) => [line.op, line.ok]), steps.map((step) => [step.op, true]));
+  assert.ok(result.steps.every((line: any) => Number.isInteger(line.ms)));
+  assert.deepEqual(result.final, { url: 'https://editor.test/posts/1', title: 'Editor' });
+  assert.deepEqual(editor.page.fields, { 11: 'Release notes', 12: 'What changed.' });
+  assert.equal(editor.page.attached, 1);
+  assert.equal(editor.page.published, 1);
+  // The same bodies as fill, click (uid and coordinates), upload_file and wait_for.
+  const sent = requests.map(({ body }) => body);
+  assert.deepEqual(sent.find((body) => body.operation === 'fill'), { action: 'target', operation: 'fill', uid: '11', value: 'Release notes' });
+  assert.deepEqual(sent.find((body) => body.operation === 'click'), { action: 'target', operation: 'click', uid: '13' });
+  assert.deepEqual(sent.find((body) => body.action === 'input'), { action: 'input', event: { type: 'click', x: 400, y: 300, natural: true } });
+  assert.deepEqual(sent.find((body) => body.action === 'fileUploadCommit'), { action: 'fileUploadCommit', chooserId: 'chooser-1', uploadIds: ['up-1'] });
+  assert.deepEqual(sent.find((body) => body.condition === 'visible'), { action: 'wait', condition: 'visible', uid: '11', timeout: 1000 });
+  // Only the two clicks carry the gesture deadline; nothing carries a host path.
+  const deadlines = requests.filter((request) => request.deadline).map(({ body }) => body.action);
+  assert.deepEqual(deadlines, ['target', 'input']);
+  assert.ok(!JSON.stringify(requests).includes(directory));
+  assert.ok(requests.every(({ path, auth }) => path === '/api/native-browser/mission/command' && auth === 'Bearer mission-editor'));
+});
+
+test('the uid click path publishes once and a stale target stops the sequence without a retry', async (t) => {
+  const editor = fakeEditor();
+  const { requests, client } = await harness(t, editor.respond);
+  const rpc = client('mission-editor');
+  const result = sequenceOf(await rpc('tools/call', { name: 'run_sequence', arguments: { steps: [
+    { op: 'fill', uid: '11', value: 'Title' }, { op: 'click', uid: '15' }, { op: 'fill', uid: '12', value: 'Too late' },
+  ] } }));
+  assert.equal(editor.page.published, 1);
+  assert.equal(result.completed, 2);
+  assert.deepEqual(result.stopped && { step: result.stopped.step, reason: result.stopped.reason }, { step: 3, reason: 'target_changed' });
+  assert.match(result.stopped.next, /new snapshot/);
+  assert.equal(editor.page.fields[12], undefined);
+  assert.equal(requests.filter(({ body }) => body.operation === 'click').length, 1);
+  assert.equal(requests.filter(({ body }) => body.operation === 'fill').length, 2, 'the stale fill is sent once, never retried');
+});
+
+test('a malformed step stops the whole sequence before anything is sent', async (t) => {
+  const { requests, client } = await harness(t, fakeEditor().respond);
+  const rpc = client('mission-editor');
+  for (const steps of [
+    [{ op: 'fill', uid: '11', value: 'ok' }, { op: 'click', uid: '15', x: 1, y: 2 }],
+    [{ op: 'fill', uid: '11', value: 'ok' }, { op: 'evaluate', function: '() => 1' }],
+    [{ op: 'upload', files: ['relative/path.png'] }],
+    [{ op: 'wait', condition: 'visible' }],
+    [{ op: 'expect', origin: 'https://editor.test/path' }],
+    [{ op: 'fill', uid: '11', value: 'ok', credentialId: 'bc-1' }],
+    Array.from({ length: 21 }, () => ({ op: 'fill', uid: '11', value: 'x' })),
+  ]) {
+    const reply = await rpc('tools/call', { name: 'run_sequence', arguments: { steps } });
+    assert.equal(reply.result.isError, true, JSON.stringify(steps).slice(0, 80));
+  }
+  assert.equal((await rpc('tools/call', { name: 'run_sequence', arguments: { steps: [{ op: 'fill', uid: '1', value: '' }], timeout: 999 } })).result.isError, true);
+  assert.deepEqual(requests, [], 'not even start');
+});
+
+test('a dialog, another origin, another tab or an unexpected chooser stops the sequence at the step that caused it', async (t) => {
+  const cases: [string, (body: any, page: EditorPage) => Reply | undefined, string][] = [
+    ['confirm', (body, page) => { if (body.action === 'input') { page.dialog = { id: 'd1', type: 'confirm' }; return { result: {} }; } }, 'confirmation_required'],
+    ['sign-in', (body, page) => { if (body.action === 'input') { page.url = 'https://login.other.test/'; return { result: {} }; } }, 'origin_changed'],
+    ['popup', (body, page) => { if (body.action === 'input') { page.tabs.push('t2'); page.active = 't2'; return { result: {} }; } }, 'target_changed'],
+    ['chooser', (body, page) => { if (body.action === 'input') { page.chooser = { id: 'c', tabId: 't1', multiple: false }; return { result: {} }; } }, 'unexpected'],
+  ];
+  for (const [name, react, reason] of cases) {
+    const editor = fakeEditor(react);
+    const { requests, client } = await harness(t, editor.respond);
+    const result = sequenceOf(await client('mission-editor')('tools/call', { name: 'run_sequence', arguments: { steps: [
+      { op: 'click', x: 400, y: 300 }, { op: 'fill', uid: '12', value: 'after' }, { op: 'click', uid: '15' },
+    ] } }));
+    assert.equal(result.stopped?.reason, reason, name);
+    assert.equal(result.stopped.step, 1, name);
+    assert.equal(result.completed, 1, name);
+    assert.deepEqual(actions(requests), ['start', 'input'], `${name}: nothing after the surprise`);
+  }
+  // A decision already pending is the agent's: no step runs.
+  const pending = fakeEditor();
+  pending.page.dialog = { id: 'd0', type: 'alert' };
+  const { requests, client } = await harness(t, pending.respond);
+  const result = sequenceOf(await client('mission-editor')('tools/call', { name: 'run_sequence', arguments: { steps: [{ op: 'click', uid: '15' }] } }));
+  assert.deepEqual([result.stopped?.reason, result.completed, result.final.pending], ['confirmation_required', 0, ['dialog']]);
+  assert.deepEqual(actions(requests), ['start']);
+});
+
+test('an uncertain click stops the sequence, and the next sequence is refused until a fresh observation', async (t) => {
+  const editor = fakeEditor((body, page) => {
+    if (body.action === 'target' && body.uid === '15') { page.published++; return { status: 409, code: 'browser_result_unknown', error: 'The action may have taken effect.' }; }
+  });
+  const { requests, client } = await harness(t, editor.respond);
+  const rpc = client('mission-editor');
+  const run = async () => sequenceOf(await rpc('tools/call', { name: 'run_sequence', arguments: { steps: [
+    { op: 'click', uid: '15' }, { op: 'wait', condition: 'url', url: '/posts/' },
+  ] } }));
+  const first = await run();
+  assert.deepEqual([first.stopped?.reason, first.completed, first.actions], ['result_unknown', 0, 0]);
+  assert.match(first.stopped.next, /never repeat it blindly/);
+  const blocked = await run();
+  assert.equal(blocked.stopped?.reason, 'result_unknown');
+  assert.equal(requests.filter(({ body }) => body.uid === '15').length, 1, 'the uncertain click is never sent again');
+  assert.equal(editor.page.published, 1);
+  assert.ok(!(await rpc('tools/call', { name: 'take_snapshot' })).result.isError);
+  editor.page.stale = false;
+  const after = await rpc('tools/call', { name: 'run_sequence', arguments: { steps: [{ op: 'fill', uid: '11', value: 'checked' }] } });
+  assert.equal(sequenceOf(after).completed, 1);
+});
+
+test('a sequence stops on its own deadline and on cancellation, leaving the later steps unsent', async (t) => {
+  const slow = fakeEditor(async (body) => {
+    if (body.action === 'wait') { await new Promise((resolve) => setTimeout(resolve, 1300)); return { result: { ready: 'stable' } }; }
+  });
+  const timed = await harness(t, slow.respond);
+  const expired = sequenceOf(await timed.client('mission-editor')('tools/call', { name: 'run_sequence', arguments: {
+    timeout: 1000, steps: [{ op: 'wait', condition: 'stable' }, { op: 'click', uid: '15' }],
+  } }));
+  assert.equal(expired.stopped?.reason, 'expired');
+  assert.equal(slow.page.published, 0);
+  assert.ok(!timed.requests.some(({ body }) => body.action === 'target'));
+
+  const reached = Promise.withResolvers<void>();
+  const held = Promise.withResolvers<Reply>();
+  t.after(() => held.resolve({ result: {} }));
+  const hanging = fakeEditor((body) => { if (body.action === 'wait') { reached.resolve(); return held.promise; } });
+  const { requests, client } = await harness(t, hanging.respond);
+  const rpc = client('mission-editor');
+  const pending = rpc('tools/call', { name: 'run_sequence', arguments: { steps: [
+    { op: 'fill', uid: '11', value: 'draft' }, { op: 'wait', condition: 'stable' }, { op: 'click', x: 400, y: 300 },
+  ] } });
+  await reached.promise;
+  await rpc('notifications/cancelled', { requestId: 1 });
+  const cancelled = sequenceOf(await pending);
+  assert.deepEqual([cancelled.stopped?.reason, cancelled.stopped?.step, cancelled.completed], ['cancelled', 2, 1]);
+  assert.ok(!requests.some(({ body }) => body.action === 'input'));
+  assert.equal(hanging.page.published, 0);
+});
