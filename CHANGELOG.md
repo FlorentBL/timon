@@ -44,6 +44,256 @@ ask for it. Electron builds are made far more often than that — one is
 regularly produced just to check that everything holds — and those carry no
 bump. Until a release is called, everything accumulates in `changes/`.
 
+## [0.1.17] — 2026-12-18
+
+### Highlights
+- Several agents can now browse in Timon's built-in browser at the same time, each in its own tabs, while sharing the sign-ins of your browser profile.
+- Brain can read several Obsidian vaults at once: add a vault by its folder, view one or all of them, and choose the folders each one leaves out.
+- A new Secrets page shows which agents and projects receive each secret, imports a `.env` file, and lets a secret expire on a date.
+- Timon is now available for Linux on 64-bit ARM and for Intel Macs, and the installer and the update window pick the right package.
+- Agents can run on Kimi Code with your own Kimi account, and the quota widget shows your plan's usage.
+
+### Added
+- The agent import reads agents kept as plain files, Markdown agent files or an agents.yaml: on its two new cards, choose the folder that holds them (an administrator of this Timon only; the assistant lists the files it recognised and those it passed over) or a zip of it, or use `timon agent import`, and the export skill can gather and zip such files for you.
+- A new switch on the Antigravity provider page, off by default and at your own risk on your Google account, lets an Antigravity agent in Bypass permissions run without any approval card.
+- Brain now handles several vaults: add a vault by its folder straight from the Brain view, pick one vault or all of them (each with its own colour), and choose the folders each vault leaves out (`.git`, `node_modules`, `.venv`, `.obsidian` by default). Your existing vault folder stays the first vault, and its setting no longer promises an automatic detection that never existed.
+- Agents can upload local files with `timon_http_call` as multipart or base64 JSON by giving Timon their paths.
+- An optional navigation pilot, off by default in Settings under Access & network → Browser, can suggest which link or tab to open with your mission's account or another model you pick, which then receives the target and the link labels, while your agent keeps control of clicks and confirmations.
+- Agents can run known steps in the built-in browser (checks, fields, clicks, uploads and waits) as one sequence, which stops at the first surprise instead of retrying.
+- Agents can wait for page changes and upload indicators in the built-in browser, then read just the differences since the last snapshot.
+- A new setting, "Built-in browser: simultaneous tab sets", chooses how many missions can browse at once on one profile (4 by default, your panel included).
+- Several agents can now use the same built-in browser profile at once, each in its own tabs, sharing the profile's sign-ins; `TIMON_BROWSER_LANES=shared` brings back one set of tabs for everyone.
+- The built-in browser panel can show the tabs an agent is using on one of your profiles, chosen from a picto in the address bar, and warns when two sets of tabs are on the same site.
+- Chat: the conversation's title is shown at the top of the chat, and in the tab of a chat island as "agent · title", so several conversations of the same agent can be told apart. A switch in **Chat appearance** hides it.
+- Scrolling up in a chat conversation now shows a button above the composer to jump back to the latest message, switching to "New messages" when the agent keeps replying.
+- When Timon is in front of the window an agent needs, the agent now asks you whether to keep control while it works in another window or to minimise Timon, and minimises it only after you allow it on a card; Timon comes back at the end of its turn or when you press Stop.
+- The computer use setup card now names the engine in use, Cua Driver and its version or the legacy engine with what it cannot do, so the limit is known before a task starts.
+- Several agents can use the computer at the same time, each with its own cursor: what they read in different windows (captures, accessibility trees) runs at once, while their actions go through Cua Driver one at a time, and two agents in the same window, or on your real pointer and keyboard, take turns.
+- Run short, tool-free prompts on a selected CLI subscription through a disposable subagent and get structured results back in the same turn. While one runs, the chat of the mission that launched it shows it above the message box with its model and duration, then how it ended.
+- A new **Try my fallback before automatic matching** setting (off by default) makes Timon try your chosen fallback backend before picking an equivalent model elsewhere, and still fall back to the automatic choice if yours is unavailable.
+- On Linux without Landlock, missions are now fenced with Linux namespaces: Timon's private files are hidden from them and **Settings › Security** names this fence. A kernel that offers neither Landlock nor unprivileged user namespaces now refuses missions instead of running them unfenced.
+- The file preview can now print the file, find words in a Word, Excel or PowerPoint document (`Ctrl+F`), and, in the desktop app, open the file with its own application, Excel for an `.xlsx` for instance.
+- The LLM quotas widget and the strip under the chat composer show the Kimi Code plan usage: the share used of its 5 h, weekly and monthly limits, with when each resets.
+- Agents can run on Kimi Code, Moonshot's coding agent, with the Kimi account it is signed in to through `kimi login`, beside the existing Kimi backend that uses an API key.
+- In the desktop app, right-clicking a link now offers to open it in your browser or in Timon's browser, or to copy its address.
+- Timon is now published for Linux on 64-bit ARM (`.deb` and AppImage) and for Intel Macs (`.pkg`). The one-line installer and the update window pick the package of your processor.
+- When an MCP server asks you to confirm an action, Timon now posts a notification (and a push to your devices) as the card opens, and removes it once the request is answered, cancelled or expired.
+- With several accounts, a conversation's owner can share it read-only with a teammate through the API, and withdraw it at any time; the teammate reads and follows it but cannot write, steer or approve anything in it.
+- A signed plugin can ask to act for your account (answer your missions' questions, stop or talk to them, start work you own); it acts only once you accept the request yourself from its notification, and you can see and revoke it at any time in **Settings → Security → Linked plugins**.
+- A plugin can link straight to its connection form in **Settings → Connections**, and a connection list already open there updates as soon as a plugin changes one of its connections.
+- Plugin authors can list the licence features a plugin needs (`license.features`, plugin API 32): the plugin loads only while the licence includes them, and `ctx.license.entitled(feature)` checks one at any time.
+- A superadmin can review and approve a plugin’s request to attach a public MCP server to a specific agent. Disabling or removing the plugin detaches the server.
+- Plugins targeting plugin API 33 can finish pairing a connection from a superadmin's browser session without sending them to Settings, and unsigned plugins can test it in developer mode.
+- A signed plugin that provides the accounts' rights can ask Timon why a list of rights allows a request or not (`ctx.permissionSource.explain`, plugin API 31), to show each account's effective rights.
+- A signed plugin that serves a team's accounts can name the members of each project as readers, contributors or managers, and Timon then leaves the project out of everyone else's project lists and refuses them its pages.
+- Plugins can tell superadmins why they need to start missions or access a declared HTTP host before attempting the operation.
+- Plugins can send images with a mission's first message and give read-only missions selected GitHub issue operations on a fixed repository and account.
+- A plugin's sheet shows whose subscription its missions use, with **Use my subscription** when nobody is named and its missions are refused.
+- A superadmin can allow a plugin to start missions or reach a host it declared without editing `timon.config.json`: from the notification of its request, from the Rights section of its sheet in Plugins, or, for missions, from its install sheet and with `timon plugin add --approve-spawn`. The Rights section shows each right's current access and lets superadmins withdraw an approval or detach an MCP server from an agent.
+- `timon pr reconcile` and the `pr_reconcile` agent tool adopt a pull request opened or merged directly on GitHub for a job's branch, recording an open pull request so its final merge task can close or concluding a merged one and closing the job's ideas.
+- When projects are shared with only some members, a member no longer sees the agents, memory, skill attachments, containers or scores of the other projects, and cannot point a working folder at another project's files.
+- When projects are shared with only some members, the conversations, search, statistics, notifications, messages between agents and live updates of a project stay within its members, and an account removed from a project or lowered to reader stops its running missions and queued cards there.
+- A project's panel now shows the tokens its missions consumed over the last 7 days, per backend and account, and `timon project usage <slug> [--since 7d] [--json]` prints the same figure.
+- A mission or a task another computer sends through a plugin now runs only in the strict fence, is refused on Windows and wherever this computer cannot fence it fully, and Settings › Security and `timon doctor` say whether this computer accepts such missions.
+- When an agent creates a secret nobody receives yet, its conversation shows a card with Open to this agent, To the project and Later; a running agent is told when a secret becomes open to it, can list what it receives with the new `secret_list` tool, and can use it at once with `timon secret exec NAME -- command`.
+- The agent sheet has a Secrets tab, the project panel a Secrets section and each conversation a Secrets card: they say which secrets are received, why, and which ones of the project do not reach the agent and for what reason. A new Secrets page in the documentation explains the vault from end to end.
+- The Secrets page now ends with a link to "Elsewhere in Timon", which lists the other encrypted values Timon keeps (plugins, MCP servers, triggers, machines, browser passwords), offers to rotate the key, and lets you delete the old secrets.env file once the vault holds all of it.
+- Timon tells you in the notifications when a secret's access ends in a week, then the day before, then once it has ended; moving the date further away or deleting the secret closes the card.
+- The Secrets page imports a `.env` file: pick it or paste it, untick what to leave out, choose who can use the variables, and each one becomes a secret; a name already in the vault, an empty value or a name that is not accepted is shown with its reason and left out.
+- The Secrets card of a conversation now says when a secret was opened to the agent or project after the mission started ("API_KEY: opened at 14:02, after the launch") and whether `timon secret exec` was used since. `timon secret exec` also starts `npm`, `npx` and other `.cmd` commands on Windows.
+- A secret can now end on a date (`timon secret set NAME --expires 2027-01-31`): after it, no mission, brokered call or plugin receives it, and the attempt shows in its journal. Backend reservations became a separate condition (`--only-backend`), `global` is now called `everyone` and `agent:plugin:<id>` is `plugin:<id>` (the old names still work), and `timon secret effective` shows who receives what.
+- The Secrets page points out a secret given to agents that none of them used for 30 days, with a button to delete it, and a value that has not changed for six months, with a button to replace it; each secret now shows the date its value last changed.
+- On a project shared with part of the team, every member now sees its Kanban cards, ideas and pipelines, whoever created them, and may change or start them as their role on the project allows, while the other accounts still see nothing of it.
+- Two optional safeguards stop a model that loops: a limit of tool calls per turn and a token budget per mission, both off by default in Settings → Missions. The agent is warned at 80 %, and the mission is stopped at the limit with the cause shown on its Kanban task.
+- The checkboxes (`- [ ]`) of a task's description can be ticked straight from its preview, and the change is saved at once.
+- Opening a blocked Kanban task now shows its blocked reason and any interruption cause in the **General** tab, with **Show more** / **Show less** for long diagnostics and a **Copy** button that copies the full text.
+- A Telegram channel can now forward Timon notifications to its authorised chats: set `forward_notifications` to `urgent` (urgent alerts and actions required) or `all`; the default `none` changes nothing.
+- Local models can use `tool_list` and `tool_get` to load Timon tools on demand, leaving more room for your conversation.
+
+### Fixed
+- Hermes and other ACP agents: the model picker now shows every model the agent announces (it stopped at 60), and a well-formed model the list lacks can be saved instead of refused, with a warning in the daemon log.
+- With Kimi Code, a tool call in the chat and its Allow/Deny card now show the command or arguments the agent is running, instead of an empty `{}`.
+- In an agent's Permissions tab, a long command under "Always allowed" no longer pushes its bin icon out of view: the entry is truncated (full text on hover) and the revoke button stays visible.
+- Saving an agent keeps its memory scope and denied tools. The Permissions tab now shows and saves the agent’s actual list of denied tools.
+- On the Agents canvas, an agent's activity ring stops pulsing as soon as its turn or its mission ends, instead of blinking on agents that have no work under way.
+- Agents read their tasks, their missions and Timon's catalogues (projects, skill list, workflows, pipelines) without an Allow/Deny card, so a mission nobody watches is no longer refused a read such as `kanban_get` or `mission_status`.
+- Timon marks an Antigravity turn as failed when the reply starts with a provider error such as `⚠ NOT_FOUND (code 404)`.
+- Antigravity now reports a language server startup failure even when a retry asks you to sign in.
+- A mission whose whole history was moved to the event archive keeps its earlier conversation when a turn is resumed, and its summary is no longer regenerated on every request.
+- The built-in browser cancels expired clicks before pressing the button and requires a fresh view of the page when an action may already have taken effect.
+- A file downloaded in the built-in browser by one mission can no longer be listed, read, cancelled or deleted by another mission on the same profile.
+- The built-in browser no longer flashes black when its panel moves or resizes, or when a dialog or menu opens above it: the page's last image stays in place until the page is back.
+- Agents click faster in the built-in browser, especially when its panel is hidden. Choose Instant, Fast or Natural in Settings under Access & network → Browser.
+- In the desktop app, a floating window such as the terminal now shows above the built-in browser when you move it over the browser, and so do the Add widget panel and full-screen image previews.
+- Agents using the built-in browser get a retry hint when a page takes too long to answer.
+- A message typed while a conversation is still opening stays in that conversation's input, and sending waits until the conversation is loaded instead of starting a new one.
+- A message sent while the chat is switching to another conversation no longer starts a new conversation: it waits in the field until that conversation is open, or, when it fails to load or takes more than 30 seconds, stays there with a note saying so until the conversation is picked again. Switching also no longer leaves the previous conversation's half-written answer on screen, and a chat closed during loading no longer keeps following that conversation in the background.
+- A tool-free Claude sub-agent set to Haiku now really runs on Haiku instead of Sonnet, using far less of your plan, and one asked for a structured answer no longer fails on its first turn.
+- Finished Codex missions use less disk space while their conversations remain available to resume.
+- On Codex, Timon's automatic retry of a turn cut by a provider error sends only the retry message, without adding instructions to the thread.
+- Images and files attached in the message box but not sent yet are still there after you open another conversation and come back, like the text you typed next to them.
+- On Linux, the agent's own cursor now appears over the window it is working in; it stayed invisible with Cua Driver.
+- On Windows, the agent's cursor now points to the right spot when it moves, starts a drag or scrolls in a window with Cua Driver.
+- Computer use status checks no longer cause repeated HTTP 503 errors in the browser on servers without a local desktop.
+- Stopping computer use from the app's indicator or from another machine now takes effect at once, instead of after the agent's actions already waiting their turn.
+- With thousands of tasks, Timon no longer stops answering for a second or more every two minutes while it checks that finished tasks got their review and merge.
+- A wake or routine conversation you are taking part in is no longer closed to make room for other missions, nor after ten minutes of quiet: it now stays open like any chat of yours, so your next reply keeps its context.
+- When Cua Driver cannot be used, the agent and the computer use setup card now say why (program not found, with the folders searched; version too old; background process that does not start) instead of "Cua Driver is not running".
+- The computer use documentation now gives the Windows command that installs Cua Driver without connecting it to other AI tools, and the folders Timon really looks in on Windows.
+- On Windows, installing or updating Cua Driver from the computer use card no longer registers a task that starts it with administrator rights at every logon, and no longer asks for a UAC prompt.
+- The dashboard's 24-hour events chart now includes the current hour: its last point, labelled now, no longer stays empty while agents are working.
+- Opening a small but very deeply nested JSON file no longer freezes or breaks the file viewer: it is shown as stored instead.
+- The agent that delegated a mission now receives a failure report when the turn ends in error, even if the session stays open.
+- Updating from 0.1.13 no longer puts Timon back in your login items (Windows startup apps, macOS Login Items) when you had removed it.
+- Dialogs such as Settings no longer open with their top corners under the macOS traffic lights or the Windows and Linux window buttons.
+- A finished task is no longer documented by the librarian of another project: it goes to its project's librarian, or to a librarian that belongs to no project, and gets no doc task otherwise.
+- Timon keeps answering while a data export from Settings runs, and an export that fails no longer replaces an earlier archive of the same name or leaves a partial copy beside it. An export that gives no answer for 30 minutes is stopped, and the next one can start.
+- The "allow read and write" access card no longer appears for folders an agent only read: it now needs a write the mission fence really refused, not a path that shares a line with the words "Permission denied".
+- A conversation with many grouped tool calls opens faster: a call's arguments and result are prepared when you open it, not for every folded call.
+- A `timon import --force` that fails halfway now puts the previous install back as it was, instead of leaving it half replaced.
+- GitHub pull request triggers skip drafts by default and reuse a pending or running check for the same pull request and commit.
+- A code index watcher that crashes as soon as it starts is no longer restarted every two minutes forever: Timon waits longer after each restart, stops after five, and the project's index line then says the watcher keeps crashing, with its last error.
+- "Hide all" on a provider's models works again: it hides every model the search shows except the default one, which stays visible with a message saying why, instead of failing as a whole.
+- In the iPhone home-screen app, the chat no longer runs past the bottom edge: the composer's model, attachment and send controls stay fully visible above the home indicator.
+- A blocked task on the Kanban board keeps its "Open the mission" button, so you can see what the agent did before it stopped.
+- With thousands of tasks, the Kanban board no longer makes Timon freeze for a moment every few seconds while it is open.
+- With many finished code tasks, the Kanban board opens and refreshes faster and no longer makes Timon freeze for half a second on each refresh.
+- Code tasks created in a burst no longer go to Blocked with "No worktree for this code task" ("reference already exists"), sometimes while their mission was already running.
+- The Kanban no longer starts two automatic reviews for the same coding round.
+- Kanban rejects reserved integration branches when you create a task. You can correct the base of a pending or blocked task before it has a worktree or merge commit.
+- A Kanban task whose agent waits on an MCP server's confirmation form now shows it as waiting for an answer, and a mission history page that starts after such a card still shows it.
+- After three reviews request changes, Kanban now explains how to start a repair task when you try to rerun the first round.
+- When you rerun a coding task after a reviewer requests changes, Timon sends the new commits for review.
+- Selecting an MCP server by name in a Kanban task now saves the correct server and shows it as selected when you reopen the task.
+- With a large mission history whose recent missions did not run on Claude, Timon no longer reads that whole history before it answers after a start (several seconds, up to half a minute on a slow disk).
+- Replacing your licence with a key that does not include White Label now asks you to confirm, like any other key that grants less than the one installed.
+- Agents can use an existing Linear connection again when it previously returned error `-32001` and showed no tools.
+- Reopening a long conversation no longer makes Timon reread its whole history each time before the full thread can load.
+- With **Animate mascots** off, the still 2D mascots stop blinking too, and mascots out of view no longer blink in the background, which made long conversation lists use more of your computer.
+- Signing in to remote MCP servers that require a resource audience, such as Linear, now works, and the sign-in stays valid when its access token is renewed.
+- The project memory editor no longer loses what you type: it waits for the file before accepting text, saves at once when you leave, and says when a file could not be read, with a Retry button, instead of saving an empty one over it.
+- A project memory file open in two windows no longer loses one window's text when the other saves: the later save is held back, your text stays in the editor, and you choose to load the other version or overwrite it with yours.
+- A chat message (or a backend switch) sent to a finished mission whose task
+  worktree was already cleaned up no longer leaves it stuck "running" for up to
+  ten minutes with the message lost: it is now refused at once, with a notice
+  explaining the task's folder was removed on purpose and will not come back.
+- Switching quickly from one inbox to another in Messages no longer leaves the first inbox's messages on screen.
+- A parent mission receives a delegated agent's report only once per turn, even if delivery is retried or the agent exits while reporting a completed or blocked task.
+- An action-required card an agent sets to close on your reply now stays in the bell until you write in that agent's conversation, instead of disappearing as soon as the agent sent it.
+- You can send a follow-up as soon as the agent finishes answering without getting a spurious “turn in progress” error.
+- An overlay plugin (a mascot with no page of its own) now shows on every
+  workspace page — Agents, Chat, Multichat, Notifications, Events and Projects
+  included — not only the pages with the full app frame. It still stays off the
+  sign-in, invitation, onboarding and standalone-app screens.
+- A plain message one agent leaves for another now stays in the recipient's inbox until it is read, instead of expiring unread after two hours.
+- Cancelling `timon plugin add` for a plugin that is already installed, or running it without a terminal and without `--yes`, no longer uninstalls it or removes its vault grants and allowed hosts.
+- A plugin's background missions now run on the subscription of the person who allowed the plugin to start missions, instead of being refused when the agent uses a personal subscription account.
+- A plugin's page or route can no longer start a mission or create or change a Kanban task for an account that is not allowed to do it in the app itself.
+- Kanban jobs that inherit their project from the assigned agent can now preview and open pull requests, including jobs already in progress.
+- Opening a pull request no longer refuses ordinary folders such as `src/` when the repository's `.gitignore` has Windows line endings or a line of spaces.
+- After starting, stopping or restarting a project's containers, its status no longer flips back to the previous state for a few seconds.
+- In the Projects view, the "To sort" group now always comes last, after every workspace, including the resting ones.
+- Settings › AI models › Providers no longer waits several seconds when you open or leave a provider, switch it on or off, or show or hide one of its models, even with many agents and pending tasks.
+- A read-only mission no longer receives the vault secrets granted to its agent, and Grok no longer keeps its web search in one.
+- A task handed to another agent than the one it names is now blocked when its extra tools, MCP servers or skills would give that agent more than it holds, whoever created the task.
+- Scheduled scripts that reach the limit of eight simultaneous runs now wait for a free slot, including when Timon starts after a shutdown.
+- Saving one setting no longer erases what you had typed, and not yet saved, in the other fields of Settings.
+- The `skill_reads` agent tool and `timon skill reads` now say that a skill opened by its full path counts as a read, not only one read with `skill_get`.
+- The Skills list no longer repeats each skill of a plugin installed in several projects, and it now shows skills linked into a skills folder by a symbolic link.
+- The chat's Skills and MCP cards say "Loading…" while their list is being read, instead of briefly saying there are none.
+- A mission started through the spawn API or `timon spawn` while its backend is out of quota now moves to the configured fallback instead of failing at once.
+- A task whose pull request was merged with squash can now be closed as merged, and its worktree and branch are cleaned up automatically, instead of staying blocked and using disk space.
+- The Stats and Missions pages no longer jump back to older figures when the app is busy, and stop refreshing while the Settings window covers them or the window is hidden, refreshing at once when you come back.
+- When a subscription account assigned to several users runs out with no usable fallback, every user whose orchestrator stops on it now gets the urgent alert, not only the first one.
+- While an agent writes its answer, only the answer being written is redrawn: a long conversation no longer redraws its whole page many times a second, so typing and scrolling stay smooth.
+- With thousands of tasks, opening the new task form no longer makes Timon freeze for over a second, and the form no longer reads every task again each time the page behind it refreshes.
+- Kanban tasks now apply your claude.ai connector restrictions from the first turn, even when the role or task requests individual connectors.
+- With thousands of tasks, the Tasks list on Home no longer makes Timon freeze every few seconds: it reads only the waiting and running tasks, one read at a time, and stops reading while the window is hidden or Settings is open.
+- A task whose worktree folder was left behind by an earlier run, without its Git link, now gets a fresh worktree instead of being blocked with "already exists" at every retry.
+- A task blocked because no Git repository could be found to make its worktree from now names the folders it tried, instead of "no worktree could be prepared".
+- An agent in a team no longer reads the identity docs, memory, rules, skills or counters of the agents of another team.
+- Telegram: the messages of one chat now continue the same mission instead of opening a new one each time. Send `/new` to start a fresh conversation; a chat idle for 30 minutes also starts a new one (adjustable per channel).
+- Opening a chat with your Telegram bot no longer starts an empty mission: the automatic `/start` gets a short welcome instead.
+- Opening a Telegram chat with your bot no longer starts a pointless mission: the automatic /start now gets a short welcome message instead.
+- Opening the Terminal page from a project no longer starts an extra shell outside that project.
+- Opening the built-in terminal on a machine that does not answer now ends with an error after 15 seconds instead of waiting forever, and closing the page during the wait no longer leaves a connection open to that machine.
+- With the Timon theme, a chat opened on a large install no longer freezes typing for a moment when the theme finishes loading, and the page's two soft glows show from the first paint.
+- A tool call that runs `npm test` and filters its output with `grep` is no longer labelled "Searches text in the files".
+- An agent that follows its helpers with a long `mission_wait` turn is no longer duplicated by a second mission after about ten minutes, and the returns it has already read are not delivered again.
+- On Windows without the background service, the app no longer waits about 3 seconds at every launch for PowerShell to confirm the service is absent.
+- On Windows, the programs a mission started (test runners, scripts, background commands) now end with the mission, instead of staying alive after it was stopped or its task closed.
+- On Windows with Cua Driver, an application allowed under its process name, such as `mspaint.exe`, now opens when the agent names it `Paint` or `mspaint.exe`, instead of being refused or not found, and the hint for an unknown name lists the Windows spellings.
+- On Windows with Cua Driver, an agent that opens a Microsoft Store application such as Paint or Calculator now starts it, instead of opening an empty File Explorer folder named after it, and is told when no window of it appears.
+- On Windows, Timon starts much sooner after you log on: its background service now runs at normal priority instead of "below normal", and it notices the logon within 2 seconds instead of 10.
+- A workflow run whose step gathered thousands of traces no longer freezes its run view each time it updates.
+- A workflow run's view no longer reloads in bursts or briefly shows an older state of the run, and it stays on screen through a passing connection failure instead of saying the run does not exist.
+
+### Changed
+- On an installation with several accounts, disabling an account, removing a permission or losing the pro licence now closes its open connections, stops its running missions and blocks or holds its queued tasks, routines and triggers, instead of waiting for its next sign-in.
+- Inviting, disabling or editing accounts through Multi-user is refused to missions and to the command line's daemon token, even for the administrator's own missions: only a signed-in person can do it.
+- An agent's settings open as soon as the agent is read, without waiting for the skills, MCP servers, roles, projects, teams and workspaces lists, which fill in as they arrive; one of those lists failing to load no longer leaves the others empty.
+- The Agents canvas and the agents strip of the top bar now share one refresh of the agents' states, and a permission request raised during a refresh shows as soon as it ends instead of a few seconds later.
+- On the Agents canvas in the Circle view, the halo stops working while you have moved it out of view, and comes back as soon as you move back to it.
+- Agents can find controls in the built-in browser by role and accessible name, keep track of them as the page changes and detect when a target disappears or is covered.
+- The browser panel now shows the agent of the conversation at work by itself: its page live, with its pointer, while it drives the browser, and one button brings your own tabs back.
+- Opening a chat shows its latest messages and the top of its mission list at once, and the rest of each arrives right after; while the list is still filling, its count and filters say it is loading instead of showing no result.
+- The chat composer's model chip now displays the provider logo next to the model logo so the active backend is visible at a glance, hiding the provider logo first when the toolbar narrows.
+- Computer use isolates window screenshots, skips protected field values, uses grayscale thumbnails for stability waits, and requires explicit rules for clicks, drags and accessibility actions such as pressing a button. Confirmation cards show the target, and a change to the target window, capture or control cancels the approval. On Linux, confirmed accessibility actions require a control whose identity can be verified, and approved writes check that readable fields received the requested value.
+- The link that confirms a new sign-in email no longer stays in the address bar once its page opens, and links made before keep working.
+- Timon starts answering sooner on an install with many past missions: the removal of old attachments, provider folders and temporary folders now runs once the server is up, in small steps that never hold it.
+- The desktop app shows its window within a quarter of a second of being opened, at the place and size it will keep, with the startup steps in its corner, instead of no window for several seconds.
+- The installed app's engine and terminal check their signed files several at a time when they start, instead of one after the other, so the first start after turning the computer on waits less for the antivirus; the check itself is unchanged.
+- A request that reaches Timon through Tailscale Funnel now gets the MCP endpoint and the sign-in steps of an AI connector only, and a 404 everywhere else, the web interface and the approval page included.
+- Missions, the inbox and Stats no longer refresh their lists while another tab of their island hides them, and refresh at once when shown again; a page beside the focused island keeps refreshing.
+- The Messages inbox shows its latest messages at once and the rest right after, says it is loading instead of "No messages here." until it is whole, and no longer shows the previous agent's messages when you switch agents quickly.
+- The invitation page takes the invitation out of the address bar as soon as it opens, so it no longer stays in the browser's history or in an address copied from the page.
+- Every page loads about 600 KB less code when it opens or reloads: the interface text is downloaded alongside the page instead of being built into it, in English as in every other language.
+- While you work in another window and Timon stays in view, the 3D mascots keep moving with fewer frames per second, so they use less of your computer; they move smoothly again when you come back.
+- On a shared installation, a member's Claude or Codex mission without a subscription account of their own is refused instead of running on the computer's own sign-in, unless an administrator turns on **Members can use this computer's AI sign-in**, which only applies where members' missions are trusted rather than confined; installations where members already used it keep it on.
+- The Memory dashboard's latest curation runs load with a few hundred bytes instead of the whole recent journal.
+- The CLI now explains why a background job can lose access to Timon after a mission resumes. Agents using Claude Code are warned to check what finished before repeating the job.
+- On an installation with several accounts, missions started by an account that is not a superadmin now run confined (your home folder and other projects closed, no full access, a subscription account of their own), and a computer that cannot confine them refuses to start them; **Settings › Security** shows which case applies.
+- The Missions page shows its latest missions at once and the rest right after; while the list is still filling, its totals and count show "…" and a search says it is loading instead of showing no result.
+- Tasks a plugin creates from a background job, and tasks created with `strict_agent`, now run only on the agent they name: no other agent is chosen or created for them or for their review, merge and doc, and they only fall back to a backend someone set.
+- Disabling a plugin, or losing the licence that covers it, now stops its running missions, blocks its Kanban tasks and pauses its routines and triggers; they resume on their own when the plugin is active again.
+- The LLM quota monitor now opens a 472 px top-bar popover with a pinned heading and 7-day Trend footer, arranging measured providers in a two-column tile grid with bottom-aligned quota bars, unprobed providers in compact rows below, and concentric dual usage rings (hourly or daily inside, weekly or monthly outside, or a single ring when one window is reported) with scaled brand icons for Mistral Vibe and other known backends. Its seven-day chart uses a high-contrast dual-theme palette with visible point markers even on single snapshots, and shows provider usage KPIs along the timeline in a high-contrast tooltip on hover while keeping warning and critical thresholds configurable.
+- In the Secrets page, a secret reserved to a backend is now described as reserved for that backend's credentials and not in the agents' environment, a secret used by Timon can no longer be reserved to a backend (existing ones appear under To handle), the query-parameter template is gone, and an expiry date without a time ends at the end of that day in your local time, in the page and in `timon secret --expires`.
+- The Secrets page groups its project folders by workspace, each one folding on a click and folded from the start when there are many, and on a phone or in Settings the folders become a list at the top of the secrets.
+- The Secrets page is now laid out like a password manager: folders on the left (all secrets, those to check, all agents, one per project, no agent), the secrets in the middle with one line saying who can use them, and the selected secret on the right with its value, who can use it, its last use, and an Advanced section for an end date, a backend reservation, the way agents use it, or another value for a project. What needs you comes first on the secret itself, with one button: give access to the agent that created it, or extend its end date.
+- The first opening of Settings and of the Brain is quicker: their code downloads while the window opens or the vault is read, instead of after.
+- Settings has a **Security** category of its own: **Mission isolation** moved there from **System › Security**, next to **Linked plugins**, the plugins you let act for your account.
+- Signing out, or another account signing in on the same browser, now forgets the drafts, recalled prompts, waiting attachments, queued messages and picked accounts the previous person left in that browser.
+- The daemon keeps more of its database in memory (a 64 MB page cache and a 256 MB memory map), so boards, conversations and searches read faster on a large install; `TIMON_SQLITE_CACHE_MB` and `TIMON_SQLITE_MMAP_MB` change these sizes.
+- Kanban tasks start with a much shorter `timon-task` skill, and `timon-worktree` when they run in a worktree: the details live in reference files next to each skill that the agent reads only when needed, which saves about 4,400 tokens per task and 5,600 per code task.
+- The Triggers page now lists your routines, webhooks and event triggers together, each read as a sentence ("Every day at 9:00 → task for the reviewer"), with what needs your attention first, filters by source or action, a sheet that shows each one's When, If and Then with its latest runs, and an Upcoming runs view of the next seven days; routines and scheduled triggers are set by picking the days and times instead of writing a cron expression, and the trigger editor fits on one page.
+- In the desktop app, the interface's web server starts about half a second sooner and uses less memory: it no longer goes through an extra launcher process, which it only falls back on when it cannot start without it.
+- The Workflows list opens without loading the workflow editor, which now loads when you open a workflow.
+
+### Known issues
+- A Kanban task that depends on a `code` task which never gets a merge (no changes to review, or no reviewer) waits indefinitely; remove that dependency to release it.
+- An agent's island card applied to a page other than the one on screen removes the tabs it replaces, but a replaced terminal keeps running: end it from the Terminal page.
+- Chat: pressing Escape to close a dialog while dictating also cancels the dictation and puts the message back as it was before you clicked the mic.
+- Linux: a Hermes agent stops with "Gateway could not start" in a fenced mission; an exception that allows Unix sockets for its agent lets it answer, but then opens every Unix socket of your session to that mission.
+- If your organisation disables third-party MCP servers in Copilot, agents on Copilot cannot use Timon's tools and fall back to the `timon` command.
+- macOS: with mission isolation on, a Claude sign-in made in a terminal without a long-lived token can end up revoked ("OAuth token revoked") once missions have run; create the long-lived token or sign in from Claude's page in the app.
+- macOS: while Timon runs with no session open, Git over HTTPS and `gh` fail in missions; Git over SSH works.
+- Onboarding form details are still in English outside English, French and Simplified Chinese; the step titles are translated.
+- opencode and Hermes have not yet been tried on a tester's own account, so a first mission (Hermes especially) may still fail.
+- opencode decides its own tool permissions: Timon shows no Allow/Deny card for it and cannot restrict what it does. The agent editor says so.
+- Opening the model list of opencode or Hermes leaves one empty session per agent in that agent's own history.
+- Pi has not been tried with a tester's own model provider yet, so a first mission may fail.
+- **Sign in with Chrome** copies cookies only: a site that keeps its sign-in in the page's own storage (many apps built on Firebase) is not signed in by it.
+- **Sign in with Chrome** copies the sign-in into the built-in browser; whether Google keeps it valid there over time has not been verified, and a password or 2FA step has not been tried. Run it again if the session is lost.
+- Uninstalling Timon leaves behind the launchers of the plugin pages installed as apps: uninstall the apps from their plugin's sheet first.
+- **TIM-0034** — The installers are not code-signed: Windows SmartScreen or Smart App Control and macOS Gatekeeper warn about them or block them. On Windows, choose **More info → Run anyway** (turn Smart App Control off in Windows Security if it blocks); on macOS, allow the app in **System Settings → Privacy & Security**.
+- Windows: a CLI installed with pnpm or yarn can keep running after Timon stops or crashes; end it from Task Manager, or install it with npm.
+- Windows: a Codex agent in auto or acceptEdits mode cannot `git commit` (Codex keeps `.git` read-only); give its code and merge tasks the bypassPermissions mode, or run them on another backend.
+- Windows: where your organisation blocks Windows PowerShell, the installer cannot update or reinstall Timon and stops on "The check that Timon is stopped in the background did not run"; it stops a new installation the same way when an earlier Timon left its background service on the computer.
+- Windows: installing a new version of the app closes the built-in terminal's shells.
+- Windows, and Linux without Landlock: missions are not fenced and can read Timon's private files; on an installation with several accounts, only superadmins can start missions there.
+- Windows: on a work or school account of a PC joined to Microsoft Entra ID, Windows may refuse to run Timon's background task; Timon then runs only while its window is open.
+- With Pi as the only backend, conversations keep their default title.
+
 ## [0.1.16] — 2026-12-12
 
 ### Highlights
