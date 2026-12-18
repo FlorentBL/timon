@@ -2837,6 +2837,9 @@ END;
 `);
 const msgCols = (db.prepare(`PRAGMA table_info(agent_messages)`).all() as { name: string }[]).map((c) => c.name);
 if (!msgCols.includes('trace_id')) db.exec(`ALTER TABLE agent_messages ADD COLUMN trace_id TEXT`);
+// System senders can represent several machines. Keep the execution restriction
+// on each message, independently of its display badge or its editable payload.
+if (!msgCols.includes('remote_origin')) db.exec(`ALTER TABLE agent_messages ADD COLUMN remote_origin TEXT`);
 // Who raised a card in a conversation: the mission's agent (default) or a third-party
 // plugin (`ctx.layout`, `ctx.chat`, API 10). A plugin's card is never delivered to the
 // agent, and its `agent` column carries `plugin:<id>` instead of the agent's name.
@@ -3713,6 +3716,7 @@ export type AgentMessageRow = {
   owner_user_id: string | null;
   /** Causal root, from `from_mission`. */
   trace_id: string | null;
+  remote_origin: string | null;
 };
 
 export type RoutineRow = {
@@ -5771,9 +5775,9 @@ const REMOTE_LINEAGE_MAX_STEPS = 256;
  * the mission that created it. Read from the source meta too: a task's mission
  * launches before the dispatcher links it on the row.
  */
-function resolveMissionRemoteOrigin(missionId: string): RemoteOrigin | null {
-  const missions: string[] = [missionId];
-  const tasks: string[] = [];
+function resolveMissionRemoteOrigin(missionId: string | null, taskId?: string): RemoteOrigin | null {
+  const missions: string[] = missionId ? [missionId] : [];
+  const tasks: string[] = taskId ? [taskId] : [];
   const seen = new Set<string>();
   let steps = 0;
   while (missions.length > 0 || tasks.length > 0) {
@@ -7030,6 +7034,10 @@ export const dbApi = {
   /** Whether a mission, by its own mark or its lineage, is caused by another machine. */
   missionRemoteOrigin(missionId: string): RemoteOrigin | null {
     return resolveMissionRemoteOrigin(missionId);
+  },
+  /** A blocked task can send a recap before it ever has a mission. */
+  taskRemoteOrigin(taskId: string): RemoteOrigin | null {
+    return resolveMissionRemoteOrigin(null, taskId);
   },
   /** Freezes how the task's chain lands (see the `integration_mode` migration). */
   setTaskIntegration(id: string, mode: string | null, baseRef: string | null): void {
@@ -9624,6 +9632,7 @@ export const dbApi = {
     inReplyTo?: string | null;
     ownerUserId?: string | null;
     traceId?: string | null;
+    remoteOrigin?: RemoteOrigin | null;
   }): AgentMessageRow {
     const now = Date.now();
     // A message with no owner is later delivered by a mission with no owner, which
@@ -9636,6 +9645,7 @@ export const dbApi = {
       : (getMissionStmt.get(m.fromMission) as MissionRow | undefined)?.owner_user_id
         ?? resolveMissionOwner(m.fromMission)
         ?? (m.toMission ? resolveMissionOwner(m.toMission) : null);
+    const remote = resolveMissionRemoteOrigin(m.fromMission) ?? m.remoteOrigin;
     const row: AgentMessageRow = {
       id: m.id,
       from_mission: m.fromMission,
@@ -9650,13 +9660,14 @@ export const dbApi = {
       status: 'pending',
       owner_user_id: owner,
       trace_id: m.traceId ?? missionTrace(m.fromMission),
+      remote_origin: remote ? JSON.stringify(remote) : null,
     };
     db.prepare(
-      `INSERT INTO agent_messages (id, from_mission, from_agent, to_agent, to_mission, kind, payload, in_reply_to, created_at, status, owner_user_id, trace_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
+      `INSERT INTO agent_messages (id, from_mission, from_agent, to_agent, to_mission, kind, payload, in_reply_to, created_at, status, owner_user_id, trace_id, remote_origin)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)`,
     ).run(
       row.id, row.from_mission, row.from_agent, row.to_agent, row.to_mission,
-      row.kind, row.payload, row.in_reply_to, row.created_at, row.owner_user_id, row.trace_id,
+      row.kind, row.payload, row.in_reply_to, row.created_at, row.owner_user_id, row.trace_id, row.remote_origin,
     );
     if (row.trace_id) {
       dbApi.upsertSpans([{ op: 'open', id: `message:${row.id}`, trace_id: row.trace_id,
