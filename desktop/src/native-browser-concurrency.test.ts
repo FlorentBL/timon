@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import * as protocol from './native-browser-protocol.js';
+import * as gesture from './native-browser-gesture.js';
 import * as credentials from './native-browser-credentials.js';
 
 const nodeRequire = createRequire(import.meta.url);
@@ -52,7 +53,7 @@ interface BrowserStatus { profileId: string; running: boolean; activeTabId: stri
   warningCode?: string; lanes?: Array<{ id: string; tabCount: number; origins: string[] }>; viewToken?: string }
 interface TestEngine {
   profiles: Map<string, TestProfile>;
-  command(body: Record<string, unknown>): Promise<BrowserStatus>;
+  command(body: Record<string, unknown>, signal?: AbortSignal): Promise<BrowserStatus>;
   cdp(tab: TestTab, method: string, params?: Record<string, unknown>): Promise<Record<string, unknown>>;
   reapIdleLanes(profile: TestProfile, now: number): void;
   close(): Promise<void>;
@@ -72,6 +73,7 @@ async function fixture() {
     process: { env: process.env, platform: process.platform, getSystemVersion: () => '' },
     require: (name: string) => name === 'electron' ? { ipcMain, session, BrowserWindow: FakeWindow, WebContentsView: FakeView }
       : name === './native-browser-protocol.js' ? protocol
+        : name === './native-browser-gesture.js' ? gesture
         : name === './native-browser-credentials.js' ? credentials : nodeRequire(name),
   });
   const Engine = exports.NativeBrowserEngine;
@@ -88,6 +90,69 @@ async function fixture() {
 }
 
 const hasStatus = (status: number) => (error: unknown) => error instanceof protocol.BrowserCommandError && error.statusCode === status;
+
+const publish = { profileId: 'p1', action: 'input', event: { type: 'click', x: 100, y: 120 } };
+const hasCode = (code: string) => (error: unknown) => error instanceof protocol.BrowserCommandError && error.code === code;
+
+test('a gesture expires in the queue or during a glide without ever pressing the button', async t => {
+  const pointer = process.env.TIMON_BROWSER_NATURAL_POINTER;
+  process.env.TIMON_BROWSER_NATURAL_POINTER = '1';
+  t.after(() => {
+    if (pointer === undefined) delete process.env.TIMON_BROWSER_NATURAL_POINTER;
+    else process.env.TIMON_BROWSER_NATURAL_POINTER = pointer;
+  });
+  const { engine, command, close } = await fixture();
+  t.after(close);
+  await command('start');
+  const gate = Promise.withResolvers<void>();
+  const events: unknown[] = [];
+  engine.cdp = async (_, method, params) => {
+    if (method === 'Page.navigate') await gate.promise;
+    if (method === 'Input.dispatchMouseEvent') events.push(params?.type);
+    return {};
+  };
+  const nav = command('navigate', undefined, { url: 'https://slow.example.test/' });
+  const cancelled = new AbortController();
+  const queued = engine.command(publish, cancelled.signal);
+  cancelled.abort();
+  try {
+    await assert.rejects(queued, hasCode('browser_command_timeout'));
+    await assert.rejects(engine.command({ ...publish, deadlineMs: Date.now() - 1 }), hasCode('browser_command_timeout'));
+  } finally { gate.resolve(); }
+  await nav;
+  const moving = new AbortController();
+  engine.cdp = async (_, _method, params) => {
+    events.push(params?.type);
+    moving.abort();
+    return {};
+  };
+  await assert.rejects(engine.command({ ...publish, event: { ...publish.event, natural: true } }, moving.signal),
+    hasCode('browser_command_timeout'));
+  assert.deepEqual(events, ['mouseMoved']);
+});
+
+for (const phase of ['mousePressed', 'mouseReleased']) {
+  test('a lost ' + phase + ' acknowledgement leaves one publication and an unknown outcome', async t => {
+    const { engine, command, close } = await fixture();
+    t.after(close);
+    await command('start');
+    let publications = 0;
+    const events: unknown[] = [];
+    const controller = new AbortController();
+    engine.cdp = async (_, _method, params) => {
+      events.push(params?.type);
+      if (params?.type === 'mouseReleased') publications++;
+      if (params?.type === phase) {
+        controller.abort();
+        if (phase === 'mousePressed') return new Promise<never>(() => {});
+      }
+      return {};
+    };
+    await assert.rejects(engine.command(publish, controller.signal), hasCode('browser_result_unknown'));
+    assert.deepEqual(events, ['mousePressed', 'mouseReleased']);
+    assert.equal(publications, 1);
+  });
+}
 
 test('a pending navigation cannot block another profile or expose the first profile’s tabs', { timeout: 5000 }, async () => {
   const { engine, command, close } = await fixture();

@@ -16,8 +16,8 @@ app.on('window-all-closed', () => {});
   // Both run on headless Ozone. Only the former shows its host on the virtual screen.
   const visible = new NativeBrowserEngine(home, { headless: true });
   const hidden = new NativeBrowserEngine(home, { headless: false });
-  const server = await startNativeBrowserServer(home, body =>
-    (body.profileId === process.env.HIDDEN_PROFILE ? hidden : visible).command(body));
+  const server = await startNativeBrowserServer(home, (body, signal) =>
+    (body.profileId === process.env.HIDDEN_PROFILE ? hidden : visible).command(body, signal));
   process.stdin.once('end', async () => {
     await server.close();
     await Promise.all([visible.close(), hidden.close()]);

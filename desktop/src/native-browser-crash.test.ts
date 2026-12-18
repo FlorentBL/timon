@@ -6,6 +6,7 @@ import { EventEmitter } from 'node:events';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import * as protocol from './native-browser-protocol.js';
+import { BrowserAccessibility } from './native-browser-accessibility.js';
 
 const nodeRequire = createRequire(import.meta.url);
 const source = (await readFile(new URL('./native-browser.ts', import.meta.url), 'utf8'))
@@ -39,7 +40,8 @@ function fixture() {
     debugger: { isAttached: () => true, attach: () => {}, sendCommand: (method: string) => { contents.sent.push(method); return new Promise(() => {}); } },
     capturePage: () => new Promise(() => {}),
   });
-  const tab = { id: 'tab', view: { webContents: contents }, uiWaiters: new Set(), crashWaiters: new Set(), crash: null, crashes: [] as number[] };
+  const tab = { id: 'tab', view: { webContents: contents }, accessibility: new BrowserAccessibility(),
+    uiWaiters: new Set(), crashWaiters: new Set(), crash: null, crashes: [] as number[] };
   const lane = { id: 'main', stopping: false, dialogs: new Map(), tabs: new Map([['tab', tab]]), activeTabId: 'tab',
     viewport: { width: 640, height: 480, mobile: false }, permissions: new Map() };
   const profile = { id: 'profile-a', main: lane, lanes: new Map(), annotation: null };
