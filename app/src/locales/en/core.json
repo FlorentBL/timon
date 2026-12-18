@@ -1991,6 +1991,7 @@
     "replyRefused": "This message cannot be replied to in this conversation.",
     "send": "Send",
     "sendWhenLoaded": "You can send once the conversation is loaded",
+    "sendNotLoaded": "This conversation could not be loaded. Pick it again in the list, or start a new conversation.",
     "permMode": {
       "title": "Permission mode of this mission: what the agent may do without asking you",
       "ariaLabel": "Permission mode: {mode}",
