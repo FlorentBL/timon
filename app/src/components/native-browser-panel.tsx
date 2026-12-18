@@ -8,7 +8,7 @@ import { DESKTOP_RES } from '@/lib/browser-display';
 import { desktopBridge } from '@/lib/desktop';
 import { activeMachineId } from '@/lib/machines/machine-storage';
 import { LOCAL_MACHINE_ID } from '@/lib/machines/machine-id';
-import { addressBarTarget, browserPanelBounds, detachedFrame, laneCommandInput, laneLabel, MAIN_BROWSER_LANE, nativeBrowserCommand, nativeBrowserRequest, profileOptionLabel, profileOwnerLabel, SHARED_ORIGIN_WARNING, sharedLaneSites, shouldAutoClaim, type BrowserCommand, type BrowserProfile, type BrowserShot, type NativeBrowserStatus } from '@/lib/native-browser';
+import { addressBarTarget, browserPanelBounds, detachedFrame, LANE_FOLLOW_QUIET_MS, laneCommandInput, laneLabel, laneToFollow, MAIN_BROWSER_LANE, nativeBrowserCommand, nativeBrowserRequest, profileOptionLabel, profileOwnerLabel, SHARED_ORIGIN_WARNING, sharedLaneSites, shouldAutoClaim, type BrowserCommand, type BrowserProfile, type BrowserShot, type NativeBrowserStatus } from '@/lib/native-browser';
 import { getLocale, t } from '@/lib/i18n';
 import { cachedUiZoom, readUiZoom, subscribeUiZoom } from '@/lib/ui-zoom';
 import { openAgentEditor } from '@/components/agent-editor/agent-editor-modal';
@@ -99,10 +99,19 @@ export function NativeBrowserView({ agent, visible, available, capabilityError, 
   const status = loadedBinding === bindingKey ? boundStatus : null;
   const [clientId] = useState(() => crypto.randomUUID());
   // Whose tabs the panel shows: the user's own, or those a mission drives on the same profile
-  // (its owner only). A mission's tabs are shown by captures: the panel never resizes the page
-  // an agent is working on, so it never takes the native view or sends `resize` there.
+  // (its owner only). A mission's tabs are shown by the stream, captures when it fails: the panel
+  // never resizes the page an agent is working on, so it never takes the native view or sends
+  // `resize` there.
   const [lane, setLane] = useState(MAIN_BROWSER_LANE);
   const watchingLane = lane !== MAIN_BROWSER_LANE;
+  /** The lane of the mission the chat shows, named by the daemon for that mission's owner only. */
+  const [missionLane, setMissionLane] = useState<string | null>(null);
+  /** The mission's lane the user turned away from: not followed again until it closes. */
+  const [declinedLane, setDeclinedLane] = useState<string | null>(null);
+  /** The lane whose stream failed (an older desktop): it is followed by captures instead. */
+  const [laneStreamFailed, setLaneStreamFailed] = useState<string | null>(null);
+  /** When the user last pressed or typed in this panel: the panel never turns away under their hand. */
+  const lastGesture = useRef(0);
   const [laneNotice, setLaneNotice] = useState<string | null>(null);
   useEffect(() => {
     if (!laneNotice) return;
@@ -220,8 +229,11 @@ export function NativeBrowserView({ agent, visible, available, capabilityError, 
   const modal = !!drawer || !!status?.dialog || !!status?.fileChooser || !!status?.permissions?.length || !!status?.contextMenu
     || (electron && (islandDragging || appCovered || underPopup));
   const overlay = !watchingLane && controlled && !modal && electron && display !== 'desktop' && viewport.width === area.width && viewport.height === area.height;
-  // The stream captures the user's own tabs only: a mission's are followed by captures.
-  const useShots = screenshotMode || watchingLane;
+  // A mission's tabs stream like the user's own: live, at the lane's size. Captures only when the
+  // stream fails there (an older desktop streams the user's tabs only).
+  const useShots = screenshotMode || (watchingLane && laneStreamFailed === lane);
+  const overlayRef = useRef(overlay);
+  overlayRef.current = overlay;
   const mediaEnabled = visible && !!status?.running && !overlay && !useShots && !modal;
   const mediaAllowed = useRef(mediaEnabled);
   mediaAllowed.current = mediaEnabled;
@@ -246,6 +258,12 @@ export function NativeBrowserView({ agent, visible, available, capabilityError, 
   }, [profile, browserCommand]);
   const viewportRevision = `${mediaRevision}:${status?.width}:${status?.height}:${status?.mobile}`;
   const media = useBrowserMedia(video, mediaEnabled, profile?.id ?? null, status?.activeTabId ?? null, audioEnabled, mediaCommand, viewportRevision);
+  // Only a stream tried on this lane fails it: the error the user's own tabs left behind is not its.
+  const streamTriedOn = useRef<string | null>(null);
+  useEffect(() => {
+    if (media.phase === 'connecting') streamTriedOn.current = lane;
+    else if (media.phase === 'error' && watchingLane && streamTriedOn.current === lane) setLaneStreamFailed(lane);
+  }, [watchingLane, media.phase, lane]);
   const queuedInput = useMemo(() => browserInputQueue((event) => execute('input', { event }), (err) => setError((err as Error).message)), [execute]);
   useEffect(() => () => queuedInput.cancel(), [queuedInput]);
 
@@ -262,16 +280,18 @@ export function NativeBrowserView({ agent, visible, available, capabilityError, 
     setLoadedBinding(bindingKey);
     setFailedNativeBinding(null);
     setBusy(true); setError(null); setProfile(null); setStatus(null); setShot(null); setFrozen(null); setTextInput(''); setCreating(false); setDrawer(null); setClipboardText(''); setClipboardNotice(null); setClipboardWaiting(false); setScreenshotMode(false); setMissionForeign(false); setLane(MAIN_BROWSER_LANE); setLaneNotice(null);
+    setMissionLane(null); setDeclinedLane(null); setLaneStreamFailed(null);
     const query = new URLSearchParams({ agent });
     if (mission) query.set('mission', mission);
     if (workspace.project) query.set('project', workspace.project);
     void (async () => {
       const [resolved, catalogue] = await Promise.all([
-        nativeBrowserRequest<{ profile: BrowserProfile | null; missionForeign?: boolean }>(`resolve?${query}`, undefined, controller.signal),
+        nativeBrowserRequest<{ profile: BrowserProfile | null; missionForeign?: boolean; lane?: unknown }>(`resolve?${query}`, undefined, controller.signal),
         nativeBrowserRequest<{ profiles: BrowserProfile[] }>('profiles', undefined, controller.signal),
       ]);
       if (controller.signal.aborted) return;
       setProfiles(catalogue.profiles); setProfile(resolved.profile); setMissionForeign(resolved.missionForeign === true);
+      setMissionLane(typeof resolved.lane === 'string' && resolved.lane !== MAIN_BROWSER_LANE ? resolved.lane : null);
       if (resolved.profile) {
         const result = await mainCommand<NativeBrowserStatus>(resolved.profile.id, 'start', {}, controller.signal);
         if (!controller.signal.aborted) setStatus(result);
@@ -389,7 +409,8 @@ export function NativeBrowserView({ agent, visible, available, capabilityError, 
           const nextShot = await browserCommand<BrowserShot>(profile.id, 'screenshot', {}, controller.signal);
           if (!controller.signal.aborted && epoch === commandEpoch.current) setShot(nextShot);
         }
-        timer = setTimeout(() => void poll(), useShots && !overlay ? 450 : 1000);
+        // Watching an agent, the status carries its pointer: read often enough for the cursor to glide.
+        timer = setTimeout(() => void poll(), useShots && !overlay ? 450 : watchingLane ? 250 : 1000);
       } catch (err) { if (!controller.signal.aborted) { setError((err as Error).message); timer = setTimeout(() => void poll(), 1500); } }
     };
     void poll();
@@ -474,7 +495,10 @@ export function NativeBrowserView({ agent, visible, available, capabilityError, 
   const holder = status?.control?.holder ?? null;
   const claimWhenFree = shouldAutoClaim({ holder, visible: !!visible, hasProfile: !!profile, running: !!status?.running });
   useEffect(() => { if (claimWhenFree) void command('claimControl'); }, [claimWhenFree, command]);
-  const takeOver = () => { if (holder === 'other' && status?.running) void command('claimControl'); };
+  const takeOver = () => {
+    lastGesture.current = Date.now();
+    if (holder === 'other' && status?.running) void command('claimControl');
+  };
   const sendInput = useCallback((event: RemoteInput) => { if (controlled) queuedInput.push(event); }, [queuedInput, controlled]);
   const runAction = useCallback<BrowserCommand>(async <T,>(action: string, data: Record<string, unknown> = {}): Promise<T> => {
     const result = await execute<T>(action, data);
@@ -533,8 +557,12 @@ export function NativeBrowserView({ agent, visible, available, capabilityError, 
   const sharedSites = sharedLaneSites(lanes);
   const watched = lanes.find((each) => each.id === lane);
   const showLanes = lanes.length > 1 || watchingLane;
-  const chooseLane = async (next: string) => {
-    setDrawer(null);
+  const chooseLane = async (next: string, by: 'user' | 'auto' = 'user') => {
+    if (by === 'user') {
+      setDrawer(null);
+      // Turning away from the agent the panel follows holds until its lane closes or another mission shows.
+      setDeclinedLane(missionLane && next !== missionLane ? missionLane : null);
+    }
     if (!profile || next === lane) return;
     const id = profile.id;
     const epoch = ++commandEpoch.current;
@@ -544,6 +572,29 @@ export function NativeBrowserView({ agent, visible, available, capabilityError, 
       setShot(null); setError(null); setLane(next); setStatus(nextStatus);
     } catch (err) { if (currentProfileId.current === id) setError((err as Error).message); }
   };
+  const chooseLaneRef = useRef(chooseLane);
+  chooseLaneRef.current = chooseLane;
+  // A closed lane forgets that the user turned away from it: the agent's next run is followed again.
+  const laneIds = lanes.map((each) => each.id).join(' ');
+  useEffect(() => {
+    if (declinedLane && status && !laneIds.split(' ').includes(declinedLane)) setDeclinedLane(null);
+  }, [declinedLane, laneIds, status]);
+  // The chat shows a mission that drives the browser: the panel turns to its tabs by itself, but
+  // never under the user's hand (a gesture in the panel, a menu open, or the focus in their own
+  // page, which the native view takes from this document).
+  const follow = laneToFollow({ missionLane, lanes, lane, declined: declinedLane });
+  useEffect(() => {
+    if (!follow || !visible || drawer) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const attempt = () => {
+      const quiet = lastGesture.current + LANE_FOLLOW_QUIET_MS - Date.now();
+      const typingInPage = nativeViewRef.current && overlayRef.current && !document.hasFocus();
+      if (quiet > 0 || typingInPage) { timer = setTimeout(attempt, Math.max(quiet, 1000)); return; }
+      void chooseLaneRef.current(follow, 'auto');
+    };
+    attempt();
+    return () => clearTimeout(timer);
+  }, [follow, visible, drawer]);
 
   const chooseProfile = async (id: string | null) => {
     setBusy(true); setError(null);
@@ -591,6 +642,11 @@ export function NativeBrowserView({ agent, visible, available, capabilityError, 
       {status?.tabs.map((tab) => <div key={tab.id} className={cn('flex max-w-40 shrink-0 items-center rounded text-xs', tab.id === status.activeTabId ? 'bg-muted' : 'text-muted-foreground')}><button type="button" className="min-w-0 truncate px-2 py-1" disabled={!controlled} onClick={() => void command('activateTab', { tabId: tab.id })}>{tab.title || tab.url || t('browserPanel.native.newTab')}</button><button type="button" className={button} disabled={!controlled} aria-label={t('browserPanel.native.closeTab')} onClick={() => void command('closeTab', { tabId: tab.id })}><X className="size-3" /></button></div>)}
       <button type="button" className={button} disabled={!status?.running || !controlled} aria-label={t('browserPanel.native.newTab')} onClick={() => { tabTrail.current = noteUserTab(tabTrail.current); void command('newTab'); }}><Plus className="size-3.5" /></button>
     </div>
+    {/* Says whose tabs these are, with the one gesture back to the user's own. */}
+    {watchingLane && <div data-browser-chrome="watching" className="flex h-7 shrink-0 items-center gap-1.5 pl-2.5 pr-1.5 text-[11px] text-muted-foreground">
+      <Bot className="size-3 shrink-0" /><span role="status" className="min-w-0 flex-1 truncate">{t('browserPanel.native.lanes.watching', { agent: watched ? laneLabel(watched) : t('browserPanel.native.lanes.agent') })}</span>
+      <button type="button" className="flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 font-medium text-foreground hover:bg-muted" aria-label={t('browserPanel.native.lanes.backToYours')} title={t('browserPanel.native.lanes.backToYours')} onClick={() => void chooseLane(MAIN_BROWSER_LANE)}><User className="size-3" />{t('browserPanel.native.lanes.yours')}</button>
+    </div>}
     {/* One line at most: the explanation of a shared site is its tooltip. */}
     {(sharedSites.length > 0 || laneNotice) && <div data-browser-chrome="lanes" role="status" title={sharedSites.length > 0 ? t('browserPanel.native.lanes.sharedSiteHint') : undefined} className="flex h-6 shrink-0 items-center gap-1.5 px-2.5 text-[11px] text-muted-foreground">
       <AlertTriangle className="size-3 shrink-0" /><span className="min-w-0 flex-1 truncate">{sharedSites.length > 0 ? t('browserPanel.native.lanes.sharedSite', { site: sharedSites[0]! }) : laneNotice}</span>
@@ -598,9 +654,10 @@ export function NativeBrowserView({ agent, visible, available, capabilityError, 
     {(signinNotice || profile && status?.running && refusedUrl && drawer !== 'chromeSignin') && <div data-browser-chrome="signin" className="flex min-h-8 shrink-0 items-center gap-2 bg-muted px-2.5 py-1 text-xs">
       {signinNotice ? <span role="status" className="min-w-0 flex-1">{signinNotice}</span> : <><LogIn className="size-3.5 shrink-0 text-muted-foreground" /><span className="min-w-0 flex-1">{t('browserPanel.native.googleSigninBanner')}</span><button type="button" className="shrink-0 rounded px-2 py-0.5 font-medium hover:bg-background disabled:opacity-40" disabled={!controlled} onClick={openChromeSignin}>{t('browserPanel.native.chromeSignin')}</button></>}
     </div>}
-    <BrowserRemoteSurface surface={surface} video={video} overlay={overlay} controlled={controlled} blocked={modal || !useShots && media.phase !== 'live'} running={!!status?.running} viewport={status?.width && status?.height ? { width: status.width, height: status.height } : viewport} screenshot={shot} useScreenshot={useShots} dragTouch={dragTouch} sendInput={sendInput} onClipboard={(action) => { if (action.kind === 'paste') void pasteText(action.text); else void copySelection(action.kind === 'cut'); }}>
+    <BrowserRemoteSurface surface={surface} video={video} overlay={overlay} controlled={controlled} blocked={modal || !useShots && media.phase !== 'live'} running={!!status?.running} viewport={status?.width && status?.height ? { width: status.width, height: status.height } : viewport} screenshot={shot} useScreenshot={useShots} agentPointer={watchingLane ? status?.agentPointer ?? null : null} dragTouch={dragTouch} sendInput={sendInput} onClipboard={(action) => { if (action.kind === 'paste') void pasteText(action.text); else void copySelection(action.kind === 'cut'); }}>
       {/* Under the view while it is in the window, in its place while it is away, until the stream takes over. */}
-      {frozen && status?.running && !useShots && !(mediaEnabled && media.phase === 'live') && <img data-browser-frozen alt="" aria-hidden draggable={false} src={`data:${frozen.mimeType};base64,${frozen.data}`} className="pointer-events-none absolute inset-0 h-full w-full select-none object-contain" />}
+      {/* The frame is of the user's own tabs: never shown over an agent's. */}
+      {frozen && status?.running && !useShots && !watchingLane && !(mediaEnabled && media.phase === 'live') && <img data-browser-frozen alt="" aria-hidden draggable={false} src={`data:${frozen.mimeType};base64,${frozen.data}`} className="pointer-events-none absolute inset-0 h-full w-full select-none object-contain" />}
       {(busy || !available && !capabilityError || !overlay && !useShots && media.phase === 'connecting') && <div className="pointer-events-none absolute inset-0 grid place-items-center text-white/70"><Loader2 className="size-6 animate-spin" /></div>}
       {!busy && available && !profile && !error && <div className="absolute inset-0 grid place-items-center p-8 text-center text-xs text-white/70">{t('browserPanel.native.noAccessHint')}</div>}
       {!busy && profile && status && !status.running && !watchingLane && <div className="absolute inset-0 grid place-items-center text-xs text-white/70"><button type="button" className="rounded border border-white/30 px-3 py-2" onClick={() => void command('start')}>{t('browserPanel.native.start')}</button></div>}
@@ -671,7 +728,7 @@ export function NativeBrowserView({ agent, visible, available, capabilityError, 
               {!controlled && <p className="px-2 py-1 text-[10px] text-muted-foreground">{holder === 'other' ? t('browserPanel.native.otherControl') : t('browserPanel.native.viewer')}</p>}
               <button type="button" className={menuButton} disabled={!profile || busy || watchingLane || !!status?.running && !controlled} onClick={() => { void command(status?.running ? 'stop' : 'start'); setDrawer(null); }}><Power className="size-4" />{status?.running ? t('browserPanel.native.stop') : t('browserPanel.native.start')}</button>
               <p className="px-2 text-[10px] text-muted-foreground">{useShots ? t('browserPanel.native.screenshotMode') : media.phase === 'error' ? media.error : electron && display !== 'desktop' && controlled ? t('browserPanel.native.localView') : media.transport === 'webrtc' ? 'WebRTC' : 'HTTPS'}</p>
-              <button type="button" className={menuButton} onClick={() => { setScreenshotMode(false); setMediaRevision((value) => value + 1); setDrawer(null); }}>{t('browserPanel.native.retryVideo')}</button>
+              <button type="button" className={menuButton} onClick={() => { setScreenshotMode(false); setLaneStreamFailed(null); setMediaRevision((value) => value + 1); setDrawer(null); }}>{t('browserPanel.native.retryVideo')}</button>
               {!screenshotMode && <button type="button" className={menuButton} onClick={() => { setScreenshotMode(true); setDrawer(null); }}>{t('browserPanel.native.useScreenshots')}</button>}
             </div>
           </div>
