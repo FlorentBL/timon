@@ -59,7 +59,7 @@ import { warnSandboxCascadeAhead } from './sandbox-cascade.js';
 import { parseReviewVerdict } from './review-verdict.js';
 import { execFileHost } from './host/index.js';
 import { integrateMergeMessage } from './worktree.js';
-import { branchWork } from './code-gate.js';
+import { branchWorkAsync } from './code-gate.js';
 
 const exec = execFileHost;
 const MAX_ITERATIONS = 3;
@@ -98,7 +98,7 @@ type IntegratedWork = { start: string; head: string; count: number; stat: string
  */
 async function integratedWork(task: TaskRow): Promise<IntegratedWork | null> {
   if (!task.worktree_path) return null;
-  const work = branchWork(task.worktree_path, task.branch_name);
+  const work = await branchWorkAsync(task.worktree_path, task.branch_name);
   if (!work?.start || work.commits.length === 0) return null;
   try {
     const r = await exec(
@@ -188,6 +188,19 @@ function findIterationChild(review: TaskRow, rootId: string): TaskRow | undefine
     .find((t) => t.type === 'code' && t.iteration === next);
 }
 
+/** True (and logged) when a review that is not DONE already runs on the chain. */
+function reviewAlreadyLive(task: TaskRow, chainRootId: string): boolean {
+  const pending = dbApi
+    .listTasksByVerificationRoot(chainRootId)
+    .find((t) => t.type === 'review' && t.status !== 'DONE');
+  if (!pending) return false;
+  console.warn(
+    `[verification] code ${task.id} DONE but review ${pending.id} (${pending.status}) ` +
+    `is already live on chain ${chainRootId} — skip (no second concurrent review)`,
+  );
+  return true;
+}
+
 async function handleCodeDone(task: TaskRow): Promise<void> {
   // "Code only" pipelines (daytime mode): The user explicitly asked for neither a
   // review nor a verification loop. This is the ONLY automatic path to BLOCKED
@@ -213,16 +226,7 @@ async function handleCodeDone(task: TaskRow): Promise<void> {
   // (nimbus project), with diverging verdicts and a merge based on only one of
   // the two.
   const chainRootId = task.verification_root_id ?? task.id;
-  const pending = dbApi
-    .listTasksByVerificationRoot(chainRootId)
-    .find((t) => t.type === 'review' && t.status !== 'DONE');
-  if (pending) {
-    console.warn(
-      `[verification] code ${task.id} DONE but review ${pending.id} (${pending.status}) ` +
-      `is already live on chain ${chainRootId} — skip (no second concurrent review)`,
-    );
-    return;
-  }
+  if (reviewAlreadyLive(task, chainRootId)) return;
 
   const diff = await diffSummary(task);
   // An empty `base...HEAD` may only mean the coder merged the branch already:
@@ -232,6 +236,10 @@ async function handleCodeDone(task: TaskRow): Promise<void> {
     console.log(`[verification] code ${task.id} DONE with no diff — skip review`);
     return;
   }
+  // The git reads above yield the event loop: another path (the live
+  // `task_done` chain, a catch-up pass) may have created the review meanwhile.
+  // Checked again here, with no await left before `createTask`.
+  if (dbApi.hasChildTask(task.id, 'review') || reviewAlreadyLive(task, chainRootId)) return;
 
   const project = projectOfTask(task);
   const reviewer = roleAgentForProject(project, cwdOfTask(task), 'review', task);

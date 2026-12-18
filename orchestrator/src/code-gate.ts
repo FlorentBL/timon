@@ -132,16 +132,20 @@ export function shaInBase(
 
 type Git = (args: string[]) => { code: number; stdout: string };
 
+const GIT_OPTS = (repoPath: string) => ({
+  cwd: repoPath,
+  timeout: 5_000,
+  stdio: ['ignore', 'pipe', 'ignore'] as ['ignore', 'pipe', 'ignore'],
+});
+
 function gitIn(repoPath: string): Git {
-  return (args) => getHost().exec('git', args, {
-    cwd: repoPath,
-    timeout: 5_000,
-    stdio: ['ignore', 'pipe', 'ignore'],
-  });
+  return (args) => getHost().exec('git', args, GIT_OPTS(repoPath));
 }
 
+const resolveArgs = (ref: string): string[] => ['rev-parse', '--verify', '--quiet', '--end-of-options', `${ref}^{commit}`];
+
 function resolveCommit(git: Git, ref: string): string | null {
-  const r = git(['rev-parse', '--verify', '--quiet', '--end-of-options', `${ref}^{commit}`]);
+  const r = git(resolveArgs(ref));
   return r.code === 0 ? r.stdout.trim() || null : null;
 }
 
@@ -265,25 +269,56 @@ export function branchWork(repoPath: string | null, branch: string | null): Bran
     const git = gitIn(repoPath);
     const head = resolveCommit(git, `refs/heads/${branch}`);
     if (!head) return null;
-    const log = git(['reflog', 'show', '--format=%H %gs', `refs/heads/${branch}`, '--']);
-    const entries = log.code === 0
-      ? log.stdout.trim().split('\n')
-        .map((l) => /^([0-9a-f]{40}) (.*)$/i.exec(l))
-        .filter((m): m is RegExpExecArray => m !== null)
-      : [];
-    // Newest first. A refresh that fast-forwarded the branch onto its base put
-    // the base's commits on its first-parent line: the coder's work starts
-    // after the latest one, else where the branch was created.
-    const fastForward = entries.find((m) => /^merge [^:]*: Fast-forward\b/.test(m[2]!));
-    const start = fastForward?.[1] ?? entries[entries.length - 1]?.[1] ?? null;
+    const start = branchStart(git(reflogArgs(branch)));
     if (!start) return { start: null, head, commits: [] };
-    const list = git(['rev-list', '--first-parent', '--no-merges', `${start}..${head}`]);
-    if (list.code !== 0) return { start: null, head, commits: [] };
-    const commits = list.stdout.trim().split('\n').filter((l) => l.length > 0);
-    return { start, head, commits };
+    return ownCommits(start, head, git(revListArgs(start, head)));
   } catch {
     return null;
   }
+}
+
+/**
+ * `branchWork` without blocking the event loop. The verification catch-up runs
+ * it on the daemon's loop every 120 s for each closed task with an empty diff:
+ * three synchronous git calls (plus their config reads) froze every API call
+ * for ~200 ms per task. Same answer as `branchWork`.
+ */
+export async function branchWorkAsync(repoPath: string | null, branch: string | null): Promise<BranchWork | null> {
+  if (!repoPath || !branch || !existsSync(repoPath)) return null;
+  try {
+    const git = (args: string[]) => getHost().execAsync('git', args, GIT_OPTS(repoPath));
+    const resolved = await git(resolveArgs(`refs/heads/${branch}`));
+    const head = resolved.code === 0 ? resolved.stdout.trim() || null : null;
+    if (!head) return null;
+    const start = branchStart(await git(reflogArgs(branch)));
+    if (!start) return { start: null, head, commits: [] };
+    return ownCommits(start, head, await git(revListArgs(start, head)));
+  } catch {
+    return null;
+  }
+}
+
+const reflogArgs = (branch: string): string[] => ['reflog', 'show', '--format=%H %gs', `refs/heads/${branch}`, '--'];
+const revListArgs = (start: string, head: string): string[] => ['rev-list', '--first-parent', '--no-merges', `${start}..${head}`];
+
+/** Where the coder's work starts, read from the branch's reflog. */
+function branchStart(log: { code: number; stdout: string }): string | null {
+  const entries = log.code === 0
+    ? log.stdout.trim().split('\n')
+      .map((l) => /^([0-9a-f]{40}) (.*)$/i.exec(l))
+      .filter((m): m is RegExpExecArray => m !== null)
+    : [];
+  // Newest first. A refresh that fast-forwarded the branch onto its base put
+  // the base's commits on its first-parent line: the coder's work starts
+  // after the latest one, else where the branch was created.
+  const fastForward = entries.find((m) => /^merge [^:]*: Fast-forward\b/.test(m[2]!));
+  return fastForward?.[1] ?? entries[entries.length - 1]?.[1] ?? null;
+}
+
+function ownCommits(start: string, head: string, list: { code: number; stdout: string }): BranchWork {
+  if (list.code !== 0) return { start: null, head, commits: [] };
+  const commits = list.stdout.trim().split('\n').filter((l) => l.length > 0);
+  return { start, head, commits };
 }
 
 /** One commit of a coder's branch, as a doc brief quotes it. */
