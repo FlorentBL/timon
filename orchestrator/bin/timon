@@ -2383,6 +2383,10 @@ function noteDispatchWait(w) {
 }
 
 async function cmdTaskCreate(argv) {
+  // A switch, taken first so a title read from the rest of the line never swallows it.
+  const strictAgent = argv.includes('--strict-agent')
+    ? (argv.splice(argv.indexOf('--strict-agent'), 1), true)
+    : false;
   const title = takeFlag(argv, 'title') || joinRest(argv, 0);
   const agent = takeFlag(argv, 'agent');
   const description = takeDescription(argv, 'task create');
@@ -2432,7 +2436,7 @@ async function cmdTaskCreate(argv) {
       '       [--type code|review|merge|research|doc|chore] [--project SLUG] [--base BRANCH]\n' +
       '       [--pipeline full|code-self|code-group] [--group-id ID] [--plan-group NAME] [--todo ID] [--landing pr|local]\n' +
       '       [--backend NAME] [--model SLUG] [--reasoning-effort LEVEL] [--permission-mode default|acceptEdits|bypassPermissions]\n' +
-      '       [--fallback-backend NAME|none] [--fallback-model SLUG]\n' +
+      '       [--fallback-backend NAME|none] [--fallback-model SLUG] [--strict-agent]\n' +
       '       [--deps id1,id2] [--scheduled ISO] [--extra-skills s1,s2] [--extra-mcp m1,m2]\n' +
       '       [--allow "Bash(timon:*),Read(/tmp/*)"]\n');
     process.exit(64);
@@ -2475,6 +2479,7 @@ async function cmdTaskCreate(argv) {
     base: base || undefined,
     todo_id: todo ? Number(todo) : undefined,
     landing: landing || undefined,
+    strict_agent: strictAgent || undefined,
     trace_id: process.env.TIMON_TRACE_ID || undefined,
   };
 
