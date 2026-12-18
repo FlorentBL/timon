@@ -5,8 +5,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { runActions } from './actions.js';
-import { scheduleInput } from './engine.js';
-import { evaluateFilter } from './filter.js';
+import { matchesTrigger, scheduleInput } from './engine.js';
 import { TRIGGER_HOOK_BODY_LIMIT } from './hook-path.js';
 import { isBusinessEventName, type testTriggerSchema } from './schema.js';
 import { publicHeaders } from './signature.js';
@@ -34,7 +33,7 @@ export function runTriggerTest<R extends { status: number } = TriggerTestRefusal
     : isBusinessEventName(event)
       ? { body: { event, id: randomUUID(), payload }, headers: {} }
       : { body: payload, headers: publicHeaders(body.headers ?? {}) };
-  if (trigger.source !== 'schedule' && !evaluateFilter(trigger.filter, input)) {
+  if (!matchesTrigger(trigger, input)) {
     return { result: { status: 'ignored', reason: 'filter' } };
   }
   if (!body.execute) {

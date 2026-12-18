@@ -41,6 +41,7 @@ const { setAgentExtraDirs } = await import('./agent-extra-dirs.js');
 const { agentDir, agentMemoryDir } = await import('./paths.js');
 const { missionWorthCapturing } = await import('./memory-capture.js');
 const { dbApi } = await import('./db.js');
+const { createSecret, deleteSecret } = await import('./secrets/store.js');
 const { refreshToolsCacheFromInit, MCP_DIR } = await import('./mcp.js');
 const {
   isReadOnlySource, readOnlySource, readOnlySourceMeta, readOnlyBackendRefusal, READ_ONLY_META_KEY,
@@ -499,6 +500,81 @@ test('a read-only mission gets no API token in its environment', async () => {
   assert.equal(run.error, undefined);
   assert.equal(Object.keys(run.env).some((key) => key.toUpperCase() === 'TIMON_API_TOKEN'), false);
   assert.ok(run.env.TIMON_MISSION_ID, 'the rest of its identity stays');
+});
+
+test('only the selected profile credential reaches a read-only launch and its access journal', async (t) => {
+  const saved = process.env.KIMI_API_KEY;
+  delete process.env.KIMI_API_KEY;
+  t.after(() => {
+    if (saved !== undefined) process.env.KIMI_API_KEY = saved;
+  });
+  const personal = createSecret({ name: 'PRIVATE_TOKEN', value: 'private-test', grants: [`agent:${KEEPER}`] });
+  const shared = createSecret({ name: 'SHARED_KEY', value: 'shared-test', grants: ['everyone'] });
+  const provider = createSecret({ name: 'KIMI_API_KEY', value: 'provider-test', grants: [`agent:${KEEPER}`] });
+  t.after(() => { for (const secret of [personal, shared, provider]) deleteSecret(secret.id); });
+  const ordinary = await launch(KEEPER);
+  assert.equal(ordinary.error, undefined);
+  assert.ok(ordinary.env.PRIVATE_TOKEN && ordinary.env.SHARED_KEY);
+  for (const source of [READ_ONLY, SCOPED]) {
+    const run = await launch(KEEPER, source);
+    assert.equal(run.error, undefined);
+    for (const secret of [personal, shared, provider]) assert.equal(secret.name in run.env, false, secret.name);
+  }
+  const keyed = await launch(KEEPER, READ_ONLY, { backendOverride: 'kimi' });
+  assert.equal(keyed.error, undefined);
+  assert.ok(keyed.env.ANTHROPIC_AUTH_TOKEN === 'provider-test');
+  for (const secret of [personal, shared, provider]) assert.equal(secret.name in keyed.env, false, secret.name);
+  for (const secret of [personal, shared]) {
+    assert.deepEqual(dbApi.listSecretAccess(secret.id).map((row) => row.mission_id), [ordinary.missionId]);
+  }
+  assert.equal(dbApi.listSecretAccess(provider.id).filter((row) => row.mission_id === keyed.missionId).length, 1);
+});
+
+test('read-only keeps the CLI sign-in choice without exposing other provider keys', async (t) => {
+  const fallback = createSecret({ name: 'OPENAI_API_KEY', value: 'fallback-test', grants: ['everyone'] });
+  t.after(() => { deleteSecret(fallback.id); });
+  const signedIn = await launch('codex.reader', READ_ONLY);
+  assert.equal(signedIn.error, undefined);
+  assert.ok(!signedIn.env.OPENAI_API_KEY && !signedIn.env.CODEX_API_KEY);
+  const explicit = createSecret({ name: 'CODEX_API_KEY', value: 'explicit-test', grants: ['everyone'] });
+  t.after(() => { deleteSecret(explicit.id); });
+  const keyed = await launch('codex.reader', READ_ONLY);
+  assert.equal(keyed.error, undefined);
+  assert.ok(keyed.env.CODEX_API_KEY === 'explicit-test' && !keyed.env.OPENAI_API_KEY);
+  const other = await launch(KEEPER, READ_ONLY);
+  assert.equal(other.error, undefined);
+  assert.ok(!other.env.CODEX_API_KEY && !other.env.OPENAI_API_KEY);
+  assert.deepEqual(dbApi.listSecretAccess(explicit.id).map((row) => row.mission_id), [keyed.missionId]);
+  assert.equal(dbApi.listSecretAccess(fallback.id).length, 0);
+});
+
+test('read-only never inherits the daemon environment, even with inheritEnv', async (t) => {
+  const { config, setConfig } = await import('./config/load.js');
+  const previous = config();
+  t.after(() => { setConfig(previous); delete process.env.READ_ONLY_DAEMON_WITNESS; });
+  setConfig({ ...previous, secrets: { ...previous.secrets, inheritEnv: true } });
+  process.env.READ_ONLY_DAEMON_WITNESS = 'daemon-test';
+  const run = await launch(KEEPER, SCOPED);
+  assert.equal(run.error, undefined);
+  assert.equal('READ_ONLY_DAEMON_WITNESS' in run.env, false);
+  assert.ok((await launch(KEEPER)).env.READ_ONLY_DAEMON_WITNESS);
+});
+
+test('read-only resume neither injects nor claims a one-use secret', async () => {
+  const { insertSecretRequest, getSecretRequest, settleSecretRequest } = await import('./secrets/requests.js');
+  const { missionId } = await launch(KEEPER, READ_ONLY);
+  dbApi.setMissionSession(missionId, 'private-session');
+  const secret = createSecret({ name: 'ONCE_SECRET', value: 'once-test' });
+  const request = insertSecretRequest({
+    id: randomUUID(), mission_id: missionId, owner_user_id: PERSON, agent: KEEPER,
+    name: secret.name, reason: 'test', lifetime: 'once', broker_spec: null, browser_origin: null,
+    project: null, mission_title: 'test', created_at: Date.now(), expires_at: Date.now() + 60_000,
+  });
+  assert.ok(settleSecretRequest(request.id, 'provided', secret.id));
+  const next = await recording(missionId, () => respawnWithResume(missionId, 'continue'));
+  assert.equal(next.error, undefined);
+  assert.equal(secret.name in next.env, false);
+  assert.equal(getSecretRequest(request.id)?.spent_at, null);
 });
 
 test('a read-only mission is never captured into memory', async () => {

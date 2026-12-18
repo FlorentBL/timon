@@ -25,6 +25,9 @@ import type { OAuthTokens } from './plugins/sdk-contract/mcp-servers.js';
 
 const STORE = '@timon/mcp-oauth';
 
+/** Keep the audience with the grant it was issued for. Older grants have none. */
+export type McpOAuthGrant = OAuthTokens & { resource?: string };
+
 // The relay reads tokens at every request: an unopenable row is reported once per server and process.
 const openWarned = new Set<string>();
 
@@ -47,12 +50,13 @@ export function mcpOAuthVaultAvailable(): boolean {
   return vaultEnabled();
 }
 
-function isTokens(value: unknown): value is OAuthTokens {
-  return !!value && typeof value === 'object' && typeof (value as { access_token?: unknown }).access_token === 'string';
+function isTokens(value: unknown): value is McpOAuthGrant {
+  return !!value && typeof value === 'object' && 'access_token' in value && typeof value.access_token === 'string'
+    && (!('resource' in value) || typeof value.resource === 'string');
 }
 
 /** The tokens of a server at this url; `undefined` when none, or when the vault cannot open them. */
-export function readMcpOAuthTokens(id: string, url: string): OAuthTokens | undefined {
+export function readMcpOAuthTokens(id: string, url: string): McpOAuthGrant | undefined {
   if (!vaultEnabled()) return undefined;
   const key = tokensKey(id, url);
   const stored = dbApi.pluginKvGet(STORE, key);
@@ -75,7 +79,7 @@ export function readMcpOAuthTokens(id: string, url: string): OAuthTokens | undef
  * Seals the tokens of a server at this url, and forgets those it held for any
  * other url. Throws `McpOAuthVaultUnavailableError` rather than keep them anywhere else.
  */
-export function storeMcpOAuthTokens(id: string, url: string, tokens: OAuthTokens): void {
+export function storeMcpOAuthTokens(id: string, url: string, tokens: McpOAuthGrant): void {
   if (!vaultEnabled()) throw new McpOAuthVaultUnavailableError();
   const key = tokensKey(id, url);
   let envelope: string;

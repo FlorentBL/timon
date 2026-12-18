@@ -47,3 +47,35 @@ test('three messages are captured, whatever the tool results between them', () =
   dbApi.insertLearning({ missionId: id, agent: 'timon.coder', project: null, role: null, kind: 'pitfall', text: 'x', hash: 'h', ts: Date.now() });
   assert.equal(missionWorthCapturing(id), false);
 });
+
+test('a second completion during a running extraction does not capture twice (#518)', async () => {
+  const { captureMissionOnce } = await import('./memory-capture.js');
+  const id = randomUUID();
+  const other = randomUUID();
+  let calls = 0;
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const slow = async (): Promise<void> => { calls += 1; await gate; };
+
+  const first = captureMissionOnce(id, slow);
+  await captureMissionOnce(id, slow); // same mission, extraction still running: skipped
+  assert.equal(calls, 1);
+
+  const second = captureMissionOnce(other, slow); // another mission stays concurrent
+  assert.equal(calls, 2);
+
+  release();
+  await Promise.all([first, second]);
+
+  await captureMissionOnce(id, slow); // finished: the guard is released
+  assert.equal(calls, 3);
+});
+
+test('the guard is released when the extraction throws', async () => {
+  const { captureMissionOnce } = await import('./memory-capture.js');
+  const id = randomUUID();
+  await assert.rejects(captureMissionOnce(id, async () => { throw new Error('boom'); }), /boom/);
+  let calls = 0;
+  await captureMissionOnce(id, async () => { calls += 1; });
+  assert.equal(calls, 1);
+});

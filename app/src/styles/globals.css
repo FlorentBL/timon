@@ -1283,7 +1283,8 @@ html[data-glass-bubbles] .chat-bubble[data-glass-surface='user'][data-glass-visi
 }
 html[data-timon-frame='drawn'] { --timon-window-controls-w: 7.75rem; --timon-window-band-h: 3rem; }
 html[data-timon-frame='drawn-full-screen'] { --timon-window-controls-w: 2.75rem; --timon-window-band-h: 3rem; }
-html[data-timon-frame='native'] { --timon-window-lights-w: 4rem; }
+/* The lights sit in the top-left 3rem row too: a centred layer must clear it. */
+html[data-timon-frame='native'] { --timon-window-lights-w: 4rem; --timon-window-band-h: 3rem; }
 .timon-window-strip {
   position: fixed;
   top: 0;
@@ -1324,6 +1325,17 @@ html[data-timon-drag] :is(
 html[data-timon-frame^='drawn'] .timon-below-window-band {
   top: var(--timon-window-band-h);
   height: auto;
+}
+/* A dialog centred in the window is at most as tall as the room left once the
+ * band is kept clear at the top and, to stay centred, at the bottom: its top
+ * edge, with its header and corner controls, never reaches the traffic lights
+ * (macOS) or the drawn buttons (Windows, Linux). A caller's own `max-h-*`
+ * would not do: most are a share of the viewport, which still lets a tall
+ * dialog under the band. Dialogs that fill the window start below the band
+ * through `timon-below-window-band` instead. The variable is 0 outside a
+ * frameless desktop window, where this cap is the viewport's own. */
+html[data-timon-frame] .timon-dialog-centred:not(.timon-below-window-band) {
+  max-height: calc(100dvh - 2 * var(--timon-window-band-h, 0px));
 }
 /* A control floating in a full-window corner (onboarding) sits on the same
  * line as the drawn buttons: centred on their band rather than at its own

@@ -190,6 +190,65 @@ test('codex: one process per turn — stdin is closed after the prompt, the miss
   await killAgent(missionId, { source: 'test' });
 });
 
+test('one-shot: a follow-up after the result waits for exit and starts exactly one new turn', async () => {
+  agent('parity-exit', 'codex');
+  const missionId = await spawnAgent('parity-exit', 'first turn');
+  const first = children.at(-1)!;
+  first.line({ type: 'thread.started', thread_id: 'thread-exit' });
+  first.line({ type: 'turn.completed', usage: { input_tokens: 1, output_tokens: 1 } });
+  const count = children.length;
+  const followUp = sendToAgent(missionId, 'second turn');
+  assert.deepEqual(await steerMission(missionId, 'too late'), { outcome: 'no_turn' });
+  const concurrent = sendToAgent(missionId, 'competing turn');
+  await settle(20);
+  assert.equal(children.length, count, 'the first process still owns the session');
+  assert.deepEqual(first.killed, [], 'let the finished process exit normally');
+  first.exit(0);
+  assert.deepEqual(await Promise.all([followUp, concurrent]), ['delivered', 'turn_in_flight']);
+  assert.equal(children.length, count + 1);
+  assert.equal(dbApi.getMission(missionId)?.session_id, 'thread-exit');
+  const second = children.at(-1)!;
+  assert.match(second.written.join(''), /second turn/);
+  second.exit(0);
+  await killAgent(missionId, { source: 'test' });
+});
+
+test('one-shot: a process stuck after its result keeps its session when the send times out', async (t) => {
+  agent('parity-stuck', 'codex');
+  const missionId = await spawnAgent('parity-stuck', 'first turn');
+  const first = children.at(-1)!;
+  first.line({ type: 'thread.started', thread_id: 'thread-stuck' });
+  first.line({ type: 'turn.completed', usage: { input_tokens: 1, output_tokens: 1 } });
+  const count = children.length;
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let settled = false;
+  const followUp = sendToAgent(missionId, 'second turn').finally(() => { settled = true; });
+  t.mock.timers.tick(9_999);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(settled, false, 'the process still has time to exit normally');
+  t.mock.timers.tick(1);
+  assert.equal(await followUp, 'turn_in_flight');
+  t.mock.timers.reset();
+  assert.equal(children.length, count);
+  assert.deepEqual(first.killed, []);
+  first.exit(0);
+  await killAgent(missionId, { source: 'test' });
+});
+
+test('one-shot: stopping the mission while a follow-up waits prevents a relaunch', async () => {
+  agent('parity-stop', 'codex');
+  const missionId = await spawnAgent('parity-stop', 'first turn');
+  const first = children.at(-1)!;
+  first.line({ type: 'thread.started', thread_id: 'thread-stop' });
+  first.line({ type: 'turn.completed', usage: { input_tokens: 1, output_tokens: 1 } });
+  const count = children.length;
+  const followUp = sendToAgent(missionId, 'second turn');
+  assert.equal(killAgent(missionId, { source: 'test' }), 'killed');
+  assert.equal(await followUp, 'turn_in_flight');
+  assert.equal(children.length, count);
+  assert.equal(dbApi.getMission(missionId)?.status, 'terminated');
+});
+
 test('codex: a steer stops the one-shot process and resumes its thread with the instruction, the mission going on', async () => {
   agent('parity-codex-steer', 'codex');
   const missionId = await spawnAgent('parity-codex-steer', 'long turn');
@@ -198,6 +257,7 @@ test('codex: a steer stops the one-shot process and resumes its thread with the 
   first.line({ type: 'thread.started', thread_id: 'thread-steer' });
   const ends = busEnds();
   const count = children.length;
+  assert.equal(await sendToAgent(missionId, 'competing turn'), 'turn_in_flight');
   assert.deepEqual(await steerMission(missionId, 'go the other way'), { outcome: 'steered', method: 'restart' });
   assert.deepEqual(first.killed, ['SIGTERM'], 'the running turn is stopped');
   assert.equal(children.length, count + 1, 'the instruction opens the next turn');
