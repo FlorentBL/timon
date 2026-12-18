@@ -3123,6 +3123,8 @@ export function ChatClient({
         liveThread.current = null;
         gptLiveStopRef.current();
         resetThread();
+        // The answer being written in the conversation left is not this one's.
+        resetStream();
         // Another conversation opens at its end, whatever was being read in the
         // one being left.
         stickToBottom.current = true;

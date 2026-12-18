@@ -440,3 +440,27 @@ test('a draft written before a switch is back when its conversation is reopened'
     await chat.close();
   }
 });
+
+test('switching while an answer is being written leaves none of it in the conversation opened', async () => {
+  const chat = await chatDom({ compact: false });
+  try {
+    chat.answer((mission) => Response.json(page(mission, { running: mission === 'm1', turn_active: mission === 'm1' })));
+    await chat.mount();
+    await chat.settle();
+    const stream = chat.sources.find((source) => source.mission === 'm1');
+    assert.ok(stream, 'the running conversation is followed');
+    await chat.during(0, () => {
+      stream.emit('event_delta', { type: 'assistant_delta', missionId: 'm1', payload: { text: 'Half-written by Indigo', mode: 'append' } });
+    });
+    await chat.until(() => /Half-written by Indigo/.test(chat.text()), 3_000);
+    assert.match(chat.text(), /Half-written by Indigo/, 'the answer shows while it is written');
+
+    await chat.pick('m2');
+    await chat.settle();
+    await chat.during(300, () => {});
+    assert.match(chat.text(), /answer of m2/);
+    assert.doesNotMatch(chat.text(), /Half-written by Indigo/);
+  } finally {
+    await chat.close();
+  }
+});
