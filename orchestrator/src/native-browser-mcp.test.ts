@@ -102,7 +102,7 @@ test('navigation suggestions ask once without starting a browser, selecting a pr
   } });
   assert.deepEqual(JSON.parse(response.result.content[0].text), { kind: 'main' });
   assert.deepEqual(requests, [{ path: '/api/native-browser/mission/command', auth: 'Bearer mission-only',
-    body: { action: 'chooseNavigation', target: 'Help', candidates } }]);
+    body: { action: 'chooseNavigation', target: 'Help', candidates }, click: undefined }]);
 });
 
 test('credential and dialog MCP tools forward identifiers without accepting plaintext or human-only permission operations', async (t) => {
