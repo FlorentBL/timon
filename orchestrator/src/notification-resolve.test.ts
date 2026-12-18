@@ -161,6 +161,12 @@ test('an agent card closes on the human reply in its mission, never on an agent 
 
     user({ type: 'user', message: { role: 'user', content: 'digest' }, origin: { kind: 'agent', from: 'timon.reviewer' } });
     assert.equal(active(card.id), true, 'a relayed agent message is not an answer');
+    // The CLI streams every tool result back as an origin-less `user` event: the
+    // result of the `notify` call itself must not close the card it just made.
+    user({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: 'ok' }] } });
+    assert.equal(active(card.id), true, 'a tool result is not an answer');
+    user({ type: 'user', session_id: 's', parent_tool_use_id: null, message: { role: 'user', content: 'sub-agent prompt' } });
+    assert.equal(active(card.id), true, 'a streamed-back user event is not an answer');
     user({ type: 'user', message: { role: 'user', content: 'done' }, origin: { presentation: { sections: [] } } });
     assert.equal(active(card.id), false, 'the human typed: the card closes');
     assert.equal(active(plain.id), true, 'a card without dismiss_on stays');

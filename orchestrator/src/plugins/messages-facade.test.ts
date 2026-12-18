@@ -12,6 +12,7 @@ const { PluginPermissionError, PluginCallerError } = await import('./context.js'
 const { upsertAgent, patchAgentConfig } = await import('../agent.js');
 const { dbApi } = await import('../db.js');
 const { systemMissionId } = await import('../notify.js');
+const { readStoredRemoteOrigin, sourceMetaWithRemoteOrigin } = await import('../remote-origin.js');
 
 const ALL = ['agents:manage', 'messages:send', 'messages:read'];
 const ada = account('ada', ['agents:manage']);
@@ -74,6 +75,24 @@ test('a job writes to and reads from its own agents only; a request may address 
   // A request: any agent as a recipient (the account's own right to talk to it).
   const toHuman = await as(ada, () => plugin.messages.send({ to: 'human.helper', payload: 'hi' }));
   assert.equal(dbApi.getMessage(toHuman.id)?.owner_user_id, 'ada');
+  await dispose();
+});
+
+test('the system sender preserves the remote caller of a plugin send or reply', async () => {
+  const { plugin, dispose } = await pluginWith(ALL);
+  const peer = { machine: 'studio' };
+  const callerMissionId = randomUUID();
+  dbApi.createMission(callerMissionId, 'source', 'remote', { channel: 'plugin', meta: sourceMetaWithRemoteOrigin({}, peer) }, 'ada');
+  await as(ada, () => plugin.agents.create(input('peer-bridge')));
+  const request = fromAgent('human.helper', 'peer-bridge', { ownerUserId: 'ada', kind: 'request' });
+  await as({ ...ada, callerMissionId, caller: { kind: 'mission' } }, async () => {
+    const sent = await plugin.messages.send({ to: 'human.helper', as: 'peer-bridge', kind: 'request', payload: 'Check' });
+    const reply = await plugin.messages.reply(request.id, 'Answer');
+    for (const { id } of [sent, reply]) {
+      assert.deepEqual(readStoredRemoteOrigin(dbApi.getMessage(id)?.remote_origin), peer);
+    }
+  });
+  assert.equal(dbApi.missionRemoteOrigin(systemMissionId()), null);
   await dispose();
 });
 

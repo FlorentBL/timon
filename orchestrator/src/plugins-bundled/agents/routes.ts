@@ -2229,12 +2229,20 @@ export function registerRoutes(app: express.IRouter): void {
         return;
       }
       const redirectUri = oauthRedirectUri(publicApiUrl(), apiPort());
-      const metadata = s.transport.oauth?.metadata ?? await discoverOAuth(s.transport.url);
+      const metadata = await discoverOAuth(s.transport.url, s.transport.oauth?.metadata);
       // A client registered under another redirect URI (the old default, a
       // changed port or public URL) would be refused at the publisher: register again.
       // With its secret read back from the vault: the file no longer holds it.
       const saved = s.transport.oauth?.redirect_uri === redirectUri ? mcpOAuthClient(s) : undefined;
       const client = saved ?? await dynamicRegister(metadata, redirectUri);
+      // Cache the first registration for retries. An existing grant keeps its
+      // client and audience until the new consent actually succeeds.
+      if (!s.transport.oauth) {
+        const { resource: _resource, ...registration } = metadata;
+        if (!setMcpOAuth(id, { metadata: registration, client, redirect_uri: redirectUri }, s.transport.url)) {
+          throw new OAuthFlowError('The MCP server changed. Start authorization again.');
+        }
+      }
       const { verifier, challenge } = pkcePair();
       const state = oauthState(id);
       // Where the user came from, so the post-callback bounce lands on the
@@ -2246,14 +2254,10 @@ export function registerRoutes(app: express.IRouter): void {
       // The Apps page asks to come back to itself; anything else lands on /mcp.
       const returnPath = oauthReturnPath((req.body as { return_path?: unknown } | undefined)?.return_path);
       putPending(state, {
-        mcp_id: id, code_verifier: verifier, redirect_uri: redirectUri,
+        mcp_id: id, mcp_url: s.transport.url, code_verifier: verifier, redirect_uri: redirectUri,
         metadata, client, created_at: Date.now(), return_to: returnTo,
         ...(returnPath ? { return_path: returnPath } : {}),
       });
-      // Persist metadata + client early so a later "Save" in the UI doesn't
-      // wipe them and so subsequent retries skip discovery/registration.
-      setMcpOAuth(id, { metadata, client, redirect_uri: redirectUri,
-        tokens: s.transport.oauth?.tokens });
       const scope = (metadata.scopes_supported || []).join(' ') || undefined;
       const authorize_url = buildAuthorizeUrl(metadata, client, redirectUri, state, challenge, scope);
       res.json({ authorize_url });
@@ -2329,12 +2333,16 @@ export function registerRoutes(app: express.IRouter): void {
       const tokens = await exchangeCode(
         pending.metadata, pending.client, pending.redirect_uri, code, pending.code_verifier,
       );
-      setMcpOAuth(pending.mcp_id, {
-        metadata: pending.metadata,
+      const { resource, ...metadata } = pending.metadata;
+      const saved = setMcpOAuth(pending.mcp_id, {
+        metadata,
         client: pending.client,
         redirect_uri: pending.redirect_uri,
-        tokens,
-      });
+        tokens: { ...tokens, resource },
+      }, pending.mcp_url);
+      if (!saved && pending.mcp_url !== undefined) {
+        throw new OAuthExchangeError('The MCP server changed. Start authorization again.');
+      }
       settleState(state, 'ok');
       sendOAuthCallbackPage(res, 200, { ok: true, mcpId: pending.mcp_id, back,
         message: 'You can close this tab. Returning to Timon…' });

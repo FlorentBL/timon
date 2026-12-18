@@ -202,3 +202,18 @@ test('the onboarding corners sit on the same line as the drawn buttons', () => {
   assert.match(css, /html\[data-timon-frame\^='drawn'\] \.timon-window-band-centred \{\s*top: calc\(var\(--timon-window-band-h\) \/ 2\);\s*transform: translateY\(-50%\);/);
   assert.match(css, /@media \(min-width: 768px\) \{\s*html\[data-timon-frame\^='drawn'\] \.timon-window-band-centred-md \{/);
 });
+
+test('a centred dialog never reaches the band of the traffic lights or the drawn buttons', async (t) => {
+  const css = readFileSync(new URL('../styles/globals.css', import.meta.url), 'utf8');
+  // macOS has a band too: the lights sit in the top-left row, and a dialog whose corner is under them cannot be closed or read.
+  assert.match(css, /html\[data-timon-frame='native'\] \{[^}]*--timon-window-lights-w: 4rem;[^}]*--timon-window-band-h: 3rem;/);
+  // Symmetric, so the dialog stays centred; the caller's own max-h cannot do it (a share of the viewport).
+  assert.match(css, /html\[data-timon-frame\] \.timon-dialog-centred:not\(\.timon-below-window-band\) \{\s*max-height: calc\(100dvh - 2 \* var\(--timon-window-band-h, 0px\)\);/);
+  const { root, act, dom } = await withDom(t, null);
+  const { Dialog, DialogContent, DialogTitle } = await import('./ui/dialog');
+  await act(() => root.render(React.createElement(Dialog, { open: true },
+    React.createElement(DialogContent, { 'aria-describedby': undefined, className: 'h-[100dvh] max-h-[85vh]' }, React.createElement(DialogTitle, null, 'Settings')))));
+  const dialog = dom.window.document.querySelector('[role="dialog"]');
+  assert.ok(dialog?.classList.contains('timon-dialog-centred'), 'every centred dialog takes the cap, whatever max-h its caller sets');
+  assert.ok(!dialog?.classList.contains('timon-below-window-band'));
+});

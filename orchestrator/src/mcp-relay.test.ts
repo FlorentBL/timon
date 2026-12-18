@@ -64,7 +64,7 @@ const upstream = createServer((req, res) => {
       const fresh = `fresh-access-token-${tokenCalls}-0123456789`;
       issued.push(fresh);
       res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ access_token: fresh, token_type: 'Bearer', expires_in: 3600 }));
+      res.end(JSON.stringify({ access_token: fresh, token_type: 'bearer', expires_in: 3600 }));
       return;
     }
     seen.push({ url: req.url ?? '', method: req.method ?? '', headers: req.headers, body });
@@ -73,7 +73,8 @@ const upstream = createServer((req, res) => {
     if (req.url === '/loop') { res.writeHead(307, { location: '/loop' }); res.end(); return; }
     // `localhost` is another origin than `127.0.0.1`, the same listener behind it.
     if (req.url === '/away') { res.writeHead(307, { location: `http://localhost:${upstreamPort}/stolen` }); res.end(); return; }
-    if (req.headers.authorization?.includes('stale')) {
+    if (req.headers.authorization?.includes('stale') || req.url === '/denied'
+      || (req.url === '/strict' && !req.headers.authorization?.startsWith('Bearer '))) {
       res.writeHead(401, { 'www-authenticate': 'Bearer resource_metadata="x"', 'content-type': 'application/json' });
       res.end('{"error":"expired"}');
       return;
@@ -106,14 +107,14 @@ const ACCESS = 'oauth-access-token-0123456789abcdef';
 const STATIC_KEY = 'static-api-key-0123456789abcdef';
 const VAULT_KEY = 'vault-held-key-0123456789abcdef';
 
-function connect(id: string, path: string, access = ACCESS, refresh: string | null = 'oauth-refresh-token-0123456789'): void {
+function connect(id: string, path: string, access = ACCESS, refresh: string | null = 'oauth-refresh-token-0123456789', tokenType = 'Bearer'): void {
   upsertMcp({ id, transport: { type: 'http', url: `${UP}${path}`, headers: { 'X-Api-Key': STORED_HEADER } } });
   setMcpOAuth(id, {
     metadata: { authorization_endpoint: `${UP}/authorize`, token_endpoint: `${UP}/token` },
     client: { client_id: 'relay-test' },
     redirect_uri: 'http://localhost/cb',
-    tokens: { access_token: access, token_type: 'Bearer', ...(refresh ? { refresh_token: refresh } : {}), expires_at: Date.now() + 3_600_000 },
-  } as never);
+    tokens: { access_token: access, token_type: tokenType, ...(refresh ? { refresh_token: refresh } : {}), expires_at: Date.now() + 3_600_000 },
+  });
 }
 
 function relayKey(): Buffer {
@@ -147,6 +148,49 @@ function call(url: string, options: { method?: string; headers?: Record<string, 
 }
 
 const RPC = JSON.stringify({ jsonrpc: '2.0', id: 7, method: 'tools/list' });
+
+function assertRefusal(reply: Reply, reason: string): void {
+  assert.equal(reply.status, 200);
+  const { error } = JSON.parse(reply.body);
+  assert.equal(error.code, -32001);
+  assert.deepEqual(error.data, { reason });
+  assert.doesNotMatch(reply.body, /access-token|refresh-token|invalid_grant|revoked/);
+}
+
+test('a strict MCP endpoint accepts an existing lowercase bearer grant without a refresh', async () => {
+  const access = 'Case-Sensitive-Token';
+  connect('linear-test', '/strict', access, null, 'bearer');
+  const t = target('linear-test', '/strict');
+  const body = JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize' });
+  const reply = await call(t.url, { headers: t.headers, body });
+  assert.equal(JSON.parse(reply.body).result?.echoed, body);
+  assert.equal(seen.at(-1)?.headers.authorization, `Bearer ${access}`);
+});
+
+test('a malformed credential is never echoed by a header validation error', async () => {
+  connect('relay-invalid', '/mcp', 'invalid\nprivate-credential');
+  const t = target('relay-invalid', '/mcp');
+  const reply = await call(t.url, { headers: t.headers, body: RPC });
+  assert.equal(reply.status, 502);
+  assert.doesNotMatch(reply.body + logged.join(' '), /private-credential/);
+});
+
+test('a second 401 stops the replay and identifies the upstream refusal', async () => {
+  connect('relay-denied', '/denied');
+  const t = target('relay-denied', '/denied');
+  tokenCalls = 0;
+  assertRefusal(await call(t.url, { headers: t.headers, body: RPC }), 'upstream_unauthorized');
+  assert.equal(tokenCalls, 1);
+});
+
+test('a 401 cannot redirect a replay to a replacement server', async () => {
+  connect('relay-replaced', '/denied');
+  const t = target('relay-replaced', '/denied');
+  seen.length = 0;
+  upstream.once('request', () => connect('relay-replaced', '/replacement', 'replacement-access'));
+  assertRefusal(await call(t.url, { headers: t.headers, body: RPC }), 'upstream_unauthorized');
+  assert.deepEqual(seen.map(request => request.url), ['/denied']);
+});
 
 test('the relay key is sealed in the vault and survives a restart: a token stays valid', () => {
   resetMcpRelayKeyForTest();
@@ -260,7 +304,7 @@ test('a disconnected server answers a JSON-RPC error, never a 401 that would sta
   forgetMcpOAuthTokens('relay-off');
   seen.length = 0;
   const reply = await call(t.url, { headers: t.headers, body: RPC });
-  assert.equal(reply.status, 200);
+  assertRefusal(reply, 'oauth_credentials_unavailable');
   const rpc = JSON.parse(reply.body) as { jsonrpc: string; id: number; error: { code: number; message: string } };
   assert.equal(rpc.jsonrpc, '2.0');
   assert.equal(rpc.id, 7, 'paired with the call');
@@ -287,7 +331,7 @@ test('a 401 refreshes the token once and replays; a refresh that fails is a JSON
   refreshRefused = true;
   try {
     const failed = await call(dead.url, { headers: dead.headers, body: RPC });
-    assert.equal(failed.status, 200);
+    assertRefusal(failed, 'oauth_refresh_failed');
     assert.match((JSON.parse(failed.body) as { error: { message: string } }).error.message, /not connected/);
   } finally {
     refreshRefused = false;
@@ -297,7 +341,7 @@ test('a 401 refreshes the token once and replays; a refresh that fails is a JSON
   const norefresh = target('relay-401-norefresh', '/mcp');
   tokenCalls = 0;
   const gave = await call(norefresh.url, { headers: norefresh.headers, body: RPC });
-  assert.equal(gave.status, 200);
+  assertRefusal(gave, 'oauth_refresh_unavailable');
   assert.ok('error' in (JSON.parse(gave.body) as object));
   assert.equal(tokenCalls, 0, 'no refresh token, no attempt');
 });
@@ -407,7 +451,7 @@ test('a key held in the vault (header_secrets) goes through the relay too, read 
   deleteSecret(secret.id);
   seen.length = 0;
   const gone = await call(server.url, { headers: server.headers, body: RPC });
-  assert.equal(gone.status, 200);
+  assertRefusal(gone, 'vault_headers_unavailable');
   assert.match((JSON.parse(gone.body) as { error: { message: string } }).error.message, /not connected/);
   assert.equal(seen.length, 0);
   assert.deepEqual(await launch(['relay-vaulted']), [], 'and the next launch leaves it out');
@@ -441,7 +485,7 @@ test('a key server that answers 401 is not replayed: a JSON-RPC error, no OAuth 
   seen.length = 0;
   tokenCalls = 0;
   const reply = await call(server.url, { headers: server.headers, body: RPC });
-  assert.equal(reply.status, 200);
+  assertRefusal(reply, 'upstream_unauthorized');
   assert.match((JSON.parse(reply.body) as { error: { message: string } }).error.message, /not connected, or refused its credentials/);
   assert.equal(reply.headers['www-authenticate'], undefined);
   assert.equal(seen.length, 1, 'one call, no replay');

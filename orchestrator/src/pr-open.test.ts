@@ -16,6 +16,7 @@ import { join } from 'node:path';
 import { after, beforeEach, test } from 'node:test';
 import { randomUUID } from 'node:crypto';
 import { dbApi } from './db.js';
+import { agentDir } from './paths.js';
 import type { Forge, GitTransport } from './host/forge.js';
 import type { GhLoginOutcome } from './host/gh.js';
 import { leakProblems, openPullRequest, type PrOpenDeps, type PublicTreeOutcome } from './pr-open.js';
@@ -67,7 +68,7 @@ function ensureTemplateRepo(): string {
 /** A repository whose `origin/main` is the base and `feat/topic` one commit
  *  ahead of it, a project in `pr` mode and the task and integration row the
  *  dispatcher would have recorded. */
-function fixture(opts: { branch?: string; mode?: 'pr' | 'branch' | 'local'; gitignore?: string } = {}): Fixture {
+function fixture(opts: { branch?: string; mode?: 'pr' | 'branch' | 'local'; gitignore?: string; legacy?: boolean } = {}): Fixture {
   counter += 1;
   const repo = join(root, `repo-${counter}`);
   const branch = opts.branch ?? DEFAULT_BRANCH;
@@ -81,10 +82,16 @@ function fixture(opts: { branch?: string; mode?: 'pr' | 'branch' | 'local'; giti
   const taskId = randomUUID();
   const seriesId = randomUUID();
   const mode = opts.mode ?? 'pr';
-  dbApi.createTask(taskId, 'Add x', 'acme.coder', {
-    type: 'code', project: slug, baseBranch: branch, integrationMode: mode, baseRef: 'origin/main', seriesId,
+  const project = opts.legacy ? null : slug;
+  const agent = opts.legacy ? `${slug}.merger` : 'acme.coder';
+  if (opts.legacy) {
+    mkdirSync(agentDir(agent), { recursive: true });
+    writeFileSync(join(agentDir(agent), 'config.json'), JSON.stringify({ cwd: repo, project: slug }));
+  }
+  dbApi.createTask(taskId, 'Add x', agent, {
+    type: opts.legacy ? 'merge' : 'code', project, baseBranch: branch, integrationMode: mode, baseRef: 'origin/main', seriesId,
   });
-  const row = dbApi.recordIntegration({ repo, branch, remote: 'origin', target: 'main', mode, project: slug, seriesId });
+  const row = dbApi.recordIntegration({ repo, branch, remote: 'origin', target: 'main', mode, project, seriesId });
   return { repo, branch, taskId, seriesId, slug, integrationId: row.id };
 }
 
@@ -155,6 +162,53 @@ test('every check passes: the branch is pushed without force, the pull request o
   assert.equal(again.ok, false);
   assert.equal(calls.push.length, 1);
   assert.equal(calls.opened.length, 1, 'told once');
+});
+
+for (const target of ['task', 'series', 'integration'] as const) {
+  test(`opening by ${target} recovers the project of a job dispatched without one`, async () => {
+    const f = fixture({ legacy: true, branch: `feat/legacy-${target}` });
+    const id = { task: f.taskId, series: f.seriesId, integration: f.integrationId }[target];
+    assert.equal(dbApi.getIntegrationById(f.integrationId)!.project, null);
+    const out = await openPullRequest({ target, id, ...REQUEST }, { ...deps(f.repo), agentCwd: undefined });
+    assert.ok(out.ok, JSON.stringify(out));
+    assert.equal(calls.created.length, 1);
+    assert.equal(dbApi.getIntegrationById(f.integrationId)!.project, f.slug);
+  });
+}
+
+test('a legacy job prefers the explicit task project over the agent project', async () => {
+  const f = fixture({ legacy: true, branch: 'feat/explicit-project' });
+  const agent = dbApi.getTask(f.taskId)!.agent_name;
+  writeFileSync(join(agentDir(agent), 'config.json'), JSON.stringify({ cwd: f.repo, project: 'elsewhere' }));
+  const id = randomUUID();
+  dbApi.createTask(id, 'Add y', agent, {
+    type: 'merge', project: f.slug, baseBranch: f.branch, integrationMode: 'pr', seriesId: f.seriesId,
+  });
+  const out = await openPullRequest({ target: 'task', id, ...REQUEST }, deps(f.repo));
+  assert.ok(out.ok, JSON.stringify(out));
+  assert.equal(dbApi.getIntegrationById(f.integrationId)!.project, f.slug);
+});
+
+test('a missing agent cannot supply a project for an old job', async () => {
+  const f = fixture({ legacy: true, branch: 'feat/missing-agent' });
+  rmSync(join(agentDir(dbApi.getTask(f.taskId)!.agent_name), 'config.json'));
+  const out = await openPullRequest({ target: 'series', id: f.seriesId, ...REQUEST }, deps(f.repo));
+  assert.ok(!out.ok);
+  assert.equal(out.status, 409);
+  assert.equal(calls.login, 0);
+});
+
+test('a legacy job with conflicting projects refuses a series-wide opening before contacting the forge', async () => {
+  const f = fixture({ legacy: true, branch: 'feat/ambiguous' });
+  dbApi.createTask(randomUUID(), 'Add y', dbApi.getTask(f.taskId)!.agent_name, {
+    type: 'code', project: 'another-project', baseBranch: f.branch, integrationMode: 'pr', seriesId: f.seriesId,
+  });
+  const out = await openPullRequest({ target: 'series', id: f.seriesId, ...REQUEST }, deps(f.repo));
+  assert.ok(!out.ok);
+  assert.equal(out.status, 409);
+  assert.equal(out.code, 'pr_refused');
+  assert.equal(calls.login, 0);
+  assert.equal(dbApi.getIntegrationById(f.integrationId)!.project, null);
 });
 
 test('the series id finds the same branch', async () => {
