@@ -3363,6 +3363,11 @@
       "type": "string",
       "value": "host_request_cancelled",
       "since": 27
+    },
+    "provider.HOST_REQUEST_COMPLETE": {
+      "type": "string",
+      "value": "host_request_complete",
+      "since": 33
     }
   },
   "kitTypes": {

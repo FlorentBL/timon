@@ -131,6 +131,9 @@ export type ElicitationHostRequest = {
         readonly [key: string]: unknown;
     } | null;
     url?: string;
+    /** `url` mode: the server's id for this elicitation, which its later
+     *  completion notification (`HOST_REQUEST_COMPLETE`) names. */
+    elicitationId?: string;
 };
 /** Payload of a `host_request` event, one member per kind. */
 export type HostRequestPayload = ElicitationHostRequest;
@@ -148,6 +151,23 @@ export type HostRequestCancelledPayload = {
     type: typeof HOST_REQUEST_CANCELLED;
     /** The id of the `host_request` given up. */
     requestId: string;
+};
+/**
+ * Normalized event type for the notification that the external step of a `url`
+ * mode elicitation is over (MCP `notifications/elicitation/complete`): the
+ * person went through the page they were sent to. It names the elicitation by
+ * the id the request carried (`elicitationId`), NOT by `requestId`. The daemon
+ * marks the card done; it answers nothing, the person still answers the card.
+ * A daemon that predates this event stores it as a raw event: the card stays
+ * as it was.
+ */
+export const HOST_REQUEST_COMPLETE = 'host_request_complete';
+/** Payload of a `host_request_complete` event. */
+export type HostRequestCompletePayload = {
+    type: typeof HOST_REQUEST_COMPLETE;
+    kind: 'elicitation';
+    /** The MCP server's id for the elicitation that completed. */
+    elicitationId: string;
 };
 /** A value the user entered in an elicitation form: a primitive, or the
  *  choices of a multi-select field. */

@@ -124,7 +124,7 @@ test('a URL elicitation keeps its url; decline and cancel go back without conten
   }));
   assert.deepEqual(event, { type: 'host_request', payload: {
     type: 'host_request', kind: 'elicitation', requestId: 'req-url', serverName: 'drive', message: 'Sign in to Drive',
-    mode: 'url', requestedSchema: null, url: 'https://accounts.example.com/consent',
+    mode: 'url', requestedSchema: null, url: 'https://accounts.example.com/consent', elicitationId: 'el-9',
   } });
   // No mode: the MCP default, a form.
   const [form] = definition.codec.parseLine(JSON.stringify({
@@ -141,6 +141,20 @@ test('a URL elicitation keeps its url; decline and cancel go back without conten
     { type: 'control_response', response: { subtype: 'success', request_id: 'req-plain', response: { action: 'cancel' } } },
   ]);
   io.stdin.destroy(); io.stdout.destroy();
+});
+
+test('the elicitation_complete notification is relayed as host_request_complete, by the id the url request carried', () => {
+  assert.deepEqual(definition.codec.parseLine(JSON.stringify({
+    type: 'system', subtype: 'elicitation_complete', mcp_server_name: 'drive', elicitation_id: 'el-9', uuid: 'u1', session_id: 's1',
+  })), [{ type: 'host_request_complete', payload: { type: 'host_request_complete', kind: 'elicitation', elicitationId: 'el-9' } }]);
+  // A form request has no external step: its id is not forwarded.
+  const [form] = definition.codec.parseLine(JSON.stringify({
+    type: 'control_request', request_id: 'req-f', request: { subtype: 'elicitation', mcp_server_name: 's', message: 'm', mode: 'form', elicitation_id: 'el-f' },
+  }));
+  assert.equal('elicitationId' in (form!.payload as object), false);
+  // Without an id it names nothing: it stays a raw event.
+  const [raw] = definition.codec.parseLine(JSON.stringify({ type: 'system', subtype: 'elicitation_complete', mcp_server_name: 'drive' }));
+  assert.notEqual(raw!.type, 'host_request_complete');
 });
 
 test('a control request of a subtype Timon does not handle is answered with an error, never left waiting', async () => {

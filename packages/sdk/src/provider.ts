@@ -33,6 +33,7 @@ export {
   DEFAULT_BACKEND_CAPABILITIES,
   HOST_REQUEST,
   HOST_REQUEST_CANCELLED,
+  HOST_REQUEST_COMPLETE,
   HOST_REQUEST_KINDS,
   NO_SESSION_CAPABILITIES,
   PERMISSION_MODELS,
@@ -45,7 +46,7 @@ export {
 export type {
   AccountUsage, AnyDialect, ApprovalScope, AssistantDeltaPayload, Backend, BackendCapabilities, BackendCapability,
   BackendLaunchContext, BackendName, BackendProfile, BuildSpawnOpts, Dialect, DiscoveredModel, EnvResolver,
-  ElicitationHostRequest, EnvValue, HostRequestAnswer, HostRequestCancelledPayload, HostRequestKind, HostRequestPayload, HostRequestValue, ImageAttachment, LocalEnvPolicy, NativeCompact, NativeCompactContext, NativeCompactResult, NormalizedEvent, OpenSpan, PermissionDecision, PermissionModel,
+  ElicitationHostRequest, EnvValue, HostRequestAnswer, HostRequestCancelledPayload, HostRequestCompletePayload, HostRequestKind, HostRequestPayload, HostRequestValue, ImageAttachment, LocalEnvPolicy, NativeCompact, NativeCompactContext, NativeCompactResult, NormalizedEvent, OpenSpan, PermissionDecision, PermissionModel,
   PermissionRequest, PermissionWait, ProfileRuntime, ProviderConfig, ProviderRetryKind, ProviderRetryPayload, RateLimitReporting, RegisteredProfile, RemoteDialect,
   RemoteResumeState, RemoteSessionHost, RemoteSessionOpenArgs, RemoteSessionResume, RunNativeCompactOpts, SecretRef, SessionCapabilities,
   SessionAnswer, SessionAskOutcome, SessionAskRequest, SessionDriver, SessionEnd, SessionHost, SessionInfo, SessionOpenArgs,
