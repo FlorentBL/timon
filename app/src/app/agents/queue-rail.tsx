@@ -115,8 +115,10 @@ export function QueueRail({ handle, className }: WidgetProps) {
       try {
         // One snapshot of the waiting and running tasks avoids counting a
         // task twice during dispatch. A daemon that does not know the view
-        // answers its whole list, which the project filter below narrows.
-        const tr = await fetch('/api/ui/tasks?view=queue', { cache: 'no-store', signal });
+        // answers its whole list, which the project filter below narrows:
+        // `done_limit=1` keeps its closed tasks to one, as the rail's earlier
+        // read did. A daemon that knows the view ignores it.
+        const tr = await fetch('/api/ui/tasks?view=queue&done_limit=1', { cache: 'no-store', signal });
         if (!tr.ok) {
           console.error('Task queue refresh failed', tr.status);
           return;
