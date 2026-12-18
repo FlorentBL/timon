@@ -2008,6 +2008,8 @@ function resumeSessionIfSameBackend(
   if (!owner) return null;
   const targetOwner = ownerUserId ?? dbApi.getMission(missionId)?.owner_user_id ?? null;
   if (owner.ownerUserId !== targetOwner) return null;
+  // A local turn must never replay a peer's instructions with local privileges.
+  if (owner.id !== missionId && dbApi.missionRemoteOrigin(owner.id)?.machine !== dbApi.missionRemoteOrigin(missionId)?.machine) return null;
   // A memory rule this session saw was removed or rewritten since it began:
   // its history still carries the rule, so the new mission starts fresh
   // (memory-session-fence.ts). Checked here, where every new mission's resume
