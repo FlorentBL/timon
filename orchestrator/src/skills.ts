@@ -1281,7 +1281,7 @@ left, with the name and the job you suggest to type there.
     // The conversion mission of a browser recording (TODO #461): started by
     // `@timon/browser-recording`'s learn route, which hands it this id.
     id: 'learn-browser-recording',
-    version: 6,
+    version: 7,
     content: `---
 name: learn-browser-recording
 description: Turn ONE reviewed recording of the user's built-in browser into a Timon skill that replays the flow with the timon-browser tools. Applied by the conversion mission Timon starts from the browser panel's "Learn" button; the recording id is in the brief.
@@ -1477,7 +1477,11 @@ The Procedure, step by step:
    name (the recorded \`selector\` is only a hint: snapshot \`uid\`s change at
    every snapshot and are never written in the skill), then \`click\`,
    \`fill\` (inputs and textareas only), \`fill_form\` (selects, several fields),
-   or \`press_key\` (\`enter\`).
+   or \`press_key\` (\`enter\`). Once a snapshot gives the uids of a page's
+   known steps, chain them in one \`run_sequence\` (\`expect\` the origin and
+   a marker first, then \`fill\`, \`click\`, \`upload\`, \`wait\`) rather than one
+   call each. If it stops, take a new snapshot and act on its \`reason\`; never
+   replay the sequence as it was.
 3. After every navigation, \`wait_for\` the text you expect. If the page does
    not match, STOP and report what you see; never click on hoping it works.
 4. **The final submission** (send, order, pay, publish, book, delete) is an

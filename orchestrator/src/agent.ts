@@ -959,6 +959,15 @@ function timonBrowserBullet(): string {
   \`chrome-devtools\` server is the user's own Chrome: use it only if asked. "No browser" or a
   forbidden profile is a refusal: never switch to another profile, a local Chrome, or a browser you
   launch yourself (Playwright, Puppeteer, Docker).
+${browserMethodLine()}`;
+}
+
+/**
+ * The order the built-in browser is cheapest and safest in: structure, then batches, then pixels or scripts.
+ * One line, the standard preamble is near its size cap: the stop and pilot rules live in the tool descriptions.
+ */
+function browserMethodLine(): string {
+  return `  Prefer \`take_snapshot\` (\`since\`), then \`run_sequence\` for known steps, then screenshots or scripts.
 `;
 }
 
@@ -970,7 +979,7 @@ function timonBrowserBulletBare(): string {
   \`fill\`, \`take_screenshot\`…), when they are in your tool list. "No browser" or a forbidden profile
   is a refusal: never switch to another profile, a local Chrome, or a browser you launch yourself
   (Playwright, Puppeteer, Docker).
-`;
+${browserMethodLine()}`;
 }
 
 /** Only while `@timon/ui-documents` runs: switched off, `ui_render` answers that the module is

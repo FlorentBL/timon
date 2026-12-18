@@ -256,6 +256,8 @@ test('only an agent that can hand work to others reads the parallel-split sectio
   // What every agent needs to reach the planner stays in the table they all read.
   assert.match(of('inj-coder'), /`kanban_plan` \(MCP `timon_ask`\) \*\*first\*\*/);
   assert.ok(of('inj-coder').length < 15_000, 'the standard preamble stays short');
+  // The browser order: structure, then local batches, then pixels or scripts.
+  assert.match(of('inj-coder'), /Prefer `take_snapshot` \(`since`\), then `run_sequence` for known steps, then screenshots or scripts/);
 });
 
 test('the global instructions reach every agent right after the backend block, editable as the file', async () => {
