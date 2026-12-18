@@ -68,6 +68,8 @@ import { missionTempEnv, missionTmpPath, prepareMissionTmpDir } from './mission-
 import { forgetMissionFence, missionFenced, prepareMissionLaunch, recordMissionFence } from './mission-fence-state.js';
 import { credentialAccountOf } from './backends/host-sign-in.js';
 import { setAcpFenceSource } from './backends/acp/provider.js';
+import { setAcpPermissionModeSource } from './backends/acp/live-session-modes.js';
+import { missionPermissionFollowsInSession } from './mission-permission-mode.js';
 import type { FenceTarget } from './host/isolation.js';
 import { missionUploadScope, type MissionUploadScope } from './host/mission-upload.js';
 import { journalDirectSkillReads } from './skill-reads.js';
@@ -345,6 +347,8 @@ import {
 
 // The ACP runtime is shared with the published SDK, so it learns from the daemon which missions are fenced.
 setAcpFenceSource(missionFenced);
+// And the level a mission runs in now, which an ACP session follows before each turn (TODO #1291).
+setAcpPermissionModeSource((missionId) => dbApi.getMission(missionId)?.permission_mode_override ?? null);
 
 /** A single place holds the memory module's id, like `SECRETS_MODULE_ID`
  *  for the vault: renaming it is one line, not a grep. */
@@ -3732,6 +3736,8 @@ function announceSessionlessTurn(missionId: string, backend: string, model: stri
  *  relaunch would start a blank thread: the level then waits for the next
  *  launch, and the message goes to the live CLI. */
 function permissionModeStale(live: RunningAgent): boolean {
+  // An ACP agent that announced its modes switches within its session, before the turn (`sessionModeNow`).
+  if (missionPermissionFollowsInSession(live.missionId)) return false;
   const m = dbApi.getMission(live.missionId);
   const stored = m?.permission_mode_override ?? null;
   // Compared as the backend runs it: a mode it resolves to the live one changes nothing.
