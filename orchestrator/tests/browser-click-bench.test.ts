@@ -74,6 +74,7 @@ interface Span {
 interface Sample {
   ms: number; single: boolean; error: boolean; queue: number; moves: number; moveMs: number;
   press: number; release: number; lookup: number; input: number; lateMs: number; slowMoves: number;
+  startMs: number; returnMs: number; daemonMs: number; mcpMs: number;
 }
 
 const sum = (values: number[]) => values.reduce((a, b) => a + b, 0);
@@ -90,7 +91,8 @@ function stats(samples: Sample[]) {
     errors: samples.filter(s => s.error).length,
     queue: average('queue'), moves: average('moves'), moveMs: average('moveMs'), press: average('press'),
     release: average('release'), lookup: average('lookup'), input: average('input'), lateMs: average('lateMs'),
-    slowMoves: average('slowMoves') };
+    slowMoves: average('slowMoves'), startMs: average('startMs'), returnMs: average('returnMs'),
+    daemonMs: average('daemonMs'), mcpMs: average('mcpMs') };
 }
 
 async function listen(server: Server) {
@@ -215,12 +217,21 @@ test('click baseline through stdio, mission routes, private provider and real he
           if (performance.now() - started >= budgetMs) break;
           await rpc('navigate_page', { url: `${url}/${scenario}/${length}` });
           await t.waitFor(async () => assert.equal((await read())[0], scenario), { timeout: 5000 });
-          await rpc('take_snapshot');
           await direct('input', { event: { type: 'move', x: 100, y: 200 } });
           let before = [0, 0];
           for (let i = 0; i < Math.min(batch, target - base) && performance.now() - started < budgetMs; i++) {
             const index = (i + 1) % 2;
-            const args = selector === 'uid' ? { uid: String(index + 1) } : { x: 100 + distance * index, y: 200 };
+            const action = selector === 'uid' ? 'target' : 'input';
+            let args: { uid: string } | { x: number; y: number } = { x: 100 + distance * index, y: 200 };
+            if (selector === 'uid') {
+              // The SPA replaces its button after every click. Resolve a fresh reference
+              // before starting the clock, just as a client with the latest snapshot would.
+              const snapshot = await rpc('take_snapshot', { role: 'button', name: 'Go ' + index });
+              const { result } = JSON.parse(snapshot.content[0]!.text);
+              assert.equal(result.elements.length, 1);
+              assert.ok(result.elements[0].uid);
+              args = { uid: result.elements[0].uid };
+            }
             const start = performance.now();
             const result = await rpc('click', args);
             const ms = performance.now() - start;
@@ -233,18 +244,25 @@ test('click baseline through stdio, mission routes, private provider and real he
             const clickId = clickIds.shift()!;
             const group = spans.get(clickId)!;
             if (result.isError) assert.match(result.content[0]!.text, /took too long|timed out/);
-            await t.waitFor(() => assert.ok(group.some(s => s.layer === 'electron' && s.action === 'input')));
-            assert.ok(group.some(s => s.layer === 'daemon' && s.action === 'input'));
+            await t.waitFor(() => assert.ok(group.some(s => s.layer === 'electron' && s.action === action)));
+            assert.ok(group.some(s => s.layer === 'daemon' && s.action === action));
             spans.delete(clickId);
             const engine = group.filter(s => s.layer === 'electron');
-            const input = engine.find(s => s.action === 'input');
-            const moves = input?.cdp.filter(s => s.method === 'mouseMoved') ?? [];
-            const time = (method: string) => input?.cdp.find(s => s.method === method)?.ms ?? 0;
+            const input = engine.find(s => s.action === action)!;
+            const moves = input.cdp.filter(s => s.method === 'mouseMoved');
+            const time = (method: string) => input.cdp.find(s => s.method === method)?.ms ?? 0;
             const queue = sum(group.map(s => s.queueMs ?? 0));
-            const lookup = engine.find(s => s.action === 'evaluate')?.ms ?? 0;
+            const lookup = sum(input.cdp.filter(s => !s.method.startsWith('mouse')).map(s => s.ms));
+            const release = input.cdp.find(s => s.method === 'mouseReleased');
+            const startMs = sum(engine.filter(s => s.action === 'start').map(s => s.ms));
+            const daemonMs = sum(group.filter(s => s.layer === 'daemon').map(s => s.ms));
+            const mcpMs = group.find(s => s.layer === 'mcp')!.ms;
+            // Compare elapsed times, never absolute timestamps across processes.
+            const returnMs = release ? Math.max(0, ms - startMs - release.atMs - release.ms) : 0;
             samples.push({ ms, single, error: !!result.isError, queue, moves: moves.length, moveMs: sum(moves.map(s => s.ms)),
-              press: time('mousePressed'), release: time('mouseReleased'), lookup, input: input?.ms ?? 0,
-              lateMs: Math.max(0, (input?.ms ?? 0) - ms), slowMoves: moves.filter(s => s.ms >= 500).length });
+              press: time('mousePressed'), release: time('mouseReleased'), lookup, input: input.ms,
+              startMs, daemonMs, mcpMs, returnMs,
+              lateMs: Math.max(0, input.ms - ms), slowMoves: moves.filter(s => s.ms >= 500).length });
           }
         }
       }

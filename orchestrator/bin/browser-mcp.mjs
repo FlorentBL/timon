@@ -23,9 +23,12 @@ const tools = [
   { name: 'select_page', description: 'Select a tab returned by list_pages.', inputSchema: schema({ pageId: str }, ['pageId']) },
   { name: 'close_page', description: 'Close a tab in the assigned profile.', inputSchema: schema({ pageId: str }, ['pageId']) },
   { name: 'take_screenshot', description: 'See the currently displayed page in this profile.', inputSchema: schema() },
-  { name: 'take_snapshot', description: 'Read visible page text and numbered interactive elements. Refresh after navigation.', inputSchema: schema() },
+  { name: 'take_snapshot', description: 'Read page text and accessible elements. Filter by exact role and/or part of the name (case insensitive). Refresh after navigation. For missing targets use take_screenshot.', inputSchema: schema({
+    role: { type: 'string', minLength: 1, maxLength: 64 }, name: { type: 'string', minLength: 1, maxLength: 160 },
+    limit: { type: 'integer', minimum: 1, maximum: 250 },
+  }) },
   { name: 'click', description: 'Click an element uid from take_snapshot, or page coordinates.', inputSchema: schema({ uid: str, x: num, y: num }) },
-  { name: 'fill', description: 'Fill an input or textarea identified by its snapshot uid.', inputSchema: schema({ uid: str, value: str }, ['uid','value']) },
+  { name: 'fill', description: 'Fill an editable field or select an option by snapshot uid.', inputSchema: schema({ uid: str, value: str }, ['uid','value']) },
   { name: 'press_key', description: 'Send a key (Enter, Tab, Escape, ArrowDown…) to the active page.', inputSchema: schema({ key: str }, ['key']) },
   { name: 'scroll_page', description: 'Scroll at a page location.', inputSchema: schema({ x: num, y: num, deltaX: num, deltaY: num }, ['deltaY']) },
   { name: 'evaluate_script', description: 'Run a JavaScript function in the active page of the assigned profile.', inputSchema: schema({ function: str }, ['function']) },
@@ -55,7 +58,7 @@ const COMPACT = {
   select_page: 'Select a tab.',
   close_page: 'Close a tab.',
   take_screenshot: 'Screenshot the page.',
-  take_snapshot: 'Page text and element uids.',
+  take_snapshot: 'Read text and uids. Filter by role or name.',
   click: 'Click a uid, or x and y.',
   fill: 'Fill an input by uid.',
   press_key: 'Press a key.',
@@ -122,21 +125,14 @@ async function command(action, extra = {}, timing) {
     if (timing) timing.calls.push({ action, ms: performance.now() - started });
   }
 }
-const snapshotScript = `(() => {
-  document.querySelectorAll('[data-timon-browser-uid]').forEach(el => el.removeAttribute('data-timon-browser-uid'));
-  const nodes = [...document.querySelectorAll('a,button,input,textarea,select,[role="button"],[contenteditable="true"]')]
-    .filter(el => { const r=el.getBoundingClientRect(); return r.width>0 && r.height>0 && getComputedStyle(el).visibility!=='hidden'; }).slice(0,250);
-  const elements = nodes.map((el,i) => { const uid=String(i+1); el.setAttribute('data-timon-browser-uid',uid); return {
-    uid, tag:el.tagName.toLowerCase(), role:el.getAttribute('role'), type:el.getAttribute('type'),
-    label:(el.getAttribute('aria-label') || el.getAttribute('placeholder') || el.innerText || el.getAttribute('name') || '').slice(0,160)
-  }; });
-  return {url:location.href,title:document.title,text:(document.body?.innerText||'').slice(0,12000),elements};
-})()`;
-function elementExpression(uid, body) {
-  if (!/^\d{1,4}$/.test(uid)) throw new Error('Use an element uid from take_snapshot.');
-  return `(() => { const el=document.querySelector('[data-timon-browser-uid="${uid}"]'); if(!el)throw new Error('Element not found; take a new snapshot'); ${body} })()`;
+function targetUid(uid) {
+  if (typeof uid !== 'string' || !/^\d{1,14}$/.test(uid)) throw new Error('Use an element uid from take_snapshot.');
+  return uid;
 }
-const centerScript = "el.scrollIntoView({block:'center',inline:'center'});const r=el.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};";
+function fill(uid, value) {
+  if (typeof value !== 'string' || value.length > 32_768) throw new Error('Supply a valid field value.');
+  return command('target', { operation: 'fill', uid: targetUid(uid), value });
+}
 function opaqueId(value) {
   if (typeof value !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(value)) throw new Error('Supply a valid identifier returned by this browser.');
   return value;
@@ -216,21 +212,15 @@ async function run(name, args, timing) {
     case 'select_page': return command('activateTab', { tabId: args.pageId });
     case 'close_page': return command('closeTab', { tabId: args.pageId });
     case 'take_screenshot': return { screenshot: await command('screenshot') };
-    case 'take_snapshot': return command('evaluate', { expression: snapshotScript });
+    case 'take_snapshot': return command('snapshot', { role: args.role, name: args.name, limit: args.limit });
     case 'evaluate_script': return command('evaluate', { expression: `(${args.function})()` });
     case 'click': {
-      let x=args.x, y=args.y;
-      if (args.uid) {
-        const evaluated = await command('evaluate', { expression: elementExpression(args.uid, "el.scrollIntoView({block:'center',inline:'center'});const r=el.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};") }, timing);
-        ({x,y} = evaluated.result);
-      }
+      if (args.uid !== undefined) return command('target', { operation: 'click', uid: targetUid(args.uid) }, timing);
+      const { x, y } = args;
       if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error('Supply a uid or valid coordinates.');
       return command('input', { event: { type:'click',x,y,natural:true } }, timing);
     }
-    case 'fill': {
-      await command('evaluate', { expression: elementExpression(args.uid, "if(!['INPUT','TEXTAREA'].includes(el.tagName))throw new Error('Not a text input');el.focus();el.select();return true;") });
-      return command('input', { event: { type:'text',text:args.value } });
-    }
+    case 'fill': return fill(args.uid, args.value);
     case 'press_key': return command('input', { event:{type:'key',key:args.key} });
     case 'scroll_page': return command('input', { event:{type:'wheel',x:args.x ?? 100,y:args.y ?? 100,deltaX:args.deltaX ?? 0,deltaY:args.deltaY} });
     case 'resize_page': return command('resize', { width:args.width,height:args.height,mobile:args.mobile === true });
@@ -240,24 +230,11 @@ async function run(name, args, timing) {
       if (typeof args.accept !== 'boolean' || (args.promptText !== undefined && (typeof args.promptText !== 'string' || args.promptText.length > 32_768))) throw new Error('Supply a dialog acceptance flag and optional prompt text.');
       return command('dialogRespond', { dialogId: opaqueId(args.dialogId), accept: args.accept, promptText: args.promptText });
     }
-    case 'hover': {
-      const { result } = await command('evaluate', { expression: elementExpression(args.uid, centerScript) });
-      return command('input', { event: { type: 'move', x: result.x, y: result.y, button: 'none', natural: true } });
-    }
-    case 'drag': {
-      const from = (await command('evaluate', { expression: elementExpression(args.from_uid, centerScript) })).result;
-      const to = (await command('evaluate', { expression: elementExpression(args.to_uid, "const r=el.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};") })).result;
-      await command('input', { event: { type: 'down', x: from.x, y: from.y, buttons: 1, natural: true } });
-      await command('input', { event: { type: 'move', x: to.x, y: to.y, buttons: 1, natural: true } });
-      return command('input', { event: { type: 'up', x: to.x, y: to.y } });
-    }
+    case 'hover': return command('target', { operation: 'hover', uid: targetUid(args.uid) });
+    case 'drag': return command('target', { operation: 'drag', uid: targetUid(args.from_uid), toUid: targetUid(args.to_uid) });
     case 'fill_form': {
       if (!Array.isArray(args.elements) || !args.elements.length || args.elements.length > 50) throw new Error('Supply between 1 and 50 elements.');
-      for (const { uid, value } of args.elements) {
-        if (typeof value !== 'string') throw new Error('Each element needs a string value.');
-        const kind = (await command('evaluate', { expression: elementExpression(uid, `if(el.tagName==='SELECT'){const v=${JSON.stringify(value)};const o=[...el.options].find(o=>o.value===v||o.text.trim()===v);if(!o)throw new Error('No such option: '+v);el.value=o.value;el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));return 'select';}if(!['INPUT','TEXTAREA'].includes(el.tagName))throw new Error('Not a form field');el.focus();el.select();return 'text';`) })).result;
-        if (kind === 'text') await command('input', { event: { type: 'text', text: value } });
-      }
+      for (const { uid, value } of args.elements) await fill(uid, value);
       return { filled: args.elements.length };
     }
     case 'wait_for': {

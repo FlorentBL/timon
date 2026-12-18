@@ -160,7 +160,7 @@ test('click timing requires opt-in and a valid header, never a body field', asyn
   t.mock.method(console, 'error', (line: string) => logs.push(line));
   const a = missionOn(createBrowserProfile({ name: 'Timing', owner_user_id: alice.id }));
   const clickId = randomUUID();
-  const body = { action: 'evaluate', expression: 'secret', clickTimingId: randomUUID() };
+  const body = { action: 'input', event: { type: 'text', text: 'secret' }, clickTimingId: randomUUID() };
   delete process.env.TIMON_BROWSER_CLICK_TIMING;
   await post('mission/command', body, a.auth, clickId);
   assert.equal(calls.at(-1)?.command.clickTimingId, undefined);
@@ -403,6 +403,33 @@ test('the same site in two lanes is a warning in the answer, never a refusal; th
   assert.equal(refused.status, 409);
   assert.match(refused.json.error ?? '', /at most 4 lanes/);
   for (const m of [a, b, c, d]) await routes.endMission(m.id);
+});
+
+test('only the token scopes snapshots and target input, even on a shared lane', async () => {
+  const profile = createBrowserProfile({ name: 'Accessible targets', owner_user_id: alice.id });
+  const a = missionOn(profile);
+  const b = missionOn(profile);
+  const read = { action: 'snapshot', role: 'button', snapshotOwner: b.lane, laneId: b.lane, expression: 'ignored' };
+  const click = { action: 'target', operation: 'click', uid: '42', snapshotOwner: a.lane };
+  for (const body of [read, click]) {
+    assert.equal((await post('mission/command', body, 'anonymous')).status, 401);
+  }
+  assert.equal((await post('mission/command', read, a.auth)).status, 200);
+  assert.deepEqual(calls.at(-1)?.command, { action: 'snapshot', role: 'button', commandActor: 'agent', laneId: a.lane, snapshotOwner: a.lane });
+  const before = calls.length;
+  for (const body of [{ ...read, limit: 251 }, { ...read, name: 'x'.repeat(161) }, { ...click, uid: '1x' },
+    { ...click, operation: 'drag' }, { ...click, operation: 'fill', value: 'x'.repeat(32769) }]) {
+    assert.equal((await post('mission/command', body, a.auth)).status, 400);
+  }
+  assert.equal(calls.length, before);
+  mode = 'shared';
+  try {
+    assert.equal((await post('mission/command', read, a.auth)).status, 200);
+    assert.equal(calls.at(-1)?.command.snapshotOwner, a.lane);
+    assert.equal((await post('mission/command', click, b.auth)).status, 200);
+    assert.equal(calls.at(-1)?.command.snapshotOwner, b.lane);
+    assert.equal(calls.at(-1)?.command.laneId, undefined);
+  } finally { mode = 'per-mission'; }
 });
 
 test('shared mode keeps every mission on the main lane and closes nothing at mission end', async () => {

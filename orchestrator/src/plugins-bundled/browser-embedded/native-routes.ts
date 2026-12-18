@@ -28,7 +28,7 @@ import { bus, type BusEvent } from '../../bus.js';
 // `annotatePins` reports where the PWA's pins' elements are now (TODO #491): rectangles, never words.
 const annotationCommands = ['annotateStart', 'annotateStop', 'annotatePick', 'annotateCollect', 'annotateHighlight', 'annotateUnpin', 'annotatePins'] as const;
 const commands = new Set(['start', 'status', 'stop', 'navigate', 'back', 'forward', 'reload', 'resize', 'input',
-  'screenshot', 'newTab', 'activateTab', 'closeTab', 'evaluate', 'presentation', 'claimControl', 'releaseControl',
+  'screenshot', 'newTab', 'activateTab', 'closeTab', 'evaluate', 'snapshot', 'target', 'presentation', 'claimControl', 'releaseControl',
   'dialogRespond', 'permissionRespond', 'audio', 'clipboardRead', 'clipboardPaste', 'contextMenuDismiss',
   'fileUploadBegin', 'fileUploadChunk', 'fileUploadCommit', 'fileUploadCancel',
   'downloadRead', 'downloadCancel', 'downloadDelete', 'listCredentials', 'fillCredential', 'saveCredentialFromPage',
@@ -59,6 +59,19 @@ const ownerLaneCommands = new Set(['status', 'screenshot', 'presentation', 'clai
   'fileUploadBegin', 'fileUploadChunk', 'fileUploadCommit', 'fileUploadCancel']);
 /** The lanes a person may name: the main lane, or one the daemon derived for a mission. */
 const ownerLaneId = /^(?:main|m-[a-f0-9]{32})$/;
+
+const uid = z.string().regex(/^\d{1,14}$/);
+const snapshotCommand = z.object({
+  role: z.string().trim().min(1).max(64).optional(),
+  name: z.string().trim().min(1).max(160).optional(),
+  limit: z.number().int().min(1).max(250).optional(),
+});
+const targetCommand = z.discriminatedUnion('operation', [
+  z.object({ operation: z.literal('click'), uid }),
+  z.object({ operation: z.literal('hover'), uid }),
+  z.object({ operation: z.literal('drag'), uid, toUid: uid }),
+  z.object({ operation: z.literal('fill'), uid, value: z.string().max(32_768) }),
+]);
 
 /**
  * Who the desktop sees behind a command. It trusts `commandActor: 'human'` to let a command
@@ -286,7 +299,16 @@ export function registerNativeBrowserRoutes(app: Router, deps: {
     }
     let actor: BrowserActor | null = null;
     if (!reads.has(action) || req.auth?.missionId || req.body?.clientId) actor = actorOf(req);
-    const command = { ...req.body, action } as Record<string, unknown>;
+    let command = { ...req.body, action } as Record<string, unknown>;
+    if (action === 'snapshot' || action === 'target') {
+      if (req.auth?.kind !== 'api-token' || !req.auth.missionId) {
+        throw new NativeBrowserError(apiError('browser_mission_token_required', 'A mission-bound token is required to use the agent browser.'), 403);
+      }
+      const parsed = (action === 'snapshot' ? snapshotCommand : targetCommand).safeParse(req.body);
+      if (!parsed.success) throw new NativeBrowserError('Invalid browser snapshot or target parameters.', 400);
+      // Even missions sharing the main lane must never share element references.
+      command = { action, ...parsed.data, snapshotOwner: missionLaneId(req.auth.missionId) };
+    }
     delete command.clientId;
     delete command.clickTimingId;
     delete command.profileId;
@@ -475,7 +497,7 @@ export function registerNativeBrowserRoutes(app: Router, deps: {
     const refusal = conversion ? conversionBrowserRefusal(conversion, req.body) : null;
     if (refusal) throw new NativeBrowserError(refusal, 403);
     if (conversion) req.body = conversionBrowserCommand(req.body);
-    if (process.env.TIMON_BROWSER_CLICK_TIMING === '1' && ['start', 'evaluate', 'input'].includes(req.body?.action)) {
+    if (process.env.TIMON_BROWSER_CLICK_TIMING === '1' && ['start', 'target', 'input'].includes(req.body?.action)) {
       const id = z.string().uuid().safeParse(req.get('x-timon-click'));
       if (id.success) {
         const timing = { clickId: id.data, queueMs: 0, calls: [] };

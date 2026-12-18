@@ -14,7 +14,7 @@ export function timeBrowserCommand(body: Record<string, unknown>, run: () => Pro
   const { clickTimingId, action } = body;
   if (process.env.TIMON_BROWSER_CLICK_TIMING !== '1' || typeof clickTimingId !== 'string'
     || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(clickTimingId)
-    || typeof action !== 'string' || !['start', 'laneOpen', 'evaluate', 'input'].includes(action)) return run();
+    || typeof action !== 'string' || !['start', 'laneOpen', 'target', 'input'].includes(action)) return run();
   const timing: Timing = { clickId: clickTimingId, action, queueMs: 0, cdp: [] };
   const started = performance.now();
   return current.run({ started, timing }, async () => {

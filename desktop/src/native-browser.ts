@@ -41,9 +41,11 @@ import { AnnotationOverlay } from './native-browser-annotation-overlay.js';
 import { clickHoldMs, glideParams, naturalPointerEnabled, pointerPath, type PointerPoint } from './native-browser-pointer.js';
 import { beginBrowserCdp, noteBrowserQueueExit, timeBrowserCommand } from './native-browser-click-timing.js';
 import { CHROME_SHIM_SOURCE } from './native-browser-chrome-shim.js';
+import { BrowserAccessibility } from './native-browser-accessibility.js';
 import { isValidAgentName, normalizeAgentName } from './agent-name-rule.js';
 
 interface BrowserTab {
+  accessibility: BrowserAccessibility;
   id: string; view: WebContentsView; uiWaiters: Set<() => void>;
   /** The scripts every document of the tab runs first, once registered (`prepareDocuments`). */
   prepared: Promise<void> | null;
@@ -209,6 +211,7 @@ const IMMEDIATE_COMMANDS = new Set(['status', 'dialogRespond', 'permissionRespon
   // The PWA's pins read rectangles the preload already reported: never behind a page command.
   'annotatePins']);
 const DIALOG_BLOCKED_COMMANDS = new Set(['resize', 'screenshot', 'navigate', 'input', 'evaluate',
+  'snapshot', 'target',
   'clipboardRead', 'clipboardPaste', 'fillCredential', 'captureCredential', 'fileUploadCommit', 'mediaSource',
   'emulate', 'performanceStart', 'performanceStop', 'annotateStart', 'annotatePick', 'annotateHighlight']);
 /** A capture without a composited frame is tried again this many times, a few frames apart. */
@@ -1249,6 +1252,21 @@ export class NativeBrowserEngine {
         this.saveTabs(profile, lane);
         break;
       }
+      case 'snapshot':
+      case 'target': {
+        const owner = body.snapshotOwner;
+        if (typeof owner !== 'string' || !owner) throw new BrowserCommandError('A mission is required.', 403);
+        const send = (method: string, params?: Record<string, unknown>) => this.cdp(tab, method, params);
+        if (body.action === 'snapshot') {
+          return tab.accessibility.snapshot(send, owner, contents.getURL(), contents.getTitle(), {
+            role: typeof body.role === 'string' ? body.role : undefined,
+            name: typeof body.name === 'string' ? body.name : undefined,
+            limit: typeof body.limit === 'number' ? body.limit : undefined,
+          });
+        }
+        await tab.accessibility.act(send, (event, verify) => this.input(lane, tab, event, verify), owner, body);
+        break;
+      }
       case 'evaluate': {
         if (typeof body.expression !== 'string' || body.expression.length > 100_000) {
           throw new BrowserCommandError('Invalid browser expression.');
@@ -1492,7 +1510,7 @@ export class NativeBrowserEngine {
       preload: fileURLToPath(new URL('./native-browser-preload.cjs', import.meta.url)),
     } });
     const tab: BrowserTab = { id: randomUUID(), view, uiWaiters: new Set(), prepared: null, devtools: null, trace: null, identity: 'chrome',
-      crashWaiters: new Set(), crash: null, crashes: [] };
+      crashWaiters: new Set(), crash: null, crashes: [], accessibility: new BrowserAccessibility() };
     lane.tabs.set(tab.id, tab);
     if (!lane.activeTabId) lane.activeTabId = tab.id;
     this.recordLaneStep(profile, lane, { t: Date.now(), type: 'newTab', tabId: tab.id, ...(openerTabId ? { openerTabId } : {}) });
@@ -1541,6 +1559,7 @@ export class NativeBrowserEngine {
       };
     });
     contents.on('did-navigate', (_event, url) => {
+      tab.accessibility.invalidate();
       tab.pendingUrl = undefined;
       // Only once the navigation has committed: an identity changed during a navigation or a
       // redirect makes Electron cancel it, which breaks the cross-site POSTs of a sign-in.
@@ -1560,6 +1579,7 @@ export class NativeBrowserEngine {
       this.recordLaneStep(profile, lane, navigationStep(url, { t: Date.now(), tabId: tab.id }));
     });
     contents.on('did-navigate-in-page', (_event, _url, mainFrame) => {
+      if (mainFrame) tab.accessibility.invalidate();
       if (mainFrame) tab.pendingUrl = undefined;
       this.saveTabs(profile, lane);
     });
@@ -1592,6 +1612,7 @@ export class NativeBrowserEngine {
   private watchRenderer(lane: Lane, tab: BrowserTab): void {
     const contents = tab.view.webContents;
     contents.on('render-process-gone', (_event, details) => {
+      tab.accessibility.invalidate();
       if (lane.stopping || contents.isDestroyed()) return;
       const now = Date.now();
       tab.crashes = tab.crashes.filter((at) => now - at < CRASH_WINDOW_MS);
@@ -2337,7 +2358,7 @@ ${CHROME_SHIM_SOURCE}`, runImmediately: true,
     }
   }
 
-  private async input(lane: Lane, tab: BrowserTab, event: Record<string, unknown>): Promise<void> {
+  private async input(lane: Lane, tab: BrowserTab, event: Record<string, unknown>, verify?: () => Promise<void>): Promise<void> {
     let modifiers = 0;
     if (Array.isArray(event.modifiers)) {
       for (const modifier of event.modifiers) {
@@ -2405,6 +2426,8 @@ ${CHROME_SHIM_SOURCE}`, runImmediately: true,
     // Only the agents' tools ask for `natural`: a person driving the page already moves like one.
     if (event.natural === true && event.type !== 'wheel' && event.type !== 'up' && naturalPointerEnabled()) {
       await this.glidePointer(lane, tab, { x, y }, glideParams({ type: String(event.type), button: params.button, buttons: buttons as number }, { x, y, modifiers }), typeof event.targetWidth === 'number' ? event.targetWidth : undefined);
+      // Hover can open an overlay or replace a target before the button goes down.
+      await verify?.();
     }
     const menu = button === 'right' && opensMenu ? nextContextMenu(tab.view.webContents, CONTEXT_MENU_WAIT_MS) : null;
     pointerPositions.set(tab, { x, y });
