@@ -118,6 +118,8 @@ test('a desktop too slow to answer is a busy page the agent may retry, never a c
     assert.doesNotMatch(err.body.error, /Open Timon desktop|Reopen Timon|provider-only-secret/);
     return true;
   });
+  await assert.rejects(callNativeBrowser('chosen', { action: 'wait' }, { home, signal: AbortSignal.abort() }),
+    { status: 409, message: 'Browser wait cancelled.' });
   // A port nobody listens on is still a desktop that is gone.
   writeFileSync(file, JSON.stringify({ ...provider, origin: 'http://127.0.0.1:1' }));
   await assert.rejects(callNativeBrowser('chosen', { action: 'input' }, { home, timeoutMs: 150 }), (err: NativeBrowserError) => {

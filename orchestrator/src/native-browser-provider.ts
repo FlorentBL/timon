@@ -98,15 +98,16 @@ function isTimeout(error: unknown): boolean {
 export async function callNativeBrowser(
   profileId: string,
   command: Record<string, unknown>,
-  options: { home?: string; timeoutMs?: number } = {},
+  options: { home?: string; timeoutMs?: number; signal?: AbortSignal } = {},
 ): Promise<unknown> {
   const provider = readNativeProvider(options.home);
   if (!provider) throw new NativeBrowserError(apiError('browser_desktop_unavailable', 'Open Timon desktop on the host machine to use this browser.'), 503);
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(profileId)) throw new NativeBrowserError(apiError('browser_profile_invalid', 'Invalid browser profile.'));
   try {
+    const deadline = AbortSignal.timeout(options.timeoutMs ?? NATIVE_BROWSER_COMMAND_TIMEOUT_MS);
     const response = await fetch(`${provider.origin}/command`, {
       method: 'POST', headers: { authorization: `Bearer ${provider.token}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ ...command, profileId }), signal: AbortSignal.timeout(options.timeoutMs ?? NATIVE_BROWSER_COMMAND_TIMEOUT_MS),
+      body: JSON.stringify({ ...command, profileId }), signal: options.signal ? AbortSignal.any([options.signal, deadline]) : deadline,
       redirect: 'error',
     });
     const result = await response.json() as Record<string, unknown>;
@@ -118,6 +119,7 @@ export async function callNativeBrowser(
     return result;
   } catch (error) {
     if (error instanceof NativeBrowserError) throw error;
+    if (options.signal?.aborted) throw new NativeBrowserError('Browser wait cancelled.', 409);
     // Told apart from a closed desktop: that refusal tells the agent to give up the browser.
     if (isTimeout(error)) throw new NativeBrowserError(browserCommandTimeout(), 504);
     throw new NativeBrowserError(apiError('browser_desktop_unavailable', 'The desktop browser is unavailable. Reopen Timon on its host machine.'), 503);

@@ -22,9 +22,10 @@ const tools = [
   { name: 'select_page', description: 'Select a tab returned by list_pages.', inputSchema: schema({ pageId: str }, ['pageId']) },
   { name: 'close_page', description: 'Close a tab in the assigned profile.', inputSchema: schema({ pageId: str }, ['pageId']) },
   { name: 'take_screenshot', description: 'See the currently displayed page in this profile.', inputSchema: schema() },
-  { name: 'take_snapshot', description: 'Read page text and accessible elements. Filter by exact role and/or part of the name (case insensitive). Refresh after navigation. For missing targets use take_screenshot.', inputSchema: schema({
+  { name: 'take_snapshot', description: 'Read page text and accessible elements. Filter by exact role and/or part of the name (case insensitive). Pass the last snapshotId as since with the same filters for a diff or fresh snapshot. For missing targets use take_screenshot.', inputSchema: schema({
     role: { type: 'string', minLength: 1, maxLength: 64 }, name: { type: 'string', minLength: 1, maxLength: 160 },
     limit: { type: 'integer', minimum: 1, maximum: 250 },
+    since: { type: 'string', minLength: 1, maxLength: 128 },
   }) },
   { name: 'click', description: 'Click an element uid from take_snapshot, or page coordinates.', inputSchema: schema({ uid: str, x: num, y: num }) },
   { name: 'fill', description: 'Fill an editable field or select an option by snapshot uid.', inputSchema: schema({ uid: str, value: str }, ['uid','value']) },
@@ -39,7 +40,12 @@ const tools = [
   { name: 'hover', description: 'Hover an element uid from take_snapshot.', inputSchema: schema({ uid: str }, ['uid']) },
   { name: 'drag', description: 'Drag an element onto another one, both identified by snapshot uids.', inputSchema: schema({ from_uid: str, to_uid: str }, ['from_uid','to_uid']) },
   { name: 'fill_form', description: 'Fill several inputs, textareas or selects at once, identified by snapshot uids.', inputSchema: schema({ elements: { type: 'array', minItems: 1, maxItems: 50, items: schema({ uid: str, value: str }, ['uid','value']) } }, ['elements']) },
-  { name: 'wait_for', description: 'Wait until the given text appears on the active page.', inputSchema: schema({ text: str, timeout: num }, ['text']) },
+  { name: 'wait_for', description: 'Wait on this tab for text (default), a URL substring, stable DOM, or a visible, enabled, gone or upload target (one uid or CSS selector). Upload needs a completed progress or status indicator. Times in ms, timeout defaults to 10000 and stableMs to 500.', inputSchema: schema({
+    condition: { type: 'string', enum: ['text','visible','enabled','gone','url','stable','upload'] },
+    uid: str, selector: { type: 'string', minLength: 1, maxLength: 1024 },
+    text: { type: 'string', minLength: 1, maxLength: 4096 }, url: { type: 'string', minLength: 1, maxLength: 2048 },
+    timeout: { type: 'integer', minimum: 1, maximum: 60000 }, stableMs: { type: 'integer', minimum: 50, maximum: 5000 },
+  }) },
   { name: 'list_console_messages', description: 'List console messages, uncaught errors and browser warnings of the active page since it loaded. Reporting starts on the first debug call, which also replays what the page had already logged.', inputSchema: schema({ pageSize: num, pageIdx: num, types: { type: 'array', items: str } }) },
   { name: 'get_console_message', description: 'Get a console message by msgid from list_console_messages, with its arguments and stack.', inputSchema: schema({ msgid: num }, ['msgid']) },
   { name: 'list_network_requests', description: 'List network requests of the active page since it loaded (recorded from the first debug call; reload to capture the page load).', inputSchema: schema({ pageSize: num, pageIdx: num, resourceTypes: { type: 'array', items: { type: 'string', enum: ['document','stylesheet','image','media','font','script','texttrack','xhr','fetch','prefetch','eventsource','websocket','manifest','signedexchange','ping','cspviolationreport','preflight','other'] } } }) },
@@ -57,7 +63,7 @@ const COMPACT = {
   select_page: 'Select a tab.',
   close_page: 'Close a tab.',
   take_screenshot: 'Screenshot the page.',
-  take_snapshot: 'Read text and uids. Filter by role or name.',
+  take_snapshot: 'Read text and uids. Use since for a diff.',
   click: 'Click a uid, or x and y.',
   fill: 'Fill an input by uid.',
   press_key: 'Press a key.',
@@ -71,7 +77,7 @@ const COMPACT = {
   hover: 'Hover a uid.',
   drag: 'Drag a uid onto another.',
   fill_form: 'Fill several fields.',
-  wait_for: 'Wait for a text.',
+  wait_for: 'Wait for text, URL, DOM or target (uid or CSS).',
   list_console_messages: 'Console messages.',
   get_console_message: 'One console message.',
   list_network_requests: 'Network requests.',
@@ -104,13 +110,13 @@ function agentNote(name, value) {
   if (name !== 'navigate_page' && name !== 'take_snapshot') return null;
   return isGoogleSigninRejected(shownUrl(value)) ? GOOGLE_SIGNIN_REJECTED_NOTE : null;
 }
-async function command(action, extra = {}) {
+async function command(action, extra = {}, signal) {
   if (!token) throw new Error('A mission token is required. No fallback browser is permitted.');
   try {
     // Longer than the daemon's own wait for the desktop (NATIVE_BROWSER_COMMAND_TIMEOUT_MS), so its answer arrives first.
     const response = await fetch(`${origin}/api/native-browser/mission/command`, {
       method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
-      body: JSON.stringify({ ...extra, action }), signal: AbortSignal.timeout(COMMAND_TIMEOUT_MS), redirect: 'error',
+      body: JSON.stringify({ ...extra, action }), signal: signal ?? AbortSignal.timeout(COMMAND_TIMEOUT_MS), redirect: 'error',
     });
     const body = await response.json();
     if (!response.ok) throw new Error(body.error || `Browser request failed (${response.status}).`);
@@ -197,9 +203,9 @@ async function downloadFile(args) {
     if (!complete) await unlink(filePath).catch(() => {});
   }
 }
-async function run(name, args) {
+async function run(name, args, signal) {
   if (!tools.some(tool => tool.name === name)) throw new Error('Unknown browser tool.');
-  await command('start');
+  await command('start', {}, signal);
   switch (name) {
     case 'list_pages': return command('status');
     case 'navigate_page': return command(['back','forward','reload'].includes(args.type) ? args.type : 'navigate', { url: args.url });
@@ -207,7 +213,7 @@ async function run(name, args) {
     case 'select_page': return command('activateTab', { tabId: args.pageId });
     case 'close_page': return command('closeTab', { tabId: args.pageId });
     case 'take_screenshot': return { screenshot: await command('screenshot') };
-    case 'take_snapshot': return command('snapshot', { role: args.role, name: args.name, limit: args.limit });
+    case 'take_snapshot': return command('snapshot', { role: args.role, name: args.name, limit: args.limit, since: args.since });
     case 'evaluate_script': return command('evaluate', { expression: `(${args.function})()` });
     case 'click': {
       if (args.uid !== undefined) return command('target', { operation: 'click', uid: targetUid(args.uid) });
@@ -233,14 +239,8 @@ async function run(name, args) {
       return { filled: args.elements.length };
     }
     case 'wait_for': {
-      if (typeof args.text !== 'string' || !args.text) throw new Error('Supply the text to wait for.');
-      const deadline = Date.now() + Math.min(Math.max(Number(args.timeout) || 10_000, 0), 60_000);
-      const probe = `document.body?.innerText.includes(${JSON.stringify(args.text)}) ?? false`;
-      while (!(await command('evaluate', { expression: probe })).result) {
-        if (Date.now() > deadline) throw new Error(`Timed out waiting for "${args.text}".`);
-        await new Promise(resolve => setTimeout(resolve, 250));
-      }
-      return { found: args.text };
+      const { condition = 'text', uid, selector, text, url, timeout, stableMs } = args;
+      return command('wait', { condition, uid, selector, text, url, timeout, stableMs }, signal);
     }
     case 'list_console_messages': return command('consoleList', { pageSize: args.pageSize, pageIdx: args.pageIdx, types: args.types });
     case 'get_console_message': return command('consoleGet', { msgid: args.msgid });
@@ -255,17 +255,35 @@ async function run(name, args) {
 }
 const send = value => process.stdout.write(JSON.stringify(value)+'\n');
 const lines = readline.createInterface({input:process.stdin});
+const waits = new Map();
+lines.on('close', () => { for (const wait of waits.values()) wait.abort(); });
 lines.on('line', async line => {
   let msg;
   try { msg=JSON.parse(line); } catch { return; }
-  if (msg.id === undefined) return;
+  if (msg?.method === 'notifications/cancelled') {
+    waits.get(msg.params?.requestId)?.abort();
+    return;
+  }
+  if (msg?.id === undefined) return;
+  let controller;
   try {
     let result;
     if (msg.method === 'initialize') result={protocolVersion:'2025-06-18',capabilities:{tools:{}},serverInfo:{name:'timon-browser',version:'1.0.0'}};
     else if (msg.method === 'ping') result={};
     else if (msg.method === 'tools/list') result={tools:listed};
     else if (msg.method === 'tools/call') {
-      const value=await run(msg.params?.name,msg.params?.arguments ?? {});
+      const args = msg.params?.arguments ?? {};
+      let signal;
+      if (msg.params?.name === 'wait_for') {
+        const timeout = args.timeout === undefined ? 10000 : args.timeout;
+        if (!Number.isInteger(timeout) || timeout < 1 || timeout > 60000) throw new Error('Supply a timeout of 1 to 60000 ms.');
+        controller = new AbortController();
+        waits.set(msg.id, controller);
+        // Bound startup too, leaving time for the provider and daemon to report a condition timeout.
+        signal = AbortSignal.any([controller.signal, AbortSignal.timeout(timeout + 5000)]);
+      }
+      const value=await run(msg.params?.name,args,signal);
+      if (controller?.signal.aborted) return;
       result={content:value?.screenshot
         ? [{type:'image',data:value.screenshot.data,mimeType:value.screenshot.mimeType}]
         : [{type:'text',text:JSON.stringify(value)}]};
@@ -273,5 +291,9 @@ lines.on('line', async line => {
       if (note) result.content.push({type:'text',text:note});
     } else return send({jsonrpc:'2.0',id:msg.id,error:{code:-32601,message:'Method not found'}});
     send({jsonrpc:'2.0',id:msg.id,result});
-  } catch(error) { send({jsonrpc:'2.0',id:msg.id,result:{isError:true,content:[{type:'text',text:error.message}]}}); }
+  } catch(error) {
+    if (!controller?.signal.aborted) send({jsonrpc:'2.0',id:msg.id,result:{isError:true,content:[{type:'text',text:error.message}]}});
+  } finally {
+    if (controller) waits.delete(msg.id);
+  }
 });
