@@ -60,6 +60,67 @@ test('Settings open over the page: no read, the read in flight is dropped, one r
   }
 });
 
+test('now(): two events during a slow read make one read after it, never two at once', async () => {
+  let started = 0;
+  let inFlight = 0;
+  let most = 0;
+  const release: (() => void)[] = [];
+  const poll = startSecondaryPoll(async () => {
+    started += 1;
+    inFlight += 1;
+    most = Math.max(most, inFlight);
+    await new Promise<void>((r) => { release.push(r); });
+    inFlight -= 1;
+  }, 10_000);
+  try {
+    assert.equal(started, 1);
+    poll.now();
+    poll.now();
+    assert.equal(started, 1, 'owed, not started beside the slow read');
+    release.shift()!();
+    await sleep(5);
+    assert.equal(started, 2, 'one read for both events');
+    release.shift()!();
+    await sleep(5);
+    assert.equal(started, 2, 'and no more');
+    poll.now();
+    assert.equal(started, 3, 'an event with nothing in flight reads at once, long before the tick');
+    assert.equal(most, 1);
+  } finally {
+    poll();
+    for (const r of release) r();
+  }
+});
+
+test('now() behind Settings reads nothing; closing reads once', async () => {
+  let started = 0;
+  const poll = startSecondaryPoll(async () => { started += 1; }, 10_000);
+  try {
+    await sleep(1);
+    const close = registerSettingsOverlay();
+    poll.now();
+    poll.now();
+    await sleep(5);
+    assert.equal(started, 1, 'nothing behind the window');
+    close();
+    await sleep(1);
+    assert.equal(started, 1, 'the tick is not due yet and no event is replayed');
+    poll.now();
+    assert.equal(started, 2);
+  } finally {
+    poll();
+  }
+});
+
+test('now() after stop reads nothing', async () => {
+  let started = 0;
+  const poll = startSecondaryPoll(async () => { started += 1; }, 10_000);
+  poll();
+  poll.now();
+  await sleep(5);
+  assert.equal(started, 1);
+});
+
 test('stopped: the read in flight is aborted and no other starts', async () => {
   let started = 0;
   let signal: AbortSignal | null = null;
