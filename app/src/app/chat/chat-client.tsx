@@ -232,7 +232,7 @@ import { QueuedTurnsPanel } from '@/components/chat/queued-turns-panel';
 import { regionalTag } from '@/lib/intl';
 import { BRAND } from '@/lib/brand';
 import { formatMsgTime } from '@/lib/message-time';
-import { textWithQuotes, useChatDraft, useComposerQuotes } from '@/lib/composer-draft';
+import { loadDraft, saveDraft, textWithQuotes, useChatDraft, useComposerQuotes } from '@/lib/composer-draft';
 import { useComposerFiles, useComposerImages } from '@/lib/composer-attachments';
 import { chatOpening, chatSendReady } from '@/lib/chat-send-ready';
 import {
@@ -830,6 +830,22 @@ const FOLLOW_SLACK = 160;
 /** Rows of the mission list's first read (`?first=`): more than a tall rail
  *  shows. The whole list (300) follows at once. */
 const MISSION_RAIL_FIRST = 30;
+
+/** How long a conversation's reads may take before its load counts as
+ *  failed: sending waits for the load, and must not wait forever. Long
+ *  enough for a big thread on a slow disk. */
+const CHAT_BIND_TIMEOUT_MS = 30_000;
+
+/** `pending`, or a rejection once `signal` aborts: a read already under way
+ *  elsewhere (a preload) cannot take the signal itself. */
+function untilAborted<T>(pending: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(signal.reason);
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason);
+    signal.addEventListener('abort', onAbort, { once: true });
+    pending.then(resolve, reject).finally(() => signal.removeEventListener('abort', onAbort));
+  });
+}
 
 /**
  * Render a tool_use block from a claude assistant message into something
@@ -1487,6 +1503,14 @@ export function ChatClient({
   const sendReady = chatSendReady({ opening, settled: settledOpening, agentId, agentReadFor: agentDetailsFor });
   const sendReadyRef = useRef(sendReady);
   sendReadyRef.current = sendReady;
+  /** The conversation bind under way (`bindMission`), `null` once the newest
+   *  one has ended: until then nothing is sent, as before the opening. */
+  const bindInFlight = useRef<object | null>(null);
+  /** The conversation on screen whose load failed or timed out: nothing is
+   *  bound, and a send must not start a conversation of its own behind it.
+   *  Cleared by the next bind (picking it again retries) and by "New
+   *  conversation". */
+  const bindFailed = useRef<string | null>(null);
   // A draft belongs to the conversation on screen: the bound mission, or the
   // pinned or requested one while binding, else the agent's not-yet-started
   // conversation. The page reads the draft when it acts (send, dictation) and
@@ -2829,6 +2853,9 @@ export function ChatClient({
 
   useEffect(() => {
     return () => {
+      // A bind still in flight would otherwise open a stream for a chat gone,
+      // one nothing ever closes.
+      bindGeneration.current += 1;
       activeStream.current?.close();
     };
   }, []);
@@ -2850,7 +2877,9 @@ export function ChatClient({
   /** The list (its query) last shown whole: read again, it comes whole at once. */
   const missionsWholeFor = useRef<string | null>(null);
 
-  const refreshMissions = useCallback(async (): Promise<MissionSummary[]> => {
+  /** `whole`: the caller picks from the list, which it needs whole even
+   *  once a newer read has overtaken this one. */
+  const refreshMissions = useCallback(async (options?: { whole?: boolean }): Promise<MissionSummary[]> => {
     // A config loaded with `project: null` designates a cross-cutting
     // agent. Never infer a fake project from its name: `alice.doc` would
     // become "alice", hiding its missions as soon as we return from the
@@ -2929,6 +2958,9 @@ export function ChatClient({
       if (!first) return [];
       show(first);
       if (!first.partial) return first.list;
+      // Overtaken (the agent's project arrived meanwhile): the rest of this
+      // list would never be shown, and it is the largest read of the rail.
+      if (seq !== missionsReqSeq.current && options?.whole !== true) return first.list;
       // The caller (the bind's fallback) picks from the whole list.
       const whole = await read(null);
       if (!whole) return first.list;
@@ -3088,8 +3120,8 @@ export function ChatClient({
    * mission is still running. Used both on mount and when the user clicks a
    * different mission in the rail.
    */
-  const bindMission = useCallback(
-    async (missionId: string, fresh = false): Promise<boolean> => {
+  const bindMissionNow = useCallback(
+    async (missionId: string, fresh: boolean, signal: AbortSignal): Promise<boolean> => {
       // `fresh`: what is on screen is stale (a rewind cut it): neither cache it
       // nor start from a cached copy, reload the thread from the daemon.
       if (fresh) forgetChatMission(missionId);
@@ -3123,6 +3155,8 @@ export function ChatClient({
         liveThread.current = null;
         gptLiveStopRef.current();
         resetThread();
+        // The answer being written in the conversation left is not this one's.
+        resetStream();
         // Another conversation opens at its end, whatever was being read in the
         // one being left.
         stickToBottom.current = true;
@@ -3163,7 +3197,7 @@ export function ChatClient({
         timer.phase('cache');
         timer.painted(() => bindGeneration.current === mine);
         try {
-          const r = await fetch(historyDeltaUrl(missionId, cached.lastEventId), { cache: 'no-store' });
+          const r = await fetch(historyDeltaUrl(missionId, cached.lastEventId), { cache: 'no-store', signal });
           if (bindGeneration.current !== mine) return false;
           if (r.status === 404) {
             // Deleted, or no longer visible to this account.
@@ -3242,7 +3276,8 @@ export function ChatClient({
         const short = preloaded === null;
         const r = await (
           preloaded
-          ?? fetch(short ? historyPageUrl(missionId, null, CHAT_FIRST_PAGE) : missionDetailUrl(missionId), { cache: 'no-store' })
+            ? untilAborted(preloaded, signal)
+            : fetch(short ? historyPageUrl(missionId, null, CHAT_FIRST_PAGE) : missionDetailUrl(missionId), { cache: 'no-store', signal })
         );
         timer.phase('request');
         if (bindGeneration.current !== mine) return false;
@@ -3262,7 +3297,7 @@ export function ChatClient({
           // The whole page replaces the screenful, read and built the way a
           // single read is: what ends on screen is the same thread. Until
           // then the bind is not settled: no stream, no send, no cache entry.
-          const whole = await fetch(missionDetailUrl(missionId), { cache: 'no-store' })
+          const whole = await fetch(missionDetailUrl(missionId), { cache: 'no-store', signal })
             .then(async (res) => {
               if (!res.ok) return null;
               const text = await res.text();
@@ -3295,6 +3330,28 @@ export function ChatClient({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
   );
+  /** `bindMissionNow`, marked in flight: a switch from the rail keeps the
+   *  opening settled, and without the mark a message sent meanwhile found no
+   *  mission bound and started a new conversation. */
+  const bindMission = useCallback(async (missionId: string, fresh = false): Promise<boolean> => {
+    const mine = {};
+    bindInFlight.current = mine;
+    bindFailed.current = null;
+    // A read that never answers would hold sending forever: past the delay it
+    // fails as a refused read does, and picking the conversation again retries.
+    const abort = new AbortController();
+    const timeout = setTimeout(() => abort.abort(), CHAT_BIND_TIMEOUT_MS);
+    try {
+      const bound = await bindMissionNow(missionId, fresh, abort.signal);
+      // Still the newest bind, not abandoned: its conversation is on screen
+      // with nothing bound behind it.
+      if (!bound && bindInFlight.current === mine) bindFailed.current = missionId;
+      return bound;
+    } finally {
+      clearTimeout(timeout);
+      if (bindInFlight.current === mine) bindInFlight.current = null;
+    }
+  }, [bindMissionNow]);
 
   /**
    * Clear everything and arm "fresh start": the next user message POSTs to
@@ -3308,6 +3365,9 @@ export function ChatClient({
     cacheEpoch.current = chatCacheEpoch();
     // A bind still in flight would otherwise land over the blank conversation.
     bindGeneration.current += 1;
+    // Abandoned: the blank conversation can send at once, not when it ends.
+    bindInFlight.current = null;
+    bindFailed.current = null;
     activeStream.current?.close();
     activeStream.current = null;
     activeMissionId.current = null;
@@ -3407,9 +3467,14 @@ export function ChatClient({
           return;
         }
       }
-      const list = await refreshMissions();
+      const list = await refreshMissions({ whole: true });
       if (cancelled) return;
-      if (!list.length) return;
+      // Nothing in the list to open either: the next message starts a
+      // conversation, as before, rather than waiting on one it cannot open.
+      if (!list.length) {
+        bindFailed.current = null;
+        return;
+      }
       const requested = missionParam && list.find((m) => m.id === missionParam);
       // The setup conversation is over once the wizard ends: the cockpit card
       // and the chat page start fresh instead of reopening it.
@@ -3418,6 +3483,7 @@ export function ChatClient({
       const target = requested ?? fallback;
       if (target) await bindMission(target.id);
       else {
+        bindFailed.current = null;
         setMissionAgent(null);
         freshStart.current = true;
       }
@@ -3495,7 +3561,7 @@ export function ChatClient({
     const offs = RAIL_FRAMES.map((kind) => sseOn(kind, (ev) => {
       if (railFrameMatters(kind, String(ev.data), railRowsRef.current)) soon();
     }));
-    const id = setInterval(refreshMissions, RAIL_FALLBACK_POLL_MS);
+    const id = setInterval(() => { void refreshMissions(); }, RAIL_FALLBACK_POLL_MS);
     return () => {
       for (const off of offs) off();
       clearInterval(id);
@@ -5248,13 +5314,16 @@ export function ChatClient({
     // Before the conversation and its agent are known, a send would spawn a
     // new mission instead of writing into the one opening. The draft stays in
     // the field; a retry, edit or voice turn asked for meanwhile is dropped,
-    // or the next Enter would send its text in place of the draft.
-    if (!sendReadyRef.current) {
+    // or the next Enter would send its text in place of the draft. The same
+    // while the rail switches conversation: no mission is bound meanwhile.
+    // And after that conversation failed to load: it is the one on screen.
+    const loading = !sendReadyRef.current || bindInFlight.current !== null;
+    if (loading || bindFailed.current !== null) {
       editedTurn.current = null;
       replayTurnText.current = null;
       voiceTurnText.current = null;
       voiceTurnContext.current = '';
-      toast(i18n('chatPage.sendWhenLoaded'));
+      toast(i18n(loading ? 'chatPage.sendWhenLoaded' : 'chatPage.sendNotLoaded'));
       return;
     }
     // A GPT-Live turn arrives here with its own words: it must leave the
@@ -6010,9 +6079,11 @@ export function ChatClient({
       // Before the chat can send, `send` would drop the turn while the
       // delegation stayed queued, and the next typed turn's answer would be
       // read aloud as its reply: GPT-Live is told at once instead.
-      if (!sendReadyRef.current) {
-        toast(i18n('chatPage.sendWhenLoaded'));
-        gptLive.reply(id, i18n('chatPage.sendWhenLoaded'), false);
+      const loading = !sendReadyRef.current || bindInFlight.current !== null;
+      if (loading || bindFailed.current !== null) {
+        const refusal = i18n(loading ? 'chatPage.sendWhenLoaded' : 'chatPage.sendNotLoaded');
+        toast(refusal);
+        gptLive.reply(id, refusal, false);
         return;
       }
       // The request becomes the mission's user message: its live bubbles go,
@@ -6386,12 +6457,13 @@ export function ChatClient({
   /** Rewinds the thread to the edited message (the daemon hides it and what
    *  followed), reloads the view without them, and sends the new text in its
    *  place, with the images the original carried. The composer's draft is left
-   *  alone. */
+   *  alone, unless the reload fails: the new text then joins it. */
   const submitEdit = useCallback(async (eventId: number, text: string): Promise<boolean> => {
     const missionId = activeMissionId.current;
     if (!missionId) return false;
     // Not before the send could follow: the thread would be cut with nothing put back.
     if (!sendReadyRef.current) { toast(i18n('chatPage.sendWhenLoaded')); return false; }
+    const owner = draftOwnerRef.current;
     const r = await fetch(`/api/ui/missions/${encodeURIComponent(missionId)}/rewind`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -6406,11 +6478,21 @@ export function ChatClient({
     const { restored } = await r.json() as { restored: { text: string; images: Array<{ media_type: string; data: string }> } };
     setEditingId(null);
     // The cached copy still holds the rewound rows, and a delta only adds.
-    await bindMission(missionId, true);
+    // Not reloaded (failed, or another conversation picked meanwhile): the new
+    // text must not start a conversation of its own. It waits as the draft of
+    // its conversation, after whatever was already written there, and is sent
+    // from it once the conversation is open again.
+    if (!(await bindMission(missionId, true))) {
+      const keep = (draft: string) => (draft.trim() ? `${draft}\n\n${text}` : text);
+      if (draftOwnerRef.current === owner) setInput(keep);
+      else saveDraft(owner, keep(loadDraft(owner)));
+      if (bindFailed.current === missionId) toast(i18n('chatPage.sendNotLoaded'));
+      return true;
+    }
     editedTurn.current = { text, images: restored.images };
     void sendRef.current();
     return true;
-  }, [agent.name, bindMission]);
+  }, [agent.name, bindMission, setInput]);
   /** Takes the rewinds back when the edited message did not go out: the
    *  thread reloads whole. */
   const undoRewind = useCallback(async () => {
