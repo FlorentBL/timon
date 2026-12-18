@@ -19,8 +19,9 @@ import { activeMachineId } from '@/lib/machines/machine-storage';
  * answer holds. Nothing is captured before Allow; Don't allow leaves the
  * engine unusable, with no other engine tried in its place.
  *
- * Shown through the app's single toaster, like the local model's card:
- * `/chat`, `/agents` and `/multichat` have no `overlay` layer.
+ * Shown through the app's single toaster, like the local model's card: a
+ * consent ask belongs on top of every surface, not behind an occupant a
+ * plugin may or may not have registered in `overlay`.
  */
 
 /** The active machine as a sentence names it: "this computer", or its fleet name. */
