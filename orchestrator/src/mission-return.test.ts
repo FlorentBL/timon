@@ -16,7 +16,7 @@
  *
  * `node --test --import tsx src/mission-return.test.ts`
  */
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -37,6 +37,14 @@ const { sendAgentMessage } = await import('./agent-messages.js');
 const PILOT = 'p.main';
 const WORKER = 'p.coder';
 for (const a of [PILOT, WORKER]) mkdirSync(join(AGENTS_DIR, a), { recursive: true });
+
+// Under a loaded machine (CI) the wake loop defers delivery to the pilot and re-arms a 30 s
+// retry timer for as long as a message stays pending, which keeps the test process alive until
+// the file times out. Nothing here needs those messages delivered, so expire them at the end.
+after(() => {
+  const pending = dbApi.listInbox(PILOT, { limit: 1000 }).map((m) => m.id);
+  if (pending.length > 0) dbApi.expirePendingMessages(pending);
+});
 
 type Payload = { kind?: string; mission_id?: string; status?: string; final_text?: string | null };
 
