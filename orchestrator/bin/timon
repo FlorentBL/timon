@@ -947,7 +947,7 @@ Skills (~/.timon/skills/<id>/SKILL.md):
   timon skill attachments [--scope S] [--target T] [--skill ID]
                                           list attachments (json)
   timon skill resolve <agent>             skills the agent spawns with, mode and origin (json)
-  timon skill reads <agent> [--json]      skill_get reads by the agent's missions over 30 days
+  timon skill reads <agent> [--json]      reads of the agent's skills by its missions over 30 days
                                           (a skill never read is absent: compare with resolve)
 
 MCP servers (~/.timon/mcp/<id>.json):
