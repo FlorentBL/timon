@@ -4128,6 +4128,7 @@ const listTasksByVerificationRootStmt = db.prepare(
 );
 const hasChildTaskStmt = db.prepare(
   `SELECT 1 FROM tasks WHERE type = ?
+     AND (status <> 'DONE' OR created_at >= ?)
      AND CASE WHEN json_valid(deps) AND json_type(deps) = 'array'
        THEN EXISTS (SELECT 1 FROM json_each(deps) WHERE value = ?)
        ELSE 0
@@ -6455,8 +6456,8 @@ export const dbApi = {
       `SELECT * FROM tasks WHERE ${where} ORDER BY priority DESC, created_at ASC`,
     ).all(...params) as TaskRow[];
   },
-  hasChildTask(taskId: string, type: 'review' | 'merge'): boolean {
-    return hasChildTaskStmt.get(type, taskId) !== undefined;
+  hasChildTask(taskId: string, type: 'review' | 'merge', since = 0): boolean {
+    return hasChildTaskStmt.get(type, since, taskId) !== undefined;
   },
   /** Tasks eligible for dispatch: PENDING, deps satisfied (caller checks deps),
    *  scheduled_at in the past or unset. */

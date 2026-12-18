@@ -355,6 +355,12 @@ A project can also land its jobs through a pull request instead of a local merge
 
 Git coding tasks use dedicated worktrees. This isolates tracked files, not an external database or a running service. A completed code task can still require downstream integration in a full pipeline.
 
+If a reviewer requests changes and the repair ends without a review, you can
+move the original coding task back to **Pending** while review rounds remain.
+When the coder finishes with changes, Timon starts the next review on the same
+branch. The earlier verdict stays in the task history. If another review in
+the chain is **Blocked**, resolve it first. Timon runs only one review at a time.
+
 A `code` or `merge` task of a Git project never runs in the project's own folder, the checkout you and every agent share. When its base branch does not exist, or its worktree cannot be created, the task is blocked with the reason: create the branch or change the task's base, then move the task back to Pending. When a task is merged, its base branch moves by reference only: your checkout, its files and its current position stay as they are, unless you stand on that base branch yourself.
 
 Creating a worktree checks out every tracked file, which takes a while on a large repository or on a disk slowed down by an antivirus. Timon waits for as long as git reports its progress (`Updating files: 55% (4760/8608)`). When git reports nothing for 2 minutes, Timon stops it with every process it started, removes the half-made worktree, keeps its branch, and blocks the task with git's last line. Raise **Worktree creation without progress** in **Settings → Missions → Cleanup** (`TIMON_WORKTREE_ADD_STALL_MS`, in milliseconds) for a repository that slow, then move the task back to Pending. A task never starts in a worktree whose checkout is unfinished: while git still writes it, the task is blocked and says so.

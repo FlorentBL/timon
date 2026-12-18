@@ -77,6 +77,15 @@ test('an existing iteration N+1 of the chain is not duplicated, whoever depends 
   assert.equal(iterationsOf(rootId, 2).length, 1);
 });
 
+test('a later review of the rerun already covers a missed repair', async () => {
+  const { rootId, reviewId } = mkChain(CR);
+  const next = mkTask('review', [rootId]);
+  dbApi.setTaskVerificationMeta(next, 2, rootId);
+  await reconcileMissingChangesRequested();
+  await runTaskChain(reviewId);
+  assert.deepEqual(iterationsOf(rootId, 2), []);
+});
+
 test('chain root gone → the chain is not marked DONE (replayable, then escalated)', async () => {
   const reviewId = mkTask('review');
   dbApi.setTaskVerificationMeta(reviewId, 1, randomUUID());
