@@ -92,7 +92,9 @@ export type SuperviseOpts = {
    * printing `ready` on its standard output, the supervisor logs why and starts
    * `args` at once instead; that swap is not counted as a fall, happens once,
    * and holds for the rest of the supervisor's life. A kill by a signal, a
-   * spawn error and a fall after `ready` are ordinary falls. Read only when
+   * spawn error and a fall after `ready` are ordinary falls; Windows reports
+   * a stop from another process as code 1 without a signal, so there it
+   * swaps (only speed is lost). Read only when
    * the output is captured (`outputTail` with `stdio: 'inherit'`).
    */
   fallback?: { args: string[]; ready: string; reason: string };
@@ -286,9 +288,12 @@ export function superviseChild(host: Host, opts: SuperviseOpts): () => void {
     // The same exit only counts once: on an ENOENT, node emits `error`
     // AND `exit`, and two scheduled relaunches would step on each other.
     let down = false;
-    // `failed`: the child exited on its own with a non-zero code. A signal (a
-    // restart or an installer stopping it mid-start) or a spawn error says
-    // nothing about whether its command line can load, so neither swaps.
+    // `failed`: the child exited with a non-zero code and no signal. A signal
+    // (a restart or an installer stopping it mid-start) or a spawn error says
+    // nothing about whether its command line can load, so neither swaps. Only
+    // where the OS reports the signal (Linux, macOS): on Windows a stop from
+    // another process (`process.kill`, taskkill) is TerminateProcess, seen as
+    // exit code 1 with no signal, so it still swaps until the daemon restarts.
     const fell = (why: string, clean = false, failed = false) => {
       if (down || child !== spawned) return;
       down = true;
