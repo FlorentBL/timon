@@ -74,7 +74,7 @@ test('pointer choices save immediately and respect configuration locks', async (
     await render(env, { ...setting, source: 'config', value: 'instant' }, undefined);
     assert.ok(buttons().every(b => b.disabled));
     assert.equal(buttons()[0]?.getAttribute('aria-pressed'), 'true');
-    assert.equal(document.querySelector('input'), null);
+    assert.ok(!document.querySelector('input'));
     await import('@/lib/i18n-test-locales');
     const { getLocale, setLocale } = await import('@/lib/i18n');
     const previous = getLocale();
