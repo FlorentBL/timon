@@ -157,3 +157,14 @@ diagnostic baseline, not a proposed change to pointer behaviour.
 | visible/xy/short | html | 100 | 19.53 | 44.33 | 2248.05 | 100 | 0 | 0 |
 | visible/xy/short | modal | 100 | 19.41 | 40.96 | 2202.61 | 100 | 0 | 0 |
 | visible/xy/short | spa | 100 | 21.18 | 71.78 | 2752.47 | 100 | 0 | 0 |
+
+## After the click deadline
+
+Measured on `8413a1e69` with natural pointer on and `TIMON_CLICK_CHECK_EXPIRY=1`,
+same machine and command, 420 s admission. 1,292 clicks, 12 errors, all in the
+hidden SPA cells with a 1,000 px path (7 XY, 5 UID). Each stopped at 45.00 s
+after 47 of 48 moves. None sent a press, both counters stayed unchanged and no
+late effect was observed. The other 1,280 clicks each had exactly one effect.
+Overall median 878.41 ms, p95 10,475.49 ms, wall 431.7 s. Cell timings match
+the reference within run-to-run spread: the deadline does not shorten slow
+moves, it only prevents the click from landing after the error.
