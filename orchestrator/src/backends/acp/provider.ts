@@ -272,6 +272,10 @@ export function defineProvider(services: AcpProviderServices, spec: AcpAgentSpec
       kind: 'driver',
       extractSessionId: extractAcpSessionId,
       openSession: ({ io, spawn, host, profileId }: Parameters<ProcessDriverCodec['openSession']>[0]) => {
+        // A new session knows nothing yet: what the previous one announced must never be offered while this one
+        // starts, nor survive it if this agent announces nothing.
+        forgetAcpSessionModes(spawn.missionId);
+        const current = () => sessions.get(spawn.missionId) === driver;
         const driver: AcpSessionDriver = new AcpSessionDriver({
           io,
           host,
@@ -286,9 +290,10 @@ export function defineProvider(services: AcpProviderServices, spec: AcpAgentSpec
           ...(sessionModes
             ? {
               sessionModeNow: () => sessionModeFor(sessionModes, acpPermissionModeOf(spawn.missionId) ?? spawn.cfg.permission_mode),
-              onSessionModes: (state: AcpSessionModeState) => recordAcpSessionModes(
-                spawn.missionId, (mode) => sessionModeFor(sessionModes, mode), state,
-              ),
+              // Only the mission's current session speaks for it: a replaced one reporting late is ignored.
+              onSessionModes: (state: AcpSessionModeState) => {
+                if (current()) recordAcpSessionModes(spawn.missionId, (mode) => sessionModeFor(sessionModes, mode), state);
+              },
             }
             : {}),
           resumeSession: spawn.resumeSession,
@@ -308,8 +313,12 @@ export function defineProvider(services: AcpProviderServices, spec: AcpAgentSpec
           ...(spec.authenticateWith ? { authenticateWith: spec.authenticateWith } : {}),
           fenced: () => fenceSource(spawn.missionId),
           ...(extensionRequests ? { extensionRequests } : {}),
+          // A session that ends on its own (the agent exits) takes its modes with it, but a replaced one never
+          // clears what its successor announced.
           onClose: () => {
-            if (sessions.get(spawn.missionId) === driver) sessions.delete(spawn.missionId);
+            if (!current()) return;
+            sessions.delete(spawn.missionId);
+            forgetAcpSessionModes(spawn.missionId);
           },
         });
         sessions.set(spawn.missionId, driver);

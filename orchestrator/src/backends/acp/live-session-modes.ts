@@ -6,9 +6,11 @@
  * turn, `AcpDriverOptions.sessionModeNow`).
  *
  * Fed by the sessions of a provider that declares a `sessionModes` table
- * (`defineProvider`), dropped when the mission lets go of its backend
- * (`lifecycle.dispose`). In memory only, and fail-closed: until a session has
- * opened in this daemon, nothing is known and no level is offered.
+ * (`defineProvider`), and only by the mission's current session. Dropped when a
+ * new session opens (until it reports), when the current one closes (the agent
+ * exited) and when the mission lets go of its backend (`lifecycle.dispose`). In
+ * memory only, and fail-closed: until a session has opened in this daemon and
+ * announced its modes, nothing is known and no level is offered.
  *
  * The level itself is read from the daemon through `setAcpPermissionModeSource`:
  * the SDK's copy of the ACP runtime is declared only, so this module needs no twin.

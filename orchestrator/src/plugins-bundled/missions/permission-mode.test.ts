@@ -201,6 +201,55 @@ test('an ACP agent follows a level only through the session modes it announced (
   } finally {
     forgetAcpSessionModes(acpMission);
   }
+
+  // Through a real ACP session: once it closes on its own (the agent exited), the level is fixed again, and a
+  // session reopened on an agent that announces nothing never brings the earlier modes back.
+  dbApi.setMissionPermissionModeOverride(acpMission, null);
+  const { defineProvider } = await import('../../backends/acp/provider.js');
+  const { createAcpReplayPeer } = await import('../../../../packages/provider-testing/src/acp-checks.js');
+  const definition = defineProvider(
+    { mcp: async () => ({ servers: [] }) } as unknown as Parameters<typeof defineProvider>[0],
+    { id: 'acme', args: ['acp'], binary: { names: ['acme-agent'] }, sessionModes: { plan: 'ask', acceptEdits: 'edit' } },
+  );
+  if (definition.codec.kind !== 'driver') throw new Error('not a driver');
+  const codec = definition.codec;
+  const openOne = (announced: boolean) => {
+    const peer = createAcpReplayPeer([
+      { on: 'initialize', reply: { protocolVersion: 1, agentCapabilities: {}, authMethods: [] } },
+      { on: 'session/new', reply: { sessionId: 's-1', ...(announced ? { modes: { currentModeId: 'ask', availableModes: [{ id: 'ask', name: 'Ask' }, { id: 'edit', name: 'Edit' }] } } : {}) } },
+    ]);
+    const driver = codec.openSession({
+      io: peer.io,
+      spawn: { agentName: 'acme', systemPrompt: '', message: 'hi', resumeSession: null, missionId: acpMission, cfg: { cwd: tmpdir() } } as never,
+      host: { emit: () => undefined, requestPermission: async () => ({ allow: false }) },
+      profileId: 'acme',
+    });
+    return { driver, end: () => { driver.close(); peer.close(); } };
+  };
+  const first = openOne(true);
+  try {
+    await first.driver.start();
+    assert.equal((await call('GET')).json.switchable, true, 'the session announced its modes');
+  } finally {
+    first.end();
+  }
+  try {
+    assert.equal((await call('GET')).json.switchable, false, 'closed: nothing reaches the agent any more');
+    const closed = await call('POST', { mode: 'plan' });
+    assert.equal(closed.status, 409);
+    assert.equal(closed.json.code, 'permission_mode_fixed');
+    const second = openOne(false);
+    try {
+      await second.driver.start();
+      assert.equal((await call('GET')).json.switchable, false, 'the new session announced nothing');
+      assert.equal((await call('POST', { mode: 'acceptEdits' })).status, 409);
+      assert.equal(dbApi.getMission(acpMission)?.permission_mode_override ?? null, null, 'nothing stored');
+    } finally {
+      second.end();
+    }
+  } finally {
+    definition.lifecycle?.dispose?.(acpMission);
+  }
 });
 
 /* ── CLI and MCP (TODO #569): both transports only relay to this route, so the

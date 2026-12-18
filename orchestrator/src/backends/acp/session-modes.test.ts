@@ -260,3 +260,73 @@ test('an agent that announces no modes is never switched, and no level is said t
     noTable.done();
   }
 });
+
+/** Sessions of one provider for one mission, opened one after the other as the runner does on a relaunch. */
+function mission(spec: Spec) {
+  const definition = defineProvider(services, spec);
+  if (definition.codec.kind !== 'driver') throw new Error('not a driver');
+  const codec = definition.codec;
+  const missionId = `m-${Math.random()}`;
+  const openOne = (announced: boolean, steps: Step[]) => {
+    const peer = createAcpReplayPeer([
+      INIT, { on: 'session/new', reply: { sessionId: 's-1', ...(announced ? { modes: MODES } : {}) } }, ...steps,
+    ]);
+    const driver = codec.openSession({
+      io: peer.io,
+      spawn: { agentName: 'acme', systemPrompt: '', message: 'hi', resumeSession: null, missionId, cfg: { cwd: TMP_HOME, permission_mode: 'default' } } as never,
+      host: { emit: () => undefined, requestPermission: async () => ({ allow: false }) },
+      profileId: 'acme',
+    });
+    const calls = (method: string) => peer.received.filter((m) => m.method === method);
+    return { driver, peer, calls, end: () => { driver.close(); peer.close(); } };
+  };
+  return { missionId, openOne, dispose: () => definition.lifecycle?.dispose?.(missionId) };
+}
+
+test('a session that closes on its own takes its modes with it, and the next one never offers them', async () => {
+  const m = mission({ ...BASE, sessionModes: TABLE });
+  const first = m.openOne(true, [PROMPT]);
+  await first.driver.start();
+  assert.notEqual(acpSessionModeStatus(m.missionId, null), null, 'the first session announced its modes');
+  // The agent exits: the runner closes the driver, the mission keeps its backend.
+  first.end();
+  try {
+    assert.equal(acpSessionModeStatus(m.missionId, null), null, 'nothing is offered once the session is gone');
+    assert.equal(acpSessionModeStatus(m.missionId, 'plan'), null, 'no level is said to reach a closed session');
+
+    const second = m.openOne(false, [PROMPT]);
+    try {
+      await second.driver.start();
+      assert.equal(acpSessionModeStatus(m.missionId, null), null, 'an agent that announces nothing offers nothing');
+      stored.set(m.missionId, 'plan');
+      await second.driver.prompt('next');
+      assert.equal(second.calls('session/set_mode').length, 0, 'no mode of the earlier session is selected');
+      assert.equal(acpSessionModeStatus(m.missionId, 'plan'), null);
+    } finally {
+      second.end();
+    }
+  } finally {
+    stored.clear();
+    m.dispose();
+  }
+});
+
+test('a new session hides the earlier announcement while it starts, and a replaced one never clears its successor', async () => {
+  const m = mission({ ...BASE, sessionModes: TABLE });
+  const first = m.openOne(true, []);
+  await first.driver.start();
+  assert.notEqual(acpSessionModeStatus(m.missionId, null), null);
+  const second = m.openOne(true, []);
+  try {
+    assert.equal(acpSessionModeStatus(m.missionId, null), null, 'opening, not started: nothing is known yet');
+    await second.driver.start();
+    assert.notEqual(acpSessionModeStatus(m.missionId, null), null, 'the new session announced its own');
+    first.end();
+    assert.deepEqual(acpSessionModeStatus(m.missionId, 'default')?.reachable, ['plan', 'default', 'acceptEdits'],
+      'the replaced session closing late leaves the current one\'s modes');
+  } finally {
+    first.end();
+    second.end();
+    m.dispose();
+  }
+});
