@@ -9,6 +9,7 @@
  */
 import { CronExpressionParser } from 'cron-parser';
 import { evaluateFilter } from './filter.js';
+import { skipDraft } from './github.js';
 import { lookup, type TriggerInput } from './payload.js';
 import { missingProviders, runActions, type ActionOutcome } from './actions.js';
 import { runWithTriggerOrigin } from './origin.js';
@@ -132,7 +133,7 @@ export function fireTrigger(trigger: Trigger, input: TriggerInput, opts: FireOpt
     recordDelivery({ triggerId: trigger.id, status: 'duplicate', deliveryKey: journalKey(opts), excerpt });
     return { status: 'duplicate' };
   }
-  if (trigger.source !== 'schedule' && !evaluateFilter(trigger.filter, input)) {
+  if (!matchesTrigger(trigger, input)) {
     recordDelivery({ triggerId: trigger.id, status: 'ignored', reason: 'filter', deliveryKey: journalKey(opts), excerpt });
     return { status: 'ignored', reason: 'filter' };
   }
@@ -141,6 +142,10 @@ export function fireTrigger(trigger: Trigger, input: TriggerInput, opts: FireOpt
     return { status: 'coalesced' };
   }
   return execute(trigger, input, { ...opts, excerpt });
+}
+
+export function matchesTrigger(trigger: Trigger, input: TriggerInput): boolean {
+  return trigger.source === 'schedule' || (!skipDraft(trigger, input) && evaluateFilter(trigger.filter, input));
 }
 
 // ── schedule source ──────────────────────────────────────────────────────────

@@ -341,6 +341,26 @@ export function setTaskTrigger(taskId: string, triggerId: string): void {
   db.prepare(`UPDATE tasks SET trigger_id = ? WHERE id = ?`).run(triggerId, taskId);
 }
 
+/** The live task status decides when a new delivery can start another check.
+ * The journal rolls over and the replay guard has an unrelated expiry. */
+export function createTriggerTask(key: string | null, create: (id: string) => void): string {
+  const id = randomUUID();
+  if (key === null) {
+    create(id);
+    return id;
+  }
+  return db.transaction(() => {
+    const active = db.prepare(
+      `SELECT p.task_id FROM trigger_pull_tasks p JOIN tasks t ON t.id = p.task_id
+       WHERE p.key = ? AND t.status IN ('PENDING', 'IN_PROGRESS') LIMIT 1`,
+    ).get(key) as { task_id: string } | undefined;
+    if (active) return active.task_id;
+    db.prepare('INSERT INTO trigger_pull_tasks (task_id, key) VALUES (?, ?)').run(id, key);
+    create(id);
+    return id;
+  }).immediate();
+}
+
 // ── script approvals ─────────────────────────────────────────────────────────
 
 export const scriptPinSchema = z.object({
