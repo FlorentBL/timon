@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Journey editor</title>
+<!--
+  A synthetic draft editor for the built-in browser journey bench (browser-journey-bench.test.ts).
+  It holds no data and calls no server: the upload only reads the chosen file in the page.
+  A person can open this file in any browser and time the same journey: the clock starts on the
+  first interaction and stops on Publish.
+-->
+<style>
+  body { font-family: system-ui, sans-serif; margin: 32px; max-width: 640px; }
+  label { display: block; margin-top: 16px; }
+  input[type=text], textarea { width: 100%; box-sizing: border-box; padding: 6px; }
+  textarea { height: 96px; }
+  .row { display: flex; gap: 12px; align-items: center; margin-top: 16px; }
+  #clock { color: #555; font-variant-numeric: tabular-nums; }
+</style>
+<h1>Draft editor</h1>
+<p>Steps: fill the title and the body, attach any small file, wait for the upload, then publish.</p>
+<label>Title <input type="text" name="title"></label>
+<label>Body <textarea name="body"></textarea></label>
+<div class="row">
+  <button type="button" id="attach">Attach file</button>
+  <input type="file" id="file" hidden>
+  <div id="upload" role="status" data-upload-state="idle">No attachment</div>
+</div>
+<div class="row">
+  <button type="button" id="publish" disabled>Publish</button>
+  <output id="result"></output>
+</div>
+<p id="clock">Time: not started</p>
+<script>
+  // performance.now() for the duration, Date.now() so the runner can order the effect against its reply.
+  const journey = window.journey = { startedAt: null, publishedAt: null, publishedWall: null, published: 0, attachments: 0, ms: null };
+  const clock = document.querySelector('#clock');
+  const start = () => { if (journey.startedAt === null) journey.startedAt = performance.now(); };
+  for (const type of ['pointerdown', 'keydown', 'focusin', 'input']) document.addEventListener(type, start, true);
+  const file = document.querySelector('#file');
+  const upload = document.querySelector('#upload');
+  const publish = document.querySelector('#publish');
+  document.querySelector('#attach').addEventListener('click', () => file.click());
+  file.addEventListener('change', () => {
+    if (!file.files.length) return;
+    start();
+    upload.dataset.uploadState = 'uploading';
+    upload.setAttribute('aria-busy', 'true');
+    upload.textContent = 'Uploading ' + file.files[0].name;
+    // A short, fixed delay stands for the transfer: the bench measures the wait, not a network.
+    file.files[0].text().then(() => setTimeout(() => {
+      journey.attachments++;
+      upload.dataset.uploadState = 'complete';
+      upload.setAttribute('aria-busy', 'false');
+      upload.textContent = file.files[0].name + ' attached';
+      publish.disabled = false;
+    }, 150));
+  });
+  publish.addEventListener('click', event => {
+    if (!event.isTrusted) return;
+    journey.published++;
+    if (journey.published > 1) return;
+    journey.publishedAt = performance.now();
+    journey.publishedWall = Date.now();
+    journey.ms = journey.startedAt === null ? null : journey.publishedAt - journey.startedAt;
+    document.querySelector('#result').value = 'Published';
+    clock.textContent = journey.ms === null ? 'Time: not measured' : 'Time: ' + (journey.ms / 1000).toFixed(2) + ' s';
+  });
+  setInterval(() => {
+    if (journey.startedAt !== null && journey.publishedAt === null) {
+      clock.textContent = 'Time: ' + ((performance.now() - journey.startedAt) / 1000).toFixed(1) + ' s';
+    }
+  }, 100);
+  window.ready = 'journey';
+</script>
+</html>
