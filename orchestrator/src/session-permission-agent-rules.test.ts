@@ -340,7 +340,27 @@ test('matcher: agy\'s MCP names, a server\'s boundary kept', () => {
   assert.equal(agentRuleMatch(r, tool('Run mcp_timon_agent_list', 'execute')), null, 'a shell call is never an MCP tool');
 });
 
+test('matcher: command fields that disagree are each refused, and none of them granted', () => {
+  const r = rules(['Bash(dir)'], ['Bash(rm:*)']);
+  const call = (input: Record<string, unknown>, title = 'dir') => ({ tool_name: title, input, acp: { kind: 'execute', paths: [] } });
+  assert.equal(agentRuleMatch(r, call({ CommandLine: 'dir' }))?.decision, 'allow');
+  assert.equal(agentRuleMatch(r, call({ command: 'dir', CommandLine: 'rm -rf x' }))?.decision, 'deny', 'the second field is refused');
+  assert.equal(agentRuleMatch(r, call({ command: 'dir', CommandLine: 'npm test' })), null, 'which one runs is unknown: no grant');
+  assert.equal(agentRuleMatch(r, call({ command: '', CommandLine: 'dir' }))?.decision, 'allow', 'a blank field hides nothing');
+  assert.equal(agentRuleMatch(r, call({ command: 42, CommandLine: 'rm -rf x' }))?.decision, 'deny');
+  assert.equal(agentRuleMatch(r, call({ CommandLine: `dir ${'x'.repeat(5000)}` })), null, 'a line out of bounds is never granted on its title');
+});
+
+test('agy: a command no agent may run, in any of its fields, is refused before any card', async () => {
+  const before = listPending(CHAT_DEFAULT).length;
+  const call: AcpCall = { kind: 'execute', title: 'dir', rawInput: { command: 'dir', CommandLine: 'timon service restart' } };
+  assert.deepEqual(await ask(CHAT_DEFAULT, call), { allow: false });
+  assert.equal(listPending(CHAT_DEFAULT).length, before, 'no card: nobody may allow it here');
+});
+
 test('the command a card offers to paste comes from agy\'s CommandLine, on one line only', () => {
+  assert.equal(shellCommandOf('Bash', { command: 'ls', CommandLine: 'rm -rf x' }), null, 'fields that disagree: nothing to paste');
+  assert.equal(shellCommandOf('Bash', { command: '', CommandLine: 'df -h' }), 'df -h');
   assert.equal(shellCommandOf('Bash', { CommandLine: 'df -h', WaitMsBeforeAsync: 5000 }), 'df -h');
   assert.equal(shellCommandOf('Bash', { command: 'ls -la' }), 'ls -la');
   assert.equal(shellCommandOf('Bash', { CommandLine: 'echo a\necho b' }), null, 'a second line would run on paste');

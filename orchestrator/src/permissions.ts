@@ -49,7 +49,9 @@ import { seriesPlanDefaults } from './series-plan-defaults.js';
 import { defaultSeriesPlanFor } from './series-plan-default.js';
 import { planLanding, planLandingForm } from './plan-landing.js';
 import type { ApprovalScope } from './backends/types.js';
-import { findApproval, rememberApproval, rememberableCoverage, shellCommandOfTool, type ApprovalCall } from './approval-rules.js';
+import {
+  findApproval, rememberApproval, rememberableCoverage, shellCommandOfTool, shellCommandsOfTool, type ApprovalCall,
+} from './approval-rules.js';
 import { agentForbiddenCommand, agentForbiddenReason } from './backends/command-policy.js';
 import { loadConfig } from './agent-config.js';
 import { missionProjectSlug, projectCardTimeoutMs } from './project-card-timeout.js';
@@ -1052,8 +1054,9 @@ export function requestPermission(input: RequestInput): Promise<PermissionDecisi
   const crossProject = input.crossProject?.length ? input.crossProject : null;
   // A command no agent may run (restarting the daemon…) is never allowed here,
   // by a grant, a remembered rule or a click: only the person can run it.
-  const forbiddenLine = shellCommandOfTool(input.tool_name, input.input);
-  const forbiddenRule = forbiddenLine ? agentForbiddenCommand(forbiddenLine) : null;
+  // Every line the call names: fields that disagree are each checked.
+  const forbiddenRule = shellCommandsOfTool(input.tool_name, input.input)
+    .map((line) => agentForbiddenCommand(line)).find((rule) => rule !== null) ?? null;
 
   // 3 bis. The owner just allowed this exact command on a `terminal_propose`
   //    card of this mission: the shell call that carries it out is that same

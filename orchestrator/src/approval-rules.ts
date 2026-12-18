@@ -47,7 +47,8 @@ import { missionWriteScope } from './agent.js';
 import { isFormCardTool } from './ask-mcp.js';
 import { APPROVAL_SCOPES, type ApprovalScope } from './backends/types.js';
 import {
-  isInside, knownRoots, realOrResolved, shellSegments, writeTargetsOf, type ProjectRoot, type WriteScope,
+  inputCommand, inputCommands, isInside, knownRoots, realOrResolved, shellSegments, writeTargetsOf,
+  type ProjectRoot, type WriteScope,
 } from './cross-project-writes.js';
 import { dbApi, type ApprovalRuleRow } from './db.js';
 
@@ -129,42 +130,27 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
-/** The fields a shell call names its command line with, in this order, whatever their case: `command`, codex's
- *  `cmd`, agy's `CommandLine`. */
-const COMMAND_FIELDS = ['command', 'cmd', 'commandline'];
-
-/** The first command field of `input` that holds a command, as is (a string, or the words of a list). */
-function commandField(input: unknown): string | readonly string[] | null {
-  if (!isRecord(input)) return null;
-  const entries = Object.entries(input);
-  for (const name of COMMAND_FIELDS) {
-    for (const [key, value] of entries) {
-      if (key.toLowerCase() !== name) continue;
-      if (typeof value === 'string' && value.trim()) return value;
-      if (Array.isArray(value) && value.length && value.every((part) => typeof part === 'string')) return value as string[];
-    }
-  }
-  return null;
-}
-
 /**
- * The command line a shell call's input names as one string, untrimmed, or
- * null: a list of words is not a line a person may paste.
+ * The command a shell call runs, trimmed, or null: none named, fields that
+ * disagree (`inputCommand`), or out of bounds. What a grant may cover.
  */
-export function inputCommandLine(input: unknown): string | null {
-  const raw = commandField(input);
-  return typeof raw === 'string' ? raw : null;
-}
-
 function shellCommand(input: unknown): string | null {
-  const raw = commandField(input);
-  const command = (typeof raw === 'string' ? raw : raw?.join(' ') ?? '').trim();
+  const command = inputCommand(input)?.text.trim() ?? '';
   return command && command.length <= MAX_COMMAND_CHARS ? command : null;
 }
 
 /** The command a shell tool would run, or null for any other tool. */
 export function shellCommandOfTool(toolName: string, input: unknown): string | null {
   return SHELL_TOOLS.has(toolName.trim()) ? shellCommand(input) : null;
+}
+
+/**
+ * Every command line a shell tool's call names, trimmed, whatever their
+ * length; none for any other tool. What a refusal must look at: fields that
+ * disagree are each checked.
+ */
+export function shellCommandsOfTool(toolName: string, input: unknown): string[] {
+  return SHELL_TOOLS.has(toolName.trim()) ? inputCommands(input).map((c) => c.text.trim()) : [];
 }
 
 function programOf(word: string): string {
@@ -492,12 +478,20 @@ function strippedOfLaunchers(words: readonly string[]): string[] {
   return words.slice(i);
 }
 
-/** The command an ACP shell call runs: what its input names, else its title (agy titles it with the command). */
-function acpShellCommands(call: ApprovalCall): string[] {
-  const fromInput = shellCommand(call.input);
+/**
+ * The commands an ACP shell call may run: `all`, every line its input names
+ * and its title (agy titles it with the command), for a refusal; `run`, the
+ * one a grant may cover: its input's when it names a single one, its title
+ * when it names none, null when its fields disagree or the line is out of
+ * bounds.
+ */
+function acpShellCommands(call: ApprovalCall): { all: string[]; run: string | null } {
+  const named = inputCommands(call.input).map((c) => c.text.trim());
   const title = call.tool_name.trim();
   const fromTitle = title && title !== 'Bash' && title.length <= MAX_COMMAND_CHARS ? title : null;
-  return [...new Set([fromInput, fromTitle].filter((c): c is string => c !== null))];
+  const all = [...new Set([...named.filter((c) => c.length <= MAX_COMMAND_CHARS), ...(fromTitle ? [fromTitle] : [])])];
+  const run = named.length ? shellCommand(call.input) : fromTitle;
+  return { all, run };
 }
 
 /** Every command a line may run, substitutions included: a refusal must see each of them. */
@@ -629,12 +623,12 @@ export function agentRuleMatch(rules: AgentToolRules, call: ApprovalCall): Agent
     const shellDenied = denied.filter((r) => SHELL_RULE_TOOLS.has(r.tool));
     for (const rule of shellDenied) {
       if (rule.spec === null || rule.spec === '*') return { decision: 'deny', rule: rule.raw };
-      if (commands.some((c) => commandsToRefuse(c).some((words) => shellRuleCovers(rule.spec, words, 'deny')))) {
+      if (commands.all.some((c) => commandsToRefuse(c).some((words) => shellRuleCovers(rule.spec, words, 'deny')))) {
         return { decision: 'deny', rule: rule.raw };
       }
     }
-    const command = commands[0];
-    const parts = command === undefined ? null : commandsToGrant(command);
+    const command = commands.run;
+    const parts = command === null ? null : commandsToGrant(command);
     if (!parts) return null;
     const shellAllowed = allowed.filter((r) => SHELL_RULE_TOOLS.has(r.tool));
     const used: string[] = [];
