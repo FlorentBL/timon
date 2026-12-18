@@ -358,6 +358,34 @@ test('a DONE task outside the window still counts as a dependent; malformed deps
   }
 });
 
+test('view=deps lists what the board lists, in its order, as id, title and status only', async () => {
+  // A stored status the board has no column for, an old closed task: both stay.
+  const cancelled = randomUUID();
+  dbApi.createTask(cancelled, 'cancelled one', 'acme.bare', { type: 'review' });
+  db.prepare(`UPDATE tasks SET status = 'CANCELLED' WHERE id = ?`).run(cancelled);
+  try {
+    const board = await get<{ tasks: Row[] }>('/api/tasks');
+    const deps = await get<{ tasks: Row[]; view: string }>('/api/tasks?view=deps');
+    assert.equal(deps.view, 'deps');
+    assert.deepEqual(deps.tasks, board.tasks.map((t) => ({ id: t.id, title: t.title, status: t.status })));
+    assert.equal(deps.tasks.find((t) => t.id === cancelled)?.status, 'DONE');
+    const bytes = (body: unknown) => JSON.stringify(body).length;
+    assert.ok(bytes(deps) * 5 < bytes(board));
+    console.log(`# ${deps.tasks.length} tasks: board ${bytes(board)} bytes, view=deps ${bytes(deps)} bytes`);
+    assert.ok(deps.tasks.some((t) => t.id === longId), 'a closed task is still listed');
+    // The filters the board takes apply the same way.
+    const done = await get<{ tasks: Row[] }>('/api/tasks?view=deps&status=DONE');
+    const boardDone = await get<{ tasks: Row[] }>('/api/tasks?status=DONE');
+    assert.deepEqual(done.tasks.map((t) => t.id), boardDone.tasks.map((t) => t.id));
+    for (const bad of ['board', 'DEPS', '']) {
+      const r = await fetch(`${base}/api/tasks?view=${bad}`, { headers: { Authorization: 'Bearer list-test' } });
+      assert.equal(r.status, 400, bad);
+    }
+  } finally {
+    db.prepare(`DELETE FROM tasks WHERE id = ?`).run(cancelled);
+  }
+});
+
 test('done_q folds case beyond ASCII and reads only the description preview', async () => {
   const accented = randomUUID();
   // Greek capitals: SQLite's own LIKE would not fold them, the board does.

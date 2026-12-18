@@ -63,7 +63,7 @@ import { pendingPermissionSummaries, type PendingPermissionSummary } from '../..
 import { withLandingBranchLock } from '../../landing-lock.js';
 import { dispatchWaitOf, type DispatchWait } from '../../dispatch-wait.js';
 import {
-  listLinkRows, listScopedTasks, listTasksCut, listTaskWindow,
+  listLinkRows, listScopedTaskHeads, listScopedTasks, listTasksCut, listTaskWindow,
   type LinkRow, type ProjectMatch, type QueryRow, type TaskListScope,
 } from './task-list-query.js';
 
@@ -397,6 +397,9 @@ function seriesLlmDenied(req: express.Request, res: express.Response, seriesId: 
 }
 
 const TodoIdSchema = z.number().int().positive();
+/** The lighter reads of `GET /api/tasks` (`view=`). */
+const TaskListViewSchema = z.enum(['deps']);
+type TaskListView = z.infer<typeof TaskListViewSchema>;
 
 /**
  * Validate a `todo_id` from a request body against what the caller may see.
@@ -1218,6 +1221,17 @@ export function registerRoutes(app: Router, deps: KanbanRouteDeps = {}): void {
       ? normalizeTaskStatusInput(req.query.status)
       : undefined;
     const full = req.query.full === '1' || req.query.full === 'true';
+    // A lighter read for a screen that needs less than the board, over the
+    // same rights and filters: `deps` (the task form's dependency picker).
+    let view: TaskListView | null = null;
+    if (req.query.view !== undefined) {
+      const parsed = TaskListViewSchema.safeParse(req.query.view);
+      if (!parsed.success) {
+        res.status(400).json(apiError('view_invalid', `view must be one of: ${TaskListViewSchema.options.join(', ')}`));
+        return;
+      }
+      view = parsed.data;
+    }
     // Tasks implementing one TO DO idea: what its detail dialog lists.
     let todoId: number | null = null;
     if (req.query.todo_id !== undefined) {
@@ -1275,6 +1289,14 @@ export function registerRoutes(app: Router, deps: KanbanRouteDeps = {}): void {
       todoId,
       project: project === null ? null : projectMatch(project),
     };
+    if (view === 'deps') {
+      // Id, title and the status the board shows: the whole list, none of
+      // its enrichment (backends, links, chains) the picker never reads.
+      const heads = listScopedTaskHeads(listScope)
+        .map((h) => (BOARD_STATUSES.includes(h.status) ? h : { ...h, status: 'DONE' as TaskStatus }));
+      res.json({ tasks: heads, view: 'deps' });
+      return;
+    }
     const doneWindow = doneLimit === null
       ? null
       : listTaskWindow(listScope, doneLimit, {
