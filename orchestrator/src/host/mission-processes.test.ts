@@ -248,6 +248,14 @@ test('windowsProcessIdentities asks every pid in one PowerShell and reads each l
   assert.deepEqual([...(await windowsProcessIdentities(host, [100])).values()], [null]);
   const throwing = { platform: 'win32' as const, execAsync: async () => { throw new Error('spawn failed'); } } as unknown as typeof host;
   assert.deepEqual([...(await windowsProcessIdentities(throwing, [100])).values()], [null]);
+  // A pid answered twice cannot be vouched for, even when both lines agree.
+  reply = {
+    code: 0,
+    stdout: '100 2026-12-17T08:00:00.1234560Z\r\n100 2026-12-17T08:00:00.1234560Z\r\n102 2026-12-17T09:00:00.0000000Z\r\n',
+  };
+  assert.deepEqual([...(await windowsProcessIdentities(host, [100, 102])).entries()].sort((a, b) => a[0] - b[0]), [
+    [100, null], [102, '2026-12-17T09:00:00.0000000Z'],
+  ]);
   // Not a pid that may be signalled: never put in a query.
   calls.length = 0;
   assert.deepEqual([...(await windowsProcessIdentities(host, [1, 0])).values()], [null, null]);
