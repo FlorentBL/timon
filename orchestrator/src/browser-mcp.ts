@@ -34,5 +34,6 @@ export function chromeDevtoolsMcpEntry(
 ): McpStdioEntry | null {
   if (ref?.browser_profile_id === undefined) return null;
   return { command: process.execPath, args: [fileURLToPath(new URL('../bin/browser-mcp.mjs', import.meta.url))],
-    env: { TIMON_ORCH_URL: apiBaseUrl(), ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}) } };
+    env: { TIMON_ORCH_URL: apiBaseUrl(), ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}),
+      ...(process.env.TIMON_BROWSER_CLICK_TIMING === '1' ? { TIMON_BROWSER_CLICK_TIMING: '1' } : {}) } };
 }
