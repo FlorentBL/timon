@@ -701,7 +701,21 @@ function createPage(record: AppWindow, machineId: string | null, url: string): P
       if (justUpdated) forgetInstalledUpdate(justUpdated.root, justUpdated.version);
       justUpdated = null;
     },
+    trace: (line) => console.log(`[window-trace] page ${id}: ${line}`),
   });
+  // The milestones of each interface load, once each, timed from the start of
+  // the wait: a slow reopening shows whether it waited on the first byte, the
+  // document or the first key the page handled. No address: a route can be private.
+  const traced = new Map<string, number>();
+  const traceMark = (mark: string): void => {
+    const run = startup.loadRun;
+    if (run === 0 || startup.state !== 'ready' || traced.get(mark) === run) return;
+    traced.set(mark, run);
+    console.log(`[window-trace] page ${id}: interface ${mark} at +${startup.elapsedMs()} ms`);
+  };
+  contents.on('did-navigate', () => traceMark('response committed'));
+  contents.on('dom-ready', () => traceMark('document ready'));
+  contents.on('before-input-event', (_event, input) => { if (input.type === 'keyDown') traceMark('first key'); });
   const page: Page = { contentsId: id, machineId, view: { view, startup, closed: null, settle: null, route: routeOfUrl(url, record.origin) } };
   if (process.env.TIMON_RENDERER_DIAGNOSTICS === '1') {
     startRendererDiagnostic(contents.debugger, (line) => console.log(line));
