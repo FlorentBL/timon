@@ -113,7 +113,8 @@ import { reportInertShellPreallow } from './auto-mode-preallow.js';
 import { fenceUnixSocketsOf, nestedSandboxOf } from './backends/capabilities.js';
 import { accountConfinement, confinedToolchain, type AccountConfinement } from './account-confinement.js';
 import { config as timonConfig } from './config/load.js';
-import { settingBool, settingNum } from './settings.js';
+import { settingBool, settingInt, settingNum } from './settings.js';
+import { boundHookEvent } from './hook-events.js';
 import { appendCappedLine } from './agent-log.js';
 import {
   MissionFenceBlockedError, missionFenceApplies, missionFenceExpected, missionScopeActive, missionUnixSocketsDenied, profileLimits, releaseFencePolicy, watchFencedLaunch, wrapMissionLaunch,
@@ -7927,6 +7928,9 @@ function processEvent(agent: RunningAgent, ev: NormalizedEvent): void {
     if (steered) stored = { ...(payload as Record<string, unknown>), timon_steered: true };
     agent.providerRetries = undefined;
   }
+  // A hook that prints a lot reports it again at every session start: cut
+  // before it reaches the events table (#471).
+  if (type === 'system') stored = boundHookEvent(type, stored, settingInt('TIMON_HOOK_OUTPUT_MAX_BYTES'));
   // Google's tool results carry their origin and deadline from the first write
   // on: the 30-day retention and a disconnect erase them by that mark.
   if (type === 'assistant') noteGoogleToolUses(agent.missionId, payload);
