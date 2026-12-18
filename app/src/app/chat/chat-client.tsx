@@ -2714,9 +2714,16 @@ export function ChatClient({
   }, [liveStats.lastContextTokens, liveStats.model, liveStats.contextWindows, backendCatalog, effBackend, effModel, currentMissionId, agentDetailsFor, agentId]);
   // Secondary pickers should not compete with the thread on initial load.
   // An explicit slash promotes skills, not the unrelated MCP catalogue.
+  // Neither is read before something shows it: each read walks the skill
+  // folders on the daemon, which answers nothing else meanwhile, and the
+  // cards are not on screen by default.
   const [skillsRequested, setSkillsRequested] = useState(false);
   const onSlashTyped = useCallback(() => setSkillsRequested(true), []);
-  const allowSkills = afterConversation || skillsRequested;
+  const [skillsCardShown, setSkillsCardShown] = useState(false);
+  const onSkillsShown = useCallback(() => setSkillsCardShown(true), []);
+  const [mcpCardShown, setMcpCardShown] = useState(false);
+  const onMcpShown = useCallback(() => setMcpCardShown(true), []);
+  const allowSkills = skillsRequested || (afterConversation && skillsCardShown);
   useEffect(() => {
     if (!agentSettled || !allowSkills) return;
     let cancelled = false;
@@ -2728,14 +2735,14 @@ export function ChatClient({
     return () => { cancelled = true; };
   }, [agent.cwd, agentSettled, allowSkills]);
   useEffect(() => {
-    if (!agentSettled || !afterConversation) return;
+    if (!agentSettled || !afterConversation || !mcpCardShown) return;
     let cancelled = false;
     void sharedGet('/api/ui/mcp').then(async (r) => {
       const payload = r.ok ? await r.json() : { servers: [] };
       if (!cancelled) setAllMcp(payload.servers || []);
     }).catch(() => {});
     return () => { cancelled = true; };
-  }, [agent.cwd, agentSettled, afterConversation]);
+  }, [agent.cwd, agentSettled, afterConversation, mcpCardShown]);
 
   async function patchAgentConfig(patch: {
     skills?: string[];
@@ -6262,8 +6269,10 @@ export function ChatClient({
       onToggleSkill: toggleSkill,
       allMcp,
       onToggleMcp: toggleMcp,
+      onSkillsShown,
+      onMcpShown,
     }),
-    [currentSessionId, stats, effBackend, effModel, agentTodos, allSkills, toggleSkill, allMcp, toggleMcp],
+    [currentSessionId, stats, effBackend, effModel, agentTodos, allSkills, toggleSkill, allMcp, toggleMcp, onSkillsShown, onMcpShown],
   );
   useLayoutEffect(() => {
     if (!chrome) return;
