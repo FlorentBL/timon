@@ -351,6 +351,12 @@ chains landed (for example 1/7). A blocked sibling task keeps the idea open; a
 
 In the `full` pipeline, Timon creates at most one automatic review per coding round. If the reviewer requests changes, the next coding round gets its own review. See [How Timon works](how-timon-works.md#the-kanban-pipeline) for each stage.
 
+If the third review still requests changes, Timon blocks the first coding task.
+Retrying it or moving it back to **Pending** is refused because the first round
+already has a review. To continue, create a new coding task with the latest
+review feedback and point dependent tasks at the new task. The original chain
+keeps its reports and reviews.
+
 A project can also land its jobs through a pull request instead of a local merge: see [Land a job through a pull request](pull-requests.md).
 
 Git coding tasks use dedicated worktrees. This isolates tracked files, not an external database or a running service. A completed code task can still require downstream integration in a full pipeline.

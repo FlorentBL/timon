@@ -383,7 +383,7 @@
     "plan_branch_unavailable": "This project's pull request setting cannot be read.",
     "task_mark_merged_failed": "The task could not be marked merged.",
     "crash_loop": "This task cannot be put back in the queue yet: {detail}",
-    "verification_cap_held": "This chain reached its cap of review rounds: only a person can lift it, by unblocking the chain's first task.",
+    "verification_cap_held": "This chain reached its review limit and needs a human decision. To get another review, create a new coding task with the latest feedback.",
     "task_mission_running": "This task's mission is still running: stop it before putting the task back in the queue.",
     "task_other_project": "This agent belongs to the {agentProject} project ({agent}): it may only change the tasks of that project.",
     "todo_status_filter_invalid": "Choose open, done, promoted or all.",

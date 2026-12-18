@@ -22,6 +22,7 @@ process.env.TIMON_HOME = mkdtempSync(join(tmpdir(), 'timon-verif-repair-test-'))
 const { dbApi, db, CHAIN_DONE, CHAIN_NEVER } = await import('./db.js');
 const { runTaskChain } = await import('./task-chain.js');
 const {
+  chainCapHold,
   reconcileMissingChangesRequested,
   VERIFICATION_MAX_ITERATIONS,
 } = await import('./verification-loop.js');
@@ -111,6 +112,20 @@ test('the review cap blocks the root and keeps its first-round report', async ()
   assert.equal(root?.status, 'BLOCKED');
   assert.match(root?.blocked_reason ?? '', /cap of \d+ iterations reached/);
   assert.equal(root?.done_comment, 'code done');
+  assert.ok(root);
+  assert.equal(chainCapHold(root)?.rootId, rootId);
+  assert.equal(chainCapHold({ ...root, verification_root_id: rootId })?.rootId, rootId);
+
+  const repair = mkTask('code', [reviewId]);
+  dbApi.setTaskVerificationMeta(repair, VERIFICATION_MAX_ITERATIONS + 1, rootId);
+  assert.equal(chainCapHold(root), null, 'a newer repair supersedes the capped review');
+});
+
+test('a blocked root with a passing or earlier review can still be retried', () => {
+  for (const { rootId } of [mkChain('verdict: pass', VERIFICATION_MAX_ITERATIONS), mkChain(CR)]) {
+    dbApi.updateTaskStatus(rootId, 'BLOCKED', { blockedReason: 'missing base' });
+    assert.equal(chainCapHold(dbApi.getTask(rootId)!), null);
+  }
 });
 
 test('a status change without a comment keeps it on a close or a block, clears it on a requeue', () => {
