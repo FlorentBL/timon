@@ -100,31 +100,38 @@ const WINDOWS_CREATIONS = (pids: readonly number[]) =>
 /**
  * Windows: `processIdentity` for many pids, in one PowerShell per
  * `WINDOWS_BATCH` instead of one each — every PowerShell costs about 2 s, and
- * the boot sweep waits for them before the daemon listens. Every pid asked is
- * in the map; one the OS does not name, or a query that failed, maps to null,
- * exactly as `processIdentity` would answer. Never throws.
+ * the boot sweep waits for them before the daemon listens. Never throws.
+ *
+ * The map tells "gone" from "unreadable", which one query per pid never had to:
+ * a pid the OS does not name in a query that succeeded maps to null (gone, as
+ * `processIdentity` would answer), and so does a pid that may not be signalled
+ * at all. A pid whose query failed, threw or timed out, or that was answered
+ * twice, is absent: nothing can be said about it, neither alive nor gone.
  */
 export async function windowsProcessIdentities(host: IdentityHost, pids: readonly number[]): Promise<Map<number, string | null>> {
   const asked = [...new Set(pids.filter(signallablePid))];
-  const named = new Map<number, string | null>(pids.map((pid) => [pid, null]));
+  const named = new Map<number, string | null>(pids.filter((pid) => !signallablePid(pid)).map((pid) => [pid, null]));
   for (let i = 0; i < asked.length; i += WINDOWS_BATCH) {
     const chunk = asked.slice(i, i + WINDOWS_BATCH);
     try {
       const r = await host.execAsync('powershell', ['-NoProfile', '-NonInteractive', '-Command', WINDOWS_CREATIONS(chunk)], { timeout: 10_000, windowsHide: true });
       if (r.code !== 0) continue;
-      const wanted = new Set(chunk);
+      const answers = new Map<number, string | null>(chunk.map((pid) => [pid, null]));
+      const twice = new Set<number>();
       const seen = new Set<number>();
       for (const line of r.stdout.replace(/^﻿/, '').split(/\r?\n/)) {
         const m = /^(\d+) (.+)$/.exec(line.trim());
         if (!m) continue;
         const pid = Number(m[1]);
-        if (!wanted.has(pid)) continue;
+        if (!answers.has(pid)) continue;
         const said = m[2]!.trim();
-        // A pid answered twice cannot be vouched for.
-        named.set(pid, !seen.has(pid) && said.length <= MAX_IDENTITY ? said : null);
+        if (seen.has(pid)) twice.add(pid);
         seen.add(pid);
+        answers.set(pid, said.length <= MAX_IDENTITY ? said : null);
       }
-    } catch { /* this chunk stays unnamed */ }
+      // A pid answered twice cannot be vouched for, alive or gone.
+      for (const [pid, said] of answers) if (!twice.has(pid)) named.set(pid, said);
+    } catch { /* this chunk stays unread: its pids are absent */ }
   }
   return named;
 }
@@ -206,7 +213,8 @@ export type SweepOps = {
   identity: (pid: number) => Promise<string | null>;
   /**
    * Windows: what `identity` says, for every pid at once (one PowerShell, not
-   * two per record). Every pid asked is in the map, null when unnamed.
+   * two per record). A pid is null when the OS says it is gone, and absent
+   * from the map when its identity could not be read.
    */
   identities?: (pids: number[]) => Promise<Map<number, string | null>>;
   table: () => Promise<ProcessEntry[]>;
@@ -222,7 +230,10 @@ export type SweepOps = {
   graceMs?: number;
 };
 
-/** `kept`: records of a daemon still alive, left in place. */
+/**
+ * `kept`: records left in place — a daemon still alive's, and on Windows those
+ * whose identity could not be read, retried at the next sweep.
+ */
 export type SweepResult = { ended: number[]; dropped: number; kept: number };
 
 /** Production seams over the host adapter. */
@@ -279,7 +290,7 @@ export async function endRecordedMissionProcesses(dir: string, ops: SweepOps): P
   // before any of them. The decisions are the same, on readings taken a few
   // seconds earlier at most: a process ended since (inside an earlier tree)
   // only gets a `taskkill` that finds nothing, and a pid does not recycle that
-  // fast. A query that fails names nobody: nothing is ended.
+  // fast. A query that fails reads nobody: nothing is ended, nothing forgotten.
   let known: Map<number, string | null> | undefined;
   if (ops.identities) {
     const pids = [...new Set(entries.flatMap(({ record }) => record ? [record.owner, record.pid] : []))];
@@ -288,6 +299,10 @@ export async function endRecordedMissionProcesses(dir: string, ops: SweepOps): P
   const identityOf = (pid: number): Promise<string | null> => known ? Promise.resolve(known.get(pid) ?? null) : ops.identity(pid);
 
   for (const { path, record } of entries) {
+    // Unreadable is not gone: dropping it would lose a living daemon's
+    // records, whose processes no later sweep could then end. Kept as is, it
+    // is decided at the next sweep, once the query answers.
+    if (record && known && (!known.has(record.owner) || !known.has(record.pid))) { kept++; continue; }
     // A living daemon's missions are its own business, even when that daemon
     // is the caller: it may have launched one before sweeping at boot.
     if (record && await identityOf(record.owner) === record.ownerIdentity) { kept++; continue; }
