@@ -47,6 +47,7 @@ import {
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { gitTaskRefusal, isPlausibleGitRef } from '../../task-git.js';
+import { taskBaseInUse, taskIntegrationBaseRefusal } from '../../task-landing.js';
 import { taskWorkspaceRefusal } from '../../task-workspace.js';
 import { taskOriginFromRequest, withTaskOrigin } from '../../task-origin.js';
 import { backendRefusal, landingRefusal, pipelineRefusal, planGroupRefusal, projectRefusal } from './task-field-guards.js';
@@ -848,6 +849,15 @@ export function createTaskFromBody(
   // every agent — its token IS its mission; a restricted session has none.
   const pilot = pilotMissionOf(req, claimed ? claimedMission : null, claimed?.agent_name ?? null);
   const creatorMission = pilot?.id ?? null;
+  const scope = scopedDb(viewerFromRequest(req));
+  if (base) {
+    const detail = taskIntegrationBaseRefusal({
+      title: body.title, deps: body.deps,
+      project: body.project ?? null, agent_name: body.agent_name, landing: body.landing,
+      series_id: resolveSeriesId('current', creatorMission ?? undefined),
+    }, base, scope.getTask);
+    if (detail) return { status: 400, json: { ...apiError('task_field_invalid', detail, { detail }) } };
+  }
   let pilotLlm = !body.backend_override && !body.model_override && pilot
     ? pilotLlmDefault(body, type, pilot.id, pilot.agent)
     : null;
@@ -862,7 +872,6 @@ export function createTaskFromBody(
     if (taskOverrideRefusal(inherited, target, overrideAuthority(req))) pilotLlm = null;
   }
   const id = crypto.randomUUID();
-  const scope = scopedDb(viewerFromRequest(req));
   scope.createTask(id, body.title, body.agent_name, {
     description: body.description,
     priority: body.priority,
@@ -890,11 +899,11 @@ export function createTaskFromBody(
     creatorMissionId: creatorMission,
     pipeline: body.pipeline ?? null,
     project: body.project || null,
+    baseBranch: base,
     traceId: typeof body.trace_id === 'string' ? body.trace_id : null,
     landing: body.landing || null,
     strictAgent: body.strict_agent === true,
   });
-  if (base) dbApi.setTaskBaseBranch(id, base);
   if (todo.value) dbApi.setTaskTodoId(id, todo.value);
   const created = scope.getTask(id);
   const warnings = [schedWarning, created ? reroutingWarning(created) : null].filter((w): w is string => !!w);
@@ -1861,6 +1870,29 @@ export function registerRoutes(app: Router, deps: KanbanRouteDeps = {}): void {
     // Before any write, like the delegation check: a refused link changes nothing.
     const todo = parseTodoLink(req, body.todo_id);
     if (!todo.ok) { res.status(todo.status).json(todo.body); return; }
+    const base = body.base?.trim();
+    if (base !== undefined) {
+      if (taskBaseInUse(task.id)) {
+        const detail = 'The worktree is being prepared. Its base cannot change during checkout.';
+        res.status(409).json(apiError('task_field_invalid', detail, { detail }));
+        return;
+      }
+      const status = normalizeTaskStatusInput(body.status) ?? task.status;
+      if ((task.status !== 'PENDING' && task.status !== 'BLOCKED') || (status !== 'PENDING' && status !== 'BLOCKED')
+        || task.worktree_path || task.merged_commit_sha || body.merged_commit_sha !== undefined) {
+        const detail = 'Only a pending or blocked task without a worktree or merge commit can change its base.';
+        res.status(409).json(apiError('task_field_invalid', detail, { detail }));
+        return;
+      }
+      if (!isPlausibleGitRef(base)) {
+        res.status(400).json(apiError('task_base_invalid', `base "${base}" is not a plausible git ref`, { base }));
+        return;
+      }
+      const detail = taskIntegrationBaseRefusal({
+        ...task, agent_name: body.agent_name ?? task.agent_name, deps: body.deps ?? task.deps,
+      }, base, scope.getTask);
+      if (detail) { res.status(400).json(apiError('task_field_invalid', detail, { detail })); return; }
+    }
     // The merge sha's shape and base, checked with the rest: every refusal
     // comes before the first write, so a 400 or 409 leaves the task untouched.
     const sha = typeof body.merged_commit_sha === 'string' ? body.merged_commit_sha : null;
@@ -1902,6 +1934,7 @@ export function registerRoutes(app: Router, deps: KanbanRouteDeps = {}): void {
 
     const writes = (): void => {
       // ── Writes: every refusal of the request is above. ──
+      if (base !== undefined) dbApi.setTaskBaseBranch(req.params.id, base);
       // The merge sha goes BEFORE any status transition: the merge guard
       // (dbApi.updateTaskStatus) refuses DONE on a type='merge' task without
       // merged_commit_sha. Lets the direct API/MCP paths close in one call.

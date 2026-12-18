@@ -61,7 +61,7 @@ import { fenceMechanismName } from './fence-refusal.js';
 import { codeCloseRefusal, effectiveMergeSha, mergeCloseRefusal, pullRequestCloseRefusal } from './code-gate.js';
 import { GIT_MISSING_MESSAGE, GIT_MISSING_REASON, GIT_TASK_TYPES, gitTaskRefusal } from './task-git.js';
 import { ensureIntegrationBranch, localTargetOf, usesIntegrationBranch } from './git-integration.js';
-import { inheritedBase, inheritedIntegration, plannedLanding, projectLanding } from './task-landing.js';
+import { claimTaskBase, inheritedBase, inheritedIntegration, plannedLanding, projectLanding } from './task-landing.js';
 import { chainLanding } from './chain-landing.js';
 import { bypassMissionGrant, spawnWideningRefusal } from './users/privileged-overrides.js';
 import { isMirrorTask } from './task-mirror.js';
@@ -665,7 +665,7 @@ export function worktreeDirective(
       `\`git update-ref\`. A \`git add -A\` run there commits as DELETED every ` +
       `file the others just merged — that is what erased ` +
       `2,800 lines on 2026-08-20.\n\n` +
-      `Base to move forward: \`${wt.base}\`.\n\n` +
+      `Base to move forward: \`${wt.base}\`. This overrides any earlier base in the task description.\n\n` +
       `## Merge messages — hard rule\n\n` +
       `Every merge commit you create carries an explicit English message with ` +
       `NO task or mission id: git's default (\`Merge branch 'timon/task/<id>' …\`) ` +
@@ -1946,15 +1946,17 @@ async function dispatchTick(tick: DispatchWaitTick): Promise<void> {
       // The base a code or merge task starts from must exist before its
       // worktree does: an integration branch is created from the remote here,
       // fail closed, and a missing base is a refusal, not the shared checkout.
-      if (await blockIfBaseUnavailable(task)) continue;
-
-      // Worktree handling: before the spawn, for code/review/merge
-      // types, we resolve the worktree to use. If the agent runs in a
-      // worktree, we also inject the timon-worktree skill so it knows
-      // where it is and how to commit/cleanup properly.
-      const currentTask = dbApi.getTask(taskId);
-      if (currentTask?.status !== 'PENDING' || worktreeIsDetaching(currentTask.worktree_path)) continue;
-      const wt = await resolveWorktree(currentTask, effectiveAgentName);
+      const releaseBase = claimTaskBase(taskId);
+      if (!releaseBase) continue;
+      let wt: WorktreeInfo | null;
+      try {
+        if (await blockIfBaseUnavailable(task)) continue;
+        const currentTask = dbApi.getTask(taskId);
+        if (currentTask?.status !== 'PENDING' || worktreeIsDetaching(currentTask.worktree_path)) continue;
+        wt = await resolveWorktree(currentTask, effectiveAgentName);
+      } finally {
+        releaseBase();
+      }
       // A git task the dispatcher could not give a worktree would start in the
       // agent's own folder: the shared checkout every other agent writes to.
       if (await blockIfSharedCheckout(task, wt, effectiveAgentName)) continue;

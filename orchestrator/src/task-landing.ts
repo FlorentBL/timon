@@ -1,37 +1,62 @@
 import { loadConfig, type AgentConfig } from './agent-config.js';
 import { dbApi, type SeriesPlanLandingRecord, type TaskRow } from './db.js';
 import {
-  integrationBranchName, integrationBranchRefusal, isIntegrationMode, localBaseRef, type IntegrationMode,
+  integrationBranchName, integrationBranchRefusal, integrationTargetRefusal, isIntegrationMode, localBaseRef,
+  usesIntegrationBranch, type IntegrationMode,
 } from './git-integration.js';
 import { integrationBaseRef, readProjectIntegration } from './project-integration.js';
 import { taskProjectSlug } from './task-project.js';
 
-/**
- * Base branch a task inherits from the chain it belongs to: the first non-null
- * `base_branch` found walking `deps` upward (merge → review → code, or a
- * `code-group` merge → its code tasks). Bounded: a malformed cycle must not spin.
- */
-export function inheritedBase(task: TaskRow): string | null {
-  const seen = new Set<string>([task.id]);
-  let level: TaskRow[] = [task];
+type Lineage = { id?: string; deps?: string | string[] };
+type ReadTask = (id: string) => TaskRow | undefined;
+
+// A task stays PENDING throughout the fetch and checkout. An edit in that
+// window would be silently overwritten when the worktree records its base.
+const preparing = new Set<string>();
+
+export function taskBaseInUse(id: string): boolean {
+  return preparing.has(id);
+}
+
+export function claimTaskBase(id: string): (() => void) | null {
+  if (preparing.has(id)) return null;
+  preparing.add(id);
+  return () => { preparing.delete(id); };
+}
+
+/** Walk dependencies nearest first, within the caller's view on a write.
+ * The depth limit and visited set also bound malformed cycles. */
+function* ancestors(task: Lineage, read: ReadTask): Generator<TaskRow> {
+  const seen = new Set<string>(task.id ? [task.id] : []);
+  let level: Lineage[] = [task];
   for (let depth = 0; depth < 6 && level.length > 0; depth++) {
     const next: TaskRow[] = [];
     for (const t of level) {
       let ids: unknown;
-      try { ids = JSON.parse(t.deps); } catch { continue; }
+      try { ids = typeof t.deps === 'string' ? JSON.parse(t.deps) : t.deps; } catch { continue; }
       if (!Array.isArray(ids)) continue;
       for (const id of ids) {
         if (typeof id !== 'string' || seen.has(id)) continue;
         seen.add(id);
-        const dep = dbApi.getTask(id);
+        const dep = read(id);
         if (!dep) continue;
-        if (dep.base_branch) return dep.base_branch;
+        yield dep;
         next.push(dep);
       }
     }
     level = next;
   }
+}
+
+function baseAncestor(task: Lineage, read: ReadTask): TaskRow | null {
+  for (const dep of ancestors(task, read)) {
+    if (dep.base_branch) return dep;
+  }
   return null;
+}
+
+export function inheritedBase(task: Lineage): string | null {
+  return baseAncestor(task, dbApi.getTask)?.base_branch ?? null;
 }
 
 /**
@@ -39,29 +64,40 @@ export function inheritedBase(task: TaskRow): string | null {
  * that carries an `integration_mode` or a `base_ref`. A `code-group` final merge
  * finds it on its volets, a review or a merge on the code task of its chain.
  */
-export function inheritedIntegration(task: TaskRow): { mode: string | null; baseRef: string | null } | null {
-  const seen = new Set<string>([task.id]);
-  let level: TaskRow[] = [task];
-  for (let depth = 0; depth < 6 && level.length > 0; depth++) {
-    const next: TaskRow[] = [];
-    for (const t of level) {
-      let ids: unknown;
-      try { ids = JSON.parse(t.deps); } catch { continue; }
-      if (!Array.isArray(ids)) continue;
-      for (const id of ids) {
-        if (typeof id !== 'string' || seen.has(id)) continue;
-        seen.add(id);
-        const dep = dbApi.getTask(id);
-        if (!dep) continue;
-        if (dep.integration_mode || dep.base_ref) {
-          return { mode: dep.integration_mode ?? null, baseRef: dep.base_ref ?? null };
-        }
-        next.push(dep);
-      }
+export function inheritedIntegration(task: Lineage, read: ReadTask = dbApi.getTask): { mode: string | null; baseRef: string | null } | null {
+  for (const dep of ancestors(task, read)) {
+    if (dep.integration_mode || dep.base_ref) {
+      return { mode: dep.integration_mode ?? null, baseRef: dep.base_ref ?? null };
     }
-    level = next;
   }
   return null;
+}
+
+/** Validate a named base before it reaches a checkout or a follow-up task.
+ * As at dispatch, a chain keeps its mode across changes to the project. */
+export function taskIntegrationBaseRefusal(
+  task: Lineage & Pick<TaskRow, 'project' | 'agent_name' | 'title'> &
+    Partial<Pick<TaskRow, 'integration_mode' | 'base_ref' | 'landing' | 'series_id'>>,
+  base: string,
+  read: ReadTask = dbApi.getTask,
+): string | null {
+  let chain = task.integration_mode || task.base_ref
+    ? { mode: task.integration_mode, baseRef: task.base_ref }
+    : inheritedIntegration(task, read);
+  if (!chain) {
+    // A queued dependency can already name a branch before dispatch freezes
+    // its PR mode. Only a chain that has started can establish a local base.
+    const ancestor = baseAncestor(task, read);
+    if (!ancestor || (!ancestor.worktree_path && !ancestor.branch_name &&
+      ancestor.status !== 'IN_PROGRESS' && ancestor.status !== 'DONE')) {
+      const landing = projectLanding({ ...task, base_branch: base });
+      if (landing.kind === 'refused') return landing.detail;
+      if (landing.kind === 'integration') chain = landing;
+    }
+  }
+  if (!usesIntegrationBranch(chain?.mode) && !task.landing) return null;
+  const ref = chain?.baseRef;
+  return integrationBranchRefusal(base) ?? (ref ? integrationTargetRefusal(base, ref) : null);
 }
 
 /** How a root task lands, read from its project's setting. */
