@@ -8,6 +8,7 @@
 import { createTestAccount } from '../tests/helpers/accounts.js';
 import './test-home.js';
 import '../tests/helpers/paid-license.js';
+import '../tests/helpers/no-load-gate.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
@@ -30,7 +31,10 @@ process.on('exit', () => {
 const { mountOfficialProviders } = await import('../tests/helpers/official-providers.js');
 const { getHost } = await import('./host/index.js');
 const { spawnAgent, upsertAgent } = await import('./agent.js');
-const { dbApi } = await import('./db.js');
+const { db, dbApi } = await import('./db.js');
+const { sendAgentMessage } = await import('./agent-messages.js');
+const { startWake } = await import('./wake.js');
+const { recordRequestDelivery, requestDeliveryBatch } = await import('./agent-request-replies.js');
 const { config, setConfig } = await import('./config/load.js');
 const { MissionRemoteExecutionRefusedError } = await import('./resources.js');
 const { blockOnRemoteExecutionRefusal } = await import('./dispatcher.js');
@@ -97,6 +101,67 @@ async function withIsolationOff<T>(run: () => Promise<T>): Promise<T> {
 
 const STUDIO = { machine: 'studio-mac' };
 
+test('agent messages inherit the sender lineage and never share a digest with local work', () => {
+  const send = (peer: typeof STUDIO | null) => {
+    const parent = randomUUID(), sender = randomUUID();
+    dbApi.createMission(parent, 'source', 'parent', { channel: 'plugin', meta: sourceMetaWithRemoteOrigin({}, peer) }, owner.id);
+    dbApi.createMission(sender, 'source', 'child', undefined, owner.id);
+    dbApi.setMissionLineage(sender, { parentMissionId: parent });
+    const row = sendAgentMessage({ id: randomUUID(), fromMission: sender, fromAgent: 'source',
+      toAgent: 'claude.worker', kind: 'notification', payload: JSON.stringify({ kind: 'mission_complete', remote: { machine: 'forged' } }) });
+    dbApi.pickMessage(row.id);
+    return dbApi.getMessage(row.id)!;
+  };
+  const local = send(null), remote = send(STUDIO), other = send({ machine: 'second' });
+  assert.deepEqual(requestDeliveryBatch([local, remote, other]), [local]);
+  assert.deepEqual(requestDeliveryBatch([remote, local, other]), [remote]);
+  assert.equal(local.remote_origin, null);
+  assert.deepEqual(readStoredRemoteOrigin(remote.remote_origin), STUDIO);
+});
+
+test('a remote request cannot start a local wake process when isolation is off', { timeout: 15000 }, async () => {
+  await withIsolationOff(async () => {
+    const host = getHost(), original = host.spawn;
+    const children: FakeChild[] = [];
+    host.spawn = (() => { const child = fakeChild(); children.push(child); return child; }) as typeof host.spawn;
+    let stop: (() => void) | undefined;
+    try {
+      // The recipient already has an idle local conversation eligible for reuse.
+      const local = await spawnAgent('claude.worker', 'Local work', undefined, { ownerUserId: owner.id });
+      const previous = dbApi.enqueueMessage({ id: randomUUID(), fromMission: local, fromAgent: 'source',
+        toAgent: 'claude.worker', kind: 'request', payload: 'Earlier question' });
+      dbApi.pickMessage(previous.id);
+      recordRequestDelivery(local, dbApi.listEvents(local).find((event) => event.type === 'user')!.id, [previous.id]);
+      children[0]!.stdout.emit('data', Buffer.from(JSON.stringify({ type: 'result', subtype: 'success', result: 'Done' }) + '\n'));
+      const sender = randomUUID();
+      dbApi.createMission(sender, 'source', 'remote', { channel: 'plugin', meta: sourceMetaWithRemoteOrigin({}, STUDIO) }, owner.id);
+      const send = (toMission?: string) => sendAgentMessage({ id: randomUUID(), fromMission: sender, fromAgent: 'source',
+        toAgent: 'claude.worker', toMission, kind: 'request', payload: 'Check the schedule.' });
+      const pinned = send(local);
+      const request = send();
+      // Simulate a message queued before the migration and drained at boot.
+      db.prepare('UPDATE agent_messages SET remote_origin = NULL WHERE id = ?').run(request.id);
+      stop = startWake();
+      const wake = () => dbApi.listMissions(50, ['claude.worker']).find((m) => m.source_channel === 'wake');
+      const deadline = Date.now() + 10000;
+      while (!wake() || (children.length === 1 && wake()?.status === 'running')) {
+        assert.ok(Date.now() < deadline, 'wake did not finish its launch attempt');
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      assert.equal(children.length, 1, 'only the original local process ran');
+      assert.equal(dbApi.listEvents(local).filter((event) => event.type === 'user').length, 1);
+      assert.equal(dbApi.getMessage(pinned.id)?.status, 'pending');
+      assert.deepEqual(dbApi.missionRemoteOrigin(wake()!.id), STUDIO);
+      assert.notEqual(dbApi.getMessage(request.id)?.status, 'picked');
+      dbApi.expirePendingMessages([request.id, pinned.id]);
+    } finally {
+      stop?.();
+      host.spawn = original;
+      for (const child of children) child.kill();
+    }
+  });
+});
+
 test('the origin is checked: one printable line, at most 200 characters', () => {
   assert.deepEqual(parseRemoteOrigin({ machine: '  studio-mac ' }), STUDIO);
   for (const bad of [null, 'studio', {}, { machine: '' }, { machine: 'a\nb' }, { machine: 'x'.repeat(201) }, { machine: 3 }]) {
@@ -104,6 +169,7 @@ test('the origin is checked: one printable line, at most 200 characters', () => 
   }
   // A stored mark that cannot be read stays remote: it never turns local.
   assert.deepEqual(readStoredRemoteOrigin('{not json'), { machine: 'unknown machine' });
+  assert.deepEqual(readStoredRemoteOrigin(''), { machine: 'unknown machine' });
   assert.deepEqual(remoteOriginOfSourceMeta(JSON.stringify({ [REMOTE_ORIGIN_META_KEY]: 'x' })), { machine: 'unknown machine' });
   assert.equal(readStoredRemoteOrigin(null), null);
 });

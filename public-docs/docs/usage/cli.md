@@ -52,6 +52,12 @@ timon --daemon https://your-daemon.example list
 
 Named daemon profiles are also supported. The generated CLI reference documents the source command syntax.
 
+## Background jobs in a mission
+
+When Timon starts a mission process, its shell commands inherit that run's `TIMON_API_TOKEN` if one was issued. The token can span several turns in the same process. Timon revokes it when the process exits or a new run replaces it, even if the mission ID stays the same. A background job that survives keeps the old token. Its CLI and HTTP calls can then return `401 unauthorized`. The CLI never falls back to the operator's token inside a mission.
+
+Keep calls to Timon in the foreground of the active run, or use its MCP tools. If a resumed session reports `stopped` with `unfinished_at_resume`, the shell command may still be running. Its completion may go unnoticed. Check the process, its output and any changes it already made before repeating a step such as creating a project or starting a mission.
+
 ## Help on one command
 
 `--help` or `-h` after any command or subcommand prints its usage and runs nothing: `timon project-todo add --help` shows how to add an idea, and adds none. Text that must start with a dash goes after `--`, which ends the options: `timon project-todo add -- --help` records the idea "--help".

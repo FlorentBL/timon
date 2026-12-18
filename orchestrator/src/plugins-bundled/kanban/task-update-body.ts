@@ -26,6 +26,7 @@ export const TASK_UPDATE_FIELDS = {
   title: text,
   description: text,
   agent_name: z.string().min(1).max(255).nullable(),
+  base: z.string().max(255),
   /** `TODO` is the deprecated input alias of `PENDING` (`normalizeTaskStatusInput`). */
   status: z.enum(['PENDING', 'IN_PROGRESS', 'DONE', 'BLOCKED', 'TODO']),
   priority: z.number().int(),

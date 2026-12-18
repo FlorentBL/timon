@@ -16,7 +16,7 @@ export function requestDeliveryBatch(messages: AgentMessageRow[]): AgentMessageR
   const request = messages.filter((m) => m.kind === 'request').sort((a, b) => a.created_at - b.created_at)[0];
   if (request) return [request];
   const first = messages[0];
-  return first ? messages.filter((m) => m.owner_user_id === first.owner_user_id) : [];
+  return first ? messages.filter((m) => m.owner_user_id === first.owner_user_id && m.remote_origin === first.remote_origin) : [];
 }
 
 export function recordRequestDelivery(missionId: string, eventId: number, ids: readonly string[]): void {
