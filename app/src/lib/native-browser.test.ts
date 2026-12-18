@@ -120,13 +120,18 @@ for (const mode of ['web', 'native', 'refused', 'declined', 'remote'] as const) 
   const { NativeBrowserView, useNativeBrowserCapability } = await import('../components/native-browser-panel');
   // What the browser island paints, with the island's own state held here: the
   // display is a param; the mission is the chat's, which the view follows itself.
+  const { IslandUnderPopupContext } = await import('./island-cover');
+  let setUnderPopup: (under: boolean) => void = () => {};
   function Harness() {
     const [display, setDisplay] = React.useState<'auto' | 'desktop' | 'mobile'>('auto');
+    // What the island workspace says of a popup island over the browser's own.
+    const [underPopup, setUnder] = React.useState(false);
+    setUnderPopup = setUnder;
     const capability = useNativeBrowserCapability();
-    return React.createElement('div', { 'data-dock-mode': 'floating' }, React.createElement(NativeBrowserView, {
+    return React.createElement('div', { 'data-dock-mode': 'floating' }, React.createElement(IslandUnderPopupContext.Provider, { value: underPopup }, React.createElement(NativeBrowserView, {
       agent: 'orphan', visible: true, available: capability.available, capabilityError: capability.error,
       retryCapability: capability.retry, display, onDisplay: setDisplay, placement: 0,
-    }));
+    })));
   }
   const original = globalThis.fetch;
   const commands: Record<string, unknown>[] = [];
@@ -293,6 +298,20 @@ for (const mode of ['web', 'native', 'refused', 'declined', 'remote'] as const) 
       assert.equal(detachments, beforeCover.detachments);
       assert.ok(!sent('mediaStop', beforeCover.commands), 'on the web the stream is DOM, which the dialog covers: the video keeps playing');
       await React.act(async () => uncover());
+    }
+    // A popup island over the browser's island (a floating terminal, 18/12/2026): the same path.
+    const beforePopup = { commands: commands.length, detachments, attachments: attachments.length };
+    await React.act(async () => setUnderPopup(true));
+    if (electron) {
+      await until(() => detachments > beforePopup.detachments, 'the native view to step aside for the popup island over it');
+      assert.ok(!sent('resize', beforePopup.commands), 'a view under a popup island is never resized');
+      await React.act(async () => setUnderPopup(false));
+      await until(() => attachments.length > beforePopup.attachments, 'the native view to come back once the popup moves away');
+    } else {
+      await until(() => true, 'the popup to be seen');
+      assert.equal(detachments, beforePopup.detachments);
+      assert.ok(!sent('mediaStop', beforePopup.commands), 'on the web the popup island is DOM above the stream: the video keeps playing');
+      await React.act(async () => setUnderPopup(false));
     }
     await click('Browser audio', () => !electron || commands.some((call) => call.action === 'audio' && call.muted === false), 'the native overlay to enable host audio');
     assert.equal(commands.some((call) => call.action === 'audio' && call.muted === false), electron, 'only the native overlay enables host audio');
