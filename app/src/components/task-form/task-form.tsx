@@ -45,7 +45,7 @@ import {
   TASK_FORM_TABS, TASK_TYPES, type FormProblem, type FormState, type TaskFormTab, type TaskStatus,
 } from './task-form-model';
 import {
-  AgentPicker, AttachmentsField, ChoiceSelect, type ChoiceOption, ChipToggles, DepsList, DescriptionField, Field,
+  AgentPicker, AttachmentsField, BlockedReasonField, ChoiceSelect, type ChoiceOption, ChipToggles, DepsList, DescriptionField, Field,
   FIELD_PAPER_CLASS, INPUT_CLASS, PAPER_CLASS, StatusLabel, type DepCandidate,
 } from './task-form-parts';
 
@@ -548,6 +548,9 @@ function TaskForm({ host }: { host: TaskFormValue }): ReactElement {
               <WorktreeDetachSection taskId={task.id} path={task.worktree_path} branch={task.branch_name} onDetached={host.finish} />
             )}
             <DescriptionField id={ids.description} value={form.description} onChange={(v) => update('description', v)} onToggleTask={toggleTask} taskBoxesDisabled={saving} />
+            {isEdit && (task.blocked_reason || task.interrupted_reason) && (
+              <BlockedReasonField reason={task.blocked_reason} reasonCode={task.blocked_reason_code} interruptedReason={task.interrupted_reason} />
+            )}
             {isEdit && task.done_comment && (
               <Field label={t('taskForm.report')}>
                 <p data-task-report="" className={cn('whitespace-pre-wrap rounded-lg px-3.5 py-2.5 text-[13px] text-foreground/90', PAPER_CLASS)}>{task.done_comment}</p>
