@@ -38,8 +38,13 @@ test('the known filters and views travel to the daemon, nothing else', async () 
   assert.equal((await ask('')).status, 200);
   assert.equal((await ask('?view=deps')).status, 200);
   assert.equal((await ask('?view=queue')).status, 200);
+  // The queue rail's read: a daemon that does not know the view still gets the cap.
+  assert.equal((await ask('?view=queue&done_limit=1')).status, 200);
   assert.equal((await ask('?done_limit=20&secret=x&done_q=word')).status, 200);
-  assert.deepEqual(seen, ['/api/tasks', '/api/tasks?view=deps', '/api/tasks?view=queue', '/api/tasks?done_limit=20&done_q=word']);
+  assert.deepEqual(seen, [
+    '/api/tasks', '/api/tasks?view=deps', '/api/tasks?view=queue', '/api/tasks?view=queue&done_limit=1',
+    '/api/tasks?done_limit=20&done_q=word',
+  ]);
 });
 
 test('an unknown view is refused before the daemon is asked', async () => {

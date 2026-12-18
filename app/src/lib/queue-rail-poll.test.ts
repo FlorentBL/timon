@@ -92,7 +92,9 @@ test('the rail reads one at a time, never while hidden, and filters a project wi
         React.createElement(QueueRail, { handle: null })));
     });
     await settle();
-    assert.deepEqual(reads, ['/api/ui/tasks?view=queue']);
+    // `done_limit=1` stays beside the view: a daemon that does not know the
+    // view answers the whole board, and the cap keeps its closed tasks to one.
+    assert.deepEqual(reads, ['/api/ui/tasks?view=queue&done_limit=1']);
     assert.deepEqual(shown(), ['run-a', 'wait-b']);
 
     // A slow read, and two turns ending meanwhile: one read after it.
