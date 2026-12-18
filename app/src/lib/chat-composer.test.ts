@@ -269,3 +269,125 @@ test('an early draft can be typed while the conversation opens, and nothing leav
     }
   }
 });
+
+test('the model chip shows the provider icon before the model icon, hides it when narrow, and omits it without a brand or icon', async () => {
+  const { JSDOM } = await import('jsdom');
+  const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost/', pretendToBeVisual: true });
+  const { window } = dom;
+  const saved = new Map<string, PropertyDescriptor | undefined>();
+  const catalog = {
+    defaultBackend: 'copilot',
+    modelBrands: [{ match: 'claude', brand: 'claude' }],
+    backends: [
+      {
+        id: 'copilot', label: 'GitHub Copilot', vendor: 'GitHub', brand: 'github',
+        defaultModel: 'claude-sonnet-4',
+        models: [{ slug: 'claude-sonnet-4', label: 'Claude Sonnet 4' }],
+      },
+      {
+        id: 'custom-emoji', label: 'Custom', icon: '⚡',
+        defaultModel: 'claude-sonnet-4',
+        models: [{ slug: 'claude-sonnet-4', label: 'Claude Sonnet 4' }],
+      },
+      {
+        id: 'bare', label: 'Bare',
+        defaultModel: 'claude-sonnet-4',
+        models: [{ slug: 'claude-sonnet-4', label: 'Claude Sonnet 4' }],
+      },
+    ],
+  };
+  const globals = {
+    window, document: window.document, Node: window.Node, Element: window.Element,
+    HTMLElement: window.HTMLElement, React,
+    IS_REACT_ACT_ENVIRONMENT: true,
+    requestAnimationFrame: window.requestAnimationFrame.bind(window),
+    getComputedStyle: window.getComputedStyle.bind(window),
+    fetch: async (input: string) => {
+      if (String(input).includes('/api/ui/backends/catalog')) {
+        return new Response(JSON.stringify(catalog), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      return new Response(JSON.stringify({}), { status: 404, headers: { 'content-type': 'application/json' } });
+    },
+  };
+  for (const [key, value] of Object.entries(globals)) {
+    saved.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+    Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
+  }
+  resetSlotsForTests();
+  const { invalidateBackendCatalog } = await import('./backends');
+  const { waitUntil } = await import('./test-wait');
+  const { ClaudeIcon, GithubIcon } = await import('@/components/brand-icons');
+  const { createRoot } = await import('react-dom/client');
+  const { WidgetHost } = await import('@/components/widget-host/widget-host');
+  invalidateBackendCatalog();
+
+  const pathOf = (markup: string) => markup.match(/d="([^"]+)"/)?.[1];
+  const githubPath = pathOf(renderToStaticMarkup(React.createElement(GithubIcon)));
+  const claudePath = pathOf(renderToStaticMarkup(React.createElement(ClaudeIcon)));
+  assert.ok(githubPath && claudePath);
+
+  const root = createRoot(document.querySelector('#root')!);
+  function Fixture({ effBackend, effModel }: { effBackend: string; effModel: string }) {
+    const draft = useComposerDraftStore('dual-icon-fixture');
+    const value = {
+      agent: { name: 'nova', model: effModel, kind: 'live', status: 'idle' },
+      liveStats: { model: null, rateLimits: {} },
+      currentMissionId: null,
+      effBackend,
+      effModel,
+      draft, setInput: draft.set, quotes: [], setQuotes: () => {}, allSkills: [],
+      placeholder: 'Write a message',
+      send: () => {},
+      taRef: React.useRef<HTMLTextAreaElement>(null),
+      threadRef: React.useRef<HTMLDivElement>(null),
+      fileRef: React.useRef<HTMLInputElement>(null),
+      pendingImages: [],
+      pendingFiles: [],
+      audioLevels: [],
+      gptLive: null,
+      dense: false,
+      narrow: false,
+    } as unknown as ChatComposerPageValue;
+    return React.createElement(ChatComposerSlot, { value });
+  }
+  const render = (effBackend: string, effModel = 'claude-sonnet-4') => React.act(async () => {
+    root.render(React.createElement(WidgetHost, null, React.createElement(Fixture, { effBackend, effModel })));
+  });
+  const chip = () => document.querySelector<HTMLButtonElement>('button[aria-haspopup="dialog"]')!;
+
+  try {
+    await render('copilot');
+    await waitUntil(React.act, () => chip().querySelectorAll('svg').length === 2, 'provider and model icons to render');
+
+    const children = Array.from(chip().children);
+    assert.equal(children[0]?.tagName.toLowerCase(), 'svg', 'provider icon comes first');
+    assert.equal(children[1]?.tagName.toLowerCase(), 'svg', 'model icon sits directly after provider icon with no separator');
+    assert.equal(children[2]?.tagName.toLowerCase(), 'span', 'label follows the two icons');
+
+    const [providerSvg, modelSvg] = children;
+    assert.equal(providerSvg?.querySelector('path')?.getAttribute('d'), githubPath);
+    assert.equal(modelSvg?.querySelector('path')?.getAttribute('d'), claudePath);
+    assert.equal(providerSvg?.getAttribute('fill'), 'currentColor');
+    assert.equal(modelSvg?.getAttribute('fill'), 'currentColor');
+    assert.ok(providerSvg?.getAttribute('class')?.includes('[@container_(max-width:30rem)]:hidden'), 'provider icon hides on narrow containers');
+    assert.ok(!modelSvg?.getAttribute('class')?.includes('[@container_(max-width:30rem)]:hidden'), 'model icon stays visible on narrow containers');
+
+    await render('custom-emoji');
+    const emojiChildren = Array.from(chip().children);
+    assert.equal(emojiChildren[0]?.textContent, '⚡', 'explicit backend icon is used for the provider');
+    assert.equal(emojiChildren[1]?.tagName.toLowerCase(), 'svg', 'model icon follows the provider icon');
+
+    await render('bare');
+    const bareChildren = Array.from(chip().children);
+    assert.equal(bareChildren[0]?.tagName.toLowerCase(), 'svg', 'only the model icon renders when backend has no brand or icon');
+    assert.equal(chip().querySelectorAll('svg').length, 1);
+  } finally {
+    await React.act(async () => root.unmount());
+    invalidateBackendCatalog();
+    window.close();
+    for (const [key, descriptor] of saved) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else Reflect.deleteProperty(globalThis, key);
+    }
+  }
+});
