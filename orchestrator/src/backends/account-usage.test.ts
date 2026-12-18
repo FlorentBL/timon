@@ -39,6 +39,15 @@ test('accountUsageProblems names what is wrong', () => {
   assert.match(accountUsageProblems('x').join('\n'), /object or null/);
 });
 
+test('the optional quota groups are checked only when a probe sets them', () => {
+  const window = { utilization: 10, resets_at: '2026-10-18T20:00:00Z' };
+  const grouped = { windows: { a: { ...window, group: 'G' } }, extra: null, modelGroups: { m: 'G' } };
+  assert.deepEqual(accountUsageProblems(grouped), []);
+  assert.match(accountUsageProblems({ windows: { a: { ...window, group: '' } }, extra: null }).join('\n'), /group must be/);
+  assert.match(accountUsageProblems({ ...grouped, modelGroups: ['G'] }).join('\n'), /modelGroups/);
+  assert.match(accountUsageProblems({ ...grouped, modelGroups: { m: 3 } }).join('\n'), /non-empty string/);
+});
+
 test('the not-signed-in error is recognised by code, whichever copy of the class threw it', () => {
   assert.equal(isUsageNotSignedInError(new UsageNotSignedInError('no session')), true);
   // A provider plugin bundles its own copy of the class: another constructor, same code.
