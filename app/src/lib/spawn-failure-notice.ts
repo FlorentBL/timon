@@ -16,6 +16,9 @@ export type SpawnFailedPayload = {
   cause?: unknown;
   /** The working directory refused before launch (`cwd_*` causes). */
   cwd?: unknown;
+  /** Set when `cwd` is a task worktree Timon itself disposed after the task
+   *  closed (#567), never a folder the user chose: "restore it" would be wrong. */
+  taskClosed?: unknown;
 };
 
 function text(value: unknown, fallback: string): string {
@@ -35,6 +38,7 @@ export function spawnFailureNotice(payload: SpawnFailedPayload): string {
   // The folder, not the CLI: naming a binary here sent a tester reinstalling one
   // that was there (TIM-0148).
   const cwd = { cwd: text(payload.cwd, '?') };
+  if (payload.cause === 'cwd_missing' && payload.taskClosed === true) return t('chatPage.spawnFailedTaskWorktreeGone', cwd);
   if (payload.cause === 'cwd_missing') return t('chatPage.spawnFailedCwdMissing', cwd);
   if (payload.cause === 'cwd_denied') return t('chatPage.spawnFailedCwdDenied', cwd);
   if (payload.cause === 'cwd_not_directory') return t('chatPage.spawnFailedCwdNotDirectory', cwd);

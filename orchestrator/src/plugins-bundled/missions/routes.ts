@@ -10,7 +10,7 @@
  */
 import express, { type Request, type Response } from 'express';
 import { z } from 'zod';
-import { BackendExhaustedError, ContextTooLargeError, TurnInFlightError, clientTurnState, getTurnState, interruptAgent, isAutonomousMission, isRunning, rewindMissionTo, undoMissionRewind, killAgent, listAgents, loadConfig, respawnWithResume, sendToAgent, steerMission, planSwitchContext, setMissionModel, stderrExcerpt, switchMissionBackend, turnPreparing, whileTurnPrepares } from '../../agent.js';
+import { BackendExhaustedError, ContextTooLargeError, TurnInFlightError, clientTurnState, getTurnState, interruptAgent, isAutonomousMission, isRunning, rewindMissionTo, undoMissionRewind, killAgent, listAgents, loadConfig, respawnWithResume, sendToAgent, steerMission, planSwitchContext, setMissionModel, stderrExcerpt, switchMissionBackend, taskWorktreeReclaimed, turnPreparing, whileTurnPrepares } from '../../agent.js';
 import { missionModel } from '../../agent-config.js';
 import { sendAgentMessage, CrossTeamError, UnknownAgentError, UnknownMissionError, InvalidReplyError } from '../../agent-messages.js';
 import { cooldownReason, fallbackFor } from '../../backend-fallback.js';
@@ -527,11 +527,12 @@ export function sendMissionTurn(
   m: MissionRow,
   body: MissionTurnBody,
   inputOrigin: UserEventOrigin | null,
-  shown?: ShownTurn,
+  shown: ShownTurn | undefined,
+  viewer: DbViewer | null,
 ): Promise<{ status: number; body: Record<string, unknown> }> {
   // From the request on: the sender's indicator is up, and expanding a command
   // or re-testing a quota comes before anything the turn state can show.
-  return whileTurnPrepares(m.id, () => deliverMissionTurn(m, body, inputOrigin, shown));
+  return whileTurnPrepares(m.id, () => deliverMissionTurn(m, body, inputOrigin, shown, viewer));
 }
 
 /** What `POST /api/missions` carries when it may continue an open mission. */
@@ -562,12 +563,13 @@ async function spawnOrContinueSession(req: Request, res: Response): Promise<void
   const parsed = ContinueSessionSchema.safeParse(req.body ?? {});
   const agent = parsed.success ? parsed.data.agent_name ?? parsed.data.agent : undefined;
   const openId = parsed.success && agent ? dbApi.openMissionIdForSession(parsed.data.resume_session_id, agent) : null;
-  const open = openId ? scopedDb(viewerFromRequest(req)).getMission(openId) : null;
+  const viewer = viewerFromRequest(req);
+  const open = openId ? scopedDb(viewer).getMission(openId) : null;
   if (!parsed.success || !open) return handleSpawn(req, res);
   const { images, attachments, pasted, voiceContext } = parsed.data;
   const input = parsed.data.mission ?? parsed.data.input ?? '';
   const origin = agentCallerOrigin(req);
-  const outcome = await sendMissionTurn(open, { input, images, attachments, pasted, voiceContext }, origin);
+  const outcome = await sendMissionTurn(open, { input, images, attachments, pasted, voiceContext }, origin, undefined, viewer);
   if (outcome.status >= 300) {
     res.status(outcome.status).json(outcome.body);
     return;
@@ -581,7 +583,8 @@ async function deliverMissionTurn(
   m: MissionRow,
   body: MissionTurnBody,
   inputOrigin: UserEventOrigin | null,
-  shown?: ShownTurn,
+  shown: ShownTurn | undefined,
+  viewer: DbViewer | null,
 ): Promise<{ status: number; body: Record<string, unknown> }> {
   // Resolved first, before a backend is even chosen: a reply to a message this
   // mission does not hold is refused, never sent without its quote.
@@ -636,6 +639,32 @@ async function deliverMissionTurn(
       }
       delivered = true;
       return { status: 200, body: { ok: true, resumed: true, ...skippedAttachmentsField(skipped) } };
+    }
+    if (outcome === 'cwd_unusable') {
+      // Refused before any state changed (#567): the row stays terminal, no
+      // `context_recovery` was written. Only a task worktree this mission's
+      // OWN `cwd_override` named, that Timon itself reclaimed after the task
+      // closed, gets the dedicated notice — recreating it would be wrong. Any
+      // other missing folder (the user's own, or an unrelated closed task on
+      // an agent whose cwd went missing on its own) keeps the generic one.
+      const reclaimed = !!sendCwd && taskWorktreeReclaimed(m.id, sendCwd);
+      // Read through the caller's scope so a task the viewer cannot see falls
+      // back to the generic `cwd_unusable` without revealing its status.
+      const task = reclaimed && m.task_id ? scopedDb(viewer).getTask(m.task_id) : undefined;
+      return {
+        status: 409,
+        body: task
+          ? { ...apiError(
+            'mission_task_closed',
+            'This task is finished and its working copy was cleaned up. Send new work to the orchestrator, or open a new task.',
+            { task_status: task.status },
+          ) }
+          : { ...apiError(
+            'cwd_unusable',
+            'Timon could not start this mission: its working directory is missing or cannot be opened. Restore the folder, or change the folder of the agent or of its project.',
+            { path: sendCwd ?? '' },
+          ) },
+      };
     }
     delivered = true;
     return { status: 200, body: { ok: true, ...skippedAttachmentsField(skipped) } };
@@ -1525,7 +1554,8 @@ export function registerRoutes(
     }
     // Slash chat command (see handleSpawn) — rewrites the follow-up turn. cwd =
     // mission override (worktree), otherwise the agent cwd.
-    const m = scopedDb(viewerFromRequest(req)).getMission(req.params.id);
+    const viewer = viewerFromRequest(req);
+    const m = scopedDb(viewer).getMission(req.params.id);
     if (!m) {
       // The one answer that lets the chat start over on a new mission: anything
       // else means the conversation still exists (TIM-0167).
@@ -1533,7 +1563,7 @@ export function registerRoutes(
       return;
     }
     const origin = agentCallerOrigin(req);
-    const outcome = await sendMissionTurn(m, body, origin);
+    const outcome = await sendMissionTurn(m, body, origin, undefined, viewer);
     if (outcome.status < 300 && personWrote(req, origin)) dbApi.markMissionUserEngaged(m.id);
     res.status(outcome.status).json(outcome.body);
   });

@@ -395,7 +395,7 @@ export function registerBrowserAnnotationRoutes(app: Router, deps: BrowserAnnota
     if (mission) {
       const target = mission;
       const delivered = await deliver(target.id, missionCwd(target), (turn) =>
-        sendMissionTurn(target, { input: turn.input, images: turn.images }, null, turn.shown));
+        sendMissionTurn(target, { input: turn.input, images: turn.images }, null, turn.shown, viewerFromRequest(req)));
       // The composer's own fallback: a conversation that cannot be resumed restarts on its session.
       if (delivered.outcome.status !== 404) return answer(target.id, delivered, false);
       // A conversation that died before it ever had a session was a new one: it starts fresh, never
