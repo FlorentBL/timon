@@ -174,6 +174,8 @@ Open an agent's editor by selecting its avatar or name in the chat, or from the 
 
 The header shows the avatar and the name only; select the avatar to open the **Avatar** tab. **Save** sits at the bottom right. Closing the editor with changes you have not saved, the Orchestration selection included, asks **Discard unsaved changes?**.
 
+**Save** keeps the agent's memory scope and denied tools when you edit other settings. In **Permissions → Denied tools**, type a tool name or pattern and press **Enter** to add it. Remove every entry and select **Save** to clear the list. To change the memory scope, use `timon agent set-scope <name> <scope>` ([CLI reference](cli-reference.md#timon-agent-set-scope-name-nonesessionagentglobal)).
+
 ### Change an agent's avatar
 
 Open the **Avatar** tab of the agent editor, or right-click the agent's avatar in a chat card or its node in the Agents graph and choose **Change avatar** (shown only if your account may edit agents). The head shows on the left; on the right, pick one of three heads, then set it:
