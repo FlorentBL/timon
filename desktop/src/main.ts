@@ -2761,12 +2761,15 @@ function startShell(): void {
     browserOwners.set(caller.record.id, caller.page.contentsId);
     return { attached: true };
   });
-  ipcMain.handle(BROWSER_DETACH_CHANNEL, (event) => {
+  ipcMain.handle(BROWSER_DETACH_CHANNEL, async (event) => {
     if (!browserSenderAllowed(event)) throw new Error('Browser presentation is only available from Timon.');
     // Only the page the panel shows for takes it down: another window's, or a hidden page's, leaves it alone.
     const caller = senderPage(event);
     if (!caller || browserOwners.get(caller.record.id) !== caller.page.contentsId) return;
+    // Taken before the view leaves: the panel shows it rather than the black surface under the view.
+    const frame = await nativeBrowser?.presentedFrame(caller.record.window).catch(() => null) ?? null;
     detachBrowser(caller.page.contentsId);
+    return { frame };
   });
   const uninstallSenderAllowed = (event: Electron.IpcMainInvokeEvent) => app.isPackaged && canUninstall(senderOf(event), senderOrigin(event));
   ipcMain.handle(UNINSTALL_INFO_CHANNEL, event => {

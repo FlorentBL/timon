@@ -220,6 +220,8 @@ const DIALOG_BLOCKED_COMMANDS = new Set(['resize', 'screenshot', 'navigate', 'in
 /** A capture without a composited frame is tried again this many times, a few frames apart. */
 const FRAME_RETRIES = 4;
 const FRAME_RETRY_MS = 100;
+/** How long a detaching panel waits for its last frame: the dialog that asked for the detach stays under the view meanwhile. */
+const PRESENTED_FRAME_MS = 150;
 
 /**
  * The view's last composited frame. With no frame (before the first paint, just after a resize)
@@ -2085,7 +2087,7 @@ ${CHROME_SHIM_SOURCE}`, runImmediately: true,
     await this.cdp(tab, 'Page.setInterceptFileChooserDialog', { enabled: true });
     await this.prepareDocuments(tab);
     const { width, height, mobile } = lane.viewport;
-    tab.view.setBounds({ x: 0, y: 0, width, height });
+    tab.view.setBounds(this.viewBounds(profile, lane, tab));
     await this.cdp(tab, 'Emulation.setDeviceMetricsOverride', {
       width, height, mobile, deviceScaleFactor: 1, screenWidth: width, screenHeight: height,
     });
@@ -2159,6 +2161,41 @@ ${CHROME_SHIM_SOURCE}`, runImmediately: true,
     }
   }
 
+  /**
+   * Where `tab`'s view belongs: the panel's rectangle for the tab a window shows, the host's corner
+   * otherwise. A resize setting the corner on the presented view moved the page to the top left of
+   * the app's window while its DevTools commands ran.
+   */
+  private viewBounds(profile: ProfileSession, lane: Lane, tab: BrowserTab): Rectangle {
+    const presentation = this.presentedOn(profile, lane);
+    if (presentation && !presentation.window.isDestroyed() && presentation.window.contentView.children.includes(tab.view)) {
+      return presentation.bounds;
+    }
+    return { x: 0, y: 0, width: lane.viewport.width, height: lane.viewport.height };
+  }
+
+  /**
+   * The last frame of the view `window` presents, taken before the view leaves: the app shows it in
+   * the panel instead of the empty surface under the view. Bounded, since a dialog waits on it.
+   */
+  async presentedFrame(window: BrowserWindow): Promise<{ data: string; mimeType: string; width: number; height: number } | null> {
+    const presentation = [...this.presentations.values()].find((each) => each.window === window);
+    if (!presentation) return null;
+    const lane = this.laneOf(this.profiles.get(presentation.profileId), presentation.laneId);
+    const contents = lane?.tabs.get(lane.activeTabId)?.view.webContents;
+    if (!contents || contents.isDestroyed()) return null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const image = await Promise.race([
+      contents.capturePage().catch(() => null),
+      new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), PRESENTED_FRAME_MS); timer.unref(); }),
+    ]).finally(() => clearTimeout(timer));
+    if (!image || image.isEmpty()) return null;
+    const { width, height } = presentation.bounds;
+    const size = image.getSize();
+    const sized = size.width === width && size.height === height ? image : image.resize({ width, height, quality: 'good' });
+    return { data: sized.toJPEG(85).toString('base64'), mimeType: 'image/jpeg', width, height };
+  }
+
   /** The presentation showing this lane, if any: a window presents one lane of a profile at a time. */
   private presentedOn(profile: ProfileSession, lane: Lane): Presentation | undefined {
     const presentation = this.presentations.get(profile.id);
@@ -2220,7 +2257,10 @@ ${CHROME_SHIM_SOURCE}`, runImmediately: true,
     for (const [id, presented] of this.presentations) {
       if (id !== profileId && presented.window === window) this.detachProfile(id);
     }
-    this.detachProfile(profileId, { keepOverlay: same, refocus: !same });
+    // The same panel renewed, moved or told a new conversation: its view stays in the window. Parking
+    // it in the hidden host and adding it back moved it between two windows each time (every 25 s).
+    if (same) clearTimeout(previous.timer);
+    else this.detachProfile(profileId);
     const presentation: Presentation = { profileId, laneId, window, bounds: rectangle, conversation: conversationOf(request.conversation), locale, scheme };
     this.presentations.set(profileId, presentation);
     this.presentActive(profile, lane);
