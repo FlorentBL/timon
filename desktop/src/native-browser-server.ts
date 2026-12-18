@@ -25,12 +25,9 @@ export interface ProviderTargets {
 export function providerCommand(targets: () => ProviderTargets): BrowserCommand {
   return (body, signal) => {
     const { browser, media } = targets();
-    if (typeof body.action === 'string' && body.action.startsWith('media')) {
-      if (laneIdOf(body.laneId) !== MAIN_BROWSER_LANE) {
-        return Promise.reject(new BrowserCommandError('Browser streaming requires the main lane.', 403));
-      }
-      return media.command(body);
-    }
+    // A lane streams too (its owner's panel watching an agent's tabs): the capture reads the frames
+    // of the lane's active tab at its own size, so it never resizes the page the agent works on.
+    if (typeof body.action === 'string' && body.action.startsWith('media')) return media.command(body);
     // A stopped profile ends its streams first: they would capture a closed tab.
     if (body.action === 'stop' && typeof body.profileId === 'string' && laneIdOf(body.laneId) === MAIN_BROWSER_LANE) {
       media.closeProfile(body.profileId);

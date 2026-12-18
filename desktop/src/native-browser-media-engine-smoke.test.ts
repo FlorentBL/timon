@@ -85,3 +85,72 @@ app.exit(0);
     console.log(result.stdout.trim());
   } finally { await rm(home, { recursive: true, force: true }); }
 });
+
+/**
+ * The owner's panel watching an agent: the stream shows the agent's lane, never the user's own tabs,
+ * at the lane's size, and the lane says where the agent's pointer is (the page paints no cursor).
+ */
+test('an agent\'s lane streams its own tab, and its status says where the agent\'s pointer is', {
+  skip: process.env.TIMON_ELECTRON_SMOKE !== '1', timeout: 60_000,
+}, async () => {
+  const home = await mkdtemp(join(tmpdir(), 'timon-lane-media-smoke-'));
+  try {
+    await writeEngine(home, { entries: ['native-browser', 'native-browser-media'] });
+    const fixture = String.raw`
+const {app,BrowserWindow,dialog}=require('electron');const {createServer}=require('node:http');const assert=require('node:assert/strict');
+const fail=(...errors)=>{require('node:fs').writeSync(2,errors.map(e=>e?.stack||String(e)).join('\n')+'\n');app.exit(1)};
+dialog.showErrorBox=fail;process.on('uncaughtException',fail);process.on('unhandledRejection',fail);
+const home=process.env.TIMON_HOME;app.setPath('userData',home+'/shell');app.on('window-all-closed',()=>{});
+const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));
+(async()=>{
+await app.whenReady();app.dock?.hide();
+const {NativeBrowserEngine}=await import('./native-browser.js');const {NativeBrowserMedia}=await import('./native-browser-media.js');
+const engine=new NativeBrowserEngine(home,{headless:true});const media=new NativeBrowserMedia(home,(id,lane)=>engine.mediaSource(id,lane));
+const server=createServer((req,res)=>{const color=req.url==='/lane'?'rgb(32,208,32)':'rgb(32,32,208)';res.setHeader('Content-Type','text/html');res.end('<!doctype html><title>'+req.url+'</title><style>html,body{margin:0;height:100%}</style><canvas width="640" height="480" style="width:100%;height:100%"></canvas><script>const ctx=document.querySelector("canvas").getContext("2d");let n=0;setInterval(()=>{ctx.fillStyle="'+color+'";ctx.fillRect(0,0,640,480);ctx.fillStyle="rgb("+(n++%255)+",0,0)";ctx.fillRect(0,0,4,4)},33)</script>')});
+const receiver=new BrowserWindow({show:false,width:640,height:480,webPreferences:{backgroundThrottling:false,autoplayPolicy:'no-user-gesture-required'}});
+const LANE='m-'+'a'.repeat(32);
+const cmd=(action,params={})=>engine.command({profileId:'p',action,...params});
+const capture=(action,params={})=>media.command({profileId:'p',mediaActor:'owner-viewer',action,...params});
+try{
+await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));const url='http://127.0.0.1:'+server.address().port;
+await cmd('start');await cmd('navigate',{url:url+'/main'});
+await cmd('laneOpen',{laneId:LANE});await cmd('resize',{laneId:LANE,width:640,height:480,mobile:false});await cmd('navigate',{laneId:LANE,url:url+'/lane'});
+for(let i=0;i<100;i++){if((await cmd('evaluate',{laneId:LANE,expression:'document.title'})).result==='/lane')break;await delay(50)}
+await cmd('input',{laneId:LANE,event:{type:'click',x:40,y:30}});
+assert.deepEqual((await cmd('status',{laneId:LANE})).agentPointer,{x:40,y:30},'an agent click leaves its pointer');
+await cmd('input',{laneId:LANE,commandActor:'human',event:{type:'move',x:200,y:100}});
+assert.deepEqual((await cmd('status',{laneId:LANE})).agentPointer,{x:40,y:30},'a person lending a hand does not move the agent pointer');
+assert.equal((await cmd('status')).agentPointer,null,'the user\'s own tabs have no agent pointer');
+const shotStart=Date.now();for(let i=0;i<10;i++)await cmd('screenshot',{laneId:LANE});
+console.log('LANE_SHOT_MS',JSON.stringify({perCapture:Math.round((Date.now()-shotStart)/10)}));
+await receiver.loadURL('data:text/html,<video autoplay muted playsinline></video>');
+const offer=await receiver.webContents.executeJavaScript('(async()=>{window.pc=new RTCPeerConnection({iceServers:[]});window.stream=new MediaStream();pc.ontrack=e=>{stream.addTrack(e.track);const v=document.querySelector("video");v.srcObject=stream;v.play()};pc.addTransceiver("video",{direction:"recvonly"});await pc.setLocalDescription(await pc.createOffer());await new Promise(resolve=>{if(pc.iceGatheringState==="complete")return resolve();pc.addEventListener("icegatheringstatechange",()=>{if(pc.iceGatheringState==="complete")resolve()})});return{type:pc.localDescription.type,sdp:pc.localDescription.sdp}})()',true);
+const rtc=await capture('mediaOffer',{laneId:LANE,offer});
+assert.equal(rtc.width,640);assert.equal(rtc.height,480);
+await receiver.webContents.executeJavaScript('pc.setRemoteDescription('+JSON.stringify(rtc.answer)+')');
+let stats;const started=Date.now();
+for(let i=0;i<80;i++){stats=await receiver.webContents.executeJavaScript('(async()=>{const s=[...(await pc.getStats()).values()].find(v=>v.type==="inbound-rtp"&&v.kind==="video");return{frames:s?.framesDecoded||0}})()');if(stats.frames>20)break;await delay(100)}
+const seconds=(Date.now()-started)/1000;
+assert.ok(stats.frames>20,JSON.stringify(stats));
+const frame=await receiver.webContents.executeJavaScript('(()=>{const v=document.querySelector("video"),c=document.createElement("canvas");c.width=c.height=1;const ctx=c.getContext("2d");ctx.drawImage(v,v.videoWidth/2,v.videoHeight/2,1,1,0,0,1,1);return{width:v.videoWidth,height:v.videoHeight,color:[...ctx.getImageData(0,0,1,1).data]}})()');
+assert.ok(frame.color[1]>150&&frame.color[2]<90,'the stream shows the agent\'s lane, not the user\'s tabs: '+JSON.stringify(frame));
+console.log('LANE_MEDIA_RATE',JSON.stringify({frames:stats.frames,seconds,fps:Math.round(stats.frames/seconds)}));
+await capture('mediaStop',{mediaId:rtc.mediaId});
+const laneStatus=await cmd('status',{laneId:LANE});assert.equal(laneStatus.width,640,'streaming never resized the agent\'s page');
+await assert.rejects(capture('mediaStart',{laneId:'m-'+'b'.repeat(32)}),/not open/,'a lane that is not open has nothing to stream');
+console.log('NATIVE_BROWSER_LANE_MEDIA_SMOKE_OK');
+}finally{media.close();await engine.close();receiver.destroy();await new Promise(resolve=>server.close(resolve))}
+app.exit(0);
+})().catch(fail);
+`;
+    new Script(fixture, { filename: 'smoke.cjs' });
+    await writeFile(join(home, 'smoke.cjs'), fixture);
+    const env = { ...process.env, TIMON_HOME: home };
+    delete env.ELECTRON_RUN_AS_NODE;
+    const result = await promisify(execFile)(smokeElectron(), smokeArgs(join(home, 'smoke.cjs')), {
+      env: smokeEnv(env), timeout: 55_000, killSignal: 'SIGKILL', maxBuffer: 2 * 1024 * 1024,
+    }).catch((error) => { throw new Error(`Lane media smoke failed (${error.code ?? error.signal}): ${error.stdout}\n${error.stderr}`); });
+    assert.match(result.stdout, /NATIVE_BROWSER_LANE_MEDIA_SMOKE_OK/);
+    console.log(result.stdout.trim());
+  } finally { await rm(home, { recursive: true, force: true }); }
+});

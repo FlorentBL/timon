@@ -94,6 +94,8 @@ interface Lane {
   contextMenu: Record<string, unknown> | null;
   audioMuted: boolean;
   lastActivity: number;
+  /** Where an agent's pointer last was, in CSS pixels of the tab: the panel draws it over the page, which paints no cursor. */
+  agentPointer: { tabId: string; x: number; y: number } | null;
 }
 interface ProfileSession {
   id: string;
@@ -923,8 +925,9 @@ export class NativeBrowserEngine {
 
   get hasSessions(): boolean { return this.profiles.size > 0; }
 
-  mediaSource(profileId: string): { webContents: WebContents; width: number; height: number } {
-    const lane = this.requireProfile(profileIdOf(profileId)).main;
+  mediaSource(profileId: string, laneId = MAIN_BROWSER_LANE): { webContents: WebContents; width: number; height: number } {
+    const lane = this.laneOf(this.requireProfile(profileIdOf(profileId)), laneIdOf(laneId));
+    if (!lane) throw new BrowserCommandError('The requested browser lane is not open.', 404);
     this.assertDialogAllows(lane, 'mediaSource');
     return { webContents: this.active(lane).view.webContents, width: lane.viewport.width, height: lane.viewport.height };
   }
@@ -1014,6 +1017,7 @@ export class NativeBrowserEngine {
       downloads: lane && profile ? this.downloadsOf(profile, lane).map(({ item: _item, ...data }) => data) : [],
       contextMenu: lane?.contextMenu ?? null,
       audioMuted: lane?.audioMuted ?? true,
+      agentPointer: lane?.agentPointer && lane.agentPointer.tabId === lane.activeTabId ? { x: lane.agentPointer.x, y: lane.agentPointer.y } : null,
       recording: this.recordingStatus(main),
       annotation: this.annotationStatus(main),
       // Every lane of the profile, for its owner's panel: the daemon drops the list for anyone else.
@@ -1475,7 +1479,7 @@ export class NativeBrowserEngine {
     return {
       id, host, tabs: new Map(), activeTabId: '', viewport: { ...DEFAULT_VIEWPORT }, stopping: false,
       dialogs: new Map(), fileChooser: null, permissions: new Map(), uploads: new Map(), contextMenu: null,
-      audioMuted: true, lastActivity: Date.now(),
+      audioMuted: true, lastActivity: Date.now(), agentPointer: null,
     };
   }
 
@@ -2436,6 +2440,8 @@ ${CHROME_SHIM_SOURCE}`, runImmediately: true,
       if (lane.stopping) throw new BrowserCommandError('The browser lane was closed.', 404);
       await gesture.wait(() => this.cdp(tab, 'Input.dispatchMouseEvent', { ...params, x: step.x, y: step.y, type: 'mouseMoved' }));
       pointerPositions.set(tab, { x: step.x, y: step.y });
+      // Only an agent glides: its path is what a person watching the lane follows.
+      lane.agentPointer = { tabId: tab.id, x: step.x, y: step.y };
     }, {
       now: () => Date.now(),
       wait: (ms) => gesture.wait(() => new Promise<void>((resolve) => setTimeout(resolve, ms))),
@@ -2528,6 +2534,8 @@ ${CHROME_SHIM_SOURCE}`, runImmediately: true,
     }
     const menu = button === 'right' && opensMenu ? nextContextMenu(tab.view.webContents, CONTEXT_MENU_WAIT_MS) : null;
     pointerPositions.set(tab, { x, y });
+    const agent = body.commandActor !== 'human';
+    if (agent) lane.agentPointer = { tabId: tab.id, x, y };
     const release = () => this.cdp(tab, 'Input.dispatchMouseEvent', { ...params, type: 'mouseReleased', clickCount, buttons: 0 });
     if (event.type === 'click' || (event.type === 'down' && verify)) {
       if (lane.stopping) throw new BrowserCommandError('The browser lane was closed.', 404);
@@ -2552,6 +2560,7 @@ ${CHROME_SHIM_SOURCE}`, runImmediately: true,
       await this.cdp(tab, 'Input.dispatchMouseEvent', { ...params, type: 'mouseWheel', deltaX, deltaY });
     }
     pointerPositions.set(tab, { x, y });
+    if (agent) lane.agentPointer = { tabId: tab.id, x, y };
     // A failed dispatch leaves it to its own timer: it never holds a listener past CONTEXT_MENU_WAIT_MS.
     await menu;
   }

@@ -2074,7 +2074,7 @@ async function main(): Promise<void> {
     scheme: () => windowScheme(desktopHome),
     locale: () => uiLocale(),
   });
-  browserMedia = new NativeBrowserMedia(desktopHome, profileId => nativeBrowser!.mediaSource(profileId));
+  browserMedia = new NativeBrowserMedia(desktopHome, (profileId, laneId) => nativeBrowser!.mediaSource(profileId, laneId));
   const browserProvider = await startNativeBrowserServer(desktopHome, providerCommand(() => ({ browser: nativeBrowser!, media: browserMedia! })));
   stopBrowserProvider = browserProvider.close;
   // The computer-native service never blocks startup: the daemon answers `computer_unavailable` without it.

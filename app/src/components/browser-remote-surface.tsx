@@ -6,9 +6,11 @@ import { BrowserSurfaceSlot, type BrowserSurface } from '@/components/browser-ch
 import { clipboardShortcut, mouseButton, type ClipboardKind, type RemoteInput } from '@/lib/native-browser-input';
 import { t } from '@/lib/i18n';
 
-export function BrowserRemoteSurface({ surface, video, overlay, controlled, blocked, running, viewport, screenshot, useScreenshot, dragTouch, sendInput, children, onClipboard }: {
+export function BrowserRemoteSurface({ surface, video, overlay, controlled, blocked, running, viewport, screenshot, useScreenshot, agentPointer = null, dragTouch, sendInput, children, onClipboard }: {
   surface: RefObject<HTMLDivElement | null>; video: RefObject<HTMLVideoElement | null>; overlay: boolean; controlled: boolean; blocked: boolean; running: boolean;
   viewport: { width: number; height: number }; screenshot: BrowserShot | null; useScreenshot: boolean; dragTouch: boolean;
+  /** Where the agent being watched has its pointer, in page CSS pixels: the page paints no cursor of its own. */
+  agentPointer?: { x: number; y: number } | null;
   sendInput: (input: RemoteInput) => void; children: ReactNode;
   /** Raised by the DOM copy/cut/paste events. A paste carries the clipboard text, read without any permission prompt. */
   onClipboard: (action: { kind: Exclude<ClipboardKind, 'paste'> } | { kind: 'paste'; text: string }) => void;
@@ -139,6 +141,16 @@ export function BrowserRemoteSurface({ surface, video, overlay, controlled, bloc
     <svg ref={cursor} data-browser-cursor aria-hidden="true" width="18" height="24" viewBox="0 0 18 24" className="pointer-events-none absolute left-0 top-0 z-10" style={{ visibility: 'hidden' }}>
       <path d="M1 1L1 19L5.5 14.5L9 22L12.5 20.5L9 13L16 13Z" fill="white" stroke="black" strokeWidth="1.5" strokeLinejoin="round" />
     </svg>
+    {/* The agent's pointer, over the picture as `object-contain` lays it out: a box of the page's
+        proportions, as large as the surface allows. It glides between two statuses. */}
+    {agentPointer && !overlay && running && viewport.width > 0 && viewport.height > 0 && <div aria-hidden className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center [container-type:size]">
+      <div className="relative" style={{ width: `min(100cqw, calc(100cqh * ${viewport.width / viewport.height}))`, aspectRatio: `${viewport.width} / ${viewport.height}` }}>
+        <svg data-browser-agent-pointer width="18" height="24" viewBox="0 0 18 24" className="absolute transition-[left,top] duration-200 ease-linear motion-reduce:transition-none"
+          style={{ left: `${Math.min(100, Math.max(0, agentPointer.x / viewport.width * 100))}%`, top: `${Math.min(100, Math.max(0, agentPointer.y / viewport.height * 100))}%` }}>
+          <path d="M1 1L1 19L5.5 14.5L9 22L12.5 20.5L9 13L16 13Z" className="fill-primary" stroke="white" strokeWidth="1.5" strokeLinejoin="round" />
+        </svg>
+      </div>
+    </div>}
     <BrowserSurfaceSlot value={layers} />
     {children}
   </div>;
