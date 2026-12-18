@@ -23,10 +23,30 @@ function field(input: unknown, key: string): string {
   return typeof value === 'string' ? value.trim() : '';
 }
 
+/** The fields a shell call names its command line with: `command`, agy's `CommandLine`, `cmd`, whatever their case. */
+const COMMAND_FIELDS = ['command', 'commandline', 'cmd'];
+
+/** The command line of a `Bash` call, from whichever field its agent names it with. */
+export function shellCommandText(input: unknown): string {
+  if (!input || typeof input !== 'object') return '';
+  const entries = Object.entries(input as Record<string, unknown>);
+  for (const name of COMMAND_FIELDS) {
+    for (const [key, value] of entries) {
+      if (key.toLowerCase() === name && typeof value === 'string' && value.trim()) return value.trim();
+    }
+  }
+  return '';
+}
+
+/** What the agent says a call is for: its `description`, or agy's `toolSummary`. */
+export function callIntent(input: unknown): string {
+  return field(input, 'description') || field(input, 'toolSummary');
+}
+
 /** The argument `humanizeTool` reads for the tools it knows. */
 function detailOf(toolName: string, input: unknown): string {
   switch (toolName) {
-    case 'Bash': return field(input, 'command');
+    case 'Bash': return shellCommandText(input);
     case 'Read':
     case 'Edit':
     case 'Write':
@@ -47,7 +67,7 @@ export function permissionRequestText(toolName: string, input: unknown): Permiss
   // heading already says them.
   const intent = toolName.startsWith('mcp__')
     ? null
-    : field(input, 'description') || humanizeTool(toolName, detailOf(toolName, input));
+    : callIntent(input) || humanizeTool(toolName, detailOf(toolName, input));
   return {
     heading: t('chatSurface.permissionToUse', { tool: label }),
     intent: intent || null,
