@@ -213,3 +213,83 @@ test('an approval nobody can be named for says so, and a superadmin takes it ove
   assert.deepEqual((await spawnRight('acme-bot'))?.payer, { email: second.email });
   assert.equal((await withdraw('acme-bot')).status, 200);
 });
+
+// A plugin allowed by its signature never enters `spawn.approved`: its approver is its own record.
+const APPROVER = (id: string) => `/api/plugins/-/rights/${id}/spawn-approver`;
+const { sweepPluginSpawnApprovers } = await import('../../plugins/spawn-approver.js');
+const recordedBasis = (id: string): string | undefined =>
+  (db.prepare('SELECT basis FROM plugin_spawn_approvers WHERE plugin_id = ?').get(id) as { basis: string } | undefined)?.basis;
+
+test('naming a spawn approver: anonymous, a non-superadmin, the daemon token, a mission and the plugin are all refused', async () => {
+  setPluginSpawnStanding('acme-signed', { trust: 'signed', declaresSpawn: true });
+  assert.equal((await call(APPROVER('acme-signed'), {}, null)).status, 401);
+  assert.equal((await call(APPROVER('acme-signed'), {}, 'bob')).status, 403);
+  for (const as of ['daemon', 'mission', 'plugin'] as const) {
+    assert.equal((await call(APPROVER('acme-signed'), {}, as)).status, 403, as);
+  }
+  assert.equal(recordedApprover('acme-signed'), null, 'nobody got named by a refused call');
+});
+
+test('a signed plugin gets its approver without a line in `spawn.approved`', async () => {
+  const third = user('third', true);
+  setPluginSpawnStanding('acme-signed', { trust: 'signed', declaresSpawn: true });
+  assert.equal((await spawnRight('acme-signed'))?.payer, null, 'two superadmins, nobody named');
+
+  const mine = await call(APPROVER('acme-signed'), {});
+  assert.equal(mine.status, 200);
+  assert.equal(recordedApprover('acme-signed'), admin.id);
+  assert.equal(recordedBasis('acme-signed'), 'signature');
+  assert.deepEqual(approvedOnDisk(), [], 'the file is untouched: the signature still stands for the consent');
+  assert.equal(config().pluginPolicy.spawn.approved.includes('acme-signed'), false);
+  assert.equal(pluginSpawnApprover('acme-signed'), admin.id);
+  assert.deepEqual(await spawnRight('acme-signed'), {
+    scope: SPAWN, state: 'signed', withdraw: false, max: 5, windowMs: 3_600_000, payer: { email: admin.email },
+  });
+
+  // Another active superadmin, by email or id; a plain user never.
+  assert.equal((await call(APPROVER('acme-signed'), { approver: third.email.toUpperCase() })).status, 200);
+  assert.equal(pluginSpawnApprover('acme-signed'), third.id);
+  const plain = await call(APPROVER('acme-signed'), { approver: bob.email });
+  assert.equal(plain.status, 400);
+  assert.equal(plain.json.error, 'unknown-approver');
+  assert.equal(pluginSpawnApprover('acme-signed'), third.id, 'unchanged');
+});
+
+test('the approver body is strict, the plugin must be installed, declare the right and be allowed to spawn', async () => {
+  for (const body of [{ approver: '' }, { approver: 1 }, { userId: 'x' }, { approver: 'a', extra: true }]) {
+    assert.equal((await call(APPROVER('acme-signed'), body)).status, 400, JSON.stringify(body));
+  }
+  assert.equal((await call(APPROVER('INVALID'), {})).status, 400);
+  assert.equal((await call(APPROVER('nobody-here'), {})).status, 404);
+  assert.equal((await call(APPROVER('acme-reader'), {})).status, 400);
+  // Unsigned and not approved: nothing to name a payer for.
+  setPluginSpawnStanding('acme-bot', { trust: 'unsigned', declaresSpawn: true });
+  const refused = await call(APPROVER('acme-bot'), {});
+  assert.equal(refused.status, 409);
+  assert.equal(refused.json.error, 'spawn-not-allowed');
+  assert.equal(recordedApprover('acme-bot'), null);
+});
+
+test('the record lasts while the signature stands for the consent, then lapses', async () => {
+  setPluginSpawnStanding('acme-signed', { trust: 'signed', declaresSpawn: true });
+  assert.equal(pluginSpawnApprover('acme-signed') !== null, true);
+  // The package no longer carries a signature: nobody is named, and the sweep drops the record.
+  setPluginSpawnStanding('acme-signed', { trust: 'unsigned', declaresSpawn: true });
+  assert.equal(pluginSpawnApprover('acme-signed'), null);
+  sweepPluginSpawnApprovers();
+  assert.equal(recordedApprover('acme-signed'), null);
+
+  // `autoApproveSigned` off in the file: the same.
+  setPluginSpawnStanding('acme-signed', { trust: 'signed', declaresSpawn: true });
+  assert.equal((await call(APPROVER('acme-signed'), {})).status, 200);
+  const before = readFileSync(CONFIG_FILE, 'utf8');
+  const file = JSON.parse(before) as { pluginPolicy: { spawn: Record<string, unknown> } };
+  file.pluginPolicy.spawn.autoApproveSigned = false;
+  writeFileSync(CONFIG_FILE, JSON.stringify(file));
+  try {
+    sweepPluginSpawnApprovers();
+    assert.equal(recordedApprover('acme-signed'), null);
+  } finally {
+    writeFileSync(CONFIG_FILE, before);
+  }
+});

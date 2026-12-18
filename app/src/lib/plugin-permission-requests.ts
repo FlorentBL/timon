@@ -168,11 +168,21 @@ export async function withdrawPluginRight(pluginId: string, scope: PluginRightWi
   await savePluginPermission(`${rightsPath(pluginId)}/withdraw`, scope);
 }
 
+/**
+ * Makes the signed-in superadmin the one whose subscription the plugin's
+ * missions use. Unlike `grantPluginRight`, it writes nothing into the
+ * configuration: a plugin allowed by its signature stays allowed by it.
+ */
+export async function claimPluginSpawnPayer(pluginId: string): Promise<void> {
+  await savePluginPermission(`${rightsPath(pluginId)}/spawn-approver`, {});
+}
+
 function permissionError(status: number, error?: unknown): string {
   if (status === 401) return t('pluginPermissions.signIn');
   if (status === 403) return t('pluginPermissions.forbidden');
   if (status === 404) return t('pluginPermissions.unavailable');
   if (error === 'spawn-denied') return t('pluginPermissions.spawnDenied');
+  if (error === 'spawn-not-allowed') return t('pluginPermissions.spawnNotAllowed');
   if (error === 'config-changed') return t('pluginPermissions.configChanged');
   if (error === 'config-write-failed') return t('pluginPermissions.configWriteFailed');
   if (error === 'mcp-url-refused') return t('pluginPermissions.mcpUrlRefused');
