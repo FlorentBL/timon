@@ -170,9 +170,15 @@ test('devtools MCP tools keep chrome-devtools-mcp names and forward only their o
   assert.deepEqual(await forwarded('get_network_request', { reqid: 3 }), { action: 'networkGet', reqid: 3 });
   assert.deepEqual(await forwarded('emulate', { networkConditions: 'Slow 3G', cpuThrottlingRate: 4 }), { action: 'emulate', networkConditions: 'Slow 3G', cpuThrottlingRate: 4 });
   assert.deepEqual(await forwarded('performance_start_trace', { reload: true, autoStop: true }), { action: 'performanceStart', reload: true, autoStop: true });
-  assert.deepEqual(await forwarded('hover', { uid: '4' }), { action: 'input', event: { type: 'move', x: 10, y: 20, button: 'none', natural: true } });
-  assert.deepEqual(await forwarded('drag', { from_uid: '1', to_uid: '2' }), { action: 'input', event: { type: 'up', x: 10, y: 20 } });
-  assert.deepEqual(await forwarded('fill_form', { elements: [{ uid: '1', value: 'Ada' }] }), { action: 'input', event: { type: 'text', text: 'Ada' } });
+  assert.deepEqual(await forwarded('take_snapshot', { role: 'button', name: 'Pay', limit: 3, expression: 'unused' }),
+    { action: 'snapshot', role: 'button', name: 'Pay', limit: 3 });
+  assert.deepEqual(await forwarded('click', { uid: '12345678901234', x: 10, y: 20 }), { action: 'target', operation: 'click', uid: '12345678901234' });
+  assert.deepEqual(await forwarded('click', { x: 10, y: 20 }), { action: 'input', event: { type: 'click', x: 10, y: 20, natural: true } });
+  assert.deepEqual(await forwarded('hover', { uid: '4' }), { action: 'target', operation: 'hover', uid: '4' });
+  assert.deepEqual(await forwarded('drag', { from_uid: '1', to_uid: '2' }), { action: 'target', operation: 'drag', uid: '1', toUid: '2' });
+  assert.deepEqual(await forwarded('fill_form', { elements: [{ uid: '1', value: 'Ada' }] }), { action: 'target', operation: 'fill', uid: '1', value: 'Ada' });
+  assert.deepEqual(await forwarded('fill', { uid: '2', value: 'London' }), { action: 'target', operation: 'fill', uid: '2', value: 'London' });
+  assert.ok(requests.every(({ body }) => body.action !== 'evaluate'), 'snapshot and uid operations send no page script');
   assert.deepEqual(JSON.parse((await rpc('tools/call', { name: 'wait_for', arguments: { text: 'Done', timeout: 2000 } })).result.content[0].text), { found: 'Done' });
   assert.ok(requests.every(({ body }) => !('profileId' in body)));
   const injected = await rpc('tools/call', { name: 'hover', arguments: { uid: '1"]);alert(1)//' } });
@@ -195,7 +201,7 @@ test('the Google refusal rule of the browser MCP is the one the browser panel ap
 test('navigate_page and take_snapshot tell the agent to hand a Google refusal to the user', async (t) => {
   let shown = 'https://accounts.google.com/v3/signin/rejected?continue=https://mail.google.com/';
   const { requests, client } = await harness(t, (body) => {
-    if (body.action === 'evaluate') return { result: { result: { url: shown, title: 'Couldn’t sign you in', text: '', elements: [] } } };
+    if (body.action === 'snapshot') return { result: { result: { url: shown, title: 'Couldn’t sign you in', text: '', elements: [] } } };
     if (body.action === 'screenshot') return { result: { data: 'aW1hZ2U=', mimeType: 'image/jpeg' } };
     return { result: { running: true, activeTabId: 'b', tabs: [{ id: 'a', url: 'https://example.com/' }, { id: 'b', url: shown }] } };
   });
