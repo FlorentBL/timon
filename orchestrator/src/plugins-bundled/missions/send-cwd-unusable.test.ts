@@ -36,6 +36,7 @@ const { upsertAgent, killAgent } = await import('../../agent.js');
 const { chatAttachmentsRoot } = await import('../../chat-attachments.js');
 const { registerDialect, registerProfile } = await import('../../backends/registry.js');
 const { witnessCli } = await import('../../../tests/helpers/witness-cli.js');
+const { postTestAccount } = await import('../../../tests/helpers/accounts.js');
 
 const WITNESS_CLI = witnessCli(tmpdir());
 const SCRIPT = `
@@ -119,18 +120,24 @@ function noAttachmentKept(missionId: string): void {
 
 /** A finished one-shot mission whose cwd_override is a folder that does not
  *  exist, optionally behind a closed task (the `worktree-gc` scenario). */
-function goneCwdMission(agent: string, opts: { closedTask: boolean }): string {
+function goneCwdMission(
+  agent: string,
+  opts: { closedTask: boolean; missionOwnerId?: string; taskOwnerId?: string | null },
+): string {
   const usable = mkdtempSync(join(tmpdir(), 'timon-send-cwd-unusable-agent-'));
   agentIn(agent, usable);
   const id = randomUUID();
   missions.push(id);
-  dbApi.createMission(id, agent, 'hello', { channel: 'chat' }, ownerId);
+  dbApi.createMission(id, agent, 'hello', { channel: 'chat' }, opts.missionOwnerId ?? ownerId);
   const gone = join(usable, 'worktrees', 'disposed-task');
   dbApi.setMissionCwdOverride(id, gone);
   dbApi.insertEvent(id, 'user', { type: 'user', message: { role: 'user', content: 'hello' } });
   if (opts.closedTask) {
     const taskId = randomUUID();
-    dbApi.createTask(taskId, 'ship it', agent, { type: 'chore' });
+    dbApi.createTask(taskId, 'ship it', agent, {
+      type: 'chore',
+      ...(opts.taskOwnerId !== undefined ? { ownerUserId: opts.taskOwnerId } : {}),
+    });
     dbApi.assignTaskMission(taskId, id);
     // `assignTaskMission` only sets the task's own `mission_id`; the reverse
     // link the route reads (`mission.task_id`) is `setMissionLineage`'s, the
@@ -251,5 +258,32 @@ test('a closed task with no cwd_override, on an agent whose own folder is gone, 
 
   assert.equal(res.status, 409);
   assert.equal(res.json.code, 'cwd_unusable');
+});
+
+test('a viewer who cannot see the closed task receives generic 409 cwd_unusable, not its status', async () => {
+  const created = await postTestAccount(dbApi, { email: 'bob@example.com', name: 'Bob', password: 'bob-secret' });
+  assert.equal(created.status, 201);
+  const bobId = (created.json.user as { id: string }).id;
+  const bobCookie = cookieOf((await call('/api/auth/login', { body: { email: 'bob@example.com', password: 'bob-secret' } })).res);
+
+  const foreignTaskMission = goneCwdMission('send-cwd-unusable-foreign-task', {
+    closedTask: true,
+    missionOwnerId: bobId,
+    taskOwnerId: ownerId,
+  });
+  const hidden = await call(`/api/agents/${foreignTaskMission}/send`, { body: { input: 'are you there?' }, cookie: bobCookie });
+  assert.equal(hidden.status, 409);
+  assert.equal(hidden.json.code, 'cwd_unusable');
+  assert.equal((hidden.json.params as Record<string, unknown> | undefined)?.task_status, undefined);
+
+  const ownTaskMission = goneCwdMission('send-cwd-unusable-own-task', {
+    closedTask: true,
+    missionOwnerId: bobId,
+    taskOwnerId: bobId,
+  });
+  const visible = await call(`/api/agents/${ownTaskMission}/send`, { body: { input: 'are you there?' }, cookie: bobCookie });
+  assert.equal(visible.status, 409);
+  assert.equal(visible.json.code, 'mission_task_closed');
+  assert.equal((visible.json.params as Record<string, unknown> | undefined)?.task_status, 'DONE');
 });
 

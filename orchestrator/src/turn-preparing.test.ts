@@ -138,7 +138,7 @@ test('a message is a preparation from the moment the request is taken', async ()
   await withFakeCli(() => {}, async () => {
     const row = dbApi.getMission(id);
     assert.ok(row);
-    const sending = sendMissionTurn(row, { input: 'hello' }, null);
+    const sending = sendMissionTurn(row, { input: 'hello' }, null, undefined, null);
     assert.equal(turnPreparing(id), true);
     const outcome = await sending;
     assert.equal(outcome.status, 200);
