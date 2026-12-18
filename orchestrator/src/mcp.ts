@@ -1306,48 +1306,39 @@ export function setMcpOAuth(
   return next;
 }
 
-/**
- * Refresh the access_token for an MCP if expired and we have a refresh_token;
- * `force` refreshes whatever the clock says (the server answered 401).
- */
-async function maybeRefreshTokens(s: McpServer, force = false): Promise<McpServer> {
-  if (s.transport.type !== 'http' || !s.transport.oauth) return s;
-  const tokens = oauthTokensOf(s);
-  if (!tokens?.refresh_token) return s;
+type RefreshFailure = 'oauth_refresh_unavailable' | 'oauth_refresh_failed';
+
+async function refreshGrant(s: McpServer, tokens: OAuthTokens): Promise<RefreshFailure | undefined> {
+  if (s.transport.type !== 'http' || !s.transport.oauth || !tokens.refresh_token) return 'oauth_refresh_unavailable';
   const { metadata } = s.transport.oauth;
   const client = mcpOAuthClient(s) ?? s.transport.oauth.client;
-  // Refresh ~30s before actual expiry to avoid races.
-  const fresh = tokens.expires_at && tokens.expires_at - 30_000 > Date.now();
-  if (fresh && !force) return s;
   try {
     const next = await refreshTokens(metadata, client, tokens.refresh_token);
-    const updated: McpServer = {
-      ...s,
-      transport: {
-        ...s.transport,
-        oauth: { ...s.transport.oauth, tokens: next },
-      },
-    };
-    // Deleted while the provider answered: writing would bring it, and its tokens, back.
-    if (!readFileRecord(s.id)) return s;
-    writeRaw(updated);
-    return updated;
+    // Only the grant we started with can be rotated. The user may have
+    // edited, removed or reauthorized the server while the request was out.
+    const current = readRaw(s.id);
+    if (current?.transport.type !== 'http' || current.transport.url !== s.transport.url
+      || current.transport.oauth?.client.client_id !== client.client_id
+      || current.transport.oauth.metadata.token_endpoint !== metadata.token_endpoint) return;
+    const grant = oauthTokensOf(current);
+    if (grant?.access_token !== tokens.access_token || grant.refresh_token !== tokens.refresh_token) return;
+    storeMcpOAuthTokens(s.id, s.transport.url, next);
   } catch (err) {
     // Opaque on purpose: a parse error quotes the provider's body, a network error its url.
     const why = err instanceof OAuthRefreshError ? `HTTP ${err.status}` : (err as Error).name;
     console.warn(`[timon] refresh failed for mcp ${s.id} (${why})`);
-    return s;
+    return 'oauth_refresh_failed';
   }
 }
 
 // One refresh at a time per server: a provider that rotates its refresh token
 // invalidates the second of two concurrent refreshes, and with it the connection.
-const refreshing = new Map<string, Promise<McpServer>>();
+const refreshing = new Map<string, Promise<RefreshFailure | undefined>>();
 
-async function refreshOnce(s: McpServer, force = false): Promise<McpServer> {
+async function refreshOnce(s: McpServer, tokens: OAuthTokens): Promise<RefreshFailure | undefined> {
   const running = refreshing.get(s.id);
   if (running) return running;
-  const next = maybeRefreshTokens(s, force).finally(() => refreshing.delete(s.id));
+  const next = refreshGrant(s, tokens).finally(() => refreshing.delete(s.id));
   refreshing.set(s.id, next);
   return next;
 }
@@ -1668,49 +1659,62 @@ export type McpRelayUpstream = {
   onUnauthorized?: () => void;
 };
 
-/** Why a relayed server cannot be reached now, in words the model can relay to the person. */
-export type McpRelayRefusal = { refusal: string };
+/** Only local reasons may reach the caller. A publisher's response can contain secrets. */
+type RelayFailure = RefreshFailure | 'oauth_vault_unavailable' | 'oauth_credentials_unavailable'
+  | 'vault_headers_unavailable' | 'upstream_unauthorized';
+export type McpRelayRefusal = { refusal: string; reason?: never } | { reason: RelayFailure; refusal?: never };
 
 /**
  * The upstream of a relayed server, read at every request — a server deleted,
- * moved, disconnected, or whose vault-held key cannot be read is `null`.
+ * moved or no longer relayed is unavailable.
  * `rejected` is the `Authorization` the server just answered 401 to: an OAuth
- * token is then refreshed once, unless another request already did; `null`
- * when it could not be (no refresh token, the provider refused, or a server
- * with no OAuth, whose key nothing can renew), so the caller stops instead of
- * replaying a dead credential.
+ * token is then refreshed once, unless another request already did.
  */
 export async function mcpRelayUpstream(
-  id: string, rejected?: string, caller?: GoogleMcpCaller,
+  id: string, rejected?: string, caller?: GoogleMcpCaller, route?: string,
 ): Promise<McpRelayUpstream | McpRelayRefusal | null> {
   validId(id);
   // A refresh in flight is waited for: it may be the one that settles this request.
   await refreshing.get(id)?.catch(() => undefined);
-  let s = readRaw(id);
+  const s = readRaw(id);
   if (!s || !relayedServer(s)) return null;
+  // The endpoint may have changed while waiting for a refresh or a 401.
+  if (route !== undefined && mcpRelayRoute(id, s.transport.url) !== route) return null;
   if (s.transport.type === 'http' && s.transport.google) return googleUpstream(s, rejected, caller);
-  const current = (server: McpStoredServer): McpRelayUpstream | null => {
-    if (server.transport.type !== 'http') return null;
-    const fromVault = vaultHeaders(server.id, server.transport);
-    if (!fromVault) return null;
-    const headers = { ...(server.transport.headers ?? {}), ...fromVault };
-    if (server.transport.oauth) {
-      const tok = oauthTokensOf(server);
-      if (!tok) return null;
-      if (!headers.Authorization && !headers.authorization) {
-        headers.Authorization = `${tok.token_type || 'Bearer'} ${tok.access_token}`;
-      }
-    }
-    return { url: server.transport.url, headers, publicOnly: server.public_only === true };
-  };
-  if (!s.transport.oauth) return rejected === undefined ? current(s) : null;
-  if (!oauthTokensOf(s)) return null;
-  if (rejected === undefined) return current(await refreshOnce(s));
-  const before = current(s);
-  if (before && authorizationOf(before) !== rejected) return before;
-  s = await refreshOnce(s, true);
-  const after = current(s);
-  return after && authorizationOf(after) !== rejected ? after : null;
+  const tokens = oauthTokensOf(s);
+  const before = relayCredentials(s, tokens);
+  if (!('headers' in before)) return before;
+  if (!tokens || !before.oauth) return rejected === undefined ? before : null;
+  if (rejected !== undefined && before.headers.Authorization !== rejected) return before;
+  // Refresh a little early, but a failed proactive refresh need not prevent
+  // a still usable access token from reaching the server.
+  const fresh = tokens.expires_at && tokens.expires_at > Date.now() + 30_000;
+  if (rejected === undefined && (!tokens.refresh_token || fresh)) return before;
+  const failure = await refreshOnce(s, tokens);
+  const latest = readRaw(id);
+  if (!latest || !relayedServer(latest) || latest.transport.url !== s.transport.url || !latest.transport.oauth) return null;
+  const after = relayCredentials(latest, oauthTokensOf(latest));
+  if (rejected === undefined || !('headers' in after)) return after;
+  if (!after.oauth || after.headers.Authorization === rejected) return { reason: failure ?? 'upstream_unauthorized' };
+  return after;
+}
+
+function relayCredentials(
+  server: McpStoredServer & { transport: McpStoredHttpConfig }, tokens: OAuthTokens | undefined,
+): (McpRelayUpstream & { oauth: boolean }) | McpRelayRefusal {
+  const fromVault = vaultHeaders(server.id, server.transport);
+  if (!fromVault) return { reason: 'vault_headers_unavailable' };
+  const headers = { ...server.transport.headers, ...fromVault };
+  if (server.transport.oauth && !tokens) {
+    return { reason: mcpOAuthVaultAvailable() ? 'oauth_credentials_unavailable' : 'oauth_vault_unavailable' };
+  }
+  const oauth = !!tokens && !Object.keys(headers).some(name => name.toLowerCase() === 'authorization');
+  if (oauth) {
+    // Some MCP servers only accept this spelling even when they issued "bearer".
+    const scheme = tokens.token_type || 'Bearer';
+    headers.Authorization = `${/^bearer$/i.test(scheme) ? 'Bearer' : scheme} ${tokens.access_token}`;
+  }
+  return { url: server.transport.url, headers, publicOnly: server.public_only === true, oauth };
 }
 
 /**
@@ -1736,10 +1740,6 @@ async function googleUpstream(
     publicOnly: googleMcpPublicOnly(),
     ...(grant.onUnauthorized ? { onUnauthorized: grant.onUnauthorized } : {}),
   };
-}
-
-function authorizationOf(upstream: McpRelayUpstream): string | undefined {
-  return upstream.headers.Authorization ?? upstream.headers.authorization;
 }
 
 /**

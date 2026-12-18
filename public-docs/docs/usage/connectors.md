@@ -27,6 +27,8 @@ Connecting makes the connector available, but no agent has it yet. Add it to an 
 
 Agents running on a backend that only loads local MCP servers do not receive connectors, since every connector is a remote server.
 
+If Linear showed **Connected** but your agent saw no tools and reported `-32001`, try a new conversation after updating Timon. Existing sign-ins work with the corrected authorization header. If the error persists, check its `error.data.reason`. For `oauth_refresh_failed` or `oauth_refresh_unavailable`, sign in again. For `upstream_unauthorized`, check the account or key with the publisher.
+
 ## Disconnect a connector
 
 Open the card and press **Disconnect**. Its MCP server is removed, and so is its key if it has one. Agents that used it lose its tools the next time they start. To revoke the access you granted at sign-in, also remove it from your account settings on the publisher's site.
