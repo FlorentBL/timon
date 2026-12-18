@@ -8,7 +8,7 @@ import { DESKTOP_RES } from '@/lib/browser-display';
 import { desktopBridge } from '@/lib/desktop';
 import { activeMachineId } from '@/lib/machines/machine-storage';
 import { LOCAL_MACHINE_ID } from '@/lib/machines/machine-id';
-import { addressBarTarget, browserPanelBounds, laneCommandInput, laneLabel, MAIN_BROWSER_LANE, nativeBrowserCommand, nativeBrowserRequest, profileOptionLabel, profileOwnerLabel, SHARED_ORIGIN_WARNING, sharedLaneSites, shouldAutoClaim, type BrowserCommand, type BrowserProfile, type BrowserShot, type NativeBrowserStatus } from '@/lib/native-browser';
+import { addressBarTarget, browserPanelBounds, detachedFrame, laneCommandInput, laneLabel, MAIN_BROWSER_LANE, nativeBrowserCommand, nativeBrowserRequest, profileOptionLabel, profileOwnerLabel, SHARED_ORIGIN_WARNING, sharedLaneSites, shouldAutoClaim, type BrowserCommand, type BrowserProfile, type BrowserShot, type NativeBrowserStatus } from '@/lib/native-browser';
 import { getLocale, t } from '@/lib/i18n';
 import { cachedUiZoom, readUiZoom, subscribeUiZoom } from '@/lib/ui-zoom';
 import { openAgentEditor } from '@/components/agent-editor/agent-editor-modal';
@@ -118,6 +118,8 @@ export function NativeBrowserView({ agent, visible, available, capabilityError, 
   const [revision, setRevision] = useState(0);
   const [failedNativeBinding, setFailedNativeBinding] = useState<string | null>(null);
   const [shot, setShot] = useState<BrowserShot | null>(null);
+  /** The native view's last frame, shown while the view is away: the surface under it is black. */
+  const [frozen, setFrozen] = useState<BrowserShot | null>(null);
   const [url, setUrl] = useState('');
   const [textInput, setTextInput] = useState('');
   const [newProfileName, setNewProfileName] = useState('');
@@ -172,6 +174,18 @@ export function NativeBrowserView({ agent, visible, available, capabilityError, 
     nativeViewQueue.current = next;
     return next;
   }, []);
+  /** The profile whose view the panel wants in the window as of the last render; null when the view must leave. */
+  const keepView = useRef<string | null>(null);
+  /** The size the view was last attached at, until it leaves: a resize to another size takes it out first. */
+  const presentedSize = useRef<{ width: number; height: number } | null>(null);
+  const unmounted = useRef(false);
+  useEffect(() => { unmounted.current = false; return () => { unmounted.current = true; }; }, []);
+  /** Takes the view out of the window, keeping its last frame on the surface in its place. */
+  const leaveNativeView = useCallback(async (bridge: { detach: () => Promise<unknown> }) => {
+    presentedSize.current = null;
+    const frame = detachedFrame(await bridge.detach());
+    if (!unmounted.current) setFrozen(frame);
+  }, []);
   const muteOwnedHostAudio = useCallback((profileId: string) => queueNativeView(async () => {
     if (hostAudioProfile.current !== profileId) return;
     hostAudioProfile.current = null;
@@ -208,6 +222,7 @@ export function NativeBrowserView({ agent, visible, available, capabilityError, 
   const mediaEnabled = visible && !!status?.running && !overlay && !useShots && !modal;
   const mediaAllowed = useRef(mediaEnabled);
   mediaAllowed.current = mediaEnabled;
+  keepView.current = visible && profile && status?.running && overlay && area.width && area.height ? profile.id : null;
   const currentProfileId = useRef<string | null>(null);
   currentProfileId.current = profile?.id ?? null;
   const currentBindingKey = useRef(bindingKey);
@@ -243,7 +258,7 @@ export function NativeBrowserView({ agent, visible, available, capabilityError, 
     const controller = new AbortController();
     setLoadedBinding(bindingKey);
     setFailedNativeBinding(null);
-    setBusy(true); setError(null); setProfile(null); setStatus(null); setShot(null); setTextInput(''); setCreating(false); setDrawer(null); setClipboardText(''); setClipboardNotice(null); setClipboardWaiting(false); setScreenshotMode(false); setMissionForeign(false); setLane(MAIN_BROWSER_LANE); setLaneNotice(null);
+    setBusy(true); setError(null); setProfile(null); setStatus(null); setShot(null); setFrozen(null); setTextInput(''); setCreating(false); setDrawer(null); setClipboardText(''); setClipboardNotice(null); setClipboardWaiting(false); setScreenshotMode(false); setMissionForeign(false); setLane(MAIN_BROWSER_LANE); setLaneNotice(null);
     const query = new URLSearchParams({ agent });
     if (mission) query.set('mission', mission);
     if (workspace.project) query.set('project', workspace.project);
@@ -296,7 +311,9 @@ export function NativeBrowserView({ agent, visible, available, capabilityError, 
       if (!stillMeasured()) return;
       try {
         const shown = await bridge.attach({ profileId: profile.id, viewToken: result.viewToken, bounds: area, conversation: conversationRef.current, locale: getLocale(), scheme });
-        if (shown && typeof shown === 'object' && 'attached' in shown && shown.attached === false && stillMeasured()) setFailedNativeBinding(bindingKey);
+        if (shown && typeof shown === 'object' && 'attached' in shown && shown.attached === false) {
+          if (stillMeasured()) setFailedNativeBinding(bindingKey);
+        } else presentedSize.current = { width: area.width, height: area.height };
       } catch {
         // An older shell only presents in its first window. Keep this profile's authenticated
         // video/input path, including its own errors, rather than leaving a blank native surface.
@@ -307,12 +324,26 @@ export function NativeBrowserView({ agent, visible, available, capabilityError, 
     // Serialize resize as well as attach: an older HTTP resize must never overwrite a newer view.
     void queueNativeView(async () => {
       if (!stillMeasured()) return;
+      // The desktop takes a view of another size out during the resize: the panel takes it out
+      // first, so that its last frame fills the surface meanwhile.
+      const size = presentedSize.current;
+      if (bridge && size && (size.width !== viewport.width || size.height !== viewport.height)) await leaveNativeView(bridge);
       await browserCommand(profile.id, 'resize', { ...viewport, mobile: mobileViewport });
       await attach();
     }).then(() => { if (!cancelled && overlay) refresh = setInterval(() => { void queueNativeView(attach).catch((err) => { if (stillMeasured()) setError((err as Error).message); }); }, 25_000); })
       .catch((err) => { if (stillMeasured()) setError((err as Error).message); });
-    return () => { cancelled = true; reattach.current = null; if (refresh) clearInterval(refresh); if (overlay && bridge) void queueNativeView(() => bridge.detach()).catch(() => {}); };
-  }, [visible, profile?.id, status?.running, controlled, modal, watchingLane, area.x, area.y, area.width, area.height, overlay, mobileViewport, viewport.width, viewport.height, browserCommand, queueNativeView, measureSurface, bindingKey]);
+    return () => {
+      cancelled = true; reattach.current = null; if (refresh) clearInterval(refresh);
+      if (!overlay || !bridge) return;
+      // Read once the next render is in: when it presents the same profile again (a move, a new
+      // size, a new conversation) the view stays where it is until that attach, rather than
+      // leaving the black surface under it for the length of two requests.
+      void queueNativeView(async () => {
+        if (!unmounted.current && keepView.current === profile.id) return;
+        await leaveNativeView(bridge);
+      }).catch(() => {});
+    };
+  }, [visible, profile?.id, status?.running, controlled, modal, watchingLane, area.x, area.y, area.width, area.height, overlay, mobileViewport, viewport.width, viewport.height, browserCommand, queueNativeView, leaveNativeView, measureSurface, bindingKey]);
   // The chat moved to another conversation: the desktop's bubble hears it without the view being detached.
   const conversationKey = `${conversation.agent}|${conversation.mission ?? ''}|${'fresh' in conversation ? 'fresh' : ''}`;
   useEffect(() => { void reattach.current?.().catch(() => {}); }, [conversationKey]);
@@ -565,6 +596,8 @@ export function NativeBrowserView({ agent, visible, available, capabilityError, 
       {signinNotice ? <span role="status" className="min-w-0 flex-1">{signinNotice}</span> : <><LogIn className="size-3.5 shrink-0 text-muted-foreground" /><span className="min-w-0 flex-1">{t('browserPanel.native.googleSigninBanner')}</span><button type="button" className="shrink-0 rounded px-2 py-0.5 font-medium hover:bg-background disabled:opacity-40" disabled={!controlled} onClick={openChromeSignin}>{t('browserPanel.native.chromeSignin')}</button></>}
     </div>}
     <BrowserRemoteSurface surface={surface} video={video} overlay={overlay} controlled={controlled} blocked={modal || !useShots && media.phase !== 'live'} running={!!status?.running} viewport={status?.width && status?.height ? { width: status.width, height: status.height } : viewport} screenshot={shot} useScreenshot={useShots} dragTouch={dragTouch} sendInput={sendInput} onClipboard={(action) => { if (action.kind === 'paste') void pasteText(action.text); else void copySelection(action.kind === 'cut'); }}>
+      {/* Under the view while it is in the window, in its place while it is away, until the stream takes over. */}
+      {frozen && status?.running && !useShots && !(mediaEnabled && media.phase === 'live') && <img data-browser-frozen alt="" aria-hidden draggable={false} src={`data:${frozen.mimeType};base64,${frozen.data}`} className="pointer-events-none absolute inset-0 h-full w-full select-none object-contain" />}
       {(busy || !available && !capabilityError || !overlay && !useShots && media.phase === 'connecting') && <div className="pointer-events-none absolute inset-0 grid place-items-center text-white/70"><Loader2 className="size-6 animate-spin" /></div>}
       {!busy && available && !profile && !error && <div className="absolute inset-0 grid place-items-center p-8 text-center text-xs text-white/70">{t('browserPanel.native.noAccessHint')}</div>}
       {!busy && profile && status && !status.running && !watchingLane && <div className="absolute inset-0 grid place-items-center text-xs text-white/70"><button type="button" className="rounded border border-white/30 px-3 py-2" onClick={() => void command('start')}>{t('browserPanel.native.start')}</button></div>}

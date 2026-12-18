@@ -73,6 +73,20 @@ export function sharedLaneSites(lanes: NativeBrowserLane[] | undefined): string[
 export type BrowserShot = { data: string; mimeType: string; width: number; height: number };
 
 /**
+ * The last frame the desktop's detach answers with, which the panel shows while the view is away
+ * (the surface under the view is black). Null from an older desktop, or when no frame came in time.
+ */
+export function detachedFrame(answer: unknown): BrowserShot | null {
+  if (!answer || typeof answer !== 'object' || !('frame' in answer)) return null;
+  const frame = (answer as { frame: unknown }).frame;
+  if (!frame || typeof frame !== 'object') return null;
+  const { data, mimeType, width, height } = frame as Partial<Record<keyof BrowserShot, unknown>>;
+  if (typeof data !== 'string' || !data || (mimeType !== 'image/jpeg' && mimeType !== 'image/png')) return null;
+  if (typeof width !== 'number' || typeof height !== 'number' || !(width > 0) || !(height > 0)) return null;
+  return { data, mimeType, width, height };
+}
+
+/**
  * Integer DIP bounds must remain inside both the CSS surface and the Electron
  * content window. `rect` and `windowSize` are CSS pixels; under the desktop's
  * interface size (`zoom`) a CSS pixel is `zoom` DIPs, so both are scaled to
