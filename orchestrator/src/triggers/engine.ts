@@ -9,8 +9,9 @@
  */
 import { CronExpressionParser } from 'cron-parser';
 import { evaluateFilter } from './filter.js';
+import { skipDraft } from './github.js';
 import { lookup, type TriggerInput } from './payload.js';
-import { missingProviders, runActions, type ActionOutcome } from './actions.js';
+import { holdForScripts, missingProviders, runActions, type ActionOutcome } from './actions.js';
 import { runWithTriggerOrigin } from './origin.js';
 import { daemonMessage } from '../daemon-message.js';
 import { createNotification } from '../notifications.js';
@@ -132,7 +133,7 @@ export function fireTrigger(trigger: Trigger, input: TriggerInput, opts: FireOpt
     recordDelivery({ triggerId: trigger.id, status: 'duplicate', deliveryKey: journalKey(opts), excerpt });
     return { status: 'duplicate' };
   }
-  if (trigger.source !== 'schedule' && !evaluateFilter(trigger.filter, input)) {
+  if (!matchesTrigger(trigger, input)) {
     recordDelivery({ triggerId: trigger.id, status: 'ignored', reason: 'filter', deliveryKey: journalKey(opts), excerpt });
     return { status: 'ignored', reason: 'filter' };
   }
@@ -141,6 +142,10 @@ export function fireTrigger(trigger: Trigger, input: TriggerInput, opts: FireOpt
     return { status: 'coalesced' };
   }
   return execute(trigger, input, { ...opts, excerpt });
+}
+
+export function matchesTrigger(trigger: Trigger, input: TriggerInput): boolean {
+  return trigger.source === 'schedule' || (!skipDraft(trigger, input) && evaluateFilter(trigger.filter, input));
 }
 
 // ── schedule source ──────────────────────────────────────────────────────────
@@ -180,9 +185,8 @@ function holdForProviders(trigger: Trigger, now: number): boolean {
     console.log(`[triggers] ${trigger.id}: scheduled run waits for ${missing.join(', ')} to start`);
     return true;
   }
-  if (now - held.since < SCHEDULE_PROVIDER_GRACE_MS) return true;
-  waiting.delete(trigger.id);
-  return false;
+  // Keep the original deadline if the occurrence still needs script slots.
+  return now - held.since < SCHEDULE_PROVIDER_GRACE_MS;
 }
 
 /**
@@ -230,7 +234,10 @@ export function tickSchedules(now: number = Date.now()): void {
   for (const id of waiting.keys()) if (!dueIds.has(id)) waiting.delete(id);
   for (const trigger of due) {
     if (trigger.source !== 'schedule') continue;
-    if (holdForProviders(trigger, now)) continue;
+    // The check, claim and script starts are synchronous. Hold the whole
+    // occurrence so retrying cannot repeat an action that already ran.
+    if (holdForProviders(trigger, now) || holdForScripts(trigger)) continue;
+    waiting.delete(trigger.id);
     let next: number;
     try { next = nextScheduleAt(trigger.config, now); } catch { next = now + 60_000; }
     if (!claimScheduleRun(trigger.id, now, next)) continue;

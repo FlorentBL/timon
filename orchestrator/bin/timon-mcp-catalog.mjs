@@ -284,9 +284,9 @@ const TOOLS = [
             'Branch the `code` task starts from, and the branch its `merge` advances ' +
             '(the review, merge and doc tasks chained after it inherit it). A `merge` ' +
             'created by hand with no `base` takes the one of the tasks in its `deps`. ' +
-            'Leave unset on a `code` task and the worktree inherits whatever branch the ' +
-            'shared repo happens to be on — possibly another agent\'s. Set it (usually ' +
-            '"main") whenever several tasks run on the same repo.',
+            'For pull requests use a topic branch like "feat/export" or omit it to derive one from the title. ' +
+            'The target and timon/ branches cannot be integration branches. For local merges, ' +
+            'set the base explicitly to avoid taking the shared checkout\'s current branch.',
         },
         landing: {
           type: 'string',
@@ -332,6 +332,7 @@ const TOOLS = [
       type: 'object',
       properties: {
         id: { type: 'string', description: 'ID of the task to edit.' },
+        base: { type: 'string', description: 'Replace the base of a pending or blocked task without a worktree or merge commit. Set status to PENDING to retry.' },
         title: { type: 'string' },
         description: { type: 'string' },
         agent_name: { type: 'string' },
@@ -818,7 +819,7 @@ const TOOLS = [
           description: 'Type of work (default: chore), same meaning as in `kanban_add`.',
         },
         priority: { type: 'number', minimum: 1, maximum: 5, description: '1 (someday) to 5 (urgent), default 3.' },
-        base: { type: 'string', description: 'Branch the `code` task starts from (usually "main").' },
+        base: { type: 'string', description: 'Starting branch. For pull requests name a topic branch or omit it to derive one from the title.' },
         pipeline: {
           type: 'string',
           enum: ['full', 'code-self', 'code-group'],

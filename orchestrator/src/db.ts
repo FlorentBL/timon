@@ -65,6 +65,7 @@ import {
   type InterruptionReason,
 } from './interruption.js';
 import { bestRateLimit, isOverloadedEvent, rateLimitFromEvent, type RateLimitHit } from './rate-limit.js';
+import { isFailedResult } from './turn-retry.js';
 import { extractSearchFragments, toMissionFtsQuery } from './mission-search.js';
 import { missionOriginSql, type MissionOrigin, type MissionOriginFilter } from './mission-origin.js';
 import type { MissionTitleOrigin, MissionTitleSource } from './mission-title-source.js';
@@ -510,6 +511,14 @@ CREATE TABLE IF NOT EXISTS trigger_deliveries (
   result TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_trigger_deliveries_trigger ON trigger_deliveries(trigger_id, id);
+
+-- A pull request can generate many distinct deliveries while its check is
+-- running. Reserve the key before task creation publishes to listeners.
+CREATE TABLE IF NOT EXISTS trigger_pull_tasks (
+  task_id TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
+  key TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_trigger_pull_tasks_key ON trigger_pull_tasks(key);
 
 -- Calls of the "webhook" action waiting to be sent or retried. A row keeps
 -- the exact body it signs, so every retry carries the same webhook-id and bytes.
@@ -2828,6 +2837,9 @@ END;
 `);
 const msgCols = (db.prepare(`PRAGMA table_info(agent_messages)`).all() as { name: string }[]).map((c) => c.name);
 if (!msgCols.includes('trace_id')) db.exec(`ALTER TABLE agent_messages ADD COLUMN trace_id TEXT`);
+// System senders can represent several machines. Keep the execution restriction
+// on each message, independently of its display badge or its editable payload.
+if (!msgCols.includes('remote_origin')) db.exec(`ALTER TABLE agent_messages ADD COLUMN remote_origin TEXT`);
 // Who raised a card in a conversation: the mission's agent (default) or a third-party
 // plugin (`ctx.layout`, `ctx.chat`, API 10). A plugin's card is never delivered to the
 // agent, and its `agent` column carries `plugin:<id>` instead of the agent's name.
@@ -3704,6 +3716,7 @@ export type AgentMessageRow = {
   owner_user_id: string | null;
   /** Causal root, from `from_mission`. */
   trace_id: string | null;
+  remote_origin: string | null;
 };
 
 export type RoutineRow = {
@@ -4005,6 +4018,9 @@ const listIntegrationsBySeriesStmt = db.prepare(
 const listIntegrationsByProjectStmt = db.prepare(
   `SELECT * FROM integrations WHERE project = ? ORDER BY created_at DESC LIMIT ?`,
 );
+const listUnscopedPrIntegrationsStmt = db.prepare(
+  `SELECT * FROM integrations WHERE project IS NULL AND mode = 'pr' AND created_at >= ? ORDER BY created_at DESC`,
+);
 const listRecentIntegrationsStmt = db.prepare(
   `SELECT * FROM integrations ORDER BY created_at DESC LIMIT ?`,
 );
@@ -4013,7 +4029,7 @@ const listRecentIntegrationsStmt = db.prepare(
 const setIntegrationChecksStmt = db.prepare(`UPDATE integrations SET checks = ? WHERE id = ?`);
 // Only from 'branch': a pull request recorded once is never replaced by another.
 const markIntegrationOpenStmt = db.prepare(`
-  UPDATE integrations SET state = 'open', pr_number = ?, pr_url = ?, head_sha = ?, updated_at = ?
+  UPDATE integrations SET state = 'open', pr_number = ?, pr_url = ?, head_sha = ?, project = COALESCE(project, ?), updated_at = ?
   WHERE id = ? AND state = 'branch'
 `);
 // Only from 'closed': the landing gesture opened a new pull request for a job
@@ -4023,7 +4039,7 @@ const markIntegrationOpenStmt = db.prepare(`
 // the new pull request lands; a pass still running on the closed row loses its
 // reservation and stops before its effect.
 const markIntegrationReopenedStmt = db.prepare(`
-  UPDATE integrations SET state = 'open', pr_number = ?, pr_url = ?, head_sha = ?, checks = NULL,
+  UPDATE integrations SET state = 'open', pr_number = ?, pr_url = ?, head_sha = ?, project = COALESCE(project, ?), checks = NULL,
     notified_state = NULL, cleaned_at = NULL, cleanup_started_at = NULL, cleanup_token = NULL, updated_at = ?
   WHERE id = ? AND state = 'closed'
 `);
@@ -4128,6 +4144,7 @@ const listTasksByVerificationRootStmt = db.prepare(
 );
 const hasChildTaskStmt = db.prepare(
   `SELECT 1 FROM tasks WHERE type = ?
+     AND (status <> 'DONE' OR created_at >= ?)
      AND CASE WHEN json_valid(deps) AND json_type(deps) = 'array'
        THEN EXISTS (SELECT 1 FROM json_each(deps) WHERE value = ?)
        ELSE 0
@@ -5758,9 +5775,9 @@ const REMOTE_LINEAGE_MAX_STEPS = 256;
  * the mission that created it. Read from the source meta too: a task's mission
  * launches before the dispatcher links it on the row.
  */
-function resolveMissionRemoteOrigin(missionId: string): RemoteOrigin | null {
-  const missions: string[] = [missionId];
-  const tasks: string[] = [];
+function resolveMissionRemoteOrigin(missionId: string | null, taskId?: string): RemoteOrigin | null {
+  const missions: string[] = missionId ? [missionId] : [];
+  const tasks: string[] = taskId ? [taskId] : [];
   const seen = new Set<string>();
   let steps = 0;
   while (missions.length > 0 || tasks.length > 0) {
@@ -6455,8 +6472,8 @@ export const dbApi = {
       `SELECT * FROM tasks WHERE ${where} ORDER BY priority DESC, created_at ASC`,
     ).all(...params) as TaskRow[];
   },
-  hasChildTask(taskId: string, type: 'review' | 'merge'): boolean {
-    return hasChildTaskStmt.get(type, taskId) !== undefined;
+  hasChildTask(taskId: string, type: 'review' | 'merge', since = 0): boolean {
+    return hasChildTaskStmt.get(type, since, taskId) !== undefined;
   },
   /** Tasks eligible for dispatch: PENDING, deps satisfied (caller checks deps),
    *  scheduled_at in the past or unset. */
@@ -7018,6 +7035,10 @@ export const dbApi = {
   missionRemoteOrigin(missionId: string): RemoteOrigin | null {
     return resolveMissionRemoteOrigin(missionId);
   },
+  /** A blocked task can send a recap before it ever has a mission. */
+  taskRemoteOrigin(taskId: string): RemoteOrigin | null {
+    return resolveMissionRemoteOrigin(null, taskId);
+  },
   /** Freezes how the task's chain lands (see the `integration_mode` migration). */
   setTaskIntegration(id: string, mode: string | null, baseRef: string | null): void {
     setTaskIntegrationStmt.run(mode, baseRef, Date.now(), id);
@@ -7160,6 +7181,10 @@ export const dbApi = {
   listIntegrationsByProject(project: string, limit = 100): IntegrationRow[] {
     return listIntegrationsByProjectStmt.all(project, limit) as IntegrationRow[];
   },
+  /** Older PR jobs may need their project resolved from a task before filtering. */
+  listUnscopedPrIntegrations(since: number): IntegrationRow[] {
+    return listUnscopedPrIntegrationsStmt.all(since) as IntegrationRow[];
+  },
   /** Every integration branch, newest first. Unscoped: routes filter. */
   listRecentIntegrations(limit = 100): IntegrationRow[] {
     return listRecentIntegrationsStmt.all(limit) as IntegrationRow[];
@@ -7173,15 +7198,15 @@ export const dbApi = {
   },
   /** Records the pull request opened for an integration branch; false when
    *  the row is gone or already past the 'branch' state. */
-  markIntegrationOpen(id: string, pr: { number: number; url: string; headSha: string }): boolean {
-    const opened = markIntegrationOpenStmt.run(pr.number, pr.url, pr.headSha, Date.now(), id).changes > 0;
+  markIntegrationOpen(id: string, pr: { number: number; url: string; headSha: string; project?: string | null }): boolean {
+    const opened = markIntegrationOpenStmt.run(pr.number, pr.url, pr.headSha, pr.project ?? null, Date.now(), id).changes > 0;
     if (opened) publishIntegrationChange(id, ['state', 'pull_request']);
     return opened;
   },
   /** Records the new pull request of a job whose previous one was closed
    *  without a merge; false unless the row is still 'closed'. */
-  markIntegrationReopened(id: string, pr: { number: number; url: string; headSha: string }): boolean {
-    const opened = markIntegrationReopenedStmt.run(pr.number, pr.url, pr.headSha, Date.now(), id).changes > 0;
+  markIntegrationReopened(id: string, pr: { number: number; url: string; headSha: string; project?: string | null }): boolean {
+    const opened = markIntegrationReopenedStmt.run(pr.number, pr.url, pr.headSha, pr.project ?? null, Date.now(), id).changes > 0;
     if (opened) publishIntegrationChange(id, ['state', 'pull_request']);
     return opened;
   },
@@ -8338,6 +8363,13 @@ export const dbApi = {
   getLastResultModel(missionId: string): string | null {
     const row = latestResultPayloadStmt.get(missionId) as { payload: string } | undefined;
     return row ? resultModelOf(row.payload) : null;
+  },
+  /** A persistent session can stay running after a failed turn. A new input
+   *  supersedes the failure even before the next result arrives. */
+  lastTurnFailed(missionId: string): boolean {
+    const row = latestTurnEdgeStmt.get(missionId) as { type: string; payload: string } | undefined;
+    if (row?.type !== 'result') return false;
+    try { return isFailedResult(JSON.parse(row.payload)); } catch { return false; }
   },
   /** True when the mission's last turn ended on a failure Timon had scheduled
    *  for a replay (`timon_retry`, agent.ts) and nothing came after: no replay
@@ -9600,6 +9632,7 @@ export const dbApi = {
     inReplyTo?: string | null;
     ownerUserId?: string | null;
     traceId?: string | null;
+    remoteOrigin?: RemoteOrigin | null;
   }): AgentMessageRow {
     const now = Date.now();
     // A message with no owner is later delivered by a mission with no owner, which
@@ -9612,6 +9645,7 @@ export const dbApi = {
       : (getMissionStmt.get(m.fromMission) as MissionRow | undefined)?.owner_user_id
         ?? resolveMissionOwner(m.fromMission)
         ?? (m.toMission ? resolveMissionOwner(m.toMission) : null);
+    const remote = resolveMissionRemoteOrigin(m.fromMission) ?? m.remoteOrigin;
     const row: AgentMessageRow = {
       id: m.id,
       from_mission: m.fromMission,
@@ -9626,13 +9660,14 @@ export const dbApi = {
       status: 'pending',
       owner_user_id: owner,
       trace_id: m.traceId ?? missionTrace(m.fromMission),
+      remote_origin: remote ? JSON.stringify(remote) : null,
     };
     db.prepare(
-      `INSERT INTO agent_messages (id, from_mission, from_agent, to_agent, to_mission, kind, payload, in_reply_to, created_at, status, owner_user_id, trace_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
+      `INSERT INTO agent_messages (id, from_mission, from_agent, to_agent, to_mission, kind, payload, in_reply_to, created_at, status, owner_user_id, trace_id, remote_origin)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?)`,
     ).run(
       row.id, row.from_mission, row.from_agent, row.to_agent, row.to_mission,
-      row.kind, row.payload, row.in_reply_to, row.created_at, row.owner_user_id, row.trace_id,
+      row.kind, row.payload, row.in_reply_to, row.created_at, row.owner_user_id, row.trace_id, row.remote_origin,
     );
     if (row.trace_id) {
       dbApi.upsertSpans([{ op: 'open', id: `message:${row.id}`, trace_id: row.trace_id,
@@ -9691,13 +9726,18 @@ export const dbApi = {
    *  work; that mission will be resurrected to read it whatever its age — expiry
    *  only targets the obsolete backlog a NEW orchestrator would surface at boot.
    *  Without this clause the wake-loop filter would be useless: this reaper would
-   *  erase the messages 2 h later. */
+   *  erase the messages 2 h later.
+   *
+   *  EXEMPTION: a plain `msg` never expires. It never wakes anyone (see
+   *  `callsForTurn`), so it is no part of the backlog this reaper protects a
+   *  fresh orchestrator from, and the docs promise it waits in the inbox until
+   *  the recipient reads it (issue #489: 8 of 12 expired unread overnight). */
   expireStalePending(maxAgeMs: number): number {
     const cutoff = Date.now() - maxAgeMs;
     const r = db
       .prepare(
         `UPDATE agent_messages SET status = 'expired'
-          WHERE status = 'pending' AND created_at < ?
+          WHERE status = 'pending' AND created_at < ? AND kind <> 'msg'
             AND (to_mission IS NULL
                  OR NOT EXISTS (SELECT 1 FROM missions WHERE missions.id = agent_messages.to_mission))`,
       )
@@ -10145,6 +10185,22 @@ export const dbApi = {
       pitfalls: (db.prepare(`SELECT COUNT(*) n FROM learnings WHERE kind='pitfall'`).get() as { n: number }).n,
       rules: (db.prepare(`SELECT COUNT(*) n FROM memory_rules`).get() as { n: number }).n,
     };
+  },
+  /**
+   * The counters of `memoryCounts`, by the project and the agent each row names,
+   * for a caller that may see only some of them: the caller sums the groups it
+   * is allowed. One grouped read, not a row per learning.
+   */
+  memoryCountsByPlace(): { kind: 'learning' | 'pitfall' | 'rule'; project: string | null; agent: string | null; n: number }[] {
+    const learnings = db.prepare(`SELECT project, agent, kind, COUNT(*) n FROM learnings GROUP BY project, agent, kind`)
+      .all() as { project: string | null; agent: string | null; kind: string; n: number }[];
+    const rules = db.prepare(`SELECT project, agent, COUNT(*) n FROM memory_rules GROUP BY project, agent`)
+      .all() as { project: string | null; agent: string | null; n: number }[];
+    return [
+      // `learnings` counts every row, pitfalls included, as `memoryCounts` does.
+      ...learnings.map((r) => ({ kind: (r.kind === 'pitfall' ? 'pitfall' : 'learning') as 'learning' | 'pitfall', project: r.project, agent: r.agent, n: r.n })),
+      ...rules.map((r) => ({ kind: 'rule' as const, project: r.project, agent: r.agent, n: r.n })),
+    ];
   },
   /** An agent's learnings grouped by hash (count = occurrences, text/kind =
    *  the most recent). Replaces groupLearnings(file) for the legacy route. */
