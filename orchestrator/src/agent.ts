@@ -6,6 +6,7 @@ import { noteProviderSignedIn, noteProviderSignedOut } from './backends/sign-in-
 import { assertLicensedExecution } from './license/capabilities.js';
 import { licenseState } from './license/runtime.js';
 import { initializeTeamOnboarding } from './onboarding-team-state.js';
+import { missionTeamScope } from './team-scope.js';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import {
   readFileSync, existsSync, mkdirSync, appendFileSync, readdirSync,
@@ -7178,18 +7179,9 @@ export function listAgents(): AgentSummary[] {
  * does not go through `scopedDb`.
  */
 export function teamVisibleAgents(agents: AgentSummary[], missionId: string | null): AgentSummary[] {
-  if (!missionId) return agents;
-  const mission = dbApi.getMission(missionId);
-  if (!mission) return agents;
-  const self = agents.find((a) => a.name === mission.agent_name);
-  const team = self?.team ?? null;
-  if (!team) return agents;
-  // Canonicalised like `sendAgentMessage` does: a pilot named with another
-  // case would drop out of the list the exemption exists to keep visible.
-  const keep = new Set<string>([canonicalAgentName(mission.agent_name)]);
-  if (mission.parent_agent) keep.add(canonicalAgentName(mission.parent_agent));
-  if (self?.reports_to) keep.add(canonicalAgentName(self.reports_to));
-  return agents.filter((a) => a.team === team || keep.has(canonicalAgentName(a.name)));
+  const scope = missionTeamScope(missionId);
+  if (!scope) return agents;
+  return agents.filter((a) => a.team === scope.team || scope.keep.has(canonicalAgentName(a.name)));
 }
 
 /* ────────────────────────────────────────────────────────────────────────────

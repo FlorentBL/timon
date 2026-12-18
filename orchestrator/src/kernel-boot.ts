@@ -116,6 +116,7 @@ import { licenseState, setLicenseState } from './license/runtime.js';
 import { entitledTo, whiteLabelAllowed } from './license/capabilities.js';
 import { createBetaGate } from './license/beta-gate.js';
 import { createProjectSharingGate } from './users/sharing-gate.js';
+import { createTeamGate } from './users/team-access.js';
 import { createMcpRelayMiddleware } from './mcp-relay-server.js';
 import { builtInBrowserBootLines, kernelBootSummary, pluginFailureNotification } from './kernel/boot-report.js';
 import { refreshBuiltInBrowser } from './built-in-browser.js';
@@ -202,6 +203,9 @@ export async function boot(opts: { listen?: boolean; catalog?: readonly ModuleDe
   // module serves it (`users/sharing-gate.ts`): after the caller is known,
   // before any module, so no route of a project can be written without it.
   app.use(createProjectSharingGate());
+  // The team boundary of a mission, for the same routes (`users/team-access.ts`):
+  // an agent of another team answers a mission the 404 of a missing one.
+  app.use(createTeamGate());
   // 25 MB: room for a few base64 screenshots pasted in the same turn. Same as
   // the historical boot.
   app.use(createBodyParser());

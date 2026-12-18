@@ -89,14 +89,24 @@ export const PRE_APPROVED_MCP_TOOLS: readonly string[] = Object.freeze([
   // routines, the navigation and the plugins (filtered by the viewer).
   'mcp__timon__backends_list',
   'mcp__timon__skill_list',
-  // Still behind a card, though they read: their routes are not yet held to the
-  // caller's account and team. `agent_list` and `agent_trash_list` show every
-  // agent to an agent without a team; `agent_doc_list`, `agent_doc_get`,
-  // `memory_show`, `skill_attachment_list`, `skill_resolve` and `skill_reads`
-  // take any agent or project the caller names; `memory_search`,
-  // `memory_rule_list` and `memory_overview` read every memory with no viewer;
-  // and `skill_get` writes (it journals the read in `skill_reads`). They can
-  // come back here once their route checks the account and the team.
+  // Reads of agents, memory and skills, each held to the caller's account (the
+  // project sharing gate, `users/sharing-gate.ts`) and, for a mission, to its
+  // team (`users/team-access.ts`): an agent, a rule or a counter outside them
+  // answers a 404 or is left out, so a card in front of them protected nothing
+  // and, in an unattended mission, resolved to a refusal (TODO #1330).
+  'mcp__timon__agent_list',
+  'mcp__timon__agent_trash_list',
+  'mcp__timon__agent_doc_list',
+  'mcp__timon__agent_doc_get',
+  'mcp__timon__memory_show',
+  'mcp__timon__memory_search',
+  'mcp__timon__memory_rule_list',
+  'mcp__timon__memory_overview',
+  'mcp__timon__skill_attachment_list',
+  'mcp__timon__skill_resolve',
+  'mcp__timon__skill_reads',
+  // Still behind a card: `skill_get` is not a pure read, it journals the read in
+  // `skill_reads` (an insert, then a purge) for the mission that makes it.
   'mcp__timon__workflow_list',
   'mcp__timon__workflow_get',
   'mcp__timon__workflow_status',
