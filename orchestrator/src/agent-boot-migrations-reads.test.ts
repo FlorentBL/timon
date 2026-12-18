@@ -34,8 +34,9 @@ const PLAIN = 20;
 for (let i = 0; i < PLAIN; i += 1) upsertAgent({ name: `boot-plain-${i}`, system_prompt: '# p\n', config: { role: 'coder' } });
 // A folder name with capitals and one with an accented letter (NFC, as listed):
 // read under the exact name the folder carries, on every file system.
+const ACCENTED = 'boot-été'; // french-ok: accented folder name under test
 legacyAgent('Boot-Upper', { directives: 'upper directives' });
-legacyAgent('boot-été', { skills: ['boot-mig-a'] });
+legacyAgent(ACCENTED, { skills: ['boot-mig-a'] });
 legacyAgent('boot-stub', { excluded_mcp_servers: ['ext-timon', 'ext-acme'] });
 
 /** Runs `fn` and counts the reads of the agents folder it made. */
@@ -69,8 +70,8 @@ test('the boot migrations move the legacy fields of the listed agents, exact fol
   assert.deepEqual(loadConfig('boot-stub').excluded_mcp_servers, ['ext-acme']);
 
   assert.deepEqual(skills, { agents: 1, attached: 1, missing: 0, rejected: 0 });
-  assert.deepEqual(listSkillAttachments({ scope: 'agent', target: 'boot-été' }).map((a) => a.skill), ['boot-mig-a']);
-  assert.equal(loadConfig('boot-été').skills, undefined);
+  assert.deepEqual(listSkillAttachments({ scope: 'agent', target: ACCENTED }).map((a) => a.skill), ['boot-mig-a']);
+  assert.equal(loadConfig(ACCENTED).skills, undefined);
 });
 
 test('a second pass finds nothing to do and reads the agents folder once per migration', () => {
