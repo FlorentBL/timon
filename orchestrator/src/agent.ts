@@ -3633,16 +3633,17 @@ export async function sendToAgent(
     await (replay ? spawnRecoveredTurn(nextTurn) : spawnTurn(nextTurn));
     return 'delivered';
   } catch (err) {
-    // The reopen above must never leave a `running` row with no process
-    // behind it (#567): finalize right away. A row that was already terminal
-    // gets its own status back — a DONE task's mission must not be relabelled
-    // a fresh `failed` for a turn that never started (R1) — a row that was
-    // genuinely `running` (zombie: process gone, DB not caught up yet) is
-    // finalized as `failed`, as before.
+    // Only roll back a reopen this call just performed (#567): a row that was
+    // already terminal gets its own status back — a DONE task's mission must
+    // not be left `running` or relabelled a fresh `failed` for a turn that
+    // never started (R1). Leave an already-`running` row alone: for a one-shot
+    // backend, `running` with no live process is the normal between-turns state
+    // (including when `nudgeIfOrphaned` re-triggers after a permission click on
+    // an unavailable or exhausted backend), and calling `finishMission` here
+    // would kill the session, revoke its tokens, and delete its session-scoped
+    // approval rules on a single failed launch.
     if (wasTerminal) {
       dbApi.finishMission(missionId, terminalStatusOf(m.status), m.exit_code ?? -1, launchFailureCause(err));
-    } else {
-      dbApi.finishMission(missionId, 'failed', -1, launchFailureCause(err));
     }
     throw err;
   }

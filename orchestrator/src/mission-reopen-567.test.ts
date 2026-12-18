@@ -153,3 +153,45 @@ test('a launch that still fails after the reopen restores the row\u2019s own ter
   assert.ok(row.ended_at, 'ended_at is set again');
   assert.equal(dbApi.getTask(taskId)?.status, 'DONE');
 });
+
+test('a failed launch on an already-running one-shot mission leaves it running and keeps session approvals', async () => {
+  const agent = 'reopen-567-running-throws';
+  const usable = mkdtempSync(join(tmpdir(), 'timon-567-running-throws-'));
+  agentIn(agent, usable);
+  const missionId = randomUUID();
+  dbApi.createMission(missionId, agent, 'keep going');
+  dbApi.setMissionSession(missionId, 'reopen-567-session');
+  dbApi.insertApprovalRule({
+    id: `rule-${randomUUID()}`,
+    scope: 'session',
+    owner_user_id: 'owner-1',
+    agent,
+    mission_id: missionId,
+    tool_name: 'Bash',
+    command: 'git status',
+    command_hash: 'hash-git-status',
+    content_state: null,
+  });
+
+  throwForCwd = usable;
+  try {
+    await assert.rejects(
+      sendToAgent(missionId, 'next turn'),
+      (err: unknown) => err instanceof Error && /launch exploded/.test(err.message),
+    );
+  } finally {
+    throwForCwd = null;
+  }
+
+  const row = dbApi.getMission(missionId)!;
+  assert.equal(row.status, 'running', 'no reopen happened, so a failed launch must not finalize a live between-turns mission');
+  assert.equal(row.ended_at, null);
+  const rule = dbApi.findApprovalRule({
+    missionId,
+    ownerUserId: 'owner-1',
+    agent,
+    toolName: 'Bash',
+    commandHash: 'hash-git-status',
+  });
+  assert.ok(rule, 'session-scoped approval rule survived the failed launch');
+});
