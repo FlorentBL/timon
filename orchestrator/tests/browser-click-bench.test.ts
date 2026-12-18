@@ -62,6 +62,7 @@ function page(scenario: Scenario, distance: number) {
         dialog.querySelector('output').value = upload.files[0].name;
       }
       window.counts[i]++;
+      window.effectAt = Date.now();
     });
     window.ready = '${scenario}';
     </script>`;
@@ -88,7 +89,7 @@ function stats(samples: Sample[]) {
   return { n, median: round((durations[(n - 1) >> 1]! + durations[n >> 1]!) / 2),
     p95: round(durations[Math.ceil(.95 * n) - 1]!), total: round(sum(durations)),
     single, singlePct: round(100 * single / n),
-    errors: samples.filter(s => s.error).length,
+    errors: samples.filter(s => s.error).length, late: samples.filter(s => s.lateMs > 0).length,
     queue: average('queue'), moves: average('moves'), moveMs: average('moveMs'), press: average('press'),
     release: average('release'), lookup: average('lookup'), input: average('input'), lateMs: average('lateMs'),
     slowMoves: average('slowMoves'), startMs: average('startMs'), returnMs: average('returnMs'),
@@ -116,6 +117,8 @@ test('click baseline through stdio, mission routes, private provider and real he
   assert.ok(pointer === '1' || pointer === '0');
   const budgetMs = Math.min(450_000, Number(process.env.TIMON_CLICK_BUDGET_MS ?? 420_000));
   assert.ok(budgetMs > 0);
+  assert.ok(Number(process.env.TIMON_TEST_FILE_TIMEOUT_MS ?? Infinity) >= budgetMs + 100_000,
+    'Allow time for an in-flight click and its effect check. Set TIMON_TEST_TIMEOUT_MS=560000.');
   const home = process.env.TIMON_HOME!;
   const spans = new Map<string, Span[]>();
   function collect(line: string) {
@@ -206,7 +209,9 @@ test('click baseline through stdio, mission routes, private provider and real he
     const cells = scenarios.map(scenario => ({ scenario, samples: [] as Sample[] }));
     const distance = length === 'long' ? 1000 : 48;
     const read = async () => {
-      const reply = await direct('evaluate', { expression: '[window.ready, window.counts]' }) as { result: [string, number[]] };
+      const reply = await direct('evaluate', { expression: '[window.ready, window.counts, window.effectAt]' }) as {
+        result: [string, number[], number | null];
+      };
       return reply.result;
     };
     return async () => {
@@ -227,17 +232,19 @@ test('click baseline through stdio, mission routes, private provider and real he
               // The SPA replaces its button after every click. Resolve a fresh reference
               // before starting the clock, just as a client with the latest snapshot would.
               const snapshot = await rpc('take_snapshot', { role: 'button', name: 'Go ' + index });
-              const { result } = JSON.parse(snapshot.content[0]!.text);
+              const { result } = JSON.parse(snapshot.content[0]!.text) as { result: { elements: { uid: string }[] } };
               assert.equal(result.elements.length, 1);
-              assert.ok(result.elements[0].uid);
+              assert.ok(result.elements[0]?.uid);
               args = { uid: result.elements[0].uid };
             }
+            if (performance.now() - started >= budgetMs) break;
             const start = performance.now();
             const result = await rpc('click', args);
             const ms = performance.now() - start;
+            const returnedAt = Date.now();
             // A provider timeout need not cancel the underlying gesture. Observe the
             // same lane behind it before issuing anything else, never retry a click.
-            const [, after] = await read();
+            const [, after, effectAt] = await read();
             const single = after[index] === before[index]! + 1 && sum(after) === sum(before) + 1;
             before = after;
             await t.waitFor(() => assert.ok(clickIds.length));
@@ -253,16 +260,16 @@ test('click baseline through stdio, mission routes, private provider and real he
             const time = (method: string) => input.cdp.find(s => s.method === method)?.ms ?? 0;
             const queue = sum(group.map(s => s.queueMs ?? 0));
             const lookup = sum(input.cdp.filter(s => !s.method.startsWith('mouse')).map(s => s.ms));
-            const release = input.cdp.find(s => s.method === 'mouseReleased');
-            const startMs = sum(engine.filter(s => s.action === 'start').map(s => s.ms));
+            const startMs = sum(engine.filter(s => s.action === 'start' || s.action === 'laneOpen').map(s => s.ms));
             const daemonMs = sum(group.filter(s => s.layer === 'daemon').map(s => s.ms));
             const mcpMs = group.find(s => s.layer === 'mcp')!.ms;
-            // Compare elapsed times, never absolute timestamps across processes.
-            const returnMs = release ? Math.max(0, ms - startMs - release.atMs - release.ms) : 0;
+            // Only the synthetic page shares the runner's wall clock. Use it to
+            // distinguish a late effect from slow cleanup after a timely effect.
+            const delta = single && effectAt ? returnedAt - effectAt : 0;
             samples.push({ ms, single, error: !!result.isError, queue, moves: moves.length, moveMs: sum(moves.map(s => s.ms)),
               press: time('mousePressed'), release: time('mouseReleased'), lookup, input: input.ms,
-              startMs, daemonMs, mcpMs, returnMs,
-              lateMs: Math.max(0, input.ms - ms), slowMoves: moves.filter(s => s.ms >= 500).length });
+              startMs, daemonMs, mcpMs, returnMs: Math.max(0, delta),
+              lateMs: Math.max(0, -delta), slowMoves: moves.filter(s => s.ms >= 500).length });
           }
         }
       }
