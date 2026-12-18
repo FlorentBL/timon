@@ -134,7 +134,7 @@ export function registerGroupRoutes(app: Router): void {
         const mission = existing.get(target.agent);
         if (mission) {
           const turn = plan.turnFor(mission.id, backendOf(target.agent, mission.backend_override), extra);
-          const outcome = await sendMissionTurn(mission, { input: turn.input, images: turn.images }, chromeOrigin(body.data.window_id), turn.shown);
+          const outcome = await sendMissionTurn(mission, { input: turn.input, images: turn.images }, chromeOrigin(body.data.window_id), turn.shown, viewerFromRequest(req));
           if (outcome.status >= 300) {
             const failure = outcome.body as { error?: unknown; message?: unknown };
             return { ...base, mission_id: mission.id, error: { code: typeof failure.error === 'string' ? failure.error : 'send_failed', message: typeof failure.message === 'string' ? failure.message : 'The message was not delivered.' } };
