@@ -6,7 +6,7 @@ import { useMe } from '@/hooks/use-me';
 import { actingUser } from '@/lib/auth';
 import { t } from '@/lib/i18n';
 import {
-  fetchPluginRights, grantPluginRight, pluginPermissionLabel, withdrawPluginRight, type PluginRight, type PluginRightWithdrawal,
+  fetchPluginRights, pluginPermissionLabel, claimPluginSpawnPayer, withdrawPluginRight, type PluginRight, type PluginRightWithdrawal,
 } from '@/lib/plugin-permission-requests';
 import { spawnWindowMinutes } from '@/lib/plugin-spawn';
 import { useAccountLinks } from '@/lib/use-account-links';
@@ -93,12 +93,12 @@ function Rights({ plugin, myEmail }: { plugin: PluginIdentity; myEmail: string }
     }
   }
 
-  // Allowing it again records the caller as the one whose subscription it uses.
+  // Records the caller as the one whose subscription it uses, signed plugin included.
   async function takeOver() {
     setSaving('missions:spawn:payer');
     setWithdrawError(null);
     try {
-      await grantPluginRight(pluginId, { kind: 'missions:spawn' });
+      await claimPluginSpawnPayer(pluginId);
     } catch (error) {
       setWithdrawError(error instanceof Error ? error.message : t('pluginPermissions.decisionError'));
     } finally {

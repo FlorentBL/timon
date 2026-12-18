@@ -133,6 +133,7 @@
     "signIn": "Your session has expired. Sign in again.",
     "forbidden": "Only a signed-in superadmin can manage plugin rights.",
     "spawnDenied": "This plugin is explicitly denied mission spawning in timon.config.json.",
+    "spawnNotAllowed": "This plugin may not start missions: allow it first.",
     "configChanged": "The configuration changed while saving. Try again.",
     "configWriteFailed": "Timon could not save the permission to timon.config.json.",
     "responseError": "Timon could not process the request (HTTP {status}).",
