@@ -14,7 +14,7 @@ import { config, resetConfig, setConfig } from '../../config/load.js';
 import { invalidateSettingsCache } from '../../settings.js';
 import { createBrowserProfile, type BrowserProfile } from '../../browser-profiles.js';
 import { upsertBrowserCredential } from '../../browser-credentials.js';
-import { NativeBrowserError, type callNativeBrowser } from '../../native-browser-provider.js';
+import { browserResultUnknown, NativeBrowserError, type callNativeBrowser } from '../../native-browser-provider.js';
 import { browserLaneMode, missionLaneId, type BrowserLaneMode } from '../../native-browser-lanes.js';
 import { resolveMasterKey } from '../../secrets/key.js';
 import { issueMissionApiToken } from '../../users/api-tokens.js';
@@ -41,8 +41,10 @@ const newLane = (): FakeLane => {
   return { tabs: new Map([[id, 'about:blank']]), active: id };
 };
 const originOf = (url: string): string | null => { try { return new URL(url).origin; } catch { return null; } };
-const fakeDesktop: typeof callNativeBrowser = async (profileId, command) => {
+let intercept: typeof callNativeBrowser | undefined;
+const fakeDesktop: typeof callNativeBrowser = async (profileId, command, options) => {
   calls.push({ id: profileId, command });
+  if (intercept) await intercept(profileId, command, options);
   if (desktopDown) throw new NativeBrowserError(apiError('browser_desktop_unavailable', 'The desktop browser is unavailable.'), 503);
   const action = String(command.action);
   const laneId = command.laneId === undefined ? 'main' : String(command.laneId);
@@ -132,9 +134,10 @@ test.after(() => { stopWatching(); server.close(); });
 const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/native-browser`;
 
 type Auth = 'user' | 'root' | 'daemon' | 'anonymous' | { token: string };
-async function post(path: string, body: object, auth: Auth, clickId?: string) {
+async function post(path: string, body: object, auth: Auth, clickId?: string, deadline?: string) {
   const headers: Record<string, string> = { 'content-type': 'application/json' };
   if (clickId) headers['x-timon-click'] = clickId;
+  if (deadline) headers['x-timon-deadline-ms'] = deadline;
   if (auth === 'user') headers.cookie = `${SESSION_COOKIE}=${cookie}`;
   if (auth === 'root') headers.cookie = `${SESSION_COOKIE}=${rootCookie}`;
   if (auth === 'daemon') headers.authorization = 'Bearer lanes-test-daemon';
@@ -149,6 +152,75 @@ function missionOn(profile: BrowserProfile): { id: string; auth: { token: string
   return { id, auth: { token: issueMissionApiToken(id) }, lane: missionLaneId(id) };
 }
 const tabsOf = (result: { tabs?: { id: string; url: string }[] }) => (result.tabs ?? []).map((tab) => tab.url);
+
+test('one deadline covers lane setup and the queue, mission completion aborts shared and private gestures', async t => {
+  const click = { action: 'input', event: { type: 'click' }, deadlineMs: Number.MAX_SAFE_INTEGER };
+  t.after(() => { intercept = undefined; mode = 'per-mission'; });
+  for (const laneMode of ['per-mission', 'shared'] as const) {
+    mode = laneMode;
+    const a = missionOn(createBrowserProfile({ name: 'Cancel ' + mode, owner_user_id: alice.id }));
+    const deadlines: (number | undefined)[] = [];
+    const started = Promise.withResolvers<void>();
+    let presses = 0;
+    let aborted = false;
+    intercept = async (_, command, options) => {
+      if (command.action === 'laneClose') return;
+      deadlines.push(options?.deadlineMs);
+      assert.equal(command.deadlineMs, undefined);
+      if (command.action === 'input') {
+        presses++;
+        started.resolve();
+        await once(options!.signal!, 'abort');
+        aborted = true;
+      }
+    };
+    const send = (deadline: string) => post('mission/command', click, a.auth, undefined, deadline);
+    assert.equal((await send('invalid')).status, 400);
+    assert.equal((await send(String(Date.now() - 10))).status, 504);
+    assert.equal(deadlines.length, 0);
+    const deadline = Date.now() + 10_000;
+    const active = send(String(deadline));
+    await started.promise;
+    assert.deepEqual(deadlines, mode === 'shared' ? [deadline] : [deadline, deadline, deadline]);
+    const queued = send(String(Date.now() + 50));
+    assert.equal((await queued).json.code, 'browser_command_timeout');
+    await routes.endMission(a.id);
+    assert.equal((await active).json.code, 'browser_result_unknown');
+    assert.equal(aborted, true);
+    assert.equal(presses, 1);
+  }
+});
+
+test('a lost publish reply blocks both click paths until a successful observation on this mission', async t => {
+  const profile = createBrowserProfile({ name: 'Publish', owner_user_id: alice.id });
+  const a = missionOn(profile);
+  const b = missionOn(profile);
+  const first = Promise.withResolvers<void>();
+  const reply = Promise.withResolvers<void>();
+  let published = 0;
+  intercept = async (_, command) => {
+    if (command.action === 'snapshot' && command.laneId === a.lane) refuse('Snapshot failed', 409);
+    if (command.action === 'input' || command.action === 'target') {
+      published++;
+      first.resolve();
+      await reply.promise;
+      throw new NativeBrowserError(browserResultUnknown(), 409);
+    }
+  };
+  t.after(() => { reply.resolve(); intercept = undefined; });
+  const click = { action: 'target', operation: 'click', uid: '42' };
+  const publish = post('mission/command', click, a.auth);
+  await first.promise;
+  const duplicate = post(profile.id + '/command', { action: 'input', event: { type: 'click' } }, a.auth);
+  reply.resolve();
+  for (const res of await Promise.all([publish, duplicate])) assert.equal(res.json.code, 'browser_result_unknown');
+  assert.equal((await post('mission/command', { action: 'snapshot' }, b.auth)).status, 200);
+  assert.equal((await post('mission/command', { action: 'snapshot' }, a.auth)).status, 409);
+  assert.equal((await post('mission/command', click, a.auth)).json.code, 'browser_result_unknown');
+  assert.equal(published, 1);
+  assert.equal((await post('mission/command', { action: 'screenshot' }, a.auth)).status, 200);
+  assert.equal((await post('mission/command', { action: 'evaluate' }, a.auth)).status, 200);
+});
 
 test('click timing requires opt-in and a valid header, never a body field', async (t) => {
   const previous = process.env.TIMON_BROWSER_CLICK_TIMING;

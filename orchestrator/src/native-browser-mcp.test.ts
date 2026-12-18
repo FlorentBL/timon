@@ -10,15 +10,16 @@ import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
-async function harness(t: TestContext, respond: (body: any) => { status?: number; error?: string; result?: unknown }) {
-  const requests: { path: string; auth?: string; body: Record<string, unknown>; click?: string | string[] }[] = [];
+type Reply = { status?: number; error?: string; code?: string; result?: unknown };
+async function harness(t: TestContext, respond: (body: any) => Reply | Promise<Reply>) {
+  const requests: { path: string; auth?: string; body: Record<string, unknown>; click?: string | string[]; deadline?: string | string[] }[] = [];
   const diagnostics: string[] = [];
   const server = createServer(async (req, res) => {
     let raw = ''; for await (const part of req) raw += part;
     const body = JSON.parse(raw);
-    requests.push({ path: req.url!, auth: req.headers.authorization, body, click: req.headers['x-timon-click'] });
+    requests.push({ path: req.url!, auth: req.headers.authorization, body, click: req.headers['x-timon-click'], deadline: req.headers['x-timon-deadline-ms'] });
     res.setHeader('content-type', 'application/json');
-    const response = respond(body);
+    const response = await respond(body);
     res.statusCode = response.status ?? 200;
     res.end(JSON.stringify(response));
   });
@@ -36,6 +37,10 @@ async function harness(t: TestContext, respond: (body: any) => { status?: number
     const lines = createInterface({ input: child.stdout });
     lines.on('line', (line) => { const value = JSON.parse(line); replies.get(value.id)?.(value); replies.delete(value.id); });
     return async (method: string, params?: unknown) => {
+      if (method === 'notifications/cancelled') {
+        child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method, params }) + '\n');
+        return;
+      }
       const sequence = ++id;
       const reply = new Promise<any>((resolve, reject) => {
         const timeout = setTimeout(() => reject(new Error('MCP reply timed out')), 5000);
@@ -47,6 +52,40 @@ async function harness(t: TestContext, respond: (body: any) => { status?: number
   };
   return { requests, client, diagnostics };
 }
+
+test('cancellation during startup stops a click, cancellation after dispatch requires fresh evidence', async t => {
+  const gates = [Promise.withResolvers<Reply>(), Promise.withResolvers<Reply>()];
+  t.after(() => gates.forEach(gate => gate.resolve({ result: {} })));
+  let starts = 0;
+  let publications = 0;
+  const { requests, client } = await harness(t, body => {
+    if (body.action === 'start' && ++starts === 1) return gates[0]!.promise;
+    if (body.action === 'input' && ++publications === 1) return gates[1]!.promise;
+    return { result: { publications } };
+  });
+  const rpc = client('mock');
+  const click = () => rpc('tools/call', { name: 'click', arguments: { x: 10, y: 20 } });
+  const early = click();
+  await t.waitFor(() => assert.equal(starts, 1));
+  await rpc('notifications/cancelled', { requestId: 1 });
+  assert.equal((await early).result.isError, true);
+  gates[0]!.resolve({ result: {} });
+  assert.equal(publications, 0);
+  const late = click();
+  await t.waitFor(() => assert.equal(publications, 1));
+  assert.ok(Number(requests[1]!.deadline) > Date.now());
+  assert.equal(requests[1]!.deadline, requests[2]!.deadline);
+  await rpc('notifications/cancelled', { requestId: 2 });
+  const { result } = await late;
+  gates[1]!.resolve({ result: {} });
+  assert.equal(result.structuredContent.outcome, 'unknown');
+  assert.equal(result.structuredContent.requiresObservation, true);
+  assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
+  assert.equal((await click()).result.structuredContent.code, 'browser_result_unknown');
+  const observed = await rpc('tools/call', { name: 'take_snapshot' });
+  assert.equal(JSON.parse(observed.result.content[0].text).publications, 1);
+  assert.equal(publications, 1);
+});
 
 test('only opted-in clicks share an opaque id across start and target or input', async (t) => {
   const { requests, client, diagnostics } = await harness(t, () => ({ result: { result: { x: 12345, y: 12345 }, title: 'secret' } }));

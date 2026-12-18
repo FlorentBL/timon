@@ -242,10 +242,10 @@ test('click baseline through stdio, mission routes, private provider and real he
             const result = await rpc('click', args);
             const ms = performance.now() - start;
             const returnedAt = Date.now();
-            // A provider timeout need not cancel the underlying gesture. Observe the
-            // same lane behind it before issuing anything else, never retry a click.
+            // Read behind the gesture on the same lane, including any button cleanup.
             const [, after, effectAt] = await read();
             const single = after[index] === before[index]! + 1 && sum(after) === sum(before) + 1;
+            const unchanged = after.every((count, i) => count === before[i]);
             before = after;
             await t.waitFor(() => assert.ok(clickIds.length));
             const clickId = clickIds.shift()!;
@@ -256,6 +256,11 @@ test('click baseline through stdio, mission routes, private provider and real he
             spans.delete(clickId);
             const engine = group.filter(s => s.layer === 'electron');
             const input = engine.find(s => s.action === action)!;
+            if (result.isError && process.env.TIMON_CLICK_CHECK_EXPIRY === '1') {
+              assert.ok(unchanged, 'an expired gesture must not publish');
+              assert.ok(!input.cdp.some(s => s.method === 'mousePressed'), 'a press escaped the deadline');
+              await rpc('take_snapshot');
+            }
             const moves = input.cdp.filter(s => s.method === 'mouseMoved');
             const time = (method: string) => input.cdp.find(s => s.method === method)?.ms ?? 0;
             const queue = sum(group.map(s => s.queueMs ?? 0));
@@ -286,5 +291,5 @@ test('click baseline through stdio, mission routes, private provider and real he
   const all = (await Promise.all(runs.map(run => run()))).flat();
   console.log('ALL', JSON.stringify(stats(all)), 'wallMs', round(performance.now() - started));
   assert.ok(all.length);
-  assert.ok(all.every(s => s.single), 'missed or duplicate clicks');
+  assert.ok(all.every(s => s.single || (s.error && process.env.TIMON_CLICK_CHECK_EXPIRY === '1')), 'missed or duplicate clicks');
 });

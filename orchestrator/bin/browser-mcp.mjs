@@ -2,6 +2,7 @@
 /** Browser-only MCP. Identity and the fixed profile are derived from the mission
  * token by the daemon. Never read daemon-token and never launch a local Chrome. */
 import readline from 'node:readline';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { open, unlink } from 'node:fs/promises';
 import { basename, isAbsolute } from 'node:path';
@@ -13,7 +14,16 @@ const schema = (properties = {}, required = []) => ({ type: 'object', properties
 const str = { type: 'string' };
 const num = { type: 'number' };
 const COMMAND_TIMEOUT_MS = 55_000;
-const COMMAND_TIMEOUT_NOTE = 'The browser command took too long: the page may be busy. Take a snapshot, then retry once.';
+const GESTURE_BUDGET_MS = 45_000;
+const COMMAND_TIMEOUT_NOTE = 'The browser command took too long or was cancelled. Check the page before continuing.';
+const active = new Map();
+const requests = new AsyncLocalStorage();
+let observationRequired;
+function unknownResult() {
+  observationRequired = Symbol();
+  return Object.assign(new Error('The action may have taken effect. Use take_snapshot or take_screenshot to verify the outcome before continuing. Never repeat an unconfirmed action.'),
+    { code: 'browser_result_unknown' });
+}
 const FILE_CHUNK_BYTES = 128 * 1024;
 const MAX_FILE_BYTES = 100 * 1024 * 1024;
 const tools = [
@@ -107,18 +117,32 @@ function agentNote(name, value) {
 }
 async function command(action, extra = {}, timing) {
   if (!token) throw new Error('A mission token is required. No fallback browser is permitted.');
+  const { deadlineMs, signal } = requests.getStore();
+  const remaining = deadlineMs === undefined ? COMMAND_TIMEOUT_MS : deadlineMs - Date.now();
+  if (remaining <= 0 || signal.aborted) throw new Error(COMMAND_TIMEOUT_NOTE);
+  const gesture = extra.operation === 'click' || extra.operation === 'drag' || extra.event?.type === 'click';
+  if (observationRequired && !['start', 'status', 'snapshot', 'screenshot', 'dialogRespond'].includes(action)) throw unknownResult();
+  const observation = observationRequired;
   const started = timing && performance.now();
+  let answered = false;
   try {
-    // Longer than the daemon's own wait for the desktop (NATIVE_BROWSER_COMMAND_TIMEOUT_MS), so its answer arrives first.
+    // Only the reply may travel after the deadline, never a new command.
+    const timeout = AbortSignal.timeout(remaining + (deadlineMs === undefined ? 0 : 1000));
     const response = await fetch(`${origin}/api/native-browser/mission/command`, {
       method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}`,
+        ...(deadlineMs && { 'x-timon-deadline-ms': String(deadlineMs) }),
         ...(timing && { 'x-timon-click': timing.clickId }) },
-      body: JSON.stringify({ ...extra, action }), signal: AbortSignal.timeout(COMMAND_TIMEOUT_MS), redirect: 'error',
+      body: JSON.stringify({ ...extra, action }), signal: AbortSignal.any([signal, timeout]), redirect: 'error',
     });
     const body = await response.json();
+    answered = response.ok ? Object.hasOwn(body, 'result') : response.status < 500 || body.code === 'browser_command_timeout';
+    if (body.code === 'browser_result_unknown') throw unknownResult();
+    if (gesture && !answered) throw unknownResult();
     if (!response.ok) throw new Error(body.error || `Browser request failed (${response.status}).`);
+    if (body.result && observation === observationRequired && (action === 'snapshot' || action === 'screenshot')) observationRequired = undefined;
     return body.result;
   } catch (error) {
+    if (gesture && !answered && error.code !== 'browser_result_unknown') throw unknownResult();
     if (error?.name === 'TimeoutError' || error?.name === 'AbortError') throw new Error(COMMAND_TIMEOUT_NOTE);
     throw error;
   } finally {
@@ -260,10 +284,15 @@ async function run(name, args, timing) {
 }
 const send = value => process.stdout.write(JSON.stringify(value)+'\n');
 const lines = readline.createInterface({input:process.stdin});
+lines.once('close', () => { for (const controller of active.values()) controller.abort(); });
 lines.on('line', async line => {
   let msg;
   try { msg=JSON.parse(line); } catch { return; }
-  if (msg.id === undefined) return;
+  if (msg.method === 'notifications/cancelled') {
+    active.get(msg.params?.requestId)?.abort();
+    return;
+  }
+  if (msg.id === undefined || active.has(msg.id)) return;
   const timing = process.env.TIMON_BROWSER_CLICK_TIMING === '1' && msg.method === 'tools/call' && msg.params?.name === 'click'
     ? { clickId: randomUUID(), layer: 'mcp', calls: [] } : undefined;
   const started = timing && performance.now();
@@ -274,7 +303,11 @@ lines.on('line', async line => {
     else if (msg.method === 'ping') result={};
     else if (msg.method === 'tools/list') result={tools:listed};
     else if (msg.method === 'tools/call') {
-      const value=await run(msg.params?.name,msg.params?.arguments ?? {},timing);
+      const controller = new AbortController();
+      active.set(msg.id, controller);
+      const name = msg.params?.name;
+      const deadlineMs = ['click', 'hover', 'drag'].includes(name) ? Date.now() + GESTURE_BUDGET_MS : undefined;
+      const value = await requests.run({ signal: controller.signal, deadlineMs }, () => run(name, msg.params?.arguments ?? {}, timing));
       result={content:value?.screenshot
         ? [{type:'image',data:value.screenshot.data,mimeType:value.screenshot.mimeType}]
         : [{type:'text',text:JSON.stringify(value)}]};
@@ -283,8 +316,14 @@ lines.on('line', async line => {
     } else return send({jsonrpc:'2.0',id:msg.id,error:{code:-32601,message:'Method not found'}});
     send({jsonrpc:'2.0',id:msg.id,result});
     ok = true;
-  } catch(error) { send({jsonrpc:'2.0',id:msg.id,result:{isError:true,content:[{type:'text',text:error.message}]}}); }
+  } catch(error) {
+    const structuredContent = error.code === 'browser_result_unknown'
+      ? { code: error.code, outcome: 'unknown', requiresObservation: true, message: error.message } : undefined;
+    send({jsonrpc:'2.0',id:msg.id,result:{isError:true,structuredContent,
+      content:[{type:'text',text:structuredContent ? JSON.stringify(structuredContent) : error.message}]}});
+  }
   finally {
+    active.delete(msg.id);
     if (timing) console.error(JSON.stringify({ ...timing, ok, ms: performance.now() - started }));
   }
 });

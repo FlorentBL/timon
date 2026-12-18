@@ -90,12 +90,12 @@ test('an agent is told the server browser is down, not to retry, and what the us
   assert.ok(explained > before);
 });
 
-test('a slow page reaches the agent as a timeout it may retry, never as a closed desktop', async () => {
+test('a slow page asks the agent to check the page without suggesting a retry', async () => {
   const before = explained;
   const res = await call('mission/command', { action: 'navigate', url: 'https://slow.example.test' }, 'mission');
   assert.equal(res.status, 504);
   assert.equal(res.json.code, 'browser_command_timeout');
-  assert.match(String(res.json.error), /retry once/);
+  assert.match(String(res.json.error), /Check the page/);
   assert.doesNotMatch(String(res.json.error), /Open Timon desktop|Do not retry|do not retry/);
   assert.equal(explained, before);
 });
