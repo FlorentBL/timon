@@ -26,8 +26,14 @@ export function registerSettingsOverlay(): () => void {
   };
 }
 
+/** The stop function, plus `now()`: an event says the list changed, read it
+ *  without waiting for the next tick. Under the same rules: behind a read in
+ *  flight it is owed (several events, one read), and nothing is read while
+ *  the page cannot be seen. The interval starts again from that read. */
+export type SecondaryPoll = (() => void) & { now: () => void };
+
 /** Reads now, then every `ms`, under the rules above. Returns the stop function. */
-export function startSecondaryPoll(read: (signal: AbortSignal) => Promise<void>, ms: number): () => void {
+export function startSecondaryPoll(read: (signal: AbortSignal) => Promise<void>, ms: number): SecondaryPoll {
   let timer: ReturnType<typeof setTimeout> | null = null;
   let inFlight: AbortController | null = null;
   let owed = false;
@@ -81,10 +87,19 @@ export function startSecondaryPoll(read: (signal: AbortSignal) => Promise<void>,
   listeners.add(sync);
   if (typeof document !== 'undefined') document.addEventListener('visibilitychange', sync);
   sync();
-  return () => {
+  const stop = () => {
     disposed = true;
     listeners.delete(sync);
     if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', sync);
     sync();
   };
+  return Object.assign(stop, {
+    now() {
+      if (paused()) return;
+      if (timer !== null) clearTimeout(timer);
+      timer = null;
+      due = 0;
+      sync();
+    },
+  });
 }

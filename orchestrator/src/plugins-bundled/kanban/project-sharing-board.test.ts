@@ -95,7 +95,18 @@ const I = { aliceX: idea(alice.id, 'x'), bobX: idea(bob.id, 'x'), bobY: idea(bob
 const boardOf = async (call: Call, who: string) => {
   const res = await call('GET', '/api/tasks?full=1', who);
   assert.equal(res.status, 200, who);
-  return (res.json.tasks as { id: string }[]).map((t) => t.id).sort();
+  const ids = (res.json.tasks as { id: string }[]).map((t) => t.id).sort();
+  // The task form's dependency picker reads the same cards, never one more.
+  const deps = await call('GET', '/api/tasks?view=deps', who);
+  assert.equal(deps.status, 200, who);
+  assert.deepEqual((deps.json.tasks as { id: string }[]).map((t) => t.id).sort(), ids, `${who}: view=deps`);
+  // So does the queue rail, for the cards still waiting or running.
+  const open = (res.json.tasks as { id: string; status: string }[])
+    .filter((t) => t.status === 'PENDING' || t.status === 'IN_PROGRESS').map((t) => t.id).sort();
+  const queue = await call('GET', '/api/tasks?view=queue', who);
+  assert.equal(queue.status, 200, who);
+  assert.deepEqual((queue.json.tasks as { id: string }[]).map((t) => t.id).sort(), open, `${who}: view=queue`);
+  return ids;
 };
 const notebookOf = async (call: Call, who: string) => {
   const res = await call('GET', '/api/project-todo?limit=100', who);
@@ -128,7 +139,7 @@ test('an anonymous caller is refused by the real auth middleware', async () => {
   await new Promise((r) => server.once('listening', r));
   try {
     const port = (server.address() as AddressInfo).port;
-    for (const path of ['/api/tasks', `/api/tasks/${C.aliceX}`, '/api/project-todo']) {
+    for (const path of ['/api/tasks', '/api/tasks?view=deps', '/api/tasks?view=queue', `/api/tasks/${C.aliceX}`, '/api/project-todo']) {
       assert.equal((await fetch(`http://127.0.0.1:${port}${path}`)).status, 401, path);
     }
     const put = await fetch(`http://127.0.0.1:${port}/api/tasks/${C.aliceX}`, {
