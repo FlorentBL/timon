@@ -704,6 +704,11 @@ function eventIdOf(ev: { id?: unknown }): number | undefined {
   return typeof ev.id === 'number' && Number.isInteger(ev.id) && ev.id > 0 ? ev.id : undefined;
 }
 
+/** The key `ingest` drops a row already shown by (`seenEvents`); '' when it has none. */
+function eventSeenKey(type: unknown, timestamp: unknown): string {
+  return type && timestamp ? `${String(type)}@${String(timestamp)}` : '';
+}
+
 /**
  * The chat's own agent's mascot, for its bubbles: `agentIdentity` resolves the
  * picked head once per chat, and the bubbles of that agent read it here rather
@@ -3773,7 +3778,7 @@ export function ChatClient({
     function foldCompaction(patch: Partial<CompactionTraceView>, timestamp: number) {
       setMessages((m) => foldCompactionInto(m, patch, timestamp));
     }
-    const seenKey = meta.type && meta.timestamp ? `${meta.type}@${meta.timestamp}` : '';
+    const seenKey = eventSeenKey(meta.type, meta.timestamp);
     if (seenKey && seenEvents.current.has(seenKey)) return;
     if (seenKey) seenEvents.current.add(seenKey);
 
@@ -5026,12 +5031,17 @@ export function ChatClient({
     lastStreamAt.current = Date.now();
     es.addEventListener('event', (e: MessageEvent) => {
       lastStreamAt.current = Date.now();
-      if (typeof e.data === 'string') cacheBytes.current += e.data.length;
       try {
         const ev = JSON.parse(e.data);
         // The replay of an opening stream reaches further back than the page
         // loaded: that row comes with its own page, in its place.
         if (typeof ev.timestamp === 'number' && belowHistoryFloor(ev.timestamp, historyCursor.current)) return;
+        // Only a row the thread does not hold yet weighs on the cache: the
+        // opening replay repeats rows of the page, of the cache or of the
+        // delta, which `ingest` drops, and counting them would evict a
+        // conversation too early.
+        const key = eventSeenKey(ev.type, ev.timestamp);
+        if (typeof e.data === 'string' && !(key && seenEvents.current.has(key))) cacheBytes.current += e.data.length;
         // A persisted event closes the current fragment (cf. endsStreamingBubble).
         if (endsStreamingBubble(ev.type)) resetStream();
         // Capture session_id from system:init so a future spawn-fallback
