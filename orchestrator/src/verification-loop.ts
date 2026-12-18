@@ -188,22 +188,20 @@ function findIterationChild(review: TaskRow, rootId: string): TaskRow | undefine
     .find((t) => t.type === 'code' && t.iteration === next);
 }
 
-async function handleCodeDone(task: TaskRow): Promise<void> {
-  // "Code only" pipelines (daytime mode): The user explicitly asked for neither a
-  // review nor a verification loop. This is the ONLY automatic path to BLOCKED
-  // (iteration cap): cutting it here also cuts automatic blocking, which is
-  // exactly what the mode intends.
-  if (isCodeOnlyPipeline(task.pipeline)) {
-    console.log(`[verification] code ${task.id} pipeline=${task.pipeline} — skip review`);
-    return;
-  }
-  if (dbApi.hasChildTask(task.id, 'review')) return;
-  // Marked merged by hand (TIM-0109): reviewing a branch already integrated
-  // would only start a chain nobody needs.
-  if (task.merged_commit_sha) {
-    console.log(`[verification] code ${task.id} marked merged (${task.merged_commit_sha}) — skip review`);
-    return;
-  }
+// Reconciliation bypasses task-chain's lock. If it gets here first, closure
+// must wait for the review before deciding whether the batch is complete.
+const reviewsInFlight = new Map<string, Promise<void>>();
+
+function handleCodeDone(task: TaskRow): Promise<void> {
+  const pending = reviewsInFlight.get(task.id);
+  if (pending) return pending;
+  const creation = createReviewIfNeeded(task).finally(() => { reviewsInFlight.delete(task.id); });
+  reviewsInFlight.set(task.id, creation);
+  return creation;
+}
+
+function hasReview(task: TaskRow, chainRootId: string): boolean {
+  if (dbApi.hasChildTask(task.id, 'review')) return true;
 
   // One live review per verification chain. `hasChildTask` only deduplicates by
   // dep (hence by code task): two code tasks of the same chain — an iteration
@@ -212,7 +210,6 @@ async function handleCodeDone(task: TaskRow): Promise<void> {
   // iter:4 reviews running in parallel on the same commit on 2026-08-15
   // (nimbus project), with diverging verdicts and a merge based on only one of
   // the two.
-  const chainRootId = task.verification_root_id ?? task.id;
   const pending = dbApi
     .listTasksByVerificationRoot(chainRootId)
     .find((t) => t.type === 'review' && t.status !== 'DONE');
@@ -221,9 +218,28 @@ async function handleCodeDone(task: TaskRow): Promise<void> {
       `[verification] code ${task.id} DONE but review ${pending.id} (${pending.status}) ` +
       `is already live on chain ${chainRootId} — skip (no second concurrent review)`,
     );
+  }
+  return !!pending;
+}
+
+async function createReviewIfNeeded(task: TaskRow): Promise<void> {
+  // "Code only" pipelines (daytime mode): The user explicitly asked for neither a
+  // review nor a verification loop. This is the ONLY automatic path to BLOCKED
+  // (iteration cap): cutting it here also cuts automatic blocking, which is
+  // exactly what the mode intends.
+  if (isCodeOnlyPipeline(task.pipeline)) {
+    console.log(`[verification] code ${task.id} pipeline=${task.pipeline} — skip review`);
+    return;
+  }
+  // Marked merged by hand (TIM-0109): reviewing a branch already integrated
+  // would only start a chain nobody needs.
+  if (task.merged_commit_sha) {
+    console.log(`[verification] code ${task.id} marked merged (${task.merged_commit_sha}) — skip review`);
     return;
   }
 
+  const chainRootId = task.verification_root_id ?? task.id;
+  if (hasReview(task, chainRootId)) return;
   const diff = await diffSummary(task);
   // An empty `base...HEAD` may only mean the coder merged the branch already:
   // its commits are then reviewed from where the branch started.
@@ -233,6 +249,9 @@ async function handleCodeDone(task: TaskRow): Promise<void> {
     return;
   }
 
+  // A manual review or another code task on this chain may have won while
+  // git ran. Keep this check and the insert in the same synchronous turn.
+  if (hasReview(task, chainRootId)) return;
   const project = projectOfTask(task);
   const reviewer = roleAgentForProject(project, cwdOfTask(task), 'review', task);
   if (!reviewer) {
