@@ -3,9 +3,9 @@ import { toast } from 'sonner';
 import type { FileBody } from '@/components/chat/chat-types';
 import type { PreviewKind } from '@/lib/file-preview/kind';
 import { t } from '@/lib/i18n';
-import { fileIslandContent } from '@/lib/file-island-content';
+import { FILE_ISLAND_TYPE, fileIslandContent } from '@/lib/file-island-content';
 import { hljsLanguageFor } from '@/lib/file-icons';
-import { openInIsland } from '@/lib/island-bus';
+import { islandTabsOnScreen, onIslandTabs, openInIsland } from '@/lib/island-bus';
 
 /**
  * Where the Files tree, the Git panel and links in the chat open a file: in
@@ -44,10 +44,47 @@ const galleryKey = (agentId: string, path: string): string => `${agentId}\u0000$
 /**
  * Pictures remembered at most: a page left open for days, its folders of
  * pictures browsed one after the other, kept one key per picture for good.
- * Past this, the pictures opened longest ago are forgotten first: their
- * island, if still open, shows the picture alone.
+ * Past this, the pictures opened longest ago are forgotten first, but never
+ * the gallery just opened nor one a tab of the workspace on screen still
+ * shows: the bound may be passed while they are shown, and is met again as
+ * their tabs close. A tab of a view not on screen is not known here: its
+ * gallery can go, and it then shows its picture alone.
  */
 export const MAX_GALLERY_PICTURES = 2000;
+
+/** The galleries a tab of the workspace on screen shows, plus `opened`. */
+function galleriesInUse(opened: readonly string[] | null): Set<readonly string[]> {
+  const inUse = new Set<readonly string[]>();
+  if (opened) inUse.add(opened);
+  for (const tab of islandTabsOnScreen()) {
+    if (tab.content.type !== FILE_ISLAND_TYPE) continue;
+    const { agentId, path } = tab.content.params;
+    if (typeof agentId !== 'string' || typeof path !== 'string') continue;
+    const gallery = galleries.get(galleryKey(agentId, path));
+    if (gallery) inUse.add(gallery);
+  }
+  return inUse;
+}
+
+let stopWatchingTabs: (() => void) | null = null;
+
+/** Forgets the pictures opened longest ago down to the bound, sparing the galleries in use. */
+function trimGalleries(opened: readonly string[] | null): void {
+  if (galleries.size > MAX_GALLERY_PICTURES) {
+    const inUse = galleriesInUse(opened);
+    for (const [key, gallery] of galleries) {
+      if (galleries.size <= MAX_GALLERY_PICTURES) break;
+      if (!inUse.has(gallery)) galleries.delete(key);
+    }
+  }
+  // Still past the bound: what is shown holds it there, until a tab closes.
+  if (galleries.size > MAX_GALLERY_PICTURES) {
+    stopWatchingTabs ??= onIslandTabs(() => trimGalleries(null));
+  } else if (stopWatchingTabs) {
+    stopWatchingTabs();
+    stopWatchingTabs = null;
+  }
+}
 
 /** Pictures the galleries remember (the tests read it). */
 export function galleryPictureCount(): number {
@@ -84,10 +121,7 @@ export const fileViewer = {
         galleries.delete(key);
         galleries.set(key, preview.images);
       }
-      for (const key of galleries.keys()) {
-        if (galleries.size <= MAX_GALLERY_PICTURES) break;
-        galleries.delete(key);
-      }
+      trimGalleries(preview.images);
     }
     show(agentId, preview.path, { external: preview.external === true, mode: 'preview' });
   },

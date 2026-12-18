@@ -130,6 +130,56 @@ test('folder after folder of pictures, the galleries keep a bounded number, the 
   }
 });
 
+/** A tab of the workspace on screen showing `path` of `agentId`'s folder. */
+function pictureTab(id: string, agentId: string, path: string) {
+  return { id, content: { type: '@timon/files-widget:file', params: { agentId, path, mode: 'preview', external: false } } };
+}
+
+test('a folder of more than the bound keeps the whole gallery of the picture just opened', async () => {
+  const bus = await import('./island-bus');
+  const workspace = { open: () => true, activate() {}, close() {} };
+  const announce = bus.announceIslandWorkspace(workspace);
+  try {
+    const { fileViewer, galleryOf, galleryPictureCount, MAX_GALLERY_PICTURES } = await import('./file-viewer');
+    const images = Array.from({ length: MAX_GALLERY_PICTURES + 500 }, (_, k) => `big/${k}.png`);
+    fileViewer.openPreview('agent', { path: images[0]!, kind: 'image', images });
+    bus.publishIslandTabs(workspace, [pictureTab('t1', 'agent', images[0]!)], false);
+    assert.equal(galleryOf('agent', images[0]!), images, 'the picture the person just opened has its gallery');
+    assert.equal(galleryOf('agent', images.at(-1)!), images, 'and so has its last picture');
+
+    bus.publishIslandTabs(workspace, [], false);
+    assert.ok(galleryPictureCount() <= MAX_GALLERY_PICTURES, `${galleryPictureCount()} pictures once its tab closed`);
+  } finally {
+    announce();
+  }
+});
+
+test('opening a second big folder keeps the gallery of a picture still open, and trims it once closed', async () => {
+  const bus = await import('./island-bus');
+  const workspace = { open: () => true, activate() {}, close() {} };
+  const announce = bus.announceIslandWorkspace(workspace);
+  try {
+    const { fileViewer, galleryOf, galleryPictureCount, MAX_GALLERY_PICTURES } = await import('./file-viewer');
+    const folder = (name: string) => Array.from({ length: 1500 }, (_, k) => `${name}/${k}.png`);
+    const first = folder('first-big');
+    const second = folder('second-big');
+    fileViewer.openPreview('agent', { path: first[0]!, kind: 'image', images: first });
+    // The person turned through it with the arrows: the tab now shows another of its pictures.
+    bus.publishIslandTabs(workspace, [pictureTab('t1', 'agent', first[7]!)], false);
+    fileViewer.openPreview('agent', { path: second[0]!, kind: 'image', images: second });
+    bus.publishIslandTabs(workspace, [pictureTab('t1', 'agent', first[7]!), pictureTab('t2', 'agent', second[0]!)], false);
+    assert.equal(galleryOf('agent', first[0]!), first, 'the gallery still shown is whole');
+    assert.equal(galleryOf('agent', second[0]!), second);
+
+    bus.publishIslandTabs(workspace, [pictureTab('t2', 'agent', second[0]!)], false);
+    assert.ok(galleryPictureCount() <= MAX_GALLERY_PICTURES, `${galleryPictureCount()} pictures once the first tab closed`);
+    assert.equal(galleryOf('agent', second.at(-1)!), second, 'the gallery still shown stays');
+    assert.equal(galleryOf('agent', first[0]!), undefined, 'the closed one goes first');
+  } finally {
+    announce();
+  }
+});
+
 test('a markdown file opens on its preview, as the Git panel and the tree open it; a mode given wins (TIM-0127)', async () => {
   const bus = await import('./island-bus');
   const modes: unknown[] = [];
