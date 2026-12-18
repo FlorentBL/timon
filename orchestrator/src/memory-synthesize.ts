@@ -274,7 +274,7 @@ async function curateProject(slug: string | null): Promise<void> {
   console.log(`[memory-curate] ${label}: ${rows.length} facts → +${stats.added} new, ${stats.merged} merge, ${stats.superseded} supersede, ${stats.rejected} reject`);
 }
 
-async function runSynthesisPass(): Promise<void> {
+async function curateAllTargets(): Promise<void> {
   const slugs = dbApi.projectsWithRawLearnings();
   if (!slugs.length) return;
   console.log(`[memory-curate] nightly pass: ${slugs.length} target(s) with raw facts`);
@@ -304,6 +304,27 @@ export function startMemorySynthesizer(): () => void {
   const timer = setInterval(tick, TICK_MS);
   console.log(`[memory-curate] active (window ${settingNum('TIMON_MEMORY_SYNTH_HOUR')}h–${settingNum('TIMON_MEMORY_SYNTH_HOUR') + settingNum('TIMON_MEMORY_SYNTH_WINDOW_H')}h, model ${settingStr('TIMON_MEMORY_SYNTH_MODEL')})`);
   return () => clearInterval(timer);
+}
+
+/**
+ * Single flight. A pass reads the raw facts, waits on a model for minutes, and
+ * only then marks them synthesized: a second pass started in that gap (the
+ * manual endpoint during the nightly window, or two clicks) would feed the same
+ * facts to the curator again and insert/merge the same rules twice. A caller
+ * that arrives while a pass runs joins it instead of starting another.
+ */
+let inFlight: Promise<void> | null = null;
+
+/** Runs `pass` unless one is already running; then returns the running one. */
+export function runExclusivePass(pass: () => Promise<void>): Promise<void> {
+  if (inFlight) return inFlight;
+  const running = pass().finally(() => { if (inFlight === running) inFlight = null; });
+  inFlight = running;
+  return running;
+}
+
+function runSynthesisPass(): Promise<void> {
+  return runExclusivePass(curateAllTargets);
 }
 
 /** Triggers an immediate pass (debug / manual test via endpoint). */
