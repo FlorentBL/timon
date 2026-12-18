@@ -294,6 +294,11 @@ export function launchForMission(missionId: string, name: string, ownerUserId: s
   return launch;
 }
 
+/** Auxiliary work can inherit a live launch but must never choose or replace its account. */
+export function missionLaunchBackend(missionId: string): string | null {
+  return frozenLaunch(missionId)?.backend ?? null;
+}
+
 /** The account a mission was frozen on, if any. */
 export function missionAccountId(missionId: string): string | null {
   return frozenLaunch(missionId)?.account_id ?? null;

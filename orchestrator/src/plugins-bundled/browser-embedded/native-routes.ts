@@ -15,6 +15,8 @@ import { browserControls, type BrowserActor } from '../../native-browser-control
 import { fillBrowserCredential, fillRequestedCredential, isRequestedCredentialId, listBrowserCredentials, listRequestedCredentials,
   saveBrowserCredentialFromPage } from '../../browser-credentials.js';
 import { registerBrowserCredentialRoutes } from './credential-routes.js';
+import { chooseNavigation, type PilotDependencies } from './navigation-pilot.js';
+import { pilotSettings } from './pilot-model.js';
 import { conversionBrowserCommand, conversionBrowserRefusal, conversionMissionOf } from '../../users/conversion-mission.js';
 import { noteCollectedBrowserRecording, saveBrowserRecording, stopBrowserRecording, type BrowserRecordingMetadata, type BrowserRecordingOrigin } from '../../browser-recordings.js';
 import { annotationStateOf, picksOf, saveBrowserAnnotations, type BrowserAnnotationOrigin } from '../../browser-annotations.js';
@@ -158,6 +160,7 @@ export function watchMissionBrowserLanes(routes: NativeBrowserRoutes): () => voi
 
 /** Dependencies are injected in HTTP tests; production never accepts a caller-selected endpoint. */
 export function registerNativeBrowserRoutes(app: Router, deps: {
+  pilot?: PilotDependencies;
   call?: typeof callNativeBrowser;
   capabilities?: typeof nativeBrowserCapabilities;
   detectChrome?: () => ChromeDetection;
@@ -208,6 +211,7 @@ export function registerNativeBrowserRoutes(app: Router, deps: {
     try { return await pending; } finally { if (queues.get(key) === pending) queues.delete(key); }
   };
   const lanes = missionLanes();
+  const decisions = new Set<{ missionId: string; profileId: string; controller: AbortController }>();
   const opening = new Map<string, Promise<unknown>>();
   /** The lane of the mission behind the token; null for a person, or for every mission in `shared` mode. */
   const laneOf = (req: Request): string | null => (req.auth?.kind === 'api-token' && req.auth.missionId && laneMode() === 'per-mission'
@@ -231,6 +235,7 @@ export function registerNativeBrowserRoutes(app: Router, deps: {
     return work;
   };
   const endMission = async (missionId: string): Promise<void> => {
+    for (const decision of decisions) if (decision.missionId === missionId) decision.controller.abort();
     await opening.get(missionId)?.catch(() => {});
     const lane = lanes.forget(missionId);
     if (!lane) return;
@@ -344,6 +349,7 @@ export function registerNativeBrowserRoutes(app: Router, deps: {
         return { ...(opened as Record<string, unknown>), control: controls.status(lease, actor) };
       }
       if (action === 'stop') {
+        for (const decision of decisions) if (decision.missionId === missionId) decision.controller.abort();
         lanes.forget(missionId);
         const closed = await call(profile.id, { action: 'laneClose', laneId: lane, commandActor: 'agent' });
         return { ...(closed as Record<string, unknown>), control: controls.status(lease, actor) };
@@ -410,7 +416,10 @@ export function registerNativeBrowserRoutes(app: Router, deps: {
         return { ...rest, annotation: annotationStateOf(result), ...answer,
           ...('running' in rest ? { control: controls.status(lease, actor) } : {}) };
       }
-      if (action === 'stop') await collectPendingAnnotations(profile);
+      if (action === 'stop') {
+        for (const decision of decisions) if (decision.profileId === profile.id) decision.controller.abort();
+        await collectPendingAnnotations(profile);
+      }
       if (action === 'stop' && command.commandActor !== 'human') await collectFinishedRecording(profile, req);
       const result = await call(profile.id, command);
       if (action === 'stop' && result && typeof result === 'object' && 'recordingResult' in result) {
@@ -456,6 +465,8 @@ export function registerNativeBrowserRoutes(app: Router, deps: {
       res.status(error instanceof NativeBrowserError ? error.status : 400).json(await explained(browserErrorBody(error)));
     }
   };
+  app.get('/api/native-browser/pilot-model', handle(pilotSettings));
+  app.post('/api/native-browser/pilot-model', handle(pilotSettings));
   app.get('/api/native-browser/capabilities', handle(async () => {
     const capabilities = await (deps.capabilities ?? nativeBrowserCapabilities)(detectChrome);
     if (capabilities.available || !capabilities.refusal) return capabilities;
@@ -501,6 +512,17 @@ export function registerNativeBrowserRoutes(app: Router, deps: {
     const refusal = conversion ? conversionBrowserRefusal(conversion, req.body) : null;
     if (refusal) throw new NativeBrowserError(refusal, 403);
     if (conversion) req.body = conversionBrowserCommand(req.body);
+    if (req.body?.action === 'chooseNavigation') {
+      const decision = { missionId: req.auth!.missionId!, profileId: profile.id, controller: new AbortController() };
+      decisions.add(decision);
+      try {
+        return { result: await chooseNavigation(req.body, {
+          req, profileId: profile.id, authorizedProfile: () => missionProfile(req).id, signal: decision.controller.signal,
+        }, deps.pilot) };
+      } finally {
+        decisions.delete(decision);
+      }
+    }
     if (process.env.TIMON_BROWSER_CLICK_TIMING === '1' && ['start', 'target', 'input'].includes(req.body?.action)) {
       const id = z.string().uuid().safeParse(req.get('x-timon-click'));
       if (id.success) {
