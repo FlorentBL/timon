@@ -17,9 +17,10 @@
 
 import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
 import { toast } from 'sonner';
-import { ModelPickerPopover, type ModelPickerFilter } from '@/components/model-picker';
+import { ModelPickerPopover, pickLabel, type ModelPickerFilter } from '@/components/model-picker';
 import { SegmentedChoice } from '@/components/settings/row-controls';
 import { apiErrorMessage } from '@/lib/api-error';
+import { useBackendCatalog, type BackendCatalog } from '@/lib/backends';
 import { t } from '@/lib/i18n';
 
 export type PilotChoice = 'off' | 'inherit' | { backend: string; model: string };
@@ -39,14 +40,21 @@ export function pilotModelFilter(backends: readonly PilotBackend[]): ModelPicker
 }
 
 /** The line under the control: what the choice does, then where the decision goes when the pilot cannot answer. */
-export function pilotStatus(value: PilotChoice, backends: readonly PilotBackend[], picking: boolean): string {
+export function pilotStatus(value: PilotChoice, backends: readonly PilotBackend[], picking: boolean, modelLabel?: string): string {
   if (picking) return t('browserPanel.pilot.statusPicking');
   if (value === 'off') return t('browserPanel.pilot.statusOff');
   if (value === 'inherit') return t('browserPanel.pilot.statusInherit');
   const backend = backends.find((b) => b.id === value.backend);
   const model = backend?.models.find((m) => m.slug === value.model);
   if (!backend || !model) return t('browserPanel.pilot.statusUnavailable', { model: value.model });
-  return t('browserPanel.pilot.statusModel', { provider: backend.label, model: model.label });
+  return t('browserPanel.pilot.statusModel', { provider: backend.label, model: modelLabel ?? model.label });
+}
+
+/** The catalogue's name for a stored model; nothing while the catalogue does not list it (still loading, or gone). */
+function catalogLabel(catalog: BackendCatalog, value: PilotChoice): string | undefined {
+  if (typeof value !== 'object') return undefined;
+  const listed = catalog.backends.some((b) => b.id === value.backend && b.models.some((m) => m.slug === value.model));
+  return listed ? pickLabel(catalog, value) : undefined;
 }
 
 export function BrowserPilotSettings(): ReactElement | null {
@@ -56,6 +64,8 @@ export function BrowserPilotSettings(): ReactElement | null {
   /** "Another model" pressed, nothing picked yet: nothing is written until a pick. */
   const [picking, setPicking] = useState(false);
   const [open, setOpen] = useState(false);
+  // The picker's own name for the model, so the status line and the chip agree.
+  const catalog = useBackendCatalog(null);
 
   const load = useCallback(async () => {
     try {
@@ -134,7 +144,8 @@ export function BrowserPilotSettings(): ReactElement | null {
           </p>
         )}
       </div>
-      <div className="flex w-full shrink-0 flex-col items-end gap-2 sm:w-80">
+      {/* Its natural width: a fixed column wraps the French choices onto two lines. */}
+      <div className="flex shrink-0 flex-col items-end gap-2 [&_[data-option]]:whitespace-nowrap">
         <SegmentedChoice name="browser-pilot" label={title} options={choices} value={mode} disabled={saving} onChoose={onMode} />
         {mode === 'model' && (
           <ModelPickerPopover
@@ -153,11 +164,11 @@ export function BrowserPilotSettings(): ReactElement | null {
               if (!next) setPicking(false);
             }}
             label={t('browserPanel.pilot.pickerLabel')}
-            triggerClassName="w-full"
+            triggerClassName="w-64 max-w-full"
           />
         )}
         <p role="status" className="max-w-[40ch] text-right text-[11.5px] leading-snug text-muted-foreground">
-          {pilotStatus(view.value, view.backends, picking)}
+          {pilotStatus(view.value, view.backends, picking, catalogLabel(catalog, view.value))}
         </p>
       </div>
     </section>

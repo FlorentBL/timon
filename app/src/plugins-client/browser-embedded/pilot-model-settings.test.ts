@@ -10,8 +10,9 @@ import test from 'node:test';
 import type { BackendCatalog, CatalogBackend } from '@/lib/backends';
 import { waitUntil } from '@/lib/test-wait';
 
+// The daemon labels a model by its slug; the status line must use the picker's name.
 const VIEW_BACKENDS = [
-  { id: 'claude', label: 'Claude', models: [{ slug: 'haiku', label: 'Haiku', tier: 'small' }, { slug: 'opus', label: 'Opus' }] },
+  { id: 'claude', label: 'Claude', models: [{ slug: 'haiku', label: 'haiku', tier: 'small' }, { slug: 'opus', label: 'opus' }] },
 ];
 
 const CATALOG: BackendCatalog = {
