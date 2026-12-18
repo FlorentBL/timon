@@ -154,7 +154,7 @@ export type InjectedSecrets = {
  *
  * Every failure is per-secret and non-fatal, and only NAMES are ever logged.
  */
-export function injectedSecretsFor(target: SecretTarget): InjectedSecrets {
+export function injectedSecretsFor(target: SecretTarget, names?: readonly string[]): InjectedSecrets {
   // Vault module off: no read, no master key, no journal. Same answer as an
   // unreadable vault (§4.4) on purpose — one degraded path, not two. The system
   // whitelist is NOT widened in exchange: switching a module off must never hand
@@ -164,6 +164,8 @@ export function injectedSecretsFor(target: SecretTarget): InjectedSecrets {
   let rows: ReturnType<typeof dbApi.listSecrets>;
   try {
     rows = dbApi.listSecrets();
+    // A provider checking its sign-in must never decrypt unrelated grants.
+    if (names) rows = rows.filter((row) => names.includes(row.name));
   } catch (err) {
     console.warn(`[secrets] vault unreadable, no secret injected (${(err as Error).message})`);
     return { env: {}, injected: [] };

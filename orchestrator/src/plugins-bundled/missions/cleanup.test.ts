@@ -4,18 +4,20 @@
  * hold what that must not change: what goes and what stays, the order, and a
  * mission resumed or closed around the pass losing nothing.
  */
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import Database from 'better-sqlite3';
 
 process.env.TIMON_HOME = mkdtempSync(join(tmpdir(), 'timon-mission-cleanup-'));
 const HOME = process.env.TIMON_HOME;
 
 const { db, dbApi } = await import('../../db.js');
 const { chatAttachmentsRoot } = await import('../../chat-attachments.js');
-const { missionScratchPath } = await import('../../backends/provider-scratch.js');
+const { missionScratchPath, trimProviderCaches } = await import('../../backends/provider-scratch.js');
+const { linkDirectory } = await import('../../host/directory-link.js');
 const { purgeMissionTmpDirsSteps } = await import('../../mission-fence-target.js');
 const { ensureEgressSchema } = await import('../../egress/journal.js');
 const { whileTurnPrepares } = await import('../../agent.js');
@@ -63,10 +65,94 @@ async function until(cond: () => boolean, what: string): Promise<void> {
 
 const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 50));
 
+/** Capture a committed row still in the WAL, as if the CLI had exited without closing SQLite. */
+function captureInterruptedStore(): (dir: string, name: string) => string {
+  const file = join(HOME, 'sample.sqlite');
+  const source = new Database(file);
+  try {
+    source.pragma('journal_mode = WAL');
+    source.exec('CREATE TABLE threads (id TEXT)');
+    source.pragma('wal_checkpoint(TRUNCATE)');
+    source.exec("INSERT INTO threads VALUES ('resume-me')");
+    const main = readFileSync(file);
+    const wal = readFileSync(`${file}-wal`);
+    assert.ok(wal.length > 0);
+    return (dir, name) => {
+      mkdirSync(dir, { recursive: true });
+      const path = join(dir, name);
+      writeFileSync(path, main);
+      writeFileSync(`${path}-wal`, wal);
+      return path;
+    };
+  } finally { source.close(); }
+}
+
+const store = captureInterruptedStore();
+
+test('mission cleanup folds stranded Codex WALs into retained databases without losing the thread (#497)', async () => {
+  const ended = mission('cleanup-wal-ended', 1);
+  const state = store(ended.scratch, 'state_5.sqlite');
+  const history = store(ended.scratch, 'thread_history_1.sqlite');
+  const rollout = join(ended.scratch, 'sessions', 'rollout.jsonl');
+  mkdirSync(join(ended.scratch, 'sessions'));
+  writeFileSync(rollout, '{"thread":"resume-me"}\n');
+
+  const busy = store(ended.scratch, 'busy.sqlite');
+  const writer = new Database(busy);
+  try {
+    writer.exec('BEGIN IMMEDIATE');
+    const cleanup = armed();
+    cleanup.ready();
+    await until(() => !existsSync(ended.tmp), 'the step after provider cleanup');
+    cleanup.stop();
+    for (const path of [state, history]) {
+      assert.equal(statSync(`${path}-wal`, { throwIfNoEntry: false })?.size ?? 0, 0, path);
+      const resumed = new Database(path, { readonly: true });
+      try { assert.deepEqual(resumed.prepare('SELECT id FROM threads').all(), [{ id: 'resume-me' }]); }
+      finally { resumed.close(); }
+    }
+    assert.equal(readFileSync(rollout, 'utf8'), '{"thread":"resume-me"}\n');
+    assert.ok(statSync(`${busy}-wal`).size > 0);
+    assert.equal(writer.inTransaction, true);
+  } finally { writer.close(); }
+});
+
+test('checkpointing stays inside a finished mission and skips links and invalid stores', () => {
+  const id = 'cleanup-wal-boundary';
+  const dir = missionScratchPath('provider-codex', id);
+  const unknown = missionScratchPath('provider-codex', 'cleanup-wal-no-row');
+  const linked = store(dir, 'linked.sqlite');
+  linkSync(linked, join(HOME, 'outside.sqlite'));
+  const shm = store(dir, 'shared.sqlite');
+  writeFileSync(join(HOME, 'outside-shm'), 'keep');
+  linkSync(join(HOME, 'outside-shm'), `${shm}-shm`);
+  const invalid = store(dir, 'invalid.sqlite');
+  writeFileSync(`${invalid}-wal`, Buffer.alloc(512));
+  const orphan = join(dir, 'missing.sqlite');
+  writeFileSync(`${orphan}-wal`, 'no database');
+  const outside = join(HOME, 'outside-plugins');
+  mkdirSync(join(outside, 'cache'), { recursive: true });
+  linkDirectory(outside, join(dir, 'plugins'));
+  const untouched = [
+    linked, shm, invalid, orphan,
+    store(missionScratchPath('acme', id), 'state_5.sqlite'),
+    store(join(dir, 'sessions'), 'nested.sqlite'),
+    store(unknown, 'state_5.sqlite'),
+  ];
+  const before = untouched.map((path) => readFileSync(`${path}-wal`));
+  utimesSync(unknown, new Date(0), new Date(0));
+  trimProviderCaches((missionId) => missionId === id ? { live: false, endedAt: 1 } : null);
+  untouched.forEach((path, i) => assert.deepEqual(readFileSync(`${path}-wal`), before[i], path));
+  assert.equal(existsSync(orphan), false);
+  assert.equal(readFileSync(join(HOME, 'outside-shm'), 'utf8'), 'keep');
+  assert.ok(existsSync(join(outside, 'cache')));
+});
+
 test('nothing is cleaned up before the API listens, then the same folders go as before', async () => {
   const old = mission('cleanup-old', 40);
   const recent = mission('cleanup-recent', 2);
   const live = mission('cleanup-live', null);
+  const active = store(live.scratch, 'state_5.sqlite');
   db.prepare(`INSERT INTO egress_log (mission_id, method, host, port, status, bytes_out, bytes_in, started_at, duration_ms)
     VALUES ('cleanup-old', 'CONNECT', 'example.com', 443, 200, 1, 1, ?, 1)`).run(Date.now() - 40 * DAY);
   const egressRows = (): number => (db.prepare(`SELECT COUNT(*) AS n FROM egress_log WHERE mission_id = 'cleanup-old'`).get() as { n: number }).n;
@@ -87,22 +173,27 @@ test('nothing is cleaned up before the API listens, then the same folders go as 
   assert.equal(existsSync(recent.scratch), true);
   assert.equal(existsSync(recent.tmp), false);
   for (const kept of Object.values(live)) assert.equal(existsSync(kept), true, kept);
+  assert.ok(statSync(`${active}-wal`).size > 0);
 });
 
 test('a mission closed after the daemon started (the zombie sweep) keeps its folders until the next pass', async () => {
   const swept = mission('cleanup-swept', null);
+  const state = store(swept.scratch, 'state_5.sqlite');
   const cleanup = armed(200);
   // The boot's zombie sweep runs after the module started and before the API listens.
   dbApi.finishMission('cleanup-swept', 'failed', null);
   cleanup.ready();
   await settle();
   assert.equal(existsSync(swept.tmp), true, 'the boot-time pass ran before the sweep: it kept this folder');
+  assert.ok(statSync(`${state}-wal`).size > 0);
   await until(() => !existsSync(swept.tmp), 'the hourly pass');
+  assert.equal(statSync(`${state}-wal`, { throwIfNoEntry: false })?.size ?? 0, 0);
   cleanup.stop();
 });
 
 test('a mission whose resume is on its way keeps its folders, however old', async () => {
   const resumed = mission('cleanup-resumed', 90);
+  const state = store(resumed.scratch, 'state_5.sqlite');
   let release!: () => void;
   const preparing = whileTurnPrepares('cleanup-resumed', () => new Promise<void>((r) => { release = r; }));
   const witness = mission('cleanup-witness', 90);
@@ -115,6 +206,7 @@ test('a mission whose resume is on its way keeps its folders, however old', asyn
   release();
   await preparing;
   for (const kept of Object.values(resumed)) assert.equal(existsSync(kept), true, kept);
+  assert.ok(statSync(`${state}-wal`).size > 0);
 });
 
 test('each folder is decided at its own step: a resume between two steps is seen', () => {

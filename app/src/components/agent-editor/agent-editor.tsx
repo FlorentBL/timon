@@ -98,7 +98,7 @@ type AgentSummary = {
   system_prompt?: string;
   permission_mode?: string;
   allowed_tools?: string[];
-  denied_tools?: string[];
+  disallowed_tools?: string[];
   skills?: string[];
   mcp_servers?: string[];
   excluded_mcp_servers?: string[];
@@ -343,7 +343,7 @@ function toDraft(a: AgentSummary): Draft {
     reasoningEffort: a.reasoning_effort ?? '',
     mode: agentPermissionMode(a.permission_mode),
     allowed: [...(a.allowed_tools || [])],
-    denied: [...(a.denied_tools || [])],
+    denied: [...(a.disallowed_tools || [])],
     skills: [...(a.skills || [])],
     mcpServers: [...(a.mcp_servers || [])],
     excludedMcp: [...(a.excluded_mcp_servers || [])],
@@ -375,7 +375,7 @@ const BLANK_AGENT: AgentSummary = {
   role: 'coder',
   permission_mode: 'auto',
   allowed_tools: [],
-  denied_tools: [],
+  disallowed_tools: [],
   skills: [],
   mcp_servers: [],
   // Note: the actual list of externals to exclude is computed dynamically
@@ -970,7 +970,8 @@ export function AgentEditor({ agent, isNew, onClose, onDirtyChange, initialTab }
             ? draft.mode
             : effectivePermissionMode(supportedPermissionModesFor(catalog, draftBackend), draft.mode)) || undefined,
           allowed_tools: draft.allowed.length ? draft.allowed : undefined,
-          denied_tools: draft.denied.length ? draft.denied : undefined,
+          // Omission preserves stored denials. Removing the last one needs an explicit [].
+          disallowed_tools: draft.denied.length || selected?.disallowed_tools?.length ? draft.denied : undefined,
           // Checked skills are attachments (`syncSkillAttachments` below), never
           // `config.skills`: the daemon keeps the ones a save does not mention.
           mcp_servers: draft.mcpServers.length ? draft.mcpServers : undefined,
