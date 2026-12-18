@@ -275,11 +275,13 @@ The built-in browser is driven by its own `timon-browser` tools (`navigate_page`
 
 The optional browser pilot helps the agent choose between links or tabs. For example, when looking for help, the agent can ask `choose_navigation` to compare “Home” and “Support”. The pilot suggests one target. The agent checks it against the current page before acting. Known steps and exact matches need no extra model call.
 
-Your choice is saved for your account and leaves the conversation model unchanged.
+Turn it on in **Settings → Access & network → Browser**, under **Navigation pilot**. It only covers suggestions between links and tabs: it never fills, submits, signs in or confirms anything. Your choice is saved for your account and leaves the conversation model unchanged.
 
 - **Off** is the default. The main agent decides.
-- **Inherit** uses a small model on the mission's current subscription, when the catalogue lists one.
-- **Choose a model** uses that exact model and account. Selecting another provider sends it the requested destination and the candidate captions and roles. Only subscriptions that support isolated, tool-free calls are eligible.
+- **Mission account** uses a small model on the mission's current subscription, when the catalogue lists one. Nothing goes to another provider.
+- **Other model** opens the model picker on the subscriptions that support isolated, tool-free calls, and uses that exact model and account. The provider you choose receives the requested destination and the candidate captions and roles; the setting names it under the choice.
+
+Each option falls back to the main agent when the pilot cannot answer. Provider sign-in, accounts and models stay on each provider's page in **Settings → AI models → Providers**.
 
 Use only short, public captions from the current snapshot, up to 12 candidates. Keep private details, form values, sign-ins, payments and confirmations out of the request. The pilot gets no browser access, screenshot or conversation history. Identical requests in the same mission and profile can share a result for up to five minutes. If the choice is unclear, the model is unavailable, or the eight-second budget expires, the main agent decides. A stop cancels the request. A suggestion never authorizes a click or replaces a confirmation.
 
