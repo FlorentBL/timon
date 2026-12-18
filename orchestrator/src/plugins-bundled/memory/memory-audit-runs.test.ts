@@ -167,10 +167,18 @@ test('a pass is summed up from its lines, newest first, at most twelve', () => {
     ({ id, ts, run_id: run, scope: null, project, agent: null, action, rule_id: null, target_rule_id: null, candidate_text: null, rationale: null, reverted: 0 }) as MemoryAuditRow;
   assert.deepEqual(summarizeAuditRuns([]), []);
   const rows = [row(1, 50, 'a', 'new', 'sable'), row(2, 50, null, 'merge'), row(3, 40, 'a', 'merge', 'prune'), row(4, 30, 'a', 'new')];
-  assert.deepEqual(summarizeAuditRuns(rows), [
+  // As the page receives it: through JSON (the counts carry no prototype).
+  const sent = (summaries: ReturnType<typeof summarizeAuditRuns>) => JSON.parse(JSON.stringify(summaries)) as unknown;
+  assert.deepEqual(sent(summarizeAuditRuns(rows)), [
     { runId: 'a', ts: 50, project: 'sable', counts: { new: 2, merge: 1 }, total: 3 },
     { runId: null, ts: 50, project: null, counts: { merge: 1 }, total: 1 },
   ]);
   const many = Array.from({ length: 20 }, (_, i) => row(i, 100 - i, `r${i}`, 'new'));
   assert.deepEqual(summarizeAuditRuns(many).map((s) => s.runId), many.slice(0, 12).map((r) => r.run_id));
+  // An action named like an Object member counts as any other name.
+  const odd = summarizeAuditRuns([row(1, 10, 'x', '__proto__'), row(2, 9, 'x', '__proto__'), row(3, 8, 'x', 'constructor')]);
+  assert.equal(odd[0]?.counts['__proto__'], 2);
+  assert.equal(odd[0]?.counts['constructor'], 1);
+  assert.equal(odd[0]?.total, 3);
+  assert.equal((JSON.parse(JSON.stringify(odd)) as typeof odd)[0]?.counts['__proto__'], 2, 'and the page reads it back');
 });
