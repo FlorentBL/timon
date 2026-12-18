@@ -2145,6 +2145,8 @@
       "nextMessage": "다음 메시지부터 적용",
       "changed": "권한 모드: {mode}, 다음 메시지부터",
       "changeFailed": "권한 모드를 변경할 수 없습니다",
+      "agentKept": "에이전트가 전환되지 않았습니다. 자체 모드 “{agentMode}”로 계속 실행됩니다.",
+      "agentKeptUnknown": "에이전트가 전환되지 않았습니다. 자체 모드로 계속 실행됩니다.",
       "bypassTitle": "권한을 우회하시겠습니까?",
       "bypassConfirm": "다른 모드를 고를 때까지 에이전트는 허용/거부 카드와 분류기 없이 모든 도구를 묻지 않고 실행합니다.",
       "bypassCancel": "취소",

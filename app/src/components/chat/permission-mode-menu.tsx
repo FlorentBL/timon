@@ -24,13 +24,43 @@ export type PermissionModeState = {
   switchable: boolean;
   /** What this account may pick, lowest first. */
   choices: string[];
+  /** An agent that takes the level through its own session modes (ACP): the
+   *  mode it runs, and whether it took the one the level selects. */
+  agentMode?: { mode: string | null; status: 'applied' | 'pending' | 'refused' };
 };
+
+const AGENT_MODE_STATUS = new Set(['applied', 'pending', 'refused']);
+
+function parseAgentMode(raw: unknown): PermissionModeState['agentMode'] {
+  if (typeof raw !== 'object' || raw === null) return undefined;
+  const o = raw as Record<string, unknown>;
+  if (typeof o.status !== 'string' || !AGENT_MODE_STATUS.has(o.status)) return undefined;
+  return {
+    mode: typeof o.mode === 'string' && o.mode ? o.mode : null,
+    status: o.status as NonNullable<PermissionModeState['agentMode']>['status'],
+  };
+}
 
 export function parsePermissionModeState(raw: unknown): PermissionModeState | null {
   if (typeof raw !== 'object' || raw === null) return null;
   const o = raw as Record<string, unknown>;
   if (typeof o.mode !== 'string' || typeof o.switchable !== 'boolean' || !Array.isArray(o.choices)) return null;
-  return { mode: o.mode, switchable: o.switchable, choices: o.choices.filter((c): c is string => typeof c === 'string') };
+  const agentMode = parseAgentMode(o.agentMode);
+  return {
+    mode: o.mode,
+    switchable: o.switchable,
+    choices: o.choices.filter((c): c is string => typeof c === 'string'),
+    ...(agentMode ? { agentMode } : {}),
+  };
+}
+
+/** What the menu says when the agent kept its own mode instead of the level's, or null. */
+export function agentKeptNotice(state: PermissionModeState): string | null {
+  const agent = state.agentMode;
+  if (agent?.status !== 'refused') return null;
+  return agent.mode
+    ? i18n('chatPage.permMode.agentKept', { agentMode: agent.mode })
+    : i18n('chatPage.permMode.agentKeptUnknown');
 }
 
 /**
@@ -46,7 +76,8 @@ export function selectorVisible(state: PermissionModeState | null): state is Per
  * The mission's permission mode, next to the reasoning level in the composer
  * bar (TODO #430). A change applies from the next message: the daemon stores
  * it, and a claude session is relaunched on its own conversation before that
- * message. Leaving the guarded modes for `bypassPermissions` asks first — it
+ * message, an ACP agent switched to the session mode the level maps to
+ * (TODO #1291) — and when that agent keeps its own, the menu says so. Leaving the guarded modes for `bypassPermissions` asks first — it
  * takes away the Allow/Deny cards and the classifier for the rest of the
  * mission — in the product's own dialog: the browser's `confirm()` freezes
  * the page, names the site rather than Timon, and a browser that was told to
@@ -133,7 +164,12 @@ export function PermissionModeMenu({
         const error = typeof body.reason === 'string' && body.reason ? body.reason : body.error;
         throw new Error(apiErrorMessage({ ...body, error }, i18n('chatPage.permMode.changeFailed')));
       }
-      setState({ ...state, mode: typeof body.mode === 'string' ? body.mode : mode });
+      setState({
+        ...state,
+        mode: typeof body.mode === 'string' ? body.mode : mode,
+        // The agent's switch happens before its next turn: an old refusal no longer holds.
+        ...(state.agentMode ? { agentMode: { ...state.agentMode, status: 'pending' as const } } : {}),
+      });
       toast.success(i18n('chatPage.permMode.changed', { mode: permissionModeLabel(mode) }));
     } catch (e) {
       toast.error((e as Error).message || i18n('chatPage.permMode.changeFailed'));
@@ -149,7 +185,8 @@ export function PermissionModeMenu({
 
   if (!selectorVisible(state)) return null;
   const bypass = state.mode === 'bypassPermissions';
-  const Icon = bypass ? ShieldAlert : Shield;
+  const kept = agentKeptNotice(state);
+  const Icon = bypass || kept ? ShieldAlert : Shield;
 
   return (
     <>
@@ -161,8 +198,10 @@ export function PermissionModeMenu({
           type="button"
           disabled={busy}
           data-testid="permission-mode-trigger"
-          title={i18n('chatPage.permMode.title')}
+          title={kept ?? i18n('chatPage.permMode.title')}
           aria-label={i18n('chatPage.permMode.ariaLabel', { mode: permissionModeLabel(state.mode) })}
+          aria-description={kept ?? undefined}
+          data-agent-kept={kept ? 'true' : undefined}
           className={cn(
             'flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 transition-colors hover:bg-muted/60 disabled:opacity-50',
             className,
@@ -177,6 +216,11 @@ export function PermissionModeMenu({
         <DropdownMenuLabel className="text-xs font-normal text-muted-foreground">
           {i18n('chatPage.permMode.nextMessage')}
         </DropdownMenuLabel>
+        {kept && (
+          <DropdownMenuLabel role="status" data-testid="permission-mode-agent-kept" className="text-xs font-normal text-destructive">
+            {kept}
+          </DropdownMenuLabel>
+        )}
         {state.choices.map((mode) => {
           const hint = permissionModeHint(mode);
           return (

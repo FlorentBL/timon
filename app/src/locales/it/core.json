@@ -2145,6 +2145,8 @@
       "nextMessage": "Si applica dal tuo prossimo messaggio",
       "changed": "Modalità dei permessi: {mode}, dal tuo prossimo messaggio",
       "changeFailed": "Impossibile cambiare la modalità dei permessi",
+      "agentKept": "L’agente non ha cambiato: resta nella sua modalità «{agentMode}».",
+      "agentKeptUnknown": "L’agente non ha cambiato: resta nella sua modalità.",
       "bypassTitle": "Ignorare i permessi?",
       "bypassConfirm": "L’agente eseguirà ogni strumento senza chiedere, senza scheda Consenti/Nega e senza classificatore, finché non scegli un’altra modalità.",
       "bypassCancel": "Annulla",

@@ -2145,6 +2145,8 @@
       "nextMessage": "Aplicado a partir da sua próxima mensagem",
       "changed": "Modo de permissão: {mode}, a partir da sua próxima mensagem",
       "changeFailed": "Não foi possível alterar o modo de permissão",
+      "agentKept": "O agente não mudou: continua no próprio modo “{agentMode}”.",
+      "agentKeptUnknown": "O agente não mudou: continua no próprio modo.",
       "bypassTitle": "Ignorar as permissões?",
       "bypassConfirm": "O agente executará todas as ferramentas sem perguntar, sem cartão Permitir/Negar e sem classificador, até você escolher outro modo.",
       "bypassCancel": "Cancelar",

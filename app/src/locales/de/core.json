@@ -2145,6 +2145,8 @@
       "nextMessage": "Gilt ab deiner nächsten Nachricht",
       "changed": "Berechtigungsmodus: {mode}, ab deiner nächsten Nachricht",
       "changeFailed": "Der Berechtigungsmodus konnte nicht geändert werden",
+      "agentKept": "Der Agent hat nicht gewechselt: Er läuft weiter in seinem eigenen Modus „{agentMode}“.",
+      "agentKeptUnknown": "Der Agent hat nicht gewechselt: Er läuft weiter in seinem eigenen Modus.",
       "bypassTitle": "Berechtigungen umgehen?",
       "bypassConfirm": "Der Agent führt jedes Tool ohne Rückfrage aus, ohne Erlauben/Ablehnen-Karte und ohne Klassifikator, bis du einen anderen Modus wählst.",
       "bypassCancel": "Abbrechen",
