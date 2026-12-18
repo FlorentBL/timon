@@ -18,7 +18,7 @@ import { readAgentDisplayName } from '../../agent-display-name.js';
 import { messageDateTime } from '../../message-dates.js';
 import { asBackendName, defaultBackendName } from '../../backends/index.js';
 import { config } from '../../config/load.js';
-import { db, dbApi, MISSION_ARCHIVED_FILTERS, missionsUnbounded, SPAN_CURSOR_PATTERN, type EventRow, type MissionRow } from '../../db.js';
+import { db, dbApi, MISSION_ARCHIVED_FILTERS, missionsUnbounded, SPAN_CURSOR_PATTERN, type EventRow, type MissionListHead, type MissionListRow, type MissionRow } from '../../db.js';
 import { handleSpawn } from '../../http-helpers.js';
 import { agentCommunicationAllowed } from '../../users/agent-permissions.js';
 import { createDelegationHandler } from '../../mission-delegation.js';
@@ -342,6 +342,19 @@ export function missionsShownFirst<R extends { started_at: number; last_event_at
     .slice(0, first)
     .sort((a, b) => a.index - b.index)
     .map(({ row }) => row);
+}
+
+/** What `listMissionRowsByIds` reads in one call: past it, `?first=` keeps the full read. */
+const MISSION_ROWS_BY_IDS_MAX = 500;
+
+/**
+ * The whole rows of `heads`, in the order of `heads` (the page's), whatever
+ * order the by-id read returned them in. A row gone between the two reads
+ * (deleted meanwhile) is left out rather than invented.
+ */
+export function missionRowsInOrder<R extends { id: string }>(heads: readonly { id: string }[], rows: readonly R[]): R[] {
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  return heads.map((head) => byId.get(head.id)).filter((row): row is R => row !== undefined);
 }
 
 /** How many pinned missions `?pinned=1` returns past the page: pins are a handful, not a list. */
@@ -899,17 +912,35 @@ export function registerRoutes(
       : projectFilter
         ? listAgents().filter((a) => a.project === projectFilter).map((a) => a.name)
         : undefined;
-    // Named missions replace the page: no other page follows them.
-    const fetched = wantedIds
-      ? scope.listMissionRowsByIds(wantedIds)
-      : scope.listMissions(limit + 1, agentNames, statusFilter ?? undefined, originFilter, page);
-    const hasMore = !wantedIds && fetched.length > limit;
-    const pageRows = hasMore ? fetched.slice(0, limit) : fetched;
-    const last = pageRows[pageRows.length - 1];
-    // The cursor and `has_more` describe the whole page, partial or not.
-    const nextCursor = hasMore && last ? missionListCursor(last) : null;
-    const partial = first !== undefined && first < pageRows.length;
-    const listed = partial ? missionsShownFirst(pageRows, first) : pageRows;
+    // A rail asking for its first rows gets them picked on light columns (id,
+    // start, latest activity), then only those read whole: the per-row span
+    // and event aggregates of the other candidates were most of the page's
+    // cost. The agent sums need every row whole, so they keep the full read.
+    const pickFirst = first !== undefined && !wantedIds && totals !== 'agent' && first <= MISSION_ROWS_BY_IDS_MAX;
+    const cut = <R extends MissionListHead>(fetched: readonly R[]) => {
+      const more = !wantedIds && fetched.length > limit;
+      const pageRows = more ? fetched.slice(0, limit) : fetched;
+      const last = pageRows[pageRows.length - 1];
+      const isPartial = first !== undefined && first < pageRows.length;
+      return {
+        hasMore: more,
+        // The cursor and `has_more` describe the whole page, partial or not.
+        nextCursor: more && last ? missionListCursor(last) : null,
+        partial: isPartial,
+        kept: isPartial ? missionsShownFirst(pageRows, first) : [...pageRows],
+      };
+    };
+    const { hasMore, nextCursor, partial, listed } = (() => {
+      if (pickFirst) {
+        const heads = cut(scope.listMissionHeads(limit + 1, agentNames, statusFilter ?? undefined, originFilter, page));
+        return { ...heads, listed: missionRowsInOrder(heads.kept, scope.listMissionRowsByIds(heads.kept.map((m) => m.id))) };
+      }
+      // Named missions replace the page: no other page follows them.
+      const whole = cut(wantedIds
+        ? scope.listMissionRowsByIds(wantedIds)
+        : scope.listMissions(limit + 1, agentNames, statusFilter ?? undefined, originFilter, page));
+      return { ...whole, listed: whole.kept };
+    })();
     // The sums cover the page; only the rows the canvas draws are shaped.
     const rows = totals === 'agent' ? missionsTheCanvasDraws(listed, isRunning) : listed;
     // The person's pins the first page does not carry, read with its filters
