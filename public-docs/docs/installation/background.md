@@ -57,6 +57,8 @@ timon service start
 
 Stopping the service also ends the programs of the missions that were still running. If the daemon ever stops without ending them (a crash, a forced stop), its next start does.
 
+On Windows, each mission's program runs in a Windows job: whatever it starts, including a command left running in the background, ends when that program ends, when the mission is stopped or when Timon stops. A mission that works one turn at a time (a program per turn) therefore does not keep a background command running between two turns.
+
 ## If another Timon owns the service
 
 On macOS and Windows the service has a single name per account, and so has the service of a Timon run from source on Linux. Before it installs, removes, stops or starts it, `timon service` checks that the service in place belongs to the same data folder and the same Timon installation. If it does not, the command changes nothing, exits with an error and shows what it found:

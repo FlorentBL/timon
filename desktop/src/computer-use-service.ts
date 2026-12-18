@@ -2079,18 +2079,28 @@ export class ComputerUseService {
     this.confirmTarget(state.lane, { engine: 'driver', app: entry.identity, window: { id: win.id, pid: win.pid, title: win.title },
       detail: { bounds: pointer ? win.bounds : undefined, aimed } }, [state.frame, mark === undefined ? null : state.marks]);
     let drawn: InputAction | null = null;
-    // Screen points of a pixel of the capture, for the ghost pointer.
     const frame = state.frame;
+    // The window may have moved since the capture, including onto a virtual display.
+    const bounds = win.bounds ?? frame?.bounds;
+    const absolute = (x: number, y: number): ScreenPoint | null => {
+      if (!bounds || !frame || frame.width <= 0 || frame.height <= 0 || bounds.width <= 0 || bounds.height <= 0) return null;
+      return { x: bounds.x + (x * bounds.width) / frame.width, y: bounds.y + (y * bounds.height) / frame.height };
+    };
+    // Only Timon's ghost pointer is relative to the display origin.
     const screen = (x: number, y: number): { x: number; y: number } => {
-      const b = frame?.bounds ?? win.bounds;
-      if (!b || !frame || frame.width <= 0) return { x, y };
-      return { x: b.x + (x * b.width) / frame.width - (display.originX ?? 0), y: b.y + (y * b.height) / frame.height - (display.originY ?? 0) };
+      const point = absolute(x, y);
+      return point ? { x: point.x - (display.originX ?? 0), y: point.y - (display.originY ?? 0) } : { x, y };
     };
     // The agent's cursor glides to the target first, as an overlay: the person's pointer stays where it is.
     // A click or a double click glides the cursor by itself before it lands (measured on Cua Driver 0.73.7),
     // so an explicit move first would play the animation twice.
     const aim = command.command === 'click' || command.command === 'double_click' ? null : aimed ?? cuaAim(command);
-    if (aim && state.cursor && (command.command === 'move' || !state.lane.confirmation)) await state.cursor.moveTo({ pid: win.pid, windowId: win.windowId, ...aim });
+    if (aim && state.cursor && (command.command === 'move' || !state.lane.confirmation)) {
+      // Cua 0.73.7 on Windows draws directly at screen coordinates even with a window target.
+      // macOS and Linux map the capture pixels themselves. The gestures below always use pixels.
+      const point = this.deps.platform === 'win32' ? absolute(aim.x, aim.y) : aim;
+      if (point) await state.cursor.moveTo({ pid: win.pid, windowId: win.windowId, ...point });
+    }
     switch (command.command) {
       case 'move': drawn = { kind: 'move', ...screen(aimed?.x ?? command.x ?? 0, aimed?.y ?? command.y ?? 0) }; break;
       case 'click': {

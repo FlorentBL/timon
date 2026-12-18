@@ -15,8 +15,11 @@ import { join } from 'node:path';
 import { after, test } from 'node:test';
 import express from 'express';
 import { dbApi } from '../../db.js';
+import { blockIfBaseUnavailable } from '../../dispatcher.js';
 import { agentDir } from '../../paths.js';
+import { updateProjectIntegration } from '../../project-integration.js';
 import { writeRoles } from '../../projects.js';
+import { claimTaskBase } from '../../task-landing.js';
 import { registerRoutes } from './routes.js';
 import { registerRoutes as registerTodoRoutes } from './project-todo-routes.js';
 await import('../../../tests/helpers/claude-provider.js');
@@ -121,7 +124,7 @@ test('PUT: an unknown field is a 400 that names it and lists the accepted ones',
 test('PUT: a field of the wrong type is a 400 naming the field', async () => {
   const id = seed();
   for (const [field, value] of [
-    ['priority', 'high'], ['priority', 2.5], ['status', 'CANCELLED'], ['deps', 'abc'],
+    ['priority', 'high'], ['priority', 2.5], ['status', 'CANCELLED'], ['deps', 'abc'], ['base', ['topic']],
     ['extra_allowed_tools', 'Bash(*)'], ['permission_mode_override', 3], ['clear_scheduled_at', 'yes'],
     ['clear_fallback', 'true'], ['clear_permission_mode', 1], ['clear_fallback', null], ['clear_permission_mode', null],
   ] as const) {
@@ -259,6 +262,122 @@ test('POST: anonymous is 401, kanban:read alone 403, and no task is created', as
 test('POST: a writer still creates a task', async () => {
   const res = await call('POST', '/api/tasks', 'writer', { title: 'Created by a writer', agent_name: 'witness', type: 'research' });
   assert.equal(res.status, 201, await res.clone().text());
+});
+
+test('POST: reserved task branches can be local bases but never integration branches', async () => {
+  const project = 'base-check';
+  const agent = 'base-check.coder';
+  dbApi.upsertProject(project, { cwd: process.env.TIMON_HOME! });
+  mkdirSync(agentDir(agent), { recursive: true });
+  writeFileSync(join(agentDir(agent), 'config.json'), JSON.stringify({ cwd: process.env.TIMON_HOME, project, role: 'coder' }));
+  writeFileSync(join(agentDir(agent), 'system-prompt.md'), 'Test');
+  const body = { title: 'Stacked task', agent_name: agent, type: 'code', base: 'timon/task/abc' };
+  const local = await call('POST', '/api/tasks', 'writer', body);
+  assert.equal(local.status, 201, await local.clone().text());
+  const { task } = await local.json() as { task: { id: string; base_branch: string } };
+  assert.equal(task.base_branch, body.base);
+  dbApi.setTaskWorktree(task.id, join(process.env.TIMON_HOME!, task.id), `timon/task/${task.id}`, body.base);
+
+  updateProjectIntegration(project, { mode: 'pr', account: 'octocat' });
+  const topic = await call('POST', '/api/tasks', 'writer', { ...body, base: 'feat/topic' });
+  assert.equal(topic.status, 201);
+  const pending = (await topic.json() as { task: { id: string } }).task;
+  const before = dbApi.listTasks().length;
+  for (const fields of [body, { ...body, project, type: 'merge' }, { ...body, deps: [pending.id] }]) {
+    const res = await call('POST', '/api/tasks', 'writer', fields);
+    assert.equal(res.status, 400);
+    assert.match((await res.json() as { error: string }).error, /reserved for Timon's own task branches/);
+  }
+  assert.equal(dbApi.listTasks().length, before);
+  assert.equal((await put(pending.id, 'writer', { base: body.base })).status, 400);
+  assert.equal(dbApi.getTask(pending.id)?.base_branch, 'feat/topic');
+  // This chain started locally, before the project switched to pull requests.
+  const merge = await call('POST', '/api/tasks', 'writer', { ...body, type: 'merge', deps: [task.id] });
+  assert.equal(merge.status, 201, await merge.clone().text());
+});
+
+test('a legacy merge inherits its integration mode and passes dispatch after a base repair', async () => {
+  const cwd = join(process.env.TIMON_HOME!, 'repair-repo');
+  const agent = 'repair.merger';
+  execFileSync('git', ['init', '-q', '-b', 'main', cwd]);
+  execFileSync('git', ['-C', cwd, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '--allow-empty', '-qm', 'Initial']);
+  mkdirSync(agentDir(agent), { recursive: true });
+  writeFileSync(join(agentDir(agent), 'config.json'), JSON.stringify({ cwd, role: 'merger' }));
+  const root = randomUUID();
+  const id = randomUUID();
+  const base = 'timon/task/abc';
+  dbApi.createTask(root, 'Root', agent, {
+    type: 'code', ownerUserId: OWNER, integrationMode: 'branch', baseRef: 'refs/heads/main', baseBranch: base,
+  });
+  const body = { title: 'Merge', type: 'merge', agent_name: agent, deps: [root], base };
+  assert.equal((await call('POST', '/api/tasks', 'writer', body)).status, 400);
+  dbApi.createTask(id, body.title, agent, { type: 'merge', ownerUserId: OWNER, deps: [root], baseBranch: base });
+  assert.equal(await blockIfBaseUnavailable(dbApi.getTask(id)!), true);
+  assert.match(dbApi.getTask(id)?.blocked_reason ?? '', /reserved for Timon's own task branches/);
+  assert.equal((await put(id, 'writer', { base: 'main' })).status, 400);
+  const repaired = await put(id, 'writer', { base: 'feat/repair', status: 'PENDING' });
+  assert.equal(repaired.status, 200, await repaired.clone().text());
+  const retry = dbApi.getTask(id)!;
+  assert.equal(retry.status, 'PENDING');
+  assert.equal(await blockIfBaseUnavailable(retry), false);
+  assert.equal(dbApi.getIntegration(cwd, 'feat/repair')?.target, 'main');
+  assert.equal(dbApi.getTask(root)?.base_branch, base);
+});
+
+test('PUT: repair a blocked integration base before retry, even after the project went local', async () => {
+  for (const mode of ['pr', 'branch']) {
+    const id = randomUUID();
+    dbApi.createTask(id, 'Legacy merge', 'witness', {
+      type: 'merge', ownerUserId: OWNER, baseBranch: 'timon/task/abc', integrationMode: mode, baseRef: 'origin/main',
+    });
+    dbApi.updateTaskStatus(id, 'BLOCKED');
+    for (const base of ['timon/task/def', 'feat/123abcd', '--flag', '   ', 'main', 'origin/main']) {
+      const bad = await put(id, 'writer', { base, status: 'PENDING' });
+      assert.equal(bad.status, 400, base);
+      assert.equal(dbApi.getTask(id)?.status, 'BLOCKED');
+      assert.equal(dbApi.getTask(id)?.base_branch, 'timon/task/abc');
+    }
+    const res = await put(id, 'writer', { base: ' feat/topic ' });
+    assert.equal(res.status, 200, await res.clone().text());
+    const task = dbApi.getTask(id)!;
+    assert.equal(task.base_branch, 'feat/topic');
+    assert.equal(task.status, 'BLOCKED');
+    assert.equal(task.integration_mode, mode);
+    assert.equal(task.base_ref, 'origin/main');
+    assert.equal((await put(id, 'writer', { base: 'feat/retry', status: 'PENDING' })).status, 200);
+    assert.equal(dbApi.getTask(id)?.base_branch, 'feat/retry');
+  }
+});
+
+test('PUT: only pending or blocked tasks without a worktree can change base', async () => {
+  const id = randomUUID();
+  dbApi.createTask(id, 'Pending code', 'witness', { type: 'code', ownerUserId: OWNER });
+  const change = { base: 'timon/task/abc' };
+  assert.equal((await put(id, null, change)).status, 401);
+  assert.equal((await put(id, 'reader', change)).status, 403);
+  assert.equal((await put(id, 'stranger', change)).status, 404);
+  assert.equal((await put(id, 'writer', { ...change, status: 'IN_PROGRESS' })).status, 409);
+  assert.equal((await put(id, 'writer', { ...change, merged_commit_sha: 'abc1234' })).status, 409);
+  const release = claimTaskBase(id);
+  assert.ok(release);
+  try {
+    assert.equal((await put(id, 'writer', change)).status, 409);
+  } finally {
+    release();
+  }
+  assert.equal(dbApi.getTask(id)?.base_branch, null);
+  assert.equal((await put(id, 'writer', change)).status, 200);
+  assert.equal(dbApi.getTask(id)?.base_branch, change.base);
+  dbApi.setTaskMergedSha(id, 'a'.repeat(40));
+  assert.equal((await put(id, 'writer', { base: 'other' })).status, 409);
+  dbApi.setTaskMergedSha(id, null);
+  for (const status of ['IN_PROGRESS', 'DONE', 'BLOCKED'] as const) {
+    dbApi.updateTaskStatus(id, status);
+    if (status === 'BLOCKED') dbApi.setTaskWorktree(id, join(process.env.TIMON_HOME!, id), 'topic', change.base);
+    assert.equal((await put(id, 'writer', { base: 'other', title: 'Changed' })).status, 409);
+    assert.equal(dbApi.getTask(id)?.base_branch, change.base);
+    assert.equal(dbApi.getTask(id)?.title, 'Pending code');
+  }
 });
 
 test('POST: a code task cannot combine one project’s workspace with another project’s coder role', async () => {

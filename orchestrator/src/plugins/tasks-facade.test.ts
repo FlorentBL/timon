@@ -21,6 +21,7 @@ const { readManifest, PLUGIN_API_VERSION } = await import('./manifest.js');
 const { createPluginContext, daemonHost, PluginPermissionError } = await import('./context.js');
 const { runPluginRequest } = await import('./als.js');
 const { dbApi } = await import('../db.js');
+const { updateProjectIntegration } = await import('../project-integration.js');
 const { hashPassword } = await import('../users/password.js');
 const { PluginTaskError } = await import('./tasks-facade.js');
 const { TimonConfigSchema } = await import('../config/schema.js');
@@ -348,6 +349,19 @@ test('overrides never widen the agent: refused, then repeated is fine', async ()
   // A superadmin's own request lifts the rule, as for ctx.agents.
   const lifted = await asRoot(() => plugin.kanban.add({ title: 'root', agent: 'worker', extraAllowedTools: ['Bash'], fallbackBackend: 'codex' }));
   assert.ok(lifted.id);
+  await dispose();
+});
+
+test('a plugin cannot start an integration on a reserved task branch', async () => {
+  const { plugin, dispose } = await pluginWith(ALL);
+  const project = 'plugin-pr';
+  dbApi.upsertProject(project, { cwd: process.env.TIMON_HOME! });
+  updateProjectIntegration(project, { mode: 'pr', account: 'octocat' });
+  const error = await codeOf(() => asRoot(() => plugin.kanban.add({
+    title: 'Stacked', agent: 'worker', project, type: 'code', base: 'timon/task/abc',
+  })));
+  assert.equal(error?.code, 'invalid');
+  assert.match(error.message, /reserved for Timon's own task branches/);
   await dispose();
 });
 

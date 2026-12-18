@@ -110,6 +110,48 @@ test('a refresh writes the new tokens to the vault, not to the file', async () =
   assert.match(readMcpOAuthTokens('store-refresh', `${PROVIDER}/mcp`)?.access_token ?? '', /^refreshed-access-/);
 });
 
+test('only generated Bearer schemes change spelling, never stored grants or explicit headers', async () => {
+  const url = `${PROVIDER}/mcp`;
+  for (const scheme of ['bEaReR', 'Custom', '']) {
+    const id = 'store-case';
+    declare(id, url);
+    const grant = { ...tokens('MiXeD'), token_type: scheme };
+    setMcpOAuth(id, { ...OAUTH, tokens: grant });
+    const upstream = await mcpRelayUpstream(id);
+    assert.ok(upstream && 'headers' in upstream);
+    assert.equal(upstream.headers.Authorization, scheme === 'Custom' ? 'Custom MiXeD' : 'Bearer MiXeD');
+    assert.deepEqual(readMcpOAuthTokens(id, url), grant);
+  }
+  const headers = { AUTHORIZATION: 'bearer explicit' };
+  upsertMcp({ id: 'store-case', transport: { type: 'http', url, headers } });
+  const explicit = await mcpRelayUpstream('store-case');
+  assert.ok(explicit && 'headers' in explicit);
+  assert.deepEqual(explicit.headers, headers);
+});
+
+test('a late refresh cannot overwrite a newer grant or undo a change of endpoint', async () => {
+  const id = 'store-race';
+  const url = `${PROVIDER}/mcp`;
+  declare(id, url);
+  for (const move of [false, true]) {
+    setMcpOAuth(id, { ...OAUTH, tokens: tokens('expired', 1) });
+    provider.once('request', () => {
+      if (move) declare(id, `${url}/new`);
+      else setMcpOAuth(id, { ...OAUTH, tokens: tokens('replacement') });
+    });
+    const result = await mcpRelayUpstream(id);
+    if (move) {
+      assert.equal(result, null);
+      assert.equal(readMcpOAuthTokens(id, url), undefined);
+      const transport = getMcp(id)?.transport;
+      assert.ok(transport?.type === 'http' && transport.url === `${url}/new`);
+    } else {
+      assert.ok(result && 'headers' in result);
+      assert.equal(result.headers.Authorization, 'Bearer replacement');
+    }
+  }
+});
+
 test('tokens are bound to the url: a moved server forgets them, an envelope moved to another server does not open', () => {
   declare('store-move');
   setMcpOAuth('store-move', { ...OAUTH, tokens: tokens('move-access-token-0123456789') });
@@ -193,7 +235,7 @@ test('vault off: a legacy file loses its tokens and the server must be connected
     assert.equal(getMcp('store-off')?.last_status, 'needs-auth');
     assert.equal(listMcp().find((s) => s.id === 'store-off')?.oauth_status, 'pending', 'reads as not connected');
     // The first read cleans a file just as the boot pass does.
-    assert.equal(await mcpRelayUpstream('store-off-lazy'), null);
+    assert.deepEqual(await mcpRelayUpstream('store-off-lazy'), { reason: 'oauth_vault_unavailable' });
     assert.equal(fileText('store-off-lazy').includes('off-lazy-access-token'), false);
     assert.throws(
       () => setMcpOAuth('store-off-new', { ...OAUTH, tokens: tokens('new-access-token-0123456789') }),

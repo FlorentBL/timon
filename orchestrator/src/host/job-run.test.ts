@@ -3,17 +3,17 @@
  * command line it is handed (the program must receive what a direct spawn
  * would give it), and the one-time check that it runs here.
  */
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { ChildProcess, SpawnOptions } from 'node:child_process';
+import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
 
 process.env.TIMON_HOME = mkdtempSync(join(tmpdir(), 'timon-job-run-'));
 const {
   JOB_RUN_EXIT, findJobRun, jobRunArgs, jobRunCandidates, jobRunSetupFailed, jobRunSpawn, quoteWindowsArg, setJobRunForTest,
-  usableJobRun, windowsCommandLine,
+  usableJobRun, watchJobRunLaunch, windowsCommandLine,
 } = await import('./job-run.js');
 
 test('the launcher is looked for in the signed release first, then in the build folder of a checkout', () => {
@@ -113,4 +113,50 @@ test('a probe that does not answer costs at most half of what is left, then the 
   assert.equal(await usableJobRun(started + 400), null);
   const took = Date.now() - started;
   assert.ok(took >= 150 && took < 350, `waited ${took} ms`);
+});
+
+/** A stand-in for a launcher: a real process with real pipes that answers `code` and writes `stderr`. */
+function standIn(code: number, stderr: string): ChildProcess {
+  return spawn(process.execPath, ['-e', `process.stderr.write(${JSON.stringify(stderr)}, () => process.exit(${code}))`], { stdio: ['ignore', 'pipe', 'pipe'] });
+}
+const exited = (proc: ChildProcess) => new Promise<void>((resolve) => { proc.once('close', () => resolve()); });
+
+test('a mission whose launcher refused its job drops the launcher for the next launches (#523)', async (t) => {
+  const warn = t.mock.method(console, 'warn', () => {});
+  t.after(() => setJobRunForTest(null));
+  setJobRunForTest(() => 'C:\\T\\timon-job-run.exe', async () => null);
+  const deadline = () => Date.now() + 5_000;
+  assert.equal(await usableJobRun(deadline()), 'C:\\T\\timon-job-run.exe');
+
+  // A CLI that fails for its own reasons, even with code 125, is not the launcher's refusal.
+  const stranger = standIn(JOB_RUN_EXIT.setup, 'fatal: not the launcher\n');
+  watchJobRunLaunch(stranger);
+  await exited(stranger);
+  assert.equal(await usableJobRun(deadline()), 'C:\\T\\timon-job-run.exe');
+
+  const refused = standIn(JOB_RUN_EXIT.setup, 'timon-job-run: AssignProcessToJobObject failed (error 5)\n');
+  watchJobRunLaunch(refused);
+  await exited(refused);
+  assert.equal(await usableJobRun(deadline()), null);
+  assert.match(String(warn.mock.calls.at(-1)!.arguments[0]), /AssignProcessToJobObject failed \(error 5\)/);
+});
+
+test('a mission CLI that ends cleanly keeps the launcher', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  t.after(() => setJobRunForTest(null));
+  setJobRunForTest(() => 'C:\\T\\timon-job-run.exe', async () => null);
+  const ok = standIn(0, '');
+  watchJobRunLaunch(ok);
+  await exited(ok);
+  assert.equal(await usableJobRun(Date.now() + 5_000), 'C:\\T\\timon-job-run.exe');
+});
+
+test('the CLI of a mission is started through the launcher on Windows, and its stop ends the job', () => {
+  // `agent.ts` is too large to launch from a test: the guard reads the one call that starts a mission's CLI.
+  const agent = readFileSync(new URL('../agent.ts', import.meta.url), 'utf8');
+  const call = /const proc = host\.spawn\(launch\.cmd, launch\.args, \{[\s\S]*?\}\) as ChildProcessWithoutNullStreams;/.exec(agent);
+  assert.ok(call, 'the spawn of a mission CLI');
+  assert.match(call[0], /\.\.\.\(jobRun \? \{ jobRun \} : \{\}\)/);
+  assert.match(agent, /host\.platform === 'win32' \? await usableJobRun\(/);
+  assert.match(agent, /if \(jobRun\) watchJobRunLaunch\(proc\);/);
 });
