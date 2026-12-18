@@ -28,7 +28,7 @@ import { publishPluginRealtime } from '../plugins/realtime.js';
 import { parseTodoUrgency } from '../project-todo-tags.js';
 import type { TriggerInput } from './payload.js';
 import { enqueueWebhook, webhookEnvelope } from './outbound.js';
-import { scriptPreview, startScript, type ScriptAction } from './script-run.js';
+import { hasScriptCapacity, scriptPreview, startScript, type ScriptAction } from './script-run.js';
 import { renderTemplate } from './template.js';
 import { ACTION_PERMISSION, isBusinessEventName, type TriggerAction } from './schema.js';
 import { setTaskTrigger, type Trigger } from './store.js';
@@ -85,6 +85,14 @@ export function missingProviders(trigger: Pick<Trigger, 'actions' | 'grants'>): 
     if (!providers.has(action.type)) missing.add(action.type);
   }
   return [...missing];
+}
+
+/** A permission refusal must still reach the journal even when all slots are busy. */
+export function holdForScripts(trigger: Trigger): boolean {
+  return !hasScriptCapacity(trigger)
+    && grantsAllow(trigger.grants, ACTION_PERMISSION.script)
+    && !triggerOwnerRefusal(trigger)
+    && accountHolds(trigger.ownerUserId, ACTION_PERMISSION.script);
 }
 
 export function triggerOriginOfMission(missionId: string | null | undefined): string | null {

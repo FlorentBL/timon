@@ -159,11 +159,12 @@ export function listEnabledTriggers(source: TriggerSource): Trigger[] {
     .filter((t): t is Trigger => t !== null);
 }
 
-/** Native schedule triggers that are due. Routines tick on their own path. */
+/** Oldest first so frequent schedules cannot take a deferred script's place. */
 export function listDueSchedules(now: number): Trigger[] {
   return (db.prepare(
     `SELECT * FROM triggers WHERE source = 'schedule' AND created_by != 'routine'
-       AND enabled = 1 AND next_run_at IS NOT NULL AND next_run_at <= ?`,
+       AND enabled = 1 AND next_run_at IS NOT NULL AND next_run_at <= ?
+     ORDER BY next_run_at`,
   ).all(now) as TriggerRow[]).map(parseTrigger).filter((t): t is Trigger => t !== null);
 }
 
