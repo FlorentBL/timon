@@ -104,6 +104,7 @@ import {
   noteBackendUnavailable,
   clearBackendCooldown,
   isBackendCoolingDown,
+  isBackendCoolingDownFor,
   interruptionForCooldown,
   cooldownReason,
   fallbackFor,
@@ -512,6 +513,19 @@ export type RunningAgent = {
    *  the CLI's cumulative count starts over in each one. */
   cost: CostTally;
 };
+
+/** The model a running mission is actually on, resolved the same way the launch
+ *  resolves it. Read where a rate limit or a cooldown must know WHICH quota
+ *  group the turn belongs to; null when nothing can be read (config gone). */
+function modelOfAgent(agent: RunningAgent): string | null {
+  const mission = dbApi.getMission(agent.missionId);
+  if (!mission) return null;
+  try {
+    return missionModel(loadConfig(agent.agentName), mission);
+  } catch {
+    return null;
+  }
+}
 
 const running = new Map<string, RunningAgent>();
 // Context planning is asynchronous: sends and other switches must wait until
@@ -2879,7 +2893,7 @@ async function spawnTurn(args: {
   // goes through cleanly.
   // The registry only records the last failure: the backend is re-tested
   // before the refusal (backend-recheck.ts), never taken at its word.
-  if (await whileTurnPrepares(missionId, () => backendStillDry(cfg.backend, { claimTrial: true }))) {
+  if (await whileTurnPrepares(missionId, () => backendStillDry(cfg.backend, { claimTrial: true }, cfg.model))) {
     // The registry knows WHY this backend is sidelined (quota window, account
     // with no credit, circuit breaker): we record that cause rather than
     // flattening all three into a usage limit.
@@ -3608,8 +3622,8 @@ export async function sendToAgent(
   }
   if (live) {
     if (live.backend.persistentProcess) {
-      if (isBackendCoolingDown(live.backend.name)
-        && await backendStillDry(live.backend.name, { claimTrial: !live.turnActive })) {
+      if (isBackendCoolingDownFor(live.backend.name, modelOfAgent(live))
+        && await backendStillDry(live.backend.name, { claimTrial: !live.turnActive }, modelOfAgent(live))) {
         if (live.turnActive) return 'turn_in_flight';
         dbApi.setMissionInterrupted(missionId, interruptionForCooldown(live.backend.name));
         throw new BackendExhaustedError(live.backend.name);
@@ -4655,7 +4669,7 @@ export async function switchMissionBackend(
   // is, with no notice to take back. Not claiming the trial slot: the spawn
   // this leads to claims it (cf. `backendStillDry`).
   const targetLaunch = resolveLaunchBackend(backend, m.owner_user_id);
-  if (await backendStillDry(targetLaunch.backend, { claimTrial: false })) {
+  if (await backendStillDry(targetLaunch.backend, { claimTrial: false }, missionModel(cfg, m))) {
     throw new BackendExhaustedError(targetLaunch.backend);
   }
   // Same place, same reason (#567): a folder gone for good must refuse
@@ -7846,7 +7860,7 @@ function processEvent(agent: RunningAgent, ev: NormalizedEvent): void {
     // The backend is sidelined for ALL TIMON, not just this mission: the limit
     // applies to the account. Otherwise every subsequent mission hits the same
     // wall (cascade from the 2026-08-20 quota incident).
-    noteBackendRateLimit(agent.backend.name, rl);
+    noteBackendRateLimit(agent.backend.name, rl, modelOfAgent(agent));
   }
   // Circuit breaker: a turn that failed instantly having produced nothing is a
   // BOUNCE off the provider. It is counted without reading a single error
@@ -8042,7 +8056,7 @@ function processEvent(agent: RunningAgent, ev: NormalizedEvent): void {
     // A dropped turn proves nothing either, and clearing here undid at once the
     // cooldown the breaker had just set for it.
     if (!agent.rateLimited && !sterile && !requestRefused && !transient) {
-      clearBackendCooldown(agent.backend.name);
+      clearBackendCooldown(agent.backend.name, modelOfAgent(agent));
       dbApi.setMissionInterrupted(agent.missionId, null);
     }
     if (steered) {
