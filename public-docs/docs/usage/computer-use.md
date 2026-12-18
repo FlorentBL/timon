@@ -7,6 +7,8 @@ With **Computer use**, an agent can see the window of an approved application an
 
 Computer use needs the **Timon desktop app** running on the machine to control. It is off for every agent until you turn it on. An agent that runs on another machine, a server for instance, can drive your computer too: see [Control another computer](computer-use-remote.md).
 
+On a headless server, the web app's status checks return HTTP 200 and the banner stays hidden. If you open the desktop app on the same machine later, the web app detects it automatically and shows **Stop** or **Resume** when needed.
+
 ## Turn it on for one agent
 
 1. Open the agent's settings and go to **Permissions**.
