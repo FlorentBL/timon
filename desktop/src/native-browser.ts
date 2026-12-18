@@ -68,7 +68,8 @@ interface BrowserPermission {
   respond: (allow: boolean) => void; timer: ReturnType<typeof setTimeout>;
 }
 interface BrowserDownload {
-  id: string; name: string; mimeType: string; size: number; receivedBytes: number;
+  /** The lane whose tab started it. Only that lane, and the main one, can list, read, cancel or delete it. */
+  id: string; laneId: string; name: string; mimeType: string; size: number; receivedBytes: number;
   state: 'progressing' | 'completed' | 'cancelled' | 'interrupted'; url: string; createdAt: string;
   item?: DownloadItem;
 }
@@ -978,7 +979,7 @@ export class NativeBrowserEngine {
       dialog: lane ? [...lane.dialogs.values()].map(({ respond: _respond, cancelTimer: _timer, source: _source, ...data }) => data)[0] ?? null : null,
       fileChooser: lane?.fileChooser ? (({ backendNodeId: _node, ...data }) => data)(lane.fileChooser) : null,
       permissions: lane ? [...lane.permissions.values()].map(({ respond: _respond, timer: _timer, ...data }) => data) : [],
-      downloads: lane && profile ? [...profile.downloads.values()].map(({ item: _item, ...data }) => data) : [],
+      downloads: lane && profile ? this.downloadsOf(profile, lane).map(({ item: _item, ...data }) => data) : [],
       contextMenu: lane?.contextMenu ?? null,
       audioMuted: lane?.audioMuted ?? true,
       recording: this.recordingStatus(main),
@@ -1152,14 +1153,14 @@ export class NativeBrowserEngine {
       case 'fileUploadChunk': return this.uploadChunk(lane, body);
       case 'fileUploadCommit': await this.commitUploads(lane, body); break;
       case 'fileUploadCancel': this.cancelUploads(lane, body.chooserId); break;
-      case 'downloadRead': return this.readDownload(profile, body);
+      case 'downloadRead': return this.readDownload(profile, lane, body);
       case 'downloadCancel': {
-        const download = this.downloadOf(profile, body.downloadId);
+        const download = this.downloadOf(profile, lane, body.downloadId);
         download.item?.cancel();
         break;
       }
       case 'downloadDelete': {
-        const download = this.downloadOf(profile, body.downloadId);
+        const download = this.downloadOf(profile, lane, body.downloadId);
         download.item?.cancel();
         profile.downloads.delete(download.id);
         rmSync(join(profile.directory, 'timon-downloads', download.id), { force: true });
@@ -1344,10 +1345,11 @@ export class NativeBrowserEngine {
       browserSession.setDisplayMediaRequestHandler((_request, callback) => callback({}));
       browserSession.on('will-download', (event, item, contents) => {
         const current = this.profiles.get(profileId);
-        if (!current || current.stopping || this.tabOf(contents)?.profile !== current) {
+        const owner = this.tabOf(contents);
+        if (!current || current.stopping || owner?.profile !== current) {
           event.preventDefault(); return;
         }
-        try { this.registerDownload(current, item); }
+        try { this.registerDownload(current, owner.lane.id, item); }
         catch (error) { item.cancel(); console.error('[native-browser] Download failed', error); }
       });
       browserSession.cookies.on('changed', (_event, cookie, _cause, removed) => {
@@ -1808,13 +1810,13 @@ export class NativeBrowserEngine {
     }
   }
 
-  private registerDownload(profile: ProfileSession, item: DownloadItem): void {
+  private registerDownload(profile: ProfileSession, laneId: string, item: DownloadItem): void {
     if (profile.downloads.size >= 100 || item.getTotalBytes() > BROWSER_MAX_FILE_BYTES) { item.cancel(); return; }
     const id = randomUUID();
     const directory = join(profile.directory, 'timon-downloads');
     mkdirSync(directory, { recursive: true, mode: 0o700 });
     item.setSavePath(join(directory, id));
-    const download: BrowserDownload = { id, name: browserFileName(item.getFilename()), mimeType: item.getMimeType(),
+    const download: BrowserDownload = { id, laneId, name: browserFileName(item.getFilename()), mimeType: item.getMimeType(),
       size: item.getTotalBytes(), receivedBytes: item.getReceivedBytes(), state: 'progressing', url: item.getURL(), createdAt: new Date().toISOString(), item };
     profile.downloads.set(id, download);
     item.on('updated', (_event, state) => {
@@ -1842,21 +1844,27 @@ export class NativeBrowserEngine {
       for (const row of rows.slice(0, 100)) {
         if (!row || typeof row.id !== 'string' || !/^[a-f0-9-]{36}$/.test(row.id)) continue;
         const size = statSync(join(profile.directory, 'timon-downloads', row.id)).size;
-        profile.downloads.set(row.id, { id: row.id, name: browserFileName(row.name), mimeType: String(row.mimeType ?? 'application/octet-stream'),
+        profile.downloads.set(row.id, { id: row.id, laneId: typeof row.laneId === 'string' && row.laneId ? row.laneId : MAIN_BROWSER_LANE, name: browserFileName(row.name), mimeType: String(row.mimeType ?? 'application/octet-stream'),
           size, receivedBytes: size, state: row.state === 'completed' ? 'completed' : 'interrupted',
           url: String(row.url ?? ''), createdAt: String(row.createdAt ?? '') });
       }
     } catch { /* A deleted download or corrupt list must not prevent opening a profile. */ }
   }
 
-  private downloadOf(profile: ProfileSession, id: unknown): BrowserDownload {
+  /** A mission lane sees the downloads of its own tabs; the main lane, the user's panel, sees them all. */
+  private downloadsOf(profile: ProfileSession, lane: Lane): BrowserDownload[] {
+    return [...profile.downloads.values()].filter((download) => lane === profile.main || download.laneId === lane.id);
+  }
+
+  private downloadOf(profile: ProfileSession, lane: Lane, id: unknown): BrowserDownload {
     const download = typeof id === 'string' ? profile.downloads.get(id) : undefined;
-    if (!download) throw new BrowserCommandError('The download does not belong to this browser profile.', 404);
+    // Another lane's download answers like a missing one: its id must not confirm that it exists.
+    if (!download || (lane !== profile.main && download.laneId !== lane.id)) throw new BrowserCommandError('The download does not belong to this browser profile.', 404);
     return download;
   }
 
-  private readDownload(profile: ProfileSession, body: Record<string, unknown>): unknown {
-    const download = this.downloadOf(profile, body.downloadId);
+  private readDownload(profile: ProfileSession, lane: Lane, body: Record<string, unknown>): unknown {
+    const download = this.downloadOf(profile, lane, body.downloadId);
     if (download.state !== 'completed') throw new BrowserCommandError('The browser download is not complete.', 409);
     const length = body.length ?? BROWSER_FILE_CHUNK_BYTES;
     if (!Number.isInteger(body.offset) || (body.offset as number) < 0 || (body.offset as number) > download.receivedBytes
