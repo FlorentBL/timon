@@ -390,7 +390,7 @@ export function ElicitationCard(): ReactElement | null {
             </div>
           ) : null}
           {request.mode === 'url' && request.acceptable ? (
-            <span className="text-[11.5px] text-muted-foreground">{t('elicitation.urlHint')}</span>
+            <span className="text-[11.5px] text-muted-foreground">{t(request.completedAt !== null ? 'elicitation.urlDone' : 'elicitation.urlHint')}</span>
           ) : null}
           <div className="flex flex-wrap items-center gap-2">
             <Button type="submit" size="sm" className="h-7 gap-1.5" disabled={!canAccept} data-decision="accept">
