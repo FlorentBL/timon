@@ -20,6 +20,12 @@ const tools = [
   { name: 'navigate_page', description: 'Navigate the active tab in the assigned browser profile.', inputSchema: schema({ url: str, type: { type: 'string', enum: ['url','back','forward','reload'] } }) },
   { name: 'new_page', description: 'Open a tab in the assigned profile.', inputSchema: schema({ url: str }) },
   { name: 'select_page', description: 'Select a tab returned by list_pages.', inputSchema: schema({ pageId: str }, ['pageId']) },
+  { name: 'choose_navigation', description: 'Suggest a link or tab for an unclear destination. Send only short public captions from the current snapshot. Skip for known steps, forms and sensitive actions. A suggestion never clicks or grants approval. Check the target again before acting. On main decide yourself, on stopped halt.', inputSchema: schema({
+    target: { type: 'string', maxLength: 80 },
+    candidates: { type: 'array', minItems: 1, maxItems: 12, items: schema({
+      uid: str, role: { type: 'string', enum: ['link', 'tab'] }, label: { type: 'string', maxLength: 80 },
+    }, ['uid', 'role', 'label']) },
+  }, ['target', 'candidates']) },
   { name: 'close_page', description: 'Close a tab in the assigned profile.', inputSchema: schema({ pageId: str }, ['pageId']) },
   { name: 'take_screenshot', description: 'See the currently displayed page in this profile.', inputSchema: schema() },
   { name: 'take_snapshot', description: 'Read visible page text and numbered interactive elements. Refresh after navigation.', inputSchema: schema() },
@@ -52,6 +58,7 @@ const COMPACT = {
   navigate_page: 'Navigate the active tab.',
   new_page: 'Open a tab.',
   select_page: 'Select a tab.',
+  choose_navigation: 'Suggest a link from public captions only. Skip known or sensitive steps. Recheck before acting.',
   close_page: 'Close a tab.',
   take_screenshot: 'Screenshot the page.',
   take_snapshot: 'Page text and element uids.',
@@ -203,6 +210,7 @@ async function downloadFile(args) {
 }
 async function run(name, args) {
   if (!tools.some(tool => tool.name === name)) throw new Error('Unknown browser tool.');
+  if (name === 'choose_navigation') return command('chooseNavigation', { target: args.target, candidates: args.candidates });
   await command('start');
   switch (name) {
     case 'list_pages': return command('status');
