@@ -35,6 +35,8 @@ import { createLineSplitter } from './backends/engine/line-splitter.js';
 import { closeLaunchSeal, openLaunchSeal } from './backends/launch-seal.js';
 import { disposeProviderScratch } from './backends/provider-scratch.js';
 import { backendRunsReadOnlyTools, backendTrust } from './backends/registry.js';
+import { supportedPermissionModesOf } from './backends/catalog.js';
+import { resolveSupportedPermissionMode } from './backends/permission-models.js';
 import { assertSpawnPinned, buildSealedSpawn } from './backends/sealed-spawn.js';
 import { runSessionOneShot } from './session-one-shot.js';
 import { recordOneShotProcess } from './mission-fence-state.js';
@@ -472,6 +474,20 @@ export function unknownModelFallback(backend: string, model: string | undefined,
   return fallback === model ? { retry: false } : { retry: true, model: fallback };
 }
 
+/**
+ * The permission mode a one-shot launches in. `plan` everywhere, except on a CLI
+ * that asks for approvals through Timon's bridge and honours `dontAsk` (Claude
+ * Code): there plan mode answers with Sonnet whatever `--model` says (2.1.340),
+ * so a Haiku summary cost about 29 times its price. `dontAsk` refuses every tool
+ * nobody allowed and keeps the requested model; the one-shot is handed no tool
+ * (or only the read-only ones its caller listed) and no Timon server. A sandbox
+ * or protocol backend keeps `plan`: for it `dontAsk` would not mean read-only.
+ */
+function oneShotPermissionMode(backend: Backend): string {
+  if (backend.permissionModel !== 'mcp-bridge') return 'plan';
+  return resolveSupportedPermissionMode('dontAsk', supportedPermissionModesOf(backend.name)) === 'dontAsk' ? 'dontAsk' : 'plan';
+}
+
 async function runOneShot(
   agentName: string,
   agentCfg: AgentConfig,
@@ -491,7 +507,7 @@ async function runOneShot(
     ...(agentCfg.project ? { project: agentCfg.project } : {}),
     // Force the most restrictive sandbox we can — the summarizer mustn't
     // touch the workspace.
-    permission_mode: 'plan',
+    permission_mode: oneShotPermissionMode(backend),
     // Read-only tools the caller wants to allow explicitly (e.g.
     // WebSearch/WebFetch for Dreaming). Without it, an unlisted tool is
     // deferred to a permission card nobody validates at night.
