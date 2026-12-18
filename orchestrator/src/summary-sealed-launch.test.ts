@@ -110,7 +110,8 @@ test('Claude: a one-shot runs under a seal, with no built-in tool and none of Ti
     const folder = claudeScratch(args);
     assert.equal(existsSync(folder), false, 'the scratch folder is removed once the CLI is done');
     assert.equal(sealFor(basename(folder)), undefined, 'the seal is closed');
-    assert.equal(args[args.indexOf('--permission-mode') + 1], 'plan');
+    // Plan mode would be served by Sonnet whatever `--model` asks (Claude Code 2.1.340).
+    assert.equal(args[args.indexOf('--permission-mode') + 1], 'dontAsk');
     assert.ok(args.includes('--tools=') && args.includes('--strict-mcp-config'), 'no built-in tool, no account connector');
     const mcp = JSON.parse(args[args.indexOf('--mcp-config') + 1]!) as { mcpServers: Record<string, unknown> };
     assert.deepEqual(Object.keys(mcp.mcpServers), [], 'no Timon server: without a token, it would fall back to the daemon-token');
@@ -120,13 +121,13 @@ test('Claude: a one-shot runs under a seal, with no built-in tool and none of Ti
   });
 });
 
-test('Claude: a one-shot that asks for a tool keeps it, in plan mode, still without Timon\'s servers', async () => {
+test('Claude: a one-shot that asks for a tool keeps it, outside plan mode, still without Timon\'s servers', async () => {
   await withFakeCli(CLAUDE_ANSWER, async (spawned) => {
     await oneShotPrompt('acme.dreamer', claudeCfg, 'Look around.', 'Be brief.', ['WebSearch', 'WebFetch']);
     const { args } = spawned[0]!;
     assert.equal(args.includes('--tools='), false);
     assert.match(args[args.indexOf('--allowedTools') + 1]!, /(^|,)WebSearch(,|$)/);
-    assert.equal(args[args.indexOf('--permission-mode') + 1], 'plan');
+    assert.equal(args[args.indexOf('--permission-mode') + 1], 'dontAsk');
     const mcp = JSON.parse(args[args.indexOf('--mcp-config') + 1]!) as { mcpServers: Record<string, unknown> };
     assert.equal('timon' in mcp.mcpServers || 'timon_ask' in mcp.mcpServers, false);
     assert.equal(existsSync(claudeScratch(args)), false);
