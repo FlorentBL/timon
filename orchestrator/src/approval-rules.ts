@@ -129,13 +129,36 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
-function shellCommand(input: unknown): string | null {
+/** The fields a shell call names its command line with, in this order, whatever their case: `command`, codex's
+ *  `cmd`, agy's `CommandLine`. */
+const COMMAND_FIELDS = ['command', 'cmd', 'commandline'];
+
+/** The first command field of `input` that holds a command, as is (a string, or the words of a list). */
+function commandField(input: unknown): string | readonly string[] | null {
   if (!isRecord(input)) return null;
-  const raw = input.command ?? input.cmd;
-  const text = typeof raw === 'string'
-    ? raw
-    : Array.isArray(raw) && raw.every((part) => typeof part === 'string') ? raw.join(' ') : null;
-  const command = text?.trim() ?? '';
+  const entries = Object.entries(input);
+  for (const name of COMMAND_FIELDS) {
+    for (const [key, value] of entries) {
+      if (key.toLowerCase() !== name) continue;
+      if (typeof value === 'string' && value.trim()) return value;
+      if (Array.isArray(value) && value.length && value.every((part) => typeof part === 'string')) return value as string[];
+    }
+  }
+  return null;
+}
+
+/**
+ * The command line a shell call's input names as one string, untrimmed, or
+ * null: a list of words is not a line a person may paste.
+ */
+export function inputCommandLine(input: unknown): string | null {
+  const raw = commandField(input);
+  return typeof raw === 'string' ? raw : null;
+}
+
+function shellCommand(input: unknown): string | null {
+  const raw = commandField(input);
+  const command = (typeof raw === 'string' ? raw : raw?.join(' ') ?? '').trim();
   return command && command.length <= MAX_COMMAND_CHARS ? command : null;
 }
 
@@ -469,20 +492,9 @@ function strippedOfLaunchers(words: readonly string[]): string[] {
   return words.slice(i);
 }
 
-/** An ACP agent's own field for the command line: `command`, agy's `CommandLine`, `cmd`, whatever their case. */
-function acpInputCommand(input: unknown): string | null {
-  if (!isRecord(input)) return null;
-  for (const [key, value] of Object.entries(input)) {
-    if (!['command', 'commandline', 'cmd'].includes(key.toLowerCase())) continue;
-    const command = shellCommand({ command: value });
-    if (command) return command;
-  }
-  return null;
-}
-
 /** The command an ACP shell call runs: what its input names, else its title (agy titles it with the command). */
 function acpShellCommands(call: ApprovalCall): string[] {
-  const fromInput = acpInputCommand(call.input);
+  const fromInput = shellCommand(call.input);
   const title = call.tool_name.trim();
   const fromTitle = title && title !== 'Bash' && title.length <= MAX_COMMAND_CHARS ? title : null;
   return [...new Set([fromInput, fromTitle].filter((c): c is string => c !== null))];
@@ -554,10 +566,45 @@ export function mcpToolDenied(disallowed: readonly string[], server: string, too
   return parsedRules(disallowed).some((rule) => rule.raw.startsWith('mcp__') && mcpRuleCovers(rule.raw, name));
 }
 
+/** An MCP server's or tool's name as agy's input gives it. A `__` in a server would let it pass for another. */
+const MCP_SERVER_PART = /^(?!.*__)[\w.-]+$/;
+const MCP_TOOL_PART = /^[\w.-]+$/;
+
+/** A string field of `input` by its name, whatever its case (agy says `ServerName`). */
+function stringField(input: unknown, name: string): string | null {
+  if (!isRecord(input)) return null;
+  for (const [key, value] of Object.entries(input)) {
+    if (key.toLowerCase() === name && typeof value === 'string') return value.trim();
+  }
+  return null;
+}
+
+/**
+ * The names an ACP agent's MCP call goes by: its title, as is; agy's
+ * `Run mcp_<server>_<tool>` without its verb; and for agy's
+ * `MCP Tool <tool>`, claude's own `mcp__<server>__<tool>` built from the
+ * `ServerName` and `ToolName` its input carries, which say where the server
+ * ends (`timon` against `timon_ask`) when the title cannot.
+ */
+function mcpCallNames(call: ApprovalCall): string[] {
+  const title = call.tool_name.trim();
+  const names = [title];
+  const run = /^Run (mcp_\S+)$/.exec(title);
+  if (run?.[1]) names.push(run[1]);
+  if (/^MCP Tool\b/.test(title)) {
+    const server = stringField(call.input, 'servername');
+    const tool = stringField(call.input, 'toolname');
+    if (server && tool && MCP_SERVER_PART.test(server) && MCP_TOOL_PART.test(tool)) names.push(`mcp__${server}__${tool}`);
+  }
+  return names;
+}
+
 /** Whether one rule names every call of this ACP kind, or this MCP tool. */
 function toolRuleCovers(rule: ParsedRule, call: ApprovalCall): boolean {
   const kind = call.acp?.kind ?? null;
-  if (rule.raw.startsWith('mcp__')) return !NOT_MCP_KINDS.has(kind ?? '') && mcpRuleCovers(rule.raw, call.tool_name.trim());
+  if (rule.raw.startsWith('mcp__')) {
+    return !NOT_MCP_KINDS.has(kind ?? '') && mcpCallNames(call).some((name) => mcpRuleCovers(rule.raw, name));
+  }
   const kinds = KIND_RULES.get(rule.tool);
   return kinds !== undefined && (rule.spec === null || rule.spec === '*') && kind !== null && kinds.includes(kind);
 }

@@ -29,6 +29,7 @@ import { daemonMessage } from '../../daemon-message.js';
 import { getAgent, missionPermissionModel } from '../../agent.js';
 import type { PermissionModel } from '../../backends/types.js';
 import { agentForbiddenCommand, agentForbiddenKind } from '../../backends/command-policy.js';
+import { inputCommandLine } from '../../approval-rules.js';
 import { bus } from '../../bus.js';
 import { postCardMessage } from '../../chat-post.js';
 import { agentStillListening, deliverLate, LIVE_DELIVERY, type LateDelivery } from '../../late-delivery.js';
@@ -84,9 +85,10 @@ export function proposalOrigin(mission: MissionRow): { project: string | null; m
  * the text before it.
  */
 export function shellCommandOf(toolName: string, input: unknown): string | null {
-  if (toolName !== 'Bash' || typeof input !== 'object' || input === null) return null;
-  const command = (input as { command?: unknown }).command;
-  if (typeof command !== 'string' || command.length > MAX_COMMAND_CHARS || !isSingleLineCommand(command)) return null;
+  if (toolName !== 'Bash') return null;
+  // `command`, or an ACP agent's own field (agy's `CommandLine`).
+  const command = inputCommandLine(input);
+  if (command === null || command.length > MAX_COMMAND_CHARS || !isSingleLineCommand(command)) return null;
   return command;
 }
 

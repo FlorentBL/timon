@@ -425,3 +425,28 @@ test('a thought that would never end is bounded', () => {
   assert.ok(text.length < 300 * 1024);
   assert.match(text, /reasoning truncated/);
 });
+
+test('a shell call is Bash whatever field names its command line: agy\'s CommandLine too (#587)', async () => {
+  const { toolName } = await import('./events.js');
+  const agy = { CommandLine: 'df -h', WaitMsBeforeAsync: 5000, toolSummary: 'Check disk space' };
+  assert.equal(toolName({ kind: 'execute', title: 'df -h', rawInput: agy }), 'Bash');
+  assert.equal(toolName({ kind: 'execute', title: 'ls', rawInput: { command: 'ls' } }), 'Bash');
+  assert.equal(toolName({ kind: 'execute', title: 'ls', rawInput: { cmd: ['ls', '-la'] } }), 'Bash');
+  // No command in the input: the title stays, never read as one.
+  assert.equal(toolName({ kind: 'execute', title: 'dir', rawInput: {} }), 'dir');
+  assert.equal(toolName({ kind: 'execute', title: 'dir', rawInput: { CommandLine: '  ' } }), 'dir');
+  // Another kind keeps its title, a command field or not.
+  assert.equal(toolName({ kind: 'other', title: 'Run mcp_timon_kanban_get', rawInput: { CommandLine: 'x' } }), 'Run mcp_timon_kanban_get');
+
+  // The chat's tool_use carries the name, the agent's input and its title.
+  const mapper = new AcpEventMapper();
+  mapper.beginTurn();
+  const out = mapper.update(upd({
+    sessionUpdate: 'tool_call', toolCallId: 'agy-1', title: 'df -h', kind: 'execute', status: 'pending', rawInput: agy,
+  }));
+  const use = out.flatMap((e) => (e.type === 'assistant' ? blocks(e) : [])).find((b) => b.type === 'tool_use');
+  assert.ok(use);
+  assert.equal(use.name, 'Bash');
+  assert.equal(use.title, 'df -h');
+  assert.deepEqual(use.input, agy);
+});

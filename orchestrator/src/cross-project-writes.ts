@@ -313,10 +313,24 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 
 function shellCommandOf(toolName: string, input: unknown): string | null {
   if (!SHELL_TOOLS.has(toolName.trim().toLowerCase()) || !isRecord(input)) return null;
-  const raw = input.command ?? input.cmd ?? input.script;
+  // agy's shell call reaches here as `Bash` with a `CommandLine`.
+  const raw = input.command ?? input.cmd ?? input.script ?? fieldOf(input, COMMAND_FIELDS);
   const text = typeof raw === 'string' ? raw
     : Array.isArray(raw) && raw.every((p) => typeof p === 'string') ? raw.join(' ') : null;
   return text && text.length <= MAX_INPUT_CHARS ? text : null;
+}
+
+/** A field that holds the text an edit puts in place: next to it, `target` is the text it replaces. */
+const REPLACEMENT_FIELD = /^replacement(_?content)?$/i;
+
+/** Whether an edit names the text it replaces and its replacement: agy's `edit_file` (`{ Path, Target, Replacement }`). */
+function carriesReplacement(input: Record<string, unknown>): boolean {
+  return Object.keys(input).some((key) => REPLACEMENT_FIELD.test(key));
+}
+
+/** Whether a field names a file. `target` does not when it is the snippet of a replacement; a move's stays a path. */
+function isPathField(field: string, snippet: boolean): boolean {
+  return PATH_FIELD.test(field) && !(snippet && field.toLowerCase() === 'target');
 }
 
 /**
@@ -336,9 +350,10 @@ export function writeTargetsOf(toolName: string, input: unknown, cwd: string, ho
     const expanded = expandHome(raw.trim(), home);
     if (expanded) targets.push(resolve(cwd, expanded));
   };
+  const topSnippet = carriesReplacement(input);
   for (const [field, value] of Object.entries(input)) {
     if (typeof value !== 'string' || value.length > MAX_INPUT_CHARS) continue;
-    if (PATH_FIELD.test(field) && value.trim() && !value.includes('\n')) add(value.replace(/^file:\/\//, ''));
+    if (isPathField(field, topSnippet) && value.trim() && !value.includes('\n')) add(value.replace(/^file:\/\//, ''));
     // An apply-patch body names its files itself.
     for (const m of value.matchAll(PATCH_FILE)) add((m[1] ?? m[2] ?? '').trim());
   }
@@ -347,8 +362,9 @@ export function writeTargetsOf(toolName: string, input: unknown, cwd: string, ho
     if (!Array.isArray(list)) continue;
     for (const item of list.slice(0, 64)) {
       if (!isRecord(item)) continue;
+      const snippet = carriesReplacement(item);
       for (const [field, value] of Object.entries(item)) {
-        if (typeof value === 'string' && PATH_FIELD.test(field) && value.trim() && !value.includes('\n')) add(value);
+        if (typeof value === 'string' && isPathField(field, snippet) && value.trim() && !value.includes('\n')) add(value);
       }
     }
   }

@@ -68,6 +68,20 @@ test('a file tool names its file, an apply-patch body its own', () => {
   assert.deepEqual(writeTargetsOf('Bash', { command: `cd ${SITE} && npm run build` }, MOTION, HOME), [SITE]);
 });
 
+test('agy\'s shapes (#587): its edit_file Target is the replaced text, its shell line a CommandLine', () => {
+  // `Target` + `Replacement`: the text replaced, never a file, even when it reads like a path.
+  assert.deepEqual(writeTargetsOf('edit', { Path: `${MOTION}/a.ts`, Target: '/api/v1/foo', Replacement: '/api/v2/foo' }, MOTION, HOME),
+    [join(MOTION, 'a.ts')]);
+  assert.deepEqual(writeTargetsOf('edit', { Path: `${MOTION}/a.ts`, Target: '../site/x', ReplacementContent: 'y' }, MOTION, HOME),
+    [join(MOTION, 'a.ts')]);
+  assert.deepEqual(writeTargetsOf('edit', { edits: [{ path: 'b.ts', target: '~/x', replacement: 'y' }] }, MOTION, HOME),
+    [join(MOTION, 'b.ts')], 'each edit of a list read alike');
+  // A move's target stays a path.
+  assert.deepEqual(writeTargetsOf('move', { source: 'a.ts', target: `${SITE}/a.ts` }, MOTION, HOME),
+    [join(MOTION, 'a.ts'), join(SITE, 'a.ts')]);
+  assert.deepEqual(writeTargetsOf('Bash', { CommandLine: `cd ${SITE} && npm run build`, WaitMsBeforeAsync: 5000 }, MOTION, HOME), [SITE]);
+});
+
 test('only another project\'s folder counts, and a write extra folder is allowed', () => {
   const writes = projectWrites(scope(), [join(SITE, 'a.css'), join(MOTION, 'b.css'), join(WORK, 'elsewhere.txt')], ROOTS);
   assert.deepEqual(writes, [{ project: 'site', path: join(SITE, 'a.css'), via: 'foreign' }]);
