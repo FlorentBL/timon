@@ -390,6 +390,43 @@ test('the profile\'s owner lists the lanes with their agent and watches one; a m
   await routes.endMission(a.id);
 });
 
+test('the owner\'s panel learns the lane of the mission it shows and streams it; nobody else learns it, nor streams it', async (t) => {
+  t.after(() => { mode = 'per-mission'; });
+  const profile = createBrowserProfile({ name: 'Lanes follow', owner_user_id: alice.id });
+  const a = missionOn(profile);
+  const resolve = async (auth: 'user' | 'root' | { token: string }) => {
+    const headers: Record<string, string> = auth === 'user' ? { cookie: `${SESSION_COOKIE}=${cookie}` }
+      : auth === 'root' ? { cookie: `${SESSION_COOKIE}=${rootCookie}` } : { authorization: `Bearer ${auth.token}` };
+    const res = await fetch(`${base}/resolve?agent=lanes-agent&mission=${a.id}`, { headers });
+    return { status: res.status, json: await res.json() as { profile?: { id: string } | null; lane?: string; missionForeign?: boolean } };
+  };
+  const own = await resolve('user');
+  assert.equal(own.status, 200);
+  assert.equal(own.json.profile?.id, profile.id);
+  assert.equal(own.json.lane, a.lane, 'the daemon derives the lane, as it does for the token');
+  const foreign = await resolve('root');
+  assert.equal(foreign.json.missionForeign, true);
+  assert.equal(foreign.json.lane, undefined, 'another person never learns the lane of someone else\'s mission');
+  assert.equal((await resolve(a.auth)).json.lane, undefined, 'nor does a mission');
+  mode = 'shared';
+  assert.equal((await resolve('user')).json.lane, undefined, 'shared lanes: the mission drives the user\'s own tabs');
+  mode = 'per-mission';
+
+  await post('mission/command', { action: 'start' }, a.auth);
+  const before = calls.length;
+  const streamed = await post(`${profile.id}/command`, { action: 'mediaStart', laneId: a.lane, clientId: 'owner-stream-client' }, 'user');
+  assert.equal(streamed.status, 200);
+  const sent = calls.slice(before).find((c) => c.command.action === 'mediaStart')?.command;
+  assert.equal(sent?.laneId, a.lane, 'the stream shows the watched lane');
+  assert.match(String(sent?.mediaActor), /^user:/, 'and belongs to the person watching it');
+  const refused = await post(`${profile.id}/command`, { action: 'mediaStart', laneId: a.lane, clientId: 'root-stream-client' }, 'root');
+  assert.equal(refused.status, 403);
+  assert.equal(refused.json.code, 'browser_lane_owner_only');
+  const agent = await post('mission/command', { action: 'mediaStart' }, a.auth);
+  assert.equal(agent.status, 403, 'a mission never streams a lane, its own included');
+  await routes.endMission(a.id);
+});
+
 test('another person, a forged or unknown lane, and an operation of the main lane are refused before the desktop', async () => {
   const profile = createBrowserProfile({ name: 'Lanes refusals', owner_user_id: alice.id });
   const a = missionOn(profile);

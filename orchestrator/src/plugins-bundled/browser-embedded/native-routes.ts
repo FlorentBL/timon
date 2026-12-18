@@ -52,14 +52,15 @@ const humanOnly = new Set(['presentation', 'claimControl', 'releaseControl', 'pe
 // What the profile's owner alone may do, like its saved passwords.
 const ownerOnly = new Set(['listCredentials', 'fillCredential', 'saveCredentialFromPage', 'recordStart', 'recordStop', ...annotationCommands]);
 /**
- * What the profile's owner may do in a mission's lane from the panel: watch it and lend a hand.
- * The rest (starting the profile, passwords, recording, annotating, streaming) stays on `main`.
- * `app/src/lib/native-browser.ts` repeats this list.
+ * What the profile's owner may do in a mission's lane from the panel: watch it (live, by the
+ * stream, which never resizes the agent's page) and lend a hand. The rest (starting the profile,
+ * passwords, recording, annotating) stays on `main`. `app/src/lib/native-browser.ts` repeats this list.
  */
 const ownerLaneCommands = new Set(['status', 'screenshot', 'presentation', 'claimControl', 'releaseControl',
   'navigate', 'back', 'forward', 'reload', 'resize', 'input', 'newTab', 'activateTab', 'closeTab',
   'dialogRespond', 'permissionRespond', 'contextMenuDismiss', 'clipboardRead', 'clipboardPaste', 'audio',
-  'fileUploadBegin', 'fileUploadChunk', 'fileUploadCommit', 'fileUploadCancel']);
+  'fileUploadBegin', 'fileUploadChunk', 'fileUploadCommit', 'fileUploadCancel',
+  'mediaStart', 'mediaOffer', 'mediaRead', 'mediaStop', 'mediaRenew']);
 /** The lanes a person may name: the main lane, or one the daemon derived for a mission. */
 const ownerLaneId = /^(?:main|m-[a-f0-9]{32})$/;
 
@@ -601,7 +602,9 @@ export function registerNativeBrowserRoutes(app: Router, deps: {
         if (!mission.browser_profile_resolved || !mission.browser_profile_id) return { profile: null };
         const profile = getBrowserProfile(mission.browser_profile_id, viewer);
         if (!profile || profile.owner_user_id !== mission.owner_user_id) throw new NativeBrowserError(apiError('browser_profile_unavailable', 'Browser profile unavailable.'), 403);
-        return { profile: withOwner(profile, viewer) };
+        // The lane this mission drives on that profile, derived here like for its token: the panel
+        // follows it while the agent works, and only its owner ever learns it.
+        return { profile: withOwner(profile, viewer), ...(laneMode() === 'per-mission' ? { lane: missionLaneId(mission.id) } : {}) };
       }
       agentQuery ??= mission.agent_name;
       const profile = agentProfile(req, agentQuery);
