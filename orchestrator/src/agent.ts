@@ -6116,7 +6116,14 @@ export function upsertAgent(input: {
     // The mascot look and the avatar mode are picked elsewhere too
     // (onboarding, the Avatar tab, `agent_update look`, `agent_set_look`),
     // and so is the display name (the rename popup of the Agents page).
-    for (const key of ['reports_to', 'team', 'orchestrator', 'orchestrates', 'directives', 'created_by', 'uid', 'look', 'avatar', 'extra_dirs', 'computer_use', 'computer_use_apps', 'computer_use_mode', 'computer_use_all_apps', 'computer_use_excluded_apps', 'computer_use_machine', 'display_name'] as const) {
+    // The editor leaves memory scope to set-scope. Older clients also omit
+    // tool denials, which must survive unless explicitly replaced or cleared.
+    for (const key of [
+      'reports_to', 'team', 'orchestrator', 'orchestrates', 'directives', 'created_by', 'uid',
+      'look', 'avatar', 'extra_dirs', 'computer_use', 'computer_use_apps', 'computer_use_mode',
+      'computer_use_all_apps', 'computer_use_excluded_apps', 'computer_use_machine', 'display_name',
+      'memory_scope', 'disallowed_tools',
+    ] as const) {
       if (!(key in config) && current[key] !== undefined) (config as Record<string, unknown>)[key] = current[key];
     }
   }
