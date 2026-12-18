@@ -35,12 +35,13 @@ export function registerRoutes(app: Router): void {
     if (rejectIfDenied(req, res, 'kanban:write')) return;
     const parsed = parseWorktreeCreateBody(req.body);
     if (!parsed.ok) { res.status(400).json(apiError('task_body_invalid', parsed.error, { detail: parsed.error })); return; }
-    const task = scopedDb(viewerFromRequest(req)).getTask(req.params.id);
+    const scope = scopedDb(viewerFromRequest(req));
+    const task = scope.getTask(req.params.id);
     if (!task) { res.status(404).json(apiError('not_found', 'not found')); return; }
     if (rejectCrossProject(req, res, task)) return;
     const base = parsed.value.base;
     try {
-      res.json({ worktree: await createTaskWorktree(task, base) });
+      res.json({ worktree: await createTaskWorktree(task, base, scope.getTask) });
     } catch (err) { answer(res, err); }
   });
 

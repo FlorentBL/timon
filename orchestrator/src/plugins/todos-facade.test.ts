@@ -21,6 +21,7 @@ const { readManifest, PLUGIN_API_VERSION } = await import('./manifest.js');
 const { createPluginContext, daemonHost, PluginPermissionError } = await import('./context.js');
 const { runPluginRequest } = await import('./als.js');
 const { dbApi } = await import('../db.js');
+const { updateProjectIntegration } = await import('../project-integration.js');
 const { hashPassword } = await import('../users/password.js');
 const { TodoLinkError } = await import('../plugins-bundled/kanban/todo-api.js');
 
@@ -315,6 +316,9 @@ test('promote refuses a bad input without creating a task or marking the idea', 
   const { plugin, dispose } = await pluginWith(['todos:read', 'todos:write', 'kanban:write']);
   const { item } = await asAda(() => plugin.kanban.todos.create({ text: 'Strict input' }));
   const orphan = dbApi.insertProjectTodo({ text: 'Project gone', project: 'no-such-project', ownerUserId: ada.id });
+  dbApi.upsertProject('pr-project', { cwd: process.env.TIMON_HOME! });
+  updateProjectIntegration('pr-project', { mode: 'pr', account: 'octocat' });
+  const topic = dbApi.insertProjectTodo({ text: 'Integration', project: 'pr-project', ownerUserId: ada.id });
   const tasksBefore = dbApi.listTasks().length;
 
   const bad: Array<[number, Record<string, unknown>]> = [
@@ -327,6 +331,7 @@ test('promote refuses a bad input without creating a task or marking the idea', 
     [item.id, { agent: 'a.coder', priority: Number.NaN }],
     [item.id, { agent: 'a.coder', backend_override: 'codex' }],
     [orphan.id, { agent: 'a.coder' }],
+    [topic.id, { agent: 'a.coder', type: 'code', base: 'timon/task/abc' }],
   ];
   for (const [id, input] of bad) {
     assert.equal((await codeOf(() => asAda(() => plugin.kanban.todos.promote(id, input as never))))?.code, 'invalid', JSON.stringify(input));
@@ -334,6 +339,7 @@ test('promote refuses a bad input without creating a task or marking the idea', 
   assert.equal(dbApi.listTasks().length, tasksBefore);
   assert.equal(dbApi.getProjectTodo(item.id)?.promoted_task_id, null);
   assert.equal(dbApi.getProjectTodo(orphan.id)?.promoted_task_id, null);
+  assert.equal(dbApi.getProjectTodo(topic.id)?.promoted_task_id, null);
 
   const ok = await asAda(() => plugin.kanban.todos.promote(item.id, { agent: 'a.researcher', type: 'research', base: 'release/1.2', pipeline: 'full' }));
   assert.equal(dbApi.getTask((ok.task as { id: string }).id)?.base_branch, 'release/1.2');

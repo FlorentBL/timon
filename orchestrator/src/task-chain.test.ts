@@ -13,7 +13,7 @@
  * `node --test --import tsx src/task-chain.test.ts` (or `npm test`).
  */
 import '../tests/helpers/no-load-gate.js';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -30,8 +30,9 @@ const { bus } = await import('./bus.js');
 const { runTaskChain, startTaskChain, reconcileUnchainedTasks, MAX_CHAIN_ATTEMPTS } = await import('./task-chain.js');
 const { watchMissionComplete } = await import('./dispatcher.js');
 const { evaluateGroupCompleteForTask } = await import('./wake.js');
-const { reconcileMissingReviews } = await import('./verification-loop.js');
+const { reconcileMissingReviews, runVerificationChain } = await import('./verification-loop.js');
 const { openChainBarrier, hasOpenChainBarrier, awaitChainBarriers } = await import('./chain-barrier.js');
+const { evaluateDeps } = await import('./merge-gate.js');
 
 type Type = 'code' | 'review' | 'merge' | 'doc' | 'chore';
 
@@ -88,6 +89,51 @@ function childrenOf(taskId: string, type: Type): string[] {
     .map((t) => t.id);
 }
 
+function finishedCode(repo: string) {
+  const id = mkTask('code', { project: 'demo' });
+  dbApi.setTaskWorktree(id, repo, 'feat', 'main');
+  dbApi.updateTaskStatus(id, 'DONE', { doneComment: 'ready for review' });
+  return dbApi.getTask(id)!;
+}
+
+test('task closure and review catch-up overlapping during git diff create one review', async () => {
+  const code = finishedCode(mkGitRepo());
+  // Both enter before the real git subprocess can report its result.
+  await Promise.all([runTaskChain(code.id), reconcileMissingReviews()]);
+  assert.equal(childrenOf(code.id, 'review').length, 1);
+});
+
+test('two code tasks finishing together on one chain share a single live review', async () => {
+  const repo = mkGitRepo();
+  const root = finishedCode(repo);
+  const next = finishedCode(repo);
+  dbApi.setTaskVerificationMeta(next.id, 2, root.id);
+  await Promise.all([runVerificationChain(root), runVerificationChain(dbApi.getTask(next.id)!)]);
+  const reviews = dbApi.listTasksByVerificationRoot(root.id).filter((task) => task.type === 'review');
+  assert.equal(reviews.length, 1);
+});
+
+test('a child review added during git diff counts even outside the verification chain', async () => {
+  const code = finishedCode(mkGitRepo());
+  const closing = runVerificationChain(code);
+  const manual = mkTask('review', { deps: [code.id] });
+  await closing;
+  assert.deepEqual(childrenOf(code.id, 'review'), [manual]);
+});
+
+test('concurrent callers share a failed review creation and reconciliation can retry', async (t) => {
+  const code = finishedCode(mkGitRepo());
+  const failure = t.mock.method(dbApi, 'createTask', () => { throw new Error('review insert failed'); });
+  await Promise.all([
+    assert.rejects(runVerificationChain(code), /review insert failed/),
+    assert.rejects(runVerificationChain(code), /review insert failed/),
+  ]);
+  assert.equal(failure.mock.callCount(), 1);
+  failure.mock.restore();
+  await reconcileMissingReviews();
+  assert.equal(childrenOf(code.id, 'review').length, 1);
+});
+
 test('review changes_requested → code iteration created at closing, without mission_complete', async () => {
   const { reviewId } = mkReviewChain('verdict: changes_requested\n{"suggested_fixes":"corrige X"}');
   await runTaskChain(reviewId);
@@ -111,6 +157,102 @@ test('re-dispatching a task rearms its chaining', () => {
   dbApi.createMission(missionId, 'p.coder', 'exec', { channel: 'dispatcher' });
   dbApi.assignTaskMission(id, missionId);
   assert.equal(dbApi.isTaskChainRan(id), false);
+});
+
+function dispatchCode(id: string) {
+  const mission = randomUUID();
+  dbApi.createMission(mission, 'p.coder', 'exec', { channel: 'dispatcher' });
+  dbApi.assignTaskMission(id, mission);
+}
+
+async function rerunAfterRefusal(t: TestContext) {
+  // Give the first run, repair and redispatch distinct dates even on a coarse clock.
+  let now = Date.now() - 2000;
+  t.mock.method(Date, 'now', () => now);
+  const root = mkTask('code', { project: 'demo' });
+  const repo = mkGitRepo();
+  dbApi.setTaskWorktree(root, repo, 'feat', 'main');
+  dispatchCode(root);
+  dbApi.updateTaskStatus(root, 'DONE', { doneComment: 'first attempt' });
+  await runTaskChain(root);
+  const [first] = childrenOf(root, 'review');
+  dbApi.updateTaskStatus(first, 'DONE', { doneComment: 'verdict: changes_requested' });
+  await runTaskChain(first);
+  const [repair] = childrenOf(first, 'code');
+  now += 1000;
+  dispatchCode(repair);
+  dbApi.updateTaskStatus(repair, 'DONE', { doneComment: 'No report' });
+  dbApi.setTaskChainState(repair, CHAIN_DONE);
+
+  // The lead sent the root back to the coder after the repair ended without a review.
+  now += 1000;
+  dbApi.updateTaskStatus(root, 'PENDING');
+  dispatchCode(root);
+  writeFileSync(join(repo, 'a.txt'), 'fixed\n');
+  execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qam', 'fix']);
+  dbApi.updateTaskStatus(root, 'DONE', { doneComment: 'fixed' });
+  return { root, first, repair };
+}
+
+test('a rerun after changes_requested gets a fresh review whose approval can land the chain', async (t) => {
+  const { root, first, repair } = await rerunAfterRefusal(t);
+  await runTaskChain(root);
+  const reviews = childrenOf(root, 'review');
+  assert.equal(reviews.length, 2);
+  const next = reviews.find((id) => id !== first)!;
+  assert.equal(dbApi.getTask(next)?.iteration, 2);
+  dbApi.updateTaskStatus(next, 'DONE', { doneComment: 'verdict: pass' });
+  await runTaskChain(next);
+  const [merge] = childrenOf(next, 'merge');
+  const gate = (id: string) => evaluateDeps(dbApi.getTask(id)!, dbApi.getTask,
+    dbApi.listTasksByVerificationRoot, dbApi.listVerificationChain);
+  assert.equal(gate(merge).ok, true);
+  const dependent = mkTask('chore', { deps: [root] });
+  assert.equal(gate(dependent).ok, false);
+  dbApi.setTaskMergedSha(merge, 'b'.repeat(40));
+  dbApi.updateTaskStatus(merge, 'DONE', { doneComment: 'merged' });
+  assert.equal(gate(dependent).ok, true);
+  await reconcileMissingReviews();
+  assert.equal(childrenOf(root, 'review').length, 2);
+  assert.equal(childrenOf(repair, 'review').length, 0, 'the rerun superseded the abandoned repair');
+});
+
+test('reconcile reviews the rerun once even when it visits the abandoned repair first', async (t) => {
+  const { root, first, repair } = await rerunAfterRefusal(t);
+  dbApi.setTaskChainState(root, CHAIN_DONE);
+  db.prepare('UPDATE tasks SET priority = 5 WHERE id = ?').run(repair);
+  await Promise.all([reconcileMissingReviews(), reconcileMissingReviews()]);
+  assert.equal(childrenOf(repair, 'review').length, 0);
+  const reviews = childrenOf(root, 'review');
+  assert.equal(reviews.length, 2);
+  const next = reviews.find((id) => id !== first)!;
+  dbApi.updateTaskStatus(next, 'DONE', { doneComment: 'verdict: changes_requested' });
+  await runTaskChain(next);
+  const [third] = childrenOf(next, 'code');
+  assert.equal(dbApi.getTask(third)?.iteration, 3);
+  await reconcileMissingReviews();
+  assert.equal(childrenOf(root, 'review').length, 2);
+});
+
+test('a blocked sibling review prevents a second review and escalates the stalled chain', async (t) => {
+  const { root, repair } = await rerunAfterRefusal(t);
+  const blocked = mkTask('review', { deps: [repair] });
+  dbApi.setTaskVerificationMeta(blocked, 2, root);
+  dbApi.updateTaskStatus(blocked, 'BLOCKED');
+  for (let attempt = 0; attempt < MAX_CHAIN_ATTEMPTS; attempt++) {
+    await assert.rejects(runTaskChain(root), /BLOCKED/);
+  }
+  await runTaskChain(root);
+  assert.equal(dbApi.getTask(root)?.chain_ran, CHAIN_FAILED);
+  assert.equal(childrenOf(root, 'review').length, 1);
+  assert.equal(childrenOf(root, 'doc').length, 0);
+});
+
+test('redispatch cannot start a fourth review after the last refusal', async (t) => {
+  const { root, first } = await rerunAfterRefusal(t);
+  dbApi.setTaskVerificationMeta(first, 3, root);
+  await assert.rejects(runTaskChain(root), /cap of 3 reviews/);
+  assert.deepEqual(childrenOf(root, 'review'), [first]);
 });
 
 test('review pass → merge created immediately', async () => {

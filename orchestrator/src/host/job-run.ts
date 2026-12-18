@@ -147,8 +147,29 @@ export function disableJobRun(reason: string): void {
   console.warn(`[host] timon-job-run could not hold a launch in a job (${reason}): programs run without it, their leftovers are swept`);
 }
 
+/** How much of a launch's stderr is kept to read the launcher's own refusal: its line is first and short. */
+const REFUSAL_KEEP = 512;
+
 /**
- * The launcher `execTree` uses on Windows, or null, checked once per process
+ * For a long-lived launch through the launcher (a mission's CLI): the launcher
+ * refusing to set up its job (code 125 and its own stderr line) is the one
+ * answer `execTree` retries without it, but a mission is not retried here. The
+ * launch that hit it fails, and the launcher is dropped for the next ones, as
+ * `execTree` does, instead of failing every mission of the daemon until it
+ * restarts.
+ */
+export function watchJobRunLaunch(proc: Pick<ChildProcess, 'stderr' | 'once'>): void {
+  let seen = '';
+  proc.stderr?.on('data', (chunk: Buffer | string) => {
+    if (seen.length < REFUSAL_KEEP) seen += chunk.toString().slice(0, REFUSAL_KEEP - seen.length);
+  });
+  proc.once('exit', (code) => {
+    if (jobRunSetupFailed(code, seen)) disableJobRun(seen.trim().slice(JOB_RUN_PREFIX.length).split(/\r?\n/)[0] ?? 'refused');
+  });
+}
+
+/**
+ * The launcher Windows programs run through (`execTree`, a mission's CLI), or null, checked once per process
  * and given at most half of what is left of the caller's deadline. Each way of
  * going without it says so once in the log.
  */

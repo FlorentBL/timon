@@ -83,7 +83,11 @@ tab tells what it already holds:
 - **Dependencies**: the tasks that must be done before this one starts, with a
   filter and their status.
 - **Capabilities**: extra skills, MCP servers and tools for this task only.
-  Nothing selected: the agent keeps its own.
+  Select a connector by name to add it to the servers requested by the project
+  role. The task uses the server ID, so renaming it keeps the selection.
+  [Account connector restrictions](agents.md#skills-and-tools) apply from the first turn.
+  If an older task saved a display name instead of an ID, remove that selection
+  and select the connector again.
 - **Schedule**: a start date, and **Clear** to remove it.
 
 On a wide screen a summary on the right repeats the agent, model, type,
@@ -352,11 +356,23 @@ chains landed (for example 1/7). A blocked sibling task keeps the idea open; a
 
 ![Full pipeline: code, then review when the code has a diff, then merge on a pass verdict, then doc when an agent holds the librarian role. Changes requested return to another code round, three rounds at most, then the task is blocked. code-self and code-group have no automatic review.](/img/diagrams/kanban-pipeline.svg)
 
-The stages are described step by step in [How Timon works](how-timon-works.md#the-kanban-pipeline).
+In the `full` pipeline, Timon creates at most one automatic review per coding round. If the reviewer requests changes, the next coding round gets its own review. See [How Timon works](how-timon-works.md#the-kanban-pipeline) for each stage.
+
+If the third review still requests changes, Timon blocks the first coding task.
+Retrying it or moving it back to **Pending** is refused because the first round
+already has a review. To continue, create a new coding task with the latest
+review feedback and point dependent tasks at the new task. The original chain
+keeps its reports and reviews.
 
 A project can also land its jobs through a pull request instead of a local merge: see [Land a job through a pull request](pull-requests.md).
 
 Git coding tasks use dedicated worktrees. This isolates tracked files, not an external database or a running service. A completed code task can still require downstream integration in a full pipeline.
+
+If a reviewer requests changes and the repair ends without a review, you can
+move the original coding task back to **Pending** while review rounds remain.
+When the coder finishes with changes, Timon starts the next review on the same
+branch. The earlier verdict stays in the task history. If another review in
+the chain is **Blocked**, resolve it first. Timon runs only one review at a time.
 
 A `code` or `merge` task of a Git project never runs in the project's own folder, the checkout you and every agent share. When its base branch does not exist, or its worktree cannot be created, the task is blocked with the reason: create the branch or change the task's base, then move the task back to Pending. When a task is merged, its base branch moves by reference only: your checkout, its files and its current position stay as they are, unless you stand on that base branch yourself.
 

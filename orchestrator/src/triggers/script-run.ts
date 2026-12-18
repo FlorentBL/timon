@@ -47,7 +47,7 @@ export type ScriptAction = Extract<TriggerAction, { type: 'script' }>;
 export const SCRIPT_TAIL_CHARS = 2000;
 /** Characters of each stream held in memory while it runs; the rest is dropped. */
 const BUFFER_CHARS = 64 * 1024;
-/** Runs of every trigger at once: beyond, a tick is skipped. */
+/** Maximum simultaneous runs across all triggers. */
 export const MAX_CONCURRENT_SCRIPTS = 8;
 /** Consecutive failed runs after which the trigger is switched off. */
 export const SCRIPT_DISABLE_AFTER = 5;
@@ -58,6 +58,20 @@ type Running = { child: ChildProcess; triggerId: string };
 const running = new Map<string, Running>();
 /** `trigger id#action index` of the runs in progress, for `overlap: skip`. */
 const busy = new Set<string>();
+
+function skipsOverlap(action: ScriptAction, key: string): boolean {
+  return action.overlap !== 'allow' && busy.has(key);
+}
+
+/** A schedule has at most five actions, so even an all-script run can fit. */
+export function hasScriptCapacity(trigger: Trigger): boolean {
+  let free = MAX_CONCURRENT_SCRIPTS - running.size;
+  for (const [index, action] of trigger.actions.entries()) {
+    if (action.type !== 'script' || skipsOverlap(action, `${trigger.id}#${index}`)) continue;
+    if (--free < 0) return false;
+  }
+  return true;
+}
 
 export type ScriptPlace = { cwd: string; project: string; root: string };
 
@@ -335,7 +349,7 @@ function finish(trigger: Trigger, action: ScriptAction, result: ScriptResult, er
  */
 export function startScript(trigger: Trigger, action: ScriptAction, index: number): string | null {
   const key = `${trigger.id}#${index}`;
-  if ((action.overlap ?? 'skip') === 'skip' && busy.has(key)) return null;
+  if (skipsOverlap(action, key)) return null;
   if (running.size >= MAX_CONCURRENT_SCRIPTS) return null;
   const runId = randomUUID();
   const startedAt = Date.now();

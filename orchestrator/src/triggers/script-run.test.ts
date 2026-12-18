@@ -22,9 +22,10 @@ const { createDaemonAuthMiddleware } = await import('../plugins-bundled/http/aut
 const { registerRoutes } = await import('../plugins-bundled/triggers/routes.js');
 const { registerLayoutProposalRoutes } = await import('../plugins-bundled/settings/layout-proposals.js');
 const { createBodyParser } = await import('../kernel/body-parser.js');
-const { getTrigger } = await import('./store.js');
+const { getTrigger, listDeliveries, setNextRun } = await import('./store.js');
+const { tickSchedules } = await import('./engine.js');
 const { runActions } = await import('./actions.js');
-const { SCRIPT_DISABLE_AFTER, runningScripts } = await import('./script-run.js');
+const { MAX_CONCURRENT_SCRIPTS, SCRIPT_DISABLE_AFTER, runningScripts } = await import('./script-run.js');
 
 const admin = createTestAccount(dbApi, { email: 'script-admin@example.com', name: 'Admin', passwordHash: 'x', isSuperadmin: true });
 const bob = createTestAccount(dbApi, { email: 'script-bob@example.com', name: 'Bob', passwordHash: 'x', isSuperadmin: false });
@@ -169,6 +170,61 @@ test('no overlap: a tick finding the previous run still going is skipped', async
   assert.ok(second[0]!.ok);
   assert.equal(second[0]!.ok && second[0]!.id, null);
   await waitFor(() => finished(trigger.id).length === 1 && runningScripts() === 0);
+});
+
+test('boot catch-up keeps a schedule due until all its scripts fit, without replaying other actions', async (t) => {
+  const due = async (at: number, actions: unknown[]) => {
+    const created = await create(actions);
+    assert.equal(created.status, 201);
+    const id = String((created.body.trigger as Json).id);
+    setNextRun(id, at);
+    return id;
+  };
+  const notify = { type: 'notify', title: 'Scheduled' };
+  const later = await due(4, [node('1')]);
+  const mixed = await due(2, [notify, node('1'), node('2')]);
+  const first: string[] = [];
+  for (let i = 0; i < MAX_CONCURRENT_SCRIPTS - 1; i++) first.push(await due(1, [node('1')]));
+  const lastSlot = await due(3, [node('1', { overlap: 'allow' })]);
+  const plain = await due(5, [notify]);
+  const denied = await due(6, [node('1')]);
+  db.prepare("UPDATE triggers SET grants = '[]' WHERE id = ?").run(denied);
+
+  // Synchronous ticks: even a child that exits immediately holds its slot
+  // until the event loop delivers its close event.
+  t.after(async () => { await waitFor(() => runningScripts() === 0); });
+  const boot = 10_000;
+  tickSchedules(boot);
+  assert.equal(runningScripts(), MAX_CONCURRENT_SCRIPTS);
+  assert.equal(getTrigger(later)!.lastRunAt, null);
+  assert.equal(getTrigger(later)!.nextRunAt, 4);
+  assert.equal(getTrigger(mixed)!.nextRunAt, 2);
+  assert.equal(getTrigger(lastSlot)!.lastRunAt, boot);
+  assert.equal(alerts(plain).length, 1);
+  assert.equal(listDeliveries(denied)[0]?.status, 'error', 'capacity cannot hide a refusal');
+  setNextRun(first[0]!, boot);
+  setNextRun(lastSlot, boot);
+  tickSchedules(boot);
+  assert.ok(getTrigger(first[0]!)!.nextRunAt! > boot, 'overlap: skip still consumes the occurrence');
+  assert.equal(getTrigger(lastSlot)!.nextRunAt, boot, 'overlap: allow needs another slot');
+  assert.deepEqual(listDeliveries(later), []);
+  assert.deepEqual(listDeliveries(mixed), []);
+  assert.deepEqual(alerts(mixed), []);
+
+  await waitFor(() => runningScripts() === 0);
+  const retry = boot + 30_000;
+  tickSchedules(retry);
+  tickSchedules(retry);
+  await waitFor(() => runningScripts() === 0);
+  for (const id of [later, mixed]) {
+    assert.equal(getTrigger(id)!.lastRunAt, retry);
+    assert.ok(getTrigger(id)!.nextRunAt! > retry);
+  }
+  assert.deepEqual(finished(later).map((row) => row.status), ['received']);
+  assert.deepEqual(finished(mixed).map((row) => row.status), ['received', 'received']);
+  assert.equal(alerts(mixed).length, 1);
+  assert.equal(finished(first[0]!).length, 1);
+  assert.equal(finished(lastSlot).length, 2);
 });
 
 test('the time limit stops the run and says so', async () => {
