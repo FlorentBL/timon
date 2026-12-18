@@ -1482,6 +1482,9 @@ export function ChatClient({
   const sendReady = chatSendReady({ opening, settled: settledOpening, agentId, agentReadFor: agentDetailsFor });
   const sendReadyRef = useRef(sendReady);
   sendReadyRef.current = sendReady;
+  /** The conversation bind under way (`bindMission`), `null` once the newest
+   *  one has ended: until then nothing is sent, as before the opening. */
+  const bindInFlight = useRef<object | null>(null);
   // A draft belongs to the conversation on screen: the bound mission, or the
   // pinned or requested one while binding, else the agent's not-yet-started
   // conversation. The page reads the draft when it acts (send, dictation) and
@@ -2797,6 +2800,9 @@ export function ChatClient({
 
   useEffect(() => {
     return () => {
+      // A bind still in flight would otherwise open a stream for a chat gone,
+      // one nothing ever closes.
+      bindGeneration.current += 1;
       activeStream.current?.close();
     };
   }, []);
@@ -3056,7 +3062,7 @@ export function ChatClient({
    * mission is still running. Used both on mount and when the user clicks a
    * different mission in the rail.
    */
-  const bindMission = useCallback(
+  const bindMissionNow = useCallback(
     async (missionId: string, fresh = false): Promise<boolean> => {
       // `fresh`: what is on screen is stale (a rewind cut it): neither cache it
       // nor start from a cached copy, reload the thread from the daemon.
@@ -3263,6 +3269,18 @@ export function ChatClient({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [],
   );
+  /** `bindMissionNow`, marked in flight: a switch from the rail keeps the
+   *  opening settled, and without the mark a message sent meanwhile found no
+   *  mission bound and started a new conversation. */
+  const bindMission = useCallback(async (missionId: string, fresh = false): Promise<boolean> => {
+    const mine = {};
+    bindInFlight.current = mine;
+    try {
+      return await bindMissionNow(missionId, fresh);
+    } finally {
+      if (bindInFlight.current === mine) bindInFlight.current = null;
+    }
+  }, [bindMissionNow]);
 
   /**
    * Clear everything and arm "fresh start": the next user message POSTs to
@@ -3276,6 +3294,8 @@ export function ChatClient({
     cacheEpoch.current = chatCacheEpoch();
     // A bind still in flight would otherwise land over the blank conversation.
     bindGeneration.current += 1;
+    // Abandoned: the blank conversation can send at once, not when it ends.
+    bindInFlight.current = null;
     activeStream.current?.close();
     activeStream.current = null;
     activeMissionId.current = null;
@@ -5211,8 +5231,9 @@ export function ChatClient({
     // Before the conversation and its agent are known, a send would spawn a
     // new mission instead of writing into the one opening. The draft stays in
     // the field; a retry, edit or voice turn asked for meanwhile is dropped,
-    // or the next Enter would send its text in place of the draft.
-    if (!sendReadyRef.current) {
+    // or the next Enter would send its text in place of the draft. The same
+    // while the rail switches conversation: no mission is bound meanwhile.
+    if (!sendReadyRef.current || bindInFlight.current !== null) {
       editedTurn.current = null;
       replayTurnText.current = null;
       voiceTurnText.current = null;
@@ -5973,7 +5994,7 @@ export function ChatClient({
       // Before the chat can send, `send` would drop the turn while the
       // delegation stayed queued, and the next typed turn's answer would be
       // read aloud as its reply: GPT-Live is told at once instead.
-      if (!sendReadyRef.current) {
+      if (!sendReadyRef.current || bindInFlight.current !== null) {
         toast(i18n('chatPage.sendWhenLoaded'));
         gptLive.reply(id, i18n('chatPage.sendWhenLoaded'), false);
         return;
