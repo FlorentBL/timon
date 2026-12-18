@@ -41,6 +41,18 @@ export function onFilesGone(listener: (gone: FilesGone) => void): () => void {
  */
 const galleries = new Map<string, readonly string[]>();
 const galleryKey = (agentId: string, path: string): string => `${agentId}\u0000${path}`;
+/**
+ * Pictures remembered at most: a page left open for days, its folders of
+ * pictures browsed one after the other, kept one key per picture for good.
+ * Past this, the pictures opened longest ago are forgotten first: their
+ * island, if still open, shows the picture alone.
+ */
+export const MAX_GALLERY_PICTURES = 2000;
+
+/** Pictures the galleries remember (the tests read it). */
+export function galleryPictureCount(): number {
+  return galleries.size;
+}
 
 export function galleryOf(agentId: string, path: string): readonly string[] | undefined {
   return galleries.get(galleryKey(agentId, path));
@@ -66,12 +78,25 @@ export const fileViewer = {
   },
   openPreview(agentId: string, preview: Preview): void {
     if (preview.images && preview.images.length > 1) {
-      for (const image of preview.images) galleries.set(galleryKey(agentId, image), preview.images);
+      for (const image of preview.images) {
+        // Set again at the end: the order of the map is the order the pictures were last opened in.
+        const key = galleryKey(agentId, image);
+        galleries.delete(key);
+        galleries.set(key, preview.images);
+      }
+      for (const key of galleries.keys()) {
+        if (galleries.size <= MAX_GALLERY_PICTURES) break;
+        galleries.delete(key);
+      }
     }
     show(agentId, preview.path, { external: preview.external === true, mode: 'preview' });
   },
-  /** A deleted, renamed or moved file or folder: the tabs that hold what sat under it close. */
+  /** A deleted, renamed or moved file or folder: the tabs that hold what sat under it close, and its pictures are forgotten. */
   closeUnder(path: string, agentId: string | null): void {
+    for (const key of galleries.keys()) {
+      const cut = key.indexOf('\u0000');
+      if ((agentId === null || key.slice(0, cut) === agentId) && isUnderPath(key.slice(cut + 1), path)) galleries.delete(key);
+    }
     for (const listener of goneListeners) listener({ agentId, path });
   },
 };

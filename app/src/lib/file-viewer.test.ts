@@ -86,6 +86,50 @@ test('a picture opened from the tree remembers its folder for the gallery', asyn
   }
 });
 
+test('two galleries open side by side keep their own pictures; a folder deleted or moved forgets its own', async () => {
+  const bus = await import('./island-bus');
+  const announce = bus.announceIslandWorkspace({ open: () => true, activate() {}, close() {} });
+  try {
+    const { fileViewer, galleryOf } = await import('./file-viewer');
+    fileViewer.openPreview('agent', { path: 'trip/a.png', kind: 'image', images: ['trip/a.png', 'trip/b.png'] });
+    fileViewer.openPreview('agent', { path: 'logos/x.png', kind: 'image', images: ['logos/x.png', 'logos/y.png'] });
+    fileViewer.openPreview('other', { path: 'trip/a.png', kind: 'image', images: ['trip/a.png', 'trip/c.png'] });
+    assert.deepEqual(galleryOf('agent', 'trip/b.png'), ['trip/a.png', 'trip/b.png']);
+    assert.deepEqual(galleryOf('agent', 'logos/y.png'), ['logos/x.png', 'logos/y.png']);
+
+    fileViewer.closeUnder('trip', 'agent');
+    assert.equal(galleryOf('agent', 'trip/b.png'), undefined, 'the deleted folder\'s pictures are forgotten');
+    assert.deepEqual(galleryOf('agent', 'logos/y.png'), ['logos/x.png', 'logos/y.png'], 'the other gallery stays');
+    assert.deepEqual(galleryOf('other', 'trip/c.png'), ['trip/a.png', 'trip/c.png'], 'another agent\'s folder is not this one');
+    fileViewer.closeUnder('logos/x.png', 'agent');
+    assert.equal(galleryOf('agent', 'logos/x.png'), undefined);
+    assert.deepEqual(galleryOf('agent', 'logos/y.png'), ['logos/x.png', 'logos/y.png'], 'its neighbour keeps its gallery');
+  } finally {
+    announce();
+  }
+});
+
+test('folder after folder of pictures, the galleries keep a bounded number, the latest opened', async () => {
+  const bus = await import('./island-bus');
+  const announce = bus.announceIslandWorkspace({ open: () => true, activate() {}, close() {} });
+  try {
+    const { fileViewer, galleryOf, galleryPictureCount, MAX_GALLERY_PICTURES } = await import('./file-viewer');
+    const folder = (i: number) => Array.from({ length: 50 }, (_, k) => `shots-${i}/${k}.png`);
+    fileViewer.openPreview('agent', { path: 'first/1.png', kind: 'image', images: ['first/1.png', 'first/2.png'] });
+    for (let i = 0; i < 100; i += 1) {
+      fileViewer.openPreview('agent', { path: folder(i)[0]!, kind: 'image', images: folder(i) });
+      // The first gallery is looked at again now and then: it stays among the latest.
+      if (i % 10 === 0) fileViewer.openPreview('agent', { path: 'first/1.png', kind: 'image', images: ['first/1.png', 'first/2.png'] });
+    }
+    assert.ok(galleryPictureCount() <= MAX_GALLERY_PICTURES, `${galleryPictureCount()} pictures`);
+    assert.deepEqual(galleryOf('agent', 'shots-99/49.png'), folder(99), 'the latest gallery is whole');
+    assert.equal(galleryOf('agent', 'shots-0/0.png'), undefined, 'the oldest is forgotten');
+    assert.deepEqual(galleryOf('agent', 'first/2.png'), ['first/1.png', 'first/2.png'], 'one opened again lately stays');
+  } finally {
+    announce();
+  }
+});
+
 test('a markdown file opens on its preview, as the Git panel and the tree open it; a mode given wins (TIM-0127)', async () => {
   const bus = await import('./island-bus');
   const modes: unknown[] = [];
