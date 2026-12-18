@@ -3450,8 +3450,55 @@ async function outliveStoppingProcess(live: RunningAgent): Promise<RunningAgent 
  *                       no input channel until it hands back control.
  *  - `no_live_process`: no more process for this mission → the caller
  *                       may attempt `respawnWithResume`.
+ *  - `cwd_unusable`   : the folder this mission would launch into is gone,
+ *                       denied, or not a directory (`spawn_failed` already
+ *                       recorded it) — refused before any state changed,
+ *                       with no `context_recovery` and no reopened row (#567).
  */
-export type SendOutcome = 'delivered' | 'turn_in_flight' | 'no_live_process';
+export type SendOutcome = 'delivered' | 'turn_in_flight' | 'no_live_process' | 'cwd_unusable';
+
+/**
+ * The folder a launch for this mission would use right now: its task's
+ * worktree when it carries one, else the agent's own cwd. A remote backend
+ * runs nowhere near this disk and has no cwd to check (`refuseUnusableCwd`
+ * mirrors the same exclusion inside `spawnTurn`).
+ */
+function launchCwdOf(
+  m: Pick<MissionRow, 'cwd_override'>,
+  cfg: Pick<AgentConfig, 'cwd'>,
+  backendName: BackendName | string | undefined | null,
+): string | null {
+  if (isRemoteBackend(backendName as BackendName)) return null;
+  return m.cwd_override ?? cfg.cwd ?? null;
+}
+
+/**
+ * Whether `cwd` can be launched into, checked and reported exactly like
+ * `refuseUnusableCwd` (same `spawn_failed` notice) but BEFORE any mission
+ * state changes (#567): a folder gone for good — a task's worktree already
+ * disposed by `worktree-gc` — must refuse the turn before the row is reopened
+ * or its context replayed, not after. `cwd === null` reads as usable: nothing
+ * this launch depends on needs a folder (a remote backend, or an agent with
+ * none configured).
+ */
+function cwdUsableForLaunch(missionId: string, backendName: string, cwd: string | null): boolean {
+  if (!cwd) return true;
+  try {
+    refuseUnusableCwd(missionId, backendName, cwd);
+    return true;
+  } catch (err) {
+    if (err instanceof CwdUnusableError) return false;
+    throw err;
+  }
+}
+
+/** A mission's status read back as one `finishMission` accepts, for restoring
+ *  it verbatim after a refused relaunch (#567, R1): an unexpected value (there
+ *  is none today — `running` never reaches here) falls back to `failed`
+ *  rather than widening `finishMission`'s own contract. */
+function terminalStatusOf(status: string): 'completed' | 'failed' | 'terminated' {
+  return status === 'completed' || status === 'terminated' ? status : 'failed';
+}
 
 export type CompactionHook = {
   isActive: (missionId: string) => boolean;
@@ -3552,7 +3599,15 @@ export async function sendToAgent(
   //   - the UI keeps a "finished" mission and doesn't show the reply.
   // `respawnWithResume` and `switchMissionBackend` already reopened it;
   // this path was the only one that didn't.
-  if (m.status !== 'running') dbApi.reopenMission(missionId);
+  const backendId = m.backend_override ?? cfg.backend ?? defaultBackendName();
+  // Checked BEFORE the row is reopened or its context replayed (#567): a
+  // folder gone for good — a task's worktree `worktree-gc` already disposed —
+  // must refuse the turn with NO state change at all, rather than a `running`
+  // row left for the reaper to close ~10 minutes later, with a
+  // `context_recovery` notice posted for a turn that never ran.
+  if (!cwdUsableForLaunch(missionId, backendId, launchCwdOf(m, cfg, backendId))) return 'cwd_unusable';
+  const wasTerminal = m.status !== 'running';
+  if (wasTerminal) dbApi.reopenMission(missionId);
   const nextTurn = {
     missionId,
     agentName: m.agent_name,
@@ -3565,18 +3620,32 @@ export async function sendToAgent(
     presentation,
     agentCommand: turn.agentCommand,
   };
-  const rewind = dbApi.getPendingRewind(missionId);
-  if (rewind) {
-    await spawnRewoundTurn(nextTurn, rewind);
+  try {
+    const rewind = dbApi.getPendingRewind(missionId);
+    if (rewind) {
+      await spawnRewoundTurn(nextTurn, rewind);
+      return 'delivered';
+    }
+    const replay = turn.replayContext && owesContextReplay(m, backendId);
+    if (turn.replayContext && !replay && !m.session_id) {
+      announceSessionlessTurn(missionId, backendId, missionModel(cfg, m));
+    }
+    await (replay ? spawnRecoveredTurn(nextTurn) : spawnTurn(nextTurn));
     return 'delivered';
+  } catch (err) {
+    // The reopen above must never leave a `running` row with no process
+    // behind it (#567): finalize right away. A row that was already terminal
+    // gets its own status back — a DONE task's mission must not be relabelled
+    // a fresh `failed` for a turn that never started (R1) — a row that was
+    // genuinely `running` (zombie: process gone, DB not caught up yet) is
+    // finalized as `failed`, as before.
+    if (wasTerminal) {
+      dbApi.finishMission(missionId, terminalStatusOf(m.status), m.exit_code ?? -1, launchFailureCause(err));
+    } else {
+      dbApi.finishMission(missionId, 'failed', -1, launchFailureCause(err));
+    }
+    throw err;
   }
-  const backendId = m.backend_override ?? cfg.backend ?? defaultBackendName();
-  const replay = turn.replayContext && owesContextReplay(m, backendId);
-  if (turn.replayContext && !replay && !m.session_id) {
-    announceSessionlessTurn(missionId, backendId, missionModel(cfg, m));
-  }
-  await (replay ? spawnRecoveredTurn(nextTurn) : spawnTurn(nextTurn));
-  return 'delivered';
 }
 
 /**
@@ -3743,7 +3812,9 @@ export async function respawnWithResume(
   const rewind = m ? dbApi.getPendingRewind(missionId) : null;
   if (!m || (!m.session_id && !turn.replayContext && !rewind)) return false;
   if (origin?.turn_retry === undefined) cancelTurnRetry(missionId);
-  dbApi.reopenMission(missionId);
+  const cfg = loadConfig(m.agent_name);
+  const backendId = m.backend_override ?? cfg.backend ?? defaultBackendName();
+  const cwd = launchCwdOf(m, cfg, backendId);
   const nextTurn = {
     missionId,
     agentName: m.agent_name,
@@ -3757,6 +3828,15 @@ export async function respawnWithResume(
     agentCommand: turn.agentCommand,
   };
   try {
+    // Checked BEFORE the row is reopened or its context replayed (#567): a
+    // folder gone for good must refuse the turn before any state changes —
+    // see `sendToAgent`'s own precheck for the full rationale. Thrown, not
+    // swallowed: this caller's contract (resume attempted vs. not) already
+    // distinguishes a dead session (`false`, no exception) from a launch
+    // that failed (exception, row finalized below), and a refused cwd is the
+    // latter — the same as before this change.
+    if (cwd) refuseUnusableCwd(missionId, backendId, cwd);
+    dbApi.reopenMission(missionId);
     await (rewind ? spawnRewoundTurn(nextTurn, rewind)
       : m.session_id ? spawnTurn(nextTurn) : spawnRecoveredTurn(nextTurn));
   } catch (err) {
@@ -3764,6 +3844,14 @@ export async function respawnWithResume(
     // prompt, binary not found…). It's a crash, not a mystery — saying so
     // avoids finishMission's `unknown` net flattening it. A folder that is
     // gone is the exception (`launchFailureCause`).
+    //
+    // The cwd precheck above can throw before `reopenMission` ever ran: that
+    // call is also what clears a stale `interrupted_reason` the row carried
+    // from BEFORE this attempt (`finishMission`'s COALESCE otherwise keeps it
+    // instead of the fresh cause, and a dead mission's own old cause — e.g.
+    // `killed` — can misqualify this one as requeueable). Clear it here too,
+    // whether or not the reopen ran, so the fresh cause always wins.
+    dbApi.setMissionInterrupted(missionId, null);
     dbApi.finishMission(missionId, 'failed', -1, launchFailureCause(err));
     throw err;
   }
@@ -4496,6 +4584,11 @@ export async function switchMissionBackend(
   if (await backendStillDry(targetLaunch.backend, { claimTrial: false })) {
     throw new BackendExhaustedError(targetLaunch.backend);
   }
+  // Same place, same reason (#567): a folder gone for good must refuse
+  // before the live process is stopped, its backend's scratch folders
+  // parked, and the transcript replayed for a kickoff that cannot launch.
+  const switchCwd = launchCwdOf(m, cfg, backend);
+  if (switchCwd) refuseUnusableCwd(missionId, backend, switchCwd);
 
   // Lazy import: `summary.ts` already imports `agent.ts` (loadConfig,
   // spawnAgent). Loading it here, at call time, avoids installing an
@@ -5030,6 +5123,24 @@ function isRemoteBackend(name: BackendName | undefined | null): boolean {
 }
 
 /**
+ * Whether `cwd` is a task worktree Timon itself reclaimed on purpose (#567):
+ * the mission's own `cwd_override`, and the task it was created for is DONE —
+ * the only status worktree-gc disposes the worktree for. Distinguishes that
+ * from a user's own folder going missing, which still reads "restore it" —
+ * recreating a disposed worktree would be wrong either way.
+ */
+export function taskWorktreeReclaimed(missionId: string, cwd: string): boolean {
+  try {
+    const m = dbApi.getMission(missionId);
+    if (!m || m.cwd_override !== cwd || !m.task_id) return false;
+    const task = dbApi.getTask(m.task_id);
+    return !!task && task.status === 'DONE';
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Refuses a launch whose working directory cannot be used, with a notice in the
  * thread naming the folder (TIM-0148). Without it Node reports the folder as
  * `spawn <binary> ENOENT`: the `spawn_failed` notice then blamed an installed
@@ -5042,7 +5153,8 @@ function refuseUnusableCwd(missionId: string, backendName: string, cwd: string):
     if (!(err instanceof CwdUnusableError)) throw err;
     process.stderr.write(`[${backendName}:${missionId.slice(0, 8)}] launch refused: ${err.message}\n`);
     const cause = err.error === 'denied' ? 'cwd_denied' : err.error === 'not-a-directory' ? 'cwd_not_directory' : 'cwd_missing';
-    const body = { type: 'spawn_failed', backend: backendName, binary: null, cause, cwd: err.path, code: err.code };
+    const taskClosed = cause === 'cwd_missing' && taskWorktreeReclaimed(missionId, cwd);
+    const body = { type: 'spawn_failed', backend: backendName, binary: null, cause, cwd: err.path, code: err.code, taskClosed };
     try {
       const row = dbApi.insertEvent(missionId, 'spawn_failed', body);
       bus.publish({ kind: 'event', missionId, type: 'spawn_failed', timestamp: row.timestamp, payload: body });
