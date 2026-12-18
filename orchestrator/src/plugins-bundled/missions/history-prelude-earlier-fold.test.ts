@@ -175,7 +175,8 @@ test('a rewind below the earlier cut, then its undo, never lets an earlier fold 
   for (const stop = i + 120; i < stop; i++) turn(m, i);
   const after = opening(m.id);
   assert.ok(after.wide.cut > wide.cut, 'the earlier cut is past the earlier fold');
-  assert.deepEqual(foldFields(after.wide.prelude), rebuild(m.id, after.wide.cut), 'after the rewind');  agrees(m.id, { short: after.wide, wide: opening(m.id).wide }, 'a second opening after the rewind');
+  assert.deepEqual(foldFields(after.wide.prelude), rebuild(m.id, after.wide.cut), 'after the rewind');
+  agrees(m.id, { short: after.wide, wide: opening(m.id).wide }, 'a second opening after the rewind');
 
   const n = newMission();
   for (let j = 0; j < 200; j++) turn(n, j);
