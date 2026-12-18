@@ -2,7 +2,8 @@
  * A chat left or switched while a conversation is still loading, seen from
  * the thread: a chat gone never opens a stream for the read that comes back
  * after it, and a message typed while the rail switches conversation never
- * starts a conversation of its own nor lands in the one left.
+ * starts a conversation of its own nor lands in the one left, even when that
+ * conversation fails to load or never does.
  */
 import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -35,6 +36,9 @@ const LIST = {
 
 type Reply = Response | Promise<Response>;
 
+/** The chat's delay before a conversation that does not load counts as failed. */
+const LOAD_TIMEOUT_MS = 30_000;
+
 /**
  * The chat page on `?agent=sable&mission=m1`, the rail beside it, or a compact
  * chat pinned on m1 (`compact`). `answer` gives each mission read its reply.
@@ -65,15 +69,38 @@ async function chatDom(options: { compact: boolean }) {
   });
   /** Mission streams opened, by mission id. */
   const streams: string[] = [];
+  /** Each stream opened, which a test can make speak while it is open. */
+  const sources: Array<{ mission: string; emit: (kind: string, data: unknown) => void }> = [];
   install('EventSource', class {
+    private readonly handlers = new Map<string, Array<(event: { data: string }) => void>>();
+    private closed = false;
     constructor(url: string) {
       const mission = /^\/api\/ui\/missions\/([^/?]+)\/stream/.exec(url);
       if (mission?.[1]) streams.push(mission[1]);
+      sources.push({
+        mission: mission?.[1] ?? '',
+        emit: (kind, data) => {
+          if (this.closed) return;
+          for (const handler of this.handlers.get(kind) ?? []) handler({ data: JSON.stringify(data) });
+        },
+      });
     }
-    close() {}
-    addEventListener() {}
+    close() { this.closed = true; }
+    addEventListener(kind: string, handler: (event: { data: string }) => void) {
+      this.handlers.set(kind, [...(this.handlers.get(kind) ?? []), handler]);
+    }
     removeEventListener() {}
   });
+  // The chat's load delay is held here and run when a test says so.
+  const loadDelays: Array<() => void> = [];
+  const realSetTimeout = globalThis.setTimeout;
+  install('setTimeout', ((run: () => void, ms?: number, ...rest: unknown[]) => {
+    if (ms === LOAD_TIMEOUT_MS) {
+      loadDelays.push(run);
+      return realSetTimeout(() => {}, 0);
+    }
+    return realSetTimeout(run, ms, ...rest);
+  }) as typeof setTimeout);
   install('IS_REACT_ACT_ENVIRONMENT', true);
   // The watchdog's 5 s round never fires here.
   const realSetInterval = dom.window.setInterval.bind(dom.window);
@@ -84,7 +111,9 @@ async function chatDom(options: { compact: boolean }) {
   let answer: (mission: string) => Reply = (mission) => Response.json(page(mission));
   /** Writes the chat sent: `spawn` for a new conversation, else the mission written to. */
   const writes: Array<{ to: string; input: string }> = [];
-  install('fetch', async (url: string, init?: { method?: string; body?: string }) => {
+  /** Mission reads the chat gave up on, by mission id. */
+  const aborted: string[] = [];
+  install('fetch', async (url: string, init?: { method?: string; body?: string; signal?: AbortSignal }) => {
     if (url.startsWith('/api/ui/missions?')) return Response.json(LIST);
     if (url === '/api/ui/missions' && init?.method === 'POST') {
       writes.push({ to: 'spawn', input: String(JSON.parse(init.body ?? '{}').input) });
@@ -97,7 +126,24 @@ async function chatDom(options: { compact: boolean }) {
     }
     if (url.includes('view=status')) return Response.json({ turn_active: false, turn_preparing: false });
     const read = /^\/api\/ui\/missions\/([^/?]+)\?/.exec(url);
-    if (read?.[1]) return answer(read[1]);
+    if (read?.[1]) {
+      const mission = read[1];
+      const reply = answer(mission);
+      const signal = init?.signal;
+      if (!signal) return reply;
+      // As a real read: an abort rejects it, answered or not.
+      return new Promise<Response>((resolve, reject) => {
+        const abort = () => {
+          aborted.push(mission);
+          reject(signal.reason);
+        };
+        if (signal.aborted) abort();
+        signal.addEventListener('abort', abort, { once: true });
+        Promise.resolve(reply)
+          .then(resolve, reject)
+          .finally(() => signal.removeEventListener('abort', abort));
+      });
+    }
     return Response.json({ modules: [], ui: { hidden: [] }, agents: [], missions: [], items: [] });
   });
 
@@ -139,8 +185,35 @@ async function chatDom(options: { compact: boolean }) {
   };
   return {
     streams,
+    sources,
     writes,
+    aborted,
     settle,
+    /** The load delay runs out for every conversation read still pending. */
+    async expireLoads() {
+      const due = loadDelays.splice(0);
+      await React.act(async () => { for (const run of due) run(); });
+    },
+    draft: () => document.querySelector('textarea')?.value ?? '',
+    /** Runs `act`, then lets `ms` pass: the streamed text is drawn frame by frame. */
+    async during(ms: number, act: () => void) {
+      await React.act(async () => {
+        act();
+        await new Promise((resolve) => setTimeout(resolve, ms));
+      });
+    },
+    /** Waits, a frame at a time, until `seen` holds or `ms` have passed. */
+    async until(seen: () => boolean, ms: number) {
+      for (const end = Date.now() + ms; !seen() && Date.now() < end;) {
+        await React.act(async () => { await new Promise((resolve) => setTimeout(resolve, 16)); });
+      }
+    },
+    /** "New conversation", from the composer's header. */
+    async newConversation() {
+      const button = document.querySelector<HTMLButtonElement>('button[aria-label="New conversation"]');
+      assert.ok(button, 'the New conversation button is there');
+      await React.act(async () => { button.click(); });
+    },
     mount,
     unmount,
     answer: (next: (mission: string) => Reply) => { answer = next; },
@@ -154,8 +227,8 @@ async function chatDom(options: { compact: boolean }) {
     async pick(mission: string) {
       await React.act(async () => { announceBrowserAnnotationsPosted({ agent: 'sable', missionId: mission }); });
     },
-    /** What the person types, then Ctrl+Enter. */
-    async type(text: string) {
+    /** What the person types, without sending it. */
+    async write(text: string) {
       const box = document.querySelector('textarea');
       assert.ok(box, 'the composer is there');
       const setValue = Object.getOwnPropertyDescriptor(dom.window.HTMLTextAreaElement.prototype, 'value')!.set!;
@@ -163,6 +236,12 @@ async function chatDom(options: { compact: boolean }) {
         setValue.call(box, text);
         box.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
       });
+    },
+    /** What the person types, then Ctrl+Enter. */
+    async type(text: string) {
+      await this.write(text);
+      const box = document.querySelector('textarea');
+      assert.ok(box, 'the composer is there');
       await React.act(async () => {
         box.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true }));
       });
@@ -230,6 +309,133 @@ test('a message sent while the rail switches conversation goes to the one opened
     await chat.type('typed during the switch');
     await chat.settle();
     assert.deepEqual(chat.writes, [{ to: 'm2', input: 'typed during the switch' }]);
+  } finally {
+    await chat.close();
+  }
+});
+
+const failures: Array<[string, () => Reply]> = [
+  ['refused by the daemon', () => new Response('boom', { status: 500 })],
+  ['lost on the network', () => Promise.reject(new TypeError('Failed to fetch'))],
+];
+for (const [how, failure] of failures) {
+  test(`a conversation whose load is ${how} keeps the message, and picking it again sends it there`, async () => {
+    const chat = await chatDom({ compact: false });
+    try {
+      await chat.mount();
+      await chat.settle();
+      chat.answer((mission) => (mission === 'm2' ? failure() : Response.json(page(mission))));
+      await chat.pick('m2');
+      await chat.settle();
+      await chat.type('hello after a failed load');
+      await chat.settle();
+      assert.deepEqual(chat.writes, [], 'no new conversation behind the one on screen');
+      assert.match(chat.draft(), /hello after a failed load/, 'the draft is kept');
+
+      chat.answer((mission) => Response.json(page(mission)));
+      await chat.pick('m2');
+      await chat.settle();
+      assert.match(chat.text(), /answer of m2/);
+      await chat.type('hello after a failed load');
+      await chat.settle();
+      assert.deepEqual(chat.writes, [{ to: 'm2', input: 'hello after a failed load' }]);
+    } finally {
+      await chat.close();
+    }
+  });
+}
+
+test('a conversation that never loads stops holding the message after the delay, and picking it again sends it there', async () => {
+  const chat = await chatDom({ compact: false });
+  try {
+    await chat.mount();
+    await chat.settle();
+    chat.answer((mission) => (mission === 'm2' ? new Promise<Response>(() => {}) : Response.json(page(mission))));
+    await chat.pick('m2');
+    await chat.type('stuck draft');
+    await chat.settle();
+    assert.deepEqual(chat.writes, [], 'held while it loads');
+    assert.deepEqual(chat.aborted, []);
+
+    await chat.expireLoads();
+    await chat.settle();
+    assert.deepEqual(chat.aborted, ['m2'], 'the load is given up past the delay');
+    await chat.type('stuck draft');
+    await chat.settle();
+    assert.deepEqual(chat.writes, [], 'past the delay, still no new conversation behind it');
+    assert.match(chat.draft(), /stuck draft/, 'the draft is kept');
+
+    chat.answer((mission) => Response.json(page(mission)));
+    await chat.pick('m2');
+    await chat.settle();
+    assert.match(chat.text(), /answer of m2/);
+    await chat.type('stuck draft');
+    await chat.settle();
+    assert.deepEqual(chat.writes, [{ to: 'm2', input: 'stuck draft' }]);
+  } finally {
+    await chat.close();
+  }
+});
+
+test('"New conversation" after a failed load starts one at once', async () => {
+  const chat = await chatDom({ compact: false });
+  try {
+    await chat.mount();
+    await chat.settle();
+    chat.answer((mission) => (mission === 'm2' ? new Response('boom', { status: 500 }) : Response.json(page(mission))));
+    await chat.pick('m2');
+    await chat.settle();
+    await chat.newConversation();
+    await chat.settle();
+    await chat.type('a fresh start');
+    await chat.settle();
+    assert.deepEqual(chat.writes, [{ to: 'spawn', input: 'a fresh start' }]);
+  } finally {
+    await chat.close();
+  }
+});
+
+test('switching away and back quickly: the overtaken load never shows, and the message goes to the one reopened', async () => {
+  const chat = await chatDom({ compact: false });
+  try {
+    await chat.mount();
+    await chat.settle();
+    const pending = new Map<string, (response: Response) => void>();
+    chat.answer((mission) => new Promise<Response>((resolve) => { pending.set(mission, resolve); }));
+    await chat.pick('m2');
+    await chat.pick('m1');
+    // The overtaken read ends first: the newest is still loading.
+    pending.get('m2')?.(Response.json(page('m2')));
+    await chat.settle();
+    await chat.type('typed while m1 reloads');
+    await chat.settle();
+    assert.deepEqual(chat.writes, [], 'held until the newest load ends');
+
+    pending.get('m1')?.(Response.json(page('m1')));
+    await chat.settle();
+    assert.doesNotMatch(chat.text(), /answer of m2/);
+    assert.match(chat.text(), /answer of m1/);
+    await chat.type('typed while m1 reloads');
+    await chat.settle();
+    assert.deepEqual(chat.writes, [{ to: 'm1', input: 'typed while m1 reloads' }]);
+  } finally {
+    await chat.close();
+  }
+});
+
+test('a draft written before a switch is back when its conversation is reopened', async () => {
+  const chat = await chatDom({ compact: false });
+  try {
+    await chat.mount();
+    await chat.settle();
+    await chat.write('an unsent thought');
+    await chat.settle();
+    await chat.pick('m2');
+    await chat.settle();
+    await chat.pick('m1');
+    await chat.settle();
+    assert.match(chat.draft(), /an unsent thought/);
+    assert.deepEqual(chat.writes, []);
   } finally {
     await chat.close();
   }

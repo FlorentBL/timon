@@ -144,6 +144,8 @@ async function chatDom(opts: {
   speech?: unknown;
   /** A phone: touch pointer, 390 px wide, the full (not compact) chat. */
   phone?: boolean;
+  /** What reading m1 again answers once an edit rewound it. */
+  afterRewind?: () => Response;
 } = {}) {
   const search = opts.search ?? 'mission=m1';
   const onM1 = opts.search === undefined;
@@ -210,11 +212,17 @@ async function chatDom(opts: {
   });
   const posts: string[] = [];
   const postUrls: string[] = [];
+  let rewound = false;
   install('fetch', async (url: string, init?: RequestInit) => {
     if (init?.method === 'POST') postUrls.push(url);
     if (init?.method === 'POST' && typeof init.body === 'string') posts.push(init.body);
     if (url.startsWith('/api/ui/missions?')) return Response.json({ missions: onM1 ? [{ id: 'm1', agent: 'a', started_at: 1, last_event_at: 2, running: false }] : [] });
     if (url.startsWith('/api/ui/missions/latest?') && !onM1) return Response.json({ mission: null });
+    if (url === '/api/ui/missions/m1/rewind' && opts.afterRewind) {
+      rewound = true;
+      return Response.json({ restored: { text: 'Old question from Alex', images: [] } });
+    }
+    if (url.startsWith('/api/ui/missions/m1?') && rewound && opts.afterRewind) return opts.afterRewind();
     if (url.startsWith('/api/ui/missions/m1?')) return Response.json(opts.thread ?? THREAD);
     if (url.startsWith('/api/ui/gpt-live/status') && opts.live) return Response.json({ enabled: true, hasKey: true, secretName: 'openai', model: 'gpt-live' });
     if (url.startsWith('/api/ui/gpt-live/session')) return Response.json({ sdp: 'answer' });
@@ -477,6 +485,52 @@ test('an edit sent before the chat is ready is refused: nothing is cut and the n
     assert.equal(box()?.value, 'New question from Alex', 'the edited text waits in its box');
   } finally {
     release();
+    await chat.close();
+  }
+});
+
+test('an edit whose reload fails never sends the new text to a conversation of its own', async () => {
+  const thread = {
+    ...THREAD,
+    owner: { id: 'u-alex', name: 'Alex' },
+    events: [userSays(1, 'Old question from Alex'), agentSays(2, 'Old answer')],
+  };
+  let reloadFails = true;
+  // The full chat, which a conversation can be reopened in.
+  const chat = await chatDom({
+    thread,
+    phone: true,
+    afterRewind: () => (reloadFails ? new Response('boom', { status: 500 }) : Response.json({ ...thread, events: [] })),
+  });
+  try {
+    const { refreshMe } = await import('../hooks/use-me');
+    await chat.React.act(async () => { await refreshMe(); });
+    await chat.settle();
+    const editButton = document.querySelector<HTMLButtonElement>('button[aria-label="Edit"]');
+    assert.ok(editButton, 'Alex may edit their own message');
+    await chat.React.act(async () => { editButton.click(); });
+    const box = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Edit"]');
+    assert.ok(box, 'the editor opens');
+    await chat.React.act(async () => {
+      chat.valueSetter.call(box, 'New question from Alex');
+      box.dispatchEvent(new window.Event('input', { bubbles: true }));
+    });
+    const send = Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.trim() === 'Send');
+    assert.ok(send);
+    await chat.React.act(async () => { send.click(); });
+    await chat.settle();
+    assert.ok(chat.postUrls.includes('/api/ui/missions/m1/rewind'), 'the thread was cut');
+    assert.equal(chat.postUrls.includes('/api/ui/missions'), false, 'no new conversation');
+    assert.equal(chat.posts.some((body) => body.includes('New question')), false, 'the new text is not sent anywhere');
+    assert.equal(chat.textarea().value, 'New question from Alex', 'the new text waits in the field');
+    // The conversation loads again: reopened, it still holds the new text, and nothing started elsewhere.
+    reloadFails = false;
+    const { announceBrowserAnnotationsPosted } = await import('./browser-panel-bus');
+    await chat.React.act(async () => { announceBrowserAnnotationsPosted({ agent: 'sable', missionId: 'm1' }); });
+    await chat.settle();
+    assert.equal(chat.textarea().value, 'New question from Alex', 'the reopened conversation holds the new text');
+    assert.equal(chat.postUrls.includes('/api/ui/missions'), false, 'still no new conversation');
+  } finally {
     await chat.close();
   }
 });
