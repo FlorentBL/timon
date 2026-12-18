@@ -55,6 +55,13 @@ export class BrowserGesture {
     });
   }
 
+  /**
+   * An effect the page may already have seen, without a press to send: a select option set by a script.
+   * `disarm` takes it back once the reply proves nothing changed, so a plain refusal stays a refusal.
+   */
+  arm(): void { this.pressed = true; }
+  disarm(): void { this.pressed = false; }
+
   /** Cleanup bypasses cancellation. Never repeat a release whose acknowledgement was lost. */
   async lift(atDestination?: () => Promise<unknown>): Promise<void> {
     const release = this.release;
