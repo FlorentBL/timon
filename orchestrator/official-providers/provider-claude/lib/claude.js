@@ -33,7 +33,9 @@ function minimalArgs(opts, scratch) {
     const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
         '--append-system-prompt-file', scratch.resolve('system-prompt.md'),
         '--setting-sources=', '--settings', scratch.resolve('minimal-settings.json'),
-        '--no-session-persistence', '--disable-slash-commands', '--max-turns', '1', '--permission-mode', 'dontAsk',
+        // A schema is answered through the StructuredOutput tool, which costs turns of its own: with one
+        // turn, Sonnet ended on error_max_turns 23 times in 24. No other tool is offered.
+        '--no-session-persistence', '--disable-slash-commands', '--max-turns', opts.outputSchema ? '3' : '1', '--permission-mode', 'dontAsk',
         ...NO_TOOLS_ARGS, '--mcp-config', scratch.resolve('mcp-config.json'), '--model', opts.cfg.model];
     if (opts.outputSchema)
         args.push('--json-schema', JSON.stringify(opts.outputSchema));
