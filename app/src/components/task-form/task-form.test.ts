@@ -96,12 +96,14 @@ async function mount(opts: {
   // jsdom lays nothing out: every element counts as visible to the focus trap.
   dom.window.HTMLElement.prototype.getClientRects = function () { return [{}] as unknown as DOMRectList; };
   const calls: Call[] = [];
+  const gets: string[] = [];
   const stored = [...(opts.attachments ?? [])];
   install('fetch', async (input: string, init?: RequestInit) => {
     const url = String(input);
     const method = init?.method ?? 'GET';
     const body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : null;
     if (method !== 'GET') calls.push({ method, url, body });
+    else gets.push(url);
     const json = (value: unknown, status = 200) => Response.json(value, { status });
     if (url.includes('/api/ui/backends/catalog')) return json(opts.catalog ?? CATALOG);
     if (url.endsWith('/api/ui/prefs/model-favorites')) return json({ favorites: [] });
@@ -120,7 +122,9 @@ async function mount(opts: {
     if (url === '/api/ui/tasks' && method === 'POST') return json({ task: { id: 'new-task' } }, 201);
     if (url.startsWith('/api/ui/tasks/') && method === 'PUT') return json({ task: {} });
     if (opts.reread && opts.task && url === `/api/ui/tasks/${opts.task.id}`) return json({ task: { ...opts.task, ...opts.reread() } });
-    if (url === '/api/ui/tasks') return json({ tasks: [{ id: 'dep-1', title: 'Write the routes', status: 'PENDING' }, { id: 'old', title: 'Old', status: 'DONE' }] });
+    if (url === '/api/ui/tasks' || url === '/api/ui/tasks?view=deps') {
+      return json({ tasks: [{ id: 'dep-1', title: 'Write the routes', status: 'PENDING' }, { id: 'old', title: 'Old', status: 'DONE' }] });
+    }
     return json({ error: 'not found' }, 404);
   });
   install('URL', Object.assign(URL, { createObjectURL: () => 'blob:preview', revokeObjectURL: () => {} }));
@@ -205,7 +209,7 @@ async function mount(opts: {
     });
   };
   return {
-    React, dom, calls, opener, $, button, tab, click, key, setValue, addFiles, title, until, show, unmount, notifyResize,
+    React, dom, calls, gets, opener, $, button, tab, click, key, setValue, addFiles, title, until, show, unmount, notifyResize,
     closed: () => closed, saved: () => savedCount,
   };
 }
@@ -245,6 +249,24 @@ test('three tabs, the arrows move between them and each shows its own panel', as
     assert.equal(m.$('[data-dep="old"]'), null);
     await m.click(m.$('[data-dep="dep-1"] input'));
     assert.equal(m.tab('Dependencies')?.textContent, 'Dependencies1');
+  } finally {
+    await m.unmount();
+  }
+});
+
+test('the dependency list is read once, and a finished task already linked stays offered', async () => {
+  const m = await mount({ task: { ...TASK, deps: JSON.stringify(['old']) } });
+  const taskReads = () => m.gets.filter((url) => url.split('?')[0] === '/api/ui/tasks');
+  try {
+    await m.click(m.tab('Dependencies'));
+    await m.until(() => !!m.$('[data-dep="dep-1"]') && !!m.$('[data-dep="old"]'), 'both candidates');
+    assert.equal(m.$<HTMLInputElement>('[data-dep="old"] input')?.checked, true);
+    assert.equal(taskReads().length, 1);
+    // The board refreshes behind the form: same agents, a new array each time.
+    for (let i = 0; i < 3; i++) await m.show(true);
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(taskReads().length, 1, 'a re-render with the same agents reads nothing again');
+    assert.equal(m.gets.filter((url) => url === '/api/ui/agents').length, 1);
   } finally {
     await m.unmount();
   }
