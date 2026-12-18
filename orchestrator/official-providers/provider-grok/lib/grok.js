@@ -101,6 +101,8 @@ function grokAuthSource() {
  * longer offer a judge this provider does not have.
  */
 const GROK_SUPPORTED_MODES = ['plan', 'default', 'acceptEdits', 'bypassPermissions'];
+/** The refusals, by name, that switch grok's web search and fetch off (`--disable-web-search`). */
+const WEB_TOOL_NAMES = new Set(['web_search', 'websearch', 'webfetch']);
 /** Timon modes that let an agent work in its project: grok runs them in always-approve. */
 const GROK_PROJECT_MODES = new Set(['default', 'acceptEdits']);
 /**
@@ -493,6 +495,10 @@ export function createGrokProvider(services, log) {
             // Bypass blocks no command (decision of 06/12/2026): the product's list stays off its launch.
             for (const rule of grokDenyRules(opts.cfg.permission_mode, commandPolicy))
                 args.push('--deny', rule);
+            // The agent's refusals of Claude Code's web tools (a read-only mission names them) take the
+            // CLI's own web search and fetch away: it knows no `--disallowed-tools WebFetch`.
+            if ((opts.cfg.disallowed_tools ?? []).some((name) => typeof name === 'string' && WEB_TOOL_NAMES.has(name.toLowerCase())))
+                args.push('--disable-web-search');
             if (opts.cfg.model)
                 args.push('-m', opts.cfg.model);
             if (opts.cfg.reasoningEffort)
