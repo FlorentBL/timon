@@ -147,6 +147,7 @@ import { cancelMissionElicitations, routeHostRequest, withdrawHostRequest } from
 import { BUILTIN_DECLARATIONS } from './backends/builtin-declarations.js';
 import { checkDaemonNode, chooseLaunchNode, launchInterpreter, NoTrustedNodeError, withLaunchPath, type DaemonNodeCheck } from './host/launch-path.js';
 import { withNpmNativeEnv } from './host/binary-path.js';
+import { usableJobRun, watchJobRunLaunch } from './host/job-run.js';
 import { missionProcessDir, trackMissionProcess } from './host/mission-processes.js';
 import { endMarkedProcesses, leftoverOpsFor, markPrefix, MISSION_MARK, missionMarkPrefix, newMissionMark } from './host/mission-leftovers.js';
 import { closeLaunchSeal, openLaunchSeal } from './backends/launch-seal.js';
@@ -2247,6 +2248,8 @@ export class BackendExhaustedError extends Error {
 /** How long a handover waits for a session handshake (a line-oriented CLI has
  *  none) before giving the conversation back to the backend it was leaving. */
 const HANDOVER_START_TIMEOUT_MS = 120_000;
+/** The one-time check that the Windows job launcher runs here may take this long (the first mission only). */
+const JOB_RUN_PROBE_MS = 10_000;
 
 type MissionLaunch = {
   spec: SpawnResult;
@@ -2589,8 +2592,14 @@ async function spawnMissionProcess(
   // A native build started in place of its npm launcher (C1 `npmNative`) gets what the launcher gave it.
   const procEnv = withNpmNativeEnv(launchEnv, backendBin) ?? launchEnv;
   // What the CLI starts inherits this mark, so that it can be found and ended with the mission
-  // (`endMissionLeftovers`). A systemd scope already does that; Windows has `killProcessTree`.
+  // (`endMissionLeftovers`). A systemd scope already does that; Windows has no environment to read,
+  // its CLI runs in a kill-on-close Job Object instead (`jobRun` below, #523).
   if (host.platform !== 'win32' && !missionScopeActive()) procEnv[MISSION_MARK] = newMissionMark(missionId);
+  // Windows: `proc.kill` ends the CLI's pid only, and a background job of its shell leaves the CLI's
+  // tree the moment the tool call returns. Every descendant of a job member stays in the job, so the
+  // CLI is started through the launcher and the end of the CLI, a kill or the daemon's death takes the lot.
+  // Before `assertSpawnPinned`: nothing may be awaited between that check and the spawn.
+  const jobRun = host.platform === 'win32' ? await usableJobRun(Date.now() + JOB_RUN_PROBE_MS) : null;
   // A `mktemp` lands in the mission's own folder, not in a /tmp every other
   // mission shares, fenced or not, and goes with the mission (`mission-tmp.ts`).
   // Fenced, it is the folder the fence granted; it is the same path.
@@ -2644,7 +2653,9 @@ async function spawnMissionProcess(
     cwd: cwd ?? process.cwd(),
     env: procEnv,
     stdio: ['pipe', 'pipe', 'pipe'],
+    ...(jobRun ? { jobRun } : {}),
   }) as ChildProcessWithoutNullStreams;
+  if (jobRun) watchJobRunLaunch(proc);
   // A CLI that dies at launch (a shebang whose interpreter is missing: exit 127)
   // closes its stdin before the prompt is written. Unheard, the EPIPE of that
   // write — or of any later one (next message, model switch) — is an uncaught
