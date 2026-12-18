@@ -7,6 +7,53 @@ const node = (id: number, role: string, name: string, children: number[] = []) =
   nodeId: String(id), backendDOMNodeId: id, role: { value: role }, name: { value: name }, childIds: children.map(String),
 });
 
+test('deltas track stable controls, text edits and order, falling back on incompatible snapshots', async () => {
+  const ax = new BrowserAccessibility();
+  let loaderId = 'one';
+  let ids = [2, 3, 4, 5, 6, 7, 8, 9];
+  let renamed = false;
+  const send = async (method: string) => method === 'Page.getFrameTree'
+    ? { frameTree: { frame: { ...frame, loaderId } } }
+    : { nodes: [node(1, 'RootWebArea', '', [...ids, 100]),
+      ...ids.map(i => node(i, 'button', renamed && i === 3 ? 'Different' : 'Button ' + i)),
+      node(100, 'StaticText', renamed ? 'Hello new world' : 'Hello world')] };
+  const read = async (since?: string, owner = 'a', options = {}) =>
+    (await ax.snapshot(send, owner, '', renamed ? 'New' : 'Old', { since, ...options })).result;
+  const first = await read();
+  assert.ok('elements' in first);
+  const other = await read(first.snapshotId, 'b');
+  assert.ok('elements' in other);
+  assert.notEqual(first.elements[0]?.uid, other.elements[0]?.uid);
+  ids = [4, 3, 10, 5, 6, 7, 8, 9];
+  renamed = true;
+  const next = await read(first.snapshotId);
+  assert.ok('diff' in next);
+  const { diff } = next;
+  assert.deepEqual(diff.removed, [first.elements[0]?.uid]);
+  assert.deepEqual(diff.changed, [{ ...first.elements[1], label: 'Different' }]);
+  assert.deepEqual(diff.text, { start: 6, deleteCount: 0, insert: 'new ' });
+  assert.equal(diff.title, 'New');
+  assert.equal(diff.added[0]?.index, 2);
+  assert.equal(diff.added[0]?.element.label, 'Button 10');
+  assert.deepEqual(diff.order?.slice(0, 3), [first.elements[2]?.uid, first.elements[1]?.uid, diff.added[0]?.element.uid]);
+  const unchanged = await read(next.snapshotId);
+  assert.ok('diff' in unchanged);
+  assert.deepEqual(unchanged.diff, { since: next.snapshotId, added: [], removed: [], changed: [] });
+  const expired = await read(next.snapshotId);
+  assert.ok('elements' in expired);
+  const filtered = await read(expired.snapshotId, 'a', { role: 'button' });
+  assert.ok('elements' in filtered);
+  const partial = await read(filtered.snapshotId, 'a', { limit: 1 });
+  assert.ok('truncated' in partial && partial.truncated);
+  assert.ok('elements' in await read(partial.snapshotId, 'a', { limit: 1 }));
+  const full = await read();
+  loaderId = 'two';
+  const replacement = await read(full.snapshotId);
+  assert.ok('elements' in replacement);
+  ax.invalidate();
+  assert.ok('elements' in await read(replacement.snapshotId));
+});
+
 test('large trees keep dialogs, filter before limiting and bound encoded bytes', async () => {
   const ax = new BrowserAccessibility();
   const buttons = Array.from({ length: 400 }, (_, i) => node(i + 2, 'button', '🟢'.repeat(78) + i));

@@ -39,12 +39,16 @@ import {
 } from './native-browser-bubble.js';
 import { AnnotationOverlay } from './native-browser-annotation-overlay.js';
 import { clickHoldMs, glideParams, naturalPointerEnabled, pointerPath, type PointerPoint } from './native-browser-pointer.js';
+import { beginBrowserCdp, noteBrowserQueueExit, timeBrowserCommand } from './native-browser-click-timing.js';
+import { BrowserGesture } from './native-browser-gesture.js';
 import { CHROME_SHIM_SOURCE } from './native-browser-chrome-shim.js';
 import { BrowserAccessibility } from './native-browser-accessibility.js';
+import { BrowserWaits } from './native-browser-wait.js';
 import { isValidAgentName, normalizeAgentName } from './agent-name-rule.js';
 
 interface BrowserTab {
   accessibility: BrowserAccessibility;
+  waits: BrowserWaits;
   id: string; view: WebContentsView; uiWaiters: Set<() => void>;
   /** The scripts every document of the tab runs first, once registered (`prepareDocuments`). */
   prepared: Promise<void> | null;
@@ -201,7 +205,7 @@ const CRASH_WINDOW_MS = 60_000;
 const COOKIE_FLUSH_DELAY_MS = 2_000;
 const STORAGE_FLUSH_MS = 30_000;
 const VIEWPORT_SETTLE_MS = 1_000;
-const IMMEDIATE_COMMANDS = new Set(['status', 'dialogRespond', 'permissionRespond', 'revokePresentation',
+const IMMEDIATE_COMMANDS = new Set(['status', 'wait', 'dialogRespond', 'permissionRespond', 'revokePresentation',
   'fileUploadBegin', 'fileUploadChunk', 'fileUploadCommit', 'fileUploadCancel', 'downloadRead', 'downloadCancel', 'downloadDelete',
   // The sign-in window lives in its own process: nothing it does waits for, or blocks, a page command.
   'chromeSigninStart', 'chromeSigninStatus', 'chromeSigninFinish', 'chromeSigninCancel',
@@ -210,7 +214,7 @@ const IMMEDIATE_COMMANDS = new Set(['status', 'dialogRespond', 'permissionRespon
   // The PWA's pins read rectangles the preload already reported: never behind a page command.
   'annotatePins']);
 const DIALOG_BLOCKED_COMMANDS = new Set(['resize', 'screenshot', 'navigate', 'input', 'evaluate',
-  'snapshot', 'target',
+  'snapshot', 'target', 'wait',
   'clipboardRead', 'clipboardPaste', 'fillCredential', 'captureCredential', 'fileUploadCommit', 'mediaSource',
   'emulate', 'performanceStart', 'performanceStop', 'annotateStart', 'annotatePick', 'annotateHighlight']);
 /** A capture without a composited frame is tried again this many times, a few frames apart. */
@@ -923,7 +927,14 @@ export class NativeBrowserEngine {
   }
 
   /** A command stalled in one view cannot hold up another lane, even on the same session. */
-  command(body: Record<string, unknown>): Promise<unknown> {
+  command(body: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> {
+    return timeBrowserCommand(body, async () => {
+      const gesture = new BrowserGesture(body.deadlineMs, signal);
+      return this.queueCommand(body, gesture, signal);
+    });
+  }
+
+  private queueCommand(body: Record<string, unknown>, gesture: BrowserGesture, signal?: AbortSignal): Promise<unknown> {
     if (this.closing) return Promise.reject(new BrowserCommandError('Browser provider is shutting down.', 503));
     const profileId = profileIdOf(body.profileId);
     const laneId = laneIdOf(body.laneId);
@@ -935,15 +946,18 @@ export class NativeBrowserEngine {
     catch (error) { return Promise.reject(error); }
     if (lane) lane.lastActivity = Date.now();
     const run = async () => {
+      noteBrowserQueueExit();
       const current = this.laneOf(this.profiles.get(profileId), laneId);
-      try { return await this.execute(profileId, laneId, body); }
+      try { return await gesture.run(() => this.execute(profileId, laneId, body, gesture, signal)); }
       finally { if (current && !current.stopping) current.lastActivity = Date.now(); }
     };
     // Responding to a modal must never wait behind the gesture/evaluation it suspended.
     if (IMMEDIATE_COMMANDS.has(action) || action === 'laneClose') return run();
     const key = `${profileId}:${laneId}`;
     const queue = this.queues.get(key) ?? { tail: Promise.resolve() };
-    const next = queue.tail.catch(() => {}).then(() => {
+    const previous = queue.tail.catch(() => {});
+    const admitted = gesture.wait(() => previous);
+    const next = previous.then(() => admitted).then(() => {
       // A lane can close while work waits here. A new lane with the same ID cannot inherit it.
       if (this.queues.get(key) !== queue) throw new BrowserCommandError('The browser lane was closed.', 404);
       if (this.closing) throw new BrowserCommandError('Browser provider is shutting down.', 503);
@@ -954,7 +968,8 @@ export class NativeBrowserEngine {
     void next.finally(() => {
       if (this.queues.get(key) === queue && queue.tail === next) this.queues.delete(key);
     }).catch(() => {});
-    return next;
+    // Let a cancelled waiter leave immediately without letting its successor jump the queue.
+    return admitted.then(() => next);
   }
 
   private assertCommandAllows(profileId: string, laneId: string, lane: Lane | undefined, body: Record<string, unknown>): void {
@@ -1016,7 +1031,9 @@ export class NativeBrowserEngine {
     return tab;
   }
 
-  private async execute(profileId: string, laneId: string, body: Record<string, unknown>): Promise<unknown> {
+  private async execute(
+    profileId: string, laneId: string, body: Record<string, unknown>, gesture: BrowserGesture, signal?: AbortSignal,
+  ): Promise<unknown> {
     // A dialog can also open, or a recording start, while an otherwise valid command waits in the queue.
     const runningProfile = this.profiles.get(profileId);
     const lane = this.laneOf(runningProfile, laneId);
@@ -1195,7 +1212,7 @@ export class NativeBrowserEngine {
         await this.viewportSettled(tab);
         break;
       }
-      case 'input': await this.input(lane, tab, objectOf(body.event)); break;
+      case 'input': await this.input(lane, tab, objectOf(body.event), gesture); break;
       case 'screenshot': {
         // Not Page.captureScreenshot: on a page that paints nothing new, one call in two never
         // answers (TODO #473). capturePage reads the last composited frame, painted or not.
@@ -1232,6 +1249,7 @@ export class NativeBrowserEngine {
       case 'closeTab': {
         const id = this.tabId(lane, body.tabId);
         const closing = lane.tabs.get(id)!;
+        closing.waits.cancelAll();
         if (lane === profile.main && profile.annotation?.active && profile.annotation.tabId === id) this.stopAnnotation(profile, 'tab-closed');
         this.removeView(profile, lane, closing);
         lane.tabs.delete(id);
@@ -1247,18 +1265,24 @@ export class NativeBrowserEngine {
         break;
       }
       case 'snapshot':
+      case 'wait':
       case 'target': {
         const owner = body.snapshotOwner;
         if (typeof owner !== 'string' || !owner) throw new BrowserCommandError('A mission is required.', 403);
-        const send = (method: string, params?: Record<string, unknown>) => this.cdp(tab, method, params);
+        // A wait owns its own timeout and cancellation; it never presses anything.
+        const cdp = (method: string, params?: Record<string, unknown>, timeout?: number) => this.cdp(tab, method, params, timeout);
+        if (body.action === 'wait') return tab.waits.wait(cdp, tab.accessibility, owner, contents.getURL(), body, signal);
+        const send = (method: string, params?: Record<string, unknown>) => method === 'Runtime.releaseObject'
+          ? cdp(method, params) : gesture.wait(() => cdp(method, params));
         if (body.action === 'snapshot') {
           return tab.accessibility.snapshot(send, owner, contents.getURL(), contents.getTitle(), {
             role: typeof body.role === 'string' ? body.role : undefined,
             name: typeof body.name === 'string' ? body.name : undefined,
             limit: typeof body.limit === 'number' ? body.limit : undefined,
+            since: typeof body.since === 'string' ? body.since : undefined,
           });
         }
-        await tab.accessibility.act(send, (event, verify) => this.input(lane, tab, event, verify), owner, body);
+        await tab.accessibility.act(send, (event, verify) => this.input(lane, tab, event, gesture, verify), owner, body);
         break;
       }
       case 'evaluate': {
@@ -1504,7 +1528,7 @@ export class NativeBrowserEngine {
       preload: fileURLToPath(new URL('./native-browser-preload.cjs', import.meta.url)),
     } });
     const tab: BrowserTab = { id: randomUUID(), view, uiWaiters: new Set(), prepared: null, devtools: null, trace: null, identity: 'chrome',
-      crashWaiters: new Set(), crash: null, crashes: [], accessibility: new BrowserAccessibility() };
+      crashWaiters: new Set(), crash: null, crashes: [], accessibility: new BrowserAccessibility(), waits: new BrowserWaits() };
     lane.tabs.set(tab.id, tab);
     if (!lane.activeTabId) lane.activeTabId = tab.id;
     this.recordLaneStep(profile, lane, { t: Date.now(), type: 'newTab', tabId: tab.id, ...(openerTabId ? { openerTabId } : {}) });
@@ -1554,6 +1578,7 @@ export class NativeBrowserEngine {
     });
     contents.on('did-navigate', (_event, url) => {
       tab.accessibility.invalidate();
+      tab.waits.navigate(url);
       tab.pendingUrl = undefined;
       // Only once the navigation has committed: an identity changed during a navigation or a
       // redirect makes Electron cancel it, which breaks the cross-site POSTs of a sign-in.
@@ -1572,9 +1597,12 @@ export class NativeBrowserEngine {
       // Main frame only (sub-frames emit did-frame-navigate); internal pages and tokens never reach the step.
       this.recordLaneStep(profile, lane, navigationStep(url, { t: Date.now(), tabId: tab.id }));
     });
-    contents.on('did-navigate-in-page', (_event, _url, mainFrame) => {
-      if (mainFrame) tab.accessibility.invalidate();
-      if (mainFrame) tab.pendingUrl = undefined;
+    contents.on('did-navigate-in-page', (_event, url, mainFrame) => {
+      if (mainFrame) {
+        tab.accessibility.invalidate();
+        tab.waits.navigate(url);
+        tab.pendingUrl = undefined;
+      }
       this.saveTabs(profile, lane);
     });
     contents.on('did-fail-load', (_event, _code, _reason, url, mainFrame) => {
@@ -1582,6 +1610,7 @@ export class NativeBrowserEngine {
     });
     const contentsId = contents.id;
     contents.on('destroyed', () => {
+      tab.waits.cancelAll();
       this.googleSigninContents.delete(contentsId);
       if (profile.stopping || lane.stopping || !lane.tabs.delete(tab.id)) return;
       if (lane === profile.main && profile.annotation?.active && profile.annotation.tabId === tab.id) this.stopAnnotation(profile, 'tab-closed');
@@ -1607,6 +1636,7 @@ export class NativeBrowserEngine {
     const contents = tab.view.webContents;
     contents.on('render-process-gone', (_event, details) => {
       tab.accessibility.invalidate();
+      tab.waits.cancelAll();
       if (lane.stopping || contents.isDestroyed()) return;
       const now = Date.now();
       tab.crashes = tab.crashes.filter((at) => now - at < CRASH_WINDOW_MS);
@@ -1901,7 +1931,7 @@ export class NativeBrowserEngine {
     } finally { closeSync(fd); }
   }
 
-  private async cdp(tab: BrowserTab, method: string, parameters?: Record<string, unknown>): Promise<any> {
+  private async cdp(tab: BrowserTab, method: string, parameters?: Record<string, unknown>, timeoutMs?: number) {
     const contents = tab.view.webContents;
     if (contents.isDestroyed()) throw new BrowserCommandError('The browser tab was closed.', 409);
     // A navigation is what brings a dead renderer back: everything else would wait for nothing.
@@ -1909,9 +1939,12 @@ export class NativeBrowserEngine {
     if (!contents.debugger.isAttached()) contents.debugger.attach('1.3');
     let timeout: ReturnType<typeof setTimeout> | undefined;
     let uiReady: (() => void) | undefined;
+    const finish = beginBrowserCdp(method, parameters?.type);
+    let ok = false;
     try {
-      return await Promise.race([
-        this.untilCrash(tab, contents.debugger.sendCommand(method, parameters)),
+      // The debugger promise can outlive a timeout or prompt. Release the crash listener with the race.
+      const result = await this.untilCrash(tab, Promise.race([
+        contents.debugger.sendCommand(method, parameters),
         ...(method.startsWith('Input.') ? [new Promise<Record<string, never>>((resolve) => {
           uiReady = () => resolve({}); tab.uiWaiters.add(uiReady);
         })] : []),
@@ -1922,11 +1955,14 @@ export class NativeBrowserEngine {
               void contents.debugger.sendCommand('Runtime.terminateExecution').catch(() => {});
             }
             reject(new BrowserCommandError('The browser command timed out.', 504));
-          }, method === 'Runtime.evaluate' ? 6000 : 15_000);
+          }, timeoutMs ?? (method === 'Runtime.evaluate' ? 6000 : 15_000));
           timeout.unref();
         }),
-      ]);
+      ]));
+      ok = true;
+      return result;
     } finally {
+      finish?.(ok);
       if (timeout) clearTimeout(timeout);
       if (uiReady) tab.uiWaiters.delete(uiReady);
     }
@@ -2254,6 +2290,7 @@ ${CHROME_SHIM_SOURCE}`, runImmediately: true,
     for (const pending of lane.permissions.values()) this.completePermission(lane, pending, false);
     lane.fileChooser = null;
     for (const tab of lane.tabs.values()) {
+      tab.waits.cancelAll();
       this.removeView(profile, lane, tab);
       if (!tab.view.webContents.isDestroyed()) tab.view.webContents.close({ waitForBeforeUnload: false });
     }
@@ -2335,19 +2372,20 @@ ${CHROME_SHIM_SOURCE}`, runImmediately: true,
    */
   private async glidePointer(
     lane: Lane, tab: BrowserTab, target: PointerPoint,
-    params: Record<string, unknown>, targetWidth: number | undefined,
+    params: Record<string, unknown>, targetWidth: number | undefined, gesture: BrowserGesture,
   ): Promise<void> {
     const from = pointerPositions.get(tab) ?? {
       x: Math.min(lane.viewport.width - 1, Math.max(0, target.x + (Math.random() < 0.5 ? -1 : 1) * (60 + Math.random() * 140))),
       y: Math.min(lane.viewport.height - 1, Math.max(0, target.y + (Math.random() < 0.5 ? -1 : 1) * (40 + Math.random() * 100))),
     };
     for (const step of pointerPath(from, target, { targetWidth, viewport: lane.viewport })) {
-      if (step.delayMs) await new Promise((resolve) => setTimeout(resolve, step.delayMs));
-      await this.cdp(tab, 'Input.dispatchMouseEvent', { ...params, x: step.x, y: step.y, type: 'mouseMoved' });
+      if (step.delayMs) await gesture.wait(() => new Promise<void>((resolve) => setTimeout(resolve, step.delayMs)));
+      if (lane.stopping) throw new BrowserCommandError('The browser lane was closed.', 404);
+      await gesture.wait(() => this.cdp(tab, 'Input.dispatchMouseEvent', { ...params, x: step.x, y: step.y, type: 'mouseMoved' }));
     }
   }
 
-  private async input(lane: Lane, tab: BrowserTab, event: Record<string, unknown>, verify?: () => Promise<void>): Promise<void> {
+  private async input(lane: Lane, tab: BrowserTab, event: Record<string, unknown>, gesture: BrowserGesture, verify?: () => Promise<void>): Promise<void> {
     let modifiers = 0;
     if (Array.isArray(event.modifiers)) {
       for (const modifier of event.modifiers) {
@@ -2414,21 +2452,27 @@ ${CHROME_SHIM_SOURCE}`, runImmediately: true,
     const opensMenu = event.type === 'click' || event.type === (process.platform === 'win32' ? 'up' : 'down');
     // Only the agents' tools ask for `natural`: a person driving the page already moves like one.
     if (event.natural === true && event.type !== 'wheel' && event.type !== 'up' && naturalPointerEnabled()) {
-      await this.glidePointer(lane, tab, { x, y }, glideParams({ type: String(event.type), button: params.button, buttons: buttons as number }, { x, y, modifiers }), typeof event.targetWidth === 'number' ? event.targetWidth : undefined);
+      await this.glidePointer(lane, tab, { x, y }, glideParams({ type: String(event.type), button: params.button, buttons: buttons as number }, { x, y, modifiers }), typeof event.targetWidth === 'number' ? event.targetWidth : undefined, gesture);
       // Hover can open an overlay or replace a target before the button goes down.
       await verify?.();
     }
     const menu = button === 'right' && opensMenu ? nextContextMenu(tab.view.webContents, CONTEXT_MENU_WAIT_MS) : null;
     pointerPositions.set(tab, { x, y });
-    if (event.type === 'click') {
-      await this.cdp(tab, 'Input.dispatchMouseEvent', { ...params, type: 'mousePressed', clickCount,
-        buttons: ({ left: 1, right: 2, middle: 4 } as Record<string, number>)[String(button)] });
-      if (event.natural === true && naturalPointerEnabled()) await new Promise((resolve) => setTimeout(resolve, clickHoldMs()));
-      await this.cdp(tab, 'Input.dispatchMouseEvent', { ...params, type: 'mouseReleased', clickCount, buttons: 0 });
+    const release = () => this.cdp(tab, 'Input.dispatchMouseEvent', { ...params, type: 'mouseReleased', clickCount, buttons: 0 });
+    if (event.type === 'click' || (event.type === 'down' && verify)) {
+      if (lane.stopping) throw new BrowserCommandError('The browser lane was closed.', 404);
+      await gesture.press(() => this.cdp(tab, 'Input.dispatchMouseEvent', { ...params, type: 'mousePressed', clickCount,
+        buttons: ({ left: 1, right: 2, middle: 4 } as Record<string, number>)[String(button)] }), release);
+      if (event.type === 'click') {
+        if (event.natural === true && naturalPointerEnabled()) await gesture.wait(() => new Promise<void>((resolve) => setTimeout(resolve, clickHoldMs())));
+        await gesture.lift();
+      }
+    } else if (event.type === 'up' && gesture.held) {
+      await gesture.lift(release);
     } else if (event.type === 'down' || event.type === 'up') {
       await this.cdp(tab, 'Input.dispatchMouseEvent', { ...params, type: event.type === 'down' ? 'mousePressed' : 'mouseReleased', clickCount });
     } else if (event.type === 'move') {
-      await this.cdp(tab, 'Input.dispatchMouseEvent', { ...params, type: 'mouseMoved' });
+      await gesture.wait(() => this.cdp(tab, 'Input.dispatchMouseEvent', { ...params, type: 'mouseMoved' }));
     } else {
       const deltaX = event.deltaX ?? 0;
       const deltaY = event.deltaY ?? 0;

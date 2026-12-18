@@ -271,7 +271,17 @@ Starting a mission with `mission_spawn` can also set `model`, `backend`, `extra_
 
 The parent mission receives a delegated mission's report once per turn. If delivery is retried or the child process exits after reporting, the parent gets no extra copy. Sending the child a follow-up starts a new turn with its own report. For a Kanban task, the completion or blockage report also covers the child process exiting.
 
-The built-in browser is driven by its own `timon-browser` tools (`navigate_page`, `take_snapshot`, `click`, `fill`, `take_screenshot`…, plus the debugging tools `list_console_messages`, `list_network_requests`, `emulate` and `performance_start_trace`), not by the `timon` server. It needs no start: the Timon app runs it, or a background service on a Linux server.
+The built-in browser is driven by its own `timon-browser` tools (`navigate_page`, `take_snapshot`, `click`, `fill`, `take_screenshot`…, plus the debugging tools `list_console_messages`, `list_network_requests`, `emulate` and `performance_start_trace`), not by the `timon` server. It needs no start: the Timon app runs it, or a background service on a Linux server. Agents read a page through `take_snapshot` first, run the steps they already know with `run_sequence` (see [The built-in browser](missions.md#the-built-in-browser)), and turn to screenshots or scripts only when the page structure does not show what they need.
+
+The optional browser pilot helps the agent choose between links or tabs. For example, when looking for help, the agent can ask `choose_navigation` to compare “Home” and “Support”. The pilot suggests one target. The agent checks it against the current page before acting. Known steps and exact matches need no extra model call, and a `run_sequence` never asks the pilot.
+
+Your choice is saved for your account and leaves the conversation model unchanged.
+
+- **Off** is the default. The main agent decides.
+- **Inherit** uses a small model on the mission's current subscription, when the catalogue lists one.
+- **Choose a model** uses that exact model and account. Selecting another provider sends it the requested destination and the candidate captions and roles. Only subscriptions that support isolated, tool-free calls are eligible.
+
+Use only short, public captions from the current snapshot, up to 12 candidates. Keep private details, form values, sign-ins, payments and confirmations out of the request. The pilot gets no browser access, screenshot or conversation history. Identical requests in the same mission and profile can share a result for up to five minutes. If the choice is unclear, the model is unavailable, or the eight-second budget expires, the main agent decides. A stop cancels the request. A suggestion never authorizes a click or replaces a confirmation.
 
 `browser_recording_get` answers only to the mission Timon starts when you press **Learn** on a reviewed recording, and only for that recording; no agent can list your recordings. The recorded steps are deleted when that mission ends, so it reads them once. That mission reaches only the tools it needs to write the skill: `browser_recording_get`, `skill_list`, `skill_get`, one `skill_put`, `docs_search`, `docs_read`, `question`, and in the built-in browser `navigate_page` (only the addresses the recording visited, exactly), `take_snapshot`, `list_pages` and `select_page`. Any other tool answers that this mission converts a browser recording.
 

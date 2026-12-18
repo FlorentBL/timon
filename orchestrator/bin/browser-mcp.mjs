@@ -2,9 +2,12 @@
 /** Browser-only MCP. Identity and the fixed profile are derived from the mission
  * token by the daemon. Never read daemon-token and never launch a local Chrome. */
 import readline from 'node:readline';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { randomUUID } from 'node:crypto';
 import { open, unlink } from 'node:fs/promises';
 import { basename, isAbsolute } from 'node:path';
-import { compactRequested, compactTools } from './mcp-compact.mjs';
+import { compactRequested, compactTool } from './mcp-compact.mjs';
+import { parseSequence, runSequence, RUN_SEQUENCE_COMPACT, RUN_SEQUENCE_TOOL } from './browser-sequence.mjs';
 
 const origin = process.env.TIMON_ORCH_URL || 'http://127.0.0.1:3000';
 const token = process.env.TIMON_API_TOKEN;
@@ -12,7 +15,16 @@ const schema = (properties = {}, required = []) => ({ type: 'object', properties
 const str = { type: 'string' };
 const num = { type: 'number' };
 const COMMAND_TIMEOUT_MS = 55_000;
-const COMMAND_TIMEOUT_NOTE = 'The browser command took too long: the page may be busy. Take a snapshot, then retry once.';
+const GESTURE_BUDGET_MS = 45_000;
+const COMMAND_TIMEOUT_NOTE = 'The browser command took too long or was cancelled. Check the page before continuing.';
+const active = new Map();
+const requests = new AsyncLocalStorage();
+let observationRequired;
+function unknownResult() {
+  observationRequired = Symbol();
+  return Object.assign(new Error('The action may have taken effect. Use take_snapshot or take_screenshot to verify the outcome before continuing. Never repeat an unconfirmed action.'),
+    { code: 'browser_result_unknown' });
+}
 const FILE_CHUNK_BYTES = 128 * 1024;
 const MAX_FILE_BYTES = 100 * 1024 * 1024;
 const tools = [
@@ -20,11 +32,18 @@ const tools = [
   { name: 'navigate_page', description: 'Navigate the active tab in the assigned browser profile.', inputSchema: schema({ url: str, type: { type: 'string', enum: ['url','back','forward','reload'] } }) },
   { name: 'new_page', description: 'Open a tab in the assigned profile.', inputSchema: schema({ url: str }) },
   { name: 'select_page', description: 'Select a tab returned by list_pages.', inputSchema: schema({ pageId: str }, ['pageId']) },
+  { name: 'choose_navigation', description: 'Suggest a link or tab for an unclear destination. Send only short public captions from the current snapshot. Skip for known steps, forms and sensitive actions. A suggestion never clicks or grants approval. Check the target again before acting. On main decide yourself, on stopped halt.', inputSchema: schema({
+    target: { type: 'string', maxLength: 80 },
+    candidates: { type: 'array', minItems: 1, maxItems: 12, items: schema({
+      uid: str, role: { type: 'string', enum: ['link', 'tab'] }, label: { type: 'string', maxLength: 80 },
+    }, ['uid', 'role', 'label']) },
+  }, ['target', 'candidates']) },
   { name: 'close_page', description: 'Close a tab in the assigned profile.', inputSchema: schema({ pageId: str }, ['pageId']) },
   { name: 'take_screenshot', description: 'See the currently displayed page in this profile.', inputSchema: schema() },
-  { name: 'take_snapshot', description: 'Read page text and accessible elements. Filter by exact role and/or part of the name (case insensitive). Refresh after navigation. For missing targets use take_screenshot.', inputSchema: schema({
+  { name: 'take_snapshot', description: 'Read page text and accessible elements. Filter by exact role and/or part of the name (case insensitive). Pass the last snapshotId as since with the same filters for a diff or fresh snapshot. For missing targets use take_screenshot.', inputSchema: schema({
     role: { type: 'string', minLength: 1, maxLength: 64 }, name: { type: 'string', minLength: 1, maxLength: 160 },
     limit: { type: 'integer', minimum: 1, maximum: 250 },
+    since: { type: 'string', minLength: 1, maxLength: 128 },
   }) },
   { name: 'click', description: 'Click an element uid from take_snapshot, or page coordinates.', inputSchema: schema({ uid: str, x: num, y: num }) },
   { name: 'fill', description: 'Fill an editable field or select an option by snapshot uid.', inputSchema: schema({ uid: str, value: str }, ['uid','value']) },
@@ -39,7 +58,13 @@ const tools = [
   { name: 'hover', description: 'Hover an element uid from take_snapshot.', inputSchema: schema({ uid: str }, ['uid']) },
   { name: 'drag', description: 'Drag an element onto another one, both identified by snapshot uids.', inputSchema: schema({ from_uid: str, to_uid: str }, ['from_uid','to_uid']) },
   { name: 'fill_form', description: 'Fill several inputs, textareas or selects at once, identified by snapshot uids.', inputSchema: schema({ elements: { type: 'array', minItems: 1, maxItems: 50, items: schema({ uid: str, value: str }, ['uid','value']) } }, ['elements']) },
-  { name: 'wait_for', description: 'Wait until the given text appears on the active page.', inputSchema: schema({ text: str, timeout: num }, ['text']) },
+  RUN_SEQUENCE_TOOL,
+  { name: 'wait_for', description: 'Wait on this tab for text (default), a URL substring, stable DOM, or a visible, enabled, gone or upload target (one uid or CSS selector). Upload needs a completed progress or status indicator. Times in ms, timeout defaults to 10000 and stableMs to 500.', inputSchema: schema({
+    condition: { type: 'string', enum: ['text','visible','enabled','gone','url','stable','upload'] },
+    uid: str, selector: { type: 'string', minLength: 1, maxLength: 1024 },
+    text: { type: 'string', minLength: 1, maxLength: 4096 }, url: { type: 'string', minLength: 1, maxLength: 2048 },
+    timeout: { type: 'integer', minimum: 1, maximum: 60000 }, stableMs: { type: 'integer', minimum: 50, maximum: 5000 },
+  }) },
   { name: 'list_console_messages', description: 'List console messages, uncaught errors and browser warnings of the active page since it loaded. Reporting starts on the first debug call, which also replays what the page had already logged.', inputSchema: schema({ pageSize: num, pageIdx: num, types: { type: 'array', items: str } }) },
   { name: 'get_console_message', description: 'Get a console message by msgid from list_console_messages, with its arguments and stack.', inputSchema: schema({ msgid: num }, ['msgid']) },
   { name: 'list_network_requests', description: 'List network requests of the active page since it loaded (recorded from the first debug call; reload to capture the page load).', inputSchema: schema({ pageSize: num, pageIdx: num, resourceTypes: { type: 'array', items: { type: 'string', enum: ['document','stylesheet','image','media','font','script','texttrack','xhr','fetch','prefetch','eventsource','websocket','manifest','signedexchange','ping','cspviolationreport','preflight','other'] } } }) },
@@ -55,33 +80,45 @@ const COMPACT = {
   navigate_page: 'Navigate the active tab.',
   new_page: 'Open a tab.',
   select_page: 'Select a tab.',
+  choose_navigation: 'Suggest an unclear public link. Recheck before acting.',
   close_page: 'Close a tab.',
   take_screenshot: 'Screenshot the page.',
-  take_snapshot: 'Read text and uids. Filter by role or name.',
+  take_snapshot: 'Read text and uids. Use since for a diff.',
   click: 'Click a uid, or x and y.',
   fill: 'Fill an input by uid.',
   press_key: 'Press a key.',
   scroll_page: 'Scroll the page.',
-  evaluate_script: 'Run a JS function in the page.',
+  evaluate_script: 'Run page JS.',
   resize_page: 'Resize the viewport.',
-  list_credentials: 'Saved logins, never passwords.',
+  list_credentials: 'Saved logins.',
   fill_credential: 'Fill a saved login by id.',
   handle_dialog: 'Answer a JS dialog.',
-  upload_file: 'Upload files to a file chooser.',
+  upload_file: 'Upload to a file chooser.',
   hover: 'Hover a uid.',
   drag: 'Drag a uid onto another.',
-  fill_form: 'Fill several fields.',
-  wait_for: 'Wait for a text.',
+  fill_form: 'Fill elements [{uid,value}].',
+  run_sequence: RUN_SEQUENCE_COMPACT,
+  wait_for: 'Wait for a page condition.',
   list_console_messages: 'Console messages.',
   get_console_message: 'One console message.',
   list_network_requests: 'Network requests.',
   get_network_request: 'One network request.',
   emulate: 'Throttle network or CPU.',
-  performance_start_trace: 'Start a performance trace.',
-  performance_stop_trace: 'Stop the trace and summarise.',
-  download_file: 'Save a download to a path.',
+  performance_start_trace: 'Start a trace.',
+  performance_stop_trace: 'Stop the trace.',
+  download_file: 'Save a download.',
 };
-const listed = compactRequested() ? compactTools(tools, COMPACT) : tools;
+/** Tools whose short description spells out their list items: the nested schema would not fit the budget. */
+const COMPACT_SHALLOW = new Set(['fill_form', RUN_SEQUENCE_TOOL.name]);
+function compactCatalogue() {
+  return tools.map((tool) => {
+    const short = compactTool(tool, COMPACT[tool.name], { shallow: COMPACT_SHALLOW.has(tool.name) });
+    // The desktop checks the resource types: their list alone would cost a whole tool of the budget.
+    if (tool.name === 'list_network_requests') short.inputSchema.properties.resourceTypes = { type: 'array', items: { type: 'string' } };
+    return short;
+  });
+}
+const listed = compactRequested() ? compactCatalogue() : tools;
 // Copied from isGoogleSigninRejected in app/src/lib/google-signin.ts: `bin/` cannot import the
 // app's sources, so a test holds the two rules equal.
 const GOOGLE_ACCOUNTS_HOST = 'accounts.google.com';
@@ -104,25 +141,67 @@ function agentNote(name, value) {
   if (name !== 'navigate_page' && name !== 'take_snapshot') return null;
   return isGoogleSigninRejected(shownUrl(value)) ? GOOGLE_SIGNIN_REJECTED_NOTE : null;
 }
-async function command(action, extra = {}) {
+async function command(action, extra = {}, timing) {
   if (!token) throw new Error('A mission token is required. No fallback browser is permitted.');
+  const { deadlineMs, budgetMs, signal } = requests.getStore();
+  const remaining = deadlineMs === undefined ? budgetMs ?? COMMAND_TIMEOUT_MS : deadlineMs - Date.now();
+  if (remaining <= 0 || signal.aborted) throw new Error(COMMAND_TIMEOUT_NOTE);
+  const gesture = extra.operation === 'click' || extra.operation === 'drag' || extra.event?.type === 'click';
+  if (observationRequired && !['start', 'status', 'snapshot', 'screenshot', 'dialogRespond'].includes(action)) throw unknownResult();
+  const observation = observationRequired;
+  const started = timing && performance.now();
+  let answered = false;
   try {
-    // Longer than the daemon's own wait for the desktop (NATIVE_BROWSER_COMMAND_TIMEOUT_MS), so its answer arrives first.
+    // Only the reply may travel after the deadline, never a new command.
+    const timeout = AbortSignal.timeout(remaining + (deadlineMs === undefined ? 0 : 1000));
     const response = await fetch(`${origin}/api/native-browser/mission/command`, {
-      method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` },
-      body: JSON.stringify({ ...extra, action }), signal: AbortSignal.timeout(COMMAND_TIMEOUT_MS), redirect: 'error',
+      method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}`,
+        ...(deadlineMs && { 'x-timon-deadline-ms': String(deadlineMs) }),
+        ...(timing && { 'x-timon-click': timing.clickId }) },
+      body: JSON.stringify({ ...extra, action }), signal: AbortSignal.any([signal, timeout]), redirect: 'error',
     });
     const body = await response.json();
-    if (!response.ok) throw new Error(body.error || `Browser request failed (${response.status}).`);
+    answered = response.ok ? Object.hasOwn(body, 'result') : response.status < 500 || body.code === 'browser_command_timeout';
+    if (body.code === 'browser_result_unknown') throw unknownResult();
+    if (gesture && !answered) throw unknownResult();
+    if (!response.ok) {
+      throw Object.assign(new Error(body.error || `Browser request failed (${response.status}).`), typeof body.code === 'string' ? { code: body.code } : {});
+    }
+    if (body.result && observation === observationRequired && (action === 'snapshot' || action === 'screenshot')) observationRequired = undefined;
     return body.result;
   } catch (error) {
+    if (gesture && !answered && error.code !== 'browser_result_unknown') throw unknownResult();
     if (error?.name === 'TimeoutError' || error?.name === 'AbortError') throw new Error(COMMAND_TIMEOUT_NOTE);
     throw error;
+  } finally {
+    if (timing) timing.calls.push({ action, ms: performance.now() - started });
   }
 }
 function targetUid(uid) {
   if (typeof uid !== 'string' || !/^\d{1,14}$/.test(uid)) throw new Error('Use an element uid from take_snapshot.');
   return uid;
+}
+function click(args, timing) {
+  if (args.uid !== undefined) return command('target', { operation: 'click', uid: targetUid(args.uid) }, timing);
+  const { x, y } = args;
+  if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error('Supply a uid or valid coordinates.');
+  return command('input', { event: { type:'click',x,y,natural:true } }, timing);
+}
+/** run_sequence: each step is the single tool's own call, under a budget cut from the sequence's. */
+async function sequence(args) {
+  const startedAt = Date.now();
+  const plan = parseSequence(args);
+  const { signal } = requests.getStore();
+  const within = (limits, work) => requests.run({ signal, ...limits }, work);
+  await within({ budgetMs: plan.timeoutMs }, () => command('start'));
+  return runSequence(plan, {
+    signal, startedAt, gestureBudgetMs: GESTURE_BUDGET_MS, timeoutNote: COMMAND_TIMEOUT_NOTE,
+    status: (budgetMs) => within({ budgetMs }, () => command('status')),
+    fill: (step, budgetMs) => within({ budgetMs }, () => fill(step.uid, step.value)),
+    click: (step, deadlineMs) => within({ deadlineMs }, () => click(step)),
+    wait: (wait, budgetMs) => within({ budgetMs }, () => command('wait', wait)),
+    upload: (chooserId, filePaths, budgetMs) => within({ budgetMs }, () => uploadFiles({ chooserId, filePaths })),
+  });
 }
 function fill(uid, value) {
   if (typeof value !== 'string' || value.length > 32_768) throw new Error('Supply a valid field value.');
@@ -197,9 +276,11 @@ async function downloadFile(args) {
     if (!complete) await unlink(filePath).catch(() => {});
   }
 }
-async function run(name, args) {
+async function run(name, args, timing) {
   if (!tools.some(tool => tool.name === name)) throw new Error('Unknown browser tool.');
-  await command('start');
+  if (name === 'choose_navigation') return command('chooseNavigation', { target: args.target, candidates: args.candidates });
+  if (name === 'run_sequence') return sequence(args);
+  await command('start', {}, timing);
   switch (name) {
     case 'list_pages': return command('status');
     case 'navigate_page': return command(['back','forward','reload'].includes(args.type) ? args.type : 'navigate', { url: args.url });
@@ -207,14 +288,9 @@ async function run(name, args) {
     case 'select_page': return command('activateTab', { tabId: args.pageId });
     case 'close_page': return command('closeTab', { tabId: args.pageId });
     case 'take_screenshot': return { screenshot: await command('screenshot') };
-    case 'take_snapshot': return command('snapshot', { role: args.role, name: args.name, limit: args.limit });
+    case 'take_snapshot': return command('snapshot', { role: args.role, name: args.name, limit: args.limit, since: args.since });
     case 'evaluate_script': return command('evaluate', { expression: `(${args.function})()` });
-    case 'click': {
-      if (args.uid !== undefined) return command('target', { operation: 'click', uid: targetUid(args.uid) });
-      const { x, y } = args;
-      if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error('Supply a uid or valid coordinates.');
-      return command('input', { event: { type:'click',x,y,natural:true } });
-    }
+    case 'click': return click(args, timing);
     case 'fill': return fill(args.uid, args.value);
     case 'press_key': return command('input', { event:{type:'key',key:args.key} });
     case 'scroll_page': return command('input', { event:{type:'wheel',x:args.x ?? 100,y:args.y ?? 100,deltaX:args.deltaX ?? 0,deltaY:args.deltaY} });
@@ -233,14 +309,8 @@ async function run(name, args) {
       return { filled: args.elements.length };
     }
     case 'wait_for': {
-      if (typeof args.text !== 'string' || !args.text) throw new Error('Supply the text to wait for.');
-      const deadline = Date.now() + Math.min(Math.max(Number(args.timeout) || 10_000, 0), 60_000);
-      const probe = `document.body?.innerText.includes(${JSON.stringify(args.text)}) ?? false`;
-      while (!(await command('evaluate', { expression: probe })).result) {
-        if (Date.now() > deadline) throw new Error(`Timed out waiting for "${args.text}".`);
-        await new Promise(resolve => setTimeout(resolve, 250));
-      }
-      return { found: args.text };
+      const { condition = 'text', uid, selector, text, url, timeout, stableMs } = args;
+      return command('wait', { condition, uid, selector, text, url, timeout, stableMs });
     }
     case 'list_console_messages': return command('consoleList', { pageSize: args.pageSize, pageIdx: args.pageIdx, types: args.types });
     case 'get_console_message': return command('consoleGet', { msgid: args.msgid });
@@ -255,17 +325,42 @@ async function run(name, args) {
 }
 const send = value => process.stdout.write(JSON.stringify(value)+'\n');
 const lines = readline.createInterface({input:process.stdin});
+lines.once('close', () => { for (const controller of active.values()) controller.abort(); });
 lines.on('line', async line => {
   let msg;
   try { msg=JSON.parse(line); } catch { return; }
-  if (msg.id === undefined) return;
+  if (msg?.method === 'notifications/cancelled') {
+    active.get(msg.params?.requestId)?.abort();
+    return;
+  }
+  if (msg?.id === undefined || active.has(msg.id)) return;
+  const timing = process.env.TIMON_BROWSER_CLICK_TIMING === '1' && msg.method === 'tools/call' && msg.params?.name === 'click'
+    ? { clickId: randomUUID(), layer: 'mcp', calls: [] } : undefined;
+  const started = timing && performance.now();
+  let ok = false;
+  // A cancelled wait gets no reply at all, as MCP asks for cancelled requests.
+  let silentOnCancel;
   try {
     let result;
     if (msg.method === 'initialize') result={protocolVersion:'2025-06-18',capabilities:{tools:{}},serverInfo:{name:'timon-browser',version:'1.0.0'}};
     else if (msg.method === 'ping') result={};
     else if (msg.method === 'tools/list') result={tools:listed};
     else if (msg.method === 'tools/call') {
-      const value=await run(msg.params?.name,msg.params?.arguments ?? {});
+      const controller = new AbortController();
+      active.set(msg.id, controller);
+      const name = msg.params?.name;
+      const args = msg.params?.arguments ?? {};
+      const deadlineMs = ['click', 'hover', 'drag'].includes(name) ? Date.now() + GESTURE_BUDGET_MS : undefined;
+      let budgetMs;
+      if (name === 'wait_for') {
+        const timeout = args.timeout === undefined ? 10000 : args.timeout;
+        if (!Number.isInteger(timeout) || timeout < 1 || timeout > 60000) throw new Error('Supply a timeout of 1 to 60000 ms.');
+        silentOnCancel = controller.signal;
+        // Bound startup too, leaving time for the provider and daemon to report a condition timeout.
+        budgetMs = timeout + 5000;
+      }
+      const value = await requests.run({ signal: controller.signal, deadlineMs, budgetMs }, () => run(name, args, timing));
+      if (silentOnCancel?.aborted) return;
       result={content:value?.screenshot
         ? [{type:'image',data:value.screenshot.data,mimeType:value.screenshot.mimeType}]
         : [{type:'text',text:JSON.stringify(value)}]};
@@ -273,5 +368,16 @@ lines.on('line', async line => {
       if (note) result.content.push({type:'text',text:note});
     } else return send({jsonrpc:'2.0',id:msg.id,error:{code:-32601,message:'Method not found'}});
     send({jsonrpc:'2.0',id:msg.id,result});
-  } catch(error) { send({jsonrpc:'2.0',id:msg.id,result:{isError:true,content:[{type:'text',text:error.message}]}}); }
+    ok = true;
+  } catch(error) {
+    if (silentOnCancel?.aborted) return;
+    const structuredContent = error.code === 'browser_result_unknown'
+      ? { code: error.code, outcome: 'unknown', requiresObservation: true, message: error.message } : undefined;
+    send({jsonrpc:'2.0',id:msg.id,result:{isError:true,structuredContent,
+      content:[{type:'text',text:structuredContent ? JSON.stringify(structuredContent) : error.message}]}});
+  }
+  finally {
+    active.delete(msg.id);
+    if (timing) console.error(JSON.stringify({ ...timing, ok, ms: performance.now() - started }));
+  }
 });

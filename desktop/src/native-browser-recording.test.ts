@@ -6,6 +6,7 @@ import { EventEmitter } from 'node:events';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import * as protocol from './native-browser-protocol.js';
+import { BrowserWaits } from './native-browser-wait.js';
 import * as credentials from './native-browser-credentials.js';
 import * as recorder from './native-browser-recorder.js';
 
@@ -49,8 +50,10 @@ function fixture() {
   });
   const engine = new exports.NativeBrowserEngine('/unused');
   const tabs = {
-    a: { id: 'tab-a', view: { webContents: contentsAt('https://app.test/login?code=4/0secret&lang=fr') }, crashWaiters: new Set(), crash: null, crashes: [] },
-    b: { id: 'tab-b', view: { webContents: contentsAt('https://app.test/b') }, crashWaiters: new Set(), crash: null, crashes: [] },
+    a: { id: 'tab-a', view: { webContents: contentsAt('https://app.test/login?code=4/0secret&lang=fr') },
+      crashWaiters: new Set(), crash: null, crashes: [], waits: new BrowserWaits() },
+    b: { id: 'tab-b', view: { webContents: contentsAt('https://app.test/b') },
+      crashWaiters: new Set(), crash: null, crashes: [], waits: new BrowserWaits() },
   };
   const main = { id: 'main', dialogs: new Map(), tabs: new Map(Object.values(tabs).map((tab) => [tab.id, tab])),
     activeTabId: 'tab-a', viewport: { width: 640, height: 480, mobile: false }, fileChooser: null, permissions: new Map(),
