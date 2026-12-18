@@ -1,4 +1,4 @@
-import { randomInt } from 'node:crypto';
+import { randomBytes, randomInt } from 'node:crypto';
 import { BrowserCommandError } from './native-browser-protocol.js';
 
 type Send = (method: string, params?: Record<string, unknown>) => Promise<unknown>;
@@ -24,7 +24,34 @@ interface Reference {
   backendNodeId: number;
 }
 interface Point { x: number; y: number }
-interface SnapshotOptions { role?: string; name?: string; limit?: number }
+interface SnapshotOptions { role?: string; name?: string; limit?: number; since?: string }
+interface Snapshot {
+  snapshotId: string; url: string; title: string; text: string; elements: Record<string, unknown>[];
+  truncated: boolean; visualFallback?: string;
+}
+
+function difference(before: Snapshot, after: Snapshot) {
+  const old = new Map(before.elements.map(e => [e.uid, e]));
+  const current = new Set(after.elements.map(e => e.uid));
+  const removed = [...old.keys()].filter(uid => !current.has(uid));
+  const added = after.elements.flatMap((element, index) => old.has(element.uid) ? [] : [{ index, element }]);
+  const changed = after.elements.filter(e => old.has(e.uid) && JSON.stringify(old.get(e.uid)) !== JSON.stringify(e));
+  const retained = [...old.keys()].filter(uid => current.has(uid));
+  const reordered = [...current].filter(uid => old.has(uid)).some((uid, i) => uid !== retained[i]);
+  let text;
+  if (before.text !== after.text) {
+    let start = 0, end = 0;
+    const length = Math.min(before.text.length, after.text.length);
+    while (start < length && before.text[start] === after.text[start]) start++;
+    while (end < length - start && before.text.at(-1 - end) === after.text.at(-1 - end)) end++;
+    text = { start, deleteCount: before.text.length - start - end, insert: after.text.slice(start, after.text.length - end) };
+  }
+  return { snapshotId: after.snapshotId, url: after.url, diff: {
+    since: before.snapshotId, added, changed, removed, ...(reordered && { order: [...current] }),
+    ...(text && { text }), ...(before.title !== after.title && { title: after.title }),
+    ...(before.visualFallback !== after.visualFallback && { visualFallback: after.visualFallback ?? null }),
+  } };
+}
 
 const controls = new Set(('button link textbox searchbox combobox listbox option menuitem menuitemcheckbox '
   + 'menuitemradio checkbox radio switch slider spinbutton tab treeitem disclosuretriangle togglebutton '
@@ -53,11 +80,13 @@ export class BrowserAccessibility {
   private generation = 0;
   private readonly references = new Map<string, Reference>();
   private readonly uids = new Map<string, string>();
+  private readonly previous = new Map<string, { key: string; page: Snapshot }>();
 
   invalidate(): void {
     this.generation++;
     this.references.clear();
     this.uids.clear();
+    this.previous.clear();
   }
 
   private remember(owner: string, frame: FrameTree['frame'], backendNodeId: number): string {
@@ -157,7 +186,7 @@ export class BrowserAccessibility {
       truncated = true;
     }
     const candidates = dialogs.concat(elements);
-    const result = { url: url.slice(0, 2048), title: title.slice(0, 256), text, elements: candidates.slice(0, limit),
+    const result = { snapshotId: randomBytes(12).toString('hex'), url: url.slice(0, 2048), title: title.slice(0, 256), text, elements: candidates.slice(0, limit),
       truncated: truncated || incomplete || candidates.length > limit,
       ...(incomplete || !candidates.length ? { visualFallback: VISUAL } : {}) };
     let bytes = Buffer.byteLength(JSON.stringify({ result }));
@@ -165,7 +194,31 @@ export class BrowserAccessibility {
       bytes -= Buffer.byteLength(JSON.stringify(result.elements.pop()));
       result.truncated = true;
     }
+    const previous = this.previous.get(owner);
+    this.previous.delete(owner);
+    // Missing ids and clipped trees make removals ambiguous. Never infer them from partial data.
+    const ids = new Set(result.elements.map(e => e.uid));
+    if (!result.truncated && !ids.has(undefined) && ids.size === result.elements.length) {
+      const key = JSON.stringify([roleFilter, nameFilter, limit, tree.map(f => [f.id, f.loaderId])]);
+      this.previous.set(owner, { key, page: result });
+      if (this.previous.size > 8) this.previous.delete(this.previous.keys().next().value!);
+      if (previous?.key === key && previous.page.snapshotId === options.since
+          && previous.page.elements.every(e => this.references.has(String(e.uid)))) {
+        const delta = { result: difference(previous.page, result) };
+        if (Buffer.byteLength(JSON.stringify(delta)) < bytes) return delta;
+      }
+    }
     return { result };
+  }
+
+  async waitTarget(send: Send, owner: string, uid?: string) {
+    const generation = this.generation;
+    const ref = uid ? this.references.get(uid) : undefined;
+    if (uid && (!ref || ref.owner !== owner)) throw stale();
+    const tree = await frames(send);
+    const frame = ref ? tree.find(f => f.id === ref.frameId && f.loaderId === ref.loaderId) : tree[0];
+    if (!frame || generation !== this.generation) throw stale();
+    return { frameId: frame.id, backendNodeId: ref?.backendNodeId };
   }
 
   async act(send: Send, input: Input, owner: string, body: Record<string, unknown>) {

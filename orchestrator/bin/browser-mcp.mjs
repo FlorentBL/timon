@@ -33,9 +33,10 @@ const tools = [
   { name: 'select_page', description: 'Select a tab returned by list_pages.', inputSchema: schema({ pageId: str }, ['pageId']) },
   { name: 'close_page', description: 'Close a tab in the assigned profile.', inputSchema: schema({ pageId: str }, ['pageId']) },
   { name: 'take_screenshot', description: 'See the currently displayed page in this profile.', inputSchema: schema() },
-  { name: 'take_snapshot', description: 'Read page text and accessible elements. Filter by exact role and/or part of the name (case insensitive). Refresh after navigation. For missing targets use take_screenshot.', inputSchema: schema({
+  { name: 'take_snapshot', description: 'Read page text and accessible elements. Filter by exact role and/or part of the name (case insensitive). Pass the last snapshotId as since with the same filters for a diff or fresh snapshot. For missing targets use take_screenshot.', inputSchema: schema({
     role: { type: 'string', minLength: 1, maxLength: 64 }, name: { type: 'string', minLength: 1, maxLength: 160 },
     limit: { type: 'integer', minimum: 1, maximum: 250 },
+    since: { type: 'string', minLength: 1, maxLength: 128 },
   }) },
   { name: 'click', description: 'Click an element uid from take_snapshot, or page coordinates.', inputSchema: schema({ uid: str, x: num, y: num }) },
   { name: 'fill', description: 'Fill an editable field or select an option by snapshot uid.', inputSchema: schema({ uid: str, value: str }, ['uid','value']) },
@@ -50,7 +51,12 @@ const tools = [
   { name: 'hover', description: 'Hover an element uid from take_snapshot.', inputSchema: schema({ uid: str }, ['uid']) },
   { name: 'drag', description: 'Drag an element onto another one, both identified by snapshot uids.', inputSchema: schema({ from_uid: str, to_uid: str }, ['from_uid','to_uid']) },
   { name: 'fill_form', description: 'Fill several inputs, textareas or selects at once, identified by snapshot uids.', inputSchema: schema({ elements: { type: 'array', minItems: 1, maxItems: 50, items: schema({ uid: str, value: str }, ['uid','value']) } }, ['elements']) },
-  { name: 'wait_for', description: 'Wait until the given text appears on the active page.', inputSchema: schema({ text: str, timeout: num }, ['text']) },
+  { name: 'wait_for', description: 'Wait on this tab for text (default), a URL substring, stable DOM, or a visible, enabled, gone or upload target (one uid or CSS selector). Upload needs a completed progress or status indicator. Times in ms, timeout defaults to 10000 and stableMs to 500.', inputSchema: schema({
+    condition: { type: 'string', enum: ['text','visible','enabled','gone','url','stable','upload'] },
+    uid: str, selector: { type: 'string', minLength: 1, maxLength: 1024 },
+    text: { type: 'string', minLength: 1, maxLength: 4096 }, url: { type: 'string', minLength: 1, maxLength: 2048 },
+    timeout: { type: 'integer', minimum: 1, maximum: 60000 }, stableMs: { type: 'integer', minimum: 50, maximum: 5000 },
+  }) },
   { name: 'list_console_messages', description: 'List console messages, uncaught errors and browser warnings of the active page since it loaded. Reporting starts on the first debug call, which also replays what the page had already logged.', inputSchema: schema({ pageSize: num, pageIdx: num, types: { type: 'array', items: str } }) },
   { name: 'get_console_message', description: 'Get a console message by msgid from list_console_messages, with its arguments and stack.', inputSchema: schema({ msgid: num }, ['msgid']) },
   { name: 'list_network_requests', description: 'List network requests of the active page since it loaded (recorded from the first debug call; reload to capture the page load).', inputSchema: schema({ pageSize: num, pageIdx: num, resourceTypes: { type: 'array', items: { type: 'string', enum: ['document','stylesheet','image','media','font','script','texttrack','xhr','fetch','prefetch','eventsource','websocket','manifest','signedexchange','ping','cspviolationreport','preflight','other'] } } }) },
@@ -68,7 +74,7 @@ const COMPACT = {
   select_page: 'Select a tab.',
   close_page: 'Close a tab.',
   take_screenshot: 'Screenshot the page.',
-  take_snapshot: 'Read text and uids. Filter by role or name.',
+  take_snapshot: 'Read text and uids. Use since for a diff.',
   click: 'Click a uid, or x and y.',
   fill: 'Fill an input by uid.',
   press_key: 'Press a key.',
@@ -82,7 +88,7 @@ const COMPACT = {
   hover: 'Hover a uid.',
   drag: 'Drag a uid onto another.',
   fill_form: 'Fill several fields.',
-  wait_for: 'Wait for a text.',
+  wait_for: 'Wait for text, URL, DOM or target (uid or CSS).',
   list_console_messages: 'Console messages.',
   get_console_message: 'One console message.',
   list_network_requests: 'Network requests.',
@@ -117,8 +123,8 @@ function agentNote(name, value) {
 }
 async function command(action, extra = {}, timing) {
   if (!token) throw new Error('A mission token is required. No fallback browser is permitted.');
-  const { deadlineMs, signal } = requests.getStore();
-  const remaining = deadlineMs === undefined ? COMMAND_TIMEOUT_MS : deadlineMs - Date.now();
+  const { deadlineMs, budgetMs, signal } = requests.getStore();
+  const remaining = deadlineMs === undefined ? budgetMs ?? COMMAND_TIMEOUT_MS : deadlineMs - Date.now();
   if (remaining <= 0 || signal.aborted) throw new Error(COMMAND_TIMEOUT_NOTE);
   const gesture = extra.operation === 'click' || extra.operation === 'drag' || extra.event?.type === 'click';
   if (observationRequired && !['start', 'status', 'snapshot', 'screenshot', 'dialogRespond'].includes(action)) throw unknownResult();
@@ -236,7 +242,7 @@ async function run(name, args, timing) {
     case 'select_page': return command('activateTab', { tabId: args.pageId });
     case 'close_page': return command('closeTab', { tabId: args.pageId });
     case 'take_screenshot': return { screenshot: await command('screenshot') };
-    case 'take_snapshot': return command('snapshot', { role: args.role, name: args.name, limit: args.limit });
+    case 'take_snapshot': return command('snapshot', { role: args.role, name: args.name, limit: args.limit, since: args.since });
     case 'evaluate_script': return command('evaluate', { expression: `(${args.function})()` });
     case 'click': {
       if (args.uid !== undefined) return command('target', { operation: 'click', uid: targetUid(args.uid) }, timing);
@@ -262,14 +268,8 @@ async function run(name, args, timing) {
       return { filled: args.elements.length };
     }
     case 'wait_for': {
-      if (typeof args.text !== 'string' || !args.text) throw new Error('Supply the text to wait for.');
-      const deadline = Date.now() + Math.min(Math.max(Number(args.timeout) || 10_000, 0), 60_000);
-      const probe = `document.body?.innerText.includes(${JSON.stringify(args.text)}) ?? false`;
-      while (!(await command('evaluate', { expression: probe })).result) {
-        if (Date.now() > deadline) throw new Error(`Timed out waiting for "${args.text}".`);
-        await new Promise(resolve => setTimeout(resolve, 250));
-      }
-      return { found: args.text };
+      const { condition = 'text', uid, selector, text, url, timeout, stableMs } = args;
+      return command('wait', { condition, uid, selector, text, url, timeout, stableMs });
     }
     case 'list_console_messages': return command('consoleList', { pageSize: args.pageSize, pageIdx: args.pageIdx, types: args.types });
     case 'get_console_message': return command('consoleGet', { msgid: args.msgid });
@@ -288,15 +288,17 @@ lines.once('close', () => { for (const controller of active.values()) controller
 lines.on('line', async line => {
   let msg;
   try { msg=JSON.parse(line); } catch { return; }
-  if (msg.method === 'notifications/cancelled') {
+  if (msg?.method === 'notifications/cancelled') {
     active.get(msg.params?.requestId)?.abort();
     return;
   }
-  if (msg.id === undefined || active.has(msg.id)) return;
+  if (msg?.id === undefined || active.has(msg.id)) return;
   const timing = process.env.TIMON_BROWSER_CLICK_TIMING === '1' && msg.method === 'tools/call' && msg.params?.name === 'click'
     ? { clickId: randomUUID(), layer: 'mcp', calls: [] } : undefined;
   const started = timing && performance.now();
   let ok = false;
+  // A cancelled wait gets no reply at all, as MCP asks for cancelled requests.
+  let silentOnCancel;
   try {
     let result;
     if (msg.method === 'initialize') result={protocolVersion:'2025-06-18',capabilities:{tools:{}},serverInfo:{name:'timon-browser',version:'1.0.0'}};
@@ -306,8 +308,18 @@ lines.on('line', async line => {
       const controller = new AbortController();
       active.set(msg.id, controller);
       const name = msg.params?.name;
+      const args = msg.params?.arguments ?? {};
       const deadlineMs = ['click', 'hover', 'drag'].includes(name) ? Date.now() + GESTURE_BUDGET_MS : undefined;
-      const value = await requests.run({ signal: controller.signal, deadlineMs }, () => run(name, msg.params?.arguments ?? {}, timing));
+      let budgetMs;
+      if (name === 'wait_for') {
+        const timeout = args.timeout === undefined ? 10000 : args.timeout;
+        if (!Number.isInteger(timeout) || timeout < 1 || timeout > 60000) throw new Error('Supply a timeout of 1 to 60000 ms.');
+        silentOnCancel = controller.signal;
+        // Bound startup too, leaving time for the provider and daemon to report a condition timeout.
+        budgetMs = timeout + 5000;
+      }
+      const value = await requests.run({ signal: controller.signal, deadlineMs, budgetMs }, () => run(name, args, timing));
+      if (silentOnCancel?.aborted) return;
       result={content:value?.screenshot
         ? [{type:'image',data:value.screenshot.data,mimeType:value.screenshot.mimeType}]
         : [{type:'text',text:JSON.stringify(value)}]};
@@ -317,6 +329,7 @@ lines.on('line', async line => {
     send({jsonrpc:'2.0',id:msg.id,result});
     ok = true;
   } catch(error) {
+    if (silentOnCancel?.aborted) return;
     const structuredContent = error.code === 'browser_result_unknown'
       ? { code: error.code, outcome: 'unknown', requiresObservation: true, message: error.message } : undefined;
     send({jsonrpc:'2.0',id:msg.id,result:{isError:true,structuredContent,

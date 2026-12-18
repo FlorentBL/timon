@@ -29,7 +29,7 @@ import { bus, type BusEvent } from '../../bus.js';
 // `annotatePins` reports where the PWA's pins' elements are now (TODO #491): rectangles, never words.
 const annotationCommands = ['annotateStart', 'annotateStop', 'annotatePick', 'annotateCollect', 'annotateHighlight', 'annotateUnpin', 'annotatePins'] as const;
 const commands = new Set(['start', 'status', 'stop', 'navigate', 'back', 'forward', 'reload', 'resize', 'input',
-  'screenshot', 'newTab', 'activateTab', 'closeTab', 'evaluate', 'snapshot', 'target', 'presentation', 'claimControl', 'releaseControl',
+  'screenshot', 'newTab', 'activateTab', 'closeTab', 'evaluate', 'snapshot', 'target', 'wait', 'presentation', 'claimControl', 'releaseControl',
   'dialogRespond', 'permissionRespond', 'audio', 'clipboardRead', 'clipboardPaste', 'contextMenuDismiss',
   'fileUploadBegin', 'fileUploadChunk', 'fileUploadCommit', 'fileUploadCancel',
   'downloadRead', 'downloadCancel', 'downloadDelete', 'listCredentials', 'fillCredential', 'saveCredentialFromPage',
@@ -66,6 +66,20 @@ const snapshotCommand = z.object({
   role: z.string().trim().min(1).max(64).optional(),
   name: z.string().trim().min(1).max(160).optional(),
   limit: z.number().int().min(1).max(250).optional(),
+  since: z.string().min(1).max(128).optional(),
+});
+const waitCommand = z.object({
+  condition: z.enum(['text', 'visible', 'enabled', 'gone', 'url', 'stable', 'upload']),
+  timeout: z.number().int().min(1).max(60_000).default(10_000),
+  stableMs: z.number().int().min(50).max(5000).optional(),
+  uid: uid.optional(),
+  selector: z.string().trim().min(1).max(1024).optional(),
+  text: z.string().min(1).max(4096).optional(),
+  url: z.string().min(1).max(2048).optional(),
+}).refine(({ condition, uid, selector, text, url, stableMs }) => {
+  if ((condition === 'text') !== !!text || (condition === 'url') !== !!url) return false;
+  if (stableMs !== undefined && condition !== 'stable') return false;
+  return ['visible', 'enabled', 'gone', 'upload'].includes(condition) ? !!uid !== !!selector : !uid && !selector;
 });
 const targetCommand = z.discriminatedUnion('operation', [
   z.object({ operation: z.literal('click'), uid }),
@@ -184,7 +198,8 @@ export function registerNativeBrowserRoutes(app: Router, deps: {
     if (request) {
       const { signal, deadlineMs } = request;
       if (signal.aborted || (deadlineMs !== undefined && Date.now() >= deadlineMs)) throw expired();
-      options = { ...options, signal, deadlineMs };
+      // A wait brings its own cancellation: keep it alongside the request's.
+      options = { ...options, signal: options?.signal ? AbortSignal.any([options.signal, signal]) : signal, deadlineMs };
       if (isBrowserGesture(command)) request.dispatched = true;
     }
     const timing = timings.getStore();
@@ -228,6 +243,7 @@ export function registerNativeBrowserRoutes(app: Router, deps: {
     try { return await pending; } finally { if (queues.get(key) === pending) queues.delete(key); }
   };
   const lanes = missionLanes();
+  const waits = new Map<string, Set<AbortController>>();
   const opening = new Map<string, Promise<unknown>>();
   /** The lane of the mission behind the token; null for a person, or for every mission in `shared` mode. */
   const laneOf = (req: Request): string | null => (req.auth?.kind === 'api-token' && req.auth.missionId && laneMode() === 'per-mission'
@@ -259,6 +275,7 @@ export function registerNativeBrowserRoutes(app: Router, deps: {
     missions.delete(missionId);
     for (const controller of state?.active ?? []) controller.abort();
     await opening.get(missionId)?.catch(() => {});
+    for (const controller of waits.get(missionId) ?? []) controller.abort();
     const lane = lanes.forget(missionId);
     if (!lane) return;
     // Not queued: the desktop closes a lane at once and refuses the commands still waiting in it.
@@ -331,7 +348,9 @@ export function registerNativeBrowserRoutes(app: Router, deps: {
     const cancelled = new Promise<never>((_, reject) => {
       signal.addEventListener('abort', () => {
         if (request.dispatched) state.unknown = true;
-        reject(request.dispatched ? unknown() : expired());
+        // A wait presses nothing: ending it is a cancellation, not an expiry.
+        reject(request.dispatched ? unknown()
+          : req.body?.action === 'wait' ? new NativeBrowserError('Browser wait cancelled.', 409) : expired());
       }, { once: true });
     });
     try {
@@ -361,12 +380,13 @@ export function registerNativeBrowserRoutes(app: Router, deps: {
     let actor: BrowserActor | null = null;
     if (!reads.has(action) || req.auth?.missionId || req.body?.clientId) actor = actorOf(req);
     let command = { ...req.body, action } as Record<string, unknown>;
-    if (action === 'snapshot' || action === 'target') {
+    if (action === 'snapshot' || action === 'target' || action === 'wait') {
       if (req.auth?.kind !== 'api-token' || !req.auth.missionId) {
         throw new NativeBrowserError(apiError('browser_mission_token_required', 'A mission-bound token is required to use the agent browser.'), 403);
       }
-      const parsed = (action === 'snapshot' ? snapshotCommand : targetCommand).safeParse(req.body);
-      if (!parsed.success) throw new NativeBrowserError('Invalid browser snapshot or target parameters.', 400);
+      const schema = action === 'snapshot' ? snapshotCommand : action === 'wait' ? waitCommand : targetCommand;
+      const parsed = schema.safeParse(req.body);
+      if (!parsed.success) throw new NativeBrowserError(`Invalid browser ${action} parameters.`, 400);
       // Even missions sharing the main lane must never share element references.
       command = { action, ...parsed.data, snapshotOwner: missionLaneId(req.auth.missionId) };
     }
@@ -410,6 +430,24 @@ export function registerNativeBrowserRoutes(app: Router, deps: {
       if (action !== 'recordStatus') {
         if (lanes.get(missionId)?.profileId !== profile.id) await openLane(profile, missionId, lane);
         command.laneId = lane;
+      }
+    }
+    // A wait cannot hold the queue needed to satisfy it. Shared lanes outlive individual missions.
+    if (action === 'wait') {
+      const missionId = req.auth!.missionId!;
+      const controller = new AbortController();
+      const active = waits.get(missionId) ?? new Set<AbortController>();
+      active.add(controller);
+      waits.set(missionId, active);
+      const cancel = () => controller.abort();
+      req.res?.once('close', cancel);
+      try {
+        if (req.res?.destroyed) throw new NativeBrowserError('Browser wait cancelled.', 409);
+        return await call(profile.id, command, { signal: controller.signal, timeoutMs: Number(command.timeout) + 2000 });
+      } finally {
+        req.res?.off('close', cancel);
+        active.delete(controller);
+        if (!active.size) waits.delete(missionId);
       }
     }
     // The credential helpers send their own commands (the page check, the fill): into the same lane.

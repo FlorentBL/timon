@@ -209,13 +209,39 @@ test('failed transfers cancel uploads and remove only their newly created partia
   await assert.rejects(stat(destination), { code: 'ENOENT' });
 });
 
+test('cancelling an MCP wait closes the request and leaves the server responsive', { timeout: 5000 }, async (t) => {
+  const started = Promise.withResolvers<void>();
+  const disconnected = Promise.withResolvers<void>();
+  const server = createServer(async (req, res) => {
+    let raw = '';
+    for await (const part of req) raw += part;
+    if (JSON.parse(raw).action === 'wait') {
+      res.once('close', () => disconnected.resolve());
+      started.resolve();
+    } else res.end('{"result":{}}');
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const child = spawn(process.execPath, [fileURLToPath(new URL('../bin/browser-mcp.mjs', import.meta.url))], {
+    env: { ...process.env, TIMON_API_TOKEN: 'mission', TIMON_ORCH_URL: origin }, stdio: ['pipe', 'pipe', 'pipe'],
+  });
+  t.after(() => { child.kill(); });
+  const lines = createInterface({ input: child.stdout });
+  const reply = once(lines, 'line');
+  const send = (message: object) => child.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...message }) + '\n');
+  send({ method: 'tools/call', id: 'one', params: { name: 'wait_for', arguments: { condition: 'stable' } } });
+  await started.promise;
+  send({ method: 'notifications/cancelled', params: { requestId: 'one' } });
+  await disconnected.promise;
+  send({ method: 'ping', id: 'two' });
+  assert.equal(JSON.parse((await reply)[0]).id, 'two');
+});
+
 test('devtools MCP tools keep chrome-devtools-mcp names and forward only their own bounded arguments', async (t) => {
-  let present = false;
   const { requests, client } = await harness(t, (body) => {
-    if (body.action === 'evaluate') {
-      if (body.expression.includes('innerText.includes')) { const found = present; present = true; return { result: { result: found } }; }
-      return { result: { result: body.expression.includes("tagName==='SELECT'") ? 'text' : { x: 10, y: 20 } } };
-    }
+    if (body.action === 'wait') return { result: body.condition === 'text' ? { found: body.text } : { ready: body.condition } };
     return { result: { ok: true } };
   });
   const rpc = client('mission-devtools');
@@ -240,6 +266,15 @@ test('devtools MCP tools keep chrome-devtools-mcp names and forward only their o
   assert.deepEqual(await forwarded('fill', { uid: '2', value: 'London' }), { action: 'target', operation: 'fill', uid: '2', value: 'London' });
   assert.ok(requests.every(({ body }) => body.action !== 'evaluate'), 'snapshot and uid operations send no page script');
   assert.deepEqual(JSON.parse((await rpc('tools/call', { name: 'wait_for', arguments: { text: 'Done', timeout: 2000 } })).result.content[0].text), { found: 'Done' });
+  assert.deepEqual(requests.at(-1)?.body, { action: 'wait', condition: 'text', text: 'Done', timeout: 2000 });
+  assert.deepEqual(await forwarded('take_snapshot', { since: 'previous', snapshotOwner: 'foreign' }), { action: 'snapshot', since: 'previous' });
+  for (const args of [{ condition: 'url', url: '/done' }, { condition: 'stable', stableMs: 200 },
+    { condition: 'visible', selector: '#done' }, { condition: 'enabled', uid: '5' },
+    { condition: 'gone', uid: '9' }, { condition: 'upload', selector: 'progress', timeout: 60000 }]) {
+    assert.deepEqual(await forwarded('wait_for', { ...args, expression: 'unused', snapshotOwner: 'foreign' }), { action: 'wait', ...args });
+  }
+  assert.equal(requests.filter(({ body }) => body.action === 'wait').length, 7);
+  assert.ok(requests.every(({ body }) => body.action !== 'evaluate'));
   assert.ok(requests.every(({ body }) => !('profileId' in body)));
   const injected = await rpc('tools/call', { name: 'hover', arguments: { uid: '1"]);alert(1)//' } });
   assert.equal(injected.result.isError, true, 'uids are validated before reaching the page');

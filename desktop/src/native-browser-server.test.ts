@@ -68,6 +68,31 @@ test('disconnecting the private transport cancels the engine command after the b
   await stopped.promise;
 });
 
+test('disconnecting the caller cancels an outstanding provider wait', { timeout: 3000 }, async () => {
+  const home = await mkdtemp(join(tmpdir(), 'timon-browser-server-'));
+  const started = Promise.withResolvers<void>();
+  const cancelled = Promise.withResolvers<void>();
+  const provider = await startNativeBrowserServer(home, providerCommand(() => ({
+    browser: { command: async (_, signal) => {
+      signal!.addEventListener('abort', () => cancelled.resolve(), { once: true });
+      started.resolve();
+      await cancelled.promise;
+      return {};
+    } },
+    media: { command: async () => ({}), closeProfile: () => {} },
+  })));
+  try {
+    const controller = new AbortController();
+    const { origin, token } = provider.descriptor;
+    const request = fetch(origin + '/command', { method: 'POST', signal: controller.signal,
+      headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' }, body: '{"action":"wait"}' });
+    await started.promise;
+    controller.abort();
+    await assert.rejects(request, { name: 'AbortError' });
+    await cancelled.promise;
+  } finally { await provider.close(); await rm(home, { recursive: true, force: true }); }
+});
+
 test('an old provider does not remove the replacement descriptor', async () => {
   const home = await mkdtemp(join(tmpdir(), 'timon-browser-server-'));
   const provider = await startNativeBrowserServer(home, async () => ({}));

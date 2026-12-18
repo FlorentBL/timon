@@ -123,7 +123,7 @@ test('a slow read times out, a lost click reply is inconclusive, and an expired 
     assert.doesNotMatch(err.body.error, /Open Timon desktop|Reopen Timon|provider-only-secret/);
     return true;
   });
-  const click = { action: 'input', event: { type: 'click' }, deadlineMs: Number.MAX_SAFE_INTEGER };
+  const click ={ action: 'input', event: { type: 'click' }, deadlineMs: Number.MAX_SAFE_INTEGER };
   await assert.rejects(callNativeBrowser('chosen', click, { home, deadlineMs: Date.now() - 1 }), { status: 504 });
   const before = Date.now();
   await assert.rejects(callNativeBrowser('chosen', click, { home, timeoutMs: 150 }), (err: NativeBrowserError) => {
@@ -132,6 +132,8 @@ test('a slow read times out, a lost click reply is inconclusive, and an expired 
   });
   assert.equal(received.length, 2);
   assert.ok(received[1]!.deadlineMs! >= before && received[1]!.deadlineMs! <= Date.now() + 150);
+  await assert.rejects(callNativeBrowser('chosen', { action: 'wait' }, { home, signal: AbortSignal.abort() }),
+    { status: 409, message: 'Browser wait cancelled.' });
   // A port nobody listens on is still a desktop that is gone.
   writeFileSync(file, JSON.stringify({ ...provider, origin: 'http://127.0.0.1:1' }));
   await assert.rejects(callNativeBrowser('chosen', { action: 'input' }, { home, timeoutMs: 150 }), (err: NativeBrowserError) => {

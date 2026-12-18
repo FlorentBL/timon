@@ -117,6 +117,9 @@ export async function callNativeBrowser(
   const limit = options.timeoutMs ?? NATIVE_BROWSER_COMMAND_TIMEOUT_MS;
   const deadlineMs = Math.min(Date.now() + limit, options.deadlineMs ?? Infinity);
   const remaining = deadlineMs - Date.now();
+  // A wait presses nothing: its cancellation is a plain refusal, never a timeout to report.
+  const waitCancelled = () => new NativeBrowserError('Browser wait cancelled.', 409);
+  if (command.action === 'wait' && options.signal?.aborted) throw waitCancelled();
   if (remaining <= 0 || options.signal?.aborted) throw new NativeBrowserError(browserCommandTimeout(), 504);
   // Give the engine time to report whether a press was sent. This grace is transport only.
   const timeout = AbortSignal.timeout(remaining + (options.deadlineMs === undefined ? 0 : 500));
@@ -139,6 +142,7 @@ export async function callNativeBrowser(
     if (error instanceof NativeBrowserError) throw error;
     // A disconnected socket says nothing about delivery of the press.
     if (gesture) throw new NativeBrowserError(browserResultUnknown(), 409);
+    if (command.action === 'wait' && options.signal?.aborted) throw waitCancelled();
     // Told apart from a closed desktop: that refusal tells the agent to give up the browser.
     if (isTimeout(error)) throw new NativeBrowserError(browserCommandTimeout(), 504);
     throw new NativeBrowserError(apiError('browser_desktop_unavailable', 'The desktop browser is unavailable. Reopen Timon on its host machine.'), 503);
