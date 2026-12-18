@@ -105,7 +105,7 @@ export const SERVER_READY = '[timon-app] http://';
  * when it is Electron, its platform. `nodeRuntime`'s input, and what tells a
  * Node the package ships from any other.
  */
-export type DaemonNodeProcess ={ execPath: string; electron?: string | undefined; platform?: NodeJS.Platform };
+export type DaemonNodeProcess = { execPath: string; electron?: string | undefined; platform?: NodeJS.Platform };
 
 /**
  * How the web server starts: the Node, its environment, the arguments, and the
