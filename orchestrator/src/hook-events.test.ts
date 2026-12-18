@@ -37,7 +37,7 @@ test('a short hook event, and any other event, come back untouched', () => {
 
 test('the cut never lands inside a multi-byte character', () => {
   const stored = boundHookEvent('system', {
-    type: 'system', subtype: 'hook_response', stdout: 'é'.repeat(5000),
+    type: 'system', subtype: 'hook_response', stdout: '\u00e9'.repeat(5000),
   }, 101) as Record<string, unknown>;
   const kept = (stored.stdout as string).split('\n…')[0];
   assert.equal(kept.includes('�'), false);
