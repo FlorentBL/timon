@@ -1305,7 +1305,9 @@ export function registerRoutes(app: Router, deps: KanbanRouteDeps = {}): void {
       modelBackend: new Map<string, string | null>(),
       routing: new Map<string, TaskRouting>(),
     };
-    const listChain = (rootId: string) => dbApi.listVerificationChain(rootId);
+    // One lookup for the whole reply: the links are read once, and the
+    // iterations of one chain share their root's walk.
+    const listChain = dbApi.verificationChainLookup();
     // Only the number: the card shows a paperclip, the dialog reads the list.
     const attachmentCounts = countTaskAttachments(tasks);
     // Over every task the viewer reads (stored status aside), not the filtered

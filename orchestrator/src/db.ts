@@ -4134,11 +4134,53 @@ const hasChildTaskStmt = db.prepare(
      END
    LIMIT 1`,
 );
-const listChainDependentsStmt = db.prepare(
-  `SELECT * FROM tasks WHERE type IN ('review', 'merge')
-     AND EXISTS (SELECT 1 FROM json_each(tasks.deps) WHERE value = ?)
-   ORDER BY created_at ASC`,
+// Every review/merge → dependency link, in one pass: the chain walk used to
+// scan the table once per chain member, and the board walks one chain per DONE
+// code card (73 walks, about half a second, on a 3 000-task board). Only text
+// values link, as `value = ?` did; a malformed `deps` links nothing.
+const listChainLinksStmt = db.prepare(
+  `SELECT t.id AS id, dep.value AS dep
+     FROM tasks t, json_each(CASE WHEN json_valid(t.deps) THEN t.deps ELSE '[]' END) dep
+    WHERE t.type IN ('review', 'merge') AND dep.type = 'text'
+    ORDER BY t.created_at ASC, t.rowid ASC`,
 );
+
+/** See `dbApi.verificationChainLookup`. The walk is the one the per-member
+ *  scans made: same frontier order, dependents oldest first. */
+function verificationChainLookup(): (rootId: string) => TaskRow[] {
+  let dependentsOf: Map<string, string[]> | null = null;
+  const chains = new Map<string, TaskRow[]>();
+  return (rootId) => {
+    const known = chains.get(rootId);
+    if (known) return [...known];
+    if (!dependentsOf) {
+      dependentsOf = new Map();
+      for (const link of listChainLinksStmt.all() as { id: string; dep: string }[]) {
+        const list = dependentsOf.get(link.dep);
+        if (list) list.push(link.id);
+        else dependentsOf.set(link.dep, [link.id]);
+      }
+    }
+    const seen = new Map<string, TaskRow>();
+    const root = getTaskStmt.get(rootId) as TaskRow | undefined;
+    if (root) seen.set(root.id, root);
+    for (const t of listTasksByVerificationRootStmt.all(rootId) as TaskRow[]) seen.set(t.id, t);
+    const frontier = [...seen.keys()];
+    while (frontier.length > 0) {
+      const id = frontier.pop() as string;
+      for (const dependent of dependentsOf.get(id) ?? []) {
+        if (seen.has(dependent)) continue;
+        const row = getTaskStmt.get(dependent) as TaskRow | undefined;
+        if (!row) continue;
+        seen.set(row.id, row);
+        frontier.push(row.id);
+      }
+    }
+    const chain = [...seen.values()].sort((a, b) => a.created_at - b.created_at);
+    chains.set(rootId, chain);
+    return [...chain];
+  };
+}
 const listTaskDependentsStmt = db.prepare(
   `SELECT * FROM tasks WHERE EXISTS (SELECT 1 FROM json_each(tasks.deps) WHERE value = ?)
    ORDER BY created_at ASC`,
@@ -7307,20 +7349,14 @@ export const dbApi = {
    *  hand carries no tag either, so `listTasksByVerificationRoot` alone cannot
    *  tell whether a chain has reached its merge. Oldest first. */
   listVerificationChain(rootId: string): TaskRow[] {
-    const seen = new Map<string, TaskRow>();
-    const root = getTaskStmt.get(rootId) as TaskRow | undefined;
-    if (root) seen.set(root.id, root);
-    for (const t of listTasksByVerificationRootStmt.all(rootId) as TaskRow[]) seen.set(t.id, t);
-    const frontier = [...seen.keys()];
-    while (frontier.length > 0) {
-      const id = frontier.pop() as string;
-      for (const t of listChainDependentsStmt.all(id) as TaskRow[]) {
-        if (seen.has(t.id)) continue;
-        seen.set(t.id, t);
-        frontier.push(t.id);
-      }
-    }
-    return [...seen.values()].sort((a, b) => a.created_at - b.created_at);
+    return verificationChainLookup()(rootId);
+  },
+  /** `listVerificationChain` for a batch of chains read at one moment (one
+   *  reply of the board): the review/merge links are read once, on the first
+   *  chain asked for, and each root's chain once. Nothing outlives the
+   *  returned function: a later reply gets a fresh one. */
+  verificationChainLookup(): (rootId: string) => TaskRow[] {
+    return verificationChainLookup();
   },
   /** True if at least one PENDING or IN_PROGRESS task remains in the group.
    *  DONE/BLOCKED do NOT count as active — a group entirely DONE/BLOCKED is
