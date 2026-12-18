@@ -31,7 +31,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { RpcSessionDriver } from './rpc-driver.js';
-import { discoverPiModels } from './models.js';
+import { discoverPiModels, PI_NOT_INSTALLED } from './models.js';
 import { piPermissionPolicy } from './permissions.js';
 import { manifestBackend } from './manifest.js';
 
@@ -223,6 +223,8 @@ export function createPiProvider(services, log, timings = {}) {
       },
     },
     async launch(spawn, profile) {
+      // Say so plainly instead of letting the spawn fail on a bare ENOENT.
+      if (!(await services.binary.resolve(binaryName))) throw new Error(PI_NOT_INSTALLED);
       await assertCliVersion(profile);
       const oneShot = spawn.oneShot === true;
       if (oneShot && spawn.cfg.allowed_tools?.length) {
