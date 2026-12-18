@@ -3,6 +3,7 @@
  *
  *   GET  /api/plugins/-/rights/:id                  → what it declares and where each right stands
  *   POST /api/plugins/-/rights/:id/withdraw         { scope } → withdrawn, the rights again
+ *   POST /api/plugins/-/rights/:id/spawn-approver   { approver? } → whose subscription its missions use, the rights again
  *   POST /api/plugins/-/policy/:id                  { scope } → allowed, without a pending request
  *   GET  /api/plugins/-/permission-requests         → the requests waiting for a decision
  *   POST /api/plugins/-/permission-requests/:id     { decision } → approved or refused
@@ -26,7 +27,9 @@ import {
   PluginMcpAttachError, answerPermissionRequestCard, currentPluginMcpAttach, grantPluginMcpAttach, withdrawPluginMcpAttachment,
 } from '../../plugins/mcp-attach.js';
 import { answerPluginSpawnCard } from '../../plugins/policy.js';
-import { forgetPluginSpawnApprover, recordPluginSpawnApprover } from '../../plugins/spawn-approver.js';
+import {
+  forgetPluginSpawnApprover, operatorSpawnApprover, recordPluginSpawnApprover, spawnApproverBasis,
+} from '../../plugins/spawn-approver.js';
 import { loaderFromApp } from '../../plugins/runtime.js';
 import { PLUGIN_MCP_SERVER_ID_RE, type PluginManifest } from '../../plugins/manifest.js';
 import { auditRequest } from '../../users/audit-actor.js';
@@ -39,6 +42,8 @@ const scopeSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('missions:spawn') }).strict(),
   z.object({ kind: z.literal('http:outbound'), host: z.string().min(1).max(255) }).strict(),
 ]);
+// Absent: the caller. Present: the id or email of another active superadmin.
+const spawnApproverSchema = z.strictObject({ approver: z.string().trim().min(1).max(320).optional() });
 const decisionSchema = z.object({ decision: z.enum(['approve', 'deny']) }).strict();
 const pluginIdSchema = z.string().regex(/^[a-z0-9-]{3,40}$/);
 const requestIdSchema = z.uuid();
@@ -151,6 +156,33 @@ export function registerPluginPermissionRoutes(router: Router): void {
       res.json({ rights: listPluginPolicyRights(manifest) });
     };
     void withdraw().catch(next);
+  });
+
+  // Names who pays for a plugin that may already start missions, without writing
+  // anything into `spawn.approved`: the only gesture for one allowed by its signature.
+  router.post(`${RIGHTS}/spawn-approver`, (req, res) => {
+    if (!requireSuperadminSession(req, res)) return;
+    const id = pluginIdSchema.safeParse(req.params.id);
+    const body = spawnApproverSchema.safeParse(req.body ?? {});
+    if (!id.success || !body.success) return void res.status(400).json({ error: 'invalid-spawn-approver' });
+    const manifest = declaredPlugins(req).get(id.data);
+    if (!manifest) return void res.status(404).json({ error: 'plugin-not-found' });
+    if (!declaresPluginPolicyScope(manifest, { kind: 'missions:spawn' })) {
+      return void res.status(400).json({ error: 'not-declared', message: 'the plugin does not declare this permission and scope' });
+    }
+    const basis = spawnApproverBasis(manifest.id);
+    if (!basis) {
+      return void res.status(409).json({ error: 'spawn-not-allowed', message: 'the plugin may not start missions: allow it first' });
+    }
+    const who = body.data.approver === undefined ? undefined : operatorSpawnApprover(body.data.approver);
+    if (who && who.kind !== 'named') {
+      return void res.status(400).json({ error: 'unknown-approver', message: 'the approver is not an active superadmin of this instance' });
+    }
+    const userId = who?.kind === 'named' ? who.userId : req.auth?.user?.id;
+    if (!userId) return void res.status(400).json({ error: 'invalid-spawn-approver' });
+    recordPluginSpawnApprover(manifest.id, userId, basis);
+    auditRequest(req, 'plugins.spawn.approver', `${manifest.id}:${userId}`);
+    res.json({ rights: listPluginPolicyRights(manifest) });
   });
 
   router.get(REQUESTS, (req, res) => {
