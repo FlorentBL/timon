@@ -88,7 +88,7 @@ import { copyButtonHtml, currentHighlighterVersion, highlightCode } from '@/lib/
 import { agentTextHtml, createObjectHtmlCache, useAgentTextHtml, useHighlighterVersion } from '@/components/chat/bubble-html';
 import { hljsLanguageFor } from '@/lib/file-icons';
 import { humanizeTool } from '@/lib/humanize-tool';
-import { permissionRequestText } from '@/lib/permission-request';
+import { callIntent, permissionRequestText, shellCommandText } from '@/lib/permission-request';
 import { toolDisplayTitle, toolLabel } from '@/lib/tool-label';
 import { approvalScopesOf, type ApprovalScope } from '@/lib/approval-scopes';
 import {
@@ -898,7 +898,8 @@ function toolDetail(b: { name: string; input?: Record<string, unknown> }): strin
   let detail = '';
   switch (b.name) {
     case 'Bash':
-      detail = pick('command');
+      // An ACP agent names it its own way (agy's `CommandLine`).
+      detail = shellCommandText(inp);
       break;
     case 'Read':
     case 'Edit':
@@ -8368,10 +8369,7 @@ function PermissionCard({
   })();
   const request = permissionRequestText(perm.tool_name, perm.input);
   // Bash's own description, not the generic sentence: the command is already shown.
-  const shellIntent = (() => {
-    const d = (perm.input as { description?: unknown } | null)?.description;
-    return typeof d === 'string' && d.trim() ? d.trim() : null;
-  })();
+  const shellIntent = callIntent(perm.input) || null;
   return (
     <div
       // Trailing 34px column: no avatar on this side, but the message rows

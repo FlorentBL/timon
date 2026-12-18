@@ -5,7 +5,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { permissionRequestText } from './permission-request';
+import { callIntent, permissionRequestText, shellCommandText } from './permission-request';
 import { setLocale } from './i18n';
 import './i18n-test-locales';
 
@@ -55,6 +55,26 @@ test('the card before minimising Timon asks about the screen and says how Timon 
   } finally {
     setLocale('en');
   }
+});
+
+test('an Antigravity shell call reads its CommandLine and its toolSummary (#587)', () => {
+  try {
+    setLocale('fr');
+    assert.equal(permissionRequestText('Bash', { CommandLine: 'df -h', WaitMsBeforeAsync: 5000 }).intent, 'Exécute df');
+    assert.equal(
+      permissionRequestText('Bash', { CommandLine: 'df -h', toolSummary: 'Check disk space' }).intent,
+      'Check disk space',
+      "agy's own summary comes first, as a description does",
+    );
+  } finally {
+    setLocale('en');
+  }
+  assert.equal(shellCommandText({ CommandLine: ' df -h ' }), 'df -h');
+  assert.equal(shellCommandText({ command: 'ls', CommandLine: 'df' }), 'ls', 'command first');
+  assert.equal(shellCommandText({ cmd: 'pwd' }), 'pwd');
+  assert.equal(shellCommandText({ cmd: ['ls', '-la'] }), '');
+  assert.equal(callIntent({ description: 'a', toolSummary: 'b' }), 'a');
+  assert.equal(callIntent({ toolSummary: ' b ' }), 'b');
 });
 
 test('an input that is not an object reads as no detail', () => {

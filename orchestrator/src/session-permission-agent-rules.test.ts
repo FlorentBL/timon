@@ -24,6 +24,7 @@ const { dbApi } = await import('./db.js');
 const { sessionPermissionGate } = await import('./agent.js');
 const { permissionHost } = await import('./mission-session.js');
 const { listPending } = await import('./permissions.js');
+const { shellCommandOf } = await import('./plugins-bundled/terminal-web/command-requests.js');
 const { toolName } = await import('./backends/acp/events.js');
 const { agentRuleMatch } = await import('./approval-rules.js');
 const { agentForbiddenCommand } = await import('./backends/command-policy.js');
@@ -107,7 +108,8 @@ test('acceptEdits, unattended: a granted command and a granted MCP tool pass wit
   assert.deepEqual(await ask(TASK_EDITS, mcpCall('grepai/grepai_search')), { allow: true });
   assert.equal(listPending(TASK_EDITS).length, 0);
   const allowed = eventsOf(TASK_EDITS, 'permission_mode_allowed');
-  assert.ok(allowed.some((p) => p.tool_name === 'dir' && p.rule === 'Bash(dir)'), 'the thread names the rule');
+  // agy's shell call is a `Bash` call, as claude's (#587): its command comes from its `CommandLine`.
+  assert.ok(allowed.some((p) => p.tool_name === 'Bash' && p.rule === 'Bash(dir)'), 'the thread names the rule');
 });
 
 test('default, on a conversation and unattended: a grant spares the card', async () => {
@@ -124,7 +126,7 @@ test('a call no rule covers keeps today\'s answer: refused unattended in acceptE
   assert.deepEqual(await ask(TASK_EDITS, agyCommand('dir && npm test')), { allow: false }, 'each command of a line must be granted');
   assert.deepEqual(await ask(TASK_EDITS, agyCommand('dir > out.txt')), { allow: false }, 'a redirection into a file keeps its card');
   assert.deepEqual(await ask(TASK_EDITS, mcpCall('timon/agent_delete')), { allow: false });
-  assert.ok(eventsOf(TASK_EDITS, 'permission_mode_refused').some((p) => p.tool_name === 'dir /s' && !p.rule));
+  assert.ok(eventsOf(TASK_EDITS, 'permission_mode_refused').some((p) => p.tool_name === 'Bash' && !p.rule));
   assert.equal(await cardOpens(CHAT_EDITS, agyCommand('npm test')), true);
 });
 
@@ -165,7 +167,7 @@ test('a refusal comes before any card, on a conversation as unattended, with the
   assert.equal(listPending(CHAT_DEFAULT).length, before, 'no card opened');
   assert.deepEqual(await ask(TASK_EDITS, agyCommand('git commit --no-verify -m x')), { allow: false }, 'a refusal wins over a grant');
   const refused = eventsOf(CHAT_DEFAULT, 'permission_mode_refused');
-  assert.ok(refused.some((p) => p.tool_name === 'rm -rf build' && p.rule === 'Bash(rm:*)'));
+  assert.ok(refused.some((p) => p.tool_name === 'Bash' && p.rule === 'Bash(rm:*)'));
   assert.ok(refused.some((p) => p.tool_name === 'danger/drop_all' && p.rule === 'mcp__danger__*'));
   const verdict = await sessionPermissionGate({
     mission_id: CHAT_DEFAULT, agent: AGENT, tool_name: 'rm x', input: {}, tool_use_id: randomUUID(), acp: { kind: 'execute', paths: [] },
@@ -181,7 +183,7 @@ test('bypass: the agent\'s disallowed_tools refuse with no card, on a conversati
   assert.deepEqual(await ask(CHAT_BYPASS, mcpCall('danger/drop_all')), { allow: false });
   assert.equal(listPending(CHAT_BYPASS).length, before, 'no card opened');
   const refused = eventsOf(TASK_BYPASS, 'permission_mode_refused') as { tool_name: string; rule?: string; mode?: string }[];
-  assert.ok(refused.some((p) => p.tool_name === 'rm -rf build' && p.rule === 'Bash(rm:*)' && p.mode === 'bypassPermissions'));
+  assert.ok(refused.some((p) => p.tool_name === 'Bash' && p.rule === 'Bash(rm:*)' && p.mode === 'bypassPermissions'));
   const verdict = await sessionPermissionGate({
     mission_id: CHAT_BYPASS, agent: AGENT, tool_name: 'rm x', input: {}, tool_use_id: randomUUID(), acp: { kind: 'execute', paths: [] },
   });
@@ -208,6 +210,36 @@ test('bypass: a command every agent is denied (commandPolicy) is still allowed, 
   assert.deepEqual(await ask(TASK_BYPASS, agyCommand('systemctl --user restart timon-orchestrator')), { allow: true });
   // `rm -rf ~` is refused here by the agent's own `Bash(rm:*)`, never by the product's list.
   assert.deepEqual(await ask(TASK_BYPASS, agyCommand('rm -rf ~')), { allow: false });
+});
+
+/* ── agy's own shapes (#587) ────────────────────────────────────────────── */
+
+test('agy: a command no agent may run is refused before any card, from its CommandLine', async () => {
+  const before = listPending(CHAT_DEFAULT).length;
+  assert.deepEqual(await ask(CHAT_DEFAULT, agyCommand('timon service restart')), { allow: false });
+  assert.equal(listPending(CHAT_DEFAULT).length, before, 'no card: nobody may allow it here');
+});
+
+test('agy: its MCP calls are matched as Run mcp_<server>_<tool> and as MCP Tool with ServerName and ToolName', async () => {
+  const agyMcp = (server: string, name: string): AcpCall => ({
+    kind: 'other', title: `MCP Tool ${name}`, rawInput: { ServerName: server, ToolName: name, Arguments: { limit: 5 } },
+  });
+  // The product's list.
+  assert.deepEqual(await ask(TASK_EDITS, mcpCall('Run mcp_timon_kanban_get')), { allow: true });
+  assert.deepEqual(await ask(TASK_EDITS, agyMcp('timon', 'kanban_get')), { allow: true });
+  // The agent's allowed_tools, a whole server's included.
+  assert.deepEqual(await ask(TASK_EDITS, mcpCall('Run mcp_timon_agent_list')), { allow: true });
+  assert.deepEqual(await ask(TASK_EDITS, agyMcp('grepai', 'grepai_search')), { allow: true });
+  // The agent's disallowed_tools.
+  assert.deepEqual(await ask(CHAT_DEFAULT, mcpCall('Run mcp_timon_mission_egress')), { allow: false });
+  assert.deepEqual(await ask(CHAT_DEFAULT, agyMcp('timon', 'mission_egress')), { allow: false });
+  assert.deepEqual(await ask(CHAT_DEFAULT, agyMcp('danger', 'drop_all')), { allow: false });
+  const refused = eventsOf(CHAT_DEFAULT, 'permission_mode_refused');
+  assert.ok(refused.some((p) => p.tool_name === 'Run mcp_timon_mission_egress' && p.rule === 'mcp__timon__mission_egress'));
+  assert.ok(refused.some((p) => p.tool_name === 'MCP Tool drop_all' && p.rule === 'mcp__danger__*'));
+  // Neither a shell call titled as an MCP tool, nor a server name that would pass for another, is matched.
+  assert.deepEqual(await ask(TASK_EDITS, { kind: 'execute', title: 'Run mcp_timon_kanban_get', rawInput: { CommandLine: 'mcp_timon_kanban_get' } }), { allow: false });
+  assert.deepEqual(await ask(TASK_EDITS, agyMcp('grepai__x', 'y')), { allow: false });
 });
 
 test('a conversion mission is still refused, its command granted or not', async () => {
@@ -289,4 +321,49 @@ test('matcher: a bare Edit, Read or WebFetch refuses its ACP kind; a grant never
   assert.equal(agentRuleMatch(rules([], ['Edit(src/**)']), tool('File src/a.ts', 'edit')), null);
   assert.equal(agentRuleMatch(rules(['Edit']), tool('File src/a.ts', 'edit')), null);
   assert.equal(agentRuleMatch(rules(['Bash(dir)']), { tool_name: 'dir', input: {} }), null, 'not an ACP call: pi applies its own');
+});
+
+test('matcher: agy\'s MCP names, a server\'s boundary kept', () => {
+  const r = rules(['mcp__timon__agent_list', 'mcp__timon-browser__navigate_page', 'mcp__grepai__*'], ['mcp__danger__*']);
+  assert.equal(agentRuleMatch(r, tool('Run mcp_timon_agent_list'))?.decision, 'allow');
+  assert.equal(agentRuleMatch(r, tool('Run mcp_timon-browser_navigate_page'))?.decision, 'allow');
+  const agyTool = (server: string, name: string, title = `MCP Tool ${name}`) => ({
+    tool_name: title, input: { ServerName: server, ToolName: name }, acp: { kind: 'other', paths: [] },
+  });
+  assert.equal(agentRuleMatch(r, agyTool('timon', 'agent_list'))?.decision, 'allow');
+  assert.equal(agentRuleMatch(r, agyTool('grepai', 'grepai_search'))?.decision, 'allow');
+  assert.equal(agentRuleMatch(r, agyTool('danger', 'x'))?.decision, 'deny');
+  assert.equal(agentRuleMatch(r, agyTool('timon_ask', 'agent_list')), null, 'another server whose name starts the same');
+  assert.equal(agentRuleMatch(r, agyTool('timon', 'agent_list', 'Read x')), null, 'only agy\'s MCP Tool title reads the input');
+  assert.equal(agentRuleMatch(r, tool('Run mcp_grepai_search')), null, 'a whole server is never guessed from an underscore');
+  assert.equal(agentRuleMatch(r, tool('Run mcp_timon_agent_list x')), null);
+  assert.equal(agentRuleMatch(r, tool('Run mcp_timon_agent_list', 'execute')), null, 'a shell call is never an MCP tool');
+});
+
+test('matcher: command fields that disagree are each refused, and none of them granted', () => {
+  const r = rules(['Bash(dir)'], ['Bash(rm:*)']);
+  const call = (input: Record<string, unknown>, title = 'dir') => ({ tool_name: title, input, acp: { kind: 'execute', paths: [] } });
+  assert.equal(agentRuleMatch(r, call({ CommandLine: 'dir' }))?.decision, 'allow');
+  assert.equal(agentRuleMatch(r, call({ command: 'dir', CommandLine: 'rm -rf x' }))?.decision, 'deny', 'the second field is refused');
+  assert.equal(agentRuleMatch(r, call({ command: 'dir', CommandLine: 'npm test' })), null, 'which one runs is unknown: no grant');
+  assert.equal(agentRuleMatch(r, call({ command: '', CommandLine: 'dir' }))?.decision, 'allow', 'a blank field hides nothing');
+  assert.equal(agentRuleMatch(r, call({ command: 42, CommandLine: 'rm -rf x' }))?.decision, 'deny');
+  assert.equal(agentRuleMatch(r, call({ CommandLine: `dir ${'x'.repeat(5000)}` })), null, 'a line out of bounds is never granted on its title');
+});
+
+test('agy: a command no agent may run, in any of its fields, is refused before any card', async () => {
+  const before = listPending(CHAT_DEFAULT).length;
+  const call: AcpCall = { kind: 'execute', title: 'dir', rawInput: { command: 'dir', CommandLine: 'timon service restart' } };
+  assert.deepEqual(await ask(CHAT_DEFAULT, call), { allow: false });
+  assert.equal(listPending(CHAT_DEFAULT).length, before, 'no card: nobody may allow it here');
+});
+
+test('the command a card offers to paste comes from agy\'s CommandLine, on one line only', () => {
+  assert.equal(shellCommandOf('Bash', { command: 'ls', CommandLine: 'rm -rf x' }), null, 'fields that disagree: nothing to paste');
+  assert.equal(shellCommandOf('Bash', { command: '', CommandLine: 'df -h' }), 'df -h');
+  assert.equal(shellCommandOf('Bash', { CommandLine: 'df -h', WaitMsBeforeAsync: 5000 }), 'df -h');
+  assert.equal(shellCommandOf('Bash', { command: 'ls -la' }), 'ls -la');
+  assert.equal(shellCommandOf('Bash', { CommandLine: 'echo a\necho b' }), null, 'a second line would run on paste');
+  assert.equal(shellCommandOf('Bash', { cmd: ['ls', '-la'] }), null, 'a list of words is not a line to paste');
+  assert.equal(shellCommandOf('df -h', { CommandLine: 'df -h' }), null);
 });
