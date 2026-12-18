@@ -117,13 +117,17 @@ export function TerminalWorkspace({
   }, []);
 
   useEffect(() => {
+    // A workspace that is gone (closed, or remounted on another scope) by the
+    // time its read answers starts no shell: it would land outside the scope on screen.
+    let live = true;
     void refresh().then((list) => {
-      if (!list || list.length > 0 || !autoCreate || autoCreated.current) return;
+      if (!live || !list || list.length > 0 || !autoCreate || autoCreated.current) return;
       // A request with a folder will create its own shell: do not start two.
       if (request?.cwd) return;
       autoCreated.current = true;
       void create();
     });
+    return () => { live = false; };
   }, [refresh, create, autoCreate, request?.cwd]);
 
   useEffect(() => {
