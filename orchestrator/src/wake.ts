@@ -70,7 +70,7 @@ import { composePrompt } from './prompt-presentation.js';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { bus, type BusEvent } from './bus.js';
-import { CRASH_LOOP_HARD_CEILING, MAX_SYSTEM_REQUEUES, dbApi, type TaskRow, type AgentMessageRow, type MissionRow, type IntegrationRow, type IntegrationNotice } from './db.js';
+import { CRASH_LOOP_HARD_CEILING, MAX_SYSTEM_REQUEUES, db, dbApi, type TaskRow, type AgentMessageRow, type MissionRow, type IntegrationRow, type IntegrationNotice } from './db.js';
 import { diedOfSystemCause } from './crash-loop.js';
 import { isRequeueableInterruption, requeueBackoffMs, toInterruptionReason } from './interruption.js';
 import { presentInboxDigest, isUrgentReturn, returnPayloadOf, type ReturnPayload } from './wake-digest.js';
@@ -258,7 +258,8 @@ function ensureWakeSystemMission(): string {
       });
       dbApi.finishMission(WAKE_SYSTEM_MISSION_ID, 'completed', 0);
     }
-    wakeSystemReady = true;
+    // A failed return can still roll back the creation of this mission.
+    wakeSystemReady = !db.inTransaction;
   }
   return WAKE_SYSTEM_MISSION_ID;
 }
@@ -1302,10 +1303,11 @@ export function handleTaskBlocked(taskId: string, reason: string | null, opts: {
     standIn ? `\n${standIn}` : '',
   ].filter(Boolean).join('\n');
 
-  enqueueRecap(agent, task.mission_id, `Task blocked: ${task.title}`, body, taskId, task.owner_user_id, toMission);
-  // The pilot has been served: the `mission_complete` that this mission's death
-  // will produce (sometimes 10 min later) would have nothing more to tell it.
-  dbApi.markTaskReturnNotified(taskId);
+  // A listener can report process exit during the synchronous inbox publication.
+  db.transaction(() => {
+    dbApi.markTaskReturnNotified(taskId);
+    enqueueRecap(agent, task.mission_id, `Task blocked: ${task.title}`, body, taskId, task.owner_user_id, toMission);
+  }).immediate();
   scheduleWake(agent);
 }
 
@@ -1461,9 +1463,12 @@ function capReturnField(task: TaskRow): Pick<ReturnPayload, 'review_cap_reached'
  * sweeps and debounced flush would try to spawn real agents).
  */
 export function handleTaskDone(taskId: string): void {
+  db.transaction(queueTaskReturn).immediate(taskId);
+}
+
+function queueTaskReturn(taskId: string): void {
   const task = dbApi.getTask(taskId);
-  if (!task || task.status !== 'DONE' || isMirrorTask(task)) return;
-  if (dbApi.isTaskReturnNotified(taskId)) return;
+  if (!task || task.status !== 'DONE' || isMirrorTask(task) || task.return_notified) return;
   const mission = task.mission_id ? dbApi.getMission(task.mission_id) : null;
   // The return no longer depends on `parent_agent` being set. A task closed
   // outside dispatch (typed closure by an agent that was not spawned by the
@@ -1477,6 +1482,7 @@ export function handleTaskDone(taskId: string): void {
   // otherwise.
   if (recipient === (mission?.agent_name ?? task.agent_name)) return;
 
+  dbApi.markTaskReturnNotified(taskId);
   dbApi.enqueueMessage({
     id: randomUUID(),
     // Same provenance as the historical return: that is what lets
@@ -1511,7 +1517,6 @@ export function handleTaskDone(taskId: string): void {
       ...todoReturnFields(task),
     }),
   });
-  dbApi.markTaskReturnNotified(taskId);
   // `enqueueMessage` already publishes `agent_message` → scheduleWake. We do not
   // add another: the urgent/held split will decide whether this return deserves a turn.
 }

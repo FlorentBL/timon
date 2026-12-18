@@ -31,7 +31,7 @@ const { AGENTS_DIR } = await import('./paths.js');
 const { bus } = await import('./bus.js');
 const { dbApi } = await import('./db.js');
 const { enqueueMissionReturn } = await import('./mission-return.js');
-const { handleMissionTurnComplete, handleTaskDone } = await import('./wake.js');
+const { handleMissionTurnComplete, handleTaskBlocked, handleTaskDone } = await import('./wake.js');
 const { sendAgentMessage } = await import('./agent-messages.js');
 
 const PILOT = 'p.main';
@@ -132,6 +132,35 @@ test('(d) mission with a task: a single task_closed, no mission_complete', () =>
   assert.equal(sent.length, 1);
   assert.equal(sent[0]?.kind, 'task_closed');
 });
+
+for (const status of ['DONE', 'BLOCKED'] as const) {
+  test(`process exit during the ${status} report does not also send a mission return`, () => {
+    const taskId = randomUUID();
+    const id = randomUUID();
+    dbApi.createTask(taskId, 'Review', WORKER);
+    dbApi.createMission(id, WORKER, 'Review', { channel: 'dispatcher' });
+    dbApi.setMissionLineage(id, { parentAgent: PILOT, taskId });
+    dbApi.assignTaskMission(taskId, id);
+    dbApi.updateTaskStatus(taskId, status);
+    const exit = (event: { kind: string }) => {
+      if (event.kind !== 'agent_message') return;
+      bus.off('event', exit);
+      assert.equal(enqueueMissionReturn(id, 'terminated'), false);
+    };
+    bus.on('event', exit);
+    try {
+      if (status === 'DONE') handleTaskDone(taskId);
+      else handleTaskBlocked(taskId, 'Conflict');
+    } finally {
+      bus.off('event', exit);
+    }
+    const messages = dbApi.listInbox(PILOT).filter((m) => m.from_mission === id);
+    dbApi.expirePendingMessages(messages.map((m) => m.id));
+    assert.equal(messages.length, 1);
+    const payload = JSON.parse(messages[0]!.payload) as Payload;
+    assert.equal(payload.kind, status === 'DONE' ? 'task_closed' : 'wake_recap');
+  });
+}
 
 test('(e) second turn after `timon send`: a new return', () => {
   const id = delegated();
