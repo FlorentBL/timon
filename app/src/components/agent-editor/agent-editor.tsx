@@ -85,6 +85,7 @@ import { RoleSvg } from '@/components/role-svg';
 import { useCapabilities } from '@/lib/capabilities';
 import { builtinMcpServers } from './builtin-mcp';
 import { sharedGet } from '@/lib/shared-read';
+import { latestAnswers } from '@/lib/latest-answers';
 
 type AgentSummary = {
   name: string;
@@ -482,8 +483,9 @@ export function AgentEditor({ agent, isNew, onClose, onDirtyChange, initialTab }
   }, [draftReady]);
 
   // Each reload is numbered: a slow answer from an older one must not
-  // overwrite a list a newer one already brought.
-  const fetchSeq = useRef(0);
+  // overwrite a list a newer one already brought, and a newer one that fails
+  // must not throw away the older answer still on its way.
+  const [answers] = useState(latestAnswers);
   /**
    * Reads the agents and the catalogs the tabs pick from. Resolves with
    * the agents as soon as they arrive: opening an agent waits for nothing
@@ -491,11 +493,11 @@ export function AgentEditor({ agent, isNew, onClose, onDirtyChange, initialTab }
    * empties that list only; a network error keeps what it showed.
    */
   const fetchAll = useCallback(async (): Promise<AgentSummary[]> => {
-    const seq = ++fetchSeq.current;
+    const seq = answers.next();
     const catalog = <T,>(url: string, pick: (j: Record<string, unknown>) => unknown, set: (v: T[]) => void) => {
       fetch(url, { cache: 'no-store' })
         .then((r) => (r.ok ? r.json() : {}))
-        .then((j: Record<string, unknown>) => { if (seq === fetchSeq.current) set((pick(j) || []) as T[]); })
+        .then((j: Record<string, unknown>) => { if (answers.take(url, seq)) set((pick(j) || []) as T[]); })
         .catch(() => { /* keep the list shown */ });
     };
     // Skills are not read here: the effect on the draft's folder owns that
@@ -510,22 +512,26 @@ export function AgentEditor({ agent, isNew, onClose, onDirtyChange, initialTab }
       const r = await sharedGet('/api/ui/agents');
       const j = (r.ok ? await r.json() : {}) as { agents?: AgentSummary[] };
       const list: AgentSummary[] = j.agents || [];
-      if (seq === fetchSeq.current) setAgents(list);
+      if (answers.take('/api/ui/agents', seq)) setAgents(list);
       return list;
     } catch {
       return [];
     }
-  }, []);
+  }, [answers]);
 
   // Re-fetch roles only — after a custom role is created/edited/deleted.
+  // Numbered with the reloads: the opening read of the roles, slower, must
+  // not put back the list from before the change.
   const refetchRoles = useCallback(async () => {
+    const seq = answers.next();
     try {
       const r = await fetch('/api/ui/agent-roles', { cache: 'no-store' });
-      setRoles(r.ok ? (await r.json()).roles || [] : []);
+      const roles = r.ok ? (await r.json()).roles || [] : [];
+      if (answers.take('/api/ui/agent-roles', seq)) setRoles(roles);
     } catch {
       /* keep current */
     }
-  }, []);
+  }, [answers]);
 
   /** Who runs each kind of task on this project. Read from the daemon rather
    *  than recomputed here: the arbitration (pin → role → naming default) has
