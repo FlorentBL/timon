@@ -25,6 +25,7 @@ import { getRole } from './agent-roles.js';
 import { settingNum, settingStr } from './settings.js';
 import { reviseMemoryRule } from './memory-session-fence.js';
 import { oneShotTarget } from './backends/index.js';
+import { createSingleFlight } from './single-flight.js';
 
 const MAX_RULES_PER_SCOPE = 80; // bounds the prompt; beyond that, processed in batches
 
@@ -216,13 +217,30 @@ export function applyBackfillDecisions(
   return stats;
 }
 
+type BackfillResult = { runId: string; scopes: BackfillScopeResult[] };
+
+/**
+ * Single flight, like the synthesis pass: a backfill reads the rule corpus,
+ * waits on a model for minutes, then merges/archives. A second one started in
+ * that gap (two clicks, a retried request) would act on the same rules again
+ * and duplicate or double-merge them. A late caller joins the running backfill
+ * and gets its result.
+ */
+const exclusiveBackfill = createSingleFlight<BackfillResult>();
+
 /**
  * Full or targeted backfill. `scope`/`project` to pilot (e.g. global first),
  * `dryRun` to inspect without writing. Without a target: all projects + global.
  */
-export async function runBackfill(opts: {
+export function runBackfill(opts: {
   project?: string | null; onlyGlobal?: boolean; dryRun?: boolean;
-} = {}): Promise<{ runId: string; scopes: BackfillScopeResult[] }> {
+} = {}): Promise<BackfillResult> {
+  return exclusiveBackfill(() => backfillPass(opts));
+}
+
+async function backfillPass(opts: {
+  project?: string | null; onlyGlobal?: boolean; dryRun?: boolean;
+}): Promise<BackfillResult> {
   const runId = randomUUID();
   const scopes: BackfillScopeResult[] = [];
   const targets: Array<{ scope: 'project' | 'global'; slug: string | null }> = [];
