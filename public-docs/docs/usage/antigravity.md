@@ -51,6 +51,8 @@ Timon looks for `agy` on the service's PATH, in `~/.local/bin` on Linux and macO
 
 If Antigravity does not appear, run `timon doctor`: it tells you whether the `agy` command was found. A command installed somewhere else may be missing from the service's PATH; set `host.binaries.agy` to its absolute path in that case. If a mission stops with "sign in first", run `agy` in a terminal on the machine that runs Timon and sign in, then retry. If the message says the file protection keeps Antigravity from the keychain, see the Linux note in [Set it up](#set-it-up).
 
+If you see **agy language server failed to start**, check the reported cause. A permission error on `installation_id` means that `agy` could not access its local files. Your Google sign-in may still be valid. If this started after an `agy` update, run `agy usage` once in a terminal outside Timon under the same OS account, then retry the mission. You can leave mission isolation on.
+
 Antigravity is also listed in the [ACP registry](../plugins/providers.md#agents-from-the-acp-registry), as **Google Antigravity**. That one is a separate download with a sign-in of its own; the backend on this page uses the `agy` you installed and its sign-in.
 
 ## Models

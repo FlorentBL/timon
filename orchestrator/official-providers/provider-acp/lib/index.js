@@ -11,6 +11,7 @@
  * profiles themselves are in `profiles.js`. Pi has a plugin of its own (`provider-pi`).
  */
 import { join } from 'node:path'
+import { withAgyStartDiagnosis } from './antigravity-start.js'
 import { ACP_AGENTS, ACP_SUPPORTED_MODES, antigravityLaunchArgs, antigravityReadings } from './agents.js'
 import { ANTIGRAVITY_PROFILE, HERMES_PROFILE, OPENCODE_PROFILE } from './profiles.js'
 
@@ -45,6 +46,7 @@ const OPENCODE_STATE_VARS = Object.freeze({ XDG_CACHE_HOME: 'cache', XDG_STATE_H
  * @returns {AcpDefinition}
  */
 export function withOpencodeStateFolders(definition, scratch) {
+  if (!('launch' in definition)) throw new Error('opencode requires a process launcher')
   return {
     ...definition,
     async launch(spawn, profile) {
@@ -170,7 +172,7 @@ export function apply(ctx) {
     // The ACP factory always returns a persistent process with a session driver.
     const definition = withSupportedModes(/** @type {AcpDefinition} */ (acp.defineProvider(ctx.provider, spec)))
     // Only Antigravity reports a quota; the row has no field for it (`agents.js`).
-    if (agent.id === 'antigravity') ctx.provider.registerProvider(withAntigravityKeychain(ctx, definition))
+    if (agent.id === 'antigravity') ctx.provider.registerProvider(withAgyStartDiagnosis(withAntigravityKeychain(ctx, definition), ctx.provider.runtime))
     else if (agent.id === 'opencode') ctx.provider.registerProvider(withOpencodeStateFolders(definition, ctx.provider.scratch))
     else ctx.provider.registerProvider(definition)
   }
