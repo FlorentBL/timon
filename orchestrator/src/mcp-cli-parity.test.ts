@@ -150,6 +150,25 @@ test('setup: the main agent\'s tools and `timon setup` take the same routes, and
   });
 });
 
+test('strict_agent: kanban_add and `timon task create --strict-agent` send the same body field, and absent means absent', async () => {
+  await withDaemon(async (base, seen) => {
+    await session(base, [{ method: 'tools/call', params: { name: 'kanban_add', arguments: { title: 't', agent_name: 'a.b', strict_agent: true } } }]);
+    assert.equal(seen.find((x) => x.url === '/api/tasks')?.body.strict_agent, true);
+    seen.length = 0;
+    await session(base, [{ method: 'tools/call', params: { name: 'kanban_add', arguments: { title: 't', agent_name: 'a.b' } } }]);
+    assert.equal('strict_agent' in (seen.find((x) => x.url === '/api/tasks')?.body ?? {}), false);
+    seen.length = 0;
+    // Before the title, and between two flags: the switch never ends up in the title.
+    const run = await cli(base, ['task', 'create', '--strict-agent', '--title', 'T', '--agent', 'a.b']);
+    assert.equal(run.code, 0, run.out);
+    assert.equal(seen.find((x) => x.url === '/api/tasks')?.body.strict_agent, true);
+    assert.equal(seen.find((x) => x.url === '/api/tasks')?.body.title, 'T');
+    seen.length = 0;
+    assert.equal((await cli(base, ['task', 'create', '--title', 'T', '--agent', 'a.b'])).code, 0);
+    assert.equal('strict_agent' in (seen.find((x) => x.url === '/api/tasks')?.body ?? {}), false);
+  });
+});
+
 test('notify: an action_required lifecycle reaches the route the same way from the MCP and the CLI', async () => {
   await withDaemon(async (base, seen) => {
     const want = { type: 'action_required', title: 'Renew', dismiss_on: ['reply', 'task_done'], ttl_minutes: 30 };

@@ -58,14 +58,15 @@ test('kanban_add forwards every key of its inputSchema to POST /api/tasks', asyn
     const schema = listing.result!.tools!.find((t) => t.name === 'kanban_add')!.inputSchema.properties;
     const keys = Object.keys(schema);
     const args = Object.fromEntries(keys.map((k) => [k, k]));
-    // `deps` / `priority` / `scheduled_at` / `todo_id` are not strings in the schema.
-    Object.assign(args, { deps: ['d1'], priority: 3, scheduled_at: 1, todo_id: 1 });
+    // `deps` / `priority` / `scheduled_at` / `todo_id` / `strict_agent` are not strings in the schema.
+    Object.assign(args, { deps: ['d1'], priority: 3, scheduled_at: 1, todo_id: 1, strict_agent: true });
     const reply = await rpc(base, { method: 'tools/call', params: { name: 'kanban_add', arguments: args } });
     assert.notEqual(reply.result?.isError, true);
     assert.equal(bodies.length, 1);
     const missing = keys.filter((k) => !(k in bodies[0]!));
     assert.deepEqual(missing, [], `kanban_add drops declared fields: ${missing.join(', ')}`);
     assert.equal(bodies[0]!.project, 'project');
+    assert.equal(bodies[0]!.strict_agent, true);
   } finally {
     server.closeAllConnections();
     server.close();
