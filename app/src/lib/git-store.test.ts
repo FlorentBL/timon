@@ -396,6 +396,33 @@ test('a panel opened again shows its last state at once, while it is read again'
   } finally { f.restore(); }
 });
 
+test('many reads in flight left behind do not make every finished read forgotten', async () => {
+  const { gitReadCount, MAX_IDLE_GIT_READS } = await import('./git-store');
+  const start = gitReadCount();
+  const f = holdFetch();
+  try {
+    const offs: Array<() => void> = [];
+    for (let i = 0; i < MAX_IDLE_GIT_READS + 8; i += 1) offs.push(subscribeGit('agent', `slow-${i}`, () => {}));
+    for (const off of offs) off();
+    const off = subscribeGit('agent', 'fast-one', () => {});
+    f.calls.at(-1)!.answer(branchInfo('main'));
+    await settle();
+    off();
+    assert.equal(getGitSnapshot('agent', 'fast-one').data?.branch, 'main', 'the read just left is kept');
+    for (const c of f.calls) c.answer(branchInfo('late'));
+    await settle();
+    // Landed, the slow reads count again: the next reader that leaves trims them.
+    const offMore = subscribeGit('agent', 'one-more', () => {});
+    f.calls.at(-1)!.answer(branchInfo('x'));
+    await settle();
+    offMore();
+    // Earlier tests still hold a few reads open: those are never forgotten.
+    assert.ok(gitReadCount() <= start + MAX_IDLE_GIT_READS, `${gitReadCount()} reads kept`);
+    assert.equal(getGitSnapshot('agent', 'slow-0').data, null, 'the oldest left is forgotten');
+    assert.equal(getGitSnapshot('agent', 'one-more').data?.branch, 'x', 'the latest left stays');
+  } finally { f.restore(); }
+});
+
 test('panels left one after another: the reads nobody reads are kept in a bounded number, the latest left', async () => {
   const { gitReadCount, MAX_IDLE_GIT_READS } = await import('./git-store');
   const f = holdFetch();

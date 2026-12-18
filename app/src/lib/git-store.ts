@@ -272,10 +272,15 @@ export function gitReadCount(): number {
   return entries.size;
 }
 
-/** Forgets the reads nobody reads, oldest left first, down to `MAX_IDLE_GIT_READS`. A read in flight stays. */
+/**
+ * Forgets the reads nobody reads, oldest left first, down to `MAX_IDLE_GIT_READS`.
+ * A read in flight stays, and does not count: slow reads left behind must not
+ * crowd out the finished ones, which are what a panel shows when it comes back.
+ * Once landed they count, from the next reader that leaves.
+ */
 function forgetIdleReads(): void {
   let idle = 0;
-  for (const e of entries.values()) if (e.listeners.size === 0) idle += 1;
+  for (const e of entries.values()) if (e.listeners.size === 0 && !e.inFlight) idle += 1;
   for (const [key, e] of entries) {
     if (idle <= MAX_IDLE_GIT_READS) return;
     if (e.listeners.size > 0 || e.inFlight) continue;
