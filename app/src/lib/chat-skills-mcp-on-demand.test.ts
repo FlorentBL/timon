@@ -15,14 +15,18 @@ const SKILLS = [
   { id: 'water-plants', title: 'Water plants', source: 'project' },
 ];
 
-const PAGE = {
+/** Two agents, one conversation each. */
+const AGENTS = { sable: 'm1', prune: 'm2' } as const;
+type AgentName = keyof typeof AGENTS;
+
+const page = (agent: AgentName) => ({
   running: false,
   turn_active: false,
-  agent_name: 'sable',
+  agent_name: agent,
   has_more: false,
   oldest_event_id: 1,
-  events: [{ id: 1, type: 'assistant', timestamp: 10, payload: { type: 'assistant', message: { content: [{ type: 'text', text: 'ready when you are' }] } } }],
-};
+  events: [{ id: 1, type: 'assistant', timestamp: 10, payload: { type: 'assistant', message: { content: [{ type: 'text', text: `${agent} is ready when you are` }] } } }],
+});
 
 type Reply = Response | Promise<Response>;
 
@@ -55,9 +59,13 @@ async function chatDom(skills: () => Reply = () => Response.json({ skills: SKILL
       catalogs.push(url);
       return Response.json({ servers: [] });
     }
-    if (url === '/api/ui/agents/sable') return Response.json({ name: 'sable', project: null, cwd: '/work/sable' });
-    if (url.startsWith('/api/ui/missions?')) return Response.json({ missions: [{ id: 'm1', agent: 'sable', started_at: 1, last_event_at: 2, running: false }] });
-    if (url.startsWith('/api/ui/missions/m1?')) return Response.json(PAGE);
+    for (const [agent, mission] of Object.entries(AGENTS) as [AgentName, string][]) {
+      if (url === `/api/ui/agents/${agent}`) return Response.json({ name: agent, project: null, cwd: `/work/${agent}` });
+      if (url.startsWith('/api/ui/missions?') && url.includes(agent)) {
+        return Response.json({ missions: [{ id: mission, agent, started_at: 1, last_event_at: 2, running: false }] });
+      }
+      if (url.startsWith(`/api/ui/missions/${mission}?`)) return Response.json(page(agent));
+    }
     return Response.json({ modules: [], ui: { hidden: [] }, agents: [], missions: [], items: [] });
   });
   const React = await import('react');
@@ -67,32 +75,53 @@ async function chatDom(skills: () => Reply = () => Response.json({ skills: SKILL
   const { SearchParamsContext, PathnameContext } = await import('next/dist/shared/lib/hooks-client-context.shared-runtime');
   const { WidgetHost } = await import('../components/widget-host/widget-host');
   const { ChatClient } = await import('../app/chat/chat-client');
-  const Chat = ChatClient as React.FunctionComponent<{ forcedMission?: string; compact?: boolean }>;
+  const Chat = ChatClient as React.FunctionComponent<{ forcedAgent?: string; forcedMission?: string; compact?: boolean }>;
   const { getLocale, setLocale } = await import('./i18n');
   const locale = getLocale();
   setLocale('en');
   const router = { push() {}, replace() {}, refresh() {}, back() {}, forward() {}, prefetch() {} };
   const root = createRoot(document.getElementById('root')!);
-  await React.act(async () => {
-    root.render(
-      React.createElement(AppRouterContext.Provider, { value: router as never },
-        React.createElement(PathnameContext.Provider, { value: '/chat' },
-          React.createElement(SearchParamsContext.Provider, { value: new URLSearchParams('mission=m1') as never },
-            React.createElement(WidgetHost, null, React.createElement(Chat, { forcedMission: 'm1', compact: true }))))),
-    );
-  });
+  /** Shows `agent`'s conversation in the same chat, as the agent picker does. */
+  const show = async (agent: AgentName) => {
+    await React.act(async () => {
+      root.render(
+        React.createElement(AppRouterContext.Provider, { value: router as never },
+          React.createElement(PathnameContext.Provider, { value: '/chat' },
+            React.createElement(SearchParamsContext.Provider, { value: new URLSearchParams(`mission=${AGENTS.sable}`) as never },
+              React.createElement(WidgetHost, null, React.createElement(Chat, { forcedAgent: agent, forcedMission: AGENTS[agent], compact: true }))))),
+      );
+    });
+  };
   const settle = async () => {
     for (let i = 0; i < 6; i++) await React.act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
   };
+  await show('sable');
   await settle();
+  const composer = () => {
+    const box = document.querySelector('textarea');
+    assert.ok(box, 'the composer is there');
+    return box;
+  };
   return {
     catalogs,
     settle,
     text: () => document.body.textContent ?? '',
+    async switchTo(agent: AgentName) {
+      await show(agent);
+      await settle();
+    },
+    /** Puts the caret in the composer, as a click or a Tab does. */
+    async focus() {
+      const box = composer();
+      await React.act(async () => { box.focus(); });
+    },
+    async blur() {
+      const box = composer();
+      await React.act(async () => { box.blur(); });
+    },
     /** Types `text` in the composer, the caret at its end. */
     async type(text: string) {
-      const box = document.querySelector('textarea');
-      assert.ok(box, 'the composer is there');
+      const box = composer();
       const setValue = Object.getOwnPropertyDescriptor(dom.window.HTMLTextAreaElement.prototype, 'value')!.set!;
       await React.act(async () => {
         setValue.call(box, text);
@@ -116,9 +145,58 @@ async function chatDom(skills: () => Reply = () => Response.json({ skills: SKILL
 test('a chat that shows neither card reads neither catalogue', async () => {
   const chat = await chatDom();
   try {
-    assert.match(chat.text(), /ready when you are/, 'the conversation is shown');
+    assert.match(chat.text(), /sable is ready when you are/, 'the conversation is shown');
     await chat.settle();
     assert.deepEqual(chat.catalogs, []);
+  } finally {
+    await chat.close();
+  }
+});
+
+test('switching agents alone reads no skills', async () => {
+  const chat = await chatDom();
+  try {
+    await chat.switchTo('prune');
+    assert.match(chat.text(), /prune is ready when you are/, 'the other agent\'s conversation is shown');
+    await chat.switchTo('sable');
+    assert.deepEqual(chat.catalogs, []);
+  } finally {
+    await chat.close();
+  }
+});
+
+test('focusing the composer reads the skills once, and "/" then lists them without a second read', async () => {
+  const chat = await chatDom();
+  try {
+    await chat.focus();
+    await chat.settle();
+    assert.deepEqual(chat.catalogs, ['/api/ui/skills?cwd=%2Fwork%2Fsable'], 'one read, of the agent\'s folder, and not MCP');
+    await chat.type('/');
+    assert.match(chat.text(), /brew-coffee/, 'the menu lists them at once');
+    assert.match(chat.text(), /water-plants/);
+    await chat.blur();
+    await chat.focus();
+    await chat.settle();
+    assert.deepEqual(chat.catalogs, ['/api/ui/skills?cwd=%2Fwork%2Fsable'], 'neither "/" nor a second focus reads again');
+  } finally {
+    await chat.close();
+  }
+});
+
+test('after a focus, the next agent\'s skills wait for its own focus', async () => {
+  const chat = await chatDom();
+  try {
+    await chat.focus();
+    await chat.settle();
+    await chat.blur();
+    await chat.switchTo('prune');
+    assert.deepEqual(chat.catalogs, ['/api/ui/skills?cwd=%2Fwork%2Fsable'], 'the switch alone reads nothing');
+    await chat.switchTo('sable');
+    assert.deepEqual(chat.catalogs, ['/api/ui/skills?cwd=%2Fwork%2Fsable'], 'nor does coming back');
+    await chat.switchTo('prune');
+    await chat.focus();
+    await chat.settle();
+    assert.deepEqual(chat.catalogs, ['/api/ui/skills?cwd=%2Fwork%2Fsable', '/api/ui/skills?cwd=%2Fwork%2Fprune']);
   } finally {
     await chat.close();
   }

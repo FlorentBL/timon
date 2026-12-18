@@ -207,6 +207,9 @@ export type ChatComposerPageValue =
     allSkills: SkillItem[];
     /** Called when a slash is typed, so the page can start loading the skills. */
     onSlashTyped?: () => void;
+    /** Called when the input gets the focus or a keystroke, so the page can
+     *  start loading the skills before a slash is typed. */
+    onComposerEngaged?: () => void;
   };
 
 const ChatComposerContext = createContext<ChatComposerValue | null>(null);
@@ -279,6 +282,20 @@ export function ChatComposerSlot({ value: page, variant }: { value: ChatComposer
   const input = useDraftText(page.draft);
   const slash = useSlashMenu(input, page.setInput, page.allSkills, page.taRef, page.onSlashTyped);
   const { taRef } = page;
+  // Watched here, around whatever occupies the slot, so a replacement input
+  // that keeps `taRef` warns the page as the bundled one does. A keystroke
+  // counts too: the input may already hold the focus when the agent changes.
+  const engaged = page.onComposerEngaged;
+  useEffect(() => {
+    if (!engaged) return;
+    const onEvent = (e: Event) => { if (e.target === taRef.current) engaged(); };
+    document.addEventListener('focusin', onEvent);
+    document.addEventListener('keydown', onEvent);
+    return () => {
+      document.removeEventListener('focusin', onEvent);
+      document.removeEventListener('keydown', onEvent);
+    };
+  }, [engaged, taRef]);
   const lastInputLen = useRef(0);
   useEffect(() => {
     const t = taRef.current;

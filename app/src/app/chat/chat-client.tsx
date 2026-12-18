@@ -2717,13 +2717,20 @@ export function ChatClient({
   // Neither is read before something shows it: each read walks the skill
   // folders on the daemon, which answers nothing else meanwhile, and the
   // cards are not on screen by default.
-  const [skillsRequested, setSkillsRequested] = useState(false);
-  const onSlashTyped = useCallback(() => setSkillsRequested(true), []);
+  // The skills are read for the agent whose composer was focused (or typed
+  // in, or got a "/"): the read is under way before "/" is typed, so the menu
+  // lists them at once, and switching agents alone still reads nothing. The
+  // next agent's skills wait for its own first focus.
+  const [skillsWantedFor, setSkillsWantedFor] = useState<string | null>(null);
+  const onComposerEngaged = useCallback(() => setSkillsWantedFor(agentId), [agentId]);
+  useEffect(() => {
+    setSkillsWantedFor((wanted) => (wanted === agentId ? wanted : null));
+  }, [agentId]);
   const [skillsCardShown, setSkillsCardShown] = useState(false);
   const onSkillsShown = useCallback(() => setSkillsCardShown(true), []);
   const [mcpCardShown, setMcpCardShown] = useState(false);
   const onMcpShown = useCallback(() => setMcpCardShown(true), []);
-  const allowSkills = skillsRequested || (afterConversation && skillsCardShown);
+  const allowSkills = skillsWantedFor === agentId || (afterConversation && skillsCardShown);
   useEffect(() => {
     if (!agentSettled || !allowSkills) return;
     let cancelled = false;
@@ -6914,7 +6921,8 @@ export function ChatClient({
               attachmentBox: draftOwner,
               capturePastedText,
               allSkills,
-              onSlashTyped,
+              onSlashTyped: onComposerEngaged,
+              onComposerEngaged,
               recording,
               toggleDictation,
               dictationUnavailable,
