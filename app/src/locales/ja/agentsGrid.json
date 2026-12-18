@@ -20,6 +20,7 @@
     "watcherKeepsCrashing": "ウォッチャーが繰り返し異常終了、自動再起動を一時停止",
     "watcherKeepsCrashingError": "ウォッチャーが繰り返し異常終了、自動再起動を一時停止 · {error}",
     "restartGrepaiWatcher": "grepai ウォッチャーを再起動",
+    "rebuildIndex": "grepai のインデックスを再構築",
     "start": "開始",
     "dockerContainers": "Docker コンテナ",
     "daemonUnreachable": "デーモンに接続できません",

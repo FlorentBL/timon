@@ -439,6 +439,31 @@ test('delete follows the board\'s guards and reports why it refused', async () =
   await dispose();
 });
 
+test('strictAgent: an account asks for it, a job always gets it, a mirror refuses it, a non-boolean is invalid (TODO #1386)', async () => {
+  const { plugin, dispose } = await pluginWith(ALL);
+  const plain = await asAda(() => plugin.kanban.add({ title: 'plain', agent: 'worker' }));
+  assert.equal(dbApi.getTask(plain.id)?.strict_agent, 0);
+  const strict = await asAda(() => plugin.kanban.add({ title: 'strict', agent: 'worker', strictAgent: true }));
+  assert.equal(dbApi.getTask(strict.id)?.strict_agent, 1);
+  const off = await asAda(() => plugin.kanban.add({ title: 'off', agent: 'worker', strictAgent: false }));
+  assert.equal(dbApi.getTask(off.id)?.strict_agent, 0);
+
+  assert.equal((await codeOf(() => asAda(() => plugin.kanban.add({ title: 'bad', agent: 'worker', strictAgent: 'yes' } as never))))?.code, 'invalid');
+  assert.equal((await codeOf(() => asAda(() => plugin.kanban.add({ title: 'm', mirror: true, strictAgent: true }))))?.code, 'invalid');
+  // `false` on a mirror says nothing: the card is created.
+  const card = await asAda(() => plugin.kanban.add({ title: 'm2', mirror: true, strictAgent: false }));
+  assert.equal(dbApi.getTask(card.id)?.strict_agent, 0);
+
+  setConfig(TimonConfigSchema.parse({ pluginPolicy: { spawn: { approved: [PLUGIN_ID] } } }));
+  resetPluginPolicyState();
+  const job = await plugin.kanban.add({ title: 'job strict', agent: 'worker' });
+  assert.equal(dbApi.getTask(job.id)?.strict_agent, 1);
+  // The next test lists what a job sees: leave nothing of this one behind.
+  await plugin.kanban.delete(job.id);
+  setConfig(TimonConfigSchema.parse({}));
+  await dispose();
+});
+
 test('a job writes only its own tasks and reads a granted project, never writes it', async () => {
   const { plugin, dispose } = await pluginWith(ALL);
   // A task of the user in a project, and one of another project.

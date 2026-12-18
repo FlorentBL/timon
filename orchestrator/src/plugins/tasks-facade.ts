@@ -266,6 +266,9 @@ export function tasksFor(scope: TaskCallerScope): ScopedTasks {
     if (input.priority !== undefined && !Number.isFinite(input.priority)) {
       throw new PluginTaskError('invalid', '`priority` must be a number');
     }
+    if (input.strictAgent != null && typeof input.strictAgent !== 'boolean') {
+      throw new PluginTaskError('invalid', '`strictAgent` must be a boolean');
+    }
     stringList('deps', input.deps);
     stringList('extraSkills', input.extraSkills);
     stringList('extraMcp', input.extraMcp);
@@ -293,7 +296,7 @@ export function tasksFor(scope: TaskCallerScope): ScopedTasks {
     if (mirror) {
       const refused = [
         ['groupId', input.groupId], ['planGroup', input.planGroup], ['todoId', input.todoId], ['pipeline', input.pipeline], ['base', input.base],
-        ['silentReturn', input.silentReturn], ['fallbackBackend', input.fallbackBackend], ['remote', input.remote],
+        ['silentReturn', input.silentReturn], ['strictAgent', input.strictAgent === true], ['fallbackBackend', input.fallbackBackend], ['remote', input.remote],
         ['fallbackModel', input.fallbackModel], ['extraSkills', input.extraSkills?.length],
       ].find(([, v]) => v != null && v !== false && v !== 0)
         ?? (powerful ? ['model, backend, permissionMode, extraMcp or extraAllowedTools', true] : undefined);
@@ -378,7 +381,8 @@ export function tasksFor(scope: TaskCallerScope): ScopedTasks {
       silentReturn: input.silentReturn === true,
       // A job's task was judged against the agent it names, with nobody in
       // front to see it run elsewhere: it runs there or not at all (TODO #1383).
-      strictAgent: scope.job && input.mirror !== true,
+      // An account's call may ask for the same with `strictAgent`.
+      strictAgent: input.mirror !== true && (scope.job || input.strictAgent === true),
       extraSkills: input.extraSkills,
       extraMcpServers: input.extraMcp,
       extraAllowedTools: input.extraAllowedTools,

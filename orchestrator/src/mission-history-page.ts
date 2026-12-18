@@ -242,7 +242,7 @@ const CARD_RESOLUTIONS = [
 const CARD_ID_SQL = `COALESCE(json_extract(payload, '$.id'), json_extract(payload, '$.run_id'))`;
 const cardId = (payload: Json | null): unknown => payload?.id ?? payload?.run_id;
 /** Updates that move a card without settling it. */
-const CARD_UPDATES = ['permission_timeout_adapted'] as const;
+const CARD_UPDATES = ['permission_timeout_adapted', 'elicitation_completed'] as const;
 const ANNOTATION_STATUS = 'annotation_status';
 
 const sqlList = (values: readonly string[]): string => values.map((v) => `'${v}'`).join(', ');

@@ -99,6 +99,14 @@ export type PluginTaskInput = {
   fallbackModel?: string | null;
   /** Git branch a `code` task's worktree starts from. */
   base?: string | null;
+  /**
+   * The task runs on `agent` or not at all: never handed to the role's holder,
+   * no agent created for it, and its review, merge, doc and iterations only go
+   * to agents the project already has. Always on for a task a job creates; set
+   * it to get the same from an account's call. Fixed at creation. Not on a
+   * mirror task.
+   */
+  strictAgent?: boolean;
   /** `full` (default), `code-self` or `code-group`. */
   pipeline?: string | null;
   extraSkills?: string[];

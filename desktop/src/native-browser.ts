@@ -1300,7 +1300,7 @@ export class NativeBrowserEngine {
             since: typeof body.since === 'string' ? body.since : undefined,
           });
         }
-        await tab.accessibility.act(send, (event, verify) => this.input(profile, lane, tab, body, event, gesture, verify), owner, body);
+        await tab.accessibility.act(send, (event, verify) => this.input(profile, lane, tab, body, event, gesture, verify), owner, body, gesture);
         break;
       }
       case 'evaluate': {
@@ -1513,6 +1513,24 @@ export class NativeBrowserEngine {
     this.tickets.revoke(profile.id, laneId);
     profile.lanes.delete(laneId);
     this.destroyLane(profile, lane);
+    this.removeLaneDownloads(profile, laneId);
+  }
+
+  /**
+   * Once a lane is closed nobody but the main panel can reach its downloads, and they would
+   * count against the profile's 100 until the user cleared them by hand.
+   */
+  private removeLaneDownloads(profile: ProfileSession, laneId: string): void {
+    let removed = false;
+    for (const download of [...profile.downloads.values()]) {
+      if (download.laneId !== laneId) continue;
+      download.item?.cancel();
+      profile.downloads.delete(download.id);
+      try { rmSync(join(profile.directory, 'timon-downloads', download.id), { force: true }); }
+      catch (error) { console.error('[native-browser] Could not remove browser download', error); }
+      removed = true;
+    }
+    if (removed) this.saveDownloads(profile);
   }
 
   private reapIdleLanes(profile: ProfileSession, now: number): void {
@@ -2467,7 +2485,10 @@ ${CHROME_SHIM_SOURCE}`, runImmediately: true,
     }
     if (event.type === 'text') {
       if (typeof event.text !== 'string' || event.text.length > 32_768) throw new BrowserCommandError('Invalid browser text.');
-      await this.cdp(tab, 'Input.insertText', { text: event.text });
+      const text = event.text;
+      // Text typed into a field is a press like a click: past this point the page may have it.
+      await gesture.press(() => this.cdp(tab, 'Input.insertText', { text }), async () => {});
+      await gesture.lift();
       return;
     }
     if (event.type === 'key') {
@@ -2493,8 +2514,11 @@ ${CHROME_SHIM_SOURCE}`, runImmediately: true,
         key, code: definition.code, windowsVirtualKeyCode: definition.vk, modifiers,
         ...(definition.text ? { text: definition.text, unmodifiedText: definition.text } : {}),
       };
-      await this.cdp(tab, 'Input.dispatchKeyEvent', { type: 'keyDown', ...params });
-      await this.cdp(tab, 'Input.dispatchKeyEvent', { type: 'keyUp', ...params, text: undefined, unmodifiedText: undefined });
+      // The key goes down once under the gesture's deadline; a lost acknowledgement still gets its release,
+      // and the outcome is reported as unknown, never as a plain timeout.
+      await gesture.press(() => this.cdp(tab, 'Input.dispatchKeyEvent', { type: 'keyDown', ...params }),
+        () => this.cdp(tab, 'Input.dispatchKeyEvent', { type: 'keyUp', ...params, text: undefined, unmodifiedText: undefined }));
+      await gesture.lift();
       return;
     }
     if (!['click', 'down', 'up', 'move', 'wheel'].includes(String(event.type))) throw new BrowserCommandError('Unknown browser input type.');

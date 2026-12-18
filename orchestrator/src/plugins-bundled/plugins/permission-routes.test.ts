@@ -16,7 +16,7 @@ import { setLicenseState } from '../../license/runtime.js';
 import { createPluginContext, daemonHost, PluginPermissionError } from '../../plugins/context.js';
 import { PluginLoader } from '../../plugins/loader.js';
 import {
-  assertFetchAllowed, assertSpawnAllowed, assertSpawnApproved, closePluginSpawnCards, PluginPolicyError, spawnCardsSettled,
+  assertFetchAllowed, assertSpawnAllowed, assertSpawnApproved, closePluginSpawnCards, grantedKanbanProjects, PluginPolicyError, spawnCardsSettled,
   mountedPluginStanding, setPluginSpawnStanding,
 } from '../../plugins/policy.js';
 import { attachPluginLoader } from '../../plugins/runtime.js';
@@ -37,10 +37,25 @@ const REQUESTS = '/api/plugins/-/permission-requests';
 const POLICY = `/api/plugins/-/policy/${PLUGIN}`;
 const RIGHTS = `/api/plugins/-/rights/${PLUGIN}`;
 
+// A second package that only reads boards, so the rights rows of the first stay as they were.
+const KANBAN_PLUGIN = 'kanban-fixture';
+const KANBAN = { kind: 'kanban:read:project' };
+const KANBAN_POLICY = `/api/plugins/-/policy/${KANBAN_PLUGIN}`;
+const KANBAN_RIGHTS = `/api/plugins/-/rights/${KANBAN_PLUGIN}`;
+
 const pluginsDir = join(dirname(CONFIG_FILE), 'plugins');
 const packageDir = join(pluginsDir, 'node_modules', PLUGIN);
 mkdirSync(packageDir, { recursive: true });
-writeFileSync(join(pluginsDir, 'package.json'), JSON.stringify({ private: true, dependencies: { [PLUGIN]: '1.0.0' } }));
+writeFileSync(join(pluginsDir, 'package.json'), JSON.stringify({
+  private: true, dependencies: { [PLUGIN]: '1.0.0', [KANBAN_PLUGIN]: '1.0.0' },
+}));
+const kanbanDir = join(pluginsDir, 'node_modules', KANBAN_PLUGIN);
+mkdirSync(kanbanDir, { recursive: true });
+writeFileSync(join(kanbanDir, 'package.json'), JSON.stringify({
+  name: KANBAN_PLUGIN, version: '1.0.0', main: 'index.mjs',
+  timon: { id: KANBAN_PLUGIN, apiVersion: 1, kind: ['behavior'], label: 'Kanban fixture', permissions: ['kanban:read:project'] },
+}));
+writeFileSync(join(kanbanDir, 'index.mjs'), 'export function apply() {}\n');
 writeFileSync(join(packageDir, 'package.json'), JSON.stringify({
   name: PLUGIN, version: '1.0.0', main: 'index.mjs',
   timon: {
@@ -53,7 +68,9 @@ writeFileSync(join(packageDir, 'index.mjs'), 'export function apply() {}\n');
 setLicenseState(paidTestLicense());
 const root = new Context();
 const loader = new PluginLoader(root, { dir: pluginsDir, host: daemonHost(root), plugins: () => ({}), allowUnsigned: () => true });
-assert.equal((await loader.update()).find(({ id }) => id === PLUGIN)?.state, 'active');
+const mounted = await loader.update();
+assert.equal(mounted.find(({ id }) => id === PLUGIN)?.state, 'active');
+assert.equal(mounted.find(({ id }) => id === KANBAN_PLUGIN)?.state, 'active');
 const manifest = loader.list().find(({ id }) => id === PLUGIN)?.manifest;
 assert.ok(manifest);
 const { permissions } = createPluginContext(root, { manifest, version: '1.0.0' }, daemonHost(root));
@@ -118,7 +135,11 @@ test('all endpoints require a superadmin session', async () => {
     assert.equal((await call(POLICY, SPAWN, auth)).status, status);
     assert.equal((await call(RIGHTS, undefined, auth)).status, status);
     assert.equal((await call(`${RIGHTS}/withdraw`, SPAWN, auth)).status, status);
+    assert.equal((await call(KANBAN_POLICY, { ...KANBAN, project: 'alpha' }, auth)).status, status);
+    assert.equal((await call(`${KANBAN_RIGHTS}/withdraw`, { ...KANBAN, project: 'alpha' }, auth)).status, status);
+    assert.equal((await call(KANBAN_RIGHTS, undefined, auth)).status, status);
   }
+  assert.deepEqual(config().pluginPolicy.kanban.projects, {});
   assert.deepEqual(config().pluginPolicy.spawn.approved, []);
   assert.equal((await list()).length, 1);
 });
@@ -341,4 +362,59 @@ test('an invalid configuration keeps both the request and disk intact', async ()
   await closePluginSpawnCards(PLUGIN);
   assert.equal((await call(`${REQUESTS}/${id}`, { decision: 'approve' })).status, 404);
   assert.equal((await call(`${REQUESTS}/${randomUUID()}`, { decision: 'deny' })).status, 404);
+});
+
+test('a project\'s board is granted and withdrawn per project, hot, and only for a declared project', async () => {
+  const projects = ['alpha', 'beta'];
+  for (const slug of projects) dbApi.upsertProject(slug, {});
+  const getRights = async () => (await (await call(KANBAN_RIGHTS)).json()).rights;
+  const addRow = { scope: KANBAN, state: 'not-granted' };
+  assert.deepEqual(await getRights(), [addRow]);
+  assert.deepEqual(grantedKanbanProjects(KANBAN_PLUGIN), []);
+
+  const alpha = { ...KANBAN, project: 'alpha' };
+  const granted = await call(KANBAN_POLICY, alpha);
+  assert.equal(granted.status, 200);
+  assert.equal((await call(KANBAN_POLICY, alpha)).status, 200, 'granting twice is idempotent');
+  assert.equal((await call(KANBAN_POLICY, { ...KANBAN, project: 'beta' })).status, 200);
+  assert.deepEqual(grantedKanbanProjects(KANBAN_PLUGIN), ['alpha', 'beta'], 'live at once, no restart');
+  assert.deepEqual(loadConfig().pluginPolicy.kanban.projects, { [KANBAN_PLUGIN]: ['alpha', 'beta'] });
+  assert.deepEqual(await getRights(), [
+    { scope: alpha, state: 'approved', withdraw: true },
+    { scope: { ...KANBAN, project: 'beta' }, state: 'approved', withdraw: true },
+    addRow,
+  ]);
+
+  const withdrawn = await call(`${KANBAN_RIGHTS}/withdraw`, alpha);
+  assert.equal(withdrawn.status, 200);
+  assert.deepEqual(grantedKanbanProjects(KANBAN_PLUGIN), ['beta']);
+  assert.deepEqual(loadConfig().pluginPolicy.kanban.projects, { [KANBAN_PLUGIN]: ['beta'] });
+  assert.equal((await call(`${KANBAN_RIGHTS}/withdraw`, { ...KANBAN, project: 'beta' })).status, 200);
+  assert.deepEqual(grantedKanbanProjects(KANBAN_PLUGIN), []);
+  assert.deepEqual(loadConfig().pluginPolicy.kanban.projects, {}, 'the last project takes its key with it');
+});
+
+test('a board grant refuses an unknown project, a malformed slug, and a plugin that does not declare it', async () => {
+  dbApi.upsertProject('alpha', {});
+  assert.equal((await call(KANBAN_POLICY, { ...KANBAN, project: 'no-such-project' })).status, 400);
+  for (const project of ['', '../etc', 'a b', 'x'.repeat(65)]) {
+    assert.equal((await call(KANBAN_POLICY, { ...KANBAN, project })).status, 400, project);
+  }
+  assert.equal((await call(KANBAN_POLICY, { ...KANBAN, project: 'alpha', extra: true })).status, 400);
+  assert.equal((await call(KANBAN_POLICY, KANBAN)).status, 400);
+  // The first fixture never declared `kanban:read:project`.
+  assert.equal((await call(POLICY, { ...KANBAN, project: 'alpha' })).status, 400);
+  assert.deepEqual(config().pluginPolicy.kanban.projects, {});
+  assert.deepEqual(loadConfig().pluginPolicy.kanban.projects, {});
+});
+
+test('a board grant keeps other plugins\' projects and unrelated configuration', async () => {
+  dbApi.upsertProject('alpha', {});
+  writeConfig({ pluginPolicy: { kanban: { projects: { other: ['epsilon'] } }, spawn: { approved: ['other'] } } });
+  setConfig(loadConfig());
+  assert.equal((await call(KANBAN_POLICY, { ...KANBAN, project: 'alpha' })).status, 200);
+  assert.deepEqual(loadConfig().pluginPolicy.kanban.projects, { other: ['epsilon'], [KANBAN_PLUGIN]: ['alpha'] });
+  assert.deepEqual(loadConfig().pluginPolicy.spawn.approved, ['other']);
+  assert.equal((await call(`${KANBAN_RIGHTS}/withdraw`, { ...KANBAN, project: 'alpha' })).status, 200);
+  assert.deepEqual(loadConfig().pluginPolicy.kanban.projects, { other: ['epsilon'] });
 });

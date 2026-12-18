@@ -39,6 +39,7 @@
     "subtitle": "Serveur MCP appelé par {agent}",
     "openLink": "Ouvrir {host}",
     "urlHint": "Terminez sur cette page, puis acceptez ici.",
+    "urlDone": "Terminé sur cette page. Acceptez ici pour continuer.",
     "unacceptable": "Timon ne sait pas afficher tous les champs que cette demande exige : refusez-la ou annulez-la.",
     "unusableUrl": "Cette demande n'a pas d'adresse web utilisable : refusez-la ou annulez-la.",
     "required": "Obligatoire",

@@ -96,8 +96,9 @@ export function browserResultUnknown(): ApiErrorBody {
 }
 
 export function isBrowserGesture(command: Record<string, unknown>): boolean {
-  return (command.action === 'target' && (command.operation === 'click' || command.operation === 'drag'))
-    || (command.action === 'input' && (command.event as { type?: unknown } | undefined)?.type === 'click');
+  // A key and a field fill change the page like a click: past the send, only an observation tells the outcome.
+  return (command.action === 'target' && (command.operation === 'click' || command.operation === 'drag' || command.operation === 'fill'))
+    || (command.action === 'input' && ['click', 'key'].includes(String((command.event as { type?: unknown } | undefined)?.type)));
 }
 
 function isTimeout(error: unknown): boolean {

@@ -75,7 +75,7 @@ import { clearToolLoop, noteToolLoop, toolLoopWarning } from './tool-loop-guard.
 import { clearUsage, noteSteps, noteTokens, usageWarning, type UsageTrip } from './usage-guard.js';
 import {
   getBackend, backendMetadata, assertBackendEnabled, backendForModel, catalogBackend, catalogClaimsModel, asBackendName,
-  ASSISTANT_DELTA, HOST_REQUEST, HOST_REQUEST_CANCELLED, PROVIDER_RETRY, backendCapabilities, backendNames, canReadSkillOnDemand, defaultBackendName, implicitBackendName, nativeRewindStrategy,
+  ASSISTANT_DELTA, HOST_REQUEST, HOST_REQUEST_CANCELLED, HOST_REQUEST_COMPLETE, PROVIDER_RETRY, backendCapabilities, backendNames, canReadSkillOnDemand, defaultBackendName, implicitBackendName, nativeRewindStrategy,
   type Backend, type BackendCapabilities, type BackendName, type BuildSpawnOpts, type ImageAttachment, type NormalizedEvent, type SpawnResult,
   type RemoteSessionHost, type RemoteSessionResume, type SessionDriver, type SessionEnd,
   type PermissionModel,
@@ -113,7 +113,8 @@ import { reportInertShellPreallow } from './auto-mode-preallow.js';
 import { fenceUnixSocketsOf, nestedSandboxOf } from './backends/capabilities.js';
 import { accountConfinement, confinedToolchain, type AccountConfinement } from './account-confinement.js';
 import { config as timonConfig } from './config/load.js';
-import { settingBool, settingNum } from './settings.js';
+import { settingBool, settingInt, settingNum } from './settings.js';
+import { boundHookEvent } from './hook-events.js';
 import { appendCappedLine } from './agent-log.js';
 import {
   MissionFenceBlockedError, missionFenceApplies, missionFenceExpected, missionScopeActive, missionUnixSocketsDenied, profileLimits, releaseFencePolicy, watchFencedLaunch, wrapMissionLaunch,
@@ -144,7 +145,7 @@ import { missionEgressEnv } from './egress/service.js';
 import { baseBackendId, isAccountInstanceId, splitBackendInstance } from './backends/instance-id.js';
 import { backendOwnerPlugin, backendTrust, builtinSignInKeys, type BackendTrust } from './backends/registry.js';
 import { DEFAULT_BACKEND_CAPABILITIES } from './backends/types.js';
-import { cancelMissionElicitations, routeHostRequest, withdrawHostRequest } from './elicitations.js';
+import { cancelMissionElicitations, completeHostRequest, routeHostRequest, withdrawHostRequest } from './elicitations.js';
 import { BUILTIN_DECLARATIONS } from './backends/builtin-declarations.js';
 import { checkDaemonNode, chooseLaunchNode, launchInterpreter, NoTrustedNodeError, withLaunchPath, type DaemonNodeCheck } from './host/launch-path.js';
 import { withNpmNativeEnv } from './host/binary-path.js';
@@ -7790,6 +7791,11 @@ function processEvent(agent: RunningAgent, ev: NormalizedEvent): void {
     withdrawHostRequest(agent.missionId, payload);
     return;
   }
+  // The server says the external step of a `url` elicitation is over: its card is marked done.
+  if (type === HOST_REQUEST_COMPLETE) {
+    completeHostRequest(agent.missionId, payload);
+    return;
+  }
   // Before the rate-limit reading below, whose verdict belongs to the new turn.
   if (selfOpenedTurn(agent, type)) beginTurn(agent);
   // The provider retries on its own: the turn goes on (TODO #459). Counted so
@@ -7927,6 +7933,9 @@ function processEvent(agent: RunningAgent, ev: NormalizedEvent): void {
     if (steered) stored = { ...(payload as Record<string, unknown>), timon_steered: true };
     agent.providerRetries = undefined;
   }
+  // A hook that prints a lot reports it again at every session start: cut
+  // before it reaches the events table (#471).
+  if (type === 'system') stored = boundHookEvent(type, stored, settingInt('TIMON_HOOK_OUTPUT_MAX_BYTES'));
   // Google's tool results carry their origin and deadline from the first write
   // on: the 30-day retention and a disconnect erase them by that mark.
   if (type === 'assistant') noteGoogleToolUses(agent.missionId, payload);

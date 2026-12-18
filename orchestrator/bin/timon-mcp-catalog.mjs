@@ -306,6 +306,15 @@ const TOOLS = [
             'behavior. Set it when the agent isn\'t attached to any project: without a ' +
             'slug, no review/merge role resolves and auto-chaining never starts.',
         },
+        strict_agent: {
+          type: 'boolean',
+          description:
+            'true → the task runs on `agent_name` or not at all: never handed to the role\'s ' +
+            'holder, no agent created for it, a quota fallback only where one was declared on ' +
+            'the task or its series. Its review, merge, doc and iterations keep the rule and ' +
+            'only go to agents the project already has. Fixed at creation. Leave unset → the ' +
+            'usual rerouting applies.',
+        },
         todo_id: {
           type: 'integer',
           minimum: 1,
@@ -1593,6 +1602,7 @@ async function runTool(rawName, args, ctx) {
       if (args.landing !== undefined) body.landing = args.landing;
       if (args.project !== undefined) body.project = args.project;
       if (args.todo_id !== undefined) body.todo_id = args.todo_id;
+      if (args.strict_agent !== undefined) body.strict_agent = args.strict_agent;
       if (env.traceId) body.trace_id = env.traceId;
       const r = await call('POST', '/api/tasks', body);
       // A task another agent will run, or a schedule far out: said, not refused.

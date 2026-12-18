@@ -94,7 +94,7 @@ A problem colours its own line's picto only, in one muted tint for what waits an
 
 A project with no activity for more than 30 days is asleep: a stopped watcher or an index never built is not reported there.
 
-Timon restarts a stopped code index watcher by itself, waiting longer after each restart (2 minutes, then 4, 8 and up to 30). When the watcher stops again after five restarts, Timon stops trying, and the index line says **watcher keeps crashing, automatic restart paused**, with the last error the watcher wrote in its tooltip. An error such as `failed to load index` means the index on disk is damaged, and restarting will not help: delete the `.grepai` folder at the root of the project, then select **Index the project** on its line to build the index again. Restarting the watcher yourself, or indexing the project again, lets Timon supervise it again.
+Timon restarts a stopped code index watcher by itself, waiting longer after each restart (2 minutes, then 4, 8 and up to 30). When the watcher stops again after five restarts, Timon stops trying, and the index line says **watcher keeps crashing, automatic restart paused**, with the last error the watcher wrote in its tooltip. An error such as `failed to load index` means the index on disk is damaged, and restarting will not help: select **Rebuild the grepai index** on its line (or on the project's line in the **To do** band), and Timon stops the watcher, deletes the `.grepai` folder and builds the index again. Restarting the watcher yourself, or indexing the project again, lets Timon supervise it again.
 
 ## Projects grouped by workspace
 

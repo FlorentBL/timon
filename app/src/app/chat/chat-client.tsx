@@ -113,9 +113,12 @@ import { ChatSecretRequestSlot } from '@/components/chat/secret-request-card';
 import { SecretOpeningCard } from '@/components/chat/secret-opening-card';
 import { ChatElicitationSlot } from '@/components/chat/elicitation-card';
 import {
+  applyElicitationCompletion,
   applyElicitationResolution,
+  ELICITATION_COMPLETED_EVENT,
   ELICITATION_REQUEST_EVENT,
   ELICITATION_RESOLVED_EVENT,
+  parseElicitationCompletion,
   parseElicitationRequest,
   parseElicitationResolution,
   type ElicitationView,
@@ -4373,6 +4376,12 @@ export function ChatClient({
       if (!resolution) return;
       setMessages((m) => m.map((x) => (x.elicitation?.id === resolution.id ? { ...x, elicitation: applyElicitationResolution(x.elicitation, resolution) } : x)));
       refreshRailLive();
+      return;
+    }
+    if (meta.type === ELICITATION_COMPLETED_EVENT) {
+      const completion = parseElicitationCompletion(payload);
+      if (!completion) return;
+      setMessages((m) => m.map((x) => (x.elicitation?.id === completion.id ? { ...x, elicitation: applyElicitationCompletion(x.elicitation, completion) } : x)));
       return;
     }
     // A screen arrangement the agent proposes (`widgets_propose`). Persisted with

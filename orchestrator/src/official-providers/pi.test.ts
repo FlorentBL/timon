@@ -170,6 +170,15 @@ test('a Pi older than the pinned version is refused with the command that update
   await unknown.launch(opts(), PROFILE);
 });
 
+test('where Pi is not installed, a launch and the model listing say so plainly', async () => {
+  const absent = kit.createProviderContext({ binaries: {} });
+  plugin.apply(absent);
+  process.on('exit', () => absent.cleanup());
+  const missing = absent.registered.providers.get('pi') as Launchable;
+  await assert.rejects(missing.launch(opts(), PROFILE), /Pi is not installed on this machine/);
+  await assert.rejects(missing.models.discover!(PROFILE), /Pi is not installed on this machine/);
+});
+
 test('a refusal is not remembered: Pi updated after it starts at the next message, and an accepted version is read once', async () => {
   const pi = { path: '/opt/pi/bin/pi', version: '1.3.9' };
   const mounted = kit.createProviderContext({ binaries: { pi } });
