@@ -150,3 +150,86 @@ test('malformed operations and events are dropped', () => {
   const other = applyProgress(OP, { missionId: 'm1', operationId: 'op-2', mode: 'native', phase: 'compacting', at: 5000 });
   assert.equal(other?.id, 'op-2', 'an operation started elsewhere replaces the one shown');
 });
+
+test('a chat shown again shows its last compaction at once, without reading it again', async () => {
+  const h = harness(() => json(200, { operation: { ...OP, phase: 'done', targetMissionId: 'm2' } }));
+  const off = h.store.subscribe('m1', () => {});
+  await until(() => h.store.get('m1').operation !== null, 'the GET to answer');
+  off();
+  const again = h.store.subscribe('m1', () => {});
+  assert.equal(h.store.get('m1').operation?.phase, 'done');
+  assert.equal(h.calls.length, 1, 'one read');
+  again();
+});
+
+test('chats shown one after another: the missions nobody shows are kept in a bounded number; a running one is never forgotten', async () => {
+  const { MAX_IDLE_COMPACT_ENTRIES } = await import('./mission-compact');
+  let running = true;
+  const h = harness((call) => {
+    const id = decodeURIComponent(call.url.split('/missions/')[1]!.split('/')[0]!);
+    if (call.method === 'POST') return json(202, { operation: { ...OP, id: 'op-run', missionId: id, phase: 'started' } });
+    if (id === 'busy') return json(200, { operation: running ? { ...OP, id: 'op-run', missionId: id, phase: 'summarizing', updatedAt: 2000 } : null });
+    return json(200, { operation: { ...OP, id: `op-${id}`, missionId: id, phase: 'done' } });
+  }, 60_000);
+  // A compaction under way in a chat left meanwhile: it stays followed.
+  const offBusy = h.store.subscribe('busy', () => {});
+  await h.store.start('busy');
+  offBusy();
+  for (let i = 0; i < 200; i += 1) {
+    const off = h.store.subscribe(`m${i}`, () => {});
+    await until(() => h.store.get(`m${i}`).operation !== null, `the GET of m${i}`);
+    off();
+  }
+  const reads = () => h.calls.filter((c) => c.method === 'GET').length;
+  assert.equal(reads(), 201);
+  // The latest left are shown at once, without a read.
+  const recent = h.store.subscribe('m199', () => {});
+  assert.equal(h.store.get('m199').operation?.id, 'op-m199');
+  assert.equal(reads(), 201);
+  recent();
+  // The first left was forgotten: shown again, it is read again, and shows its state once read.
+  assert.equal(h.store.get('m0').operation, null);
+  const first = h.store.subscribe('m0', () => {});
+  assert.equal(reads(), 202);
+  await until(() => h.store.get('m0').operation?.id === 'op-m0', 'the read of m0');
+  first();
+  assert.equal(h.store.get('busy').operation?.id, 'op-run', 'the running compaction is still there');
+  // Kept within the bound: of the 64 latest, the oldest has gone.
+  assert.equal(h.store.get(`m${200 - MAX_IDLE_COMPACT_ENTRIES}`).operation, null);
+  assert.equal(h.store.get(`m${202 - MAX_IDLE_COMPACT_ENTRIES}`).operation?.phase, 'done');
+  running = false;
+});
+
+test('chats left before their read came back do not grow the store past its bound', async () => {
+  const { MAX_IDLE_COMPACT_ENTRIES } = await import('./mission-compact');
+  const h = harness((call) => {
+    const id = decodeURIComponent(call.url.split('/missions/')[1]!.split('/')[0]!);
+    return json(200, { operation: { ...OP, id: `op-${id}`, missionId: id, phase: 'done' } });
+  }, 60_000);
+  for (let i = 0; i < 300; i += 1) h.store.subscribe(`q${i}`, () => {})();
+  await new Promise((r) => setTimeout(r, 50));
+  let kept = 0;
+  for (let i = 0; i < 300; i += 1) if (h.store.get(`q${i}`).operation !== null) kept += 1;
+  assert.ok(kept <= MAX_IDLE_COMPACT_ENTRIES, `${kept} entries are held after their reads landed`);
+  assert.equal(h.store.get('q299').operation?.id, 'op-q299', 'the latest left keeps its read');
+  // One forgotten meanwhile, shown again: read anew, and shown once read.
+  const back = h.store.subscribe('q0', () => {});
+  await until(() => h.store.get('q0').operation?.id === 'op-q0', 'the read of q0');
+  back();
+});
+
+test('the progress stream is followed while one chat at least shows a compaction', async () => {
+  const h = harness(() => json(200, { operation: null }));
+  const a = h.store.subscribe('a', () => {});
+  const b = h.store.subscribe('b', () => {});
+  assert.equal(h.subscribed(), true);
+  a();
+  assert.equal(h.subscribed(), true, 'b still shows one');
+  b();
+  assert.equal(h.subscribed(), false);
+  b();
+  assert.equal(h.subscribed(), false, 'a second unsubscribe changes nothing');
+  const c = h.store.subscribe('a', () => {});
+  assert.equal(h.subscribed(), true);
+  c();
+});

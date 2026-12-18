@@ -19,8 +19,9 @@ import { widgetPicto } from './widget-pictos';
 const WorkflowRunsWidget = dynamic(() => import('./workflows/widget').then((m) => m.WorkflowRunsWidget), { ssr: false });
 
 // Loaded on demand: statically imported, it weighed on every page of the app.
+// The gallery and the builder are two loads: opening the list does not fetch the builder's canvas.
 const WorkflowsPage = dynamic(() => import('./workflows/page').then((m) => m.WorkflowsPage), { ssr: false });
-const WorkflowBuilder = dynamic(() => import('./workflows/page').then((m) => m.WorkflowBuilder), { ssr: false });
+const WorkflowBuilder = dynamic(() => import('./workflows/builder').then((m) => m.WorkflowBuilder), { ssr: false });
 const WorkflowRunPage = dynamic(() => import('./workflows/run-page').then((m) => m.WorkflowRunPage), { ssr: false });
 const TracePage = dynamic(() => import('./workflows/trace-page').then((m) => m.TracePage), { ssr: false });
 

@@ -21,8 +21,6 @@ import { RunStatusBadge } from './trace-panel';
 import { EMPTY_DEFINITION, formatRelative, type Workflow } from './types';
 import { sharedGet } from '@/lib/shared-read';
 
-export { WorkflowBuilder } from './builder';
-
 const SLUG_RE = /^[a-z0-9._-]{1,64}$/;
 
 function slugify(value: string): string {

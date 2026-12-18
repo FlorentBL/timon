@@ -179,6 +179,20 @@ test('rules, search, learnings and overview of a mission leave out the blue team
   });
 });
 
+test('the curator journal and its passes summed up leave out the blue team', async () => {
+  dbApi.logMemoryAudit({ runId: 'blue-pass', project: null, agent: 'bot.blue', action: 'new', ruleId: null, candidateText: 'blueauditmarker', rationale: null });
+  dbApi.logMemoryAudit({ runId: 'red-pass', project: null, agent: 'bot.red-b', action: 'new', ruleId: null, candidateText: 'redauditmarker', rationale: null });
+  await withServer(async (call) => {
+    const lines = (await call('GET', '/api/memory/audit', 'red-mission')).json.audit as { run_id: string }[];
+    assert.deepEqual(lines.map((l) => l.run_id), ['red-pass']);
+    const runs = (await call('GET', '/api/memory/audit?view=runs', 'red-mission')).json.runs as { runId: string }[];
+    assert.deepEqual(runs.map((r) => r.runId), ['red-pass']);
+    // What a person sees is not narrowed.
+    const all = (await call('GET', '/api/memory/audit?view=runs', 'person')).json.runs as { runId: string }[];
+    assert.deepEqual(all.map((r) => r.runId).sort(), ['blue-pass', 'red-pass']);
+  });
+});
+
 test('the counters of the overview count what the mission may list', async () => {
   await withServer(async (call) => {
     const all = (await call('GET', '/api/memory/overview', 'operator')).json.counts as { rules: number; facts: number; pitfalls: number };
