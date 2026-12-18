@@ -74,7 +74,7 @@ test('folded chips say what each call is and how it ended, without its body', as
     { label: 'Step 2', error: true, cut: false, open: false },
     { label: 'Step 3 (interrupted)', error: false, cut: true, open: false },
   ]);
-  assert.equal(document.querySelector('.tool-stack-open'), null);
+  assert.ok(!document.querySelector('.tool-stack-open'));
   assert.ok(!document.body.innerHTML.includes('args of'), 'no body is drawn while folded');
 });
 
@@ -90,9 +90,9 @@ test('a chip opens its call, the next one replaces it, a second click folds it',
   assert.equal(open.querySelector('.out')?.textContent, 'output of 2');
   await w.click(0);
   assert.equal(document.querySelector('.tool-stack-open .head')?.textContent, 'args of 1');
-  assert.equal(document.querySelector('.tool-stack-open .tool-result-badge'), null);
+  assert.ok(!document.querySelector('.tool-stack-open .tool-result-badge'));
   await w.click(0);
-  assert.equal(document.querySelector('.tool-stack-open'), null);
+  assert.ok(!document.querySelector('.tool-stack-open'));
 });
 
 // A bubble of twenty folded calls built the arguments and the result of each one (JSON tables, highlighted
