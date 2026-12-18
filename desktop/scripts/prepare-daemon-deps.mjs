@@ -72,9 +72,10 @@ const TREES = [
     standalone: {
       dir: join('.next', 'standalone'),
       entries: [join('.next', 'timon', 'server.cjs'), join('.next', 'timon', 'workers', 'telegram-poll.cjs'), join('.next', 'timon', 'workers', 'mission-watcher.cjs')],
-      // The daemon runs the entries through `tsx` (`web-app/index.ts`,
+      // The daemon runs the workers through `tsx` (`web-app/index.ts`,
       // `appEntryArgs`), a habit of Electron's Node 20, which could not
-      // require() the ES modules jsdom loads.
+      // require() the ES modules jsdom loads. The server starts without it on
+      // the shipped Node, and falls back on it should that start fail.
       runtime: [join('node_modules', 'tsx', 'dist', 'cli.mjs')],
     },
   },

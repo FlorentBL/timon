@@ -86,6 +86,15 @@ export type SuperviseOpts = {
    * it is stamped and lands in the dated log like the rest.
    */
   outputTail?: number;
+  /**
+   * A second command line for a child whose first one may not load at all.
+   * When the child exits on a failure before printing `ready` on its standard
+   * output, the supervisor logs why and starts `args` at once instead; that
+   * swap is not counted as a fall, happens once, and holds for the rest of the
+   * supervisor's life. A fall after `ready` is an ordinary fall. Read only when
+   * the output is captured (`outputTail` with `stdio: 'inherit'`).
+   */
+  fallback?: { args: string[]; ready: string; reason: string };
 };
 
 /**
@@ -150,6 +159,8 @@ export function superviseChild(host: Host, opts: SuperviseOpts): () => void {
   let waitAlerted = false;
   let startedAt = 0;
   let publishedPid: number | undefined;
+  let args = opts.args;
+  let fellBack = false;
 
   const abandon = (why: string): void => {
     stopped = true;
@@ -249,11 +260,20 @@ export function superviseChild(host: Host, opts: SuperviseOpts): () => void {
     let spawned: ChildProcess;
     const capture = Boolean(opts.outputTail) && opts.spawn.stdio === 'inherit';
     const tail = lineTail(opts.outputTail ?? 0);
+    const fallback = capture && !fellBack ? opts.fallback : undefined;
+    // The marker may straddle two chunks: keep just enough of the previous one.
+    let seen = '';
+    let ready = !fallback;
     try {
-      spawned = host.spawn(opts.command, opts.args, capture ? { ...opts.spawn, stdio: ['inherit', 'pipe', 'pipe'] } : opts.spawn);
+      spawned = host.spawn(opts.command, args, capture ? { ...opts.spawn, stdio: ['inherit', 'pipe', 'pipe'] } : opts.spawn);
     } catch { scheduleRestart('spawn failed; check executable configuration'); return; }
     if (capture) {
-      spawned.stdout?.on('data', (chunk: Buffer) => process.stdout.write(chunk));
+      spawned.stdout?.on('data', (chunk: Buffer) => {
+        process.stdout.write(chunk);
+        if (ready || !fallback) return;
+        seen = (seen + chunk.toString('utf8')).slice(-(fallback.ready.length + 4096));
+        ready = seen.includes(fallback.ready);
+      });
       spawned.stderr?.on('data', (chunk: Buffer) => {
         process.stderr.write(chunk);
         tail.push(chunk.toString('utf8'));
@@ -271,6 +291,13 @@ export function superviseChild(host: Host, opts: SuperviseOpts): () => void {
       child = undefined;
       clearPid();
       if (stopped) return;
+      if (fallback && !ready && !clean) {
+        fellBack = true;
+        args = fallback.args;
+        console.warn(`[${opts.label}] ${why}; uptime ${Date.now() - startedAt}ms, before it was ready — ${fallback.reason}`);
+        start();
+        return;
+      }
       console.warn(`[${opts.label}] ${why}; uptime ${Date.now() - startedAt}ms`);
       // A child that held an hour was an isolated exit: counted over the
       // supervisor's life, three clean exits days apart took the web app down

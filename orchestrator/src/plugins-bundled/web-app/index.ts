@@ -27,6 +27,7 @@ import { superviseChild } from '../../kernel/child-supervisor.js';
 import { APP_PID_FILE as PID_FILE, APP_BUILD_MARKER, appDirOf as resolveAppDir, appIsBuilt } from './control.js';
 import { ensureDaemonToken } from '../http/auth.js';
 import { nodeRuntime } from '../../host/node-runtime.js';
+import { isBundledNode } from '../../host/bundled-node.js';
 // A constant, not a service: `inject` is a HARD dependency in Cordis 4,
 // and the app must know this URL even when the module carrying it is
 // disabled — the compose container publishes exactly the same endpoint.
@@ -77,18 +78,59 @@ export type AppEntry = keyof typeof APP_ENTRIES;
  * always has. A desktop package ships no sources: it runs the JavaScript
  * `npm run build` compiled to `.next/timon/*.cjs` (`app/scripts/build-server.mjs`).
  *
- * Still through `tsx` when it is there, which the package carries on purpose.
- * Electron 33's Node (20.18) cannot `require()` an ES module, and jsdom
- * (behind isomorphic-dompurify) does: `tsx`'s hooks transpile it on the fly.
+ * Through `tsx` when it is there, which the package carries on purpose: an old
+ * Node (Electron 33's 20.18) cannot `require()` an ES module, and jsdom
+ * (behind isomorphic-dompurify) does; `tsx`'s hooks transpile it on the fly.
  * `--experimental-require-module` is no substitute, it overflows the stack on
  * jsdom's module graph in that Node.
+ *
+ * `direct` drops that detour for the compiled JS: the Node a package ships
+ * requires ES modules natively, and `tsx` only costs a second process in front
+ * of the server. The sources keep `tsx`, they are TypeScript.
  */
-export function appEntryArgs(appDir: string, entry: AppEntry): string[] {
+export function appEntryArgs(appDir: string, entry: AppEntry, direct = false): string[] {
   const { source, compiled } = APP_ENTRIES[entry];
   const tsx = tsxOf(appDir);
   const built = join(appDir, '.next', 'timon', compiled);
   if (existsSync(join(appDir, source)) || !existsSync(built)) return [tsx, source];
+  if (direct) return [built];
   return existsSync(tsx) ? [tsx, built] : [built];
+}
+
+/** What the server prints once it listens (`app/src/server.ts`). */
+export const SERVER_READY = '[timon-app] http://';
+
+/** What `superviseApp` reads of the runtime it runs on; `nodeRuntime`'s input. */
+export type RuntimeFacts = { execPath: string; electron?: string | undefined; platform?: NodeJS.Platform };
+
+/**
+ * How the web server starts: the Node, its environment, the arguments, and the
+ * `tsx` command line to fall back on.
+ *
+ * Only a Node the package ships (or Electron's, used as Node) starts the
+ * compiled server directly: its version is known. A Node named in
+ * `host.binaries.node` or found in the PATH may be any version, and keeps `tsx`.
+ * Should the direct start die before the server listens (a module that will not
+ * load without `tsx`'s hooks), the supervisor starts the `tsx` command line
+ * instead, once, and logs why.
+ */
+export function serverLaunch(
+  cfg: TimonConfig,
+  appDir: string,
+  runtime: RuntimeFacts = { execPath: process.execPath, electron: process.versions.electron, platform: process.platform },
+): { command: string; env: Record<string, string>; args: string[]; fallback?: { args: string[]; ready: string; reason: string } } {
+  const node = nodeRuntime(cfg, runtime);
+  const shipped = !cfg.host.binaries['node']
+    && (Boolean(runtime.electron) || isBundledNode(runtime.execPath, runtime.platform ?? process.platform));
+  const viaTsx = appEntryArgs(appDir, 'server');
+  const args = appEntryArgs(appDir, 'server', shipped);
+  const same = args.length === viaTsx.length && args.every((arg, i) => arg === viaTsx[i]);
+  return {
+    command: node.command,
+    env: node.env,
+    args,
+    ...(same ? {} : { fallback: { args: viaTsx, ready: SERVER_READY, reason: 'starting the server through tsx instead' } }),
+  };
 }
 
 /** Can `appEntryArgs` start anything at all? The compiled file or `tsx`. */
@@ -130,9 +172,10 @@ export function envOf(cfg: TimonConfig, ttsUrl: string | null = null): Record<st
  * live in `kernel/child-supervisor.ts` since step 3.2: `telegram` needs the
  * exact same thing.
  */
-export function superviseApp(host: Host, cfg: TimonConfig, appDir: string): () => void {
+export function superviseApp(host: Host, cfg: TimonConfig, appDir: string, runtime?: RuntimeFacts): () => void {
   console.log(`[web-app] Supervising Next app on ${cfg.app.listen.host}:${cfg.app.listen.port} (cwd ${appDir})`);
-  const node = nodeRuntime(cfg);
+  const node = serverLaunch(cfg, appDir, runtime);
+  if (node.fallback) console.log('[web-app] starting the compiled server without tsx; tsx stays the fallback');
   // The port may stay held for hours (an orphaned Next): the check runs every
   // 30 s meanwhile, and only a change of state deserves a log line.
   let lastPortDetail: string | undefined;
@@ -151,7 +194,8 @@ export function superviseApp(host: Host, cfg: TimonConfig, appDir: string): () =
       return state instanceof Promise ? state.then(describe) : describe(state);
     } : undefined,
     command: node.command,
-    args: appEntryArgs(appDir, 'server'),
+    args: node.args,
+    ...(node.fallback ? { fallback: node.fallback } : {}),
     // This service deliberately inherits the daemon environment; envOf overrides
     // its listener and authentication settings before launching Next.
     spawn: {
