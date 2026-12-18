@@ -1913,7 +1913,7 @@ export class NativeBrowserEngine {
     } finally { closeSync(fd); }
   }
 
-  private async cdp(tab: BrowserTab, method: string, parameters?: Record<string, unknown>, timeoutMs?: number): Promise<any> {
+  private async cdp(tab: BrowserTab, method: string, parameters?: Record<string, unknown>, timeoutMs?: number) {
     const contents = tab.view.webContents;
     if (contents.isDestroyed()) throw new BrowserCommandError('The browser tab was closed.', 409);
     // A navigation is what brings a dead renderer back: everything else would wait for nothing.
@@ -1922,8 +1922,9 @@ export class NativeBrowserEngine {
     let timeout: ReturnType<typeof setTimeout> | undefined;
     let uiReady: (() => void) | undefined;
     try {
-      return await Promise.race([
-        this.untilCrash(tab, contents.debugger.sendCommand(method, parameters)),
+      // The debugger promise can outlive a timeout or prompt. Release the crash listener with the race.
+      return await this.untilCrash(tab, Promise.race([
+        contents.debugger.sendCommand(method, parameters),
         ...(method.startsWith('Input.') ? [new Promise<Record<string, never>>((resolve) => {
           uiReady = () => resolve({}); tab.uiWaiters.add(uiReady);
         })] : []),
@@ -1937,7 +1938,7 @@ export class NativeBrowserEngine {
           }, timeoutMs ?? (method === 'Runtime.evaluate' ? 6000 : 15_000));
           timeout.unref();
         }),
-      ]);
+      ]));
     } finally {
       if (timeout) clearTimeout(timeout);
       if (uiReady) tab.uiWaiters.delete(uiReady);
