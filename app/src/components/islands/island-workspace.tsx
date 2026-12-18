@@ -253,6 +253,15 @@ const IslandRouteFocusedContext = createContext(true);
 export const useIslandRouteFocused = (): boolean => useContext(IslandRouteFocusedContext);
 
 /**
+ * Whether the route's page is on screen: `false` while another tab of its
+ * island, a folded island or the stacked picker hides it (the page stays
+ * mounted). `true` outside a workspace. Two islands side by side are both
+ * visible, focused or not: a page's background reads follow this, not the focus.
+ */
+const IslandRouteVisibleContext = createContext(true);
+export const useIslandRouteVisible = (): boolean => useContext(IslandRouteVisibleContext);
+
+/**
  * The view's tree and a writer for the route tab's params, for the page that
  * keeps something of its own in the view (the chat's page panel, TIM-0140).
  * `setParams` is `null` while the view's own row would not be stored (the page
@@ -1172,7 +1181,9 @@ export function IslandWorkspaceView({
               <IslandRouteSizeContext.Provider value={routeSize}>
               <IslandRoutePrimaryContext.Provider value={!painted || isPrimary(tab, routeExclusive)}>
                 <IslandRouteFocusedContext.Provider value={!painted || leaf.id === tree.focus}>
+                <IslandRouteVisibleContext.Provider value={visible}>
                   <IslandRouteTabContext.Provider value={routeTab}>{route}</IslandRouteTabContext.Provider>
+                </IslandRouteVisibleContext.Provider>
                 </IslandRouteFocusedContext.Provider>
               </IslandRoutePrimaryContext.Provider>
               </IslandRouteSizeContext.Provider>

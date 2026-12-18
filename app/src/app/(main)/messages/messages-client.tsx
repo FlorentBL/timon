@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { startSecondaryPoll } from '@/lib/secondary-poll';
+import { useIslandRouteVisible } from '@/components/islands/island-workspace';
 import { firstBatchLeftRowsOut, LIST_FIRST_BATCH } from '@/lib/list-first-batch';
 import Link from 'next/link';
 import { ArrowLeft, ArrowRight, ChevronDown, ChevronRight, Copy, Search, X } from 'lucide-react';
@@ -367,8 +368,10 @@ export function MessagesClient({ initialAgent }: { initialAgent?: string }) {
     }
   }, [agent, status]);
 
-  // One read at a time, none behind Settings or a hidden window.
-  useEffect(() => startSecondaryPoll(fetchMessages, 3000), [fetchMessages]);
+  // One read at a time, none behind Settings, a hidden window or another tab
+  // of the island; one at once when the page shows again.
+  const shown = useIslandRouteVisible();
+  useEffect(() => (shown ? startSecondaryPoll(fetchMessages, 3000) : undefined), [fetchMessages, shown]);
 
   const pick = useCallback(async (id: string) => {
     try {

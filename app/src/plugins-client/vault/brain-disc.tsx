@@ -14,6 +14,7 @@ import type {
 import '@/vendor/vault-graph/page.css';
 import { machineScopedStorage } from '@/lib/machines/machine-storage';
 import { getLocale, t } from '@/lib/i18n';
+import { loadOnce } from '@/lib/load-once';
 import { dateTimeFormat, formatDateTime } from '@/lib/intl';
 import { ALL_VAULTS, VaultSwitcher } from './vault-switcher';
 
@@ -41,6 +42,13 @@ function writeMap(key: string, map: Record<string, unknown>): void {
     /* quota / private mode */
   }
 }
+
+/** The graph engine and its two libraries, fetched once for every mount of the disc. */
+const loadGraphModules = loadOnce(() => Promise.all([
+  import('@/vendor/vault-graph/page.js'),
+  import('@/vendor/vault-graph/graphology.umd.min.js'),
+  import('@/vendor/vault-graph/sigma.min.js'),
+]));
 
 function discUrl(vault: string): string {
   return vault ? `/api/ui/vault/disc?vault=${encodeURIComponent(vault)}` : '/api/ui/vault/disc';
@@ -167,11 +175,7 @@ export default function BrainDisc() {
     if (!host) return;
     const gen = ++generation.current;
 
-    const [{ mountVaultGraph }, graphology, sigmaNs] = await Promise.all([
-      import('@/vendor/vault-graph/page.js'),
-      import('@/vendor/vault-graph/graphology.umd.min.js'),
-      import('@/vendor/vault-graph/sigma.min.js'),
-    ]);
+    const [{ mountVaultGraph }, graphology, sigmaNs] = await loadGraphModules();
     if (gen !== generation.current) return;
 
     cancelReadyRef.current?.();
@@ -234,6 +238,9 @@ export default function BrainDisc() {
 
   useEffect(() => {
     let cancelled = false;
+    // The graph's code downloads while the disc is read, not after it; `mount`
+    // awaits the same load and reports its failure.
+    void loadGraphModules().catch(() => undefined);
     void (async () => {
       setError(null);
       try {

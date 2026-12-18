@@ -151,6 +151,72 @@ test('a `first` that covers the page changes nothing', async () => {
   assert.deepEqual(same.missions.map((m) => m.id), full.missions.map((m) => m.id));
 });
 
+// A second agent with more rows than the rail shows: ties at the frontier of
+// the first rows, missions whose stats are not backfilled yet, an old thread
+// that spoke last, pending work, a span, a task.
+const CROWD = 'cannelle.main';
+const crowd: string[] = [];
+for (let i = 0; i < 40; i += 1) {
+  const id = randomUUID();
+  crowd.push(id);
+  dbApi.createMission(id, CROWD, `crowd ${i}`, undefined, alexId);
+  // Rows 30 to 35 share one start: the sixth row of the rail falls among them.
+  const at = i >= 30 && i <= 35 ? 5_000_000 + 30 * 1000 : 5_000_000 + i * 1000;
+  db.prepare(`UPDATE missions SET started_at = ? WHERE id = ?`).run(at, id);
+}
+dbApi.insertEvent(crowd[3]!, 'assistant', { text: 'an old thread speaks again' });
+dbApi.insertEvent(crowd[3]!, 'result', { result: 'done', model: 'model-a' });
+dbApi.insertEvent(crowd[10]!, 'user', { text: 'a question' });
+for (const id of [crowd[3]!, crowd[10]!, crowd[36]!]) {
+  db.prepare(`UPDATE mission_stats SET ready = 0 WHERE mission_id = ?`).run(id);
+}
+db.prepare(`UPDATE missions SET status = 'completed', ended_at = ?, total_cost_usd = 0.25, tokens_in = 120, tokens_out = 40 WHERE id = ?`)
+  .run(5_100_000, crowd[38]!);
+
+test('the rows of a partial page are the full page rows, field for field', async () => {
+  for (const first of [1, 5, 6, 8, 30]) {
+    const full = await list(`/api/missions?agent=${CROWD}&limit=35&ancestors=1&pinned=1`, cookie);
+    const part = await list(`/api/missions?agent=${CROWD}&limit=35&ancestors=1&pinned=1&first=${first}`, cookie);
+    assert.equal(part.partial, true, `first=${first}`);
+    assert.equal(part.has_more, full.has_more);
+    assert.equal(part.next_cursor, full.next_cursor);
+    const byId = new Map(full.missions.map((m) => [m.id, m]));
+    // Same rows, same order (page order), every field equal: totals, badges, liveness.
+    const expected = full.missions.filter((m) => part.missions.some((p) => p.id === m.id));
+    assert.deepEqual(part.missions, expected, `first=${first}`);
+    assert.deepEqual(railOrder(part.missions), railOrder(full.missions).slice(0, first), `first=${first}`);
+    for (const m of part.missions) assert.ok(byId.has(m.id));
+  }
+});
+
+test('a partial page reads full rows only for the rows it returns', async () => {
+  const readers = ['listMissions', 'listMissionRowsByIds'] as const;
+  const originals = readers.map((name) => dbApi[name]);
+  let fullRows = 0;
+  dbApi.listMissions = ((...args: Parameters<typeof dbApi.listMissions>) => {
+    const out = originals[0]!(...(args as Parameters<typeof dbApi.listMissions>));
+    fullRows += out.length;
+    return out;
+  }) as typeof dbApi.listMissions;
+  dbApi.listMissionRowsByIds = ((...args: Parameters<typeof dbApi.listMissionRowsByIds>) => {
+    const out = (originals[1] as typeof dbApi.listMissionRowsByIds)(...args);
+    fullRows += out.length;
+    return out;
+  }) as typeof dbApi.listMissionRowsByIds;
+  try {
+    const part = await list(`/api/missions?agent=${CROWD}&limit=35&first=5`, cookie);
+    assert.equal(part.missions.length, 5);
+    assert.equal(fullRows, 5, 'the 31 candidates are picked on light columns');
+    fullRows = 0;
+    const full = await list(`/api/missions?agent=${CROWD}&limit=35`, cookie);
+    assert.equal(full.missions.length, 35);
+    assert.equal(fullRows, 36, 'a full read is unchanged');
+  } finally {
+    dbApi.listMissions = originals[0] as typeof dbApi.listMissions;
+    dbApi.listMissionRowsByIds = originals[1] as typeof dbApi.listMissionRowsByIds;
+  }
+});
+
 test('missionsShownFirst keeps page order among the rows it keeps, and ties in page order', () => {
   const rows = [
     { id: 'a', started_at: 50, last_event_at: null },

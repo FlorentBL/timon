@@ -4644,6 +4644,13 @@ export function missionScanQuery(missionId: string, scan: MissionEventScan): { s
   return { sql, args };
 }
 
+/**
+ * Counts the rewinds and their undos (`dbApi.rewindEdits`): the only writes
+ * that change which past rows a chat-view read sees. Bumped before the
+ * transaction, so a failed one only costs a reader a needless rebuild.
+ */
+let rewindEdits = 0;
+
 function scanMissionEvents(missionId: string, scan: MissionEventScan): unknown[] {
   const { sql, args } = missionScanQuery(missionId, scan);
   let stmt = missionScanStmts.get(sql);
@@ -4754,9 +4761,34 @@ function missionListSql(whereSql: string, indexHint = ''): string {
 }
 const listMissionsStmt = db.prepare(missionListSql(''));
 /**
+ * The same page as `missionListSql`, same filter, order and LIMIT, with only
+ * what picks the rows a chat rail shows first: id, start, latest activity
+ * (same expression as the full list). The span and event aggregates of every
+ * candidate are skipped; the kept rows are then read whole by id.
+ */
+function missionHeadsSql(whereSql: string, indexHint = ''): string {
+  return `WITH page AS (
+            SELECT m.id, m.started_at FROM missions m ${indexHint}
+            LEFT JOIN tasks ot ON ot.id = m.task_id
+            ${whereSql}
+            ORDER BY m.started_at DESC, m.id DESC
+            LIMIT ?
+          )
+          SELECT p.id, p.started_at,
+                 CASE WHEN st.ready = 1 THEN st.last_event_at
+                      ELSE (SELECT MAX(e.timestamp) FROM events e WHERE e.mission_id = p.id) END AS last_event_at
+            FROM page p
+            LEFT JOIN mission_stats st ON st.mission_id = p.id
+           ORDER BY p.started_at DESC, p.id DESC`;
+}
+const listMissionHeadsStmt = db.prepare(missionHeadsSql(''));
+/** One row of `listMissionHeads`: what orders a page and the rail. */
+export type MissionListHead = { id: string; started_at: number; last_event_at: number | null };
+/**
  * The SQL of one `listMissions` page, its LIMIT left as the last parameter.
  * Exported for the test that reads its query plan. `'all'` = no filter at all
- * (the prepared statement), `'none'` = an empty agent list.
+ * (the prepared statement), `'none'` = an empty agent list. `columns: 'heads'`
+ * selects the same rows with `missionHeadsSql`.
  */
 export function missionListQuery(
   agentNames: string[] | undefined,
@@ -4764,6 +4796,7 @@ export function missionListQuery(
   viewer: DbViewer | null | undefined,
   origin: MissionOriginFilter | undefined,
   page: MissionListPage,
+  columns: 'full' | 'heads' = 'full',
 ): { sql: string; params: unknown[] } | 'all' | 'none' {
   const owner = missionScopeSql(viewer, 'm.');
   const scoped = owner.sql !== '1=1';
@@ -4830,7 +4863,7 @@ export function missionListQuery(
   // account before the owner filter drops them; the scan time would then tell
   // a restricted reader whether another account's task exists (TIM-0161).
   const hint = owner.owner && taskId !== undefined ? 'INDEXED BY idx_missions_owner_task' : '';
-  return { sql: missionListSql(whereSql, hint), params };
+  return { sql: (columns === 'heads' ? missionHeadsSql : missionListSql)(whereSql, hint), params };
 }
 const missionOriginStmt = db.prepare(
   `SELECT ${MISSION_ORIGIN_SQL} AS origin FROM missions m LEFT JOIN tasks ot ON ot.id = m.task_id WHERE m.id = ?`,
@@ -8048,6 +8081,7 @@ export const dbApi = {
    * Returns the id of the `rewind` event.
    */
   rewindMission(missionId: string, fromEventId: number): number {
+    rewindEdits += 1;
     return db.transaction(() => {
       const rewindId = dbApi.insertEvent(missionId, 'rewind', { type: 'rewind', from_event_id: fromEventId }).id;
       for (const table of listEventsUnionStmt ? ['events', 'archive.events'] : ['events']) {
@@ -8085,6 +8119,10 @@ export const dbApi = {
   /** Rows of one mission under a condition (mission-history-page.ts), archive included. */
   scanMissionEvents(missionId: string, scan: MissionEventScan): unknown[] {
     return scanMissionEvents(missionId, scan);
+  },
+  /** Rewinds and undos since the daemon started: a value read from rows already written may be stale once it moves. */
+  rewindEdits(): number {
+    return rewindEdits;
   },
   /** The stored fold of a mission's prelude (mission-history-page.ts). */
   getMissionPreludeFold(missionId: string): { version: number; up_to: number; state: string } | null {
@@ -8326,6 +8364,24 @@ export const dbApi = {
     return db.prepare(query.sql).all(...query.params, limit) as MissionListRow[];
   },
   /**
+   * The rows `listMissions` would return with the same arguments, in the same
+   * order, as `MissionListHead`s: enough to pick the rows a rail shows first
+   * before reading only those whole (`listMissionRowsByIds`).
+   */
+  listMissionHeads(
+    limit = 100,
+    agentNames?: string[],
+    status?: string,
+    viewer?: DbViewer | null,
+    origin?: MissionOriginFilter,
+    page: MissionListPage = {},
+  ): MissionListHead[] {
+    const query = missionListQuery(agentNames, status, viewer, origin, page, 'heads');
+    if (query === 'all') return listMissionHeadsStmt.all(limit) as MissionListHead[];
+    if (query === 'none') return [];
+    return db.prepare(query.sql).all(...query.params, limit) as MissionListHead[];
+  },
+  /**
    * The list rows of `ids` the viewer may read, whatever the list's filters:
    * the ancestors a page names without carrying them (`GET /api/missions?ancestors=1`).
    * Unknown and unreadable ids are left out; at most 500 ids per call.
@@ -8539,6 +8595,7 @@ export const dbApi = {
    * sent, even one whose launch failed). Returns the number of rows restored.
    */
   undoRewind(missionId: string): number | null {
+    rewindEdits += 1;
     return db.transaction(() => {
       const p = db.prepare(`SELECT session_id, rewind_event_id, series_from FROM mission_rewind_pending WHERE mission_id = ?`)
         .get(missionId) as { session_id: string | null; rewind_event_id: number; series_from: number | null } | undefined;
