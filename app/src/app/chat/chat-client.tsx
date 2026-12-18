@@ -2824,7 +2824,9 @@ export function ChatClient({
   /** The list (its query) last shown whole: read again, it comes whole at once. */
   const missionsWholeFor = useRef<string | null>(null);
 
-  const refreshMissions = useCallback(async (): Promise<MissionSummary[]> => {
+  /** `whole`: the caller picks from the list, which it needs whole even
+   *  once a newer read has overtaken this one. */
+  const refreshMissions = useCallback(async (options?: { whole?: boolean }): Promise<MissionSummary[]> => {
     // A config loaded with `project: null` designates a cross-cutting
     // agent. Never infer a fake project from its name: `alice.doc` would
     // become "alice", hiding its missions as soon as we return from the
@@ -2903,6 +2905,9 @@ export function ChatClient({
       if (!first) return [];
       show(first);
       if (!first.partial) return first.list;
+      // Overtaken (the agent's project arrived meanwhile): the rest of this
+      // list would never be shown, and it is the largest read of the rail.
+      if (seq !== missionsReqSeq.current && options?.whole !== true) return first.list;
       // The caller (the bind's fallback) picks from the whole list.
       const whole = await read(null);
       if (!whole) return first.list;
@@ -3395,7 +3400,7 @@ export function ChatClient({
           return;
         }
       }
-      const list = await refreshMissions();
+      const list = await refreshMissions({ whole: true });
       if (cancelled) return;
       if (!list.length) return;
       const requested = missionParam && list.find((m) => m.id === missionParam);
@@ -3483,7 +3488,7 @@ export function ChatClient({
     const offs = RAIL_FRAMES.map((kind) => sseOn(kind, (ev) => {
       if (railFrameMatters(kind, String(ev.data), railRowsRef.current)) soon();
     }));
-    const id = setInterval(refreshMissions, RAIL_FALLBACK_POLL_MS);
+    const id = setInterval(() => { void refreshMissions(); }, RAIL_FALLBACK_POLL_MS);
     return () => {
       for (const off of offs) off();
       clearInterval(id);
