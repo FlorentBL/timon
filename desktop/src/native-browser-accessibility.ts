@@ -285,29 +285,41 @@ const targetScript = `function(scroll, value) {
   if (!this.isConnected || this.ownerDocument !== document) return { error: 'Stale target.' };
   if (scroll) this.scrollIntoView({block:'center', inline:'center', behavior:'instant'});
   const rect = this.getBoundingClientRect();
-  let x = (Math.max(0,rect.left) + Math.min(innerWidth,rect.right))/2;
-  let y = (Math.max(0,rect.top) + Math.min(innerHeight,rect.bottom))/2;
+  const left = Math.max(0,rect.left), right = Math.min(innerWidth,rect.right);
+  const top = Math.max(0,rect.top), bottom = Math.min(innerHeight,rect.bottom);
   const hidden = { error: 'Target hidden, disabled or covered.' };
-  if (!rect.width || !rect.height) return hidden;
-  let el = this;
-  while (el) {
-    const doc = el.ownerDocument, win = doc.defaultView;
-    if (!el.checkVisibility({opacityProperty:true,visibilityProperty:true}) ||
-        el.closest('[inert],[aria-hidden="true"],[aria-disabled="true"]') || el.matches(':disabled')) return hidden;
-    let hit = doc.elementFromPoint(x,y);
-    while (hit?.shadowRoot && !el.contains(hit)) {
-      const inner = hit.shadowRoot.elementFromPoint(x,y);
-      if (!inner || inner === hit) break;
-      hit = inner;
+  if (!rect.width || !rect.height || right <= left || bottom <= top) return hidden;
+  // The centre of a large link can fall on a child or a menu that is not the target: try other
+  // points inside the box, top-left first, and keep the first one the target (or a descendant) owns.
+  const probe = (x, y) => {
+    let el = this;
+    while (el) {
+      const doc = el.ownerDocument, win = doc.defaultView;
+      if (!el.checkVisibility({opacityProperty:true,visibilityProperty:true}) ||
+          el.closest('[inert],[aria-hidden="true"],[aria-disabled="true"]') || el.matches(':disabled')) return null;
+      let hit = doc.elementFromPoint(x,y);
+      while (hit?.shadowRoot && !el.contains(hit)) {
+        const inner = hit.shadowRoot.elementFromPoint(x,y);
+        if (!inner || inner === hit) break;
+        hit = inner;
+      }
+      if (!el.contains(hit)) return null;
+      if (win === win.top) break;
+      el = win.frameElement;
+      if (!el || el.ownerDocument.defaultView.getComputedStyle(el).transform !== 'none') return null;
+      const bounds = el.getBoundingClientRect();
+      x += bounds.left + el.clientLeft;
+      y += bounds.top + el.clientTop;
     }
-    if (!el.contains(hit)) return hidden;
-    if (win === win.top) break;
-    el = win.frameElement;
-    if (!el || el.ownerDocument.defaultView.getComputedStyle(el).transform !== 'none') return hidden;
-    const bounds = el.getBoundingClientRect();
-    x += bounds.left + el.clientLeft;
-    y += bounds.top + el.clientTop;
+    return { x, y };
+  };
+  let found = null;
+  for (const [fx, fy] of [[.5,.5],[.25,.25],[.5,.25],[.25,.5],[.75,.25],[.25,.75],[.5,.75],[.75,.5],[.75,.75]]) {
+    found = probe(left + (right - left) * fx, top + (bottom - top) * fy);
+    if (found) break;
   }
+  if (!found) return hidden;
+  const x = found.x, y = found.y;
   if (value !== null) {
     if (this.tagName === 'SELECT') {
       const option = Array.from(this.options).find(o => o.value === value || o.text.trim() === value);
