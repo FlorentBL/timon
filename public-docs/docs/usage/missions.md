@@ -238,7 +238,9 @@ Outside the chat nothing is queued for you: the request is refused, with the rea
 | `steer_unsupported` | This agent cannot be redirected right now. | `timon send` or `mission_send`, or try again |
 | `steer_self` | An agent tried to redirect its own mission. | Act on the instruction directly |
 
-`timon send` and `mission_send` never stop a turn. If one is running, the agent takes the message between two steps or after the turn, depending on its backend; a backend that cannot take it refuses with `turn_in_progress`.
+`timon send` and `mission_send` never stop a turn. If one is running, the agent takes the message between two steps or after the turn, depending on its backend. A backend that cannot take it refuses with `turn_in_progress`.
+
+Once the agent has answered, you can send a follow-up immediately. For backends that start a new process for each turn, Timon waits up to 10 seconds for the previous process to exit. If it is still running then, the send returns `turn_in_progress`. Retry the message later.
 
 Each accepted steer returns how it landed: `method: "live"` when the agent reads the instruction inside the turn, `method: "restart"` when the turn was stopped and the instruction opened the next one. An agent can only steer missions of the account it works for; any other mission does not exist as far as it is concerned.
 
