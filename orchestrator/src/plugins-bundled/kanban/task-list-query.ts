@@ -108,6 +108,15 @@ export function listScopedTaskHeads(scope: TaskListScope): TaskHead[] {
   return selectAll<TaskHead>(`SELECT id, title, status FROM tasks WHERE ${where.sql} ORDER BY ${LIST_ORDER}`, where.params);
 }
 
+/** The queue rail's tasks: those waiting or running, in the list order. */
+export function listQueuedTasks(scope: TaskListScope): TaskRow[] {
+  const where = scopeClause(scope);
+  return selectAll<TaskRow>(
+    `SELECT * FROM tasks WHERE ${where.sql} AND status IN ('PENDING', 'IN_PROGRESS') ORDER BY ${LIST_ORDER}`,
+    where.params,
+  );
+}
+
 /**
  * The board's window: every unfinished task, the `limit` most recently closed
  * ones the filter keeps, and every closed task of a series one of those

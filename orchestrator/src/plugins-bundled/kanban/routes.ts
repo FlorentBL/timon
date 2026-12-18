@@ -63,7 +63,7 @@ import { pendingPermissionSummaries, type PendingPermissionSummary } from '../..
 import { withLandingBranchLock } from '../../landing-lock.js';
 import { dispatchWaitOf, type DispatchWait } from '../../dispatch-wait.js';
 import {
-  listLinkRows, listScopedTaskHeads, listScopedTasks, listTasksCut, listTaskWindow,
+  listLinkRows, listQueuedTasks, listScopedTaskHeads, listScopedTasks, listTasksCut, listTaskWindow,
   type LinkRow, type ProjectMatch, type QueryRow, type TaskListScope,
 } from './task-list-query.js';
 
@@ -398,7 +398,7 @@ function seriesLlmDenied(req: express.Request, res: express.Response, seriesId: 
 
 const TodoIdSchema = z.number().int().positive();
 /** The lighter reads of `GET /api/tasks` (`view=`). */
-const TaskListViewSchema = z.enum(['deps']);
+const TaskListViewSchema = z.enum(['deps', 'queue']);
 type TaskListView = z.infer<typeof TaskListViewSchema>;
 
 /**
@@ -1222,7 +1222,8 @@ export function registerRoutes(app: Router, deps: KanbanRouteDeps = {}): void {
       : undefined;
     const full = req.query.full === '1' || req.query.full === 'true';
     // A lighter read for a screen that needs less than the board, over the
-    // same rights and filters: `deps` (the task form's dependency picker).
+    // same rights and filters: `deps` (the task form's dependency picker) or
+    // `queue` (the queue rail: the waiting and running tasks, as board rows).
     let view: TaskListView | null = null;
     if (req.query.view !== undefined) {
       const parsed = TaskListViewSchema.safeParse(req.query.view);
@@ -1297,7 +1298,7 @@ export function registerRoutes(app: Router, deps: KanbanRouteDeps = {}): void {
       res.json({ tasks: heads, view: 'deps' });
       return;
     }
-    const doneWindow = doneLimit === null
+    const doneWindow = doneLimit === null || view === 'queue'
       ? null
       : listTaskWindow(listScope, doneLimit, {
         agent: doneAgent,
@@ -1311,6 +1312,9 @@ export function registerRoutes(app: Router, deps: KanbanRouteDeps = {}): void {
       const windowed = doneWindow.tasks.map(boardStatusRow);
       cut = limit === null ? null : limitTaskList(windowed, limit);
       tasks = cut?.tasks ?? windowed;
+    } else if (view === 'queue') {
+      // No closed task, so no chain to walk: only what the rail shows.
+      tasks = listQueuedTasks(listScope);
     } else if (limit !== null) {
       cut = listTasksCut(listScope, limit);
       tasks = cut.tasks.map(boardStatusRow);
@@ -1355,7 +1359,7 @@ export function registerRoutes(app: Router, deps: KanbanRouteDeps = {}): void {
     });
     res.json({
       tasks: withLlm,
-      ...(full ? {} : { view: 'board' }),
+      ...(view === 'queue' ? { view } : full ? {} : { view: 'board' }),
       ...(doneWindow ? { done_total: doneWindow.doneTotal } : {}),
       ...(cut ? { total: cut.total, truncated: cut.tasks.length < cut.total } : {}),
     });
