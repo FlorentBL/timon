@@ -121,7 +121,7 @@ app.use(createDaemonAuthMiddleware({ required: true, token: 'lanes-test-daemon' 
 app.use(express.json());
 const routes = registerNativeBrowserRoutes(app, {
   laneMode: () => mode,
-  capabilities: async () => ({ available: true }),
+  capabilities: async () => ({ available: true, chrome: { available: false, reason: 'none', message: 'Unavailable' } }),
   detectChrome: () => ({ found: false, reason: 'none' }),
   call: fakeDesktop,
 });
