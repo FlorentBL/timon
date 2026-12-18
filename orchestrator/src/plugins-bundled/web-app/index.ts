@@ -102,30 +102,57 @@ export const SERVER_READY = '[timon-app] http://';
 
 /**
  * The Node process the daemon itself runs on: its binary, Electron's version
- * when it is Electron, its platform. `nodeRuntime`'s input, and what tells a
- * Node the package ships from any other.
+ * when it is Electron, its Node version, its platform. `nodeRuntime`'s input,
+ * and what tells a Node the package ships from any other.
  */
-export type DaemonNodeProcess = { execPath: string; electron?: string | undefined; platform?: NodeJS.Platform };
+export type DaemonNodeProcess = {
+  execPath: string;
+  electron?: string | undefined;
+  node?: string | undefined;
+  platform?: NodeJS.Platform;
+};
+
+/**
+ * Can this Node `require()` an ES module without a flag? From 22.12 on the 22
+ * line, and every release from 23.0. The check matters after the server
+ * listens: jsdom is only required at the first markdown render, so a Node that
+ * cannot load it would break pages with no fallback left. An unknown or
+ * unreadable version answers no.
+ */
+export function requiresEsmNatively(version: string | undefined): boolean {
+  const match = /^v?(\d+)\.(\d+)\./.exec(version ?? '');
+  if (!match) return false;
+  const major = Number(match[1]);
+  const minor = Number(match[2]);
+  return major >= 23 || (major === 22 && minor >= 12);
+}
 
 /**
  * How the web server starts: the Node, its environment, the arguments, and the
  * `tsx` command line to fall back on.
  *
  * Only a Node the package ships (or Electron's, used as Node) starts the
- * compiled server directly: its version is known. A Node named in
+ * compiled server directly, and only when its version requires ES modules
+ * natively: the child runs on that same binary. A Node named in
  * `host.binaries.node` or found in the PATH may be any version, and keeps `tsx`.
- * Should the direct start die before the server listens (a module that will not
- * load without `tsx`'s hooks), the supervisor starts the `tsx` command line
- * instead, once, and logs why.
+ * Should the direct start exit on an error before the server listens (a module
+ * that will not load without `tsx`'s hooks), the supervisor starts the `tsx`
+ * command line instead, once, and logs why.
  */
 export function serverLaunch(
   cfg: TimonConfig,
   appDir: string,
-  runtime: DaemonNodeProcess = { execPath: process.execPath, electron: process.versions.electron, platform: process.platform },
+  runtime: DaemonNodeProcess = {
+    execPath: process.execPath,
+    electron: process.versions.electron,
+    node: process.versions.node,
+    platform: process.platform,
+  },
 ): { command: string; env: Record<string, string>; args: string[]; fallback?: { args: string[]; ready: string; reason: string } } {
   const node = nodeRuntime(cfg, runtime);
   const shipped = !cfg.host.binaries['node']
-    && (Boolean(runtime.electron) || isBundledNode(runtime.execPath, runtime.platform ?? process.platform));
+    && (Boolean(runtime.electron) || isBundledNode(runtime.execPath, runtime.platform ?? process.platform))
+    && requiresEsmNatively(runtime.node);
   const viaTsx = appEntryArgs(appDir, 'server');
   const args = appEntryArgs(appDir, 'server', shipped);
   const same = args.length === viaTsx.length && args.every((arg, i) => arg === viaTsx[i]);

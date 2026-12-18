@@ -88,10 +88,11 @@ export type SuperviseOpts = {
   outputTail?: number;
   /**
    * A second command line for a child whose first one may not load at all.
-   * When the child exits on a failure before printing `ready` on its standard
-   * output, the supervisor logs why and starts `args` at once instead; that
-   * swap is not counted as a fall, happens once, and holds for the rest of the
-   * supervisor's life. A fall after `ready` is an ordinary fall. Read only when
+   * When the child exits with a non-zero code, without a signal, before
+   * printing `ready` on its standard output, the supervisor logs why and starts
+   * `args` at once instead; that swap is not counted as a fall, happens once,
+   * and holds for the rest of the supervisor's life. A kill by a signal, a
+   * spawn error and a fall after `ready` are ordinary falls. Read only when
    * the output is captured (`outputTail` with `stdio: 'inherit'`).
    */
   fallback?: { args: string[]; ready: string; reason: string };
@@ -285,13 +286,16 @@ export function superviseChild(host: Host, opts: SuperviseOpts): () => void {
     // The same exit only counts once: on an ENOENT, node emits `error`
     // AND `exit`, and two scheduled relaunches would step on each other.
     let down = false;
-    const fell = (why: string, clean = false) => {
+    // `failed`: the child exited on its own with a non-zero code. A signal (a
+    // restart or an installer stopping it mid-start) or a spawn error says
+    // nothing about whether its command line can load, so neither swaps.
+    const fell = (why: string, clean = false, failed = false) => {
       if (down || child !== spawned) return;
       down = true;
       child = undefined;
       clearPid();
       if (stopped) return;
-      if (fallback && !ready && !clean) {
+      if (fallback && !ready && failed) {
         fellBack = true;
         args = fallback.args;
         console.warn(`[${opts.label}] ${why}; uptime ${Date.now() - startedAt}ms, before it was ready — ${fallback.reason}`);
@@ -311,10 +315,11 @@ export function superviseChild(host: Host, opts: SuperviseOpts): () => void {
     spawned.on('error', (err: Error) => fell(`spawn failed: ${err.message}`));
     spawned.on('exit', (code, signal) => {
       const clean = code === 0 && !signal;
+      const failed = typeof code === 'number' && code !== 0 && !signal;
       const report = (): void => {
         const stderr = clean ? [] : tail.lines();
         fell(`${clean ? 'clean exit' : 'process exit'} (code ${code ?? 'null'}, signal ${signal ?? 'null'})`
-          + (stderr.length ? `; last stderr: ${stderr.join(' | ')}` : ''), clean);
+          + (stderr.length ? `; last stderr: ${stderr.join(' | ')}` : ''), clean, failed);
       };
       // `exit` can precede the last chunks of the pipe; a grandchild holding it
       // open must not hold the restart, hence the short bound.
