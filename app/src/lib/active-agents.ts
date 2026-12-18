@@ -18,6 +18,7 @@
 
 import { useSyncExternalStore } from 'react';
 import { sseOn } from './sse-stream';
+import { onAccountSwitch } from './account-change';
 import type { ActiveAgent } from './agent-state';
 
 const POLL_MS = 4000;
@@ -54,6 +55,8 @@ let stopStateEvents: (() => void) | null = null;
 
 /** A state event came while a read was in flight: its answer may predate it. */
 let owed = false;
+/** Bumped at each change of account: an answer read for the previous one is dropped. */
+let accountEpoch = 0;
 
 async function refresh(): Promise<void> {
   // An SSE burst (mission_complete + turn_complete almost together) must not
@@ -62,10 +65,12 @@ async function refresh(): Promise<void> {
   // raised meanwhile would otherwise wait for the next tick).
   if (inFlight) { owed = true; return; }
   inFlight = true;
+  const epoch = accountEpoch;
   try {
     const r = await fetch('/api/ui/agents/active', { cache: 'no-store' });
     if (!r.ok) return;
     const j = (await r.json()) as { agents?: ActiveAgent[]; computed_at?: number };
+    if (epoch !== accountEpoch) return;
     if (typeof j.computed_at === 'number') clock = { server: j.computed_at, local: Date.now() };
     const next = j.agents ?? [];
     const nextSerialized = JSON.stringify(next);
@@ -97,6 +102,21 @@ function stop(): void {
   stopStateEvents?.();
   stopStateEvents = null;
 }
+
+// The last known states are painted at once by a page that mounts (the
+// Agents canvas): they must never be another account's. On a switch they
+// are forgotten, an answer still on its way for the old account is dropped,
+// and the new account's states are read at once if anyone is listening.
+onAccountSwitch(() => {
+  accountEpoch += 1;
+  clock = null;
+  if (agents !== EMPTY) {
+    agents = EMPTY;
+    serialized = '[]';
+    for (const fn of subscribers) fn();
+  }
+  if (subscribers.size > 0) void refresh();
+});
 
 function subscribe(fn: () => void): () => void {
   subscribers.add(fn);
