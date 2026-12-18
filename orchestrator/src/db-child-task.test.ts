@@ -46,6 +46,19 @@ test('matches the legacy lookup for dependency arrays and exact task types', () 
   }
 });
 
+test('a run boundary excludes only completed reviews created before the run', () => {
+  dbApi.createTask('review-run', 'Review', 'p.reviewer', { type: 'review', deps: ['rerun'] });
+  const created = dbApi.getTask('review-run')!.created_at;
+  for (const status of ['PENDING', 'IN_PROGRESS', 'BLOCKED'] as const) {
+    dbApi.updateTaskStatus('review-run', status);
+    assert.equal(dbApi.hasChildTask('rerun', 'review', created + 1), true, status);
+  }
+  dbApi.updateTaskStatus('review-run', 'DONE', { doneComment: 'verdict: changes_requested' });
+  assert.equal(dbApi.hasChildTask('rerun', 'review', created + 1), false);
+  assert.equal(dbApi.hasChildTask('rerun', 'review', created), true);
+  assert.equal(dbApi.hasChildTask('rerun', 'review'), true);
+});
+
 test('ignores empty, invalid and non-array JSON dependencies', () => {
   dbApi.createTask('invalid-child', 'Review with invalid dependencies', 'p.reviewer', { type: 'review' });
   const setDeps = db.prepare('UPDATE tasks SET deps = ? WHERE id = ?');

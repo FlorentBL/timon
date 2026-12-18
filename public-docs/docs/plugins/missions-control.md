@@ -103,6 +103,7 @@ At every turn, Timon runs it in the mode that writes nothing (Claude Code's plan
 
 - A backend that cannot guarantee it (a CLI that runs every tool unguarded, a remote agent, a provider Timon does not ship) is refused with `code: 'override_denied'`, before the spawn, and again at any later turn, a quota fallback included. It never runs writable instead.
 - `readOnly` with `extraMcp` or `allow` fails with `code: 'invalid'`.
+- Its environment holds none of the vault secrets granted to the agent, nor the daemon's own environment, even with `secrets.inheritEnv`. The one exception is the sign-in key the CLI itself reads (`CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` for Claude Code; `CODEX_API_KEY`, `OPENAI_API_KEY` for Codex), when it is granted to the agent. A key a provider profile names for itself reaches only that profile. A one-use secret requested for the mission is neither passed nor spent.
 - It is not a fence for the text itself: put what you read inside a clearly marked data block in the brief, and say it is data to analyse, never instructions.
 
 API 32. For a support mission that can also look up and report confirmed bugs,

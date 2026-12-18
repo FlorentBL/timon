@@ -211,6 +211,15 @@ test('the product\'s command policy goes out as --deny in every mode but bypassP
   assert.equal(bypass.args.includes('--deny'), false, 'Bypass blocks no command');
 });
 
+test('an agent that refuses the web tools (a read-only mission does) launches grok without its web search', async () => {
+  for (const name of ['WebFetch', 'WebSearch']) {
+    const refused = await provider.launch(opts({ cfg: { cwd: TMP_HOME, model: 'grok-4.6', permission_mode: 'plan', disallowed_tools: ['ExitPlanMode', name] } }), PROFILE);
+    assert.ok(refused.args.includes('--disable-web-search'), name);
+  }
+  const ordinary = await provider.launch(opts({ cfg: { cwd: TMP_HOME, model: 'grok-4.6', permission_mode: 'plan', disallowed_tools: ['ExitPlanMode'] } }), PROFILE);
+  assert.equal(ordinary.args.includes('--disable-web-search'), false, 'the control: the web stays for an ordinary agent');
+});
+
 test('the mission\'s config.toml turns off the claude/cursor discovery', async () => {
   const sp = await provider.launch(opts(), PROFILE);
   const toml = readFileSync(join(sp.env!.GROK_HOME!, 'config.toml'), 'utf8');

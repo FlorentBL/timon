@@ -45,6 +45,7 @@ import { connect } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { join, posix, resolve, win32 } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { agyStartFailure } from './antigravity-start.js';
 
 /** The one method this probe calls on agy's language server. */
 export const QUOTA_METHOD_PATH = '/exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary';
@@ -122,6 +123,7 @@ function label(/** @type {unknown} */ value) {
  * @typedef {{ state: 'ok'; usage: AccountUsage } | { state: 'pending' } | { state: 'invalid'; reason: string }} QuotaReading
  */
 
+/** @type {Readonly<Record<string, number>>} */
 const UNIT_SECONDS = {
   s: 1, sec: 1, secs: 1, second: 1, seconds: 1,
   m: 60, min: 60, mins: 60, minute: 60, minutes: 60,
@@ -131,6 +133,7 @@ const UNIT_SECONDS = {
   mo: 30 * 86_400, mos: 30 * 86_400, month: 30 * 86_400, months: 30 * 86_400,
 };
 
+/** @type {Readonly<Record<string, number>>} */
 const NAMED_WINDOW_SECONDS = {
   hourly: 3_600,
   five_hour: 5 * 3_600,
@@ -601,7 +604,10 @@ export function createAntigravityUsage(opts) {
       signIn = true;
       return sessionId;
     } catch (err) {
-      if (err instanceof AcpRpcError && err.code === RPC_AUTH_REQUIRED) {
+      if (!(err instanceof AcpRpcError)) throw err;
+      const failure = agyStartFailure(err);
+      if (failure) throw failure;
+      if (err.code === RPC_AUTH_REQUIRED) {
         signIn = false;
         throw notSignedIn();
       }

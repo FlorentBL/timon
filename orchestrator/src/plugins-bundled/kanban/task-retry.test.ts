@@ -12,6 +12,7 @@ import { after, test } from 'node:test';
 import express from 'express';
 import { backendCatalog } from '../../backends/index.js';
 import { dbApi } from '../../db.js';
+import { runVerificationChain, VERIFICATION_MAX_ITERATIONS } from '../../verification-loop.js';
 import { registerRoutes } from './routes.js';
 await import('../../../tests/helpers/claude-provider.js');
 
@@ -68,6 +69,50 @@ test('retry: PENDING at once, quota wait cleared, chain fields kept', async () =
   assert.equal(task?.group_id, 'g-282');
   assert.equal(task?.base_branch, 'feat/x');
   assert.equal(task?.agent_name, 'witness');
+});
+
+test('retry and requeue refuse a capped root without changing its report or review history', async () => {
+  const id = randomUUID();
+  dbApi.createTask(id, 'Initial code', 'witness', { ownerUserId: OWNER, type: 'code', pipeline: 'full' });
+  let codeId = id;
+  for (let iteration = 1; iteration <= VERIFICATION_MAX_ITERATIONS; iteration++) {
+    dbApi.updateTaskStatus(codeId, 'DONE', { doneComment: `report ${iteration}` });
+    const review = randomUUID();
+    dbApi.createTask(review, 'Review', 'witness', { ownerUserId: OWNER, type: 'review', deps: [codeId] });
+    dbApi.setTaskVerificationMeta(review, iteration, id);
+    dbApi.updateTaskStatus(review, 'DONE', { doneComment: 'verdict: changes_requested' });
+    await runVerificationChain(dbApi.getTask(review)!);
+    if (iteration < VERIFICATION_MAX_ITERATIONS) {
+      const repair = dbApi.listTasksByVerificationRoot(id).find((t) => t.type === 'code' && t.iteration === iteration + 1);
+      assert.ok(repair);
+      codeId = repair.id;
+    }
+  }
+  const root = dbApi.getTask(id);
+  assert.equal(root?.status, 'BLOCKED');
+  const history = dbApi.listTasksByVerificationRoot(id);
+  for (const res of [
+    await retry(id, 'writer'),
+    await fetch(`${base}/api/tasks/${id}`, {
+      method: 'PUT', headers: { 'content-type': 'application/json', 'x-test-as': 'writer' },
+      body: JSON.stringify({ status: 'PENDING' }),
+    }),
+  ]) {
+    assert.equal(res.status, 409);
+    const body = await res.json() as { code: string; error: string };
+    assert.equal(body.code, 'verification_cap_held');
+    assert.match(body.error, /new repair task/i);
+  }
+  assert.deepEqual(dbApi.getTask(id), root);
+  assert.deepEqual(dbApi.listTasksByVerificationRoot(id), history);
+});
+
+test('retry: an initial code task blocked by quota can still run', async () => {
+  const id = randomUUID();
+  dbApi.createTask(id, 'Initial code', 'witness', { ownerUserId: OWNER, type: 'code' });
+  assert.equal(dbApi.setTaskInterrupted(id, 'rate_limit', 'Quota reached', Date.now() + 3_600_000), 'blocked');
+  assert.equal((await retry(id, 'writer')).status, 200);
+  assert.equal(dbApi.getTask(id)?.status, 'PENDING');
 });
 
 test('retry: backend and model are applied as a pair', { skip: !model }, async () => {
