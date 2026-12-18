@@ -160,9 +160,20 @@ function safeRead(path: string): string | null {
   try { return readFileSync(path, 'utf8'); } catch { return null; }
 }
 
+/**
+ * Sub-folders of `dir`, symbolic links (junctions on Windows) to a folder
+ * included: a skill kept in its own repository and linked into
+ * `~/.claude/skills` is loaded by Claude Code, and `Dirent.isDirectory()` is
+ * false for a link. A dangling link or a link to a file is dropped.
+ */
 function listDirs(dir: string): string[] {
-  try { return readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name); }
-  catch { return []; }
+  let entries: import('node:fs').Dirent[];
+  try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return []; }
+  return entries.filter((d) => {
+    if (d.isDirectory()) return true;
+    if (!d.isSymbolicLink()) return false;
+    try { return statSync(join(dir, d.name)).isDirectory(); } catch { return false; }
+  }).map((d) => d.name);
 }
 
 /** Recursive list of the `*.md` under a folder (for namespaced commands). */
@@ -339,11 +350,19 @@ function scanPlugins(): SkillEntry[] {
   let parsed: { plugins?: Record<string, Array<{ installPath?: string }>> };
   try { parsed = JSON.parse(manifest); } catch { return []; }
   const out: SkillEntry[] = [];
+  // A plugin installed with `--scope local` is recorded once per project, all
+  // sharing one cache folder: scan each folder once, or every skill repeats.
+  const scanned = new Set<string>();
   for (const [key, installs] of Object.entries(parsed.plugins ?? {})) {
     const pluginName = key.split('@')[0]!; // "code-review@market" → "code-review"
     for (const inst of installs ?? []) {
       const root = inst.installPath;
       if (!root || !existsSync(root)) continue;
+      let real: string;
+      try { real = realpathSync(root); } catch { real = resolve(root); }
+      const dedupeKey = process.platform === 'win32' ? real.toLowerCase() : real;
+      if (scanned.has(dedupeKey)) continue;
+      scanned.add(dedupeKey);
       out.push(...scanPluginSkills(root, pluginName));
       // commands : <root>/commands/ ou <root>/.claude/commands/
       for (const sub of ['commands', join('.claude', 'commands')]) {
