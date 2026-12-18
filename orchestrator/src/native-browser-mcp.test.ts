@@ -87,6 +87,40 @@ test('cancellation during startup stops a click, cancellation after dispatch req
   assert.equal(publications, 1);
 });
 
+test('press_key and fill carry one gesture deadline, and a key cancelled after dispatch requires fresh evidence', async t => {
+  const gate = Promise.withResolvers<Reply>();
+  t.after(() => gate.resolve({ result: {} }));
+  let keys = 0;
+  const { requests, client } = await harness(t, body => {
+    if (body.event?.type === 'key' && ++keys === 1) return gate.promise;
+    return { result: { keys } };
+  });
+  const rpc = client('mock');
+  const call = (name: string, args: Record<string, unknown>) => rpc('tools/call', { name, arguments: args });
+  await call('fill', { uid: '3', value: 'Ada' });
+  await call('fill_form', { elements: [{ uid: '4', value: 'x' }, { uid: '5', value: 'y' }] });
+  const filled = requests.filter(({ body }) => body.operation === 'fill');
+  assert.equal(filled.length, 3);
+  assert.ok(filled.every(({ deadline }) => Number(deadline) > Date.now() - 1000), 'every fill carries a deadline');
+  const key = call('press_key', { key: 'Enter' });
+  await t.waitFor(() => assert.equal(keys, 1));
+  const sent = requests.at(-1)!;
+  assert.deepEqual(sent.body, { action: 'input', event: { type: 'key', key: 'Enter' } });
+  assert.ok(Number(sent.deadline) > Date.now());
+  await rpc('notifications/cancelled', { requestId: 3 });
+  const { result } = await key;
+  gate.resolve({ result: {} });
+  assert.equal(result.structuredContent.code, 'browser_result_unknown');
+  assert.equal(result.structuredContent.requiresObservation, true);
+  // Neither a repeat nor a fill goes out until the page has been observed again.
+  const before = requests.length;
+  assert.equal((await call('press_key', { key: 'Enter' })).result.structuredContent.code, 'browser_result_unknown');
+  assert.equal((await call('fill', { uid: '3', value: 'again' })).result.structuredContent.code, 'browser_result_unknown');
+  assert.deepEqual(requests.slice(before).map(({ body }) => body.action), ['start', 'start']);
+  await call('take_snapshot', {});
+  assert.equal(JSON.parse((await call('press_key', { key: 'Tab' })).result.content[0].text).keys, 2, 'the first key was the only one sent before the observation');
+});
+
 test('only opted-in clicks share an opaque id across start and target or input', async (t) => {
   const { requests, client, diagnostics } = await harness(t, () => ({ result: { result: { x: 12345, y: 12345 }, title: 'secret' } }));
   const click = { name: 'click', arguments: { uid: '7' } };
@@ -422,9 +456,9 @@ test('a sequence fills, uploads, waits and publishes an editor post once, throug
   assert.deepEqual(sent.find((body) => body.action === 'input'), { action: 'input', event: { type: 'click', x: 400, y: 300, natural: true } });
   assert.deepEqual(sent.find((body) => body.action === 'fileUploadCommit'), { action: 'fileUploadCommit', chooserId: 'chooser-1', uploadIds: ['up-1'] });
   assert.deepEqual(sent.find((body) => body.condition === 'visible'), { action: 'wait', condition: 'visible', uid: '11', timeout: 1000 });
-  // Only the two clicks carry the gesture deadline; nothing carries a host path.
-  const deadlines = requests.filter((request) => request.deadline).map(({ body }) => body.action);
-  assert.deepEqual(deadlines, ['target', 'input']);
+  // The two fills and the two clicks carry the gesture deadline; nothing carries a host path.
+  const deadlines = requests.filter((request) => request.deadline).map(({ body }) => [body.action, body.operation ?? (body.event as { type: string }).type]);
+  assert.deepEqual(deadlines, [['target', 'fill'], ['target', 'fill'], ['target', 'click'], ['input', 'click']]);
   assert.ok(!JSON.stringify(requests).includes(directory));
   assert.ok(requests.every(({ path, auth }) => path === '/api/native-browser/mission/command' && auth === 'Bearer mission-editor'));
 });

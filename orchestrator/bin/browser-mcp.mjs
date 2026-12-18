@@ -146,7 +146,8 @@ async function command(action, extra = {}, timing) {
   const { deadlineMs, budgetMs, signal } = requests.getStore();
   const remaining = deadlineMs === undefined ? budgetMs ?? COMMAND_TIMEOUT_MS : deadlineMs - Date.now();
   if (remaining <= 0 || signal.aborted) throw new Error(COMMAND_TIMEOUT_NOTE);
-  const gesture = extra.operation === 'click' || extra.operation === 'drag' || extra.event?.type === 'click';
+  const gesture = extra.operation === 'click' || extra.operation === 'drag' || extra.operation === 'fill'
+    || extra.event?.type === 'click' || extra.event?.type === 'key';
   if (observationRequired && !['start', 'status', 'snapshot', 'screenshot', 'dialogRespond'].includes(action)) throw unknownResult();
   const observation = observationRequired;
   const started = timing && performance.now();
@@ -197,7 +198,7 @@ async function sequence(args) {
   return runSequence(plan, {
     signal, startedAt, gestureBudgetMs: GESTURE_BUDGET_MS, timeoutNote: COMMAND_TIMEOUT_NOTE,
     status: (budgetMs) => within({ budgetMs }, () => command('status')),
-    fill: (step, budgetMs) => within({ budgetMs }, () => fill(step.uid, step.value)),
+    fill: (step, deadlineMs) => within({ deadlineMs }, () => fill(step.uid, step.value)),
     click: (step, deadlineMs) => within({ deadlineMs }, () => click(step)),
     wait: (wait, budgetMs) => within({ budgetMs }, () => command('wait', wait)),
     upload: (chooserId, filePaths, budgetMs) => within({ budgetMs }, () => uploadFiles({ chooserId, filePaths })),
@@ -305,7 +306,9 @@ async function run(name, args, timing) {
     case 'drag': return command('target', { operation: 'drag', uid: targetUid(args.from_uid), toUid: targetUid(args.to_uid) });
     case 'fill_form': {
       if (!Array.isArray(args.elements) || !args.elements.length || args.elements.length > 50) throw new Error('Supply between 1 and 50 elements.');
-      for (const { uid, value } of args.elements) await fill(uid, value);
+      // Each field is its own gesture: one deadline for the whole form would leave late fields no time.
+      const { signal } = requests.getStore();
+      for (const { uid, value } of args.elements) await requests.run({ signal, deadlineMs: Date.now() + GESTURE_BUDGET_MS }, () => fill(uid, value));
       return { filled: args.elements.length };
     }
     case 'wait_for': {
@@ -350,7 +353,7 @@ lines.on('line', async line => {
       active.set(msg.id, controller);
       const name = msg.params?.name;
       const args = msg.params?.arguments ?? {};
-      const deadlineMs = ['click', 'hover', 'drag'].includes(name) ? Date.now() + GESTURE_BUDGET_MS : undefined;
+      const deadlineMs = ['click', 'hover', 'drag', 'fill', 'press_key'].includes(name) ? Date.now() + GESTURE_BUDGET_MS : undefined;
       let budgetMs;
       if (name === 'wait_for') {
         const timeout = args.timeout === undefined ? 10000 : args.timeout;
