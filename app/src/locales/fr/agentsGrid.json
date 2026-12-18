@@ -20,6 +20,7 @@
     "watcherKeepsCrashing": "le watcher plante sans cesse, relance automatique suspendue",
     "watcherKeepsCrashingError": "le watcher plante sans cesse, relance automatique suspendue · {error}",
     "restartGrepaiWatcher": "Relancer le watcher grepai",
+    "rebuildIndex": "Reconstruire l'index grepai",
     "start": "Lancer",
     "dockerContainers": "Conteneurs Docker",
     "daemonUnreachable": "daemon injoignable",

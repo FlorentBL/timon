@@ -20,6 +20,7 @@
     "watcherKeepsCrashing": "o watcher continua travando, reinício automático pausado",
     "watcherKeepsCrashingError": "o watcher continua travando, reinício automático pausado · {error}",
     "restartGrepaiWatcher": "Reiniciar o watcher do grepai",
+    "rebuildIndex": "Reconstruir o índice do grepai",
     "start": "Iniciar",
     "dockerContainers": "Contêineres Docker",
     "daemonUnreachable": "daemon inacessível",

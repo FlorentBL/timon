@@ -20,6 +20,7 @@
     "watcherKeepsCrashing": "监视器反复崩溃，已暂停自动重启",
     "watcherKeepsCrashingError": "监视器反复崩溃，已暂停自动重启 · {error}",
     "restartGrepaiWatcher": "重启 grepai 监视器",
+    "rebuildIndex": "重建 grepai 索引",
     "start": "启动",
     "dockerContainers": "Docker 容器",
     "daemonUnreachable": "无法连接守护进程",

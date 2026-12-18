@@ -32,7 +32,7 @@ export type Watcher = CwdReport & {
 
 /** The daemon stopped relaunching a watcher that died after each relaunch:
  *  saying "stopped" would hide that restarting it by hand is unlikely to help. */
-function gaveUp(watcher: Watcher): boolean {
+export function gaveUp(watcher: Watcher): boolean {
   return watcher.state === 'stopped' && watcher.supervision?.gave_up === true;
 }
 
@@ -87,14 +87,19 @@ export function indexTone(watcher: Watcher | null, asleep: boolean): PastilleTon
 export function indexProblems(watcher: Watcher | null, asleep: boolean, gestures: {
   start: () => Promise<unknown>;
   init: () => Promise<unknown>;
-  icons: { start: ReactNode; init: ReactNode };
+  rebuild: () => Promise<unknown>;
+  icons: { start: ReactNode; init: ReactNode; rebuild: ReactNode };
 }): ProjectSignalProblem[] {
   if (asleep || !watcher) return [];
   if (watcher.state === 'stopped') {
+    // A watcher the daemon gave up on usually fails on a damaged index, which a restart does not repair.
+    const rebuild = gaveUp(watcher);
     return [{
-      kind: 'watcher-stopped', tone: 'broken', order: 50, icon: gestures.icons.start,
+      kind: 'watcher-stopped', tone: 'broken', order: 50, icon: rebuild ? gestures.icons.rebuild : gestures.icons.start,
       label: t('agentsGrid.card.problem.watcherStopped'),
-      action: { label: t('agentsGrid.restartGrepaiWatcher'), run: gestures.start },
+      action: rebuild
+        ? { label: t('agentsGrid.rebuildIndex'), run: gestures.rebuild }
+        : { label: t('agentsGrid.restartGrepaiWatcher'), run: gestures.start },
       bulk: { label: (projects) => t('agentsGrid.band.bulk.restartAll', { count: projects }), run: gestures.start },
       groupLabel: (projects) => t('agentsGrid.band.box.watcherStopped', { count: projects }),
     }];
