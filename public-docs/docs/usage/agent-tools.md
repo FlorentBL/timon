@@ -388,7 +388,7 @@ When the project's roles will hand the task to another agent than the
 | `output_schema` | For `json`, use `type` and optional `description` or scalar `enum`. Objects also accept `properties`, `required` and `additionalProperties: false`. Arrays take a single `items` schema. Claude Code and Codex receive a native schema for closed objects with every property required. For other shapes, Timon asks the model for JSON in its text response. Timon validates the returned value in both cases. |
 | `images` | Up to four inline PNG or JPEG entries with `media_type` and base64 `data`, totalling at most 4 MB in base64 |
 | `timeout_ms` | Time allowed including the queue, 60,000 ms by default and at most 240,000 ms |
-| `max_accepted_output_tokens` | Optional acceptance threshold from 1 to 32,768. Timon rejects the answer after generation if the reported output token count is missing or above the threshold. On Claude Code, Timon also sets the CLI's per-request output limit. |
+| `max_accepted_output_tokens` | Optional acceptance threshold from 1 to 32,768. Timon rejects the answer after generation if the reported output token count is missing or above the threshold. On Claude Code, Timon also sets the CLI's per-request output limit, and the model's thinking counts toward it: a threshold of a few hundred tokens leaves a small model room to answer. |
 | `idempotency_key` | Shares a pending request and reuses a recent success for the same caller and input, for up to five minutes |
 | `fallback` | `none` keeps the exact model. `series` allows one retry using the mission's declared series fallback on a subscription quota error for a request without images. |
 
