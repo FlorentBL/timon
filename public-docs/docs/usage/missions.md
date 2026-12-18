@@ -471,6 +471,20 @@ An agent can use `wait_for` while the page changes. The default `timeout` is 10,
 
 For `visible`, `enabled`, `gone` and `upload`, supply either a snapshot uid or a CSS selector for the first matching element in the main document. Use a selector for an element that has yet to appear. Upload completion requires a visible progress bar at its maximum or a status element marked `aria-busy="false"` or `data-upload-state="complete"`. This reports what the page shows. If the site gives a separate server confirmation, wait for that message too.
 
+When the agent already knows the next steps from a snapshot, `run_sequence` runs them in order in one call, with no model call between them. A step is one of:
+
+| Step | Example |
+|---|---|
+| Check the page before going on | `{ "op": "expect", "origin": "https://blog.example", "url": "/new", "condition": "visible", "uid": "11" }` |
+| Fill a field | `{ "op": "fill", "uid": "11", "value": "Release notes" }` |
+| Click | `{ "op": "click", "uid": "13" }` or `{ "op": "click", "x": 400, "y": 300 }` |
+| Send files to the file picker the previous click opened | `{ "op": "upload", "files": ["/home/me/project/cover.png"] }` |
+| Wait | `{ "op": "wait", "condition": "upload", "uid": "14" }`, with the conditions of `wait_for` |
+
+A sequence holds up to 20 steps and lasts 30 seconds by default (`timeout`, 1,000–120,000 ms). An expectation checks the page at once (its condition waits one second by default). Timon checks the whole list before the first step. Each step goes through the same checks as the matching single tool, so a sequence can do nothing the agent could not do one call at a time; it cannot run scripts, fill saved logins or answer dialogs.
+
+After each step, Timon reads the page again. The sequence stops at the first surprise and never retries a step: a step that fails or whose effect is uncertain, the time running out, a cancellation, another tab or page, another site, a dialog or permission request, or a file picker no upload step expects. The answer lists each step that ran with its duration, the reason it stopped and the final page. The agent then takes a new snapshot before doing anything else. For example, if the publish click of a post ends with an unknown result, the agent checks whether the post is live instead of publishing it again.
+
 Agents drive the built-in browser with the `timon-browser` tools (`navigate_page`, `take_snapshot`, `click`, `fill`, `take_screenshot`…), the same tools as chrome-devtools-mcp, not with the `timon` tools. Each project keeps its own persistent profile, so logins survive between missions and when you quit and reopen Timon, including on sites that only keep you signed in until the browser closes. By default, each project has its own profile, and the browser panel and the agents of that project use the same one; a project is recognised from the agent's project field, the task it runs, or the folder it works in (including a folder registered outside a `projects` directory). Timon never takes over the name `chrome-devtools`: if you declare your own Chrome server, it keeps working next to the built-in browser, and stays available if the built-in one ever breaks. The browser needs no start: when it does not answer, `timon doctor --browser` says who should run it on that machine and how to repair it.
 
 An agent's browser panel follows the conversation the chat shows for that agent: the profile of that conversation's mission, or the agent's own profile on **New conversation** and when the chat is not on screen. Its options menu names the profile and its owner. A conversation started by someone else, another account or a plugin, never opens their profile, which holds their sign-ins: the panel shows your own profile for that agent and says so. Sign in there to share a session with your own missions.

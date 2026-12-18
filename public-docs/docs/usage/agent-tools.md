@@ -271,9 +271,9 @@ Starting a mission with `mission_spawn` can also set `model`, `backend`, `extra_
 
 The parent mission receives a delegated mission's report once per turn. If delivery is retried or the child process exits after reporting, the parent gets no extra copy. Sending the child a follow-up starts a new turn with its own report. For a Kanban task, the completion or blockage report also covers the child process exiting.
 
-The built-in browser is driven by its own `timon-browser` tools (`navigate_page`, `take_snapshot`, `click`, `fill`, `take_screenshot`…, plus the debugging tools `list_console_messages`, `list_network_requests`, `emulate` and `performance_start_trace`), not by the `timon` server. It needs no start: the Timon app runs it, or a background service on a Linux server.
+The built-in browser is driven by its own `timon-browser` tools (`navigate_page`, `take_snapshot`, `click`, `fill`, `take_screenshot`…, plus the debugging tools `list_console_messages`, `list_network_requests`, `emulate` and `performance_start_trace`), not by the `timon` server. It needs no start: the Timon app runs it, or a background service on a Linux server. Agents read a page through `take_snapshot` first, run the steps they already know with `run_sequence` (see [The built-in browser](missions.md#the-built-in-browser)), and turn to screenshots or scripts only when the page structure does not show what they need.
 
-The optional browser pilot helps the agent choose between links or tabs. For example, when looking for help, the agent can ask `choose_navigation` to compare “Home” and “Support”. The pilot suggests one target. The agent checks it against the current page before acting. Known steps and exact matches need no extra model call.
+The optional browser pilot helps the agent choose between links or tabs. For example, when looking for help, the agent can ask `choose_navigation` to compare “Home” and “Support”. The pilot suggests one target. The agent checks it against the current page before acting. Known steps and exact matches need no extra model call, and a `run_sequence` never asks the pilot.
 
 Your choice is saved for your account and leaves the conversation model unchanged.
 
