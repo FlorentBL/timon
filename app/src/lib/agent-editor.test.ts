@@ -142,7 +142,7 @@ test('agent editor derives identifiers, leaves cwd unset and saves tool denials'
     await React.act(async () => { removeWrite.click(); });
     await clickSave('Enregistrer');
     assert.deepEqual(posts[4]!.config.disallowed_tools, [], 'removing the last denial sends an explicit empty list');
-    assert.equal(document.querySelector('[role="tabpanel"] button[aria-label*="Write"]'), null);
+    assert.ok(!document.querySelector('[role="tabpanel"] button[aria-label*="Write"]'));
     await typeIn(deniedInput, 'Bash');
     await React.act(async () => {
       deniedInput.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
