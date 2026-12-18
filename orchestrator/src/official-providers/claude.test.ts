@@ -47,6 +47,19 @@ test('a minimal launch uses only the response instructions and prompt, with no t
   });
   assert.match(launch.initialStdin!, /Return true\./);
   assert.equal(launch.env?.ANTHROPIC_API_KEY, '');
+  // Plan mode would answer with Sonnet whatever the requested model.
+  assert.equal(launch.args[launch.args.indexOf('--permission-mode') + 1], 'dontAsk');
+  assert.equal(launch.args[launch.args.indexOf('--model') + 1], 'haiku');
+  assert.equal(launch.args[launch.args.indexOf('--max-turns') + 1], '1');
+  // A schema answers through the StructuredOutput tool, which needs turns of its own.
+  const structured = await dialect.buildSpawn({
+    agentName: 'test', missionId: 'minimal-claude-schema', cfg: { model: 'haiku', cwd: scratch.path },
+    systemPrompt: 'Use JSON.', message: 'Return true.', resumeSession: null,
+    timonMcp: false, oneShot: true, readOnlyTools: true, minimalContext: true,
+    outputSchema: { type: 'object', additionalProperties: false, required: ['ok'], properties: { ok: { type: 'boolean' } } },
+  }, { id: 'claude', cmd: 'claude', env: {} });
+  assert.equal(structured.args[structured.args.indexOf('--max-turns') + 1], '3');
+  assert.ok(structured.args.includes('--json-schema'));
 });
 test('fenced, Claude Code\'s own sandbox is kept off by command-line settings, which outrank the user\'s and the project\'s', () => {
   const declaration = { offArgs: ['--settings', '{"sandbox":{"enabled":false}}'] };

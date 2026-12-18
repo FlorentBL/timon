@@ -58,6 +58,40 @@ async function render(env: Parameters<Parameters<typeof withDom>[0]>[0], setting
   return { saves, input, save };
 }
 
+test('pointer choices save immediately and respect configuration locks', async () => {
+  await withDom(async env => {
+    const setting: Setting = {
+      key: 'TIMON_BROWSER_POINTER_MODE', type: 'string', group: 'Misc', label: 'Pointer',
+      description: null, unit: null, advanced: false, value: 'fast', default: 'fast', source: 'default',
+      overridden: false, options: ['instant', 'fast', 'natural'],
+    };
+    const { saves } = await render(env, setting, undefined);
+    const buttons = () => Array.from(document.querySelectorAll<HTMLButtonElement>('[data-option]'));
+    assert.deepEqual(buttons().map(b => b.textContent), ['Instant', 'Fast', 'Natural']);
+    assert.equal(buttons()[1]?.getAttribute('aria-pressed'), 'true');
+    await env.React.act(async () => { buttons()[2]?.click(); });
+    assert.deepEqual(saves, ['natural']);
+    await render(env, { ...setting, source: 'config', value: 'instant' }, undefined);
+    assert.ok(buttons().every(b => b.disabled));
+    assert.equal(buttons()[0]?.getAttribute('aria-pressed'), 'true');
+    assert.ok(!document.querySelector('input'));
+    await import('@/lib/i18n-test-locales');
+    const { getLocale, setLocale } = await import('@/lib/i18n');
+    const previous = getLocale();
+    try {
+      setLocale('fr');
+      const changed = await render(env, { ...setting, source: 'db', value: 'natural', overridden: true }, undefined);
+      assert.deepEqual(buttons().map(b => b.textContent), ['Instantané', 'Rapide', 'Naturel']); // french-ok: the French locale under test
+      const reset = Array.from(document.querySelectorAll('button')).find(b => b.textContent === 'Défaut'); // french-ok: the French locale under test
+      assert.ok(reset);
+      await env.React.act(async () => { reset.click(); });
+      assert.deepEqual(changed.saves, [null]);
+    } finally {
+      setLocale(previous);
+    }
+  });
+});
+
 test('the numeric field carries the bounds of its setting', async () => {
   await withDom(async (env) => {
     const { input } = await render(env, END_HOUR, undefined);

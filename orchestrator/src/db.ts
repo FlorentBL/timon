@@ -1834,6 +1834,7 @@ CREATE TABLE IF NOT EXISTS user_prefs (
 {
   const prefCols = (db.prepare(`PRAGMA table_info(user_prefs)`).all() as { name: string }[]).map((c) => c.name);
   if (!prefCols.includes('mission_title_model')) db.exec(`ALTER TABLE user_prefs ADD COLUMN mission_title_model TEXT`);
+  if (!prefCols.includes('browser_pilot_model')) db.exec(`ALTER TABLE user_prefs ADD COLUMN browser_pilot_model TEXT`);
   // The account's favourite models (`users/model-favorites.ts`): a JSON array of
   // `{backend, model}`, kept here so the stars follow the account, not the browser.
   if (!prefCols.includes('model_favorites')) db.exec(`ALTER TABLE user_prefs ADD COLUMN model_favorites TEXT`);
@@ -11216,6 +11217,21 @@ export const dbApi = {
        VALUES (?, ?, ?, ?, ?, ?)
        ON CONFLICT(user_id) DO UPDATE SET
          mission_title_model=excluded.mission_title_model,
+         updated_at=excluded.updated_at`,
+    ).run(userId, DEFAULT_USER_PREFS.theme, DEFAULT_USER_PREFS.layout, DEFAULT_USER_PREFS.scheme, Date.now(), value);
+  },
+
+  userBrowserPilotGet(userId: string): string | null {
+    const row = db.prepare('SELECT browser_pilot_model FROM user_prefs WHERE user_id=?').get(userId) as { browser_pilot_model: string | null } | undefined;
+    return row?.browser_pilot_model ?? null;
+  },
+  userBrowserPilotSet(userId: string, value: string | null): void {
+    if (!userId) throw new Error('user_prefs.user_id must not be empty');
+    db.prepare(
+      `INSERT INTO user_prefs (user_id, theme, layout, scheme, updated_at, browser_pilot_model)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(user_id) DO UPDATE SET
+         browser_pilot_model=excluded.browser_pilot_model,
          updated_at=excluded.updated_at`,
     ).run(userId, DEFAULT_USER_PREFS.theme, DEFAULT_USER_PREFS.layout, DEFAULT_USER_PREFS.scheme, Date.now(), value);
   },

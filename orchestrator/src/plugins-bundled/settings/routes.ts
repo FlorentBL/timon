@@ -150,6 +150,7 @@ export function registerRoutes(app: Router): void {
         advanced: r.def.advanced ?? false,
         owner: r.def.owner ?? null,
         input: r.def.input ?? null,
+        options: r.def.options,
         min: r.def.min ?? null,
         max: r.def.max ?? null,
         value: r.value,
@@ -176,6 +177,12 @@ export function registerRoutes(app: Router): void {
 
   app.put('/api/settings/:key', (req, res) => {
     if (rejectIfDenied(req, res, 'settings:write')) return;
+    const options = resolve(req.params.key)?.def.options;
+    if (options && !z.object({ value: z.string().nullable() }).safeParse(req.body).success) {
+      const detail = `${req.params.key} must be one of ${options.join(', ')} or null`;
+      res.status(400).json(apiError('setting_invalid', detail, { detail }));
+      return;
+    }
     const raw = req.body?.value;
     const value = raw === null || raw === undefined ? null : String(raw);
     const out = setSetting(req.params.key, value);

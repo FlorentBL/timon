@@ -13,7 +13,6 @@
 import type { Request, Response } from 'express';
 import { dbApi } from '../db.js';
 import { findBrowserRecordingByLearnMission, readBrowserRecordingSteps, type BrowserRecordingMetadata, type RecordedStep } from '../browser-recordings.js';
-import { BROWSER_SNAPSHOT_SCRIPT } from '../browser-snapshot-script.js';
 import { loadConfig } from '../agent-config.js';
 import { defaultBackendName } from '../backends/index.js';
 import { backendRunsReadOnlyTools } from '../backends/registry.js';
@@ -148,27 +147,24 @@ export function rejectConversionRoute(req: Request, res: Response): boolean {
 }
 
 /** What `navigate_page`, `list_pages`, `select_page` and `take_snapshot` send (`bin/browser-mcp.mjs`), and `start`, sent before each. */
-const CONVERSION_BROWSER_ACTIONS = new Set(['start', 'status', 'navigate', 'back', 'forward', 'reload', 'activateTab', 'evaluate']);
+const CONVERSION_BROWSER_ACTIONS = new Set(['start', 'status', 'navigate', 'back', 'forward', 'reload', 'activateTab', 'snapshot']);
 
 /**
  * Refusal reason for a browser command of the conversion mission, or null.
  * It reads pages for its dry run and changes nothing in them: no click, no
- * typing, no saved login, no new tab, no script but the snapshot's. It opens
+ * typing, no saved login, no new tab, no page script. It opens
  * only the URLs the recording holds, exactly (`recordedUrls`): a URL it built —
  * another site, or the recorded site's own origin with a path or a query of its
  * choosing, which the site's owner reads in their logs — would carry what the
  * mission read out (TODO #471).
  */
 export function conversionBrowserRefusal(conversion: ConversionMission, body: unknown): string | null {
-  const command = (body && typeof body === 'object' ? body : {}) as { action?: unknown; expression?: unknown; url?: unknown };
+  const command = (body && typeof body === 'object' ? body : {}) as { action?: unknown; url?: unknown };
   if (!conversion.recording) return 'the browser recording this mission converts was deleted: it drives no browser';
   const action = typeof command.action === 'string' ? command.action : '';
   if (!CONVERSION_BROWSER_ACTIONS.has(action)) {
     return 'the conversion mission of a browser recording only opens and reads pages for its dry run '
       + '(navigate_page, take_snapshot, list_pages, select_page)';
-  }
-  if (action === 'evaluate' && command.expression !== BROWSER_SNAPSHOT_SCRIPT) {
-    return 'the conversion mission of a browser recording runs no script in a page; take_snapshot reads it';
   }
   if (action === 'navigate') {
     const target = recordedUrlKey(command.url);

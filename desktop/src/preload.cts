@@ -109,7 +109,9 @@ contextBridge.exposeInMainWorld('timonDesktop', {
     attach: (request: { profileId: string; viewToken: string; bounds: { x: number; y: number; width: number; height: number };
       conversation?: { agent: string; mission: string | null }; locale?: string; scheme?: 'light' | 'dark' }): Promise<{ attached: boolean } | void> =>
       ipcRenderer.invoke('timon:browser-attach', request),
-    detach: (): Promise<void> => ipcRenderer.invoke('timon:browser-detach'),
+    // The view's last frame, for the panel to show while the view is away (null without one).
+    detach: (): Promise<{ frame: { data: string; mimeType: string; width: number; height: number } | null } | void> =>
+      ipcRenderer.invoke('timon:browser-detach'),
     // "Open in Timon's browser" from the right-click menu of a link: the shell hands the address to the page.
     onOpenUrl: (listener: (url: string) => void): (() => void) => {
       const forward = (_event: unknown, payload: unknown): void => {

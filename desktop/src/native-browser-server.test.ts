@@ -44,6 +44,55 @@ test('provider publishes a private descriptor, authenticates requests, cleans up
   } finally { await provider.close(); await rm(home, { recursive: true, force: true }); }
 });
 
+test('disconnecting the private transport cancels the engine command after the body was read', async t => {
+  const home = await mkdtemp(join(tmpdir(), 'timon-browser-cancel-'));
+  const started = Promise.withResolvers<void>();
+  const stopped = Promise.withResolvers<void>();
+  const provider = await startNativeBrowserServer(home, providerCommand(() => ({
+    browser: { command: async (_, signal) => {
+      signal!.addEventListener('abort', () => stopped.resolve(), { once: true });
+      started.resolve();
+      await stopped.promise;
+      return {};
+    } },
+    media: { command: async () => ({}), closeProfile() {} },
+  })));
+  t.after(async () => { stopped.resolve(); await provider.close(); await rm(home, { recursive: true, force: true }); });
+  const controller = new AbortController();
+  const request = fetch(provider.descriptor.origin + '/command', { method: 'POST', signal: controller.signal,
+    headers: { 'content-type': 'application/json', authorization: 'Bearer ' + provider.descriptor.token },
+    body: JSON.stringify({ action: 'input' }) });
+  await started.promise;
+  controller.abort();
+  await assert.rejects(request, { name: 'AbortError' });
+  await stopped.promise;
+});
+
+test('disconnecting the caller cancels an outstanding provider wait', { timeout: 3000 }, async () => {
+  const home = await mkdtemp(join(tmpdir(), 'timon-browser-server-'));
+  const started = Promise.withResolvers<void>();
+  const cancelled = Promise.withResolvers<void>();
+  const provider = await startNativeBrowserServer(home, providerCommand(() => ({
+    browser: { command: async (_, signal) => {
+      signal!.addEventListener('abort', () => cancelled.resolve(), { once: true });
+      started.resolve();
+      await cancelled.promise;
+      return {};
+    } },
+    media: { command: async () => ({}), closeProfile: () => {} },
+  })));
+  try {
+    const controller = new AbortController();
+    const { origin, token } = provider.descriptor;
+    const request = fetch(origin + '/command', { method: 'POST', signal: controller.signal,
+      headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' }, body: '{"action":"wait"}' });
+    await started.promise;
+    controller.abort();
+    await assert.rejects(request, { name: 'AbortError' });
+    await cancelled.promise;
+  } finally { await provider.close(); await rm(home, { recursive: true, force: true }); }
+});
+
 test('an old provider does not remove the replacement descriptor', async () => {
   const home = await mkdtemp(join(tmpdir(), 'timon-browser-server-'));
   const provider = await startNativeBrowserServer(home, async () => ({}));
@@ -65,12 +114,13 @@ test('a stream command goes to the capture, a stop ends the profile streams befo
     },
   }));
   await command({ action: 'mediaStart', profileId: 'a' });
-  await assert.rejects(command({ action: 'mediaStart', profileId: 'a', laneId: 'mission-a' }), /requires the main lane/);
+  // The owner's panel watching an agent's lane streams it: the capture picks the lane's tab.
+  await command({ action: 'mediaOffer', profileId: 'a', laneId: 'mission-a' });
   await command({ action: 'laneClose', profileId: 'a', laneId: 'mission-a' });
   await command({ action: 'stop', profileId: 'a', laneId: 'mission-a' });
   await command({ action: 'navigate', profileId: 'a' });
   await command({ action: 'stop', profileId: 'a' });
-  assert.deepEqual(calls, ['media:mediaStart', 'browser:laneClose', 'browser:stop', 'browser:navigate', 'media:close:a', 'browser:stop']);
+  assert.deepEqual(calls, ['media:mediaStart', 'media:mediaOffer', 'browser:laneClose', 'browser:stop', 'browser:navigate', 'media:close:a', 'browser:stop']);
 });
 
 test('a coded refusal reaches the daemon with its code, an uncoded one without', async () => {

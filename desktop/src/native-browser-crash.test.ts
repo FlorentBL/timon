@@ -6,6 +6,8 @@ import { EventEmitter } from 'node:events';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import * as protocol from './native-browser-protocol.js';
+import { BrowserAccessibility } from './native-browser-accessibility.js';
+import { BrowserWaits } from './native-browser-wait.js';
 
 const nodeRequire = createRequire(import.meta.url);
 const source = (await readFile(new URL('./native-browser.ts', import.meta.url), 'utf8'))
@@ -39,7 +41,8 @@ function fixture() {
     debugger: { isAttached: () => true, attach: () => {}, sendCommand: (method: string) => { contents.sent.push(method); return new Promise(() => {}); } },
     capturePage: () => new Promise(() => {}),
   });
-  const tab = { id: 'tab', view: { webContents: contents }, uiWaiters: new Set(), crashWaiters: new Set(), crash: null, crashes: [] as number[] };
+  const tab = { id: 'tab', view: { webContents: contents }, uiWaiters: new Set(), crashWaiters: new Set(), crash: null,
+    crashes: [] as number[], accessibility: new BrowserAccessibility(), waits: new BrowserWaits() };
   const lane = { id: 'main', stopping: false, dialogs: new Map(), tabs: new Map([['tab', tab]]), activeTabId: 'tab',
     viewport: { width: 640, height: 480, mobile: false }, permissions: new Map() };
   const profile = { id: 'profile-a', main: lane, lanes: new Map(), annotation: null };
@@ -53,12 +56,24 @@ function fixture() {
 const crashed = (pattern: RegExp) => (error: unknown) =>
   error instanceof protocol.BrowserCommandError && error.statusCode === 503 && pattern.test(error.message);
 
+test('a timed out observer call drops its crash listener even if the debugger never replies', async () => {
+  const { engine, tab, close } = fixture();
+  // The CDP deadline does not keep the process alive by itself.
+  const keepAlive = setTimeout(() => {}, 1000);
+  try {
+    await assert.rejects(engine.cdp(tab, 'Runtime.callFunctionOn', {}, 20), { statusCode: 504 });
+    assert.equal(tab.crashWaiters.size, 0);
+  } finally { clearTimeout(keepAlive); await close(); }
+});
+
 test('a dead renderer fails the waiting commands at once, then the tab reloads', { timeout: 2000 }, async () => {
   const { engine, tab, contents, warnings, gone, close } = fixture();
   try {
     const evaluate = engine.cdp(tab, 'Runtime.evaluate', { expression: '1' });
     const click = engine.cdp(tab, 'Input.dispatchMouseEvent', {});
+    const navigation = tab.waits.wait(async () => assert.fail(), tab.accessibility, 'owner', '', { condition: 'url', url: '/done' });
     gone();
+    await assert.rejects(navigation, /cancelled/);
     await assert.rejects(evaluate, crashed(/crashed and is reloading/));
     await assert.rejects(click, crashed(/crashed and is reloading/));
     assert.equal(tab.crashWaiters.size, 0);

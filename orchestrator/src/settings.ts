@@ -599,6 +599,10 @@ export const SETTINGS: SettingDef[] = [
     options: ['per-mission', 'shared'],
     label: 'Built-in browser tabs per mission',
     description: "per-mission: each mission browses in its own tabs of the profile, sharing its sign-ins. shared: every mission and the panel share the same tabs, as before." },
+  { key: 'TIMON_BROWSER_POINTER_MODE', type: 'string', default: 'fast', group: 'Misc', owner: '@timon/browser-embedded',
+    options: ['instant', 'fast', 'natural'],
+    label: 'Agent pointer speed',
+    description: 'Applies to the next click, hover or drag in the built-in browser. Your mouse is unaffected.' },
   { key: 'TIMON_BROWSER_MAX_LANES', type: 'int', default: 4, group: 'Misc', owner: '@timon/browser-embedded',
     min: 2, max: 16,
     label: 'Built-in browser: simultaneous tab sets',
@@ -774,7 +778,13 @@ function buildCache(): Map<string, ResolvedSetting> {
   for (const registered of SETTINGS) {
     const def = { ...registered, default: memoryDefaults[registered.key] ?? registered.default };
     const dbValue = stored[def.key] ?? null;
-    const envRaw = process.env[def.key];
+    let envRaw = process.env[def.key];
+    // Keep the original desktop switch visible as an environment lock in Settings.
+    if (def.key === 'TIMON_BROWSER_POINTER_MODE' && !def.options?.includes(envRaw ?? '')) {
+      const legacy = process.env.TIMON_BROWSER_NATURAL_POINTER?.trim().toLowerCase() ?? '';
+      if (['0', 'false', 'off'].includes(legacy)) envRaw = 'instant';
+      if (['1', 'true', 'on'].includes(legacy)) envRaw = 'natural';
+    }
     let value: ResolvedSetting['value'] = def.default;
     let source: SettingSource = 'default';
 

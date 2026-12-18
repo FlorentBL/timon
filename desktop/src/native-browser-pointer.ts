@@ -1,7 +1,7 @@
-// Human-looking pointer trajectories for the built-in browser. Pure maths: no Electron, no
-// timers, so it behaves the same on the three systems and is testable with a seeded generator.
-// Pages and bot detectors watch for a pointer that teleports onto its target and clicks in
-// the same millisecond; a short curved approach with a bell-shaped speed does not trip them.
+// The path and its clock are independent of Electron so tests can model slow renderers.
+import { setTimeout as sleep } from 'node:timers/promises';
+
+export type PointerMode = 'instant' | 'fast' | 'natural';
 
 export interface PointerPoint { x: number; y: number }
 
@@ -11,6 +11,7 @@ export interface PointerStep extends PointerPoint {
 }
 
 export interface PointerPathOptions {
+  mode?: PointerMode;
   /** Width of the target, in CSS pixels: a small target is approached more slowly (Fitts). */
   targetWidth?: number;
   /** Random source in [0, 1), injectable so tests are deterministic. */
@@ -26,7 +27,7 @@ const MIN_DISTANCE = 3;
 const FITTS_INTERCEPT_MS = 80;
 const FITTS_SLOPE_MS = 130;
 const MIN_DURATION_MS = 90;
-const MAX_DURATION_MS = 800;
+const MAX_DURATION_MS = 480;
 /** One CDP point about every frame; the cap keeps a long trip from flooding the page. */
 const FRAME_MS = 12;
 const MAX_POINTS = 48;
@@ -55,10 +56,11 @@ export function pointerPath(from: PointerPoint, to: PointerPoint, options: Point
   const dx = to.x - from.x;
   const dy = to.y - from.y;
   const distance = Math.hypot(dx, dy);
-  if (!Number.isFinite(distance) || distance < MIN_DISTANCE) return [];
+  if (!Number.isFinite(distance) || distance < MIN_DISTANCE || options.mode === 'instant') return [];
 
-  const duration = fittsDurationMs(distance, options.targetWidth);
-  const count = Math.min(MAX_POINTS, Math.max(MIN_POINTS, Math.round(duration / FRAME_MS)));
+  const fast = options.mode === 'fast';
+  const duration = fast ? 48 : fittsDurationMs(distance, options.targetWidth);
+  const count = fast ? 3 : Math.min(MAX_POINTS, Math.max(MIN_POINTS, Math.round(duration / FRAME_MS)));
   // A cubic Bezier bowed to one side: the bow is a few percent of the distance, as a wrist
   // pivoting does, with its sign and the two control points varying from one trip to the next.
   const nx = -dy / distance;
@@ -102,10 +104,31 @@ export function clickHoldMs(random: () => number = Math.random): number {
   return 40 + Math.round(random() * 60);
 }
 
-/** Natural pointer movement is on unless `TIMON_BROWSER_NATURAL_POINTER` is `0`, `false` or `off`. */
-export function naturalPointerEnabled(env: Record<string, string | undefined> = process.env): boolean {
-  const value = env.TIMON_BROWSER_NATURAL_POINTER?.trim().toLowerCase();
-  return !(value === '0' || value === 'false' || value === 'off');
+/** Older desktop installations may have the original override only in Electron's environment. */
+export function pointerMode(setting: unknown, env: Record<string, string | undefined> = process.env): PointerMode {
+  const mode = env.TIMON_BROWSER_POINTER_MODE;
+  if (mode === 'instant' || mode === 'fast' || mode === 'natural') return mode;
+  const legacy = env.TIMON_BROWSER_NATURAL_POINTER?.trim().toLowerCase();
+  if (legacy === '0' || legacy === 'false' || legacy === 'off') return 'instant';
+  if (legacy === '1' || legacy === 'true' || legacy === 'on') return 'natural';
+  return setting === 'instant' || setting === 'natural' ? setting : 'fast';
+}
+
+/** CDP acknowledgements consume the travel budget. Never queue stale moves behind a slow frame
+ * or let a press overtake the exact final move, even for a stationary or fractional target. */
+export async function playPointerPath(
+  steps: PointerStep[], target: PointerPoint, move: (point: PointerPoint) => Promise<void>,
+  clock = { now: () => performance.now(), wait: (ms: number) => sleep(ms) },
+): Promise<void> {
+  let due = clock.now();
+  for (let i = 0; i < steps.length; i++) {
+    due += steps[i]!.delayMs;
+    const remaining = due - clock.now();
+    if (remaining > 0) await clock.wait(remaining);
+    const next = steps[i + 1];
+    if (next && clock.now() < due + next.delayMs) await move(steps[i]!);
+  }
+  await move(target);
 }
 
 /**

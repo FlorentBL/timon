@@ -2,7 +2,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { BrowserWindow, session, type WebContents } from 'electron';
-import { BrowserCommandError, profileIdOf } from './native-browser-protocol.js';
+import { BrowserCommandError, laneIdOf, profileIdOf } from './native-browser-protocol.js';
 import { mediaPage } from './native-browser-media-page.js';
 
 export type BrowserMediaSource = { webContents: WebContents; width: number; height: number };
@@ -22,7 +22,7 @@ export class NativeBrowserMedia {
   private readonly captureSession = session.fromPartition('timon-browser-capture');
   private readonly captures = new Map<number, { window: BrowserWindow; source: WebContents; audio: boolean }>();
   private readonly starts = new Map<string, { profileId: string; window?: BrowserWindow; cancelled: boolean }>();
-  constructor(private readonly home: string, private readonly source: (profileId: string) => BrowserMediaSource) {
+  constructor(private readonly home: string, private readonly source: (profileId: string, laneId: string) => BrowserMediaSource) {
     const permits = (wc: WebContents | null, permission: string) => !!wc && this.captures.has(wc.id)
       && (permission === 'media' || permission === 'display-capture');
     this.captureSession.setPermissionCheckHandler(permits);
@@ -45,6 +45,7 @@ export class NativeBrowserMedia {
 
   async command(body: Record<string, unknown>): Promise<unknown> {
     const profileId = profileIdOf(body.profileId);
+    const laneId = laneIdOf(body.laneId);
     const actor = body.mediaActor;
     if (typeof actor !== 'string' || actor.length < 8 || actor.length > 300) throw new BrowserCommandError('Invalid media viewer.', 403);
     if (body.action === 'mediaStart' || body.action === 'mediaOffer') {
@@ -63,7 +64,8 @@ export class NativeBrowserMedia {
       this.starts.set(key, pending);
       let window: BrowserWindow | undefined;
       try {
-        const source = this.source(profileId);
+        // One stream per viewer and profile, whichever lane it shows: watching another lane ends the previous one above.
+        const source = this.source(profileId, laneId);
         const mediaId = randomUUID();
         window = new BrowserWindow({ show: false, skipTaskbar: true, width: 320, height: 240,
           webPreferences: { session: this.captureSession, sandbox: true, contextIsolation: true, nodeIntegration: false,

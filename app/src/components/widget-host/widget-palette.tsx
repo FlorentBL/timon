@@ -10,6 +10,7 @@ import { Input } from '@/components/ui/input';
 import { Picto } from '@/components/picto';
 import { HUD_SURFACE } from '@/components/cockpit/hud-surface';
 import { t } from '@/lib/i18n';
+import { NativeViewCover } from '@/lib/native-view-cover';
 import { useWidgetHost } from './widget-host';
 import { widgetOrigin, widgetPage, WIDGET_PAGES, type WidgetPage } from './widget-catalog';
 import type { WidgetLayout } from './widget-layout';
@@ -112,6 +113,8 @@ export function WidgetPalette() {
             dragging !== null && 'pointer-events-none opacity-30',
           )}
         >
+          {/* Fixed above every island: the native browser view would hide it (TIM-0130). */}
+          <NativeViewCover />
           <div
             onPointerDown={(e) => {
               if (e.button !== 0 || (e.target as Element).closest('button')) return;

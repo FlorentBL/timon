@@ -271,7 +271,19 @@ Starting a mission with `mission_spawn` can also set `model`, `backend`, `extra_
 
 The parent mission receives a delegated mission's report once per turn. If delivery is retried or the child process exits after reporting, the parent gets no extra copy. Sending the child a follow-up starts a new turn with its own report. For a Kanban task, the completion or blockage report also covers the child process exiting.
 
-The built-in browser is driven by its own `timon-browser` tools (`navigate_page`, `take_snapshot`, `click`, `fill`, `take_screenshot`…, plus the debugging tools `list_console_messages`, `list_network_requests`, `emulate` and `performance_start_trace`), not by the `timon` server. It needs no start: the Timon app runs it, or a background service on a Linux server.
+The built-in browser is driven by its own `timon-browser` tools (`navigate_page`, `take_snapshot`, `click`, `fill`, `take_screenshot`…, plus the debugging tools `list_console_messages`, `list_network_requests`, `emulate` and `performance_start_trace`), not by the `timon` server. It needs no start: the Timon app runs it, or a background service on a Linux server. Agents read a page through `take_snapshot` first, run the steps they already know with `run_sequence` (see [The built-in browser](missions.md#the-built-in-browser)), and turn to screenshots or scripts only when the page structure does not show what they need.
+
+The optional browser pilot helps the agent choose between links or tabs. For example, when looking for help, the agent can ask `choose_navigation` to compare “Home” and “Support”. The pilot suggests one target. The agent checks it against the current page before acting. Known steps and exact matches need no extra model call, and a `run_sequence` never asks the pilot.
+
+Turn it on in **Settings → Access & network → Browser**, under **Navigation pilot**. It only covers suggestions between links and tabs: it never fills, submits, signs in or confirms anything. Your choice is saved for your account and leaves the conversation model unchanged.
+
+- **Off** is the default. The main agent decides.
+- **Mission account** uses a small model on the mission's current subscription, when the catalogue lists one. Nothing goes to another provider.
+- **Other model** opens the model picker on the subscriptions that support isolated, tool-free calls, and uses that exact model and account. The provider you choose receives the requested destination and the candidate captions and roles; the setting names it under the choice.
+
+Each option falls back to the main agent when the pilot cannot answer. Provider sign-in, accounts and models stay on each provider's page in **Settings → AI models → Providers**.
+
+Use only short, public captions from the current snapshot, up to 12 candidates. Keep private details, form values, sign-ins, payments and confirmations out of the request. The pilot gets no browser access, screenshot or conversation history. Identical requests in the same mission and profile can share a result for up to five minutes. If the choice is unclear, the model is unavailable, or the eight-second budget expires, the main agent decides. A stop cancels the request. A suggestion never authorizes a click or replaces a confirmation.
 
 `browser_recording_get` answers only to the mission Timon starts when you press **Learn** on a reviewed recording, and only for that recording; no agent can list your recordings. The recorded steps are deleted when that mission ends, so it reads them once. That mission reaches only the tools it needs to write the skill: `browser_recording_get`, `skill_list`, `skill_get`, one `skill_put`, `docs_search`, `docs_read`, `question`, and in the built-in browser `navigate_page` (only the addresses the recording visited, exactly), `take_snapshot`, `list_pages` and `select_page`. Any other tool answers that this mission converts a browser recording.
 
@@ -376,7 +388,7 @@ When the project's roles will hand the task to another agent than the
 | `output_schema` | For `json`, use `type` and optional `description` or scalar `enum`. Objects also accept `properties`, `required` and `additionalProperties: false`. Arrays take a single `items` schema. Claude Code and Codex receive a native schema for closed objects with every property required. For other shapes, Timon asks the model for JSON in its text response. Timon validates the returned value in both cases. |
 | `images` | Up to four inline PNG or JPEG entries with `media_type` and base64 `data`, totalling at most 4 MB in base64 |
 | `timeout_ms` | Time allowed including the queue, 60,000 ms by default and at most 240,000 ms |
-| `max_accepted_output_tokens` | Optional acceptance threshold from 1 to 32,768. Timon rejects the answer after generation if the reported output token count is missing or above the threshold. On Claude Code, Timon also sets the CLI's per-request output limit. |
+| `max_accepted_output_tokens` | Optional acceptance threshold from 1 to 32,768. Timon rejects the answer after generation if the reported output token count is missing or above the threshold. On Claude Code, Timon also sets the CLI's per-request output limit, and the model's thinking counts toward it: a threshold of a few hundred tokens leaves a small model room to answer. |
 | `idempotency_key` | Shares a pending request and reuses a recent success for the same caller and input, for up to five minutes |
 | `fallback` | `none` keeps the exact model. `series` allows one retry using the mission's declared series fallback on a subscription quota error for a request without images. |
 
@@ -645,6 +657,22 @@ How the agent then uses it matters:
 
 A secret is only open to the mission that asked for it, not to other missions of the same agent. One kept after the mission stays in the vault with no agent able to use it, until you open it to a project or an agent on the **Secrets** page. A mission nobody is watching (a Kanban task, a sub-mission, a routine) cannot ask: the request is refused at once, and the agent is told to have you store the secret on the **Secrets** page instead. Your account needs the `secrets:create` permission for your agents to ask.
 
-### Natural pointer in the built-in browser
+### Agent pointer in the built-in browser
 
-When an agent clicks, hovers or drags in the built-in browser, the pointer glides to the target along a slightly curved path, with a duration that depends on the distance and the size of the target, and a click is held for a few tens of milliseconds. It behaves the same on Windows, macOS and Linux. Your own mouse is never affected. To turn it off, start the daemon with `TIMON_BROWSER_NATURAL_POINTER=0` (`false` and `off` work too).
+In **Settings → Access & network → Browser**, choose **Agent pointer speed**.
+The choice is saved immediately and applies to the next click, hover or drag.
+Agents use **Fast** by default. Your own mouse is unaffected.
+
+- **Instant** moves directly to the target.
+- **Fast** takes a short path of up to 48 ms.
+- **Natural** follows a curve for up to 480 ms and holds a click for 40–100 ms.
+
+These times describe the animation. A slow page can take longer to respond. Timon skips
+intermediate points when the page falls behind and moves straight to the target when the
+window is hidden. In every mode the page receives the final movement before the press.
+
+The `TIMON_BROWSER_POINTER_MODE` environment variable or the same key under `settings`
+in `timon.config.json` accepts `instant`, `fast` or `natural`. The environment takes
+precedence over the file, then the saved setting applies. The older environment switch
+`TIMON_BROWSER_NATURAL_POINTER` still selects Instant with `0`, `false` or `off`, and
+Natural with `1`, `true` or `on`. The new variable wins if both are set in the same process.

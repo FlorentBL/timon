@@ -448,6 +448,43 @@ The **Copy selection** and **Paste into page** buttons of the options menu, and 
 
 ### How agents use it
 
+A click has 45 seconds in total, including time spent waiting for the browser and moving the pointer. If the time runs out or the mission stops before the press, Timon cancels the click. If the press may already have reached the page, Timon releases the button and reports an **unknown result**. The agent must take a new snapshot or screenshot and check what happened before continuing. For example, if a post may already be live, the agent should look for it and avoid submitting it again while the outcome is unclear.
+
+With `take_snapshot`, an agent reads the page's accessibility tree without adding markers to the page. A button can be identified by its label and the form, dialog or frame around it. The snapshot includes states such as required, checked and disabled. It omits field values. Text the site displays elsewhere on the page can still appear.
+
+For example, `take_snapshot({ "role": "button", "name": "save", "limit": 5 })` finds up to five buttons with “save” in their accessible name. The role must match exactly. Both filters ignore case. Filtered results omit the full page text. A snapshot holds at most 250 entries and 48 KiB. If `truncated` is true, narrow the search.
+
+The agent can pass a returned `uid` to `click`, `hover`, `drag`, `fill` or `fill_form`. The reference follows the same element when a list changes order. It belongs to one mission and tab. After navigation or replacement of a control, the agent needs a fresh snapshot. If a target is covered or an embedded frame cannot be read, the agent can inspect `take_screenshot` and use `click` with `x` and `y` for a visible target.
+
+To see what changed, pass the latest `snapshotId` back as `since` to `take_snapshot` with the same filters and limit. Each result includes a new `snapshotId`. A `diff` lists added elements with their positions, changed elements and removed uids. It includes the new uid order if existing elements moved. A text edit gives the start offset, the number of characters to delete and the text to insert, in JavaScript string units. The agent gets a full snapshot if the comparison is unreliable, for example after navigation or a truncated read, or if it would save no space.
+
+An agent can use `wait_for` while the page changes. The default `timeout` is 10,000 ms, with a range of 1–60,000 ms. Cancelling the call stops the wait. Only a URL wait follows a navigation in the same tab.
+
+| What to wait for | Example |
+|---|---|
+| Text on the page | `wait_for({ "text": "Changes saved" })` |
+| Part of the URL | `wait_for({ "condition": "url", "url": "/receipt" })` |
+| A control to become enabled | `wait_for({ "condition": "enabled", "uid": "42" })` |
+| A message to appear or disappear | `wait_for({ "condition": "visible", "selector": "#notice" })` or use `gone` once hidden or removed |
+| A quiet page | `wait_for({ "condition": "stable", "stableMs": 500 })` waits for a pause in document changes. The default is 500 ms, adjustable from 50 to 5,000 ms. |
+| An upload indicator to finish | `wait_for({ "condition": "upload", "selector": "#upload-progress" })` |
+
+For `visible`, `enabled`, `gone` and `upload`, supply either a snapshot uid or a CSS selector for the first matching element in the main document. Use a selector for an element that has yet to appear. Upload completion requires a visible progress bar at its maximum or a status element marked `aria-busy="false"` or `data-upload-state="complete"`. This reports what the page shows. If the site gives a separate server confirmation, wait for that message too.
+
+When the agent already knows the next steps from a snapshot, `run_sequence` runs them in order in one call, with no model call between them. A step is one of:
+
+| Step | Example |
+|---|---|
+| Check the page before going on | `{ "op": "expect", "origin": "https://blog.example", "url": "/new", "condition": "visible", "uid": "11" }` |
+| Fill a field | `{ "op": "fill", "uid": "11", "value": "Release notes" }` |
+| Click | `{ "op": "click", "uid": "13" }` or `{ "op": "click", "x": 400, "y": 300 }` |
+| Send files to the file picker the previous click opened | `{ "op": "upload", "files": ["/home/me/project/cover.png"] }` |
+| Wait | `{ "op": "wait", "condition": "upload", "uid": "14" }`, with the conditions of `wait_for` |
+
+A sequence holds up to 20 steps and lasts 30 seconds by default (`timeout`, 1,000–120,000 ms). An expectation checks the page at once (its condition waits one second by default). Timon checks the whole list before the first step. Each step goes through the same checks as the matching single tool, so a sequence can do nothing the agent could not do one call at a time; it cannot run scripts, fill saved logins or answer dialogs.
+
+After each step, Timon reads the page again. The sequence stops at the first surprise and never retries a step: a step that fails or whose effect is uncertain, the time running out, a cancellation, another tab or page, another site, a dialog or permission request, or a file picker no upload step expects. The answer lists each step that ran with its duration, the reason it stopped and the final page. The agent then takes a new snapshot before doing anything else. For example, if the publish click of a post ends with an unknown result, the agent checks whether the post is live instead of publishing it again.
+
 Agents drive the built-in browser with the `timon-browser` tools (`navigate_page`, `take_snapshot`, `click`, `fill`, `take_screenshot`…), the same tools as chrome-devtools-mcp, not with the `timon` tools. Each project keeps its own persistent profile, so logins survive between missions and when you quit and reopen Timon, including on sites that only keep you signed in until the browser closes. By default, each project has its own profile, and the browser panel and the agents of that project use the same one; a project is recognised from the agent's project field, the task it runs, or the folder it works in (including a folder registered outside a `projects` directory). Timon never takes over the name `chrome-devtools`: if you declare your own Chrome server, it keeps working next to the built-in browser, and stays available if the built-in one ever breaks. The browser needs no start: when it does not answer, `timon doctor --browser` says who should run it on that machine and how to repair it.
 
 An agent's browser panel follows the conversation the chat shows for that agent: the profile of that conversation's mission, or the agent's own profile on **New conversation** and when the chat is not on screen. Its options menu names the profile and its owner. A conversation started by someone else, another account or a plugin, never opens their profile, which holds their sign-ins: the panel shows your own profile for that agent and says so. Sign in there to share a session with your own missions.
@@ -462,7 +499,11 @@ Agents on different browser profiles can browse at the same time. Each profile k
 
 Several missions can use the same profile at once. Each mission browses in its own tabs: what one agent opens, selects or closes never moves another agent's page, and a slow page in one mission does not make the others wait. They all share the profile's sign-ins and site data, so a site you signed in to works in every mission. The tabs of a mission close when it ends, or after 15 minutes without a browser command, in which case the agent starts again from a blank tab.
 
-The browser panel shows your own tabs. When agents browse on one of your profiles, a picto appears at the start of the address bar: it lists your tabs and each agent's, with the number of tabs and the sites open, and shows the set you choose. You can follow an agent's page there and lend a hand, for a click, a dialog or a sign-in form; the panel follows it with regular captures, so it never changes the size of the page the agent works on. Saved passwords, signing in with Chrome, recording and annotating stay in your own tabs. When the mission's tabs close, the panel comes back to yours. Only the profile's owner sees the agents' tabs.
+The browser panel shows your own tabs. When agents browse on one of your profiles, a picto appears at the start of the address bar: it lists your tabs and each agent's, with the number of tabs and the sites open, and shows the set you choose. You can follow an agent's page there and lend a hand, for a click, a dialog or a sign-in form. Saved passwords, signing in with Chrome, recording and annotating stay in your own tabs. When the mission's tabs close, the panel comes back to yours. Only the profile's owner sees the agents' tabs.
+
+#### Watch the agent work
+
+When the chat shows a conversation whose agent drives the browser, that agent's browser panel turns to the agent's tabs by itself: you see the page live, with the agent's pointer moving over it, while it clicks and types. A line under the tabs says whose tabs these are; its **Your tabs** button brings yours back. The panel waits while you are using it (a click or a key in the panel in the last few seconds, a menu open, or your own page in focus), so it never takes your tabs from under your hand. Once you went back to your tabs, the panel leaves them on screen until the agent's tabs close, when the mission ends or after 15 minutes without a browser command; the agent's next run, or a conversation with another mission, is followed again. Watching never changes the size of the page the agent works on. With a desktop app older than this version, the agent's page is shown by captures, about twice a second.
 
 A file a page downloads belongs to the mission whose tab started it: another mission on the same profile cannot list, read, cancel or delete it. Your panel sees every download of the profile.
 
