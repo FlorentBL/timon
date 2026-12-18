@@ -20,6 +20,7 @@
     "watcherKeepsCrashing": "watcher crasht steeds, automatisch herstarten gepauzeerd",
     "watcherKeepsCrashingError": "watcher crasht steeds, automatisch herstarten gepauzeerd · {error}",
     "restartGrepaiWatcher": "grepai-watcher herstarten",
+    "rebuildIndex": "grepai-index opnieuw opbouwen",
     "start": "Starten",
     "dockerContainers": "Docker-containers",
     "daemonUnreachable": "daemon onbereikbaar",
