@@ -609,6 +609,15 @@ export async function unlinkBeforeRemoval(worktreePath: string, check: () => voi
 }
 
 /**
+ * The daemon's environment with git's messages forced to English. A refusal is
+ * recognised by its text (the submodule case below): on a machine whose git
+ * speaks another language the pattern would miss and the worktree be kept forever.
+ */
+function untranslatedGitEnv(): NodeJS.ProcessEnv {
+  return { ...process.env, LC_ALL: 'C', LANGUAGE: 'C' };
+}
+
+/**
  * Removes a task's worktree folder and KEEPS its branch: its commits stay, and
  * the next dispatch reattaches to it (`createWorktree`). Run from the worktree
  * itself, so it needs neither the agent's cwd nor the source repo (TIM-0113: a
@@ -851,7 +860,7 @@ export async function removeWorktreeGuarded(r: GuardedRemoval): Promise<GuardedR
       check();
       // From the common dir, never from inside the folder: Windows locks a process's current directory.
       try {
-        await exec('git', ['-C', own, 'worktree', 'remove', r.path], { timeout: 15_000 });
+        await exec('git', ['-C', own, 'worktree', 'remove', r.path], { timeout: 15_000, env: untranslatedGitEnv() });
       } catch (err) {
         // Git refuses a worktree holding an initialized submodule unless forced,
         // and that refusal repeats forever. It is only overridden once every
