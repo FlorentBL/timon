@@ -13,12 +13,18 @@ const FALLBACK_ROOT_FONT_PX = 16;
 /** The band's height in pixels; 0 outside a frameless desktop window, and outside a browser. */
 export function windowBandPx(): number {
   if (typeof document === 'undefined') return 0;
+  // A test DOM can expose `document` without a window to compute styles with.
+  const view = document.defaultView;
+  const computed = view && typeof view.getComputedStyle === 'function'
+    ? (element: Element) => view.getComputedStyle(element)
+    : typeof getComputedStyle === 'function' ? (element: Element) => getComputedStyle(element) : null;
+  if (!computed) return 0;
   const root = document.documentElement;
-  const raw = getComputedStyle(root).getPropertyValue(BAND_VARIABLE).trim();
+  const raw = computed(root).getPropertyValue(BAND_VARIABLE).trim();
   const value = Number.parseFloat(raw);
   if (!Number.isFinite(value) || value <= 0) return 0;
   if (raw.endsWith('rem')) {
-    const font = Number.parseFloat(getComputedStyle(root).fontSize);
+    const font = Number.parseFloat(computed(root).fontSize);
     return value * (Number.isFinite(font) && font > 0 ? font : FALLBACK_ROOT_FONT_PX);
   }
   return value;
