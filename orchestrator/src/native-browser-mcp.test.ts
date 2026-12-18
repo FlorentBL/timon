@@ -10,30 +10,37 @@ import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
-async function harness(t: TestContext, respond: (body: any) => { status?: number; error?: string; result?: unknown }) {
-  const requests: { path: string; auth?: string; body: Record<string, unknown> }[] = [];
+type Reply = { status?: number; error?: string; code?: string; result?: unknown };
+async function harness(t: TestContext, respond: (body: any) => Reply | Promise<Reply>) {
+  const requests: { path: string; auth?: string; body: Record<string, unknown>; click?: string | string[]; deadline?: string | string[] }[] = [];
+  const diagnostics: string[] = [];
   const server = createServer(async (req, res) => {
     let raw = ''; for await (const part of req) raw += part;
     const body = JSON.parse(raw);
-    requests.push({ path: req.url!, auth: req.headers.authorization, body });
+    requests.push({ path: req.url!, auth: req.headers.authorization, body, click: req.headers['x-timon-click'], deadline: req.headers['x-timon-deadline-ms'] });
     res.setHeader('content-type', 'application/json');
-    const response = respond(body);
+    const response = await respond(body);
     res.statusCode = response.status ?? 200;
     res.end(JSON.stringify(response));
   });
   server.listen(0, '127.0.0.1'); await once(server, 'listening');
   t.after(() => server.close());
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  const client = (token: string) => {
+  const client = (token: string, timing = '0') => {
     const child = spawn(process.execPath, [fileURLToPath(new URL('../bin/browser-mcp.mjs', import.meta.url))], {
-      env: { ...process.env, TIMON_API_TOKEN: token, TIMON_ORCH_URL: origin }, stdio: ['pipe', 'pipe', 'pipe'],
+      env: { ...process.env, TIMON_API_TOKEN: token, TIMON_ORCH_URL: origin, TIMON_BROWSER_CLICK_TIMING: timing }, stdio: ['pipe', 'pipe', 'pipe'],
     });
     t.after(() => { child.kill(); });
+    createInterface({ input: child.stderr }).on('line', line => diagnostics.push(line));
     let id = 0;
     const replies = new Map<number, (value: any) => void>();
     const lines = createInterface({ input: child.stdout });
     lines.on('line', (line) => { const value = JSON.parse(line); replies.get(value.id)?.(value); replies.delete(value.id); });
     return async (method: string, params?: unknown) => {
+      if (method === 'notifications/cancelled') {
+        child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method, params }) + '\n');
+        return;
+      }
       const sequence = ++id;
       const reply = new Promise<any>((resolve, reject) => {
         const timeout = setTimeout(() => reject(new Error('MCP reply timed out')), 5000);
@@ -43,8 +50,61 @@ async function harness(t: TestContext, respond: (body: any) => { status?: number
       return reply;
     };
   };
-  return { requests, client };
+  return { requests, client, diagnostics };
 }
+
+test('cancellation during startup stops a click, cancellation after dispatch requires fresh evidence', async t => {
+  const gates = [Promise.withResolvers<Reply>(), Promise.withResolvers<Reply>()];
+  t.after(() => gates.forEach(gate => gate.resolve({ result: {} })));
+  let starts = 0;
+  let publications = 0;
+  const { requests, client } = await harness(t, body => {
+    if (body.action === 'start' && ++starts === 1) return gates[0]!.promise;
+    if (body.action === 'input' && ++publications === 1) return gates[1]!.promise;
+    return { result: { publications } };
+  });
+  const rpc = client('mock');
+  const click = () => rpc('tools/call', { name: 'click', arguments: { x: 10, y: 20 } });
+  const early = click();
+  await t.waitFor(() => assert.equal(starts, 1));
+  await rpc('notifications/cancelled', { requestId: 1 });
+  assert.equal((await early).result.isError, true);
+  gates[0]!.resolve({ result: {} });
+  assert.equal(publications, 0);
+  const late = click();
+  await t.waitFor(() => assert.equal(publications, 1));
+  assert.ok(Number(requests[1]!.deadline) > Date.now());
+  assert.equal(requests[1]!.deadline, requests[2]!.deadline);
+  await rpc('notifications/cancelled', { requestId: 2 });
+  const { result } = await late;
+  gates[1]!.resolve({ result: {} });
+  assert.equal(result.structuredContent.outcome, 'unknown');
+  assert.equal(result.structuredContent.requiresObservation, true);
+  assert.deepEqual(JSON.parse(result.content[0].text), result.structuredContent);
+  assert.equal((await click()).result.structuredContent.code, 'browser_result_unknown');
+  const observed = await rpc('tools/call', { name: 'take_snapshot' });
+  assert.equal(JSON.parse(observed.result.content[0].text).publications, 1);
+  assert.equal(publications, 1);
+});
+
+test('only opted-in clicks share an opaque id across start and target or input', async (t) => {
+  const { requests, client, diagnostics } = await harness(t, () => ({ result: { result: { x: 12345, y: 12345 }, title: 'secret' } }));
+  const click = { name: 'click', arguments: { uid: '7' } };
+  await client('secret')('tools/call', click);
+  const rpc = client('secret', '1');
+  await rpc('tools/call', { name: 'list_pages' });
+  assert.ok(requests.every(req => !req.click));
+  await rpc('tools/call', click);
+  await rpc('tools/call', { name: 'click', arguments: { x: 12345, y: 12345 } });
+  // stderr and the JSON-RPC response travel through independent pipes.
+  await t.waitFor(() => assert.equal(diagnostics.length, 2));
+  const ids = requests.slice(-4).map(req => req.click);
+  assert.ok(ids[0] && ids[2]);
+  assert.notEqual(ids[0], ids[2]);
+  assert.deepEqual(ids, [ids[0], ids[0], ids[2], ids[2]]);
+  assert.doesNotMatch(diagnostics.join(''), /secret|12345|uid|expression/);
+  assert.deepEqual(diagnostics.map(line => JSON.parse(line).clickId), [ids[0], ids[2]]);
+});
 
 test('browser MCP uses only mission-authenticated commands and returns native screenshots as images', async (t) => {
   const { requests, client } = await harness(t, (body) => body.action === 'input'

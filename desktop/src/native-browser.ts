@@ -39,6 +39,8 @@ import {
 } from './native-browser-bubble.js';
 import { AnnotationOverlay } from './native-browser-annotation-overlay.js';
 import { clickHoldMs, glideParams, naturalPointerEnabled, pointerPath, type PointerPoint } from './native-browser-pointer.js';
+import { beginBrowserCdp, noteBrowserQueueExit, timeBrowserCommand } from './native-browser-click-timing.js';
+import { BrowserGesture } from './native-browser-gesture.js';
 import { CHROME_SHIM_SOURCE } from './native-browser-chrome-shim.js';
 import { BrowserAccessibility } from './native-browser-accessibility.js';
 import { isValidAgentName, normalizeAgentName } from './agent-name-rule.js';
@@ -923,7 +925,14 @@ export class NativeBrowserEngine {
   }
 
   /** A command stalled in one view cannot hold up another lane, even on the same session. */
-  command(body: Record<string, unknown>): Promise<unknown> {
+  command(body: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> {
+    return timeBrowserCommand(body, async () => {
+      const gesture = new BrowserGesture(body.deadlineMs, signal);
+      return this.queueCommand(body, gesture);
+    });
+  }
+
+  private queueCommand(body: Record<string, unknown>, gesture: BrowserGesture): Promise<unknown> {
     if (this.closing) return Promise.reject(new BrowserCommandError('Browser provider is shutting down.', 503));
     const profileId = profileIdOf(body.profileId);
     const laneId = laneIdOf(body.laneId);
@@ -935,15 +944,18 @@ export class NativeBrowserEngine {
     catch (error) { return Promise.reject(error); }
     if (lane) lane.lastActivity = Date.now();
     const run = async () => {
+      noteBrowserQueueExit();
       const current = this.laneOf(this.profiles.get(profileId), laneId);
-      try { return await this.execute(profileId, laneId, body); }
+      try { return await gesture.run(() => this.execute(profileId, laneId, body, gesture)); }
       finally { if (current && !current.stopping) current.lastActivity = Date.now(); }
     };
     // Responding to a modal must never wait behind the gesture/evaluation it suspended.
     if (IMMEDIATE_COMMANDS.has(action) || action === 'laneClose') return run();
     const key = `${profileId}:${laneId}`;
     const queue = this.queues.get(key) ?? { tail: Promise.resolve() };
-    const next = queue.tail.catch(() => {}).then(() => {
+    const previous = queue.tail.catch(() => {});
+    const admitted = gesture.wait(() => previous);
+    const next = previous.then(() => admitted).then(() => {
       // A lane can close while work waits here. A new lane with the same ID cannot inherit it.
       if (this.queues.get(key) !== queue) throw new BrowserCommandError('The browser lane was closed.', 404);
       if (this.closing) throw new BrowserCommandError('Browser provider is shutting down.', 503);
@@ -954,7 +966,8 @@ export class NativeBrowserEngine {
     void next.finally(() => {
       if (this.queues.get(key) === queue && queue.tail === next) this.queues.delete(key);
     }).catch(() => {});
-    return next;
+    // Let a cancelled waiter leave immediately without letting its successor jump the queue.
+    return admitted.then(() => next);
   }
 
   private assertCommandAllows(profileId: string, laneId: string, lane: Lane | undefined, body: Record<string, unknown>): void {
@@ -1016,7 +1029,7 @@ export class NativeBrowserEngine {
     return tab;
   }
 
-  private async execute(profileId: string, laneId: string, body: Record<string, unknown>): Promise<unknown> {
+  private async execute(profileId: string, laneId: string, body: Record<string, unknown>, gesture: BrowserGesture): Promise<unknown> {
     // A dialog can also open, or a recording start, while an otherwise valid command waits in the queue.
     const runningProfile = this.profiles.get(profileId);
     const lane = this.laneOf(runningProfile, laneId);
@@ -1195,7 +1208,7 @@ export class NativeBrowserEngine {
         await this.viewportSettled(tab);
         break;
       }
-      case 'input': await this.input(lane, tab, objectOf(body.event)); break;
+      case 'input': await this.input(lane, tab, objectOf(body.event), gesture); break;
       case 'screenshot': {
         // Not Page.captureScreenshot: on a page that paints nothing new, one call in two never
         // answers (TODO #473). capturePage reads the last composited frame, painted or not.
@@ -1250,7 +1263,8 @@ export class NativeBrowserEngine {
       case 'target': {
         const owner = body.snapshotOwner;
         if (typeof owner !== 'string' || !owner) throw new BrowserCommandError('A mission is required.', 403);
-        const send = (method: string, params?: Record<string, unknown>) => this.cdp(tab, method, params);
+        const send = (method: string, params?: Record<string, unknown>) => method === 'Runtime.releaseObject'
+          ? this.cdp(tab, method, params) : gesture.wait(() => this.cdp(tab, method, params));
         if (body.action === 'snapshot') {
           return tab.accessibility.snapshot(send, owner, contents.getURL(), contents.getTitle(), {
             role: typeof body.role === 'string' ? body.role : undefined,
@@ -1258,7 +1272,7 @@ export class NativeBrowserEngine {
             limit: typeof body.limit === 'number' ? body.limit : undefined,
           });
         }
-        await tab.accessibility.act(send, (event, verify) => this.input(lane, tab, event, verify), owner, body);
+        await tab.accessibility.act(send, (event, verify) => this.input(lane, tab, event, gesture, verify), owner, body);
         break;
       }
       case 'evaluate': {
@@ -1909,8 +1923,10 @@ export class NativeBrowserEngine {
     if (!contents.debugger.isAttached()) contents.debugger.attach('1.3');
     let timeout: ReturnType<typeof setTimeout> | undefined;
     let uiReady: (() => void) | undefined;
+    const finish = beginBrowserCdp(method, parameters?.type);
+    let ok = false;
     try {
-      return await Promise.race([
+      const result = await Promise.race([
         this.untilCrash(tab, contents.debugger.sendCommand(method, parameters)),
         ...(method.startsWith('Input.') ? [new Promise<Record<string, never>>((resolve) => {
           uiReady = () => resolve({}); tab.uiWaiters.add(uiReady);
@@ -1926,7 +1942,10 @@ export class NativeBrowserEngine {
           timeout.unref();
         }),
       ]);
+      ok = true;
+      return result;
     } finally {
+      finish?.(ok);
       if (timeout) clearTimeout(timeout);
       if (uiReady) tab.uiWaiters.delete(uiReady);
     }
@@ -2335,19 +2354,20 @@ ${CHROME_SHIM_SOURCE}`, runImmediately: true,
    */
   private async glidePointer(
     lane: Lane, tab: BrowserTab, target: PointerPoint,
-    params: Record<string, unknown>, targetWidth: number | undefined,
+    params: Record<string, unknown>, targetWidth: number | undefined, gesture: BrowserGesture,
   ): Promise<void> {
     const from = pointerPositions.get(tab) ?? {
       x: Math.min(lane.viewport.width - 1, Math.max(0, target.x + (Math.random() < 0.5 ? -1 : 1) * (60 + Math.random() * 140))),
       y: Math.min(lane.viewport.height - 1, Math.max(0, target.y + (Math.random() < 0.5 ? -1 : 1) * (40 + Math.random() * 100))),
     };
     for (const step of pointerPath(from, target, { targetWidth, viewport: lane.viewport })) {
-      if (step.delayMs) await new Promise((resolve) => setTimeout(resolve, step.delayMs));
-      await this.cdp(tab, 'Input.dispatchMouseEvent', { ...params, x: step.x, y: step.y, type: 'mouseMoved' });
+      if (step.delayMs) await gesture.wait(() => new Promise<void>((resolve) => setTimeout(resolve, step.delayMs)));
+      if (lane.stopping) throw new BrowserCommandError('The browser lane was closed.', 404);
+      await gesture.wait(() => this.cdp(tab, 'Input.dispatchMouseEvent', { ...params, x: step.x, y: step.y, type: 'mouseMoved' }));
     }
   }
 
-  private async input(lane: Lane, tab: BrowserTab, event: Record<string, unknown>, verify?: () => Promise<void>): Promise<void> {
+  private async input(lane: Lane, tab: BrowserTab, event: Record<string, unknown>, gesture: BrowserGesture, verify?: () => Promise<void>): Promise<void> {
     let modifiers = 0;
     if (Array.isArray(event.modifiers)) {
       for (const modifier of event.modifiers) {
@@ -2414,21 +2434,27 @@ ${CHROME_SHIM_SOURCE}`, runImmediately: true,
     const opensMenu = event.type === 'click' || event.type === (process.platform === 'win32' ? 'up' : 'down');
     // Only the agents' tools ask for `natural`: a person driving the page already moves like one.
     if (event.natural === true && event.type !== 'wheel' && event.type !== 'up' && naturalPointerEnabled()) {
-      await this.glidePointer(lane, tab, { x, y }, glideParams({ type: String(event.type), button: params.button, buttons: buttons as number }, { x, y, modifiers }), typeof event.targetWidth === 'number' ? event.targetWidth : undefined);
+      await this.glidePointer(lane, tab, { x, y }, glideParams({ type: String(event.type), button: params.button, buttons: buttons as number }, { x, y, modifiers }), typeof event.targetWidth === 'number' ? event.targetWidth : undefined, gesture);
       // Hover can open an overlay or replace a target before the button goes down.
       await verify?.();
     }
     const menu = button === 'right' && opensMenu ? nextContextMenu(tab.view.webContents, CONTEXT_MENU_WAIT_MS) : null;
     pointerPositions.set(tab, { x, y });
-    if (event.type === 'click') {
-      await this.cdp(tab, 'Input.dispatchMouseEvent', { ...params, type: 'mousePressed', clickCount,
-        buttons: ({ left: 1, right: 2, middle: 4 } as Record<string, number>)[String(button)] });
-      if (event.natural === true && naturalPointerEnabled()) await new Promise((resolve) => setTimeout(resolve, clickHoldMs()));
-      await this.cdp(tab, 'Input.dispatchMouseEvent', { ...params, type: 'mouseReleased', clickCount, buttons: 0 });
+    const release = () => this.cdp(tab, 'Input.dispatchMouseEvent', { ...params, type: 'mouseReleased', clickCount, buttons: 0 });
+    if (event.type === 'click' || (event.type === 'down' && verify)) {
+      if (lane.stopping) throw new BrowserCommandError('The browser lane was closed.', 404);
+      await gesture.press(() => this.cdp(tab, 'Input.dispatchMouseEvent', { ...params, type: 'mousePressed', clickCount,
+        buttons: ({ left: 1, right: 2, middle: 4 } as Record<string, number>)[String(button)] }), release);
+      if (event.type === 'click') {
+        if (event.natural === true && naturalPointerEnabled()) await gesture.wait(() => new Promise<void>((resolve) => setTimeout(resolve, clickHoldMs())));
+        await gesture.lift();
+      }
+    } else if (event.type === 'up' && gesture.held) {
+      await gesture.lift(release);
     } else if (event.type === 'down' || event.type === 'up') {
       await this.cdp(tab, 'Input.dispatchMouseEvent', { ...params, type: event.type === 'down' ? 'mousePressed' : 'mouseReleased', clickCount });
     } else if (event.type === 'move') {
-      await this.cdp(tab, 'Input.dispatchMouseEvent', { ...params, type: 'mouseMoved' });
+      await gesture.wait(() => this.cdp(tab, 'Input.dispatchMouseEvent', { ...params, type: 'mouseMoved' }));
     } else {
       const deltaX = event.deltaX ?? 0;
       const deltaY = event.deltaY ?? 0;

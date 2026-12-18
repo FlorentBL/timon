@@ -44,6 +44,30 @@ test('provider publishes a private descriptor, authenticates requests, cleans up
   } finally { await provider.close(); await rm(home, { recursive: true, force: true }); }
 });
 
+test('disconnecting the private transport cancels the engine command after the body was read', async t => {
+  const home = await mkdtemp(join(tmpdir(), 'timon-browser-cancel-'));
+  const started = Promise.withResolvers<void>();
+  const stopped = Promise.withResolvers<void>();
+  const provider = await startNativeBrowserServer(home, providerCommand(() => ({
+    browser: { command: async (_, signal) => {
+      signal!.addEventListener('abort', () => stopped.resolve(), { once: true });
+      started.resolve();
+      await stopped.promise;
+      return {};
+    } },
+    media: { command: async () => ({}), closeProfile() {} },
+  })));
+  t.after(async () => { stopped.resolve(); await provider.close(); await rm(home, { recursive: true, force: true }); });
+  const controller = new AbortController();
+  const request = fetch(provider.descriptor.origin + '/command', { method: 'POST', signal: controller.signal,
+    headers: { 'content-type': 'application/json', authorization: 'Bearer ' + provider.descriptor.token },
+    body: JSON.stringify({ action: 'input' }) });
+  await started.promise;
+  controller.abort();
+  await assert.rejects(request, { name: 'AbortError' });
+  await stopped.promise;
+});
+
 test('an old provider does not remove the replacement descriptor', async () => {
   const home = await mkdtemp(join(tmpdir(), 'timon-browser-server-'));
   const provider = await startNativeBrowserServer(home, async () => ({}));
