@@ -42,7 +42,7 @@ import { pluginServesRoutes } from './plugins/plugin-route-dispatch.js';
 import { hasSecretArgs, maskSecretArgs, secretArgSpot } from './mcp-arg-secrets.js';
 import {
   McpOAuthVaultUnavailableError, forgetMcpOAuthTokens, mcpOAuthVaultAvailable, readMcpOAuthClientSecret, readMcpOAuthTokens,
-  storeMcpOAuthClientSecret, storeMcpOAuthTokens,
+  storeMcpOAuthClientSecret, storeMcpOAuthTokens, type McpOAuthGrant,
 } from './mcp-oauth-store.js';
 import type { OAuthClient } from './plugins/sdk-contract/mcp-servers.js';
 import type {
@@ -286,7 +286,7 @@ function moveClientSecretOut(server: McpStoredServer): McpStoredServer {
  * The OAuth tokens of a server, from the vault only; without one, the relay
  * answers "not connected".
  */
-function oauthTokensOf(s: McpServer): OAuthTokens | undefined {
+function oauthTokensOf(s: McpServer): McpOAuthGrant | undefined {
   if (s.transport.type !== 'http' || !s.transport.oauth) return undefined;
   return readMcpOAuthTokens(s.id, s.transport.url);
 }
@@ -1291,11 +1291,13 @@ function stdioArgs(id: string, transport: McpStoredStdioConfig): string[] | null
  */
 export function setMcpOAuth(
   id: string,
-  oauth: NonNullable<McpHttpConfig['oauth']>,
+  oauth: NonNullable<McpHttpConfig['oauth']> & { tokens?: McpOAuthGrant },
+  expectedUrl?: string,
 ): McpServer | null {
   validId(id);
   const s = readRaw(id);
   if (!s || s.transport.type !== 'http' || googleBindingOf(s)) return null;
+  if (expectedUrl !== undefined && s.transport.url !== expectedUrl) return null;
   const next: McpServer = {
     ...s,
     transport: { ...s.transport, oauth },
@@ -1308,12 +1310,13 @@ export function setMcpOAuth(
 
 type RefreshFailure = 'oauth_refresh_unavailable' | 'oauth_refresh_failed';
 
-async function refreshGrant(s: McpServer, tokens: OAuthTokens): Promise<RefreshFailure | undefined> {
+async function refreshGrant(s: McpServer, tokens: McpOAuthGrant): Promise<RefreshFailure | undefined> {
   if (s.transport.type !== 'http' || !s.transport.oauth || !tokens.refresh_token) return 'oauth_refresh_unavailable';
   const { metadata } = s.transport.oauth;
   const client = mcpOAuthClient(s) ?? s.transport.oauth.client;
   try {
-    const next = await refreshTokens(metadata, client, tokens.refresh_token);
+    const { resource } = tokens;
+    const next = await refreshTokens({ ...metadata, resource }, client, tokens.refresh_token);
     // Only the grant we started with can be rotated. The user may have
     // edited, removed or reauthorized the server while the request was out.
     const current = readRaw(s.id);
@@ -1321,8 +1324,9 @@ async function refreshGrant(s: McpServer, tokens: OAuthTokens): Promise<RefreshF
       || current.transport.oauth?.client.client_id !== client.client_id
       || current.transport.oauth.metadata.token_endpoint !== metadata.token_endpoint) return;
     const grant = oauthTokensOf(current);
-    if (grant?.access_token !== tokens.access_token || grant.refresh_token !== tokens.refresh_token) return;
-    storeMcpOAuthTokens(s.id, s.transport.url, next);
+    if (grant?.access_token !== tokens.access_token || grant.refresh_token !== tokens.refresh_token
+      || grant.resource !== resource) return;
+    storeMcpOAuthTokens(s.id, s.transport.url, { ...next, resource });
   } catch (err) {
     // Opaque on purpose: a parse error quotes the provider's body, a network error its url.
     const why = err instanceof OAuthRefreshError ? `HTTP ${err.status}` : (err as Error).name;
@@ -1335,7 +1339,7 @@ async function refreshGrant(s: McpServer, tokens: OAuthTokens): Promise<RefreshF
 // invalidates the second of two concurrent refreshes, and with it the connection.
 const refreshing = new Map<string, Promise<RefreshFailure | undefined>>();
 
-async function refreshOnce(s: McpServer, tokens: OAuthTokens): Promise<RefreshFailure | undefined> {
+async function refreshOnce(s: McpServer, tokens: McpOAuthGrant): Promise<RefreshFailure | undefined> {
   const running = refreshing.get(s.id);
   if (running) return running;
   const next = refreshGrant(s, tokens).finally(() => refreshing.delete(s.id));

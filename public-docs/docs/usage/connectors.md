@@ -49,6 +49,8 @@ Agents on opencode and Hermes do not receive a remote server that Timon relays, 
 
 When a server signs in with OAuth, the secret the publisher gives Timon at registration is kept in the secrets vault too. A sign-in you started stays open for 10 minutes, even if Timon restarts in the meantime: it is kept sealed in the secrets vault until the publisher sends you back. If the vault is switched off, a restart cancels it and you start the sign-in again.
 
+Timon tells the publisher which server the sign-in is for, as the MCP specification asks, and keeps that audience with the sign-in when the access token is renewed. Servers that insist on it, Linear among them, now accept the sign-in. A server you signed in to before keeps working as it did until you sign in again. If you edit the server's address while a sign-in is open, the sign-in is refused and you start it again.
+
 ## When a server asks you to confirm
 
 Some MCP servers ask you, not the agent, before they act, for example before sending a mail or trashing a file. When the agent's backend passes such a request on to Timon, a card appears in the conversation and the agent waits for your answer. The card names the server and the agent that called it, and shows the server's message.
