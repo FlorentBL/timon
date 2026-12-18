@@ -1,5 +1,9 @@
 # Built-in browser click baseline
 
+The check of the whole Browser Use series, with these passes rerun on the joined
+branch, a complete journey and the pilot's models, is in
+[`browser-use-performance.md`](browser-use-performance.md).
+
 ## Replay
 
 Run from the repository root on Linux with the orchestrator and desktop development
