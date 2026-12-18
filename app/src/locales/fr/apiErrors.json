@@ -382,7 +382,7 @@
     "plan_branch_unavailable": "Le réglage des pull requests de ce projet est illisible.",
     "task_mark_merged_failed": "La tâche n’a pas pu être marquée comme mergée.",
     "crash_loop": "Cette tâche ne peut pas encore être remise en file : {detail}",
-    "verification_cap_held": "Cette chaîne a atteint son plafond de tours de relecture : seule une personne peut le lever, en débloquant la première tâche de la chaîne.",
+    "verification_cap_held": "Cette chaîne a atteint sa limite de relectures et attend une décision humaine. Pour obtenir une nouvelle relecture, créez une tâche de code avec les dernières remarques du relecteur.",
     "task_mission_running": "La mission de cette tâche tourne encore : arrêtez-la avant de remettre la tâche en file.",
     "task_other_project": "Cet agent appartient au projet {agentProject} ({agent}) : il ne peut modifier que les tâches de ce projet.",
     "todo_status_filter_invalid": "Choisissez open, done, promoted ou all.",

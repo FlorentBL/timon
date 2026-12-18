@@ -116,7 +116,9 @@ import { licenseState, setLicenseState } from './license/runtime.js';
 import { entitledTo, whiteLabelAllowed } from './license/capabilities.js';
 import { createBetaGate } from './license/beta-gate.js';
 import { createProjectSharingGate } from './users/sharing-gate.js';
+import { createTeamGate } from './users/team-access.js';
 import { createMcpRelayMiddleware } from './mcp-relay-server.js';
+import { isFunnelRequest, refuseFunnelRequest } from './remote-mcp/funnel-filter.js';
 import { builtInBrowserBootLines, kernelBootSummary, pluginFailureNotification } from './kernel/boot-report.js';
 import { refreshBuiltInBrowser } from './built-in-browser.js';
 
@@ -178,6 +180,11 @@ export async function boot(opts: { listen?: boolean; catalog?: readonly ModuleDe
   traceBootStep('config, licence and module plan ready');
 
   const app = express();
+  // First of all: a request that came in from the internet through Funnel
+  // reaches the MCP endpoint and its OAuth steps, and nothing else.
+  app.use((req, res, next) => {
+    if (!refuseFunnelRequest(req, res)) next();
+  });
   // Dedicated update-token auth precedes daemon auth. db.ts has already required
   // approval before opening the database, so approve is a no-op here. Keep that
   // guard: without it, this POST could snapshot a database open for writes.
@@ -202,6 +209,9 @@ export async function boot(opts: { listen?: boolean; catalog?: readonly ModuleDe
   // module serves it (`users/sharing-gate.ts`): after the caller is known,
   // before any module, so no route of a project can be written without it.
   app.use(createProjectSharingGate());
+  // The team boundary of a mission, for the same routes (`users/team-access.ts`):
+  // an agent of another team answers a mission the 404 of a missing one.
+  app.use(createTeamGate());
   // 25 MB: room for a few base64 screenshots pasted in the same turn. Same as
   // the historical boot.
   app.use(createBodyParser());
@@ -427,7 +437,14 @@ export async function boot(opts: { listen?: boolean; catalog?: readonly ModuleDe
       recordHomeLockPort(TIMON_HOME, port);
       for (const server of servers) {
         // WebSocket upgrades bypass Express: hand them to the modules that claimed one.
-        server.on('upgrade', (req, socket, head) => ctx.http.handleUpgrade(req, socket, head));
+        server.on('upgrade', (req, socket, head) => {
+          // No WebSocket is a connector's: none is served to a Funnel request.
+          if (isFunnelRequest(req.headers)) {
+            socket.destroy();
+            return;
+          }
+          ctx.http.handleUpgrade(req, socket, head);
+        });
       }
       console.log(`[timon] orchestrator (kernel) listening on http://localhost:${port}`);
       traceBootStep('listening');

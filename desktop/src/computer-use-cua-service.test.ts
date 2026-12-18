@@ -449,11 +449,46 @@ test('a session starts the cursor under the agent\'s name, leaves the glide to t
   // The driver glides the cursor by itself inside a click: a move first would play the animation twice.
   assert.equal(cua.of('move_cursor').length, 0);
   await run('move', { x: 50, y: 60 });
-  // Never the desktop scope (it moves the real pointer); the window scope is the driver's default.
-  assert.notEqual(cua.of('move_cursor')[0]?.args.scope, 'desktop');
+  assert.deepEqual(cua.of('move_cursor').map((c) => c.args), [
+    { target: { kind: 'window', pid: CALC.pid, window_id: CALC.window_id }, x: 50, y: 60 },
+  ]);
   svc.stop();
   await new Promise((r) => setImmediate(r));
   assert.deepEqual(cua.of('set_agent_cursor_enabled').map((c) => c.args), [{ enabled: true }, { enabled: false }]);
+});
+
+test('Windows glides in absolute screen coordinates but delivers the gestures in capture pixels', async () => {
+  const win = { ...CALC };
+  const cua = fakeCua({ get_window_state: SHOT }, [win]);
+  const { run } = setup(cua.port, {
+    platform: 'win32',
+    display: () => ({ ...display, originX: -1440, originY: 100 }),
+    captureIsolated: async () => Buffer.from(PNG, 'base64'),
+  });
+  await run('screenshot', { windowId: '1726' });
+  // The window moved to a second monitor after the 2x capture.
+  win.bounds = { ...CALC.bounds, x: -600, y: 300 };
+  await run('move', { x: 50, y: 60 });
+  await run('drag', { fromX: 20, fromY: 80, toX: 110, toY: 120 });
+  await run('scroll', { x: 100, y: 150, deltaY: 100 });
+  const at = { pid: CALC.pid, window_id: CALC.window_id };
+  const target = { kind: 'window', ...at };
+  assert.deepEqual(cua.calls.filter((c) => ['move_cursor', 'drag', 'scroll'].includes(c.tool)), [
+    { tool: 'move_cursor', args: { target, x: -575, y: 330 } },
+    { tool: 'move_cursor', args: { target, x: -590, y: 340 } },
+    { tool: 'drag', args: { ...at, from_x: 20, from_y: 80, to_x: 110, to_y: 120 } },
+    { tool: 'move_cursor', args: { target, x: -550, y: 375 } },
+    { tool: 'scroll', args: { ...at, x: 100, y: 150, direction: 'down', amount: 1 } },
+  ]);
+});
+
+test('Windows skips only the glide when the window has no screen bounds', async () => {
+  const cua = fakeCua({ get_window_state: SHOT }, [{ ...CALC, bounds: undefined }]);
+  const { run } = setup(cua.port, { platform: 'win32', captureIsolated: async () => Buffer.from(PNG, 'base64') });
+  await run('screenshot', { windowId: '1726' });
+  await run('scroll', { x: 50, y: 60, deltaY: 100 });
+  assert.equal(cua.of('move_cursor').length, 0);
+  assert.equal(cua.of('scroll').length, 1);
 });
 
 test('with the cursor off nothing is drawn by Cua and the free-pointer drawing stays', async () => {
@@ -569,6 +604,10 @@ test('Windows uses the isolated Electron source in JPEG by default and PNG when 
   assert.equal(marked.mimeType, 'image/png');
   assert.equal(marked.marksUnavailable, undefined);
   assert.deepEqual(marked.marks.map(({ id }) => id), ['1726#0.4', '1726#0.3']);
+  await run('move', { mark: 1 });
+  assert.deepEqual(cua.of('move_cursor').map((c) => c.args), [
+    { target: { kind: 'window', pid: CALC.pid, window_id: CALC.window_id }, x: 160, y: 260 },
+  ]);
   const picture = decodePng(Buffer.from(marked.data, 'base64'))!;
   const at = (x: number, y: number) => [...picture.rgba.slice((y * picture.width + x) * 4, (y * picture.width + x) * 4 + 3)];
   assert.deepEqual(at(20, 200), [230, 40, 40]);
@@ -640,6 +679,7 @@ test('Linux pointer actions can use a pixel-only driver capture', async () => {
   const cua = markedCua();
   const { run } = setup(cua.port, { platform: 'linux', env: { DISPLAY: ':0' } });
   await run('screenshot', { windowId: '1726' });
+  await run('move', { x: 50, y: 230 });
   await run('click', { x: 50, y: 230 });
   await run('double_click', { x: 50, y: 230 });
   await run('click', { x: 50, y: 230, button: 'right' });
@@ -648,6 +688,9 @@ test('Linux pointer actions can use a pixel-only driver capture', async () => {
     { pid: 9883, window_id: 1726, x: 50, y: 230, button: 'right' },
   ]);
   assert.deepEqual(cua.of('double_click')[0]!.args, { pid: 9883, window_id: 1726, x: 50, y: 230 });
+  assert.deepEqual(cua.of('move_cursor').map((c) => c.args), [
+    { target: { kind: 'window', pid: CALC.pid, window_id: CALC.window_id }, x: 50, y: 230 },
+  ]);
 });
 
 test('Cua refusing background keyboard on X11 becomes a typed refusal that never echoes the text and never goes foreground', async () => {

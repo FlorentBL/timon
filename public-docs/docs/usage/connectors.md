@@ -27,6 +27,8 @@ Connecting makes the connector available, but no agent has it yet. Add it to an 
 
 Agents running on a backend that only loads local MCP servers do not receive connectors, since every connector is a remote server.
 
+If Linear showed **Connected** but your agent saw no tools and reported `-32001`, try a new conversation after updating Timon. Existing sign-ins work with the corrected authorization header. If the error persists, check its `error.data.reason`. For `oauth_refresh_failed` or `oauth_refresh_unavailable`, sign in again. For `upstream_unauthorized`, check the account or key with the publisher.
+
 ## Disconnect a connector
 
 Open the card and press **Disconnect**. Its MCP server is removed, and so is its key if it has one. Agents that used it lose its tools the next time they start. To revoke the access you granted at sign-in, also remove it from your account settings on the publisher's site.
@@ -46,6 +48,8 @@ A plugin can also provide an MCP server of its own: it appears on the **MCP serv
 Agents on opencode and Hermes do not receive a remote server that Timon relays, nor a plugin's own server, since they only load programs they start themselves.
 
 When a server signs in with OAuth, the secret the publisher gives Timon at registration is kept in the secrets vault too. A sign-in you started stays open for 10 minutes, even if Timon restarts in the meantime: it is kept sealed in the secrets vault until the publisher sends you back. If the vault is switched off, a restart cancels it and you start the sign-in again.
+
+Timon tells the publisher which server the sign-in is for, as the MCP specification asks, and keeps that audience with the sign-in when the access token is renewed. Servers that insist on it, Linear among them, now accept the sign-in. A server you signed in to before keeps working as it did until you sign in again. If you edit the server's address while a sign-in is open, the sign-in is refused and you start it again.
 
 ## When a server asks you to confirm
 

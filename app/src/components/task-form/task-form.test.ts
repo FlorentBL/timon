@@ -107,7 +107,7 @@ async function mount(opts: {
     if (url.endsWith('/api/ui/prefs/model-favorites')) return json({ favorites: [] });
     if (url === '/api/ui/agents') return json({ agents: AGENTS });
     if (url === '/api/ui/skills') return json({ skills: [{ id: 'tdd' }, { id: 'git-publish' }] });
-    if (url === '/api/ui/mcp') return json({ servers: [] });
+    if (url === '/api/ui/mcp') return json({ servers: [{ id: 'ext-claude.ai-drive', name: 'claude.ai Drive' }] });
     if (/\/attachments$/.test(url) && method === 'GET') return json({ attachments: stored });
     if (opts.refuse && /\/attachments(\/[^/]+)?$/.test(url) && method !== 'GET') {
       return json({ error: DAEMON_TEXT, code: 'attachment_failed' }, 500);
@@ -245,6 +245,49 @@ test('three tabs, the arrows move between them and each shows its own panel', as
     assert.equal(m.$('[data-dep="old"]'), null);
     await m.click(m.$('[data-dep="dep-1"] input'));
     assert.equal(m.tab('Dependencies')?.textContent, 'Dependencies1');
+  } finally {
+    await m.unmount();
+  }
+});
+
+test('choosing a named connector sends its server id to the dispatcher', async () => {
+  const m = await mount();
+  try {
+    await m.setValue(m.title(), 'Check documents');
+    await m.click(m.tab('Capabilities'));
+    await m.click(m.button('claude.ai Drive'));
+    await m.click(m.button('Create task'));
+    await m.until(() => m.saved() === 1, 'the task to be created');
+    assert.deepEqual(m.calls[0]?.body?.extra_mcp_servers, ['ext-claude.ai-drive']);
+  } finally {
+    await m.unmount();
+  }
+});
+
+test('an existing connector is selected by id and can be removed by name', async () => {
+  const m = await mount({ task: { ...TASK, extra_mcp_servers: '["ext-claude.ai-drive","unlisted"]' } });
+  try {
+    await m.click(m.tab('Capabilities'));
+    const drive = m.button('claude.ai Drive');
+    assert.equal(drive?.getAttribute('aria-pressed'), 'true');
+    await m.click(drive);
+    await m.click(m.button('Save'));
+    await m.until(() => m.saved() === 1, 'the task to be saved');
+    assert.deepEqual(m.calls[0]?.body?.extra_mcp_servers, ['unlisted']);
+  } finally {
+    await m.unmount();
+  }
+});
+
+test('a saved display name is not silently converted into a connector grant', async () => {
+  const m = await mount({ task: { ...TASK, extra_mcp_servers: '["claude.ai Drive"]' } });
+  try {
+    await m.click(m.tab('Capabilities'));
+    assert.equal(m.button('claude.ai Drive')?.getAttribute('aria-pressed'), 'true');
+    assert.equal(m.button('ext-claude.ai-drive')?.getAttribute('aria-pressed'), 'false');
+    await m.click(m.button('Save'));
+    await m.until(() => m.saved() === 1, 'the task to be saved');
+    assert.deepEqual(m.calls[0]?.body?.extra_mcp_servers, ['claude.ai Drive']);
   } finally {
     await m.unmount();
   }
