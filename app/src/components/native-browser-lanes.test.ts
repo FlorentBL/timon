@@ -170,7 +170,7 @@ test('the owner picks a mission\'s tabs from a picto in the address field, follo
     assert.equal(notice?.textContent, 'shop.example is open in two sets of tabs', 'one short line');
     assert.match(notice?.getAttribute('title') ?? '', /share its sign-ins and saved data/, 'the explanation is the tooltip');
     // No mission on screen: the panel stays on the user's tabs until they choose.
-    assert.equal(document.querySelector('[data-browser-chrome="watching"]'), null);
+    assert.ok(!document.querySelector('[data-browser-chrome="watching"]'));
 
     await act(() => picto.click());
     await until(() => !!document.querySelector('[role="dialog"][aria-label="Tabs on this profile"]'), 'the list of the profile\'s tabs');
@@ -225,7 +225,7 @@ test('the chat shows a mission that drives the browser: the panel turns to its t
     // One gesture back to the user's own tabs, and the panel does not take them away again.
     await act(() => button('Back to your tabs')!.click());
     await until(() => document.querySelector('[data-browser-chrome="watching"]') === null, 'the user\'s tabs again');
-    assert.equal(document.querySelector('[data-browser-agent-pointer]'), null, 'no agent pointer over the user\'s own tabs');
+    assert.ok(!document.querySelector('[data-browser-agent-pointer]'), 'no agent pointer over the user\'s own tabs');
     const declined = commands.length;
     await until(() => mainStatusesSince(commands, declined) >= 3, 'three statuses of the user\'s tabs', 6000);
     assert.equal(laneStatusesSince(declined).length, 0, 'the user\'s choice holds while the agent keeps working');
@@ -236,7 +236,7 @@ test('the chat shows a mission that drives the browser: the panel turns to its t
     assert.ok(returnButton && !returnButton.disabled, 'a button to the agent\'s tabs on the user\'s own tabs');
     await act(() => returnButton!.click());
     await until(() => !!document.querySelector('[data-browser-chrome="watching"]'), 'the agent\'s tabs shown again');
-    assert.equal(document.querySelector('[data-browser-chrome="agent-tabs"]'), null, 'no return button while watching the agent');
+    assert.ok(!document.querySelector('[data-browser-chrome="agent-tabs"]'), 'no return button while watching the agent');
     await act(() => button('Back to your tabs')!.click());
     await until(() => document.querySelector('[data-browser-chrome="watching"]') === null, 'the user\'s tabs again');
 
