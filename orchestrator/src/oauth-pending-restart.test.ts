@@ -27,7 +27,7 @@ const { createDaemonAuthMiddleware } = await import('./plugins-bundled/http/auth
 const { dbApi, db } = await import('./db.js');
 const { hashPassword } = await import('./users/password.js');
 const { registerRoutes } = await import('./plugins-bundled/agents/routes.js');
-const { upsertMcp, getMcp } = await import('./mcp.js');
+const { upsertMcp, getMcp, mcpRelayUpstream, setMcpOAuth } = await import('./mcp.js');
 const { readMcpOAuthTokens } = await import('./mcp-oauth-store.js');
 const { apiPort } = await import('./api-url.js');
 const { isSealed } = await import('./secrets/box.js');
@@ -48,9 +48,22 @@ createTestAccount(dbApi, { email: 'robin@example.com', name: 'Robin', passwordHa
 /** The publisher, on its own server: it records what the token exchange sent. */
 const exchanges: URLSearchParams[] = [];
 const publisher = express();
+publisher.post('/mcp/strict', (_req, res) => {
+  res.set('WWW-Authenticate', `Bearer resource_metadata="${issuer}/protected"`).sendStatus(401);
+});
+publisher.get('/protected', (_req, res) => {
+  res.json({ resource: `${issuer}/mcp`, authorization_servers: [issuer] });
+});
+publisher.get('/.well-known/oauth-authorization-server', (_req, res) => {
+  res.json({
+    authorization_endpoint: `${issuer}/authorize`, token_endpoint: `${issuer}/token`,
+    registration_endpoint: `${issuer}/register`,
+  });
+});
+publisher.post('/register', (_req, res) => res.json({ client_id: 'dynamic' }));
 publisher.post('/token', express.urlencoded({ extended: false }), (req, res) => {
   exchanges.push(new URLSearchParams(req.body as Record<string, string>));
-  res.json({ access_token: 'at-after-restart', token_type: 'Bearer' });
+  res.json({ access_token: 'at-after-restart', token_type: 'bearer', refresh_token: 'rt', expires_in: 1 });
 });
 const publisherServer = publisher.listen(0, '127.0.0.1');
 await once(publisherServer, 'listening');
@@ -148,6 +161,61 @@ test('a flow started before a restart completes after it', async () => {
   const replay = await callback({ state, code: SECRET_CODE });
   assert.equal(replay.status, 400);
   assert.equal(exchanges.length, 1, 'no second exchange');
+});
+
+test('one resource follows MCP consent across restart, exchange and successive rotations', async () => {
+  resetOAuthFlowsForTests();
+  exchanges.length = 0;
+  const url = `${issuer}/mcp/strict?private=value`;
+  upsertMcp({ id: 'strict', transport: { type: 'http', url } });
+  const auth = await start('strict');
+  restartOAuthFlowsForTests();
+  const result = await callback({ state: auth.searchParams.get('state')!, code: SECRET_CODE });
+  assert.equal(result.status, 200);
+  for (let i = 0; i < 2; i++) {
+    const upstream = await mcpRelayUpstream('strict');
+    assert.ok(upstream && 'headers' in upstream);
+    assert.equal(upstream.headers.Authorization, 'Bearer at-after-restart');
+  }
+  assert.deepEqual(exchanges.map(body => body.get('grant_type')), ['authorization_code', 'refresh_token', 'refresh_token']);
+  for (const params of [auth.searchParams, ...exchanges]) {
+    assert.deepEqual(params.getAll('resource'), [`${issuer}/mcp`]);
+    assert.doesNotMatch(params.toString(), /private/);
+  }
+  assert.equal(readMcpOAuthTokens('strict', url)?.resource, `${issuer}/mcp`);
+});
+
+test('a pending reauthorization leaves the old grant and its refresh format intact', async () => {
+  resetOAuthFlowsForTests();
+  exchanges.length = 0;
+  const url = `${issuer}/mcp/strict`;
+  upsertMcp({ id: 'legacy', transport: { type: 'http', url } });
+  setMcpOAuth('legacy', {
+    metadata: {
+      authorization_endpoint: `${issuer}/authorize`, token_endpoint: `${issuer}/token`,
+      registration_endpoint: `${issuer}/register`,
+    },
+    client: { client_id: 'previous' }, redirect_uri: 'http://localhost/old',
+    tokens: { access_token: 'old', refresh_token: 'rt', expires_at: 1 },
+  });
+  const auth = await start('legacy');
+  await mcpRelayUpstream('legacy');
+  assert.equal(exchanges[0]?.get('client_id'), 'previous');
+  assert.equal(exchanges[0]?.has('resource'), false);
+  assert.equal(auth.searchParams.get('resource'), `${issuer}/mcp`);
+  assert.equal(auth.searchParams.get('client_id'), 'dynamic');
+});
+
+test('a callback cannot attach a grant to an endpoint changed during consent', async () => {
+  resetOAuthFlowsForTests();
+  addServer('moved');
+  const auth = await start('moved');
+  restartOAuthFlowsForTests();
+  const url = `${issuer}/replacement`;
+  upsertMcp({ id: 'moved', transport: { type: 'http', url } });
+  const result = await callback({ state: auth.searchParams.get('state')!, code: SECRET_CODE });
+  assert.notEqual(result.status, 200);
+  assert.equal(readMcpOAuthTokens('moved', url), undefined);
 });
 
 test('the stored flow is sealed: neither the verifier nor the state in clear', async () => {

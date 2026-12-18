@@ -6,8 +6,11 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import express from 'express';
 import { dbApi } from '../../db.js';
 import { agentConfig, agentDir } from '../../paths.js';
@@ -49,7 +52,7 @@ const everything: ({ allApps?: boolean; excludedApps?: readonly string[] } | und
 const modes: (string | undefined)[] = [];
 const agents: (string | undefined)[] = [];
 const calls: { command: string; args: Record<string, unknown>; actor: string; timeoutMs?: number }[] = [];
-let desktop: 'up' | 'down' | 'stopped' | 'echo' | 'timon' = 'up';
+let desktop: 'up' | 'down' | 'stopped' | 'echo' | 'timon' | { home: string } = 'up';
 const app = express();
 app.use(createDaemonAuthMiddleware({ required: true, token: 'computer-test-daemon' }));
 app.use(express.json());
@@ -60,6 +63,7 @@ registerComputerRoutes(app, {
     agents.push(options?.agent);
     everything.push(options?.allApps === undefined ? undefined : { allApps: options.allApps, excludedApps: options.excludedApps });
     forwarded.push(options?.allowedApps === undefined ? undefined : { allowedApps: [...options.allowedApps] });
+    if (typeof desktop === 'object') return callNativeComputer(command, args, actor, { ...options, home: desktop.home });
     if (desktop === 'down') throw new NativeComputerError(apiError('computer_unavailable', 'down'), 503);
     if (desktop === 'stopped') throw new NativeComputerError(apiError('computer_stopped', 'stopped'), 409);
     if (desktop === 'echo') throw new Error(`driver rejected ${String(args.text)}`);
@@ -162,9 +166,39 @@ test('an absent desktop answers 503 and a stopped one 409', async () => {
   desktop = 'up';
 });
 
-test('the real provider answers 503 when the desktop has written no provider file', async () => {
-  await assert.rejects(callNativeComputer('status', {}, 'agent', { home: '/nonexistent-timon-home' }),
-    (error: NativeComputerError) => error.status === 503 && error.body.code === 'computer_unavailable');
+test('only a person polling status gets an idle answer without a desktop, and the next poll sees it connect', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'computer-home-'));
+  desktop = { home };
+  t.after(() => { desktop = 'up'; });
+  const idle = await post('status', {}, 'user');
+  assert.equal(idle.status, 200);
+  assert.deepEqual(idle.json, { ok: true, result: { available: false, active: false, stopped: false } });
+  const agent = await post('status');
+  assert.equal(agent.status, 503);
+  assert.equal(agent.json.code, 'computer_unavailable');
+  for (const command of ['stop', 'resume']) assert.equal((await post(command, {}, 'user')).status, 503);
+
+  const file = join(home, 'computer-native', 'provider.json');
+  mkdirSync(join(home, 'computer-native'));
+  writeFileSync(file, '{}');
+  assert.equal((await post('status', {}, 'user')).status, 503, 'invalid registration');
+
+  const provider = createServer((_req, res) => {
+    res.end(JSON.stringify({ ok: true, result: { available: true, active: false, stopped: true } }));
+  });
+  provider.listen(0, '127.0.0.1');
+  await once(provider, 'listening');
+  try {
+    const origin = `http://127.0.0.1:${(provider.address() as AddressInfo).port}`;
+    writeFileSync(file, JSON.stringify({ version: 1, origin, token: 'x'.repeat(40), pid: 1 }));
+    const connected = await post('status', {}, 'user');
+    assert.equal(connected.status, 200);
+    assert.equal(connected.json.result.stopped, true);
+  } finally {
+    provider.close();
+    await once(provider, 'close');
+  }
+  assert.equal((await post('status', {}, 'user')).status, 503, 'registered desktop unreachable');
 });
 
 test('typed text never reaches the logs', async () => {

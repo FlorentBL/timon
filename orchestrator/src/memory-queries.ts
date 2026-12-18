@@ -9,7 +9,7 @@ import { deleteMemoryRuleAndFence, reviseMemoryRule } from './memory-session-fen
 import { listProjects } from './projects.js';
 import { settingNum } from './settings.js';
 import { scopedDb } from './users/scoped-db.js';
-import { placeVisibility } from './users/agent-access.js';
+import { placeVisibility, type SharedPlace } from './users/agent-access.js';
 import type { MemoryOverview, MemorySearchResult } from './plugins/sdk-contract/memory.js';
 export type { MemoryOverview, MemorySearchResult } from './plugins/sdk-contract/memory.js';
 
@@ -18,11 +18,31 @@ export type { MemoryOverview, MemorySearchResult } from './plugins/sdk-contract/
    LIKE, deduplicated. */
 const SEARCH_SNIPPET = 240;
 
-export function memoryOverview(viewer: DbViewer | null): MemoryOverview {
-  const c = dbApi.memoryCounts();
+/** A test a row naming a project or an agent must pass to be shown. */
+type PlaceTest = (place: SharedPlace) => boolean;
+
+function both(a: PlaceTest | null, b: PlaceTest | null): PlaceTest | null {
+  if (a === null) return b;
+  if (b === null) return a;
+  return (place) => a(place) && b(place);
+}
+
+function visibleCounts(sees: PlaceTest | null): { learnings: number; pitfalls: number; rules: number } {
+  if (sees === null) return dbApi.memoryCounts();
+  const out = { learnings: 0, pitfalls: 0, rules: 0 };
+  for (const g of dbApi.memoryCountsByPlace()) {
+    if (!sees({ project: g.project, agent: g.agent })) continue;
+    if (g.kind === 'rule') out.rules += g.n;
+    else { out.learnings += g.n; if (g.kind === 'pitfall') out.pitfalls += g.n; }
+  }
+  return out;
+}
+
+export function memoryOverview(viewer: DbViewer | null, team: PlaceTest | null = null): MemoryOverview {
   // Project sharing: a proposal about a project the viewer may not see, or
-  // about one of its agents, is not shown, nor that project counted.
-  const sees = placeVisibility(viewer);
+  // about one of its agents, is not shown, nor that project counted. `team`
+  // is a mission's boundary: a proposal about an agent of another team goes too.
+  const sees = both(placeVisibility(viewer), team);
   const pending = scopedDb(viewer).listPendingProposals().filter((p) => sees === null || sees(p));
   const projects = sees === null ? listProjects() : listProjects().filter((slug) => sees({ project: slug }));
   // `hash` = stringified id → keeps the contract of the accept/reject route
@@ -32,6 +52,9 @@ export function memoryOverview(viewer: DbViewer | null): MemoryOverview {
     kind: p.kind, text: p.text, rationale: p.rationale, count: p.cluster_size,
     ts: new Date(p.created_at).toISOString(),
   }));
+  // The counters follow the same line: a caller held to some projects or one
+  // team counts only the rows it could list, not the install's.
+  const c = visibleCounts(sees);
   return {
     counts: { facts: c.learnings, pitfalls: c.pitfalls, rules: c.rules, pending: pending.length, projects: projects.length },
     proposals,
@@ -41,12 +64,13 @@ export function memoryOverview(viewer: DbViewer | null): MemoryOverview {
 /**
  * `onlySource` restricts the hits to the rules carrying that `source` (a
  * plugin's own). `viewer` bounds them by project sharing: a hit about a
- * project it may not see, or one of its agents, is left out.
+ * project it may not see, or one of its agents, is left out. `team` is a
+ * mission's team boundary: a hit about an agent of another team is left out too.
  */
-export function searchMemoryHits(rawQuery: string, onlySource?: string, viewer: DbViewer | null = null): MemorySearchResult {
+export function searchMemoryHits(rawQuery: string, onlySource?: string, viewer: DbViewer | null = null, team: PlaceTest | null = null): MemorySearchResult {
   const q = String(rawQuery ?? '').trim();
   if (!q) return { q: '', count: 0, hits: [] };
-  const sees = placeVisibility(viewer);
+  const sees = both(placeVisibility(viewer), team);
   const hits = dbApi.searchMemory(q, settingNum('TIMON_MEMORY_SEARCH_CAP'), onlySource)
     .filter((h) => sees === null || sees(h));
   const out = hits.map((h) => ({

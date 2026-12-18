@@ -23,19 +23,21 @@
  * already happened instead of "unknown state".
  */
 import { createHash, randomBytes } from 'node:crypto';
+import { z } from 'zod';
 import type { OAuthClient, OAuthMetadata, OAuthTokens } from './plugins/sdk-contract/mcp-servers.js';
 import {
   clearPendingFlowsForTests, dropPendingFlow, forgetPendingFlows, pendingFlowHashes, pendingStateHash,
-  reapPendingFlows, savePendingFlow, takePendingFlow, type OAuthFlowKind, type PendingFlowHeader,
+  reapPendingFlows, savePendingFlow, takePendingFlow, type FlowMetadata, type OAuthFlowKind, type PendingFlowHeader,
 } from './mcp-oauth-pending.js';
 export type { OAuthClient, OAuthMetadata, OAuthTokens } from './plugins/sdk-contract/mcp-servers.js';
 export { OAUTH_FLOW_KINDS, type OAuthFlowKind } from './mcp-oauth-pending.js';
 
 export type PendingAuth = {
   mcp_id: string;
+  mcp_url?: string;
   code_verifier: string;
   redirect_uri: string;
-  metadata: OAuthMetadata;
+  metadata: FlowMetadata;
   client: OAuthClient;
   created_at: number;
   /** The app origin the browser goes back to after the callback: one of the
@@ -308,6 +310,24 @@ export function randomState(): string {
   return b64url(randomBytes(24));
 }
 
+const protectedMetadata = z.object({
+  resource: z.string().optional().catch(undefined),
+  authorization_servers: z.array(z.string()).catch([]),
+});
+
+/** Never copy credentials, query parameters or a different origin into a consent URL. */
+export function mcpResource(mcpUrl: string, advertised?: string): string {
+  const endpoint = new URL(mcpUrl);
+  if (advertised && URL.canParse(advertised)) {
+    const target = new URL(advertised);
+    if (target.protocol === endpoint.protocol && target.origin === endpoint.origin
+      && !target.username && !target.password && !/[?#]/.test(target.href)) {
+      return target.pathname === '/' && !advertised.endsWith('/') ? target.origin : target.href;
+    }
+  }
+  return endpoint.origin + endpoint.pathname;
+}
+
 /**
  * Resolve the OAuth metadata for an MCP HTTP endpoint.
  *
@@ -319,8 +339,8 @@ export function randomState(): string {
  *   3. Fall back to `/.well-known/oauth-authorization-server` on the MCP's
  *      origin (common for self-hosted MCPs that serve auth from the same host).
  */
-export async function discoverOAuth(mcpUrl: string): Promise<OAuthMetadata> {
-  const origin = new URL(mcpUrl).origin;
+export async function discoverOAuth(mcpUrl: string, registered?: OAuthMetadata): Promise<OAuthMetadata & { resource: string }> {
+  const { origin, pathname } = new URL(mcpUrl);
 
   // (1) probe the MCP endpoint and look at the WWW-Authenticate hint
   let resourceMetadataUrl: string | undefined;
@@ -338,28 +358,28 @@ export async function discoverOAuth(mcpUrl: string): Promise<OAuthMetadata> {
       const m = www.match(/resource_metadata="([^"]+)"/i);
       if (m) resourceMetadataUrl = m[1];
     }
+    await r.body?.cancel();
   } catch {
     // network failure here is fine — we fall through to well-known probing.
   }
 
-  // (2) explicit resource-metadata URL → fetch it, follow authorization_servers
+  // The challenge takes precedence over path-specific and origin-wide metadata.
+  const wellKnown = origin + '/.well-known/oauth-protected-resource';
+  const candidates = new Set([resourceMetadataUrl, pathname === '/' ? undefined : wellKnown + pathname, wellKnown]);
   const triedAsUrls: string[] = [];
-  if (resourceMetadataUrl) {
-    const rmd = await fetchJson(resourceMetadataUrl);
-    const asList = Array.isArray(rmd?.authorization_servers) ? rmd.authorization_servers : [];
-    for (const as of asList) {
-      if (typeof as === 'string') triedAsUrls.push(asMetadataUrl(as));
+  let resource = mcpResource(mcpUrl);
+  for (const candidate of candidates) {
+    if (!candidate) continue;
+    const parsed = protectedMetadata.safeParse(await fetchJsonSafe(candidate));
+    if (!parsed.success) continue;
+    resource = mcpResource(mcpUrl, parsed.data.resource);
+    for (const issuer of parsed.data.authorization_servers) {
+      if (URL.canParse(issuer)) triedAsUrls.push(asMetadataUrl(issuer));
     }
+    if (triedAsUrls.length || parsed.data.resource) break;
   }
-
-  // (3) try /.well-known/oauth-protected-resource at the MCP's origin
-  if (!triedAsUrls.length) {
-    const rmd = await fetchJsonSafe(origin + '/.well-known/oauth-protected-resource');
-    const asList = Array.isArray(rmd?.authorization_servers) ? rmd.authorization_servers : [];
-    for (const as of asList) {
-      if (typeof as === 'string') triedAsUrls.push(asMetadataUrl(as));
-    }
-  }
+  // A registered client's credentials belong only to its original issuer.
+  if (registered) return { ...registered, resource };
 
   // (4) last resort: AS metadata directly on the MCP's origin
   if (!triedAsUrls.length) {
@@ -379,6 +399,7 @@ export async function discoverOAuth(mcpUrl: string): Promise<OAuthMetadata> {
         ? (md!.code_challenge_methods_supported as unknown[]).filter((x): x is string => typeof x === 'string')
         : undefined;
       return {
+        resource,
         authorization_endpoint: auth,
         token_endpoint: tok,
         registration_endpoint: reg,
@@ -389,7 +410,7 @@ export async function discoverOAuth(mcpUrl: string): Promise<OAuthMetadata> {
   }
 
   throw new Error(
-    'could not discover OAuth metadata for ' + mcpUrl +
+    'could not discover OAuth metadata for the MCP server' +
     ' (tried WWW-Authenticate hint, /.well-known/oauth-protected-resource, /.well-known/oauth-authorization-server)',
   );
 }
@@ -456,7 +477,7 @@ export async function dynamicRegister(
  * the parameters the flow relies on: those are set after it.
  */
 export function buildAuthorizeUrl(
-  metadata: OAuthMetadata,
+  metadata: FlowMetadata,
   client: OAuthClient,
   redirectUri: string,
   state: string,
@@ -473,11 +494,12 @@ export function buildAuthorizeUrl(
   u.searchParams.set('code_challenge', challenge);
   u.searchParams.set('code_challenge_method', 'S256');
   if (scope) u.searchParams.set('scope', scope);
+  if (metadata.resource) u.searchParams.set('resource', metadata.resource);
   return u.toString();
 }
 
 export async function exchangeCode(
-  metadata: OAuthMetadata,
+  metadata: FlowMetadata,
   client: OAuthClient,
   redirectUri: string,
   code: string,
@@ -492,7 +514,7 @@ export async function exchangeCode(
  * credentials an MCP server stores.
  */
 export async function exchangeCodeWithIdToken(
-  metadata: OAuthMetadata,
+  metadata: FlowMetadata,
   client: OAuthClient,
   redirectUri: string,
   code: string,
@@ -505,6 +527,7 @@ export async function exchangeCodeWithIdToken(
     client_id: client.client_id,
     code_verifier: codeVerifier,
   });
+  if (metadata.resource) body.set('resource', metadata.resource);
   if (client.client_secret) body.set('client_secret', client.client_secret);
   const r = await fetch(metadata.token_endpoint, {
     method: 'POST',
@@ -579,7 +602,7 @@ export class OAuthRefreshError extends Error {
 }
 
 export async function refreshTokens(
-  metadata: OAuthMetadata,
+  metadata: FlowMetadata,
   client: OAuthClient,
   refreshToken: string,
 ): Promise<OAuthTokens> {
@@ -588,6 +611,7 @@ export async function refreshTokens(
     refresh_token: refreshToken,
     client_id: client.client_id,
   });
+  if (metadata.resource) body.set('resource', metadata.resource);
   if (client.client_secret) body.set('client_secret', client.client_secret);
   const r = await fetch(metadata.token_endpoint, {
     method: 'POST',

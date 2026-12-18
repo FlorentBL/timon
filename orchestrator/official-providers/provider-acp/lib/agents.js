@@ -27,6 +27,7 @@ import { agyDataDir, createAntigravityUsage } from './antigravity-usage.js';
 const OPENCODE = manifestBackend('opencode');
 const HERMES = manifestBackend('hermes');
 const ANTIGRAVITY = manifestBackend('antigravity');
+if (!OPENCODE.binary || !HERMES.binary || !ANTIGRAVITY.binary) throw new Error('Each ACP agent must declare its binary');
 
 /** Said after Hermes' sign-in command: `hermes-acp` is not a way to sign in. */
 const HERMES_ACP_NOTE = 'do not start `hermes-acp` yourself: Timon starts it, and run by hand it opens nothing and only waits';
@@ -52,6 +53,7 @@ const HERMES_ACP_NOTE = 'do not start `hermes-acp` yourself: Timon starts it, an
  *
  * @param {NodeJS.Platform} platform
  * @param {boolean} unixSocketsDenied
+ * @returns {Record<string, string>}
  */
 export function antigravityKeychainEnv(platform, unixSocketsDenied) {
   return platform === 'linux' && unixSocketsDenied ? { DBUS_SESSION_BUS_ADDRESS: 'disabled:' } : {};
@@ -292,6 +294,8 @@ export function antigravityLaunchArgs(spawn, skipOn) {
     : [];
 }
 
+const MODES_WITHOUT_AUTO = Object.freeze(/** @type {const} */ (['plan', 'default', 'acceptEdits', 'bypassPermissions']));
+
 /**
  * The only permission modes each agent is run in (`PermissionStrategy.supportedModes`), added to its definition
  * by the plugin (`index.js`): an ACP row has no field for it. `auto` is listed only for an agent whose own judge
@@ -301,11 +305,11 @@ export function antigravityLaunchArgs(spawn, skipOn) {
  * @type {Readonly<Record<string, readonly import('@timon-ai/sdk/provider').PermissionMode[]>>}
  */
 export const ACP_SUPPORTED_MODES = Object.freeze({
-  antigravity: Object.freeze(['plan', 'default', 'acceptEdits', 'bypassPermissions']),
-  hermes: Object.freeze(['plan', 'default', 'acceptEdits', 'bypassPermissions']),
+  antigravity: MODES_WITHOUT_AUTO,
+  hermes: MODES_WITHOUT_AUTO,
   // opencode arbitrates its own tool uses, whatever the mode: none of them changes what it does, and Auto would
   // promise a judge it does not have. The rest stays, as the level the ceiling judges and the default lands on.
-  opencode: Object.freeze(['plan', 'default', 'acceptEdits', 'bypassPermissions']),
+  opencode: MODES_WITHOUT_AUTO,
 });
 
 /**
@@ -332,7 +336,7 @@ const HERMES_SESSION_MODES = Object.freeze({
 });
 
 /** @type {readonly AcpAgentSpec[]} */
-export const ACP_AGENTS = Object.freeze([
+const agents = [
   {
     // opencode 1.18.33 verified against the real agent.
     id: 'opencode',
@@ -342,6 +346,7 @@ export const ACP_AGENTS = Object.freeze([
     permissionsByAgent: true,
     // A one-shot reads no file of the project: its MCP servers were started, its `.opencode/` plugins run (TODO #587).
     oneShotEnv: { OPENCODE_DISABLE_PROJECT_CONFIG: '1' },
+    /** @returns {Record<string, string>} */
     env: (spawn) => (spawn.oneShot ? { OPENCODE_CONFIG_CONTENT: opencodeOneShotConfig(spawn.cfg.cwd ?? process.cwd()) } : {}),
     // No `sessionModes`. opencode 1.19.5 announces a `mode` option, `build` and `plan`, which pick one of its
     // agents: switching would leave the agent a one-shot is confined to (a one-shot runs in `plan`), and
@@ -405,4 +410,6 @@ export const ACP_AGENTS = Object.freeze([
     binary: ANTIGRAVITY.binary,
     declares: { credentialDirs: ANTIGRAVITY.credentialDirs },
   },
-]);
+];
+
+export const ACP_AGENTS = Object.freeze(agents);

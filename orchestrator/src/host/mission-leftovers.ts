@@ -19,8 +19,11 @@
  * reaches the CLI of a later turn that resumed the same mission: the caller
  * passes a `match` that refuses the marks still alive.
  *
- * Windows has no environment to read here: `killProcessTree` and
- * `sweepWindowsOrphans` (`kill-tree.ts`) stay what ends a Windows mission.
+ * Windows has no environment to read here, and a background job of the CLI's
+ * shell leaves its process tree at once, so neither `taskkill /T` nor a sweep
+ * from the CLI's pid reaches it (#523). Its CLI runs through `timon-job-run`
+ * (`job-run.ts`) instead: a kill-on-close Job Object that every descendant
+ * stays in, ended with the CLI or with the daemon.
  */
 import { randomBytes } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';

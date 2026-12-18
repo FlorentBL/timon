@@ -7482,8 +7482,9 @@ export function ChatClient({
       className={cn(
         "relative z-[1] flex flex-col",
         // Full page: no clip, the topbar reaches over a docked window
-        // (topbar.tsx). The content below clips itself.
-        compact || inIsland ? "h-full overflow-hidden" : "h-[100dvh]",
+        // (topbar.tsx). The content below clips itself. The height is the
+        // visible viewport (`--timon-vvh`): `100dvh` overshoots on iOS standalone.
+        compact || inIsland ? "h-full overflow-hidden" : "h-[var(--timon-vvh,100dvh)]",
       )}
     >
       {body}
