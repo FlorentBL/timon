@@ -81,8 +81,8 @@ test('pointer choices save immediately and respect configuration locks', async (
     try {
       setLocale('fr');
       const changed = await render(env, { ...setting, source: 'db', value: 'natural', overridden: true }, undefined);
-      assert.deepEqual(buttons().map(b => b.textContent), ['Instantané', 'Rapide', 'Naturel']);
-      const reset = Array.from(document.querySelectorAll('button')).find(b => b.textContent === 'Défaut');
+      assert.deepEqual(buttons().map(b => b.textContent), ['Instantané', 'Rapide', 'Naturel']); // french-ok: the French locale under test
+      const reset = Array.from(document.querySelectorAll('button')).find(b => b.textContent === 'Défaut'); // french-ok: the French locale under test
       assert.ok(reset);
       await env.React.act(async () => { reset.click(); });
       assert.deepEqual(changed.saves, [null]);
