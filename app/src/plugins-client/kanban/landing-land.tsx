@@ -15,7 +15,7 @@
  */
 
 import type { ReactElement } from 'react';
-import { GitMerge, GitPullRequestArrow, LoaderCircle } from 'lucide-react';
+import { ArrowUpToLine, GitMerge, GitPullRequestArrow, LoaderCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import { confirmAction } from '@/components/confirm-dialog/confirm-dialog-context';
 import { t } from '@/lib/i18n';
@@ -35,6 +35,16 @@ export function LandIcon({ landing, busy = false, className = 'size-3.5' }: {
   if (busy) return <LoaderCircle className={`${className} animate-spin`} aria-hidden />;
   const Icon = landsInPlace(landing) ? GitMerge : GitPullRequestArrow;
   return <Icon className={className} aria-hidden />;
+}
+
+/** "Push to the PR": the commits the branch holds beyond its open pull request. */
+export function pushLabel(): string {
+  return t('landings.land.push');
+}
+
+export function PushIcon({ busy = false, className = 'size-3.5' }: { busy?: boolean; className?: string }): ReactElement {
+  if (busy) return <LoaderCircle className={`${className} animate-spin`} aria-hidden />;
+  return <ArrowUpToLine className={className} aria-hidden />;
 }
 
 /**
@@ -100,5 +110,28 @@ export async function askLand(
   }
   if (out.outcome === 'merged') toast.success(t('landings.land.merged', vars));
   else toast.success(t('landings.land.prOpened'), out.pr_url ? { description: out.pr_url } : undefined);
+  return out.landing;
+}
+
+/**
+ * Asks "Push {branch} to its pull request?", with the number of commits it
+ * would carry, then lands the job: the daemon pushes the branch forward to
+ * the open pull request, never forced, under the opening's checks. Answers
+ * the job as the daemon now sees it, or null when the person said no or the
+ * daemon refused (a toast says why).
+ */
+export async function askPush(landing: Landing): Promise<Landing | null> {
+  const yes = await confirmAction({
+    title: t('landings.land.confirmPush', { branch: landing.branch }),
+    description: t('landings.land.pushCommits', { count: landing.ahead ?? 0 }),
+    confirmLabel: pushLabel(),
+  });
+  if (!yes) return null;
+  const out = await landJob(landing.id);
+  if (!out.ok) {
+    toast.error(t('landings.land.notPushed'), { description: out.message });
+    return null;
+  }
+  toast.success(t(out.updated ? 'landings.land.pushed' : 'landings.land.nothingToPush'));
   return out.landing;
 }

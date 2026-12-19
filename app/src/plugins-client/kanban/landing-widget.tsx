@@ -32,7 +32,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CircleAlert, CircleCheck, CircleDashed, CircleHelp, ExternalLink, Eye, GitCommitHorizontal, GitPullRequest, ListTodo, LoaderCircle, MoreHorizontal, RefreshCw } from 'lucide-react';
+import { ArrowUpToLine, CircleAlert, CircleCheck, CircleDashed, CircleHelp, ExternalLink, Eye, GitCommitHorizontal, GitPullRequest, ListTodo, LoaderCircle, MoreHorizontal, RefreshCw } from 'lucide-react';
 import * as Dropdown from '@radix-ui/react-dropdown-menu';
 import { Tile } from '@/components/tile';
 import { WidgetButton, widgetButtonClass } from '@/components/widget-toolbar';
@@ -46,9 +46,9 @@ import { NativeViewCover } from '@/lib/native-view-cover';
 import { cn } from '@/lib/utils';
 import {
   canRepair, CHECKS_REFRESH_MS, followsKept, groupLandings, KEPT_REFRESH_MS, landingAction, landingsToRefresh, listLandings, mainRepair,
-  previewLanding, refreshLandingChecks, repairsNeeded, waitingTodos, type Landing, type LandingGroup, type RepairKind,
+  previewLanding, pushable, refreshLandingChecks, repairsNeeded, waitingTodos, type Landing, type LandingGroup, type RepairKind,
 } from './landing-api';
-import { askLand, landBlocked, LandIcon, landLabel } from './landing-land';
+import { askLand, askPush, landBlocked, LandIcon, landLabel, PushIcon, pushLabel } from './landing-land';
 import { askRepair, RepairChip, RepairIcon, repairLabel } from './landing-repair';
 import { JobDialog } from './job-dialog';
 import { JobLinksMenuItems } from './job-links-menu';
@@ -120,6 +120,18 @@ function KeptBadges({ landing }: { landing: Landing }) {
   );
 }
 
+/** Commits the branch holds that the open pull request does not yet. */
+function AheadBadge({ landing }: { landing: Landing }) {
+  const ahead = landing.ahead ?? 0;
+  if (landing.state !== 'open' || ahead <= 0) return null;
+  const label = t('landings.ahead', { count: ahead });
+  return (
+    <span data-landing-ahead={ahead} className={cn(BADGE, TONE.neutral)} title={label}>
+      <ArrowUpToLine className="size-3" aria-label={label} />{ahead}
+    </span>
+  );
+}
+
 function ChecksBadges({ landing }: { landing: Landing }) {
   const checks = landing.checks;
   if (!checks || landing.state !== 'open') return null;
@@ -186,6 +198,28 @@ function LandAction({ landing, busy, blocked, onLand }: {
   );
 }
 
+/** The commits the branch holds beyond its open pull request: pushed to it, never forced. */
+function PushAction({ landing, busy, blocked, onPush }: {
+  landing: Landing;
+  busy: boolean;
+  blocked: string | null;
+  onPush: () => void;
+}) {
+  const label = t('landings.land.pushTitle', { count: landing.ahead ?? 0 });
+  return (
+    <span title={blocked ?? label} data-landing-land-reason={blocked ? '' : undefined} className="shrink-0">
+      <WidgetButton
+        data-landing-action="push"
+        onClick={onPush}
+        disabled={busy || blocked !== null}
+        aria-busy={busy || undefined}
+        aria-label={blocked ? `${label} · ${blocked}` : label}
+        icon={<PushIcon busy={busy} />}
+      />
+    </span>
+  );
+}
+
 function MainAction({ landing, repairing, landBusy, landBlock, onPreview, onRepair, onLand }: {
   landing: Landing;
   repairing: boolean;
@@ -197,6 +231,7 @@ function MainAction({ landing, repairing, landBusy, landBlock, onPreview, onRepa
 }) {
   const action = landingAction(landing);
   if (action === 'land') return <LandAction landing={landing} busy={landBusy} blocked={landBlock} onLand={onLand} />;
+  if (action === 'push') return <PushAction landing={landing} busy={landBusy} blocked={landBlock} onPush={onLand} />;
   const kind = mainRepair(landing);
   if (action === 'repair' && kind) {
     const label = repairLabel(kind);
@@ -250,7 +285,10 @@ function LandingRow({
   const main = mainRepair(landing);
   // The other repairs the forge calls for; all of them, greyed, while one
   // runs or none is left, so the menu still says what is wrong.
-  const otherRepairs = repairsNeeded(landing).filter((k) => k !== main);
+  const otherRepairs = repairsNeeded(landing).filter((k) => k !== main || action !== 'repair');
+  // Another gesture has the main spot: the push waits in the menu.
+  const pushInMenu = pushable(landing) && action !== 'push';
+  const landBlock = landBlocked(landing, landDenied);
   const repairOpen = canRepair(landing) && !repairing;
   return (
     <li data-landing={landing.id} className="flex items-center gap-1 rounded-lg bg-muted/30 py-2 pl-2.5 pr-1 transition-colors hover:bg-muted/50">
@@ -262,6 +300,7 @@ function LandingRow({
           {landing.conflict === true && <span className={cn(BADGE, TONE.busy)}>{t('landings.conflict')}</span>}
           <ChecksBadges landing={landing} />
           <KeptBadges landing={landing} />
+          <AheadBadge landing={landing} />
           <RepairChip landing={landing} />
           <ProposalChip proposals={proposals} onOpen={onOpenProposal} />
         </div>
@@ -271,7 +310,7 @@ function LandingRow({
         landing={landing}
         repairing={repairing}
         landBusy={landBusy}
-        landBlock={landBlocked(landing, landDenied)}
+        landBlock={landBlock}
         onPreview={onPreview}
         onRepair={onRepair}
         onLand={onLand}
@@ -290,6 +329,11 @@ function LandingRow({
                 <RepairIcon kind={kind} />{repairLabel(kind)}
               </Dropdown.Item>
             ))}
+            {pushInMenu && (
+              <Dropdown.Item data-landing-menu="push" disabled={landBusy || landBlock !== null} onSelect={onLand} className={MENU_ITEM}>
+                <PushIcon />{pushLabel()}
+              </Dropdown.Item>
+            )}
             {action !== 'preview' && (
               <Dropdown.Item onSelect={onPreview} className={MENU_ITEM}>
                 <Eye className="size-3.5" />{t('landings.preview')}
@@ -363,8 +407,13 @@ export function LandingWidget({ handle, className }: WidgetProps) {
   const land = useCallback(async (job: Landing) => {
     setLandingIds((s) => new Set(s).add(job.id));
     try {
-      const preview = await previewLanding(job.id);
-      const fresh = await askLand(job, preview.ok ? preview.value.commit_count : null, {}, { editHint: true });
+      let fresh: Landing | null;
+      if (pushable(job)) {
+        fresh = await askPush(job);
+      } else {
+        const preview = await previewLanding(job.id);
+        fresh = await askLand(job, preview.ok ? preview.value.commit_count : null, {}, { editHint: true });
+      }
       if (fresh) merge(fresh);
     } finally {
       setLandingIds((s) => { const n = new Set(s); n.delete(job.id); return n; });
