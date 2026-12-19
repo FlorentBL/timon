@@ -24,7 +24,7 @@ import { loadConfig, missionModel } from './agent-config.js';
 import { canonicalAgentRoleId } from './agent-roles.js';
 import { dbApi } from './db.js';
 import { projectFromCwd } from './task-project.js';
-import { mainAgentName, projectOrchestratorName } from './main-agent.js';
+import { isProjectOrchestrator, mainAgentName, projectOrchestratorName } from './main-agent.js';
 import { asBackendName, backendForModel, implicitBackendName } from './backends/index.js';
 import { oneShotProviderIds } from './backends/registry.js';
 import { catalogClaimsModel, defaultPermissionModeFor } from './backends/catalog.js';
@@ -269,6 +269,9 @@ export function judgeNamedAgent(
   role: string,
   named: string | null | undefined,
   avoid: ReadonlyArray<string | null | undefined>,
+  /** The task comes from a routine or is strict: its author chose this agent,
+   *  so an orchestrator of the project runs it instead of being rerouted. */
+  orchestratorRuns = false,
 ): { agent: string } | { refusal: NamedAgentRefusal; heldRole?: string } {
   if (!named || !existsSync(agentDir(named))) return { refusal: 'missing' };
   const agent = getAgent(named);
@@ -276,7 +279,9 @@ export function judgeNamedAgent(
   if ((agent.project ?? '').toLowerCase() !== slug.toLowerCase()) return { refusal: 'other_project' };
   const lowered = named.toLowerCase();
   const standing = [mainAgentName(), `${slug}.main`, ...avoid];
-  if (standing.some((a) => a && a.toLowerCase() === lowered)) return { refusal: 'orchestrator' };
+  if (standing.some((a) => a && a.toLowerCase() === lowered) && !(orchestratorRuns && isProjectOrchestrator(slug, named))) {
+    return { refusal: 'orchestrator' };
+  }
   const heldRole = (agent.role ?? '').toLowerCase();
   const canonical = canonicalAgentRoleId(heldRole);
   if (canonical !== canonicalAgentRoleId(role.toLowerCase()) && CONVENTION_ROLES.has(canonical)) {
@@ -365,6 +370,10 @@ type RoleAgentOpts = {
   /** Agents never honoured as `named`, on top of the main orchestrator (the
    *  task's creator, who assigns work to itself). */
   avoid?: ReadonlyArray<string | null | undefined>;
+  /** The task comes from a routine or is strict: when `named` is an
+   *  orchestrator of the project it runs the task itself, ahead of roles.json
+   *  and the role's holder. */
+  orchestratorRuns?: boolean;
   /** What a seed copies when no spec decides: the creator's backend + model. */
   inherit?: InheritedLlm | null;
 };
@@ -383,12 +392,21 @@ export function previewRoleAgent(
   slug: string,
   role: string,
   spec?: RoleSpecLike,
-  opts: Pick<RoleAgentOpts, 'named' | 'avoid'> = {},
+  opts: Pick<RoleAgentOpts, 'named' | 'avoid' | 'orchestratorRuns'> = {},
 ): RoleAgentPreview | null {
   const canonical = canonicalAgentRoleId(role);
   if (!CONVENTION_ROLES.has(canonical)) return null;
-  const pinned = spec?.agent?.trim();
-  const verdict = pinned || !opts.named ? null : judgeNamedAgent(slug, canonical, opts.named, opts.avoid ?? []);
+  // A routine or strict task named on an orchestrator of the project: the pin
+  // and the role's holder both give way, or the pilot's own task would run
+  // under a worker that may not orchestrate (a routine's `kanban_add` was
+  // refused that way).
+  const pilot = opts.orchestratorRuns && opts.named && isProjectOrchestrator(slug, opts.named)
+    && 'agent' in judgeNamedAgent(slug, canonical, opts.named, opts.avoid ?? [], true)
+    ? opts.named : null;
+  const pinned = pilot ? undefined : spec?.agent?.trim();
+  const verdict = pilot
+    ? { agent: pilot }
+    : pinned || !opts.named ? null : judgeNamedAgent(slug, canonical, opts.named, opts.avoid ?? []);
   const named = verdict && 'agent' in verdict ? verdict.agent : null;
   const held = pinned || named || agentHoldingRole(slug, canonical);
   const agent = held || conventionAgentName(slug, canonical);
