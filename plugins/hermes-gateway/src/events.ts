@@ -50,6 +50,63 @@ export function parseEvent(data: string): HermesEvent | null {
   }
 }
 
+/** A pending approval, whichever generation of Hermes wrote it. */
+export type ApprovalRequest = {
+  /** `request_id` (0.21), or `prompt_id` (1.x session authority). */
+  readonly id: string;
+  /** 1.x only: Hermes refuses an answer that does not name it (409 once stale). */
+  readonly generation: number | null;
+  /** The choices Hermes accepts for this request; null when it does not list them. */
+  readonly choices: readonly string[] | null;
+  readonly command: string | null;
+  readonly description: string | null;
+  readonly patternKeys: unknown[] | null;
+};
+
+function approvalFields(payload: Record<string, unknown>): ApprovalRequest | null {
+  const id = str(payload.request_id) ?? str(payload.prompt_id);
+  if (!id) return null;
+  const generation = payload.execution_generation;
+  const choices = Array.isArray(payload.choices) ? payload.choices.filter((c): c is string => typeof c === 'string') : null;
+  return {
+    id,
+    generation: typeof generation === 'number' && Number.isInteger(generation) ? generation : null,
+    choices: choices && choices.length > 0 ? choices : null,
+    command: str(payload.command),
+    description: str(payload.description),
+    patternKeys: Array.isArray(payload.pattern_keys) ? payload.pattern_keys : null,
+  };
+}
+
+/** The id of an `approval.request` / `approval.responded` event. */
+export function approvalId(ev: Record<string, unknown>): string | null {
+  return str(ev.request_id) ?? str(ev.prompt_id);
+}
+
+/** The approval an `approval.request` event carries. */
+export function readApprovalEvent(ev: Record<string, unknown>): ApprovalRequest | null {
+  return approvalFields(ev);
+}
+
+/**
+ * The approval a run status carries while `waiting_for_approval`: `approval`
+ * (0.21), or the `approval` entry of `pending_controls` (1.x). A control may
+ * hold its fields at the top or under one nested record.
+ */
+export function readApprovalStatus(status: Record<string, unknown>): ApprovalRequest | null {
+  const legacy = record(status.approval);
+  if (legacy) return approvalFields(legacy);
+  const controls = Array.isArray(status.pending_controls) ? status.pending_controls : [];
+  for (const entry of controls) {
+    const control = record(entry);
+    if (!control || control.kind !== 'approval') continue;
+    const nested = record(control.payload) ?? record(control.request) ?? record(control.approval);
+    const found = approvalFields({ ...control, ...nested });
+    if (found) return found;
+  }
+  return null;
+}
+
 function assistant(content: unknown[]): NormalizedEvent {
   return { type: 'assistant', payload: { type: 'assistant', message: { id: randomUUID(), role: 'assistant', content } } };
 }

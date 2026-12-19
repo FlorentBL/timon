@@ -1,5 +1,6 @@
 {
   "_source": "Hermes gateway probe of 10/10/2026 (HEAD b406d25f): event payloads as measured on GET /v1/runs/{id}/events, minus event/run_id/timestamp/seq. No secret.",
+  "_source_v1": "Hermes 1.x session-authority approvals, written from the contract in the 1.0.3 report (ai-timon issue 485): approval.request carries prompt_id and execution_generation instead of request_id, the run status lists the request in pending_controls (kind approval) with no approval field, and POST /approval wants {request_id: <prompt_id>, execution_generation, choice}. Not a live probe; re-measure when a 1.x gateway is at hand.",
   "events": {
     "delta_hello": { "event": "message.delta", "delta": "Hello " },
     "delta_rest": { "event": "message.delta", "delta": "from the fake model." },
@@ -33,6 +34,14 @@
       "request_id": "58f6f13b",
       "choices": ["once", "session", "always", "deny"]
     },
+    "approval_request_v1": {
+      "event": "approval.request",
+      "prompt_id": "pr-7c1e0a52",
+      "execution_generation": 3,
+      "command": "mkdir -p /tmp/probe && rm -rf /tmp/probe",
+      "description": "delete in root path",
+      "choices": ["once", "session", "deny"]
+    },
     "risky_completed": { "event": "tool.completed", "tool": "terminal", "duration": 0.12, "error": false, "preview": "{\"output\":\"\",\"exit_code\":0,\"error\":null}" },
     "risky_blocked": { "event": "tool.completed", "tool": "terminal", "duration": 0.01, "error": true, "preview": "{\"output\":\"\",\"error\":\"BLOCKED: Command denied by user\",\"status\":\"blocked\"}" },
     "delta_cleaned": { "event": "message.delta", "delta": "Cleaned up." },
@@ -54,6 +63,8 @@
     "interrupted": { "status": "interrupted", "error": "Gateway shutdown interrupted the run.", "last_event": "run.interrupted" }
   },
   "errors": {
+    "invalid_params": { "error": { "code": "invalid_params", "message": "request_id, execution_generation and choice are required" } },
+    "stale_generation": { "error": { "code": "stale_execution_generation", "message": "Execution generation is stale" } },
     "auth": { "error": { "type": "gateway_auth_error", "code": "gateway_auth_failed", "message": "Invalid API key" } },
     "rate_limit": { "error": { "type": "rate_limit_error", "code": "rate_limit_exceeded", "message": "Too many concurrent runs (max 10)" } },
     "run_not_found": { "error": { "code": "run_not_found", "message": "Run not found" } },
