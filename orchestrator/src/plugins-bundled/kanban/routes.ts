@@ -7,7 +7,8 @@
  */
 import express, { type Router } from 'express';
 import { z } from 'zod';
-import { AgentConfig, isRunning, killAgent, listAgents } from '../../agent.js';
+import { AgentConfig, isRunning, killAgent, listAgents, missionTurnActive } from '../../agent.js';
+import { bus, type BusEvent } from '../../bus.js';
 import { backendIdForModel, catalogClaimsModel } from '../../backends/catalog.js';
 import { asBackendName, backendCatalog } from '../../backends/index.js';
 import { codeCloseRefusal, effectiveMergeSha, evaluateCodeDone, inspectGitBranch, mergeCloseRefusal, pullRequestCloseRefusal, shaInBase, taskRepo } from '../../code-gate.js';
@@ -524,7 +525,7 @@ export function closeTask(
   // pipeline does not start. So its process is terminated cleanly. killAgent
   // is idempotent (no-op if already dead). ONLY the missions of a dispatched task
   // are touched — never the interactive chat missions, persistent by design.
-  if (task.mission_id) stopClosedTaskMission(task.mission_id, `task ${taskId} ${status}`);
+  if (task.mission_id) stopClosedTaskMission(task.mission_id, taskId, `task ${taskId} ${status}`);
 }
 
 /**
@@ -535,19 +536,60 @@ export function closeTask(
  * close for a failure and retried on a task already DONE.
  */
 export const CLOSED_TASK_STOP_DELAY_MS = 1_000;
+/** Ceiling on the wait for the turn to end: a turn that never finishes must not
+ *  keep a closed task's process alive for ever. */
+export const CLOSED_TASK_TURN_WAIT_MAX_MS = 10 * 60_000;
 const pendingStops = new Set<string>();
 
-/** Non-blocking and idempotent: one stop per mission however many closes race. */
-function stopClosedTaskMission(missionId: string, detail: string): void {
+/**
+ * Non-blocking and idempotent: one stop per mission however many closes race.
+ *
+ * The agent closes its task from inside its turn (the MCP call is part of it),
+ * and still writes its final answer afterwards. Stopping a fixed second later
+ * cut that answer short on every backend whose turn lasts longer than that
+ * (issue #161: Pi, "the session is closed"). So the stop waits for the turn to
+ * end (`turn_complete`), then keeps the short grace period above. A task
+ * reopened meanwhile is left running; an explicit Stop still interrupts at once
+ * (it does not go through here).
+ */
+function stopClosedTaskMission(missionId: string, taskId: string, detail: string): void {
   if (pendingStops.has(missionId)) return;
   pendingStops.add(missionId);
-  const timer = setTimeout(() => {
+  let grace: NodeJS.Timeout | undefined;
+  let ceiling: NodeJS.Timeout | undefined;
+  const settle = (): void => {
+    clearTimeout(grace);
+    clearTimeout(ceiling);
+    bus.off('event', onEvent);
     pendingStops.delete(missionId);
+  };
+  const stop = (): void => {
+    settle();
+    const status = dbApi.getTask(taskId)?.status;
+    if (status !== 'DONE' && status !== 'BLOCKED') return;
     killAgent(missionId, { source: 'kanban: task closed', detail });
-  }, CLOSED_TASK_STOP_DELAY_MS);
-  // A pending stop must not hold a shutting-down daemon open: its exit stops
-  // the process anyway.
-  timer.unref();
+  };
+  const armGrace = (): void => {
+    clearTimeout(grace);
+    grace = setTimeout(() => {
+      // A cancelled turn (steer) is followed by a new one: keep waiting.
+      if (missionTurnActive(missionId)) return;
+      stop();
+    }, CLOSED_TASK_STOP_DELAY_MS);
+    // A pending stop must not hold a shutting-down daemon open: its exit stops
+    // the process anyway.
+    grace.unref();
+  };
+  const onEvent = (ev: BusEvent): void => {
+    if (!('missionId' in ev) || ev.missionId !== missionId) return;
+    if (ev.kind === 'turn_complete') armGrace();
+    // The process is already gone: nothing left to stop.
+    else if (ev.kind === 'mission_complete') settle();
+  };
+  bus.on('event', onEvent);
+  ceiling = setTimeout(stop, CLOSED_TASK_TURN_WAIT_MAX_MS);
+  ceiling.unref();
+  if (!missionTurnActive(missionId)) armGrace();
 }
 
 export type { TaskCreateBody } from './task-create-body.js';
