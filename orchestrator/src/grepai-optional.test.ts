@@ -1,7 +1,7 @@
 /**
  * `@timon/grepai` is an optional module: a project can keep its `.grepai` folder while the
  * module is off, and nothing of grepai may then reach an agent — no MCP server in its spawn,
- * no "Code index" section in its preamble.
+ * no "Code index" section in its preamble — and the doctor stops listing the `grepai` program.
  *
  * Throwaway `TIMON_HOME`, no daemon, no bind.
  */
@@ -20,6 +20,7 @@ const { CATALOG } = await import('./kernel/catalog.js');
 const { grepaiMcpEntry } = await import('./mcp.js');
 const { buildEffectivePrompt, upsertAgent, loadConfig } = await import('./agent.js');
 const { getBackend } = await import('./backends/index.js');
+const { diagnose } = await import('./doctor.js');
 
 const GREPAI = '@timon/grepai';
 
@@ -73,4 +74,12 @@ test('the preamble carries the Code index section only when the module is on and
     withGrepai(true, () => buildEffectivePrompt(bare, loadConfig(bare), backend, 'une mission quelconque')),
     /Code index/,
   );
+});
+
+test('the doctor lists the grepai program only while the module runs', () => {
+  const listed = (enabled: boolean) => withGrepai(enabled, () => diagnose().binaries.some((b) => b.name === 'grepai'));
+  assert.equal(listed(true), true);
+  assert.equal(listed(false), false);
+  resetActiveModules();
+  assert.equal(diagnose().binaries.some((b) => b.name === 'grepai'), true, 'no kernel booted: listed as before');
 });
