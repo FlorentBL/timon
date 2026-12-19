@@ -151,7 +151,7 @@ import { cancelMissionElicitations, completeHostRequest, routeHostRequest, withd
 import { BUILTIN_DECLARATIONS } from './backends/builtin-declarations.js';
 import { checkDaemonNode, chooseLaunchNode, launchInterpreter, NoTrustedNodeError, withLaunchPath, type DaemonNodeCheck } from './host/launch-path.js';
 import { withNpmNativeEnv } from './host/binary-path.js';
-import { usableJobRun, watchJobRunLaunch } from './host/job-run.js';
+import { holdMissionJob, releaseMissionJob, usableJobRun, watchJobRunLaunch } from './host/job-run.js';
 import { missionProcessDir, trackMissionProcess } from './host/mission-processes.js';
 import { endMarkedProcesses, leftoverOpsFor, markPrefix, MISSION_MARK, missionMarkPrefix, newMissionMark } from './host/mission-leftovers.js';
 import { closeLaunchSeal, openLaunchSeal } from './backends/launch-seal.js';
@@ -2627,6 +2627,10 @@ async function spawnMissionProcess(
   // CLI is started through the launcher and the end of the CLI, a kill or the daemon's death takes the lot.
   // Before `assertSpawnPinned`: nothing may be awaited between that check and the spawn.
   const jobRun = host.platform === 'win32' ? await usableJobRun(Date.now() + JOB_RUN_PROBE_MS) : null;
+  // One process per turn: the job of a turn's launcher would end with the turn and take the background
+  // commands of the mission with it, which POSIX keeps until the mission ends. The mission's own job,
+  // held open by a holder until `endMissionLeftovers`, takes them instead; null falls back to a job per turn.
+  const jobJoin = jobRun && !backend.persistentProcess ? await holdMissionJob(jobRun, missionId) : null;
   // A `mktemp` lands in the mission's own folder, not in a /tmp every other
   // mission shares, fenced or not, and goes with the mission (`mission-tmp.ts`).
   // Fenced, it is the folder the fence granted; it is the same path.
@@ -2681,6 +2685,7 @@ async function spawnMissionProcess(
     env: procEnv,
     stdio: ['pipe', 'pipe', 'pipe'],
     ...(jobRun ? { jobRun } : {}),
+    ...(jobRun && jobJoin ? { jobJoin } : {}),
   }) as ChildProcessWithoutNullStreams;
   if (jobRun) watchJobRunLaunch(proc);
   // A CLI that dies at launch (a shebang whose interpreter is missing: exit 127)
@@ -3450,6 +3455,8 @@ function endMissionLeftovers(missionId: string, exited: RunningAgent): void {
   // The mission is over for good: so are the counts of its tool loop breaker.
   clearToolLoop(missionId);
   clearUsage(missionId);
+  // Windows, one process per turn: the job the mission's turns shared ends with it.
+  releaseMissionJob(missionId);
   if (!exited.leftoverMark) return;
   const prefix = missionMarkPrefix(missionId);
   const liveMark = () => running.get(missionId)?.leftoverMark;

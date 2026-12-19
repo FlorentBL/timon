@@ -8,8 +8,14 @@
  * starts can leave the job, and the job ends when the program exits, when the
  * launcher is killed, or when the daemon dies (libuv holds the launcher in its
  * own kill-on-close job). See docs/KILL-TREE.md.
+ *
+ * A mission whose CLI runs one process per turn needs its job to outlive each
+ * turn: `holdMissionJob` keeps a named job open in a holder process for the
+ * whole mission, the turns' launchers join it (`jobRunSpawn`'s `joinJob`), and
+ * `releaseMissionJob` ends it with the mission.
  */
 import { execFile, spawn as nodeSpawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { statSync } from 'node:fs';
 import { join, win32 } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,6 +24,8 @@ import { fileURLToPath } from 'node:url';
 export const JOB_RUN_EXIT = Object.freeze({
   /** The job could not be set up: nothing of the program ran, it may be run without the launcher. */
   setup: 125,
+  /** The mission's job to join does not exist (anymore): not a refusal of the machine, the launcher stays in use. */
+  noJob: 126,
   /** The program could not be started. */
   startFailed: 127,
 });
@@ -80,9 +88,9 @@ export function windowsCommandLine(file: string, args: readonly string[], verbat
   return (verbatim ? parts : parts.map(quoteWindowsArg)).join(' ');
 }
 
-/** What the launcher is given for one launch. */
-export function jobRunArgs(file: string, args: readonly string[], verbatim: boolean): string[] {
-  return ['--', file, windowsCommandLine(file, args, verbatim)];
+/** What the launcher is given for one launch, in the mission's job `joinJob` when there is one. */
+export function jobRunArgs(file: string, args: readonly string[], verbatim: boolean, joinJob?: string): string[] {
+  return [...(joinJob ? ['--join', joinJob] : []), '--', file, windowsCommandLine(file, args, verbatim)];
 }
 
 type Start = (file: string, args: readonly string[], opts: SpawnOptions) => ChildProcess;
@@ -93,11 +101,11 @@ type Start = (file: string, args: readonly string[], opts: SpawnOptions) => Chil
  * them on. A program named by a relative path is started directly: the
  * launcher never searches, and a search would start in the caller's folder.
  */
-export function jobRunSpawn(launcher: string, start: Start = nodeSpawn): Start {
+export function jobRunSpawn(launcher: string, start: Start = nodeSpawn, joinJob?: string): Start {
   return (file, args, opts) => {
     if (!win32.isAbsolute(file)) return start(file, args, opts);
     const { windowsVerbatimArguments, ...rest } = opts;
-    return start(launcher, jobRunArgs(file, args, windowsVerbatimArguments === true), rest);
+    return start(launcher, jobRunArgs(file, args, windowsVerbatimArguments === true, joinJob), rest);
   };
 }
 
@@ -145,6 +153,104 @@ export function disableJobRun(reason: string): void {
   if (launcherOff) return;
   launcherOff = true;
   console.warn(`[host] timon-job-run could not hold a launch in a job (${reason}): programs run without it, their leftovers are swept`);
+}
+
+/** How long the holder of a mission's job may take to say it is ready. */
+const HOLD_READY_MS = 5_000;
+
+/** A job the launcher accepts: its own prefix, then names the daemon builds from letters, digits, `-` and `_`. */
+export const MISSION_JOB_PREFIX = 'Local\\timon-mission-';
+
+/** A fresh, unguessable name: another process of the session cannot join a job it cannot name. */
+export function missionJobName(missionId: string, random: () => string = () => randomBytes(8).toString('hex')): string {
+  return `${MISSION_JOB_PREFIX}${missionId.replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 64)}-${random()}`;
+}
+
+type MissionJob = { name: string; holder: ChildProcess };
+/** One job per mission, or the attempt at one (a launch that comes while it is being set up waits for it). */
+const missionJobs = new Map<string, Promise<MissionJob | null>>();
+
+type Hold = (launcher: string, args: readonly string[], opts: SpawnOptions) => ChildProcess;
+
+/**
+ * The name of the mission's job, held open by a `--hold` launcher until
+ * `releaseMissionJob`, or null when it cannot be (the turn then runs in a job
+ * of its own, which ends with it). The holder dies with the daemon: libuv keeps
+ * it in its own kill-on-close job.
+ */
+export function holdMissionJob(
+  launcher: string,
+  missionId: string,
+  options: { start?: Hold; name?: string; readyMs?: number } = {},
+): Promise<string | null> {
+  let attempt = missionJobs.get(missionId);
+  if (!attempt) {
+    attempt = startHolder(launcher, options.name ?? missionJobName(missionId), options.start ?? nodeSpawn, options.readyMs ?? HOLD_READY_MS);
+    missionJobs.set(missionId, attempt);
+    void attempt.then((job) => {
+      if (!job) { if (missionJobs.get(missionId) === attempt) missionJobs.delete(missionId); return; }
+      // A holder that dies on its own (killed from outside) leaves a name nobody holds: the next turn makes a new one.
+      job.holder.once('exit', () => { if (missionJobs.get(missionId) === attempt) missionJobs.delete(missionId); });
+    });
+  }
+  return attempt.then((job) => job?.name ?? null);
+}
+
+function startHolder(launcher: string, name: string, start: Hold, readyMs: number): Promise<MissionJob | null> {
+  return new Promise((resolve) => {
+    let holder: ChildProcess;
+    try {
+      holder = start(launcher, ['--hold', name], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
+    } catch (error) {
+      console.warn(`[host] could not start the holder of a mission's job (${(error as Error).message}): its turns run in jobs of their own`);
+      resolve(null);
+      return;
+    }
+    let out = '';
+    let err = '';
+    let settled = false;
+    const fail = (why: string) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      console.warn(`[host] the holder of a mission's job did not start (${why}): its turns run in jobs of their own`);
+      try { holder.kill(); } catch { /* gone already */ }
+      resolve(null);
+    };
+    const timer = setTimeout(() => fail('late'), readyMs);
+    holder.stdout?.on('data', (chunk: Buffer | string) => {
+      out += chunk.toString();
+      if (settled || !out.includes('ready')) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve({ name, holder });
+    });
+    holder.stderr?.on('data', (chunk: Buffer | string) => { if (err.length < REFUSAL_KEEP) err += chunk.toString().slice(0, REFUSAL_KEEP - err.length); });
+    holder.stdin?.on('error', () => { /* the holder is gone: its exit says so */ });
+    holder.once('error', (error) => fail(error.message));
+    holder.once('exit', (code) => fail(err.trim().split(/\r?\n/)[0] || `exit ${code}`));
+  });
+}
+
+/**
+ * Ends the mission's job, and with it everything its turns left running. A
+ * no-op for a mission that never had one. Never throws.
+ */
+export function releaseMissionJob(missionId: string): void {
+  const attempt = missionJobs.get(missionId);
+  if (!attempt) return;
+  missionJobs.delete(missionId);
+  void attempt.then((job) => {
+    if (!job) return;
+    // Closing its stdin is the clean way out (the holder ends the job itself); the kill is the same end if it does not hear.
+    try { job.holder.stdin?.end(); } catch { /* gone already */ }
+    try { job.holder.kill(); } catch { /* gone already */ }
+  });
+}
+
+/** Test-only: forgets every mission job without ending it. */
+export function forgetMissionJobsForTest(): void {
+  missionJobs.clear();
 }
 
 /** How much of a launch's stderr is kept to read the launcher's own refusal: its line is first and short. */

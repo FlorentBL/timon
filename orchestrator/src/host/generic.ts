@@ -305,10 +305,10 @@ export function createGenericHost(
   // finalise cleanly. Unresolved binary → a path that cannot exist is passed
   // and node reports the ENOENT through that channel.
   const spawn = (name: string, args: string[], spawnOpts: SpawnOpts = {}): ChildProcess => {
-    const { scope, jobRun, ...rest } = spawnOpts;
+    const { scope, jobRun, jobJoin, ...rest } = spawnOpts;
     const opts = hiddenWindow(rest);
     const start = scope && process.platform === 'linux' ? scopedSpawn(scope, bin)
-      : jobRun && process.platform === 'win32' ? jobRunSpawn(jobRun)
+      : jobRun && process.platform === 'win32' ? jobRunSpawn(jobRun, nodeSpawn, jobJoin)
         : nodeSpawn;
     let resolved: string | null = null;
     try { resolved = bin(name); } catch { /* ENOENT through the `error` event */ }
