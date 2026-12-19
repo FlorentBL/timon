@@ -74,6 +74,7 @@ import { isRequestErrorEvent } from './backend-breaker.js';
 import { chainCapHold } from './verification-loop.js';
 import { resultFailureText } from './turn-retry.js';
 import { seriesLlmChoice } from './series-service.js';
+import { storedPreambleMode } from './preamble-mode.js';
 import { DispatchWaitTick, clearDispatchWait, setDispatchWaitInterval, type DispatchHold } from './dispatch-wait.js';
 
 export { inheritedBase, inheritedIntegration, plannedLanding, projectLanding, type ProjectLanding } from './task-landing.js';
@@ -2056,6 +2057,7 @@ async function dispatchTick(tick: DispatchWaitTick): Promise<void> {
           backendOverride: backend,
           modelOverride: model,
           permissionModeOverride: permissionMode,
+          preamble: task.preamble ? storedPreambleMode(task.preamble) : null,
           explicitResume: null,
           ownerUserId: task.owner_user_id ?? null,
           // The task names its mission (`preset`): the list reads the title

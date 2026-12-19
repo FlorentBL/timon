@@ -33,6 +33,7 @@ import { rejectIfAgentDenied } from './users/sharing-gate.js';
 import { launchErrorStatus, missionLaunchErrorBody } from './resources.js';
 import { isPrivilegedCaller, overrideAuthority, rejectOverride, type SpawnOverrides, spawnOverrideRefusal, spawnWideningDenied } from './users/privileged-overrides.js';
 import { apiError } from './api-error.js';
+import { parsePreambleMode, preambleRefusal } from './preamble-mode.js';
 
 type SpawnBody = {
   trace_id?: string;
@@ -79,6 +80,9 @@ type SpawnBody = {
   reasoning_effort?: string | null;
   /** Per-mission override of the backend (claude / codex). */
   backend_override?: string | null;
+  /** How much of Timon's preamble the mission gets: `full` (default), `minimal`, `none`
+   *  (`preamble-mode.ts`). Persisted on the mission row, so every turn keeps it. */
+  preamble?: string | null;
   /** Display name set by the launcher (`title_source = 'preset'`); absent, a
    *  conversation gets a generated title at the end of its first turn. */
   title?: string | null;
@@ -179,6 +183,12 @@ const handleSpawnOnce = async (req: express.Request, res: express.Response) => {
     res.status(400).json(apiError('title_invalid', 'title must be a string of at most 200 characters'));
     return;
   }
+  // zod before anything else: an unknown mode is a 400, never a silent `full`.
+  const preamble = parsePreambleMode(body.preamble);
+  if (!preamble.ok) {
+    res.status(400).json(apiError('preamble_invalid', preamble.error));
+    return;
+  }
   // Delegation list: an agent (its mission-bound token, or the mission its CLI
   // names) hands work only to the agents its `orchestrates` covers. A human or
   // an operator has no list. Before any side effect, like the checks below.
@@ -201,6 +211,12 @@ const handleSpawnOnce = async (req: express.Request, res: express.Response) => {
   const widening = spawnWideningDenied(req, body, agentConfig, agent);
   if (widening) {
     rejectOverride(req, res, 'spawn.override_denied', `agent:${agent}`, widening);
+    return;
+  }
+  // `none` is the right to set the agent's system prompt, judged for a superadmin's mission token too.
+  const preambleDenied = preambleRefusal(req, preamble.value, agent);
+  if (preambleDenied) {
+    rejectOverride(req, res, 'spawn.override_denied', `agent:${agent}`, preambleDenied);
     return;
   }
   if (!isPrivilegedCaller(req)) {
@@ -275,6 +291,7 @@ const handleSpawnOnce = async (req: express.Request, res: express.Response) => {
       modelOverride: redirect?.model ?? body.model_override ?? null,
       reasoningEffort: body.reasoning_effort ?? null,
       backendOverride: redirect?.backend ?? body.backend_override ?? null,
+      preamble: preamble.value ?? null,
       // Owner BEFORE the child starts: the injected `TIMON_API_TOKEN` is
       // issued from `missions.owner_user_id` (M.5). Setting it after spawn
       // left the process running as the daemon.

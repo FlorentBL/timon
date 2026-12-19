@@ -71,6 +71,7 @@ import { credentialAccountOf } from './backends/host-sign-in.js';
 import { setAcpFenceSource } from './backends/acp/provider.js';
 import { setAcpPermissionModeSource } from './backends/acp/live-session-modes.js';
 import { missionPermissionFollowsInSession } from './mission-permission-mode.js';
+import { DEFAULT_PREAMBLE_MODE, preambleToStore, storedPreambleMode, type PreambleMode } from './preamble-mode.js';
 import type { FenceTarget } from './host/isolation.js';
 import { missionUploadScope, type MissionUploadScope } from './host/mission-upload.js';
 import { journalDirectSkillReads } from './skill-reads.js';
@@ -1316,6 +1317,46 @@ state your assumption in your report.
 }
 
 /**
+ * The preamble of a `minimal` launch (`preamble-mode.ts`): only what binds whatever the job is.
+ * The permission level itself is stated by the backend block, which stays. What is left out is
+ * the knowledge a job may not need: the tool tables, the communication contract, the browser,
+ * media and pilot sections, the memory gestures, the vault and index hints.
+ */
+function timonPreambleMinimal(ctx: PreambleContext): string {
+  const latitude = ctx.latitude ?? (ctx.unguarded ? 'unguarded' : 'guarded');
+  // The asking rules differ with the channel: the `question` tool exists only where Timon's MCP servers do.
+  const asking = ctx.timonMcp
+    ? `${ACT_BY_DEFAULT} When you do ask, call the \`question\` tool of the \`timon_ask\` MCP (one call per turn at
+most, 2–4 options, the recommended one first); never ask in plain text.${ctx.unguarded ? ` ${noGuardAsking()}` : ''}
+**Unattended = never ask the user.** Spawned by the daemon (Kanban task, wake, routine) or by another agent,
+nobody is in front of you: a real doubt goes to your referent through \`agent_send_message\` (kind: request),
+then you end your turn. No referent: decide, and state your assumption in your report.
+
+`
+    : timonAskingInText(ctx.unguarded);
+  return `# Runtime context — Timon (reduced)
+
+You are spawned by **Timon**, a local-first multi-agent platform running on the user's machine. This is
+the short form of its runtime context: the user's own conventions come from the global instructions, your
+role, your memory rules and the project's AGENTS.md / CLAUDE.md.
+${agentNamingBlock(ctx.named)}
+## Rules that always hold
+
+${hostOsBullet()}
+- **Your code**: your working directory (\`cwd\`) is set. Timon runs on the host, not in a container: never
+  invent a \`/workspace/...\` or another container path.
+- **NEVER start a process that does not end** from a shell tool (dev server, watcher,
+  \`docker compose up\` without \`-d\`, \`tail -f\`, daemon), even "in the background": the turn stays
+  attached to its output and freezes. Give the user the command, or bound a one-off with a timeout.
+- **Temporary files and folders** go in \`$TMPDIR\` (\`%TEMP%\` on Windows), never at a hard-coded path of the
+  system's shared temporary folder: it is this mission's own folder, which Timon removes when it ends.
+${NATIVE_EDITS_BULLET}${ctx.timonMcp ? commandsBullet(latitude) : ''}
+## Acting and asking the user
+
+${asking}`;
+}
+
+/**
  * The full preamble. Assembled rather than a constant since `memory` is an `opt`
  * module and since some parts depend on the user's setup: what the agent reads
  * must describe the Timon that actually runs, not the whole catalog.
@@ -1756,6 +1797,14 @@ export type PromptSegment = {
 /** What the agent editor holds unsaved and the prompt reads from storage otherwise. */
 export type PromptDraft = { skills?: AgentSkillsDraft; systemPrompt?: string };
 
+/** How the mission was launched, as far as its prompt is concerned. */
+export type PromptLaunch = {
+  /** A read-only mission (`read-only-mission.ts`): its prompt carries the role, nothing the agent learned. */
+  readOnly?: boolean;
+  /** How much of Timon's preamble the launch asked for (`preamble-mode.ts`); absent is `full`. */
+  preamble?: PreambleMode | null;
+};
+
 /**
  * The system prompt as an ordered list of segments. `buildEffectivePrompt` is
  * their concatenation, so the view of the injections is the spawn's own
@@ -1768,10 +1817,10 @@ export function buildPromptSegments(
   missionText = '',
   forcedSkills: string[] = [],
   draft: PromptDraft = {},
-  /** A read-only mission (`read-only-mission.ts`): its prompt carries the role, nothing the agent learned. */
-  confined: { readOnly?: boolean } = {},
+  launch: PromptLaunch = {},
 ): PromptSegment[] {
-  const readOnly = confined.readOnly === true;
+  const readOnly = launch.readOnly === true;
+  const preambleMode = launch.preamble ?? DEFAULT_PREAMBLE_MODE;
   // `cfg.model` already carries the mission override (set above from
   // `model_override`), so this is the model that will actually run.
   const model = cfg.model ?? null;
@@ -1813,9 +1862,10 @@ export function buildPromptSegments(
     glue = '';
   };
   // A backend that brings its own identity (`timonPreamble: false`) is sent the
-  // agent's own prompt only: Timon's folders and tools mean nothing to it.
-  if (backendCapabilities(backend.name).timonPreamble) {
-    push('preamble', timonPreamble(memoryOn, {
+  // agent's own prompt only: Timon's folders and tools mean nothing to it. A launch
+  // that asked for `none` is sent the same, preamble and backend block both.
+  if (backendCapabilities(backend.name).timonPreamble && preambleMode !== 'none') {
+    const preambleContext: PreambleContext = {
       vault,
       grepai: grepaiIndexAvailable(cfg.cwd),
       pilot: cfg.orchestrator === true || cfg.role === 'orchestrator'
@@ -1826,7 +1876,8 @@ export function buildPromptSegments(
       unguarded,
       latitude: modeLatitude(mode, backend.permissionModel),
       ...(shownAs ? { named: { name: agentName, displayName: shownAs } } : {}),
-    }));
+    };
+    push('preamble', preambleMode === 'minimal' ? timonPreambleMinimal(preambleContext) : timonPreamble(memoryOn, preambleContext));
     push('backend', backendContextBlock(backend, model, mode, vault));
   }
   // What the user wants from every agent, before anything about this one.
@@ -1865,9 +1916,9 @@ export function buildEffectivePrompt(
   backend: Backend,
   missionText = '',
   forcedSkills: string[] = [],
-  confined: { readOnly?: boolean } = {},
+  launch: PromptLaunch = {},
 ): string {
-  const prompt = buildPromptSegments(agentName, cfg, backend, missionText, forcedSkills, {}, confined).map((s) => s.text).join('');
+  const prompt = buildPromptSegments(agentName, cfg, backend, missionText, forcedSkills, {}, launch).map((s) => s.text).join('');
   if (settingBool('TIMON_LOG_SYSTEM_PROMPT')) {
     // 30k characters per spawn buried the daemon log's useful lines (TODO #343).
     // Masked here only: the file outlives the mission, the prompt itself goes out as written.
@@ -1936,6 +1987,9 @@ export type SpawnOptions = {
    *  backend/model regardless of the agent config. */
   backendOverride?: BackendName | null;
   modelOverride?: string | null;
+  /** How much of Timon's preamble this mission gets (`preamble-mode.ts`). Persisted on the
+   *  mission row, so every turn keeps it. Absent is `full`. The callers check who may ask. */
+  preamble?: PreambleMode | null;
   /** Who wrote the first message when it is not the human. Defaults to
    *  what the spawn source implies (`originFromSpawnSource`); callers that
    *  know the real sender (wake digest) pass it explicitly. */
@@ -2205,6 +2259,8 @@ export async function spawnAgent(
   if (opts.reasoningEffort !== undefined) {
     dbApi.setMissionReasoningEffort(missionId, opts.reasoningEffort ?? null);
   }
+  // Written before the first turn builds its prompt; the default is stored as nothing.
+  if (opts.preamble) dbApi.setMissionPreamble(missionId, preambleToStore(opts.preamble));
   if (opts.mcpServersOverride !== undefined) {
     dbApi.setMissionMcpOverride(missionId, opts.mcpServersOverride);
   }
@@ -3003,7 +3059,11 @@ async function spawnTurn(args: {
     agent: agentName, missionId, mode: cfg.permission_mode, permissionModel: backend.permissionModel,
     allowed: cfg.allowed_tools, modeSource: missionRow?.permission_mode_override ? 'mission' : 'agent',
   });
-  const systemPrompt = buildEffectivePrompt(agentName, cfg, backend, message, forcedSkills, { readOnly: Boolean(readOnlyMission) });
+  // Read at every turn, like the read-only mark: a resume or a fallback to another backend keeps the launch's preamble.
+  const systemPrompt = buildEffectivePrompt(agentName, cfg, backend, message, forcedSkills, {
+    readOnly: Boolean(readOnlyMission),
+    preamble: storedPreambleMode(missionRow?.preamble),
+  });
 
   // Resolve memory dir based on scope. Create it if needed.
   // A read-only mission is handed no memory folder: the agent's notes are not for whoever wrote its brief.

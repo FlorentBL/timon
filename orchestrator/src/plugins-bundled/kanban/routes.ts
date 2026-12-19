@@ -45,6 +45,7 @@ import {
   canonicalizePermissionMode, isPrivilegedCaller, llmChoiceRefusal, overrideAuthority, rejectOverride, spawnWideningDenied, taskOverrideRefusal,
   type TaskOverrides,
 } from '../../users/privileged-overrides.js';
+import { preambleRefusal, preambleToStore, storedPreambleMode, type PreambleMode } from '../../preamble-mode.js';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { gitTaskRefusal, isPlausibleGitRef } from '../../task-git.js';
@@ -594,7 +595,11 @@ function stopClosedTaskMission(missionId: string, taskId: string, detail: string
 
 export type { TaskCreateBody } from './task-create-body.js';
 
-type TaskUpdateOverrides = TaskOverrides & { clear_fallback?: boolean; clear_permission_mode?: boolean };
+type TaskUpdateOverrides = TaskOverrides & {
+  clear_fallback?: boolean;
+  clear_permission_mode?: boolean;
+  preamble?: PreambleMode | null;
+};
 
 /**
  * A task carries the overrides a spawn would (permission level, backend, model,
@@ -618,6 +623,15 @@ function taskOverrideDenied(
   reassigned: TaskRow | null = null,
   current: TaskRow | null = null,
 ): string | null {
+  // Before the privileged exemption: `none` is the right to set the agent's system prompt, which a
+  // mission token has only within the prompt-rewrite guard, a superadmin owner's included. A task
+  // handed to another agent is judged again, with the preamble it already carries.
+  const wantedPreamble = body.preamble ?? (reassigned ? storedPreambleMode(reassigned.preamble) : null);
+  const preambleDenied = preambleRefusal(req, wantedPreamble, agentName);
+  if (preambleDenied) {
+    auditRequest(req, 'task.override_denied', `agent:${agentName} — ${preambleDenied}`);
+    return preambleDenied;
+  }
   const target = (() => { try { return loadConfig(agentName); } catch { return null; } })();
   // Extra tools, a skill that pre-authorises tools or a stdio MCP server need a
   // person, whatever an agent's token holds: before the privileged exemption,
@@ -946,6 +960,7 @@ export function createTaskFromBody(
     fallbackModelOverride: body.fallback_model_override ?? null,
     reasoningEffort: body.reasoning_effort ?? null,
     permissionModeOverride: body.permission_mode_override ?? null,
+    preamble: preambleToStore(body.preamble),
     groupId: body.group_id ?? null,
     planGroup: planGroup.ok ? planGroup.value : null,
     // Lineage: the calling mission is the pilot of the work. The header is
@@ -2044,7 +2059,7 @@ export function registerRoutes(app: Router, deps: KanbanRouteDeps = {}): void {
           body.extra_skills !== undefined || body.extra_mcp_servers !== undefined ||
           body.extra_allowed_tools !== undefined || type !== undefined ||
           'backend_override' in body || 'model_override' in body || 'permission_mode_override' in body ||
-          'fallback_backend_override' in body || 'fallback_model_override' in body) {
+          'fallback_backend_override' in body || 'fallback_model_override' in body || 'preamble' in body) {
         dbApi.updateTask(req.params.id, {
           title: body.title,
           description: body.description,
@@ -2064,6 +2079,8 @@ export function registerRoutes(app: Router, deps: KanbanRouteDeps = {}): void {
           clearFallback: body.clear_fallback === true,
           permissionModeOverride: body.permission_mode_override,
           clearPermissionMode: body.clear_permission_mode === true,
+          // `null` puts the full preamble back, the default is stored as nothing.
+          ...('preamble' in body ? { preamble: preambleToStore(body.preamble) } : {}),
         });
       }
       // After `updateTask`, so a `scheduled_at` in the same body cannot bring an

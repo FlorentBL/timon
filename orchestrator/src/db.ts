@@ -1278,6 +1278,8 @@ if (!taskCols.includes('pipeline')) db.exec(`ALTER TABLE tasks ADD COLUMN pipeli
 if (!taskCols.includes('backend_override')) db.exec(`ALTER TABLE tasks ADD COLUMN backend_override TEXT`);
 if (!taskCols.includes('model_override')) db.exec(`ALTER TABLE tasks ADD COLUMN model_override TEXT`);
 if (!taskCols.includes('permission_mode_override')) db.exec(`ALTER TABLE tasks ADD COLUMN permission_mode_override TEXT`);
+// Preamble the task's mission is launched with (`preamble-mode.ts`): `minimal` or `none`. NULL = full.
+if (!taskCols.includes('preamble')) db.exec(`ALTER TABLE tasks ADD COLUMN preamble TEXT`);
 // group Any other value (or null) =
 // full pipeline: the degraded mode must be the SAFE mode, never the reverse. EXPLICIT
 // fallback set on THIS task at creation, distinct from `backend_override` (which
@@ -1705,6 +1707,9 @@ if (!cols.includes('mcp_servers_override')) db.exec(`ALTER TABLE missions ADD CO
 // superseded (replaced, kept for history) | archived tier : core (foundational, ALWAYS
 if (!cols.includes('interrupted_reason')) db.exec(`ALTER TABLE missions ADD COLUMN interrupted_reason TEXT`);
 if (!cols.includes('reasoning_effort')) db.exec(`ALTER TABLE missions ADD COLUMN reasoning_effort TEXT`);
+// How much of Timon's preamble the mission was launched with (`preamble-mode.ts`): `minimal` or `none`.
+// NULL = the full preamble, what every mission launched before this column got.
+if (!cols.includes('preamble')) db.exec(`ALTER TABLE missions ADD COLUMN preamble TEXT`);
 // Work return already delivered to the pilot for THIS TURN of the mission, the
 // mission-level counterpart of `tasks.return_notified`. A mission WITHOUT a task
 // (`mission_spawn` delegation) reports at the END OF ITS TURN (wake.ts,
@@ -3111,6 +3116,8 @@ export type TaskRow = {
   fallback_backend_override: string | null;
   fallback_model_override: string | null;
   permission_mode_override: string | null;
+  /** `minimal` or `none`: the preamble the task's mission is launched with; null is the full one (`preamble-mode.ts`). */
+  preamble: string | null;
   routine_id: string | null;
   /** Native trigger that created the task (TODO #216), null otherwise. */
   trigger_id: string | null;
@@ -3330,6 +3337,8 @@ export type MissionRow = {
   extra_allowed_tools: string | null;
   cwd_override: string | null;
   permission_mode_override: string | null;
+  /** `minimal` or `none`: the preamble of every turn; null is the full one (`preamble-mode.ts`). */
+  preamble: string | null;
   parent_mission_id: string | null;
   parent_agent: string | null;
   task_id: string | null;
@@ -4242,6 +4251,8 @@ const markTaskSilentReturnStmt = db.prepare(
   `UPDATE tasks SET silent_return = 1, return_notified = 1 WHERE id = ?`,
 );
 const markTaskStrictAgentStmt = db.prepare(`UPDATE tasks SET strict_agent = 1 WHERE id = ?`);
+const setTaskPreambleStmt = db.prepare(`UPDATE tasks SET preamble = ? WHERE id = ?`);
+const setMissionPreambleStmt = db.prepare(`UPDATE missions SET preamble = ? WHERE id = ?`);
 const markMissionReturnNotifiedStmt = db.prepare(
   `UPDATE missions SET return_notified = ? WHERE id = ?`,
 );
@@ -6529,6 +6540,9 @@ export const dbApi = {
       /** Runs on the agent it names or not at all (see `strict_agent`). The
        *  chain's own children pass their parent's. Fixed at creation. */
       strictAgent?: boolean;
+      /** `minimal` or `none`: the preamble the task's mission is launched with (`preamble-mode.ts`).
+       *  Not inherited by the chain's children. Absent is the full preamble. */
+      preamble?: string | null;
       /** Inert image of an external ticket (see the `mirror` migration). */
       mirror?: boolean;
       /** Group of volets in the series plan (see the `plan_group` migration).
@@ -6579,6 +6593,7 @@ export const dbApi = {
     );
     if (opts.silentReturn) markTaskSilentReturnStmt.run(id);
     if (opts.strictAgent) markTaskStrictAgentStmt.run(id);
+    if (opts.preamble) setTaskPreambleStmt.run(opts.preamble, id);
     if (opts.baseBranch) setTaskBaseBranchStmt.run(opts.baseBranch, now, id);
     if (opts.integrationMode || opts.baseRef) {
       setTaskIntegrationStmt.run(opts.integrationMode ?? null, opts.baseRef ?? null, now, id);
@@ -6865,6 +6880,8 @@ export const dbApi = {
       permissionModeOverride?: string | null;
       /** Restore the agent's mode; `permissionModeOverride: null` stays a no-op. */
       clearPermissionMode?: boolean;
+      /** `undefined` keeps the task's preamble, `null` puts the full one back (`preamble-mode.ts`). */
+      preamble?: string | null;
     },
   ): void {
     const prev = getTaskStmt.get(id) as TaskRow | undefined;
@@ -6893,6 +6910,8 @@ export const dbApi = {
       Date.now(),
       id,
     );
+    // `undefined` keeps the preamble, `null` puts the full one back.
+    if (fields.preamble !== undefined) setTaskPreambleStmt.run(fields.preamble, id);
     // Requalifying a BLOCKED task gives it a new set of guards: the old type's reason
     // no longer describes it (see `clearBlockedReasonsStmt`).
     if (prev?.status === 'BLOCKED' && fields.type && fields.type !== prev.type) {
@@ -8902,6 +8921,14 @@ export const dbApi = {
       row.backend_override, row.model_override, row.session_id, row.status, row.ended_at,
       row.exit_code, row.interrupted_reason, row.return_notified, row.id,
     );
+  },
+  /** The preamble a mission is launched with (`preamble-mode.ts`); null is the full one. */
+  setMissionPreamble(id: string, preamble: string | null): void {
+    setMissionPreambleStmt.run(preamble, id);
+  },
+  /** The preamble a task's mission will be launched with, changed after creation; null is the full one. */
+  setTaskPreamble(id: string, preamble: string | null): void {
+    setTaskPreambleStmt.run(preamble, id);
   },
   /** Set or clear the per-mission reasoning effort. Pass null to use the
    *  model's default. */
