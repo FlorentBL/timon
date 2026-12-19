@@ -125,7 +125,7 @@ export function AgentsRoute() {
   // route's island, their `fixed` surfaces confined to it.
   // The views leave the selector its band at their top: none while it is not painted.
   const switchRoom = { [AGENTS_SWITCH_HEIGHT_VAR]: `${views.length >= 2 ? AGENTS_SWITCH_HEIGHT : 0}px` } as CSSProperties;
-  return <div className="relative z-[1] h-[var(--timon-vvh,100dvh)] overflow-hidden" style={switchRoom}>
+  return <div className="relative top-[var(--timon-vvt,0px)] z-[1] h-[var(--timon-vvh,100dvh)] overflow-hidden" style={switchRoom}>
     <div className="fixed inset-x-0 top-0 z-[6]"><TopBar /></div>
     <PageIslandHost>
       <AgentsViewContext.Provider value={page}>
