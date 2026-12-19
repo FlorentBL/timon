@@ -246,7 +246,7 @@ test('C4: a Claude sign-in is read where the CLI keeps it, and its absence says 
   assert.equal((await definition.declares.authStatus!({ ...env, ANTHROPIC_API_KEY: 'sk-test' })).source, 'environment');
 });
 
-test('an unfinished background job at resume warns about lost access without changing its status', () => {
+test('an unfinished background job at resume says when its access is lost, without changing its status', () => {
   const notice = {
     type: 'system', subtype: 'task_notification', task_id: 'b1', status: 'stopped',
     reason: 'unfinished_at_resume', summary: 'Background shell command did not finish.',
@@ -256,6 +256,7 @@ test('an unfinished background job at resume warns about lost access without cha
   assert.deepEqual(event, { type: 'system', payload: { ...notice, summary } });
   assert.ok(summary.startsWith(notice.summary));
   assert.match(summary, /may still be running/);
+  assert.match(summary, /until the mission ends/);
   assert.match(summary, /401/);
   for (const other of [{ ...notice, reason: 'cancelled' }, { ...notice, status: 'completed', reason: undefined }]) {
     const raw = JSON.stringify(other);

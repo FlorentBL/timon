@@ -128,13 +128,13 @@ export const FILE_EDIT_GUIDANCE = [
     'generators) and to read (`cat`, `grep`, `ls`).',
 ].join('\n');
 
-const RESUME_WARNING = 'The job may still be running. Its previous Timon token is no longer valid (HTTP 401). Check its output and any changes before retrying.';
+const RESUME_WARNING = 'The job may still be running. Its Timon token works until the mission ends; if the mission ended and was reopened since, its Timon calls get HTTP 401. Check its output and any changes before retrying.';
 
 // The CLI can deliver a task notification to the model internally, before Timon sees its stream.
 export const BACKGROUND_GUIDANCE = [
     '# Background jobs in Timon',
     '',
-    'Keep Timon CLI and API calls in the foreground. A background job loses access when the mission process exits or is replaced.',
+    'Prefer the foreground for Timon CLI and API calls. A background job keeps its access while the mission runs, and loses it (HTTP 401) once the mission ends, even if it is reopened later.',
     `A task marked unfinished_at_resume lost its connection to the session. ${RESUME_WARNING}`,
 ].join('\n');
 
