@@ -20,6 +20,7 @@ import { loadConfig } from './agent-config.js';
 import { agentCommunicationAllowed, isDeveloperAccount } from './users/agent-permissions.js';
 import { overrideAuthority, rejectOverride, spawnOverrideRefusal, spawnWideningDenied } from './users/privileged-overrides.js';
 import { apiError } from './api-error.js';
+import { PreambleModeSchema, preambleRefusal } from './preamble-mode.js';
 
 const Ids = z.array(z.string().min(1).max(200)).max(50);
 const Body = z.object({
@@ -33,6 +34,8 @@ const Body = z.object({
   idempotency_key: z.string().min(1).max(200).optional(),
   /** Display name of the child mission (`preset`). */
   title: z.string().min(1).max(200).optional(),
+  /** How much of Timon's preamble the child gets (`preamble-mode.ts`); `none` needs the right to set the agent's prompt. */
+  preamble: PreambleModeSchema.optional(),
 }).strict();
 
 /** Injection keeps HTTP integration tests from launching a real LLM. */
@@ -53,7 +56,7 @@ export function createDelegationHandler(launch: typeof spawnAgent = spawnAgent) 
       const reason = parsed.error.issues.map((i) => i.path.join('.') || i.message).join(', ');
       res.status(400).json({
         ...apiError('delegation_body_invalid', 'invalid delegation body: expected agent_name, mission and optionally model, backend, '
-          + 'extra_skills, extra_mcp_servers, extra_allowed_tools, idempotency_key, title', { detail: reason }),
+          + 'extra_skills, extra_mcp_servers, extra_allowed_tools, idempotency_key, title, preamble (full | minimal | none)', { detail: reason }),
         reason,
       });
       return;
@@ -81,6 +84,11 @@ export function createDelegationHandler(launch: typeof spawnAgent = spawnAgent) 
       ...(data.extra_mcp_servers !== undefined ? { extra_mcp_servers: data.extra_mcp_servers } : {}),
       ...(data.extra_allowed_tools !== undefined ? { extra_allowed_tools: data.extra_allowed_tools } : {}),
     };
+    const preambleDenied = preambleRefusal(req, data.preamble, target.name);
+    if (preambleDenied) {
+      rejectOverride(req, res, 'spawn.override_denied', `agent:${target.name}`, preambleDenied);
+      return;
+    }
     const targetConfig = (() => { try { return loadConfig(target.name); } catch { return null; } })();
     const overrideRefusal = spawnWideningDenied(req, { ...overrides, extra_skills: data.extra_skills }, targetConfig, target.name)
       ?? spawnOverrideRefusal(overrides, targetConfig, overrideAuthority(req));
@@ -116,6 +124,7 @@ export function createDelegationHandler(launch: typeof spawnAgent = spawnAgent) 
         extraAllowedTools: data.extra_allowed_tools,
         modelOverride: data.model ?? null,
         backendOverride: data.backend ?? null,
+        preamble: data.preamble ?? null,
         title: data.title ?? null,
       });
       if (key) rememberIdempotentMission(key, missionId);

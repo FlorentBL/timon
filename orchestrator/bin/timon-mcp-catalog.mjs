@@ -34,6 +34,14 @@ import * as chromeTools from './mcp-tools-chrome.mjs';
 
 const ORCH = process.env.TIMON_ORCH_URL || 'http://localhost:3000';
 
+/** One wording for the three tools that take `preamble` (`src/preamble-mode.ts` is the contract). */
+const PREAMBLE_DESCRIPTION =
+  'How much of Timon\'s own preamble the mission reads. "full" (default, absent = full): everything. ' +
+  '"minimal": a short safety core (permissions, no endless process, temporary files, native edits, act by ' +
+  'default and never ask where nobody answers); the user\'s instructions, the role, the agent\'s prompt, ' +
+  'skills and memory are untouched. "none": no Timon preamble at all, only for a caller that may already set ' +
+  'the agent\'s system prompt (agents:manage): a 403 otherwise. An unknown value is a 400.';
+
 function resolveApiToken() {
   const env = process.env.TIMON_API_TOKEN;
   if (typeof env === 'string' && env.trim().length > 0) return env.trim();
@@ -244,6 +252,11 @@ const TOOLS = [
             'Override permission_mode (e.g. "bypassPermissions" for full autonomy). ' +
             'Leave unset → the project role decides.',
         },
+        preamble: {
+          type: 'string',
+          enum: ['full', 'minimal', 'none'],
+          description: PREAMBLE_DESCRIPTION,
+        },
         pipeline: {
           type: 'string',
           enum: ['full', 'code-self', 'code-group'],
@@ -378,6 +391,11 @@ const TOOLS = [
         extra_allowed_tools: { type: 'array', items: { type: 'string' } },
         model_override: { type: ['string', 'null'], description: 'Model matching the backend; null = clear it (the project role decides). Omit to keep it.' },
         permission_mode_override: { type: ['string', 'null'] },
+        preamble: {
+          type: ['string', 'null'],
+          enum: ['full', 'minimal', 'none', null],
+          description: `${PREAMBLE_DESCRIPTION} null or "full" puts the standard preamble back.`,
+        },
         todo_id: {
           type: ['integer', 'null'],
           description: 'Attach the TO DO idea this task implements (closes itself when the last chain carrying it is merged), or null to detach it.',
@@ -1229,7 +1247,7 @@ const TOOLS = [
       'Prefer THIS over the native Task/Agent tool: the sub-agent\'s stream stays ' +
       'in its own mission instead of being duplicated into your context, which ' +
       'avoids ~exponential token growth. Returns { mission_id }; ' +
-      'follow it with mission_wait / mission_status. The optional model, backend, extra_* and idempotency_key ' +
+      'follow it with mission_wait / mission_status. The optional model, backend, extra_*, idempotency_key and preamble ' +
       'are CLI `timon spawn` flags. From a mission they are checked like the overrides of a Kanban task: ' +
       'a refusal names the value refused (e.g. tools beyond the target agent\'s own, a level above yours).',
     inputSchema: {
@@ -1244,6 +1262,7 @@ const TOOLS = [
         extra_allowed_tools: { type: 'array', items: { type: 'string' }, description: 'Tool patterns pre-allowed for this mission, e.g. `Bash(timon:*)`. From a mission, only tools the agent already holds: adding one takes the user.' },
         idempotency_key: { type: 'string', description: 'Replays the same mission_id if the key repeats within a few minutes.' },
         title: { type: 'string', description: 'Short display name of the mission in the missions list (≤ 200 characters). Absent: the mission is listed by its brief.' },
+        preamble: { type: 'string', enum: ['full', 'minimal', 'none'], description: PREAMBLE_DESCRIPTION },
       },
       required: ['agent_name', 'mission'],
     },
@@ -1592,6 +1611,7 @@ async function runTool(rawName, args, ctx) {
       if (args.fallback_backend_override !== undefined) body.fallback_backend_override = args.fallback_backend_override;
       if (args.fallback_model_override !== undefined) body.fallback_model_override = args.fallback_model_override;
       if (args.permission_mode_override !== undefined) body.permission_mode_override = args.permission_mode_override;
+      if (args.preamble !== undefined) body.preamble = args.preamble;
       for (const key of ['extra_skills', 'extra_mcp_servers', 'extra_allowed_tools']) {
         if (args[key] !== undefined) body[key] = args[key];
       }
@@ -1948,7 +1968,7 @@ async function runTool(rawName, args, ctx) {
         agent_name: args.agent_name,
         mission: args.mission,
       };
-      const optional = ['model', 'backend', 'extra_skills', 'extra_mcp_servers', 'extra_allowed_tools', 'idempotency_key', 'title'];
+      const optional = ['model', 'backend', 'extra_skills', 'extra_mcp_servers', 'extra_allowed_tools', 'idempotency_key', 'title', 'preamble'];
       // A mission token never holds `missions:spawn` (TIM-0074): from a mission
       // every spawn goes through delegation, overrides included — that route
       // checks them against the caller's own level.
@@ -1962,7 +1982,7 @@ async function runTool(rawName, args, ctx) {
       const overrides = {};
       if (args.model !== undefined) overrides.model_override = args.model;
       if (args.backend !== undefined) overrides.backend_override = args.backend;
-      for (const key of ['extra_skills', 'extra_mcp_servers', 'extra_allowed_tools', 'idempotency_key', 'title']) {
+      for (const key of ['extra_skills', 'extra_mcp_servers', 'extra_allowed_tools', 'idempotency_key', 'title', 'preamble']) {
         if (args[key] !== undefined) overrides[key] = args[key];
       }
       if (Object.keys(overrides).length > 0) {
