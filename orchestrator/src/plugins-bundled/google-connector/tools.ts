@@ -10,7 +10,7 @@
  * listed here) needs the service's highest level: never more reach than an
  * account that granted everything.
  */
-import { GOOGLE_SERVICES, serviceScopes, type GoogleLevel, type GoogleService } from './scopes.js';
+import { GOOGLE_LEVELS, GOOGLE_SERVICES, serviceScopes, type GoogleLevel, type GoogleService } from './scopes.js';
 
 const AUTH = 'https://www.googleapis.com/auth/';
 
@@ -88,6 +88,20 @@ const NEVER_SERVED: Record<GoogleService, ReadonlySet<string>> = {
   calendar: new Set(),
   drive: new Set(['add_comment_reply', 'resolve_comment_thread']),
 };
+
+/**
+ * The tools of `service` a mission must not see at `level`: those never served,
+ * and those whose level is above it. A tool Google adds that this table lacks
+ * cannot be named here; it stays visible and Google's scope check refuses it.
+ */
+export function toolsHiddenAtLevel(service: GoogleService, level: GoogleLevel): string[] {
+  const rank = (l: GoogleLevel): number => GOOGLE_LEVELS.indexOf(l);
+  const hidden = new Set(NEVER_SERVED[service]);
+  for (const [tool, entry] of Object.entries(TOOLS[service])) {
+    if (rank(entry.level) > rank(level)) hidden.add(tool);
+  }
+  return [...hidden].sort();
+}
 
 /** A tool name as Google spells them: never a path, a URL or a blank. */
 const TOOL_NAME = /^[a-z][a-z0-9_]{0,63}$/;

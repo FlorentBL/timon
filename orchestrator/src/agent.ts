@@ -60,7 +60,7 @@ import {
   restoreAgentSkillAttachments, setAgentSkills,
   type AgentSkillsDraft, type AgentSkillsWrite, type ResolvedSkill, type SkillMode, type SkillVia,
 } from './skill-attachments.js';
-import { getMcp, refreshToolsCacheFromInit, listMcp } from './mcp.js';
+import { getMcp, googleHiddenToolRules, refreshToolsCacheFromInit, listMcp } from './mcp.js';
 import { ensureChatAttachmentsDir } from './chat-attachments.js';
 import { taskAttachmentDirs } from './attachments.js';
 import { installedProgramOf, pluginPackageDirs, removeAgentPackageCache, worktreeGitDirs } from './mission-fence-target.js';
@@ -2932,6 +2932,11 @@ async function spawnTurn(args: {
       console.log(`[spawn] ${what} (${agentName}): ${externalsToExclude.length} external connector(s) excluded [${externalsToExclude.join(', ')}]`);
     }
   }
+  // The Google tools no granted scope serves (`create_filter`, the tools above the account's level for a
+  // service) stay out of the model's sight: it would only meet Google's permission error. Read per launch,
+  // so a level lowered on the connector page holds from the mission's next turn.
+  const googleHidden = googleHiddenToolRules(cfg.mcp_servers ?? []);
+  if (googleHidden.length) cfg.disallowed_tools = [...new Set([...(cfg.disallowed_tools ?? []), ...googleHidden])];
   // allowed_tools: agent config + each active skill's frontmatter +
   // per-spawn extras. This way a skill (e.g. timon-task) carries its own
   // permission prerequisites without duplicating them on every agent.
