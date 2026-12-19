@@ -152,7 +152,7 @@ export function readSessionWitnessArgs(file: string): string[] {
   return [...WITNESS_FLAGS, [
     `$f = ${powershellLiteral(file)}`,
     'if (-not (Test-Path -LiteralPath $f)) { exit 2 }',
-    `try { $s = ConvertTo-SecureString -String (Get-Content -LiteralPath $f -Raw -ErrorAction Stop).Trim() -ErrorAction Stop; $b = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($s); if ([Runtime.InteropServices.Marshal]::PtrToStringBSTR($b) -eq '${SESSION_WITNESS_TEXT}') { exit 0 } } catch {}`,
+    `try { $s = ConvertTo-SecureString -String (Get-Content -LiteralPath $f -Raw -ErrorAction Stop).Trim() -ErrorAction Stop; $b = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($s); if ([Runtime.InteropServices.Marshal]::PtrToStringBSTR($b) -eq '${SESSION_WITNESS_TEXT}') { exit 0 } } catch { [Console]::Error.WriteLine(($_.Exception.GetType().Name + ': ' + $_.Exception.Message) -replace '\\s+', ' ') }`,
     'exit 1',
   ].join('; ')];
 }
@@ -161,8 +161,29 @@ export function sealSessionWitnessArgs(file: string): string[] {
     `try { $t = ConvertTo-SecureString -String '${SESSION_WITNESS_TEXT}' -AsPlainText -Force | ConvertFrom-SecureString -ErrorAction Stop; [IO.File]::WriteAllText(${powershellLiteral(file)}, $t); exit 0 } catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }`];
 }
 
+/**
+ * Copy of `DPAPI_LOCKED_PATTERN` (`orchestrator/src/host/windows-service-launcher.ts`),
+ * held by `packaging.test.ts`: the session's DPAPI master key is locked, which
+ * only a Windows sign-out and sign-in repairs (#446).
+ */
+export const DPAPI_LOCKED_PATTERN = /Key not valid for use in specified state|NTE_BAD_KEY_STATE|0x8009000B|-2146893813/i;
+export function isDpapiLockedCause(text: string): boolean { return DPAPI_LOCKED_PATTERN.test(text); }
+/** What a failed PowerShell run said, from the stderr Node attached to its rejection or the message. */
+function witnessFailureText(error: unknown): string {
+  const failure = error as { stderr?: unknown; message?: unknown } | null;
+  return [failure?.stderr, failure?.message].filter((part): part is string => typeof part === 'string').join('\n');
+}
+
 /** Runs PowerShell with these arguments; resolves on exit 0, rejects otherwise with the exit code. */
 type WitnessExec = (args: string[]) => Promise<unknown>;
+
+/**
+ * How long a service launch waits before it asks whether DPAPI is locked: a
+ * daemon that answers by then needs no verdict. The check itself is a
+ * PowerShell call that takes seconds, so a locked session is known long
+ * before the full boot budget.
+ */
+export const DPAPI_LOCKED_CHECK_AFTER_MS = 15_000;
 
 /**
  * Windows: the boot task's launcher holds the daemon until DPAPI opens its
@@ -179,21 +200,28 @@ export async function repairSessionWitness(
   home: string,
   exec: WitnessExec = (args) => promisify(execFile)('powershell', args, { timeout: 30_000, windowsHide: true }),
   platform: NodeJS.Platform = process.platform,
-): Promise<'ok' | 'resealed' | 'failed' | 'skipped'> {
+): Promise<'ok' | 'resealed' | 'failed' | 'locked' | 'skipped'> {
   if (platform !== 'win32' || (!existsSync(windowsLauncher(home)) && !existsSync(windowsBatchLauncher(home)))) return 'skipped';
   const file = windowsSessionWitnessFile(home);
+  let readFailure = '';
   try {
     await exec(readSessionWitnessArgs(file));
     return 'ok';
   } catch (error) {
     const code = (error as { code?: unknown }).code;
     if (code !== 1 && code !== 2) return 'skipped';
+    readFailure = witnessFailureText(error);
   }
   try {
     await exec(sealSessionWitnessArgs(file));
     return 'resealed';
-  } catch {
-    return 'failed';
+  } catch (error) {
+    // 'locked': not a stale witness but a session whose DPAPI refuses both the
+    // read and the seal. Sealing again is pointless; signing out and in is the fix (#446).
+    const reason = witnessFailureText(error);
+    if (isDpapiLockedCause(reason)) console.warn(`[desktop] session witness: DPAPI is locked in this session (${reason.replace(/\s+/g, ' ').trim().slice(0, 300)})`);
+    else if (reason) console.warn(`[desktop] session witness: could not seal it again (${reason.replace(/\s+/g, ' ').trim().slice(0, 300)})`);
+    return isDpapiLockedCause(`${readFailure}\n${reason}`) ? 'locked' : 'failed';
   }
 }
 

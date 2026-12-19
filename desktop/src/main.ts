@@ -20,7 +20,7 @@ import { join, resolve } from 'node:path';
 import { hostname } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import {
-  controlDesktopService, daemonLogHint, forgetMissingWindowsService, forgetServiceStopped, hasDesktopService, repairSessionWitness,
+  controlDesktopService, DPAPI_LOCKED_CHECK_AFTER_MS, daemonLogHint, forgetMissingWindowsService, forgetServiceStopped, hasDesktopService, repairSessionWitness,
   restartDesktopService, serviceStoppedByUser, startDesktopService, startStoppedServiceFailureMessage, stopServiceCopy, stopServiceFailureMessage,
   endWindowsLauncher, serviceHeldOutSince, windowsRestartSeams, windowsServiceRefusedFile, windowsTaskRunning,
   readWindowsTask, disableWindowsTask, type WindowsTaskReading,
@@ -1662,6 +1662,27 @@ function offerServiceInstall(cfg: DesktopConfig): void {
 }
 
 /**
+ * Windows: the session's DPAPI refuses the session witness, and sealing it
+ * again (above) refused too: the service's launcher keeps waiting and nothing
+ * but a Windows sign-out and sign-in unlocks it (#446). Said at once, with that
+ * fix, instead of the generic "does not answer" after the full wait. The
+ * launcher starts the daemon by itself once DPAPI opens.
+ */
+function offerDpapiLocked(cfg: DesktopConfig): void {
+  failStartup();
+  const locale = uiLocale();
+  const t = startupText(locale);
+  void reportProblem({
+    type: 'warning',
+    message: t('startup.dpapiLocked'),
+    detail: t('startup.dpapiLockedDetail', {
+      reopen: reopenHint(locale, tray !== null, DISPLAY_NAME),
+      logHint: daemonLogHint(locale, cfg.home, hasDesktopService(cfg.home)),
+    }),
+  });
+}
+
+/**
  * Windows: the boot task is gone (an uninstall deleted it, a reinstall did not
  * write it back). Before any daemon starts, so the runner finds the port free;
  * the same runner as an update registers it and removes it again if its
@@ -2125,10 +2146,14 @@ async function main(): Promise<void> {
   // The session witness the launcher waits on can go stale (password reset):
   // sealed again here, in the user's own session. Not awaited, the launcher
   // retries every 10 s whatever this answers.
+  // The verdict is read again below: a locked DPAPI ends the wait for the service early (#446).
+  let witnessVerdict: Promise<Awaited<ReturnType<typeof repairSessionWitness>>> | null = null;
   if (winService && serviceInstalled) {
-    void repairSessionWitness(cfg.home)
-      .then(result => console.log(`[desktop] session witness: ${result}`))
-      .catch((error: unknown) => console.error('[desktop] session witness check failed', error));
+    witnessVerdict = repairSessionWitness(cfg.home).catch((error: unknown) => {
+      console.error('[desktop] session witness check failed', error);
+      return 'skipped' as const;
+    });
+    void witnessVerdict.then(result => console.log(`[desktop] session witness: ${result}`));
   }
   let serviceUnusable = false;
   const upgradeNeeded = serviceUpgradeNeeded(cfg.home, app.getVersion(), {
@@ -2287,12 +2312,25 @@ async function main(): Promise<void> {
       // Windows ran the task this time: kept, the marker would keep the setup
       // on the portable mode and the repair offer silent (TODO #342).
       clearServiceRefused(cfg.home);
-      const serviceHealth = await waitForHealth(daemonOrigin, SERVICE_BOOT_BUDGET_MS);
+      // A daemon that answers within the first seconds wins whatever the witness says;
+      // only a silent one is asked whether the session's DPAPI is locked, so the
+      // happy path loses nothing and a locked session does not wait the full budget.
+      let waitedMs = witnessVerdict ? DPAPI_LOCKED_CHECK_AFTER_MS : SERVICE_BOOT_BUDGET_MS;
+      let serviceHealth = await waitForHealth(daemonOrigin, waitedMs);
+      let dpapiLocked = false;
+      if (!serviceHealth.ok && witnessVerdict) {
+        dpapiLocked = (await witnessVerdict) === 'locked';
+        if (!dpapiLocked) {
+          serviceHealth = await waitForHealth(daemonOrigin, SERVICE_BOOT_BUDGET_MS - waitedMs);
+          waitedMs = SERVICE_BOOT_BUDGET_MS;
+        }
+      }
       daemonUp = isTimon(serviceHealth, cfg.home);
       noteDesktopOpened(cfg);
-      console.log(`[desktop] service health after ${SERVICE_BOOT_BUDGET_MS / 1000}s: ${describeHealth(serviceHealth, cfg.home)}`);
+      console.log(`[desktop] service health after ${waitedMs / 1000}s: ${describeHealth(serviceHealth, cfg.home)}`);
       refreshTray(cfg, uiUrl);
       if (daemonUp) { await completeApprovedUpdate(cfg); showWindow(uiUrl); }
+      else if (dpapiLocked) offerDpapiLocked(cfg);
       else offerServiceInstall(cfg);
     }
   } else if (cfg.daemon.supervisor === 'none' || app.isPackaged) {
