@@ -207,7 +207,9 @@ export function taskExecution(
 ): { backend: string; model: string | null; runner: TaskRunner | null } {
   const mission = task.mission_id && task.status !== 'PENDING' ? lookup(task.mission_id) : undefined;
   if (mission) return { ...missionLlm(mission, cache), runner: missionRunner(task, mission) };
-  const key = `${task.agent_name}\u0000${task.type}\u0000${task.project ?? ''}\u0000${task.creator_mission_id ?? ''}`;
+  // The routine and the strict flag change who runs a task named on an orchestrator.
+  const key = `${task.agent_name}\u0000${task.type}\u0000${task.project ?? ''}\u0000${task.creator_mission_id ?? ''}` +
+    `\u0000${task.routine_id ?? ''}\u0000${task.strict_agent}`;
   let routing = cache?.routing?.get(key);
   if (!routing) {
     routing = previewTaskRouting(task);
@@ -741,6 +743,7 @@ function pilotLlmDefault(
     const preview = previewRoleAgent(slug, roleForTaskType(taskType), spec, {
       named: body.agent_name,
       avoid: [creatorAgent],
+      orchestratorRuns: body.strict_agent === true,
     });
     if (preview) executor = preview.agent;
   }
