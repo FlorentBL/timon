@@ -47,6 +47,10 @@ test('finds the driver where each official installer puts it', () => {
   assert.deepEqual(cuaBinaryCandidates({ platform: 'darwin', ...env }).slice(0, 1), [BIN]);
   assert.ok(cuaBinaryCandidates({ platform: 'darwin', ...env }).includes('/Users/x/.local/bin/cua-driver'));
   assert.equal(cuaBinaryCandidates({ platform: 'win32', home: 'C:\\Users\\x', env: { LOCALAPPDATA: 'C:\\L' } })[0], join('C:\\L', 'Programs', 'Cua', 'cua-driver', 'bin', 'cua-driver.exe'));
+  const win = cuaBinaryCandidates({ platform: 'win32', home: 'C:\\Users\\x', env: { LOCALAPPDATA: 'C:\\L', CUA_DRIVER_RS_INSTALL_DIR: 'C:\\Tools\\cua' } });
+  assert.ok(win.includes(join('C:\\Tools\\cua', 'bin', 'cua-driver.exe')) && win.includes(join('C:\\Tools\\cua', 'cua-driver.exe')), 'a custom install folder is searched');
+  assert.ok(win.includes(join('C:\\L', 'Programs', 'trycua', 'cua-driver-rs', 'bin', 'cua-driver.exe')), 'the legacy layout is kept');
+  assert.equal(cuaBinaryCandidates({ platform: 'win32', home: 'C:\\Users\\x', env: { LOCALAPPDATA: 'C:\\L', CUA_DRIVER_RS_INSTALL_DIR: '  ' } }).length, 2, 'a blank folder adds nothing');
   assert.ok(cuaBinaryCandidates({ platform: 'linux', ...env }).includes('/Users/x/.local/bin/cua-driver'));
   assert.equal(cuaBinaryCandidates({ platform: 'linux', home: '/h', env: { TIMON_CUA_DRIVER: '/opt/cua' } })[0], '/opt/cua');
   assert.equal(findCuaDriver(fakeCua({ installed: false }).deps.environment), null);
