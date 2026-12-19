@@ -69,6 +69,7 @@ function workspaceResolver(hierarchy: Hierarchy, agents: readonly AgentSearchSou
       if (hierarchy.workspaceOfLead.has(name)) found = hierarchy.workspaceOfLead.get(name)!;
       else if (project) found = hierarchy.workspaceOfProject.get(project) ?? null;
       else if (parent?.kind === 'workspace') found = parent.slug;
+      else if (parent?.kind === 'project') found = hierarchy.workspaceOfProject.get(parent.slug) ?? null;
       else if (parent?.kind === 'agent') found = of(parent.id);
     }
     memo.set(name, found);

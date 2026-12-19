@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight, MoreHorizontal } from 'lucide-react';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
-import { workspaceNodeId, type Hierarchy } from '@/lib/hierarchy';
+import { parentNodeId, projectNodeId, workspaceNodeId, type Hierarchy } from '@/lib/hierarchy';
 import { t } from '@/lib/i18n';
 import { agentLabel } from '@/lib/agent-label';
 import { compareText } from '@/lib/intl';
@@ -18,13 +18,15 @@ export const ORG_ROOT = '';
 
 /** The hierarchy as an indented list, beside the graph: the precise way to
  *  reorganise a hundred agents. Drag a row onto another, or use its menu. */
-export function OrgTree({ open, onOpenChange, agents, poles, hierarchy, main, notice, menuOpen, onDrop, onMenu }: {
+export function OrgTree({ open, onOpenChange, agents, poles, hierarchy, main, projectLabel, notice, menuOpen, onDrop, onMenu }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   agents: readonly { name: string; display_name?: string | null }[];
   poles: readonly PoleRecord[];
   hierarchy: Hierarchy;
   main: string | null;
+  /** The name of a project without a lead, whose grouping row heads its agents; the slug when absent. */
+  projectLabel?: (slug: string) => string;
   /** Shown above the tree: the empty main seat warning (TIM-0143). */
   notice?: React.ReactNode;
   /** A node menu is open: Escape closes it, not the panel. */
@@ -42,8 +44,18 @@ export function OrgTree({ open, onOpenChange, agents, poles, hierarchy, main, no
     for (const a of agents) {
       const parent = hierarchy.parentOf.get(a.name) ?? null;
       if (!parent) { top.push(a.name); continue; }
-      const key = parent.kind === 'agent' ? parent.id : workspaceNodeId(parent.slug);
+      const key = parentNodeId(parent)!;
       kids.set(key, [...(kids.get(key) ?? []), a.name]);
+    }
+    // A project nobody leads is a row of its own, under its pole's lead or
+    // row, else the main agent, else at the top: its agents hang from it.
+    const projectName = new Map<string, string>();
+    for (const [slug, parent] of hierarchy.projectNodes) {
+      const id = projectNodeId(slug);
+      projectName.set(id, projectLabel?.(slug) ?? slug);
+      const up = parentNodeId(parent);
+      if (up) kids.set(up, [...(kids.get(up) ?? []), id]);
+      else top.push(id);
     }
     const lonePoles = poles.filter((p) => !hierarchy.leadOfWorkspace.has(p.slug));
     const poleName = new Map(poles.map((p) => [workspaceNodeId(p.slug), p.name]));
@@ -60,8 +72,9 @@ export function OrgTree({ open, onOpenChange, agents, poles, hierarchy, main, no
         .filter((c) => !seen.has(c))
         .sort((a, b) => compareText(a, b))
         .map((c) => build(c, seen));
-      const pole = poleName.has(id);
-      return { id, label: pole ? poleName.get(id)! : leadLabel(id), pole, children };
+      // A grouping row (a pole, or a project without a lead) is no agent: it cannot be dragged.
+      const pole = poleName.has(id) || projectName.has(id);
+      return { id, label: poleName.get(id) ?? projectName.get(id) ?? leadLabel(id), pole, children };
     };
     const seen = new Set<string>();
     // The main agent first, then the poles, then whoever else stands alone.
@@ -69,7 +82,7 @@ export function OrgTree({ open, onOpenChange, agents, poles, hierarchy, main, no
     const agentRoots = top.sort((a, b) => order(a) - order(b) || compareText(a, b)).map((id) => build(id, seen));
     const poleRoots = lonePoles.map((p) => build(workspaceNodeId(p.slug), seen));
     return [...agentRoots.slice(0, 1), ...poleRoots, ...agentRoots.slice(1)];
-  }, [agents, poles, hierarchy, main]);
+  }, [agents, poles, hierarchy, main, projectLabel]);
 
   const dropProps = (id: string) => ({
     onDragOver: (e: React.DragEvent) => {

@@ -48,7 +48,7 @@ async function setup(can: Record<string, boolean>) {
 
 const HIERARCHY = {
   main: null, parentOf: new Map(), leadOfWorkspace: new Map(), workspaceOfLead: new Map(),
-  workspaceOfProject: new Map(), leadOfProject: new Map(),
+  workspaceOfProject: new Map(), leadOfProject: new Map(), projectNodes: new Map(),
 };
 
 test('the chat card\'s menu shows "Change avatar" only when given the gesture, and runs it', async () => {

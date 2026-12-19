@@ -108,7 +108,10 @@ export function workspaceChoices(input: {
       else if (project) workspace = hierarchy.workspaceOfProject.get(project) ?? null;
       else {
         const parent = hierarchy.parentOf.get(name);
-        workspace = parent?.kind === 'workspace' ? parent.slug : parent ? workspaceOf(parent.id) : null;
+        workspace = !parent ? null
+          : parent.kind === 'workspace' ? parent.slug
+            : parent.kind === 'project' ? hierarchy.workspaceOfProject.get(parent.slug) ?? null
+              : workspaceOf(parent.id);
       }
     }
     resolved.set(name, workspace);
