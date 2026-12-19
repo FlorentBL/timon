@@ -49,7 +49,7 @@ export function ChatChrome({ children }: { children: ReactNode }): ReactElement 
   // Same element as the conversation used to paint around itself.
   return (
     <ChatChromeContext.Provider value={api}>
-      <div className="relative z-[1] flex flex-col h-[var(--timon-vvh,100dvh)]">
+      <div className="relative top-[var(--timon-vvt,0px)] z-[1] flex flex-col h-[var(--timon-vvh,100dvh)]">
         <TopBar collapsed={collapsed} />
         {/* The islands beside the chat read the rail one commit behind the
             conversation, which provides its own, current one to its body. */}

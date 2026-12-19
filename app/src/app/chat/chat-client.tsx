@@ -7593,7 +7593,7 @@ export function ChatClient({
         // Full page: no clip, the topbar reaches over a docked window
         // (topbar.tsx). The content below clips itself. The height is the
         // visible viewport (`--timon-vvh`): `100dvh` overshoots on iOS standalone.
-        compact || inIsland ? "h-full overflow-hidden" : "h-[var(--timon-vvh,100dvh)]",
+        compact || inIsland ? "h-full overflow-hidden" : "top-[var(--timon-vvt,0px)] h-[var(--timon-vvh,100dvh)]",
       )}
     >
       {body}
