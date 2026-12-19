@@ -117,13 +117,15 @@ export type BuiltinDeclarations = Omit<ProviderDeclarations, 'binary'> & {
   readonly installDocs?: string;
   /**
    * Where the newest version is read (the provider cards of the onboarding and of Settings); the
-   * installed one comes from `<binary> --version`. Absent: no check. An ACP adapter (`pi-acp`,
-   * `hermes-acp`) is a stdio server that may start instead of answering `--version`, so those
-   * providers declare none. `supportedMajor`: the newest major version the product drives and its
-   * installer installs; an installed one above it is another generation of the same binary, which
-   * neither Install nor Update may overwrite.
+   * installed one comes from `<binary> --version`. Absent: that command is not run and the card
+   * shows no version. An ACP adapter (`pi-acp`, `hermes-acp`) is a stdio server that may start
+   * instead of answering `--version`, so those providers declare none. `latest` absent: the
+   * installed version is shown alone, with no "Update available" (a CLI that updates itself, or
+   * whose vendor publishes neither on npm nor as plain text). `supportedMajor`: the newest major
+   * version the product drives and its installer installs; an installed one above it is another
+   * generation of the same binary, which neither Install nor Update may overwrite.
    */
-  readonly updateCheck?: { readonly latest: CliLatestSource; readonly supportedMajor?: number };
+  readonly updateCheck?: { readonly latest?: CliLatestSource; readonly supportedMajor?: number };
   /**
    * The providers reached with an API key rather than a CLI of their own, through THIS backend's
    * CLI: the first-run screen names them under it. Informational only.
@@ -179,7 +181,7 @@ const ProductBackendSchema = z.object({
   minimalContext: z.literal(true).optional(),
   installDocs: HTTPS_URL.optional(),
   updateCheck: z.object({
-    latest: z.union([z.object({ npm: NPM_PACKAGE }).strict(), z.object({ text: HTTPS_URL }).strict()]),
+    latest: z.union([z.object({ npm: NPM_PACKAGE }).strict(), z.object({ text: HTTPS_URL }).strict()]).optional(),
     supportedMajor: z.number().int().min(0).max(10_000).optional(),
   }).strict().optional(),
   apiKeyProviders: z.array(z.object({ id: LABEL, label: LABEL, brand: LABEL }).strict()).max(8).optional(),

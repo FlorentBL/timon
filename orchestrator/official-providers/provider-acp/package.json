@@ -160,7 +160,8 @@
             "label": "Antigravity",
             "order": 8
           },
-          "installDocs": "https://antigravity.google/docs/getting-started?tab=cli"
+          "installDocs": "https://antigravity.google/docs/getting-started?tab=cli",
+          "updateCheck": {}
         }
       ]
     },
