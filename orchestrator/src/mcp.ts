@@ -1165,6 +1165,27 @@ export function isGoogleMcpServer(id: string): boolean {
   return s !== null && s.transport.type === 'http' && s.transport.google !== undefined;
 }
 
+/**
+ * The disallowed-tool rules (`mcp__<server>__<tool>`) that hide, from a mission
+ * launched with the servers `ids`, the Google tools no granted scope serves.
+ * A Google server is keyed by its id in a CLI's configuration (its name, with
+ * the account's email, is never a valid key). Empty while the connector is off:
+ * its servers are then left out of the launch anyway.
+ */
+export function googleHiddenToolRules(ids: readonly string[]): string[] {
+  const credentials = googleMcpCredentials();
+  if (!credentials?.hiddenTools) return [];
+  const out: string[] = [];
+  for (const id of ids) {
+    if (!ID_RE.test(id)) continue;
+    const s = readRaw(id);
+    const binding = s ? googleBindingOf(s) : null;
+    if (!binding) continue;
+    for (const tool of credentials.hiddenTools(binding)) out.push(`mcp__${id}__${tool}`);
+  }
+  return out;
+}
+
 /** Every server the Google connector declared, with its binding. */
 export function listGoogleMcpServers(): Array<{ id: string; binding: GoogleMcpBinding }> {
   if (!existsSync(MCP_DIR)) return [];
