@@ -70,6 +70,8 @@
       "portTakenDetail": "Coś odpowiada pod tym adresem, ale nie przedstawia się jako ten katalog danych {app}.\n\nUstaw w {config} daemon.listen.port (oraz app.listen.port) na wolne porty, a następnie {reopen}.",
       "silent": "Demon {app} nie odpowiada.",
       "silentDetail": "Oczekiwano go pod {origin}, nadzorowanego przez {supervisor}; nic nie odpowiedziało w ciągu {seconds} s. Może wciąż się uruchamia (pierwsze uruchomienie po aktualizacji sprawdza instalację i dostawców) albo się nie powiódł: {reopen}, a jeśli nadal milczy, przeczytaj jego dziennik.\n\n{logHint} Twoje dane zostały zachowane.",
+      "dpapiLocked": "Windows blokuje usługę działającą w tle.",
+      "dpapiLockedDetail": "Ochrona danych Windows (DPAPI) jest zablokowana w Twojej sesji, więc usługa nie może się uruchomić. Wyloguj się z Windows i zaloguj ponownie: usługa uruchomi się sama, a potem możesz {reopen}. Resetowanie ani ponowna instalacja usługi nie pomogą.\n\n{logHint} Twoje dane zostały zachowane.",
       "logSupervisor": "Sprawdź nadzorcę demona skonfigurowanego dla tej instalacji.",
       "logFile": "Sprawdź jego dziennik w {path}.",
       "logMissingWindows": "Nie zapisał jeszcze dziennika: sprawdź, czy zadanie {task} istnieje i jest włączone w Harmonogramie zadań.",

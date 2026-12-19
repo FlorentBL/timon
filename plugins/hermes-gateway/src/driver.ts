@@ -27,7 +27,10 @@ import type {
   SessionCapabilities, SessionDriver, SessionInfo, TurnOutcome,
 } from '@timon-ai/sdk';
 import { UserFacingError } from './connection.js';
-import { TurnMapper, parseEvent, type HermesEvent, type TurnEnd } from './events.js';
+import {
+  TurnMapper, approvalId, parseEvent, readApprovalEvent, readApprovalStatus,
+  type ApprovalRequest, type HermesEvent, type TurnEnd,
+} from './events.js';
 import {
   call, GatewayError, GatewayUnreachableError, headers, joinUrl, missingFeatures, send, versionTooOld,
   type Fetch, type GatewayTarget,
@@ -108,6 +111,15 @@ type Turn = {
 
 function str(value: unknown): string | null {
   return typeof value === 'string' && value.length > 0 ? value : null;
+}
+
+/** The choice sent for a decision: what Hermes lists for this request, `once`
+ *  when the wider scope is not offered, `deny` when nothing allows. */
+export function approvalChoice(allow: boolean, scope: 'session' | 'always' | undefined, choices: readonly string[] | null): string {
+  if (!allow) return 'deny';
+  const wanted = scope ?? 'once';
+  if (!choices || choices.includes(wanted)) return wanted;
+  return ['once', 'session', 'always'].find((c) => choices.includes(c)) ?? 'deny';
 }
 
 function record(value: unknown): Record<string, unknown> | null {
@@ -496,11 +508,13 @@ export class HermesDriver implements SessionDriver {
 
   private handle(turn: Turn, ev: HermesEvent): void {
     switch (ev.event) {
-      case 'approval.request':
-        void this.approval(turn, ev);
+      case 'approval.request': {
+        const request = readApprovalEvent(ev);
+        if (request) void this.approval(turn, request);
         return;
+      }
       case 'approval.responded': {
-        const id = str(ev.request_id);
+        const id = approvalId(ev);
         if (id) turn.approvals.add(id);
         return;
       }
@@ -539,7 +553,7 @@ export class HermesDriver implements SessionDriver {
         return true;
       case 'waiting_for_approval': {
         // The card may have been lost with the stream, or with a daemon restart.
-        const approval = record(status.approval);
+        const approval = readApprovalStatus(status);
         if (approval) void this.approval(turn, approval);
         return false;
       }
@@ -576,13 +590,12 @@ export class HermesDriver implements SessionDriver {
     }
   }
 
-  /** `approval.request` → the product's Allow/Deny card → `once` or `deny`. */
-  private async approval(turn: Turn, payload: Record<string, unknown>): Promise<void> {
-    const id = str(payload.request_id);
-    if (!id || turn.approvals.has(id) || turn.done || this.closed) return;
+  /** `approval.request` → the product's Allow/Deny card → a choice Hermes lists. */
+  private async approval(turn: Turn, approval: ApprovalRequest): Promise<void> {
+    const id = approval.id;
+    if (turn.approvals.has(id) || turn.done || this.closed) return;
     turn.approvals.add(id);
-    const command = str(payload.command);
-    const description = str(payload.description);
+    const { command, description } = approval;
     const request: PermissionRequest = {
       toolCallId: id,
       tool: turn.mapper.lastTool ?? 'terminal',
@@ -590,10 +603,11 @@ export class HermesDriver implements SessionDriver {
       input: {
         ...(command ? { command } : {}),
         ...(description ? { description } : {}),
-        ...(Array.isArray(payload.pattern_keys) ? { pattern_keys: payload.pattern_keys } : {}),
+        ...(approval.patternKeys ? { pattern_keys: approval.patternKeys } : {}),
       },
-      // Hermes remembers a choice for the session or for good: the card offers both.
-      scopes: ['session', 'always'],
+      // Hermes remembers a choice for the session or for good: the card offers
+      // both, minus what this request does not list.
+      scopes: (['session', 'always'] as const).filter((s) => !approval.choices || approval.choices.includes(s)),
     };
     let allow = false;
     let scope: 'session' | 'always' | undefined;
@@ -606,13 +620,31 @@ export class HermesDriver implements SessionDriver {
     }
     // Settled with the run: an answer that comes after its end is dropped.
     if (turn.done || this.closed || !turn.runId) return;
+    const choice = approvalChoice(allow, scope, approval.choices);
     try {
-      await call(this.deps.fetch, this.target!, 'POST', `v1/runs/${encodeURIComponent(turn.runId)}/approval`, {
-        body: { choice: allow ? scope ?? 'once' : 'deny', request_id: id },
-      });
+      await this.answerApproval(turn.runId, id, approval.generation, choice);
     } catch (err) {
       // 409: already answered, or the run ended meanwhile.
       if (!(err instanceof GatewayError && err.status === 409)) this.deps.log?.warn(`hermes approval answer failed: ${readable(err)}`);
+    }
+  }
+
+  /** Hermes 1.x names the generation of the run in the answer, and refuses (409)
+   *  one that went stale while the card was open: the status carries the
+   *  current one, and the same decision is sent once more. */
+  private async answerApproval(runId: string, id: string, generation: number | null, choice: string): Promise<void> {
+    const url = `v1/runs/${encodeURIComponent(runId)}/approval`;
+    const send = (g: number | null) => call(this.deps.fetch, this.target!, 'POST', url, {
+      body: { choice, request_id: id, ...(g !== null ? { execution_generation: g } : {}) },
+    });
+    try {
+      await send(generation);
+    } catch (err) {
+      if (generation === null || !(err instanceof GatewayError && err.status === 409)) throw err;
+      const { body } = await call(this.deps.fetch, this.target!, 'GET', `v1/runs/${encodeURIComponent(runId)}`);
+      const current = readApprovalStatus(body);
+      if (!current || current.id !== id || current.generation === null || current.generation === generation) throw err;
+      await send(current.generation);
     }
   }
 

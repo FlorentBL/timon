@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import {
   controlDesktopService, daemonLogHint, desktopServiceRunner, forgetMissingWindowsService, forgetServiceStopped, hasDesktopService,
   MACOS_SERVICE_LABEL, packagedUnit, readSessionWitnessArgs,
-  repairSessionWitness, restartDesktopService, sealSessionWitnessArgs, serviceStoppedByUser, serviceStoppedMarkerFile, startDesktopService,
+  isDpapiLockedCause, repairSessionWitness, restartDesktopService, sealSessionWitnessArgs, serviceStoppedByUser, serviceStoppedMarkerFile, startDesktopService,
   startStoppedServiceFailureMessage, stopServiceCopy, stopServiceFailureMessage,
   WINDOWS_SERVICE_REVISION, WINDOWS_TASK, windowsLauncher, windowsRepairDeclinedFile, windowsRestartRunner, windowsTaskNeverRan,
   windowsRestartSeams, windowsServiceRevisionFile, windowsSessionWitnessFile, windowsTaskState, windowsTaskRunning, endWindowsLauncher, serviceHeldOutFile, serviceHeldOutSince,
@@ -436,6 +436,27 @@ test('TIM-0107: a missing witness is sealed again, a seal that fails is reported
   assert.equal(await repairSessionWitness(home, async (args) => {
     throw exitCode(args[args.length - 1]!.includes('ConvertFrom-SecureString') ? 1 : 2);
   }, 'win32'), 'failed');
+});
+
+test('#446: a locked DPAPI is told apart from a stale witness, from either stderr', async () => {
+  const locked = 'CryptographicException: Key not valid for use in specified state.';
+  const failing = (read: string, seal: string) => async (args: string[]) => {
+    const sealing = args[args.length - 1]!.includes('ConvertFrom-SecureString');
+    throw Object.assign(new Error(`exit 1: ${sealing ? seal : read}`), { code: 1, stderr: sealing ? seal : read });
+  };
+  assert.equal(await repairSessionWitness(windowsHome(), failing(locked, locked), 'win32'), 'locked');
+  assert.equal(await repairSessionWitness(windowsHome(), failing('', locked), 'win32'), 'locked', 'the seal alone says it');
+  assert.equal(await repairSessionWitness(windowsHome(), failing(locked, 'Access denied'), 'win32'), 'locked', 'the read alone says it');
+  assert.equal(await repairSessionWitness(windowsHome(), failing('Padding is invalid', 'Access denied'), 'win32'), 'failed', 'another cause keeps the generic verdict');
+  assert.equal(await repairSessionWitness(windowsHome(), failing(locked, locked), 'linux'), 'skipped');
+  assert.equal(isDpapiLockedCause('Exception from HRESULT: 0x8009000B'), true);
+  assert.equal(isDpapiLockedCause('Padding is invalid'), false);
+});
+
+test('#446: the read of the witness reports why it failed on stderr, without echoing the blob', () => {
+  const script = readSessionWitnessArgs('C:\\w')[5]!;
+  assert.match(script, /catch \{ \[Console\]::Error\.WriteLine\(\(\$_\.Exception\.GetType\(\)\.Name \+ ': ' \+ \$_\.Exception\.Message\)/);
+  assert.doesNotMatch(script, /WriteLine\(\$(s|b|f)\b/, 'only the exception is written');
 });
 
 test('the witness commands run without profile, prompt or execution policy surprises', () => {

@@ -264,7 +264,7 @@ export function missionEnv(opts: {
  *  daemon-token — not even on a machine with no account yet, where the operator's
  *  token would let the agent answer its own permission cards and create the first
  *  account (`getLiveApiToken` keeps the install's rights for it until then).
- *  Issuing revokes the previous row, so call it once per launch. */
+ *  Every call adds a live row until the mission ends, so call it once per launch. */
 export function missionApiToken(missionId: string): string {
   return issueMissionApiToken(missionId);
 }
@@ -2608,7 +2608,7 @@ async function spawnMissionProcess(
     // run. In its environment the token would only be one `env` away from its answer.
     ...(readOnly ? { withoutToken: true } : {}),
     // One token per launch: an official plugin's references resolve to the one the
-    // process gets, so neither is revoked by the other.
+    // process gets, rather than to a second live row of the same mission.
     ...(seal && !untrusted && !readOnly ? { token: seal.token() } : {}),
   }), {
     platform: host.platform,
@@ -2704,8 +2704,11 @@ async function spawnMissionProcess(
     credentialStoreWritable: launch.fence?.state === 'fenced' && launch.fence.credentialStoreWritable,
   });
   proc.once('close', () => forgetMissionFence(missionId, proc));
-  // A read-only launch journals only the sign-in names its CLI actually kept in the environment.
-  const injected = readOnly ? (vault?.injected ?? []).filter((secret) => secret.name in procEnv) : vault?.injected ?? [];
+  // A read-only launch journals only the sign-in values its CLI actually kept in the environment: a
+  // name the launch filled itself (the token Timon keeps, an account's blank) is no vault access.
+  const injected = readOnly
+    ? (vault?.injected ?? []).filter((secret) => procEnv[secret.name] !== undefined && procEnv[secret.name] === vault?.env[secret.name])
+    : vault?.injected ?? [];
   journalInjectedSecrets({ missionId, agent: agentName, injected, expired: vault?.expired });
   requested?.consume();
   // On disk, for whoever comes after a daemon that dies without ending it.
@@ -7824,7 +7827,13 @@ function processEvent(agent: RunningAgent, ev: NormalizedEvent): void {
   // by `rate-limit.ts`, shared with `db.ts` autopsy — the paths cannot diverge.
   // `includePending`: a queued request counts here as a pause (the later
   // non-zero exit means "quota pending", not "failure"), while autopsy ignores it.
-  const rl = bestRateLimit([{ type, payload }], { includePending: true });
+  const found = bestRateLimit([{ type, payload }], { includePending: true });
+  // The text of a remote agent's failed run is what ITS machine said about its
+  // own upstream (an expired login answers "HTTP 429"): it says nothing of the
+  // quota of an account Timon holds, and reading it as one sidelined the whole
+  // backend and moved the conversation onto a local model (issue #598). The
+  // run's failure stays in the thread as it is. A structured signal still counts.
+  const rl = found?.source === 'text' && agent.backend.openRemoteSession ? null : found;
   if (rl) {
     // `rateLimited` stays true for BOTH families: it is the flag that keeps the
     // mission out of the replayable `crash` family. Lose it on a 402 and the

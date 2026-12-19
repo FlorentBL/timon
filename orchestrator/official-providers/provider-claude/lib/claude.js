@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { claudeThinking } from './thinking.js';
-import { CLAUDE_TOKEN_ENV, claudeAccountEnv } from './token.js';
+import { CLAUDE_TOKEN_ENV, claudeAccountEnv, withSignInEnv } from './token.js';
 import { adoptSession, folderAt, needsOwnConfigDir } from './profile-config.js';
 import { claudeLoginDriver } from './login.js';
 import { claudeTokenDriver } from './setup-token.js';
@@ -128,13 +128,13 @@ export const FILE_EDIT_GUIDANCE = [
     'generators) and to read (`cat`, `grep`, `ls`).',
 ].join('\n');
 
-const RESUME_WARNING = 'The job may still be running. Its previous Timon token is no longer valid (HTTP 401). Check its output and any changes before retrying.';
+const RESUME_WARNING = 'The job may still be running. Its Timon token works until the mission ends; if the mission ended and was reopened since, its Timon calls get HTTP 401. Check its output and any changes before retrying.';
 
 // The CLI can deliver a task notification to the model internally, before Timon sees its stream.
 export const BACKGROUND_GUIDANCE = [
     '# Background jobs in Timon',
     '',
-    'Keep Timon CLI and API calls in the foreground. A background job loses access when the mission process exits or is replaced.',
+    'Prefer the foreground for Timon CLI and API calls. A background job keeps its access while the mission runs, and loses it (HTTP 401) once the mission ends, even if it is reopened later.',
     `A task marked unfinished_at_resume lost its connection to the session. ${RESUME_WARNING}`,
 ].join('\n');
 
@@ -537,6 +537,10 @@ const legacy = {
             if (opts.resumeSession) adoptSession({ dir, cwd: opts.cfg.cwd, sessionId: opts.resumeSession });
             env = { ...(env ?? {}), CLAUDE_CONFIG_DIR: dir.path };
         }
+        // A read-only mission's environment keeps no grant of its agent: the key the CLI signs in
+        // with comes back through the spec. An ordinary mission already has it underneath.
+        if (!opts.minimalContext)
+            env = withSignInEnv(env, (await services.env(opts)).env);
         // A minimal-context launch (a tool-free sub-agent) runs on the subscription only, with no tool and no MCP server.
         const spawnEnv = opts.minimalContext ? {
             ...env, ANTHROPIC_API_KEY: '', ANTHROPIC_AUTH_TOKEN: '', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',

@@ -147,14 +147,15 @@ test('a bundle with no identifier opens by its absolute path; refusals run nothi
   await assert.rejects(failing.run('Tool', ['Tool']), refusedWith('app_launch_failed', 502, /could not be started \(code 1\)/));
 });
 
-test('Windows and Linux answer open_app_unsupported and run nothing', async () => {
+// On Windows the Start menu is read (a read, not a launch); a machine that answers nothing starts nothing.
+test('Windows without Cua and Linux answer open_app_unsupported and launch nothing', async () => {
   for (const platform of ['win32', 'linux'] as const) {
     const { run, commands } = service({
       platform, env: { DISPLAY: ':0', XDG_SESSION_TYPE: 'x11' }, a11y: createFakeA11yBackend({}, 'unsupported'),
       exec: async (command) => ({ stdout: command.args[0] === 'version' ? 'xdotool 3' : '' }),
     });
     await assert.rejects(run('notepad', ['notepad']), refusedWith('open_app_unsupported', 501, platform === 'win32' ? /not available on Windows yet \(Cua Driver is not running/ : /not available on Linux yet \(Cua Driver is not running/), platform);
-    assert.ok(!commands.some((c) => c.file === 'open' || c.file === 'powershell.exe' || c.file === 'gtk-launch' || c.file === 'xdg-open'), platform);
+    assert.ok(!commands.some((c) => c.file === 'open' || c.file === 'explorer.exe' || c.file === 'gtk-launch' || c.file === 'xdg-open' || (platform === 'linux' && c.file === 'powershell.exe')), platform);
   }
 });
 
@@ -221,4 +222,65 @@ test('isTimonApp: the app, its helpers, its processes and its name', () => {
   assert.equal(isTimonApp({ name: 'Timonerie' }, undefined, []), false);
   assert.equal(isTimonApp({ name: 'TextEdit', bundle: 'com.apple.TextEdit' }, 5, [42], 'com.timon.desktop'), false);
   assert.equal(isTimonApp({ name: 'Mail', bundle: 'com.timon.desktopish' }, undefined, []), false);
+});
+
+// ── Windows, without Cua Driver: a Store application is started by Explorer through its activation id ──
+
+const START_APPS = JSON.stringify([
+  { n: 'Paint', i: 'Microsoft.Paint_8wekyb3d8bbwe!App' },
+  { n: 'Calculator', i: 'Microsoft.WindowsCalculator_8wekyb3d8bbwe!App' },
+  { n: 'Notepad', i: 'C:\\Windows\\System32\\notepad.exe' },
+]);
+
+/** A Windows machine: the Start menu, the package manifests, the window list, and Explorer. */
+function windowsMachine(options: { startApps?: string; windows?: unknown[]; explorerCode?: number } = {}) {
+  let started = false;
+  return async (command: SystemCommand) => {
+    if (command.file === 'explorer.exe') {
+      started = true;
+      if (options.explorerCode !== undefined) throw Object.assign(new Error('explorer'), { code: options.explorerCode });
+      return { stdout: '' };
+    }
+    if (command.env?.TIMON_CU_APPX !== undefined) {
+      return { stdout: JSON.stringify([{ f: 'Microsoft.Paint_8wekyb3d8bbwe', a: 'App', e: 'mspaint.exe' }, { f: 'Microsoft.WindowsCalculator_8wekyb3d8bbwe', a: 'App', e: 'CalculatorApp.exe' }]) };
+    }
+    // The window of the application exists once Explorer has started it, not before.
+    if (command.env?.TIMON_CU_QUERY !== undefined) return { stdout: JSON.stringify(started && command.env.TIMON_CU_QUERY.includes('"windows"') ? options.windows ?? [] : []) };
+    return { stdout: options.startApps ?? START_APPS };
+  };
+}
+
+const windowsService = (options: Parameters<typeof windowsMachine>[0] = {}) => service({
+  platform: 'win32', env: {}, a11y: createFakeA11yBackend({}, 'unsupported'), cua: brokenCua(new CuaError('absent', 'Cua Driver is not installed.')), exec: windowsMachine(options),
+});
+const launches = (commands: SystemCommand[]) => commands.filter((c) => c.file === 'explorer.exe');
+
+test('Windows: a Store application is resolved from the Start menu and started by its AUMID through Explorer', async () => {
+  const windows = [{ id: '77', title: 'Calculator', app: 'CalculatorApp.exe', exe: 'CalculatorApp.exe', focused: true, pid: 4242 }];
+  const { run, commands } = windowsService({ windows });
+  assert.deepEqual(await run('calculator', ['Calculator']), { name: 'Calculator', bundleId: 'Microsoft.WindowsCalculator_8wekyb3d8bbwe', launched: true, windowId: '77', pid: 4242 });
+  assert.deepEqual(launches(commands), [{ file: 'explorer.exe', args: ['shell:AppsFolder\\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App'] }]);
+  // Its package family and its process name designate the same application, and the process name is judged too.
+  assert.equal((await run('Microsoft.Paint_8wekyb3d8bbwe', ['mspaint.exe']) as { name: string }).name, 'Paint');
+  assert.deepEqual(launches(commands).at(-1), { file: 'explorer.exe', args: ['shell:AppsFolder\\Microsoft.Paint_8wekyb3d8bbwe!App'] });
+});
+
+test('Windows: the same refusals as elsewhere, before Explorer is run', async () => {
+  const { run, commands } = windowsService();
+  await assert.rejects(run('Paint', ['Calculator']), refusedWith('computer_app_not_allowed', 403, /That application is Paint \(Microsoft\.Paint_8wekyb3d8bbwe, mspaint\.exe\)/));
+  await assert.rejects(run('Paint', [], { mode: 'foreground', excluded: ['mspaint.exe'] }), refusedWith('computer_app_excluded', 403));
+  await assert.rejects(run('Nope', ['Paint']), refusedWith('app_not_found', 404, /No application matches "Nope"/));
+  assert.deepEqual(launches(commands), [], 'nothing was started');
+});
+
+test('Windows: a desktop program of the Start menu is not launched this way, and a Start menu that cannot be read is not "no such application"', async () => {
+  await assert.rejects(windowsService().run('Notepad', ['Notepad']), refusedWith('app_not_found', 404));
+  const unreadable = windowsService({ startApps: '' });
+  await assert.rejects(unreadable.run('Paint', ['Paint']), refusedWith('open_app_unsupported', 501));
+  assert.deepEqual(launches(unreadable.commands), []);
+});
+
+test('Windows: Explorer exiting with 1 is its usual answer, any other failure is app_launch_failed', async () => {
+  assert.equal((await windowsService({ explorerCode: 1 }).run('Paint', ['Paint']) as { name: string }).name, 'Paint');
+  await assert.rejects(windowsService({ explorerCode: 5 }).run('Paint', ['Paint']), refusedWith('app_launch_failed', 502, /Paint could not be started \(code 5\)/));
 });

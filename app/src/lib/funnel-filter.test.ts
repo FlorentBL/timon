@@ -53,3 +53,19 @@ test('the custom server applies the filter to requests and to upgrades', async (
   assert.match(source, /funnelRefuses\(req\.method, req\.url, req\.headers\)/);
   assert.match(source, /isFunnelRequest\(req\.headers\) \|\| misdirected\(req\)/);
 });
+
+test('the custom server refuses a Funnel request before anything else handles it', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const source = await readFile(new URL('../server.ts', import.meta.url), 'utf8');
+  const handler = source.slice(source.indexOf('http.createServer((req, res) => {'));
+  const filter = handler.indexOf('funnelRefuses(req.method, req.url, req.headers)');
+  assert.notEqual(filter, -1);
+  // The relay to the daemon and Next both come after: neither sees a refused request.
+  for (const later of ['misdirected(req)', 'windowPolicy(req, res)', 'relayIncomingWrite(req, res)', 'handle(req, res)']) {
+    const at = handler.indexOf(later);
+    assert.notEqual(at, -1, later);
+    assert.ok(filter < at, `${later} runs after the Funnel filter`);
+  }
+  const upgrade = source.slice(source.indexOf("server.on('upgrade'"));
+  assert.ok(upgrade.indexOf('isFunnelRequest(req.headers)') < upgrade.indexOf('handleTerminalUpgrade('));
+});

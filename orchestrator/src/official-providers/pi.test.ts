@@ -211,6 +211,15 @@ test('a Pi with no provider answers an empty list; a failure or an unknown outpu
   assert.equal(parsePiModelList(''), null);
 });
 
+test('a Windows-style table (CRLF, ANSI colours, BOM) parses like the plain one, also when printed on stderr', async () => {
+  const plain = ['provider  model  context  max-out  thinking  images', 'mock  mock-r  200K  16K  yes  no'];
+  const dressed = `﻿\u001b[1m${plain[0]}\u001b[0m\r\n\u001b[32m${plain[1]}\u001b[0m\r\n`;
+  const expected = [{ slug: 'mock/mock-r', supportedReasoningLevels: ['low', 'medium', 'high'], contextWindow: 200000 }];
+  assert.deepEqual(parsePiModelList(dressed), expected);
+  const onStderr = mount({ probe: () => ({ stdout: '', stderr: dressed }) }).provider;
+  assert.deepEqual(await onStderr.models!.discover(PROFILE), expected);
+});
+
 test('the context column is read by name: K and M units, decimals, unreadable cells give no window', () => {
   const table = [
     'provider    model           context  max-out  thinking  images',
