@@ -7824,7 +7824,13 @@ function processEvent(agent: RunningAgent, ev: NormalizedEvent): void {
   // by `rate-limit.ts`, shared with `db.ts` autopsy — the paths cannot diverge.
   // `includePending`: a queued request counts here as a pause (the later
   // non-zero exit means "quota pending", not "failure"), while autopsy ignores it.
-  const rl = bestRateLimit([{ type, payload }], { includePending: true });
+  const found = bestRateLimit([{ type, payload }], { includePending: true });
+  // The text of a remote agent's failed run is what ITS machine said about its
+  // own upstream (an expired login answers "HTTP 429"): it says nothing of the
+  // quota of an account Timon holds, and reading it as one sidelined the whole
+  // backend and moved the conversation onto a local model (issue #598). The
+  // run's failure stays in the thread as it is. A structured signal still counts.
+  const rl = found?.source === 'text' && agent.backend.openRemoteSession ? null : found;
   if (rl) {
     // `rateLimited` stays true for BOTH families: it is the flag that keeps the
     // mission out of the replayable `crash` family. Lose it on a 402 and the

@@ -38,7 +38,7 @@
  */
 import { db, dbApi, type FallbackScope, type TaskType } from './db.js';
 import { settingBool, settingInt, settingStr } from './settings.js';
-import { asBackendName, type BackendName } from './backends/index.js';
+import { asBackendName, getBackend, type BackendName } from './backends/index.js';
 import { catalogBackend } from './backends/catalog.js';
 import { defaultEquivalentFallback } from './backends/equivalence.js';
 import { isAccountInstanceId, splitBackendInstance } from './backends/instance-id.js';
@@ -539,6 +539,11 @@ export function fallbackFor(
 
   // A strict task's author chose its agent and LLM: nothing it did not declare moves it.
   if (scope?.declaredOnly) return null;
+  // An agent that runs on another machine (a Hermes gateway) has its own
+  // memory, tools and accounts: a local backend answering under its name is a
+  // different agent, with other tools, on this machine (issue #598). Only a
+  // fallback someone declared above may move it.
+  if (runsRemotely(from)) return null;
   const pilot = scope?.scope === 'orchestrator';
   // An account is a choice of subscription (TODO #52): for a task, only a
   // fallback someone declared above may move it, never the levels below.
@@ -576,6 +581,18 @@ export function fallbackFor(
   if (global) return global;
   if (pilot && scope) alertPilotStranded(from, scope.seriesId, owner ?? null);
   return null;
+}
+
+/** Whether `name` is a backend with no local process (a `RemoteDialect`). An
+ *  unknown or switched-off name is not: it has no session to protect. */
+function runsRemotely(name: string | null | undefined): boolean {
+  const backend = asBackendName(name);
+  if (!backend) return false;
+  try {
+    return !!getBackend(backend).openRemoteSession;
+  } catch {
+    return false;
+  }
 }
 
 /** Last alert raised per dry backend and recipient, keyed to the end of its
