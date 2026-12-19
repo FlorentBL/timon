@@ -27,6 +27,13 @@
  *   A job whose pull request was closed without a merge gets a new one the
  *   same way: the closed one stays on the forge as it is.
  *
+ *   A job whose pull request is already open and whose branch holds commits
+ *   the pull request does not (a task integrated into the branch afterwards)
+ *   is **continued on that pull request**: the same gesture pushes the branch
+ *   forward (`pushIntegrationUpdate`, the opening's checks minus the text,
+ *   never forced) and the pull request shows the new commits. No second pull
+ *   request, no closing of the first.
+ *
  * Idempotent: a job already landed (or whose pull request is already open)
  * answers what it is, and moves nothing. Two gestures at once on the same
  * branch: the second is refused while the first runs. A job that still has a
@@ -38,7 +45,9 @@ import { advanceBaseByReference } from './git-integration.js';
 import { getHost } from './host/index.js';
 import type { ExecResult } from './host/types.js';
 import { concludeMerged, mergeCommitOf, type Notify } from './integration-poller.js';
-import { openPullRequest, type PrOpenDeps, type PrOpenOutcome, type PrOpenRefusalCode } from './pr-open.js';
+import {
+  openPullRequest, pushIntegrationUpdate, type PrOpenDeps, type PrOpenOutcome, type PrOpenRefusalCode,
+} from './pr-open.js';
 
 export type LandDeps = PrOpenDeps & {
   /** Stand-in for the pilot's notice (tests). */
@@ -76,6 +85,8 @@ export type LandOutcome =
       pr_number: number | null;
       /** The opening's own answer, when this call opened it. */
       opened: PrSuccess | null;
+      /** The branch's new tip, when this call pushed it forward to the open pull request. */
+      updated: { head_sha: string } | null;
     }
   | { ok: false; status: number; code: LandRefusalCode; reason: string; files?: string[] }
   | { ok: false; status: number; code: PrOpenRefusalCode; reason: string; checks?: Extract<PrOpenOutcome, { ok: false }>['checks'] };
@@ -154,6 +165,9 @@ export type KeptState = {
   under_way: number;
   /** The latest task of a kept job merged into its branch. */
   last_merge: { sha: string; at: number } | null;
+  /** Commits the job's branch holds beyond its open pull request, which the
+   *  landing gesture pushes to it; 0 when it holds none, null when unknown. */
+  ahead: number | null;
 };
 
 /**
@@ -172,12 +186,17 @@ function finishOf(view: JobRef): KeptState['finish'] {
 }
 
 /** Adds `KeptState` to each job; the tasks are read only for a kept one. */
-export function withKeptState<T extends JobRef & Pick<IntegrationRow, 'state' | 'remote'>>(views: readonly T[]): Array<T & KeptState> {
+export function withKeptState<T extends JobRef & Pick<IntegrationRow, 'id' | 'state' | 'remote'>>(views: readonly T[]): Array<T & KeptState> {
   return views.map((view) => {
     const finish = finishOf(view);
     const waiting = view.state === 'branch' || (view.state === 'closed' && view.remote !== '');
     const kept = waiting && finish === 'keep';
-    if (!kept) return { ...view, finish, kept, under_way: 0, last_merge: null };
+    // The repository path stays out of the views: the row is read again.
+    const stored = view.state === 'open' ? dbApi.getIntegrationById(view.id) : undefined;
+    const ahead = stored ? commitsAhead(stored) : null;
+    if (!kept) {
+      return { ...view, finish, kept, under_way: ahead ? jobTasksUnderWay(view).length : 0, last_merge: null, ahead };
+    }
     const tasks = jobTasks(view);
     let last: TaskRow | null = null;
     for (const t of tasks) {
@@ -189,8 +208,27 @@ export function withKeptState<T extends JobRef & Pick<IntegrationRow, 'state' | 
       kept,
       under_way: tasks.filter((t) => UNDER_WAY.has(t.status)).length,
       last_merge: last?.merged_commit_sha ? { sha: last.merged_commit_sha, at: last.updated_at } : null,
+      ahead,
     };
   });
+}
+
+/**
+ * Commits of the job's branch past the tip its pull request ends on. Read from
+ * the local repository only (no network), so a list of jobs stays cheap; null
+ * when git cannot tell (a missing branch, a head the repository lost).
+ */
+function commitsAhead(row: Pick<IntegrationRow, 'repo' | 'branch' | 'head_sha'>): number | null {
+  if (!row.head_sha || !SHA.test(row.head_sha)) return null;
+  try {
+    const r = getHost().exec('git', ['-C', row.repo, 'rev-list', '--count', `${row.head_sha}..refs/heads/${row.branch}`], {
+      timeout: 5_000, windowsHide: true,
+    });
+    const n = Number(r.stdout.trim());
+    return r.code === 0 && Number.isInteger(n) && n >= 0 ? n : null;
+  } catch {
+    return null;
+  }
 }
 
 /** The working directory that has `branch` checked out, or null. */
@@ -207,6 +245,56 @@ async function checkoutOf(repo: string, branch: string): Promise<{ path: string 
 
 const busy = new Set<string>();
 
+/** The ids a pushed commit message must not carry: the job's tasks and series. */
+function jobChainIds(row: IntegrationRow): string[] {
+  const ids = new Set<string>();
+  if (row.series_id) {
+    ids.add(row.series_id);
+    for (const t of dbApi.listTasksBySeries(row.series_id)) ids.add(t.id);
+  }
+  for (const t of dbApi.listTasksByBaseBranch(row.branch)) {
+    if (!row.project || !t.project || t.project === row.project) ids.add(t.id);
+  }
+  return [...ids];
+}
+
+/**
+ * The gesture on a job whose pull request is open: pushes the branch forward
+ * when it holds commits the pull request lacks, else says it is already open.
+ * Refused while a task of the job runs (its work would be left out) and while
+ * the job is being landed or pushed by another call.
+ */
+async function continueOpenPullRequest(row: IntegrationRow, deps: LandDeps): Promise<LandOutcome> {
+  const already: LandOutcome = {
+    ok: true, outcome: 'pull_request', already: true, pr_url: row.pr_url, pr_number: row.pr_number, opened: null, updated: null,
+  };
+  if (row.remote === '' || row.mode !== 'pr' || row.branch.startsWith('sec/')) return already;
+  const ahead = commitsAhead(row);
+  // Nothing to push, or git cannot tell: the pull request is as it was.
+  if (!ahead) return already;
+  const running = jobTasksUnderWay(row);
+  if (running.length > 0) {
+    return refuse(409, 'landing_job_running',
+      `${running.length} task(s) of the job are still waiting or running: push the branch once they are done`);
+  }
+  const key = `${row.repo}\0${row.branch}`;
+  if (busy.has(key)) return refuse(409, 'landing_busy', `${row.branch} is already being landed`);
+  busy.add(key);
+  try {
+    const out = await pushIntegrationUpdate(row, jobChainIds(row), deps);
+    if (!out.ok) {
+      const code: PrOpenRefusalCode = out.stage === 'precheck' ? 'pr_precheck_failed' : out.stage === 'push' ? 'pr_push_failed' : 'pr_refused';
+      const status = out.stage === 'push' ? 502 : 409;
+      return { ok: false, status, code, reason: out.reason, ...(out.checks ? { checks: out.checks } : {}) };
+    }
+    if (!out.pushed) return already;
+    console.log(`[land] ${row.branch}: ${ahead} commit(s) pushed to its open pull request #${row.pr_number ?? '?'}`);
+    return { ...already, already: false, updated: { head_sha: out.head_sha } };
+  } finally {
+    busy.delete(key);
+  }
+}
+
 /** Lands `row`: see the head of this file. */
 export async function landIntegrationBranch(row: IntegrationRow, request: LandRequest = {}, deps: LandDeps = {}): Promise<LandOutcome> {
   const local = row.remote === '';
@@ -216,11 +304,9 @@ export async function landIntegrationBranch(row: IntegrationRow, request: LandRe
   if (row.state === 'merged') {
     return local
       ? { ok: true, outcome: 'merged', already: true, merge_sha: row.merge_sha, move: 'already' }
-      : { ok: true, outcome: 'pull_request', already: true, pr_url: row.pr_url, pr_number: row.pr_number, opened: null };
+      : { ok: true, outcome: 'pull_request', already: true, pr_url: row.pr_url, pr_number: row.pr_number, opened: null, updated: null };
   }
-  if (row.state === 'open') {
-    return { ok: true, outcome: 'pull_request', already: true, pr_url: row.pr_url, pr_number: row.pr_number, opened: null };
-  }
+  if (row.state === 'open') return continueOpenPullRequest(row, deps);
   // A pull request closed without a merge: the gesture opens a new one, with
   // the same checks. A local row is never 'closed'; kept fail-closed anyway.
   if (row.state !== 'branch' && (local || row.state !== 'closed')) {
@@ -245,7 +331,7 @@ export async function landIntegrationBranch(row: IntegrationRow, request: LandRe
         target: 'integration', id: row.id, title: request.title!.trim(), body: request.body ?? '', ...(reopen ? { reopen } : {}),
       }, deps);
       if (!out.ok) return out;
-      return { ok: true, outcome: 'pull_request', already: out.existing, pr_url: out.pr.url, pr_number: out.pr.number, opened: out };
+      return { ok: true, outcome: 'pull_request', already: out.existing, pr_url: out.pr.url, pr_number: out.pr.number, opened: out, updated: null };
     }
     return await landLocally(row, deps);
   } finally {

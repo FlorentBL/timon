@@ -15,7 +15,10 @@
  * - `POST /api/kanban/landings/:id/land` (`{ title?, body? }`): lands a job kept
  *   on its branch (`integration-land.ts`): merged into the local target in a
  *   project that merges locally, its pull request opened in one that lands
- *   through pull requests (the title is then required). `:id` is the job's id,
+ *   through pull requests (the title is then required). On a job whose pull
+ *   request is already open and whose branch holds commits it lacks, the same
+ *   call pushes the branch forward to it, never forced, and needs no title
+ *   (`updated` carries the new tip). `:id` is the job's id,
  *   or its series (`current` included) when the series has exactly one job.
  *   `projects:manage`, as opening a pull request: it moves the target branch,
  *   or pushes and writes on the forge. The daemon token passes: the CLI
@@ -252,7 +255,8 @@ export function registerLandingRoutes(app: Router, deps: PreviewDeps & RepairDep
         return;
       }
       if (!out.already) {
-        auditRequest(req, out.outcome === 'merged' ? 'integration.landed' : 'integration.pr_opened', row.branch);
+        const event = out.outcome === 'merged' ? 'integration.landed' : out.updated ? 'integration.pr_updated' : 'integration.pr_opened';
+        auditRequest(req, event, row.branch);
       }
       const fresh = dbApi.getIntegrationById(row.id) ?? row;
       const [landing] = withKeptState(withRepairs(withJobLinks([integrationView(fresh)], viewerFromRequest(req))));
