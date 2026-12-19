@@ -53,3 +53,19 @@ test('a skill folder reached through a symlink is listed; a dangling link is not
   assert.ok(ids.includes('linked-skill'), ids.join(','));
   assert.ok(!ids.includes('dangling'));
 });
+
+test('a plugin skill present in two cache folders is listed twice, the second one shadowed', () => {
+  const a = join(claudeHome, 'plugins', 'cache', 'market-a', 'fd', '1.0.0');
+  const b = join(claudeHome, 'plugins', 'cache', 'market-b', 'fd', '2.0.0');
+  writeSkill(join(a, 'skills', 'frontend-design'), 'A');
+  writeSkill(join(b, 'skills', 'frontend-design'), 'B');
+  const entry = (installPath: string) => ({ scope: 'user', installPath, version: '1' });
+  writeFileSync(join(claudeHome, 'plugins', 'installed_plugins.json'), JSON.stringify({
+    version: 2,
+    plugins: { 'fd@market-a': [entry(a)], 'fd@market-b': [entry(b)] },
+  }));
+
+  const rows = listAllSkills().filter((e) => e.source === 'plugin' && e.id === 'fd:frontend-design');
+  assert.equal(rows.length, 2);
+  assert.equal(rows.filter((e) => !e.shadowed).length, 1, 'exactly one copy wins the id');
+});
