@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createProviderContext, dialectConformance, defineConformanceTests } from '../../../packages/provider-testing/src/index.js';
 import { claudeToolset, commandPolicyDenyRules, createClaudeProvider, FILE_EDIT_GUIDANCE, extraDirArgs, thirdPartyEndpoint, TOOL_SEARCH_ENV, withToolSearchEnv, writeGuardSettings, WRITE_GUARD_TIMEOUT_S } from '../../official-providers/provider-claude/lib/claude.js';
-import { createClaudeToken } from '../../official-providers/provider-claude/lib/token.js';
+import { CLAUDE_SIGN_IN_ENV, createClaudeToken, withSignInEnv } from '../../official-providers/provider-claude/lib/token.js';
 import { createClaudeUsage } from '../../official-providers/provider-claude/lib/usage.js';
 // The contract the plugin's manifest declares, which `scratch.profile` needs.
 const { timon: { apiVersion } } = JSON.parse((await import('node:fs')).readFileSync(new URL('../../official-providers/provider-claude/package.json', import.meta.url), 'utf8')) as { timon: { apiVersion: number } };
@@ -498,4 +498,16 @@ test('the product\'s deny list reaches claude in every guarded mode, never in by
   // Whoever picks Bypass takes its risk: no command is blocked (decision of 06/12/2026).
   assert.equal((await launchSettings('bypassPermissions')).permissions?.deny, undefined, 'bypass carries no deny rule');
   assert.deepEqual(commandPolicyDenyRules(undefined), []);
+});
+
+test('the sign-in names the launch carries over are the manifest\'s, under the launch\'s own values', () => {
+  const manifest = JSON.parse(readFileSync(new URL('../../official-providers/provider-claude/package.json', import.meta.url), 'utf8')) as {
+    timon: { provider: { backends: Array<{ id: string; signInKeys?: string[] }> } };
+  };
+  assert.deepEqual([...CLAUDE_SIGN_IN_ENV], manifest.timon.provider.backends.find((backend) => backend.id === 'claude')?.signInKeys);
+  const granted = { ANTHROPIC_API_KEY: 'granted', PRIVATE_TOKEN: 'private', CLAUDE_CODE_OAUTH_TOKEN: 'granted-token' };
+  assert.deepEqual(withSignInEnv(undefined, granted), { ANTHROPIC_API_KEY: 'granted', CLAUDE_CODE_OAUTH_TOKEN: 'granted-token' });
+  // An account blanks the host's credentials; the token Timon keeps stays its own.
+  assert.deepEqual(withSignInEnv({ ANTHROPIC_API_KEY: '', CLAUDE_CODE_OAUTH_TOKEN: 'kept' }, granted), { ANTHROPIC_API_KEY: '', CLAUDE_CODE_OAUTH_TOKEN: 'kept' });
+  assert.equal(withSignInEnv(undefined, { PRIVATE_TOKEN: 'private' }), undefined);
 });
