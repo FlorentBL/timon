@@ -9,7 +9,10 @@ import type { CuaToolResult } from './computer-use-cua.js';
 import type { CuaPort, CuaSessionPort } from './computer-use-cua-engine.js';
 import type { SystemCommand } from './computer-use-input.js';
 import type { AllAppsScope } from './computer-use-windows.js';
-import { appxCommand, appxTarget, desktopExe, findByExe, listedWindowsApps, parseAppx, windowsExeOf, type AppxApp } from './computer-use-apps-win32.js';
+import {
+  appxCommand, appxTarget, desktopExe, explorerLaunchCommand, findByExe, findStartApp, listedWindowsApps, parseAppx, parseStartApps, startAppsCommand, storeFamily,
+  windowsExeOf, windowsStoreExe, WINDOWS_START_APPS_SCRIPT, type AppxApp,
+} from './computer-use-apps-win32.js';
 
 // list_apps as Cua Driver 0.73.7 answers it on Windows 11 (read on the test VM, 16/12/2026).
 const LIST_APPS = { apps: [
@@ -184,4 +187,55 @@ test('Windows: a desktop program allowed by its executable opens by its Start me
   await run('Microsoft Edge');
   await run('msedge.exe');
   assert.deepEqual(launches(), Array(2).fill({ bundle_id: 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe' }));
+});
+
+const START_APPS = [
+  { name: 'Paint', aumid: 'Microsoft.Paint_8wekyb3d8bbwe!App' },
+  { name: 'Paint 3D', aumid: 'Microsoft.MSPaint_8wekyb3d8bbwe!Microsoft.MSPaint' },
+  { name: 'Studio', aumid: 'Contoso.Studio_abcdefghjkmnp!App' },
+  { name: 'Studio Recorder', aumid: 'Contoso.Studio_abcdefghjkmnp!Recorder' },
+  { name: 'Clock', aumid: 'Contoso.Clock_abcdefghjkmnp!App' },
+  { name: 'Alarm', aumid: 'Contoso.Clock_abcdefghjkmnp!App' },
+];
+
+test('Get-StartApps output: Store ids are kept, desktop programs and malformed entries are dropped, unreadable output is null', () => {
+  const out = JSON.stringify([{ n: 'Paint', i: 'Microsoft.Paint_8wekyb3d8bbwe!App' }, { n: 'Notepad', i: 'C:\\Windows\\notepad.exe' }, { n: '', i: 'Contoso.Studio_abcdefghjkmnp!App' }, { n: 'X', i: 'Evil!..\\..\\x' }, 5]);
+  assert.deepEqual(parseStartApps(out), [{ name: 'Paint', aumid: 'Microsoft.Paint_8wekyb3d8bbwe!App' }]);
+  assert.deepEqual(parseStartApps(JSON.stringify({ n: 'Paint', i: 'Microsoft.Paint_8wekyb3d8bbwe!App' })), [{ name: 'Paint', aumid: 'Microsoft.Paint_8wekyb3d8bbwe!App' }], 'a one-entry list comes out as an object');
+  assert.deepEqual(parseStartApps('[]'), []);
+  for (const bad of ['', 'Get-StartApps : not recognized', 'null']) assert.equal(parseStartApps(bad), null, bad);
+});
+
+test('the Start menu is read by a fixed script that takes no argument', () => {
+  const command = startAppsCommand();
+  assert.equal(command.file, 'powershell.exe');
+  const encoded = command.args[command.args.indexOf('-EncodedCommand') + 1]!;
+  assert.equal(Buffer.from(encoded, 'base64').toString('utf16le'), WINDOWS_START_APPS_SCRIPT);
+  assert.match(WINDOWS_START_APPS_SCRIPT, /Get-StartApps/);
+});
+
+test('a Store application is found by name, id or package family; an ambiguous spelling is refused, not picked', () => {
+  const app = (spec: string) => findStartApp(START_APPS, spec);
+  assert.deepEqual(app(' paint '), { app: START_APPS[0] });
+  assert.deepEqual(app('Microsoft.Paint_8wekyb3d8bbwe!App'), { app: START_APPS[0] });
+  assert.deepEqual(app('shell:AppsFolder\\Microsoft.Paint_8wekyb3d8bbwe!App'), { app: START_APPS[0] });
+  assert.deepEqual(app('microsoft.paint_8wekyb3d8bbwe'), { app: START_APPS[0] }, 'a package with one application');
+  assert.deepEqual(app('Contoso.Studio_abcdefghjkmnp'), { ambiguous: ['Studio', 'Studio Recorder'] }, 'a package with two');
+  assert.deepEqual(app('Contoso.Clock_abcdefghjkmnp'), { app: START_APPS[4] }, 'two entries, one application');
+  assert.equal(app('Pain'), null);
+  assert.equal(app('Pai*'), null, 'no wildcard');
+  assert.equal(app('  '), null);
+});
+
+test('Explorer is given the activation id, and only a Store id', () => {
+  assert.deepEqual(explorerLaunchCommand('Microsoft.WindowsCalculator_8wekyb3d8bbwe!App'), { file: 'explorer.exe', args: ['shell:AppsFolder\\Microsoft.WindowsCalculator_8wekyb3d8bbwe!App'] });
+  for (const bad of ['Microsoft.Paint_8wekyb3d8bbwe', 'C:\\Windows\\notepad.exe', '-evil!x', 'a_b!c d', 'Microsoft.Paint_8wekyb3d8bbwe!App & calc']) assert.equal(explorerLaunchCommand(bad), null, bad);
+});
+
+test('the process of a Store application comes from its manifest, for the exact application id', () => {
+  assert.equal(windowsStoreExe('Microsoft.Paint_8wekyb3d8bbwe!App', APPX), 'mspaint.exe');
+  assert.equal(windowsStoreExe('Contoso.Studio_abcdefghjkmnp!Recorder', APPX), 'recorder.exe');
+  assert.equal(windowsStoreExe('Contoso.Studio_abcdefghjkmnp!Other', APPX), null);
+  assert.equal(storeFamily('Microsoft.Paint_8wekyb3d8bbwe!App'), 'Microsoft.Paint_8wekyb3d8bbwe');
+  assert.equal(storeFamily('nope'), null);
 });
