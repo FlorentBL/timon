@@ -77,11 +77,11 @@ export async function fetchLatestVersion(source: CliLatestSource, fetchImpl: Fet
 }
 
 /** The CLIs whose versions are checked: the product's providers that said where their releases are. */
-export function versionCheckedClis(): Array<{ name: string; latest: CliLatestSource; supportedMajor?: number }> {
+export function versionCheckedClis(): Array<{ name: string; latest?: CliLatestSource; supportedMajor?: number }> {
   return Object.values(BUILTIN_DECLARATIONS).flatMap((declared) => (declared.binary && declared.updateCheck
     ? [{
       name: declared.binary.names[0]!,
-      latest: declared.updateCheck.latest,
+      ...(declared.updateCheck.latest === undefined ? {} : { latest: declared.updateCheck.latest }),
       ...(declared.updateCheck.supportedMajor === undefined ? {} : { supportedMajor: declared.updateCheck.supportedMajor }),
     }]
     : []));
@@ -165,7 +165,8 @@ export function refreshCliVersions(names?: readonly string[], deps: VersionDeps 
       const path = locate(cli.name);
       if (!path) { installed.delete(cli.name); return; }
       const current = await readVersion(path);
-      const fetched = online ? await latest(cli.latest) : null;
+      // A CLI with no published channel keeps its installed version and never asks a vendor.
+      const fetched = online && cli.latest ? await latest(cli.latest) : null;
       if (fetched) published.set(cli.name, fetched);
       const newest = online ? published.get(cli.name) ?? null : null;
       // The other copies are only asked when one could be newer: the copy missions run is behind the
