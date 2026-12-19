@@ -1,5 +1,6 @@
 // Generated from packages/sdk/src/contract/tasks.ts by packages/sdk/scripts/gen-daemon-contract.mjs: do not edit.
 import type { WriteOrigin as TaskOrigin } from './origin.js';
+import type { PluginRemoteOrigin } from './missions.js';
 export type TaskType = 'code' | 'review' | 'merge' | 'research' | 'doc' | 'chore';
 /** A task as a plugin reads it: the board's row, plus its links to other systems. */
 export type PluginTask = {
@@ -93,6 +94,14 @@ export type PluginTaskInput = {
     fallbackModel?: string | null;
     /** Git branch a `code` task's worktree starts from. */
     base?: string | null;
+    /**
+     * The task runs on `agent` or not at all: never handed to the role's holder,
+     * no agent created for it, and its review, merge, doc and iterations only go
+     * to agents the project already has. Always on for a task a job creates; set
+     * it to get the same from an account's call. Fixed at creation. Not on a
+     * mirror task.
+     */
+    strictAgent?: boolean;
     /** `full` (default), `code-self` or `code-group`. */
     pipeline?: string | null;
     extraSkills?: string[];
@@ -106,6 +115,14 @@ export type PluginTaskInput = {
      * Not combinable with `groupId`, `todoId`, `pipeline`, `base` or overrides.
      */
     mirror?: boolean;
+    /**
+     * API 32 — the task is placed by another machine (`PluginRemoteOrigin`).
+     * Its missions, and those of the review, merge and iterations chained after
+     * it, run as remote missions (see `PluginMissionInput.remote`). A launch
+     * this machine cannot fence fully blocks the task with the cause, rather
+     * than running it unfenced. Set at creation, never changed; not on a mirror.
+     */
+    remote?: PluginRemoteOrigin;
 };
 export type PluginTaskPatch = {
     title?: string;
@@ -154,8 +171,10 @@ export type PluginTaskDoneInput = {
  *    webhook delivery or an event handler, takes the approval and the quota
  *    of `missions.spawn` (`pluginPolicy.spawn`) — the operator is asked on an
  *    action card.
+ *  - `remote_execution_refused` (API 33): a task an account link places for
+ *    another machine, where this machine cannot fence remote work strictly.
  */
-export type PluginTaskErrorCode = 'invalid' | 'not_found' | 'conflict' | 'forbidden';
+export type PluginTaskErrorCode = 'invalid' | 'not_found' | 'conflict' | 'forbidden' | 'remote_execution_refused';
 export type PluginTaskEventKind = 'task_created' | 'task_updated' | 'task_assigned' | 'task_deleted' | 'task_unblocked';
 /** Who wrote: `kind: 'plugin', id: ctx.id` is this plugin's own write. */
 export type PluginTaskOrigin = TaskOrigin;

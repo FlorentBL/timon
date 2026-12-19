@@ -77,7 +77,8 @@ async function openChat(mission: Mission) {
       return Response.json({ ok: true });
     }
     if (url.includes('view=status')) return Response.json({ turn_active: daemon.turnActive, turn_preparing: false });
-    if (url.startsWith('/api/ui/missions/m1?')) return Response.json({ running: true, ...mission });
+    // The detail names its agent, as the daemon's does: the chat sends only once it knows who answers.
+    if (url.startsWith('/api/ui/missions/m1?')) return Response.json({ running: true, agent_name: 'sable', ...mission });
     return Response.json({ modules: [], ui: { hidden: [] }, agents: [], missions: [], items: [] });
   });
 

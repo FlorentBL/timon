@@ -10,6 +10,7 @@ import type { BundledClientPlugin } from './types';
 /** The view (remote surface, credentials, prompts) loads when a browser tab
  *  first shows, not with the root layout (docs/BUNDLE-SIZE.md). */
 const BrowserIsland = dynamic(() => import('@/components/browser-island').then((m) => m.BrowserIsland), { ssr: false });
+const BrowserPilotSettings = dynamic(() => import('./browser-embedded/pilot-model-settings').then((m) => m.BrowserPilotSettings), { ssr: false });
 
 /** Client half of `@timon/browser-embedded`: the browser as a content of the
  *  island workspace. "Open the browser" (`NativeBrowserPanel`, mounted by the
@@ -40,5 +41,7 @@ export const browserEmbeddedClient: BundledClientPlugin = {
         minWidth: 320,
       },
     }, BrowserIsland);
+    // The navigation pilot, under the module's own rows (pointer speed, lanes).
+    ctx.register({ slot: 'settings.browser', key: 'navigation-pilot' }, BrowserPilotSettings);
   },
 };

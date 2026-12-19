@@ -50,7 +50,7 @@ import {
   type TaskPipelineList, type TaskPipelineListed, type TaskStatus,
 } from './task-form-model';
 import {
-  AgentPicker, AttachmentsField, ChoiceSelect, type ChoiceOption, ChipToggles, DepsList, DescriptionField, Field,
+  AgentPicker, AttachmentsField, BlockedReasonField, ChoiceSelect, type ChoiceOption, ChipToggles, DepsList, DescriptionField, Field,
   FIELD_PAPER_CLASS, INPUT_CLASS, PAPER_CLASS, StatusLabel, type DepCandidate,
 } from './task-form-parts';
 
@@ -106,6 +106,10 @@ function TaskForm({ host }: { host: TaskFormValue }): ReactElement {
   const titleInput = useRef<HTMLInputElement>(null);
   const tabButtons = useRef<Partial<Record<TaskFormTab, HTMLButtonElement | null>>>({});
 
+  // The host hands a new agent array on each refresh of the page behind the
+  // form: the reads follow the agents' names, not the array.
+  const hostAgentNames = host.agents.map((a) => a.name).join('\n');
+  const firstHostAgent = host.agents[0]?.name;
   useEffect(() => {
     let cancelled = false;
     const read = <T,>(url: string, fallback: T) => fetch(url, { cache: 'no-store' })
@@ -114,7 +118,8 @@ function TaskForm({ host }: { host: TaskFormValue }): ReactElement {
       read<{ agents?: TaskFormAgent[] }>('/api/ui/agents', { agents: [] }),
       read<{ skills?: SkillSummary[] }>('/api/ui/skills', { skills: [] }),
       read<{ servers?: McpSummary[] }>('/api/ui/mcp', { servers: [] }),
-      read<{ tasks?: DepCandidate[] }>('/api/ui/tasks', { tasks: [] }),
+      // Id, title and status only: the board's enrichment is not read here.
+      read<{ tasks?: DepCandidate[] }>('/api/ui/tasks?view=deps', { tasks: [] }),
       read<{ pipelines?: TaskPipelineListed[] }>('/api/ui/kanban/pipelines', { pipelines: [] }),
     ]).then(([ar, sr, mr, tr, pr]) => {
       if (cancelled) return;
@@ -125,10 +130,10 @@ function TaskForm({ host }: { host: TaskFormValue }): ReactElement {
       setMcps(mr.servers ?? []);
       setExistingTasks((tr.tasks ?? []).map((x) => ({ id: x.id, title: x.title, status: x.status })));
       // The agent list may land after the first paint, with no agent chosen yet.
-      setForm((f) => (f.agent_name ? f : { ...f, agent_name: host.defaultAgent ?? host.agents[0]?.name ?? list[0]?.name ?? '' }));
+      setForm((f) => (f.agent_name ? f : { ...f, agent_name: host.defaultAgent ?? firstHostAgent ?? list[0]?.name ?? '' }));
     });
     return () => { cancelled = true; };
-  }, [host.agents, host.defaultAgent]);
+  }, [hostAgentNames, firstHostAgent, host.defaultAgent]);
 
   // An edited task's files, its own and those inherited from the chain's root.
   const taskId = isEdit ? task.id : null;
@@ -600,6 +605,9 @@ function TaskForm({ host }: { host: TaskFormValue }): ReactElement {
               <WorktreeDetachSection taskId={task.id} path={task.worktree_path} branch={task.branch_name} onDetached={host.finish} />
             )}
             <DescriptionField id={ids.description} value={form.description} onChange={(v) => update('description', v)} onToggleTask={toggleTask} taskBoxesDisabled={saving} />
+            {isEdit && (task.blocked_reason || task.interrupted_reason) && (
+              <BlockedReasonField reason={task.blocked_reason} reasonCode={task.blocked_reason_code} interruptedReason={task.interrupted_reason} />
+            )}
             {isEdit && task.done_comment && (
               <Field label={t('taskForm.report')}>
                 <p data-task-report="" className={cn('whitespace-pre-wrap rounded-lg px-3.5 py-2.5 text-[13px] text-foreground/90', PAPER_CLASS)}>{task.done_comment}</p>
@@ -665,7 +673,7 @@ function TaskForm({ host }: { host: TaskFormValue }): ReactElement {
             >
               <ChipToggles
                 label={t('taskForm.mcpServers')}
-                options={mcps.map((m) => m.name || m.id)}
+                options={mcps}
                 values={form.extra_mcp_servers}
                 onToggle={(v) => toggleInList('extra_mcp_servers', v)}
                 empty={t('taskForm.noMcpServers')}

@@ -235,11 +235,11 @@ for (const platform of ['win32', 'darwin', 'linux']) {
       windowScheme: () => 'dark', nativeTheme: { shouldUseDarkColors: true },
       desktopHome: 'home', packagedFirstRun: () => false, takeInstalledUpdate: () => false, loadDesktopConfig: () => ({ home: 'home', daemon: { listen: {} } }), updateOffer: () => ({ from: '0.1.0', to: '0.2.0' }),
       probeHealth: async () => ({ ok: false, status: null }), hasDesktopService: () => false, unmanagedDaemon: () => null,
-      updateWindow: null, updateApproved: false,
+      updateWindow: null, updateApproved: false, retireStartupFrame: () => {},
       UpdateWindow: class { choice = Promise.resolve(false); },
       NativeBrowserEngine: class { constructor() { throw new Error('Unexpected side effect'); } },
       // Read-only, asked during the release check on Windows; its answer is not used before approval.
-      earlyWindowsTask: null, readWindowsTask: async () => { calls.push('task-read'); return { state: { schtasks: true, lookup: 'present', exists: true, confirmedAbsent: false }, shape: null }; },
+      earlyWindowsTask: null, readWindowsTask: async () => { calls.push('task-read'); return { state: { schtasks: true, lookup: 'not asked', lookupBy: null, exists: true, confirmedAbsent: false }, shape: null }; },
       // Web permissions of the window are set before any window, update window included.
       installWindowPermissions: () => {}, session: { defaultSession: {} }, microphone: {}, installAppMenu: () => {}, installJumpList: () => {},
         // The per-window machine header (multi-window V3) is a session hook: nothing to observe here.
@@ -373,7 +373,7 @@ test('§10: a consent for this exact update shows a progress only, without the m
       windowScheme: () => 'dark', nativeTheme: { shouldUseDarkColors: true },
       desktopHome: 'home', packagedFirstRun: () => false, takeInstalledUpdate: () => false, loadDesktopConfig: () => ({ home: 'home', daemon: { listen: {} } }), updateOffer: () => offer,
       probeHealth: async () => ({ ok: false, status: null }), hasDesktopService: () => false, unmanagedDaemon: () => null,
-      updateWindow: null, updateApproved: false,
+      updateWindow: null, updateApproved: false, retireStartupFrame: () => {},
       UpdateWindow: class {
         choice = Promise.resolve(false);
         constructor(...args: unknown[]) { built.push({ countMissions: args[4], preApproved: args[5] }); }
@@ -539,7 +539,7 @@ test('main: a refused AppImage update offers the way back when the previous file
       windowScheme: () => 'dark', nativeTheme: { shouldUseDarkColors: true },
       desktopHome: 'home', packagedFirstRun: () => false, takeInstalledUpdate: () => false, loadDesktopConfig: () => ({ home: 'home', daemon: { listen: {} }, app: { listen: {} } }), updateOffer: () => offer,
       probeHealth: async () => ({ ok: false, status: null }), hasDesktopService: () => false, unmanagedDaemon: () => null,
-      updateWindow: null, updateApproved: false,
+      updateWindow: null, updateApproved: false, retireStartupFrame: () => {},
       UpdateWindow: class {
         choice = Promise.resolve(preApproved);
         rollbackChosen = chosen;
@@ -658,7 +658,7 @@ for (const platform of ['win32', 'darwin', 'linux']) {
       desktopHome: 'home', packagedFirstRun: () => false, takeInstalledUpdate: () => false, loadDesktopConfig: () => cfg,
         updateOffer: () => mode === 'none' ? null : { from: '0.1.0', to: '0.2.0' },
         unmanagedDaemon: () => mode === 'unmanaged' ? 'it was not started by the Timon app' : null,
-        updateWindow: null, updateApproved: false, nativeBrowser: null, browserMedia: null, stopBrowserProvider: null,
+        updateWindow: null, updateApproved: false, retireStartupFrame: () => {}, nativeBrowser: null, browserMedia: null, stopBrowserProvider: null,
         UpdateWindow: class { choice = Promise.resolve().then(() => { calls.push('approve'); return true; }); },
         NativeBrowserEngine: class { constructor() { calls.push('browser'); } }, NativeBrowserMedia: class {},
         sessionAnnotationRoutes: () => async () => ({ status: 503, body: null }),
@@ -669,7 +669,7 @@ for (const platform of ['win32', 'darwin', 'linux']) {
         hasDesktopService: () => true, serviceUpgradeNeeded: () => platform !== 'win32',
         serviceRepairVerdict: () => 'task-exists', existsSync: () => true,
         // #116: whether the task is there and what it runs, read at launch; a plain task here, nothing to rewrite or decide.
-        earlyWindowsTask: null, readWindowsTask: async () => { calls.push('task-read'); return { state: { schtasks: true, lookup: 'present', exists: true, confirmedAbsent: false }, shape: null }; },
+        earlyWindowsTask: null, readWindowsTask: async () => { calls.push('task-read'); return { state: { schtasks: true, lookup: 'not asked', lookupBy: null, exists: true, confirmedAbsent: false }, shape: null }; },
         forgetMissingWindowsService: () => [], repairSessionWitness: async () => 'ok',
         windowsSessionIntent: () => undefined,
         windowsTaskRepair: () => false, windowsRewriteDeclined: () => false, declineWindowsRewrite: () => {},

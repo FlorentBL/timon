@@ -174,6 +174,8 @@ Open an agent's editor by selecting its avatar or name in the chat, or from the 
 
 The header shows the avatar and the name only; select the avatar to open the **Avatar** tab. **Save** sits at the bottom right. Closing the editor with changes you have not saved, the Orchestration selection included, asks **Discard unsaved changes?**.
 
+**Save** keeps the agent's memory scope and denied tools when you edit other settings. In **Permissions → Denied tools**, type a tool name or pattern and press **Enter** to add it. Remove every entry and select **Save** to clear the list. To change the memory scope, use `timon agent set-scope <name> <scope>` ([CLI reference](cli-reference.md#timon-agent-set-scope-name-nonesessionagentglobal)).
+
 ### Change an agent's avatar
 
 Open the **Avatar** tab of the agent editor, or right-click the agent's avatar in a chat card or its node in the Agents graph and choose **Change avatar** (shown only if your account may edit agents). The head shows on the left; on the right, pick one of three heads, then set it:
@@ -201,7 +203,7 @@ When an agent's head is its mascot, the mascot shows what the agent is doing, wh
 | Happy, briefly | The agent just finished its turn. |
 | Celebrating, briefly | One of the agent's tasks was just marked done. |
 
-Menus and long lists show the mascot's plain look, without its state. A mascot that is off screen, or whose agent is asleep, does not move.
+Menus and long lists show the mascot's plain look, without its state. A mascot that is off screen, or whose agent is asleep, does not move. While you work in another window and Timon stays in view, mascots keep moving with fewer frames per second, to spare your computer; they move smoothly again as soon as you come back.
 
 To keep the mascots still, turn off **Settings → Appearance → Animate mascots**: they still show their state with their eyes, without moving. If your system asks to reduce motion, mascots never move, whatever this setting says.
 
@@ -394,7 +396,9 @@ Skills are `SKILL.md` instruction packages attached to an agent; [Skills](#skill
 
 On the MCP servers page, a server Claude Code loads by itself is read-only and badged **claude.ai** when it is a connector of your claude.ai account, or **claude (local config)** when it comes from Claude Code's own configuration on the machine (`~/.claude.json`, a project's `.mcp.json`, a plugin). Turn either off per agent from the chat sidebar.
 
-An agent working a Kanban task does not inherit those account connectors: Timon turns them off for it unless its role lists them. Two advanced settings widen that:
+From the first turn of a Kanban task, Timon blocks known claude.ai connectors unless the project role or the task requests them, or you keep one for notes. A connector you turned off for the agent stays off. These task restrictions leave the agent's regular chats unchanged.
+
+Two advanced settings control access and approval separately.
 
 - **Notes connector kept for task agents** (**Settings → Memory → Obsidian**) names one connector, by its id on the MCP servers page, that every task agent and the librarian keep. It is meant for the connector that serves your notes.
 - **MCP tools allowed without asking** (**Settings → Missions → Permissions**) lists tool names (`mcp__server__tool`, comma-separated) that any agent may call without a permission card. List read tools only: a tool that writes should stay behind a decision.
@@ -452,7 +456,7 @@ Agents that remember approvals themselves, such as Hermes, keep doing so on thei
 
 **Auto** hands each action to a judge built into the agent's CLI (a classifier, or a model that reviews the action), which lets the safe ones through and only sends up the doubtful ones. Timon offers it only on providers whose CLI has such a judge. Elsewhere, an agent set to **auto**, by you or before the provider stopped offering it, runs in **acceptEdits** and shows that mode: it still edits its project without asking, and is never sent to read-only for it. Agents Timon creates on such a provider (project agents seeded for a Kanban role, the first main agent) start in **acceptEdits**. The agent keeps **auto** in its settings, so it gets it back as soon as it moves to a provider that offers it.
 
-Auto is offered on Claude Code (with a Claude model), Codex and Ollama Cloud (Codex's Auto-review, [below](#codex-auto-review), only where missions are not fenced), GitHub Copilot (assisted approval) and Qwen Code. It is not offered on Grok, Antigravity, Hermes, opencode or Pi, nor on Kimi and GLM (Z.ai): they run Claude Code on models that are not Claude's, and Claude Code's Auto needs a Claude model. An agent with no permission mode set, on a provider that lists its modes, runs as if it were set to **auto**: in Auto where the provider offers it, in **acceptEdits** elsewhere, never in read-only.
+Auto is offered on Claude Code (with a Claude model), Codex and Ollama Cloud (Codex's Auto-review, [below](#codex-auto-review), only where missions are not fenced), GitHub Copilot (assisted approval) and Qwen Code. It is not offered on Grok, Antigravity, Hermes, opencode, Pi or Kimi Code (whose own auto mode has no judge), nor on Kimi and GLM (Z.ai): they run Claude Code on models that are not Claude's, and Claude Code's Auto needs a Claude model. An agent with no permission mode set, on a provider that lists its modes, runs as if it were set to **auto**: in Auto where the provider offers it, in **acceptEdits** elsewhere, never in read-only.
 
 Agents installed from the ACP catalogue follow the same rules. Mistral Vibe and Devin have their permission modes mapped to modes of their own; Auto is offered only for Mistral Vibe. Any other catalogue agent is held in the mode where it asks before acting (`ask` or `default`), whatever its permission mode: every edit and command then comes to Timon, which settles it by the agent's permission mode (Bypass allows it without a card, Read-only refuses edits). A catalogue agent with no such mode keeps its own, and its provider shows the **Unverified** badge.
 

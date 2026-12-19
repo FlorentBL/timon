@@ -142,6 +142,16 @@
     background: hsl(var(--primary) / 0.35);
   }
 
+  /* Find in the file preview (`lib/file-preview/find.ts`): every match, and
+     the current one stronger. Painted ranges, the document's nodes untouched. */
+  ::highlight(timon-preview-find) {
+    background-color: hsl(var(--primary) / 0.25);
+  }
+  ::highlight(timon-preview-find-current) {
+    background-color: hsl(var(--primary) / 0.6);
+    color: hsl(var(--primary-foreground));
+  }
+
   /* The desktop client's Chromium (Electron 33 = Chromium 130) gives
      `<button>` `align-items: flex-start` in its UA stylesheet; current
      browsers give `normal`. A `flex flex-col` button then sizes its children
@@ -759,12 +769,13 @@
 }
 
 /* The agent's mascot (components/mascot, docs/AGENT-MASCOT.md). A still mascot
-   blinks by CSS; a live one is driven by mascot-motion.ts, which also puts the
+   blinks by CSS while on screen and allowed to move (`data-blink`, set by the
+   component); a live one is driven by mascot-motion.ts, which also puts the
    body moves below on the svg. Accessories overflow the box on purpose. */
 .timon-mascot { overflow: visible; display: block; }
 .timon-mascot-eyes { transition: transform 0.12s linear; }
 .timon-mascot-blink { transform-box: fill-box; transform-origin: center; }
-.timon-mascot:not([data-live]) .timon-mascot-blink { animation: timon-mascot-blink 5.2s infinite; animation-delay: var(--timon-mascot-blink-delay, 0s); }
+.timon-mascot[data-blink]:not([data-live]) .timon-mascot-blink { animation: timon-mascot-blink 5.2s infinite; animation-delay: var(--timon-mascot-blink-delay, 0s); }
 @keyframes timon-mascot-blink { 0%, 94%, 100% { transform: scaleY(1); } 96.5% { transform: scaleY(0.08); } }
 .timon-mascot-hop { animation: timon-mascot-hop 2.4s cubic-bezier(0.2, 0.8, 0.2, 1) infinite; transform-origin: 50% 100%; }
 @keyframes timon-mascot-hop { 0%, 62%, 100% { transform: translateY(0) scale(1, 1); } 68% { transform: translateY(2px) scale(1.06, 0.92); } 78% { transform: translateY(-16px) scale(0.95, 1.06); } 88% { transform: translateY(0) scale(1.04, 0.96); } }
@@ -1272,7 +1283,8 @@ html[data-glass-bubbles] .chat-bubble[data-glass-surface='user'][data-glass-visi
 }
 html[data-timon-frame='drawn'] { --timon-window-controls-w: 7.75rem; --timon-window-band-h: 3rem; }
 html[data-timon-frame='drawn-full-screen'] { --timon-window-controls-w: 2.75rem; --timon-window-band-h: 3rem; }
-html[data-timon-frame='native'] { --timon-window-lights-w: 4rem; }
+/* The lights sit in the top-left 3rem row too: a centred layer must clear it. */
+html[data-timon-frame='native'] { --timon-window-lights-w: 4rem; --timon-window-band-h: 3rem; }
 .timon-window-strip {
   position: fixed;
   top: 0;
@@ -1313,6 +1325,17 @@ html[data-timon-drag] :is(
 html[data-timon-frame^='drawn'] .timon-below-window-band {
   top: var(--timon-window-band-h);
   height: auto;
+}
+/* A dialog centred in the window is at most as tall as the room left once the
+ * band is kept clear at the top and, to stay centred, at the bottom: its top
+ * edge, with its header and corner controls, never reaches the traffic lights
+ * (macOS) or the drawn buttons (Windows, Linux). A caller's own `max-h-*`
+ * would not do: most are a share of the viewport, which still lets a tall
+ * dialog under the band. Dialogs that fill the window start below the band
+ * through `timon-below-window-band` instead. The variable is 0 outside a
+ * frameless desktop window, where this cap is the viewport's own. */
+html[data-timon-frame] .timon-dialog-centred:not(.timon-below-window-band) {
+  max-height: calc(100dvh - 2 * var(--timon-window-band-h, 0px));
 }
 /* A control floating in a full-window corner (onboarding) sits on the same
  * line as the drawn buttons: centred on their band rather than at its own

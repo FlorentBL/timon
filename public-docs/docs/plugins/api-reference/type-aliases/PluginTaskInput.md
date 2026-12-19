@@ -141,6 +141,18 @@ Group of the series plan (≤ 60 chars): the task and the chain
 
 ***
 
+### remote?
+
+> `optional` **remote?**: [`PluginRemoteOrigin`](PluginRemoteOrigin.md)
+
+API 32 — the task is placed by another machine (`PluginRemoteOrigin`).
+Its missions, and those of the review, merge and iterations chained after
+it, run as remote missions (see `PluginMissionInput.remote`). A launch
+this machine cannot fence fully blocks the task with the cause, rather
+than running it unfenced. Set at creation, never changed; not on a mirror.
+
+***
+
 ### scheduledAt?
 
 > `optional` **scheduledAt?**: `number` \| `null`
@@ -152,6 +164,18 @@ Group of the series plan (≤ 60 chars): the task and the chain
 > `optional` **silentReturn?**: `boolean`
 
 The work return never goes up to the orchestrator.
+
+***
+
+### strictAgent?
+
+> `optional` **strictAgent?**: `boolean`
+
+The task runs on `agent` or not at all: never handed to the role's holder,
+no agent created for it, and its review, merge, doc and iterations only go
+to agents the project already has. Always on for a task a job creates; set
+it to get the same from an account's call. Fixed at creation. Not on a
+mirror task.
 
 ***
 

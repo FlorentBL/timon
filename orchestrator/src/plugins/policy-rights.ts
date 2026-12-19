@@ -3,7 +3,7 @@ import type { PluginManifest } from './manifest.js';
 import { currentPluginMcpAttach, listPluginMcpAttachments } from './mcp-attach.js';
 import { pluginPermissionDecisions } from './permission-requests.js';
 import { samePluginHttpHost } from './policy-grants.js';
-import { hostCovers, pluginHttpHosts, pluginSpawnGrant } from './policy.js';
+import { grantedKanbanProjects, hostCovers, pluginHttpHosts, pluginSpawnGrant } from './policy.js';
 import { pluginSpawnPayer } from './spawn-approver.js';
 
 function requestState(entry?: { denied: boolean; request: { id: string } }) {
@@ -59,9 +59,19 @@ export function listPluginPolicyRights(manifest: PluginManifest) {
       : [{ scope, name, state: 'not-granted' as const }];
   }).flat() : [];
 
+  // One row per project already allowed, withdrawable, then a row to allow one more: the
+  // manifest only asks to read a board, the project is the operator's choice (`policy-grants.ts`).
+  const kanban = permissions.includes('kanban:read:project') ? [
+    ...grantedKanbanProjects(id).map((project) => ({
+      scope: { kind: 'kanban:read:project', project } as const, state: 'approved' as const, withdraw: true,
+    })),
+    { scope: { kind: 'kanban:read:project' } as const, state: 'not-granted' as const },
+  ] : [];
+
   return [
     ...(permissions.includes('missions:spawn') ? [spawn()] : []),
     ...(permissions.includes('http:outbound') ? (manifest.http?.hosts ?? []).map(({ host }) => http(host)) : []),
+    ...kanban,
     ...mcp,
   ];
 }

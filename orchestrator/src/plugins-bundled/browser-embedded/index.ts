@@ -10,11 +10,13 @@ import type { Context } from '@deepseek-ai/cordis';
 import type { ModuleManifest } from '../../kernel/registry.js';
 import { registerReconcileRule } from '../../reconcile.js';
 import { registerNativeBrowserRoutes, watchMissionBrowserLanes } from './native-routes.js';
+import type { BrowserNavigationExecutor } from './navigation-pilot.js';
 import { getHost } from '../../host/index.js';
 import { leftoverLegacyNetwork, removeLegacyBrowserContainers } from '../../legacy-browser-cleanup.js';
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
+    browserNavigationExecutor: BrowserNavigationExecutor;
     /** Order token: the native browser routes are mounted (`@timon/browser-recording` waits for it). */
     '@timon/browser-embedded': Record<string, never>;
   }
@@ -34,7 +36,9 @@ export const inject = manifest.inject;
 export function apply(ctx: Context): void {
   // Mounted at the root: the routes already carry their public prefix,
   // moving them would break the front proxy, the CLI and the agents.
-  const routes = registerNativeBrowserRoutes(ctx.http.router());
+  const routes = registerNativeBrowserRoutes(ctx.http.router(), {
+    pilot: { executor: () => ctx.get('browserNavigationExecutor') },
+  });
   ctx.effect(() => watchMissionBrowserLanes(routes));
   ctx.provide('@timon/browser-embedded', {});
 

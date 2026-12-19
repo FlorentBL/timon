@@ -27,6 +27,8 @@ export function refusalText(body: unknown): string | null {
   if (b.error !== 'forbidden') return null;
   const permission = text(b.permission);
   if (b.code === 'account_lacks_permission' && permission) return missingPermissionText(permission);
+  // A role on a shared project, not an account right: the reader asks the project's manager.
+  if (b.code === 'project_role_denied') return t('permissionRefusal.projectRole');
   const reason = text(b.reason);
   const hint = text(b.hint);
   if (!reason) return hint ?? t('permissionRefusal.generic');

@@ -5,7 +5,7 @@
  * reads beyond that only the projects the operator granted; overrides never
  * widen what the assigned agent holds; and a mirror task is data, not work.
  */
-import { createTestAccount } from '../../tests/helpers/accounts.js';
+import { createTestAccount, grantTestPermissions } from '../../tests/helpers/accounts.js';
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -21,6 +21,7 @@ const { readManifest, PLUGIN_API_VERSION } = await import('./manifest.js');
 const { createPluginContext, daemonHost, PluginPermissionError } = await import('./context.js');
 const { runPluginRequest } = await import('./als.js');
 const { dbApi } = await import('../db.js');
+const { updateProjectIntegration } = await import('../project-integration.js');
 const { hashPassword } = await import('../users/password.js');
 const { PluginTaskError } = await import('./tasks-facade.js');
 const { TimonConfigSchema } = await import('../config/schema.js');
@@ -36,6 +37,8 @@ const PLUGIN_ID = 'acme-sync';
 const ada = createTestAccount(dbApi, { email: 'ada@example.com', name: 'Ada', passwordHash: await hashPassword('ada-secret'), isSuperadmin: false });
 const bob = createTestAccount(dbApi, { email: 'bob@example.com', name: 'Bob', passwordHash: await hashPassword('bob-secret'), isSuperadmin: false });
 const root = createTestAccount(dbApi, { email: 'root@example.com', name: 'Root', passwordHash: await hashPassword('root-secret'), isSuperadmin: true });
+// Writing a task takes `kanban:write` on the account, as on the routes (TODO #1379).
+for (const user of [ada, bob]) grantTestPermissions(dbApi, user.id, ['kanban:write']);
 
 function identityOf(user: { id: string; email: string; name: string }, superadmin = false) {
   return {
@@ -238,6 +241,55 @@ test('an anonymous request may not delete, close or link, and ensure writes noth
   await dispose();
 });
 
+test('a write in a request needs kanban:write on the calling account, as the routes do (TODO #1379)', async () => {
+  const { identityFromRequest } = await import('./als.js');
+  const { intersectMissionTokenPermissions } = await import('../users/permissions.js');
+  const { plugin, dispose } = await pluginWith(ALL);
+  // Reads the board, writes nothing on it.
+  const reader = createTestAccount(dbApi, { email: 'reader@example.com', name: 'Reader', passwordHash: 'unused', isSuperadmin: false });
+  grantTestPermissions(dbApi, reader.id, ['kanban:read']);
+  const viaRoute = <T>(auth: Record<string, unknown> | undefined, fn: () => Promise<T>) =>
+    runPluginRequest(identityFromRequest({ auth } as never), fn);
+  const session = (user: typeof ada) => ({ kind: 'session', user, isSuperadmin: false });
+  // A mission's token is its launcher's rights under the cap: the reader's mission writes nothing either.
+  const readerMission = {
+    kind: 'api-token', user: reader, isSuperadmin: false, missionId: 'm-reader', actorId: reader.id,
+    permissions: intersectMissionTokenPermissions(reader, dbApi.listPermissionsForUser(reader.id)),
+  };
+
+  const mine = await asAda(() => plugin.kanban.add({ title: 'Ada', agent: 'worker' }));
+  const before = taskCount();
+  const writes = [
+    () => plugin.kanban.add({ title: 'escalate', agent: 'worker' }),
+    () => plugin.kanban.update(mine.id, { title: 'hijack' }),
+    () => plugin.kanban.ensure({ title: 't', agent: 'worker' }, [{ provider: 'gh', ref: ref() }]),
+    () => plugin.kanban.done(mine.id, { comment: 'c' }),
+    () => plugin.kanban.block(mine.id, 'r'),
+    () => plugin.kanban.delete(mine.id),
+    () => plugin.kanban.refs.set(mine.id, { provider: 'gh', ref: ref() }),
+    () => plugin.kanban.refs.remove(mine.id, 'gh', 'x'),
+  ];
+  for (const [who, auth] of [['reader', session(reader)], ['mission token', readerMission], ['anonymous', undefined]] as const) {
+    for (const attempt of writes) {
+      assert.equal((await codeOf(() => viaRoute(auth, attempt)))?.code, 'forbidden', who);
+    }
+  }
+  assert.equal(taskCount(), before);
+  assert.equal(dbApi.getTask(mine.id)?.title, 'Ada');
+  assert.equal(dbApi.getTask(mine.id)?.status, 'PENDING');
+
+  // The account that holds the right writes, through a route as through a callback.
+  const added = await viaRoute(session(ada), () => plugin.kanban.add({ title: 'Ada again', agent: 'worker' }));
+  const edited = await viaRoute(session(ada), () => plugin.kanban.update(added.id, { title: 'Ada edited' }));
+  assert.equal(edited.title, 'Ada edited');
+  // A job acts as the plugin: no account is asked.
+  const job = await plugin.kanban.add({ title: 'job', agent: 'worker', mirror: true } as never);
+  assert.equal((await plugin.kanban.update(job.id, { title: 'job edited' })).title, 'job edited');
+  // The later tests count the plugin's own tasks.
+  await plugin.kanban.delete(job.id);
+  await dispose();
+});
+
 test('owner and plugin come from the context, not from the arguments', async () => {
   const { plugin, dispose } = await pluginWith(ALL);
   const forged = Object.assign({ title: 'forged', agent: 'worker' }, { ownerUserId: ada.id, owner_user_id: ada.id });
@@ -297,6 +349,19 @@ test('overrides never widen the agent: refused, then repeated is fine', async ()
   // A superadmin's own request lifts the rule, as for ctx.agents.
   const lifted = await asRoot(() => plugin.kanban.add({ title: 'root', agent: 'worker', extraAllowedTools: ['Bash'], fallbackBackend: 'codex' }));
   assert.ok(lifted.id);
+  await dispose();
+});
+
+test('a plugin cannot start an integration on a reserved task branch', async () => {
+  const { plugin, dispose } = await pluginWith(ALL);
+  const project = 'plugin-pr';
+  dbApi.upsertProject(project, { cwd: process.env.TIMON_HOME! });
+  updateProjectIntegration(project, { mode: 'pr', account: 'octocat' });
+  const error = await codeOf(() => asRoot(() => plugin.kanban.add({
+    title: 'Stacked', agent: 'worker', project, type: 'code', base: 'timon/task/abc',
+  })));
+  assert.equal(error?.code, 'invalid');
+  assert.match(error.message, /reserved for Timon's own task branches/);
   await dispose();
 });
 
@@ -371,6 +436,31 @@ test('delete follows the board\'s guards and reports why it refused', async () =
   assert.deepEqual(await asAda(() => plugin.kanban.delete(parent.id)), { deleted: [parent.id] });
   assert.equal(dbApi.getTask(child.id), undefined);
   assert.equal((await codeOf(() => asAda(() => plugin.kanban.delete(child.id))))?.code, 'not_found');
+  await dispose();
+});
+
+test('strictAgent: an account asks for it, a job always gets it, a mirror refuses it, a non-boolean is invalid (TODO #1386)', async () => {
+  const { plugin, dispose } = await pluginWith(ALL);
+  const plain = await asAda(() => plugin.kanban.add({ title: 'plain', agent: 'worker' }));
+  assert.equal(dbApi.getTask(plain.id)?.strict_agent, 0);
+  const strict = await asAda(() => plugin.kanban.add({ title: 'strict', agent: 'worker', strictAgent: true }));
+  assert.equal(dbApi.getTask(strict.id)?.strict_agent, 1);
+  const off = await asAda(() => plugin.kanban.add({ title: 'off', agent: 'worker', strictAgent: false }));
+  assert.equal(dbApi.getTask(off.id)?.strict_agent, 0);
+
+  assert.equal((await codeOf(() => asAda(() => plugin.kanban.add({ title: 'bad', agent: 'worker', strictAgent: 'yes' } as never))))?.code, 'invalid');
+  assert.equal((await codeOf(() => asAda(() => plugin.kanban.add({ title: 'm', mirror: true, strictAgent: true }))))?.code, 'invalid');
+  // `false` on a mirror says nothing: the card is created.
+  const card = await asAda(() => plugin.kanban.add({ title: 'm2', mirror: true, strictAgent: false }));
+  assert.equal(dbApi.getTask(card.id)?.strict_agent, 0);
+
+  setConfig(TimonConfigSchema.parse({ pluginPolicy: { spawn: { approved: [PLUGIN_ID] } } }));
+  resetPluginPolicyState();
+  const job = await plugin.kanban.add({ title: 'job strict', agent: 'worker' });
+  assert.equal(dbApi.getTask(job.id)?.strict_agent, 1);
+  // The next test lists what a job sees: leave nothing of this one behind.
+  await plugin.kanban.delete(job.id);
+  setConfig(TimonConfigSchema.parse({}));
   await dispose();
 });
 

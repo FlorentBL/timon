@@ -39,11 +39,12 @@ function mapCodexEvent(raw) {
                         // Codex counts these tokens from the start of its session, not for the turn:
                         // whoever sums them across results must add the growth only.
                         usage_scope: 'session',
-                        usage: {
-                            input_tokens: e.usage?.input_tokens ?? 0,
-                            output_tokens: e.usage?.output_tokens ?? 0,
-                            cache_read_input_tokens: e.usage?.cached_input_tokens ?? 0,
-                        },
+                        // Keep unavailable counts distinct from reported zeroes for acceptance limits.
+                        ...(e.usage ? { usage: {
+                            input_tokens: e.usage.input_tokens,
+                            output_tokens: e.usage.output_tokens,
+                            cache_read_input_tokens: e.usage.cached_input_tokens,
+                        } } : {}),
                     },
                 }];
         }

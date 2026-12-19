@@ -251,6 +251,65 @@ test('a call is held while it has no input, and opened at the latest by the end 
   assert.deepEqual(closes(ops).map((c) => c.status), ['interrupted', 'ok']);
 });
 
+/** Kimi Code 2.10's shape: the call opens on the first argument fragment, the
+ *  next fragments arrive `in_progress` as the accumulated text of `content`,
+ *  and `rawInput` comes whole only when the tool starts. */
+function kimiStreamedCall(mapper: InstanceType<typeof AcpEventMapper>, id: string): NormalizedEvent[] {
+  const text = (t: string): Rec[] => [{ type: 'content', content: { type: 'text', text: t } }];
+  const out: NormalizedEvent[] = [];
+  out.push(...mapper.update(upd({ sessionUpdate: 'tool_call', toolCallId: id, title: 'Bash', kind: 'execute', status: 'pending', content: text('{"comm') })));
+  out.push(...mapper.update(upd({ sessionUpdate: 'tool_call_update', toolCallId: id, status: 'in_progress', content: text('{"command":"l') })));
+  out.push(...mapper.update(upd({ sessionUpdate: 'tool_call_update', toolCallId: id, status: 'in_progress', content: text('{"command":"ls -la"}') })));
+  return out;
+}
+
+test('arguments streamed in while the call runs: one tool_use, with the input that arrives whole', () => {
+  const mapper = new AcpEventMapper();
+  assert.deepEqual(kimiStreamedCall(mapper, 'k1'), [], 'held while the call runs with no input');
+  const started = mapper.update(upd({
+    sessionUpdate: 'tool_call_update', toolCallId: 'k1', title: 'Bash', kind: 'execute', status: 'in_progress',
+    rawInput: { command: 'ls -la' }, content: [{ type: 'content', content: { type: 'text', text: '{"command":"ls -la"}' } }],
+  }));
+  assert.deepEqual(started.map(shape), ['assistant:tool_use(Bash)']);
+  assert.deepEqual(blocks(started[0]!)[0]!.input, { command: 'ls -la' });
+  const done = mapper.update(upd({ sessionUpdate: 'tool_call_update', toolCallId: 'k1', status: 'completed', rawOutput: 'a.txt' }));
+  assert.deepEqual(done.map(shape), ['user:tool_result']);
+  const end = mapper.finishTurn({ stopReason: 'end_turn' });
+  assert.deepEqual(end.map(shape), ['result'], 'never emitted twice');
+});
+
+test('a running call that never gets an input is shown when it ends, and at the latest with the turn', () => {
+  const mapper = new AcpEventMapper();
+  assert.deepEqual(mapper.update(upd({ sessionUpdate: 'tool_call', toolCallId: 'n1', title: 'now', kind: 'other', status: 'in_progress', rawInput: {} })), []);
+  const done = mapper.update(upd({ sessionUpdate: 'tool_call_update', toolCallId: 'n1', status: 'completed', rawOutput: '12:00' }));
+  assert.deepEqual(done.map(shape), ['assistant:tool_use(now)', 'user:tool_result']);
+  assert.deepEqual(blocks(done[0]!)[0]!.input, {});
+
+  assert.deepEqual(mapper.update(upd({ sessionUpdate: 'tool_call', toolCallId: 'n2', title: 'wait', kind: 'other', status: 'in_progress' })), []);
+  const end = mapper.finishTurn({ stopReason: 'end_turn' });
+  assert.deepEqual(end.map(shape), ['assistant:tool_use(wait)', 'result']);
+});
+
+test('a permission asked while the arguments stream in names the streamed input', () => {
+  const mapper = new AcpEventMapper();
+  kimiStreamedCall(mapper, 'k2');
+  assert.deepEqual(mapper.knownCall('k2'), { title: 'Bash', kind: 'execute', rawInput: { command: 'ls -la' } });
+  // A partial stream is no input.
+  const partial = new AcpEventMapper();
+  partial.update(upd({ sessionUpdate: 'tool_call', toolCallId: 'k3', title: 'Bash', kind: 'execute', status: 'pending', content: [{ type: 'content', content: { type: 'text', text: '{"comm' } }] }));
+  assert.equal(partial.knownCall('k3')!.rawInput, undefined);
+  // The input the agent sends wins over what it streamed.
+  mapper.update(upd({ sessionUpdate: 'tool_call_update', toolCallId: 'k2', status: 'in_progress', rawInput: { command: 'ls' } }));
+  assert.deepEqual(mapper.knownCall('k2')!.rawInput, { command: 'ls' });
+});
+
+test('the output of a finished call is never read as its input', () => {
+  const mapper = new AcpEventMapper();
+  mapper.update(upd({ sessionUpdate: 'tool_call', toolCallId: 'o1', title: 'status', kind: 'other', status: 'pending' }));
+  mapper.update(upd({ sessionUpdate: 'tool_call_update', toolCallId: 'o1', status: 'completed', content: [{ type: 'content', content: { type: 'text', text: '{"ok":true}' } }] }));
+  assert.equal(mapper.knownCall('o1')!.rawInput, undefined);
+});
+
 test('an update for a call never opened stands on its own, and a result is never orphaned', () => {
   const mapper = new AcpEventMapper();
   const ev = mapper.update(upd({ sessionUpdate: 'tool_call_update', toolCallId: 'late', title: 'Edit file', kind: 'edit', status: 'completed', rawOutput: 'done' }));
@@ -365,4 +424,29 @@ test('a thought that would never end is bounded', () => {
   const text = blocks(end[0]!)[0]!.thinking as string;
   assert.ok(text.length < 300 * 1024);
   assert.match(text, /reasoning truncated/);
+});
+
+test('a shell call is Bash whatever field names its command line: agy\'s CommandLine too (#587)', async () => {
+  const { toolName } = await import('./events.js');
+  const agy = { CommandLine: 'df -h', WaitMsBeforeAsync: 5000, toolSummary: 'Check disk space' };
+  assert.equal(toolName({ kind: 'execute', title: 'df -h', rawInput: agy }), 'Bash');
+  assert.equal(toolName({ kind: 'execute', title: 'ls', rawInput: { command: 'ls' } }), 'Bash');
+  assert.equal(toolName({ kind: 'execute', title: 'ls', rawInput: { cmd: ['ls', '-la'] } }), 'Bash');
+  // No command in the input: the title stays, never read as one.
+  assert.equal(toolName({ kind: 'execute', title: 'dir', rawInput: {} }), 'dir');
+  assert.equal(toolName({ kind: 'execute', title: 'dir', rawInput: { CommandLine: '  ' } }), 'dir');
+  // Another kind keeps its title, a command field or not.
+  assert.equal(toolName({ kind: 'other', title: 'Run mcp_timon_kanban_get', rawInput: { CommandLine: 'x' } }), 'Run mcp_timon_kanban_get');
+
+  // The chat's tool_use carries the name, the agent's input and its title.
+  const mapper = new AcpEventMapper();
+  mapper.beginTurn();
+  const out = mapper.update(upd({
+    sessionUpdate: 'tool_call', toolCallId: 'agy-1', title: 'df -h', kind: 'execute', status: 'pending', rawInput: agy,
+  }));
+  const use = out.flatMap((e) => (e.type === 'assistant' ? blocks(e) : [])).find((b) => b.type === 'tool_use');
+  assert.ok(use);
+  assert.equal(use.name, 'Bash');
+  assert.equal(use.title, 'df -h');
+  assert.deepEqual(use.input, agy);
 });

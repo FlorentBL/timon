@@ -15,7 +15,7 @@ import { registerRoutes } from './routes.js';
 import { createDaemonAuthMiddleware } from '../http/auth.js';
 import { dbApi } from '../../db.js';
 import { hashSessionToken, SESSION_COOKIE } from '../../users/session.js';
-import { resolve, setSetting } from '../../settings.js';
+import { invalidateSettingsCache, resolve, setSetting } from '../../settings.js';
 
 const app = express();
 app.use(createDaemonAuthMiddleware({ token: 'test-daemon', required: false }));
@@ -33,6 +33,48 @@ const cookie = `${SESSION_COOKIE}=bounds-session`;
 
 const put = (key: string, value: unknown) => fetch(`${base}/${key}`, {
   method: 'PUT', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify({ value }),
+});
+
+test('agent pointer choices persist, reject invalid values and reset to fast', async (t) => {
+  const key = 'TIMON_BROWSER_POINTER_MODE';
+  const legacy = 'TIMON_BROWSER_NATURAL_POINTER';
+  for (const name of [key, legacy]) {
+    const previous = process.env[name];
+    delete process.env[name];
+    t.after(() => {
+      if (previous === undefined) delete process.env[name];
+      else process.env[name] = previous;
+      invalidateSettingsCache();
+    });
+  }
+  invalidateSettingsCache();
+  const data = await (await fetch(base, { headers: { cookie } })).json() as {
+    settings: { key: string; value: string; options?: string[] }[];
+  };
+  const row = data.settings.find(s => s.key === key);
+  assert.equal(row?.value, 'fast');
+  assert.deepEqual(row?.options, ['instant', 'fast', 'natural']);
+  for (const mode of row.options) {
+    assert.equal((await put(key, mode)).status, 200);
+    assert.equal(dbApi.getAllSettings()[key], mode);
+    assert.equal(resolve(key)?.value, mode);
+  }
+  for (const invalid of ['slow', ['fast'], {}, undefined]) {
+    assert.equal((await put(key, invalid)).status, 400);
+    assert.equal(dbApi.getAllSettings()[key], 'natural');
+  }
+  process.env[legacy] = ' OFF ';
+  invalidateSettingsCache();
+  assert.equal(resolve(key)?.value, 'instant');
+  assert.equal(resolve(key)?.source, 'env');
+  process.env[key] = 'fast';
+  invalidateSettingsCache();
+  assert.equal(resolve(key)?.value, 'fast');
+  delete process.env[legacy];
+  delete process.env[key];
+  assert.equal((await put(key, null)).status, 200);
+  assert.equal(resolve(key)?.value, 'fast');
+  assert.equal(resolve(key)?.source, 'default');
 });
 
 test('an hour outside its range is refused with a 400 naming the range', async () => {

@@ -34,7 +34,8 @@ async function mount(ctx: TestContext, { width = 1200, height = 800, exclusive =
   const slots = await import('@/lib/plugin-host/slots');
   const tree = await import('@/lib/island-tree');
   const bus = await import('@/lib/island-bus');
-  const { IslandWorkspaceView, useIslandRoutePrimary, useIslandRouteFocused } = await import('./island-workspace');
+  const { IslandWorkspaceView, useIslandRoutePrimary, useIslandRouteFocused, useIslandRouteVisible } = await import('./island-workspace');
+  const { startSecondaryPoll } = await import('@/lib/secondary-poll');
   const { useIslandContent } = await import('./island-content');
 
   slots.resetSlotsForTests();
@@ -47,8 +48,12 @@ async function mount(ctx: TestContext, { width = 1200, height = 800, exclusive =
     React.useEffect(() => { mounts.push(String(params.id)); }, [params.id]);
     return React.createElement('p', { 'data-board': String(params.id), 'data-active': String(active), 'data-primary': String(primary) }, `board ${String(params.id)}`);
   }
+  // The route page polls its list the way Missions, the inbox and Stats do.
+  const pageReads = { count: 0 };
   function RoutePage() {
-    return React.createElement('div', { id: 'route', 'data-primary': String(useIslandRoutePrimary()), 'data-focused': String(useIslandRouteFocused()) }, 'the page');
+    const shown = useIslandRouteVisible();
+    React.useEffect(() => (shown ? startSecondaryPoll(async () => { pageReads.count += 1; }, 20) : undefined), [shown]);
+    return React.createElement('div', { id: 'route', 'data-primary': String(useIslandRoutePrimary()), 'data-focused': String(useIslandRouteFocused()), 'data-visible': String(shown) }, 'the page');
   }
   const dispose = slots.register({
     slot: 'island.content',
@@ -98,7 +103,7 @@ async function mount(ctx: TestContext, { width = 1200, height = 800, exclusive =
     for (const [key, d] of saved) { if (d) Object.defineProperty(globalThis, key, d); else Reflect.deleteProperty(globalThis, key); }
   });
   const workspace = () => document.querySelector<HTMLElement>('[data-island-workspace]')!;
-  return { act, render, calls, tree, bus, mounts, setters, workspace, set: (next: IslandTree) => act(() => setTree(next)) };
+  return { act, render, calls, tree, bus, mounts, setters, workspace, pageReads, set: (next: IslandTree) => act(() => setTree(next)) };
 }
 
 test('nothing is painted around the page until something is opened', async (t) => {
@@ -246,6 +251,36 @@ test('an inactive tab is unmounted; the route page always stays', async (t) => {
   assert.ok(!document.querySelector('[data-board="a"]'), 'the board left the DOM');
   const host = document.getElementById('route')!.parentElement!;
   assert.doesNotMatch(host.className, /(^|\s)hidden(\s|$)/);
+});
+
+test('the page hidden behind another tab of its island stops its list reads, keeps its node, and reads once on return', async (t) => {
+  const w = await mount(t);
+  const base = w.tree.defaultIslandTree();
+  const sleep = (ms: number) => w.act(() => new Promise<void>((r) => { setTimeout(r, ms); }));
+  // Side by side: both islands are on screen, the page reads although the board has the focus.
+  const split = w.tree.insertAt(base, base.root.id, 'right', { type: FAKE, params: { id: 'a' } }).tree;
+  await w.render(split);
+  const page = document.getElementById('route')!;
+  assert.equal(page.dataset.visible, 'true', 'visible beside the focused island');
+  assert.equal(page.dataset.focused, 'false');
+  const sideBySide = w.pageReads.count;
+  await sleep(70);
+  assert.ok(w.pageReads.count > sideBySide, 'a page beside the focused island keeps reading');
+
+  // Another tab in front of the page, in the same island.
+  await w.set(base);
+  await w.set(w.tree.addTab(base, base.root.id, { type: FAKE, params: { id: 'b' } }).tree);
+  assert.equal(document.getElementById('route'), page, 'the page keeps its node');
+  assert.equal(page.dataset.visible, 'false');
+  const hidden = w.pageReads.count;
+  await sleep(100);
+  assert.equal(w.pageReads.count, hidden, 'no read while the page is hidden');
+
+  const routeTab = Array.from(document.querySelectorAll<HTMLElement>('[role="tab"]')).find((b) => b.textContent === 'Kanban')!;
+  await w.act(() => { routeTab.click(); });
+  assert.equal(document.getElementById('route'), page, 'the same node again');
+  assert.equal(page.dataset.visible, 'true');
+  assert.equal(w.pageReads.count, hidden + 1, 'one read at once on return');
 });
 
 test('below 768 px the workspace stacks: one content, every tab in a picker', async (t) => {

@@ -7,6 +7,31 @@
 
 ## Properties
 
+### accountLinks
+
+> **accountLinks**: [`PluginAccountLinks`](PluginAccountLinks.md)
+
+API 33 — act for ONE local account that accepted it, without that person
+being signed in: `accounts:act-for` (sensitive), signed plugins only.
+Errors of the link carry a `code` (`PluginAccountLinkErrorCode`).
+
+`request` asks; the link stays `pending` and acts on nothing until the
+account's holder accepts it in Timon's own screens, signed in from a
+browser session of this machine. Nobody accepts for someone else, an
+administrator included, and the plugin never accepts. A link lasts 1 to
+90 days from its acceptance and names the actions it allows
+(`PluginAccountLinkAction`); the holder, an administrator or the plugin
+(`revoke`) ends it, and removing the plugin revokes them all.
+
+`actFor(linkId)` returns those actions. The caller lends them nothing: a
+public route, a job or an event handler acts with the account's rights and
+on the account's own rows, never more. A request made by another person, a
+mission's token or the daemon token is `forbidden`. It is no session: the
+plugin's own code still sees its usual `user()` and `caller()`, and every
+write carries `origin: { kind: 'plugin', id }` and is audited.
+
+***
+
 ### accountProvider
 
 > **accountProvider**: [`PluginAccountProvider`](PluginAccountProvider.md)
@@ -1180,13 +1205,41 @@ read of the chain's root task would.
 
 ##### Call Signature
 
+> **on**\<`K`\>(`kind`, `handler`): () => `void`
+
+API 33: `account_link_accepted|declined|revoked|suspended|resumed` also
+need `accounts:act-for`; only for this plugin's own links. They run as
+the plugin itself.
+
+###### Type Parameters
+
+###### K
+
+`K` *extends* [`PluginAccountLinkEventKind`](PluginAccountLinkEventKind.md)
+
+###### Parameters
+
+###### kind
+
+`K`
+
+###### handler
+
+(`ev`) => `void` \| `Promise`\<`void`\>
+
+###### Returns
+
+() => `void`
+
+##### Call Signature
+
 > **on**(`kind`, `handler`): () => `void`
 
 ###### Parameters
 
 ###### kind
 
-`"mission_complete"` \| `"task_done"` \| `"task_blocked"` \| `"mission_started"` \| `"turn_complete"` \| `"mission_title_changed"` \| `"notifications_changed"` \| `"workflow_run"` \| `"workflow_proposal"`
+`"mission_started"` \| `"turn_complete"` \| `"mission_title_changed"` \| `"mission_complete"` \| `"task_done"` \| `"task_blocked"` \| `"notifications_changed"` \| `"workflow_run"` \| `"workflow_proposal"`
 
 ###### handler
 
@@ -1793,7 +1846,15 @@ cards only). Errors carry a `code` (`PluginLayoutErrorCode`).
 
 > **license**: `object`
 
-`license:read`. The edition and nothing else: licences are managed elsewhere.
+`license:read`. What the licence in force allows, and nothing of the
+licence itself: licences are managed elsewhere.
+
+`entitled` (API 32) is `true` only when a paid licence is in force and
+includes exactly this feature. It is `false` without a licence, on Free,
+and once a licence has expired or been revoked. It is read live at every
+call: ask it again rather than keep an earlier answer. A feature missing
+from the manifest's `license.features` is refused: the promise rejects
+with an error whose `code` is `invalid` (`PluginAdminErrorCode`).
 
 #### edition()
 
@@ -1802,6 +1863,20 @@ cards only). Errors carry a `code` (`PluginLayoutErrorCode`).
 ##### Returns
 
 `Promise`\<[`PluginEdition`](PluginEdition.md)\>
+
+#### entitled()
+
+> **entitled**(`feature`): `Promise`\<`boolean`\>
+
+##### Parameters
+
+###### feature
+
+`string`
+
+##### Returns
+
+`Promise`\<`boolean`\>
 
 ***
 
@@ -2497,6 +2572,16 @@ with the operator.
 
 ***
 
+### projectMembership
+
+> **projectMembership**: [`PluginProjectMembershipSource`](PluginProjectMembershipSource.md)
+
+API 31 — names the members of each project, by account or by group, and reads
+how the core decides. Requires the sensitive `projects:membership-source`;
+signed plugins only. A daemon older than 31 has no `projectMembership`.
+
+***
+
 ### projects
 
 > **projects**: `object`
@@ -2509,7 +2594,11 @@ role pins) only the projects it registered, unless the caller is a
 superadmin; a path the daemon cannot use is refused for anyone else. A
 workspace named in a write must exist unless `createWorkspace` is passed.
 Errors carry a `code` (`PluginProjectErrorCode`). Writes emit
-`project_created` / `project_updated`.
+`project_created` / `project_updated`. On a members-only install, a request
+sees only the projects its account reaches (`projectMembership`): the others
+are absent from `list` and `workspaces`, `get` answers `undefined` and the
+other methods `not_found`; `update` and `setRole` also need `administer`. A
+job is not scoped.
 
 #### create()
 
@@ -2527,7 +2616,7 @@ Errors carry a `code` (`PluginProjectErrorCode`). Writes emit
 
 #### get()
 
-> **get**(`slug`): `Promise`\<`Readonly`\<\{ `color`: `string` \| `null`; `createdBy`: `string` \| `null`; `cwd`: `string` \| `null`; `icon`: `string` \| `null`; `kind`: `string` \| `null`; `lastActivity`: `number` \| `null`; `mine`: `boolean`; `name`: `string` \| `null`; `slug`: `string`; `speech`: `string` \| `null`; `status`: `string`; `workspace`: `string` \| `null`; \}\> \| `undefined`\>
+> **get**(`slug`): `Promise`\<`Readonly`\<\{ `color`: `string` \| `null`; `createdBy`: `string` \| `null`; `cwd`: `string` \| `null`; `icon`: `string` \| `null`; `kind`: `string` \| `null`; `lastActivity`: `number` \| `null`; `mine`: `boolean`; `name`: `string` \| `null`; `ownerUserId?`: `string` \| `null`; `slug`: `string`; `speech`: `string` \| `null`; `status`: `string`; `workspace`: `string` \| `null`; \}\> \| `undefined`\>
 
 ##### Parameters
 
@@ -2537,15 +2626,15 @@ Errors carry a `code` (`PluginProjectErrorCode`). Writes emit
 
 ##### Returns
 
-`Promise`\<`Readonly`\<\{ `color`: `string` \| `null`; `createdBy`: `string` \| `null`; `cwd`: `string` \| `null`; `icon`: `string` \| `null`; `kind`: `string` \| `null`; `lastActivity`: `number` \| `null`; `mine`: `boolean`; `name`: `string` \| `null`; `slug`: `string`; `speech`: `string` \| `null`; `status`: `string`; `workspace`: `string` \| `null`; \}\> \| `undefined`\>
+`Promise`\<`Readonly`\<\{ `color`: `string` \| `null`; `createdBy`: `string` \| `null`; `cwd`: `string` \| `null`; `icon`: `string` \| `null`; `kind`: `string` \| `null`; `lastActivity`: `number` \| `null`; `mine`: `boolean`; `name`: `string` \| `null`; `ownerUserId?`: `string` \| `null`; `slug`: `string`; `speech`: `string` \| `null`; `status`: `string`; `workspace`: `string` \| `null`; \}\> \| `undefined`\>
 
 #### list()
 
-> **list**(): `Promise`\<`Readonly`\<\{ `color`: `string` \| `null`; `createdBy`: `string` \| `null`; `cwd`: `string` \| `null`; `icon`: `string` \| `null`; `kind`: `string` \| `null`; `lastActivity`: `number` \| `null`; `mine`: `boolean`; `name`: `string` \| `null`; `slug`: `string`; `speech`: `string` \| `null`; `status`: `string`; `workspace`: `string` \| `null`; \}\>[]\>
+> **list**(): `Promise`\<`Readonly`\<\{ `color`: `string` \| `null`; `createdBy`: `string` \| `null`; `cwd`: `string` \| `null`; `icon`: `string` \| `null`; `kind`: `string` \| `null`; `lastActivity`: `number` \| `null`; `mine`: `boolean`; `name`: `string` \| `null`; `ownerUserId?`: `string` \| `null`; `slug`: `string`; `speech`: `string` \| `null`; `status`: `string`; `workspace`: `string` \| `null`; \}\>[]\>
 
 ##### Returns
 
-`Promise`\<`Readonly`\<\{ `color`: `string` \| `null`; `createdBy`: `string` \| `null`; `cwd`: `string` \| `null`; `icon`: `string` \| `null`; `kind`: `string` \| `null`; `lastActivity`: `number` \| `null`; `mine`: `boolean`; `name`: `string` \| `null`; `slug`: `string`; `speech`: `string` \| `null`; `status`: `string`; `workspace`: `string` \| `null`; \}\>[]\>
+`Promise`\<`Readonly`\<\{ `color`: `string` \| `null`; `createdBy`: `string` \| `null`; `cwd`: `string` \| `null`; `icon`: `string` \| `null`; `kind`: `string` \| `null`; `lastActivity`: `number` \| `null`; `mine`: `boolean`; `name`: `string` \| `null`; `ownerUserId?`: `string` \| `null`; `slug`: `string`; `speech`: `string` \| `null`; `status`: `string`; `workspace`: `string` \| `null`; \}\>[]\>
 
 #### roles()
 
@@ -2946,6 +3035,19 @@ vault values masked, newest first.
 ##### Returns
 
 `Promise`\<`string`[]\>
+
+#### remoteExecution()
+
+> **remoteExecution**(): `Promise`\<[`PluginRemoteExecution`](PluginRemoteExecution.md)\>
+
+API 32 — the `remote-execution` capability of this machine, read live:
+the light part of `doctor` a fleet publishes to its peers. `system:read`;
+a job or an authenticated request, never an anonymous one: publish it
+from a job rather than from a peer's public route.
+
+##### Returns
+
+`Promise`\<[`PluginRemoteExecution`](PluginRemoteExecution.md)\>
 
 ***
 

@@ -19,7 +19,9 @@
  */
 
 import { projectFromCwd } from '../task-project.js';
-import { inheritEnvEnabled, secretsEnvFor, systemEnv } from '../secrets/env.js';
+import { dbApi } from '../db.js';
+import { isReadOnlySource } from '../read-only-mission.js';
+import { inheritEnvEnabled, injectedSecretsFor, secretsEnvFor, systemEnv } from '../secrets/env.js';
 import type { ProviderEnvPlan } from './provider-services.js';
 import type { BuildSpawnOpts } from './types.js';
 
@@ -28,17 +30,27 @@ export async function providerEnvPlan(input: {
   trusted: boolean;
   /** Names the provider declared `passthroughEnv` (C6): copied from the daemon's environment, non-secret by declaration. */
   passthrough?: readonly string[];
+  /**
+   * The vault names this CLI reads as its own sign-in (`builtinSignInKeys`): the only grants a
+   * read-only mission's environment keeps. Read from the mission row, so a resume cannot widen it.
+   */
+  signInKeys?: readonly string[];
 }): Promise<ProviderEnvPlan> {
   const { spawn } = input;
   const project = spawn.cfg.project ?? projectFromCwd(spawn.cfg.cwd) ?? null;
   // Late, for the cycle `agent ↔ backends ↔ plugins`: the identity pointers live with the launch.
   const { missionIdentityEnv } = await import('../agent.js');
   const identity = missionIdentityEnv({ missionId: spawn.missionId, agentName: spawn.agentName }, project ?? '');
-  const base: NodeJS.ProcessEnv = input.trusted
-    ? (inheritEnvEnabled() ? { ...process.env } : { ...systemEnv(), ...secretsEnvFor({ agent: spawn.agentName, project }) })
-    : { ...systemEnv() };
+  const readOnly = isReadOnlySource(dbApi.getMission(spawn.missionId)?.source_meta);
+  // A read-only mission takes neither the daemon's environment nor the agent's grants, `inheritEnv`
+  // included: what it reads is what its CLI needs to sign in, and nothing else.
+  const base: NodeJS.ProcessEnv = readOnly
+    ? { ...systemEnv(), ...(input.trusted && input.signInKeys?.length ? injectedSecretsFor({ agent: spawn.agentName, project }, input.signInKeys).env : {}) }
+    : input.trusted && !spawn.minimalContext
+      ? (inheritEnvEnabled() ? { ...process.env } : { ...systemEnv(), ...secretsEnvFor({ agent: spawn.agentName, project }) })
+      : { ...systemEnv() };
   const passthrough: NodeJS.ProcessEnv = {};
-  for (const name of input.passthrough ?? []) {
+  for (const name of spawn.minimalContext ? [] : input.passthrough ?? []) {
     const value = process.env[name];
     if (value !== undefined) passthrough[name] = value;
   }

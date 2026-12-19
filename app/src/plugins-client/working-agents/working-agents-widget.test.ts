@@ -335,3 +335,37 @@ test('the tab menu moves a pinned tab one step, the keyboard and touch form of t
     assert.deepEqual(writes.at(-1)!.pinned, ['blog.coder', 'shop.coder']);
   });
 });
+
+test('a tab\'s counter ticks between two polls: 59 s, then 1 min', async () => {
+  // Half a second short of a minute: the next tick of the clock crosses it.
+  const feed = [{ name: 'shop.coder', state: 'thinking', mission_id: 'm1', at: Date.now() - 59_500, pending_count: 0, project: 'shop' }];
+  await mount({ orientation: 'horizontal', compact: true }, null, async ({ host, until }) => {
+    const tab = () => host.querySelector<HTMLElement>('[data-agent-tab="shop.coder"]')?.textContent ?? '';
+    assert.match(tab(), /59s/);
+    await until(() => /1m/.test(tab()), 'the counter to reach a minute');
+    assert.doesNotMatch(tab(), /59s/);
+  }, feed);
+});
+
+test('the counters\' clock runs only while a tab shows a counter, one clock for every tab', async () => {
+  const { elapsedClockRunning } = await import('./agent-strip');
+  // Every agent at rest: no counter, no clock.
+  await mount({ orientation: 'vertical', compact: false }, { options: { show: 'all' } }, async ({ host, until }) => {
+    await until(() => tabNames(host).length === CONFIGURED.length, 'the agents at rest to show');
+    assert.equal(elapsedClockRunning(), false);
+  }, []);
+  // Three agents at work: their counters share the one clock, which stops with the strip.
+  const intervals: number[] = [];
+  const setIntervalBefore = globalThis.setInterval;
+  globalThis.setInterval = ((fn: () => void, ms?: number) => { intervals.push(ms ?? 0); return setIntervalBefore(fn, ms); }) as typeof setInterval;
+  try {
+    await mount({ orientation: 'horizontal', compact: true }, null, async ({ host }) => {
+      assert.equal(host.querySelectorAll('[data-agent-tab]').length, 3);
+      assert.equal(elapsedClockRunning(), true);
+      assert.equal(intervals.filter((ms) => ms === 1000).length, 1, 'one clock of a second for three counters');
+    });
+  } finally {
+    globalThis.setInterval = setIntervalBefore;
+  }
+  assert.equal(elapsedClockRunning(), false, 'unmounted, the clock stops');
+});

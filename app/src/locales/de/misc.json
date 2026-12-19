@@ -207,6 +207,13 @@
     "none": "Nichts erwartet",
     "inline": "{count, plural, one {# delegierte Mission läuft} other {# delegierte Missionen laufen}}"
   },
+  "subagentRuns": {
+    "group": "Subagenten",
+    "label": "Subagent",
+    "title": "{model} auf {backend}",
+    "more": "{count, plural, one {# weiterer Subagent} other {# weitere Subagenten}}",
+    "status": { "running": "Läuft", "done": "Fertig", "failed": "Fehlgeschlagen", "refused": "Abgelehnt", "outputLimit": "Ausgabelimit", "quota": "Kontingent erreicht", "timeout": "Zeitüberschreitung", "cancelled": "Abgebrochen" }
+  },
   "missionEgress": {
     "loading": "Netzwerkprotokoll wird gelesen…",
     "refresh": "Aktualisieren",

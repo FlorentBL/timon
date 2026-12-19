@@ -5,7 +5,7 @@
  * owner of an idea and the plugin of a link come from the context, never from
  * the arguments.
  */
-import { createTestAccount } from '../../tests/helpers/accounts.js';
+import { createTestAccount, grantTestPermissions } from '../../tests/helpers/accounts.js';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -21,6 +21,7 @@ const { readManifest, PLUGIN_API_VERSION } = await import('./manifest.js');
 const { createPluginContext, daemonHost, PluginPermissionError } = await import('./context.js');
 const { runPluginRequest } = await import('./als.js');
 const { dbApi } = await import('../db.js');
+const { updateProjectIntegration } = await import('../project-integration.js');
 const { hashPassword } = await import('../users/password.js');
 const { TodoLinkError } = await import('../plugins-bundled/kanban/todo-api.js');
 
@@ -28,6 +29,8 @@ const PLUGIN_ID = 'acme-tickets';
 
 const ada = createTestAccount(dbApi, { email: 'ada@example.com', name: 'Ada', passwordHash: await hashPassword('ada-secret'), isSuperadmin: false });
 const bob = createTestAccount(dbApi, { email: 'bob@example.com', name: 'Bob', passwordHash: await hashPassword('bob-secret'), isSuperadmin: false });
+// A promotion opens a task: the account holds `kanban:write`, as on the route.
+for (const user of [ada, bob]) grantTestPermissions(dbApi, user.id, ['kanban:write']);
 
 function identityOf(user: { id: string; email: string; name: string }) {
   return {
@@ -289,10 +292,33 @@ test('promote of an idea the caller cannot see or own answers like a missing one
   await dispose();
 });
 
+test('promote in a request needs kanban:write on the calling account, as the promote route does (TODO #1379)', async () => {
+  const { plugin, dispose } = await pluginWith(['todos:read', 'todos:write', 'kanban:write']);
+  const dora = createTestAccount(dbApi, { email: 'dora@example.com', name: 'Dora', passwordHash: 'unused', isSuperadmin: false });
+  grantTestPermissions(dbApi, dora.id, ['kanban:read']);
+  const asDora = <T>(fn: () => Promise<T>) => runPluginRequest(identityOf(dora), fn);
+  const { item } = await asDora(() => plugin.kanban.todos.create({ text: 'Dora idea' }));
+  const tasksBefore = dbApi.listTasks().length;
+
+  assert.equal((await codeOf(() => asDora(() => plugin.kanban.todos.promote(item.id, { agent: 'a.researcher' }))))?.code, 'forbidden');
+  const anonymous = { viewer: null, user: undefined, ownerUserId: null };
+  assert.equal((await codeOf(() => runPluginRequest(anonymous, () => plugin.kanban.todos.promote(item.id, { agent: 'a.researcher' }))))?.code, 'forbidden');
+  assert.equal(dbApi.getProjectTodo(item.id)?.status, 'open');
+  assert.equal(dbApi.listTasks().length, tasksBefore);
+
+  grantTestPermissions(dbApi, dora.id, ['kanban:read', 'kanban:write']);
+  const done = await asDora(() => plugin.kanban.todos.promote(item.id, { agent: 'a.researcher', type: 'research' }));
+  assert.equal(dbApi.getTask((done.task as { id: string }).id)?.owner_user_id, dora.id);
+  await dispose();
+});
+
 test('promote refuses a bad input without creating a task or marking the idea', async () => {
   const { plugin, dispose } = await pluginWith(['todos:read', 'todos:write', 'kanban:write']);
   const { item } = await asAda(() => plugin.kanban.todos.create({ text: 'Strict input' }));
   const orphan = dbApi.insertProjectTodo({ text: 'Project gone', project: 'no-such-project', ownerUserId: ada.id });
+  dbApi.upsertProject('pr-project', { cwd: process.env.TIMON_HOME! });
+  updateProjectIntegration('pr-project', { mode: 'pr', account: 'octocat' });
+  const topic = dbApi.insertProjectTodo({ text: 'Integration', project: 'pr-project', ownerUserId: ada.id });
   const tasksBefore = dbApi.listTasks().length;
 
   const bad: Array<[number, Record<string, unknown>]> = [
@@ -305,6 +331,7 @@ test('promote refuses a bad input without creating a task or marking the idea', 
     [item.id, { agent: 'a.coder', priority: Number.NaN }],
     [item.id, { agent: 'a.coder', backend_override: 'codex' }],
     [orphan.id, { agent: 'a.coder' }],
+    [topic.id, { agent: 'a.coder', type: 'code', base: 'timon/task/abc' }],
   ];
   for (const [id, input] of bad) {
     assert.equal((await codeOf(() => asAda(() => plugin.kanban.todos.promote(id, input as never))))?.code, 'invalid', JSON.stringify(input));
@@ -312,6 +339,7 @@ test('promote refuses a bad input without creating a task or marking the idea', 
   assert.equal(dbApi.listTasks().length, tasksBefore);
   assert.equal(dbApi.getProjectTodo(item.id)?.promoted_task_id, null);
   assert.equal(dbApi.getProjectTodo(orphan.id)?.promoted_task_id, null);
+  assert.equal(dbApi.getProjectTodo(topic.id)?.promoted_task_id, null);
 
   const ok = await asAda(() => plugin.kanban.todos.promote(item.id, { agent: 'a.researcher', type: 'research', base: 'release/1.2', pipeline: 'full' }));
   assert.equal(dbApi.getTask((ok.task as { id: string }).id)?.base_branch, 'release/1.2');

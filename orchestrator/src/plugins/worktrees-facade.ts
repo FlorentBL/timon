@@ -73,7 +73,7 @@ export function worktreesFor(scope: WorktreeCallerScope): ScopedWorktrees {
       if (opts.base !== undefined && typeof opts.base !== 'string') throw new PluginWorktreeError('invalid', 'base must be a string');
       if (task.worktree_path) throw new PluginWorktreeError('conflict', 'the task already has a worktree');
       if (task.status === 'DONE') throw new PluginWorktreeError('conflict', 'the task is DONE');
-      await guard(() => createTaskWorktree(task, opts.base));
+      await guard(() => createTaskWorktree(task, opts.base, taskOf));
       return view(scopedDb(viewer).getTask(task.id)!);
     },
 

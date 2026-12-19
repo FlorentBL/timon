@@ -105,7 +105,7 @@ export function CockpitVaultGraphTile({ handle, className }: WidgetProps) {
       {fullscreen && createPortal(
         <div className="timon-below-window-band timon-window-layer fixed inset-0 z-50 flex flex-col bg-background/95 p-4 backdrop-blur-sm">
           <NativeViewCover />
-          <header className="flex shrink-0 items-center gap-2.5 pb-3">
+          <header className="flex shrink-0 items-center gap-2.5 pb-3 pl-[var(--timon-window-lights-w,0px)]">
             <span className="text-[10.5px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">
               {t('vault.heading')}
             </span>

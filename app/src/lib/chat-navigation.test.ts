@@ -9,6 +9,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import { chatNavigationMode, openChat } from '@/lib/chat-navigation';
+import { announceAccount } from './account-change';
+import { forgetAllChatMissions, putCachedChatMission } from './chat-mission-cache';
 import {
   chatMissionWait,
   chatSwitchMission,
@@ -66,6 +68,23 @@ async function withWindow<T>(url: string, run: (pushed: string[], routed: string
     }
   }
 }
+
+test('a chat already in the account cache needs no speculative tail read', async () => {
+  await withWindow(`${HERE}/chat?agent=A`, () => {
+    announceAccount('reader');
+    try {
+      assert.equal(putCachedChatMission('warm', { state: {}, lastEventId: 41, bytes: 42 }), true);
+      const router = { push() {} };
+      openChat('/chat?agent=B&mission=warm', router);
+      assert.equal(takePreloadedChatMission('warm'), null);
+      openChat('/chat?agent=C&mission=cold', router);
+      assert.ok(takePreloadedChatMission('cold'));
+    } finally {
+      forgetAllChatMissions();
+      announceAccount(null);
+    }
+  });
+});
 
 test('openChat pushes history from a chat, the router from elsewhere, nothing in place', async () => {
   await withWindow(`${HERE}/chat?agent=A`, (pushed, routed) => {

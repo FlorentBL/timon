@@ -2,7 +2,7 @@ import '../test-home.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createProviderContext, dialectConformance, defineConformanceTests } from '../../../packages/provider-testing/src/index.js';
-import { commandPolicyDenyRules, createClaudeProvider, FILE_EDIT_GUIDANCE, extraDirArgs, TOOL_SEARCH_ENV, withToolSearchEnv, writeGuardSettings, WRITE_GUARD_TIMEOUT_S } from '../../official-providers/provider-claude/lib/claude.js';
+import { claudeToolset, commandPolicyDenyRules, createClaudeProvider, FILE_EDIT_GUIDANCE, extraDirArgs, thirdPartyEndpoint, TOOL_SEARCH_ENV, withToolSearchEnv, writeGuardSettings, WRITE_GUARD_TIMEOUT_S } from '../../official-providers/provider-claude/lib/claude.js';
 import { createClaudeToken } from '../../official-providers/provider-claude/lib/token.js';
 import { createClaudeUsage } from '../../official-providers/provider-claude/lib/usage.js';
 // The contract the plugin's manifest declares, which `scratch.profile` needs.
@@ -28,6 +28,38 @@ test('Claude keeps its persistent process, session controls, login and model con
   assert.equal(definition.permission.model, 'mcp-bridge');
   assert.deepEqual(definition.reasoning.controls, ['levels', 'budget', 'toggle']);
   assert.deepEqual(ctx.provider.runtime.check.definitionProblems(definition), []);
+});
+
+test('a minimal launch uses only the response instructions and prompt, with no tool or project setting source', async () => {
+  const launch = await dialect.buildSpawn({
+    agentName: 'test', missionId: 'minimal-claude-test', cfg: { model: 'haiku', cwd: scratch.path },
+    systemPrompt: 'Use JSON.', message: 'Return true.', resumeSession: null,
+    timonMcp: false, oneShot: true, readOnlyTools: true, minimalContext: true,
+  }, { id: 'claude', cmd: 'claude', env: {} });
+  for (const flag of ['--tools=', '--strict-mcp-config', '--setting-sources=', '--no-session-persistence', '--disable-slash-commands']) {
+    assert.ok(launch.args.includes(flag));
+  }
+  const file = (flag: string) => readFileSync(launch.args[launch.args.indexOf(flag) + 1]!, 'utf8');
+  assert.equal(file('--append-system-prompt-file'), 'Use JSON.');
+  assert.deepEqual(JSON.parse(file('--mcp-config')), { mcpServers: {} });
+  assert.deepEqual(JSON.parse(file('--settings')), {
+    disableClaudeAiConnectors: true, disableAllHooks: true, autoMemoryEnabled: false, forceLoginMethod: 'claudeai',
+  });
+  assert.match(launch.initialStdin!, /Return true\./);
+  assert.equal(launch.env?.ANTHROPIC_API_KEY, '');
+  // Plan mode would answer with Sonnet whatever the requested model.
+  assert.equal(launch.args[launch.args.indexOf('--permission-mode') + 1], 'dontAsk');
+  assert.equal(launch.args[launch.args.indexOf('--model') + 1], 'haiku');
+  assert.equal(launch.args[launch.args.indexOf('--max-turns') + 1], '1');
+  // A schema answers through the StructuredOutput tool, which needs turns of its own.
+  const structured = await dialect.buildSpawn({
+    agentName: 'test', missionId: 'minimal-claude-schema', cfg: { model: 'haiku', cwd: scratch.path },
+    systemPrompt: 'Use JSON.', message: 'Return true.', resumeSession: null,
+    timonMcp: false, oneShot: true, readOnlyTools: true, minimalContext: true,
+    outputSchema: { type: 'object', additionalProperties: false, required: ['ok'], properties: { ok: { type: 'boolean' } } },
+  }, { id: 'claude', cmd: 'claude', env: {} });
+  assert.equal(structured.args[structured.args.indexOf('--max-turns') + 1], '3');
+  assert.ok(structured.args.includes('--json-schema'));
 });
 test('fenced, Claude Code\'s own sandbox is kept off by command-line settings, which outrank the user\'s and the project\'s', () => {
   const declaration = { offArgs: ['--settings', '{"sandbox":{"enabled":false}}'] };
@@ -92,7 +124,7 @@ test('a URL elicitation keeps its url; decline and cancel go back without conten
   }));
   assert.deepEqual(event, { type: 'host_request', payload: {
     type: 'host_request', kind: 'elicitation', requestId: 'req-url', serverName: 'drive', message: 'Sign in to Drive',
-    mode: 'url', requestedSchema: null, url: 'https://accounts.example.com/consent',
+    mode: 'url', requestedSchema: null, url: 'https://accounts.example.com/consent', elicitationId: 'el-9',
   } });
   // No mode: the MCP default, a form.
   const [form] = definition.codec.parseLine(JSON.stringify({
@@ -109,6 +141,20 @@ test('a URL elicitation keeps its url; decline and cancel go back without conten
     { type: 'control_response', response: { subtype: 'success', request_id: 'req-plain', response: { action: 'cancel' } } },
   ]);
   io.stdin.destroy(); io.stdout.destroy();
+});
+
+test('the elicitation_complete notification is relayed as host_request_complete, by the id the url request carried', () => {
+  assert.deepEqual(definition.codec.parseLine(JSON.stringify({
+    type: 'system', subtype: 'elicitation_complete', mcp_server_name: 'drive', elicitation_id: 'el-9', uuid: 'u1', session_id: 's1',
+  })), [{ type: 'host_request_complete', payload: { type: 'host_request_complete', kind: 'elicitation', elicitationId: 'el-9' } }]);
+  // A form request has no external step: its id is not forwarded.
+  const [form] = definition.codec.parseLine(JSON.stringify({
+    type: 'control_request', request_id: 'req-f', request: { subtype: 'elicitation', mcp_server_name: 's', message: 'm', mode: 'form', elicitation_id: 'el-f' },
+  }));
+  assert.equal('elicitationId' in (form!.payload as object), false);
+  // Without an id it names nothing: it stays a raw event.
+  const [raw] = definition.codec.parseLine(JSON.stringify({ type: 'system', subtype: 'elicitation_complete', mcp_server_name: 'drive' }));
+  assert.notEqual(raw!.type, 'host_request_complete');
 });
 
 test('a control request of a subtype Timon does not handle is answered with an error, never left waiting', async () => {
@@ -200,6 +246,23 @@ test('C4: a Claude sign-in is read where the CLI keeps it, and its absence says 
   assert.equal((await definition.declares.authStatus!({ ...env, ANTHROPIC_API_KEY: 'sk-test' })).source, 'environment');
 });
 
+test('an unfinished background job at resume warns about lost access without changing its status', () => {
+  const notice = {
+    type: 'system', subtype: 'task_notification', task_id: 'b1', status: 'stopped',
+    reason: 'unfinished_at_resume', summary: 'Background shell command did not finish.',
+  };
+  const [event] = definition.codec.parseLine(JSON.stringify(notice));
+  const { summary } = event!.payload as typeof notice;
+  assert.deepEqual(event, { type: 'system', payload: { ...notice, summary } });
+  assert.ok(summary.startsWith(notice.summary));
+  assert.match(summary, /may still be running/);
+  assert.match(summary, /401/);
+  for (const other of [{ ...notice, reason: 'cancelled' }, { ...notice, status: 'completed', reason: undefined }]) {
+    const raw = JSON.stringify(other);
+    assert.deepEqual(definition.codec.parseLine(raw), [{ type: 'system', payload: JSON.parse(raw) }]);
+  }
+});
+
 test('a claude api_retry is a provider retry with its attempt, ceiling, delay and kind', () => {
   const events = definition.codec.parseLine(JSON.stringify({
     type: 'system', subtype: 'api_retry', attempt: 2, max_retries: 10, retry_delay_ms: 1200,
@@ -266,6 +329,51 @@ test('tool search is off on an endpoint other than Anthropic\'s, which leaves de
   assert.deepEqual(withToolSearchEnv(undefined, { ANTHROPIC_BASE_URL: 'https://llm.test' }), { [TOOL_SEARCH_ENV]: 'false' });
   assert.equal(withToolSearchEnv(undefined, {}), undefined);
   assert.equal(withToolSearchEnv({ ANTHROPIC_BASE_URL: 'not a url' }, {})?.[TOOL_SEARCH_ENV], 'false');
+});
+
+test('the timon server lists its core toolset only where tool search is off, every schema otherwise sent in full', async () => {
+  const asked: Array<{ toolset?: string }> = [];
+  const services = { ...ctx.provider, mcp: (spawn: never, options: { toolset?: string }) => {
+    asked.push(options);
+    return ctx.provider.mcp(spawn, options as never);
+  } };
+  const spy = createClaudeProvider(services as never, token, usage);
+  const toolsetFor = async (id: string, env: Record<string, string>) => {
+    asked.length = 0;
+    await spy.launch({
+      agentName: 'claude.contract', systemPrompt: 'contract', message: 'ping', resumeSession: null, missionId: `mission-claude-toolset-${id}`,
+      cfg: { cwd: scratch.path, permission_mode: 'auto', mcp_servers: [] },
+    } as never, { id, cmd: 'claude', env } as never);
+    assert.equal(asked.length, 1);
+    return asked[0]!.toolset;
+  };
+  // GLM/Z.ai, Kimi, a local server: core, the rest opened with tool_get.
+  assert.equal(await toolsetFor('zai', { ANTHROPIC_BASE_URL: 'https://api.z.ai/api/anthropic' }), 'core');
+  assert.equal(await toolsetFor('local', { ANTHROPIC_BASE_URL: 'http://127.0.0.1:8080' }), 'core');
+  // Anthropic's API defers the schemas itself: the whole catalogue, as before.
+  assert.equal(await toolsetFor('direct', { ANTHROPIC_BASE_URL: 'https://api.anthropic.com' }), undefined);
+  // A proxy whose profile turns tool search back on defers them too.
+  assert.equal(await toolsetFor('proxy', { ANTHROPIC_BASE_URL: 'https://proxy.test', [TOOL_SEARCH_ENV]: 'true' }), undefined);
+  assert.equal(claudeToolset(undefined), 'full');
+  assert.equal(claudeToolset({ [TOOL_SEARCH_ENV]: 'false' }), 'core');
+});
+
+test('#1369: the account\'s claude.ai connectors are cut on an endpoint other than Anthropic\'s, whatever the agent excludes', async () => {
+  const settingsOf = async (id: string, env: Record<string, string>) => {
+    const { args } = await dialect.buildSpawn({
+      agentName: 'claude.contract', systemPrompt: 'contract', message: 'ping', resumeSession: null, missionId: `mission-claude-connectors-${id}`,
+      cfg: { cwd: scratch.path, permission_mode: 'auto', mcp_servers: [] },
+    } as never, { id, cmd: 'claude', env } as never);
+    const at = args.indexOf('--settings');
+    return at === -1 ? {} : JSON.parse(args[at + 1]!) as { disableClaudeAiConnectors?: boolean };
+  };
+  assert.equal((await settingsOf('zai', { ANTHROPIC_BASE_URL: 'https://api.z.ai/api/anthropic' })).disableClaudeAiConnectors, true);
+  // A proxy that turns tool search back on still serves a model the account's data should not reach unasked.
+  assert.equal((await settingsOf('proxy', { ANTHROPIC_BASE_URL: 'https://proxy.test', [TOOL_SEARCH_ENV]: 'true' })).disableClaudeAiConnectors, true);
+  assert.equal((await settingsOf('direct', { ANTHROPIC_BASE_URL: 'https://api.anthropic.com' })).disableClaudeAiConnectors, undefined);
+  assert.equal(thirdPartyEndpoint(undefined, {}), false);
+  assert.equal(thirdPartyEndpoint(undefined, { ANTHROPIC_BASE_URL: 'https://llm.test' }), true);
+  assert.equal(thirdPartyEndpoint({ ANTHROPIC_BASE_URL: 'https://eu.api.anthropic.com' }, {}), false);
 });
 
 test('an agent\'s extra folders: --add-dir for each, an Edit rule refused on a read one, no read one without a fence', async () => {
@@ -371,6 +479,13 @@ test('the appended system prompt contradicts auto mode\'s reminder to edit files
   }
   // A mission with no built-in tool has nothing to edit with: its prompt stays the agent's.
   assert.equal(await appendedPrompt('auto', { readOnlyTools: true }), 'Agent preamble.\n');
+});
+
+test('the agent knows how to handle unfinished background jobs even when the CLI reports them internally', async () => {
+  const text = await appendedPrompt('auto', { resumeSession: 'old-session' });
+  assert.match(text, /unfinished_at_resume/);
+  assert.match(text, /foreground/);
+  assert.match(text, /before retrying/);
 });
 
 test('the product\'s deny list reaches claude in every guarded mode, never in bypass', async () => {

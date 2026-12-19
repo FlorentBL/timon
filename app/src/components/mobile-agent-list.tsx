@@ -6,6 +6,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Users, X, Search } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { t } from '@/lib/i18n';
+import { NativeViewCover } from '@/lib/native-view-cover';
 import { compareText } from '@/lib/intl';
 import { mainAgentOf } from '@/lib/main-agent';
 import { onAgentStateEvent } from '@/lib/active-agents';
@@ -175,6 +176,8 @@ export function MobileAgentList({ controller }: { controller?: { open: boolean; 
 
       {open && (
         <div className="timon-below-window-band fixed inset-0 z-[21] md:hidden" role="dialog" aria-modal="true" aria-label={t('mobileAgentList.title')}>
+          {/* A narrow desktop window shows it too, over the native browser view (TIM-0130). */}
+          <NativeViewCover />
           {/* Backdrop — tap to close. */}
           <div
             className="absolute inset-0 bg-background/70 backdrop-blur-sm"

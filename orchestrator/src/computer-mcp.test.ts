@@ -49,7 +49,7 @@ test('computer MCP lists its tools and warns about screenshots, tokens and passw
   const { result } = await call('tools/list');
   assert.deepEqual(result.tools.map((x: any) => x.name).sort(), [
     'computer_a11y_action', 'computer_a11y_tree', 'computer_actions', 'computer_click', 'computer_cursor_position', 'computer_double_click', 'computer_drag', 'computer_focus_window', 'computer_key',
-    'computer_list_windows', 'computer_move', 'computer_open_app', 'computer_screenshot', 'computer_scroll', 'computer_type', 'computer_wait', 'computer_wait_for',
+    'computer_list_windows', 'computer_minimize_timon', 'computer_move', 'computer_open_app', 'computer_screenshot', 'computer_scroll', 'computer_type', 'computer_wait', 'computer_wait_for',
   ]);
   const text = result.tools.map((x: any) => x.description).join(' ');
   assert.match(text, /screenshot/i);
@@ -157,6 +157,22 @@ test('computer_open_app reaches open_app, also as a step, and its description an
   assert.deepEqual(requests.map((r) => [r.path, r.body]), [
     ['/api/computer/open_app', { app: 'TextEdit' }], ['/api/computer/open_app', { app: 'com.apple.TextEdit' }], ['/api/computer/type', { text: 'x' }],
   ]);
+});
+
+test('computer_minimize_timon reaches minimize_timon, is not a step, and says it follows the user\'s answer and their card', async (t) => {
+  const { requests, call } = await harness(t, () => ({ body: { ok: true, result: { minimized: 1, note: 'Timon is minimised.' } } }));
+  const listed = (await call('tools/list')).result.tools as Array<{ name: string; description: string }>;
+  const tool = listed.find((entry) => entry.name === 'computer_minimize_timon')!;
+  assert.match(tool.description, /Never minimise Timon on your own initiative/);
+  assert.match(tool.description, /Minimise Timon and take over/);
+  assert.match(tool.description, /approval card for 30 seconds/);
+  assert.match(listed.find((entry) => entry.name === 'computer_list_windows')!.description, /ask the user with the question tool/);
+  const out = await call('tools/call', { name: 'computer_minimize_timon', arguments: {} });
+  assert.deepEqual(facts(out.result.content[0].text), { minimized: 1, note: 'Timon is minimised.' });
+  assert.deepEqual(requests.map((r) => [r.path, r.body]), [['/api/computer/minimize_timon', {}]]);
+  const step = await call('tools/call', { name: 'computer_actions', arguments: { screenshot: false, steps: [{ action: 'minimize_timon' }] } });
+  assert.equal(step.result.isError, true, 'a person decides each minimising: never chained with other steps');
+  assert.equal(requests.length, 1);
 });
 
 const TREE = {

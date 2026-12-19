@@ -17,6 +17,9 @@
  *  - `tool_call` / `tool_call_update`: an agent opens a call with an empty
  *    `rawInput` (opencode) and fills it in on the next update. The `tool_use`
  *    is held until it carries its input, so the span does not record `{}`.
+ *    Kimi Code streams the arguments first, already `in_progress`, as the
+ *    text of the call's `content`, and sends `rawInput` only once they are
+ *    whole: the hold lasts as long as the call runs without input.
  *  - `usage_update.cost` is cumulative for the session; a turn's cost is the
  *    difference to its start.
  *
@@ -118,11 +121,26 @@ type ToolState = {
   rawInput: unknown;
   /** Text the agent attached (`content`) or its raw output, latest wins. */
   output: string | null;
+  /** Text of the call's `content` while it runs with no input: the arguments an
+   *  agent streams before its `rawInput` (Kimi Code), JSON once they are whole. */
+  streamedArgs: string | null;
   emitted: boolean;
   closed: boolean;
 };
 
 const TERMINAL_STATUSES = new Set(['completed', 'failed']);
+
+/** Streamed arguments read as an input: a non-empty JSON object, else null (a
+ *  partial stream, or text that is not arguments at all). */
+function parsedArgs(text: string | null): AcpRecord | null {
+  if (!text) return null;
+  try {
+    const r = asRecord(JSON.parse(text));
+    return r && Object.keys(r).length > 0 ? r : null;
+  } catch {
+    return null;
+  }
+}
 
 /** `ToolCallContent[]` → text: the `content` entries' text, a diff as a path. */
 function toolContentText(content: unknown): string | null {
@@ -155,12 +173,22 @@ function rawOutputText(raw: unknown): string | null {
   }
 }
 
-/** Display name of a call. `execute` with a `command` is a shell call: the
- *  chat and `humanize-tool` know it as `Bash`. Anything else keeps the agent's
- *  own words. */
+/** Input fields an ACP agent names its command line with, lower-cased: `command`, agy's `CommandLine`, `cmd`. */
+const COMMAND_FIELDS = new Set(['command', 'commandline', 'cmd']);
+
+/** Whether the input names a command line, whatever the field's case. */
+function namesCommand(input: AcpRecord | null): boolean {
+  if (!input) return false;
+  return Object.entries(input).some(([key, value]) => COMMAND_FIELDS.has(key.toLowerCase())
+    && (typeof value === 'string' ? value.trim() !== '' : Array.isArray(value) && value.length > 0 && value.every((p) => typeof p === 'string')));
+}
+
+/** Display name of a call. `execute` with a command line is a shell call: the
+ *  chat, the permission layer and `humanize-tool` know it as `Bash`, and read
+ *  the command from the input, never from the title (display text). Anything
+ *  else keeps the agent's own words. */
 export function toolName(t: { kind: string | null; title: string | null; rawInput: unknown }): string {
-  const input = asRecord(t.rawInput);
-  if (t.kind === 'execute' && typeof input?.command === 'string') return 'Bash';
+  if (t.kind === 'execute' && namesCommand(asRecord(t.rawInput))) return 'Bash';
   return t.title || t.kind || 'tool';
 }
 
@@ -231,10 +259,13 @@ export class AcpEventMapper {
   /**
    * What the turn already announced of the call `id` (`tool_call` and its updates): an agent may ask permission
    * for it naming nothing but its id (Mistral Vibe does), and the card must still say which tool and with what.
+   * Kimi Code asks before it sends the call's `rawInput`: the arguments it streamed stand in for it.
    */
   knownCall(id: string | null): { title: string | null; kind: string | null; rawInput: unknown } | null {
     const t = id ? this.tools.get(id) : undefined;
-    return t ? { title: t.title, kind: t.kind, rawInput: t.rawInput } : null;
+    if (!t) return null;
+    const rawInput = isEmptyInput(t.rawInput) ? (parsedArgs(t.streamedArgs) ?? t.rawInput) : t.rawInput;
+    return { title: t.title, kind: t.kind, rawInput };
   }
 
   /** End of turn: flushes what is buffered and emits the ONE `result`. A second
@@ -334,7 +365,10 @@ export class AcpEventMapper {
     if (!id) return null;
     let t = this.tools.get(id);
     if (!t) {
-      t = { id, title: null, kind: null, status: 'pending', rawInput: undefined, output: null, emitted: false, closed: false };
+      t = {
+        id, title: null, kind: null, status: 'pending', rawInput: undefined, output: null, streamedArgs: null,
+        emitted: false, closed: false,
+      };
       this.tools.set(id, t);
     }
     return t;
@@ -350,15 +384,20 @@ export class AcpEventMapper {
     const status = str(u.status);
     if (status) t.status = status;
     if (!isEmptyInput(u.rawInput)) t.rawInput = u.rawInput;
-    const out = rawOutputText(u.rawOutput) ?? toolContentText(u.content);
+    const content = toolContentText(u.content);
+    if (content !== null && isEmptyInput(t.rawInput) && u.rawOutput === undefined && !TERMINAL_STATUSES.has(t.status)) {
+      t.streamedArgs = content;
+    }
+    const out = rawOutputText(u.rawOutput) ?? content;
     if (out !== null) t.output = out;
   }
 
-  /** `tool_use` once the call is worth showing: it has its input, or it moved
-   *  past `pending`, or the turn is over. */
+  /** `tool_use` once the call is worth showing: it has its input, or it is over
+   *  (completed, failed), or the turn is. A call that runs with no input yet is
+   *  held: its arguments may still be streaming in (Kimi Code). */
   private emitToolUse(t: ToolState, force: boolean): NormalizedEvent[] {
     if (t.emitted) return [];
-    const ready = force || !isEmptyInput(t.rawInput) || t.status !== 'pending';
+    const ready = force || !isEmptyInput(t.rawInput) || TERMINAL_STATUSES.has(t.status);
     if (!ready) return [];
     t.emitted = true;
     const out = this.flushBuffers();

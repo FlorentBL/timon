@@ -13,6 +13,7 @@ import { dbApi, isTaskType, type DbViewer, type ProjectTodoRow, type TaskType } 
 import { PIPELINES } from '../../pipeline-modes.js';
 import { loadConfig } from '../../agent-config.js';
 import { gitTaskRefusal, isPlausibleGitRef } from '../../task-git.js';
+import { taskIntegrationBaseRefusal } from '../../task-landing.js';
 import { scopedDb } from '../../users/scoped-db.js';
 import { withTodoOrigin } from '../../todo-origin.js';
 import { copyTodoAttachmentsToTask } from '../../attachments.js';
@@ -151,6 +152,10 @@ export function promoteTodoFor(
 
   const db = scopedDb(scope.viewer);
   const outcome = withTodoOrigin({ kind: 'plugin', id: scope.pluginId }, () => promoteTodoItem(item, scope.viewer, undefined, (spec) => {
+    if (base) {
+      const refusal = taskIntegrationBaseRefusal({ project: spec.project, agent_name: agent, title: spec.title }, base, db.getTask);
+      if (refusal) throw new TodoLinkError(`invalid promotion: ${refusal}`, 'invalid');
+    }
     beforeCreate?.();
     const taskId = randomUUID();
     db.createTask(taskId, spec.title, agent, {
@@ -159,8 +164,8 @@ export function promoteTodoFor(
       type,
       pipeline: pipeline ?? null,
       project: spec.project,
+      baseBranch: base,
     });
-    if (base) dbApi.setTaskBaseBranch(taskId, base);
     dbApi.setTaskTodoId(taskId, spec.todoId);
     return { status: 201, json: { task: db.getTask(taskId) } };
   }));

@@ -85,6 +85,19 @@ test('splitRemoteRef: the longest remote name wins', () => {
   assert.equal(splitRemoteRef('origin/', ['origin']), null);
 });
 
+test('a frozen base cannot turn the target into an integration branch, even for a remote with a slash', async () => {
+  const { work, cleanup } = setup();
+  try {
+    git(work, 'remote', 'rename', 'origin', 'up/stream');
+    for (const baseRef of ['up/stream/main', 'refs/heads/main']) {
+      const out = await ensureIntegrationBranch(work, { branch: 'main', baseRef });
+      assert.equal(!out.ok && out.code, 'invalid_branch', baseRef);
+    }
+  } finally {
+    cleanup();
+  }
+});
+
 test('creates the branch from the remote target, without touching the checkout', async () => {
   const { work, remoteMain, cleanup } = setup();
   try {

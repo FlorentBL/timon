@@ -13,6 +13,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
 import { grantTestPermissions, postTestAccount } from '../../../tests/helpers/accounts.js';
+import { cli } from '../../../tests/helpers/mcp-cli-parity.js';
 
 process.env.TIMON_HOME = mkdtempSync(join(tmpdir(), 'timon-mission-token-secu3-'));
 await import('../../../tests/helpers/paid-license.js');
@@ -123,6 +124,32 @@ const adminTask = randomUUID();
 dbApi.createTask(adminTask, 'admin only', 'admin.agent', { ownerUserId: adminId });
 const adaTask = randomUUID();
 dbApi.createTask(adaTask, 'ada only', 'ada.agent', { ownerUserId: adaId });
+
+test('a background CLI explains the 401 after the same mission reopens with a new token', async () => {
+  const id = randomUUID();
+  dbApi.createMission(id, 'admin.agent', 'background job', undefined, adminId);
+  const inherited = { TIMON_MISSION_ID: id, TIMON_API_TOKEN: issueMissionApiToken(id) };
+  const status = ['status', id];
+  assert.equal((await cli(base, status, inherited)).code, 0);
+  dbApi.finishMission(id, 'completed', 0);
+  const afterExit = await cli(base, ['notify', 'report', 'job finished'], inherited);
+  assert.equal(afterExit.code, 2);
+  assert.match(afterExit.out, /background job.*previous run/i);
+  assert.match(afterExit.out, /401/);
+  dbApi.reopenMission(id);
+  const current = issueMissionApiToken(id);
+  const stale = await cli(base, status, inherited);
+  assert.equal(stale.code, 2);
+  assert.match(stale.out, /401/);
+  assert.match(stale.out, /background job.*previous run/i);
+  assert.match(stale.out, /foreground/);
+  assert.match(stale.out, /\{"error":"unauthorized"\}\s*$/);
+  assert.ok(!stale.out.includes(inherited.TIMON_API_TOKEN) && !stale.out.includes(current));
+  assert.equal((await cli(base, status, { ...inherited, TIMON_API_TOKEN: current })).code, 0);
+  const outside = await cli(base, status, { TIMON_API_TOKEN: 'bad-token' });
+  assert.match(outside.out, /401/);
+  assert.doesNotMatch(outside.out, /background job/i);
+});
 
 test('a superadmin mission token reaches no account route', async () => {
   const listUsers = await call('GET', '/api/users', { bearer: adminToken });

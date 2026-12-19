@@ -12,6 +12,7 @@ import { FileText, ImageIcon, Loader2, Paperclip, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { getLocale, t } from '@/lib/i18n';
 import { formatBytes } from '@/lib/intl';
+import { NativeViewCover } from '@/lib/native-view-cover';
 import {
   isImageName, TASK_ATTACHMENT_ACCEPT, type StoredAttachment, type TaskAttachment,
 } from '@/lib/task-attachments';
@@ -199,6 +200,8 @@ function ImageLightbox({ src, name, onClose }: { src: string; name: string; onCl
         if (e.key === 'Tab') { e.preventDefault(); closeButton.current?.focus(); }
       }}
     >
+      {/* The whole screen, over the native browser view too (TIM-0130). */}
+      <NativeViewCover />
       {/* eslint-disable-next-line @next/next/no-img-element -- served by the daemon or a local blob, sizes unknown */}
       <img src={src} alt={name} className="max-h-full max-w-full rounded-lg object-contain shadow-elev-3" />
       <button

@@ -31,7 +31,8 @@ const WITNESS_CLI = witnessCli(tmpdir());
 
 const { isRunning, oneShotStillExiting, spawnAgent, upsertAgent } = await import('./agent.js');
 const { dbApi } = await import('./db.js');
-const { startWake } = await import('./wake.js');
+const { bus } = await import('./bus.js');
+const { handleMissionTurnComplete, startWake } = await import('./wake.js');
 const { registerDialect, registerProfile } = await import('./backends/registry.js');
 
 const BACKEND = 'oneshot-wake';
@@ -145,5 +146,40 @@ test('a return waits for a one-shot pilot to exit after its result, then lands i
     await until(() => !isRunning(pilot), 'the resumed turn to exit');
   } finally {
     stop();
+  }
+});
+
+test('a repeated child completion delivers its report into the parent exactly once', async () => {
+  const pilot = await spawnAgent(PILOT_AGENT, 'Delegate a check.');
+  emit(pilot, { type: 'system', payload: { subtype: 'init', session_id: SESSION } });
+  emit(pilot, { type: 'result', payload: { subtype: 'success', result: 'Delegated.' } });
+  await until(() => oneShotStillExiting(pilot), 'the pilot to finish');
+  exitClean(pilot);
+  await until(() => !isRunning(pilot), 'the pilot to exit');
+
+  const child = randomUUID();
+  dbApi.createMission(child, 'ow.reviewer', 'Check', { channel: 'agent' });
+  dbApi.setMissionLineage(child, { parentMissionId: pilot, parentAgent: PILOT_AGENT });
+  const report = 'Unique verification report';
+  dbApi.insertEvent(child, 'assistant', { message: { role: 'assistant', content: [{ type: 'text', text: report }] } });
+  const stop = startWake();
+  // The inbox publishes synchronously. Retry while the first enqueue is still on the stack.
+  const retry = (event: { kind: string }) => {
+    if (event.kind !== 'agent_message') return;
+    bus.off('event', retry);
+    handleMissionTurnComplete(child);
+  };
+  bus.on('event', retry);
+  try {
+    handleMissionTurnComplete(child);
+    await until(() => deliveredInto(pilot, report), 'the report in the parent');
+    handleMissionTurnComplete(child);
+    const messages = dbApi.listInbox(PILOT_AGENT).filter((m) => m.from_mission === child);
+    assert.deepEqual(messages.map((m) => [m.to_mission, m.status]), [[pilot, 'picked']]);
+    assert.equal(launches.at(-1)!.message.split(report).length - 1, 1);
+  } finally {
+    bus.off('event', retry);
+    stop();
+    if (isRunning(pilot)) exitClean(pilot);
   }
 });

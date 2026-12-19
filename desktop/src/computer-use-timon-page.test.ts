@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ComputerCommandError, parseComputerCommand } from './computer-use-protocol.js';
-import { ComputerUseService } from './computer-use-service.js';
+import { ComputerUseService, type ComputerUseDeps } from './computer-use-service.js';
+import { minimizeOwnWindows, type OwnWindow } from './computer-use-timon-windows.js';
 import { createFakeA11yBackend } from './computer-use-a11y-fake.js';
 import type { SystemCommand } from './computer-use-input.js';
 import { isOwnProcess, isTimonPage, originMarkers } from './computer-use-timon-page.js';
@@ -75,7 +76,7 @@ test('origin markers: loopback aliases, a remote host, nothing too broad and not
 // ── The service, on each system's own way of reading the window in front ────────
 
 const display = { width: 1440, height: 900, scaleFactor: 1 };
-const isMacForeground = (command: SystemCommand): boolean => command.file === 'osascript' && command.args.some((arg) => arg.includes('frontmostApplication') && !arg.includes('CGWindowList'));
+const isMacForeground = (command: SystemCommand): boolean => command.file === 'osascript' && command.args.some((arg) => arg.includes('const win = axGet($.AXUIElementCreateApplication(pid)'));
 
 /** A window on the simulated screen, in points (the display's scale is 1, so in pixels too), and the process owning it. */
 interface Shown { title: string; x: number; y: number; width: number; height: number; pid?: number }
@@ -91,7 +92,7 @@ const isMacAxTitle = (command: SystemCommand): boolean => command.file === 'osas
 const LINUX_FIRST_ID = 1001;
 
 /** A simulated machine whose window in front is a browser titled `screen.front` (or `screen` itself). */
-function machine(platform: 'darwin' | 'win32' | 'linux', screenOrTitle: string | Screen) {
+function machine(platform: 'darwin' | 'win32' | 'linux', screenOrTitle: string | Screen, extra: Pick<ComputerUseDeps, 'minimizeTimon'> = {}) {
   const screen: Screen = typeof screenOrTitle === 'string' ? { front: screenOrTitle } : screenOrTitle;
   const title = screen.front;
   const stack = screen.stack ?? [{ title, x: 0, y: 0, width: display.width, height: display.height, ...(screen.frontPid ? { pid: screen.frontPid } : {}) }];
@@ -101,6 +102,8 @@ function machine(platform: 'darwin' | 'win32' | 'linux', screenOrTitle: string |
     return JSON.stringify(w ? { title: w.title, ...(w.pid ? { pid: w.pid } : {}) } : { title: '' });
   };
   const frontPid = screen.frontPid ? { pid: screen.frontPid } : {};
+  const capturePid = screen.frontPid ?? 77;
+  const bounds = { x: 0, y: 0, width: display.width, height: display.height };
   const inputs: SystemCommand[] = [];
   const exec = async (command: SystemCommand): Promise<{ stdout: string }> => {
     if (platform === 'darwin') {
@@ -110,6 +113,9 @@ function machine(platform: 'darwin' | 'win32' | 'linux', screenOrTitle: string |
         const [x, y] = JSON.parse(command.args[4]!) as [number, number];
         return { stdout: answerAt(x, y) };
       }
+      if (command.args.some((arg) => arg.includes('kCGWindowListOptionOnScreenOnly'))) {
+        return { stdout: JSON.stringify([{ id: `${capturePid}:1`, title, app: 'Google Chrome', focused: true, pid: capturePid, bounds }]) };
+      }
       if (command.args.length > 4) inputs.push(command);
       return { stdout: 'true\n' };
     }
@@ -118,6 +124,8 @@ function machine(platform: 'darwin' | 'win32' | 'linux', screenOrTitle: string |
       const parsed = query ? JSON.parse(query) as { q: string; x?: number; y?: number } : null;
       if (parsed?.q === 'foreground') return { stdout: JSON.stringify({ name: 'Google Chrome', exe: 'chrome', title, ...frontPid }) };
       if (parsed?.q === 'at') return { stdout: screen.unreadable ? '' : answerAt(parsed.x!, parsed.y!) };
+      if (parsed?.q === 'windows') return { stdout: JSON.stringify([{ id: '4242', title, app: 'Google Chrome', exe: 'chrome', focused: true, pid: capturePid }]) };
+      if (parsed?.q === 'rect') return { stdout: JSON.stringify(bounds) };
       if (command.env?.TIMON_CU_STEPS) inputs.push(command);
       return { stdout: '' };
     }
@@ -132,10 +140,10 @@ function machine(platform: 'darwin' | 'win32' | 'linux', screenOrTitle: string |
     if (command.file === 'xprop' && command.args.includes('_NET_FRAME_EXTENTS')) return { stdout: '_NET_FRAME_EXTENTS:  not found.\n' };
     if (command.file === 'xdotool' && verb === 'search') {
       // `--name .` lists titled windows only: the ghost pointer sheet is not one.
-      return { stdout: stack.map((w, i) => (w.title ? `${LINUX_FIRST_ID + i}\n` : '')).join('') };
+      return { stdout: `4242\n${stack.map((w, i) => (w.title ? `${LINUX_FIRST_ID + i}\n` : '')).join('')}` };
     }
     if (command.file === 'xwininfo') {
-      const w = shown(command.args[1]);
+      const w = command.args[1] === '4242' ? { ...bounds, width: bounds.width * display.scaleFactor, height: bounds.height * display.scaleFactor } : shown(command.args[1]);
       return { stdout: w ? `\n  Absolute upper-left X:  ${w.x}\n  Absolute upper-left Y:  ${w.y}\n  Width: ${w.width}\n  Height: ${w.height}\n  Map State: IsViewable\n` : '' };
     }
     if (command.file === 'xdotool' && verb === 'getactivewindow') return { stdout: '4242\n' };
@@ -149,14 +157,16 @@ function machine(platform: 'darwin' | 'win32' | 'linux', screenOrTitle: string |
   const service = new ComputerUseService({
     platform, env: platform === 'linux' ? { DISPLAY: ':0', XDG_SESSION_TYPE: 'x11' } : {},
     exec, display: () => display, cursor: () => ({ x: 0, y: 0 }),
-    capture: async () => Buffer.from([0xff, 0xd8]), screenPermission: () => 'granted', sleep: async () => {}, activeMs: 30,
+    capture: async () => Buffer.from([0xff, 0xd8]), captureIsolated: async () => Buffer.from([0xff, 0xd8]),
+    screenPermission: () => 'granted', sleep: async () => {}, activeMs: 30,
     a11y: createFakeA11yBackend({}, 'unsupported'),
     timonOrigins: () => ORIGINS,
     ownPids: () => [OWN_PID],
+    ...extra,
   });
   const browser = platform === 'darwin' ? 'Google Chrome' : platform === 'win32' ? 'chrome' : 'firefox';
   const run = (command: string, args?: unknown, actor: 'agent' | 'human' = 'agent') => service.handle(actor, parseComputerCommand(command, args), [browser]);
-  return { run, inputs, exec };
+  return { run, inputs, exec, service };
 }
 
 const ACTIONS: Array<[string, unknown]> = [
@@ -184,12 +194,12 @@ for (const platform of ['darwin', 'win32', 'linux'] as const) {
     }
   });
 
-  test(`${platform}: the same browser on another page, a screenshot of a Timon page, and a person stay allowed`, async () => {
+  test(`${platform}: a browser on another page and a person's actions stay allowed, while Timon captures are refused`, async () => {
     const other = machine(platform, 'Docs - Google Chrome');
     for (const [command, args] of ACTIONS) await other.run(command, args);
     assert.equal(other.inputs.length, ACTIONS.length);
     const timon = machine(platform, `${TIMON_TITLE} - Google Chrome`);
-    await timon.run('screenshot');
+    await assert.rejects(timon.run('screenshot'), (e: ComputerCommandError) => e.code === 'computer_timon_page');
     await timon.run('click', { x: 10, y: 10 }, 'human');
     assert.equal(timon.inputs.length, 1, 'a person\'s click is never judged');
   });
@@ -370,4 +380,80 @@ test('Windows: pressing Allow through accessibility in the desktop window is ref
   assert.equal(backend.acts.length, 0, 'no button of the desktop window was pressed');
   await press('400#0');
   assert.equal(backend.acts.length, 1);
+});
+
+// ── Minimising Timon after a person's yes ────────────────────────────────────────
+
+/** A simulated window of the desktop app; `log` records what was done to it. */
+function ownWindow(name: string, state: Partial<{ visible: boolean; minimized: boolean; minimizable: boolean; focusable: boolean; destroyed: boolean }> = {}, log: string[] = []) {
+  const s = { visible: true, minimized: false, minimizable: true, focusable: true, destroyed: false, ...state };
+  const window: OwnWindow & { state: typeof s } = {
+    state: s,
+    isDestroyed: () => s.destroyed, isVisible: () => s.visible, isMinimized: () => s.minimized,
+    isMinimizable: () => s.minimizable, isFocusable: () => s.focusable,
+    minimize: () => { s.minimized = true; log.push(`minimize ${name}`); },
+    restore: () => { s.minimized = false; log.push(`restore ${name}`); },
+  };
+  return window;
+}
+
+test('the refusal on a Timon page tells the agent to ask, never to decide or minimise Timon alone', async () => {
+  const { run } = machine('linux', `${TIMON_TITLE} - Google Chrome`);
+  await assert.rejects(run('click', { x: 10, y: 10 }), (e: ComputerCommandError) => e.code === 'computer_timon_page'
+    && /Do not decide alone and never minimise Timon yourself/.test(e.message) && /ask the user/.test(e.message));
+});
+
+test('minimising takes down the windows a person sees, and restoring brings back only those', () => {
+  const log: string[] = [];
+  const main = ownWindow('main', {}, log);
+  const settings = ownWindow('settings', {}, log);
+  const before = ownWindow('already-down', { minimized: true }, log);
+  const bar = ownWindow('stop-bar', { minimizable: false, focusable: false }, log);
+  const sheet = ownWindow('pointer-sheet', { focusable: false, minimizable: false }, log);
+  const hidden = ownWindow('hidden', { visible: false }, log);
+  const gone = ownWindow('closed', { destroyed: true }, log);
+  const done = minimizeOwnWindows([main, settings, before, bar, sheet, hidden, gone]);
+  assert.equal(done.count, 2);
+  assert.deepEqual(log, ['minimize main', 'minimize settings']);
+  // The person brought the settings window back themselves: it is left alone.
+  settings.state.minimized = false;
+  done.restore();
+  done.restore();
+  assert.deepEqual(log, ['minimize main', 'minimize settings', 'restore main'], 'once, and only what this call took down');
+  assert.equal(before.state.minimized, true, 'a window minimised before stays minimised');
+});
+
+for (const platform of ['darwin', 'win32', 'linux'] as const) {
+  test(`${platform}: after Timon was minimised and restored, a click on a Timon page is still refused`, async () => {
+    const log: string[] = [];
+    const main = ownWindow('main', {}, log);
+    const { run, inputs } = machine(platform, { front: 'Timon', frontPid: OWN_PID }, { minimizeTimon: () => minimizeOwnWindows([main]) });
+    assert.deepEqual(await run('minimize_timon'), { minimized: 1 });
+    assert.equal(main.state.minimized, true);
+    // The rule is not relaxed: whatever window shows Timon after the minimising is refused as before.
+    await assert.rejects(run('click', { x: 10, y: 10 }), (e: ComputerCommandError) => e.code === 'computer_timon_page');
+    assert.deepEqual(await run('restore_timon'), { restored: 1 });
+    assert.equal(main.state.minimized, false);
+    await assert.rejects(run('click', { x: 10, y: 10 }), (e: ComputerCommandError) => e.code === 'computer_timon_page');
+    assert.equal(inputs.length, 0, 'nothing reached the mouse');
+    assert.deepEqual(await run('restore_timon'), { restored: 0 }, 'nothing left to put back');
+  });
+}
+
+test('Stop puts Timon back, and an agent cannot minimise it again while stopped', async () => {
+  const log: string[] = [];
+  const main = ownWindow('main', {}, log);
+  const { run, service } = machine('linux', 'Docs - Google Chrome', { minimizeTimon: () => minimizeOwnWindows([main]) });
+  await run('minimize_timon');
+  service.stop();
+  assert.equal(main.state.minimized, false, 'Stop restored it');
+  await assert.rejects(run('minimize_timon'), (e: ComputerCommandError) => e.code === 'computer_stopped');
+  assert.deepEqual(log, ['minimize main', 'restore main']);
+  // Putting Timon back stays possible while stopped.
+  assert.deepEqual(await run('restore_timon'), { restored: 0 });
+});
+
+test('without windows to minimise, the command says so instead of pretending', async () => {
+  const { run } = machine('win32', 'Docs - Google Chrome');
+  await assert.rejects(run('minimize_timon'), (e: ComputerCommandError) => e.code === 'computer_timon_minimize_unavailable' && e.statusCode === 501);
 });

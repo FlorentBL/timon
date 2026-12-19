@@ -6,6 +6,8 @@ contextBridge.exposeInMainWorld('timonDesktop', {
   selectPluginSource: (kind: 'folder' | 'archive'): Promise<string | null> => ipcRenderer.invoke('timon:select-plugin-source', kind),
   selectExecutable: (defaultPath?: string): Promise<string | null> => ipcRenderer.invoke('timon:select-executable', defaultPath),
   revealPath: (request: { agentId: string; path: string }): Promise<unknown> => ipcRenderer.invoke('timon:reveal-path', request),
+  // An agent and a path inside its folder, never an absolute path: the main process asks the daemon.
+  openFile: (request: { agentId: string; path: string }): Promise<unknown> => ipcRenderer.invoke('timon:open-file', request),
   setupRestartPending: (): Promise<boolean> => ipcRenderer.invoke('timon:setup-restart-pending'),
   restartAfterSetup: (): Promise<void> => ipcRenderer.invoke('timon:restart-after-setup'),
   // End of a first setup: the service takes over, then the window opens `route`, a path of the interface.
@@ -107,7 +109,9 @@ contextBridge.exposeInMainWorld('timonDesktop', {
     attach: (request: { profileId: string; viewToken: string; bounds: { x: number; y: number; width: number; height: number };
       conversation?: { agent: string; mission: string | null }; locale?: string; scheme?: 'light' | 'dark' }): Promise<{ attached: boolean } | void> =>
       ipcRenderer.invoke('timon:browser-attach', request),
-    detach: (): Promise<void> => ipcRenderer.invoke('timon:browser-detach'),
+    // The view's last frame, for the panel to show while the view is away (null without one).
+    detach: (): Promise<{ frame: { data: string; mimeType: string; width: number; height: number } | null } | void> =>
+      ipcRenderer.invoke('timon:browser-detach'),
     // "Open in Timon's browser" from the right-click menu of a link: the shell hands the address to the page.
     onOpenUrl: (listener: (url: string) => void): (() => void) => {
       const forward = (_event: unknown, payload: unknown): void => {

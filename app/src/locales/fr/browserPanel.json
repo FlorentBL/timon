@@ -3,6 +3,21 @@
     "aria": {
       "embeddedBrowser": "Navigateur intégré"
     },
+    "pilot": {
+      "title": "Pilote de navigation",
+      "description": "Suggère le lien ou l’onglet à ouvrir quand la destination est ambiguë. Liens et onglets uniquement. Votre agent vérifie, clique et confirme toujours lui-même.",
+      "off": "Désactivé",
+      "inherit": "Compte de la mission",
+      "model": "Autre modèle",
+      "pickerLabel": "Modèle du pilote de navigation",
+      "loading": "Chargement du pilote de navigation…",
+      "statusOff": "Votre agent choisit lui-même chaque lien.",
+      "statusInherit": "Un petit modèle du compte de la mission. S’il n’y en a aucun de libre, votre agent choisit.",
+      "statusModel": "La cible et les libellés des liens et onglets sont envoyés à {provider} ({model}). S’il est indisponible, votre agent choisit.",
+      "statusPicking": "Choisissez un modèle : la cible et les libellés des liens et onglets seront envoyés à son fournisseur.",
+      "statusUnavailable": "{model} n’est plus disponible : votre agent choisit.",
+      "saveError": "Impossible d’enregistrer le pilote de navigation."
+    },
     "native": {
       "title": "Navigateur",
       "profile": "Profil de navigateur",
@@ -112,6 +127,8 @@
         "agent": "Un agent",
         "tabCount": "{count, plural, one {# onglet} other {# onglets}}",
         "watching": "Onglets de {agent}",
+        "backToYours": "Revenir à vos onglets",
+        "showAgent": "Voir les onglets de {agent}",
         "sharedSite": "{site} est ouvert dans deux groupes d'onglets",
         "sharedSiteHint": "Deux groupes d'onglets sur un même site partagent ses connexions et ses données, et peuvent défaire le travail l'un de l'autre.",
         "sharedSiteNow": "Un autre groupe d'onglets est sur ce site : ils partagent ses connexions et ses données.",

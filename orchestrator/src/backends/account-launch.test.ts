@@ -17,6 +17,7 @@ const {
   BackendAccountError, accountInstanceRefusal, launchBackendName, launchForMission, missionAccountId, ownConnections, resolveLaunchBackend,
 } = await import('./account-launch.js');
 const { config, setConfig } = await import('../config/load.js');
+const { setSetting } = await import('../settings.js');
 const { forgetPluginSpawnApprover, forgetPluginSpawnApproversNotIn, pluginSpawnApprover, recordPluginSpawnApprover } =
   await import('../plugins/spawn-approver.js');
 const listInstance = (backend: string) => accounts.listBackendAccounts(backend).find((row) => row.owner_user_id === null);
@@ -112,15 +113,22 @@ test('a mission without an owner runs on the instance account, never on a user\'
   assert.equal(resolveLaunchBackend('claude', admin.id).backend, 'claude', 'the superadmin keeps the host sign-in');
 });
 
-test('an account a user adds for themselves does not cut the others off the host sign-in', () => {
+test('an account a user adds for themselves does not cut the others off the host sign-in an administrator shared', () => {
   const dan = user('dan@example.com');
   const eve = user('eve2@example.com');
   const own = accounts.createBackendAccount({ backend: 'codex', name: 'Dan', ownerUserId: dan.id, createdBy: dan.id });
   assert.equal(resolveLaunchBackend('codex', dan.id).backend, `codex@${own.id}`);
-  assert.deepEqual(resolveLaunchBackend('codex', eve.id), { backend: 'codex', account: null, foreign: false });
-  const given = accounts.createBackendAccount({ backend: 'codex', name: 'Given', ownerUserId: dan.id, createdBy: admin.id });
+  // Not shared: a provider that takes accounts is not billed to the computer's sign-in by default.
   refusal(() => resolveLaunchBackend('codex', eve.id), 'unassigned');
-  accounts.deleteBackendAccount(given.id);
+  assert.deepEqual(setSetting('TIMON_MEMBERS_USE_HOST_SIGNIN', 'true'), { ok: true });
+  try {
+    assert.deepEqual(resolveLaunchBackend('codex', eve.id), { backend: 'codex', account: null, foreign: false });
+    const given = accounts.createBackendAccount({ backend: 'codex', name: 'Given', ownerUserId: dan.id, createdBy: admin.id });
+    refusal(() => resolveLaunchBackend('codex', eve.id), 'unassigned');
+    accounts.deleteBackendAccount(given.id);
+  } finally {
+    setSetting('TIMON_MEMBERS_USE_HOST_SIGNIN', null);
+  }
   accounts.deleteBackendAccount(own.id);
 });
 
@@ -185,6 +193,23 @@ test('a plugin job runs on its recorded approver\'s accounts and grants, never o
   } finally {
     forgetPluginSpawnApprover('acme');
     approve('acme', false);
+  }
+});
+
+test('a mission a plugin starts for an account through a link runs on that account\'s subscription, never on its approver\'s', () => {
+  // Such a mission is owned by the account (`account-links-facade.ts`): its owner, not its channel, picks the subscription.
+  approve('relay', true);
+  recordPluginSpawnApprover('relay', ada.id);
+  const carol = user('carol@example.com');
+  try {
+    assert.equal(resolveLaunchBackend(`claude@${adaClaude.id}`, 'plugin:relay').backend, `claude@${adaClaude.id}`,
+      'the plugin\'s own job runs on its approver\'s account');
+    refusal(() => resolveLaunchBackend(`claude@${adaClaude.id}`, carol.id), 'forbidden');
+    refusal(() => resolveLaunchBackend('claude', carol.id), 'unassigned');
+    assert.equal(resolveLaunchBackend('claude', bob.id).backend, `claude@${bobClaude.id}`, 'an account with its own subscription runs on it');
+  } finally {
+    forgetPluginSpawnApprover('relay');
+    approve('relay', false);
   }
 });
 

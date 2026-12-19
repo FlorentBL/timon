@@ -41,3 +41,12 @@ Extra env vars merged on top of process.env. Used by Codex to point
 stdin payload to write immediately after spawn, or null. Claude uses
  this to inject the first stream-json user message; Codex passes the
  prompt as argv and returns null here.
+
+***
+
+### structuredOutputTool?
+
+> `optional` **structuredOutputTool?**: `string`
+
+Name of the CLI's response-only tool, enabled by a native schema for this launch.
+ It has no external effects. The normalized result carries its value as `structured_output`.

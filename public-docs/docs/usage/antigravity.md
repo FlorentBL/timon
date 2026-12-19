@@ -41,7 +41,7 @@ A **personal Google account** signed in to `agy`: the free plan works, and a Goo
 
    The provider's page shows Antigravity as connected once Timon has seen `agy` use the sign-in. Only `agy` reads the keychain, so Timon checks through the same short `agy` start as the [quota gauge](#quota), at most every 15 minutes; a sign-in `agy` saved as a file (`~/.gemini/antigravity-cli/antigravity-oauth-token`, written when the keychain is out of reach) counts at once. With the quota gauge switched off, Timon starts no `agy` for the check, and the page shows the connection after an Antigravity mission has run.
 
-   On Linux, the keychain is reached over a Unix socket (the D-Bus session bus), and **Mission isolation** (**Settings → System → Security**) blocks Unix sockets by default wherever it can fence missions, except for an agent in **Bypass permissions**. An Antigravity mission it fences cannot reach the keychain: it stops with "sign in first", saying that the file protection keeps it from the keychain. To let it in, turn on **Let Antigravity use the system keychain** in the **Settings** section of the Antigravity page (**Settings → AI models → Providers**), or run the agent in **Bypass permissions**. The switch is off by default, and only the operator can change it: once on, Antigravity missions can read the system keychain, and the other secrets kept in it, through the Unix sockets the isolation then opens to them. With isolation off or on a machine that cannot fence missions, `agy` reads the keychain as it does in your terminal, switch or not. macOS and Windows need nothing.
+   On Linux, the keychain is reached over a Unix socket (the D-Bus session bus), and **Mission isolation** (**Settings → Security**) blocks Unix sockets by default wherever it can fence missions, except for an agent in **Bypass permissions**. An Antigravity mission it fences cannot reach the keychain: it stops with "sign in first", saying that the file protection keeps it from the keychain. To let it in, turn on **Let Antigravity use the system keychain** in the **Settings** section of the Antigravity page (**Settings → AI models → Providers**), or run the agent in **Bypass permissions**. The switch is off by default, and only the operator can change it: once on, Antigravity missions can read the system keychain, and the other secrets kept in it, through the Unix sockets the isolation then opens to them. With isolation off or on a machine that cannot fence missions, `agy` reads the keychain as it does in your terminal, switch or not. macOS and Windows need nothing.
 
 3. Restart Timon. **Antigravity (Google)** then appears in the model selectors.
 
@@ -51,11 +51,17 @@ Timon looks for `agy` on the service's PATH, in `~/.local/bin` on Linux and macO
 
 If Antigravity does not appear, run `timon doctor`: it tells you whether the `agy` command was found. A command installed somewhere else may be missing from the service's PATH; set `host.binaries.agy` to its absolute path in that case. If a mission stops with "sign in first", run `agy` in a terminal on the machine that runs Timon and sign in, then retry. If the message says the file protection keeps Antigravity from the keychain, see the Linux note in [Set it up](#set-it-up).
 
+If you see **agy language server failed to start**, check the reported cause. A permission error on `installation_id` means that `agy` could not access its local files. Your Google sign-in may still be valid. If this started after an `agy` update, run `agy usage` once in a terminal outside Timon under the same OS account, then retry the mission. You can leave mission isolation on.
+
 Antigravity is also listed in the [ACP registry](../plugins/providers.md#agents-from-the-acp-registry), as **Google Antigravity**. That one is a separate download with a sign-in of its own; the backend on this page uses the `agy` you installed and its sign-in.
 
 ## Models
 
 Timon does not pick a model for Antigravity: the default is `agy`'s own. The model picker lists what your plan offers (Gemini Flash at three thinking levels, and Claude and GPT-OSS models on the tested account). The list is asked from `agy` and refreshed at most every 12 hours; asking starts `agy` briefly, which leaves one empty conversation in its own history. A Gemini model also offers a **Thinking level**.
+
+## Provider errors
+
+If `agy` starts its final reply with a provider error such as `⚠ NOT_FOUND (code 404): Requested entity was not found.`, Timon marks the turn as failed. The message stays in the conversation. Check which tools already ran before you retry. Quoting the same notice later in a reply does not mark the turn as failed.
 
 ## Quota
 
@@ -95,7 +101,7 @@ When it is on, an Antigravity agent in **Bypass permissions** starts `agy acp` w
 What you give up, and what stays:
 
 - `agy` answers its own requests: Timon no longer sees the commands, so the agent's **Denied tools** stop applying, and the thread no longer notes what was allowed.
-- **Mission isolation** (the file protection around the process, **Settings → System → Security**) stays applied exactly as before.
+- **Mission isolation** (the file protection around the process, **Settings → Security**) stays applied exactly as before.
 - Everything the agent does runs on your Google account. You take every risk of it, including any restriction or ban by Google, with no liability on Timon. Read [Google's terms](https://antigravity.google/terms/) first.
 
 **Auto** stays unavailable for Antigravity, for the reason given above.
@@ -117,7 +123,7 @@ What `agy` asks about appears as an **Allow / Deny** card, or is settled by Timo
 
 Timon reads the command line `agy` gives (or the title it puts on the call). The program's case and its `.exe` or `.cmd` suffix do not matter. A line of several commands (`&&`, `;`, `|`) is allowed only when each of them is, and a line that writes into a file (`>`) or runs a substitution (`$(…)`) still gets its card. An allowed command or tool goes through in **Default** and **Accept edits**, on a mission nobody watches too; in **Plan** it still gets its card. A denied one (for example `Bash(rm:*)` or `PowerShell(Remove-Item:*)`) is refused before any card, in every mode, **Bypass permissions** included. A denied rule also catches the command after `env`, `sudo` or a path (`/bin/rm`). List each name you mean: `Bash(rm:*)` does not cover PowerShell's `Remove-Item`. A write into another project's folder still gets its card, whatever the agent allows.
 
-Replies stream into the chat and tool calls appear with their results. **Stop** in a chat ends the current turn and keeps the conversation. After a restart, the mission reopens its Antigravity conversation without replaying the old messages. Timon's MCP servers and the ones configured for the agent, stdio or HTTP, are handed to Antigravity. `agy` shows its model the MCP tools of a session only up to a size budget, about 57 KB of tool descriptions in all, so Timon's own servers give Antigravity a compact catalogue: every tool, with a short description. The model reads a tool's full help with the `tool_help` tool of the `timon` server.
+Replies stream into the chat and tool calls appear with their results. **Stop** in a chat ends the current turn and keeps the conversation. After a restart, the mission reopens its Antigravity conversation without replaying the old messages. Timon's MCP servers and the ones configured for the agent, stdio or HTTP, are handed to Antigravity. `agy` shows its model the MCP tools of a session only up to a size budget, about 57 KB of tool descriptions in all, so Timon's own servers give Antigravity a compact catalogue: every tool, with a short description. The model reads a tool's full help, and the fields of its object parameters, with the `tool_help` tool of the `timon` server.
 
 ## Limitations
 

@@ -199,6 +199,13 @@
     }
   },
   "delegations": { "title": "等待委派结果", "working": "运行中", "idle": "等待下一轮", "open": "打开此任务会话", "none": "暂无等待中的委派", "inline": "有 {count} 个委派的任务会话正在运行" },
+  "subagentRuns": {
+    "group": "子代理",
+    "label": "子代理",
+    "title": "{backend} 上的 {model}",
+    "more": "另有 {count} 个子代理",
+    "status": { "running": "运行中", "done": "已完成", "failed": "失败", "refused": "已拒绝", "outputLimit": "输出上限", "quota": "已达配额", "timeout": "已超时", "cancelled": "已取消" }
+  },
   "missionEgress": {
     "loading": "正在读取网络日志……",
     "refresh": "刷新",

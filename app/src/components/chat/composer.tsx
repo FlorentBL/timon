@@ -23,6 +23,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
   type Dispatch,
   type ReactNode,
@@ -87,9 +88,10 @@ import { useAfterConversation } from '@/lib/load-priority';
 import { agentGitId, useGit } from '@/lib/git-store';
 import { projectSlugOf } from '@/lib/project-slug';
 import { GitBranchPicker } from '@/plugins-client/git/git-branch-picker';
-import { COMPOSER_MAX_HEIGHT, observeTextareaWidth } from '@/lib/textarea-autosize';
+import { COMPOSER_MAX_HEIGHT, fitTextarea, observeTextareaWidth } from '@/lib/textarea-autosize';
 import { canRecallPrompt, isTextareaWrapped, usePromptHistory } from '@/lib/prompt-history';
-import { textWithQuotes, type ComposerDraftSetter, type ComposerQuote } from '@/lib/composer-draft';
+import { textWithQuotes, useDraftText, type ComposerDraftSetter, type ComposerDraftStore, type ComposerQuote } from '@/lib/composer-draft';
+import { useSlashMenu } from './use-slash-menu';
 import type {
   Agent,
   LiveStats,
@@ -103,9 +105,10 @@ import { apiErrorMessage } from '@/lib/api-error';
 /**
  * What the page used to pass to the composer as props.
  *
- * A single object, mounted at the level where the state lives (the page): the
- * composer re-renders at every keystroke anyway, since `input` is page state;
- * splitting it into several contexts would save no render.
+ * A single object, built by the slot host from what the page gives it
+ * (`ChatComposerPageValue`) plus the draft's text: the composer re-renders at
+ * every keystroke anyway, so splitting it into several contexts would save no
+ * render.
  */
 export type ChatComposerValue = {
   agent: Agent;
@@ -141,6 +144,9 @@ export type ChatComposerValue = {
    *  `steer` redirects it now, `queue` waits for its end. Absent = the
    *  user's preference. */
   send: (mode?: WorkingEnterMode) => void;
+  /** `false` while the conversation and its agent are still being resolved
+   *  (`chatSendReady`): typing works, sending waits. Absent = ready. */
+  sendReady?: boolean;
   taRef: RefObject<HTMLTextAreaElement | null>;
   threadRef: RefObject<HTMLDivElement | null>;
   fileRef: RefObject<HTMLInputElement | null>;
@@ -189,6 +195,22 @@ export type ChatComposerValue = {
 };
 
 export type ComposerColumnToggles = { left?: ReactNode; right?: ReactNode };
+
+/**
+ * What the page hands the slot. The draft's text, the caret and the slash
+ * menu that follows them are derived under the page, in the slot host: a
+ * keystroke then renders the composer only, never the conversation around it.
+ */
+export type ChatComposerPageValue =
+  Omit<ChatComposerValue, 'input' | keyof ReturnType<typeof useSlashMenu>> & {
+    draft: ComposerDraftStore;
+    allSkills: SkillItem[];
+    /** Called when a slash is typed, so the page can start loading the skills. */
+    onSlashTyped?: () => void;
+    /** Called when the input gets the focus or a keystroke, so the page can
+     *  start loading the skills before a slash is typed. */
+    onComposerEngaged?: () => void;
+  };
 
 const ChatComposerContext = createContext<ChatComposerValue | null>(null);
 
@@ -255,8 +277,33 @@ export function mountComposerSlot(): () => void {
  * alongside what the component reads. Replacing the input thus needs no
  * change here.
  */
-export function ChatComposerSlot({ value, variant }: { value: ChatComposerValue; variant?: 'setup' }) {
+export function ChatComposerSlot({ value: page, variant }: { value: ChatComposerPageValue; variant?: 'setup' }) {
   useEffect(() => mountComposerSlot(), []);
+  const input = useDraftText(page.draft);
+  const slash = useSlashMenu(input, page.setInput, page.allSkills, page.taRef, page.onSlashTyped);
+  const { taRef } = page;
+  // Watched here, around whatever occupies the slot, so a replacement input
+  // that keeps `taRef` warns the page as the bundled one does. A keystroke
+  // counts too: the input may already hold the focus when the agent changes.
+  const engaged = page.onComposerEngaged;
+  useEffect(() => {
+    if (!engaged) return;
+    const onEvent = (e: Event) => { if (e.target === taRef.current) engaged(); };
+    document.addEventListener('focusin', onEvent);
+    document.addEventListener('keydown', onEvent);
+    return () => {
+      document.removeEventListener('focusin', onEvent);
+      document.removeEventListener('keydown', onEvent);
+    };
+  }, [engaged, taRef]);
+  const lastInputLen = useRef(0);
+  useEffect(() => {
+    const t = taRef.current;
+    if (!t) return;
+    fitTextarea(t, COMPOSER_MAX_HEIGHT, input.length < lastInputLen.current);
+    lastInputLen.current = input.length;
+  }, [input, taRef]);
+  const value: ChatComposerValue = { ...page, input, ...slash };
   // The first-run conversation: nothing but the model, the voice and send. A
   // variant of THIS slot's host rather than a second occupant — the occupant
   // is the product's, and a plugin may still replace it everywhere else.
@@ -323,7 +370,10 @@ function ChatComposer() {
   // `send` empties the field: the prompt is taken before it goes.
   // `alternate` = Ctrl/Cmd+Enter: while the agent works, the other of steer
   // and queue than Enter does.
+  // An early draft stays in the field: nothing leaves before the conversation is known.
+  const canSend = c.sendReady !== false;
   const submit = (alternate = false) => {
+    if (!canSend) return;
     promptHistory.record(textWithQuotes(input, quotes));
     send(workingSendMode(appearance.enterWhileWorking, alternate));
   };
@@ -348,7 +398,7 @@ function ChatComposer() {
         : `${i18n('gptLive.live')} · ${i18n('gptLive.stop')}`;
 
   return (
-    <div data-composer-dock="" className={cn(
+    <div data-composer-dock="" data-send-ready={canSend ? 'true' : 'false'} className={cn(
       // shrink-0: without this, a height-constrained flex-col (short
       // viewport) clipped the composer — and with it the small
       // decorative strip, pushed out of view below the fold. Only
@@ -722,7 +772,7 @@ function ChatComposer() {
             <MicOff className="size-4" />
           </ActionButton>
         ) : hasDraft ? (
-          <SendButton onClick={() => submit()} disabled={false} label={i18n('chatPage.send')} />
+          <SendButton onClick={() => submit()} disabled={!canSend} label={canSend ? i18n('chatPage.send') : i18n('chatPage.sendWhenLoaded')} />
         ) : thinking ? (
           <ActionButton
             onClick={() => void stopTurn()}
@@ -1246,6 +1296,8 @@ function ComposerSettingsPills({
   // the right. The word stays for screen readers.
   const foldedLabel = '[@container_(max-width:30rem)]:sr-only';
   const foldedPill = '[@container_(max-width:30rem)]:px-1.5';
+  const foldedProvider = '[@container_(max-width:30rem)]:hidden';
+  const modelIconSize = compact ? 'size-3' : 'size-3.5';
 
   async function setEffort(level: string | null): Promise<void> {
     if (effortBusy || level === (reasoningEffort ?? null)) return;
@@ -1289,8 +1341,16 @@ function ComposerSettingsPills({
               !currentMissionId && hasOverride ? i18n('chatPage.perMissionOverride') : null,
             ].filter(Boolean).join('\n')}
           >
-            {/* The model's logo says which vendor is answering. */}
-            <BrandMark slug={effModel} className={cn('shrink-0', compact ? 'size-3' : 'size-3.5')} />
+            {/* Provider logo then model logo, plain currentColor, no separator.
+              * Under 30rem the provider logo folds first so the model stays visible. */}
+            {(effEntry?.icon || effEntry?.brand) && (
+              <BrandMark
+                icon={effEntry.icon}
+                brand={effEntry.brand}
+                className={cn('shrink-0', modelIconSize, foldedProvider)}
+              />
+            )}
+            <BrandMark slug={effModel} className={cn('shrink-0', modelIconSize)} />
             <span className="block min-w-0 truncate">{llmLabel}</span>
             <AccountStateBadge backend={effEntry} />
             {!currentMissionId && hasOverride && (

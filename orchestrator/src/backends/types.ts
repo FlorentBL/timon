@@ -135,6 +135,9 @@ export type ElicitationHostRequest = {
   mode: 'form' | 'url';
   requestedSchema: { readonly [key: string]: unknown } | null;
   url?: string;
+  /** `url` mode: the server's id for this elicitation, which its later
+   *  completion notification (`HOST_REQUEST_COMPLETE`) names. */
+  elicitationId?: string;
 };
 
 /** Payload of a `host_request` event, one member per kind. */
@@ -155,6 +158,25 @@ export type HostRequestCancelledPayload = {
   type: typeof HOST_REQUEST_CANCELLED;
   /** The id of the `host_request` given up. */
   requestId: string;
+};
+
+/**
+ * Normalized event type for the notification that the external step of a `url`
+ * mode elicitation is over (MCP `notifications/elicitation/complete`): the
+ * person went through the page they were sent to. It names the elicitation by
+ * the id the request carried (`elicitationId`), NOT by `requestId`. The daemon
+ * marks the card done; it answers nothing, the person still answers the card.
+ * A daemon that predates this event stores it as a raw event: the card stays
+ * as it was.
+ */
+export const HOST_REQUEST_COMPLETE = 'host_request_complete';
+
+/** Payload of a `host_request_complete` event. */
+export type HostRequestCompletePayload = {
+  type: typeof HOST_REQUEST_COMPLETE;
+  kind: 'elicitation';
+  /** The MCP server's id for the elicitation that completed. */
+  elicitationId: string;
 };
 
 /** A value the user entered in an elicitation form: a primitive, or the
@@ -234,6 +256,12 @@ export type BuildSpawnOpts = {
    *  confines it here (ACP `AcpAgentSpec.oneShotEnv`): the daemon's refusal of
    *  every permission request never reaches such an agent. Absent = a mission. */
   oneShot?: boolean;
+  /** Fresh subscription-only launch without project instructions or session history. */
+  minimalContext?: boolean;
+  /** Validated JSON Schema a minimal launch can hand to its CLI. */
+  outputSchema?: Record<string, unknown>;
+  /** Per-model-request output limit for a minimal launch. Only dialects with a native limit use it. */
+  maxOutputTokensPerRequest?: number;
   /** This launch runs inside a fence that refuses Unix sockets: a store the
    *  CLI reaches over one (a keychain behind the D-Bus session bus, an
    *  ssh-agent) is out of its reach, and a provider may point it at another
@@ -253,6 +281,9 @@ export type SpawnResult = {
    *  this to inject the first stream-json user message; Codex passes the
    *  prompt as argv and returns null here. */
   initialStdin: string | null;
+  /** Name of the CLI's response-only tool, enabled by a native schema for this launch.
+   *  It has no external effects. The normalized result carries its value as `structured_output`. */
+  structuredOutputTool?: string;
 };
 
 /* ── Dialect capabilities ─────────────────────────────────────────────────

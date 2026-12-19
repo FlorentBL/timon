@@ -513,7 +513,8 @@ test('a doc step runs on the librarian by default, or on the other post it chose
   assert.equal(doc?.agent_name, 'run.researcher', 'the research post writes the doc');
   // The default post is the librarian's: none here, so no doc, as always.
   assert.equal(await documented(docOn('run-doc-default', 'doc')), undefined);
-  agent('run.librarian', { role: 'librarian' });
+  // Never another project's librarian: this one works on the project of the task.
+  agent('run.librarian', { role: 'librarian', project: 'runacme' });
   assert.equal((await documented(docOn('run-doc-default-2', 'doc')))?.agent_name, 'run.librarian');
 });
 

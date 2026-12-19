@@ -9,7 +9,7 @@ A bundle installs several separately identifiable plugins. Declare the exclusive
 
 ## Secrets and hosts of the children
 
-Each child declares its own `secrets` and `http.hosts`, and the install sheet shows them under that child's ID. What the administrator ticks is granted to that child alone (`agent:plugin:<child-id>`), never to the bundle or to another child.
+Each child declares its own `secrets` and `http.hosts`, and the install sheet shows them under that child's ID. What the administrator ticks is granted to that child alone (`plugin:<child-id>`), never to the bundle or to another child.
 
 The sheet can only show a child whose manifest it can read before anything is installed: a sibling `file:` dependency, or a copy shipped in the package's `node_modules`. A child resolved from the registry with no shipped copy is listed as unreadable, and is installed with nothing granted: the administrator grants its secrets afterwards from **Secrets**. A child already installed is listed as kept and is not touched. A child whose files no longer match their signature is listed as altered: it will not load, and nothing is asked for it.
 

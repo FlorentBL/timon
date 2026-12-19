@@ -14,7 +14,9 @@
 import type Database from 'better-sqlite3';
 import { randomUUID } from 'node:crypto';
 import { isIP } from 'node:net';
-import { runPluginRequest } from './als.js';
+import { bus, type BusEvent } from '../bus.js';
+import { dbApi } from '../db.js';
+import { pluginCallBySession, runPluginRequest } from './als.js';
 import { integrationRegistries, integrationRequestIdentity } from './integration-host.js';
 import { integrationJson, parseIntegrationValue } from './integration-primitives.js';
 import { assertAddressAllowed, assertUrlShape, DestinationRefusedError, guardedFetch, type AddressLookup, type DestinationPolicy } from './net-guard.js';
@@ -52,8 +54,8 @@ export type UserConnectionPatch = {
   secrets?: Record<string, string | null>;
   enabled?: boolean;
 };
-/** The caller of a route: an account, and whether it administers the daemon. */
-export type ConnectionActor = { userId: string; isAdmin: boolean };
+/** A plugin write stays scoped to the calling account even when it administers the daemon. */
+export type ConnectionActor = { userId: string; isAdmin: boolean; pluginId?: string };
 
 export type UserConnectionHost = {
   approvalPolicy(): 'admin' | 'owner';
@@ -177,6 +179,19 @@ function typeLease(type: string) {
 export class UserConnectionService {
   constructor(readonly store: UserConnectionStore, readonly host: UserConnectionHost) {}
 
+  #changed(actor: ConnectionActor, connection: StoredUserConnection, event: Extract<BusEvent, { kind: 'plugin_connection' }>['event']): void {
+    if (actor.pluginId) {
+      dbApi.insertAuditLog({
+        userId: actor.userId, actor: `plugin:${actor.pluginId}`, action: `plugin_connection.${event}`, target: connection.id, ip: null,
+      });
+    }
+    bus.publish({
+      kind: 'plugin_connection', event, connectionId: connection.id, pluginId: connection.pluginId,
+      ownerUserId: connection.identity.ownerUserId,
+      origin: actor.pluginId ? { kind: 'plugin', id: actor.pluginId } : { kind: 'user', id: actor.userId },
+    });
+  }
+
   /**
    * May this account use the plugin at all? Same rule as every integration
    * callback. Attended: every caller here is the account's own request (it
@@ -198,7 +213,11 @@ export class UserConnectionService {
   #own(actor: ConnectionActor, id: string, byAdmin = false): StoredUserConnection {
     const connection = this.store.get(id);
     if (!connection) throw new UserConnectionError(404, 'Connection not found');
-    if (connection.identity.ownerUserId === actor.userId || (byAdmin && actor.isAdmin)) return connection;
+    // A plugin never inherits the administrator's cross-account edit rights.
+    if (actor.pluginId && (connection.pluginId !== actor.pluginId || integrationRegistries.connectionTypes.get(connection.type)?.pluginId !== actor.pluginId)) {
+      throw new UserConnectionError(404, 'Connection not found');
+    }
+    if (connection.identity.ownerUserId === actor.userId || (byAdmin && actor.isAdmin && !actor.pluginId)) return connection;
     throw new UserConnectionError(404, 'Connection not found');
   }
   #approval(actor: ConnectionActor): { approval: PluginConnectionApproval; approvedBy: string | null; approvedAt: number | null } {
@@ -244,10 +263,13 @@ export class UserConnectionService {
 
   async create(actor: ConnectionActor, input: UserConnectionInput): Promise<StoredUserConnection> {
     const lease = typeLease(input.type);
+    if (actor.pluginId && lease.pluginId !== actor.pluginId) throw new UserConnectionError(404, 'Connection type unavailable');
     this.#ownerIdentity(lease.pluginId, actor.userId);
     const allowPrivateNetwork = input.allowPrivateNetwork === true;
     const url = normalizeConnectionUrl(input.url, allowPrivateNetwork);
     const config = await this.#config(lease.id, actor.userId, lease.pluginId, input.config);
+    // The plugin's parser may have outlived its request or registration.
+    if (actor.pluginId && (!pluginCallBySession() || lease.signal.aborted)) throw new UserConnectionError(403, 'Connection request ended');
     const secrets = input.secrets ?? {};
     const names = this.#secretNames(lease.id, secrets, [], true);
     const now = Date.now();
@@ -258,6 +280,7 @@ export class UserConnectionService {
     };
     for (const [name, value] of Object.entries(secrets)) this.host.writeSecret(connection.pluginId, secretKey(connection.id, name), value);
     this.store.insert(connection);
+    this.#changed(actor, connection, 'created');
     return connection;
   }
 
@@ -270,6 +293,7 @@ export class UserConnectionService {
     const allowPrivateNetwork = patch.allowPrivateNetwork ?? old.allowPrivateNetwork;
     const url = normalizeConnectionUrl(patch.url ?? old.url, allowPrivateNetwork);
     const config = patch.config === undefined ? old.config : await this.#config(old.type, ownerUserId, old.pluginId, patch.config);
+    if (actor.pluginId && !pluginCallBySession()) throw new UserConnectionError(403, 'Connection request ended');
     const secrets = patch.secrets ?? {};
     const names = Object.keys(secrets).length ? this.#secretNames(old.type, secrets, old.secrets, false) : [...old.secrets];
     // What an approver looked at is the origin and the private-network flag:
@@ -285,6 +309,7 @@ export class UserConnectionService {
       if (value === null) this.host.deleteSecret(old.pluginId, secretKey(id, name));
       else this.host.writeSecret(old.pluginId, secretKey(id, name), value);
     }
+    this.#changed(actor, next, 'updated');
     return next;
   }
 
@@ -292,6 +317,7 @@ export class UserConnectionService {
     const connection = this.#own(actor, id, true);
     this.store.delete(id);
     for (const name of connection.secrets) this.host.deleteSecret(connection.pluginId, secretKey(id, name));
+    this.#changed(actor, connection, 'removed');
   }
 
   /** Admin decision, or the owner's when the operator delegated approval. */
@@ -305,6 +331,7 @@ export class UserConnectionService {
       revision: old.revision + 1, updatedAt: Date.now(),
     };
     this.store.replace(next, old.revision);
+    this.#changed(actor, next, approval);
     return next;
   }
 

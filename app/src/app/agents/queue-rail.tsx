@@ -7,10 +7,11 @@ import { useChatRail } from '@/components/chat/chat-rails';
 import { t } from '@/lib/i18n';
 import { chatHref } from '@/lib/chat-island-params';
 import { ALL_FILTER } from '@/lib/kanban-filters';
-import { filterQueueByProject, readQueueRailProject, writeQueueRailProject } from '@/lib/queue-rail-filter';
+import { filterQueueByProject, queueMissionIds, readQueueRailProject, writeQueueRailProject } from '@/lib/queue-rail-filter';
 import { sharedGet } from '@/lib/shared-read';
 import { useEffect, useMemo, useState } from 'react';
 import { sseOn } from '@/lib/sse-stream';
+import { startSecondaryPoll } from '@/lib/secondary-poll';
 import { missionActivity } from '@/lib/mission-activity';
 import { machineScopedStorage } from '@/lib/machines/machine-storage';
 import { ChevronDown } from 'lucide-react';
@@ -110,37 +111,47 @@ export function QueueRail({ handle, className }: WidgetProps) {
   }, [chatSlug]);
 
   useEffect(() => {
-    let cancelled = false;
-
-    async function refresh() {
+    async function refresh(signal: AbortSignal) {
       try {
-        // One board snapshot avoids counting a task twice during dispatch.
-        // Only the Done window is capped; all unfinished tasks are returned.
-        const tr = await fetch('/api/ui/tasks?done_limit=1', { cache: 'no-store' });
+        // One snapshot of the waiting and running tasks avoids counting a
+        // task twice during dispatch. A daemon that does not know the view
+        // answers its whole list, which the project filter below narrows:
+        // `done_limit=1` keeps its closed tasks to one, as the rail's earlier
+        // read did. A daemon that knows the view ignores it.
+        const tr = await fetch('/api/ui/tasks?view=queue&done_limit=1', { cache: 'no-store', signal });
         if (!tr.ok) {
           console.error('Task queue refresh failed', tr.status);
           return;
         }
         const tj = (await tr.json()) as { tasks: Task[] };
-        if (cancelled) return;
+        if (signal.aborted) return;
         setTasks(tj.tasks ?? []);
-        // Missions enrich linked task rows only and never decide membership.
-        const mr = await fetch('/api/ui/missions?limit=200', { cache: 'no-store' });
+        // Missions enrich linked task rows only and never decide membership:
+        // only those of the in-progress tasks are read. A daemon that does
+        // not know `ids` answers with its latest missions, read as before.
+        const wanted = queueMissionIds(tj.tasks ?? []);
+        if (wanted.length === 0) {
+          setMissions([]);
+          return;
+        }
+        const mr = await fetch(`/api/ui/missions?${new URLSearchParams({ ids: wanted.join(',') })}`, { cache: 'no-store', signal });
         if (!mr.ok) {
           console.error('Task queue activity refresh failed', mr.status);
           return;
         }
         const mj = (await mr.json()) as { missions: Mission[] };
-        if (!cancelled) setMissions(mj.missions ?? []);
-      } catch { console.error('Task queue refresh failed'); }
+        if (!signal.aborted) setMissions(mj.missions ?? []);
+      } catch {
+        if (!signal.aborted) console.error('Task queue refresh failed');
+      }
     }
-    refresh();
-    const timer = setInterval(refresh, 5000);
-    const h = () => refresh();
+    // One read at a time, none while the page is hidden or behind Settings;
+    // a finished turn or mission reads at once under the same rules.
+    const poll = startSecondaryPoll(refresh, 5000);
+    const h = () => poll.now();
     const unsubs = [sseOn('mission_complete', h), sseOn('turn_complete', h)];
     return () => {
-      cancelled = true;
-      clearInterval(timer);
+      poll();
       unsubs.forEach((u) => u());
     };
   }, []);

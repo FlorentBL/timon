@@ -8,6 +8,7 @@
  */
 
 import { t } from '@/lib/i18n';
+import { sharedGet } from '@/lib/shared-read';
 
 /** What the grouping needs of a tool call (a structural subset of the thread's own type). */
 export interface ComputerCallLike {
@@ -307,11 +308,15 @@ export function computerThumbUrl(missionId: string, name: string): string | null
   return uiComputerThumbPath(missionId, name) ? `/api/ui/computer/thumb/${encodeURIComponent(missionId)}/${name}` : null;
 }
 
-/** The conversation's journal; null when it cannot be read (the card then works from the calls alone). */
+/**
+ * The conversation's journal; null when it cannot be read (the card then works from the calls alone).
+ * Every bubble with computer calls reads it: overlapping reads of one conversation leave as one request,
+ * and a settled answer is never replayed, so a later read still sees the new lines.
+ */
 export async function fetchMissionComputerJournal(missionId: string): Promise<ComputerCardEntry[] | null> {
   if (!uiComputerMissionJournalPath(missionId)) return null;
   try {
-    const r = await fetch(`/api/ui/computer/journal?mission=${encodeURIComponent(missionId)}`, { cache: 'no-store' });
+    const r = await sharedGet(`/api/ui/computer/journal?mission=${encodeURIComponent(missionId)}`);
     if (!r.ok) return null;
     const body = await r.json() as { entries?: unknown };
     return Array.isArray(body.entries) ? (body.entries as ComputerCardEntry[]) : null;

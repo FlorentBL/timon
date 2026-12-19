@@ -118,6 +118,15 @@ API 22 — the Google scopes `ctx.google` may ask for, and why. Requires `google
 
 > **license**: `object`
 
+#### features?
+
+> `optional` **features?**: `string`[]
+
+API 32 — the licence features this plugin needs, each an exact name
+(lowercase letters, digits, `.`, `_`, `-`; no wildcard). The plugin
+loads only while the licence in force includes every one of them, and
+`ctx.license.entitled` answers only for a feature listed here.
+
 #### required
 
 > **required**: `boolean`

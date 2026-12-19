@@ -9,13 +9,13 @@ import express from 'express';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { createRole, deleteRole, isSafeRoleIconSvg, listRoles, getRole, resetRoleDirectives, updateRole } from '../../agent-roles.js';
-import { canonicalAgentName, createEphemeralAgent, deleteAgent, getAgent, restoreAgent, setAgentOrchestrates, teamVisibleAgents, clientTurnState, getTurnState, isAutonomousMission, listAgents, missionTurnActive, loadConfig, patchAgentConfig, renamedTriggerReason, restartAgentSparingCaller, spawnAgent, upsertAgent } from '../../agent.js';
+import { canonicalAgentName, createEphemeralAgent, deleteAgent, getActivityBadge, getAgent, restoreAgent, setAgentOrchestrates, teamVisibleAgents, clientTurnState, getTurnState, isAutonomousMission, listAgents, missionTurnActive, loadConfig, patchAgentConfig, renamedTriggerReason, restartAgentSparingCaller, spawnAgent, upsertAgent } from '../../agent.js';
 import { config } from '../../config/load.js';
 import { dropTrashedAgentBrowserProfiles, resolveBrowserProfile } from '../../browser-profiles.js';
 import { resolveBrowserProject } from '../../browser-project.js';
 import { dropTrashedAgentMemory } from '../../agent-memory-trash.js';
 import { db, dbApi } from '../../db.js';
-import { forbidden, rejectIfDenied, rejectIfNotDaemonToken, rejectUnlessAny, requestHasPermission, viewerFromRequest } from '../../users/identity.js';
+import { forbidden, isSessionAuth, rejectIfDenied, rejectIfNotDaemonToken, rejectUnlessAny, requestHasPermission, viewerFromRequest } from '../../users/identity.js';
 import { agentAvatarSchema, applyAgentAvatar } from '../../agent-avatar.js';
 import { recordWriteOrigin } from '../../write-origin.js';
 import { GLOBAL_INSTRUCTIONS_FILE } from '../../paths.js';
@@ -24,7 +24,10 @@ import { agentConfigRefusal, agentWideningDenied, canonicalizePermissionMode, is
 import { recordComputerUseGranted } from '../../computer-use-granted.js';
 import { listSkillAttachments } from '../../skill-attachments.js';
 import { scopedDb } from '../../users/scoped-db.js';
-import { AgentNoCwdError, browseAgentFiles, deleteAgentPath, mkdirAgentPath, moveAgentPath, openAgentFileRaw, openExternalFileRaw, readExternalFile, renameAgentPath, writeAgentFile, writeExternalFile } from '../../files.js';
+import { MediaError } from '../../chat-media.js';
+import { agentVisibility, filterVisibleAgents } from '../../users/agent-access.js';
+import { rejectIfAgentDenied, rejectIfAgentPlacementDenied, rejectIfFolderOutOfReach } from '../../users/sharing-gate.js';
+import { AgentNoCwdError, agentFileForDesktopOpen, browseAgentFiles, deleteAgentPath, mkdirAgentPath, moveAgentPath, openAgentFileRaw, openExternalFileRaw, readExternalFile, renameAgentPath, writeAgentFile, writeExternalFile } from '../../files.js';
 import { sendMedia } from '../../media-send.js';
 import { handleSpawn } from '../../http-helpers.js';
 import { defaultExcludedMcpIds, deleteMcp, getMcp, isGoogleMcpServer, McpManagedServerError, listMcp, mcpOAuthClient, missionTransport, presentMcpServer, redactMcpServer, setMcpOAuth, type McpHttpConfig, type McpStdioConfig, upsertMcp } from '../../mcp.js';
@@ -395,6 +398,9 @@ function escapeHtml(s: string): string {
 /** Permissions that open the configuration of an agent for reading. */
 const AGENT_READ = ['agents:read', 'agents:manage'] as const;
 
+/** A path relative to the agent's folder; `openAgentFileRaw`'s checks do the rest. */
+const desktopOpenSchema = z.object({ path: z.string().min(1).max(4096) });
+
 /** Who a trash entry says deleted the agent: the agent of a mission, the CLI,
  *  or the person's email. Shown in the trash, never used to grant anything. */
 function deleterLabel(req: express.Request): string | null {
@@ -442,9 +448,20 @@ function callerTeam(req: express.Request): string | null {
   try { return loadConfig(mission.agent_name).team ?? null; } catch { return null; }
 }
 
-function trashEntryVisible(team: string | null, id: string): boolean {
-  if (team === null) return true;
-  return readTrashedAgentConfig(id)?.team === team;
+/**
+ * A trashed agent is seen by whoever would see it alive: its team for a
+ * teamed mission, its project's members under project sharing.
+ */
+function trashEntryVisible(team: string | null, id: string, project: ReturnType<typeof agentVisibility>): boolean {
+  if (team === null && project === null) return true;
+  const config = readTrashedAgentConfig(id);
+  if (team !== null && config?.team !== team) return false;
+  if (project === null) return true;
+  const place = {
+    project: typeof config?.project === 'string' ? config.project : null,
+    cwd: typeof config?.cwd === 'string' ? config.cwd : null,
+  };
+  return project(place);
 }
 
 /**
@@ -594,10 +611,11 @@ export function registerRoutes(app: express.IRouter): void {
     // every agent's configuration. The seat is the install's, so it is taken
     // from the whole list, never from what a mission in a team may see.
     const roster = listAgents();
-    const agents = teamVisibleAgents(
+    // Project sharing: a member of X never sees who works on Y.
+    const agents = filterVisibleAgents(viewerFromRequest(req), teamVisibleAgents(
       roster,
       req.auth?.kind === 'api-token' ? req.auth.missionId ?? null : null,
-    );
+    ));
     // `main` names the agent one talks to, whatever it was called at
     // onboarding: the UI used to guess it from the literal `_main`, and a
     // second hand-made orchestrator took its place on the Company canvas.
@@ -606,8 +624,14 @@ export function registerRoutes(app: express.IRouter): void {
     const seat = mainSeatState(roster);
     const main = seat.holder;
     const main_seat = { holder: seat.holder, empty: seat.empty, candidates: seat.candidates };
+    // A candidate of a project the caller may not see is not named either.
+    const visible = agentVisibility(viewerFromRequest(req));
+    if (visible) main_seat.candidates = seat.candidates.filter((name) => {
+      const agent = roster.find((a) => a.name === name);
+      return !agent || visible(agent);
+    });
     if (!req.auth || AGENT_READ.some((permission) => requestHasPermission(req, permission))) {
-      const effective = effectiveOrchestration();
+      const effective = effectiveOrchestration(undefined, { roster, main });
       res.json({ agents: agents.map((a) => ({ ...withEffectiveOrchestration(a, effective.get(a.name)), main: a.name === main })), main_seat });
       return;
     }
@@ -771,6 +795,9 @@ export function registerRoutes(app: express.IRouter): void {
       res.status(404).json(apiError('team_not_found', 'team not found'));
       return;
     }
+    // Joining a team writes the agent's config: an agent of a project out of
+    // reach answers like an unknown one, a reader may not move it.
+    if (rejectIfAgentDenied(req, res, parsed.data.agent, 'edit')) return;
     try {
       res.json(patchAgentConfig(parsed.data.agent, { team: req.params.id }));
     } catch (err) {
@@ -784,6 +811,7 @@ export function registerRoutes(app: express.IRouter): void {
       res.status(404).json(apiError('team_not_found', 'team not found'));
       return;
     }
+    if (rejectIfAgentDenied(req, res, req.params.name, 'edit')) return;
     try {
       res.json(patchAgentConfig(req.params.name, { team: null }));
     } catch (err) {
@@ -833,8 +861,10 @@ export function registerRoutes(app: express.IRouter): void {
         ...dbApi.missionPendingWork(m.id, m.agent_name, m.status),
       };
     };
-    const byAgent = new Map<string, Entry>();
-    const bump = (name: string, candidate: Entry) => {
+    // Rank first. Only the displayed mission needs the extra reads.
+    type Candidate = Omit<Entry, keyof ReturnType<typeof fineOf>> & { details: () => ReturnType<typeof fineOf> };
+    const byAgent = new Map<string, Candidate>();
+    const bump = (name: string, candidate: Candidate) => {
       const cur = byAgent.get(name);
       if (!cur || STATE_RANK[candidate.state] > STATE_RANK[cur.state]) {
         byAgent.set(name, candidate);
@@ -870,7 +900,7 @@ export function registerRoutes(app: express.IRouter): void {
           at: turn?.turnSince ?? m.started_at,
           started_at: m.started_at,
           pending_count: pendingForMission.length,
-          ...fineOf(m, turn),
+          details: () => fineOf(m, turn),
         });
       } else if (
         m.ended_at &&
@@ -884,17 +914,23 @@ export function registerRoutes(app: express.IRouter): void {
           at: m.ended_at,
           started_at: m.started_at,
           pending_count: 0,
-          ...fineOf(m, null),
+          details: () => fineOf(m, null),
         });
       }
     }
 
     // Surface the agent's project too (UI may want to colour-group). Cheap
-    // join: getAgent is a JSON-file read.
+    // join: getActivityBadge reads the config only, not the system prompt
+    // nor the skills that getAgent would load for nothing. An agent of a
+    // project the caller no longer sees (removed from it since its mission)
+    // is not shown.
+    const visible = agentVisibility(viewerFromRequest(req));
     const out = [...byAgent.values()]
-      .map((e) => {
-        const a = getAgent(e.name);
-        return {
+      .map(({ details, ...entry }): Entry => ({ ...entry, ...details() }))
+      .flatMap((e) => {
+        const a = getActivityBadge(e.name);
+        if (visible && a && !visible(a)) return [];
+        return [{
           ...e,
           display_name: a?.display_name ?? null,
           project: a?.project ?? null,
@@ -903,7 +939,7 @@ export function registerRoutes(app: express.IRouter): void {
           icon_url: a?.icon_url ?? null,
           role: a?.role ?? null,
           role_emoji: a?.role_emoji ?? null,
-        };
+        }];
       })
       .sort((a, b) => STATE_RANK[b.state] - STATE_RANK[a.state] || b.at - a.at);
     res.json({ agents: out, computed_at: now });
@@ -1122,11 +1158,21 @@ export function registerRoutes(app: express.IRouter): void {
       const refused = displayNameRefusal(body.config.display_name);
       if (refused) { res.status(400).json(refused); return; }
     }
+    // Project sharing: an existing agent is the gate's only under its own
+    // name's route, so its current project is checked here, then where the
+    // save puts it.
+    const existing = isValidAgentName(body.name) && existsSync(agentDir(body.name));
+    if (existing && rejectIfAgentDenied(req, res, body.name, 'edit')) return;
+    const stored = existing ? loadConfig(body.name) : {};
+    if (rejectIfAgentPlacementDenied(req, res, body.config ?? {}, stored)) return;
+    if (body.config?.cwd !== stored.cwd && rejectIfFolderOutOfReach(req, res, [body.config?.cwd])) return;
     try {
       validateCwd(body.config?.cwd);
       validateBrowserAssignment(req, body.name, body.config ?? {});
       if (body.config && 'reports_to' in body.config) {
         body.config.reports_to = checkReportsTo(body.name, body.config.reports_to);
+        // A manager of a project the caller may not see answers like an unknown agent.
+        if (body.config.reports_to && rejectIfAgentDenied(req, res, body.config.reports_to, 'view')) return;
         // A brand-new agent has nobody above it to rob; an existing one is
         // re-parented only within the caller's own delegation list.
         if (existsSync(agentDir(body.name))) {
@@ -1331,7 +1377,8 @@ export function registerRoutes(app: express.IRouter): void {
     if (!req.auth) { res.status(401).json({ error: 'unauthorized' }); return; }
     if (rejectUnlessAny(req, res, AGENT_READ)) return;
     const team = callerTeam(req);
-    const entries = listAgentTrash().filter((e) => trashEntryVisible(team, e.id));
+    const project = agentVisibility(viewerFromRequest(req));
+    const entries = listAgentTrash().filter((e) => trashEntryVisible(team, e.id, project));
     res.json({ enabled: agentTrashEnabled(), retention_days: agentTrashRetentionDays(), entries });
   });
 
@@ -1339,7 +1386,7 @@ export function registerRoutes(app: express.IRouter): void {
     if (!req.auth) { res.status(401).json({ error: 'unauthorized' }); return; }
     if (rejectIfDenied(req, res, 'agents:manage')) return;
     if (!isAgentTrashId(req.params.id) || !getAgentTrashEntry(req.params.id)) { res.status(404).json(apiError('not_found', 'not found')); return; }
-    if (!trashEntryVisible(callerTeam(req), req.params.id)) { res.status(404).json(apiError('not_found', 'not found')); return; }
+    if (!trashEntryVisible(callerTeam(req), req.params.id, agentVisibility(viewerFromRequest(req)))) { res.status(404).json(apiError('not_found', 'not found')); return; }
     const refusal = trashRestoreRefusal(req, req.params.id, readTrashedAgentConfig(req.params.id));
     if (refusal) {
       rejectOverride(req, res, 'agent.trash.restore_denied', req.params.id, refusal);
@@ -1368,6 +1415,7 @@ export function registerRoutes(app: express.IRouter): void {
       return;
     }
     if (!isAgentTrashId(req.params.id)) { res.status(404).json(apiError('not_found', 'not found')); return; }
+    if (!trashEntryVisible(null, req.params.id, agentVisibility(viewerFromRequest(req)))) { res.status(404).json(apiError('not_found', 'not found')); return; }
     try {
       // Same as the automatic sweep: an entry from before TODO #623 takes its
       // skill attachments out of the table before it goes.
@@ -1403,6 +1451,11 @@ export function registerRoutes(app: express.IRouter): void {
       for (const k of allowed) {
         if (k in body) patch[k] = body[k];
       }
+      // Project sharing: the gate let the caller edit the agent where it is;
+      // where the patch moves it must be a project the caller may edit too.
+      const stored = loadConfig(req.params.name);
+      if (rejectIfAgentPlacementDenied(req, res, patch, stored)) return;
+      if (patch.cwd !== stored.cwd && rejectIfFolderOutOfReach(req, res, [patch.cwd])) return;
       // `timon agent set-scope` and agent_set_scope send this; it used to be
       // dropped here, so the scope never changed.
       const computerShape = computerFieldsRefusal(patch);
@@ -1428,6 +1481,7 @@ export function registerRoutes(app: express.IRouter): void {
       }
       if ('reports_to' in patch) {
         patch.reports_to = checkReportsTo(req.params.name, patch.reports_to);
+        if (typeof patch.reports_to === 'string' && rejectIfAgentDenied(req, res, patch.reports_to, 'view')) return;
         const refusal = reparentRefusal(req, req.params.name, patch.reports_to as string | null);
         if (refusal) { rejectOverride(req, res, 'agent.reparent_denied', `agent:${req.params.name}`, refusal); return; }
       } else if (patchDropsReportsTo(req.params.name, patch)) {
@@ -1969,6 +2023,33 @@ export function registerRoutes(app: express.IRouter): void {
     sendMedia(req, res, () => openAgentFileRaw(req.params.name, rel), false);
   });
 
+  // "Open with the system application" in the viewer. Authenticated like every
+  // route here (the daemon's middleware refuses an anonymous caller), with the
+  // viewer's own permission, and for a signed-in session only: the answer is a
+  // path for the desktop app on the person's screen, never something a mission
+  // token or a paired device asks for. Nothing is launched by the daemon.
+  app.post('/api/agents/:name/files/desktop-open', (req, res) => {
+    if (rejectUnlessAny(req, res, AGENT_READ)) return;
+    if (!isSessionAuth(req.auth)) {
+      res.status(403).json(apiError('session_required', 'opening a file with a system application is asked from a signed-in session'));
+      return;
+    }
+    const parsed = desktopOpenSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json(apiError('invalid_request', 'a relative path is required'));
+      return;
+    }
+    try {
+      res.json({ kind: 'client', ...agentFileForDesktopOpen(req.params.name, parsed.data.path) });
+    } catch (err) {
+      if (err instanceof MediaError) {
+        res.status(err.status).json(apiError('agent_file_refused', err.message, { detail: err.message }));
+        return;
+      }
+      throw err;
+    }
+  });
+
   // A file OUTSIDE the agent's folder, reached from a link the agent posted once
   // the user confirmed it. Its own permission (`files:external`, held by a
   // superadmin through `*`), absent from the mission-token cap so an agent can
@@ -2148,12 +2229,20 @@ export function registerRoutes(app: express.IRouter): void {
         return;
       }
       const redirectUri = oauthRedirectUri(publicApiUrl(), apiPort());
-      const metadata = s.transport.oauth?.metadata ?? await discoverOAuth(s.transport.url);
+      const metadata = await discoverOAuth(s.transport.url, s.transport.oauth?.metadata);
       // A client registered under another redirect URI (the old default, a
       // changed port or public URL) would be refused at the publisher: register again.
       // With its secret read back from the vault: the file no longer holds it.
       const saved = s.transport.oauth?.redirect_uri === redirectUri ? mcpOAuthClient(s) : undefined;
       const client = saved ?? await dynamicRegister(metadata, redirectUri);
+      // Cache the first registration for retries. An existing grant keeps its
+      // client and audience until the new consent actually succeeds.
+      if (!s.transport.oauth) {
+        const { resource: _resource, ...registration } = metadata;
+        if (!setMcpOAuth(id, { metadata: registration, client, redirect_uri: redirectUri }, s.transport.url)) {
+          throw new OAuthFlowError('The MCP server changed. Start authorization again.');
+        }
+      }
       const { verifier, challenge } = pkcePair();
       const state = oauthState(id);
       // Where the user came from, so the post-callback bounce lands on the
@@ -2165,14 +2254,10 @@ export function registerRoutes(app: express.IRouter): void {
       // The Apps page asks to come back to itself; anything else lands on /mcp.
       const returnPath = oauthReturnPath((req.body as { return_path?: unknown } | undefined)?.return_path);
       putPending(state, {
-        mcp_id: id, code_verifier: verifier, redirect_uri: redirectUri,
+        mcp_id: id, mcp_url: s.transport.url, code_verifier: verifier, redirect_uri: redirectUri,
         metadata, client, created_at: Date.now(), return_to: returnTo,
         ...(returnPath ? { return_path: returnPath } : {}),
       });
-      // Persist metadata + client early so a later "Save" in the UI doesn't
-      // wipe them and so subsequent retries skip discovery/registration.
-      setMcpOAuth(id, { metadata, client, redirect_uri: redirectUri,
-        tokens: s.transport.oauth?.tokens });
       const scope = (metadata.scopes_supported || []).join(' ') || undefined;
       const authorize_url = buildAuthorizeUrl(metadata, client, redirectUri, state, challenge, scope);
       res.json({ authorize_url });
@@ -2248,12 +2333,16 @@ export function registerRoutes(app: express.IRouter): void {
       const tokens = await exchangeCode(
         pending.metadata, pending.client, pending.redirect_uri, code, pending.code_verifier,
       );
-      setMcpOAuth(pending.mcp_id, {
-        metadata: pending.metadata,
+      const { resource, ...metadata } = pending.metadata;
+      const saved = setMcpOAuth(pending.mcp_id, {
+        metadata,
         client: pending.client,
         redirect_uri: pending.redirect_uri,
-        tokens,
-      });
+        tokens: { ...tokens, resource },
+      }, pending.mcp_url);
+      if (!saved && pending.mcp_url !== undefined) {
+        throw new OAuthExchangeError('The MCP server changed. Start authorization again.');
+      }
       settleState(state, 'ok');
       sendOAuthCallbackPage(res, 200, { ok: true, mcpId: pending.mcp_id, back,
         message: 'You can close this tab. Returning to Timon…' });

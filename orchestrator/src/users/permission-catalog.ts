@@ -128,6 +128,8 @@ export const PERMISSION_ACTIONS: readonly PermissionAction[] = [
   action('settings:write', 'Write settings'),
   action('plugins:manage', 'Install, enable and disable plugins'),
   action('projects:manage', 'Create, update and delete projects'),
+  // Read by `users/project-access.ts` once projects are shared by membership.
+  action('projects:access:all', 'Reach every project as a manager, whatever its members'),
   // Sending a proposed write to GitHub (`forge-proposal-routes.ts`): a comment,
   // a branch update, a conflict resolution. Still a signed-in person's click.
   action('forge:publish', 'Publish proposed writes on GitHub (comments, branch updates, conflict resolutions)', '@timon/kanban'),

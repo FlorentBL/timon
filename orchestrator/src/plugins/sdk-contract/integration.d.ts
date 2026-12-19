@@ -194,6 +194,18 @@ export type PluginConnections = {
     /** A secret of an approved, enabled connection of that account, or `undefined`. */
     userSecret(ownerUserId: string, connectionId: string, name: string): Promise<string | undefined>;
     /**
+     * Create an approved, enabled connection of a type this plugin registered.
+     * API 33, sensitive `connections:users:write`. Built-in and signed plugins
+     * can use all three writes, as can unsigned plugins loaded in developer mode.
+     * Each write requires a superadmin's browser session and affects only that account.
+     * The returned connection lists secret names only.
+     */
+    createOwn(type: string, input: PluginUserConnectionInput): Promise<PluginUserConnection>;
+    /** Edit one of this account's connections of a currently registered type of this plugin. */
+    updateOwn(id: string, patch: PluginUserConnectionPatch): Promise<PluginUserConnection>;
+    /** Delete the connection and its vault keys, under the same rules as `updateOwn`. */
+    removeOwn(id: string): Promise<void>;
+    /**
      * Read-only follow-up of one of this plugin's messaging connections: queue
      * counts and the receipts in trouble. `connections:read`, apiVersion 14. Only
      * the current owner's connection (the plugin's own in a job); another one
@@ -255,6 +267,26 @@ export type PluginConnectionSecretField = {
     required?: boolean;
 };
 export type PluginConnectionApproval = 'pending' | 'approved' | 'rejected';
+/** API 33. The owner always comes from the current browser session. */
+export type PluginUserConnectionInput = {
+    /** Optional check for a deferred pairing. A different signed-in account is refused. */
+    ownerUserId?: string;
+    label: string;
+    url: string;
+    allowPrivateNetwork?: boolean;
+    config?: PluginJsonObject;
+    secrets?: Record<string, string>;
+};
+export type PluginUserConnectionPatch = {
+    label?: string;
+    url?: string;
+    allowPrivateNetwork?: boolean;
+    /** Replaces the configuration as a whole. */
+    config?: PluginJsonObject;
+    /** Omit a key to keep it. Use null to clear an optional key. */
+    secrets?: Record<string, string | null>;
+    enabled?: boolean;
+};
 /** A per-user connection (apiVersion 7). Holds secret NAMES, never their values. */
 export type PluginUserConnection = {
     readonly id: string;

@@ -6,7 +6,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { chatUrlWithAgent, designateMainAgent, explainMissingMainAgent, resolveChatAgent, type MissingMainAgent } from '@/lib/chat-entry';
 import { chatMissionWait, chatSwitchMission, preloadChatMission } from '@/lib/chat-mission-preload';
-import { hasCachedChatMission } from '@/lib/chat-mission-cache';
+import { getCachedChatMission } from '@/lib/chat-mission-cache';
 import { isFreshChatUrl } from '@/lib/new-mission-agents';
 import { t } from '@/lib/i18n';
 import { workspaceWait } from '@/components/workspace-layout-provider';
@@ -64,7 +64,9 @@ export function ChatRoute() {
   // read to wait for, the new conversation mounts at once.
   const switching = shownKey.current !== null && shownKey.current !== key;
   const named = chatSwitchMission(shownKey.current, key, mission);
-  const switchingTo = named && !hasCachedChatMission(named) ? named : null;
+  // Reading the entry marks it most recent: the conversation left, cached as
+  // its chat unmounts, must not evict the one about to open.
+  const switchingTo = named && !getCachedChatMission(named) ? named : null;
   if (switchingTo) preloadChatMission(switchingTo);
   return (
     // Outside the key: the top bar and the islands stay the same elements

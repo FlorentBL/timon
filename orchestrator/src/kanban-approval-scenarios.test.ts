@@ -466,7 +466,7 @@ test('who may decide: a signed-in owner or superadmin, never a token or a device
 
 test('the board and the task detail carry the approval; the pilot reads that the chain waits', async () => {
   const { review, approvalId } = await reviewAwaitingApproval('Add the tags');
-  const board = await person('admin', 'GET', '/api/tasks?view=board');
+  const board = await person('admin', 'GET', '/api/tasks');
   const card = (board.json.tasks as { id: string; awaiting_approval?: Record<string, unknown> }[]).find((t) => t.id === review.id);
   assert.deepEqual(card?.awaiting_approval && {
     id: card.awaiting_approval.id, step: card.awaiting_approval.step_id, owner: card.awaiting_approval.owner_name,

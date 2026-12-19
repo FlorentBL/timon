@@ -387,21 +387,21 @@ function Get-TimonApp([long]$h) {
   } catch { }
   @{ name = $name; exe = $exe }
 }
-${WINDOWS_UIA_LIB}
 function Invoke-TimonQuery($q) {
   $result = $null
   switch ($q.q) {
-    'foreground' { $fg = [TimonInput]::Foreground(); $result = Get-TimonApp $fg; $result.title = [TimonInput]::Title($fg); $result.pid = [TimonInput]::Pid($fg) }
+    'foreground' { $fg = [TimonInput]::Foreground(); $result = Get-TimonApp $fg; $result.title = [TimonInput]::Title($fg); $result.pid = [TimonInput]::Pid($fg); $result.id = [string]$fg }
     'windows' {
       $fg = [TimonInput]::Foreground()
       $result = @(foreach ($h in [TimonInput]::Visible()) { $a = Get-TimonApp $h; @{ id = [string]$h; title = [TimonInput]::Title($h); app = $a.name; exe = $a.exe; focused = ($h -eq $fg); pid = [TimonInput]::Pid($h) } })
     }
     'focus' { $result = @{ ok = [TimonInput]::Focus([long]$q.id) } }
-    'at' { $h = [TimonInput]::At([int]$q.x, [int]$q.y); $result = @{ title = '' }; if ($h -ne 0) { $result.title = [TimonInput]::Title($h); $result.pid = [TimonInput]::Pid($h) } }
+    'at' { $h = [TimonInput]::At([int]$q.x, [int]$q.y); $result = @{ title = '' }; if ($h -ne 0) { $result.title = [TimonInput]::Title($h); $result.pid = [TimonInput]::Pid($h); $result.id = [string]$h } }
     'rect' { $r = [TimonInput]::Rect([long]$q.id); if ($r) { $result = @{ x = $r[0]; y = $r[1]; width = $r[2]; height = $r[3] } } }
     'a11y_probe' { try { Initialize-TimonUia; $result = @{ ok = $true } } catch { $result = @{ ok = $false } } }
     'a11y_tree' { $result = Invoke-TimonUiaTree $q }
-    'a11y_act' { $result = Invoke-TimonUiaAct $q }
+    'a11y_prepare' { $result = Invoke-TimonA11yTarget $q }
+    'a11y_act' { $result = Invoke-TimonA11yTarget $q }
   }
   $json = ConvertTo-Json -InputObject $result -Compress -Depth 6
   if ($null -eq $json) { $json = 'null' }
@@ -414,10 +414,10 @@ function Invoke-TimonQuery($q) {
 `.trim();
 
 /**
- * The comment lines stay in this source for its readers but never travel: the worker form is capped
- * at 32 767 characters (an environment variable), and every character there is one less for code.
+ * The comment lines stay in this source because each environment variable is capped at 32 767 characters.
  */
 const withoutComments = (script: string): string => script.replace(/^[ \t]*#.*(?:\r?\n|$)/gm, '');
+const WINDOWS_A11Y_ENV = { TIMON_CU_A11Y: withoutComments(WINDOWS_UIA_LIB) };
 
 /** One-shot form: the steps arrive as JSON in TIMON_CU_STEPS. */
 export const WINDOWS_INPUT_SCRIPT = withoutComments(`${WINDOWS_INPUT_LIB}
@@ -430,6 +430,7 @@ Invoke-TimonSteps ($env:TIMON_CU_STEPS | ConvertFrom-Json)
  * code page cannot alter them, and nothing read here is ever evaluated as code.
  */
 export const WINDOWS_WORKER_SCRIPT = withoutComments(`${WINDOWS_INPUT_LIB}
+$script:timonPersistent = $true
 [Console]::Out.WriteLine('ready')
 while ($true) {
   $line = [Console]::In.ReadLine()
@@ -534,7 +535,8 @@ export type WindowsQuery =
   | { q: 'at'; x: number; y: number }
   | { q: 'a11y_probe' }
   | { q: 'a11y_tree'; id: string; maxDepth: number; maxNodes: number }
-  | { q: 'a11y_act'; id: string; path: string; action: string; value?: string; background?: boolean };
+  | { q: 'a11y_prepare'; id: string; path: string; pid: number }
+  | { q: 'a11y_act'; id: string; path: string; action: string; value?: string; background?: boolean; noKeyboard?: boolean; identity?: string; pid?: number };
 
 /** A read of the window system, answered as one JSON line, by the same worker as the input. */
 export function windowsQueryCommand(query: WindowsQuery): SystemCommand {
@@ -542,19 +544,19 @@ export function windowsQueryCommand(query: WindowsQuery): SystemCommand {
   return {
     file: 'powershell.exe',
     args: powershellArgs(),
-    env: { TIMON_CU_SCRIPT: WINDOWS_QUERY_SCRIPT, TIMON_CU_QUERY: json },
-    worker: { args: powershellArgs(), env: { TIMON_CU_SCRIPT: WINDOWS_WORKER_SCRIPT }, input: json, reply: true },
+    env: { ...WINDOWS_A11Y_ENV, TIMON_CU_SCRIPT: WINDOWS_QUERY_SCRIPT, TIMON_CU_QUERY: json },
+    worker: { args: powershellArgs(), env: { ...WINDOWS_A11Y_ENV, TIMON_CU_SCRIPT: WINDOWS_WORKER_SCRIPT }, input: json, reply: true },
   };
 }
 
 /**
  * The scripts are too long for a command line: Windows caps it at 32 767 characters and the
  * UTF-16 base64 of the UI Automation worker is about 43 000, so the process never started and
- * nothing said why (CI run 45996549913). The fixed script travels in TIMON_CU_SCRIPT (an
- * environment variable holds up to 32 767 characters) and a short -EncodedCommand evaluates it.
+ * nothing said why (CI run 45996549913). Separate environment variables hold the fixed scripts
+ * so each fits within 32 767 characters. A short -EncodedCommand evaluates them together.
  * -EncodedCommand is UTF-16LE base64: no quoting layer between us and PowerShell.
  */
-const POWERSHELL_BOOTSTRAP = 'Invoke-Expression $env:TIMON_CU_SCRIPT';
+const POWERSHELL_BOOTSTRAP = 'Invoke-Expression ($env:TIMON_CU_A11Y + [Environment]::NewLine + $env:TIMON_CU_SCRIPT)';
 function powershellArgs(): string[] {
   return ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(POWERSHELL_BOOTSTRAP, 'utf16le').toString('base64')];
 }
@@ -564,8 +566,8 @@ function windowsCommand(steps: WinStep[]): SystemCommand {
   return {
     file: 'powershell.exe',
     args: powershellArgs(),
-    env: { TIMON_CU_SCRIPT: WINDOWS_INPUT_SCRIPT, TIMON_CU_STEPS: json },
-    worker: { args: powershellArgs(), env: { TIMON_CU_SCRIPT: WINDOWS_WORKER_SCRIPT }, input: json },
+    env: { ...WINDOWS_A11Y_ENV, TIMON_CU_SCRIPT: WINDOWS_INPUT_SCRIPT, TIMON_CU_STEPS: json },
+    worker: { args: powershellArgs(), env: { ...WINDOWS_A11Y_ENV, TIMON_CU_SCRIPT: WINDOWS_WORKER_SCRIPT }, input: json },
   };
 }
 

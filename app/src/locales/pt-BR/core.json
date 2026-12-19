@@ -789,7 +789,8 @@
     "passwordSaving": "Salvando…",
     "account": "Conta",
     "profile": "Perfil",
-    "license": "Licença"
+    "license": "Licença",
+    "pluginLinksWaiting": "{count, plural, one {# pedido aguardando} other {# pedidos aguardando}}"
   },
   "profile": {
     "eyebrow": "Conta",
@@ -2144,6 +2145,8 @@
       "nextMessage": "Aplicado a partir da sua próxima mensagem",
       "changed": "Modo de permissão: {mode}, a partir da sua próxima mensagem",
       "changeFailed": "Não foi possível alterar o modo de permissão",
+      "agentKept": "O agente não mudou: continua no próprio modo “{agentMode}”.",
+      "agentKeptUnknown": "O agente não mudou: continua no próprio modo.",
       "bypassTitle": "Ignorar as permissões?",
       "bypassConfirm": "O agente executará todas as ferramentas sem perguntar, sem cartão Permitir/Negar e sem classificador, até você escolher outro modo.",
       "bypassCancel": "Cancelar",
@@ -2756,22 +2759,20 @@
   },
   "secretsPage": {
     "title": "Segredos",
-    "subtitle": "Chaves de API e tokens, criptografados em repouso, entregues aos agentes só onde você permitir.",
-    "writeOnlyNotice": "Um valor armazenado nunca é exibido por padrão. Para vê-lo de novo, use Mostrar (exige a senha da conta); para alterá-lo, substitua-o.",
-    "new": "Novo segredo",
-    "refresh": "Atualizar",
-    "empty": "Nenhum segredo ainda. O daemon ainda lê ~/.timon/secrets.env, mas nada está restrito a um agente.",
+    "new": "Novo",
+    "empty": "Nenhum segredo ainda. Crie um e abra-o aos agentes que precisam dele.",
+    "noMatch": "Nenhum segredo encontrado.",
+    "gone": "Não há nenhum segredo chamado {name}.",
     "saved": "Segredo salvo.",
     "confirmDelete": "Excluir {name}? Os agentes que dependem dele perderão o acesso.",
-    "configured": "configurado",
+    "confirmDeleteValue": "Excluir este valor de {name}?",
     "notConfigured": "não configurado",
-    "daemonOnly": "somente o daemon",
-    "updatedAt": "atualizado em {date}",
-    "edit": "Editar",
-    "delete": "Excluir",
-    "editTitle": "Editar segredo",
     "newTitle": "Novo segredo",
-    "keepValue": "Manter o valor armazenado",
+    "newHint": "Ninguém o recebe até você abri-lo a um projeto, um agente ou um plugin.",
+    "create": "Criar",
+    "replace": "Substituir",
+    "replaceValue": "Substituir o valor",
+    "replaceTitle": "Substituir o valor de {name}",
     "reveal": {
       "title": "Mostrar {name}",
       "askPassword": "Confirme a senha da sua conta para exibir este segredo.",
@@ -2790,60 +2791,31 @@
       "close": "Fechar",
       "button": "Mostrar"
     },
-    "search": "Buscar um segredo",
-    "filterProject": "Filtrar por projeto",
-    "filterProjectHint": "Somente os segredos que este projeto pode acessar: os globais e os concedidos ao projeto.",
-    "allProjects": "Todos os projetos",
-    "noMatch": "Nenhum segredo encontrado.",
-    "valueHidden": "Armazenado, nunca exibido.",
-    "replace": "Substituir",
-    "grantsHint": "Os escopos se somam. Sem nenhum escopo, o segredo fica com o daemon e nenhum agente o recebe. O escopo global alcança todos os agentes, mas nenhum plugin: um plugin só recebe um segredo concedido a ele pelo nome.",
-    "backendReservationHint": "Somente backend não é mais um público, é um estreitamento da chave: ela entra no processo desse backend e em nada mais, nenhum outro backend, nenhuma ferramenta de agente, nenhum plugin. Os demais escopos dizem então quais das suas missões a recebem; sem nenhum, todas. Removê-lo abre a chave a todas as missões que esses escopos citam, em qualquer backend.",
-    "removeGrant": "Remover este escopo",
-    "addGrant": "Adicionar escopo",
-    "noScopeRef": "nenhum disponível",
-    "pluginGrant": {
-      "title": "Conceder um segredo a um plugin",
-      "ask": "Conceder ao plugin {plugin} o segredo {name}?",
-      "inject": "O plugin poderá ler o valor. Somente este plugin o recebe: o compartilhamento global nunca alcança plugins.",
-      "broker": "O plugin poderá chamar {hosts} com ele, sem nunca ver o valor. A chamada também exige a permissão http:outbound no manifesto e o host liberado para ele, em pluginPolicy.http.allow ou pluginPolicy.http.byPlugin.",
-      "revoke": "Você pode retirá-lo a qualquer momento no editor do segredo.",
-      "missing": "Não há nenhum segredo chamado {name} no cofre. Crie-o e depois conceda-o ao plugin a partir do editor.",
-      "already": "O plugin {plugin} já recebe {name}.",
-      "choose": "Vários segredos se chamam {name}. Escolha o que será concedido:",
-      "grant": "Conceder",
-      "done": "{name} concedido a {plugin}."
-    },
     "field": {
       "name": "Nome",
       "nameHint": "Identificador de variável de ambiente: maiúsculas, dígitos e sublinhados, começando por uma letra.",
       "value": "Valor",
       "valuePlaceholder": "Cole o valor",
-      "mode": "Modo",
-      "grants": "Escopos",
       "note": "Nota",
-      "brokerPreset": "Como o daemon usa este segredo",
+      "brokerPreset": "Como o Timon usa este segredo",
       "brokerHosts": "Hosts permitidos",
-      "brokerHostsHint": "Um nome de host por linha. Obrigatório: sem uma lista de permissões, qualquer agente poderia fazer o daemon enviar a chave a qualquer lugar. Nome de host exato ou sufixo .domínio, sem esquema e sem caminho.",
+      "brokerHostsHint": "Um nome de host por linha. Obrigatório: sem uma lista de permissões, qualquer agente poderia fazer o Timon enviar a chave a qualquer lugar. Nome de host exato ou sufixo .domínio, sem esquema e sem caminho.",
       "brokerHeader": "Nome do cabeçalho",
-      "brokerQuery": "Nome do parâmetro de consulta",
-      "brokerTemplate": "Valor do cabeçalho",
-      "brokerTemplateHint": "'{{value}}' é onde o segredo armazenado é substituído, dentro do daemon."
+      "brokerJson": "Especificação (JSON)"
     },
-    "scope": {
-      "global": "global",
-      "project": "projeto",
-      "agent": "agente",
-      "plugin": "plugin",
-      "backend": "somente backend"
+    "brokerSpecKept": "Configuração do intermediário mantida como armazenada.",
+    "brokerSpecEdit": "Alterar",
+    "brokerPreset": {
+      "bearer": "Token Bearer",
+      "header": "Cabeçalho personalizado",
+      "git": "GitHub (git)",
+      "advanced": "Modelo personalizado"
     },
-    "mode": {
-      "inject": "injeção",
-      "broker": "intermediado"
-    },
-    "modeHint": {
-      "inject": "O agente recebe a chave no seu ambiente.",
-      "broker": "O agente só recebe o resultado da chamada, nunca a chave."
+    "brokerPresetHint": {
+      "bearer": "Enviado como cabeçalho Authorization: Bearer mais o valor armazenado.",
+      "header": "Enviado como um cabeçalho com o nome que você definir, tendo o valor armazenado como único conteúdo.",
+      "git": "O Timon responde ao protocolo de credenciais do git dentro dos worktrees das missões.",
+      "advanced": "Edite a especificação diretamente: tipo, hosts e como o valor é injetado."
     },
     "error": {
       "name": "Nome inválido: somente letras maiúsculas, dígitos e sublinhados, começando por uma letra.",
@@ -2851,25 +2823,103 @@
       "brokerHosts": "Um segredo intermediado precisa de pelo menos um host permitido.",
       "brokerHostFormat": "Um host é apenas um nome de host: sem esquema, sem porta, sem caminho, sem curinga.",
       "brokerHeader": "O nome do cabeçalho é obrigatório.",
-      "brokerQuery": "O nome do parâmetro de consulta é obrigatório.",
       "brokerTemplate": "O valor do cabeçalho deve conter '{{value}}'.",
-      "brokerReserved": "Um segredo intermediado não pode ser reservado a um backend: nenhuma requisição poderia usá-lo. Remova o escopo de backend ou passe para a injeção."
+      "brokerJson": "Este JSON não é uma especificação de broker válida."
     },
-    "brokerSpecKept": "Configuração do intermediário mantida como armazenada.",
-    "brokerSpecEdit": "Alterar",
-    "brokerPreset": {
-      "bearer": "Token Bearer",
-      "header": "Cabeçalho personalizado",
-      "query": "Parâmetro de consulta",
-      "git": "Credenciais do Git",
-      "advanced": "Modelo personalizado"
+    "pluginGrant": {
+      "title": "Conceder um segredo a um plugin",
+      "broker": "O plugin poderá chamar {hosts} com ele, sem nunca ver o valor. A chamada também exige a permissão http:outbound no manifesto e o host liberado para ele, em pluginPolicy.http.allow ou pluginPolicy.http.byPlugin.",
+      "choose": "Vários segredos se chamam {name}. Escolha o que será concedido:",
+      "grant": "Conceder",
+      "ask": "Abrir {name} a {plugin}?",
+      "already": "{plugin} já recebe {name}.",
+      "done": "{name} aberto a {plugin}.",
+      "inject": "O plugin poderá ler o valor. Só ele o recebe: abrir um segredo a todos os agentes nunca alcança plugins.",
+      "revoke": "Você pode retirá-lo a qualquer momento na ficha do segredo.",
+      "missing": "Não há nenhum segredo chamado {name} no cofre. Crie-o e depois abra-o ao plugin pela ficha dele."
     },
-    "brokerPresetHint": {
-      "bearer": "Enviado como cabeçalho Authorization: Bearer mais o valor armazenado.",
-      "header": "Enviado como um cabeçalho com o nome que você definir, tendo o valor armazenado como único conteúdo.",
-      "query": "Enviado como um parâmetro de consulta com o nome que você definir. O agente continua sem ver o valor.",
-      "git": "O daemon responde ao protocolo de credenciais do git dentro dos worktrees das missões.",
-      "advanced": "Escreva você mesmo o nome do cabeçalho e o modelo de substituição."
+    "phrase": {
+      "everyone": "Todos os agentes",
+      "daemonOnly": "Somente o Timon",
+      "theAgents": "os agentes",
+      "withOwnValue": "{base} · um valor à parte para {who}",
+      "withOwnValues": "{base} · {count} valores à parte",
+      "usedByTimonFor": "Usado pelo Timon para {who}",
+      "reservedFor": "Reservado às credenciais do backend {backend} (não entra no ambiente dos agentes)",
+      "unusable": "Inutilizável: passa pelo intermediário, mas está reservado às credenciais do backend {backend}",
+      "neverShown": "nunca exibido",
+      "until": "Até {date}",
+      "expiredOn": "Expirou em {date}"
+    },
+    "summary": {
+      "general": "Todos os agentes recebem o valor geral.",
+      "apartAndGeneral": "Valor próprio para {who}. Todos os outros agentes recebem o valor geral.",
+      "apartOnly": "Recebido por {who}. Nenhum outro agente o recebe.",
+      "nobody": "Ninguém o recebe: só o Timon o guarda.",
+      "onBackend": "Reservado às credenciais do backend {backend}. Não entra no ambiente dos agentes.",
+      "unusable": "Inutilizável: o Timon chama pelo intermediário, que nunca serve um segredo reservado a um backend ({backend}). Remova a condição de backend ou use-o como variável de ambiente.",
+      "until": "Até {date}.",
+      "expired": "Não é mais entregue desde {date}."
+    },
+    "usage": {
+      "inject": "Variável de ambiente",
+      "injectHint": "O agente recebe o valor em seu ambiente.",
+      "broker": "Usado pelo Timon, nunca exibido",
+      "brokerHint": "O Timon faz a chamada no lugar do agente, somente para estes hosts.",
+      "variable": "A variável se chama"
+    },
+    "brokerAdvanced": "Modo avançado (JSON)",
+    "brokerSimple": "Voltar aos modelos",
+    "recipient": {
+      "everyone": "Todos os agentes",
+      "project": "Projeto",
+      "agent": "Agente",
+      "plugin": "Plugin",
+      "projectNamed": "Projeto {name}",
+      "agentNamed": "Agente {name}",
+      "pluginNamed": "Plugin {name}",
+      "theProject": "o projeto {name}",
+      "theAgent": "o agente {name}",
+      "thePlugin": "o plugin {name}",
+      "kindLabel": "Destinatário",
+      "refLabel": "Qual",
+      "none": "nenhum disponível"
+    },
+    "access": {
+      "receivedBy": "Recebido por",
+      "remove": "Remover",
+      "addRecipient": "Adicionar",
+      "deleteValue": "Excluir este valor"
+    },
+    "apart": {
+      "title": "Um valor à parte",
+      "hint": "Mesmo nome, {name}, mas um valor próprio para um destinatário.",
+      "add": "Adicionar o valor"
+    },
+    "condition": {
+      "addTitle": "Adicionar uma condição",
+      "extendTitle": "Prolongar",
+      "backendKind": "Reservado às credenciais de um backend",
+      "expiryKind": "Até uma data",
+      "backendHint": "Só o processo próprio deste backend o recebe, pelas credenciais de um perfil. Não entra no ambiente dos agentes e o intermediário nunca o serve.",
+      "expiryHint": "Depois deste dia, ninguém o recebe.",
+      "forValue": "Para qual valor",
+      "add": "Adicionar",
+      "extend": "Prolongar"
+    },
+    "history": {
+      "empty": "Ninguém recebeu nem usou este segredo ainda.",
+      "denied": "recusado",
+      "mission": "missão",
+      "kind": {
+        "inject": "Recebido no ambiente",
+        "broker": "Chamada feita pelo Timon",
+        "reveal": "Valor exibido",
+        "create": "Criado",
+        "request": "Solicitado",
+        "erase": "Apagado",
+        "fill": "Digitado no navegador"
+      }
     }
   },
   "pluginsPage": {
@@ -3658,7 +3708,6 @@
     "promptPlaceholder": "O que o agente deve fazer a cada execução",
     "agent": "Agente *",
     "taskType": "Tipo de tarefa",
-    "cron": "Expressão cron *",
     "project": "Projeto (slug, opcional)",
     "enabled": "Ativada",
     "mcpServers": "Servidores MCP de cada tarefa",
@@ -3672,28 +3721,8 @@
     "updated": "Rotina atualizada",
     "created": "Rotina criada",
     "failed": "Falha: {status}",
-    "toggleFailed": "Não foi possível ativar ou desativar a rotina",
-    "deleteConfirm": "Excluir esta rotina?",
-    "deleted": "Rotina excluída",
-    "deleteFailed": "Não foi possível excluir a rotina",
     "conversionFailed": "Falha na conversão",
-    "workflowCreated": "Workflow criado",
-    "newButton": "+ Nova rotina",
-    "count": "{count, plural, one {# rotina} other {# rotinas}}",
-    "empty": "Nenhuma rotina configurada. Crie uma para que um cron coloque regularmente uma tarefa no Kanban.",
-    "disable": "Clique para desativar",
-    "enable": "Clique para ativar",
-    "next": "próxima: {date}",
-    "last": "última: {date}",
-    "delete": "excluir",
-    "presets": {
-      "every5": "A cada 5 min",
-      "hourly": "A cada hora",
-      "daily9": "Diária às 9h",
-      "daily2": "Diária às 2h (noite)",
-      "monday9": "Segunda às 9h",
-      "monthly": "Dia 1º do mês às 9h"
-    }
+    "workflowCreated": "Workflow criado"
   },
   "triggersPage": {
     "eventUnavailable": {
@@ -3702,37 +3731,13 @@
       "owner_cannot_use_plugin": "O proprietário do gatilho não pode usar este plugin."
     },
     "title": "Gatilhos",
-    "subtitle": "Uma fonte — um agendamento, um webhook ou um evento interno — executa ações: uma ideia no TO DO, uma tarefa para um agente, uma notificação.",
-    "tabsLabel": "Fontes de gatilhos",
-    "tabs": {
-      "routines": "Rotinas",
-      "webhooks": "Webhooks",
-      "events": "Eventos"
-    },
-    "tabHints": {
-      "routines": "Agendamentos (cron): cada execução dispara suas ações em um horário fixo.",
-      "webhooks": "Um serviço externo chama um endereço do Timon, assinado com um segredo.",
-      "events": "Algo acontece dentro do Timon: uma tarefa é encerrada, uma missão termina, um agente escreve, uma notificação chega."
-    },
     "redirecting": "A página Rotinas agora é a aba Rotinas de Gatilhos…",
     "loopback": {
-      "body": "O daemon escuta somente neste computador (loopback). Um webhook só é alcançável de fora por um túnel ou um proxy reverso que você mesmo configurar: o Timon não abre nada por conta própria.",
       "none": "Uma rota sem autenticação só responde a chamadas feitas neste computador, direto ao daemon: nunca a exponha por um túnel."
     },
-    "scheduleTriggers": "Gatilhos por agendamento",
-    "scheduleTriggersHint": "Um agendamento que cria uma ideia no TO DO, envia uma notificação ou entrega a um agente uma tarefa baseada em modelo.",
     "loading": "Carregando…",
     "forbidden": "Sua conta não pode gerenciar gatilhos (permissão triggers:manage).",
     "loadFailed": "Não foi possível carregar os gatilhos: {error}",
-    "count": "{count, plural, one {# gatilho} other {# gatilhos}}",
-    "empty": {
-      "schedule": "Nenhum gatilho por agendamento ainda.",
-      "webhook": "Nenhum webhook ainda. Crie um para que um serviço (GitHub, GitLab, um bot…) deposite trabalho no Timon.",
-      "event": "Nenhum gatilho por evento ainda."
-    },
-    "enable": "Clique para ativar",
-    "disable": "Clique para desativar",
-    "delete": "excluir",
     "deleteConfirm": "Excluir o gatilho \"{name}\"? O registro dele vai junto.",
     "deleted": "Gatilho excluído",
     "copyUrl": "Copiar o endereço do webhook",
@@ -3768,16 +3773,9 @@
       "webhook": "webhook",
       "event": "evento"
     },
-    "new": {
-      "schedule": "+ Novo gatilho por agendamento",
-      "webhook": "+ Novo webhook",
-      "event": "+ Novo gatilho por evento"
-    },
     "saved": "Gatilho salvo",
-    "rotate": "novo segredo",
     "rotateConfirm": "Dar a \"{name}\" um novo segredo? O atual deixa de funcionar imediatamente: o remetente precisa ser atualizado.",
     "rotateFailed": "O daemon não devolveu um segredo",
-    "rotateOutbound": "novo segredo de assinatura",
     "rotateOutboundConfirm": "Dar a \"{name}\" um novo segredo de assinatura? O destinatário recusa as chamadas até receber o novo.",
     "scriptApproval": {
       "unapproved": "Script não aprovado",
@@ -3808,14 +3806,6 @@
     "editor": {
       "newTitle": "Novo gatilho: {source}",
       "editTitle": "Editar gatilho: {source}",
-      "steps": {
-        "source": "Fonte",
-        "filter": "Filtro",
-        "action": "Ação"
-      },
-      "stepN": "{n}. {label}",
-      "next": "Avançar",
-      "back": "Voltar",
       "create": "Criar gatilho",
       "refused": "Recusado pelo daemon: {error}",
       "discardPrompt": "Descartar suas alterações neste gatilho?",
@@ -3827,7 +3817,6 @@
         "webhook": "Issues do GitHub",
         "event": "Alerta de tarefas bloqueadas"
       },
-      "cron": "Expressão cron *",
       "tz": "Fuso horário (opcional)",
       "tzHint": "Nome IANA. Vazio: o fuso horário do daemon.",
       "slug": "Nome da rota *",
@@ -3957,7 +3946,6 @@
       "dry_run": "simulação"
     },
     "test": {
-      "open": "enviar um exemplo",
       "title": "Enviar um exemplo — {name}",
       "payload": "Payload (JSON, colado)",
       "headers": "Cabeçalhos (JSON, opcional)",
@@ -3972,7 +3960,6 @@
       "done": "criado ({id})"
     },
     "journal": {
-      "open": "registro",
       "title": "Registro — {name}",
       "hint": "As últimas chamadas: recebida, ignorada pelo filtro, erro, duplicada (repetição ou nova tentativa já vista)…",
       "refresh": "Atualizar",

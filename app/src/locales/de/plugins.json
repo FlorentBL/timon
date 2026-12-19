@@ -1,4 +1,83 @@
 {
+  "accountLinks": {
+    "review": "Prüfen",
+    "revoke": "Widerrufen",
+    "revoking": "Wird widerrufen…",
+    "withdrawRequest": "Anfrage zurückziehen",
+    "revokeOf": "{name} widerrufen",
+    "withdrawOf": "Anfrage von {name} zurückziehen",
+    "reviewOf": "Anfrage von {name} prüfen",
+    "actions": {
+      "questionsResolve": "Die Fragen deiner Missionen beantworten",
+      "missionsSend": "Nachrichten an deine Missionen senden",
+      "missionsKill": "Deine Missionen stoppen",
+      "missionsSpawn": "Missionen in deinem Namen starten",
+      "kanbanAdd": "Aufgaben in deinem Namen anlegen"
+    },
+    "status": {
+      "pending": "Wartet bis {date} auf eine Antwort",
+      "active": "Aktiv bis {date}",
+      "suspended": "Ausgesetzt: {reason}",
+      "expired": "Abgelaufen am {date}",
+      "revoked": "Beendet am {date}: {reason}"
+    },
+    "reasons": {
+      "declined": "abgelehnt",
+      "holder": "von seinem Inhaber widerrufen",
+      "superadmin": "von einem Administrator widerrufen",
+      "plugin": "vom Plugin zurückgezogen",
+      "replaced": "durch eine neuere Verknüpfung ersetzt",
+      "pluginRemoved": "das Plugin wurde entfernt",
+      "pluginInactive": "das Plugin ist ausgeschaltet",
+      "accountInactive": "das Konto kann hier gerade nicht handeln",
+      "pluginAccessWithdrawn": "das Konto darf das Plugin nicht mehr verwenden"
+    },
+    "dialog": {
+      "requestTitle": "Ein Plugin möchte für dich handeln",
+      "requestDescription": "Prüfe, was es tun würde und wie lange. Du kannst es jederzeit in deinen Einstellungen widerrufen.",
+      "detailTitle": "Plugin, das für ein Konto handelt",
+      "detailDescription": "Was diese Verknüpfung dem Plugin erlaubt, und bis wann.",
+      "loading": "Wird geladen…",
+      "unavailable": "Diese Anfrage wartet nicht mehr auf deine Antwort.",
+      "close": "Schließen",
+      "allow": "Erlauben",
+      "allowing": "Wird erlaubt…",
+      "refuse": "Ablehnen",
+      "refusing": "Wird abgelehnt…"
+    },
+    "facts": {
+      "account": "Konto",
+      "subject": "Für",
+      "remote": "Von einem anderen Rechner: {machine}",
+      "status": "Status",
+      "actions": "Es könnte",
+      "duration": "Dauer",
+      "days": "{days, plural, one {# Tag} other {# Tage}} ab deiner Antwort",
+      "daysUntil": "{days, plural, one {# Tag} other {# Tage}}, bis {date}",
+      "limits": "Grenzen",
+      "limitsValue": "{spawns} Starts und {sends} Nachrichten pro Stunde, {running} Missionen gleichzeitig"
+    },
+    "settings": {
+      "title": "Autorisierungen",
+      "empty": "Kein Plugin handelt für dich."
+    },
+    "rights": {
+      "title": "Handelt für Konten",
+      "active": "{count} aktiv",
+      "pending": "{count} wartend",
+      "suspended": "{count} ausgesetzt",
+      "none": "Keine gültige Verknüpfung",
+      "show": "Anzeigen",
+      "dialogTitle": "{plugin} handelt für diese Konten",
+      "dialogDescription": "Jedes Konto beantwortet seine eigenen Anfragen. Ein Widerruf beendet eine Verknüpfung sofort.",
+      "revokeAll": "Alle widerrufen"
+    },
+    "errors": {
+      "signIn": "Deine Sitzung ist abgelaufen. Melde dich erneut an.",
+      "load": "Die Plugin-Verknüpfungen konnten nicht geladen werden. Versuche es erneut.",
+      "answer": "Timon konnte die Antwort nicht bestätigen. Öffne die Verknüpfung erneut, um ihren Status zu prüfen."
+    }
+  },
   "pluginsPage": {
     "kind": {
       "widget": "Widget",

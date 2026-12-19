@@ -54,7 +54,7 @@ a checkbox, which opens it to this plugin alone, without editing
 `receiver.example.com` there with the host of its own service.
 
 Put two secrets in the vault: `BRIDGE_SIGNING` (at least 24 random characters)
-and `BRIDGE_CALLBACK`. Grant each one to `agent:plugin:webhook-bridge`. The
+and `BRIDGE_CALLBACK`. Grant each one to `plugin:webhook-bridge`. The
 first authenticates incoming messages; the second is the bearer sent to the
 callback. No secret goes into a URL, a connection file or a message body.
 

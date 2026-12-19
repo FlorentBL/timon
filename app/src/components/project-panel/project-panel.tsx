@@ -39,7 +39,8 @@ import { isAsleep } from '@/app/agents-grid/project-health';
 import { humanAge } from '@/app/agents-grid/types';
 import { BottomSheet } from '@/app/agents/bottom-sheet';
 import { PageFrameProbe } from '@/app/agents/page-frame';
-import { ActionTip, IconAction, PanelSection } from './panel-rows';
+import { ActionTip, IconAction, PanelBlock, PanelSection } from './panel-rows';
+import { ProjectSecretsSection } from '@/plugins-client/secrets-vault/sheets/project-secrets-section';
 import { WorkSection } from './overview-tab';
 import type { ProjectSection, ProjectSectionProps } from './project-tabs';
 import { EMPTY_FIELDS, ProjectCreateForm, ProjectFormSection, ProjectMark, workspaceOfTag } from './project-tab';
@@ -56,6 +57,16 @@ function IntegrationsSection({ slug }: ProjectSectionProps): ReactElement | null
   return <ProjectSettingsSlot project={slug} />;
 }
 
+/** What the project's secrets are, and who receives them: read from the vault, painted as a plain list. */
+function SecretsSection({ slug, data }: ProjectSectionProps): ReactElement | null {
+  if (!slug) return null;
+  return (
+    <PanelBlock title={t('secretsViews.sheet.title')} data-project-secrets-section="">
+      <ProjectSecretsSection slug={slug} agents={data.agents.map((a) => a.name)} />
+    </PanelBlock>
+  );
+}
+
 /**
  * The product's sections, in their order. A plugin's `project.settings` rows
  * that name a section of their own are painted in it, after the one it names
@@ -68,6 +79,7 @@ export const PROJECT_PANEL_SECTIONS: readonly ProjectSection[] = [
   { id: 'usage', Panel: UsageSection },
   { id: 'git', label: () => t('projectPanel.section.git'), lines: (entry) => entry.pluginId === GIT_MODULE },
   { id: 'services', label: () => t('projectPanel.section.services'), lines: (entry) => entry.pluginId !== GIT_MODULE },
+  { id: 'secrets', Panel: SecretsSection },
   { id: 'integrations', Panel: IntegrationsSection },
 ];
 

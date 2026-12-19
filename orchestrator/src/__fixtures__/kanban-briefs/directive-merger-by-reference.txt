@@ -10,7 +10,7 @@ You have YOUR worktree: `<merger-worktree>` (branch `timon/merge/<merger>`). Do 
 
 The main repo (`<repo>`) has only ONE working directory, shared by every agent. **Run no command that writes there**: no `git add`, no `git commit`, no `git checkout`, no `git reset`, no `git update-ref`. A `git add -A` run there commits as DELETED every file the others just merged — that is what erased 2,800 lines on 2026-08-20.
 
-Base to move forward: `main`.
+Base to move forward: `main`. This overrides any earlier base in the task description.
 
 ## Merge messages — hard rule
 

@@ -26,6 +26,7 @@ import type { InstalledAgent } from '../providers/acp-registry/store.js';
 const { PERMISSION_MODES } = await import('../backends/permission-models.js');
 const { ACP_AGENTS, ACP_SUPPORTED_MODES } = await import('../../official-providers/provider-acp/lib/agents.js');
 const { QWEN_AGENT } = await import('../../official-providers/provider-qwen/lib/agent.js');
+const { KIMI_CODE_AGENT, KIMI_SUPPORTED_MODES } = await import('../../official-providers/provider-kimi-code/lib/agent.js');
 const { CURSOR, CURSOR_SUPPORTED_MODES } = await import('../../../examples/plugin-provider-cursor/lib/cursor.js');
 const { registryAgentSpec, registrySupportedModes } = await import('../providers/acp-registry/service.js');
 
@@ -54,6 +55,7 @@ const supported = (id: string): readonly PermissionMode[] =>
 const CASES: readonly Case[] = [
   ...ACP_AGENTS.map((spec) => ({ label: spec.id, spec, offered: supported(spec.id) })),
   { label: 'qwen', spec: QWEN_AGENT, offered: PERMISSION_MODES },
+  { label: 'kimi-code', spec: KIMI_CODE_AGENT, offered: KIMI_SUPPORTED_MODES },
   { label: 'cursor', spec: CURSOR, offered: CURSOR_SUPPORTED_MODES },
   // The catalogue: an agent with a reviewed table, and one nobody wrote a table for.
   ...['mistral-vibe', 'devin', 'some-unknown-agent'].map((id) => ({

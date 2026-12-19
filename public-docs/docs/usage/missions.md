@@ -89,6 +89,12 @@ From the API, `GET /api/missions/find?q=<words or id>` returns the same rows (`l
 
 `pinned=1` adds, on the first page only, a `pinned_missions` array: the missions you pinned that the page does not carry because they are older, read with the same filters. Each mission of every array carries `pinned` and `pinned_at` (when you pinned it, in milliseconds, or `null`). Like the archive, pins belong to a signed-in person: for an agent or the command line, `pinned_missions` is empty.
 
+`first=N` (1 to 1000) returns only the N missions of the page that spoke last (latest event, else start), with `partial: true` when it held some back; this is what the chat reads first to fill the screen at once, before the whole page. `has_more` and `next_cursor` still describe the whole page, and with `pinned=1` or `ancestors=1` the pins and parents it held back come in `pinned_missions` and `ancestors`.
+
+`ids=<id>,<id>,…` (up to 200) returns only those missions, newest start first, in place of a page (`has_more` is `false`): this is what the task queue reads to show whether its running tasks are thinking or waiting for you. Missions you cannot see, and unknown ids, are left out.
+
+`totals=agent` adds `agent_totals`: per agent, the events, cost and tokens of the page's missions and its newest mission (`last`, with its `id` and `status`). `missions` then carries only the page's running missions and the missions of the page they were started from. The Agents page reads its totals this way instead of reading every mission of the page.
+
 `task_id` keeps the missions of one Kanban task, for example `GET /api/missions?task_id=<task id>`, and combines with `agent`, `project`, `status`, `origin` and `before`. Like every filter, it only returns the missions your account can see.
 
 ### Pinning a mission
@@ -125,6 +131,21 @@ A forked mission shows a small fork mark in the list; hover it to read which con
 
 Through the API, `POST /api/missions/<id>/fork` forks a mission you can see. Its JSON body may name another `agent`, a first `message`, a `backend`, `model` or `reasoning_effort`, and a `title`; without them, the fork keeps the source's agent and is named after it. An anonymous request is refused (401), and a mission you cannot see answers 404. Agents use `mission_fork` and the command line `timon mission fork`.
 
+### Sharing a conversation
+
+On an installation with several accounts, a conversation is private to the person who started it: other members do not read it, even when they share its project, its Kanban card or its trace. Reading a card shows the card, its attachments and its state, never the conversation of the mission working on it, nor the approval card that mission waits on. An administrator whose permissions read every mission still does.
+
+Its owner can open one conversation to one other account, read-only. That person reads its messages, its pictures and its timeline, and follows it live; they cannot write in it, steer or stop it, rename, archive or fork it, answer its approval cards or its questions, or resume its session with the agent, and they do not see the missions it launched. On an installation where projects are shared with their members only, a conversation can only be shared with a member of its project, and a member removed from the project stops reading its conversations at once. Withdrawing the share closes it again, an open view included.
+
+Through the API:
+
+- `PUT /api/missions/<id>/shares/<account id>` shares the mission, and `DELETE` on the same address withdraws it. Only the owner, signed in, may do it: an agent, the command line and an administrator who reads the mission are refused (403).
+- `GET /api/missions/<id>/share-candidates` lists the accounts the owner may share it with, and `GET /api/missions/<id>/shares` the accounts it is shared with.
+- `GET /api/missions/shared` lists the conversations shared with you. `DELETE /api/missions/<id>/shares/<your account id>` lets you leave one.
+- `GET /api/missions/<id>` says how you reach a mission in `access`: `control` for your own, `read` for one shared with you.
+
+An anonymous request is refused (401), and a mission you cannot read answers 404.
+
 ## The name of a mission
 
 The lists name a mission by its title, in this order of precedence:
@@ -151,6 +172,8 @@ A mission shown as "running" is only an open conversation: the agent's process s
 | **Interrupted** | The mission was cut before the end. Hover the badge for the cause: usage limit reached, out of credit, model overloaded, permission denied, killed, stopped by hand, silent too long, turn budget reached, same tool call repeated, tool call limit reached, token budget reached or crashed. |
 
 A finished mission shows no badge. Next to the badge, a letter icon counts the messages still waiting in the agent's inbox and an arrow icon the requests it received and has not answered yet.
+
+When an agent delegates a mission without a Kanban task, it receives the outcome of the turn. If the turn ends in an error, the return says `failed` even if the session stays open. A later turn in the same session can still succeed.
 
 On the Agents graph, the ring still pulses for an agent at work; a small dot on the node marks the other cases: green for a finished turn, grey for an open mission, red for an interrupted one. Hover the dot for the detail.
 
@@ -217,7 +240,9 @@ Outside the chat nothing is queued for you: the request is refused, with the rea
 | `steer_unsupported` | This agent cannot be redirected right now. | `timon send` or `mission_send`, or try again |
 | `steer_self` | An agent tried to redirect its own mission. | Act on the instruction directly |
 
-`timon send` and `mission_send` never stop a turn. If one is running, the agent takes the message between two steps or after the turn, depending on its backend; a backend that cannot take it refuses with `turn_in_progress`.
+`timon send` and `mission_send` never stop a turn. If one is running, the agent takes the message between two steps or after the turn, depending on its backend. A backend that cannot take it refuses with `turn_in_progress`.
+
+Once the agent has answered, you can send a follow-up immediately. For backends that start a new process for each turn, Timon waits up to 10 seconds for the previous process to exit. If it is still running then, the send returns `turn_in_progress`. Retry the message later.
 
 Each accepted steer returns how it landed: `method: "live"` when the agent reads the instruction inside the turn, `method: "restart"` when the turn was stopped and the instruction opened the next one. An agent can only steer missions of the account it works for; any other mission does not exist as far as it is concerned.
 
@@ -304,7 +329,14 @@ Click a file in the **Files** widget of a chat to open it, read-only, without le
 - **images**: PNG, JPEG, GIF, WebP, AVIF;
 - **videos**: MP4, WebM, MOV, Ogg, with the player's controls;
 - **PDF**, in your browser's own viewer;
-- **Word (`.docx`), Excel (`.xlsx`) and PowerPoint (`.pptx`)**, as text: headings, paragraphs, lists and tables for Word, the cells of each sheet (first 1,000 rows) for Excel, the text of each slide for PowerPoint. Pictures, charts and page layout are not drawn; use **Download** to open the file in its own application.
+- **Word (`.docx`), Excel (`.xlsx`) and PowerPoint (`.pptx`)**, as text: headings, paragraphs, lists and tables for Word, the cells of each sheet (first 1,000 rows) for Excel, the text of each slide for PowerPoint. Pictures, charts and page layout are not drawn; use **Open with the system application** or **Download** to see the file in its own application.
+
+The buttons above the file act on it:
+
+- **Find** (magnifying glass), in a Word, Excel or PowerPoint preview: type a word and the viewer highlights every match and shows how many there are ("2 / 7"). **Enter** goes to the next match, **Shift+Enter** to the previous one, **Escape** closes the search. Case and accents do not matter. In Excel, the search covers the sheet on screen. `Ctrl+F` (`⌘F` on macOS) opens it too while the preview has the focus. In a PDF, use the find of the browser's viewer.
+- **Print**: prints the file, not the rest of Timon. A Word, Excel or PowerPoint file prints as the preview shows it (for Excel, the sheet on screen), a picture on its own page, a PDF with all its pages. `Ctrl+P` (`⌘P`) does the same while the preview has the focus. Videos cannot be printed.
+- **Open with the system application**, in the Timon desktop app only: opens the file in the application your computer uses for it, Excel for an `.xlsx` for instance. It opens the file itself, in the agent's folder, so what you save there changes the agent's file. A browser cannot start an application, so the button is not shown there; in a desktop window showing another machine, the file is on that machine: use **Download**.
+- **Download** saves a copy on your computer.
 
 When a folder holds several pictures, the viewer lets you browse them: the **left** and **right arrow** keys, or the arrow buttons on each side of the picture, show the previous and next picture of that folder, in the order the folder is listed, and a counter such as "3 / 12" shows where you are. It stops at the first and the last picture instead of starting over. Only the pictures of the folder you opened are browsed, not those of its subfolders.
 
@@ -416,6 +448,43 @@ The **Copy selection** and **Paste into page** buttons of the options menu, and 
 
 ### How agents use it
 
+A click has 45 seconds in total, including time spent waiting for the browser and moving the pointer. If the time runs out or the mission stops before the press, Timon cancels the click. If the press may already have reached the page, Timon releases the button and reports an **unknown result**. The agent must take a new snapshot or screenshot and check what happened before continuing. For example, if a post may already be live, the agent should look for it and avoid submitting it again while the outcome is unclear.
+
+With `take_snapshot`, an agent reads the page's accessibility tree without adding markers to the page. A button can be identified by its label and the form, dialog or frame around it. The snapshot includes states such as required, checked and disabled. It omits field values. Text the site displays elsewhere on the page can still appear.
+
+For example, `take_snapshot({ "role": "button", "name": "save", "limit": 5 })` finds up to five buttons with “save” in their accessible name. The role must match exactly. Both filters ignore case. Filtered results omit the full page text. A snapshot holds at most 250 entries and 48 KiB. If `truncated` is true, narrow the search.
+
+The agent can pass a returned `uid` to `click`, `hover`, `drag`, `fill` or `fill_form`. The reference follows the same element when a list changes order. It belongs to one mission and tab. After navigation or replacement of a control, the agent needs a fresh snapshot. If a target is covered or an embedded frame cannot be read, the agent can inspect `take_screenshot` and use `click` with `x` and `y` for a visible target.
+
+To see what changed, pass the latest `snapshotId` back as `since` to `take_snapshot` with the same filters and limit. Each result includes a new `snapshotId`. A `diff` lists added elements with their positions, changed elements and removed uids. It includes the new uid order if existing elements moved. A text edit gives the start offset, the number of characters to delete and the text to insert, in JavaScript string units. The agent gets a full snapshot if the comparison is unreliable, for example after navigation or a truncated read, or if it would save no space.
+
+An agent can use `wait_for` while the page changes. The default `timeout` is 10,000 ms, with a range of 1–60,000 ms. Cancelling the call stops the wait. Only a URL wait follows a navigation in the same tab.
+
+| What to wait for | Example |
+|---|---|
+| Text on the page | `wait_for({ "text": "Changes saved" })` |
+| Part of the URL | `wait_for({ "condition": "url", "url": "/receipt" })` |
+| A control to become enabled | `wait_for({ "condition": "enabled", "uid": "42" })` |
+| A message to appear or disappear | `wait_for({ "condition": "visible", "selector": "#notice" })` or use `gone` once hidden or removed |
+| A quiet page | `wait_for({ "condition": "stable", "stableMs": 500 })` waits for a pause in document changes. The default is 500 ms, adjustable from 50 to 5,000 ms. |
+| An upload indicator to finish | `wait_for({ "condition": "upload", "selector": "#upload-progress" })` |
+
+For `visible`, `enabled`, `gone` and `upload`, supply either a snapshot uid or a CSS selector for the first matching element in the main document. Use a selector for an element that has yet to appear. Upload completion requires a visible progress bar at its maximum or a status element marked `aria-busy="false"` or `data-upload-state="complete"`. This reports what the page shows. If the site gives a separate server confirmation, wait for that message too.
+
+When the agent already knows the next steps from a snapshot, `run_sequence` runs them in order in one call, with no model call between them. A step is one of:
+
+| Step | Example |
+|---|---|
+| Check the page before going on | `{ "op": "expect", "origin": "https://blog.example", "url": "/new", "condition": "visible", "uid": "11" }` |
+| Fill a field | `{ "op": "fill", "uid": "11", "value": "Release notes" }` |
+| Click | `{ "op": "click", "uid": "13" }` or `{ "op": "click", "x": 400, "y": 300 }` |
+| Send files to the file picker the previous click opened | `{ "op": "upload", "files": ["/home/me/project/cover.png"] }` |
+| Wait | `{ "op": "wait", "condition": "upload", "uid": "14" }`, with the conditions of `wait_for` |
+
+A sequence holds up to 20 steps and lasts 30 seconds by default (`timeout`, 1,000–120,000 ms). An expectation checks the page at once (its condition waits one second by default). Timon checks the whole list before the first step. Each step goes through the same checks as the matching single tool, so a sequence can do nothing the agent could not do one call at a time; it cannot run scripts, fill saved logins or answer dialogs.
+
+After each step, Timon reads the page again. The sequence stops at the first surprise and never retries a step: a step that fails or whose effect is uncertain, the time running out, a cancellation, another tab or page, another site, a dialog or permission request, or a file picker no upload step expects. The answer lists each step that ran with its duration, the reason it stopped and the final page. The agent then takes a new snapshot before doing anything else. For example, if the publish click of a post ends with an unknown result, the agent checks whether the post is live instead of publishing it again.
+
 Agents drive the built-in browser with the `timon-browser` tools (`navigate_page`, `take_snapshot`, `click`, `fill`, `take_screenshot`…), the same tools as chrome-devtools-mcp, not with the `timon` tools. Each project keeps its own persistent profile, so logins survive between missions and when you quit and reopen Timon, including on sites that only keep you signed in until the browser closes. By default, each project has its own profile, and the browser panel and the agents of that project use the same one; a project is recognised from the agent's project field, the task it runs, or the folder it works in (including a folder registered outside a `projects` directory). Timon never takes over the name `chrome-devtools`: if you declare your own Chrome server, it keeps working next to the built-in browser, and stays available if the built-in one ever breaks. The browser needs no start: when it does not answer, `timon doctor --browser` says who should run it on that machine and how to repair it.
 
 An agent's browser panel follows the conversation the chat shows for that agent: the profile of that conversation's mission, or the agent's own profile on **New conversation** and when the chat is not on screen. Its options menu names the profile and its owner. A conversation started by someone else, another account or a plugin, never opens their profile, which holds their sign-ins: the panel shows your own profile for that agent and says so. Sign in there to share a session with your own missions.
@@ -430,7 +499,13 @@ Agents on different browser profiles can browse at the same time. Each profile k
 
 Several missions can use the same profile at once. Each mission browses in its own tabs: what one agent opens, selects or closes never moves another agent's page, and a slow page in one mission does not make the others wait. They all share the profile's sign-ins and site data, so a site you signed in to works in every mission. The tabs of a mission close when it ends, or after 15 minutes without a browser command, in which case the agent starts again from a blank tab.
 
-The browser panel shows your own tabs. When agents browse on one of your profiles, a picto appears at the start of the address bar: it lists your tabs and each agent's, with the number of tabs and the sites open, and shows the set you choose. You can follow an agent's page there and lend a hand, for a click, a dialog or a sign-in form; the panel follows it with regular captures, so it never changes the size of the page the agent works on. Saved passwords, signing in with Chrome, recording and annotating stay in your own tabs. When the mission's tabs close, the panel comes back to yours. Only the profile's owner sees the agents' tabs.
+The browser panel shows your own tabs. When agents browse on one of your profiles, a picto appears at the start of the address bar: it lists your tabs and each agent's, with the number of tabs and the sites open, and shows the set you choose. You can follow an agent's page there and lend a hand, for a click, a dialog or a sign-in form. Saved passwords, signing in with Chrome, recording and annotating stay in your own tabs. When the mission's tabs close, the panel comes back to yours. Only the profile's owner sees the agents' tabs.
+
+#### Watch the agent work
+
+When the chat shows a conversation whose agent drives the browser, that agent's browser panel turns to the agent's tabs by itself: you see the page live, with the agent's pointer moving over it, while it clicks and types. A line under the tabs says whose tabs these are; its **Your tabs** button brings yours back. The panel waits while you are using it (a click or a key in the panel in the last few seconds, a menu open, or your own page in focus), so it never takes your tabs from under your hand. Once you went back to your tabs, the panel leaves them on screen until the agent's tabs close, when the mission ends or after 15 minutes without a browser command; the agent's next run, or a conversation with another mission, is followed again. Watching never changes the size of the page the agent works on. With a desktop app older than this version, the agent's page is shown by captures, about twice a second.
+
+A file a page downloads belongs to the mission whose tab started it: another mission on the same profile cannot list, read, cancel or delete it. Your panel sees every download of the profile.
 
 By default a profile holds up to three missions browsing at the same time next to your panel; one more is refused until a mission ends. Change that number in **Settings** (**Built-in browser: simultaneous tab sets**, `TIMON_BROWSER_MAX_LANES`, from 2 to 16, your panel included); it applies from the next mission. Each set of tabs is a hidden window, so a high value costs memory on a small machine. Two sets of tabs on the same site share its stored data (a draft, a basket, a setting), so they can undo each other's work: the agent is warned when another one already has that site open, and the panel shows a discreet notice naming the site. Avoid giving two agents the same site of one profile.
 
@@ -483,6 +558,8 @@ A model or account that is no longer offered stays shown, ticked and greyed, ins
 
 ## Changing the model of a conversation
 
+If your local model has little room for conversation, [load Timon tools on demand](agent-tools.md#using-timon-tools-with-a-small-context-window).
+
 Click the model pill under the message box to move a conversation to another backend or model and keep talking. If the whole conversation fits, the new model receives all of it. If it is too long, the model you are leaving summarises it first. If that model cannot do it (out of quota, signed out), the new model writes the summary instead. If neither can, only the end of the conversation is carried over, and the chat says why the summary failed.
 
 A backend or account that is out of quota is refused at once, with the time it reopens, and the conversation does not move. An account that is out of quota does not hold a conversation back: moving it to another account or to the machine's own sign-in takes effect. If the new model cannot start its first turn, the conversation says why and stays on the model it was using: send a message there or try again.
@@ -524,7 +601,7 @@ Under the message box, at the left, the model pill, a shield with the conversati
 
 On every backend that asks Timon before a tool runs (Claude Code, which Timon checks before each write or command, Antigravity, Hermes, Pi), the mode means the same thing. **Bypass** never shows a card: the thread notes each request it allowed, and only the agent's own denied tools still refuse. **Auto** and **Accept edits** let through a file edit whose files all stay in the project (the mission's folder, the project's own folder, also when a Kanban task works in a worktree of it, the agent's extra folders with write access, your Obsidian vault unless you turned that off in its settings, the worktree a pull-request job gave the mission or that checks out one of its projects, and the temporary folder). For anything else, **Auto** leaves the decision to the agent's own judge: what it asks Timon about is what it found doubtful, a command or an edit elsewhere, so Timon never allows it by itself; you get a card, whose **Always allow** covers the command and its subcommand. Timon adds no rule of its own to the judge: what the judge lets through runs, a write into another project or outside any project included. On an agent whose CLI has no judge of its own, everything else it asks about gets a card. **Accept edits** shows a card for anything else: a command, or an edit elsewhere, such as another project or your home folder. Timon reads where an edit goes from the files the request names, not from its title, and an edit that names none Timon can read counts as one elsewhere. A mission nobody watches (a Kanban task, a routine, a delegated mission) is refused at once what would need a card in these two modes, and the agent is told to report it rather than reach the same result another way; a request an **Always allow** you gave earlier covers still goes through. On Antigravity and Hermes, a command or an MCP tool the agent's allowed tools cover goes through without a card in **Ask** and **Accept edits**, and one its denied tools cover is refused before any card in every mode, **Bypass** included ([Pre-allowed tools](./agents.md#pre-allowed-tools)). The questions and plans an agent submits to you are not permissions: they open in every mode.
 
-The new mode applies from your next message, and the conversation goes on where it was. A turn already running finishes in the mode it started with. **Bypass** asks for confirmation, and is offered only to accounts allowed to give agents any permission level (`agents:privileged-config`, held by administrators); an agent can never raise a conversation above its own level. Backends that only know three levels (Codex) offer **Plan**, **Auto** and **Bypass**, and the shield names the level the conversation really runs in: an agent set to **Ask** or **Accept edits** shows **Auto** there. The shield reads the mode again when you open it, when you come back to the window and at the end of each turn, so a change made in the agent's editor shows up without reloading the page. Backends whose permissions cannot change during a conversation show no shield, and neither does a conversation that has not started yet: the agent's own mode applies until then. **Composer controls**, in the chat appearance menu shown while you edit the layout, hides the shield.
+The new mode applies from your next message, and the conversation goes on where it was. A turn already running finishes in the mode it started with. **Bypass** asks for confirmation, and is offered only to accounts allowed to give agents any permission level (`agents:privileged-config`, held by administrators); an agent can never raise a conversation above its own level. Backends that only know three levels (Codex) offer **Plan**, **Auto** and **Bypass**, and the shield names the level the conversation really runs in: an agent set to **Ask** or **Accept edits** shows **Auto** there. The shield reads the mode again when you open it, when you come back to the window and at the end of each turn, so a change made in the agent's editor shows up without reloading the page. Backends whose permissions cannot change during a conversation show no shield, and neither does a conversation that has not started yet: the agent's own mode applies until then. An agent installed from the ACP registry that announces its own modes (Mistral Vibe, Devin) shows the shield once its session has opened: the new mode switches the agent to its matching mode before its next turn, in the same session, and the menu offers only the modes the agent announced. If the agent does not take the switch, it keeps running in its own mode: the shield turns to its alert icon, and its menu names the mode the agent still runs. An agent that announces no modes shows no shield. **Composer controls**, in the chat appearance menu shown while you edit the layout, hides the shield.
 
 From a terminal, `timon mission permission-mode get <mission_id>` shows a mission's mode, where it comes from and the modes you may pick, and `timon mission permission-mode set <mission_id> <mode>` changes it, with the same rules as the shield. Agents use the `mission_permission_mode_get` and `mission_permission_mode_set` tools.
 

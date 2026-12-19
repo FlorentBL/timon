@@ -43,8 +43,17 @@ export type ToolCallProps = {
   google?: GoogleContentMark;
 };
 
+/** What a stacked chip needs of its call: no HTML. The body is built by `body`,
+ *  for the open call only — a turn of twenty folded calls built twenty argument
+ *  and result renderings (JSON tables, highlighted code) nobody opened. */
+export type StackedToolCall = Pick<ToolCallProps, 'name' | 'title' | 'icon' | 'intent' | 'interrupted' | 'google'> & {
+  id: string;
+  result?: { isError: boolean };
+  body: () => Pick<ToolCallProps, 'headHtml' | 'result'>;
+};
+
 /** Over without an answer: the call says it was cut short, never that it runs. */
-function isCutShort({ interrupted, result }: Pick<ToolCallProps, 'interrupted' | 'result'>): boolean {
+function isCutShort({ interrupted, result }: { interrupted?: boolean; result?: unknown }): boolean {
   return interrupted === true && !result;
 }
 
@@ -66,14 +75,14 @@ function isBadTool(name?: string): boolean {
  * created, say — and showing it would label the chip with the payload instead
  * of the call. Same guard as the running-tools bar.
  */
-function chipTooltip({ name, title, intent, interrupted, result }: Pick<ToolCallProps, 'name' | 'title' | 'intent' | 'interrupted' | 'result'>): string {
+function chipTooltip({ name, title, intent, interrupted, result }: Pick<StackedToolCall, 'name' | 'title' | 'intent' | 'interrupted' | 'result'>): string {
   const written = name?.startsWith('mcp__') ? null : intent?.trim();
   const label = written || toolLabel(name, title);
   return isCutShort({ interrupted, result }) ? t('chatCards.toolInterruptedLabel', { label }) : label;
 }
 
 /** Status badge of a call: its error, or that it was cut short. */
-function ToolBadge({ interrupted, result, google }: Pick<ToolCallProps, 'interrupted' | 'result' | 'google'>) {
+function ToolBadge({ interrupted, result, google }: Pick<StackedToolCall, 'interrupted' | 'result' | 'google'>) {
   if (google && result && !result.isError) return <GoogleContentBadge mark={google} />;
   if (result?.isError) return <span className="tool-result-badge">{t('chatCards.toolError')}</span>;
   if (isCutShort({ interrupted, result })) return <span className="tool-interrupted-badge">{t('chatCards.toolInterrupted')}</span>;
@@ -122,7 +131,7 @@ export function ToolCall({ name, title, icon: Icon, headHtml, result, interrupte
  * width, and a floating layer would have to guess that width.
  */
 export function ToolCallStack({ tools, running = [], live = false }: {
-  tools: readonly (ToolCallProps & { id: string })[];
+  tools: readonly StackedToolCall[];
   /** The turn is still open on this bubble. Between a tool_result and the
    *  model's next token `running` is empty while the wait goes on: the row
    *  then shows the bare dots, so the wait never leaves the bubble. */
@@ -233,7 +242,7 @@ export function ToolCallStack({ tools, running = [], live = false }: {
             {toolLabel(open.name, open.title)}
             <ToolBadge interrupted={open.interrupted} result={open.result} google={open.google} />
           </div>
-          <ToolBody headHtml={open.headHtml} result={open.result} google={open.google} />
+          <ToolBody {...open.body()} google={open.google} />
         </div>
       )}
     </div>

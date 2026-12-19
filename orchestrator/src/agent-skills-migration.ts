@@ -18,7 +18,8 @@
  * a slash) could never resolve: dropped and logged.
  */
 import { existsSync } from 'node:fs';
-import { listAgents, loadConfig, moveConfigSkills } from './agent.js';
+import { listAgents, moveConfigSkills } from './agent.js';
+import { loadListedAgentConfig } from './agent-config.js';
 import { listAgentTrash, setTrashedAgentSkills, trashedAgentSkills } from './agent-trash.js';
 import { agentDir } from './paths.js';
 import { dropAgentSkillAttachments, heldAgentSkillAttachments } from './skill-attachments.js';
@@ -29,7 +30,8 @@ export function migrateConfigSkills(): ConfigSkillsMigration {
   const out: ConfigSkillsMigration = { agents: 0, attached: 0, missing: 0, rejected: 0 };
   for (const agent of listAgents()) {
     try {
-      const legacy: unknown = loadConfig(agent.name).skills;
+      // The exact folder name the listing just read: no second read of the folder per agent.
+      const legacy: unknown = loadListedAgentConfig(agent.name).skills;
       if (legacy === undefined || legacy === null || (Array.isArray(legacy) && legacy.length === 0)) continue;
       const w = moveConfigSkills(agent.name);
       out.agents += 1;

@@ -1,4 +1,83 @@
 {
+  "accountLinks": {
+    "review": "Review",
+    "revoke": "Revoke",
+    "revoking": "Revoking…",
+    "withdrawRequest": "Withdraw the request",
+    "revokeOf": "Revoke {name}",
+    "withdrawOf": "Withdraw the request of {name}",
+    "reviewOf": "Review the request of {name}",
+    "actions": {
+      "questionsResolve": "Answer your missions’ questions",
+      "missionsSend": "Send messages to your missions",
+      "missionsKill": "Stop your missions",
+      "missionsSpawn": "Start missions in your name",
+      "kanbanAdd": "Create tasks in your name"
+    },
+    "status": {
+      "pending": "Waiting for an answer until {date}",
+      "active": "Active until {date}",
+      "suspended": "Suspended: {reason}",
+      "expired": "Expired on {date}",
+      "revoked": "Ended on {date}: {reason}"
+    },
+    "reasons": {
+      "declined": "refused",
+      "holder": "revoked by its holder",
+      "superadmin": "revoked by an administrator",
+      "plugin": "withdrawn by the plugin",
+      "replaced": "replaced by a newer link",
+      "pluginRemoved": "the plugin was removed",
+      "pluginInactive": "the plugin is turned off",
+      "accountInactive": "the account cannot act here now",
+      "pluginAccessWithdrawn": "the account may no longer use the plugin"
+    },
+    "dialog": {
+      "requestTitle": "A plugin asks to act for you",
+      "requestDescription": "Review what it would do and for how long. You can revoke it at any time in your settings.",
+      "detailTitle": "Plugin acting for an account",
+      "detailDescription": "What this link lets the plugin do, and until when.",
+      "loading": "Loading…",
+      "unavailable": "This request is no longer waiting for your answer.",
+      "close": "Close",
+      "allow": "Allow",
+      "allowing": "Allowing…",
+      "refuse": "Refuse",
+      "refusing": "Refusing…"
+    },
+    "facts": {
+      "account": "Account",
+      "subject": "For",
+      "remote": "From another machine: {machine}",
+      "status": "Status",
+      "actions": "It could",
+      "duration": "Duration",
+      "days": "{days, plural, one {# day} other {# days}} from your answer",
+      "daysUntil": "{days, plural, one {# day} other {# days}}, until {date}",
+      "limits": "Limits",
+      "limitsValue": "{spawns} starts and {sends} messages per hour, {running} missions at once"
+    },
+    "settings": {
+      "title": "Authorizations",
+      "empty": "No plugin acts for you."
+    },
+    "rights": {
+      "title": "Acts for accounts",
+      "active": "{count} active",
+      "pending": "{count} waiting",
+      "suspended": "{count} suspended",
+      "none": "No link in force",
+      "show": "Show",
+      "dialogTitle": "{plugin} acts for these accounts",
+      "dialogDescription": "Each account answers its own requests. Revoking ends a link at once.",
+      "revokeAll": "Revoke all"
+    },
+    "errors": {
+      "signIn": "Your session has expired. Sign in again.",
+      "load": "The plugin links could not be loaded. Try again.",
+      "answer": "Timon could not confirm the answer. Reopen the link to check its status."
+    }
+  },
   "pluginPermissions": {
     "section": "Rights",
     "granted": "Granted",
@@ -33,6 +112,16 @@
     "reason": "Reason",
     "spawn": "Start missions",
     "http": "Outbound HTTP",
+    "kanban": "Read a project's Kanban",
+    "kanbanProject": "Kanban of {project}",
+    "kanbanGranted": "Its background jobs can read this project's tasks",
+    "kanbanAdd": "Choose the projects its background jobs may read",
+    "kanbanProjectField": "Project",
+    "kanbanPick": "Choose a project",
+    "kanbanNoProject": "There is no project to allow.",
+    "kanbanEffect": "Its background jobs can read every task of this project, not only the ones the plugin created. Reading only: it cannot change them.",
+    "projectsLoadError": "Projects could not be loaded. Try again.",
+    "unknownProject": "This project no longer exists.",
     "mcpAttach": "Attach an MCP server",
     "mcpAgent": "Agent",
     "mcpServer": "MCP server",
@@ -54,6 +143,7 @@
     "signIn": "Your session has expired. Sign in again.",
     "forbidden": "Only a signed-in superadmin can manage plugin rights.",
     "spawnDenied": "This plugin is explicitly denied mission spawning in timon.config.json.",
+    "spawnNotAllowed": "This plugin may not start missions: allow it first.",
     "configChanged": "The configuration changed while saving. Try again.",
     "configWriteFailed": "Timon could not save the permission to timon.config.json.",
     "responseError": "Timon could not process the request (HTTP {status}).",

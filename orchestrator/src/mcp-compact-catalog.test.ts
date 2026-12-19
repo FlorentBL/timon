@@ -93,9 +93,10 @@ test('without the variable, the timon server lists its catalogue exactly as befo
   assert.ok(catalogues.timon.full.every((tool) => tool.name !== 'tool_help'), 'tool_help is a tool of the compact catalogue only');
 });
 
-test('the compact schema keeps types, enums and nesting, and drops what the daemon checks anyway', () => {
-  const look = catalogues.timon.compact.find((tool) => tool.name === 'agent_set_look')?.inputSchema.properties?.look;
-  assert.deepEqual(look?.properties?.shape, { type: 'string' }, 'a union of string branches becomes a string');
+test('the compact schema keeps types, enums and nesting, and drops what the daemon checks anyway', async () => {
+  const { compactSchema } = await import('../bin/mcp-compact.mjs') as { compactSchema: (schema: unknown, options?: { shallow?: boolean }) => Schema };
+  const union = { type: 'object', properties: { shape: { anyOf: [{ type: 'string', enum: ['round'] }, { type: 'string', pattern: '^#' }] } } };
+  assert.deepEqual(compactSchema(union).properties?.shape, { type: 'string' }, 'a union of string branches becomes a string');
   const list = catalogues.timon.compact.find((tool) => tool.name === 'kanban_list')?.inputSchema;
   assert.deepEqual(list?.properties?.status, { type: 'string', enum: ['PENDING', 'IN_PROGRESS', 'DONE', 'BLOCKED', 'TODO'] });
   assert.deepEqual(list?.properties?.limit, { type: 'integer' }, 'bounds and descriptions go');
@@ -103,6 +104,30 @@ test('the compact schema keeps types, enums and nesting, and drops what the daem
   assert.deepEqual(question?.properties?.questions?.items?.properties?.options?.items?.required, ['label'], 'nested forms keep their structure');
   const done = catalogues.timon.compact.find((tool) => tool.name === 'kanban_mark_as_done')?.inputSchema;
   assert.equal(typeof done?.properties?.comment && (done.properties.comment as { description?: string }).description, 'What was done, for the orchestrator.');
+});
+
+test('the timon server stops at a tool\'s own parameters: what an object holds is tool_help\'s to give back', async () => {
+  const compact = (name: string) => catalogues.timon.compact.find((tool) => tool.name === name)?.inputSchema.properties ?? {};
+  const full = (name: string) => catalogues.timon.full.find((tool) => tool.name === name)?.inputSchema.properties ?? {};
+  assert.deepEqual(compact('agent_set_look').look, { type: 'object' }, 'an object parameter keeps its name and type');
+  assert.ok(Object.keys(full('agent_set_look').look?.properties ?? {}).length > 0, 'the normal catalogue still describes its fields');
+  assert.deepEqual(compact('widgets_propose').columns, { type: 'object' });
+  assert.deepEqual(compact('kanban_add').deps, { type: 'array', items: { type: 'string' } }, 'a list still says what it is a list of');
+  assert.deepEqual(compact('kanban_update').base, { type: 'string' });
+  for (const tool of catalogues.timon.compact) {
+    for (const [key, value] of Object.entries(tool.inputSchema.properties ?? {})) {
+      assert.equal(value.properties, undefined, `${tool.name}.${key}: no field of an object parameter is listed`);
+      assert.equal(value.items?.properties, undefined, `${tool.name}.${key}: nor of the objects a list holds`);
+    }
+  }
+  // Only a server that lists tool_help may leave them out: the other three keep their nesting.
+  const question = catalogues.timon_ask.compact.find((tool) => tool.name === 'question')?.inputSchema;
+  assert.ok(question?.properties?.questions?.items?.properties, 'timon_ask has no tool_help, so its forms stay whole');
+  const help = (await talk(SERVERS.timon, true, [{ id: 1, method: 'tools/call', params: { name: 'tool_help', arguments: { name: 'widgets_propose' } } }])).get(1)?.result;
+  const manual = JSON.parse(help?.content?.[0]?.text ?? '{}') as { inputSchema?: Schema };
+  assert.deepEqual(manual.inputSchema?.properties?.columns, full('widgets_propose').columns, 'tool_help gives back every field the compact schema left out');
+  const listed = catalogues.timon.compact.find((tool) => tool.name === 'tool_help');
+  assert.match(listed?.description ?? '', /before filling an object/, 'the compact catalogue says where the fields are');
 });
 
 test('tool_help answers with the normal definition of a timon tool, in the compact catalogue only', async () => {

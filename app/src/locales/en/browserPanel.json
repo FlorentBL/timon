@@ -3,6 +3,21 @@
     "aria": {
       "embeddedBrowser": "Embedded browser"
     },
+    "pilot": {
+      "title": "Navigation pilot",
+      "description": "Suggests which link or tab to open when the destination is unclear. Links and tabs only. Your agent still checks, clicks and confirms.",
+      "off": "Off",
+      "inherit": "Mission account",
+      "model": "Other model",
+      "pickerLabel": "Navigation pilot model",
+      "loading": "Loading the navigation pilot…",
+      "statusOff": "Your agent chooses every link itself.",
+      "statusInherit": "A small model of the mission's own account. If none is free, your agent chooses.",
+      "statusModel": "The target and the link and tab labels are sent to {provider} ({model}). If it is unavailable, your agent chooses.",
+      "statusPicking": "Pick a model: the target and the link and tab labels will be sent to its provider.",
+      "statusUnavailable": "{model} is no longer available: your agent chooses.",
+      "saveError": "Could not save the navigation pilot."
+    },
     "native": {
       "title": "Browser",
       "profile": "Browser profile",
@@ -112,6 +127,8 @@
         "agent": "An agent",
         "tabCount": "{count, plural, one {# tab} other {# tabs}}",
         "watching": "Showing {agent}'s tabs",
+        "backToYours": "Back to your tabs",
+        "showAgent": "Show {agent}'s tabs",
         "sharedSite": "{site} is open in two sets of tabs",
         "sharedSiteHint": "Two sets of tabs on one site share its sign-ins and saved data, and can undo each other's work.",
         "sharedSiteNow": "Another set of tabs is on this site: they share its sign-ins and saved data.",

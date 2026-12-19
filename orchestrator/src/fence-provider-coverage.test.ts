@@ -32,7 +32,7 @@ import { fileURLToPath } from 'node:url';
 const USER_HOME = realpathSync.native(mkdtempSync(join(tmpdir(), 'timon-fence-user-home-')));
 process.env.HOME = USER_HOME;
 process.env.USERPROFILE = USER_HOME;
-for (const dir of ['.claude', '.codex', '.grok', '.copilot', '.pi', '.qwen', '.kimi', '.ollama']) mkdirSync(join(USER_HOME, dir), { recursive: true });
+for (const dir of ['.claude', '.codex', '.grok', '.copilot', '.pi', '.qwen', '.kimi', '.kimi-code', '.ollama']) mkdirSync(join(USER_HOME, dir), { recursive: true });
 process.on('exit', () => rmSync(USER_HOME, { recursive: true, force: true }));
 process.env.TIMON_RESOURCE_GUARD_ENABLED = '0';
 // Placeholders that make the API-key profiles active; nothing here sends a request.
@@ -67,7 +67,11 @@ type HostFence = import('./host/types.js').HostFence;
 type SpawnResult = import('./backends/types.js').SpawnResult;
 
 // Stand-ins of the daemon's private files, so that a refusal is about a path that exists.
-for (const name of ['daemon-token', 'timon.db']) writeFileSync(join(TIMON_HOME, name), '');
+// `timon.db` is already there: importing the modules above opened it, and with its memory map on, truncating a
+// mapped file kills the process (SIGBUS), so only a file that is missing is created.
+for (const name of ['daemon-token', 'timon.db']) {
+  if (!existsSync(join(TIMON_HOME, name))) writeFileSync(join(TIMON_HOME, name), '');
+}
 await mountOfficialProviders();
 setConfig({ ...config(), host: { ...config().host, isolation: { ...config().host.isolation, filesystem: 'auto' } } });
 
@@ -97,17 +101,17 @@ registerPackProfile('acme-pack', { id: 'pack-codex', dialect: 'codex', label: 'P
  * Profiles that must be covered: a test that silently covers fewer is worse than none.
  */
 const EXPECTED = [
-  'claude', 'codex', 'grok', 'copilot', 'pi', 'kimi', 'zai', 'ollama-cloud', 'opencode', 'hermes', 'qwen', 'antigravity',
+  'claude', 'codex', 'grok', 'copilot', 'pi', 'kimi', 'zai', 'ollama-cloud', 'opencode', 'hermes', 'qwen', 'kimi-code', 'antigravity',
   'pack-codex', 'user-claude-key', ...PROCESS_DIALECTS.map((d) => `user-${d}`),
 ];
 /**
- * Dialects whose launch names no folder of the Timon home: Hermes, Qwen Code and Antigravity get their
+ * Dialects whose launch names no folder of the Timon home: Hermes, Qwen Code, Kimi Code and Antigravity get their
  * instructions and MCP servers over the protocol and keep their state in their own folder of the
  * user's home. opencode is
  * not here: its cache and state live in the profile folder, which the fence must open.
  * Their missions are still checked for what they must not reach.
  */
-const NO_TIMON_FOLDER = new Set(['hermes', 'qwen', 'antigravity']);
+const NO_TIMON_FOLDER = new Set(['hermes', 'qwen', 'kimi-code', 'antigravity']);
 
 const PROJECT = realpathSync.native(mkdtempSync(join(tmpdir(), 'timon-fence-project-')));
 process.on('exit', () => rmSync(PROJECT, { recursive: true, force: true }));

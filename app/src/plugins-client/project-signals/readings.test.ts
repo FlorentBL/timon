@@ -14,7 +14,7 @@ import { mountBundledClients } from '../mount';
 import { dockerSignalClient, gitSignalClient, grepaiSignalClient } from '../project-signals';
 import { dockerProblems, dockerTone } from './docker-readings';
 import { gitLineText, gitProblems, gitTone, type GitGestures } from './git-readings';
-import { GREPAI_STALE_AFTER_MS, indexProblems, indexTone, type Watcher } from './grepai-readings';
+import { GREPAI_STALE_AFTER_MS, gaveUp, indexDetail, indexProblems, indexSignal, indexTone, type Watcher } from './grepai-readings';
 import { lineTone } from './signal';
 
 setLocale('en');
@@ -45,7 +45,8 @@ function git(patch: Partial<GitRemote>): GitRemote {
 
 const gestures: GitGestures = { push: () => {}, publish: () => {}, pushRefusal: null, publishRefusal: null, icons: { push: null, publish: null } };
 const start = () => Promise.resolve();
-const index = { start, init: start, icons: { start: null, init: null } };
+const rebuild = async () => {};
+const index = { start, init: start, rebuild, icons: { start: null, init: null, rebuild: null } };
 
 test('git: commits to push, a branch never pushed included, and a repository never published', () => {
   assert.deepEqual(gitProblems(git({}), gestures), []);
@@ -98,6 +99,29 @@ test('each line takes the colour its pastille had', () => {
   assert.equal(indexTone(stale, false), 'warn');
   assert.equal(indexTone(watcher('stopped'), false), 'alert');
   assert.equal(indexTone(watcher('stopped'), true), 'neutral', 'asleep, an index left cold is expected');
+});
+
+test('a watcher the daemon gave up on says it keeps crashing, with its last error', () => {
+  const supervision = { restarts: 5, retry_at: null, gave_up: true, last_error: 'Error: failed to load index' };
+  const crashing = { ...watcher('stopped'), supervision };
+  assert.equal(indexSignal(crashing).text, 'watcher keeps crashing, automatic restart paused');
+  assert.match(indexDetail(crashing), /failed to load index/);
+  assert.equal(indexSignal({ ...crashing, supervision: { ...supervision, gave_up: false, retry_at: 1 } }).text, 'watcher stopped');
+  assert.equal(indexSignal(watcher('stopped')).text, 'watcher stopped', 'an older daemon sends no supervision');
+});
+
+test('a watcher the daemon gave up on offers to rebuild the index, a plain stop to restart it', () => {
+  const supervision = { restarts: 5, retry_at: null, gave_up: true, last_error: 'failed to load index: unexpected EOF' };
+  assert.equal(gaveUp({ ...watcher('stopped'), supervision }), true);
+  assert.equal(gaveUp({ ...watcher('running'), supervision }), false);
+  assert.equal(gaveUp(watcher('stopped')), false);
+  const crashing = indexProblems({ ...watcher('stopped'), supervision }, false, index);
+  assert.equal(crashing[0]?.action?.run, rebuild);
+  assert.equal(crashing[0]?.action?.label, 'Rebuild the grepai index');
+  assert.equal(crashing[0]?.bulk?.run, start, 'the band still restarts them all');
+  const stopped = indexProblems(watcher('stopped'), false, index);
+  assert.equal(stopped[0]?.action?.run, start);
+  assert.equal(stopped[0]?.action?.label, 'Restart the grepai watcher');
 });
 
 function caps(modules: Array<Pick<ModuleState, 'id' | 'active'>>): Capabilities {

@@ -67,14 +67,24 @@ daemon.use(express.json());
 // The plugin's public `invite/accept`, ahead of the core's auth as a declared
 // public path would be: the invited account turns active, then the provider
 // opens its session — the code is not part of this call.
+// It names the gesture with its invitation's id, as the plugin does (API 31).
 daemon.post('/stand-in/invite/accept', (req, res) => {
   const { email, password } = req.body as { email: string; password: string };
   const account = provider.findByEmail(email);
   if (!account) { res.status(404).json({ error: 'invitation_not_found' }); return; }
-  provider.update(account.id, { password, status: 'active' });
-  provider.openSession(account.id, req, res);
+  const operation = { operationId: `inv-${account.id}` };
+  provider.update(account.id, { password, status: 'active' }, operation);
+  provider.openSession(account.id, req, res, operation);
   res.json({ ok: true });
 });
+
+// Everything the daemon prints while the guest goes through, to prove no secret is in it.
+const printed: string[] = [];
+const consoleMethods = { log: console.log, warn: console.warn, error: console.error, info: console.info };
+for (const name of Object.keys(consoleMethods) as Array<keyof typeof consoleMethods>) {
+  console[name] = (...args: unknown[]) => { printed.push(args.map((a) => (a instanceof Error ? `${a.message} ${a.stack}` : typeof a === 'string' ? a : JSON.stringify(a))).join(' ')); };
+}
+test.after(() => { Object.assign(console, consoleMethods); });
 daemon.use(createDaemonAuthMiddleware({ token: TOKEN, required: true }));
 registerRoutes(daemon, { setupPolicy: 'free', emailVerification: true, emailCodes: store, mailRelay: { baseUrl: relayBase } });
 // Any route of the app past the auth middleware.
@@ -93,10 +103,15 @@ async function call(method: string, path: string, body: unknown, cookie?: string
   return { status: res.status, json: text ? JSON.parse(text) as Json : {}, res };
 }
 
+const seenCookies = new Set<string>();
 function sessionCookie(res: Response): string {
   for (const line of res.headers.getSetCookie()) {
     const match = new RegExp(`${SESSION_COOKIE}=([^;]+)`).exec(line);
-    if (match?.[1]) return decodeURIComponent(match[1]);
+    if (match?.[1]) {
+      const value = decodeURIComponent(match[1]);
+      seenCookies.add(value);
+      return value;
+    }
   }
   return '';
 }
@@ -231,4 +246,35 @@ test('an account that existed before keeps its access, confirmed or not', async 
 test('the daemon token is never limited', async () => {
   const res = await fetch(`${base}/api/witness`, { headers: { authorization: `Bearer ${TOKEN}` } });
   assert.equal(res.status, 200);
+});
+
+test('the acceptance reads back under its operation, limited first, then not', () => {
+  const lines = dbApi.listAuditLog(1000, { operationId: `inv-${guestId}` });
+  const opened = lines.filter((row) => row.action === 'session.open').reverse();
+  assert.equal(opened.length, 2, 'the first acceptance, then the one after the code');
+  assert.deepEqual(opened.map((row) => JSON.parse(row.detail ?? '{}').after), [
+    { emailConfirmationRequired: true },
+    { emailConfirmationRequired: false },
+  ]);
+  assert.ok(lines.some((row) => row.action === 'user.set_password'), 'the password change is on the gesture');
+  assert.ok(lines.every((row) => row.target === `user:${guestId}`));
+  // The code typed by the guest is on its own line, outside the provider's gesture.
+  assert.ok(dbApi.listAuditLog(1000, { target: `user:${guestId}` }).some((row) => row.action === 'user.email_verified'));
+});
+
+test('no password, mailed code or session cookie reaches the audit log or the console', () => {
+  const secrets = [
+    PASSWORD,
+    'invite-placeholder',
+    'member-password',
+    ...relayCalls.map((c) => c.body.code).filter((code): code is string => typeof code === 'string'),
+    ...seenCookies,
+  ];
+  assert.ok(secrets.length > 5, 'codes and cookies were collected');
+  const audit = JSON.stringify(dbApi.listAuditLog(1000));
+  const output = printed.join('\n');
+  for (const secret of secrets) {
+    assert.ok(!audit.includes(secret), 'a secret is in the audit log');
+    assert.ok(!output.includes(secret), 'a secret is in the console');
+  }
 });

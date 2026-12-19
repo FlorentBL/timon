@@ -74,6 +74,8 @@ export type BuiltinDeclarations = Omit<ProviderDeclarations, 'binary'> & {
    * daemon resolved, since a terminal opened before the install does not have the new PATH.
    */
   readonly signInCommand?: string;
+  /** Optional CLI credentials, in preference order. Only the exact built-in profile may use them. */
+  readonly signInKeys?: readonly string[];
   /** What to do once that command runs, when the CLI does not sign in by itself (`/login` inside `claude`). */
   readonly signInThen?: string;
   /**
@@ -109,6 +111,8 @@ export type BuiltinDeclarations = Omit<ProviderDeclarations, 'binary'> & {
    * unconfined. A security claim the product makes for its own code, so never a plugin's.
    */
   readonly readOnlyTools?: true;
+  /** The shipped CLI wrapper can start an ephemeral, subscription-only prompt. */
+  readonly minimalContext?: true;
   /** The vendor's installation page: what the onboarding links to when it cannot run an installer here. */
   readonly installDocs?: string;
   /**
@@ -165,12 +169,14 @@ const ProductBackendSchema = z.object({
   binary: z.unknown().optional(),
   credentialDirs: z.array(z.string()).max(4).optional(),
   signInCommand: COMMAND.optional(),
+  signInKeys: z.array(z.string().regex(/^[A-Z][A-Z0-9_]{0,63}$/)).min(1).max(8).optional(),
   signInThen: COMMAND.optional(),
   signInEnv: z.object({ linux: SIGN_IN_VARS.optional(), darwin: SIGN_IN_VARS.optional() }).strict().optional(),
   seedsMainAgent: z.literal(true).optional(),
   setupCard: z.object({ label: LABEL, order: z.number().int(), suggested: z.literal(true).optional() }).strict().optional(),
   modelBrands: z.array(z.object({ match: LABEL, brand: LABEL }).strict()).max(16).optional(),
   readOnlyTools: z.literal(true).optional(),
+  minimalContext: z.literal(true).optional(),
   installDocs: HTTPS_URL.optional(),
   updateCheck: z.object({
     latest: z.union([z.object({ npm: NPM_PACKAGE }).strict(), z.object({ text: HTTPS_URL }).strict()]),

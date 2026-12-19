@@ -37,6 +37,7 @@ import { createNotification } from '../../notifications.js';
 import { readAvatar, saveAvatar } from '../../uploads.js';
 import { generateTemporaryPassword, hashPassword, needsRehash, verifyAccountPassword, verifyPassword } from '../../users/password.js';
 import { galleryPlugins, loaderFromApp } from '../../plugins/runtime.js';
+import { pluginDeclaresPublicPath } from '../../plugins/public-paths.js';
 import {
   forbidden,
   requireAuth,
@@ -303,9 +304,20 @@ export function registerRoutes(app: Router, options: UserRoutesOptions = {}): vo
    * Which plugin serves the accounts beyond the first superadmin, if any. Public:
    * the invitation page has no session yet and must know whose routes to call,
    * rather than trust a plugin id written in the link it was sent.
+   *
+   * `inviteLookup` says how that page reads an invitation: `body` when the
+   * plugin opened `POST /invite/lookup` (the token travels in the request
+   * body, out of every log and history that keeps addresses), `path` for a
+   * plugin that only knows `GET /invite/:token`. Absent without a provider.
    */
   app.get('/api/auth/account-provider', (_req, res) => {
-    res.json({ provider: accountProviderHolder() });
+    const provider = accountProviderHolder();
+    if (!provider) {
+      res.json({ provider: null });
+      return;
+    }
+    const inviteLookup = pluginDeclaresPublicPath(provider, 'POST', '/invite/lookup') ? 'body' : 'path';
+    res.json({ provider, inviteLookup });
   });
 
   /**

@@ -7,6 +7,7 @@
 import express, { type Router } from 'express';
 import { dbApi } from '../../db.js';
 import { viewerFromRequest } from '../../users/identity.js';
+import { visibleProjectSlugs } from '../../users/project-access.js';
 import { scopedDb } from '../../users/scoped-db.js';
 import { closeDreamsCardIfDone, isDreamEnabled, readDreamInstructionsRaw, runDreamNow, setDreamEnabled, writeDreamInstructions } from '../../dreaming.js';
 import { runScoringNow } from '../../memory-score.js';
@@ -87,9 +88,11 @@ export function registerRoutes(app: Router): void {
     } catch (err) { res.status(500).json(apiError('dream_config_save_failed', (err as Error).message, { detail: (err as Error).message })); }
   });
 
-  app.get('/api/projects/scores', (_req, res) => {
+  app.get('/api/projects/scores', (req, res) => {
     try {
-      const rows = dbApi.listProjectRows();
+      // Project sharing: a member scores only the projects it sees.
+      const visible = visibleProjectSlugs(viewerFromRequest(req));
+      const rows = dbApi.listProjectRows().filter((r) => visible === null || visible.has(r.slug));
       const projects = rows.map((r) => {
         const meta = readMeta(r.slug);
         return {

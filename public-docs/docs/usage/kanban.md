@@ -70,7 +70,10 @@ tab tells what it already holds:
 - **General**: the type, the priority (5 urgent to 1 someday), the description,
   the attached files and the TO DO idea the task carries out (its number: the
   idea closes by itself when the task's work lands). The description accepts
-  Markdown: **Preview** shows it as the agent's brief will read.
+  Markdown: **Preview** shows it as the agent's brief will read. When an
+  existing task is blocked or closed, its **Blocked reason** (with **Copy** and
+  **Show more** for long errors, plus any interruption cause) and its
+  **Report** appear here as well.
 - **Execution**: the agent, chosen from cards with its picture and role; the
   model, with its logo (**Project role** shows the model the task inherits);
   the backend that goes with it; the permission mode, among those that backend
@@ -81,7 +84,11 @@ tab tells what it already holds:
 - **Dependencies**: the tasks that must be done before this one starts, with a
   filter and their status.
 - **Capabilities**: extra skills, MCP servers and tools for this task only.
-  Nothing selected: the agent keeps its own.
+  Select a connector by name to add it to the servers requested by the project
+  role. The task uses the server ID, so renaming it keeps the selection.
+  [Account connector restrictions](agents.md#skills-and-tools) apply from the first turn.
+  If an older task saved a display name instead of an ID, remove that selection
+  and select the connector again.
 - **Schedule**: a start date, and **Clear** to remove it.
 
 On a wide screen a summary on the right repeats the agent, model, type,
@@ -157,6 +164,10 @@ For `research` tasks, Timon uses the project's **Research** role. If Timon creat
 
 An agent pinned to the role for the project (`timon project set-role <project> <type> <agent>`) comes first: it runs every task of that type, whichever agent the task names. When a task runs under another agent than the one it names, its card shows the agent that runs it, its picture and its model, with **assigned to** and the agent the task names underneath; hover it for the reason (role pinned for the project, agent of another project or holding another role, orchestrator). A task still waiting already shows the agent it will be handed to, and the task form says **Will be run by** under the agent field. Once the task has run, the card shows the agent and the model its mission really used, and its **mission** link opens that agent's chat. The other places that list tasks say the same: the **Tasks** widget, each box of the series graph and the linked tasks of a TO DO idea name the agent that runs the task and its model, with the same reason on hover. Creating such a task still works: `kanban_add` and `timon task create` answer with a warning naming the agent that will run it. The daemon log says it too, for example `task … → mission … (acme.coder) (resolved from acme.builder-ui: the coder role is pinned to acme.coder in roles.json)`.
 
+When a task runs under another agent than the one it names, its extra tools, MCP servers and skills are checked again against the agent that runs it, whoever created the task. If they would give that agent more than it holds, the task is blocked with that reason: remove the extras, or grant them to that agent, then retry the task. Just before a task starts, Timon also checks that the agent running it does not belong to another project; an agent with no project, such as the main agent, passes.
+
+A task created with `strict_agent: true` (the `kanban_add` field, `timon task create --strict-agent`, `POST /api/tasks`, or `strictAgent` in the plugin SDK), and every task a plugin creates from a background job, runs on the agent it names or not at all. Timon does not hand it to the role's holder nor create an agent for it: when the named agent does not exist, belongs to another project, is an orchestrator or holds another role, the task is blocked until you assign it to an agent of the project. Its review, merge, doc and further coding rounds keep the rule and only go to agents the project already has; a review nobody can run is blocked the same way, and the doc is skipped when the project has no librarian of its own. When its backend runs out of quota, it only moves to a fallback set on the task or on its series.
+
 An agent Timon creates this way runs on the backend and model of the orchestrator that created the task, so a mission on Codex gets Codex agents. Without that information it is a Claude agent. A task created by an orchestrator that is not on Claude, with no backend or model of its own, takes the orchestrator's backend and model, unless the series, the project's role, or the agent itself sets one. An account that may not choose a backend itself (no privileged-config permission) never gets one this way: its tasks run on the agent's own backend. The same account cannot name such a backend as a task's fallback or in a series' models and fallbacks either: only a backend that asks you before each tool use, or a remote one, is accepted there, and `none` (no fallback) always is.
 
 On Windows, Timon accepts both `D:\Vault` and `d:/Vault` as spellings of the same project folder when you assign an agent to a project role.
@@ -215,6 +226,29 @@ the choice is remembered in your browser.
 
 Each waiting task names the agent that will run it and the model it will run
 on; clicking it opens that agent's chat, where its mission will appear.
+
+## Share a project's board
+
+With several accounts, each person sees their own cards and ideas. When the
+plugin that serves your team shares projects
+([Several accounts](multi-user.md#shared-projects)), a project's cards, ideas
+and pipelines belong to the project instead: every member of the project sees
+them, whoever created them, and what they may do depends on their role there.
+
+| Role | On the project's cards, ideas and pipelines |
+| --- | --- |
+| Reader | Sees them; changes nothing |
+| Contributor | Also creates, edits, closes and deletes them, starts and retries cards, promotes ideas, runs pipelines |
+| Manager | Also records a merge or a review verdict |
+
+A card or an idea keeps its author. One with no project stays private to its
+author. Projects you are not a member of stay out of sight: their cards, ideas
+and pipelines are not listed, and a refused action never names them.
+
+A card runs where its agent works. Starting a card on an agent of another
+project (creating it, retrying it, sending it back to the queue or handing it
+to that agent) therefore needs the Contributor role on both projects: the
+card's and the agent's.
 
 ## Keep ideas in TO DO
 
@@ -357,11 +391,23 @@ pipelines](#custom-pipelines)).
 
 ![Full pipeline: code, then review when the code has a diff, then merge on a pass verdict, then doc when an agent holds the librarian role. Changes requested return to another code round, three rounds at most, then the task is blocked. code-self and code-group have no automatic review.](/img/diagrams/kanban-pipeline.svg)
 
-The stages are described step by step in [How Timon works](how-timon-works.md#the-kanban-pipeline).
+In the `full` pipeline, Timon creates at most one automatic review per coding round. If the reviewer requests changes, the next coding round gets its own review. See [How Timon works](how-timon-works.md#the-kanban-pipeline) for each stage.
+
+If the third review still requests changes, Timon blocks the first coding task.
+Retrying it or moving it back to **Pending** is refused because the first round
+already has a review. To continue, create a new coding task with the latest
+review feedback and point dependent tasks at the new task. The original chain
+keeps its reports and reviews.
 
 A project can also land its jobs through a pull request instead of a local merge: see [Land a job through a pull request](pull-requests.md).
 
 Git coding tasks use dedicated worktrees. This isolates tracked files, not an external database or a running service. A completed code task can still require downstream integration in a full pipeline.
+
+If a reviewer requests changes and the repair ends without a review, you can
+move the original coding task back to **Pending** while review rounds remain.
+When the coder finishes with changes, Timon starts the next review on the same
+branch. The earlier verdict stays in the task history. If another review in
+the chain is **Blocked**, resolve it first. Timon runs only one review at a time.
 
 A `code` or `merge` task of a Git project never runs in the project's own folder, the checkout you and every agent share. When its base branch does not exist, or its worktree cannot be created, the task is blocked with the reason: create the branch or change the task's base, then move the task back to Pending. When a task is merged, its base branch moves by reference only: your checkout, its files and its current position stay as they are, unless you stand on that base branch yourself.
 
@@ -380,7 +426,7 @@ Timon links a listed folder only when it exists in the main checkout, when the w
 
 The board works without Git installed, but the `code`, `review` and `merge` tasks of a project that is a Git repository need it: on a machine without Git they are refused when created, and an existing one is blocked with the reason "git not found on this host". A project folder that is not a Git repository keeps its code and review tasks. Install Git, then restart Timon. `timon doctor` lists what the missing Git switches off or reduces.
 
-Every task agent receives the `timon-task` skill, and the `timon-worktree` skill when its task runs in a worktree: they tell it how to close its task, write a review verdict and integrate a branch. Both ship with Timon and appear on the Skills page; Timon never overwrites a copy you edited.
+Every task agent receives the `timon-task` skill, and the `timon-worktree` skill when its task runs in a worktree: they tell it how to close its task, write a review verdict and integrate a branch. Each is a short text pasted into the task, with reference files next to it (`references/…`: creating and scheduling tasks, pipelines, landing, the merger's steps) that the agent reads only when its task needs them. Both ship with Timon and appear on the Skills page; Timon never overwrites a copy you edited, nor a reference file you edited, and puts back one you deleted.
 
 Inspect a task with `timon task get TASK_ID` and its Git context with `timon worktree info TASK_ID`. Record a precise completion comment; for longer text use `--comment-file`.
 

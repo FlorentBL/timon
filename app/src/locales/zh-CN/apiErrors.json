@@ -1,5 +1,14 @@
 {
   "apiErrors": {
+    "account_link_not_found": "此插件关联不存在，或不属于你。",
+    "account_link_already_accepted": "此请求已被接受。",
+    "account_link_ended": "此请求已被撤回或已答复。",
+    "account_link_expired": "此请求已过期：插件需要重新请求。",
+    "account_link_account_inactive": "你的账号目前无法在此允许插件代表它操作。",
+    "account_link_quota_exceeded": "此插件持有的关联已达上限。",
+    "account_link_invalid": "插件关联无效。",
+    "account_link_refused": "Timon 拒绝更改此插件关联。",
+    "account_link_failed": "无法更改插件关联，请重试。",
     "unknown": "出现了问题。",
     "http_status": "HTTP {status}",
     "module_unavailable": "此实例无法使用该功能：对应模块已禁用或未安装。",

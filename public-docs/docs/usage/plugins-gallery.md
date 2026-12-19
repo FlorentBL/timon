@@ -27,6 +27,18 @@ timon plugin enable acme-example
 
 Toggles update the desired configuration and the loader reconciles the plugin without restarting the daemon. Installing or enabling third-party code through the UI requires a superadmin account.
 
+### What stops when a plugin is off
+
+Disabling a plugin, or losing the licence that covers it, also stops the work it started, at once:
+
+- its running missions are stopped, and their agents can no longer use Timon;
+- its Kanban tasks, waiting or running, are blocked with the reason *the plugin is disabled or no longer covered by the licence*;
+- its routines and triggers are paused. They are not deleted.
+
+This holds even if you approved the plugin to start missions by hand: a plugin that is off starts nothing. A restart of Timon changes nothing either.
+
+When the plugin is on again, or the licence covers it again, its blocked tasks go back to the queue and its paused routines and triggers resume. A routine or trigger you switched off or edited yourself in the meantime stays as you left it, and so does a task you moved. A stopped mission does not restart: its task starts a new one. Removing the plugin instead (`timon plugin remove`) leaves its routines and triggers off and its tasks blocked for good.
+
 A refused plugin displays its reason. An incompatible contract, invalid signature or missing licence cannot be repaired by toggling repeatedly. A Timon module your licence does not include says **Not included in your licence**, with its switch off. Core modules needed for the daemon have no usable off switch, and neither have the product theme and the product layout: without them the interface has no colours or no screen at all. Change either in Appearance instead.
 
 A built-in plugin can also run with part of it missing because this machine lacks a tool. Its card then says what is lost — for example the Kanban without Git refuses the code, review and merge tasks of a Git project. The **Git** plugin is the Branches, Graph and Publish widgets of the chat's [Git stack](git.md) and the branch shown above the message box, and works whether the Kanban is on or off. It needs Git on the machine, and its card in the gallery shows whether your licence includes it. The **Files** widget plugin (`@timon/files-widget`) is the Files card of the chat, the agent's working folder; it relies on the built-in Agents module, and turning it off removes the card without touching the folder or the agent. The **Skills** (`@timon/skills-widget`) and **MCP** (`@timon/mcp-widget`) widget plugins are, likewise, the Skills and MCP cards of the chat: turning one off removes its card, while the agent's skills and MCP servers, and the Capabilities pages, stay as they are.
@@ -44,6 +56,14 @@ A signed-in superadmin can open the installed plugin's details in **Plugins** an
 Choose **Allow** in the dialog to save the permission and apply it immediately. Retry the original operation after approval. **Refuse** closes the request without changing the configuration. The refusal lasts until Timon restarts or the plugin is removed or replaced. **Cancel** leaves the request pending. See [Plugin permissions](../plugins/permissions.md#operator-policy) for the limits that still apply.
 
 After MCP approval, new missions for the selected agent can use the remote server's tools. To remove an individual approval or attachment, use **Withdraw** on its row. See [View or withdraw a plugin's rights](../plugins/permissions.md#view-or-withdraw-a-plugins-rights).
+
+## A plugin that asks to act for you
+
+A signed plugin can ask to act for your account: answer your missions' questions, send messages to them, stop them, start missions or create tasks in your name. The request reaches you, and only you, as a notification with **Review**. The dialog is Timon's own: it shows the plugin and its signature, what the link is for (and the other machine it serves, if any), each action in plain words, how many days it lasts once you accept, its limits per hour, and the plugin's reason as a quote it wrote itself. **Allow** starts the link; **Refuse** ends the request. A request you leave unanswered lapses after a day. An administrator can ask on your behalf, but only you can answer.
+
+**Settings → Security → Linked plugins** lists your links, one row per link, with its state and when it ends; a request still waiting for your answer comes first, and its count shows next to **Security** in the column. Choose a row for the detail, or the unlink button to revoke it at once. A link is suspended while its plugin is turned off, and resumes when it is turned back on; removing the plugin ends all its links.
+
+A superadmin sees, in the plugin's sheet under **Rights**, an **Acts for accounts** row counting its links. **Show** lists them for every account, with a revoke button on each and **Revoke all**.
 
 ## Team packs
 

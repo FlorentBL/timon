@@ -10,7 +10,7 @@ import { ActiveAgentAvatar, AgentAvatar, type AgentIdentity } from '@/components
 import { daemonMessageText } from '@/lib/api-error';
 import { chatHref } from '@/lib/chat-island-params';
 import { t as i18n } from '@/lib/i18n';
-import { INTERRUPTION_LABEL_KEYS } from '@/lib/interruption-labels';
+import { interruptionLabel } from '@/lib/interruption-labels';
 import {
   dispatchWaitLine,
   formatRunningFor,
@@ -45,13 +45,6 @@ const PRIORITY_CLASS: Record<PriorityTone, string> = {
 };
 
 const ICON_BUTTON = 'grid size-6 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
-
-/** The system death cause, as a sentence for the reader who doesn't know the
- *  nomenclature; the badge beside it keeps the raw, grepable value. */
-function interruptionLabel(reason: string): string {
-  const key = (INTERRUPTION_LABEL_KEYS as Record<string, string | undefined>)[reason];
-  return key ? i18n(key) : i18n('kanbanPage.interruptionDefault');
-}
 
 /**
  * One task of the board, laid out on `BoardCard` like an idea of the TO DO

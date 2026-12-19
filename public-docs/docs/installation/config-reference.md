@@ -32,6 +32,8 @@ Generated from the configuration schema and the loader's environment override ta
 | `host.binaries` | object | {} | Binary names mapped to absolute paths; null uses PATH discovery. | — |
 | `host.isolation` | object | See child fields | Requested mission filesystem restrictions. | — |
 | `host.isolation.filesystem` | "auto" &#124; "enforce" &#124; "off" | "auto" | Mission filesystem confinement: `auto` confines missions where the host supports it and warns elsewhere, `enforce` refuses to start a mission that cannot be confined, `off` disables confinement. | — |
+| `host.isolation.accounts` | "confined" &#124; "trusted" | "confined" | Missions of accounts other than a superadmin: `confined` always runs them inside the strict fence and refuses them where this machine cannot apply it; `trusted` treats them like the operator's own missions. | — |
+| `host.isolation.remoteExecution` | "isolated" &#124; "unisolated" | "isolated" | Missions another machine causes: `isolated` runs them only inside the strict fence and refuses them where this machine cannot fully apply it; `unisolated` accepts unisolated execution, where they run like local missions. Windows always refuses them. | — |
 | `host.isolation.writable` | string[] | [] | Extra paths missions may write; the rest of the user's home is read-only to them. | — |
 | `host.isolation.unixSockets` | "deny" &#124; "allow" | "deny" | Whether missions may open Unix sockets (Docker, ssh-agent, D-Bus). | — |
 | `host.isolation.exceptions` | object | See child fields | Confinement exceptions for some agents or projects. | — |
@@ -98,6 +100,8 @@ Generated from the configuration schema and the loader's environment override ta
 | `google.agentClient.clientSecret` | string | Not set | Client secret of that client, sent only to Google's token endpoint. | — |
 | `google.agentClient.testing` | boolean | Not set | Whether the client's consent screen is still in Testing, where Google asks to reconnect every 7 days. | — |
 | `google.confirmedActions` | boolean | false | Let missions someone is watching use Google's tools that ask a confirmation first (sending mail, deleting an event, sharing a file); needs an agent provider that relays MCP confirmations. Unattended missions never get them. | — |
+| `computerUse` | object | See child fields | Rules for computer actions requested by agents on this daemon. | — |
+| `computerUse.actionRules` | object[] | [] | Ordered rules for computer-use actions, first match wins. | — |
 | `settings` | object | {} | Registry overrides keyed by setting name; environment overrides still take precedence. | Same key as each registry setting |
 
 Record-valued fields accept arbitrary keys within their declared value type. Module and plugin entries accept a boolean, `"auto"`, or an options object with optional `enabled`; registry values accept strings, numbers and booleans. See [Configuration](configuration.md) for precedence and safe installation examples.

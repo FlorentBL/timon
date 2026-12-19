@@ -113,8 +113,15 @@ function setup(options: { a11y?: 'ok' | 'missing' } = {}) {
   const deps: ComputerUseDeps = {
     platform: 'darwin', env: {}, display: () => display, cursor: () => ({ x: 0, y: 0 }),
     capture: async () => Buffer.from([0xff, 0xd8, 2]), screenPermission: () => 'granted',
-    // The scripts answer: the grant, and the application in front.
-    exec: async (command) => ({ stdout: command.args.includes(MAC_TRUST_SCRIPT) ? 'true' : JSON.stringify({ bundle: 'com.apple.TextEdit', name: 'TextEdit', exe: 'TextEdit', title: 'Editor', pid: 100 }) }),
+    captureIsolated: async () => Buffer.from([0xff, 0xd8, 2]),
+    exec: async (command) => {
+      if (command.args.includes(MAC_TRUST_SCRIPT)) return { stdout: 'true' };
+      const front = { bundle: 'com.apple.TextEdit', name: 'TextEdit', exe: 'TextEdit', title: 'Editor', pid: 100 };
+      if (command.args[3]?.includes('CGWindowListCopyWindowInfo(option, 0)')) {
+        return { stdout: JSON.stringify([{ ...front, app: front.name, id: WINDOW, focused: true, bounds: TREE[0]!.bounds }]) };
+      }
+      return { stdout: JSON.stringify(front) };
+    },
     sleep: async () => undefined, activeMs: 30, a11y,
   };
   const svc = new ComputerUseService(deps);
@@ -127,13 +134,7 @@ const stale = (error: unknown) => error instanceof ComputerCommandError && error
 test('on the usual path (no Cua Driver) nothing is drawn: the capture comes back with marksUnavailable and no number holds', async () => {
   for (const options of [{}, { a11y: 'missing' as const }]) {
     const { run } = setup(options);
-    let shot: Record<string, unknown>;
-    try { shot = await run(parseComputerCommand('screenshot', { marks: true })); }
-    catch (error) {
-      // Without accessibility on macOS the service is not available at all: nothing to annotate then.
-      assert.ok(options.a11y === 'missing' && error instanceof ComputerCommandError, JSON.stringify(options));
-      continue;
-    }
+    const shot = await run(parseComputerCommand('screenshot', { marks: true }));
     assert.deepEqual([shot.marks, shot.marksUnavailable], [[], true], JSON.stringify(options));
     assert.equal(typeof shot.data, 'string');
     await assert.rejects(run(parseComputerCommand('click', { mark: 1 })), stale);

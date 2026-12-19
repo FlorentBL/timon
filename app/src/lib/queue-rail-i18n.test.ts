@@ -201,7 +201,7 @@ test('task IDs, not matching titles or mission activity, determine queue members
   assert.ok(!r.labels.includes('Thinking'));
   assert.match(r.queued[0]?.href ?? '', /mission=m1/);
   assert.doesNotMatch(r.queued[1]?.href ?? '', /mission=/);
-  assert.ok(r.requests.includes('/api/ui/tasks?done_limit=1'));
+  assert.ok(r.requests.includes('/api/ui/tasks?view=queue&done_limit=1'));
 });
 
 test('running task rows preserve the actual runner, model and linked mission', async () => {

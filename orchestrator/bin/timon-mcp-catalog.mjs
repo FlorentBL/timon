@@ -81,8 +81,8 @@ async function docsPages() {
  * call with a credential of the mission it acts for.
  */
 function httpCaller(base, identityHeaders) {
-  return async function call(method, path, body) {
-    const init = { method, headers: { 'content-type': 'application/json', ...identityHeaders } };
+  return async function call(method, path, body, signal) {
+    const init = { method, signal, headers: { 'content-type': 'application/json', ...identityHeaders } };
     if (body !== undefined) init.body = JSON.stringify(body);
     const r = await fetch(`${base}${path}`, init);
     const text = await r.text();
@@ -104,7 +104,7 @@ function httpCaller(base, identityHeaders) {
   };
 }
 
-async function call(method, path, body) {
+async function call(method, path, body, signal) {
   const headers = {};
   // Propagate agent identity from the env injected by agent.ts when spawning
   // the Claude child. Required for /api/messages (message origin).
@@ -112,7 +112,7 @@ async function call(method, path, body) {
   if (process.env.TIMON_AGENT) headers['X-TIMON-Agent'] = process.env.TIMON_AGENT;
   const token = stdioApiToken();
   if (token) headers['Authorization'] = `Bearer ${token}`;
-  return httpCaller(ORCH, headers)(method, path, body);
+  return httpCaller(ORCH, headers)(method, path, body, signal);
 }
 
 /**
@@ -285,9 +285,9 @@ const TOOLS = [
             'Branch the `code` task starts from, and the branch its `merge` advances ' +
             '(the review, merge and doc tasks chained after it inherit it). A `merge` ' +
             'created by hand with no `base` takes the one of the tasks in its `deps`. ' +
-            'Leave unset on a `code` task and the worktree inherits whatever branch the ' +
-            'shared repo happens to be on — possibly another agent\'s. Set it (usually ' +
-            '"main") whenever several tasks run on the same repo.',
+            'For pull requests use a topic branch like "feat/export" or omit it to derive one from the title. ' +
+            'The target and timon/ branches cannot be integration branches. For local merges, ' +
+            'set the base explicitly to avoid taking the shared checkout\'s current branch.',
         },
         landing: {
           type: 'string',
@@ -306,6 +306,15 @@ const TOOLS = [
             'Leave unset → the slug is derived from the assigned agent, historical ' +
             'behavior. Set it when the agent isn\'t attached to any project: without a ' +
             'slug, no review/merge role resolves and auto-chaining never starts.',
+        },
+        strict_agent: {
+          type: 'boolean',
+          description:
+            'true → the task runs on `agent_name` or not at all: never handed to the role\'s ' +
+            'holder, no agent created for it, a quota fallback only where one was declared on ' +
+            'the task or its series. Its review, merge, doc and iterations keep the rule and ' +
+            'only go to agents the project already has. Fixed at creation. Leave unset → the ' +
+            'usual rerouting applies.',
         },
         todo_id: {
           type: 'integer',
@@ -333,6 +342,7 @@ const TOOLS = [
       type: 'object',
       properties: {
         id: { type: 'string', description: 'ID of the task to edit.' },
+        base: { type: 'string', description: 'Replace the base of a pending or blocked task without a worktree or merge commit. Set status to PENDING to retry.' },
         title: { type: 'string' },
         description: { type: 'string' },
         agent_name: { type: 'string' },
@@ -828,7 +838,7 @@ const TOOLS = [
           description: 'Type of work (default: chore), same meaning as in `kanban_add`.',
         },
         priority: { type: 'number', minimum: 1, maximum: 5, description: '1 (someday) to 5 (urgent), default 3.' },
-        base: { type: 'string', description: 'Branch the `code` task starts from (usually "main").' },
+        base: { type: 'string', description: 'Starting branch. For pull requests name a topic branch or omit it to derive one from the title.' },
         pipeline: {
           type: 'string',
           description: 'What follows a `code` task: full, code-self, code-group or the id of a Kanban pipeline (kanban_pipeline_list). ' +
@@ -1445,6 +1455,22 @@ const TOOLS = [
     },
   },
   {
+    name: 'secret_list',
+    title: 'List your secrets',
+    description:
+      'Lists the secrets YOUR mission receives and, for YOUR project only, those it does not — `GET /api/secrets/effective`. ' +
+      'Use it instead of `env` to know what you have. Never a value: names, how each is used, where it comes from, when it expires. ' +
+      'Returns { secrets: [{ name, usage, via, expires_at }], not_received: [{ name, reason, … }], next }. ' +
+      '`usage` variable: it is in your environment (at your launch; a secret opened later is reachable now with ' +
+      '`timon secret exec NAME -- <command>`). `usage` broker: Timon uses it for you, call the service with `timon_http_call` ' +
+      '(identity = the name) — it never enters a process. ' +
+      'A name in `not_received` exists for your project but is not open to you (reason: no_recipient, expired, ' +
+      'backend_condition, shadowed): ask the human to open it to you or to the project. ' +
+      'A name you need that is in neither list: ask the user for it with `secret_request`, or deposit a generated one with ' +
+      '`secret_create`. Secrets of other projects never appear.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
     name: 'secret_request',
     title: 'Ask the user for a secret',
     description:
@@ -1536,9 +1562,10 @@ function kanbanListRow(task) {
 }
 
 /** Context of the agent running inside this process (the stdio server). */
-function stdioContext() {
+function stdioContext(signal) {
   return {
     call,
+    signal,
     env: {
       missionId: process.env.TIMON_MISSION_ID || undefined,
       agent: process.env.TIMON_AGENT || undefined,
@@ -1585,6 +1612,7 @@ async function runTool(rawName, args, ctx) {
       if (args.landing !== undefined) body.landing = args.landing;
       if (args.project !== undefined) body.project = args.project;
       if (args.todo_id !== undefined) body.todo_id = args.todo_id;
+      if (args.strict_agent !== undefined) body.strict_agent = args.strict_agent;
       if (env.traceId) body.trace_id = env.traceId;
       const r = await call('POST', '/api/tasks', body);
       // A task another agent will run, or a schedule far out: said, not refused.
@@ -1887,6 +1915,23 @@ async function runTool(rawName, args, ctx) {
         if (args[key] !== undefined) body[key] = args[key];
       }
       return await call('POST', '/api/secrets/provision', body);
+    }
+    case 'secret_list': {
+      if (!env.missionId) throw new Error('secret_list only works inside a mission (TIMON_MISSION_ID is not set)');
+      // The daemon answers for the mission the token names; there is no target to pass. Ids stay on the daemon's side.
+      const r = await call('GET', '/api/secrets/effective');
+      const via = (x) => (x.usage === 'broker' ? 'broker' : 'variable');
+      return {
+        secrets: (r.effective ?? []).map((e) => ({ name: e.name, usage: via(e), via: e.via, expires_at: e.expires_at ?? null })),
+        not_received: (r.not_received ?? []).map((n) => ({
+          name: n.name,
+          usage: via(n),
+          reason: n.reason,
+          ...(n.backends?.length ? { backends: n.backends } : {}),
+          expires_at: n.expires_at ?? null,
+        })),
+        next: 'Ask the human to open a not_received name (to you or to the project); request a missing one with secret_request; use a broker one through timon_http_call; a variable opened after your launch is reachable now with `timon secret exec NAME -- <command>`.',
+      };
     }
     case 'secret_request': {
       if (!env.missionId) throw new Error('secret_request only works inside a mission (TIMON_MISSION_ID is not set)');

@@ -24,6 +24,8 @@ test('the client half registers one browser tab per agent', async () => {
   const { BROWSER_ISLAND_TYPE } = await import('./browser-island');
   slots.resetSlotsForTests();
   slots.declareSlot('island.content', 'list');
+  // The client half also grafts the navigation pilot onto Browser settings.
+  slots.declareSlot('settings.browser', 'list');
   const disposers: Array<() => void> = [];
   browserEmbeddedClient.apply({
     id: browserEmbeddedClient.module,

@@ -52,7 +52,13 @@ Once the project is in `pr` mode, its jobs land through a pull request and nothi
 - Reviews and merges run as usual, into the integration branch.
 - The plan ends with a final task, **Pull request — *job title***. It starts once every part of the job is merged into the branch: an agent brings the target branch in if it has moved, writes the title and the description, and opens the pull request as described below. The task is done as soon as the pull request is open; you review and merge it on the forge.
 
-A task you create by hand in such a project without a base branch gets an integration branch named after its own title. A task whose base is the target branch itself (`main`) is blocked: in this mode no work starts from it. To add the final task by hand:
+If you omit `project` when creating a task with `kanban_add`, Timon uses the assigned agent's project for the pull request. If an earlier job reported “the job belongs to no project”, retry `pr_open` with its task ID while the agent still points to that project and repository.
+
+When you create a task by hand, omit `base` to let Timon name the integration branch after the task title, or give it a topic branch such as `feat/add-csv-export`. Timon rejects the target itself (`main` or `origin/main`), names containing a task or commit ID, and reserved names such as `timon/task/…` at creation. A job that merges locally without an integration branch can still start from another task's branch.
+
+If a task is already blocked on a bad branch name, ask your agent to change its `base` with `kanban_update` and set `status` to `PENDING` to retry. The same fields work with `PUT /api/tasks/:id`. You can change the base only while the task is pending or blocked and has neither a worktree nor a recorded merge commit. Changing the base alone leaves the task's status unchanged.
+
+To add the final task by hand, use the job's integration branch.
 
 ```bash
 timon task create --type merge --landing pr --agent my-app.merger --base feat/add-csv-export \
@@ -148,6 +154,16 @@ A branch under embargo (`sec/<topic>`, for a security fix) is never pushed by th
 If the push succeeds but the pull request cannot be created, run the command again: the branch is already there and only the pull request is opened.
 
 Once the pull request is open, a card in your notifications gives its link, and the conversation that planned the job gets a message with it, unless the job's own final task opened it: that task's report already says so.
+
+### Adopt a pull request opened on GitHub
+
+When a pull request for the job's branch was opened or merged directly on GitHub instead of through `timon pr open`, reconcile the job from a terminal:
+
+```bash
+timon pr reconcile <task-id|series-id|job>
+```
+
+Agents with the permission to manage projects use the `pr_reconcile` tool. Timon checks that `gh` signs in as the project's account, looks up the pull request on the project's repository for the job's branch and target, and verifies that it belongs to this job (created since the job's branch, or sharing its commits). An open pull request is recorded so Timon watches it and the job's final merge task can close as done; a merged pull request concludes the job at once, closing its TO DO ideas and creating its documentation task. When no matching pull request exists, Timon changes nothing and refuses the call.
 
 ## Once the pull request is merged
 

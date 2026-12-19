@@ -49,7 +49,7 @@ export type {
   PluginSyncEffect,
 } from './contract/effects.js';
 export type { PluginEventKind } from './contract/events.js';
-export type { PluginMissionInput } from './contract/missions.js';
+export type { PluginMissionInput, PluginRemoteOrigin } from './contract/missions.js';
 export type { PluginSecrets } from './contract/secrets.js';
 export type {
   PluginTodo,
@@ -279,7 +279,7 @@ export type {
   PluginMissionFork, PluginMissionForkInput, PluginMissionOrigin, PluginMissionSearchFilter,
   PluginMissionSearchResult, PluginMissionSendResult, PluginMissionSpawnOverrides,
   PluginMissionStartedEvent, PluginMissionSummary, PluginMissionTranscriptDeltaEvent,
-  PluginMissionTranscriptEvent, PluginMissionTurnCompleteEvent, PluginMissionTitleChangedEvent,
+  PluginMissionTranscriptEvent, PluginMissionTurnCompleteEvent, PluginMissionTitleChangedEvent, PluginReadOnlyMissionOptions,
   PluginStopReport, PluginStopScope, PluginTraceOptions,
 } from './contract/missions.js';
 
@@ -315,6 +315,8 @@ export type {
   PluginProjectEventKind, PluginProjectEventMap, PluginProjectInput, PluginProjectOrigin,
   PluginProjectPatch, PluginProjectRoles, PluginProjectUpdatedEvent, PluginProjectWarning,
   PluginProjectWrite, PluginRoleInput, PluginRoleSpec, PluginWorkspace,
+  PluginProjectRole, PluginProjectAction, PluginProjectGrant, PluginProjectAccess, PluginProjectAccessVia,
+  PluginProjectMembershipHandle, PluginProjectMembershipSource,
 } from './contract/projects.js';
 export type {
   PluginSeriesErrorCode, PluginSeriesFallbackInput, PluginSeriesFallbackResult, PluginSeriesRoleInput,
@@ -388,14 +390,19 @@ export type {
  * `ctx.users`, `backendAccounts` (`accounts:*`, a superadmin's
  * request), `ctx.plugins` and `ctx.modules` (`plugins:*`), `ctx.system`
  * (`system:read` / `system:logs`), `ctx.backup`, `ctx.browser`,
- * `ctx.docs`, `ctx.license` (edition only). Refusals carry a
+ * `ctx.docs`, `ctx.license` (edition, and from API 32 the licence features
+ * the manifest declares). Refusals carry a
  * `PluginAdminErrorCode`.
  */
 export type {
   PluginAccountChange,
+  PluginAccountOperation,
   PluginAccountProvider,
   PluginAccountUser,
+  PluginAuditDetail,
   PluginAuditEntry,
+  PluginAuditQuery,
+  PluginAuditValue,
   PluginBackendAccount,
   PluginDirectoryEntry,
   PluginDirectoryViewer,
@@ -403,6 +410,7 @@ export type {
   PluginPermissionAction,
   PluginPermissionCatalog,
   PluginPermissionChoice,
+  PluginPermissionExplanation,
   PluginPermissionSource,
   PluginPermissionSourceHandle,
   PluginProviderAccount,
@@ -413,6 +421,20 @@ export type {
   PluginSessionResponse,
 } from './contract/accounts.js';
 export type { PluginAdminErrorCode } from './contract/admin.js';
+
+/**
+ * Acting for a local account that accepted it, API 33 — `ctx.accountLinks`
+ * (`accounts:act-for`, sensitive, signed plugins only): the plugin requests a
+ * link to one account, its holder accepts it in Timon; the plugin then
+ * answers, stops, talks to and starts work for that account only, with its
+ * rights and on its own rows.
+ */
+export type {
+  PluginAccountActionOptions, PluginAccountActions, PluginAccountLink, PluginAccountLinkAction, PluginAccountLinkEndReason,
+  PluginAccountLinkError, PluginAccountLinkErrorCode, PluginAccountLinkEvent, PluginAccountLinkEventKind, PluginAccountLinkEventMap,
+  PluginAccountLinkLimits, PluginAccountLinkRequest, PluginAccountLinks, PluginAccountLinkStatus, PluginLinkedMissionInput,
+  PluginLinkedTaskInput,
+} from './contract/account-links.js';
 export type {
   PluginBackupArchive, PluginBackupStatus,
 } from './contract/backup.js';
@@ -420,6 +442,7 @@ export type { PluginBrowserSession } from './contract/browser.js';
 export type { PluginDocHit } from './contract/docs.js';
 export type {
   PluginDoctorReport, PluginLogKind, PluginLogsOptions, PluginSystemHealth,
+  PluginRemoteExecution, RemoteExecutionRefusal,
 } from './contract/system.js';
 export type { PluginEdition } from './contract/edition.js';
 export type {
@@ -467,7 +490,7 @@ export type {
 export type {
   PluginConnectionApproval, PluginConnectionField, PluginConnectionSecretField,
   PluginConnectionTestContext, PluginConnectionTestResult, PluginConnectionTypeDefinition,
-  PluginUserConnection,
+  PluginUserConnection, PluginUserConnectionInput, PluginUserConnectionPatch,
 } from './contract/integration.js';
 
 /** Read-only follow-up of a messaging connection's receipts (`ctx.connections.receipts`), available from apiVersion 14. */

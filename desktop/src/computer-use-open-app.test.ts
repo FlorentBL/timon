@@ -7,6 +7,8 @@ import { ComputerCommandError, parseComputerCommand, type AllAppsScope, type All
 import { isTimonApp } from './computer-use-timon-page.js';
 import { createFakeA11yBackend } from './computer-use-a11y-fake.js';
 import type { SystemCommand } from './computer-use-input.js';
+import { CuaError } from './computer-use-cua.js';
+import type { CuaPort } from './computer-use-cua-engine.js';
 
 const display = { width: 1440, height: 900, scaleFactor: 2 };
 const FRONT = { bundle: 'com.apple.finder', name: 'Finder', exe: 'Finder', title: '', pid: 600 };
@@ -36,7 +38,7 @@ function scripted(resolver: (spec: string) => unknown, windows: unknown[] = [], 
   return async (command: SystemCommand) => {
     const script = command.args[3] ?? '';
     if (command.file === 'osascript' && script.includes('fullPathForApplication')) return { stdout: JSON.stringify(resolver(JSON.parse(command.args.at(-1) ?? '""') as string)) };
-    if (command.file === 'osascript' && script.includes('frontmostApplication') && !script.includes('CGWindowList')) return { stdout: JSON.stringify(FRONT) };
+    if (command.file === 'osascript' && script.includes('const win = axGet($.AXUIElementCreateApplication(pid)')) return { stdout: JSON.stringify(FRONT) };
     if (command.file === 'osascript' && script.includes('kCGWindowListOptionOnScreenOnly')) return { stdout: JSON.stringify(windows) };
     if (command.file === 'open' && openFails) throw Object.assign(new Error('open failed'), { code: openFails.code });
     return { stdout: 'true' };
@@ -154,6 +156,60 @@ test('Windows and Linux answer open_app_unsupported and run nothing', async () =
     await assert.rejects(run('notepad', ['notepad']), refusedWith('open_app_unsupported', 501, platform === 'win32' ? /not available on Windows yet \(Cua Driver is not running/ : /not available on Linux yet \(Cua Driver is not running/), platform);
     assert.ok(!commands.some((c) => c.file === 'open' || c.file === 'powershell.exe' || c.file === 'gtk-launch' || c.file === 'xdg-open'), platform);
   }
+});
+
+/** A Cua port whose preparation fails with `error`, as the real client does on that machine. */
+const brokenCua = (error: CuaError): CuaPort => ({ ready: async () => { throw error; }, session: () => { throw new Error('never reached'); } });
+
+/** Windows, the usual path having no launcher: open_app must say why Cua could not take it. */
+async function windowsRefusal(error: CuaError): Promise<ComputerCommandError> {
+  const { run } = service({
+    platform: 'win32', env: {}, a11y: createFakeA11yBackend({}, 'unsupported'), cua: brokenCua(error),
+    exec: async () => ({ stdout: '' }),
+  });
+  try { await run('mspaint.exe', ['mspaint.exe']); } catch (e) { if (e instanceof ComputerCommandError) return e; throw e; }
+  throw new Error('open_app was not refused');
+}
+
+test('open_app names a missing Cua Driver and the folders searched, and points at the setup card', async () => {
+  const searched = ['C:\\Users\\a\\AppData\\Local\\Programs\\Cua\\cua-driver\\bin\\cua-driver.exe', 'C:\\Users\\a\\AppData\\Local\\Programs\\trycua\\cua-driver-rs\\bin\\cua-driver.exe'];
+  const e = await windowsRefusal(new CuaError('absent', 'Cua Driver is not installed (no cua-driver binary found).', { searched }));
+  assert.equal(e.code, 'open_app_unsupported');
+  assert.equal(e.statusCode, 501);
+  assert.match(e.message, /not installed: no cua-driver program was found/);
+  for (const path of searched) assert.ok(e.message.includes(path), path);
+  assert.match(e.message, /"Install Cua Driver" on the Computer use setup card/);
+  assert.match(e.message, /TIMON_CUA_DRIVER/);
+  assert.doesNotMatch(e.message, /not running/, 'a binary that was never found is not a daemon that stopped');
+});
+
+test('open_app names a Cua Driver too old, with the update gesture', async () => {
+  const e = await windowsRefusal(new CuaError('version', 'Cua Driver 0.70.0 is older than the required 0.73.7.'));
+  assert.equal(e.code, 'open_app_unsupported');
+  assert.match(e.message, /0\.70\.0 is older than the required 0\.73\.7/);
+  assert.match(e.message, /"Update Cua Driver"/);
+  assert.doesNotMatch(e.message, /not running/);
+});
+
+test('open_app names a Cua daemon that does not start, with cua-driver doctor', async () => {
+  const e = await windowsRefusal(new CuaError('daemon_lost', 'Cua Driver daemon did not start.', { hint: 'Run `cua-driver doctor`.' }));
+  assert.equal(e.code, 'open_app_unsupported');
+  assert.match(e.message, /installed, but its background process does not start/);
+  assert.match(e.message, /Cua Driver daemon did not start/);
+  assert.match(e.message, /cua-driver doctor/);
+});
+
+test('a free-pointer application refused for want of Cua says why Cua is down, not "not running"', async () => {
+  const { run, commands } = service({ cua: brokenCua(new CuaError('daemon_lost', 'Cua Driver daemon did not start.')) });
+  await assert.rejects(run('TextEdit', [{ app: 'TextEdit', mode: 'virtual' }]), (e: ComputerCommandError) => {
+    assert.equal(e.code, 'computer_virtual_input_unsupported');
+    assert.match(e.message, /but Cua Driver cannot be used/);
+    assert.match(e.message, /background process does not start.*cua-driver doctor/);
+    return true;
+  });
+  assert.deepEqual(opened(commands), [], 'nothing is opened with the real pointer instead');
+  const plain = service();
+  await assert.rejects(plain.run('TextEdit', [{ app: 'TextEdit', mode: 'virtual' }]), refusedWith('computer_virtual_input_unsupported', 422, /but Cua Driver is not running/));
 });
 
 test('isTimonApp: the app, its helpers, its processes and its name', () => {

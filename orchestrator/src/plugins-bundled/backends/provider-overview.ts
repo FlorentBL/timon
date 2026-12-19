@@ -39,7 +39,7 @@ import { providerBinaryRequests, type ProviderBinaryRequest } from '../../plugin
 import { canonicalPath } from '../../plugins/policy.js';
 import type { PluginStatus } from '../../plugins/loader.js';
 import { whichBin } from '../../doctor.js';
-import { listAgents } from '../../agent.js';
+import { agentBackendCounts } from '../../agent.js';
 import { config } from '../../config/load.js';
 import { ACP_REGISTRY_OWNER, profileIdOf, type AgentView } from '../../providers/acp-registry/service.js';
 import type { DbViewer } from '../../users/identity.js';
@@ -198,15 +198,6 @@ type Snapshot = {
   unreadable: Map<string, string>;
 };
 
-/** Agents per backend id, read once per overview: `listAgents` already resolves the implicit default. */
-function agentsByBackend(): Map<string, number> {
-  const counts = new Map<string, number>();
-  for (const agent of listAgents()) {
-    if (agent.backend) counts.set(agent.backend, (counts.get(agent.backend) ?? 0) + 1);
-  }
-  return counts;
-}
-
 function snapshot(viewer: DbViewer): Snapshot {
   const providerOf = new Map(providerClis().map((cli) => [cli.name, cli.provider]));
   const cards = new Map<string, SetupBackend>();
@@ -224,7 +215,7 @@ function snapshot(viewer: DbViewer): Snapshot {
     pins: binaryPinStatuses(),
     cards,
     defaultBackend: tryDefaultBackendName(),
-    agentsByBackend: agentsByBackend(),
+    agentsByBackend: agentBackendCounts(),
     accounts: listBackendAccountsFor(viewer),
     unreadable: new Map(listLocalBackends().flatMap((entry) => (entry.profile === null && entry.issue ? [[entry.id, entry.issue] as const] : []))),
   };

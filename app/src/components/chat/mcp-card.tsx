@@ -16,10 +16,14 @@ import type { Agent, McpItem } from './chat-types';
 export function McpCard({
   agent,
   allMcp,
+  read,
   onToggleMcp,
 }: {
   agent: Agent;
   allMcp: McpItem[];
+  /** The servers are read once the card shows: until that read is done, an
+   *  empty list says nothing about the servers. */
+  read: boolean;
   onToggleMcp: (id: string) => void;
 }) {
   const activeMcp = new Set(agent.mcp_servers || []);
@@ -38,7 +42,9 @@ export function McpCard({
           <Settings2 className="size-3.5" />
         </Link>
       </div>
-      {allMcp.length === 0 ? (
+      {allMcp.length === 0 && !read ? (
+        <p role="status" className="text-[11.5px] text-muted-foreground/70">{i18n('common.loading')}</p>
+      ) : allMcp.length === 0 ? (
         <p className="text-[11.5px] text-muted-foreground/70">
           {i18n('chatCards.mcpEmpty')}{' '}
           <Link prefetch={false} href="/mcp" className="text-primary">

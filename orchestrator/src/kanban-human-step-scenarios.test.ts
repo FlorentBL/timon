@@ -427,7 +427,7 @@ test('a named account is checked at save, waits for it alone, and is never echoe
 test('a named assignee who cannot read the chain finds, opens and answers the step through its own routes alone', async () => {
   const { task, stepId } = await waitingStep('Add the agenda export', NAMED);
   // The chain stays its owner's: the assignee's board and task detail do not show it.
-  const board = (await person('other', 'GET', '/api/tasks?view=board')).json.tasks as { id: string }[];
+  const board = (await person('other', 'GET', '/api/tasks')).json.tasks as { id: string }[];
   assert.equal(board.some((t) => t.id === task.id), false, 'the step task is not on the assignee\'s board');
   assert.equal((await person('other', 'GET', `/api/tasks/${task.id}`)).status, 404, 'nor its detail');
   // The notification leads to the step's form, not to that task.
@@ -455,7 +455,7 @@ test('a named assignee who cannot read the chain finds, opens and answers the st
 test('the board marks a person\'s step: who may answer it, never who it waits for', async () => {
   type Card = { id: string; awaiting_person?: { id: string; step_id: string; deadline_at: number | null; can_answer: boolean } };
   const cardOf = async (who: string, id: string) =>
-    ((await person(who, 'GET', '/api/tasks?view=board')).json.tasks as Card[]).find((t) => t.id === id);
+    ((await person(who, 'GET', '/api/tasks')).json.tasks as Card[]).find((t) => t.id === id);
   const mine = await waitingStep('Add the board pill', SIGNED);
   assert.deepEqual((await cardOf('owner', mine.task.id))?.awaiting_person,
     { id: mine.stepId, step_id: 'sign-off', deadline_at: null, can_answer: true });
@@ -465,7 +465,7 @@ test('the board marks a person\'s step: who may answer it, never who it waits fo
   assert.deepEqual(card?.awaiting_person, { id: theirs.stepId, step_id: 'check', deadline_at: null, can_answer: false },
     'the chain\'s owner sees it waits, not for them, and not for whom');
   assert.equal(JSON.stringify(card).includes(other.id), false);
-  const asToken = await fetch(`${agentApi}/api/tasks?view=board`, { headers: { Authorization: 'Bearer human-test' } });
+  const asToken = await fetch(`${agentApi}/api/tasks`, { headers: { Authorization: 'Bearer human-test' } });
   const tokenCard = ((await asToken.json() as { tasks: Card[] }).tasks).find((t) => t.id === mine.task.id);
   assert.equal(tokenCard?.awaiting_person?.can_answer, false, 'a token never answers');
   // The task's detail carries the same, for its dialog.

@@ -16,12 +16,12 @@ Declare a `timon.settings` field with `type: "secret"`. The user enters it in Se
 </TabItem>
 <TabItem value="vault" label="Vault secret">
 
-Request `secrets:read` and call `await ctx.secrets.get(name)`. Names are environment-variable identifiers, such as `ACME_TOKEN`. Only a grant to `agent:plugin:<id>`, which names your plugin, gives access. A `global` grant is for agents and does not reach plugins; grants to another agent, plugin or project do not either. When your plugin asks for a name only shared with `global`, it gets `undefined` and the operator sees a card. Opening it shows the grant in **Secrets**, to confirm with **Grant**; the card closes as soon as the grant exists, or when your plugin is removed. The operator can also pick the **plugin** scope in a secret's editor, or run `timon secret grant <NAME> --scope agent:plugin:<id>`. Granting is reserved to an administrator. A name your manifest [declares](#name-what-you-will-ask-for) can be granted on the install sheet, in one tick; any other name is granted afterwards, so say in your README which ones. `timon plugin remove` withdraws every grant to `agent:plugin:<id>` (the secrets themselves stay): after a reinstall, they must be granted again. So does a different package taking the id after the previous one left another way.
+Request `secrets:read` and call `await ctx.secrets.get(name)`. Names are environment-variable identifiers, such as `ACME_TOKEN`. Only a grant to `plugin:<id>`, which names your plugin, gives access (the older spelling `agent:plugin:<id>` is read the same). An `everyone` grant (older name `global`) is for agents and does not reach plugins; grants to another agent, plugin or project do not either. When your plugin asks for a name only shared with `everyone`, it gets `undefined` and the operator sees a card. Opening it shows the grant in **Secrets**, to confirm with **Grant**; the card closes as soon as the grant exists, or when your plugin is removed. The operator can also pick the **plugin** scope in a secret's editor, or run `timon secret grant <NAME> --scope plugin:<id>`. Granting is reserved to an administrator. A name your manifest [declares](#name-what-you-will-ask-for) can be granted on the install sheet, in one tick; any other name is granted afterwards, so say in your README which ones. `timon plugin remove` withdraws every grant to `plugin:<id>` (the secrets themselves stay): after a reinstall, they must be granted again. So does a different package taking the id after the previous one left another way.
 
 </TabItem>
 </Tabs>
 
-A vault lookup with no applicable grant returns `undefined`. A lookup without the declared permission throws a permission error. The API is asynchronous, so always await it.
+A vault lookup with no applicable grant returns `undefined`. A lookup without the declared permission throws a permission error. The API is asynchronous, so always await it. How an administrator opens a secret to your plugin, and the conditions that can narrow it, are on the [Secrets page](../usage/secrets.md#who-receives-a-secret).
 
 :::danger Keep plaintext on the host
 Never log secret values, even partially, or return them from a route. A broker-mode secret never leaves the daemon through a name lookup. Browser code should receive only the result of the authorised operation or a configured/not-configured status.
@@ -66,7 +66,7 @@ A declaration is not a grant. Until the administrator ticks a name, your plugin 
 
 When your manifest names secrets or hosts, the install sheet in **Plugins** lists each one under **Secrets and network**, with its `why`:
 
-- **A secret in the vault** has a tick-box, unticked. Ticked, it is granted to this plugin alone (`agent:plugin:<id>`) when the administrator clicks **Install**. Leaving it unticked revokes nothing: an existing grant is withdrawn from **Secrets**.
+- **A secret in the vault** has a tick-box, unticked. Ticked, it is granted to this plugin alone (`plugin:<id>`) when the administrator clicks **Install**. Leaving it unticked revokes nothing: an existing grant is withdrawn from **Secrets**.
 - **A secret not in the vault yet** has no box and reads **Not in the vault yet**, with **Create it on the Secrets page**. The plugin installs without it; once the secret exists, the administrator grants it from **Secrets** or from the card your plugin raises when it asks for it.
 - **A secret already granted** to this plugin is shown as such, with no box. A name held by several secrets offers **Choose on the Secrets page**; a name stored for the other use (read instead of broker, or the reverse) counts as missing; with the vault turned off, no secret can be granted.
 - **A host** has a tick-box, unticked. Ticked, it is opened to this plugin alone, never to the other plugins. A host already open to this plugin is ticked: unticking it closes it, since the plugin's hosts become exactly the ones ticked. A host the operator opened to every plugin (`pluginPolicy.http.allow`) has no box.
@@ -75,6 +75,6 @@ If what the sheet showed is no longer true when **Install** is clicked (a secret
 
 The sheet is the only place where these grants are made in one gesture: `timon plugin add` installs without granting anything. Grant from **Secrets** and open hosts in `timon.config.json` afterwards ([Permissions](permissions.md)).
 
-**Removing the plugin withdraws all of it.** `timon plugin remove` deletes the hosts opened to the plugin, withdraws every vault grant to `agent:plugin:<id>` (the secrets themselves stay) and closes the cards it raised. A package installed later under the same id asks again, and nothing is granted until someone ticks it.
+**Removing the plugin withdraws all of it.** `timon plugin remove` deletes the hosts opened to the plugin, withdraws every vault grant to `plugin:<id>` (the secrets themselves stay) and closes the cards it raised. A package installed later under the same id asks again, and nothing is granted until someone ticks it.
 
 Use [Permissions](permissions.md) to understand caller identity and operator limits before building an outbound integration. A transport stores vault **names** in its connection configuration, not plaintext credentials.

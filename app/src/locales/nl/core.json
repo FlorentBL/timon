@@ -789,7 +789,8 @@
     "passwordSaving": "Opslaan…",
     "account": "Account",
     "profile": "Profiel",
-    "license": "Licentie"
+    "license": "Licentie",
+    "pluginLinksWaiting": "{count, plural, one {# verzoek wacht} other {# verzoeken wachten}}"
   },
   "profile": {
     "eyebrow": "Account",
@@ -2144,6 +2145,8 @@
       "nextMessage": "Geldt vanaf je volgende bericht",
       "changed": "Toestemmingsmodus: {mode}, vanaf je volgende bericht",
       "changeFailed": "Kan de toestemmingsmodus niet wijzigen",
+      "agentKept": "De agent is niet gewisseld: hij blijft in zijn eigen modus „{agentMode}”.",
+      "agentKeptUnknown": "De agent is niet gewisseld: hij blijft in zijn eigen modus.",
       "bypassTitle": "Toestemmingen omzeilen?",
       "bypassConfirm": "De agent voert elke tool uit zonder te vragen, zonder Toestaan/Weigeren-kaart en zonder classifier, totdat je een andere modus kiest.",
       "bypassCancel": "Annuleren",
@@ -2756,22 +2759,20 @@
   },
   "secretsPage": {
     "title": "Geheimen",
-    "subtitle": "API-sleutels en tokens, versleuteld opgeslagen, alleen aan agents gegeven waar jij dat toestaat.",
-    "writeOnlyNotice": "Een opgeslagen waarde wordt standaard nooit getoond. Gebruik Tonen om haar opnieuw te lezen (accountwachtwoord vereist); vervang haar om haar te wijzigen.",
-    "new": "Nieuw geheim",
-    "refresh": "Vernieuwen",
-    "empty": "Nog geen geheim. De daemon leest nog steeds ~/.timon/secrets.env, maar niets is aan een agent toegewezen.",
+    "new": "Nieuw",
+    "empty": "Nog geen geheim. Maak er een en open het voor de agents die het nodig hebben.",
+    "noMatch": "Geen geheim gevonden.",
+    "gone": "Er is geen geheim met de naam {name}.",
     "saved": "Geheim opgeslagen.",
     "confirmDelete": "{name} verwijderen? Agents die erop rekenen, verliezen de toegang.",
-    "configured": "ingesteld",
+    "confirmDeleteValue": "Deze waarde van {name} verwijderen?",
     "notConfigured": "niet ingesteld",
-    "daemonOnly": "alleen daemon",
-    "updatedAt": "bijgewerkt {date}",
-    "edit": "Bewerken",
-    "delete": "Verwijderen",
-    "editTitle": "Geheim bewerken",
     "newTitle": "Nieuw geheim",
-    "keepValue": "Opgeslagen waarde behouden",
+    "newHint": "Niemand ontvangt het totdat u het opent voor een project, een agent of een plugin.",
+    "create": "Aanmaken",
+    "replace": "Vervangen",
+    "replaceValue": "Waarde vervangen",
+    "replaceTitle": "Waarde van {name} vervangen",
     "reveal": {
       "title": "{name} tonen",
       "askPassword": "Bevestig je accountwachtwoord om dit geheim te tonen.",
@@ -2790,60 +2791,31 @@
       "close": "Sluiten",
       "button": "Tonen"
     },
-    "search": "Geheim zoeken",
-    "filterProject": "Filteren op project",
-    "filterProjectHint": "Alleen de geheimen waar dit project bij kan: globale en die aan het project zijn toegekend.",
-    "allProjects": "Alle projecten",
-    "noMatch": "Geen geheim gevonden.",
-    "valueHidden": "Opgeslagen, nooit getoond.",
-    "replace": "Vervangen",
-    "grantsHint": "Bereiken tellen op. Zonder bereik blijft het geheim bij de daemon en krijgt geen enkele agent het. Globaal bereikt elke agent maar geen plug-in: een plug-in krijgt alleen een geheim dat hem bij naam is toegekend.",
-    "backendReservationHint": "Alleen backend is geen extra publiek, het vernauwt de sleutel: hij komt in het proces van die backend en nergens anders, geen andere backend, geen agenttool, geen plug-in. De andere bereiken zeggen dan welke van zijn missies hem krijgen; zonder bereik allemaal. Haal je het weg, dan opent de sleutel voor elke missie die die bereiken noemen, op elke backend.",
-    "removeGrant": "Dit bereik verwijderen",
-    "addGrant": "Bereik toevoegen",
-    "noScopeRef": "geen beschikbaar",
-    "pluginGrant": {
-      "title": "Een geheim aan een plug-in toekennen",
-      "ask": "De plug-in {plugin} het geheim {name} geven?",
-      "inject": "De plug-in kan de waarde lezen. Alleen deze plug-in krijgt het: globaal delen bereikt nooit plug-ins.",
-      "broker": "De plug-in kan er {hosts} mee aanroepen zonder de waarde ooit te zien. De aanroep vereist ook de toestemming http:outbound in zijn manifest en de host die voor hem open staat, in pluginPolicy.http.allow of pluginPolicy.http.byPlugin.",
-      "revoke": "Je kunt het altijd intrekken in de editor van het geheim.",
-      "missing": "Er is geen geheim met de naam {name} in de kluis. Maak het aan en ken het daarna toe aan de plug-in via zijn editor.",
-      "already": "De plug-in {plugin} krijgt {name} al.",
-      "choose": "Meerdere geheimen heten {name}. Kies het geheim om toe te kennen:",
-      "grant": "Toekennen",
-      "done": "{name} toegekend aan {plugin}."
-    },
     "field": {
       "name": "Naam",
       "nameHint": "Naam van een omgevingsvariabele: hoofdletters, cijfers en underscores, beginnend met een letter.",
       "value": "Waarde",
       "valuePlaceholder": "Plak de waarde",
-      "mode": "Modus",
-      "grants": "Bereiken",
       "note": "Notitie",
-      "brokerPreset": "Hoe de daemon dit geheim gebruikt",
+      "brokerPreset": "Hoe Timon dit geheim gebruikt",
       "brokerHosts": "Toegestane hosts",
-      "brokerHostsHint": "Eén hostnaam per regel. Verplicht: zonder toelatingslijst kan elke agent de daemon de sleutel overal heen laten sturen. Exacte hostnaam of achtervoegsel .domein, zonder schema en zonder pad.",
+      "brokerHostsHint": "Eén hostnaam per regel. Verplicht: zonder toelatingslijst kan elke agent Timon de sleutel overal heen laten sturen. Exacte hostnaam of achtervoegsel .domein, zonder schema en zonder pad.",
       "brokerHeader": "Headernaam",
-      "brokerQuery": "Naam van de queryparameter",
-      "brokerTemplate": "Headerwaarde",
-      "brokerTemplateHint": "'{{value}}' is de plek waar het opgeslagen geheim in de daemon wordt ingevuld."
+      "brokerJson": "Specificatie (JSON)"
     },
-    "scope": {
-      "global": "globaal",
-      "project": "project",
-      "agent": "agent",
-      "plugin": "plug-in",
-      "backend": "alleen backend"
+    "brokerSpecKept": "Brokerconfiguratie behouden zoals opgeslagen.",
+    "brokerSpecEdit": "Wijzigen",
+    "brokerPreset": {
+      "bearer": "Bearer-token",
+      "header": "Eigen header",
+      "git": "GitHub (git)",
+      "advanced": "Eigen sjabloon"
     },
-    "mode": {
-      "inject": "injecteren",
-      "broker": "broker"
-    },
-    "modeHint": {
-      "inject": "De agent krijgt de sleutel in zijn omgeving.",
-      "broker": "De agent krijgt alleen het resultaat van de aanroep, nooit de sleutel."
+    "brokerPresetHint": {
+      "bearer": "Verstuurd als Authorization-header: Bearer plus de opgeslagen waarde.",
+      "header": "Verstuurd als een header die jij een naam geeft, met de opgeslagen waarde als enige inhoud.",
+      "git": "Timon beantwoordt het credentialprotocol van git in de worktrees van missies.",
+      "advanced": "Bewerk de specificatie rechtstreeks: type, hosts en hoe de waarde wordt ingevoegd."
     },
     "error": {
       "name": "Ongeldige naam: alleen hoofdletters, cijfers en underscores, beginnend met een letter.",
@@ -2851,25 +2823,103 @@
       "brokerHosts": "Een broker heeft minstens één toegestane host nodig.",
       "brokerHostFormat": "Een host is alleen een hostnaam: geen schema, geen poort, geen pad, geen jokerteken.",
       "brokerHeader": "De headernaam is verplicht.",
-      "brokerQuery": "De naam van de queryparameter is verplicht.",
       "brokerTemplate": "De headerwaarde moet '{{value}}' bevatten.",
-      "brokerReserved": "Een geheim via broker kan niet voor een backend worden gereserveerd: geen enkel verzoek zou het kunnen gebruiken. Verwijder het backendbereik of wissel naar injectie."
+      "brokerJson": "Deze JSON is geen geldige brokerspecificatie."
     },
-    "brokerSpecKept": "Brokerconfiguratie behouden zoals opgeslagen.",
-    "brokerSpecEdit": "Wijzigen",
-    "brokerPreset": {
-      "bearer": "Bearer-token",
-      "header": "Eigen header",
-      "query": "Queryparameter",
-      "git": "Git-inloggegevens",
-      "advanced": "Eigen sjabloon"
+    "pluginGrant": {
+      "title": "Een geheim aan een plug-in toekennen",
+      "broker": "De plug-in kan er {hosts} mee aanroepen zonder de waarde ooit te zien. De aanroep vereist ook de toestemming http:outbound in zijn manifest en de host die voor hem open staat, in pluginPolicy.http.allow of pluginPolicy.http.byPlugin.",
+      "choose": "Meerdere geheimen heten {name}. Kies het geheim om toe te kennen:",
+      "grant": "Toekennen",
+      "ask": "{name} openen voor {plugin}?",
+      "already": "{plugin} ontvangt {name} al.",
+      "done": "{name} geopend voor {plugin}.",
+      "inject": "De plugin kan de waarde lezen. Alleen deze plugin ontvangt hem: een geheim openen voor alle agents bereikt nooit plugins.",
+      "revoke": "U kunt dit op elk moment intrekken via de kaart van het geheim.",
+      "missing": "Er is geen geheim met de naam {name} in de kluis. Maak het aan en open het daarna voor de plugin via zijn kaart."
     },
-    "brokerPresetHint": {
-      "bearer": "Verstuurd als Authorization-header: Bearer plus de opgeslagen waarde.",
-      "header": "Verstuurd als een header die jij een naam geeft, met de opgeslagen waarde als enige inhoud.",
-      "query": "Verstuurd als een queryparameter die jij een naam geeft. De agent ziet de waarde nog steeds nooit.",
-      "git": "De daemon beantwoordt het credentialprotocol van git in de worktrees van missies.",
-      "advanced": "Schrijf de headernaam en het vervangingssjabloon zelf."
+    "phrase": {
+      "everyone": "Alle agents",
+      "daemonOnly": "Alleen Timon",
+      "theAgents": "de agents",
+      "withOwnValue": "{base} · een aparte waarde voor {who}",
+      "withOwnValues": "{base} · {count} aparte waarden",
+      "usedByTimonFor": "Gebruikt door Timon voor {who}",
+      "reservedFor": "Voorbehouden aan de inloggegevens van de backend {backend} (komt niet in de omgeving van de agents)",
+      "unusable": "Onbruikbaar: via de broker, maar voorbehouden aan de inloggegevens van de backend {backend}",
+      "neverShown": "nooit getoond",
+      "until": "Tot {date}",
+      "expiredOn": "Verlopen op {date}"
+    },
+    "summary": {
+      "general": "Elke agent ontvangt de algemene waarde.",
+      "apartAndGeneral": "Een eigen waarde voor {who}. Alle andere agents ontvangen de algemene waarde.",
+      "apartOnly": "Ontvangen door {who}. Geen enkele andere agent ontvangt het.",
+      "nobody": "Niemand ontvangt het: alleen Timon bewaart het.",
+      "onBackend": "Voorbehouden aan de inloggegevens van de backend {backend}. Het komt niet in de omgeving van de agents.",
+      "unusable": "Onbruikbaar: Timon roept aan via de broker, die nooit een aan een backend voorbehouden secret levert ({backend}). Verwijder de backendvoorwaarde of gebruik het als omgevingsvariabele.",
+      "until": "Tot {date}.",
+      "expired": "Sinds {date} niet meer geleverd."
+    },
+    "usage": {
+      "inject": "Omgevingsvariabele",
+      "injectHint": "De agent ontvangt de waarde in zijn omgeving.",
+      "broker": "Gebruikt door Timon, nooit getoond",
+      "brokerHint": "Timon doet de aanroep in plaats van de agent, alleen naar deze hosts.",
+      "variable": "De variabele heet"
+    },
+    "brokerAdvanced": "Geavanceerde modus (JSON)",
+    "brokerSimple": "Terug naar de sjablonen",
+    "recipient": {
+      "everyone": "Alle agents",
+      "project": "Project",
+      "agent": "Agent",
+      "plugin": "Plugin",
+      "projectNamed": "Project {name}",
+      "agentNamed": "Agent {name}",
+      "pluginNamed": "Plugin {name}",
+      "theProject": "het project {name}",
+      "theAgent": "de agent {name}",
+      "thePlugin": "de plugin {name}",
+      "kindLabel": "Ontvanger",
+      "refLabel": "Welke",
+      "none": "geen beschikbaar"
+    },
+    "access": {
+      "receivedBy": "Ontvangen door",
+      "remove": "Verwijderen",
+      "addRecipient": "Toevoegen",
+      "deleteValue": "Deze waarde verwijderen"
+    },
+    "apart": {
+      "title": "Een aparte waarde",
+      "hint": "Dezelfde naam, {name}, maar een eigen waarde voor één ontvanger.",
+      "add": "Waarde toevoegen"
+    },
+    "condition": {
+      "addTitle": "Voorwaarde toevoegen",
+      "extendTitle": "Verlengen",
+      "backendKind": "Voorbehouden aan de inloggegevens van een backend",
+      "expiryKind": "Tot een datum",
+      "backendHint": "Alleen het eigen proces van deze backend ontvangt het, via de inloggegevens van een profiel. Het komt niet in de omgeving van de agents en de broker levert het nooit.",
+      "expiryHint": "Na deze dag ontvangt niemand het meer.",
+      "forValue": "Voor welke waarde",
+      "add": "Toevoegen",
+      "extend": "Verlengen"
+    },
+    "history": {
+      "empty": "Niemand heeft dit geheim al ontvangen of gebruikt.",
+      "denied": "geweigerd",
+      "mission": "missie",
+      "kind": {
+        "inject": "Ontvangen in de omgeving",
+        "broker": "Aanroep door Timon",
+        "reveal": "Waarde getoond",
+        "create": "Aangemaakt",
+        "request": "Gevraagd",
+        "erase": "Gewist",
+        "fill": "In de browser getypt"
+      }
     }
   },
   "pluginsPage": {
@@ -3658,7 +3708,6 @@
     "promptPlaceholder": "Wat de agent bij elke tik moet doen",
     "agent": "Agent *",
     "taskType": "Taaktype",
-    "cron": "Cron-expressie *",
     "project": "Project (slug, optioneel)",
     "enabled": "Ingeschakeld",
     "mcpServers": "MCP-servers voor elke taak",
@@ -3672,28 +3721,8 @@
     "updated": "Routine bijgewerkt",
     "created": "Routine aangemaakt",
     "failed": "Mislukt: {status}",
-    "toggleFailed": "Kan de routine niet aan- of uitzetten",
-    "deleteConfirm": "Deze routine verwijderen?",
-    "deleted": "Routine verwijderd",
-    "deleteFailed": "Kan de routine niet verwijderen",
     "conversionFailed": "Omzetting mislukt",
-    "workflowCreated": "Workflow aangemaakt",
-    "newButton": "+ Nieuwe routine",
-    "count": "{count, plural, one {# routine} other {# routines}}",
-    "empty": "Geen routines ingesteld. Maak er een zodat een cron regelmatig een taak in de Kanban zet.",
-    "disable": "Klik om uit te schakelen",
-    "enable": "Klik om in te schakelen",
-    "next": "volgende: {date}",
-    "last": "laatste: {date}",
-    "delete": "verwijderen",
-    "presets": {
-      "every5": "Elke 5 min",
-      "hourly": "Elk uur",
-      "daily9": "Dagelijks 9 uur",
-      "daily2": "Dagelijks 2 uur ('s nachts)",
-      "monday9": "Maandag 9 uur",
-      "monthly": "1e van de maand 9 uur"
-    }
+    "workflowCreated": "Workflow aangemaakt"
   },
   "triggersPage": {
     "eventUnavailable": {
@@ -3702,37 +3731,13 @@
       "owner_cannot_use_plugin": "De triggereigenaar kan deze plug-in niet gebruiken."
     },
     "title": "Triggers",
-    "subtitle": "Een bron — een planning, een webhook of een interne gebeurtenis — voert acties uit: een TO DO-idee, een taak voor een agent, een melding.",
-    "tabsLabel": "Triggerbronnen",
-    "tabs": {
-      "routines": "Routines",
-      "webhooks": "Webhooks",
-      "events": "Gebeurtenissen"
-    },
-    "tabHints": {
-      "routines": "Planningen (cron): elke tik voert zijn acties op een vast tijdstip uit.",
-      "webhooks": "Een externe dienst roept een adres van Timon aan, ondertekend met een geheim.",
-      "events": "Er gebeurt iets in Timon: een taak sluit, een missie eindigt, een agent schrijft, een melding komt binnen."
-    },
     "redirecting": "De pagina Routines is nu het tabblad Routines van Triggers…",
     "loopback": {
-      "body": "De daemon luistert alleen op deze machine (loopback). Een webhook is van buitenaf alleen bereikbaar via een tunnel of reverse proxy die je zelf instelt: Timon opent zelf niets.",
       "none": "Een route zonder authenticatie beantwoordt alleen aanroepen die op deze machine rechtstreeks naar de daemon gaan: stel haar nooit open via een tunnel."
     },
-    "scheduleTriggers": "Planningstriggers",
-    "scheduleTriggersHint": "Een planning die een TO DO-idee aanmaakt, een melding stuurt of een taak uit een sjabloon aan een agent geeft.",
     "loading": "Laden…",
     "forbidden": "Je account kan geen triggers beheren (toestemming triggers:manage).",
     "loadFailed": "De triggers konden niet worden geladen: {error}",
-    "count": "{count, plural, one {# trigger} other {# triggers}}",
-    "empty": {
-      "schedule": "Nog geen planningstrigger.",
-      "webhook": "Nog geen webhook. Maak er een om een dienst (GitHub, GitLab, een bot…) werk in Timon te laten leggen.",
-      "event": "Nog geen gebeurtenistrigger."
-    },
-    "enable": "Klik om in te schakelen",
-    "disable": "Klik om uit te schakelen",
-    "delete": "verwijderen",
     "deleteConfirm": "De trigger ‘{name}’ verwijderen? Zijn logboek gaat mee.",
     "deleted": "Trigger verwijderd",
     "copyUrl": "Webhookadres kopiëren",
@@ -3768,16 +3773,9 @@
       "webhook": "webhook",
       "event": "gebeurtenis"
     },
-    "new": {
-      "schedule": "+ Nieuwe planningstrigger",
-      "webhook": "+ Nieuwe webhook",
-      "event": "+ Nieuwe gebeurtenistrigger"
-    },
     "saved": "Trigger opgeslagen",
-    "rotate": "nieuw geheim",
     "rotateConfirm": "‘{name}’ een nieuw geheim geven? Het huidige werkt meteen niet meer: de afzender moet worden bijgewerkt.",
     "rotateFailed": "De daemon gaf geen geheim terug",
-    "rotateOutbound": "nieuw ondertekeningsgeheim",
     "rotateOutboundConfirm": "‘{name}’ een nieuw ondertekeningsgeheim geven? De ontvanger weigert zijn aanroepen tot hij het nieuwe heeft.",
     "scriptApproval": {
       "unapproved": "Script niet goedgekeurd",
@@ -3808,14 +3806,6 @@
     "editor": {
       "newTitle": "Nieuwe trigger: {source}",
       "editTitle": "Trigger bewerken: {source}",
-      "steps": {
-        "source": "Bron",
-        "filter": "Filter",
-        "action": "Actie"
-      },
-      "stepN": "{n}. {label}",
-      "next": "Volgende",
-      "back": "Terug",
       "create": "Trigger aanmaken",
       "refused": "Geweigerd door de daemon: {error}",
       "discardPrompt": "Je wijzigingen aan deze trigger verwerpen?",
@@ -3827,7 +3817,6 @@
         "webhook": "GitHub-issues",
         "event": "Waarschuwing bij geblokkeerde taken"
       },
-      "cron": "Cron-expressie *",
       "tz": "Tijdzone (optioneel)",
       "tzHint": "IANA-naam. Leeg: de tijdzone van de daemon.",
       "slug": "Routenaam *",
@@ -3957,7 +3946,6 @@
       "dry_run": "proefrun"
     },
     "test": {
-      "open": "een voorbeeld sturen",
       "title": "Een voorbeeld sturen — {name}",
       "payload": "Payload (JSON, geplakt)",
       "headers": "Headers (JSON, optioneel)",
@@ -3972,7 +3960,6 @@
       "done": "aangemaakt ({id})"
     },
     "journal": {
-      "open": "logboek",
       "title": "Logboek — {name}",
       "hint": "De laatste aanroepen: ontvangen, genegeerd door het filter, fout, duplicaat (al geziene herhaling of nieuwe poging)…",
       "refresh": "Vernieuwen",

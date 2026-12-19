@@ -36,6 +36,7 @@ import { resolve } from 'node:path';
 import { mcpScriptPaths } from './mcp-paths.js';
 import { anyProfilePaired } from '../chrome-extension/autonomous.js';
 import { CHROME_AGENT_MCP_KEY } from '../injected-mcp.js';
+import { missionRunsTask } from '../mission-tasks.js';
 /** Key of the computer-use server in the MCP config (`mcp__timon-computer__*`). */
 export const COMPUTER_MCP_SERVER = 'timon-computer';
 const COMPUTER_MCP_PATH = process.env.TIMON_COMPUTER_MCP_PATH ?? resolve(import.meta.dirname, '..', '..', 'bin', 'computer-mcp.mjs');
@@ -97,6 +98,19 @@ const COMPACT_ROLES: ReadonlySet<ProviderMcpServer['role']> = new Set(['timon', 
 function withCompactCatalog(server: ProviderMcpServer): ProviderMcpServer {
   return server.type === 'stdio' && COMPACT_ROLES.has(server.role)
     ? { ...server, env: { ...server.env, [MCP_COMPACT_CATALOG_ENV]: '1' } }
+    : server;
+}
+
+/**
+ * Read by Timon's `timon` server (`ProviderMcpOptions.toolset: 'core'`): list only the core tools of this kind of
+ * mission, `task` for the mission of a Kanban task, `chat` for any other. Absent: the whole catalogue. The forms
+ * server keeps its few tools, which every core holds.
+ */
+export const MCP_TOOLSET_ENV = 'TIMON_MCP_TOOLSET';
+
+function withCoreToolset(server: ProviderMcpServer, profile: 'task' | 'chat'): ProviderMcpServer {
+  return server.type === 'stdio' && server.role === 'timon'
+    ? { ...server, env: { ...server.env, [MCP_TOOLSET_ENV]: profile } }
     : server;
 }
 
@@ -201,8 +215,14 @@ export async function providerMcpPlan(input: {
     }
   }
 
+  let planned: ProviderMcpServer[] = input.options?.compactCatalog === true ? servers.map(withCompactCatalog) : servers;
+  if (input.options?.toolset === 'core') {
+    const profile = missionRunsTask(spawn.missionId) ? 'task' : 'chat';
+    planned = planned.map((server) => withCoreToolset(server, profile));
+  }
+
   return Object.freeze({
-    servers: Object.freeze(input.options?.compactCatalog === true ? servers.map(withCompactCatalog) : servers),
+    servers: Object.freeze(planned),
     identityEnv: Object.freeze(identityEnv),
     daemonUrl,
     scripts: Object.freeze({ timon: TIMON_MCP_PATH, forms: PERMISSION_MCP_PATH }),

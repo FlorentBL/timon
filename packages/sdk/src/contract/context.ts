@@ -1,6 +1,7 @@
 /**
  * The `PluginContext` type — everything a plugin can do through the daemon.
  */
+import type { PluginAccountLinkEventKind, PluginAccountLinkEventMap, PluginAccountLinks } from './account-links.js';
 import type { PluginAccountUser, PluginBackendAccount } from './accounts.js';
 import type {
   PluginAgentDoc, PluginAgentEventKind, PluginAgentEventMap, PluginAgent, PluginAgentAvatar, PluginAgentDeleteOptions,
@@ -68,7 +69,7 @@ import type { Dialect, RegisteredProfile, RemoteDialect, UsageProbeOptions } fro
 import type { ProviderServices } from '../provider/provider-plugin-context.js';
 import type {
   PluginProjectEventKind, PluginProjectEventMap, PluginProject, PluginProjectInput, PluginProjectPatch,
-  PluginProjectRoles, PluginProjectWrite, PluginRoleInput, PluginWorkspace,
+  PluginProjectRoles, PluginProjectWrite, PluginRoleInput, PluginWorkspace, PluginProjectMembershipSource,
 } from './projects.js';
 import type { PluginQuestionEventKind, PluginQuestionEventMap } from './questions.js';
 import type { PluginRealtime } from './realtime.js';
@@ -76,7 +77,7 @@ import type { PluginSecrets } from './secrets.js';
 import type {
   PluginSeriesFallbackInput, PluginSeriesFallbackResult, PluginSeriesRoleInput, PluginSeriesRule,
 } from './series.js';
-import type { PluginDoctorReport, PluginLogsOptions, PluginSystemHealth } from './system.js';
+import type { PluginDoctorReport, PluginLogsOptions, PluginRemoteExecution, PluginSystemHealth } from './system.js';
 import type {
   PluginTaskEventKind, PluginTaskEventMap, PluginTask, PluginTaskDoneInput, PluginTaskFilter,
   PluginTaskInput, PluginTaskLink, PluginTaskLinkInput, PluginTaskPatch,
@@ -160,6 +161,33 @@ export type PluginContext = {
   accountProvider: PluginAccountProvider;
   /** API 15 — answers which rights an account holds. Requires the sensitive `accounts:permissions-source`; signed plugins only. */
   permissionSource: PluginPermissionSource;
+  /**
+   * API 31 — names the members of each project, by account or by group, and reads
+   * how the core decides. Requires the sensitive `projects:membership-source`;
+   * signed plugins only. A daemon older than 31 has no `projectMembership`.
+   */
+  projectMembership: PluginProjectMembershipSource;
+  /**
+   * API 33 — act for ONE local account that accepted it, without that person
+   * being signed in: `accounts:act-for` (sensitive), signed plugins only.
+   * Errors of the link carry a `code` (`PluginAccountLinkErrorCode`).
+   *
+   * `request` asks; the link stays `pending` and acts on nothing until the
+   * account's holder accepts it in Timon's own screens, signed in from a
+   * browser session of this machine. Nobody accepts for someone else, an
+   * administrator included, and the plugin never accepts. A link lasts 1 to
+   * 90 days from its acceptance and names the actions it allows
+   * (`PluginAccountLinkAction`); the holder, an administrator or the plugin
+   * (`revoke`) ends it, and removing the plugin revokes them all.
+   *
+   * `actFor(linkId)` returns those actions. The caller lends them nothing: a
+   * public route, a job or an event handler acts with the account's rights and
+   * on the account's own rows, never more. A request made by another person, a
+   * mission's token or the daemon token is `forbidden`. It is no session: the
+   * plugin's own code still sees its usual `user()` and `caller()`, and every
+   * write carries `origin: { kind: 'plugin', id }` and is audited.
+   */
+  accountLinks: PluginAccountLinks;
   /**
    * The plugin's own SQLite database (API 15). Requires `storage:sql`. Named
    * `sql`, never `db`: no member of the surface may read as the daemon's database.
@@ -464,7 +492,11 @@ export type PluginContext = {
    * superadmin; a path the daemon cannot use is refused for anyone else. A
    * workspace named in a write must exist unless `createWorkspace` is passed.
    * Errors carry a `code` (`PluginProjectErrorCode`). Writes emit
-   * `project_created` / `project_updated`.
+   * `project_created` / `project_updated`. On a members-only install, a request
+   * sees only the projects its account reaches (`projectMembership`): the others
+   * are absent from `list` and `workspaces`, `get` answers `undefined` and the
+   * other methods `not_found`; `update` and `setRole` also need `administer`. A
+   * job is not scoped.
    */
   projects: {
     list(): Promise<PluginProject[]>;
@@ -667,6 +699,13 @@ export type PluginContext = {
     health(): Promise<PluginSystemHealth>;
     doctor(): Promise<PluginDoctorReport>;
     logs(options?: PluginLogsOptions): Promise<string[]>;
+    /**
+     * API 32 — the `remote-execution` capability of this machine, read live:
+     * the light part of `doctor` a fleet publishes to its peers. `system:read`;
+     * a job or an authenticated request, never an anonymous one: publish it
+     * from a job rather than from a peer's public route.
+     */
+    remoteExecution(): Promise<PluginRemoteExecution>;
   };
   /** `backup:read` / `backup:manage`. `status` and `enable` are a superadmin's request, or a job; there is no `disable`. */
   backup: {
@@ -720,8 +759,21 @@ export type PluginContext = {
     search(query: string, options?: { limit?: number }): Promise<PluginDocHit[]>;
     read(route: string, heading?: string): Promise<string>;
   };
-  /** `license:read`. The edition and nothing else: licences are managed elsewhere. */
-  license: { edition(): Promise<PluginEdition> };
+  /**
+   * `license:read`. What the licence in force allows, and nothing of the
+   * licence itself: licences are managed elsewhere.
+   *
+   * `entitled` (API 32) is `true` only when a paid licence is in force and
+   * includes exactly this feature. It is `false` without a licence, on Free,
+   * and once a licence has expired or been revoked. It is read live at every
+   * call: ask it again rather than keep an earlier answer. A feature missing
+   * from the manifest's `license.features` is refused: the promise rejects
+   * with an error whose `code` is `invalid` (`PluginAdminErrorCode`).
+   */
+  license: {
+    edition(): Promise<PluginEdition>;
+    entitled(feature: string): Promise<boolean>;
+  };
   /**
    * Timon's MCP tools for an agent that runs elsewhere, `mcp:issue` (API 7).
    * A token is bound to ONE running mission and its agent, limited to the
@@ -824,6 +876,12 @@ export type PluginContext = {
      * read of the chain's root task would.
      */
     on<K extends PluginKanbanPipelineEventKind | PluginApprovalEventKind>(kind: K, handler: (ev: PluginKanbanPipelineEventMap[K]) => void | Promise<void>): () => void;
+    /**
+     * API 33: `account_link_accepted|declined|revoked|suspended|resumed` also
+     * need `accounts:act-for`; only for this plugin's own links. They run as
+     * the plugin itself.
+     */
+    on<K extends PluginAccountLinkEventKind>(kind: K, handler: (ev: PluginAccountLinkEventMap[K]) => void | Promise<void>): () => void;
     on(kind: PluginEventKind, handler: (ev: unknown) => void): () => void;
   };
   /** Durable, ordered, optionally signed outgoing calls. */

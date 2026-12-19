@@ -533,6 +533,9 @@ test('windows: the scheduled task is created from an XML, at boot, in S4U', () =
   assert.match(xml, /<DisallowStartIfOnBatteries>false<\/DisallowStartIfOnBatteries>/);
   assert.match(xml, /<StopIfGoingOnBatteries>false<\/StopIfGoingOnBatteries>/);
   assert.match(xml, /<RestartOnFailure>/);
+  // A task without it runs at priority 7, "below normal": on a busy session start the
+  // daemon got no CPU for minutes. 5 is the normal class, as `windows-run-task.ts` uses.
+  assert.match(xml, /<Priority>5<\/Priority>/);
   // Never admin rights: that is what tells a task from a real service.
   assert.match(xml, /<RunLevel>LeastPrivilege<\/RunLevel>/);
   assert.doesNotMatch(xml, /HighestAvailable/);

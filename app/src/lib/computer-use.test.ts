@@ -80,11 +80,17 @@ test('the UI status poll (GET) is relayed upstream as POST /api/computer/status,
 
 test('parseComputerSetup keeps only known prerequisites and reads anything else as unreachable', () => {
   const setup = parseComputerSetup({ ok: true, result: { platform: 'darwin', available: false, needsRestart: true, checks: { desktop: 'ok', screen: 'missing', accessibility: 'ok', bogus: 'ok', inputTool: 'maybe' } } });
-  assert.deepEqual(setup, { reachable: true, platform: 'darwin', available: false, needsRestart: true, checks: { desktop: 'ok', screen: 'missing', accessibility: 'ok' }, cua: null });
-  const withCua = parseComputerSetup({ result: { platform: 'darwin', checks: { desktop: 'ok' }, cua: { installed: true, version: '0.73.7', versionOk: true, accessibility: true, screenRecording: false, ready: false } } });
+  assert.deepEqual(setup, { reachable: true, platform: 'darwin', available: false, needsRestart: true, checks: { desktop: 'ok', screen: 'missing', accessibility: 'ok' }, cua: null, engine: 'legacy' });
+  const withCua = parseComputerSetup({ result: { platform: 'darwin', engine: 'cua', checks: { desktop: 'ok' }, cua: { installed: true, version: '0.73.7', versionOk: true, accessibility: true, screenRecording: false, ready: false } } });
+  assert.equal(withCua.engine, 'cua');
+  assert.equal(parseComputerSetup({ result: { checks: { desktop: 'ok' }, engine: 'other' } }).engine, 'legacy', 'an unknown engine name is not Cua');
   assert.equal(withCua.cua?.installed, true);
   assert.equal(withCua.cua?.screenRecording, false);
   assert.equal(withCua.cua?.ownerOk, null);
+  assert.equal(withCua.cua?.problem, null);
+  const down = parseComputerSetup({ result: { platform: 'win32', checks: { desktop: 'ok' }, cua: { installed: false, problem: { code: 'absent', message: 'not found', hint: 'h', searched: ['C:\\a\\cua-driver.exe', 7, '', 'x'.repeat(2000)] } } } });
+  assert.deepEqual(down.cua?.problem, { code: 'absent', message: 'not found', searched: ['C:\\a\\cua-driver.exe'] });
+  assert.equal(parseComputerSetup({ result: { platform: 'win32', checks: { desktop: 'ok' }, cua: { problem: { code: 'bogus', message: 'x' } } } }).cua?.problem, null, 'an unknown cause is dropped');
   assert.deepEqual(parseComputerSetup(null), COMPUTER_UNREACHABLE);
   assert.deepEqual(parseComputerSetup({ active: true }), COMPUTER_UNREACHABLE, 'an older desktop without checks');
 });

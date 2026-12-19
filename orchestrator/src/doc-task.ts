@@ -54,17 +54,26 @@ const LEGACY_LIBRARIAN = 'TIMON.librarian';
  *
  * Exported for the project roles preview: a screen that says who documents a
  * project's tasks must give the agent this function would pick.
+ *
+ * Never another project's librarian (TODO #1383): a lone librarian used to
+ * document every project's tasks, crossing the project boundary an account's
+ * work is kept behind. With nobody on the project and no project-less
+ * librarian, the task gets no doc, as for an install with no librarian.
  */
-export function librarianFor(slug: string | null): string | null {
+export function librarianFor(slug: string | null, opts: { strict?: boolean } = {}): string | null {
   const librarians = listAgents().filter((a) => a.role === 'librarian');
   const onProject = slug
     ? librarians.find((a) => a.project?.toLowerCase() === slug.toLowerCase())
     : undefined;
   if (onProject) return onProject.name;
+  // A `strict_agent` chain stays with the agents of its own project.
+  if (opts.strict) return null;
   const global = librarians.filter((a) => !a.project);
   if (global.length === 1) return global[0]!.name;
-  if (librarians.length === 1) return librarians[0]!.name;
-  return existsSync(agentDir(LEGACY_LIBRARIAN)) ? LEGACY_LIBRARIAN : null;
+  if (!existsSync(agentDir(LEGACY_LIBRARIAN))) return null;
+  let legacyProject: string | null = null;
+  try { legacyProject = loadConfig(LEGACY_LIBRARIAN).project ?? null; } catch { return null; }
+  return !legacyProject || legacyProject.toLowerCase() === slug?.toLowerCase() ? LEGACY_LIBRARIAN : null;
 }
 
 /**
@@ -409,9 +418,12 @@ function insertDocTask(task: TaskRow, chainDef: ChainDefinition, docStep: Pipeli
   const runner = docStepRunnerOf(docStep, chainDef);
   const librarian = runner && 'agent' in runner ? runner.agent
     : runner ? postAgentFor(projectSlug, cfg.cwd ?? dbApi.getProjectRow((projectSlug ?? '').toLowerCase())?.cwd ?? null, runner.role, task)
-    : librarianFor(projectSlug);
+    : librarianFor(projectSlug, { strict: task.strict_agent === 1 });
   if (!librarian) {
-    console.warn(runner ? '[doc-task] no agent holds the doc step\'s post — skip' : '[doc-task] no agent holds the librarian role — skip');
+    console.warn(runner ? '[doc-task] no agent holds the doc step\'s post — skip'
+      : task.strict_agent === 1
+        ? `[doc-task] strict agent task: no agent of project ${projectSlug ?? '(none)'} holds the librarian role — skip`
+        : `[doc-task] no agent holds the librarian role on project ${projectSlug ?? '(none)'} or across projects — skip`);
     return;
   }
 
@@ -442,6 +454,7 @@ function insertDocTask(task: TaskRow, chainDef: ChainDefinition, docStep: Pipeli
     // the very thread the trigger kept out of it.
     silentReturn: task.silent_return === 1,
     chainStepId: docStep?.id ?? null,
+    strictAgent: task.strict_agent === 1,
   });
   if (iteration !== undefined && docStep && !chainDef.definition.builtin) dbApi.setTaskIteration(docTaskId, iteration);
 

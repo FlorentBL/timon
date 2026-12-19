@@ -1,10 +1,12 @@
 import { daemonMessage } from './daemon-message.js';
 import type { DispatchHold } from './dispatch-wait.js';
-import { assertFreeAccountAccess } from './users/free-access.js';
+import { assertAccountMayAct } from './users/account-access.js';
+import { assertMissionProjectOpen } from './users/project-work.js';
 import { noteProviderSignedIn, noteProviderSignedOut } from './backends/sign-in-state.js';
 import { assertLicensedExecution } from './license/capabilities.js';
 import { licenseState } from './license/runtime.js';
 import { initializeTeamOnboarding } from './onboarding-team-state.js';
+import { missionTeamScope } from './team-scope.js';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import {
   readFileSync, existsSync, mkdirSync, appendFileSync, readdirSync,
@@ -34,7 +36,8 @@ import {
   dropAgentBrowserProfiles, holdAgentBrowserProfiles, resolveBrowserProfile, resolveMissionBrowserProfile,
   restoreAgentBrowserProfiles, revokeAgentBrowserGrants,
 } from './browser-profiles.js';
-import { projectOfTask, registeredProjects, resolveBrowserProject, taskIdOfSource } from './browser-project.js';
+import { projectOfTask, registeredProjects, resolveBrowserProject, taskIdOfMission, taskIdOfSource } from './browser-project.js';
+import { missionRunsTask, missionTaskIds } from './mission-tasks.js';
 import { resolveMissionCwd } from './mission-cwd.js';
 import { noteToolCalls, noteToolResults, projectSeriesIds, writeTargetsOf, type WriteScope } from './cross-project-writes.js';
 import { markGoogleToolResults, noteGoogleToolUses } from './google-content.js';
@@ -53,7 +56,7 @@ import { computerUseSection } from './computer-use-method.js';
 import { describeSkill } from './skill-registry.js';
 import { listSkillFiles, remoteSkillFiles, REMOTE_SKILL_FILES_BUDGET, REMOTE_SKILL_FILES_PROMPT_BUDGET, skillFilesOnDisk } from './skill-files.js';
 import {
-  dropAgentSkillAttachments, heldAgentSkillAttachments, isSkillId, ownAgentSkills, resolveAgentSkills,
+  dropAgentSkillAttachments, heldAgentSkillAttachments, isSkillId, ownAgentSkills, ownAgentSkillsByName, resolveAgentSkills,
   restoreAgentSkillAttachments, setAgentSkills,
   type AgentSkillsDraft, type AgentSkillsWrite, type ResolvedSkill, type SkillMode, type SkillVia,
 } from './skill-attachments.js';
@@ -65,6 +68,8 @@ import { missionTempEnv, missionTmpPath, prepareMissionTmpDir } from './mission-
 import { forgetMissionFence, missionFenced, prepareMissionLaunch, recordMissionFence } from './mission-fence-state.js';
 import { credentialAccountOf } from './backends/host-sign-in.js';
 import { setAcpFenceSource } from './backends/acp/provider.js';
+import { setAcpPermissionModeSource } from './backends/acp/live-session-modes.js';
+import { missionPermissionFollowsInSession } from './mission-permission-mode.js';
 import type { FenceTarget } from './host/isolation.js';
 import { missionUploadScope, type MissionUploadScope } from './host/mission-upload.js';
 import { journalDirectSkillReads } from './skill-reads.js';
@@ -72,7 +77,7 @@ import { clearToolLoop, noteToolLoop, toolLoopWarning } from './tool-loop-guard.
 import { clearUsage, noteSteps, noteTokens, usageWarning, type UsageTrip } from './usage-guard.js';
 import {
   getBackend, backendMetadata, assertBackendEnabled, backendForModel, catalogBackend, catalogClaimsModel, asBackendName,
-  ASSISTANT_DELTA, HOST_REQUEST, HOST_REQUEST_CANCELLED, PROVIDER_RETRY, backendCapabilities, backendNames, canReadSkillOnDemand, defaultBackendName, implicitBackendName, nativeRewindStrategy,
+  ASSISTANT_DELTA, HOST_REQUEST, HOST_REQUEST_CANCELLED, HOST_REQUEST_COMPLETE, PROVIDER_RETRY, backendCapabilities, backendNames, canReadSkillOnDemand, defaultBackendName, implicitBackendName, nativeRewindStrategy,
   type Backend, type BackendCapabilities, type BackendName, type BuildSpawnOpts, type ImageAttachment, type NormalizedEvent, type SpawnResult,
   type RemoteSessionHost, type RemoteSessionResume, type SessionDriver, type SessionEnd,
   type PermissionModel,
@@ -108,7 +113,10 @@ import { defaultPermissionModeFor, losesModesUnderFence, noteMissionFenceAnswer,
 import { resolveSupportedPermissionMode } from './backends/permission-models.js';
 import { reportInertShellPreallow } from './auto-mode-preallow.js';
 import { fenceUnixSocketsOf, nestedSandboxOf } from './backends/capabilities.js';
-import { settingBool, settingNum } from './settings.js';
+import { accountConfinement, confinedToolchain, type AccountConfinement } from './account-confinement.js';
+import { config as timonConfig } from './config/load.js';
+import { settingBool, settingInt, settingNum } from './settings.js';
+import { boundHookEvent } from './hook-events.js';
 import { appendCappedLine } from './agent-log.js';
 import {
   MissionFenceBlockedError, missionFenceApplies, missionFenceExpected, missionScopeActive, missionUnixSocketsDenied, profileLimits, releaseFencePolicy, watchFencedLaunch, wrapMissionLaunch,
@@ -128,16 +136,22 @@ import { processHandle, remoteHandle, type MissionHandle, type RemoteMissionHand
 import { parseResumeState, serializeResumeState } from './backends/remote-session.js';
 import { applyMissionMcpServers } from './mission-mcp-servers.js';
 import { conversionBackendRefusal, conversionMissionById, conversionToolCardRefusal, isConversionSource } from './users/conversion-mission.js';
-import { isReadOnlySource, READ_ONLY_PERMISSION_MODE, readOnlyBackendRefusal } from './read-only-mission.js';
+import {
+  isReadOnlySource, readOnlySource, READ_ONLY_PERMISSION_MODE, READ_ONLY_WEB_TOOLS, readOnlyBackendRefusal,
+  scopedReadOnlySpawn, scopedReadOnlyLaunch, READ_ONLY_COMMAND_PROMPT, type ReadOnlyMission,
+} from './read-only-mission.js';
+import { metaCarriesRemoteOrigin, sourceMetaWithRemoteOrigin, type RemoteOrigin } from './remote-origin.js';
+import { remoteRunsConfined } from './remote-execution.js';
 import { issueMissionApiToken, ownerForSpawn, PLUGIN_OWNER_PREFIX } from './users/api-tokens.js';
 import { missionEgressEnv } from './egress/service.js';
 import { baseBackendId, isAccountInstanceId, splitBackendInstance } from './backends/instance-id.js';
-import { backendOwnerPlugin, backendTrust, type BackendTrust } from './backends/registry.js';
+import { backendOwnerPlugin, backendTrust, builtinSignInKeys, type BackendTrust } from './backends/registry.js';
 import { DEFAULT_BACKEND_CAPABILITIES } from './backends/types.js';
-import { cancelMissionElicitations, routeHostRequest, withdrawHostRequest } from './elicitations.js';
+import { cancelMissionElicitations, completeHostRequest, routeHostRequest, withdrawHostRequest } from './elicitations.js';
 import { BUILTIN_DECLARATIONS } from './backends/builtin-declarations.js';
 import { checkDaemonNode, chooseLaunchNode, launchInterpreter, NoTrustedNodeError, withLaunchPath, type DaemonNodeCheck } from './host/launch-path.js';
 import { withNpmNativeEnv } from './host/binary-path.js';
+import { usableJobRun, watchJobRunLaunch } from './host/job-run.js';
 import { missionProcessDir, trackMissionProcess } from './host/mission-processes.js';
 import { endMarkedProcesses, leftoverOpsFor, markPrefix, MISSION_MARK, missionMarkPrefix, newMissionMark } from './host/mission-leftovers.js';
 import { closeLaunchSeal, openLaunchSeal } from './backends/launch-seal.js';
@@ -223,16 +237,21 @@ export function missionEnv(opts: {
    * provider plugin) hands the same value here instead of asking for a second one.
    */
   token?: string;
+  /**
+   * A read-only mission keeps the provider's spec but no agent grants,
+   * daemon environment or mission token, even in inheritance mode.
+   */
+  withoutToken?: boolean;
 }): NodeJS.ProcessEnv {
   const project = opts.project ?? projectFromCwd(opts.cwd) ?? '';
-  if (opts.untrusted) return untrustedMissionEnv(opts, project);
+  if (opts.untrusted || opts.withoutToken) return restrictedMissionEnv(opts, project);
   // Ternary, not a discarded result: in inherit mode `secretsEnvFor` must not
   // even be called (no vault read, no master key on the launch path).
   const base = inheritEnvEnabled()
     ? { ...process.env }
     : { ...systemEnv(), ...(opts.secretsEnv ?? secretsEnvFor({ agent: opts.agentName, project: project || null })) };
-  const token = opts.token ?? missionApiToken(opts.missionId);
   const inherited = { ...base, ...(opts.specEnv ?? {}) };
+  const token = opts.token ?? missionApiToken(opts.missionId);
   return {
     ...inherited,
     ...missionEgressEnv(opts.missionId, inherited),
@@ -274,7 +293,7 @@ export function missionIdentityEnv(
   };
 }
 
-function untrustedMissionEnv(
+function restrictedMissionEnv(
   opts: { missionId: string; agentName: string; specEnv?: NodeJS.ProcessEnv },
   project: string,
 ): NodeJS.ProcessEnv {
@@ -309,6 +328,7 @@ import {
   canonicalAgentName,
   findAgentFolder,
   loadConfig,
+  loadListedAgentConfig,
   missionModel,
   configuredAgentCwd,
   loadSoul,
@@ -327,6 +347,8 @@ import {
 
 // The ACP runtime is shared with the published SDK, so it learns from the daemon which missions are fenced.
 setAcpFenceSource(missionFenced);
+// And the level a mission runs in now, which an ACP session follows before each turn (TODO #1291).
+setAcpPermissionModeSource((missionId) => dbApi.getMission(missionId)?.permission_mode_override ?? null);
 
 /** A single place holds the memory module's id, like `SECRETS_MODULE_ID`
  *  for the vault: renaming it is one line, not a grep. */
@@ -351,6 +373,8 @@ export type RunningAgent = {
    *  event). Used by /api/agents/active so the UI can tell "thinking" (mid-turn)
    *  from "idle" (mission running but waiting for the next user message). */
   turnActive: boolean;
+  /** Follow-ups share one deadline and one listener even if the CLI never exits. */
+  oneShotExit?: Promise<void>;
   /** Wall clock of the most recent turn boundary (turn started or `result`
    *  received). Drives the elapsed-time chip on the strip. */
   turnSince: number;
@@ -572,9 +596,8 @@ export function getTurnState(
 /**
  * A one-shot process that already printed its `result` but has not exited yet.
  * `turn_complete` leaves on that `result`, while the entry stays in `running`
- * until the close: a message sent meanwhile gets `turn_in_flight`, and a resume
- * is refused because the process is "still alive". Whoever delivers to the
- * mission must count it as busy until the close removes it.
+ * until exit. A direct send can wait briefly for it. The wake loop defers
+ * delivery until the process releases the session, however long that takes.
  */
 export function oneShotStillExiting(missionId: string): boolean {
   const a = running.get(missionId);
@@ -696,7 +719,8 @@ function lastActivityAt(live: RunningAgent): number {
  * least `graceMs`, no pending permission, not already being stopped or switched.
  * Same exit as the reaper's idle path (`terminationIntent = 'idle'`): the
  * mission ends `terminated` and its session stays resumable. Never a human
- * chat — someone may be reading it. Returns the released mission id.
+ * chat, nor a conversation a person took part in (`heldByPerson`) — someone
+ * may be reading it. Returns the released mission id.
  */
 export function evictIdleMission(now = Date.now(), graceMs = EVICT_IDLE_GRACE_MS): string | null {
   let oldest: RunningAgent | null = null;
@@ -712,7 +736,7 @@ export function evictIdleMission(now = Date.now(), graceMs = EVICT_IDLE_GRACE_MS
     if ((live.backgroundCount ?? 0) > 0 && now - live.turnSince <= REAP_BG_MS()) continue;
     if (missionHasPendingPermission(live.missionId)) continue;
     const m = dbApi.getMission(live.missionId);
-    if (!m || m.status !== 'running' || !isAutonomousMission(m)) continue;
+    if (!m || m.status !== 'running' || !isAutonomousMission(m) || heldByPerson(m)) continue;
     if (!oldest || live.turnSince < oldest.turnSince) oldest = live;
   }
   if (!oldest) return null;
@@ -940,6 +964,15 @@ function timonBrowserBullet(): string {
   \`chrome-devtools\` server is the user's own Chrome: use it only if asked. "No browser" or a
   forbidden profile is a refusal: never switch to another profile, a local Chrome, or a browser you
   launch yourself (Playwright, Puppeteer, Docker).
+${browserMethodLine()}`;
+}
+
+/**
+ * The order the built-in browser is cheapest and safest in: structure, then batches, then pixels or scripts.
+ * One line, the standard preamble is near its size cap: the stop and pilot rules live in the tool descriptions.
+ */
+function browserMethodLine(): string {
+  return `  Prefer \`take_snapshot\` (\`since\`), then \`run_sequence\` for known steps, then screenshots or scripts.
 `;
 }
 
@@ -951,7 +984,7 @@ function timonBrowserBulletBare(): string {
   \`fill\`, \`take_screenshot\`…), when they are in your tool list. "No browser" or a forbidden profile
   is a refusal: never switch to another profile, a local Chrome, or a browser you launch yourself
   (Playwright, Puppeteer, Docker).
-`;
+${browserMethodLine()}`;
 }
 
 /** Only while `@timon/ui-documents` runs: switched off, `ui_render` answers that the module is
@@ -1326,6 +1359,8 @@ export type MemoryInjection = {
 /** What the memory module puts in the prompt, before it is formatted. Shared
  *  by the spawn (`buildMemoryBlock`) and the read-only view of the injections,
  *  so the view can never drift from what the agent actually receives. */
+const NO_MEMORY_INJECTION: MemoryInjection = Object.freeze({ globalDigest: '', rules: [], pitfalls: [], slug: null, role: null });
+
 export function collectMemoryInjection(agentName: string, cfg: AgentConfig, missionText = ''): MemoryInjection {
   const empty: MemoryInjection = { globalDigest: '', rules: [], pitfalls: [], slug: null, role: null };
   // The module first, the setting second. This code reads `dbApi` directly: the
@@ -1438,9 +1473,8 @@ export function buildMemoryBlock(agentName: string, cfg: AgentConfig, missionTex
  * exception. We now state what is true for THIS backend, from the same
  * capabilities the code reads (cf. `backends/types.ts`).
  */
-function backendContextBlock(backend: Backend, model: string | null, mode?: string): string {
+function backendContextBlock(backend: Backend, model: string | null, mode: string | undefined, vault: string): string {
   const latitude = modeLatitude(mode, backend.permissionModel);
-  const vault = configuredVaultRoot();
   // What the daemon does with a request it is sent, the same on every door (`permissionModeVerdict`).
   const nobodyWatching = 'and on a mission nobody watches it is refused at once. Report a refusal; never reach the '
     + 'same result another way.';
@@ -1739,7 +1773,10 @@ export function buildPromptSegments(
   missionText = '',
   forcedSkills: string[] = [],
   draft: PromptDraft = {},
+  /** A read-only mission (`read-only-mission.ts`): its prompt carries the role, nothing the agent learned. */
+  confined: { readOnly?: boolean } = {},
 ): PromptSegment[] {
+  const readOnly = confined.readOnly === true;
   // `cfg.model` already carries the mission override (set above from
   // `model_override`), so this is the model that will actually run.
   const model = cfg.model ?? null;
@@ -1755,17 +1792,21 @@ export function buildPromptSegments(
   // the agent form). It comes before the role so a personality the user chose
   // frames the trade, and it stays in its own file so onboarding never has to
   // rewrite the seeded `system-prompt.md` to give an agent a character.
-  const soul = loadSoul(agentName);
+  // A read-only mission answers text nobody vouches for, often from another person or machine:
+  // what the user wrote about the agent or themselves stays out, its trade (role, directives,
+  // system prompt, skills) is all it needs.
+  const soul = readOnly ? '' : loadSoul(agentName);
   // The other `.md` files of the agent, sent right after SOUL.md: identity
   // notes the user wrote, of the same nature.
-  const docs = loadIdentityDocs(agentName);
+  const docs = readOnly ? [] : loadIdentityDocs(agentName);
   const memoryOn = moduleActive(MEMORY_MODULE_ID);
   // The level the backend really runs: the spawn already resolved it (mission
   // override included), the injections view did not. Read at every launch, so a
   // mode changed mid-mission reaches the preamble with the CLI's relaunch.
   const mode = resolvedPermissionModeFor(backend.name, cfg.permission_mode);
   const unguarded = runsUnguarded(mode);
-  const inj = collectMemoryInjection(agentName, cfg, missionText);
+  const inj = readOnly ? NO_MEMORY_INJECTION : collectMemoryInjection(agentName, cfg, missionText);
+  const vault = readOnly ? '' : configuredVaultRoot();
   const memory = formatMemoryInjection(inj);
   const shownAs = readAgentDisplayName(cfg.display_name);
 
@@ -1780,7 +1821,7 @@ export function buildPromptSegments(
   // agent's own prompt only: Timon's folders and tools mean nothing to it.
   if (backendCapabilities(backend.name).timonPreamble) {
     push('preamble', timonPreamble(memoryOn, {
-      vault: configuredVaultRoot(),
+      vault,
       grepai: !!cfg.cwd && existsSync(join(cfg.cwd, '.grepai')),
       pilot: cfg.orchestrator === true || cfg.role === 'orchestrator'
         || (Array.isArray(cfg.orchestrates) ? cfg.orchestrates.length > 0 : cfg.orchestrates === '*'),
@@ -1791,10 +1832,10 @@ export function buildPromptSegments(
       latitude: modeLatitude(mode, backend.permissionModel),
       ...(shownAs ? { named: { name: agentName, displayName: shownAs } } : {}),
     }));
-    push('backend', backendContextBlock(backend, model, mode));
+    push('backend', backendContextBlock(backend, model, mode, vault));
   }
   // What the user wants from every agent, before anything about this one.
-  const instructions = loadGlobalInstructions();
+  const instructions = readOnly ? { content: '', truncated: false } : loadGlobalInstructions();
   if (instructions.content) {
     push('global-instructions', `# Global instructions\n\n${instructions.content}${instructions.truncated ? '\n… [truncated]' : ''}\n\n`, { instructions });
   }
@@ -1829,8 +1870,9 @@ export function buildEffectivePrompt(
   backend: Backend,
   missionText = '',
   forcedSkills: string[] = [],
+  confined: { readOnly?: boolean } = {},
 ): string {
-  const prompt = buildPromptSegments(agentName, cfg, backend, missionText, forcedSkills).map((s) => s.text).join('');
+  const prompt = buildPromptSegments(agentName, cfg, backend, missionText, forcedSkills, {}, confined).map((s) => s.text).join('');
   if (settingBool('TIMON_LOG_SYSTEM_PROMPT')) {
     // 30k characters per spawn buried the daemon log's useful lines (TODO #343).
     // Masked here only: the file outlives the mission, the prompt itself goes out as written.
@@ -1844,15 +1886,22 @@ export function buildEffectivePrompt(
 /** Agents whose archive could not be written, warned once each: a full disk would log every event. */
 const agentLogFailures = new Set<string>();
 
-function appendAgentLog(agentName: string, entry: unknown): void {
+export function appendAgentLog(agentName: string, entry: unknown): void {
   try {
-    mkdirSync(agentMemoryDir(agentName), { recursive: true });
+    const file = agentLog(agentName);
     // Output redaction (SECRETS-VAULT.md §7): `log.jsonl` is an archive that
     // outlives the mission and travels — memory synthesis reads it, and it is the
     // one agent file kept by `timon export` (AGENT_ARCHIVE_FILES). A token landing
     // there is a leak with a long shelf life.
     const maxBytes = Math.max(0, settingNum('TIMON_AGENT_LOG_MAX_MB')) * 1024 * 1024;
-    appendCappedLine(agentLog(agentName), JSON.stringify(redactDeep(entry)), maxBytes);
+    const line = JSON.stringify(redactDeep(entry));
+    try {
+      appendCappedLine(file, line, maxBytes);
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+      mkdirSync(agentMemoryDir(agentName), { recursive: true });
+      appendCappedLine(file, line, maxBytes);
+    }
     agentLogFailures.delete(agentName);
   } catch (err) {
     // An archive nothing reads back is never worth a mission's end handler,
@@ -1864,6 +1913,12 @@ function appendAgentLog(agentName: string, entry: unknown): void {
 }
 
 export type SpawnOptions = {
+  /**
+   * Another machine causes the mission (`remote-origin.ts`): set by the call
+   * path alone (a plugin's `remote`), never from a request body. The mark goes
+   * into the source meta, and any mark the caller's meta carried is dropped.
+   */
+  remoteOrigin?: RemoteOrigin | null;
   /** Causal root supplied by the caller, otherwise the mission is its own root. */
   traceId?: string | null;
   /** Workflow ownership is persisted on the mission for event routing. */
@@ -1984,6 +2039,8 @@ function resumeSessionIfSameBackend(
   if (!owner) return null;
   const targetOwner = ownerUserId ?? dbApi.getMission(missionId)?.owner_user_id ?? null;
   if (owner.ownerUserId !== targetOwner) return null;
+  // A local turn must never replay a peer's instructions with local privileges.
+  if (owner.id !== missionId && dbApi.missionRemoteOrigin(owner.id)?.machine !== dbApi.missionRemoteOrigin(missionId)?.machine) return null;
   // A memory rule this session saw was removed or rewritten since it began:
   // its history still carries the rule, so the new mission starts fresh
   // (memory-session-fence.ts). Checked here, where every new mission's resume
@@ -2082,7 +2139,7 @@ export async function spawnAgent(
   // casing.
   agentName = canonicalAgentName(agentName);
   const ownerUserId = ownerForSpawn({ ownerUserId: opts.ownerUserId, sourceChannel: source?.channel });
-  assertFreeAccountAccess(ownerUserId);
+  assertAccountMayAct(ownerUserId);
   const browserCfg = loadConfig(agentName);
   const workflowRun = opts.workflow ? dbApi.getWorkflowRun(opts.workflow.runId) : null;
   const workflow = workflowRun ? dbApi.getWorkflow(workflowRun.workflow_id) : null;
@@ -2101,11 +2158,18 @@ export async function spawnAgent(
       cwdOverride: opts.cwdOverride, agentCwd: browserCfg.cwd }),
     workflowSlug: workflow?.slug, selection });
   const missionId = opts.missionId ?? randomUUID();
+  // The remote mark is the daemon's: one a caller's meta carried is dropped, one the call path gave
+  // is written, and a child of a remote mission inherits it before its first launch (its lineage
+  // columns are only written after it).
+  const remoteOrigin = opts.remoteOrigin ?? (opts.parentMissionId ? dbApi.missionRemoteOrigin(opts.parentMissionId) : null);
+  const markedSource = source && (remoteOrigin || metaCarriesRemoteOrigin(source.meta))
+    ? { ...source, meta: sourceMetaWithRemoteOrigin(source.meta, remoteOrigin) }
+    : !source && remoteOrigin ? { channel: 'remote', meta: sourceMetaWithRemoteOrigin(undefined, remoteOrigin) } : source;
   dbApi.createMission(
     missionId,
     agentName,
     opts.logMessage || opts.missionLabel || (opts.logMessage ?? mission),
-    source,
+    markedSource,
     ownerUserId,
     opts.traceId ?? null,
     opts.workflow ?? null,
@@ -2155,6 +2219,7 @@ export async function spawnAgent(
     await spawnTurn({
       missionId, agentName, message: mission,
       images: opts.images, resumeSession, logUser: true, logMessage: opts.logMessage,
+      reportUnsupportedImages: source?.channel.startsWith('plugin:'),
       origin: opts.origin ?? originFromSpawnSource(source),
       presentation: opts.presentation,
     });
@@ -2214,6 +2279,8 @@ export class BackendExhaustedError extends Error {
 /** How long a handover waits for a session handshake (a line-oriented CLI has
  *  none) before giving the conversation back to the backend it was leaving. */
 const HANDOVER_START_TIMEOUT_MS = 120_000;
+/** The one-time check that the Windows job launcher runs here may take this long (the first mission only). */
+const JOB_RUN_PROBE_MS = 10_000;
 
 type MissionLaunch = {
   spec: SpawnResult;
@@ -2246,28 +2313,6 @@ function pilotSeriesOf(missionId: string): string | undefined {
   if ((dbApi.seriesPilotMission(seriesId) ?? seriesId) !== missionId) return undefined;
   if (!known && missionRunsTask(missionId)) return undefined;
   return seriesId;
-}
-
-function missionRunsTask(missionId: string): boolean {
-  return missionTaskIds(missionId).length > 0;
-}
-
-/** The Kanban tasks this mission runs: the one its task row names, and the one its spawn source names. */
-function missionTaskIds(missionId: string): string[] {
-  const ids = new Set<string>();
-  const named = dbApi.getTaskByMission(missionId)?.id;
-  if (named) ids.add(named);
-  // At launch the task is only in the source meta: the task row names its mission later.
-  const meta = dbApi.getMissionRunner(missionId)?.source_meta;
-  if (meta) {
-    try {
-      const fromSource = taskIdOfSource({ channel: '', meta: JSON.parse(meta) as unknown });
-      if (fromSource) ids.add(fromSource);
-    } catch {
-      // a source meta that is not JSON names no task
-    }
-  }
-  return [...ids];
 }
 
 /**
@@ -2366,6 +2411,26 @@ function extraDirsOpt(agentName: string, project: string | null, missionId: stri
   return dirs.length > 0 ? { extraDirs: dirs } : {};
 }
 
+/**
+ * Whether the mission acts for an account Timon confines (`account-confinement.ts`):
+ * read from its owner at each launch, so a delegated mission, a task, a routine
+ * or a resumed conversation inherits it from the account that owns it.
+ */
+export function missionConfinement(missionId: string): AccountConfinement {
+  return accountConfinement(dbApi.getMission(missionId)?.owner_user_id ?? null, timonConfig(), (id) => dbApi.getUserById(id));
+}
+
+/** The folders of the registered projects a mission of `project` does not work for; never throws, it runs at a launch. */
+function otherProjectFolders(project: string): string[] {
+  try {
+    return registeredProjects().flatMap((row) => (row.slug !== project && row.cwd ? [row.cwd] : []));
+  } catch (err) {
+    // Failing closed would refuse every confined launch on a registry hiccup; the home stays closed anyway.
+    console.warn(`[agent] other projects not closed to a confined mission: ${(err as Error).message}`);
+    return [];
+  }
+}
+
 /** Builds the backend's command and spawns it, confined and with the
  *  mission's environment. */
 async function launchMissionProcess(
@@ -2375,9 +2440,15 @@ async function launchMissionProcess(
   missionId: string,
   agentName: string,
   confirmSpawn = false,
+  readOnlyCommands?: Exclude<ReadOnlyMission, true>,
 ): Promise<MissionLaunch> {
   const project = cfg.project ?? projectFromCwd(cfg.cwd) ?? undefined;
   const unguarded = runsUnguarded(cfg.permission_mode);
+  // Asked once, so that what the provider is told and the fence it gets agree.
+  const confinement = missionConfinement(missionId);
+  // Another machine caused it: confined whoever owns it, unless the operator wrote the lift.
+  const remote = dbApi.missionRemoteOrigin(missionId);
+  const confined = confinement.confined || (remote !== null && remoteRunsConfined(timonConfig().host.isolation));
   // A CLI that a THIRD-PARTY provider plugin drives is not Timon's: it never sees
   // the mission's credentials (SECURITY.md, "Provider plugins"). One a plugin
   // shipped in the release drives is: it gets what a core dialect gets.
@@ -2386,7 +2457,7 @@ async function launchMissionProcess(
   const providerUnixSockets = fenceUnixSocketsOf(backend.name, trust !== 'third-party');
   // Told to the provider before `buildSpawn`: a CLI that reaches a store over a Unix socket
   // (a keychain over D-Bus) can then be pointed elsewhere, and left alone when nothing refuses it.
-  const spawnOpts: BuildSpawnOpts = missionUnixSocketsDenied({ agent: agentName, ...(project ? { project } : {}), unguarded, providerUnixSockets })
+  const spawnOpts: BuildSpawnOpts = missionUnixSocketsDenied({ agent: agentName, ...(project ? { project } : {}), unguarded, providerUnixSockets, confined })
     ? { ...baseSpawnOpts, unixSocketsDenied: true }
     : baseSpawnOpts;
   // The plugin's `buildSpawn` may ask for a reference to the mission's token
@@ -2398,11 +2469,13 @@ async function launchMissionProcess(
   // a fenced launch needs (`mission-fence-state.ts`). Released however the launch ends.
   const account = credentialAccountOf(backend.name);
   const fenced = account !== null && missionFenceExpected({
-    agent: agentName, ...(project ? { project } : {}), unguarded,
+    agent: agentName, ...(project ? { project } : {}), unguarded, confined,
   });
   const prepared = prepareMissionLaunch(missionId, { account, fenced });
   try {
-    return await spawnMissionProcess(backend, spawnOpts, cfg, missionId, agentName, seal, trust, confirmSpawn, providerUnixSockets);
+    return await spawnMissionProcess(
+      backend, spawnOpts, cfg, missionId, agentName, seal, trust, confirmSpawn, providerUnixSockets, { confined, remote }, readOnlyCommands,
+    );
   } catch (err) {
     // Whatever failed — the plugin's `buildSpawn`, the launcher, the spawn itself — the
     // references of a launch that never reached a process must not outlive it.
@@ -2430,9 +2503,13 @@ async function spawnMissionProcess(
   trust: BackendTrust,
   confirmSpawn: boolean,
   providerUnixSockets: boolean,
+  confinement: { confined: boolean; remote: RemoteOrigin | null },
+  readOnlyCommands?: Exclude<ReadOnlyMission, true>,
 ): Promise<MissionLaunch> {
   const untrusted = trust === 'third-party';
-  const spec: SpawnResult = await buildSealedSpawn(backend, spawnOpts, seal);
+  const readOnly = isReadOnlySource(dbApi.getMission(missionId)?.source_meta);
+  const spec: SpawnResult = await buildSealedSpawn(backend, spawnOpts, seal,
+    readOnlyCommands && ((built) => scopedReadOnlySpawn(built, readOnlyCommands, missionId, seal)));
 
   // child_process.spawn (not node-pty): the CLI must not detect a TTY on
   // stdin or it falls into interactive mode. Piped stdio gives us the
@@ -2493,17 +2570,33 @@ async function spawnMissionProcess(
     providerUnixSockets,
     interpreter,
     ...missionFenceTarget({ missionId, agentName, project, backend: backend.name, cwd: cwd ?? null, mcpServers: cfg.mcp_servers ?? [] }),
+    // The launch decision refuses it, or confines it (`remote-execution.ts`).
+    ...(confinement.remote ? { remote: confinement.remote } : {}),
+    // An account Timon confines, or a mission another machine caused, reads, of the home, only
+    // its own folders and where the programs it is started with are installed; the other projects stay closed.
+    ...(confinement.confined ? {
+      confined: true,
+      // The host's sign-in kept by Timon is the operator's, with their conversations, like
+      // `~/.claude`: only a subscription account counts, and the launch refuses the rest.
+      account: splitBackendInstance(backend.name).accountId ?? undefined,
+      toolchain: confinedToolchain({ home: homedir(), programs: [backendBin, interpreter?.file, node] }),
+      otherProjects: otherProjectFolders(project),
+    } : {}),
   });
   // Vault slice computed HERE so the inject journal (§8 / §12.8) records the
   // identities without `missionEnv` writing to the database — that function
   // is called from tests that must not fill `secret_access`. inheritEnv
   // skips the vault entirely, same as missionEnv.
-  const inherit = inheritEnvEnabled();
+  // Skip resolution itself: even opening a one-use binding would spend it.
+  const skipSecrets = readOnly || untrusted || inheritEnvEnabled();
   // What the user typed for THIS mission (`secret_request`, no grant) lies over
   // the vault slice; a `once` value is destroyed once it entered the environment.
-  const requested = inherit || untrusted ? null : requestedSecretsFor(missionId);
-  const vault = inherit || untrusted
-    ? null
+  const requested = skipSecrets ? null : requestedSecretsFor(missionId);
+  const signIn = readOnly && !untrusted ? builtinSignInKeys(backend.name) : [];
+  const vault = skipSecrets
+    // A read-only launch reaches the vault only through its CLI's sign-in names (`providerEnvPlan`):
+    // the journal records those, and the environment below never reads this slice.
+    ? signIn.length > 0 ? injectedSecretsFor({ agent: agentName, project: project || null }, signIn) : null
     : withRequestedSecrets(injectedSecretsFor({ agent: agentName, project: project || null }), requested ?? { env: {}, injected: [] });
   // `stdio: ['pipe','pipe','pipe']` guarantees all three streams; the
   // adapter itself returns node's generic type.
@@ -2519,9 +2612,12 @@ async function spawnMissionProcess(
     project: cfg.project,
     secretsEnv: vault?.env,
     untrusted,
+    // A read-only mission has no use for the API: no MCP server of Timon's, no `timon` command to
+    // run. In its environment the token would only be one `env` away from its answer.
+    ...(readOnly ? { withoutToken: true } : {}),
     // One token per launch: an official plugin's references resolve to the one the
     // process gets, so neither is revoked by the other.
-    ...(seal && !untrusted ? { token: seal.token() } : {}),
+    ...(seal && !untrusted && !readOnly ? { token: seal.token() } : {}),
   }), {
     platform: host.platform,
     binary: backendBin,
@@ -2531,8 +2627,14 @@ async function spawnMissionProcess(
   // A native build started in place of its npm launcher (C1 `npmNative`) gets what the launcher gave it.
   const procEnv = withNpmNativeEnv(launchEnv, backendBin) ?? launchEnv;
   // What the CLI starts inherits this mark, so that it can be found and ended with the mission
-  // (`endMissionLeftovers`). A systemd scope already does that; Windows has `killProcessTree`.
+  // (`endMissionLeftovers`). A systemd scope already does that; Windows has no environment to read,
+  // its CLI runs in a kill-on-close Job Object instead (`jobRun` below, #523).
   if (host.platform !== 'win32' && !missionScopeActive()) procEnv[MISSION_MARK] = newMissionMark(missionId);
+  // Windows: `proc.kill` ends the CLI's pid only, and a background job of its shell leaves the CLI's
+  // tree the moment the tool call returns. Every descendant of a job member stays in the job, so the
+  // CLI is started through the launcher and the end of the CLI, a kill or the daemon's death takes the lot.
+  // Before `assertSpawnPinned`: nothing may be awaited between that check and the spawn.
+  const jobRun = host.platform === 'win32' ? await usableJobRun(Date.now() + JOB_RUN_PROBE_MS) : null;
   // A `mktemp` lands in the mission's own folder, not in a /tmp every other
   // mission shares, fenced or not, and goes with the mission (`mission-tmp.ts`).
   // Fenced, it is the folder the fence granted; it is the same path.
@@ -2572,7 +2674,7 @@ async function spawnMissionProcess(
     }
   }
   // Issued once: a second call would revoke the row the first one handed out.
-  const missionToken = seal ? seal.token() : procEnv.TIMON_API_TOKEN ?? '';
+  const missionToken = readOnly ? '' : seal ? seal.token() : procEnv.TIMON_API_TOKEN ?? '';
   const uploadScope = spawnOpts.readOnlyTools ? null : missionUploadScope({
     cwd: cfg.cwd,
     extraDirs: (spawnOpts.extraDirs ?? []).map((dir) => dir.path),
@@ -2586,7 +2688,9 @@ async function spawnMissionProcess(
     cwd: cwd ?? process.cwd(),
     env: procEnv,
     stdio: ['pipe', 'pipe', 'pipe'],
+    ...(jobRun ? { jobRun } : {}),
   }) as ChildProcessWithoutNullStreams;
+  if (jobRun) watchJobRunLaunch(proc);
   // A CLI that dies at launch (a shebang whose interpreter is missing: exit 127)
   // closes its stdin before the prompt is written. Unheard, the EPIPE of that
   // write — or of any later one (next message, model switch) — is an uncaught
@@ -2608,7 +2712,9 @@ async function spawnMissionProcess(
     credentialStoreWritable: launch.fence?.state === 'fenced' && launch.fence.credentialStoreWritable,
   });
   proc.once('close', () => forgetMissionFence(missionId, proc));
-  journalInjectedSecrets({ missionId, agent: agentName, injected: vault?.injected ?? [] });
+  // A read-only launch journals only the sign-in names its CLI actually kept in the environment.
+  const injected = readOnly ? (vault?.injected ?? []).filter((secret) => secret.name in procEnv) : vault?.injected ?? [];
+  journalInjectedSecrets({ missionId, agent: agentName, injected, expired: vault?.expired });
   requested?.consume();
   // On disk, for whoever comes after a daemon that dies without ending it.
   trackMissionProcess(proc, missionId, { dir: missionProcessDir(TIMON_HOME), host });
@@ -2651,6 +2757,7 @@ async function spawnTurn(args: {
   agentName: string;
   message: string;
   images?: ImageAttachment[];
+  reportUnsupportedImages?: boolean;
   resumeSession: string | null;
   /** A rewind's cut point in `resumeSession` (`BuildSpawnOpts.resumeAt`). */
   resumeAt?: string;
@@ -2671,7 +2778,7 @@ async function spawnTurn(args: {
   onStarted?: () => void;
 }): Promise<void> {
   assertLicensedExecution(licenseState());
-  const { missionId, agentName, message, images, resumeSession, logUser, origin, reattach } = args;
+  const { missionId, agentName, message, images, logUser, origin, reattach } = args;
   const cfg = loadConfig(agentName);
   // Kept before a task's worktree replaces it: the project's checkout stays the mission's ground.
   const agentCwd = cfg.cwd ?? null;
@@ -2681,16 +2788,19 @@ async function spawnTurn(args: {
   // every turn so a forked codex one-shot keeps the override across its
   // respawns, and a persistent claude picks it up at process spawn.
   const missionRow = dbApi.getMission(missionId);
+  // From the first turn on: the dispatcher links the task to the row only after the spawn (#1366).
+  const missionTaskId = taskIdOfMission(missionRow);
   // Exclude this turn when deciding whether any prior context survived.
   const historyEventId = dbApi.getLastEventId(missionId);
-  assertFreeAccountAccess(missionRow?.owner_user_id);
+  assertAccountMayAct(missionRow?.owner_user_id);
+  assertMissionProjectOpen(missionRow);
   if (missionRow) {
     const workflowRun = missionRow.workflow_run_id ? dbApi.getWorkflowRun(missionRow.workflow_run_id) : null;
     const workflow = workflowRun ? dbApi.getWorkflow(workflowRun.workflow_id) : null;
     const profile = resolveMissionBrowserProfile(missionRow, {
       project: resolveBrowserProject({
         agentProject: cfg.project, workflowProject: workflow?.project,
-        taskProject: projectOfTask(missionRow.task_id),
+        taskProject: projectOfTask(missionTaskId),
         cwdOverride: missionRow.cwd_override, agentCwd: cfg.cwd }),
       workflowSlug: workflow?.slug });
     cfg.browser_profile_id = profile?.id ?? null;
@@ -2718,16 +2828,21 @@ async function spawnTurn(args: {
     // usable one, instead of the daemon's own (#143). Set on `cfg` so the fence,
     // the write scope and both launch paths (process and ACP) see the same folder.
     cfg.cwd = resolveMissionCwd({
-      taskProject: projectOfTask(missionRow?.task_id ?? null), agentProject: cfg.project,
+      taskProject: projectOfTask(missionTaskId), agentProject: cfg.project,
     }) ?? undefined;
   }
   if (missionRow?.permission_mode_override) {
     cfg.permission_mode = missionRow.permission_mode_override;
   }
-  // A read-only mission (plugin API 31) writes nothing, whoever set a mode since:
-  // the agent, the mission row, a person. Read at every turn, like the conversion's mark.
-  const readOnlyMission = isReadOnlySource(missionRow?.source_meta);
+  // Enforce the plugin's read-only scope at every turn, including after a
+  // permission override or backend switch.
+  const readOnlyMission = readOnlySource(missionRow?.source_meta);
+  const readOnlyCommands = scopedReadOnlyLaunch(missionRow);
   if (readOnlyMission) cfg.permission_mode = READ_ONLY_PERMISSION_MODE;
+  // Its conversation is its own: the agent's latest session belongs to another person, or, under
+  // a plugin's shared owner (`plugin:<id>`), to another peer's job. Only the session this mission
+  // itself started is resumed, whatever the caller passed.
+  const resumeSession = readOnlyMission && args.resumeSession !== missionRow?.session_id ? null : args.resumeSession;
   // SUBSCRIPTION ACCOUNT (TODO #52). Checked here, on every turn, because this
   // is where every launch path crosses: an account deleted, signed out or
   // taken away from the owner since the last turn stops the mission with its
@@ -2809,7 +2924,8 @@ async function spawnTurn(args: {
   if (readOnlyMission) {
     cfg.mcp_servers = [];
     cfg.computer_use = false;
-    cfg.disallowed_tools = [...new Set([...(cfg.disallowed_tools ?? []), 'ExitPlanMode'])];
+    // The web is a way out: a fetched URL or a search query carries what the mission read.
+    cfg.disallowed_tools = [...new Set([...(cfg.disallowed_tools ?? []), 'ExitPlanMode', ...READ_ONLY_WEB_TOOLS])];
   }
   // Least-privilege for EXTERNAL claude.ai connectors (Gmail, Drive, a
   // notes connector…) on TASK missions. These connectors are enabled-by-default on
@@ -2823,16 +2939,16 @@ async function spawnTurn(args: {
   // TIMON_VAULT_MCP_SERVER. Opt-in per role: to give another connector to
   // the librarian/researcher, add its id to that role's mcp_servers. Gated on task_id: only task workers are restricted; the
   // orchestrator (wake/chat) keeps its config intact.
-  if (missionRow?.task_id || readOnlyTools || readOnlyMission) {
+  if (missionTaskId || readOnlyTools || readOnlyMission) {
     const wanted = new Set(cfg.mcp_servers ?? []);
     // No always-on connector for a conversion either (TODO #471): a notes connector can write, and a
     // `bypassPermissions` or `auto` agent would let an injection read in the recording do it.
     const externalsToExclude = externalConnectorsToCut(listMcp(), {
-      wanted, kept: configuredVaultMcpServer(), readOnly: readOnlyTools || readOnlyMission,
+      wanted, kept: configuredVaultMcpServer(), readOnly: readOnlyTools || Boolean(readOnlyMission),
     });
     if (externalsToExclude.length) {
       cfg.excluded_mcp_servers = [...new Set([...(cfg.excluded_mcp_servers ?? []), ...externalsToExclude])];
-      const what = missionRow?.task_id ? `task ${missionRow.task_id.slice(0, 8)}` : `${readOnlyMission ? 'read-only mission' : 'conversion'} ${missionId.slice(0, 8)}`;
+      const what = missionTaskId ? `task ${missionTaskId.slice(0, 8)}` : `${readOnlyMission ? 'read-only mission' : 'conversion'} ${missionId.slice(0, 8)}`;
       console.log(`[spawn] ${what} (${agentName}): ${externalsToExclude.length} external connector(s) excluded [${externalsToExclude.join(', ')}]`);
     }
   }
@@ -2854,18 +2970,24 @@ async function spawnTurn(args: {
   const confinement = readOnlyTools ? conversionBackendRefusal(backend.name) : null;
   if (confinement) throw new Error(confinement);
   // Same for a read-only mission: a backend that cannot keep it read-only does not run it at all.
-  const readOnlyRefusal = readOnlyMission ? readOnlyBackendRefusal(backend.name) : null;
+  const readOnlyRefusal = readOnlyMission ? readOnlyBackendRefusal(backend.name, Boolean(readOnlyCommands)) : null;
   if (readOnlyRefusal) throw new Error(readOnlyRefusal);
+  // Checked at every turn, like the backend: remote work only reads and notifies, so it never gets
+  // the server that writes issues with the operator's GitHub account.
+  if (readOnlyCommands && dbApi.missionRemoteOrigin(missionId)) {
+    throw new Error('a mission another machine causes cannot run GitHub issue operations');
+  }
   // A pre-allow the CLI will drop must not fail in silence: an autonomous
   // mission would only show it as a denied card in the daemon log.
   reportInertShellPreallow({
     agent: agentName, missionId, mode: cfg.permission_mode, permissionModel: backend.permissionModel,
     allowed: cfg.allowed_tools, modeSource: missionRow?.permission_mode_override ? 'mission' : 'agent',
   });
-  const systemPrompt = buildEffectivePrompt(agentName, cfg, backend, message, forcedSkills);
+  const systemPrompt = buildEffectivePrompt(agentName, cfg, backend, message, forcedSkills, { readOnly: Boolean(readOnlyMission) });
 
   // Resolve memory dir based on scope. Create it if needed.
-  const scope = cfg.memory_scope ?? 'NONE';
+  // A read-only mission is handed no memory folder: the agent's notes are not for whoever wrote its brief.
+  const scope = readOnlyMission ? 'NONE' : cfg.memory_scope ?? 'NONE';
   let memoryDir: string | undefined;
   if (scope === 'SESSION') {
     memoryDir = missionMemoryDir(agentName, missionId);
@@ -2882,7 +3004,7 @@ async function spawnTurn(args: {
 
   const spawnOpts: BuildSpawnOpts = {
     agentName,
-    systemPrompt,
+    systemPrompt: readOnlyCommands ? `${systemPrompt}\n\n${READ_ONLY_COMMAND_PROMPT}` : systemPrompt,
     message,
     images,
     resumeSession,
@@ -2891,12 +3013,13 @@ async function spawnTurn(args: {
     missionId,
     memoryDir,
     // A mission that reads no file is handed no folder either (its CLI still gets the `TMPDIR`).
-    ...(tmpDir && !readOnlyTools ? { tmpDir } : {}),
-    ...(readOnlyTools ? {} : extraDirsOpt(agentName, cfg.project ?? projectFromCwd(cfg.cwd) ?? null, missionId)),
+    ...(tmpDir && !readOnlyTools && !readOnlyCommands ? { tmpDir } : {}),
+    // Nor does a read-only mission get the agent's extra folders: its working directory is its ground.
+    ...(readOnlyTools || readOnlyMission ? {} : extraDirsOpt(agentName, cfg.project ?? projectFromCwd(cfg.cwd) ?? null, missionId)),
     // A backend that cannot use Timon's MCP servers is not handed them.
     // Nor a read-only mission: Timon's own tools write through the API.
     ...(backendCapabilities(backend.name).timonMcp && !readOnlyMission ? {} : { timonMcp: false }),
-    ...(readOnlyTools ? { readOnlyTools: true } : {}),
+    ...(readOnlyTools || readOnlyCommands ? { readOnlyTools: true } : {}),
     ...(args.agentCommand ? { agentCommand: true } : {}),
   };
   // A remote backend spawns nothing: its session is opened below, and its
@@ -2904,7 +3027,7 @@ async function spawnTurn(args: {
   const remote = backend.openRemoteSession ? remoteHandle() : null;
   if (reattach && !remote) throw new Error(`backend ${backend.name} has no remote session to reattach`);
   const launched = remote ? null : await whileTurnPrepares(missionId, () =>
-    launchMissionProcess(backend, spawnOpts, cfg, missionId, agentName, !!args.onStarted));
+    launchMissionProcess(backend, spawnOpts, cfg, missionId, agentName, !!args.onStarted, readOnlyCommands));
   const proc = launched?.proc;
   const handle = launched ? processHandle(launched.proc) : remote!;
 
@@ -2931,7 +3054,7 @@ async function spawnTurn(args: {
     uploadScope: launched?.uploadScope ?? null,
     writeScope: {
       cwd: cfg.cwd ?? null,
-      projects: scopeProjects(missionRow?.task_id ?? null, cfg.project, agentCwd, cfg.cwd ?? null),
+      projects: scopeProjects(missionTaskId, cfg.project, agentCwd, cfg.cwd ?? null),
       extraDirs: spawnOpts.extraDirs ?? [],
       seriesId: pilotSeriesOf(missionId) ?? null,
       tmpDir: missionTmpPath(TIMON_HOME, missionId),
@@ -3035,7 +3158,7 @@ async function spawnTurn(args: {
   // line-oriented one carries it in `initialStdin`, which its driver writes (and,
   // for a one-shot CLI, closes stdin after: the CLI reads its prompt until EOF).
   if (reattach) agent.session!.reattach(reattach.turnActive);
-  else agent.session!.begin(message, images);
+  else agent.session!.begin(message, images, args.reportUnsupportedImages);
 
   // Spawn-time failures (ENOENT when the backend binary isn't in PATH,
   // EACCES, etc.) emit 'error' on the ChildProcess. Without a listener,
@@ -3348,6 +3471,20 @@ function logEndedLeftovers(ended: Map<string, number>, when: string): void {
   }
 }
 
+const PROCESS_EXIT_GRACE_MS = 5_000;
+
+/** A clean one-shot exit can still be flushing its session. Sending the stop
+ * signals here would interrupt that work and could turn success into a crash. */
+function waitForOneShotExit(live: RunningAgent): Promise<void> {
+  return live.oneShotExit ??= new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, PROCESS_EXIT_GRACE_MS * 2);
+    live.handle.onceExit(() => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+}
+
 /**
  * Waits out a process we already asked to stop (idle reaper, STOP, bounce,
  * hung turn). Its entry stays in `running` until it exits: writing to it loses
@@ -3376,8 +3513,55 @@ async function outliveStoppingProcess(live: RunningAgent): Promise<RunningAgent 
  *                       no input channel until it hands back control.
  *  - `no_live_process`: no more process for this mission → the caller
  *                       may attempt `respawnWithResume`.
+ *  - `cwd_unusable`   : the folder this mission would launch into is gone,
+ *                       denied, or not a directory (`spawn_failed` already
+ *                       recorded it) — refused before any state changed,
+ *                       with no `context_recovery` and no reopened row (#567).
  */
-export type SendOutcome = 'delivered' | 'turn_in_flight' | 'no_live_process';
+export type SendOutcome = 'delivered' | 'turn_in_flight' | 'no_live_process' | 'cwd_unusable';
+
+/**
+ * The folder a launch for this mission would use right now: its task's
+ * worktree when it carries one, else the agent's own cwd. A remote backend
+ * runs nowhere near this disk and has no cwd to check (`refuseUnusableCwd`
+ * mirrors the same exclusion inside `spawnTurn`).
+ */
+function launchCwdOf(
+  m: Pick<MissionRow, 'cwd_override'>,
+  cfg: Pick<AgentConfig, 'cwd'>,
+  backendName: BackendName | string | undefined | null,
+): string | null {
+  if (isRemoteBackend(backendName as BackendName)) return null;
+  return m.cwd_override ?? cfg.cwd ?? null;
+}
+
+/**
+ * Whether `cwd` can be launched into, checked and reported exactly like
+ * `refuseUnusableCwd` (same `spawn_failed` notice) but BEFORE any mission
+ * state changes (#567): a folder gone for good — a task's worktree already
+ * disposed by `worktree-gc` — must refuse the turn before the row is reopened
+ * or its context replayed, not after. `cwd === null` reads as usable: nothing
+ * this launch depends on needs a folder (a remote backend, or an agent with
+ * none configured).
+ */
+function cwdUsableForLaunch(missionId: string, backendName: string, cwd: string | null): boolean {
+  if (!cwd) return true;
+  try {
+    refuseUnusableCwd(missionId, backendName, cwd);
+    return true;
+  } catch (err) {
+    if (err instanceof CwdUnusableError) return false;
+    throw err;
+  }
+}
+
+/** A mission's status read back as one `finishMission` accepts, for restoring
+ *  it verbatim after a refused relaunch (#567, R1): an unexpected value (there
+ *  is none today — `running` never reaches here) falls back to `failed`
+ *  rather than widening `finishMission`'s own contract. */
+function terminalStatusOf(status: string): 'completed' | 'failed' | 'terminated' {
+  return status === 'completed' || status === 'terminated' ? status : 'failed';
+}
 
 export type CompactionHook = {
   isActive: (missionId: string) => boolean;
@@ -3405,7 +3589,11 @@ export async function sendToAgent(
   turn: { agentCommand?: boolean; replayContext?: boolean } = {},
 ): Promise<SendOutcome> {
   assertLicensedExecution(licenseState());
-  assertFreeAccountAccess(dbApi.getMission(missionId)?.owner_user_id);
+  {
+    const sendRow = dbApi.getMission(missionId);
+    assertAccountMayAct(sendRow?.owner_user_id);
+    assertMissionProjectOpen(sendRow);
+  }
   if (backendSwitches.has(missionId) || compactionHook?.isActive(missionId)) return 'turn_in_flight';
   // A new input starts a new turn: a replay still waiting would answer a
   // request nobody is asking any more.
@@ -3417,6 +3605,11 @@ export async function sendToAgent(
     const settled = await outliveStoppingProcess(live);
     if (settled === 'stopping') return 'turn_in_flight';
     live = settled;
+  } else if (live && !live.backend.persistentProcess && !live.turnActive) {
+    await waitForOneShotExit(live);
+    // A stop requested during the wait must not be undone by this message.
+    if (live.terminationIntent || running.has(missionId)) return 'turn_in_flight';
+    live = undefined;
   }
   if (live) {
     if (live.backend.persistentProcess) {
@@ -3443,6 +3636,9 @@ export async function sendToAgent(
     // composer while a turn is in flight.
     return 'turn_in_flight';
   }
+  // Another sender may have claimed the next turn while we waited for exit,
+  // before its new process is registered in `running`.
+  if (backendSwitches.has(missionId) || compactionHook?.isActive(missionId)) return 'turn_in_flight';
   // Mission is between turns. For one-shot backends, re-spawn into the
   // same missionId with the provider's session id for context resume.
   const m = dbApi.getMission(missionId);
@@ -3474,7 +3670,15 @@ export async function sendToAgent(
   //   - the UI keeps a "finished" mission and doesn't show the reply.
   // `respawnWithResume` and `switchMissionBackend` already reopened it;
   // this path was the only one that didn't.
-  if (m.status !== 'running') dbApi.reopenMission(missionId);
+  const backendId = m.backend_override ?? cfg.backend ?? defaultBackendName();
+  // Checked BEFORE the row is reopened or its context replayed (#567): a
+  // folder gone for good — a task's worktree `worktree-gc` already disposed —
+  // must refuse the turn with NO state change at all, rather than a `running`
+  // row left for the reaper to close ~10 minutes later, with a
+  // `context_recovery` notice posted for a turn that never ran.
+  if (!cwdUsableForLaunch(missionId, backendId, launchCwdOf(m, cfg, backendId))) return 'cwd_unusable';
+  const wasTerminal = m.status !== 'running';
+  if (wasTerminal) dbApi.reopenMission(missionId);
   const nextTurn = {
     missionId,
     agentName: m.agent_name,
@@ -3487,18 +3691,38 @@ export async function sendToAgent(
     presentation,
     agentCommand: turn.agentCommand,
   };
-  const rewind = dbApi.getPendingRewind(missionId);
-  if (rewind) {
-    await spawnRewoundTurn(nextTurn, rewind);
+  // Two sends can wake on the same exit. Claim the session before the first
+  // await in the launch, until the new process is registered in `running`.
+  backendSwitches.add(missionId);
+  try {
+    const rewind = dbApi.getPendingRewind(missionId);
+    if (rewind) {
+      await spawnRewoundTurn(nextTurn, rewind);
+      return 'delivered';
+    }
+    const replay = turn.replayContext && owesContextReplay(m, backendId);
+    if (turn.replayContext && !replay && !m.session_id) {
+      announceSessionlessTurn(missionId, backendId, missionModel(cfg, m));
+    }
+    await (replay ? spawnRecoveredTurn(nextTurn) : spawnTurn(nextTurn));
     return 'delivered';
+  } catch (err) {
+    // Only roll back a reopen this call just performed (#567): a row that was
+    // already terminal gets its own status back — a DONE task's mission must
+    // not be left `running` or relabelled a fresh `failed` for a turn that
+    // never started (R1). Leave an already-`running` row alone: for a one-shot
+    // backend, `running` with no live process is the normal between-turns state
+    // (including when `nudgeIfOrphaned` re-triggers after a permission click on
+    // an unavailable or exhausted backend), and calling `finishMission` here
+    // would kill the session, revoke its tokens, and delete its session-scoped
+    // approval rules on a single failed launch.
+    if (wasTerminal) {
+      dbApi.finishMission(missionId, terminalStatusOf(m.status), m.exit_code ?? -1, launchFailureCause(err));
+    }
+    throw err;
+  } finally {
+    backendSwitches.delete(missionId);
   }
-  const backendId = m.backend_override ?? cfg.backend ?? defaultBackendName();
-  const replay = turn.replayContext && owesContextReplay(m, backendId);
-  if (turn.replayContext && !replay && !m.session_id) {
-    announceSessionlessTurn(missionId, backendId, missionModel(cfg, m));
-  }
-  await (replay ? spawnRecoveredTurn(nextTurn) : spawnTurn(nextTurn));
-  return 'delivered';
 }
 
 /**
@@ -3532,6 +3756,8 @@ function announceSessionlessTurn(missionId: string, backend: string, model: stri
  *  relaunch would start a blank thread: the level then waits for the next
  *  launch, and the message goes to the live CLI. */
 function permissionModeStale(live: RunningAgent): boolean {
+  // An ACP agent that announced its modes switches within its session, before the turn (`sessionModeNow`).
+  if (missionPermissionFollowsInSession(live.missionId)) return false;
   const m = dbApi.getMission(live.missionId);
   const stored = m?.permission_mode_override ?? null;
   // Compared as the backend runs it: a mode it resolves to the live one changes nothing.
@@ -3665,7 +3891,9 @@ export async function respawnWithResume(
   const rewind = m ? dbApi.getPendingRewind(missionId) : null;
   if (!m || (!m.session_id && !turn.replayContext && !rewind)) return false;
   if (origin?.turn_retry === undefined) cancelTurnRetry(missionId);
-  dbApi.reopenMission(missionId);
+  const cfg = loadConfig(m.agent_name);
+  const backendId = m.backend_override ?? cfg.backend ?? defaultBackendName();
+  const cwd = launchCwdOf(m, cfg, backendId);
   const nextTurn = {
     missionId,
     agentName: m.agent_name,
@@ -3679,6 +3907,15 @@ export async function respawnWithResume(
     agentCommand: turn.agentCommand,
   };
   try {
+    // Checked BEFORE the row is reopened or its context replayed (#567): a
+    // folder gone for good must refuse the turn before any state changes —
+    // see `sendToAgent`'s own precheck for the full rationale. Thrown, not
+    // swallowed: this caller's contract (resume attempted vs. not) already
+    // distinguishes a dead session (`false`, no exception) from a launch
+    // that failed (exception, row finalized below), and a refused cwd is the
+    // latter — the same as before this change.
+    if (cwd) refuseUnusableCwd(missionId, backendId, cwd);
+    dbApi.reopenMission(missionId);
     await (rewind ? spawnRewoundTurn(nextTurn, rewind)
       : m.session_id ? spawnTurn(nextTurn) : spawnRecoveredTurn(nextTurn));
   } catch (err) {
@@ -3686,6 +3923,14 @@ export async function respawnWithResume(
     // prompt, binary not found…). It's a crash, not a mystery — saying so
     // avoids finishMission's `unknown` net flattening it. A folder that is
     // gone is the exception (`launchFailureCause`).
+    //
+    // The cwd precheck above can throw before `reopenMission` ever ran: that
+    // call is also what clears a stale `interrupted_reason` the row carried
+    // from BEFORE this attempt (`finishMission`'s COALESCE otherwise keeps it
+    // instead of the fresh cause, and a dead mission's own old cause — e.g.
+    // `killed` — can misqualify this one as requeueable). Clear it here too,
+    // whether or not the reopen ran, so the fresh cause always wins.
+    dbApi.setMissionInterrupted(missionId, null);
     dbApi.finishMission(missionId, 'failed', -1, launchFailureCause(err));
     throw err;
   }
@@ -3861,7 +4106,7 @@ export async function setMissionModel(
 ): Promise<ModelSwitchOutcome | null> {
   const m = dbApi.getMission(missionId);
   if (!m) return null;
-  assertFreeAccountAccess(m.owner_user_id);
+  assertAccountMayAct(m.owner_user_id);
 
   const cfg = loadConfig(m.agent_name);
   const backendName = m.backend_override ?? cfg.backend ?? defaultBackendName();
@@ -4080,8 +4325,7 @@ export async function planSwitchContext(
   // Lazy, like every other use of `summary.ts` here: that module imports
   // `agent.ts` back, and a static import would install the cycle at load.
   const { renderTranscript, estimateTokens } = await import('./summary.js');
-  const transcript = renderTranscript(dbApi.listEvents(missionId)
-    .filter((event) => throughEventId === undefined || event.id <= throughEventId));
+  const transcript = renderTranscript(dbApi.listTranscriptEvents(missionId, throughEventId));
   const transcriptTokens = estimateTokens(transcript);
   const transcriptBytes = Buffer.byteLength(transcript, 'utf8');
   const thresholdTokens = settingNum('TIMON_SWITCH_TRANSCRIPT_MAX_TOKENS');
@@ -4298,7 +4542,7 @@ async function spawnRewoundTurn(
 /** Kills a process and waits for its exit. SIGTERM, then SIGKILL after
  *  the grace period, then we hand back control regardless: an HTTP
  *  request must never hang on a CLI that refuses to die. */
-function stopProcessAndWait(agent: RunningAgent, graceMs = 5_000): Promise<void> {
+function stopProcessAndWait(agent: RunningAgent, graceMs = PROCESS_EXIT_GRACE_MS): Promise<void> {
   return new Promise((resolve) => {
     const handle = agent.handle;
     if (handle.ended()) { resolve(); return; }
@@ -4353,7 +4597,7 @@ export async function switchMissionBackend(
   assertLicensedExecution(licenseState());
   const m = dbApi.getMission(missionId);
   if (!m) return null;
-  assertFreeAccountAccess(m.owner_user_id);
+  assertAccountMayAct(m.owner_user_id);
 
   if (backendSwitches.has(missionId)) {
     throw new TurnInFlightError('a backend switch is in progress — wait for it to finish');
@@ -4419,6 +4663,11 @@ export async function switchMissionBackend(
   if (await backendStillDry(targetLaunch.backend, { claimTrial: false })) {
     throw new BackendExhaustedError(targetLaunch.backend);
   }
+  // Same place, same reason (#567): a folder gone for good must refuse
+  // before the live process is stopped, its backend's scratch folders
+  // parked, and the transcript replayed for a kickoff that cannot launch.
+  const switchCwd = launchCwdOf(m, cfg, backend);
+  if (switchCwd) refuseUnusableCwd(missionId, backend, switchCwd);
 
   // Lazy import: `summary.ts` already imports `agent.ts` (loadConfig,
   // spawnAgent). Loading it here, at call time, avoids installing an
@@ -4724,7 +4973,8 @@ export async function steerMission(
 ): Promise<SteerResult> {
   assertLicensedExecution(licenseState());
   const mission = dbApi.getMission(missionId);
-  assertFreeAccountAccess(mission?.owner_user_id);
+  assertAccountMayAct(mission?.owner_user_id);
+  assertMissionProjectOpen(mission);
   if (!mission) return { outcome: 'not_running' };
   const live = running.get(missionId);
   if (!live || !live.turnActive) return { outcome: 'no_turn' };
@@ -4952,6 +5202,24 @@ function isRemoteBackend(name: BackendName | undefined | null): boolean {
 }
 
 /**
+ * Whether `cwd` is a task worktree Timon itself reclaimed on purpose (#567):
+ * the mission's own `cwd_override`, and the task it was created for is DONE —
+ * the only status worktree-gc disposes the worktree for. Distinguishes that
+ * from a user's own folder going missing, which still reads "restore it" —
+ * recreating a disposed worktree would be wrong either way.
+ */
+export function taskWorktreeReclaimed(missionId: string, cwd: string): boolean {
+  try {
+    const m = dbApi.getMission(missionId);
+    if (!m || m.cwd_override !== cwd || !m.task_id) return false;
+    const task = dbApi.getTask(m.task_id);
+    return !!task && task.status === 'DONE';
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Refuses a launch whose working directory cannot be used, with a notice in the
  * thread naming the folder (TIM-0148). Without it Node reports the folder as
  * `spawn <binary> ENOENT`: the `spawn_failed` notice then blamed an installed
@@ -4964,7 +5232,8 @@ function refuseUnusableCwd(missionId: string, backendName: string, cwd: string):
     if (!(err instanceof CwdUnusableError)) throw err;
     process.stderr.write(`[${backendName}:${missionId.slice(0, 8)}] launch refused: ${err.message}\n`);
     const cause = err.error === 'denied' ? 'cwd_denied' : err.error === 'not-a-directory' ? 'cwd_not_directory' : 'cwd_missing';
-    const body = { type: 'spawn_failed', backend: backendName, binary: null, cause, cwd: err.path, code: err.code };
+    const taskClosed = cause === 'cwd_missing' && taskWorktreeReclaimed(missionId, cwd);
+    const body = { type: 'spawn_failed', backend: backendName, binary: null, cause, cwd: err.path, code: err.code, taskClosed };
     try {
       const row = dbApi.insertEvent(missionId, 'spawn_failed', body);
       bus.publish({ kind: 'event', missionId, type: 'spawn_failed', timestamp: row.timestamp, payload: body });
@@ -5348,6 +5617,17 @@ export function isAutonomousMission(m: { source_channel: string | null; task_id:
   return !!m.source_channel && AUTONOMOUS_CHANNELS.has(m.source_channel);
 }
 
+/** A wake, routine or sub-mission a person wrote in (`missions.user_engaged`):
+ *  their conversation now, so the idle paths treat it as a chat — the cap does
+ *  not evict it, the reaper frees it past the chat idle delay and applies the
+ *  chat turn budget, as for any chat (no slot leak). Narrower than
+ *  `isAutonomousMission`, which still means "launched by a machine" for
+ *  permissions and secrets. A Kanban task mission is never held: its chain
+ *  (review, merge, the task's close) waits for it to end. */
+function heldByPerson(m: { task_id: string | null; user_engaged: number }): boolean {
+  return m.user_engaged === 1 && !m.task_id;
+}
+
 /**
  * The run's own lifecycle decides when to close its missions. Workflow pilots
  * can also be used from the canvas chat, so they keep the regular chat rules
@@ -5587,7 +5867,7 @@ export function reapStaleMissions(processTable?: readonly ProcessEntry[], now = 
         // persistent path: `terminated` (normal completion, not a failure)
         // + `mission_complete` on the bus, so downstream chains
         // (verification-loop, doc-task, notifyParent) still run.
-        if (!isAutonomousMission(m)) continue;
+        if (!isAutonomousMission(m) || heldByPerson(m)) continue;
         const lastActivity = dbApi.lastEventAt(m.id) ?? m.started_at;
         if (now - lastActivity < REAP_IDLE_MS()) continue;
         dbApi.confirmClosureIgnoredReap(m.id);
@@ -5616,7 +5896,7 @@ export function reapStaleMissions(processTable?: readonly ProcessEntry[], now = 
       orphaned++;
       continue;
     }
-    const autonomous = isAutonomousMission(m);
+    const autonomous = isAutonomousMission(m) && !heldByPerson(m);
     const budgetMs = REAP_TURN_MAX_MS();
     // Someone is behind a chat: a loop they asked for is not a leak, each of its
     // turns answers for itself.
@@ -5869,6 +6149,26 @@ export type AgentSummary = {
 export type AgentDetails = AgentSummary & { system_prompt: string };
 
 
+/** The fields of `getAgent` the activity strip shows, resolved the same way
+ *  (same config lookup, same project inference), without reading the system
+ *  prompt or the skills. `cwd` places the agent for project sharing. */
+export function getActivityBadge(name: string): Pick<AgentSummary,
+  'display_name' | 'project' | 'cwd' | 'emoji' | 'color' | 'icon_url' | 'role' | 'role_emoji'> | null {
+  validName(name);
+  if (!existsSync(agentDir(name))) return null;
+  const cfg = loadConfig(name);
+  return {
+    display_name: readAgentDisplayName(cfg.display_name),
+    cwd: cfg.cwd ?? null,
+    project: cfg.project ?? projectFromCwd(cfg.cwd),
+    emoji: cfg.emoji ?? null,
+    color: cfg.color ?? null,
+    icon_url: servedIconUrl(cfg.icon_url),
+    role: (cfg.role as AgentRoleId | undefined) ?? null,
+    role_emoji: null,
+  };
+}
+
 export function getAgent(name: string): AgentDetails | null {
   validName(name);
   if (!existsSync(agentDir(name))) return null;
@@ -6007,7 +6307,14 @@ export function upsertAgent(input: {
     // The mascot look and the avatar mode are picked elsewhere too
     // (onboarding, the Avatar tab, `agent_update look`, `agent_set_look`),
     // and so is the display name (the rename popup of the Agents page).
-    for (const key of ['reports_to', 'team', 'orchestrator', 'orchestrates', 'directives', 'created_by', 'uid', 'look', 'avatar', 'extra_dirs', 'computer_use', 'computer_use_apps', 'computer_use_mode', 'computer_use_all_apps', 'computer_use_excluded_apps', 'computer_use_machine', 'display_name'] as const) {
+    // The editor leaves memory scope to set-scope. Older clients also omit
+    // tool denials, which must survive unless explicitly replaced or cleared.
+    for (const key of [
+      'reports_to', 'team', 'orchestrator', 'orchestrates', 'directives', 'created_by', 'uid',
+      'look', 'avatar', 'extra_dirs', 'computer_use', 'computer_use_apps', 'computer_use_mode',
+      'computer_use_all_apps', 'computer_use_excluded_apps', 'computer_use_machine', 'display_name',
+      'memory_scope', 'disallowed_tools',
+    ] as const) {
       if (!(key in config) && current[key] !== undefined) (config as Record<string, unknown>)[key] = current[key];
     }
   }
@@ -6926,9 +7233,30 @@ just works against the user's local daemon.
 `;
 }
 
-export function listAgents(): AgentSummary[] {
+/** The agent folders, by their exact names on disk. A hidden folder (`.stfolder`
+ *  from a sync tool…) is not an agent, and no route could act on it. The names
+ *  feed `loadListedAgentConfig`, which trusts them: never pass user input. */
+function listedAgentFolders(): string[] {
   if (!existsSync(AGENTS_DIR)) return [];
-  const entries = readdirSync(AGENTS_DIR);
+  return readdirSync(AGENTS_DIR).filter((name) =>
+    isValidAgentName(name) && statSync(join(AGENTS_DIR, name)).isDirectory(),
+  );
+}
+
+/** Agents per backend id, as `listAgents` would count them (same folders, same
+ *  implicit default), without building every agent's profile or reading skills. */
+export function agentBackendCounts(): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const name of listedAgentFolders()) {
+    const backend = loadListedAgentConfig(name).backend ?? implicitBackendName();
+    if (backend) counts.set(backend, (counts.get(backend) ?? 0) + 1);
+  }
+  return counts;
+}
+
+export function listAgents(): AgentSummary[] {
+  const entries = listedAgentFolders();
+  const skills = ownAgentSkillsByName(entries);
   const out: AgentSummary[] = [];
   // One catalogue read per backend, not per agent: the lookup rebuilds every entry.
   const supportedModes = new Map<string, readonly string[] | undefined>();
@@ -6937,12 +7265,7 @@ export function listAgents(): AgentSummary[] {
     return resolveSupportedPermissionMode(mode, supportedModes.get(backend)) ?? null;
   };
   for (const name of entries) {
-    // A hidden folder (`.stfolder` from a sync tool…) is not an agent, and no
-    // route could act on it.
-    if (!isValidAgentName(name)) continue;
-    const full = join(AGENTS_DIR, name);
-    if (!statSync(full).isDirectory()) continue;
-    const cfg = loadConfig(name);
+    const cfg = loadListedAgentConfig(name);
     const backend = cfg.backend ?? implicitBackendName();
     out.push({
       name,
@@ -6955,7 +7278,7 @@ export function listAgents(): AgentSummary[] {
       effective_permission_mode: effectiveMode(backend, cfg.permission_mode),
       allowed_tools: cfg.allowed_tools ?? [],
       disallowed_tools: cfg.disallowed_tools ?? [],
-      skills: ownAgentSkills(name),
+      skills: skills.get(name) ?? [],
       mcp_servers: cfg.mcp_servers ?? [],
       excluded_mcp_servers: cfg.excluded_mcp_servers ?? [],
       has_system_prompt: existsSync(agentSystemPrompt(name)),
@@ -7003,18 +7326,9 @@ export function listAgents(): AgentSummary[] {
  * does not go through `scopedDb`.
  */
 export function teamVisibleAgents(agents: AgentSummary[], missionId: string | null): AgentSummary[] {
-  if (!missionId) return agents;
-  const mission = dbApi.getMission(missionId);
-  if (!mission) return agents;
-  const self = agents.find((a) => a.name === mission.agent_name);
-  const team = self?.team ?? null;
-  if (!team) return agents;
-  // Canonicalised like `sendAgentMessage` does: a pilot named with another
-  // case would drop out of the list the exemption exists to keep visible.
-  const keep = new Set<string>([canonicalAgentName(mission.agent_name)]);
-  if (mission.parent_agent) keep.add(canonicalAgentName(mission.parent_agent));
-  if (self?.reports_to) keep.add(canonicalAgentName(self.reports_to));
-  return agents.filter((a) => a.team === team || keep.has(canonicalAgentName(a.name)));
+  const scope = missionTeamScope(missionId);
+  if (!scope) return agents;
+  return agents.filter((a) => a.team === scope.team || scope.keep.has(canonicalAgentName(a.name)));
 }
 
 /* ────────────────────────────────────────────────────────────────────────────
@@ -7244,7 +7558,9 @@ function guardUsage(agent: RunningAgent, trip: UsageTrip | null): void {
  * Before the mode, the agent's own `allowed_tools` and `disallowed_tools`,
  * which an ACP agent is never told of (`agentRulesVerdict`): a refusal comes
  * first, in `bypassPermissions` too (no card, as claude's `--disallowedTools`),
- * a grant after the guard on another project's folders.
+ * a grant after the guard on another project's folders. After the agent's
+ * grants, the MCP tools the product pre-approves for every agent
+ * (`preApprovedToolVerdict`), which claude reads as `--allowedTools`.
  */
 export const sessionPermissionGate: PermissionGate = async (input) => {
   // A conversion mission is never auto-allowed, and its shell or write cards never open (TODO #469).
@@ -7253,7 +7569,7 @@ export const sessionPermissionGate: PermissionGate = async (input) => {
   if (refusal) return { behavior: 'deny', message: refusal };
   if (!conversion) {
     const {
-      agentRulesVerdict, crossProjectWriteGuard, journalAgentGrant, permissionModeVerdict,
+      agentRulesVerdict, crossProjectWriteGuard, journalAgentGrant, permissionModeVerdict, preApprovedToolVerdict,
     } = await import('./cross-project-guard.js');
     // An ACP request is named after its title: its kind and the files it names say what it writes.
     const call = input.acp ?? null;
@@ -7272,6 +7588,12 @@ export const sessionPermissionGate: PermissionGate = async (input) => {
     if (verdict.decision === 'deny') return { behavior: 'deny', message: verdict.message };
     if (byRules.decision === 'allow') {
       journalAgentGrant(asked, byRules);
+      return { behavior: 'allow' };
+    }
+    // The MCP tools every agent may call without a card, as claude's `--allowedTools` reads them.
+    const byProduct = preApprovedToolVerdict(asked);
+    if (byProduct.decision === 'allow') {
+      journalAgentGrant(asked, byProduct);
       return { behavior: 'allow' };
     }
     const byMode = permissionModeVerdict({ ...asked, ...(input.timonScopes ? { timonScopes: true } : {}) });
@@ -7495,6 +7817,11 @@ function processEvent(agent: RunningAgent, ev: NormalizedEvent): void {
     withdrawHostRequest(agent.missionId, payload);
     return;
   }
+  // The server says the external step of a `url` elicitation is over: its card is marked done.
+  if (type === HOST_REQUEST_COMPLETE) {
+    completeHostRequest(agent.missionId, payload);
+    return;
+  }
   // Before the rate-limit reading below, whose verdict belongs to the new turn.
   if (selfOpenedTurn(agent, type)) beginTurn(agent);
   // The provider retries on its own: the turn goes on (TODO #459). Counted so
@@ -7632,6 +7959,9 @@ function processEvent(agent: RunningAgent, ev: NormalizedEvent): void {
     if (steered) stored = { ...(payload as Record<string, unknown>), timon_steered: true };
     agent.providerRetries = undefined;
   }
+  // A hook that prints a lot reports it again at every session start: cut
+  // before it reaches the events table (#471).
+  if (type === 'system') stored = boundHookEvent(type, stored, settingInt('TIMON_HOOK_OUTPUT_MAX_BYTES'));
   // Google's tool results carry their origin and deadline from the first write
   // on: the 30-day retention and a disconnect erase them by that mark.
   if (type === 'assistant') noteGoogleToolUses(agent.missionId, payload);
@@ -7736,7 +8066,9 @@ function processEvent(agent: RunningAgent, ev: NormalizedEvent): void {
   // Codex emits a synthetic system:init with empty arrays, so this is a
   // no-op there.
   if (type === 'system' && (payload as { subtype?: string }).subtype === 'init') {
-    try { refreshToolsCacheFromInit(payload); } catch {}
+    // A scoped read-only launch lists only the server Timon wrote for it: recorded as discovered,
+    // it would be cut as an external connector from every later launch, its own included.
+    try { if (!scopedReadOnlyLaunch(dbApi.getMission(agent.missionId))) refreshToolsCacheFromInit(payload); } catch {}
     void captureCliBaseline(agent);
   }
   const sid = agent.backend.extractSessionId(ev);

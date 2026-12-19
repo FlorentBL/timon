@@ -1,27 +1,34 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { ComputerCommandError, parseComputerCommand, type AllowedApp } from './computer-use-protocol.js';
+import { ComputerCommandError, parseComputerCommand, parseComputerRequest, type AllowedApp } from './computer-use-protocol.js';
 import { createFakeA11yBackend } from './computer-use-a11y-fake.js';
+import { A11yError, type A11yActArgs, type A11yRawNode } from './computer-use-a11y.js';
 import { ComputerUseService, type ComputerUseDeps } from './computer-use-service.js';
 import { parseBundleId, type SystemCommand } from './computer-use-input.js';
+import { CuaError } from './computer-use-cua.js';
 
 const display = { width: 1440, height: 900, scaleFactor: 2 };
 
 /** The application the simulated machine has in front, and the list an agent is given by default. */
 const FRONT = { bundle: 'com.apple.TextEdit', name: 'TextEdit', exe: 'TextEdit' };
-const isForegroundRead = (command: SystemCommand): boolean => command.file === 'osascript' && command.args.some((arg) => arg.includes('frontmostApplication') && !arg.includes('CGWindowList'));
+const FRONT_ENTRY = { id: '10:1', pid: 10, title: 'Untitled', app: FRONT.name, bundle: FRONT.bundle, focused: true, bounds: { x: 0, y: 0, width: display.width, height: display.height } };
+const isForegroundRead = (command: SystemCommand): boolean => command.file === 'osascript' && command.args.some((arg) => arg.includes('const win = axGet($.AXUIElementCreateApplication(pid)'));
 /** The read of the window under the point an action aims at: judged in computer-use-timon-page.test.ts, answered "nothing there" here. */
 const isWindowAtRead = (command: SystemCommand): boolean => command.file === 'osascript' && command.args.some((arg) => arg.includes('kCGWindowAlpha'));
 
-function setup(overrides: Partial<ComputerUseDeps> = {}, allowedApps: readonly (string | AllowedApp)[] = ['TextEdit']) {
+function setup(overrides: Partial<ComputerUseDeps> = {}, allowedApps: readonly (string | AllowedApp)[] = ['TextEdit'],
+  windowAt = () => ({ title: '', id: FRONT_ENTRY.id, pid: FRONT_ENTRY.pid }),
+  foreground = () => ({ ...FRONT, id: FRONT_ENTRY.id, title: FRONT_ENTRY.title, pid: FRONT_ENTRY.pid })) {
   const calls: SystemCommand[] = [];
   const inner = overrides.exec ?? (async () => ({ stdout: 'true\n' }));
+  const capture = overrides.capture ?? (async () => Buffer.from([0xff, 0xd8, 0xff, 0x6a, 0x70, 0x67]));
   const states: Array<{ active: boolean; stopped: boolean }> = [];
   const service = new ComputerUseService({
     platform: 'darwin', env: {},
     display: () => display,
     cursor: () => ({ x: 720, y: 450 }),
-    capture: async () => Buffer.from([0xff, 0xd8, 0xff, 0x6a, 0x70, 0x67]),
+    capture,
+    captureIsolated: (size) => capture(size),
     screenPermission: () => 'granted',
     sleep: async () => {},
     activeMs: 30,
@@ -31,15 +38,84 @@ function setup(overrides: Partial<ComputerUseDeps> = {}, allowedApps: readonly (
     a11y: createFakeA11yBackend({}, 'unsupported'),
     ...overrides,
     exec: async (command) => {
-      if (isForegroundRead(command)) return { stdout: JSON.stringify(FRONT) };
-      if (isWindowAtRead(command)) return { stdout: JSON.stringify({ title: '' }) };
+      if (isForegroundRead(command)) return { stdout: JSON.stringify(foreground()) };
+      if (isWindowAtRead(command)) return { stdout: JSON.stringify(windowAt()) };
+      if (command.args.some((arg) => arg.includes('kCGWindowListOptionOnScreenOnly'))) {
+        const answer = await inner(command);
+        return answer.stdout.trim() === 'true' ? { stdout: JSON.stringify([FRONT_ENTRY]) } : answer;
+      }
       calls.push(command);
       return inner(command);
     },
   });
-  const run = (command: string, args?: unknown, actor: 'agent' | 'human' = 'agent') => service.handle(actor, parseComputerCommand(command, args), allowedApps);
+  const run = (command: string, args?: unknown, actor: 'agent' | 'human' = 'agent') => service.handle(actor, parseComputerRequest(command, args), allowedApps);
   return { service, calls, states, run };
 }
+
+test('a native approval pins the actual keyboard window and can be used once', async () => {
+  const front = { ...FRONT, id: FRONT_ENTRY.id, pid: FRONT_ENTRY.pid, title: FRONT_ENTRY.title };
+  const { run, calls } = setup({}, ['TextEdit'], undefined, () => front);
+  const request = { command: 'key', args: { keys: 'Space' } };
+  const prepare = async () => await run('prepare_action', request) as { approval: string; application: string; window: string; windowId: string };
+  const prepared = await prepare();
+  assert.deepEqual({ ...prepared, approval: undefined }, { approval: undefined, application: 'TextEdit (com.apple.TextEdit)', window: 'Untitled', windowId: '10:1' });
+  const inputCalls = () => calls.filter(({ args }) => args.at(4)?.startsWith('[{"t":"key'));
+  front.id = '10:2';
+  await assert.rejects(run('confirmed_action', { ...request, approval: prepared.approval }), { code: 'computer_action_target_changed' });
+  assert.equal(inputCalls().length, 0, 'another window of the same application receives no input');
+  front.id = FRONT_ENTRY.id;
+  const next = await prepare();
+  await run('confirmed_action', { ...request, approval: next.approval });
+  await assert.rejects(run('confirmed_action', { ...request, approval: next.approval }), { code: 'computer_action_target_changed' });
+  assert.equal(inputCalls().length, 1);
+});
+
+test('a native pointer approval expires when its capture is replaced at the same size', async () => {
+  const { run, calls } = setup();
+  await run('screenshot', { maxWidth: 720 });
+  const request = { command: 'click', args: { x: 360, y: 225 } };
+  const { approval } = await run('prepare_action', request) as { approval: string };
+  await run('screenshot', { maxWidth: 720 });
+  calls.length = 0;
+  await assert.rejects(run('confirmed_action', { ...request, approval }), { code: 'computer_action_target_changed' });
+  assert.ok(calls.every(({ args }) => !args.at(4)?.includes('"t":"down"')));
+});
+
+const FIELD: A11yRawNode = { path: '0.0', role: 'textfield', name: 'Name', value: 'initial', enabled: true, actions: ['focus', 'set_value'] };
+const FIELD_WINDOW: A11yRawNode = { path: '0', role: 'window', name: 'Untitled', enabled: true, actions: [] };
+const writeField = { command: 'a11y_action', args: { id: '10:1#0.0', action: 'set_value', value: 'approved' } };
+
+test('a confirmed value write requests the native setter only and never focuses or types on failure', async () => {
+  const a11y = createFakeA11yBackend({ '10:1': [FIELD_WINDOW, FIELD] });
+  const attempts: A11yActArgs[] = [];
+  a11y.act = async (args) => {
+    attempts.push(args);
+    throw new A11yError('failed', 'The native setter refused.');
+  };
+  const { run, calls } = setup({ a11y });
+  const { approval } = await run('prepare_action', writeField) as { approval: string };
+  assert.deepEqual(attempts, []);
+  await assert.rejects(run('confirmed_action', { ...writeField, approval }), { code: 'a11y_failed' });
+  assert.deepEqual(attempts.map(({ action, noKeyboard }) => ({ action, noKeyboard })), [{ action: 'set_value', noKeyboard: true }]);
+  assert.ok(calls.every(({ args }) => !args.at(4)?.startsWith('[{"t":')));
+});
+
+test('a native control replaced at the same path invalidates approval without a fresh tree read', async () => {
+  const a11y = createFakeA11yBackend({ '10:1': [FIELD_WINDOW, FIELD] });
+  const { run } = setup({ a11y });
+  await run('a11y_tree', { windowId: '10:1' });
+  for (const nodes of [[{ ...FIELD }], [FIELD, { ...FIELD }]]) {
+    const { approval } = await run('prepare_action', writeField) as { approval: string };
+    a11y.setTree('10:1', [FIELD_WINDOW, ...nodes]);
+    await assert.rejects(run('confirmed_action', { ...writeField, approval }), { code: 'computer_action_target_changed' });
+    assert.deepEqual(a11y.acts, []);
+    assert.equal(a11y.reads.length, 1, 'the cached tree was never replaced');
+    a11y.setTree('10:1', [FIELD_WINDOW, FIELD]);
+  }
+  const { approval } = await run('prepare_action', writeField) as { approval: string };
+  assert.deepEqual(await run('confirmed_action', { ...writeField, approval }), { ok: true });
+  assert.equal(a11y.acts.length, 1);
+});
 
 test('a wide capture goes out with a reduced copy for the conversation card, a small one without', async () => {
   const widths: number[] = [];
@@ -96,6 +172,42 @@ test('the global shortcut path (service.stop) behaves like the stop command and 
   await assert.rejects(run('type', { text: 'x' }), /stopped/);
 });
 
+test('a person\'s stop takes effect during a slow command and refuses the agent commands queued before it', async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  let started!: () => void;
+  const capturing = new Promise<void>((resolve) => { started = resolve; });
+  const { run, service, calls } = setup({ capture: async () => { started(); await gate; return Buffer.from([0xff, 0xd8, 0xff]); } });
+  const slow = run('screenshot', { maxWidth: 720 });
+  const queuedClick = run('click', { x: 5, y: 5 });
+  await capturing;
+  const before = calls.length;
+  const stop = run('stop', undefined, 'human');
+  assert.equal(service.isStopped, true, 'stopped at once, not after the slow capture');
+  assert.deepEqual(await stop, { stopped: true });
+  release();
+  await slow;
+  await assert.rejects(queuedClick, (e: ComputerCommandError) => e.code === 'computer_stopped' && e.statusCode === 409);
+  assert.equal(calls.length, before, 'the queued click never reached the system');
+});
+
+test('a person\'s resume waiting behind a slow command does not undo a stop sent after it', async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  let started!: () => void;
+  const capturing = new Promise<void>((resolve) => { started = resolve; });
+  const { run, service } = setup({ capture: async () => { started(); await gate; return Buffer.from([0xff, 0xd8, 0xff]); } });
+  const slow = run('screenshot', { maxWidth: 720 });
+  await capturing;
+  await run('stop', undefined, 'human');
+  const resume = run('resume', undefined, 'human');
+  await run('stop', undefined, 'human');
+  release();
+  await slow;
+  await resume;
+  assert.equal(service.isStopped, true, 'the last gesture was a stop');
+});
+
 test('indicator goes off after the idle delay', async () => {
   const { run, states } = setup();
   await run('move', { x: 1, y: 1 });
@@ -111,7 +223,7 @@ test('macOS permissions are reported as reasons and refuse commands', async () =
   const noScreen = setup({ screenPermission: () => 'denied' });
   assert.equal(((await noScreen.run('status')) as { reason: string }).reason, 'permission-screen');
   const emptyFrame = setup({ capture: async () => null });
-  await assert.rejects(emptyFrame.run('screenshot'), /permission-screen/);
+  await assert.rejects(emptyFrame.run('screenshot'), (e: ComputerCommandError) => e.code === 'computer_capture_isolation_unavailable');
 });
 
 test('Linux: wayland, missing tool and missing desktop are refused with a reason', async () => {
@@ -359,21 +471,25 @@ test('a11y_probe_app is a person\'s command and judges the tree', async () => {
 
 test('a window screenshot captures only its rectangle, and later coordinates are pixels of that image', async () => {
   const windows = [
-    { id: '10:1', title: 'Notes', app: 'TextEdit', bundle: 'com.apple.TextEdit', focused: true, bounds: { x: 100, y: 50, width: 400, height: 300 } },
+    { id: '10:1', pid: 10, title: 'Notes', app: 'TextEdit', bundle: 'com.apple.TextEdit', focused: true, bounds: { x: 100, y: 50, width: 400, height: 300 } },
     { id: '20:1', title: 'Inbox', app: 'Mail', bundle: 'com.apple.mail', focused: false, bounds: { x: 0, y: 0, width: 800, height: 600 } },
-    { id: '30:1', title: 'Hidden', app: 'TextEdit', bundle: 'com.apple.TextEdit', focused: false, bounds: { x: 3000, y: 0, width: 800, height: 600 } },
-    { id: '40:1', title: 'No bounds', app: 'TextEdit', bundle: 'com.apple.TextEdit', focused: false },
+    { id: '30:1', pid: 30, title: 'Hidden', app: 'TextEdit', bundle: 'com.apple.TextEdit', focused: false, bounds: { x: 3000, y: 0, width: 800, height: 600 } },
+    { id: '40:1', pid: 40, title: 'No bounds', app: 'TextEdit', bundle: 'com.apple.TextEdit', focused: false },
   ];
   const captured: unknown[] = [];
   const exec = async (command: SystemCommand) => {
     if (command.args.some((arg) => arg.includes('kCGWindowListOptionOnScreenOnly'))) return { stdout: JSON.stringify(windows) };
     return { stdout: 'true' };
   };
-  const { run, calls } = setup({ exec, cursor: () => ({ x: 150, y: 100 }), capture: async (size, region) => { captured.push({ size, region }); return Buffer.from([0xff, 0xd8]); } });
+  const { run, calls } = setup({
+    exec, cursor: () => ({ x: 150, y: 100 }),
+    capture: async () => { throw new Error('an agent must never capture the display'); },
+    captureIsolated: async (size, windowId) => { captured.push({ size, windowId }); return Buffer.from([0xff, 0xd8]); },
+  });
   const shot = await run('screenshot', { windowId: '10:1', maxWidth: 400 }) as { width: number; height: number; window: unknown };
   assert.deepEqual([shot.width, shot.height], [400, 300]);
   assert.deepEqual(shot.window, { id: '10:1', title: 'Notes', app: 'TextEdit' });
-  assert.deepEqual(captured.at(-1), { size: { width: 400, height: 300 }, region: { x: 100, y: 50, width: 400, height: 300 } });
+  assert.deepEqual(captured.at(-1), { size: { width: 400, height: 300 }, windowId: '10:1' });
   calls.length = 0;
   await run('click', { x: 200, y: 150 });
   const moves = calls.map((call) => call.args.find((arg) => arg.includes('"t":"move"'))).filter(Boolean);
@@ -384,12 +500,11 @@ test('a window screenshot captures only its rectangle, and later coordinates are
   assert.deepEqual(JSON.parse(clamped[0]!)[0], { t: 'move', x: 499, y: 349 }, 'a stray coordinate stays inside the window');
   assert.deepEqual(await run('cursor_position'), { x: 50, y: 50 });
 
-  // "front" is the window in front; a full screenshot afterwards restores the whole display.
+  // Both the explicit front and the default capture select the front window's surface.
   await run('screenshot', { windowId: 'front', maxWidth: 400 });
-  assert.deepEqual((captured.at(-1) as { region: unknown }).region, { x: 100, y: 50, width: 400, height: 300 });
   await run('screenshot', { maxWidth: 720 });
-  assert.equal((captured.at(-1) as { region?: unknown }).region, undefined);
-  assert.deepEqual(await run('cursor_position'), { x: 75, y: 50 });
+  assert.deepEqual(captured.at(-1), { size: { width: 720, height: 540 }, windowId: '10:1' });
+  assert.deepEqual(await run('cursor_position'), { x: 90, y: 90 });
 
   // The window's own application must be allowed in the foreground mode.
   await assert.rejects(run('screenshot', { windowId: '20:1' }), (e: ComputerCommandError) => e.code === 'computer_app_not_allowed' && /Mail/.test(e.message));
@@ -400,6 +515,24 @@ test('a window screenshot captures only its rectangle, and later coordinates are
     await assert.rejects(run('screenshot', { windowId: id }), (e: ComputerCommandError) => e.code === 'window_not_visible' && e.statusCode === 409, id);
   }
   assert.equal(captured.length, 3, 'a refused window capture captured nothing');
+});
+
+test('a replaced window releases neither a capture nor a conversation thumbnail', async () => {
+  let pid = 10;
+  const { run } = setup({
+    exec: async (command) => command.args.some((arg) => arg.includes('kCGWindowListOptionOnScreenOnly'))
+      ? { stdout: JSON.stringify([{ ...FRONT_ENTRY, pid }]) } : { stdout: 'true' },
+    captureIsolated: async () => { pid = 11; return Buffer.from('private'); },
+    thumbnail: () => { assert.fail('an unverified capture must not reach the thumbnail encoder'); },
+  });
+  await assert.rejects(run('screenshot'), (e: ComputerCommandError) => e.code === 'window_not_found');
+});
+
+test('a click cannot land on a different window covering a point in the isolated capture', async () => {
+  const { run, calls } = setup({}, ['TextEdit'], () => ({ title: 'Other document', id: '10:2', pid: 10 }));
+  await run('screenshot');
+  await assert.rejects(run('click', { x: 10, y: 10 }), (e: ComputerCommandError) => e.code === 'computer_capture_target_changed');
+  assert.ok(calls.every((command) => !command.args.some((arg) => arg.includes('"t":"click"'))));
 });
 
 test('the screenshot windowId is a list_windows id or "front"', () => {
@@ -540,9 +673,74 @@ test('Cua Driver setup: status carries the summary, gestures are a person\'s onl
   assert.deepEqual(gestures, ['install', 'update', 'grant']);
 });
 
+test('Cua Driver setup: the card is told why the engine is down, and the cause clears once it answers', async () => {
+  const clock = { now: 1_000_000 };
+  let failure: CuaError | null = new CuaError('daemon_lost', 'Cua Driver daemon did not start.', { hint: 'Run `cua-driver doctor`.' });
+  const installed = { installed: true, binary: 'C:\\cua\\cua-driver.exe', version: '0.73.7', versionOk: true, updateAvailable: false, latestVersion: null, telemetry: 'disabled' as const, permissions: null };
+  const { run } = setup({
+    platform: 'win32', now: () => clock.now,
+    cua: { ready: async () => { if (failure) throw failure; return 'cua-driver'; }, session: () => { throw new Error('never reached'); } },
+    cuaSetup: { read: async () => installed, install: async () => {}, update: async () => {}, grant: async () => {} },
+  });
+  type Status = { engine?: string; cua?: { installed: boolean; ready: boolean; problem?: { code: string; message: string; hint?: string } } };
+  const down = await run('status', {}, 'human') as Status;
+  assert.equal(down.cua?.installed, true);
+  assert.equal(down.cua?.ready, false, 'installed but not answering is not ready');
+  assert.deepEqual(down.cua?.problem, { code: 'daemon_lost', message: 'Cua Driver daemon did not start.', hint: 'Run `cua-driver doctor`.' });
+  assert.equal(down.engine, undefined);
+
+  failure = null;
+  clock.now += 60_000;
+  const up = await run('status', {}, 'human') as Status;
+  assert.equal(up.engine, 'cua');
+  assert.equal(up.cua?.ready, true);
+  assert.equal(up.cua?.problem, undefined);
+});
+
+test('Cua Driver setup: a binary not found reaches the card with the folders searched', async () => {
+  const searched = ['/h/.local/bin/cua-driver', '/usr/local/bin/cua-driver', '/usr/bin/cua-driver'];
+  const { run } = setup({
+    platform: 'linux', env: { DISPLAY: ':0', XDG_SESSION_TYPE: 'x11' },
+    cua: { ready: async () => { throw new CuaError('absent', 'Cua Driver is not installed (no cua-driver binary found).', { searched }); }, session: () => { throw new Error('never reached'); } },
+    cuaSetup: { read: async () => ({ installed: false, binary: null, version: null, versionOk: false, updateAvailable: false, latestVersion: null, telemetry: 'unknown' as const, permissions: null }), install: async () => {}, update: async () => {}, grant: async () => {} },
+  });
+  const status = await run('status', {}, 'human') as { cua?: { ready: boolean; problem?: { code: string; searched?: string[] } } };
+  assert.equal(status.cua?.ready, false);
+  assert.equal(status.cua?.problem?.code, 'absent');
+  assert.deepEqual(status.cua?.problem?.searched, searched);
+});
+
 test('Cua Driver setup: a failing gesture is a coded error, and a build without the port refuses', async () => {
   const failing = setup({ cuaSetup: { read: async () => { throw new Error('x'); }, install: async () => { throw new Error('boom'); }, update: async () => {}, grant: async () => {} } });
   await assert.rejects(failing.run('cua_install', {}, 'human'), (e: ComputerCommandError) => e.code === 'cua_install_failed');
   assert.equal(((await failing.run('status')) as { cua?: { installed: boolean } }).cua?.installed, false);
   await assert.rejects(setup().run('cua_grant', {}, 'human'), (e: ComputerCommandError) => e.code === 'cua_setup_unavailable');
+});
+
+test('several agents on the real pointer: their inputs never overlap, and each keeps its own capture frame and pointer name', async () => {
+  const isInput = (command: SystemCommand): boolean => command.args.some((arg) => arg.includes('"t":"move"'));
+  let inFlight = 0;
+  let most = 0;
+  const drawn: Array<{ event: { t: string; x?: number }; agent: string | undefined }> = [];
+  const { service } = setup({
+    onPointer: (event, agent) => drawn.push({ event, agent }),
+    exec: async (command) => {
+      if (!isInput(command)) return { stdout: 'true\n' };
+      inFlight += 1;
+      most = Math.max(most, inFlight);
+      try { await new Promise((resolve) => setTimeout(resolve, 20)); } finally { inFlight -= 1; }
+      return { stdout: 'true\n' };
+    },
+  });
+  const as = (agent: string) => (command: string, args: unknown) => service.handle('agent', parseComputerCommand(command, args), ['TextEdit'], 'foreground', null, agent);
+  const alpha = as('alpha');
+  const beta = as('beta');
+  // Alpha's capture is half the display wide, beta's the whole of it: the same pixel is two different points.
+  await Promise.all([alpha('screenshot', { maxWidth: 720 }), beta('screenshot', { maxWidth: 1440 })]);
+  await Promise.all([alpha('click', { x: 100, y: 100 }), beta('click', { x: 100, y: 100 }), alpha('click', { x: 50, y: 50 }), beta('click', { x: 50, y: 50 })]);
+  assert.equal(most, 1, 'the real pointer is used by one agent at a time');
+  const clicks = (agent: string) => drawn.filter((d) => d.agent === agent && d.event.t === 'click').map((d) => d.event.x);
+  assert.deepEqual(clicks('alpha'), [200, 100]);
+  assert.deepEqual(clicks('beta'), [100, 50]);
+  assert.ok(drawn.every((d) => d.agent === 'alpha' || d.agent === 'beta'));
 });

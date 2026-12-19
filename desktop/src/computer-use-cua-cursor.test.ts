@@ -70,7 +70,7 @@ test('moveTo only moves the overlay: window scope, never the real pointer', asyn
   await cursor.start();
   f.calls.length = 0;
   await cursor.moveTo({ pid: 10, windowId: 20, x: 5, y: 6 });
-  assert.deepEqual(f.calls, [{ tool: 'move_cursor', args: { scope: 'window', target: { kind: 'window', pid: 10, window_id: 20 }, x: 5, y: 6 } }]);
+  assert.deepEqual(f.calls, [{ tool: 'move_cursor', args: { target: { kind: 'window', pid: 10, window_id: 20 }, x: 5, y: 6 } }]);
 });
 
 test('stop hides the cursor once', async () => {

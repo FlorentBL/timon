@@ -86,6 +86,7 @@ export async function handleTerminalUpgrade(
   req: http.IncomingMessage,
   socket: Duplex,
   head: Buffer,
+  handshakeTimeoutMs = 15_000,
 ): Promise<void> {
   // The target is resolved before anything is piped: a reset meanwhile must
   // not surface as an unhandled 'error' on the socket.
@@ -98,13 +99,30 @@ export async function handleTerminalUpgrade(
     refuse(socket, credential.status, REFUSAL_REASON[credential.status] ?? 'Bad Gateway');
     return;
   }
+  // The browser may have left while the target was resolved.
+  if (socket.destroyed) return;
   const url = new URL(`${credential.url}/api/terminal/web/sessions/${id}/ws`);
   const upstream = upstreamRequest(url, {
     method: 'GET',
     headers: upstreamHeaders(req, url.host, credential.headers),
   });
+  // Until the daemon answers, a browser that leaves or a daemon that never
+  // answers (a stuck remote machine) must not hold the upstream request open.
+  // The http server keeps a socket half open: a browser that leaves only ends it.
+  const abandon = (): void => { upstream.destroy(); };
+  socket.once('end', abandon);
+  socket.once('close', abandon);
+  upstream.setTimeout(handshakeTimeoutMs, abandon);
+  const answered = (): void => {
+    socket.off('end', abandon);
+    socket.off('close', abandon);
+    upstream.setTimeout(0);
+  };
 
   upstream.on('upgrade', (upRes, upSocket, upHead) => {
+    answered();
+    // The timeout sat on this socket: an idle terminal must never be cut.
+    upSocket.setTimeout(0);
     // Replay the 101 as is: the accept key must not be rewritten.
     const lines = [`HTTP/1.1 ${upRes.statusCode} ${upRes.statusMessage}`];
     for (const [k, v] of Object.entries(upRes.headers)) {
@@ -126,6 +144,7 @@ export async function handleTerminalUpgrade(
   // The daemon refused the upgrade: pass its status on, so the client can
   // tell "sign in again" (401) from "not allowed" (403) from "gone" (404).
   upstream.on('response', (upRes) => {
+    answered();
     refuse(socket, upRes.statusCode ?? 502, upRes.statusMessage ?? 'Bad Gateway');
     upRes.resume();
   });

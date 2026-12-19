@@ -29,6 +29,7 @@ import type {
 } from '../src/lib/plugin-host/slots';
 import type { AccountUsage, UsageEntry, UsageWindow } from '../src/lib/plugin-host/usage-types';
 import type { NoticeAction, NoticeIcon, NoticeInput, NoticeTone } from '../src/lib/notices';
+import type { RemoteExecutionIsolation, RemoteExecutionRefusal } from '../src/lib/mission-isolation';
 
 type Equals<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2) ? true : false;
 type Assert<T extends true> = T;
@@ -95,6 +96,11 @@ type _NoticeTone = Assert<Equals<NoticeTone, Sdk.NoticeTone>>;
 type _NoticeAction = Assert<Equals<NoticeAction, Sdk.NoticeAction>>;
 type _NoticeInput = Assert<Equals<NoticeInput, Sdk.NoticeInput>>;
 type _NoticeIcon = Assert<Equals<NoticeIcon, Sdk.NoticeIcon>>;
+
+// Remote missions (`lib/mission-isolation.ts`, API 32): the security page reads
+// the same capability a fleet publishes, under a name of its own.
+type _RemoteExecutionRefusal = Assert<Equals<RemoteExecutionRefusal, Sdk.RemoteExecutionRefusal>>;
+type _RemoteExecutionIsolation = Assert<Equals<RemoteExecutionIsolation, Sdk.PluginRemoteExecution>>;
 
 // The context (`plugin-host/loader.ts`): the app types it by inference from
 // `clientContext`, the SDK by hand. Same members, at the top and one level

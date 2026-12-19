@@ -27,7 +27,7 @@ import { createNotification } from './notifications.js';
 import { notifyUser } from './notify.js';
 import { nextStep } from './pipeline-evaluator.js';
 import { approvalGateOf, type ApprovalGate } from './chain-approval.js';
-import { chainRoundOf, findIterationChild, spawnMergeStep, spawnRepairIteration, spawnReviewRound } from './verification-loop.js';
+import { chainRoundOf, findNextIteration, spawnMergeStep, spawnRepairIteration, spawnReviewRound } from './verification-loop.js';
 import { recipientForTask } from './wake.js';
 import { createDocStepAfter } from './doc-task.js';
 import { openHumanStep } from './human-step.js';
@@ -127,7 +127,7 @@ function applyChangesRequested(task: TaskRow, gate: ApprovalGate, approval: Chai
   if (next.kind === 'spawned' && next.step.kind === 'code') {
     // The repair this rejection created, found by the step it answers.
     const sentBack = dbApi.listTasksByVerificationRoot(root.id).some((t) => t.type === 'code' && t.parent_task_id === task.id);
-    if (sentBack || findIterationChild(step, root.id)) return false;
+    if (sentBack || findNextIteration(step, root.id)) return false;
     spawnRepairIteration(step, root, dbApi.chainDefinitionOf(task), feedback, next);
     return false;
   }

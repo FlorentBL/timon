@@ -183,7 +183,11 @@ test('VL-05: a live review on the chain, BLOCKED included, stops a second review
     dbApi.createTask(iter, 'code — rule fixture [iter:2]', 'rules.coder', { type: 'code', project: PROJECT, baseBranch: 'main' });
     dbApi.setTaskVerificationMeta(iter, 2, rootId);
     dbApi.setTaskWorktree(iter, dbApi.getTask(rootId)!.worktree_path!, 'feat', 'main');
-    await runVerificationChain(done(iter));
+    const closed = done(iter);
+    // A BLOCKED review cannot progress: the closure fails so that task-chain
+    // retries and escalates, instead of treating the code as terminal.
+    if (status === 'BLOCKED') await assert.rejects(runVerificationChain(closed), /BLOCKED/);
+    else await runVerificationChain(closed);
     assert.equal(childrenOf(iter, 'review').length, 0, `a ${status} review holds the chain's review slot`);
   }
 });
@@ -238,10 +242,10 @@ test('VL-21: verdict pass creates the merge even when the root has no branch (ou
 
 // ── VL-22 ─────────────────────────────────────────────────────────────────
 
-test('pins current behaviour: a code task re-dispatched after its review closes again without a new review', async () => {
+test('a code task re-dispatched after its review closes again gets a fresh review', async () => {
   // Typical path: the root is unblocked after the iteration cap and sent back
-  // to the coder. Its new closure re-arms the chain (TC-08), but the review of
-  // its first run still depends on it, so `hasChildTask` skips the review.
+  // to the coder. Its new closure re-arms the chain (TC-08), and the review of
+  // its first run no longer covers the new run (`reviewIteration`).
   const rootId = mkCode();
   await runTaskChain(done(rootId).id);
   const first = childrenOf(rootId, 'review');
@@ -251,7 +255,7 @@ test('pins current behaviour: a code task re-dispatched after its review closes 
   redispatch(rootId);
   assert.equal(dbApi.getTask(rootId)?.status, 'IN_PROGRESS');
   await runTaskChain(done(rootId, 'second run').id);
-  assert.equal(childrenOf(rootId, 'review').length, 1, 'still only the first run\'s review');
+  assert.equal(childrenOf(rootId, 'review').length, 2, 'the second run is reviewed too');
 });
 
 test('VL-22: a pass review re-dispatched and closed pass again keeps its single merge', async () => {

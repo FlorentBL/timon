@@ -6,13 +6,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  buildBody, buildInitial, formProblems, matchesFilter, tabCounts, tabOfProblem, taskPermissionOptions, taskPipelineChoices, type TaskFormSource,
+  BLOCKED_REASON_CLAMP_LINES, BLOCKED_REASON_FIT, buildBody, buildInitial, formProblems, isLongBlockedReason,
+  matchesFilter, tabCounts, tabOfProblem, taskPermissionOptions, taskPipelineChoices, type TaskFormSource,
 } from './task-form-model';
 
 const TASK: TaskFormSource = {
   id: 't1', title: 'Ship it', agent_name: 'coder', priority: 4, deps: '["a","b"]', type: 'code',
   extra_skills: '["tdd"]', extra_allowed_tools: '["Bash(git:*)","Read"]', pipeline: 'code-self', todo_id: 209,
   fallback_backend_override: 'codex', fallback_model_override: 'gpt-5.5', permission_mode_override: 'plan',
+  blocked_reason: 'Merge guard: missing sha', blocked_reason_code: '{"code":"merge_sha_missing"}', interrupted_reason: 'timeout',
 };
 
 test('a stored task opens with every field it carries', () => {
@@ -138,3 +140,13 @@ test('a pipeline that cannot run in the task\'s project stays in the menu with w
   assert.deepEqual(choices.at(-2), { value: 'ok-flow', label: 'OK' });
   assert.deepEqual(choices.at(-1), { value: 'ui-flow', label: 'UI', unavailable });
 });
+
+test('isLongBlockedReason flags reasons exceeding five lines or the dialog line budget', () => {
+  assert.equal(BLOCKED_REASON_CLAMP_LINES, 5);
+  assert.equal(isLongBlockedReason('Short single-line error'), false);
+  assert.equal(isLongBlockedReason('1\n2\n3\n4\n5'), false, 'five lines fit inside the clamp');
+  assert.equal(isLongBlockedReason('1\n2\n3\n4\n5\n6'), true, 'a sixth line overflows the 5-line clamp');
+  assert.equal(isLongBlockedReason('x'.repeat(BLOCKED_REASON_FIT)), false);
+  assert.equal(isLongBlockedReason('x'.repeat(BLOCKED_REASON_FIT + 1)), true);
+});
+

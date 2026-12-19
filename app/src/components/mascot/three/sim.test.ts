@@ -3,7 +3,7 @@ import test from 'node:test';
 import { MASCOT_STATES, STATES, type MascotState } from '../mascot-states';
 import { exprIndex } from './eyes';
 import { loadModelData } from './model-data';
-import { CLIP_FPS, CLIPS, createSim, fpsFor, MOTION, settle, shellsFor, stepSim, supersampleFor, type Sim } from './sim';
+import { CLIP_FPS, CLIPS, createSim, fpsFor, MOTION, settle, shellsFor, stepSim, supersampleFor, UNFOCUSED_MIN_FPS, unfocusedFps, type Sim } from './sim';
 
 /** A seeded generator, so a run replays. */
 function seeded(seed: number): () => number {
@@ -134,6 +134,22 @@ test('cost follows the size: shells, mesh, frame rate, supersampling', () => {
   assert.equal(fpsFor(160), 30);
   assert.equal(supersampleFor(24), 3);
   assert.equal(supersampleFor(96), 2);
+});
+
+test('unfocused, a live head is drawn about half as often, never so rarely that a blink is lost', () => {
+  assert.equal(unfocusedFps(30), 15);
+  assert.equal(unfocusedFps(24), 12);
+  assert.equal(unfocusedFps(15), UNFOCUSED_MIN_FPS);
+  for (const css of [8, 24, 47, 48, 96, 119, 120, 512]) {
+    const fps = fpsFor(css);
+    const slow = unfocusedFps(fps);
+    assert.ok(slow < fps, `${css} px: ${slow} < ${fps}`);
+    assert.ok(slow >= UNFOCUSED_MIN_FPS, `${css} px: ${slow}`);
+  }
+  // Never faster than focused, even for a rate under the floor.
+  assert.equal(unfocusedFps(6), 6);
+  // A blink lasts 0.16 s: at the floor, at least one drawn frame falls inside it.
+  assert.ok(1 / UNFOCUSED_MIN_FPS < 0.16);
 });
 
 test('the simulation clip table is the one every skull was rigged with', async () => {

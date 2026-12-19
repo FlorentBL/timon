@@ -407,6 +407,44 @@ test('the Files viewer serves raw bytes by magic bytes, inside the agent cwd onl
   assert.equal(unknown.status, 404);
 });
 
+test('desktop-open answers the confined path of a previewable document, to a signed-in session only', async () => {
+  const cwd = mkdtempSync(join(tmpdir(), 'timon-files-open-'));
+  writeFileSync(join(cwd, 'report.xlsx'), zipOf(['[Content_Types].xml', 'xl/workbook.xml']));
+  writeFileSync(join(cwd, 'doc.pdf'), '%PDF-1.4\n%fake\n');
+  // A picture renamed `.exe`: its bytes pass the viewer, its extension would make the OS run it.
+  writeFileSync(join(cwd, 'pic.exe'), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]));
+  writeFileSync(join(cwd, 'run.bat'), '@echo off');
+  writeFileSync(join(cwd, 'notes.txt'), 'hello');
+  const created = await call('POST', '/api/agents', {
+    cookie: adminCookie,
+    body: { name: 'files.open', system_prompt: '# open', config: { cwd } },
+  });
+  assert.equal(created.status, 200, JSON.stringify(created.json));
+  const open = (body: unknown, opts: { cookie?: string; bearer?: string } = {}) => call('POST', '/api/agents/files.open/files/desktop-open', { body, ...opts });
+
+  // An anonymous caller, an account without agent rights and the daemon token are refused.
+  assert.equal((await open({ path: 'report.xlsx' })).status, 401);
+  assert.equal((await open({ path: 'report.xlsx' }, { cookie: eveCookie })).status, 403);
+  const token = await open({ path: 'report.xlsx' }, { bearer: TOKEN });
+  assert.equal(token.status, 403);
+  assert.equal((token.json as { code: string }).code, 'session_required');
+
+  const ok = await open({ path: 'report.xlsx' }, { cookie: adminCookie });
+  assert.equal(ok.status, 200, JSON.stringify(ok.json));
+  assert.deepEqual(ok.json, { kind: 'client', path: 'report.xlsx', absolutePath: join(cwd, 'report.xlsx') });
+  assert.equal((await open({ path: 'doc.pdf' }, { cookie: adminCookie })).status, 200);
+
+  // What the viewer would not show, or what the OS would run, is refused.
+  for (const refused of ['pic.exe', 'run.bat', 'notes.txt']) {
+    assert.equal((await open({ path: refused }, { cookie: adminCookie })).status, 415, refused);
+  }
+  assert.equal((await open({ path: '../outside.pdf' }, { cookie: adminCookie })).status, 403);
+  assert.equal((await open({ path: 'missing.pdf' }, { cookie: adminCookie })).status, 404);
+  for (const bad of [{}, { path: '' }, { path: 42 }, { path: '//host/share/a.pdf' }, { path: 'C:\\Windows\\a.pdf' }]) {
+    assert.equal((await open(bad, { cookie: adminCookie })).status, 400, JSON.stringify(bad));
+  }
+});
+
 test('a file outside the agent folder opens only with files:external, as an absolute path, and only an existing file', async () => {
   const outside = mkdtempSync(join(tmpdir(), 'timon-files-external-'));
   const note = join(outside, 'note.txt');

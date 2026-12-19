@@ -23,7 +23,7 @@
  *   TIMON_VAPID_PUBLIC_KEY   public key (base64url) — served to the browser;
  *                            env, then the setting of the same name
  *   TIMON_VAPID_PRIVATE_KEY  private key (base64url) — never leaves the host;
- *                            env (`~/.timon/secrets.env`), then the vault
+ *                            `daemonSecret`: env, then the vault (no recipient), then `secrets.env`
  *   TIMON_VAPID_SUBJECT      `mailto:…` or service URL; env, then the setting
  *                            (default mailto:timon@localhost)
  * Generate the pair once: `node orchestrator/scripts/generate-vapid.mjs`.
@@ -35,34 +35,14 @@ import { dbApi, type NotificationRow, type PushSubscriptionRow } from '../../db.
 import { settingStr } from '../../settings.js';
 import type { PushFanoutResult } from '../../notifications.js';
 import { relayedMachineId } from '../../machines/relayed.js';
-import { vaultEnabled } from '../../secrets/availability.js';
-import { readSecretValue } from '../../secrets/store.js';
-
-/**
- * The private key from the vault, where SECRETS.md tells the operator to put
- * it (`timon secret set TIMON_VAPID_PRIVATE_KEY --stdin`, no grant: daemon
- * only). The env still wins, so a key kept in `secrets.env` works unchanged.
- * Replaces the old fallback that read the repository's `.env` relative to the
- * process cwd: on an installed daemon that is whatever `.env` happens to sit
- * one level above its working directory.
- */
-function vaultPrivateKey(): string {
-  if (!vaultEnabled()) return '';
-  for (const row of dbApi.getSecretsByName('TIMON_VAPID_PRIVATE_KEY')) {
-    try {
-      const value = readSecretValue(row.id).trim();
-      if (value) return value;
-    } catch { /* sealed under a key nobody holds any more: try the next row */ }
-  }
-  return '';
-}
+import { daemonSecret } from '../../secrets/daemon-secret.js';
 
 export type VapidKeys = { publicKey: string; privateKey: string; subject: string };
 
 /** The VAPID material, or null when the pair is incomplete. */
 export function resolveVapidKeys(): VapidKeys | null {
   const publicKey = (process.env.TIMON_VAPID_PUBLIC_KEY ?? settingStr('TIMON_VAPID_PUBLIC_KEY') ?? '').trim();
-  const privateKey = process.env.TIMON_VAPID_PRIVATE_KEY?.trim() || vaultPrivateKey();
+  const privateKey = daemonSecret('TIMON_VAPID_PRIVATE_KEY');
   if (!publicKey || !privateKey) return null;
   const subject = (process.env.TIMON_VAPID_SUBJECT ?? settingStr('TIMON_VAPID_SUBJECT') ?? '').trim() || 'mailto:timon@localhost';
   return { publicKey, privateKey, subject };

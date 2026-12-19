@@ -1,6 +1,35 @@
 {
-  "apiVersion": 31,
+  "apiVersion": 33,
   "members": {
+    "accountLinks": {
+      "type": "object",
+      "since": 33
+    },
+    "accountLinks.actFor": {
+      "type": "function",
+      "arity": 1,
+      "since": 33
+    },
+    "accountLinks.get": {
+      "type": "function",
+      "arity": 1,
+      "since": 33
+    },
+    "accountLinks.list": {
+      "type": "function",
+      "arity": 0,
+      "since": 33
+    },
+    "accountLinks.request": {
+      "type": "function",
+      "arity": 1,
+      "since": 33
+    },
+    "accountLinks.revoke": {
+      "type": "function",
+      "arity": 1,
+      "since": 33
+    },
     "accountProvider": {
       "type": "object",
       "since": 15
@@ -366,6 +395,11 @@
       "arity": 1,
       "since": 3
     },
+    "connections.createOwn": {
+      "type": "function",
+      "arity": 2,
+      "since": 33
+    },
     "connections.forUser": {
       "type": "function",
       "arity": 1,
@@ -396,10 +430,20 @@
       "arity": 1,
       "since": 7
     },
+    "connections.removeOwn": {
+      "type": "function",
+      "arity": 1,
+      "since": 33
+    },
     "connections.update": {
       "type": "function",
       "arity": 2,
       "since": 3
+    },
+    "connections.updateOwn": {
+      "type": "function",
+      "arity": 2,
+      "since": 33
     },
     "connections.userSecret": {
       "type": "function",
@@ -781,6 +825,11 @@
       "arity": 0,
       "since": 10
     },
+    "license.entitled": {
+      "type": "function",
+      "arity": 1,
+      "since": 32
+    },
     "log": {
       "type": "object",
       "since": 1
@@ -1032,6 +1081,16 @@
       "arity": 0,
       "since": 15
     },
+    "permissionSource.explain": {
+      "type": "function",
+      "arity": 2,
+      "since": 31
+    },
+    "permissionSource.explainAll": {
+      "type": "function",
+      "arity": 2,
+      "since": 31
+    },
     "permissionSource.register": {
       "type": "function",
       "arity": 1,
@@ -1084,6 +1143,30 @@
       "type": "function",
       "arity": 2,
       "since": 10
+    },
+    "projectMembership": {
+      "type": "object",
+      "since": 31
+    },
+    "projectMembership.access": {
+      "type": "function",
+      "arity": 2,
+      "since": 31
+    },
+    "projectMembership.enforced": {
+      "type": "function",
+      "arity": 0,
+      "since": 31
+    },
+    "projectMembership.register": {
+      "type": "function",
+      "arity": 1,
+      "since": 31
+    },
+    "projectMembership.roles": {
+      "type": "function",
+      "arity": 0,
+      "since": 31
     },
     "projects": {
       "type": "object",
@@ -1995,6 +2078,11 @@
       "arity": 1,
       "since": 10
     },
+    "system.remoteExecution": {
+      "type": "function",
+      "arity": 0,
+      "since": 32
+    },
     "traces": {
       "type": "object",
       "since": 10
@@ -2404,6 +2492,9 @@
         "readOnlyTools?": "boolean | undefined",
         "agentCommand?": "boolean | undefined",
         "oneShot?": "boolean | undefined",
+        "minimalContext?": "boolean | undefined",
+        "outputSchema?": "Record<string, unknown> | undefined",
+        "maxOutputTokensPerRequest?": "number | undefined",
         "unixSocketsDenied?": "boolean | undefined"
       }
     },
@@ -2415,7 +2506,8 @@
         "args": "string[]",
         "env?": "Record<string, string> | undefined",
         "cwd?": "string | undefined",
-        "initialStdin": "string | null"
+        "initialStdin": "string | null",
+        "structuredOutputTool?": "string | undefined"
       }
     },
     "ProfileRuntime": {
@@ -3324,6 +3416,11 @@
       "type": "string",
       "value": "host_request_cancelled",
       "since": 27
+    },
+    "provider.HOST_REQUEST_COMPLETE": {
+      "type": "string",
+      "value": "host_request_complete",
+      "since": 33
     }
   },
   "kitTypes": {
@@ -3811,7 +3908,8 @@
       "signature": "ProviderMcpOptions",
       "members": {
         "permissionPrompt?": "boolean | undefined",
-        "compactCatalog?": "boolean | undefined"
+        "compactCatalog?": "boolean | undefined",
+        "toolset?": "\"full\" | \"core\" | undefined"
       }
     },
     "ProviderEnvPlan": {

@@ -29,6 +29,7 @@ import { defaultBackendName } from './backends/index.js';
 import { redirectIfStillDry, type FallbackTarget } from './backend-fallback.js';
 import { attachmentsRefusal } from './backends/capabilities.js';
 import { rejectIfDenied } from './users/identity.js';
+import { rejectIfAgentDenied } from './users/sharing-gate.js';
 import { launchErrorStatus, missionLaunchErrorBody } from './resources.js';
 import { isPrivilegedCaller, overrideAuthority, rejectOverride, type SpawnOverrides, spawnOverrideRefusal, spawnWideningDenied } from './users/privileged-overrides.js';
 import { apiError } from './api-error.js';
@@ -188,6 +189,9 @@ const handleSpawnOnce = async (req: express.Request, res: express.Response) => {
     res.status(403).json(apiError('orchestration_denied', `spawn refused: ${orchestrationRefusal}`, { detail: orchestrationRefusal }));
     return;
   }
+  // Project sharing: launching an agent of a project needs `launch` there; one
+  // of a project the caller may not see answers like an unknown agent.
+  if (rejectIfAgentDenied(req, res, agent, 'launch')) return;
   // secu-4: the body may widen what an admin granted to the target agent
   // (tools, MCP servers, backend). Checked BEFORE any side effect, against
   // that agent's own config — an override that stays inside it is a no-op.

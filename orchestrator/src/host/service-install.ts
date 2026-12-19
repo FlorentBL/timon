@@ -527,8 +527,10 @@ function escapeXmlText(s: string): string {
  *     program of the package directly (`windowsTaskAction`), which Avast and
  *     AVG no longer quarantine as a hidden persistence script. The batch
  *     launcher becomes a configuration (`renderWindowsLauncherConfig`).
+ * 7 = `<Priority>5</Priority>`: without it the daemon ran "below normal" and,
+ *     on a busy session start, got no CPU for tens of seconds.
  */
-export const WINDOWS_SERVICE_REVISION = '6';
+export const WINDOWS_SERVICE_REVISION = '7';
 
 /** Recorded after a rollback: never a revision, so the rewrite stays due, and readable in `timon doctor`. */
 const WINDOWS_REVISION_RESTORED = 'restored';
@@ -858,6 +860,7 @@ export function renderTaskXml(
       <Interval>PT1M</Interval>
       <Count>5</Count>
     </RestartOnFailure>
+    <Priority>5</Priority>
   </Settings>
   <Actions Context="Author">
     <Exec>

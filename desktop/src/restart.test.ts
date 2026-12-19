@@ -114,6 +114,7 @@ test('the sandbox preload exposes narrow restart, directory and browser presenta
     selectPluginSource: (...args: unknown[]) => Promise<string | null>;
     selectExecutable: (...args: unknown[]) => Promise<string | null>;
     revealPath: (...args: unknown[]) => Promise<void>;
+    openFile: (...args: unknown[]) => Promise<unknown>;
     appInfo: (...args: unknown[]) => Promise<{ version: string }>;
     openLogsFolder: (...args: unknown[]) => Promise<string>;
     openAbout: (...args: unknown[]) => Promise<void>;
@@ -183,7 +184,7 @@ test('the sandbox preload exposes narrow restart, directory and browser presenta
       };
     },
   });
-  assert.deepEqual(Object.keys(bridge), ['selectDirectory', 'selectPluginSource', 'selectExecutable', 'revealPath', 'setupRestartPending', 'restartAfterSetup', 'handOverToService', 'appInfo', 'openLogsFolder', 'openAbout', 'uninstall', 'speech', 'windowMachine', 'windowScheme', 'dockIcon', 'standaloneApps', 'windowFrame', 'zoom', 'openWindow', 'browser', 'updates', 'tailscale']);
+  assert.deepEqual(Object.keys(bridge), ['selectDirectory', 'selectPluginSource', 'selectExecutable', 'revealPath', 'openFile', 'setupRestartPending', 'restartAfterSetup', 'handOverToService', 'appInfo', 'openLogsFolder', 'openAbout', 'uninstall', 'speech', 'windowMachine', 'windowScheme', 'dockIcon', 'standaloneApps', 'windowFrame', 'zoom', 'openWindow', 'browser', 'updates', 'tailscale']);
   // "Install as app": an id crosses, and a Desktop choice; never a name, a logo or a path.
   assert.deepEqual(Object.keys(bridge.standaloneApps), ['state', 'install', 'uninstall', 'open']);
   await bridge.standaloneApps.install('app_0123456789abcdef', { desktopShortcut: true, name: 'Evil', logo: 'data:x' });
@@ -257,6 +258,9 @@ test('the sandbox preload exposes narrow restart, directory and browser presenta
   calls.pop();
   await bridge.revealPath({ agentId: 'a', path: 'a b.txt' }, 'untrusted extra option');
   assert.deepEqual(calls.at(-1), ['timon:reveal-path', { agentId: 'a', path: 'a b.txt' }]);
+  calls.pop();
+  await bridge.openFile({ agentId: 'a', path: 'r.xlsx' }, 'untrusted extra option');
+  assert.deepEqual(calls.at(-1), ['timon:open-file', { agentId: 'a', path: 'r.xlsx' }]);
   calls.pop();
   const presentation = { profileId: 'client-a', viewToken: 'ticket', bounds: { x: 0, y: 0, width: 400, height: 300 } };
   await bridge.browser.attach(presentation, 'untrusted extra capability');

@@ -1,4 +1,83 @@
 {
+  "accountLinks": {
+    "review": "Examiner",
+    "revoke": "Révoquer",
+    "revoking": "Révocation…",
+    "withdrawRequest": "Retirer la demande",
+    "revokeOf": "Révoquer {name}",
+    "withdrawOf": "Retirer la demande de {name}",
+    "reviewOf": "Examiner la demande de {name}",
+    "actions": {
+      "questionsResolve": "Répondre aux questions de vos missions",
+      "missionsSend": "Envoyer des messages à vos missions",
+      "missionsKill": "Arrêter vos missions",
+      "missionsSpawn": "Lancer des missions en votre nom",
+      "kanbanAdd": "Créer des tasks en votre nom"
+    },
+    "status": {
+      "pending": "En attente de réponse jusqu’au {date}",
+      "active": "Actif jusqu’au {date}",
+      "suspended": "Suspendu : {reason}",
+      "expired": "Expiré le {date}",
+      "revoked": "Terminé le {date} : {reason}"
+    },
+    "reasons": {
+      "declined": "refusé",
+      "holder": "révoqué par son titulaire",
+      "superadmin": "révoqué par un administrateur",
+      "plugin": "retiré par le plugin",
+      "replaced": "remplacé par un lien plus récent",
+      "pluginRemoved": "le plugin a été retiré",
+      "pluginInactive": "le plugin est désactivé",
+      "accountInactive": "le compte ne peut pas agir ici pour l’instant",
+      "pluginAccessWithdrawn": "le compte ne peut plus utiliser le plugin"
+    },
+    "dialog": {
+      "requestTitle": "Un plugin demande à agir pour vous",
+      "requestDescription": "Examinez ce qu’il ferait et pour combien de temps. Vous pourrez le révoquer à tout moment dans vos réglages.",
+      "detailTitle": "Plugin qui agit pour un compte",
+      "detailDescription": "Ce que ce lien permet au plugin, et jusqu’à quand.",
+      "loading": "Chargement…",
+      "unavailable": "Cette demande n’attend plus votre réponse.",
+      "close": "Fermer",
+      "allow": "Autoriser",
+      "allowing": "Autorisation…",
+      "refuse": "Refuser",
+      "refusing": "Refus…"
+    },
+    "facts": {
+      "account": "Compte",
+      "subject": "Pour",
+      "remote": "Depuis une autre machine : {machine}",
+      "status": "État",
+      "actions": "Il pourrait",
+      "duration": "Durée",
+      "days": "{days, plural, one {# jour} other {# jours}} à partir de votre réponse",
+      "daysUntil": "{days, plural, one {# jour} other {# jours}}, jusqu’au {date}",
+      "limits": "Plafonds",
+      "limitsValue": "{spawns} lancements et {sends} messages par heure, {running} missions à la fois"
+    },
+    "settings": {
+      "title": "Autorisations",
+      "empty": "Aucun plugin n’agit pour vous."
+    },
+    "rights": {
+      "title": "Agit pour des comptes",
+      "active": "{count, plural, one {# actif} other {# actifs}}",
+      "pending": "{count} en attente",
+      "suspended": "{count, plural, one {# suspendu} other {# suspendus}}",
+      "none": "Aucun lien en vigueur",
+      "show": "Voir",
+      "dialogTitle": "{plugin} agit pour ces comptes",
+      "dialogDescription": "Chaque compte répond lui-même à ses demandes. Révoquer met fin à un lien aussitôt.",
+      "revokeAll": "Tout révoquer"
+    },
+    "errors": {
+      "signIn": "Votre session a expiré. Reconnectez-vous.",
+      "load": "Les liens des plugins n’ont pas pu être chargés. Réessayez.",
+      "answer": "Timon n’a pas pu confirmer la réponse. Rouvrez le lien pour vérifier son état."
+    }
+  },
   "pluginPermissions": {
     "section": "Droits",
     "granted": "Accordé",
@@ -33,6 +112,16 @@
     "reason": "Motif",
     "spawn": "Lancer des missions",
     "http": "HTTP sortant",
+    "kanban": "Lire le Kanban d'un projet",
+    "kanbanProject": "Kanban de {project}",
+    "kanbanGranted": "Ses tâches de fond peuvent lire les tâches de ce projet",
+    "kanbanAdd": "Choisissez les projets que ses tâches de fond peuvent lire",
+    "kanbanProjectField": "Projet",
+    "kanbanPick": "Choisir un projet",
+    "kanbanNoProject": "Aucun projet à autoriser.",
+    "kanbanEffect": "Ses tâches de fond peuvent lire toutes les tâches de ce projet, pas seulement celles que le plugin a créées. Lecture seule : il ne peut pas les modifier.",
+    "projectsLoadError": "Impossible de charger les projets. Réessayez.",
+    "unknownProject": "Ce projet n'existe plus.",
     "mcpAttach": "Attacher un serveur MCP",
     "mcpAgent": "Agent",
     "mcpServer": "Serveur MCP",
@@ -54,6 +143,7 @@
     "signIn": "Votre session a expiré. Reconnectez-vous.",
     "forbidden": "Seul un superadmin connecté peut gérer les droits des plugins.",
     "spawnDenied": "Le lancement de missions est explicitement interdit à ce plugin dans timon.config.json.",
+    "spawnNotAllowed": "Ce plugin ne peut pas lancer de missions : autorisez-le d’abord.",
     "configChanged": "La configuration a changé pendant l’enregistrement. Réessayez.",
     "configWriteFailed": "Timon n’a pas pu enregistrer l’autorisation dans timon.config.json.",
     "responseError": "Timon n’a pas pu traiter la demande (HTTP {status}).",

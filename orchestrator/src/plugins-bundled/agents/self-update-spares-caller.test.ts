@@ -25,6 +25,7 @@ const SANDBOX = mkdtempSync(join(tmpdir(), 'timon-self-update-'));
 process.env.TIMON_HOME = join(SANDBOX, 'home');
 mkdirSync(process.env.TIMON_HOME, { recursive: true });
 await import('../../../tests/helpers/paid-license.js');
+await import('../../../tests/helpers/trusted-members.js');
 await import('../../../tests/helpers/claude-provider.js');
 
 process.env.TIMON_RESOURCE_GUARD_ENABLED = '0';

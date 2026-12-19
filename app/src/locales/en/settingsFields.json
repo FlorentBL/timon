@@ -21,6 +21,11 @@
       "label": "Show Timon announcements",
       "description": "Reads the signed list of announcements on timon-ai.com with the update check, to show them as cards at the bottom left. Same request as the update check: no licence, account or machine identifier. Off, or with the update check off: nothing is requested."
     },
+    "TIMON_BROWSER_POINTER_MODE": {
+      "label": "Agent pointer speed",
+      "description": "Applies to the next click, hover or drag in the built-in browser. Your mouse is unaffected.",
+      "options": { "instant": "Instant", "fast": "Fast", "natural": "Natural" }
+    },
     "TIMON_BROWSER_MAX_LANES": {
       "label": "Built-in browser: simultaneous tab sets",
       "description": "How many tab sets one browser profile can hold at once, your own panel included. Each mission that browses takes one; a mission that finds none free is refused until another finishes. Takes effect for the next mission."
@@ -85,6 +90,10 @@
     "TIMON_FALLBACK_MODEL": {
       "label": "Fallback model",
       "description": "Model used when the fallback backend above is the one that answers. Empty = that backend's default model. Has no effect on fallbacks coming from the series or the equivalence matrix, which carry their own model."
+    },
+    "TIMON_FALLBACK_GLOBAL_FIRST": {
+      "label": "Try my fallback before automatic matching",
+      "description": "Off (default): the fallback backend above is used last, after the model-equivalence matrix, which keeps the original model tier. On: when a fallback backend is set, it is tried right after the pilot's other connections and before the matrix; if it is unavailable, the matrix takes over as usual. Task and series rules always win."
     },
     "TIMON_FALLBACK_COOLDOWN_MS": {
       "label": "How long a backend stays sidelined",
@@ -282,6 +291,10 @@
       "label": "Delay before an MCP confirmation is cancelled",
       "description": "An MCP server may ask the user to confirm an action or fill in a few fields (an elicitation) and the agent waits for the answer. Past this delay with no answer, Timon answers \"cancel\" for the user and the agent goes on. Autonomous missions never ask: their elicitations are declined at once.",
       "unit": "ms"
+    },
+    "TIMON_MEMBERS_USE_HOST_SIGNIN": {
+      "label": "Members can use this computer's AI sign-in",
+      "description": "For providers that take subscription accounts (Claude, Codex). Off: a mission of anyone but the administrator runs on a subscription account of its owner's own or assigned to them, and is refused otherwise; it never runs on the provider sign-in of the computer that runs Timon, billed to whoever signed it in. On: a member with no account runs on that sign-in, where members' missions are trusted (host.isolation.accounts); a confined mission never uses it. The administrator, and the routines and system jobs nobody owns, keep the computer's sign-in either way. Takes effect at the next turn of every mission."
     },
     "TIMON_PERMISSION_DETACH_GRACE_MS": {
       "label": "Grace before retiring an abandoned card",
@@ -534,7 +547,11 @@
     },
     "TIMON_BRAIN_VAULT": {
       "label": "Obsidian vault folder",
-      "description": "Empty = automatic detection in the usual locations."
+      "description": "Path of your first vault. Empty = none: nothing is detected on its own. Add more vaults from the Brain view."
+    },
+    "TIMON_BRAIN_VAULTS": {
+      "label": "Brain vaults",
+      "description": "JSON list of named vaults (id, name, path, excluded folders), kept by the Brain view when you add or remove a vault there. The vault folder above is always the first one."
     },
     "TIMON_VAULT_AGENT_WRITE": {
       "label": "Let agents write in the vault",

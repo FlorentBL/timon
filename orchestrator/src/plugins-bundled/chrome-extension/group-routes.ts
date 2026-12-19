@@ -26,6 +26,9 @@ import { listProjects, readMeta } from '../../projects.js';
 import { dbApi } from '../../db.js';
 import { requestHasPermission, viewerFromRequest } from '../../users/identity.js';
 import { scopedDb } from '../../users/scoped-db.js';
+import { filterVisibleAgents } from '../../users/agent-access.js';
+import { visibleProjectSlugs } from '../../users/project-access.js';
+import { rejectIfAgentDenied } from '../../users/sharing-gate.js';
 import { sendMissionTurn } from '../missions/routes.js';
 
 const MESSAGE_MAX = 20_000;
@@ -55,7 +58,10 @@ export function registerGroupRoutes(app: Router): void {
       return;
     }
     const grant = extensionGrant(req)!;
-    const visible = teamVisibleAgents(listAgents(), null).filter((a) => !a.ephemeral);
+    // Project sharing: neither an agent nor a project the person may not see is named back.
+    const viewer = viewerFromRequest(req);
+    const visible = filterVisibleAgents(viewer, teamVisibleAgents(listAgents(), null)).filter((a) => !a.ephemeral);
+    const visibleProjects = visibleProjectSlugs(viewer);
 
     // Who is addressed: the named agents, then each project's orchestrator (which splits the work itself).
     const targets = new Map<string, Target>();
@@ -69,7 +75,7 @@ export function registerGroupRoutes(app: Router): void {
       targets.set(agent, { agent, lead: known.role === 'orchestrator' });
     }
     for (const slug of body.data.projects) {
-      if (!listProjects().includes(slug)) {
+      if (!listProjects().includes(slug) || (visibleProjects !== null && !visibleProjects.has(slug))) {
         res.status(404).json(apiError('project_not_found', 'project not found'));
         return;
       }
@@ -83,6 +89,10 @@ export function registerGroupRoutes(app: Router): void {
     if (targets.size > GROUP_MEMBERS_MAX) {
       res.status(400).json(apiError('group_too_large', `A message reaches at most ${GROUP_MEMBERS_MAX} agents.`));
       return;
+    }
+    // Seeing an agent is not starting a turn on it: a reader of its project is refused.
+    for (const target of targets.values()) {
+      if (rejectIfAgentDenied(req, res, target.agent, 'launch')) return;
     }
 
     // The conversations to continue are the person's own, and belong to the agent they are named for.
@@ -124,7 +134,7 @@ export function registerGroupRoutes(app: Router): void {
         const mission = existing.get(target.agent);
         if (mission) {
           const turn = plan.turnFor(mission.id, backendOf(target.agent, mission.backend_override), extra);
-          const outcome = await sendMissionTurn(mission, { input: turn.input, images: turn.images }, chromeOrigin(body.data.window_id), turn.shown);
+          const outcome = await sendMissionTurn(mission, { input: turn.input, images: turn.images }, chromeOrigin(body.data.window_id), turn.shown, viewerFromRequest(req));
           if (outcome.status >= 300) {
             const failure = outcome.body as { error?: unknown; message?: unknown };
             return { ...base, mission_id: mission.id, error: { code: typeof failure.error === 'string' ? failure.error : 'send_failed', message: typeof failure.message === 'string' ? failure.message : 'The message was not delivered.' } };

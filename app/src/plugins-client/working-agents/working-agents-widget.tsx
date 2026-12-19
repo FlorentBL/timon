@@ -116,15 +116,6 @@ export function WorkingAgentsWidget({ orientation = 'vertical', compact = false,
     if (!reopened) return;
     updateClosedTabs((tabs) => withoutTabs(tabs, reopened.split('\n')));
   }, [reopened]);
-  // Local "now" tick so the per-agent elapsed time updates every second
-  // even between server polls. Without this, the strip visually freezes
-  // on "thinking" and looks broken even though the data is fresh.
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, []);
-
   // The open chat's agent keeps its tab, even once done: it is how one moves
   // back and forth while talking to it. Read from the address, so the widget
   // knows it wherever it is placed.
@@ -133,7 +124,9 @@ export function WorkingAgentsWidget({ orientation = 'vertical', compact = false,
   const currentAgent = pathname === '/chat' ? params?.get('agent') || undefined : undefined;
   const currentMission = currentAgent ? params?.get('mission') || undefined : undefined;
 
-  const tabs = workingAgentTabs({ active, configured, pins, closed, currentAgent, currentMission, options, now });
+  // The elapsed times tick in the tabs themselves (`AgentChip`), between the feed's polls. The tabs of agents at
+  // rest carry the time they are built at, which no counter reads.
+  const tabs = workingAgentTabs({ active, configured, pins, closed, currentAgent, currentMission, options, now: Date.now() });
 
   const horizontal = orientation === 'horizontal';
   const shape: TabShape = horizontal ? 'chip' : compact ? 'avatar' : 'row';
@@ -240,7 +233,6 @@ export function WorkingAgentsWidget({ orientation = 'vertical', compact = false,
         agent={a}
         identity={faceOf(a)}
         highlighted={a.name === currentAgent}
-        now={now}
         pinned={pins.includes(a.name)}
         onTogglePin={listed ? null : () => { const pin = !pins.includes(a.name); setPins((current) => setPinnedTab(current, a.name, pin)); }}
         // Every agent is asked for in `all`, and a pinned one or the open chat's never hides.

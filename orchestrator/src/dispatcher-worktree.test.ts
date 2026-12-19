@@ -188,6 +188,35 @@ test('a pass whose preparation failed never blocks a task another pass already l
   }
 });
 
+test('a task blocked for want of a repository to cut its worktree from names the folders it tried', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'timon-dispatch-no-source-'));
+  const repo = join(root, 'repo');
+  const plain = join(root, 'plain');
+  try {
+    mkdirSync(repo, { recursive: true });
+    mkdirSync(plain, { recursive: true });
+    execFileSync('git', ['-C', repo, 'init', '-q', '-b', 'main']);
+    execFileSync('git', ['-C', repo, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '--allow-empty', '-qm', 'Initial commit']);
+    const id = randomUUID();
+    // The named agent sits in the repository; the agent that runs the task does not.
+    const named = `nosource.${id}`;
+    const running = `nosource-runner.${id}`;
+    for (const [agent, cwd] of [[named, repo], [running, plain]] as const) {
+      mkdirSync(agentDir(agent), { recursive: true });
+      writeFileSync(join(agentDir(agent), 'config.json'), JSON.stringify({ cwd }));
+    }
+    dbApi.createTask(id, 'No source witness', named, { type: 'code', baseBranch: 'main' });
+    assert.equal(await resolveWorktree(dbApi.getTask(id)!, running), null);
+    assert.equal(await blockIfSharedCheckout(dbApi.getTask(id)!, null, running), true);
+    const reason = dbApi.getTask(id)?.blocked_reason ?? '';
+    assert.equal(dbApi.getTask(id)?.status, 'BLOCKED');
+    assert.doesNotMatch(reason, /no worktree could be prepared/);
+    assert.ok(reason.includes(plain), `the reason names the folder tried: ${reason}`);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test('a git that does not answer in time leaves the task pending, and the next pass starts it', async () => {
   const root = mkdtempSync(join(tmpdir(), 'timon-dispatch-slow-git-'));
   const repo = join(root, 'repo');

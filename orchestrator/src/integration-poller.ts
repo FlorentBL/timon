@@ -42,6 +42,7 @@ import { landIntegration } from './integration-landing.js';
 import { advanceJobGithubSteps, type JobStepsDeps } from './job-github-steps.js';
 import { advanceRepairs, type RepairDeps } from './landing-repair.js';
 import { proposeResolutionCommentsOf } from './issue-resolution.js';
+import { claimIntegrationBusy } from './git-integration.js';
 import { readProjectIntegration } from './project-integration.js';
 import type { TodoClosure } from './todo-closure.js';
 import { notifyIntegrationOutcome } from './wake.js';
@@ -328,6 +329,11 @@ export async function pollOpenIntegrations(deps: PollerDeps = {}): Promise<Map<s
       else console.warn(`[landing-poller] cannot fetch ${at.remote}/${at.target}: ${fetched.reason}`);
     }
     for (const row of rows) {
+      const release = claimIntegrationBusy(row.repo, row.branch);
+      if (!release) {
+        results.set(row.id, 'unknown');
+        continue;
+      }
       try {
         results.set(row.id, row.state === 'branch'
           ? await pollBranchRow(row, tracking, at, notify)
@@ -335,6 +341,8 @@ export async function pollOpenIntegrations(deps: PollerDeps = {}): Promise<Map<s
       } catch (err) {
         console.error(`[landing-poller] ${row.branch}: ${(err as Error).message}`);
         results.set(row.id, 'unknown');
+      } finally {
+        release();
       }
     }
   }

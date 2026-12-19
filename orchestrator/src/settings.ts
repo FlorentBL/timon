@@ -27,6 +27,10 @@ import { dbApi } from './db.js';
 import { config } from './config/load.js';
 import { memoryPresetSettings, resourceMemoryInfo } from './resource-memory-presets.js';
 import { BROWSER_HOST_SETTING } from './host/browser-host-service.js';
+import {
+  SQLITE_CACHE_BOUNDS, SQLITE_CACHE_DEFAULT_MB, SQLITE_CACHE_SETTING,
+  SQLITE_MMAP_BOUNDS, SQLITE_MMAP_DEFAULT_MB, SQLITE_MMAP_SETTING,
+} from './sqlite-memory.js';
 
 export type SettingType = 'bool' | 'int' | 'float' | 'string';
 
@@ -209,6 +213,9 @@ export const SETTINGS: SettingDef[] = [
   { key: 'TIMON_FALLBACK_MODEL', type: 'string', default: '', group: 'LLM fallback',
     label: 'Fallback model',
     description: "Model used when the fallback backend above is the one that answers. Empty = that backend's default model. Has no effect on fallbacks coming from the series or the equivalence matrix, which carry their own model." },
+  { key: 'TIMON_FALLBACK_GLOBAL_FIRST', type: 'bool', default: false, group: 'LLM fallback',
+    label: 'Try my fallback before automatic matching',
+    description: "Off (default): the fallback backend above is used last, after the model-equivalence matrix, which keeps the original model tier. On: when a fallback backend is set, it is tried right after the pilot's other connections and before the matrix; if it is unavailable, the matrix takes over as usual. Task and series rules always win." },
   { key: 'TIMON_FALLBACK_COOLDOWN_MS', type: 'int', default: 5 * 60 * 60 * 1000, group: 'LLM fallback',
     unit: 'ms', label: 'How long a backend stays sidelined',
     description: "Applied only when the provider does NOT give the time its quota reopens. When it does, that time is the one that counts. Default: 5 h, Anthropic's sliding window.",
@@ -373,6 +380,11 @@ export const SETTINGS: SettingDef[] = [
   { key: 'TIMON_PERMISSION_LATE_ANSWER', type: 'bool', default: true, group: 'Permissions',
     label: 'Answer an expired card later',
     description: "A card that expired (auto-deny of an autonomous mission, a call the agent abandoned, a mission that ended, a restart) stays answerable. When you answer it later, the answer reaches the same mission as a new message that states the original request, that it expired, and your answer; an approval means \"you may do it now\", not a retroactive allow. A Kanban task that is no longer in progress is never reopened: you get a notification instead. Turn off to keep an expired card closed for good. Only Timon's own timers are concerned: an agent's own timeout (for instance Hermes') still cuts its call on its side." },
+  // Who pays is decided by an administrator, never by default (audit of 13/12/2026, P1).
+  // `backends/host-sign-in-sharing.ts` stamps it on for an installation that already relied on it.
+  { key: 'TIMON_MEMBERS_USE_HOST_SIGNIN', type: 'bool', default: false, group: 'Permissions',
+    label: "Members can use this computer's AI sign-in",
+    description: "For providers that take subscription accounts (Claude, Codex). Off: a mission of anyone but the administrator runs on a subscription account of its owner's own or assigned to them, and is refused otherwise; it never runs on the provider sign-in of the computer that runs Timon, billed to whoever signed it in. On: a member with no account runs on that sign-in, where members' missions are trusted (host.isolation.accounts); a confined mission never uses it. The administrator, and the routines and system jobs nobody owns, keep the computer's sign-in either way. Takes effect at the next turn of every mission." },
   { key: 'TIMON_PERMISSION_DETACH_GRACE_MS', type: 'int', default: 30_000, group: 'Permissions', unit: 'ms',
     label: 'Grace before retiring an abandoned card', advanced: true,
     description: "When the agent stops waiting for a card (call cancelled, MCP bridge gone), the card is retired after this delay, unless the bridge reconnects to it first. Longer than the bridge's own reconnect backoff, so a dropped socket is not mistaken for a cancellation." },
@@ -563,7 +575,10 @@ export const SETTINGS: SettingDef[] = [
   // ── Misc ──────────────────────────────────────────────────────────────
   { key: 'TIMON_BRAIN_VAULT', type: 'string', default: '', group: 'Misc', input: 'directory',
     label: 'Obsidian vault folder',
-    description: "Empty = automatic detection in the usual locations." },
+    description: "Path of your first vault. Empty = none: nothing is detected on its own. Add more vaults from the Brain view." },
+  { key: 'TIMON_BRAIN_VAULTS', type: 'string', default: '', group: 'Misc', advanced: true,
+    label: 'Brain vaults',
+    description: "JSON list of named vaults (id, name, path, excluded folders), kept by the Brain view when you add or remove a vault there. The vault folder above is always the first one." },
   { key: 'TIMON_VAULT_AGENT_WRITE', type: 'bool', default: true, group: 'Misc',
     label: 'Let agents write in the vault',
     description: "On: every agent may write in the vault folder without asking, like in its own project. Off: a write there asks first, or is refused on a mission nobody watches." },
@@ -584,6 +599,10 @@ export const SETTINGS: SettingDef[] = [
     options: ['per-mission', 'shared'],
     label: 'Built-in browser tabs per mission',
     description: "per-mission: each mission browses in its own tabs of the profile, sharing its sign-ins. shared: every mission and the panel share the same tabs, as before." },
+  { key: 'TIMON_BROWSER_POINTER_MODE', type: 'string', default: 'fast', group: 'Misc', owner: '@timon/browser-embedded',
+    options: ['instant', 'fast', 'natural'],
+    label: 'Agent pointer speed',
+    description: 'Applies to the next click, hover or drag in the built-in browser. Your mouse is unaffected.' },
   { key: 'TIMON_BROWSER_MAX_LANES', type: 'int', default: 4, group: 'Misc', owner: '@timon/browser-embedded',
     min: 2, max: 16,
     label: 'Built-in browser: simultaneous tab sets',
@@ -606,6 +625,17 @@ export const SETTINGS: SettingDef[] = [
   { key: 'TIMON_REMOTE_MCP', type: 'bool', default: false, group: 'Infra', hidden: true,
     label: 'MCP access for outside AI apps',
     description: "Experimental, off by default, env or config only. Serves /mcp and its OAuth 2.1 server so an outside AI app connects with one address, and shows that address on the MCP page. Off: those routes answer 404 and the section is not shown. The remote MCP tokens plugins hand their missions keep working either way." },
+  // Hidden: `db.ts` reads them before the database opens (`sqlite-memory.ts`),
+  // so a value saved in the table could never be the one in force.
+  { key: SQLITE_CACHE_SETTING, type: 'int', default: SQLITE_CACHE_DEFAULT_MB, group: 'Infra', hidden: true,
+    min: SQLITE_CACHE_BOUNDS.min, max: SQLITE_CACHE_BOUNDS.max, unit: 'MB',
+    label: 'Database page cache',
+    description: "Env or config only, read at start. Memory SQLite keeps for recently read pages of timon.db." },
+  { key: SQLITE_MMAP_SETTING, type: 'int', default: SQLITE_MMAP_DEFAULT_MB, group: 'Infra', hidden: true,
+    min: SQLITE_MMAP_BOUNDS.min, max: SQLITE_MMAP_BOUNDS.max, unit: 'MB',
+    label: 'Database memory map',
+    description: "Env or config only, read at start. How much of timon.db SQLite reads through a memory map rather "
+      + "than file reads. 0 turns the map off." },
   { key: 'TIMON_ORCH_URL', type: 'string', default: 'http://localhost:3000', group: 'Infra', advanced: true,
     label: 'Orchestrator URL for agents',
     description: "Injected into TIMON MCPs launched in missions." },
@@ -665,6 +695,9 @@ export const SETTINGS: SettingDef[] = [
   { key: 'TIMON_TRACE_SPAN_MAX_BYTES', type: 'int', default: 4096, group: 'Infra', unit: 'bytes', advanced: true,
     label: 'Trace span payload ceiling',
     description: "Maximum size of a span's input / output (tool arguments, tool result) kept in trace_spans. Larger values are truncated; the events table keeps the full payload." },
+  { key: 'TIMON_HOOK_OUTPUT_MAX_BYTES', type: 'int', default: 4096, group: 'Infra', unit: 'bytes', advanced: true,
+    label: 'Hook output ceiling',
+    description: "Maximum size of each text a CLI hook reports (stdout, stderr, output) in a stored mission event. Larger texts are cut and marked as truncated." },
   { key: 'TIMON_TTS_URL', type: 'string', default: '', group: 'Infra', owner: '@timon/tts', advanced: true,
     label: 'External TTS service URL',
     description: "Empty = the local TTS service (container) is used." },
@@ -748,7 +781,13 @@ function buildCache(): Map<string, ResolvedSetting> {
   for (const registered of SETTINGS) {
     const def = { ...registered, default: memoryDefaults[registered.key] ?? registered.default };
     const dbValue = stored[def.key] ?? null;
-    const envRaw = process.env[def.key];
+    let envRaw = process.env[def.key];
+    // Keep the original desktop switch visible as an environment lock in Settings.
+    if (def.key === 'TIMON_BROWSER_POINTER_MODE' && !def.options?.includes(envRaw ?? '')) {
+      const legacy = process.env.TIMON_BROWSER_NATURAL_POINTER?.trim().toLowerCase() ?? '';
+      if (['0', 'false', 'off'].includes(legacy)) envRaw = 'instant';
+      if (['1', 'true', 'on'].includes(legacy)) envRaw = 'natural';
+    }
     let value: ResolvedSetting['value'] = def.default;
     let source: SettingSource = 'default';
 

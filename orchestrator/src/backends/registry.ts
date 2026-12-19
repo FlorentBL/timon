@@ -425,9 +425,26 @@ export function backendRunsReadOnlyTools(id: string | null | undefined): boolean
     && BUILTIN_DECLARATIONS[dialectId]?.readOnlyTools === true;
 }
 
+export function backendRunsMinimalPrompt(id: string): boolean {
+  const entry = activeProfiles().find((candidate) => candidate.profile.id === id);
+  if (!entry || !takesAccounts(entry)) return false;
+  const { profile, dialect } = entry;
+  return baseBackendId(profile.id) === profile.dialect && isOfficialDialect(profile.dialect, dialect)
+    && BUILTIN_DECLARATIONS[profile.dialect]?.minimalContext === true && backendRunsReadOnlyTools(id);
+}
+
 /** Whether the backend `id` runs on a dialect the product answers for (core or official). */
 export function isProductBackend(id: string): boolean {
   return backendTrust(id) !== 'third-party';
+}
+
+/**
+ * The vault names the product's OWN CLI reads as its sign-in, for a read-only mission to keep.
+ * Exact id only: an account instance (`codex@work`) runs on its own sign-in, and a profile
+ * another plugin or the user defines is no built-in, whatever dialect it names.
+ */
+export function builtinSignInKeys(id: string): readonly string[] {
+  return Object.hasOwn(BUILTIN_DECLARATIONS, id) ? BUILTIN_DECLARATIONS[id]?.signInKeys ?? [] : [];
 }
 
 /**

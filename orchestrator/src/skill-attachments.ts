@@ -204,6 +204,28 @@ export function ownAgentSkills(agent: string): string[] {
   return listSkillAttachments({ scope: 'agent', target: agent }).filter((a) => !a.exclude).map((a) => a.skill);
 }
 
+/** `ownAgentSkills` for many agents in one query per 200 names (under SQLite's
+ *  bound-parameter limit), instead of one query each. Same answer per agent:
+ *  not excluded, in attachment order. An agent with none is absent from the map. */
+export function ownAgentSkillsByName(names: readonly string[]): Map<string, string[]> {
+  const groups = new Map<string, string[]>();
+  const size = 200;
+  for (let i = 0; i < names.length; i += size) {
+    const part = names.slice(i, i + size);
+    const rows = db.prepare(
+      `SELECT target, skill FROM skill_attachments
+        WHERE scope = 'agent' AND exclude <> 1 AND target IN (${part.map(() => '?').join(',')})
+        ORDER BY target, id`,
+    ).all(...part) as { target: string; skill: string }[];
+    for (const { target, skill } of rows) {
+      const current = groups.get(target);
+      if (current) current.push(skill);
+      else groups.set(target, [skill]);
+    }
+  }
+  return groups;
+}
+
 export type AgentSkillsWrite = {
   /** Catalogue attachments created. */
   attached: string[];

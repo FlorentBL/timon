@@ -23,7 +23,7 @@ import type { SecretTarget } from '../secrets/resolve.js';
 export type {
   AccountUsage, ApprovalScope, AssistantDeltaPayload, Backend, BackendCapabilities, BackendCapability, BackendName, BackendProfile, BuildSpawnOpts,
   AnyDialect, BackendLaunchContext, Dialect, ImageAttachment, NativeCompact, NativeCompactContext, NativeCompactResult,
-  ElicitationHostRequest, EnvResolver, EnvValue, HostRequestAnswer, HostRequestCancelledPayload, HostRequestKind, HostRequestPayload, HostRequestValue, NormalizedEvent, OpenSpan, PermissionDecision, PermissionModel, PermissionRequest, PermissionWait,
+  ElicitationHostRequest, EnvResolver, EnvValue, HostRequestAnswer, HostRequestCancelledPayload, HostRequestCompletePayload, HostRequestKind, HostRequestPayload, HostRequestValue, NormalizedEvent, OpenSpan, PermissionDecision, PermissionModel, PermissionRequest, PermissionWait,
   ProfileRuntime, ProviderConfig, ProviderRetryKind, ProviderRetryPayload, RateLimitReporting, RemoteDialect, RemoteResumeState,
   RemoteSessionHost, RemoteSessionOpenArgs,
   RemoteSessionResume, SecretRef, SessionAnswer, SessionAskOutcome, SessionAskRequest, SessionCapabilities, SessionDriver, SessionEnd, SessionHost,
@@ -33,7 +33,7 @@ export type {
 export {
   probeLaunchContext,
   ASSISTANT_DELTA, BACKEND_CAPABILITIES, DEFAULT_BACKEND_CAPABILITIES, isRemoteDialect, NO_SESSION_CAPABILITIES, PERMISSION_MODELS, RATE_LIMIT_REPORTINGS,
-  REMOTE_RESUME_MAX_BYTES, SESSION_STORES, PROVIDER_RETRY, PROVIDER_RETRY_KINDS, HOST_REQUEST, HOST_REQUEST_CANCELLED, HOST_REQUEST_KINDS,
+  REMOTE_RESUME_MAX_BYTES, SESSION_STORES, PROVIDER_RETRY, PROVIDER_RETRY_KINDS, HOST_REQUEST, HOST_REQUEST_CANCELLED, HOST_REQUEST_COMPLETE, HOST_REQUEST_KINDS,
 } from './types.js';
 export type { CatalogBackend, CatalogModel } from './catalog.js';
 export {
@@ -157,7 +157,7 @@ function bindNativeCompact(
     });
     if (trusted && !inheritEnvEnabled()) {
       const vault = injectedSecretsFor(target);
-      journalInjectedSecrets({ missionId: opts.missionId, agent: opts.agentName, injected: vault.injected });
+      journalInjectedSecrets({ missionId: opts.missionId, agent: opts.agentName, injected: vault.injected, expired: vault.expired });
     }
     return nativeCompact.run({
       missionId: opts.missionId,
@@ -208,7 +208,7 @@ function backendFromProfile({ profile, dialect, runtimeFor }: ResolvedProfile): 
       const model = opts.cfg.model ?? catalogBackend(profile.id)?.defaultModel;
       const spawn = await dialect.buildSpawn(model ? { ...opts, cfg: { ...opts.cfg, model } } : opts, runtime);
       journalInjectedSecrets({ missionId: opts.missionId, agent: opts.agentName, injected });
-      return withPassthroughEnv(spawn, dialectDeclarations(profile.dialect)?.passthroughEnv);
+      return opts.minimalContext ? spawn : withPassthroughEnv(spawn, dialectDeclarations(profile.dialect)?.passthroughEnv);
     },
     writeUserInput: dialect.writeUserInput.bind(dialect),
     parseLine: (line: string) => stampBackend(dialect.parseLine(line), profile.id),

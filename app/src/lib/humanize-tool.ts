@@ -54,14 +54,21 @@ function commandCore(cmd: string): string {
 
 /** Description of a shell command. */
 function describeBash(command: string): string {
-  const c = commandCore(command);
+  const full = commandCore(command);
+  // Only the head of a pipeline carries the intent: what follows a `|` filters
+  // or reshapes the output (`npm test | grep -E "kill|fail"`, `git log | grep tsc`),
+  // and its words must not pick the label. `||` is an "or", not a pipe.
+  const c = full.split(/(?<!\|)\|(?!\|)/)[0]!.trim();
 
   // ── FIRST what stops / destroys ──────────────────────────────────────────
   // These patterns come first because they often quote their target:
   // `pkill -9 -f 'artisan test|phpunit'` contains "phpunit" and would
   // otherwise be described as "runs tests", the exact opposite of the truth.
-  if (/\b(kill|pkill|killall)\b/.test(c)) return t('humanizeTool.stopProcess');
-  if (/\brm\s+-[rf]/.test(c)) return t('humanizeTool.deleteFiles');
+  // `xargs` is the one pipe stage that acts on its input instead of filtering.
+  if (/\b(kill|pkill|killall)\b/.test(c) || /\bxargs\s+(-\S+\s+)*(kill|pkill)\b/.test(full)) {
+    return t('humanizeTool.stopProcess');
+  }
+  if (/\brm\s+-[rf]/.test(c) || /\bxargs\s+(-\S+\s+)*rm\b/.test(full)) return t('humanizeTool.deleteFiles');
 
   // ── tests ────────────────────────────────────────────────────────────────
   if (/run-tests-chunked|scripts\/.*test/.test(c)) return t('humanizeTool.fullSuite');
@@ -74,6 +81,8 @@ function describeBash(command: string): string {
   }
   if (/\bmake\s+test\b/.test(c)) return t('humanizeTool.fullSuite');
   if (/\b(phpunit|pest|vitest|jest|pytest)\b/.test(c)) return t('humanizeTool.tests');
+  // `npm test` piped into `grep` to filter the output is a test run, not a search.
+  if (/\b(npm|pnpm|yarn)\s+(run\s+)?test\b|\bnode\s+--test\b/.test(c)) return t('humanizeTool.tests');
   if (/\bplaywright\b/.test(c)) return t('humanizeTool.e2e');
 
   // ── quality / build ──────────────────────────────────────────────────────

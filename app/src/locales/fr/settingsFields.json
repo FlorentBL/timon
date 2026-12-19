@@ -1,5 +1,14 @@
 {
   "settingsFields": {
+    "TIMON_BROWSER_POINTER_MODE": {
+      "label": "Vitesse du pointeur des agents",
+      "description": "S’applique au prochain clic, survol ou glisser-déposer dans le navigateur intégré. Votre souris reste inchangée.",
+      "options": { "instant": "Instantané", "fast": "Rapide", "natural": "Naturel" }
+    },
+    "TIMON_MEMBERS_USE_HOST_SIGNIN": {
+      "label": "Les membres peuvent utiliser la connexion IA de cet ordinateur",
+      "description": "Pour les fournisseurs qui acceptent des comptes d’abonnement (Claude, Codex). Désactivé : une mission d’une autre personne que l’administrateur s’exécute sur un compte d’abonnement qui lui appartient ou qui lui est attribué, sinon elle est refusée ; elle ne passe jamais par la connexion du fournisseur sur l’ordinateur qui fait tourner Timon, facturée à la personne qui l’a connectée. Activé : un membre sans compte utilise cette connexion, si les missions des membres sont de confiance (host.isolation.accounts) ; une mission confinée ne l’utilise jamais. L’administrateur, ainsi que les routines et tâches système sans propriétaire, gardent la connexion de l’ordinateur dans les deux cas. S’applique au tour suivant de chaque mission."
+    },
     "TIMON_EVENTS_RETENTION_DAYS": {
       "label": "Conservation de l’historique des missions",
       "description": "Les messages, appels d’outils et sorties d’une mission inactive depuis plus longtemps sont effacés pour de bon, archives comprises, une fois par jour. La mission reste dans la liste avec son titre. Une mission en cours, ou dont une tâche ouverte a encore besoin, garde tout son historique. 0 garde tout.",
@@ -9,6 +18,10 @@
       "label": "Conservation des faits bruts de la mémoire",
       "description": "Les faits bruts notés par les agents après leurs missions (learnings, et les fichiers learnings.jsonl de chaque agent) plus anciens que cette durée sont effacés pour de bon, une fois par jour. Les règles de mémoire ne sont pas touchées. 0 garde tout.",
       "unit": "jours"
+    },
+    "TIMON_FALLBACK_GLOBAL_FIRST": {
+      "label": "Essayer mon secours avant l’appariement automatique",
+      "description": "Désactivé (par défaut) : le backend de secours ci-dessus passe en dernier, après la matrice d’équivalence de modèles, qui garde le niveau du modèle d’origine. Activé : quand un backend de secours est défini, il est essayé juste après les autres connexions du pilote et avant la matrice ; s’il est indisponible, la matrice prend le relais comme d’habitude. Les règles de tâche et de série restent prioritaires."
     }
   }
 }

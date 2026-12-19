@@ -17,22 +17,24 @@
  * saved and reported unavailable when it fires, and every other action of the
  * same trigger still runs.
  */
-import { randomUUID } from 'node:crypto';
 import { listAgents } from '../agent.js';
 import { explainRefusal, mayDelegate } from '../agent-orchestration.js';
-import { dbApi } from '../db.js';
+import { dbApi, taskProjectOf } from '../db.js';
 import { mainAgentName } from '../main-agent.js';
 import { createNotification } from '../notifications.js';
 import { assertFetchAllowed, assertSpawnAllowed } from '../plugins/policy.js';
 import { publishPluginRealtime } from '../plugins/realtime.js';
 import { parseTodoUrgency } from '../project-todo-tags.js';
 import type { TriggerInput } from './payload.js';
+import { pullTaskKey } from './github.js';
 import { enqueueWebhook, webhookEnvelope } from './outbound.js';
-import { scriptPreview, startScript, type ScriptAction } from './script-run.js';
+import { hasScriptCapacity, scriptPreview, startScript, type ScriptAction } from './script-run.js';
 import { renderTemplate } from './template.js';
 import { ACTION_PERMISSION, isBusinessEventName, type TriggerAction } from './schema.js';
-import { setTaskTrigger, type Trigger } from './store.js';
+import { createTriggerTask, setTaskTrigger, type Trigger } from './store.js';
 import { PLUGIN_OWNER_PREFIX } from '../users/api-tokens.js';
+import { accountBlock, accountHolds } from '../users/account-access.js';
+import { projectWorkRefusal } from '../users/project-work.js';
 import type { ActionOutcome } from '../plugins/sdk-contract/automation.js';
 export type { ActionOutcome } from '../plugins/sdk-contract/automation.js';
 
@@ -83,6 +85,14 @@ export function missingProviders(trigger: Pick<Trigger, 'actions' | 'grants'>): 
     if (!providers.has(action.type)) missing.add(action.type);
   }
   return [...missing];
+}
+
+/** A permission refusal must still reach the journal even when all slots are busy. */
+export function holdForScripts(trigger: Trigger): boolean {
+  return !hasScriptCapacity(trigger)
+    && grantsAllow(trigger.grants, ACTION_PERMISSION.script)
+    && !triggerOwnerRefusal(trigger)
+    && accountHolds(trigger.ownerUserId, ACTION_PERMISSION.script);
 }
 
 export function triggerOriginOfMission(missionId: string | null | undefined): string | null {
@@ -229,19 +239,19 @@ function execute(trigger: Trigger, rendered: Rendered, input: TriggerInput, stat
     case 'task': {
       // A plugin's trigger fires with nobody in front: the task it opens is a
       // spawn of that plugin, held to its approval and quota (TODO #591).
-      const owner = trigger.ownerUserId;
-      if (owner?.startsWith(PLUGIN_OWNER_PREFIX)) assertSpawnAllowed(owner.slice(PLUGIN_OWNER_PREFIX.length), Date.now(), 'ctx.triggers');
-      const id = randomUUID();
-      dbApi.createTask(id, rendered.title, rendered.agent, {
-        description: rendered.description, type: rendered.taskType, priority: rendered.priority,
-        project: rendered.project, ownerUserId: trigger.ownerUserId, silentReturn: rendered.silentReturn,
+      return createTriggerTask(pullTaskKey(trigger, input, index), (id) => {
+        const owner = trigger.ownerUserId;
+        if (owner?.startsWith(PLUGIN_OWNER_PREFIX)) assertSpawnAllowed(owner.slice(PLUGIN_OWNER_PREFIX.length), Date.now(), 'ctx.triggers');
+        dbApi.createTask(id, rendered.title, rendered.agent, {
+          description: rendered.description, type: rendered.taskType, priority: rendered.priority,
+          project: rendered.project, ownerUserId: owner, silentReturn: rendered.silentReturn,
+        });
+        // Only the idea this very run filed, and only within one account: a link
+        // across owners would let a task close someone else's notebook entry.
+        const todo = state.lastTodo;
+        if (todo && dbApi.getTask(id)?.owner_user_id === todo.ownerUserId) dbApi.setTaskTodoId(id, todo.id);
+        setTaskTrigger(id, trigger.id);
       });
-      // Only the idea this very run filed, and only within one account: a link
-      // across owners would let a task close someone else's notebook entry.
-      const todo = state.lastTodo;
-      if (todo && dbApi.getTask(id)?.owner_user_id === todo.ownerUserId) dbApi.setTaskTodoId(id, todo.id);
-      setTaskTrigger(id, trigger.id);
-      return id;
     }
     case 'notify': {
       const row = createNotification({
@@ -264,14 +274,36 @@ function execute(trigger: Trigger, rendered: Rendered, input: TriggerInput, stat
 }
 
 /**
+ * A trigger acts in its owner's name long after the save: it runs while that
+ * account may act (not disabled, served by the licence), like a mission or a
+ * task of the account. `null` when it may.
+ */
+export function triggerOwnerRefusal(trigger: Pick<Trigger, 'ownerUserId'>): string | null {
+  const block = accountBlock(trigger.ownerUserId);
+  if (block === 'inactive') return 'not permitted: the trigger\'s account is disabled';
+  if (block === 'suspended') return 'not permitted: the licence no longer serves the trigger\'s account';
+  return null;
+}
+
+/**
  * Run (or, with `dryRun`, only render) every action. One failing action does
  * not stop the others; each reports its own outcome.
  */
 export function runActions(trigger: Trigger, input: TriggerInput, opts: { dryRun?: boolean } = {}): ActionOutcome[] {
   const state: RunState = { lastTodo: null };
+  const ownerRefusal = triggerOwnerRefusal(trigger);
   return trigger.actions.map((action, index): ActionOutcome => {
+    if (ownerRefusal) return { type: action.type, ok: false, error: ownerRefusal };
     if (!grantsAllow(trigger.grants, ACTION_PERMISSION[action.type])) {
       return { type: action.type, ok: false, error: `not permitted: ${ACTION_PERMISSION[action.type]}` };
+    }
+    // The grants were the owner's at the save: a right withdrawn since stops the action too.
+    if (!accountHolds(trigger.ownerUserId, ACTION_PERMISSION[action.type])) {
+      return { type: action.type, ok: false, error: `not permitted: the trigger's account no longer holds ${ACTION_PERMISSION[action.type]}` };
+    }
+    // A task lands on a project: its account must still launch work there.
+    if (action.type === 'task' && projectWorkRefusal(trigger.ownerUserId, taskProjectOf({ project: action.project ?? null, agent_name: action.agent }))) {
+      return { type: action.type, ok: false, error: 'not permitted: the trigger\'s account may no longer launch work on the task\'s project' };
     }
     const denied = action.type === 'task' ? delegationDenied(trigger, action.agent)
       : action.type === 'workflow' ? workflowDenied(trigger, action)

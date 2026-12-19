@@ -409,6 +409,7 @@ export async function requestRepair(
       fallbackBackendOverride: lastCode?.fallback_backend_override ?? null,
       fallbackModelOverride: lastCode?.fallback_model_override ?? null,
       permissionModeOverride: lastCode?.permission_mode_override ?? null,
+      strictAgent: lastCode?.strict_agent === 1,
     });
     const id = randomUUID();
     dbApi.insertLandingRepair({ id, integrationId: row.id, kind, taskId, headBefore: row.head_sha, createdBy: userId });

@@ -789,7 +789,8 @@
     "passwordSaving": "Wird gespeichert…",
     "account": "Konto",
     "profile": "Profil",
-    "license": "Lizenz"
+    "license": "Lizenz",
+    "pluginLinksWaiting": "{count, plural, one {# Anfrage wartet} other {# Anfragen warten}}"
   },
   "profile": {
     "eyebrow": "Konto",
@@ -2144,6 +2145,8 @@
       "nextMessage": "Gilt ab deiner nächsten Nachricht",
       "changed": "Berechtigungsmodus: {mode}, ab deiner nächsten Nachricht",
       "changeFailed": "Der Berechtigungsmodus konnte nicht geändert werden",
+      "agentKept": "Der Agent hat nicht gewechselt: Er läuft weiter in seinem eigenen Modus „{agentMode}“.",
+      "agentKeptUnknown": "Der Agent hat nicht gewechselt: Er läuft weiter in seinem eigenen Modus.",
       "bypassTitle": "Berechtigungen umgehen?",
       "bypassConfirm": "Der Agent führt jedes Tool ohne Rückfrage aus, ohne Erlauben/Ablehnen-Karte und ohne Klassifikator, bis du einen anderen Modus wählst.",
       "bypassCancel": "Abbrechen",
@@ -2756,22 +2759,20 @@
   },
   "secretsPage": {
     "title": "Geheimnisse",
-    "subtitle": "API-Schlüssel und Tokens, verschlüsselt gespeichert, nur dort an Agenten übergeben, wo du es erlaubst.",
-    "writeOnlyNotice": "Ein gespeicherter Wert wird standardmäßig nie angezeigt. Zum erneuten Lesen nutze Anzeigen (Kontopasswort nötig); zum Ändern ersetze ihn.",
-    "new": "Neues Geheimnis",
-    "refresh": "Aktualisieren",
-    "empty": "Noch kein Geheimnis. Der Daemon liest weiterhin ~/.timon/secrets.env, aber nichts ist einem Agenten zugeordnet.",
+    "new": "Neu",
+    "empty": "Noch kein Geheimnis. Legen Sie eines an und öffnen Sie es für die Agenten, die es brauchen.",
+    "noMatch": "Kein passendes Geheimnis.",
+    "gone": "Es gibt kein Geheimnis namens {name}.",
     "saved": "Geheimnis gespeichert.",
     "confirmDelete": "{name} löschen? Agenten, die darauf angewiesen sind, verlieren den Zugriff.",
-    "configured": "konfiguriert",
+    "confirmDeleteValue": "Diesen Wert von {name} löschen?",
     "notConfigured": "nicht konfiguriert",
-    "daemonOnly": "nur Daemon",
-    "updatedAt": "aktualisiert {date}",
-    "edit": "Bearbeiten",
-    "delete": "Löschen",
-    "editTitle": "Geheimnis bearbeiten",
     "newTitle": "Neues Geheimnis",
-    "keepValue": "Gespeicherten Wert behalten",
+    "newHint": "Niemand erhält es, bis Sie es für ein Projekt, einen Agenten oder ein Plugin öffnen.",
+    "create": "Anlegen",
+    "replace": "Ersetzen",
+    "replaceValue": "Wert ersetzen",
+    "replaceTitle": "Wert von {name} ersetzen",
     "reveal": {
       "title": "{name} anzeigen",
       "askPassword": "Bestätige dein Kontopasswort, um dieses Geheimnis anzuzeigen.",
@@ -2790,60 +2791,31 @@
       "close": "Schließen",
       "button": "Anzeigen"
     },
-    "search": "Geheimnis suchen",
-    "filterProject": "Nach Projekt filtern",
-    "filterProjectHint": "Nur die Geheimnisse, auf die dieses Projekt zugreifen kann: globale und die dem Projekt gewährten.",
-    "allProjects": "Alle Projekte",
-    "noMatch": "Kein passendes Geheimnis.",
-    "valueHidden": "Gespeichert, nie angezeigt.",
-    "replace": "Ersetzen",
-    "grantsHint": "Geltungsbereiche addieren sich. Ohne Geltungsbereich bleibt das Geheimnis beim Daemon, und kein Agent erhält es je. Global erreicht jeden Agenten, aber kein Plugin: Ein Plugin erhält nur ein Geheimnis, das ihm namentlich gewährt wurde.",
-    "backendReservationHint": "Nur Backend ist kein weiteres Publikum, es engt den Schlüssel ein: Er gelangt in den Prozess dieses Backends und nirgendwo sonst hin, kein anderes Backend, kein Agenten-Tool, kein Plugin. Die anderen Geltungsbereiche sagen dann, welche seiner Missionen ihn erhalten; ohne sie alle. Entfernst du es, öffnet sich der Schlüssel für jede von diesen Bereichen genannte Mission, auf jedem Backend.",
-    "removeGrant": "Diesen Geltungsbereich entfernen",
-    "addGrant": "Geltungsbereich hinzufügen",
-    "noScopeRef": "keiner verfügbar",
-    "pluginGrant": {
-      "title": "Einem Plugin ein Geheimnis gewähren",
-      "ask": "Dem Plugin {plugin} das Geheimnis {name} geben?",
-      "inject": "Das Plugin kann seinen Wert lesen. Nur dieses Plugin erhält es: Globale Freigabe erreicht nie Plugins.",
-      "broker": "Das Plugin kann damit {hosts} aufrufen, ohne den Wert je zu sehen. Der Aufruf braucht außerdem die Berechtigung http:outbound in seinem Manifest und den für es freigegebenen Host in pluginPolicy.http.allow oder pluginPolicy.http.byPlugin.",
-      "revoke": "Du kannst es jederzeit im Editor des Geheimnisses zurückziehen.",
-      "missing": "Im Tresor gibt es kein Geheimnis namens {name}. Erstelle es und gewähre es dem Plugin dann in seinem Editor.",
-      "already": "Das Plugin {plugin} erhält {name} bereits.",
-      "choose": "Mehrere Geheimnisse heißen {name}. Wähle das zu gewährende:",
-      "grant": "Gewähren",
-      "done": "{name} an {plugin} gewährt."
-    },
     "field": {
       "name": "Name",
       "nameHint": "Bezeichner einer Umgebungsvariable: Großbuchstaben, Ziffern und Unterstriche, beginnend mit einem Buchstaben.",
       "value": "Wert",
       "valuePlaceholder": "Wert einfügen",
-      "mode": "Modus",
-      "grants": "Geltungsbereiche",
       "note": "Notiz",
-      "brokerPreset": "Wie der Daemon dieses Geheimnis nutzt",
+      "brokerPreset": "Wie Timon dieses Geheimnis nutzt",
       "brokerHosts": "Erlaubte Hosts",
-      "brokerHostsHint": "Ein Hostname pro Zeile. Pflicht: Ohne Positivliste könnte jeder Agent den Daemon den Schlüssel überallhin senden lassen. Exakter Hostname oder Suffix .domain, ohne Schema und ohne Pfad.",
+      "brokerHostsHint": "Ein Hostname pro Zeile. Pflicht: Ohne Positivliste könnte jeder Agent Timon den Schlüssel überallhin senden lassen. Exakter Hostname oder Suffix .domain, ohne Schema und ohne Pfad.",
       "brokerHeader": "Header-Name",
-      "brokerQuery": "Name des Query-Parameters",
-      "brokerTemplate": "Header-Wert",
-      "brokerTemplateHint": "'{{value}}' ist die Stelle, an der das gespeicherte Geheimnis im Daemon eingesetzt wird."
+      "brokerJson": "Spezifikation (JSON)"
     },
-    "scope": {
-      "global": "global",
-      "project": "Projekt",
-      "agent": "Agent",
-      "plugin": "Plugin",
-      "backend": "nur Backend"
+    "brokerSpecKept": "Broker-Konfiguration wie gespeichert behalten.",
+    "brokerSpecEdit": "Ändern",
+    "brokerPreset": {
+      "bearer": "Bearer-Token",
+      "header": "Eigener Header",
+      "git": "GitHub (git)",
+      "advanced": "Eigene Vorlage"
     },
-    "mode": {
-      "inject": "injizieren",
-      "broker": "Broker"
-    },
-    "modeHint": {
-      "inject": "Der Agent erhält den Schlüssel in seiner Umgebung.",
-      "broker": "Der Agent erhält nur das Ergebnis des Aufrufs, nie den Schlüssel."
+    "brokerPresetHint": {
+      "bearer": "Als Authorization-Header gesendet: Bearer plus gespeicherter Wert.",
+      "header": "Als von dir benannter Header gesendet, mit dem gespeicherten Wert als einzigem Inhalt.",
+      "git": "Timon beantwortet das Credential-Protokoll von git in den Worktrees der Missionen.",
+      "advanced": "Bearbeiten Sie die Spezifikation direkt: Typ, Hosts und wie der Wert eingefügt wird."
     },
     "error": {
       "name": "Ungültiger Name: nur Großbuchstaben, Ziffern und Unterstriche, beginnend mit einem Buchstaben.",
@@ -2851,25 +2823,103 @@
       "brokerHosts": "Ein Broker braucht mindestens einen erlaubten Host.",
       "brokerHostFormat": "Ein Host ist nur ein Hostname: kein Schema, kein Port, kein Pfad, kein Platzhalter.",
       "brokerHeader": "Der Header-Name ist erforderlich.",
-      "brokerQuery": "Der Name des Query-Parameters ist erforderlich.",
       "brokerTemplate": "Der Header-Wert muss '{{value}}' enthalten.",
-      "brokerReserved": "Ein Broker-Geheimnis kann nicht für ein Backend reserviert werden: Keine Anfrage könnte es nutzen. Entferne den Backend-Bereich oder wechsle zur Injektion."
+      "brokerJson": "Dieses JSON ist keine gültige Broker-Spezifikation."
     },
-    "brokerSpecKept": "Broker-Konfiguration wie gespeichert behalten.",
-    "brokerSpecEdit": "Ändern",
-    "brokerPreset": {
-      "bearer": "Bearer-Token",
-      "header": "Eigener Header",
-      "query": "Query-Parameter",
-      "git": "Git-Zugangsdaten",
-      "advanced": "Eigene Vorlage"
+    "pluginGrant": {
+      "title": "Einem Plugin ein Geheimnis gewähren",
+      "broker": "Das Plugin kann damit {hosts} aufrufen, ohne den Wert je zu sehen. Der Aufruf braucht außerdem die Berechtigung http:outbound in seinem Manifest und den für es freigegebenen Host in pluginPolicy.http.allow oder pluginPolicy.http.byPlugin.",
+      "choose": "Mehrere Geheimnisse heißen {name}. Wähle das zu gewährende:",
+      "grant": "Gewähren",
+      "ask": "{name} für {plugin} öffnen?",
+      "already": "{plugin} erhält {name} bereits.",
+      "done": "{name} für {plugin} geöffnet.",
+      "inject": "Das Plugin kann den Wert lesen. Nur dieses Plugin erhält ihn: Ein für alle Agenten geöffnetes Geheimnis erreicht nie Plugins.",
+      "revoke": "Sie können dies jederzeit in der Detailansicht des Geheimnisses zurücknehmen.",
+      "missing": "Im Tresor gibt es kein Geheimnis namens {name}. Legen Sie es an und öffnen Sie es dann in seiner Detailansicht für das Plugin."
     },
-    "brokerPresetHint": {
-      "bearer": "Als Authorization-Header gesendet: Bearer plus gespeicherter Wert.",
-      "header": "Als von dir benannter Header gesendet, mit dem gespeicherten Wert als einzigem Inhalt.",
-      "query": "Als von dir benannter Query-Parameter gesendet. Der Agent sieht den Wert trotzdem nie.",
-      "git": "Der Daemon beantwortet das Credential-Protokoll von git in den Worktrees der Missionen.",
-      "advanced": "Header-Name und Ersetzungsvorlage selbst schreiben."
+    "phrase": {
+      "everyone": "Alle Agenten",
+      "daemonOnly": "Nur Timon",
+      "theAgents": "die Agenten",
+      "withOwnValue": "{base} · ein eigener Wert für {who}",
+      "withOwnValues": "{base} · {count} eigene Werte",
+      "usedByTimonFor": "Von Timon verwendet für {who}",
+      "reservedFor": "Für die Zugangsdaten des Backends {backend} reserviert (nicht in der Umgebung der Agenten)",
+      "unusable": "Nicht nutzbar: über den Broker, aber für die Zugangsdaten des Backends {backend} reserviert",
+      "neverShown": "wird nie angezeigt",
+      "until": "Bis {date}",
+      "expiredOn": "Abgelaufen am {date}"
+    },
+    "summary": {
+      "general": "Jeder Agent erhält den allgemeinen Wert.",
+      "apartAndGeneral": "Einen eigenen Wert erhalten: {who}. Alle anderen Agenten erhalten den allgemeinen Wert.",
+      "apartOnly": "Erhalten von: {who}. Kein anderer Agent erhält es.",
+      "nobody": "Niemand erhält es: Nur Timon hält es.",
+      "onBackend": "Für die Zugangsdaten des Backends {backend} reserviert. Es gelangt nicht in die Umgebung der Agenten.",
+      "unusable": "Nicht nutzbar: Timon ruft über den Broker auf, der ein für ein Backend reserviertes Secret nie ausliefert ({backend}). Entferne die Backend-Bedingung oder nutze es als Umgebungsvariable.",
+      "until": "Bis {date}.",
+      "expired": "Seit {date} nicht mehr ausgeliefert."
+    },
+    "usage": {
+      "inject": "Umgebungsvariable",
+      "injectHint": "Der Agent erhält den Wert in seiner Umgebung.",
+      "broker": "Von Timon verwendet, nie angezeigt",
+      "brokerHint": "Timon führt den Aufruf anstelle des Agenten aus, nur an diese Hosts.",
+      "variable": "Die Variable heißt"
+    },
+    "brokerAdvanced": "Erweiterter Modus (JSON)",
+    "brokerSimple": "Zurück zu den Vorlagen",
+    "recipient": {
+      "everyone": "Alle Agenten",
+      "project": "Projekt",
+      "agent": "Agent",
+      "plugin": "Plugin",
+      "projectNamed": "Projekt {name}",
+      "agentNamed": "Agent {name}",
+      "pluginNamed": "Plugin {name}",
+      "theProject": "das Projekt {name}",
+      "theAgent": "den Agenten {name}",
+      "thePlugin": "das Plugin {name}",
+      "kindLabel": "Empfänger",
+      "refLabel": "Welcher",
+      "none": "keiner verfügbar"
+    },
+    "access": {
+      "receivedBy": "Erhalten von",
+      "remove": "Entfernen",
+      "addRecipient": "Hinzufügen",
+      "deleteValue": "Diesen Wert löschen"
+    },
+    "apart": {
+      "title": "Ein eigener Wert",
+      "hint": "Gleicher Name, {name}, aber ein eigener Wert für einen Empfänger.",
+      "add": "Wert hinzufügen"
+    },
+    "condition": {
+      "addTitle": "Bedingung hinzufügen",
+      "extendTitle": "Verlängern",
+      "backendKind": "Für die Zugangsdaten eines Backends reserviert",
+      "expiryKind": "Bis zu einem Datum",
+      "backendHint": "Nur der eigene Prozess dieses Backends erhält es, über die Zugangsdaten eines Profils. Es gelangt nicht in die Umgebung der Agenten, und der Broker liefert es nie aus.",
+      "expiryHint": "Nach diesem Tag erhält es niemand mehr.",
+      "forValue": "Für welchen Wert",
+      "add": "Hinzufügen",
+      "extend": "Verlängern"
+    },
+    "history": {
+      "empty": "Dieses Geheimnis wurde noch nicht erhalten oder verwendet.",
+      "denied": "abgelehnt",
+      "mission": "Mission",
+      "kind": {
+        "inject": "In der Umgebung erhalten",
+        "broker": "Aufruf durch Timon",
+        "reveal": "Wert angezeigt",
+        "create": "Angelegt",
+        "request": "Angefragt",
+        "erase": "Gelöscht",
+        "fill": "Im Browser eingegeben"
+      }
     }
   },
   "pluginsPage": {
@@ -3658,7 +3708,6 @@
     "promptPlaceholder": "Was der Agent bei jedem Takt tun soll",
     "agent": "Agent *",
     "taskType": "Aufgabentyp",
-    "cron": "Cron-Ausdruck *",
     "project": "Projekt (Slug, optional)",
     "enabled": "Aktiviert",
     "mcpServers": "MCP-Server für jede Aufgabe",
@@ -3672,28 +3721,8 @@
     "updated": "Routine aktualisiert",
     "created": "Routine erstellt",
     "failed": "Fehlgeschlagen: {status}",
-    "toggleFailed": "Die Routine konnte nicht ein- oder ausgeschaltet werden",
-    "deleteConfirm": "Diese Routine löschen?",
-    "deleted": "Routine gelöscht",
-    "deleteFailed": "Die Routine konnte nicht gelöscht werden",
     "conversionFailed": "Umwandlung fehlgeschlagen",
-    "workflowCreated": "Workflow erstellt",
-    "newButton": "+ Neue Routine",
-    "count": "{count, plural, one {# Routine} other {# Routinen}}",
-    "empty": "Keine Routinen konfiguriert. Erstelle eine, damit ein Cron regelmäßig eine Aufgabe ins Kanban schiebt.",
-    "disable": "Klicken zum Deaktivieren",
-    "enable": "Klicken zum Aktivieren",
-    "next": "nächster: {date}",
-    "last": "letzter: {date}",
-    "delete": "löschen",
-    "presets": {
-      "every5": "Alle 5 Min.",
-      "hourly": "Stündlich",
-      "daily9": "Täglich 9 Uhr",
-      "daily2": "Täglich 2 Uhr (nachts)",
-      "monday9": "Montag 9 Uhr",
-      "monthly": "Monatserster 9 Uhr"
-    }
+    "workflowCreated": "Workflow erstellt"
   },
   "triggersPage": {
     "eventUnavailable": {
@@ -3702,37 +3731,13 @@
       "owner_cannot_use_plugin": "Der Besitzer des Auslösers kann dieses Plugin nicht verwenden."
     },
     "title": "Trigger",
-    "subtitle": "Eine Quelle — ein Zeitplan, ein Webhook oder ein internes Ereignis — führt Aktionen aus: eine TO-DO-Idee, eine Aufgabe für einen Agenten, eine Benachrichtigung.",
-    "tabsLabel": "Trigger-Quellen",
-    "tabs": {
-      "routines": "Routinen",
-      "webhooks": "Webhooks",
-      "events": "Ereignisse"
-    },
-    "tabHints": {
-      "routines": "Zeitpläne (Cron): Jeder Takt führt seine Aktionen zu einer festen Zeit aus.",
-      "webhooks": "Ein externer Dienst ruft eine mit einem Geheimnis signierte Adresse von Timon auf.",
-      "events": "In Timon passiert etwas: Eine Aufgabe wird geschlossen, eine Mission endet, ein Agent schreibt, eine Benachrichtigung kommt an."
-    },
     "redirecting": "Die Seite Routinen ist jetzt der Tab Routinen unter Trigger…",
     "loopback": {
-      "body": "Der Daemon lauscht nur auf diesem Rechner (Loopback). Ein Webhook ist von außen nur über einen Tunnel oder Reverse Proxy erreichbar, den du selbst einrichtest: Timon öffnet nichts von sich aus.",
       "none": "Eine Route ohne Authentifizierung beantwortet nur Aufrufe, die auf diesem Rechner direkt an den Daemon gehen: Stelle sie nie über einen Tunnel bereit."
     },
-    "scheduleTriggers": "Zeitplan-Trigger",
-    "scheduleTriggersHint": "Ein Zeitplan, der eine TO-DO-Idee anlegt, eine Benachrichtigung sendet oder einem Agenten eine Aufgabe aus einer Vorlage übergibt.",
     "loading": "Wird geladen…",
     "forbidden": "Dein Konto kann keine Trigger verwalten (Berechtigung triggers:manage).",
     "loadFailed": "Die Trigger konnten nicht geladen werden: {error}",
-    "count": "{count} Trigger",
-    "empty": {
-      "schedule": "Noch kein Zeitplan-Trigger.",
-      "webhook": "Noch kein Webhook. Erstelle einen, damit ein Dienst (GitHub, GitLab, ein Bot…) Arbeit in Timon ablegen kann.",
-      "event": "Noch kein Ereignis-Trigger."
-    },
-    "enable": "Klicken zum Aktivieren",
-    "disable": "Klicken zum Deaktivieren",
-    "delete": "löschen",
     "deleteConfirm": "Den Trigger „{name}“ löschen? Sein Protokoll geht mit.",
     "deleted": "Trigger gelöscht",
     "copyUrl": "Webhook-Adresse kopieren",
@@ -3768,16 +3773,9 @@
       "webhook": "Webhook",
       "event": "Ereignis"
     },
-    "new": {
-      "schedule": "+ Neuer Zeitplan-Trigger",
-      "webhook": "+ Neuer Webhook",
-      "event": "+ Neuer Ereignis-Trigger"
-    },
     "saved": "Trigger gespeichert",
-    "rotate": "neues Geheimnis",
     "rotateConfirm": "„{name}“ ein neues Geheimnis geben? Das aktuelle funktioniert sofort nicht mehr: Der Absender muss aktualisiert werden.",
     "rotateFailed": "Der Daemon hat kein Geheimnis zurückgegeben",
-    "rotateOutbound": "neues Signaturgeheimnis",
     "rotateOutboundConfirm": "„{name}“ ein neues Signaturgeheimnis geben? Der Empfänger lehnt seine Aufrufe ab, bis er das neue hat.",
     "scriptApproval": {
       "unapproved": "Skript nicht genehmigt",
@@ -3808,14 +3806,6 @@
     "editor": {
       "newTitle": "Neuer Trigger: {source}",
       "editTitle": "Trigger bearbeiten: {source}",
-      "steps": {
-        "source": "Quelle",
-        "filter": "Filter",
-        "action": "Aktion"
-      },
-      "stepN": "{n}. {label}",
-      "next": "Weiter",
-      "back": "Zurück",
       "create": "Trigger erstellen",
       "refused": "Vom Daemon abgelehnt: {error}",
       "discardPrompt": "Deine Änderungen an diesem Trigger verwerfen?",
@@ -3827,7 +3817,6 @@
         "webhook": "GitHub-Issues",
         "event": "Warnung bei blockierten Aufgaben"
       },
-      "cron": "Cron-Ausdruck *",
       "tz": "Zeitzone (optional)",
       "tzHint": "IANA-Name. Leer: die Zeitzone des Daemons.",
       "slug": "Routenname *",
@@ -3957,7 +3946,6 @@
       "dry_run": "Probelauf"
     },
     "test": {
-      "open": "Beispiel senden",
       "title": "Beispiel senden — {name}",
       "payload": "Nutzdaten (JSON, eingefügt)",
       "headers": "Header (JSON, optional)",
@@ -3972,7 +3960,6 @@
       "done": "angelegt ({id})"
     },
     "journal": {
-      "open": "Protokoll",
       "title": "Protokoll — {name}",
       "hint": "Die letzten Aufrufe: empfangen, vom Filter ignoriert, Fehler, Duplikat (bereits gesehene Wiederholung oder neuer Versuch)…",
       "refresh": "Aktualisieren",

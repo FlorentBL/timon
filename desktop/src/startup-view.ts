@@ -1,6 +1,6 @@
 import { request } from 'node:http';
 import { RELOAD_BUDGET_MS, RELOAD_DELAY_MS } from './window-load.js';
-import { waitingUrl, type WaitingStep } from './waiting-page.js';
+import { isChatRoute, waitingUrl, type WaitingStep } from './waiting-page.js';
 
 /** The slice of BrowserWindow the view drives. */
 export interface ViewTarget {
@@ -47,6 +47,12 @@ export type ViewDeps = {
    * a port answered.
    */
   onLoaded?: (url: string) => void;
+  /**
+   * Timing lines of the wait for the interface, for the log: how many probes
+   * it took, the slowest one, when the load began and when it ended. No
+   * address in them: a route can name a private conversation.
+   */
+  trace?: (line: string) => void;
 };
 
 /**
@@ -63,7 +69,14 @@ export class StartupView {
   /** Set by `restart`: the waiting page says Timon restarts, and the interface reopens on this route. */
   private restarting: { route: string | null } | null = null;
 
-  constructor(private target: ViewTarget, private url: string, private deps: ViewDeps) {}
+  /** When the view was built, for the trace: a wait for the service shows as the gap before `begin`. */
+  private readonly createdAt: number;
+  /** Counts the loads of the interface itself, so the shell traces each one's milestones once. */
+  loadRun = 0;
+
+  constructor(private target: ViewTarget, private url: string, private deps: ViewDeps) {
+    this.createdAt = deps.now();
+  }
 
   /** Milliseconds spent waiting for the interface, for the reload budget. */
   elapsedMs(): number { return this.since === null ? 0 : this.deps.now() - this.since; }
@@ -74,7 +87,7 @@ export class StartupView {
   private show(step: WaitingStep): void {
     this.state = step;
     if (this.target.isDestroyed()) return;
-    void this.target.loadURL(waitingUrl(this.deps.locale(), this.deps.scheme(), step, this.restarting !== null, this.deps.firstRun === true, this.deps.frameless === true, this.deps.updated?.() === true)).catch(() => { /* superseded navigation */ });
+    void this.target.loadURL(waitingUrl(this.deps.locale(), this.deps.scheme(), step, this.restarting !== null, this.deps.firstRun === true, this.deps.frameless === true, this.deps.updated?.() === true, isChatRoute(this.url))).catch(() => { /* superseded navigation */ });
   }
 
   /** First paint: the service is being started. */
@@ -103,6 +116,7 @@ export class StartupView {
     if (this.state === 'interface') return;
     const run = ++this.run;
     this.since = this.deps.now();
+    this.deps.trace?.(`service answered ${this.since - this.createdAt} ms after the page was built; waiting for the interface`);
     this.show('interface');
     await this.awaitUi(run);
   }
@@ -117,23 +131,40 @@ export class StartupView {
   }
 
   private async awaitUi(run: number): Promise<void> {
+    // Where a slow reopening waits: on the probes (the interface's port), or on the page load after them.
+    this.probes = { count: 0, slowest: 0 };
     while (run === this.run && !this.target.isDestroyed()) {
       if (this.elapsedMs() >= RELOAD_BUDGET_MS) return this.giveUp();
-      if (await this.deps.probe(this.url)) {
+      const probeStart = this.deps.now();
+      const answered = await this.deps.probe(this.url);
+      this.probes.count++;
+      this.probes.slowest = Math.max(this.probes.slowest, this.deps.now() - probeStart);
+      if (answered) {
         if (run !== this.run || this.target.isDestroyed()) return;
         this.state = 'ready';
         const route = this.restarting?.route;
         this.restarting = null;
         const target = route ? new URL(route, this.url).href : this.url;
-        void this.target.loadURL(target).then(() => { this.deps.onLoaded?.(target); }, () => { /* did-fail-load reports it */ });
+        this.loadRun++;
+        this.deps.trace?.(`interface answered after ${this.probeStats()}; load starts at +${this.elapsedMs()} ms`);
+        void this.target.loadURL(target).then(() => {
+          this.deps.trace?.(`interface load finished at +${this.elapsedMs()} ms`);
+          this.deps.onLoaded?.(target);
+        }, () => { /* did-fail-load reports it */ });
         return;
       }
       await this.deps.sleep(RELOAD_DELAY_MS / 2);
     }
   }
 
+  /** The probes of the current wait, for the trace lines. */
+  private probes = { count: 0, slowest: 0 };
+
+  private probeStats(): string { return `${this.probes.count} probe(s), slowest ${this.probes.slowest} ms`; }
+
   /** Budget spent: leave the interface alone and say so, once (`failed` is not `ready`, so retry() ignores further failures). */
   private giveUp(): void {
+    this.deps.trace?.(`interface gave up at +${this.elapsedMs()} ms after ${this.probeStats()}`);
     this.run++;
     this.show('failed');
     this.deps.onGiveUp();

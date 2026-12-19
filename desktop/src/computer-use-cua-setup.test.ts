@@ -2,14 +2,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { CuaError, type CuaDeps } from './computer-use-cua.js';
-import { cuaInstallerCommand, grantCuaPermissions, installCua, readCuaSetup, readUpdate, summariseCuaSetup, updateCua } from './computer-use-cua-setup.js';
+import { cuaEngineProblem, cuaInstallerCommand, cuaProblemSentence, grantCuaPermissions, installCua, readCuaSetup, readUpdate, summariseCuaSetup, updateCua } from './computer-use-cua-setup.js';
 
 const BIN = '/Applications/CuaDriver.app/Contents/MacOS/cua-driver';
 
 function fake(options: { installed?: boolean; platform?: NodeJS.Platform; version?: string; update?: boolean; ax?: boolean; screen?: boolean; installerWorks?: boolean } = {}) {
   const state = { installed: options.installed ?? true, telemetry: options.installed === false ? 'enabled' : 'disabled', runs: [] as Array<{ cmd: string; env?: NodeJS.ProcessEnv }> };
   const deps: CuaDeps = {
-    environment: { platform: options.platform ?? 'darwin', home: '/Users/x', env: {}, exists: (p) => state.installed && p === BIN },
+    environment: { platform: options.platform ?? 'darwin', home: '/Users/x', env: { TIMON_CUA_DRIVER: BIN }, exists: (p) => state.installed && p === BIN },
     run: async (bin, args, _t, env) => {
       state.runs.push({ cmd: `${bin} ${args.join(' ')}`, env });
       if (bin === '/bin/bash' || bin === 'powershell.exe') { if (options.installerWorks ?? true) state.installed = true; return { code: (options.installerWorks ?? true) ? 0 : 1, stdout: '' }; }
@@ -69,10 +69,29 @@ test('a failed installer is reported with the command to run by hand', async () 
   await assert.rejects(installCua(fake({ installed: false, installerWorks: false }).deps, true), (e: CuaError) => e.code === 'absent' && /install\.sh/.test(e.detail.hint ?? ''));
 });
 
-test('the Windows installer is the PowerShell script block with -NoConnect', () => {
+test('the Windows installer is the PowerShell script block, with no connection, no test and no logon task', () => {
   const c = cuaInstallerCommand('win32');
   assert.equal(c.command, 'powershell.exe');
-  assert.match(c.args.join(' '), /irm https:\/\/cua\.ai\/driver\/install\.ps1.*-NoConnect/);
+  const script = c.args[c.args.length - 1];
+  assert.match(script, /^& \(\[scriptblock\]::Create\(\(irm https:\/\/cua\.ai\/driver\/install\.ps1\)\)\) /);
+  for (const flag of ['-NoConnect', '-NoTest', '-NoAutoStart']) assert.ok(script.split(' ').includes(flag), flag);
+  // A bare `-AutoStart` would register the RunLevel=Highest task again.
+  assert.ok(!/ -AutoStart\b/.test(script));
+});
+
+test('a failed Windows installer hints the same switches, never a bare irm | iex', async () => {
+  const f = fake({ installed: false, platform: 'win32', installerWorks: false });
+  await assert.rejects(installCua(f.deps, true), (e: CuaError) => /-NoAutoStart/.test(e.detail.hint ?? '') && !/\| iex/.test(e.detail.hint ?? ''));
+});
+
+test('on Windows, the update reruns the installer with its switches instead of update --apply', async () => {
+  const f = fake({ platform: 'win32', update: true });
+  await updateCua(f.deps, true);
+  assert.ok(!f.state.runs.some((r) => r.cmd.includes('update --apply')));
+  const installer = f.state.runs.find((r) => r.cmd.startsWith('powershell.exe'));
+  assert.match(installer?.cmd ?? '', /-NoAutoStart/);
+  assert.equal(installer?.env?.CUA_DRIVER_NO_CONNECT, '1');
+  assert.ok(f.state.runs.some((r) => r.cmd.endsWith('telemetry disable')));
 });
 
 test('updates through cua-driver update --apply, then forces telemetry off again', async () => {
@@ -97,4 +116,28 @@ test('the summary is ready only with every grant on macOS, and needs none elsewh
   const linuxState = await readCuaSetup(fake({ platform: 'linux' }).deps);
   const linux = summariseCuaSetup(linuxState, 'linux');
   assert.equal(linux.accessibility, null);
+});
+
+test('an engine problem makes an installed driver not ready, and is carried as it is', async () => {
+  const state = await readCuaSetup(fake({ platform: 'win32' }).deps);
+  const problem = cuaEngineProblem(new CuaError('daemon_lost', 'Cua Driver daemon did not start.', { hint: 'Run `cua-driver doctor`.' }));
+  const summary = summariseCuaSetup({ ...state, installed: true, versionOk: true }, 'win32', problem);
+  assert.equal(summary.ready, false);
+  assert.deepEqual(summary.problem, { code: 'daemon_lost', message: 'Cua Driver daemon did not start.', hint: 'Run `cua-driver doctor`.' });
+  assert.equal(summariseCuaSetup({ ...state, installed: true, versionOk: true }, 'win32').problem, undefined);
+  assert.equal(cuaEngineProblem(new Error('boom')).code, 'protocol', 'an unexpected failure is never echoed');
+});
+
+test('each cause reads as its own sentence for the agent', () => {
+  assert.equal(cuaProblemSentence(null), 'Cua Driver is not running.');
+  const absent = cuaProblemSentence(cuaEngineProblem(new CuaError('absent', 'x', { searched: ['C:\\a\\cua-driver.exe', 'C:\\b\\cua-driver.exe'] })));
+  assert.match(absent, /no cua-driver program was found\. Looked for it at: C:\\a\\cua-driver\.exe, C:\\b\\cua-driver\.exe\./);
+  assert.match(absent, /"Install Cua Driver"/);
+  const version = cuaProblemSentence(cuaEngineProblem(new CuaError('version', 'Cua Driver 0.70.0 is older than the required 0.73.7.')));
+  assert.match(version, /^Cua Driver 0\.70\.0 is older than the required 0\.73\.7\. Ask the user to press "Update Cua Driver"/);
+  const lost = cuaProblemSentence(cuaEngineProblem(new CuaError('daemon_lost', 'Cua Driver daemon did not start.')));
+  assert.match(lost, /background process does not start or does not answer \(Cua Driver daemon did not start\.\)/);
+  assert.match(lost, /cua-driver doctor/);
+  const refused = cuaProblemSentence(cuaEngineProblem(new CuaError('refused', 'Cua Driver telemetry could not be switched off; refusing to use it.')));
+  assert.match(refused, /^Cua Driver cannot be used: Cua Driver telemetry could not be switched off/);
 });

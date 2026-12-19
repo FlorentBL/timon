@@ -7,6 +7,8 @@ import { dbApi, type DbViewer, type UserRow } from '../db.js';
 import { grantsAllow, MISSION_TOKEN_PERMISSIONS, userAllows } from './permissions.js';
 import { SYSTEM_ACTOR_ID } from './api-tokens.js';
 import { auditRequest } from './audit-actor.js';
+import { projectAccess, type ProjectAction } from './project-access.js';
+import { apiError } from '../api-error.js';
 
 export type { DbViewer };
 
@@ -166,7 +168,7 @@ export function requireAuth(req: Request, res: Response): RequestAuth | null {
 export type ForbiddenCaller = 'mission' | 'session' | 'operator';
 
 /** Refusal kind — picks the stable `code` and the default `reason`/`hint`. */
-export type ForbiddenKind = 'permission' | 'operator' | 'override' | 'account_required' | 'scope' | 'denied';
+export type ForbiddenKind = 'permission' | 'operator' | 'override' | 'account_required' | 'scope' | 'denied' | 'project_role';
 
 export type ForbiddenOptions = {
   /** Required permission(s), for `kind: 'permission'` (`rejectUnlessAny` passes the list). */
@@ -213,6 +215,9 @@ function forbiddenCode(req: Request, opts: ForbiddenOptions): string {
     // that is missing, nor the mission cap, which would send the caller to
     // ask for the wrong thing.
     case 'denied': return 'explicitly_denied';
+    // A member of the project whose role there does not allow the action
+    // (`users/project-access.ts`): an account right would not lift it.
+    case 'project_role': return 'project_role_denied';
     case 'permission': {
       const auth = req.auth;
       // A mission token is refused either because the permission is outside
@@ -246,6 +251,7 @@ function forbiddenReason(code: string, opts: ForbiddenOptions): string {
     case 'account_required': return 'no account to attach this to';
     case 'out_of_scope': return 'this request is outside what the caller may act on';
     case 'explicitly_denied': return `this account is explicitly denied ${text}`;
+    case 'project_role_denied': return 'your role on this project does not allow this action';
     case 'not_in_mission_cap': return `mission tokens never carry ${text}`;
     case 'mission_without_owner': return 'this mission has no owning account';
     case 'account_lacks_permission': return `this account does not hold ${text}`;
@@ -267,6 +273,8 @@ function forbiddenHint(code: string, opts: ForbiddenOptions): string | null {
       return 'Act on your own mission or account only, or ask the operator.';
     case 'explicitly_denied':
       return `Ask an administrator to remove the denial of ${text} from your role.`;
+    case 'project_role_denied':
+      return 'Ask a manager of the project for a role that allows it.';
     case 'mission_without_owner':
       return 'relaunch it from your account';
     case 'not_in_mission_cap':
@@ -353,6 +361,27 @@ export function rejectUnlessAny(req: Request, res: Response, permissions: readon
   if (!req.auth) return false;
   if (permissions.some((permission) => requestHasPermission(req, permission))) return false;
   return forbidden(req, res, { kind: 'permission', permission: permissions });
+}
+
+/**
+ * Project sharing at a route (`users/project-access.ts`): the caller must hold
+ * `action` on project `slug` through its role there. A caller that may not even
+ * see the project gets the same 404 as a project that does not exist, so a
+ * member of X never learns that Y exists; a member whose role is too low gets a
+ * 403 `project_role_denied`. Checked AFTER the account right of the route: both
+ * are needed. Same first-run hole as `rejectIfDenied`. An install that never went
+ * members-only refuses nothing here.
+ */
+export function rejectIfProjectDenied(req: Request, res: Response, slug: string, action: ProjectAction): boolean {
+  if (!req.auth) return false;
+  const access = projectAccess(viewerFromRequest(req), slug);
+  if (access.actions.includes(action)) return false;
+  if (access.role === null) {
+    auditRequest(req, 'authz.denied', `project:${slug}`);
+    res.status(404).json(apiError('project_not_found', `project not found: ${slug}`));
+    return true;
+  }
+  return forbidden(req, res, { kind: 'project_role' });
 }
 
 /**

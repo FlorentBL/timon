@@ -31,12 +31,16 @@ import type { OAuthClient, OAuthMetadata } from './plugins/sdk-contract/mcp-serv
 export const OAUTH_FLOW_KINDS = ['google'] as const;
 export type OAuthFlowKind = typeof OAUTH_FLOW_KINDS[number];
 
+/** Only the daemon's MCP flows carry an RFC 8707 resource. */
+export type FlowMetadata = OAuthMetadata & { resource?: string };
+
 /** What a pending flow carries, as `oauth.ts` hands it over. */
 export type PendingFlow = {
   mcp_id: string;
+  mcp_url?: string;
   code_verifier: string;
   redirect_uri: string;
-  metadata: OAuthMetadata;
+  metadata: FlowMetadata;
   client: OAuthClient;
   created_at: number;
   return_to?: string;
@@ -55,11 +59,13 @@ export type TakenFlow =
 
 const flowSchema = z.object({
   mcp_id: z.string().min(1),
+  mcp_url: z.string().optional(),
   code_verifier: z.string().min(1),
   redirect_uri: z.string().min(1),
   metadata: z.object({
     authorization_endpoint: z.string(),
     token_endpoint: z.string(),
+    resource: z.string().optional(),
     registration_endpoint: z.string().optional(),
     scopes_supported: z.array(z.string()).optional(),
     code_challenge_methods_supported: z.array(z.string()).optional(),

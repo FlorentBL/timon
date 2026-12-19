@@ -80,9 +80,13 @@ export function MissionRail({
   onKill,
   archiveScope,
   onMissionsChanged,
+  loading = false,
 }: {
   agentId: string;
   missions: MissionSummary[];
+  /** `missions` holds only the list's first rows, the rest on its way: no
+   *  count is given and no filter says "none" until it is whole. */
+  loading?: boolean;
   /** Parents of `missions` outside the list (`?ancestors=1`): grouped, they head their children. */
   ancestors?: MissionSummary[];
   /** The person's pins older than `missions` (`?pinned=1`): rows of the current view, at its head. */
@@ -163,6 +167,8 @@ export function MissionRail({
     }
   }
   const archives = view === 'archives' && archiveScope !== undefined;
+  /** The current view still waits for the rest of its list. */
+  const filling = loading && !archives;
   const archiveProject = archiveScope?.project ?? null;
   const loadArchived = useCallback(async () => {
     try {
@@ -786,7 +792,7 @@ export function MissionRail({
             {i18n('missionRail.summary', {
               filter: [archives ? i18n('missionRail.archives') : null, activeRole === 'all' ? (archives ? null : i18n('missionRail.all')) : roleLabel(activeRole)]
                 .filter(Boolean).join(' · '),
-              count: rail.count,
+              count: filling ? '…' : rail.count,
             })}
           </span>
         )}
@@ -842,7 +848,7 @@ export function MissionRail({
                           <Dropdown.ItemIndicator><Check className="size-3" /></Dropdown.ItemIndicator>
                         </span>
                         <span className="min-w-0 flex-1 truncate">{r.role === 'all' ? i18n('missionRail.all') : roleLabel(r.role)}</span>
-                        <span className="tabular-nums text-muted-foreground">{r.count}</span>
+                        {!filling && <span className="tabular-nums text-muted-foreground">{r.count}</span>}
                       </Dropdown.RadioItem>
                     ))}
                   </Dropdown.RadioGroup>
@@ -969,6 +975,8 @@ export function MissionRail({
           <div className="px-2 py-3 text-[11.5px] text-muted-foreground/70">
             {archives && !archived?.length
               ? i18n(archived === null ? 'missionRail.archivesLoading' : 'missionRail.noArchives')
+              : filling
+              ? i18n('missionRail.listLoading')
               : listed.length === 0
               ? i18n('missionRail.noMissions')
               : rail.total === 0

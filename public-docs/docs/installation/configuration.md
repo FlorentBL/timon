@@ -51,6 +51,8 @@ Your projects' source code stays where you keep it; an agent's `cwd` is an absol
 
 A conversation's folder in `provider-runs/` is kept for 30 days after the conversation ends, so it can be resumed (the `TIMON_PROVIDER_SESSION_TTL_MS` setting). Reusable CLI downloads live in `provider-cache/.shared/<plugin>/`, shared by that provider's conversations. Per-profile CLI state lives separately in `provider-cache/<plugin>/profiles/` and can include settings or session data. To clear shared downloads, delete the provider's folder under `.shared/` while its conversations are idle. The next launch downloads the files again. After upgrading from a version that stored Codex downloads alongside `profiles/`, the first launch repopulates the shared downloads in `.shared/`.
 
+At startup and once an hour, Timon asks SQLite to merge pending writes from finished Codex missions into their databases and reclaim the space used by `*.sqlite-wal` files. Timon skips active conversations and retries busy databases on the next pass. Leave these files in place until cleanup runs. They can contain the most recent changes to a conversation.
+
 Setup does not ask for a working folder. The main orchestrator and the agents created with it start in the `workspace` folder of the Timon home, which Timon creates when needed. A configuration you write yourself, as in the source installation above, can point them to another existing absolute folder with the optional `workspacesRoot` key. An agent that already has a working directory keeps it.
 
 ## Resolution order
@@ -66,6 +68,8 @@ In the file, a registry setting goes under `settings`, by its name. For example,
   "settings": { "TIMON_BROWSER_HOST_SERVICE": false }
 }
 ```
+
+Two settings are read only from the environment or `settings` in the file, never from Settings, and apply at the next start: `TIMON_SQLITE_CACHE_MB` (64 by default, 1 to 4096) is the memory the database keeps for pages it read recently, and `TIMON_SQLITE_MMAP_MB` (256 by default, 0 to 2047) is how much of the database file is read through a memory map. Mapped pages are the system's file cache: they count in the daemon's memory use, and the system takes them back when memory runs short. Set `TIMON_SQLITE_MMAP_MB` to 0 if the Timon home sits on a network drive or a disk that reports errors.
 
 `modules` controls bundled modules; `plugins` controls third-party plugins by manifest ID. Values can be `true`, `false`, `"auto"` or an options object with `enabled`. Plugin toggles recompose the loader without a daemon restart. Changes to daemon addresses, host configuration or process environment require an operator-managed restart.
 
