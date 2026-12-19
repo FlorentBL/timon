@@ -4306,6 +4306,17 @@ function extractGitSha(text: string | null | undefined): string | null {
   return m ? m[0].toLowerCase() : null;
 }
 
+/** First hex run that looks like an abbreviated sha (7 to 39 hex). Task ids are
+ *  UUIDs and a comment routinely quotes the branch `timon/task/<uuid>`: their hex
+ *  groups (`9a4a1ac9`) are not shas and must not trip the guard (incident
+ *  2026-12-19: a merged branch stayed BLOCKED on its own name). */
+function findAbbreviatedSha(text: string | null | undefined): string | undefined {
+  const withoutIds = (text ?? '')
+    .replace(/\btimon\/(?:task|merge)\/[0-9a-f-]+/gi, ' ')
+    .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, ' ');
+  return /\b[0-9a-f]{7,39}\b/i.exec(withoutIds)?.[0];
+}
+
 function guardMergeDone(
   prev: TaskRow | undefined,
   status: TaskStatus,
@@ -4329,7 +4340,7 @@ function guardMergeDone(
     // say what is wrong: it goes looking for a merge already done.
     // Three agents exhausted themselves on this on one series (2026-08-20). So we name
     // the problem and give the command that solves it.
-    const short = /\b[0-9a-f]{7,39}\b/i.exec(text ?? '')?.[0];
+    const short = findAbbreviatedSha(text);
     const guard = prev?.type === 'code' ? 'code_self' : 'merge';
     return {
       status: 'BLOCKED',
