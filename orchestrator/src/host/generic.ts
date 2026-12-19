@@ -98,9 +98,18 @@ export function unresolvedBinaryPath(name: string, platform: NodeJS.Platform, ru
  * no stdio to hold the daemon's pipes, and no console window. `detached` gives
  * a Windows child a console of its own, shown unless hidden: every service
  * start flashed a window (#230). Ignored elsewhere.
+ *
+ * Windows is the exception to `detached`: libuv turns it into
+ * DETACHED_PROCESS, and Windows then ignores CREATE_NO_WINDOW, so the service
+ * runs with NO console at all. A console program it starts itself (the grepai
+ * watcher runs git on every change) has none to inherit and opens a visible
+ * one each time (#291). Without `detached` the service gets the hidden console
+ * CREATE_NO_WINDOW creates, which its children inherit. The price is that the
+ * service dies with the daemon (libuv's job object); the supervisors relaunch
+ * it at the next boot.
  */
-export function serviceSpawnOptions(cwd: string): SpawnOptions {
-  return { cwd, detached: true, stdio: 'ignore', windowsHide: true };
+export function serviceSpawnOptions(cwd: string, platform: NodeJS.Platform = process.platform): SpawnOptions {
+  return { cwd, ...(platform === 'win32' ? {} : { detached: true }), stdio: 'ignore', windowsHide: true };
 }
 
 /**
