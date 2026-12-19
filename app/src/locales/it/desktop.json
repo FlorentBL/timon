@@ -70,6 +70,8 @@
       "portTakenDetail": "Qualcosa risponde a quell’indirizzo ma non si identifica come questa cartella dei dati di {app}.\n\nImposta daemon.listen.port (e app.listen.port) su porte libere in {config}, poi {reopen}.",
       "silent": "Il daemon di {app} non risponde.",
       "silentDetail": "Atteso in {origin}, gestito da {supervisor}; nulla ha risposto entro {seconds} s. Potrebbe essere ancora in avvio (il primo avvio dopo un aggiornamento controlla l’installazione e i provider), oppure potrebbe essere fallito: {reopen} e, se resta in silenzio, leggi il suo log.\n\n{logHint} I tuoi dati sono stati preservati.",
+      "dpapiLocked": "Windows sta bloccando il servizio in background.",
+      "dpapiLockedDetail": "La protezione dei dati di Windows (DPAPI) è bloccata nella tua sessione, quindi il servizio non può avviarsi. Esci da Windows e accedi di nuovo: il servizio parte da solo e puoi {reopen}. Reimpostare o reinstallare il servizio non serve.\n\n{logHint} I tuoi dati sono stati preservati.",
       "logSupervisor": "Controlla il supervisore del daemon configurato per questa installazione.",
       "logFile": "Consulta il suo log in {path}.",
       "logMissingWindows": "Non ha ancora scritto un log: verifica che l’attività {task} esista e sia abilitata in Utilità di pianificazione.",

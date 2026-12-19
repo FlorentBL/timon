@@ -70,6 +70,8 @@
       "portTakenDetail": "Algo responde en esa dirección pero no se identifica como este directorio de datos de {app}.\n\nDefine daemon.listen.port (y app.listen.port) con puertos libres en {config} y luego {reopen}.",
       "silent": "El daemon de {app} no responde.",
       "silentDetail": "Se esperaba en {origin}, supervisado por {supervisor}; nada respondió en {seconds} s. Puede que aún se esté iniciando (el primer inicio tras una actualización comprueba la instalación y los proveedores) o que haya fallado: {reopen} y, si sigue en silencio, lee su registro.\n\n{logHint} Tus datos se han conservado.",
+      "dpapiLocked": "Windows está bloqueando el servicio en segundo plano.",
+      "dpapiLockedDetail": "La protección de datos de Windows (DPAPI) está bloqueada en tu sesión, así que el servicio no puede iniciarse. Cierra sesión en Windows y vuelve a iniciarla: el servicio arranca solo y puedes {reopen}. Restablecer o reinstalar el servicio no ayuda.\n\n{logHint} Tus datos se han conservado.",
       "logSupervisor": "Revisa el supervisor del daemon configurado para esta instalación.",
       "logFile": "Consulta su registro en {path}.",
       "logMissingWindows": "Aún no ha escrito ningún registro: comprueba que la tarea {task} exista y esté habilitada en el Programador de tareas.",

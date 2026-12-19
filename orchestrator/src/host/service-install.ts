@@ -43,7 +43,7 @@ import type { BrowserHostService } from './browser-host-service.js';
 import type { ExecResult } from './types.js';
 import { isBundledNode, packagedRuntime } from './bundled-node.js';
 import { readServiceSessionMode, serviceS4uRefusedPath, sessionModeSupported, writeServiceSessionMode, type ServiceSessionMode } from './service-session-mode.js';
-import { parseLauncherConfig, WINDOWS_LAUNCHER_FORMAT, type WindowsLauncherConfig } from './windows-service-launcher.js';
+import { DPAPI_LOCKED_ADVICE, isDpapiLockedCause, parseLauncherConfig, WINDOWS_LAUNCHER_FORMAT, type WindowsLauncherConfig } from './windows-service-launcher.js';
 import { windowsTaskShape, type WindowsTaskShape } from './windows-task-shape.js';
 
 export const LINUX_UNIT = 'timon-orchestrator';
@@ -994,6 +994,9 @@ export function repairSessionWitness(opts: ServiceOpts): ServiceResult {
   const sealed = run(opts, lines, 'powershell', sealSessionWitnessCommand(files.sessionWitness));
   if (sealed.code !== 0) {
     lines.push(`could not seal the session witness ${files.sessionWitness}: ${sealed.stderr.trim() || `exit ${sealed.code}`}`);
+    // Neither the read nor the seal works: the witness is not at fault, the
+    // session's DPAPI key is (#446). Say what fixes it, not "reset the service".
+    if (isDpapiLockedCause(`${read.stderr}\n${sealed.stderr}`)) lines.push(DPAPI_LOCKED_ADVICE);
     return { ok: false, code: 1, lines };
   }
   lines.push('session witness sealed again; the service picks it up within seconds');
@@ -3131,7 +3134,9 @@ export function windowsServiceNotes(opts: ServiceOpts): string[] {
     const witness = opts.exec('powershell', readSessionWitnessCommand(files.sessionWitness));
     lines.push(witness.code === 0 ? 'session witness: opens'
       : witness.code === 2 ? 'session witness: missing - run `timon service install`'
-        : witness.code === 1 ? `session witness: cannot be opened (reset password or rebuilt profile?) - run \`timon service repair\`${witnessCause(witness.stderr)}`
+        : witness.code === 1 ? (isDpapiLockedCause(witness.stderr)
+          ? `session witness: cannot be opened, ${DPAPI_LOCKED_ADVICE}${witnessCause(witness.stderr)}`
+          : `session witness: cannot be opened (reset password or rebuilt profile?) - run \`timon service repair\`${witnessCause(witness.stderr)}`)
           : `session witness: not checked (exit ${witness.code})`);
     const lookup = opts.exec('powershell', ['-NoProfile', '-NonInteractive', '-Command',
       `if (Get-ScheduledTask -TaskName ${powershellLiteral(WINDOWS_TASK)} -TaskPath '\\' -ErrorAction SilentlyContinue) { 'present' } else { 'absent' }`]);
