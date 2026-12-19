@@ -54,9 +54,9 @@ Named daemon profiles are also supported. The generated CLI reference documents 
 
 ## Background jobs in a mission
 
-When Timon starts a mission process, its shell commands inherit that run's `TIMON_API_TOKEN` if one was issued. The token can span several turns in the same process. Timon revokes it when the process exits or a new run replaces it, even if the mission ID stays the same. A background job that survives keeps the old token. Its CLI and HTTP calls can then return `401 unauthorized`. The CLI never falls back to the operator's token inside a mission.
+When Timon starts a mission process, its shell commands inherit that run's `TIMON_API_TOKEN` if one was issued. The token stays valid as long as the mission runs: a background job started in an earlier turn can still call Timon after a new run of the same mission replaces the process (a follow-up message, a child mission's return, a change of permission mode). Timon revokes every token of the mission when the mission ends. A background job that outlives its mission then gets `401 unauthorized`, even if the mission is reopened later. The CLI never falls back to the operator's token inside a mission.
 
-Keep calls to Timon in the foreground of the active run, or use its MCP tools. If a resumed session reports `stopped` with `unfinished_at_resume`, the shell command may still be running. Its completion may go unnoticed. Check the process, its output and any changes it already made before repeating a step such as creating a project or starting a mission.
+Prefer the foreground of the active run, or Timon's MCP tools, for steps whose result the mission waits for. If a resumed session reports `stopped` with `unfinished_at_resume`, the shell command may still be running. Its completion may go unnoticed. Check the process, its output and any changes it already made before repeating a step such as creating a project or starting a mission.
 
 ## Help on one command
 
