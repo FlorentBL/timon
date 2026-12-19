@@ -5,9 +5,11 @@
  * An agent's `reports_to` wins when it names an existing agent. Otherwise the
  * default applies, in order:
  *   1. the lead of a pole (workspace) sits at the top of its pole;
- *   2. a project's agents report to the project's lead (its orchestrator);
- *   3. a project lead reports to the lead of its pole, or to the pole itself
- *      when the pole has no lead (a grouping node, not an agent);
+ *   2. a project's agents report to the project's lead (its orchestrator), or
+ *      to the project's own grouping node when it has no lead;
+ *   3. a project lead (or a lead-less project's node) reports to the lead of
+ *      its pole, or to the pole itself when the pole has no lead (a grouping
+ *      node, not an agent), else to the main agent;
  *   4. everybody else reports to the main agent.
  * Nothing is inferred from a name suffix beyond the historical `{slug}` /
  * `{slug}.main` lead convention, kept as a last resort for projects whose
@@ -29,10 +31,25 @@ export type HierarchyWorkspace = {
   projects: string[];
 };
 
-export type Parent = { kind: 'agent'; id: string } | { kind: 'workspace'; slug: string } | null;
+export type Parent =
+  | { kind: 'agent'; id: string }
+  | { kind: 'workspace'; slug: string }
+  /** A project nobody leads: its agents hang from a grouping node of its own. */
+  | { kind: 'project'; slug: string }
+  | null;
 
 /** Graph node id of a pole without a lead agent. */
 export const workspaceNodeId = (slug: string) => `workspace:${slug}`;
+
+/** Graph node id of a project without a lead agent (also its drop target). */
+export const projectNodeId = (slug: string) => `project:${slug}`;
+
+/** The graph node a parent stands for; null for the top. */
+export function parentNodeId(parent: Parent): string | null {
+  if (!parent) return null;
+  if (parent.kind === 'agent') return parent.id;
+  return parent.kind === 'workspace' ? workspaceNodeId(parent.slug) : projectNodeId(parent.slug);
+}
 
 export type Hierarchy = {
   /** The main agent the hierarchy was resolved around (`mainAgentOf`), if any. */
@@ -46,6 +63,12 @@ export type Hierarchy = {
   workspaceOfProject: Map<string, string>;
   /** Lead agent of each project, keyed by lower-cased project slug. */
   leadOfProject: Map<string, string>;
+  /**
+   * Projects with agents but no lead, keyed by lower-cased slug, each with
+   * where its grouping node hangs (the pole's lead or node, else the main
+   * agent, else nothing). Their agents report to `{ kind: 'project' }`.
+   */
+  projectNodes: Map<string, Parent>;
 };
 
 export function resolveHierarchy(
@@ -95,17 +118,34 @@ export function resolveHierarchy(
     if (!leadOfProject.has(p) && conventional(a, p)) leadOfProject.set(p, a.name);
   }
 
+  // Where a project's top (its lead, or its node) hangs.
+  const projectTop = (p: string, self: string | null): Parent => {
+    const ws = workspaceOfProject.get(p);
+    if (ws) {
+      const wsLead = leadOfWorkspace.get(ws);
+      return wsLead ? { kind: 'agent', id: wsLead } : { kind: 'workspace', slug: ws };
+    }
+    return main && main !== self ? { kind: 'agent', id: main } : null;
+  };
+
+  // A project with agents under no lead would leave them floating: it gets a
+  // node of its own. The pole leads and the main agent belong to no project
+  // node, so a project made of them alone has none.
+  const projectNodes = new Map<string, Parent>();
+  for (const a of agents) {
+    if (!a.project || a.name === main || workspaceOfLead.has(a.name)) continue;
+    const p = a.project.toLowerCase();
+    if (!leadOfProject.has(p) && !projectNodes.has(p)) projectNodes.set(p, projectTop(p, null));
+  }
+
   const fallback = (a: HierarchyAgent): Parent => {
     if (a.name === main || workspaceOfLead.has(a.name)) return null;
     const p = a.project?.toLowerCase();
     if (p) {
       const lead = leadOfProject.get(p);
       if (lead && lead !== a.name) return { kind: 'agent', id: lead };
-      const ws = workspaceOfProject.get(p);
-      if (ws) {
-        const wsLead = leadOfWorkspace.get(ws);
-        return wsLead ? { kind: 'agent', id: wsLead } : { kind: 'workspace', slug: ws };
-      }
+      if (!lead && projectNodes.has(p)) return { kind: 'project', slug: p };
+      if (lead === a.name) return projectTop(p, a.name);
     }
     return main && main !== a.name ? { kind: 'agent', id: main } : null;
   };
@@ -137,7 +177,13 @@ export function resolveHierarchy(
     for (const n of path) done.add(n);
   }
 
-  return { main, parentOf, leadOfWorkspace, workspaceOfLead, workspaceOfProject, leadOfProject };
+  // An explicit line can take every agent out of a project: its node then
+  // has nothing to group.
+  const used = new Set<string>();
+  for (const parent of parentOf.values()) if (parent?.kind === 'project') used.add(parent.slug);
+  for (const p of [...projectNodes.keys()]) if (!used.has(p)) projectNodes.delete(p);
+
+  return { main, parentOf, leadOfWorkspace, workspaceOfLead, workspaceOfProject, leadOfProject, projectNodes };
 }
 
 /**

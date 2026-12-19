@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight, MoreHorizontal } from 'lucide-react';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
-import { workspaceNodeId, type Hierarchy } from '@/lib/hierarchy';
+import { parentNodeId, workspaceNodeId, type Hierarchy } from '@/lib/hierarchy';
 import { t } from '@/lib/i18n';
 import { agentLabel } from '@/lib/agent-label';
 import { compareText } from '@/lib/intl';
@@ -42,7 +42,7 @@ export function OrgTree({ open, onOpenChange, agents, poles, hierarchy, main, no
     for (const a of agents) {
       const parent = hierarchy.parentOf.get(a.name) ?? null;
       if (!parent) { top.push(a.name); continue; }
-      const key = parent.kind === 'agent' ? parent.id : workspaceNodeId(parent.slug);
+      const key = parentNodeId(parent)!;
       kids.set(key, [...(kids.get(key) ?? []), a.name]);
     }
     const lonePoles = poles.filter((p) => !hierarchy.leadOfWorkspace.has(p.slug));

@@ -8,7 +8,8 @@ export type CanvasBounds = CanvasPoint & { width: number; height: number };
 export type CanvasNode = {
   id: string;
   name: string;
-  kind: 'main' | 'workspace' | 'agent';
+  /** `project`: the grouping node of a project nobody leads. */
+  kind: 'main' | 'workspace' | 'project' | 'agent';
   workspace: string | null;
   project: string | null;
   /** Own state, even when the node is hidden under a fold. */

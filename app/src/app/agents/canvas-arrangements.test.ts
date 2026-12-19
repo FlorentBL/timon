@@ -372,3 +372,49 @@ test('org chart: workspaces that report to nobody start below a free main agent,
   near(y('crm.main'), top + 2 * ORG_LEVEL);
   for (const [id, p] of positions) if (id !== 'nova') assert.ok(distance(p, at(positions, 'nova')) >= ORG_LEVEL - 1e-6, `${id} clear of the main agent`);
 });
+
+/** The crm project loses its lead: a node of its own groups its two agents under the sales lead. */
+function leadlessProject(): AgentsCanvasScene {
+  const scene = sceneOf();
+  return {
+    ...scene,
+    nodes: [
+      ...scene.nodes.filter((n) => n.id !== 'crm.main' && n.id !== 'crm.coder'),
+      node('project:crm', { kind: 'project', project: 'crm', workspace: 'sales' }),
+      node('crm.coder', { project: 'crm' }),
+      node('crm.analyst', { project: 'crm' }),
+    ],
+    links: [
+      ...scene.links.filter((l) => l.target !== 'crm.main' && l.source !== 'crm.main'),
+      { source: 'sales.lead', target: 'project:crm' },
+      { source: 'project:crm', target: 'crm.coder' },
+      { source: 'project:crm', target: 'crm.analyst' },
+    ],
+    projects: scene.projects.map((p) => (p.key === 'crm' ? { ...p, target: 'project:crm' } : p)),
+  };
+}
+
+test('a project node and its agents belong to the workspace of the project, in its group', () => {
+  const { workspaces } = arrangementGroups(leadlessProject());
+  assert.deepEqual(workspaces[0]!.members, ['sales.lead', 'project:crm', 'crm.coder', 'crm.analyst']);
+});
+
+test('circle and line: the project node and its agents get a place, none on another', () => {
+  const scene = leadlessProject();
+  for (const arrange of [circleArrangement, lineArrangement]) {
+    const { positions } = arrange(scene, FRAME);
+    for (const id of ['project:crm', 'crm.coder', 'crm.analyst']) assert.ok(positions.has(id), `${id} placed`);
+    const points = [...positions.values()];
+    assert.equal(new Set(points.map((p) => `${Math.round(p.x)},${Math.round(p.y)}`)).size, points.length, 'no two nodes on one spot');
+  }
+});
+
+test('org chart: the project node sits one level under its pole\'s lead, its agents one under it', () => {
+  const { positions } = orgChartArrangement(leadlessProject(), FRAME);
+  const y = (id: string) => at(positions, id).y;
+  const x = (id: string) => at(positions, id).x;
+  near(y('project:crm'), y('sales.lead') + ORG_LEVEL);
+  near(y('crm.coder'), y('project:crm') + ORG_LEVEL);
+  near(y('crm.analyst'), y('project:crm') + ORG_LEVEL);
+  near(x('project:crm'), (x('crm.coder') + x('crm.analyst')) / 2);
+});

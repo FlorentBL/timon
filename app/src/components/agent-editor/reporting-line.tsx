@@ -79,7 +79,9 @@ export function ReportingLine({ agent, roster, poles, projects = [], onChanged }
     ? t('orchestration.reportsTo.defaultTop')
     : fallback.kind === 'agent'
       ? t('orchestration.reportsTo.default', { name: labelOf(fallback.id) })
-      : t('orchestration.reportsTo.defaultPole', { name: poles.find((p) => p.slug === fallback.slug)?.name ?? fallback.slug });
+      : fallback.kind === 'project'
+        ? t('orchestration.reportsTo.defaultProject', { name: projects.find((p) => p.slug.toLowerCase() === fallback.slug)?.name || fallback.slug })
+        : t('orchestration.reportsTo.defaultPole', { name: poles.find((p) => p.slug === fallback.slug)?.name ?? fallback.slug });
   const shown = state.explicit;
 
   const pick = async (manager: string | null) => {
