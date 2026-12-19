@@ -175,6 +175,11 @@ export function announcedMcp(init: AcpRecord): AcpAgentMcp {
   return { http: mcp?.http === true };
 }
 
+/** Whether the agent announced `sessionCapabilities.close` at `initialize`: only then is `session/close` sent. */
+export function announcesSessionClose(init: AcpRecord): boolean {
+  return asRecord(asRecord(init.agentCapabilities)?.sessionCapabilities)?.close != null;
+}
+
 function authHint(init: AcpRecord): string {
   const methods = Array.isArray(init.authMethods) ? init.authMethods : [];
   const names: string[] = [];
