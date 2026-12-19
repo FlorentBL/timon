@@ -2487,6 +2487,10 @@
       "title": "Delegated missions",
       "description": "The missions launched from this conversation that have not reported back yet."
     },
+    "sharedWithMe": {
+      "title": "Shared with me",
+      "description": "The conversations other accounts opened to you, read-only; a click opens one."
+    },
     "missionNetwork": {
       "title": "Mission network",
       "description": "The hosts the open mission contacted, and its recent outbound connections."

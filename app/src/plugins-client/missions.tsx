@@ -16,6 +16,7 @@ import type { BundledClientPlugin } from './types';
 import { widgetPicto } from './widget-pictos';
 import { ChatIsland } from './missions/chat-island';
 import { ChatTabIcon } from './missions/chat-tab-icon';
+import { registerMissionSharing } from './missions/sharing/register';
 import { CHAT_ISLAND_KEY, parseChatIslandParams } from '@/lib/chat-island-params';
 import { CHAT_COLUMNS_EXCLUSIVE } from '@/components/chat/chat-island-host';
 import { ChatMediaCard } from '@/components/chat/media-block';
@@ -54,6 +55,10 @@ export const coreMissionsClient: BundledClientPlugin = {
     // An MCP server's request for the person's confirmation (elicitation), the
     // default occupant of its boot slot; the loader keeps third parties out of it.
     ctx.register({ slot: CHAT_ELICITATION_SLOT, fallback: true }, ElicitationCard);
+    // Sharing a conversation read-only (Pro): the share dialog, the bar that
+    // stands in for the composer of a shared conversation, and the
+    // "Shared with me" card while the licence carries several accounts.
+    registerMissionSharing(ctx);
     registerWidget(ctx, { key: 'recent', widget: { title: t('widgetCatalog.recentMissions.title'), icon: widgetPicto('recentMissions'), description: t('widgetCatalog.recentMissions.description'), zone: 'gauche', height: 300, minHeight: 150 }, Component: RecentMissions });
     // Delegated missions still owed a return. Registered like any other card
     // (`cockpit.widget`), so it is movable into the chat rails as well as the

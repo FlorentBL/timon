@@ -305,6 +305,8 @@ import {
   stripTaskIdPreamble,
 } from '@/components/chat/chat-format';
 import { ChatComposerSlot } from '@/components/chat/composer';
+import { ChatReadOnlySlot } from '@/components/chat/read-only-chat';
+import { isOwnerOnlyCard, missionAccessOf, type MissionAccess } from '@/lib/mission-sharing';
 import { ChatEditProvider, ComposerReplyProvider, MessageActionBar, MessageEditor, RewindMarker, mountMessageActionSlot, useEditingMessage, type ChatEditApi, type ComposerReply } from '@/components/chat/message-actions';
 import { ReplyQuote } from '@/components/chat/reply-quote';
 import type { SetupAvatarRequest } from '@/components/chat/setup-avatar-card';
@@ -517,6 +519,8 @@ type ChatCacheState = {
   missionCwd: string | null;
   missionReasoningEffort: string | null;
   missionOwner: { missionId: string; owner: MissionOwner | null } | null;
+  /** Absent from a copy cached before sharing existed: read as the person's own. */
+  missionAccess?: { missionId: string; access: MissionAccess } | null;
   missionAgent: string | null;
   currentSessionId: string | null;
   historyCursor: HistoryCursor;
@@ -1725,6 +1729,10 @@ export function ChatClient({
   // switch never shows the previous conversation's notice.
   const [historyPurge, setHistoryPurge] = useState<{ missionId: string; days: number | null } | null>(null);
   const shownOwner = missionOwner && missionOwner.missionId === currentMissionId ? missionOwner.owner : null;
+  // Keyed by mission like the owner. `read`: shared with the person, who reads it
+  // and does nothing else in it (the daemon refuses every other gesture).
+  const [missionAccess, setMissionAccess] = useState<{ missionId: string; access: MissionAccess } | null>(null);
+  const readOnly = Boolean(currentMissionId && missionAccess?.missionId === currentMissionId && missionAccess.access === 'read');
   /** The bound mission is a chat a person started (not a task, a routine or a
    *  sub-mission): the only kind a rewind is offered on. */
   const [interactiveMission, setInteractiveMission] = useState<string | null>(null);
@@ -3023,7 +3031,7 @@ export function ChatClient({
       seenSize: seenEvents.current.size,
       state: {
         messages, stats, liveStats, agentTodos, subagentRuns, missionBackend, missionModel, missionCwd,
-        missionReasoningEffort, missionOwner, missionAgent, currentSessionId,
+        missionReasoningEffort, missionOwner, missionAccess, missionAgent, currentSessionId,
       },
     };
   });
@@ -3064,6 +3072,7 @@ export function ChatClient({
     setMissionCwd(typeof detail.cwd_override === 'string' && detail.cwd_override ? detail.cwd_override : null);
     setMissionReasoningEffort(typeof detail.reasoning_effort === 'string' ? detail.reasoning_effort : null);
     setMissionOwner({ missionId, owner: parseMissionOwner(detail.owner) });
+    setMissionAccess({ missionId, access: missionAccessOf(detail) });
     // shortcut: the daemon's list of autonomous channels is not mirrored here;
     // a chat this misses gets a 403 toast from the route.
     const started = (key: string) => detail[key] !== null && detail[key] !== undefined;
@@ -3103,6 +3112,7 @@ export function ChatClient({
     setMissionCwd(state.missionCwd);
     setMissionReasoningEffort(state.missionReasoningEffort);
     setMissionOwner(state.missionOwner);
+    setMissionAccess(state.missionAccess ?? null);
     setMissionAgent(state.missionAgent);
     setCurrentSessionId(state.currentSessionId);
     historyCursor.current = state.historyCursor;
@@ -6882,7 +6892,7 @@ export function ChatClient({
                     : loadingOlderHistory ? i18n('chatPage.loadingOlderMessages') : i18n('chatPage.loadOlderMessages')}
                 </button>
               )}
-              {messages.slice(threadStart).filter((m) => !(setup && m.id === firstUserId)).map((m) => (
+              {messages.slice(threadStart).filter((m) => !(setup && m.id === firstUserId) && !(readOnly && isOwnerOnlyCard(m))).map((m) => (
                 <Message
                   key={m.id}
                   msg={m}
@@ -6987,6 +6997,11 @@ export function ChatClient({
               like the rail cards. */}
           {/* The composer is the occupant of the `chat.composer` slot: the
               page mounts the slot, not the input. */}
+          {/* A conversation shared with the person read-only: nothing to write
+              with, so no composer; its place says whose it is. */}
+          {readOnly && currentMissionId ? (
+            <ChatReadOnlySlot missionId={currentMissionId} owner={shownOwner} onLeft={() => { newConversation(); reloadMissions(); }} />
+          ) : (
           <ChatComposerSlot
             variant={setup ? 'setup' : undefined}
             value={{
@@ -7081,6 +7096,7 @@ export function ChatClient({
               } : null,
             }}
           />
+          )}
         </div>
 
       </div>
