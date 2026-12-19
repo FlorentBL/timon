@@ -2488,6 +2488,10 @@
       "title": "Missions déléguées",
       "description": "Les missions lancées depuis cette conversation qui n'ont pas encore rendu leur retour."
     },
+    "sharedWithMe": {
+      "title": "Partagées avec moi",
+      "description": "Les conversations que d'autres comptes vous ont ouvertes en lecture seule ; un clic en ouvre une."
+    },
     "missionNetwork": {
       "title": "Réseau de la mission",
       "description": "Les hôtes contactés par la mission ouverte, et ses connexions sortantes récentes."
