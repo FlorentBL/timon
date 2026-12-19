@@ -142,7 +142,8 @@ An agent starts an application itself with `computer_open_app`, or brings it to 
 - An application nobody has answers `computer_app_not_found`; one that fails to start, `computer_app_launch_failed`.
 - The agent does not use the shell, Spotlight or the Finder for this: an agent's commands run isolated from your session, so `open -a` fails there, and the desktop app opens the application on its behalf.
 - On macOS, Cua Driver opens it when it drives (see [Use Cua Driver as the engine](#use-cua-driver-as-the-engine)); otherwise the desktop app does. Each opening appears in the agent's journal; for a path, only the application's name is kept.
-- On Windows and Linux, Cua Driver opens it. Without Cua Driver, opening is not available there (`computer_open_app_unsupported`): open the application for the agent.
+- On Windows, Cua Driver opens it. Without Cua Driver, the desktop app opens Microsoft Store applications (Calculator, Paint, Notepad on recent Windows) itself: it finds them in the Start menu, then starts them through their activation id, so the application opens and not a File Explorer window. A classic desktop program needs Cua Driver.
+- On Linux, Cua Driver opens it. Without Cua Driver, opening is not available there (`computer_open_app_unsupported`): open the application for the agent.
 
 `open_app` can also be a step of a chained call, for example open TextEdit, then type.
 
@@ -255,7 +256,7 @@ If you prefer to install it yourself, or if the card reports that the installer 
 | Windows | In PowerShell: `$env:CUA_DRIVER_NO_CONNECT = '1'; irm https://cua.ai/driver/install.ps1 \| iex` | `%LOCALAPPDATA%\Programs\Cua\cua-driver\bin\cua-driver.exe`, and `%LOCALAPPDATA%\Programs\trycua\cua-driver-rs\bin\cua-driver.exe` for installs older than Cua Driver 0.2.14 |
 | Linux | `/bin/bash -c "$(curl -fsSL https://cua.ai/driver/install.sh)"` | `~/.local/bin`, `/usr/local/bin`, `/usr/bin` |
 
-The official installers end by running `cua-driver connect`, which hands Cua's tools to Claude Code, Codex and Cursor. Timon does not need it: set `CUA_DRIVER_NO_CONNECT=1` before installing, as in the Windows line above (on macOS and Linux, put `CUA_DRIVER_NO_CONNECT=1` before `/bin/bash`). If you install the driver somewhere else (with `CUA_DRIVER_RS_INSTALL_DIR` on Windows, for example), set `TIMON_CUA_DRIVER` to the program, then restart Timon.
+The official installers end by running `cua-driver connect`, which hands Cua's tools to Claude Code, Codex and Cursor. Timon does not need it: set `CUA_DRIVER_NO_CONNECT=1` before installing, as in the Windows line above (on macOS and Linux, put `CUA_DRIVER_NO_CONNECT=1` before `/bin/bash`). On Windows, a copy installed with `CUA_DRIVER_RS_INSTALL_DIR` is found when that variable is set for Timon too (it looks for `cua-driver.exe` in that folder, then in its `bin` folder), and so is the package the installer keeps in `%USERPROFILE%\.cua-driver\packages\current` (in `CUA_DRIVER_RS_HOME` when that variable is set). The installer is per-user: there is no machine-wide folder. For any other location, set `TIMON_CUA_DRIVER` to the program, then restart Timon.
 
 To check it, run `cua-driver --version` and `cua-driver doctor`. To update it, press **Update Cua Driver** on the card, or run `cua-driver check-update`, then `cua-driver update --apply`. If the installed version is too old, the agent's action is refused with `cua_version`; if no driver is found, Timon falls back to its own scripts or `xdotool`.
 
