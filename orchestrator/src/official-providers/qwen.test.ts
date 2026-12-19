@@ -126,8 +126,8 @@ test('a session-driven, resumable agent that asks Timon before its tool uses, wi
   assert.equal(d.permissionsByAgent?.('qwen') ?? false, false, 'in `default` Qwen Code sends session/request_permission');
   assert.equal(typeof d.discoverModels, 'function');
   assert.equal(d.localEnv, undefined, 'no user file may set a variable on this dialect');
-  // Qwen Code announces HTTP and SSE servers too; the ACP driver declares the stdio ones only.
-  assert.equal(backendTakesHttpMcp('qwen'), false);
+  // Qwen Code announces HTTP and SSE servers: the row affirms it (`mcpHttp: 'always'`), so they are declared.
+  assert.equal(backendTakesHttpMcp('qwen'), true);
 });
 
 test('the manifest is the one place the program and the sign-in folder are written', () => {
