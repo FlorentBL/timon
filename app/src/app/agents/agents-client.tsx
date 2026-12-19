@@ -2461,6 +2461,7 @@ export function AgentsClient() {
         poles={poles}
         hierarchy={hierarchy}
         main={mainAgent}
+        projectLabel={projectLabel}
         notice={seatCandidates && <MainSeatNotice candidates={seatCandidates} />}
         menuOpen={!!menu}
         onDrop={onDrop}
