@@ -7,7 +7,7 @@ import test from 'node:test';
 import { HOME_HELD_EXIT_CODE as DAEMON_HOME_HELD_EXIT_CODE, homeLockHolderFile } from '../home-lock.js';
 import {
   daemonEnv, fallbackLog, GAVE_UP_EXIT_CODE, HOME_HELD_EXIT_CODE, HOME_HELD_FIRST_WAIT_MS, HOME_HELD_MAX_WAIT_MS, HOME_LOCK_HOLDER_FILE, HOME_POLL_MS,
-  launcherHome, parseLauncherConfig, RAPID_FAILURE_LIMIT, RAPID_FAILURE_WINDOW_MS, readHolderState, RESTART_FIRST_WAIT_MS, RESTART_MAX_WAIT_MS, runLauncher,
+  isDpapiLockedCause, launcherHome, parseLauncherConfig, RAPID_FAILURE_LIMIT, RAPID_FAILURE_WINDOW_MS, readHolderState, RESTART_FIRST_WAIT_MS, RESTART_MAX_WAIT_MS, runLauncher,
   WINDOWS_LAUNCHER_FORMAT, WITNESS_RETRY_SECONDS, windowsPowershell, type HolderState, type WindowsLauncherConfig,
 } from './windows-service-launcher.js';
 
@@ -56,6 +56,37 @@ test('a witness that does not open yet is waited on, said once, then the daemon 
   const log = readFileSync(config(dir).log, 'utf8');
   assert.equal(log.match(/session witness unreadable: CryptographicException: Key not valid for use in specified state\./g)?.length, 1, log);
   assert.equal(log.match(/waiting for the first logon since boot/g)?.length, 1, log);
+});
+
+test('#446: a locked DPAPI is recognised and the log says to sign out and in, once', async () => {
+  for (const locked of [
+    'CryptographicException: Key not valid for use in specified state.',
+    'Exception from HRESULT: 0x8009000B',
+    'NTE_BAD_KEY_STATE',
+  ]) assert.equal(isDpapiLockedCause(locked), true, locked);
+  for (const other of ['', 'CryptographicException: Padding is invalid and cannot be removed.', 'the check could not run: spawn powershell.exe ENOENT']) {
+    assert.equal(isDpapiLockedCause(other), false, other);
+  }
+
+  const dir = mkdtempSync(join(tmpdir(), 'timon-launcher-'));
+  const answers = [1, 1, 0];
+  await runLauncher(config(dir), {
+    checkWitness: () => ({ code: answers.shift() ?? 0, stderr: 'CryptographicException: Key not valid for use in specified state.' }),
+    sleep: async () => {},
+    runDaemon: async () => 0,
+  });
+  const log = readFileSync(config(dir).log, 'utf8');
+  assert.equal(log.match(/sign out of Windows and sign back in/g)?.length, 1, log);
+  assert.ok(log.indexOf('sign out of Windows') < log.indexOf('waiting for the first logon since boot'), 'the advice comes before the wait line');
+
+  const other = mkdtempSync(join(tmpdir(), 'timon-launcher-'));
+  const left = [1, 0];
+  await runLauncher(config(other), {
+    checkWitness: () => ({ code: left.shift() ?? 0, stderr: 'CryptographicException: Padding is invalid.' }),
+    sleep: async () => {},
+    runDaemon: async () => 0,
+  });
+  assert.doesNotMatch(readFileSync(config(other).log, 'utf8'), /sign out of Windows/, 'another cause is not blamed on the session');
 });
 
 test('a missing witness is refused, never skipped: no daemon, exit 2', async () => {
