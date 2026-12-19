@@ -13,8 +13,9 @@ import { stopProcessGroup } from './host/kill-tree.js';
 import { chooseLaunchNode, withLaunchPath } from './host/launch-path.js';
 import { missionProcessDir, trackMissionProcess } from './host/mission-processes.js';
 import { mcpRelayRoute } from './mcp-relay-route.js';
-import { mcpStdioBridgeLaunch } from './mcp.js';
-import { StdioBridgeManager, type StdioBridge, type StdioBridgeSpec } from './mcp-stdio-bridge.js';
+import { isBridgedStdioMcp, listMcp, mcpStdioBridgeLaunch } from './mcp.js';
+import { settingInt } from './settings.js';
+import { MAX_BRIDGES, MAX_BRIDGES_PER_MISSION, StdioBridgeManager, type StdioBridge, type StdioBridgeSpec } from './mcp-stdio-bridge.js';
 import { daemonMessage, type DaemonMessage } from './daemon-message.js';
 import { createNotification } from './notifications.js';
 import { TIMON_HOME } from './paths.js';
@@ -51,7 +52,28 @@ function spawnBridge(spec: StdioBridgeSpec): ChildProcess {
   });
 }
 
+/**
+ * The daemon-wide cap. `TIMON_MCP_BRIDGE_MAX` when set; otherwise sized for the
+ * parallel tasks times the bridged servers the user declared (at least two a
+ * mission, at most the per-mission cap), never under the historical 48.
+ */
+export function bridgeCap(): number {
+  const set = settingInt('TIMON_MCP_BRIDGE_MAX');
+  if (set > 0) return set;
+  const declared = listMcp().filter((s) => isBridgedStdioMcp(s.id)).length;
+  const perMission = Math.min(MAX_BRIDGES_PER_MISSION, Math.max(2, declared));
+  return Math.max(MAX_BRIDGES, settingInt('TIMON_MAX_PARALLEL') * perMission);
+}
+
+/** A mission that ended, was stopped or failed leaves its servers to be given back. */
+function missionOver(missionId: string): boolean {
+  const mission = dbApi.getMission(missionId);
+  return !!mission && mission.status !== 'running';
+}
+
 export const stdioBridges = new StdioBridgeManager({
+  maxBridges: bridgeCap,
+  missionOver,
   spawn: spawnBridge,
   stop: (child) => stopProcessGroup(child, 'SIGTERM'),
   // On disk like a mission's CLI: a daemon killed outright leaves no server running for good.
@@ -144,6 +166,8 @@ export function startStdioBridgeLifecycle(): () => void {
   const onEvent = (ev: BusEvent): void => {
     if (ev.kind !== 'mission_complete') return;
     stdioBridges.stopMission(ev.missionId);
+    // A mission that ended without its event reaching us (a crash, a restart) would keep its servers.
+    stdioBridges.releaseEnded();
     for (const key of [...noticed]) if (key.startsWith(`${ev.missionId}\n`)) noticed.delete(key);
   };
   const onExit = (): void => stdioBridges.stopAll();

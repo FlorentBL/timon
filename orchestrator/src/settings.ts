@@ -149,6 +149,11 @@ export const SETTINGS: SettingDef[] = [
   { key: 'TIMON_MAX_PARALLEL', type: 'int', default: 8, group: 'Missions',
     label: 'Kanban tasks dispatched in parallel',
     description: "Number of Kanban tasks dispatched at the same time. The global live-mission cap bounds the rest." },
+  { key: 'TIMON_MCP_BRIDGE_MAX', type: 'int', default: 0, group: 'Missions', min: 0, max: 10_000, advanced: true,
+    label: 'Bridged MCP servers (limit)',
+    description: "Most stdio MCP servers with variables the daemon runs at once, one process per mission and server. "
+      + "0 = automatic: parallel tasks × the bridged servers you declared, never under 48. "
+      + "Past it, a mission starts without the server that did not fit." },
   { key: 'TIMON_MAX_STEPS_PER_TURN', type: 'int', default: 0, group: 'Missions', unit: 'calls',
     label: 'Tool calls per turn (limit)',
     description: "0 disables it (default). Ceiling on the tool calls one turn may make. At 80 % the agent is warned in its running turn; at the limit the mission is stopped with the cause \"tool call limit reached\", and its Kanban task is not replayed automatically. The count starts again at each turn." },
