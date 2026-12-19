@@ -77,6 +77,8 @@ export function realCuaEnvironment(): CuaEnvironment {
  * links ~/.local/bin/cua-driver to its versioned package; Windows uses a junction under
  * %LOCALAPPDATA%\Programs\Cua\cua-driver\bin (the pre-0.2.14 `trycua\cua-driver-rs` layout is kept as a
  * legacy candidate). `TIMON_CUA_DRIVER` is an explicit override (a development build, a non-standard install).
+ * A Windows install made with `CUA_DRIVER_RS_INSTALL_DIR` lives under that folder, which is read too: the
+ * official layout puts the program in `bin\`, a hand-copied one may keep it at the root.
  */
 export function cuaBinaryCandidates(e: Pick<CuaEnvironment, 'platform' | 'home' | 'env'>): string[] {
   const out: string[] = [];
@@ -85,6 +87,8 @@ export function cuaBinaryCandidates(e: Pick<CuaEnvironment, 'platform' | 'home' 
     out.push('/Applications/CuaDriver.app/Contents/MacOS/cua-driver', join(e.home, 'Applications', 'CuaDriver.app', 'Contents', 'MacOS', 'cua-driver'), join(e.home, '.local', 'bin', 'cua-driver'));
   } else if (e.platform === 'win32') {
     const local = e.env.LOCALAPPDATA ?? join(e.home, 'AppData', 'Local');
+    const custom = e.env.CUA_DRIVER_RS_INSTALL_DIR?.trim();
+    if (custom) out.push(join(custom, 'bin', 'cua-driver.exe'), join(custom, 'cua-driver.exe'));
     out.push(join(local, 'Programs', 'Cua', 'cua-driver', 'bin', 'cua-driver.exe'), join(local, 'Programs', 'trycua', 'cua-driver-rs', 'bin', 'cua-driver.exe'));
   } else {
     out.push(join(e.home, '.local', 'bin', 'cua-driver'), '/usr/local/bin/cua-driver', '/usr/bin/cua-driver');
