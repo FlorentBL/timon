@@ -556,6 +556,28 @@ On a phone or a tablet the picker opens as a sheet at the bottom of the screen, 
 
 A model or account that is no longer offered stays shown, ticked and greyed, instead of silently reading as another one: pick another to change it. A [plugin](../plugins/slots.md) can replace the picker everywhere at once.
 
+## How much of Timon's preamble a mission reads
+
+Every mission starts with a block of text that tells the agent what runtime it is in: the tools of Timon, how to ask the user, where things live, how its permission level works. It is several thousand tokens, paid at every turn. A small, well-framed job (a one-line question, a lookup, a summary) does not need most of it, so whoever launches a mission can ask for less with `preamble`:
+
+| Value | What the agent reads |
+|---|---|
+| `full` | Today's preamble. This is the default, and what a launch that names nothing gets. |
+| `minimal` | A short core instead of the full text: the rules that hold whatever the job is (no process that never ends, temporary files in the mission's own folder, the CLI's edit tools, acting by default and never asking where nobody answers, what its permission level lets it run) and the block that states its backend and permission level. The tool tables, the communication contract, the browser, media, pilot and memory sections are left out. |
+| `none` | No preamble from Timon and no backend block: the agent gets its own prompt only. |
+
+Everything else is untouched in all three modes: your [global instructions](settings.md) (so the language you asked for), the agent's identity, role, prompt, skills and memory. The mode changes what the model is *told*, never what the mission is *allowed* to do: the permission level, the isolation and the tool grants do not read the prompt.
+
+```bash
+timon spawn project.writer "Summarise the last commit." --preamble minimal
+timon task create --title "Rename a variable" --agent project.coder --preamble minimal
+timon task update <id> --preamble full      # back to the default
+```
+
+`mission_spawn`, `kanban_add` and `kanban_update` take the same `preamble` field, and so does the `POST /api/missions` route. The mode is kept on the mission, so a resume, a follow-up message or a switch to the fallback backend after a quota stop keeps it. An unknown value is refused with a 400 naming the three accepted ones. A task's review, merge and doc tasks do not inherit it: they read the full preamble.
+
+`none` is reserved for whoever may already set the agent's system prompt: an account with the `agents:manage` permission, and, for an agent calling from a mission, only an agent it orchestrates that runs no higher than itself. Anyone else gets a 403 that says so; `full` and `minimal` are open to every caller that may launch the agent.
+
 ## Changing the model of a conversation
 
 If your local model has little room for conversation, [load Timon tools on demand](agent-tools.md#using-timon-tools-with-a-small-context-window).
