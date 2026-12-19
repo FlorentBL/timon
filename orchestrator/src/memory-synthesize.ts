@@ -25,6 +25,7 @@ import { getRole } from './agent-roles.js';
 import { settingBool, settingNum, settingStr } from './settings.js';
 import { reviseMemoryRule, supersedeMemoryRule } from './memory-session-fence.js';
 import { oneShotTarget } from './backends/index.js';
+import { createSingleFlight } from './single-flight.js';
 
 const MAX_DECISIONS = 24;
 const TICK_MS = 30 * 60_000; // checks the window every 30 min
@@ -313,15 +314,8 @@ export function startMemorySynthesizer(): () => void {
  * facts to the curator again and insert/merge the same rules twice. A caller
  * that arrives while a pass runs joins it instead of starting another.
  */
-let inFlight: Promise<void> | null = null;
-
 /** Runs `pass` unless one is already running; then returns the running one. */
-export function runExclusivePass(pass: () => Promise<void>): Promise<void> {
-  if (inFlight) return inFlight;
-  const running = pass().finally(() => { if (inFlight === running) inFlight = null; });
-  inFlight = running;
-  return running;
-}
+export const runExclusivePass = createSingleFlight<void>();
 
 function runSynthesisPass(): Promise<void> {
   return runExclusivePass(curateAllTargets);

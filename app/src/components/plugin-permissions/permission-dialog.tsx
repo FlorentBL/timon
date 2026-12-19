@@ -1,22 +1,24 @@
 'use client';
 
-import { useEffect, useRef, useState, type ReactElement } from 'react';
+import { useEffect, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger,
 } from '@/components/ui/dialog';
 import { t } from '@/lib/i18n';
+import { listProjectSlugs } from '@/lib/layout-presets-io';
 import type { PluginPublic } from '@/lib/plugin-gallery';
 import {
   decidePluginPermission, fetchPluginPermissionRequests, findPluginPermissionRequest, grantPluginRight, pluginPermissionLabel,
-  type PluginPermissionDecision, type PluginPermissionScope, type PluginPermissionTarget, type PluginPolicyScope,
+  type PluginKanbanChoice, type PluginPermissionDecision, type PluginPermissionScope, type PluginPermissionTarget, type PluginPolicyScope,
 } from '@/lib/plugin-permission-requests';
 
 type PluginIdentity = Pick<PluginPublic, 'id' | 'label' | 'signed' | 'builtin' | 'source'>;
-export type PluginPermissionReviewTarget = PluginPermissionTarget | { plugin: PluginIdentity; scope: PluginPolicyScope };
+export type PluginPermissionReviewTarget = PluginPermissionTarget
+  | { plugin: PluginIdentity; scope: PluginPolicyScope | PluginKanbanChoice };
 type ReviewData = {
   plugin: PluginIdentity;
-  scope: PluginPermissionScope;
+  scope: PluginPermissionScope | PluginKanbanChoice;
   requestId?: string;
   reason?: string;
 };
@@ -34,6 +36,21 @@ async function loadReview(target: PluginPermissionReviewTarget, signal: AbortSig
   if (!Array.isArray(body?.plugins)) throw new Error(t('pluginPermissions.loadError'));
   const plugin = body.plugins.find(({ id }) => id === request.pluginId);
   return plugin ? { plugin, scope: request.scope, requestId: request.id, reason: request.reason } : null;
+}
+
+/**
+ * The projects a board grant may name, read when the dialog opens. `null` while
+ * loading, `'error'` when the list could not be read (an empty list says there is none).
+ */
+function useProjectChoices(enabled: boolean): readonly string[] | 'error' | null {
+  const [slugs, setSlugs] = useState<readonly string[] | 'error' | null>(null);
+  useEffect(() => {
+    if (!enabled) return;
+    let current = true;
+    void listProjectSlugs().then((list) => { if (current) setSlugs(list ?? 'error'); });
+    return () => { current = false; };
+  }, [enabled]);
+  return slugs;
 }
 
 export function PluginPermissionDialog({
@@ -77,6 +94,10 @@ function PermissionReview({
   const [saving, setSaving] = useState<PluginPermissionDecision | null>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   const direct = 'plugin' in target;
+  // A board grant is made per project: the superadmin picks it here, among the projects they can see.
+  const choosesProject = direct && target.scope.kind === 'kanban:read:project' && target.scope.project === undefined;
+  const projects = useProjectChoices(choosesProject);
+  const [project, setProject] = useState('');
 
   useEffect(() => {
     const abort = new AbortController();
@@ -92,12 +113,19 @@ function PermissionReview({
   }, [target]);
 
   async function decide(decision: PluginPermissionDecision) {
-    if (!data || deciding.current) return;
+    if (!data || deciding.current || (choosesProject && !project)) return;
     deciding.current = true;
     setSaving(decision);
     setDecisionError(null);
     try {
-      if (direct) await grantPluginRight(target.plugin.id, target.scope);
+      if (direct) {
+        const { scope } = target;
+        if (scope.kind === 'kanban:read:project') {
+          const chosen = scope.project ?? project;
+          if (!chosen) return;
+          await grantPluginRight(target.plugin.id, { kind: scope.kind, project: chosen });
+        } else await grantPluginRight(target.plugin.id, scope);
+      }
       else if (data.requestId) await decidePluginPermission(data.requestId, decision);
       onResolved?.();
       onClose();
@@ -127,7 +155,9 @@ function PermissionReview({
         <DialogDescription>{t(direct ? 'pluginPermissions.grantDescription' : 'pluginPermissions.description')}</DialogDescription>
       </DialogHeader>
 
-      {data && <PermissionFacts {...data} />}
+      {data && <PermissionFacts {...data}>
+        {choosesProject && <ProjectPicker projects={projects} value={project} onChange={setProject} />}
+      </PermissionFacts>}
       {loadError && <p role="alert" className="text-sm text-destructive">{loadError}</p>}
       {data === undefined && !loadError && (
         <p role="status" className="text-sm text-muted-foreground">{t('pluginPermissions.loading')}</p>
@@ -143,7 +173,7 @@ function PermissionReview({
           {!direct && <Button type="button" variant="outline" disabled={saving !== null} onClick={() => void decide('deny')}>
             {t(saving === 'deny' ? 'pluginPermissions.refusing' : 'pluginPermissions.refuse')}
           </Button>}
-          <Button type="button" disabled={saving !== null} onClick={() => void decide('approve')}>
+          <Button type="button" disabled={saving !== null || (choosesProject && !project)} onClick={() => void decide('approve')}>
             {t(saving === 'approve' ? 'pluginPermissions.allowing' : 'pluginPermissions.allow')}
           </Button>
         </>}
@@ -152,7 +182,30 @@ function PermissionReview({
   );
 }
 
-function PermissionFacts({ scope, plugin, reason, requestId }: ReviewData) {
+function ProjectPicker({ projects, value, onChange }: {
+  projects: readonly string[] | 'error' | null;
+  value: string;
+  onChange: (project: string) => void;
+}) {
+  if (projects === 'error') return <p role="alert" className="m-0 text-sm text-destructive">{t('pluginPermissions.projectsLoadError')}</p>;
+  if (projects !== null && projects.length === 0) {
+    return <p role="status" className="m-0 text-sm text-muted-foreground">{t('pluginPermissions.kanbanNoProject')}</p>;
+  }
+  return (
+    <div>
+      <label htmlFor="plugin-kanban-project" className="text-xs text-muted-foreground">{t('pluginPermissions.kanbanProjectField')}</label>
+      <select
+        id="plugin-kanban-project" value={value} disabled={projects === null} onChange={(event) => onChange(event.target.value)}
+        className="mt-1 h-9 w-full rounded-md border border-input bg-background px-2 text-sm [@media_(pointer:coarse)]:text-[16px]"
+      >
+        <option value="">{t('pluginPermissions.kanbanPick')}</option>
+        {(projects ?? []).map((slug) => <option key={slug} value={slug}>{slug}</option>)}
+      </select>
+    </div>
+  );
+}
+
+function PermissionFacts({ scope, plugin, reason, requestId, children }: ReviewData & { children?: ReactNode }) {
   const signature = plugin.builtin || plugin.source === 'bundled' ? 'pluginsPage.builtin'
     : plugin.signed === true ? 'pluginPermissions.signed'
       : plugin.signed === false ? 'pluginPermissions.unsigned' : 'pluginPermissions.unknownSignature';
@@ -179,6 +232,13 @@ function PermissionFacts({ scope, plugin, reason, requestId }: ReviewData) {
           <dd className="mt-1 text-xs text-muted-foreground">{t('pluginPermissions.wildcard')}</dd>
         )}
       </div>
+      {scope.kind === 'kanban:read:project' && (
+        <div>
+          {scope.project !== undefined && <dd className="mt-0.5 break-all font-medium"><bdi>{scope.project}</bdi></dd>}
+          <dd className="mt-1 text-xs text-muted-foreground">{t('pluginPermissions.kanbanEffect')}</dd>
+        </div>
+      )}
+      {children}
       {scope.kind === 'mcp:attach' && (
         <>
           <div>

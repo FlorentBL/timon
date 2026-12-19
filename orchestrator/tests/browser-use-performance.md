@@ -185,4 +185,5 @@ The click passes use the command in `browser-click-bench.md`, with
 - The journey has one shape and no network; the pilot cases are twelve, run twice.
 - No real agent loop: model latency between calls is not in the journey times.
 - Late clicks are covered by unit tests, not by an expiry in the bench.
-- `press_key` and `fill` still have no gesture deadline (known from the deadline part).
+- `press_key` and `fill` now share the click's single gesture deadline (and its unknown-outcome barrier);
+  the bench does not time them.

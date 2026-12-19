@@ -1998,6 +1998,8 @@
       "nextMessage": "Applies from your next message",
       "changed": "Permission mode: {mode}, from your next message",
       "changeFailed": "Could not change the permission mode",
+      "agentKept": "The agent did not switch: it still runs in its own “{agentMode}” mode.",
+      "agentKeptUnknown": "The agent did not switch: it still runs in its own mode.",
       "bypassTitle": "Bypass permissions?",
       "bypassConfirm": "The agent will run every tool without asking, with no Allow/Deny card and no judge, until you pick another mode.",
       "bypassCancel": "Cancel",

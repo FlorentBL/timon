@@ -6,12 +6,15 @@
  * reads (`spawnTurn`). What differs from one backend to the next is WHEN a new
  * value takes hold: a one-shot CLI is respawned on every turn and picks it up
  * at once, while a persistent one (claude) fixed it at launch and is relaunched
- * on its session before the next message (`sendToAgent`).
+ * on its session before the next message (`sendToAgent`). An ACP agent that
+ * announced its own session modes is switched to the one the level maps to,
+ * in the same session, before its next turn (TODO #1291).
  */
 import { dbApi, type MissionRow } from './db.js';
 import { loadConfig, type AgentConfig } from './agent-config.js';
 import { defaultBackendName } from './backends/index.js';
 import { catalogBackend, resolvedPermissionModeFor, supportedPermissionModesOf } from './backends/catalog.js';
+import { acpSessionModeStatus, type AcpSessionModeStatus } from './backends/acp/live-session-modes.js';
 import { canonicalPermissionMode, effectiveLevel, permissionModeRefusal, type OverrideAuthority } from './users/privileged-overrides.js';
 
 /**
@@ -45,6 +48,10 @@ export type MissionPermissionState = {
   switchable: boolean;
   /** What THIS caller may pick, lowest first. */
   choices: string[];
+  /** On an agent that applies the level through its own session modes (ACP):
+   *  the mode it runs, and whether it took the one the level selects. The
+   *  selector says so when it did not. */
+  agentMode?: { mode: string | null; status: AcpSessionModeStatus['status'] };
 };
 
 function agentConfigOf(mission: MissionRow): AgentConfig {
@@ -56,14 +63,34 @@ function backendOf(mission: MissionRow, cfg: AgentConfig): string {
 }
 
 /**
- * Only the two models that apply a level at launch can follow a change: the
- * bridge re-reads it when the CLI is relaunched, the sandbox when it is
- * respawned. A protocol session (ACP) negotiates its own permissions, and
- * `none` runs everything unguarded whatever we write.
+ * The two models that apply a level at launch follow a change: the bridge
+ * re-reads it when the CLI is relaunched, the sandbox when it is respawned.
+ * A protocol session (ACP) follows one only through the session modes its
+ * agent announced, and only the levels its provider maps to one of them
+ * (`acpSessionModeStatus`). `none` runs everything unguarded whatever we write.
  */
-function switchableBackend(backend: string): boolean {
+function switchableBackend(backend: string, missionId: string): boolean {
   const model = catalogBackend(backend)?.permissionModel;
-  return model === 'mcp-bridge' || model === 'sandbox';
+  if (model === 'mcp-bridge' || model === 'sandbox') return true;
+  return model === 'protocol' && acpSessionModeStatus(missionId, null) !== null;
+}
+
+/** The level an ACP session was asked for: the mission's, else the agent's own, as the driver reads it. */
+function sessionLevelOf(mission: MissionRow, cfg: AgentConfig): string | null {
+  return mission.permission_mode_override || cfg.permission_mode || null;
+}
+
+/**
+ * Whether the mission's agent takes a new level within its running session
+ * (an ACP agent that announced its modes): the runner then sends the next
+ * message as it is, the driver selecting the mode first, instead of
+ * relaunching the process (`permissionModeStale` in `agent.ts`).
+ */
+export function missionPermissionFollowsInSession(missionId: string): boolean {
+  const mission = dbApi.getMission(missionId);
+  if (!mission) return false;
+  const backend = backendOf(mission, agentConfigOf(mission));
+  return catalogBackend(backend)?.permissionModel === 'protocol' && acpSessionModeStatus(missionId, null) !== null;
 }
 
 export function missionPermissionState(
@@ -86,6 +113,9 @@ export function missionPermissionState(
   // A rung the backend would run as another one is not a choice.
   const supported = supportedPermissionModesOf(backend);
   const level = effectiveLevel(configured, backend);
+  // Fail-closed on a protocol session: only a level whose agent mode the session announced.
+  const session = entry?.permissionModel === 'protocol' ? acpSessionModeStatus(missionId, sessionLevelOf(mission, cfg)) : null;
+  const reachable: readonly string[] | null = session ? session.reachable : null;
   return {
     // The same rounding the permission ceiling applies: showing the label
     // would name a level the sandbox does not have (a tester read
@@ -96,8 +126,11 @@ export function missionPermissionState(
     configured,
     source,
     backend,
-    switchable: switchableBackend(backend),
-    choices: ladder.filter((m) => (!supported || supported.includes(m)) && permissionModeRefusal(m, authority, backend) === null),
+    switchable: switchableBackend(backend, missionId),
+    choices: ladder.filter((m) => (!supported || supported.includes(m))
+      && (!reachable || reachable.includes(m))
+      && permissionModeRefusal(m, authority, backend) === null),
+    ...(session ? { agentMode: { mode: session.agentMode, status: session.status } } : {}),
   };
 }
 
@@ -105,5 +138,20 @@ export function missionPermissionState(
 export function missionPermissionSwitchable(missionId: string): boolean {
   const mission = dbApi.getMission(missionId);
   if (!mission) return false;
-  return switchableBackend(backendOf(mission, agentConfigOf(mission)));
+  return switchableBackend(backendOf(mission, agentConfigOf(mission)), missionId);
+}
+
+/**
+ * On a switchable backend, whether `mode` can reach its agent. Every level can
+ * where it is applied at launch; on a protocol session, only one whose agent
+ * mode the session announced: any other would be stored and shown while the
+ * agent kept running in its own.
+ */
+export function missionPermissionReachable(missionId: string, mode: string): boolean {
+  const mission = dbApi.getMission(missionId);
+  if (!mission) return false;
+  const backend = backendOf(mission, agentConfigOf(mission));
+  if (catalogBackend(backend)?.permissionModel !== 'protocol') return true;
+  const session = acpSessionModeStatus(missionId, null);
+  return !!session && (session.reachable as readonly string[]).includes(mode);
 }

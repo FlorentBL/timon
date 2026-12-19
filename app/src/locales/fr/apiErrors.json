@@ -147,6 +147,7 @@
     "permission_mode_invalid": "Choisissez un mode de permissions.",
     "permission_mode_unknown": "Mode de permissions inconnu : {mode}.",
     "permission_mode_fixed": "Ce backend ne peut pas changer de mode de permissions pendant une mission.",
+    "permission_mode_not_announced": "L'agent n'a annoncé aucun mode de session pour le mode de permission {mode} : il garde le sien.",
     "mission_scope": "Une mission ne lit ou ne modifie que ses propres outils. Utilisez le jeton de cette mission.",
     "tool_rules_unreadable": "Les règles d'outils de l'agent sont illisibles. Vérifiez sa configuration, puis réessayez.",
     "invalid_toolset": "Cette liste d'outils n'est pas valide : envoyez une liste plus courte de noms d'outils valides.",

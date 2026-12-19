@@ -3,6 +3,8 @@ import { BrowserCommandError } from './native-browser-protocol.js';
 
 type Send = (method: string, params?: Record<string, unknown>) => Promise<unknown>;
 type Input = (event: Record<string, unknown>, verify?: () => Promise<void>) => Promise<void>;
+/** The gesture's own way to say a field edit may already have happened (see BrowserGesture.arm). */
+type Edit = { arm(): void; disarm(): void };
 interface FrameTree {
   frame: { id: string; loaderId: string; name?: string };
   childFrames?: FrameTree[];
@@ -221,7 +223,7 @@ export class BrowserAccessibility {
     return { frameId: frame.id, backendNodeId: ref?.backendNodeId };
   }
 
-  async act(send: Send, input: Input, owner: string, body: Record<string, unknown>) {
+  async act(send: Send, input: Input, owner: string, body: Record<string, unknown>, edit?: Edit) {
     const generation = this.generation;
     const check = () => { if (this.generation !== generation) throw stale(); };
     const resolve = async (uid: unknown, scroll: boolean, value?: string): Promise<Point> => {
@@ -236,12 +238,16 @@ export class BrowserAccessibility {
         const { object } = await send('DOM.resolveNode', { backendNodeId, executionContextId }) as { object: { objectId: string } };
         try {
           check();
+          // A select is set by the script itself: from here on its outcome may be unknown.
+          if (value !== undefined) edit?.arm();
           const reply = await send('Runtime.callFunctionOn', {
             objectId: object.objectId, functionDeclaration: targetScript, returnByValue: true,
             arguments: [{ value: scroll }, { value: value ?? null }],
           }) as { result?: { value?: Point & { error?: string; selected?: boolean } } };
-          check();
           const point = reply.result?.value;
+          // Only a selected option changed the page; a text field was merely focused, its text goes through `input`.
+          if (value !== undefined && !point?.selected) edit?.disarm();
+          check();
           if (!point) throw stale();
           if (point.error) throw new BrowserCommandError(point.error + ' Take a new snapshot. ' + VISUAL, 409);
           if (value !== undefined && !point.selected) await input({ type: 'text', text: value });

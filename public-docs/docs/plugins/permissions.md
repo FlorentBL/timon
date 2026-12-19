@@ -16,7 +16,7 @@ What the window of a page installed as an app may do on the person's desktop (no
 | `todos:write`, `todos:read` | Create, edit, close, promote and delete TO DO ideas and tie them to external tickets (`ctx.kanban.todos`); list and read caller-scoped ideas, their links and their lifecycle events. Promoting an idea into a task also needs `kanban:write`, in your manifest and, in a request, on the caller's account. `list`, `promote` and `delete` require `apiVersion: 10`; `ctx.kanban.todos.attachments` (list, add, read and remove an idea's files) requires `apiVersion: 15` |
 | `kanban:write`, `kanban:read` | Create, edit, close and link tasks; read caller-scoped tasks, their links and their lifecycle events ([Syncing the Kanban](kanban-sync.md)). In a request every write also needs `kanban:write` on the caller's account |
 | `kanban:delete` | Delete tasks (`ctx.kanban.delete`). Sensitive: a plugin that only syncs does not need it |
-| `kanban:read:project` | Let a plugin's background jobs read the tasks of the projects you grant it in `pluginPolicy.kanban.projects`. Sensitive: reading only, and nothing is readable until you list the projects in your configuration |
+| `kanban:read:project` | Let a plugin's background jobs read the tasks of the projects you grant it, from the plugin's sheet in **Plugins** or in `pluginPolicy.kanban.projects`. Sensitive: reading only, and nothing is readable until you grant a project |
 | `triggers:disable` | List the triggers you may see and switch one off (`ctx.triggers`), so a plugin can retire the hand-made rules it replaces; it cannot create, edit, delete or re-enable one |
 | `agents:read`, `agents:manage` | `agents:manage` is **sensitive**. List Timon agents (identity only); create agents and update, rename, delete and re-skin the ones your plugin created (`ctx.agents`), and receive their `agent_created` / `agent_updated` / `agent_deleted` events (with `events:subscribe`; API 10 for the rename, delete, picture and events). In a request the caller's account needs the same right; a job sees only your plugin's agents. `create` never overwrites, `role` is required, and agents you create are kept, not deleted, when your plugin is uninstalled |
 | `agents:docs:read`, `agents:docs:write` | **Sensitive.** Read and write the identity documents of the agents your plugin created (`ctx.agents.docs`): they are the agent's instructions. Requires `apiVersion: 10` ([Agents, messages, skills and MCP servers](agents.md)) |
@@ -202,7 +202,9 @@ None of them can be used by an agent, a mission or the plugin itself, so a plugi
 
 A mission started by a plugin's background job (a timer, a webhook, an event) runs on the AI subscription of **the person who allowed the plugin to start missions**: the subscription accounts they own and the ones shared with them, all of them for a superadmin. The mission still belongs to the plugin in the missions list; only the account it runs on follows that person. An instance account, one that belongs to nobody, stays usable as before.
 
-Timon remembers that person when the approval comes from the app: the install sheet's **Start missions** box, the plugin's sheet or the notification. `timon plugin add <spec> --approve-spawn` approves for a superadmin: the only one, or the one you name with `--approver <email>`. With several superadmins and no `--approver`, the terminal asks which one, and without a terminal nothing is approved. An approval written another way (an edit of `timon.config.json`, or a signature standing for it) names nobody: on an instance with a single superadmin, the plugin's missions run on that superadmin's subscription; with several, a mission on someone's account is refused with a message saying to allow the plugin from its sheet in **Plugins**. Withdrawing the approval forgets the person, and if their account is disabled the plugin's missions are refused rather than moved to someone else's subscription.
+Timon remembers that person when the approval comes from the app: the install sheet's **Start missions** box, the plugin's sheet or the notification. `timon plugin add <spec> --approve-spawn` approves for a superadmin: the only one, or the one you name with `--approver <email>`. With several superadmins and no `--approver`, the terminal asks which one, and without a terminal nothing is approved. An approval written another way (an edit of `timon.config.json`, or a signature standing for it) names nobody: on an instance with a single superadmin, the plugin's missions run on that superadmin's subscription; with several, a mission on someone's account is refused with a message saying to allow the plugin from its sheet in **Plugins**.
+
+For a plugin allowed by its signature, a superadmin names the person from its sheet (**Use my subscription**) or with `timon plugin add <spec> --approver <email>`, which needs no `--approve-spawn` for a signed plugin. Nothing is written to `spawn.approved`: the choice lasts while the signature stands for the approval, and lapses if `"autoApproveSigned"` is turned off, the plugin loses its signature or it is removed. Withdrawing the approval forgets the person, and if their account is disabled the plugin's missions are refused rather than moved to someone else's subscription.
 
 The plugin's sheet in **Plugins** shows, under **Start missions**, whose subscription its missions use, or that nobody is named and they are refused. **Use my subscription** names you, without withdrawing the right first. The person only decides which accounts the plugin may spend: its missions keep the model and backend set on the agent they run, so changing that agent's model never asks for a new approval. An approval given from the app before Timon recorded its author gets that author back on its own.
 
@@ -214,8 +216,8 @@ A refused spawn or HTTP call to a declared host can create a permission request.
 
 Sign in as a superadmin, open **Plugins**, and select an installed plugin.
 The **Rights** section shows declared mission spawning, outbound HTTP hosts,
-and MCP servers with their current status, including pending and refused
-requests. For MCP, the row identifies the target agent when there is one. The
+the projects a plugin may read the Kanban of, and MCP servers with their
+current status, including pending and refused requests. For MCP, the row identifies the target agent when there is one. The
 mission row also says how many missions a plugin may start per time window.
 
 Choose **Allow** to review a pending request or to grant a declared spawn or
@@ -224,6 +226,12 @@ plugin-specific approval from `timon.config.json` or to detach an MCP server
 from the agent on that row. Spawn and HTTP withdrawals take effect immediately.
 New missions for that agent no longer load the detached server. Other agents'
 attachments are independent.
+
+A plugin that declares `kanban:read:project` has one row per project you
+allowed, each with **Withdraw**, and a **Read a project's Kanban** row. Its
+**Allow** button asks which of the projects you can see the plugin's background
+jobs may read; the choice is saved in `pluginPolicy.kanban.projects` and
+applies immediately. Reading only: the plugin still cannot change those tasks.
 
 A signature, the shared HTTP allowlist, or a broader host pattern can still
 grant access after you withdraw an individual approval. The row shows the

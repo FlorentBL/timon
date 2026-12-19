@@ -88,7 +88,7 @@ import { copyButtonHtml, currentHighlighterVersion, highlightCode } from '@/lib/
 import { agentTextHtml, createObjectHtmlCache, useAgentTextHtml, useHighlighterVersion } from '@/components/chat/bubble-html';
 import { hljsLanguageFor } from '@/lib/file-icons';
 import { humanizeTool } from '@/lib/humanize-tool';
-import { permissionRequestText } from '@/lib/permission-request';
+import { callIntent, permissionRequestText, shellCommandText } from '@/lib/permission-request';
 import { toolDisplayTitle, toolLabel } from '@/lib/tool-label';
 import { approvalScopesOf, type ApprovalScope } from '@/lib/approval-scopes';
 import {
@@ -113,9 +113,12 @@ import { ChatSecretRequestSlot } from '@/components/chat/secret-request-card';
 import { SecretOpeningCard } from '@/components/chat/secret-opening-card';
 import { ChatElicitationSlot } from '@/components/chat/elicitation-card';
 import {
+  applyElicitationCompletion,
   applyElicitationResolution,
+  ELICITATION_COMPLETED_EVENT,
   ELICITATION_REQUEST_EVENT,
   ELICITATION_RESOLVED_EVENT,
+  parseElicitationCompletion,
   parseElicitationRequest,
   parseElicitationResolution,
   type ElicitationView,
@@ -895,7 +898,8 @@ function toolDetail(b: { name: string; input?: Record<string, unknown> }): strin
   let detail = '';
   switch (b.name) {
     case 'Bash':
-      detail = pick('command');
+      // An ACP agent names it its own way (agy's `CommandLine`).
+      detail = shellCommandText(inp);
       break;
     case 'Read':
     case 'Edit':
@@ -4372,6 +4376,12 @@ export function ChatClient({
       if (!resolution) return;
       setMessages((m) => m.map((x) => (x.elicitation?.id === resolution.id ? { ...x, elicitation: applyElicitationResolution(x.elicitation, resolution) } : x)));
       refreshRailLive();
+      return;
+    }
+    if (meta.type === ELICITATION_COMPLETED_EVENT) {
+      const completion = parseElicitationCompletion(payload);
+      if (!completion) return;
+      setMessages((m) => m.map((x) => (x.elicitation?.id === completion.id ? { ...x, elicitation: applyElicitationCompletion(x.elicitation, completion) } : x)));
       return;
     }
     // A screen arrangement the agent proposes (`widgets_propose`). Persisted with
@@ -8359,10 +8369,7 @@ function PermissionCard({
   })();
   const request = permissionRequestText(perm.tool_name, perm.input);
   // Bash's own description, not the generic sentence: the command is already shown.
-  const shellIntent = (() => {
-    const d = (perm.input as { description?: unknown } | null)?.description;
-    return typeof d === 'string' && d.trim() ? d.trim() : null;
-  })();
+  const shellIntent = callIntent(perm.input) || null;
   return (
     <div
       // Trailing 34px column: no avatar on this side, but the message rows

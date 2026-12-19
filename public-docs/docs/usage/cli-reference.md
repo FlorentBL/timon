@@ -175,7 +175,7 @@ Tasks (Kanban backlog):
   timon task create --title TEXT --agent NAME [--type code|review|merge|research|doc|chore] [--project SLUG] [--description D | --description-file PATH] [--priority 1-5]
                    [--base BRANCH] [--todo TODO_ID] [--plan-group NAME] [--landing pr|local]
                    [--model SLUG] [--reasoning-effort LEVEL] [--permission-mode default|acceptEdits|bypassPermissions]
-                   [--fallback-backend NAME|none] [--fallback-model SLUG]
+                   [--fallback-backend NAME|none] [--fallback-model SLUG] [--strict-agent]
                    [--deps id1,id2] [--scheduled ISO8601]
                    [--extra-skills s1,s2] [--extra-mcp mcp1,mcp2]
                    [--allow "Bash(timon:*),Read(/tmp/*)"]
@@ -524,10 +524,11 @@ Resources (anti-saturation guard for the machine):
 
 Third-party plugins (hot-loaded, no daemon restart):
   timon plugin list [--json]                 installed, version, enabled, refused
-  timon plugin add <spec> [--yes] [--approve-spawn [--approver <email>]]
+  timon plugin add <spec> [--yes] [--approve-spawn] [--approver <email>]
                                              npm install (name, .tgz, .zip or dir); --approve-spawn allows
                                              it to start missions (never implied by --yes), on the
                                              subscription of the only superadmin or of --approver's
+                                             (a signed plugin takes --approver alone)
   timon plugin remove <id>                   npm uninstall (data kept)
   timon plugin enable <id> | disable <id>    toggles in timon.config.json
   timon plugin check <dir> [--json] [--strict] [--deny <word>]…
@@ -806,7 +807,7 @@ usage: timon task create --title TEXT --agent NAME [--description D | --descript
        [--type code|review|merge|research|doc|chore] [--project SLUG] [--base BRANCH]
        [--pipeline full|code-self|code-group] [--group-id ID] [--plan-group NAME] [--todo ID] [--landing pr|local]
        [--backend NAME] [--model SLUG] [--reasoning-effort LEVEL] [--permission-mode default|acceptEdits|bypassPermissions]
-       [--fallback-backend NAME|none] [--fallback-model SLUG]
+       [--fallback-backend NAME|none] [--fallback-model SLUG] [--strict-agent]
        [--deps id1,id2] [--scheduled ISO] [--extra-skills s1,s2] [--extra-mcp m1,m2]
        [--allow "Bash(timon:*),Read(/tmp/*)"]
 ```
@@ -1312,10 +1313,10 @@ usage: timon setup <avatar|soul|team --coder NAME --reviewer NAME|tim --name NAM
 usage: timon backup <enable|status> [--json]
 ```
 
-### timon plugin add spec [--yes] [--approve-spawn [--approver email]]
+### timon plugin add spec [--yes] [--approve-spawn] [--approver email]
 
 ```text
-usage: timon plugin add <spec> [--yes] [--approve-spawn [--approver <email>]]
+usage: timon plugin add <spec> [--yes] [--approve-spawn] [--approver <email>]
 ```
 
 ### timon plugin remove id

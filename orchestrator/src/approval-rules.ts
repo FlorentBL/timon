@@ -47,7 +47,8 @@ import { missionWriteScope } from './agent.js';
 import { isFormCardTool } from './ask-mcp.js';
 import { APPROVAL_SCOPES, type ApprovalScope } from './backends/types.js';
 import {
-  isInside, knownRoots, realOrResolved, shellSegments, writeTargetsOf, type ProjectRoot, type WriteScope,
+  inputCommand, inputCommands, isInside, knownRoots, realOrResolved, shellSegments, writeTargetsOf,
+  type ProjectRoot, type WriteScope,
 } from './cross-project-writes.js';
 import { dbApi, type ApprovalRuleRow } from './db.js';
 
@@ -129,19 +130,27 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
+/**
+ * The command a shell call runs, trimmed, or null: none named, fields that
+ * disagree (`inputCommand`), or out of bounds. What a grant may cover.
+ */
 function shellCommand(input: unknown): string | null {
-  if (!isRecord(input)) return null;
-  const raw = input.command ?? input.cmd;
-  const text = typeof raw === 'string'
-    ? raw
-    : Array.isArray(raw) && raw.every((part) => typeof part === 'string') ? raw.join(' ') : null;
-  const command = text?.trim() ?? '';
+  const command = inputCommand(input)?.text.trim() ?? '';
   return command && command.length <= MAX_COMMAND_CHARS ? command : null;
 }
 
 /** The command a shell tool would run, or null for any other tool. */
 export function shellCommandOfTool(toolName: string, input: unknown): string | null {
   return SHELL_TOOLS.has(toolName.trim()) ? shellCommand(input) : null;
+}
+
+/**
+ * Every command line a shell tool's call names, trimmed, whatever their
+ * length; none for any other tool. What a refusal must look at: fields that
+ * disagree are each checked.
+ */
+export function shellCommandsOfTool(toolName: string, input: unknown): string[] {
+  return SHELL_TOOLS.has(toolName.trim()) ? inputCommands(input).map((c) => c.text.trim()) : [];
 }
 
 function programOf(word: string): string {
@@ -469,23 +478,20 @@ function strippedOfLaunchers(words: readonly string[]): string[] {
   return words.slice(i);
 }
 
-/** An ACP agent's own field for the command line: `command`, agy's `CommandLine`, `cmd`, whatever their case. */
-function acpInputCommand(input: unknown): string | null {
-  if (!isRecord(input)) return null;
-  for (const [key, value] of Object.entries(input)) {
-    if (!['command', 'commandline', 'cmd'].includes(key.toLowerCase())) continue;
-    const command = shellCommand({ command: value });
-    if (command) return command;
-  }
-  return null;
-}
-
-/** The command an ACP shell call runs: what its input names, else its title (agy titles it with the command). */
-function acpShellCommands(call: ApprovalCall): string[] {
-  const fromInput = acpInputCommand(call.input);
+/**
+ * The commands an ACP shell call may run: `all`, every line its input names
+ * and its title (agy titles it with the command), for a refusal; `run`, the
+ * one a grant may cover: its input's when it names a single one, its title
+ * when it names none, null when its fields disagree or the line is out of
+ * bounds.
+ */
+function acpShellCommands(call: ApprovalCall): { all: string[]; run: string | null } {
+  const named = inputCommands(call.input).map((c) => c.text.trim());
   const title = call.tool_name.trim();
   const fromTitle = title && title !== 'Bash' && title.length <= MAX_COMMAND_CHARS ? title : null;
-  return [...new Set([fromInput, fromTitle].filter((c): c is string => c !== null))];
+  const all = [...new Set([...named.filter((c) => c.length <= MAX_COMMAND_CHARS), ...(fromTitle ? [fromTitle] : [])])];
+  const run = named.length ? shellCommand(call.input) : fromTitle;
+  return { all, run };
 }
 
 /** Every command a line may run, substitutions included: a refusal must see each of them. */
@@ -554,10 +560,45 @@ export function mcpToolDenied(disallowed: readonly string[], server: string, too
   return parsedRules(disallowed).some((rule) => rule.raw.startsWith('mcp__') && mcpRuleCovers(rule.raw, name));
 }
 
+/** An MCP server's or tool's name as agy's input gives it. A `__` in a server would let it pass for another. */
+const MCP_SERVER_PART = /^(?!.*__)[\w.-]+$/;
+const MCP_TOOL_PART = /^[\w.-]+$/;
+
+/** A string field of `input` by its name, whatever its case (agy says `ServerName`). */
+function stringField(input: unknown, name: string): string | null {
+  if (!isRecord(input)) return null;
+  for (const [key, value] of Object.entries(input)) {
+    if (key.toLowerCase() === name && typeof value === 'string') return value.trim();
+  }
+  return null;
+}
+
+/**
+ * The names an ACP agent's MCP call goes by: its title, as is; agy's
+ * `Run mcp_<server>_<tool>` without its verb; and for agy's
+ * `MCP Tool <tool>`, claude's own `mcp__<server>__<tool>` built from the
+ * `ServerName` and `ToolName` its input carries, which say where the server
+ * ends (`timon` against `timon_ask`) when the title cannot.
+ */
+function mcpCallNames(call: ApprovalCall): string[] {
+  const title = call.tool_name.trim();
+  const names = [title];
+  const run = /^Run (mcp_\S+)$/.exec(title);
+  if (run?.[1]) names.push(run[1]);
+  if (/^MCP Tool\b/.test(title)) {
+    const server = stringField(call.input, 'servername');
+    const tool = stringField(call.input, 'toolname');
+    if (server && tool && MCP_SERVER_PART.test(server) && MCP_TOOL_PART.test(tool)) names.push(`mcp__${server}__${tool}`);
+  }
+  return names;
+}
+
 /** Whether one rule names every call of this ACP kind, or this MCP tool. */
 function toolRuleCovers(rule: ParsedRule, call: ApprovalCall): boolean {
   const kind = call.acp?.kind ?? null;
-  if (rule.raw.startsWith('mcp__')) return !NOT_MCP_KINDS.has(kind ?? '') && mcpRuleCovers(rule.raw, call.tool_name.trim());
+  if (rule.raw.startsWith('mcp__')) {
+    return !NOT_MCP_KINDS.has(kind ?? '') && mcpCallNames(call).some((name) => mcpRuleCovers(rule.raw, name));
+  }
   const kinds = KIND_RULES.get(rule.tool);
   return kinds !== undefined && (rule.spec === null || rule.spec === '*') && kind !== null && kinds.includes(kind);
 }
@@ -582,12 +623,12 @@ export function agentRuleMatch(rules: AgentToolRules, call: ApprovalCall): Agent
     const shellDenied = denied.filter((r) => SHELL_RULE_TOOLS.has(r.tool));
     for (const rule of shellDenied) {
       if (rule.spec === null || rule.spec === '*') return { decision: 'deny', rule: rule.raw };
-      if (commands.some((c) => commandsToRefuse(c).some((words) => shellRuleCovers(rule.spec, words, 'deny')))) {
+      if (commands.all.some((c) => commandsToRefuse(c).some((words) => shellRuleCovers(rule.spec, words, 'deny')))) {
         return { decision: 'deny', rule: rule.raw };
       }
     }
-    const command = commands[0];
-    const parts = command === undefined ? null : commandsToGrant(command);
+    const command = commands.run;
+    const parts = command === null ? null : commandsToGrant(command);
     if (!parts) return null;
     const shellAllowed = allowed.filter((r) => SHELL_RULE_TOOLS.has(r.tool));
     const used: string[] = [];

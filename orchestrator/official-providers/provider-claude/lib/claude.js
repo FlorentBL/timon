@@ -292,6 +292,7 @@ export function hostRequestEvent(obj, unknown) {
             mode,
             requestedSchema: schema !== null && typeof schema === 'object' && !Array.isArray(schema) ? schema : null,
             ...(mode === 'url' && typeof request.url === 'string' ? { url: request.url } : {}),
+            ...(mode === 'url' && typeof request.elicitation_id === 'string' && request.elicitation_id ? { elicitationId: request.elicitation_id } : {}),
         } };
     }
     unknown.add(requestId);
@@ -310,6 +311,19 @@ export function hostRequestCancelledEvent(obj) {
     if (!requestId)
         return null;
     return { type: 'host_request_cancelled', payload: { type: 'host_request_cancelled', requestId } };
+}
+
+/**
+ * The `system` message `elicitation_complete`: the external step of a `url` mode elicitation is
+ * over (MCP `notifications/elicitation/complete`, which names the elicitation by its
+ * `elicitation_id`, not by the request id). It becomes a `host_request_complete` event: the daemon
+ * marks the card done and answers nothing. `null` without an id.
+ */
+export function hostRequestCompleteEvent(obj) {
+    const elicitationId = typeof obj.elicitation_id === 'string' && obj.elicitation_id ? obj.elicitation_id : null;
+    if (!elicitationId)
+        return null;
+    return { type: 'host_request_complete', payload: { type: 'host_request_complete', kind: 'elicitation', elicitationId } };
 }
 
 /**
@@ -603,6 +617,11 @@ const legacy = {
 
 
 
+        if (type === 'system' && obj.subtype === 'elicitation_complete') {
+            const event = hostRequestCompleteEvent(obj);
+            if (event)
+                return [event];
+        }
         if (type === 'stream_event')
             return partialTextDelta(obj);
         if (type === 'system' && obj.subtype === 'task_notification'

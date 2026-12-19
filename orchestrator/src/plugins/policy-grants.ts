@@ -1,6 +1,6 @@
 /**
- * The one writer of a plugin's operator grants: `pluginPolicy.spawn.approved`
- * and `pluginPolicy.http.byPlugin`. Every gesture goes through it: the run-time
+ * The one writer of a plugin's operator grants: `pluginPolicy.spawn.approved`,
+ * `pluginPolicy.http.byPlugin` and `pluginPolicy.kanban.projects`. Every gesture goes through it: the run-time
  * request answered from the bell or the sheet, a right allowed or withdrawn on
  * the sheet (`/api/plugins/-/policy/:id`, `/api/plugins/-/rights/:id/withdraw`),
  * the install sheet's "Start missions" box and `timon plugin add --approve-spawn`.
@@ -22,7 +22,7 @@ import { existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync }
 import { CONFIG_FILE, config, loadConfig, setConfig } from '../config/load.js';
 import type { PluginManifest } from './manifest.js';
 import { clearPluginPermissionRequests, type PluginPolicyScope } from './permission-requests.js';
-import { answerPluginSpawnCard, hostCovers, narrowLivePluginGrants, pluginHttpHosts } from './policy.js';
+import { answerPluginSpawnCard, grantedKanbanProjects, hostCovers, narrowLivePluginGrants, pluginHttpHosts } from './policy.js';
 
 type GrantManifest = Pick<PluginManifest, 'id' | 'permissions' | 'http'>;
 
@@ -36,8 +36,10 @@ export class PluginPolicyGrantError extends Error {
 }
 
 export function declaresPluginPolicyScope(manifest: GrantManifest, scope: PluginPolicyScope): boolean {
-  return manifest.permissions.includes(scope.kind)
-    && (scope.kind === 'missions:spawn' || (manifest.http?.hosts.some(({ host }) => host === scope.host) ?? false));
+  if (!manifest.permissions.includes(scope.kind)) return false;
+  // The manifest only asks to read the board; which projects is the operator's choice.
+  if (scope.kind === 'missions:spawn' || scope.kind === 'kanban:read:project') return true;
+  return manifest.http?.hosts.some(({ host }) => host === scope.host) ?? false;
 }
 
 function object(value: unknown): Record<string, unknown> {
@@ -77,6 +79,15 @@ function writePluginPolicyScope(
         ...object(policy.spawn),
         approved: grant ? withGrant(disk.spawn.approved, id) : disk.spawn.approved.filter((entry) => entry !== id),
       };
+    } else if (scope.kind === 'kanban:read:project') {
+      const kanban = object(policy.kanban);
+      const projects = { ...object(kanban.projects) };
+      const held = Object.hasOwn(disk.kanban.projects, id) ? disk.kanban.projects[id]! : [];
+      before = held.includes(scope.project);
+      const slugs = grant ? withGrant(held, scope.project) : held.filter((entry) => entry !== scope.project);
+      if (slugs.length) projects[id] = slugs;
+      else delete projects[id];
+      policy.kanban = { ...kanban, projects };
     } else {
       const http = object(policy.http);
       const byPlugin = { ...object(http.byPlugin) };
@@ -140,6 +151,9 @@ export function grantPluginPolicyScope(
     // The card asked for exactly this, maybe before a restart that forgot the request:
     // answered now, not at the plugin's next attempt, days away for a weekly routine.
     answerPluginSpawnCard(id);
+  } else if (scope.kind === 'kanban:read:project') {
+    const projects = { ...policy.kanban.projects, [id]: withGrant(grantedKanbanProjects(id), scope.project) };
+    setConfig({ ...live, pluginPolicy: { ...policy, kanban: { ...policy.kanban, projects } } });
   } else {
     const byPlugin = { ...policy.http.byPlugin, [id]: withGrant(pluginHttpHosts(id), scope.host) };
     setConfig({ ...live, pluginPolicy: { ...policy, http: { ...policy.http, byPlugin } } });

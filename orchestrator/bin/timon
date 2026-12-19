@@ -974,7 +974,7 @@ Tasks (Kanban backlog):
   timon task create --title TEXT --agent NAME [--type code|review|merge|research|doc|chore] [--project SLUG] [--description D | --description-file PATH] [--priority 1-5]
                    [--base BRANCH] [--todo TODO_ID] [--plan-group NAME] [--landing pr|local]
                    [--model SLUG] [--reasoning-effort LEVEL] [--permission-mode default|acceptEdits|bypassPermissions]
-                   [--fallback-backend NAME|none] [--fallback-model SLUG]
+                   [--fallback-backend NAME|none] [--fallback-model SLUG] [--strict-agent]
                    [--deps id1,id2] [--scheduled ISO8601]
                    [--extra-skills s1,s2] [--extra-mcp mcp1,mcp2]
                    [--allow "Bash(timon:*),Read(/tmp/*)"]
@@ -1324,10 +1324,11 @@ Resources (anti-saturation guard for the machine):
 
 Third-party plugins (hot-loaded, no daemon restart):
   timon plugin list [--json]                 installed, version, enabled, refused
-  timon plugin add <spec> [--yes] [--approve-spawn [--approver <email>]]
+  timon plugin add <spec> [--yes] [--approve-spawn] [--approver <email>]
                                              npm install (name, .tgz, .zip or dir); --approve-spawn allows
                                              it to start missions (never implied by --yes), on the
                                              subscription of the only superadmin or of --approver's
+                                             (a signed plugin takes --approver alone)
   timon plugin remove <id>                   npm uninstall (data kept)
   timon plugin enable <id> | disable <id>    toggles in timon.config.json
   timon plugin check <dir> [--json] [--strict] [--deny <word>]…
@@ -2383,6 +2384,10 @@ function noteDispatchWait(w) {
 }
 
 async function cmdTaskCreate(argv) {
+  // A switch, taken first so a title read from the rest of the line never swallows it.
+  const strictAgent = argv.includes('--strict-agent')
+    ? (argv.splice(argv.indexOf('--strict-agent'), 1), true)
+    : false;
   const title = takeFlag(argv, 'title') || joinRest(argv, 0);
   const agent = takeFlag(argv, 'agent');
   const description = takeDescription(argv, 'task create');
@@ -2432,7 +2437,7 @@ async function cmdTaskCreate(argv) {
       '       [--type code|review|merge|research|doc|chore] [--project SLUG] [--base BRANCH]\n' +
       '       [--pipeline full|code-self|code-group] [--group-id ID] [--plan-group NAME] [--todo ID] [--landing pr|local]\n' +
       '       [--backend NAME] [--model SLUG] [--reasoning-effort LEVEL] [--permission-mode default|acceptEdits|bypassPermissions]\n' +
-      '       [--fallback-backend NAME|none] [--fallback-model SLUG]\n' +
+      '       [--fallback-backend NAME|none] [--fallback-model SLUG] [--strict-agent]\n' +
       '       [--deps id1,id2] [--scheduled ISO] [--extra-skills s1,s2] [--extra-mcp m1,m2]\n' +
       '       [--allow "Bash(timon:*),Read(/tmp/*)"]\n');
     process.exit(64);
@@ -2475,6 +2480,7 @@ async function cmdTaskCreate(argv) {
     base: base || undefined,
     todo_id: todo ? Number(todo) : undefined,
     landing: landing || undefined,
+    strict_agent: strictAgent || undefined,
     trace_id: process.env.TIMON_TRACE_ID || undefined,
   };
 
@@ -5229,7 +5235,16 @@ async function approvePluginSpawn(result, rest, approverSpec) {
     approvers.recordPluginSpawnApprover(result.id, who.userId);
     return { state: 'approved', approver: who.email, text: `${text}, on the subscription of ${who.email}` };
   }
-  if (view.state === 'signed') return { state: 'signed', text: `missions: allowed by its signature, ${quota}` };
+  if (view.state === 'signed') {
+    const text = `missions: allowed by its signature, ${quota}`;
+    // Nothing is written to the file: the choice lasts while the signature stands for the consent.
+    if (!approverSpec) return { state: 'signed', text };
+    const who = approvers?.operatorSpawnApprover(approverSpec);
+    if (!who) return { state: 'signed', text };
+    if (who.kind !== 'named') return { state: 'signed', text: `${text}; ${approverSpec} is not an active superadmin of this instance, approver unchanged` };
+    approvers.recordPluginSpawnApprover(result.id, who.userId, 'signature');
+    return { state: 'signed', approver: who.email, text: `${text}, on the subscription of ${who.email}` };
+  }
   let approve = rest.includes('--approve-spawn');
   if (!approve && !rest.includes('--yes') && process.stdin.isTTY) {
     approve = await confirm(
@@ -5310,7 +5325,7 @@ async function cmdPlugin(argv) {
       const approverSpec = takeFlag(rest, 'approver');
       const spec = rest.find((a) => !a.startsWith('--'));
       if (!spec) {
-        process.stderr.write('usage: timon plugin add <spec> [--yes] [--approve-spawn [--approver <email>]]\n');
+        process.stderr.write('usage: timon plugin add <spec> [--yes] [--approve-spawn] [--approver <email>]\n');
         process.exit(64);
       }
       const yes = rest.includes('--yes');

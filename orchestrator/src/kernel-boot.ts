@@ -98,7 +98,7 @@ import { closePluginSpawnCards, narrowLivePluginGrants } from './plugins/policy.
 import { expectPluginTree, pluginTreeSettled, settlePluginTree } from './plugins/plugin-activity.js';
 import { resumePluginWork, suspendPluginWork } from './plugins/plugin-standby.js';
 import { announceAccountLinkActivity } from './plugins/account-links-store.js';
-import { sweepPluginSpawnApprovers } from './plugins/spawn-approver.js';
+import { forgetPluginSpawnApprover, sweepPluginSpawnApprovers } from './plugins/spawn-approver.js';
 import { closePluginMcpAttachRequests } from './plugins/mcp-attach.js';
 import { narrowLiveDeveloperMode } from './plugins/install.js';
 import { settlePluginPackage } from './plugins/package-binding.js';
@@ -300,6 +300,8 @@ export async function boot(opts: { listen?: boolean; catalog?: readonly ModuleDe
       // The remover already closed them in the database; only the daemon can
       // close them on the devices and forget what it carded (TODO #661, #663).
       onRemoved: (id) => {
+        // A signed plugin's approver has no line in the file for the sweep to follow.
+        forgetPluginSpawnApprover(id);
         closePluginMcpAttachRequests(id);
         void closePluginSecretCards(id);
         void closePluginSpawnCards(id);

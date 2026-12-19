@@ -150,6 +150,7 @@
     "permission_mode_invalid": "Choose a permission mode.",
     "permission_mode_unknown": "Unknown permission mode: {mode}.",
     "permission_mode_fixed": "This backend cannot change its permission mode during a mission.",
+    "permission_mode_not_announced": "The agent announced no session mode for the permission mode {mode}: it keeps its own.",
     "mission_scope": "A mission can only read or change its own tools. Use this mission's own token.",
     "tool_rules_unreadable": "The agent's tool rules cannot be read. Check its configuration, then try again.",
     "invalid_toolset": "This tool list is not valid: send a shorter list of valid tool names.",

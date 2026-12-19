@@ -99,6 +99,40 @@ test('missing frame coverage suggests visual inspection without a script or an e
   await assert.rejects(ax.act(fail, fail, 'mission', { operation: 'click', uid }), /Stale/);
 });
 
+test('a fill arms the gesture only once a select option changed, and a refusal takes it back', async () => {
+  const ax = new BrowserAccessibility();
+  let reply: Record<string, unknown> = { error: 'Not an editable field.' };
+  const send = async (method: string) => {
+    if (method === 'Page.getFrameTree') return { frameTree: { frame } };
+    if (method === 'Page.createIsolatedWorld') return { executionContextId: 1 };
+    if (method === 'DOM.resolveNode') return { object: { objectId: 'element' } };
+    if (method === 'Runtime.callFunctionOn') return { result: { value: reply } };
+    if (method === 'Runtime.releaseObject') return {};
+    return { nodes: [node(1, 'textbox', 'Name')] };
+  };
+  const { result } = await ax.snapshot(send, 'owner', '', '', {});
+  const uid = result.elements[0]?.uid;
+  const states: string[] = [];
+  const edit = { arm: () => states.push('arm'), disarm: () => states.push('disarm') };
+  const typed: unknown[] = [];
+  const input = async (event: Record<string, unknown>) => { typed.push(event); };
+  await assert.rejects(ax.act(send, input, 'owner', { operation: 'fill', uid, value: 'x' }, edit), /Not an editable field/);
+  assert.deepEqual(states, ['arm', 'disarm']);
+  states.length = 0;
+  reply = { x: 1, y: 2, selected: true };
+  await ax.act(send, input, 'owner', { operation: 'fill', uid, value: 'Paris' }, edit);
+  assert.deepEqual(states, ['arm'], 'a selected option stays armed: the page already changed');
+  assert.deepEqual(typed, []);
+  states.length = 0;
+  reply = { x: 1, y: 2 };
+  await ax.act(send, input, 'owner', { operation: 'fill', uid, value: 'Ada' }, edit);
+  assert.deepEqual(states, ['arm', 'disarm'], 'a text field only gets its text from the input step, which presses');
+  assert.deepEqual(typed, [{ type: 'text', text: 'Ada' }]);
+  states.length = 0;
+  await ax.act(send, input, 'owner', { operation: 'click', uid }, edit).catch(() => {});
+  assert.deepEqual(states, [], 'a click never arms');
+});
+
 test('a navigation during a read or a pointer glide invalidates the response or press', async () => {
   const ax = new BrowserAccessibility();
   let navigating = false;

@@ -256,7 +256,8 @@ export function SeriesGraphDialog<T extends SeriesTask>({
           aria-describedby={undefined}
         >
           <NativeViewCover />
-          <header className="flex flex-wrap items-center gap-2 px-4 py-2.5">
+          {/* macOS: the traffic lights sit in the top-left corner of this full-window view, which `timon-below-window-band` only moves for the drawn buttons. */}
+          <header className="flex flex-wrap items-center gap-2 py-2.5 pl-[calc(1rem+var(--timon-window-lights-w,0px))] pr-4">
             <DialogTitle className="m-0 text-[14px] font-semibold">
               {t('seriesGraph.title')}
             </DialogTitle>

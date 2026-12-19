@@ -20,6 +20,7 @@
     "watcherKeepsCrashing": "obserwator ciągle się zawiesza, automatyczny restart wstrzymany",
     "watcherKeepsCrashingError": "obserwator ciągle się zawiesza, automatyczny restart wstrzymany · {error}",
     "restartGrepaiWatcher": "Uruchom ponownie obserwatora grepai",
+    "rebuildIndex": "Odbuduj indeks grepai",
     "start": "Uruchom",
     "dockerContainers": "Kontenery Docker",
     "daemonUnreachable": "demon nieosiągalny",

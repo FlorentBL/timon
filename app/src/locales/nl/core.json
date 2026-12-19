@@ -2145,6 +2145,8 @@
       "nextMessage": "Geldt vanaf je volgende bericht",
       "changed": "Toestemmingsmodus: {mode}, vanaf je volgende bericht",
       "changeFailed": "Kan de toestemmingsmodus niet wijzigen",
+      "agentKept": "De agent is niet gewisseld: hij blijft in zijn eigen modus „{agentMode}”.",
+      "agentKeptUnknown": "De agent is niet gewisseld: hij blijft in zijn eigen modus.",
       "bypassTitle": "Toestemmingen omzeilen?",
       "bypassConfirm": "De agent voert elke tool uit zonder te vragen, zonder Toestaan/Weigeren-kaart en zonder classifier, totdat je een andere modus kiest.",
       "bypassCancel": "Annuleren",

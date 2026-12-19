@@ -844,6 +844,19 @@ return [{ type: HOST_REQUEST_CANCELLED, payload: { type: HOST_REQUEST_CANCELLED,
 Without that event, the request stays open in the conversation until its delay
 runs out.
 
+A `url` mode request sends the person to a web page. When the server carries an
+`elicitation_id` for it, pass it on as `elicitationId` in the request, and when
+the server later reports that step done (MCP `notifications/elicitation/complete`),
+emit a `host_request_complete` event (`HOST_REQUEST_COMPLETE`) with that id. The
+card then says the step is done; it still waits for the person to accept it.
+
+```js
+// in parseLine, for the CLI's own "elicitation complete" frame
+return [{ type: HOST_REQUEST_COMPLETE, payload: {
+  type: HOST_REQUEST_COMPLETE, kind: 'elicitation', elicitationId,
+} }];
+```
+
 
 ## Write it with the SDK's provider kit
 

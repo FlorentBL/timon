@@ -132,6 +132,14 @@ test('a slow read times out, a lost click reply is inconclusive, and an expired 
   });
   assert.equal(received.length, 2);
   assert.ok(received[1]!.deadlineMs! >= before && received[1]!.deadlineMs! <= Date.now() + 150);
+  // A key and a fill are gestures too: a lost reply is inconclusive, and each carries the deadline.
+  for (const gesture of [{ action: 'input', event: { type: 'key', key: 'Enter' } }, { action: 'target', operation: 'fill', uid: '1', value: 'x' }]) {
+    await assert.rejects(callNativeBrowser('chosen', gesture, { home, timeoutMs: 150 }), (err: NativeBrowserError) => err.body.code === 'browser_result_unknown');
+  }
+  assert.equal(received.length, 4);
+  assert.ok(received.slice(2).every(({ deadlineMs }) => typeof deadlineMs === 'number'));
+  // A hover presses nothing: it stays a plain timeout.
+  await assert.rejects(callNativeBrowser('chosen', { action: 'target', operation: 'hover', uid: '1' }, { home, timeoutMs: 150 }), (err: NativeBrowserError) => err.body.code === 'browser_command_timeout');
   await assert.rejects(callNativeBrowser('chosen', { action: 'wait' }, { home, signal: AbortSignal.abort() }),
     { status: 409, message: 'Browser wait cancelled.' });
   // A port nobody listens on is still a desktop that is gone.

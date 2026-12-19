@@ -76,6 +76,9 @@ const ALLOWED = new Set([
   'orchestrator/src/backends/acp/driver.ts',
   'orchestrator/src/backends/acp/events.ts',
   'orchestrator/src/backends/acp/extensions.ts',
+  // What each mission's ACP session announced of its own modes (TODO #1291): a Map and a source the daemon
+  // sets, importing only the permission modes and a type of the driver.
+  'orchestrator/src/backends/acp/live-session-modes.ts',
   'orchestrator/src/backends/acp/models.ts',
   'orchestrator/src/backends/acp/provider.ts',
   // The ACP provider marks its codec as declaring stdio MCP servers only (TODO #1071): a WeakSet and
