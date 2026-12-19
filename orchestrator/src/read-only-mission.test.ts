@@ -530,6 +530,18 @@ test('only the selected profile credential reaches a read-only launch and its ac
   assert.equal(dbApi.listSecretAccess(provider.id).filter((row) => row.mission_id === keyed.missionId).length, 1);
 });
 
+test('a read-only launch journals no vault access for a sign-in value the CLI took elsewhere', async (t) => {
+  const { setClaudeToken, clearClaudeToken } = await import('../tests/helpers/claude-provider.js');
+  const kept = 'long-lived-claude-token-kept-0123456789';
+  setClaudeToken(kept);
+  const granted = createSecret({ name: 'CLAUDE_CODE_OAUTH_TOKEN', value: 'granted-token-0123456789', grants: [`agent:${KEEPER}`] });
+  t.after(() => { deleteSecret(granted.id); clearClaudeToken(); });
+  const run = await launch(KEEPER, READ_ONLY);
+  assert.equal(run.error, undefined);
+  assert.equal(run.env.CLAUDE_CODE_OAUTH_TOKEN, kept, 'the token Timon keeps wins, as on an ordinary launch');
+  assert.equal(dbApi.listSecretAccess(granted.id).some((row) => row.mission_id === run.missionId), false);
+});
+
 test('read-only keeps the CLI sign-in choice without exposing other provider keys', async (t) => {
   const fallback = createSecret({ name: 'OPENAI_API_KEY', value: 'fallback-test', grants: ['everyone'] });
   t.after(() => { deleteSecret(fallback.id); });

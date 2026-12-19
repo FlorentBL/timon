@@ -2692,8 +2692,11 @@ async function spawnMissionProcess(
     credentialStoreWritable: launch.fence?.state === 'fenced' && launch.fence.credentialStoreWritable,
   });
   proc.once('close', () => forgetMissionFence(missionId, proc));
-  // A read-only launch journals only the sign-in names its CLI actually kept in the environment.
-  const injected = readOnly ? (vault?.injected ?? []).filter((secret) => secret.name in procEnv) : vault?.injected ?? [];
+  // A read-only launch journals only the sign-in values its CLI actually kept in the environment: a
+  // name the launch filled itself (the token Timon keeps, an account's blank) is no vault access.
+  const injected = readOnly
+    ? (vault?.injected ?? []).filter((secret) => procEnv[secret.name] !== undefined && procEnv[secret.name] === vault?.env[secret.name])
+    : vault?.injected ?? [];
   journalInjectedSecrets({ missionId, agent: agentName, injected, expired: vault?.expired });
   requested?.consume();
   // On disk, for whoever comes after a daemon that dies without ending it.
