@@ -8,6 +8,7 @@ import { buttonVariants } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { t } from '@/lib/i18n';
 import { bellBadgeText } from '@/lib/notification-bell';
+import { reportNoUnread } from '@/lib/app-badge';
 import { AccountLinkDialog, type AccountLinkDialogTarget } from '@/components/plugin-permissions/account-link-dialog';
 import { PluginPermissionDialog } from '@/components/plugin-permissions/permission-dialog';
 import type { PluginPermissionTarget } from '@/lib/plugin-permission-requests';
@@ -40,6 +41,11 @@ export function NotificationBell({ placement = 'below' }: { placement?: PopoverP
   const badge = bellBadgeText(feed.total);
   const label = badge ? t('notifications.bell.unread', { count: badge }) : t('notifications.bell.open');
   const close = () => setOpen(false);
+
+  // Nothing unread: the badge a push left on the app's icon is stale.
+  useEffect(() => {
+    if (!feed.loading && feed.total === 0) reportNoUnread();
+  }, [feed.loading, feed.total]);
 
   // A route change (a row followed, "See all") closes the panel.
   useEffect(() => { setOpen(false); setPermission(null); setAccountLink(null); }, [pathname]);
