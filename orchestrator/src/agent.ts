@@ -62,7 +62,7 @@ import {
 } from './skill-attachments.js';
 import { getMcp, refreshToolsCacheFromInit, listMcp } from './mcp.js';
 import { ensureChatAttachmentsDir } from './chat-attachments.js';
-import { taskAttachmentDirs } from './attachments.js';
+import { taskAttachmentDirs, todoAttachmentDirs } from './attachments.js';
 import { installedProgramOf, pluginPackageDirs, removeAgentPackageCache, worktreeGitDirs } from './mission-fence-target.js';
 import { missionTempEnv, missionTmpPath, prepareMissionTmpDir } from './mission-tmp.js';
 import { forgetMissionFence, missionFenced, prepareMissionLaunch, recordMissionFence } from './mission-fence-state.js';
@@ -2297,16 +2297,28 @@ function pilotSeriesOf(missionId: string): string | undefined {
 
 /**
  * The attachment folders of the tasks this mission runs, its verification
- * root's included, as the dispatcher lists them in the task's prompt. Only
- * these tasks' folders: another task's files stay behind the fence. Never
- * throws, it runs at a launch.
+ * root's included, as the dispatcher lists them in the task's prompt, and
+ * the folder of the TO DO idea each of them carries (`todo_id`), whose files
+ * `project_todo_attachments_list` points the agent at. Only these: another
+ * task's or idea's files stay behind the fence. Never throws, it runs at a
+ * launch.
  */
 function missionTaskAttachmentDirs(missionId: string): string[] {
   try {
-    return missionTaskIds(missionId).flatMap((id) => {
+    const dirs = missionTaskIds(missionId).flatMap((id) => {
       const task = dbApi.getTask(id);
-      return task ? taskAttachmentDirs(task) : [];
+      if (!task) return [];
+      const root = task.verification_root_id && task.verification_root_id !== task.id
+        ? dbApi.getTask(task.verification_root_id)
+        : undefined;
+      return [
+        ...taskAttachmentDirs(task),
+        ...todoAttachmentDirs(task.todo_id),
+        // An iteration or a review is a new task: the idea may be carried by its root only.
+        ...todoAttachmentDirs(root?.todo_id),
+      ];
     });
+    return [...new Set(dirs)];
   } catch (err) {
     console.warn(`[agent] mission ${missionId.slice(0, 8)}: task attachments not opened to the fence: ${(err as Error).message}`);
     return [];
@@ -2364,7 +2376,7 @@ export function missionFenceTarget(input: {
     pluginDirs: pluginPackageDirs(commandLines, TIMON_HOME),
     // An ACP registry agent runs from the folder the daemon extracted it to: its version folder only.
     installedProgram: installedProgramOf(input.backend),
-    // Read-only: the chat attachments folder, and the files of the Kanban task it runs.
+    // Read-only: the chat attachments folder, and the files of the Kanban task it runs and of its idea.
     timonRead: [...(attachments ? [attachments] : []), ...missionTaskAttachmentDirs(input.missionId)],
     // Read again from the agent's config file and the project's row, like
     // `agentCwd`: the folders a person gave the agent or its project, each

@@ -576,9 +576,19 @@ test('fence: a handed-over path never opens a whole zone of the Timon home', { s
     if (zone !== 'skills') assert.equal(access(policy, `${TH}/${zone}/someone-else/x`), 'none', `${zone}/… must stay refused`);
   }
   // A folder that lists a kind of entry is no better than the zone root.
-  for (const path of [`${TH}/uploads/chat`, `${TH}/plugins/node_modules`]) {
+  for (const path of [`${TH}/uploads/chat`, `${TH}/uploads/todos`, `${TH}/plugins/node_modules`]) {
     const policy = resolveFence(cfg(), fullTarget({ timonRead: [path], pluginDirs: [path] }));
     assert.ok(policy.ignored.some((i) => i.path === path), `${path} must be dropped`);
+  }
+});
+
+test('fence: an idea\'s attachments folder handed over opens that idea only, read-only', { skip: POSIX_FIXTURES }, () => {
+  const policy = resolveFence(cfg(), fullTarget({ timonRead: [`${TH}/uploads/todos/42`] }));
+  const file = `${TH}/uploads/todos/42/0b6c7a7e-1111-4222-8333-444455556666/mockup.png`;
+  assert.equal(access(policy, file), 'r');
+  assert.equal(access(policy, `${TH}/uploads/todos/43/0b6c7a7e-1111-4222-8333-444455556666/other.png`), 'none');
+  for (const victim of [`${TH}/uploads/tasks/task-2/x/a.png`, `${TH}/uploads/chat/conv-2/a.png`, `${TH}/timon.db`, `${TH}/daemon-token`]) {
+    assert.equal(access(policy, victim), 'none', `${victim} must stay refused`);
   }
 });
 
