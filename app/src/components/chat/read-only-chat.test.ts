@@ -91,9 +91,13 @@ async function mount(ctx: TestContext, answers: Record<string, unknown>) {
   const act = (fn: () => void | Promise<void>) => React.act(async () => { await fn(); });
   ctx.after(async () => {
     await act(() => root.unmount());
+    // Requests and timers still in flight dispatch on the window: let them land
+    // while jsdom's Event classes are still the globals, then close the window.
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
     for (const u of undo) u();
     slots.resetSlotsForTests();
     dom.window.close();
+    await new Promise((resolve) => setTimeout(resolve, 0));
     for (const [key, d] of saved) { if (d) Object.defineProperty(globalThis, key, d); else Reflect.deleteProperty(globalThis, key); }
   });
   const until = (condition: () => boolean, what: string) => waitUntil(React.act, condition, what);
