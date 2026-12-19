@@ -162,13 +162,26 @@ function pinnedIdentityProblem(name: string, path: string): string | null {
   return known.ok ? null : binaryIdentityRefusal(`the \`${name}\` pin`, path, identity, known.reason);
 }
 
+/**
+ * What `docker info --format {{.ServerVersion}}` says about the daemon. The exit code alone is not
+ * enough: Docker 26 exits 0 with an empty version when the daemon is unreachable (GH #124).
+ */
+export function dockerInfoVerdict(r: { code: number | null; stdout: string; stderr: string }): { usable: boolean; detail: string } {
+  const version = r.stdout.trim();
+  const reason = r.stderr.trim().split('\n').find((line) => line.trim() !== '')?.trim();
+  if (r.code !== 0) return { usable: false, detail: reason || 'daemon unreachable' };
+  if (!version || /cannot connect|error during connect/i.test(r.stderr)) {
+    return { usable: false, detail: reason || 'daemon unreachable (docker reported no server version)' };
+  }
+  return { usable: true, detail: `server ${version}` };
+}
+
 function dockerUsable(bin: string | null): { present: boolean; usable: boolean; detail: string } {
   if (!bin) return { present: false, usable: false, detail: 'binary absent' };
   // `docker info`, not `docker --version`: a client installed without a
   // reachable daemon (common on macOS) answers the version query just fine.
   const r = getHost().exec(bin, ['info', '--format', '{{.ServerVersion}}'], { timeout: 10_000 });
-  if (r.code === 0) return { present: true, usable: true, detail: `server ${r.stdout.trim()}` };
-  return { present: true, usable: false, detail: r.stderr.trim().split('\n')[0] || 'daemon unreachable' };
+  return { present: true, ...dockerInfoVerdict(r) };
 }
 
 /** The host adapter's probe (`host/systemd.ts`), the one place that runs `systemctl`. */
