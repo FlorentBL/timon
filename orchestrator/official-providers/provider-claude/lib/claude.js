@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { claudeThinking } from './thinking.js';
-import { CLAUDE_TOKEN_ENV, claudeAccountEnv } from './token.js';
+import { CLAUDE_TOKEN_ENV, claudeAccountEnv, withSignInEnv } from './token.js';
 import { adoptSession, folderAt, needsOwnConfigDir } from './profile-config.js';
 import { claudeLoginDriver } from './login.js';
 import { claudeTokenDriver } from './setup-token.js';
@@ -537,6 +537,10 @@ const legacy = {
             if (opts.resumeSession) adoptSession({ dir, cwd: opts.cfg.cwd, sessionId: opts.resumeSession });
             env = { ...(env ?? {}), CLAUDE_CONFIG_DIR: dir.path };
         }
+        // A read-only mission's environment keeps no grant of its agent: the key the CLI signs in
+        // with comes back through the spec. An ordinary mission already has it underneath.
+        if (!opts.minimalContext)
+            env = withSignInEnv(env, (await services.env(opts)).env);
         // A minimal-context launch (a tool-free sub-agent) runs on the subscription only, with no tool and no MCP server.
         const spawnEnv = opts.minimalContext ? {
             ...env, ANTHROPIC_API_KEY: '', ANTHROPIC_AUTH_TOKEN: '', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
