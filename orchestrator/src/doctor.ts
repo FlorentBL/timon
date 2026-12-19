@@ -54,6 +54,8 @@ import { declaredBinary } from './host/declared-binaries.js';
 import { usableProviders } from './backends/usable.js';
 import { isRemoteDialect } from './backends/types.js';
 import { builtInBrowserLatest } from './built-in-browser.js';
+import { moduleActive } from './kernel/module-state.js';
+import { GREPAI_MODULE_ID } from './grepai-module.js';
 // `timon doctor` waits for it before `diagnose()`, as for the pinned programs.
 import { legacyBrowserNotes } from './legacy-browser-cleanup.js';
 export { refreshBuiltInBrowser } from './built-in-browser.js';
@@ -67,7 +69,13 @@ export type { DoctorReport, BinaryReport, BinaryProvider, ProviderAuthReport } f
  * the git modules switch off and the git tasks of a git project are refused
  * (TODO #275) — `modules` says so, a global blocker would contradict it.
  */
-export type DoctorBinary = { readonly name: string; readonly required?: true; readonly backend?: true };
+export type DoctorBinary = {
+  readonly name: string;
+  readonly required?: true;
+  readonly backend?: true;
+  /** The module the program belongs to: the report lists it only while that module runs. */
+  readonly module?: string;
+};
 
 /** The AI CLIs of the product's own providers, as they declare them (C1), in the order the product lists them. */
 const PROVIDER_BINARIES: readonly DoctorBinary[] = builtinBinaries().map((binary) => ({ name: binary.names[0]!, backend: true as const }));
@@ -78,10 +86,19 @@ export const BINARIES: readonly DoctorBinary[] = [
   ...PROVIDER_BINARIES,
   { name: 'gh' },
   { name: 'docker' },
-  { name: 'grepai' },
+  { name: 'grepai', module: GREPAI_MODULE_ID },
   { name: 'uvx' },
   { name: 'tar' },
 ];
+
+/**
+ * What a report lists: a program that belongs to a module is left out while that module is off.
+ * The core cannot ask the plugin to contribute its row (no hook carries a binary, only providers
+ * declare theirs), so it asks the module state, as the spawn does.
+ */
+function reportedBinaries(): readonly DoctorBinary[] {
+  return BINARIES.filter((b) => !b.module || moduleActive(b.module));
+}
 
 /** The closed list the onboarding route validates against (step 5.7.3): a
  *  prerequisite Timon does not itself invoke is not one Timon installs. */
@@ -124,7 +141,7 @@ function probePin(path: string, identity: ProviderBinaryIdentity, fresh: boolean
 /** The pins whose provider declared how its program describes itself: what `doctor` asks. */
 function identityPins(): { name: string; path: string; identity: ProviderBinaryIdentity }[] {
   const pins = config().host.binaries;
-  return BINARIES.flatMap((b) => {
+  return reportedBinaries().flatMap((b) => {
     const identity = declaredBinary(b.name)?.identity;
     if (!identity) return [];
     const { path, pinned } = whichBin(b.name, pins);
@@ -251,7 +268,7 @@ export function diagnose(options: { refreshBrowser?: boolean } = {}): DoctorRepo
   const linux = process.platform === 'linux' ? linuxRelease(readOsRelease()) : null;
   const machine = { platform: process.platform, packageManager: linux?.packageManager ?? null };
 
-  const binaries: BinaryReport[] = BINARIES.map((b) => {
+  const binaries: BinaryReport[] = reportedBinaries().map((b) => {
     const { path: searched, pinned } = whichBin(b.name, pins);
     // An installed package's own Node stands for a `node` missing from the system.
     const path = searched ?? packagedStandIn(b.name, pinned);

@@ -47,6 +47,7 @@ import { buildGlobalDigest } from './global-digest.js';
 import { enqueueMissionReturn } from './mission-return.js';
 import { nameDelegatedMission } from './mission-title-delegated.js';
 import { moduleActive } from './kernel/module-state.js';
+import { grepaiIndexAvailable } from './grepai-module.js';
 import { apiBaseUrl } from './api-url.js';
 import { bus, type AgentEventSnapshot } from './bus.js';
 import { redactDeep, redactText } from './secrets/redact.js';
@@ -823,7 +824,7 @@ export function hostOsBullet(platform: NodeJS.Platform = process.platform): stri
 type PreambleContext = {
   /** Absolute path of the knowledge vault the user configured, or '' when none. */
   vault: string;
-  /** The project has a local semantic index (`.grepai`) at the root of the cwd. */
+  /** The `@timon/grepai` module runs and the project has a local semantic index (`.grepai`) at the root of the cwd. */
   grepai: boolean;
   /** The agent can hand work to others (orchestrator role or flag, or a delegation list). */
   pilot: boolean;
@@ -1802,7 +1803,7 @@ export function buildPromptSegments(
   if (backendCapabilities(backend.name).timonPreamble) {
     push('preamble', timonPreamble(memoryOn, {
       vault,
-      grepai: !!cfg.cwd && existsSync(join(cfg.cwd, '.grepai')),
+      grepai: grepaiIndexAvailable(cfg.cwd),
       pilot: cfg.orchestrator === true || cfg.role === 'orchestrator'
         || (Array.isArray(cfg.orchestrates) ? cfg.orchestrates.length > 0 : cfg.orchestrates === '*'),
       timonMcp: backendCapabilities(backend.name).timonMcp,
