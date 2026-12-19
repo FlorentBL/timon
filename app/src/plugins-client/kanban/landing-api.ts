@@ -115,6 +115,9 @@ export type Landing = {
   under_way?: number;
   /** The latest task of a kept job merged into its branch. */
   last_merge?: { sha: string; at: number } | null;
+  /** Commits the branch holds beyond its open pull request, which the landing
+   *  gesture pushes to it; null when unknown, absent from an older daemon. */
+  ahead?: number | null;
 };
 
 export type PrecheckName =
@@ -218,7 +221,7 @@ export type LandRequest = { title?: string; body?: string };
 
 /** The daemon's answer to a landing gesture (`orchestrator/src/integration-land.ts`). */
 export type LandOutcome =
-  | { ok: true; outcome: 'merged' | 'pull_request'; already: boolean; pr_url: string | null; landing: Landing | null }
+  | { ok: true; outcome: 'merged' | 'pull_request'; already: boolean; pr_url: string | null; updated: boolean; landing: Landing | null }
   | { ok: false; code: string | null; message: string; files: string[] };
 
 /**
@@ -234,13 +237,16 @@ export async function landJob(id: string, request: LandRequest = {}, fetchImpl: 
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(request),
     });
     const body: unknown = await res.json().catch(() => null);
-    const b = (body ?? {}) as { outcome?: unknown; already?: unknown; pr_url?: unknown; landing?: Landing; code?: unknown; files?: unknown };
+    const b = (body ?? {}) as {
+      outcome?: unknown; already?: unknown; pr_url?: unknown; updated?: unknown; landing?: Landing; code?: unknown; files?: unknown;
+    };
     if (res.ok) {
       return {
         ok: true,
         outcome: b.outcome === 'pull_request' ? 'pull_request' : 'merged',
         already: b.already === true,
         pr_url: typeof b.pr_url === 'string' ? b.pr_url : null,
+        updated: typeof b.updated === 'object' && b.updated !== null,
         landing: b.landing ?? null,
       };
     }
@@ -381,6 +387,12 @@ export function landable(landing: Landing): boolean {
   return landing.kept === true && (landing.state === 'branch' || landing.state === 'closed');
 }
 
+/** The job's pull request is open and its branch holds commits it lacks (a
+ *  task integrated afterwards): the landing gesture pushes them to it. */
+export function pushable(landing: Landing): boolean {
+  return landing.state === 'open' && (landing.ahead ?? 0) > 0;
+}
+
 /**
  * How often the list is read again while it shows a kept job: a task merged
  * into its branch announces nothing on the stream, so its "last merge" chip
@@ -388,18 +400,21 @@ export function landable(landing: Landing): boolean {
  */
 export const KEPT_REFRESH_MS = 60_000;
 
-/** True when `landings` holds a job whose chips follow its branch. */
+/** True when `landings` holds a job whose chips follow its branch: a kept
+ *  one, or an open pull request whose branch may get commits. */
 export function followsKept(landings: readonly Landing[]): boolean {
-  return landings.some(landable);
+  return landings.some((l) => landable(l) || l.state === 'open');
 }
 
 /** The row's main action: the landing of a job kept on its branch, the
- *  repair the forge calls for when one may start, else the preview while the
- *  job has something to land, its pull request once it is merged or closed
- *  (the preview is empty then). */
-export function landingAction(landing: Landing): 'land' | 'repair' | 'preview' | 'openPr' {
+ *  repair the forge calls for when one may start, the push of new commits to
+ *  the open pull request, else the preview while the job has something to
+ *  land, its pull request once it is merged or closed (the preview is empty
+ *  then). */
+export function landingAction(landing: Landing): 'land' | 'repair' | 'push' | 'preview' | 'openPr' {
   if (landable(landing)) return 'land';
   if (mainRepair(landing)) return 'repair';
+  if (pushable(landing)) return 'push';
   return (landing.state === 'merged' || landing.state === 'closed') && landing.pr_url ? 'openPr' : 'preview';
 }
 

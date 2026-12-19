@@ -150,7 +150,9 @@ export const tools = [
       'without a working tree; a conflict is refused with its files, never resolved; when the target is checked out, ' +
       'its working directory must be clean. In a project that lands through pull requests, it opens the job\'s pull ' +
       'request with the checks of `pr_open` (a title is then required); when its previous pull request was closed ' +
-      'without a merge, it opens a new one. The job\'s ideas close and its doc task is ' +
+      'without a merge, it opens a new one. On a job whose pull request is already open and whose branch holds commits it ' +
+      'lacks, it pushes the branch forward to that pull request instead (never forced, same checks, no title needed). ' +
+      'The job\'s ideas close and its doc task is ' +
       'created once the branch is in the target. Refused while a task of the job still waits or runs. A second call ' +
       'answers that the job already landed. Needs projects:manage.',
     inputSchema: {
