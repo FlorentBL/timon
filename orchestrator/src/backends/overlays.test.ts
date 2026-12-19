@@ -120,6 +120,18 @@ test('upstream refresh preserves local additions, metadata, hiding and order; ne
   assert.equal(expired[0]?.slug, 'first');
 });
 
+test('a saved model discovery lists keeps the thinking levels and window discovery found', () => {
+  const discovered = [{ slug: 'x', supportedReasoningLevels: ['low', 'medium', 'high'] as const, contextWindow: 200_000 }];
+  // `addedAt` is what a starred or reordered model gets in the overlay: it must not replace the discovered entry.
+  const bare = { slug: 'x', label: 'X', icon: undefined, addedAt: 1 };
+  const result = mergeModelPreferences([bare], discovered.map((m) => ({ ...m, supportedReasoningLevels: [...m.supportedReasoningLevels], label: 'X' })));
+  assert.deepEqual(result[0]?.supportedReasoningLevels, ['low', 'medium', 'high']);
+  assert.equal(result[0]?.contextWindow, 200_000);
+  assert.equal(result[0]?.addedAt, 1);
+  // One discovery does not list stays, as a local addition.
+  assert.equal(mergeModelPreferences([bare], []).some((m) => m.slug === 'x'), true);
+});
+
 test('a discovered context window ranks last: the window the user typed, then the profile\'s, win over it', () => {
   const result = mergeModelPreferences(
     [{ slug: 'profiled', label: 'Profiled', contextWindow: 50_000 }, { slug: 'typed', label: 'Typed' }, { slug: 'bare', label: 'Bare' }],
