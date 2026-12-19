@@ -26,6 +26,7 @@ const {
   spawnAgent, upsertAgent, sendToAgent, killAgent, interruptAgent, respawnWithResume, isRunning, getTurnState, steerMission,
 } = await import('./agent.js');
 const { dbApi } = await import('./db.js');
+const { scopedDb } = await import('./users/scoped-db.js');
 const { bus } = await import('./bus.js');
 const { closeTask, CLOSED_TASK_STOP_DELAY_MS } = await import('./plugins-bundled/kanban/routes.js');
 type BusEvent = import('./bus.js').BusEvent;
@@ -492,11 +493,13 @@ test('a task mission killed mid-turn after closing its task ends on one cancelle
   assert.equal(dbApi.getMission(missionId)!.status, 'terminated');
 });
 
+const taskScope = scopedDb({ id: 'acp-task-owner', isSuperadmin: false });
+
 /** A dispatched task whose agent is mid-way through a turn that outlasts the closing grace period. */
 async function taskInLateTurn(): Promise<{ missionId: string; taskId: string }> {
   agentEnv = {};
   const taskId = `task-${Math.random().toString(36).slice(2, 10)}`;
-  dbApi.createTask(taskId, 'acp task closed late', AGENT, { type: 'chore' });
+  taskScope.createTask(taskId, 'acp task closed late', AGENT, { type: 'chore' });
   const missionId = await spawnAgent(AGENT, 'hello', { channel: 'dispatcher', meta: { task_id: taskId } }, { explicitResume: null });
   dbApi.assignTaskMission(taskId, missionId);
   await until(() => results(missionId).length >= 1, 'the first turn');
@@ -507,7 +510,7 @@ async function taskInLateTurn(): Promise<{ missionId: string; taskId: string }> 
 
 test('closing a task mid-turn lets the final answer land, then stops the mission (issue #161)', async () => {
   const { missionId, taskId } = await taskInLateTurn();
-  closeTask(taskId, dbApi.getTask(taskId)!, 'DONE', { doneComment: 'done' });
+  closeTask(taskScope.getTask, taskScope.getTask(taskId)!, 'DONE', { doneComment: 'done' });
   // Past the old fixed one-second stop: the turn is still running and must be.
   await tick(CLOSED_TASK_STOP_DELAY_MS + 300);
   assert.equal(getTurnState(missionId)?.turnActive, true, 'the turn is still going');
@@ -523,7 +526,7 @@ test('closing a task mid-turn lets the final answer land, then stops the mission
 
 test('a task reopened while its turn finishes keeps its mission running', async () => {
   const { missionId, taskId } = await taskInLateTurn();
-  closeTask(taskId, dbApi.getTask(taskId)!, 'DONE', { doneComment: 'done' });
+  closeTask(taskScope.getTask, taskScope.getTask(taskId)!, 'DONE', { doneComment: 'done' });
   dbApi.updateTaskStatus(taskId, 'IN_PROGRESS', {});
   await until(() => results(missionId).length >= 2, 'the end of the late turn');
   await tick(CLOSED_TASK_STOP_DELAY_MS + 300);
@@ -534,7 +537,7 @@ test('a task reopened while its turn finishes keeps its mission running', async 
 
 test('an explicit stop still interrupts a closed task at once', async () => {
   const { missionId, taskId } = await taskInLateTurn();
-  closeTask(taskId, dbApi.getTask(taskId)!, 'DONE', { doneComment: 'done' });
+  closeTask(taskScope.getTask, taskScope.getTask(taskId)!, 'DONE', { doneComment: 'done' });
   assert.equal(killAgent(missionId, { source: 'test: explicit stop' }), 'killed');
   await until(() => dbApi.getMission(missionId)!.status !== 'running', 'the mission is stopped', 500);
 });
