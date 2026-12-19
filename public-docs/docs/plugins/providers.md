@@ -1264,6 +1264,19 @@ The four rules the helpers make easy, and the bench checks:
   none; `accountUsage()` fills it for you. The names of `windows` are yours
   (`five_hour`, `weekly`…); the interface shows what it gets.
 
+**Quota groups (optional).** An account whose models share several independent
+reserves (one per model family) can say so with two optional fields: a `group`
+id on a window (the same id on every window of that reserve), and a
+`modelGroups` map on the returned `AccountUsage` (model slug → group id), for the
+models the probe could place. The core reads nothing else — no group labels, no
+provider names. When a turn's model has a known group, a limit reached (measured
+or announced in text) blocks that group only: the account's other models keep
+serving, the pre-launch check re-reads only that group's windows, and the
+exclusion lifts per group at its reset. An unknown group (model absent from
+`modelGroups`, the probe down or silent, the agent's default model) keeps the
+whole-backend behaviour. Access refusals, a balance refusal (402) and the
+circuit breaker stay global. A provider without groups changes nothing.
+
 The probe receives the profile: return `null` when it does not apply, for example
 a third-party endpoint behind the same CLI, which has no such quota. When nobody
 is signed in, reject with `new usage.UsageNotSignedInError('…')` rather than a

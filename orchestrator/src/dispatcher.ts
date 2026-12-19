@@ -2417,8 +2417,11 @@ function qualifyMissionDeath(
   const signal = dbApi.detectMissionDeathSignal(missionId);
   const quota = signal?.reason === 'rate_limit' ? signal : undefined;
   let backend: string | null | undefined;
+  let model: string | null = null;
   try {
-    backend = dbApi.getMission(missionId)?.backend_override ?? loadConfig(task.agent_name).backend;
+    const mission = dbApi.getMission(missionId);
+    backend = mission?.backend_override ?? loadConfig(task.agent_name).backend;
+    model = mission ? missionModel(loadConfig(task.agent_name), mission) : loadConfig(task.agent_name).model ?? null;
   } catch {
     backend = null;
   }
@@ -2428,7 +2431,7 @@ function qualifyMissionDeath(
   if (quota?.pending) {
     noteBackendRateLimit(backend, {
       kind: 'rate_limit', window: quota.rateLimitType, resetsAt: quota.resetsAt, source: 'event', pending: false,
-    });
+    }, model);
   }
   const row = backend ? dbApi.getBackendCooldown(backend) : undefined;
   const sidelined = row?.kind === 'rate_limit' && row.until > Date.now();

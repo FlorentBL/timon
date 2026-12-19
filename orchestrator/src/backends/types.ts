@@ -409,10 +409,23 @@ export type SessionStore = (typeof SESSION_STORES)[number];
  * without touching this definition, and the UI iterates over what it gets.
  *
  * `utilization` is a PERCENTAGE in [0, 100], not a 0..1 ratio.
+ *
+ * `group`: the quota group this window measures, for a provider whose account
+ * holds several independent reserves (one per family of models). An opaque id
+ * the provider chooses, shared by every window of the group and by
+ * `AccountUsage.modelGroups`. Absent: the window speaks for the whole account.
  */
-export type UsageWindow = { utilization: number; resets_at: string };
+export type UsageWindow = { utilization: number; resets_at: string; group?: string };
 export type AccountUsage = {
   windows: Record<string, UsageWindow | null>;
+  /**
+   * Which quota group each model belongs to, by model slug (the id a turn is
+   * launched with), for the models the provider could place. A model missing
+   * here has no known group: a limit it hits then blocks the whole backend,
+   * as for a provider with no groups. Optional: a probe that does not set it
+   * behaves exactly as before.
+   */
+  modelGroups?: Record<string, string>;
   /** Billed overage past the subscription, if the provider exposes one. */
   extra: {
     is_enabled: boolean;

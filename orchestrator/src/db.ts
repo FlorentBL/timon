@@ -1468,6 +1468,20 @@ if (!cooldownCols.includes('kind')) {
   db.exec(`ALTER TABLE backend_cooldowns ADD COLUMN kind TEXT NOT NULL DEFAULT 'rate_limit'`);
 }
 
+// A usage limit hit by a model whose quota group is known excludes that group only
+// (`UsageWindow.group`): the account's other groups keep serving. A table of its own,
+// because `backend_cooldowns` has the backend as its key and every other reader of that
+// table — the breaker, a 402, the account states — means the whole backend.
+db.exec(`CREATE TABLE IF NOT EXISTS backend_group_cooldowns (
+  backend TEXT NOT NULL,
+  quota_group TEXT NOT NULL,
+  until INTEGER NOT NULL,
+  quota_window TEXT,
+  noted_at INTEGER NOT NULL,
+  exact INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (backend, quota_group)
+)`);
+
 // fallback everywhere: the coder runs on a large model and must fall back to another
 // large model, whereas a review can make do with a small one. And the orchestrator has
 // its own fallback — it is the one that receives every alert; if it falls the project
@@ -5942,6 +5956,16 @@ const setBackendCooldownStmt = db.prepare(
 const getBackendCooldownStmt = db.prepare(`SELECT * FROM backend_cooldowns WHERE backend = ?`);
 const listBackendCooldownsStmt = db.prepare(`SELECT * FROM backend_cooldowns ORDER BY until DESC`);
 const clearBackendCooldownStmt = db.prepare(`DELETE FROM backend_cooldowns WHERE backend = ?`);
+const setBackendGroupCooldownStmt = db.prepare(
+  `INSERT INTO backend_group_cooldowns (backend, quota_group, until, quota_window, noted_at, exact)
+   VALUES (?, ?, ?, ?, ?, ?)
+   ON CONFLICT(backend, quota_group) DO UPDATE SET until = excluded.until,
+     quota_window = excluded.quota_window, noted_at = excluded.noted_at, exact = excluded.exact`,
+);
+const getBackendGroupCooldownStmt = db.prepare(`SELECT * FROM backend_group_cooldowns WHERE backend = ? AND quota_group = ?`);
+const listBackendGroupCooldownsStmt = db.prepare(`SELECT * FROM backend_group_cooldowns ORDER BY until DESC`);
+const clearBackendGroupCooldownStmt = db.prepare(`DELETE FROM backend_group_cooldowns WHERE backend = ? AND quota_group = ?`);
+const clearBackendGroupCooldownsStmt = db.prepare(`DELETE FROM backend_group_cooldowns WHERE backend = ?`);
 
 /** Scope of a fallback rule within a series. `'*'` applies to every task type not
  *  named explicitly; `'orchestrator'` targets the pilot mission and NEVER inherits
@@ -5993,6 +6017,17 @@ export type BackendCooldownRow = {
   /** Cf. `BackendCooldownKind`. Kept as a free `string`: an old row written
    *  before a kind existed must stay readable. */
   kind: string;
+};
+
+/** A usage limit on ONE quota group of a backend's account, always a quota window. */
+export type BackendGroupCooldownRow = {
+  backend: string;
+  quota_group: string;
+  until: number;
+  quota_window: string | null;
+  noted_at: number;
+  /** 1 when `until` comes from the provider, 0 when it is estimated. */
+  exact: number;
 };
 
 /** A `secrets` row, exactly as stored — `value_enc` is sealed, never plaintext. */
@@ -7779,6 +7814,28 @@ export const dbApi = {
   },
   clearBackendCooldown(backend: string): void {
     clearBackendCooldownStmt.run(backend);
+  },
+  setBackendGroupCooldown(
+    backend: string,
+    quotaGroup: string,
+    until: number,
+    quotaWindow: string | null,
+    exact = false,
+  ): void {
+    setBackendGroupCooldownStmt.run(backend, quotaGroup, until, quotaWindow, Date.now(), exact ? 1 : 0);
+  },
+  getBackendGroupCooldown(backend: string, quotaGroup: string): BackendGroupCooldownRow | undefined {
+    return getBackendGroupCooldownStmt.get(backend, quotaGroup) as BackendGroupCooldownRow | undefined;
+  },
+  listBackendGroupCooldowns(): BackendGroupCooldownRow[] {
+    return listBackendGroupCooldownsStmt.all() as BackendGroupCooldownRow[];
+  },
+  clearBackendGroupCooldown(backend: string, quotaGroup: string): void {
+    clearBackendGroupCooldownStmt.run(backend, quotaGroup);
+  },
+  /** Every group exclusion of one backend: a sign-in or a manual reset speaks for the whole account. */
+  clearBackendGroupCooldowns(backend: string): void {
+    clearBackendGroupCooldownsStmt.run(backend);
   },
 
   // ── missions ───────────────────────────────────────────────────────────────

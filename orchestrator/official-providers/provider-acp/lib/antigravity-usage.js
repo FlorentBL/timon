@@ -117,9 +117,103 @@ function label(/** @type {unknown} */ value) {
   return value.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, MAX_LABEL_CHARS);
 }
 
+const MAX_GROUP_MODELS = 64;
+const MAX_MODEL_NAME_CHARS = 80;
+const MAX_SESSION_MODELS = 256;
+
+/** A name to compare, not to show: `Claude Sonnet 4.6` and `claude-sonnet-4-6` are the same model. */
+function comparable(/** @type {string} */ name) {
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, '');
+}
+
 /**
- * @typedef {{ utilization: number; resets_at: string }} UsageWindow
- * @typedef {{ windows: Record<string, UsageWindow | null>; extra: null }} AccountUsage
+ * The model names a quota group lists in its own description ("Models within this group: A, B, C"):
+ * display names, never ids. Nothing is read from a description that has no colon.
+ *
+ * @param {unknown} description
+ * @returns {string[]}
+ */
+function groupModelNames(description) {
+  if (typeof description !== 'string') return [];
+  const colon = description.indexOf(':');
+  if (colon < 0) return [];
+  return description.slice(colon + 1).split(',')
+    .map((part) => label(part).slice(0, MAX_MODEL_NAME_CHARS))
+    .filter((part) => comparable(part) !== '')
+    .slice(0, MAX_GROUP_MODELS);
+}
+
+/**
+ * The models a `session/new` answer offers, as the id a turn is launched with and the name agy shows
+ * for it: `models.availableModels[]` (`modelId`, `name`), or the `model` select of `configOptions`
+ * (`value`, `name`).
+ *
+ * @param {unknown} result
+ * @returns {{ id: string; name: string }[]}
+ */
+export function sessionModels(result) {
+  const root = asRecord(result);
+  /** @type {{ id: string; name: string }[]} */
+  const found = [];
+  /** @param {unknown} id @param {unknown} name */
+  const add = (id, name) => {
+    if (typeof id === 'string' && id.length > 0 && found.length < MAX_SESSION_MODELS) {
+      found.push({ id, name: typeof name === 'string' ? label(name) : '' });
+    }
+  };
+  const available = asRecord(root?.models)?.availableModels;
+  if (Array.isArray(available)) {
+    for (const entry of available) {
+      const model = asRecord(entry);
+      add(model?.modelId, model?.name);
+    }
+  }
+  if (found.length === 0 && Array.isArray(root?.configOptions)) {
+    for (const rawOption of root.configOptions) {
+      const option = asRecord(rawOption);
+      if (!option || (option.category !== 'model' && option.id !== 'model')) continue;
+      /** @param {unknown} choices @param {number} depth */
+      const walk = (choices, depth) => {
+        for (const rawChoice of Array.isArray(choices) ? choices : []) {
+          const choice = asRecord(rawChoice);
+          if (!choice) continue;
+          if (typeof choice.value === 'string') add(choice.value, choice.name);
+          else if (depth === 0) walk(choice.options, 1);
+        }
+      };
+      walk(option.options, 0);
+    }
+  }
+  return found;
+}
+
+/**
+ * Which group each of the session's models belongs to: a model is placed when its id or its name is
+ * one of the names a SINGLE group lists. A model no group lists, or two groups list, is left out: its
+ * limit then blocks the whole backend, which is today's behaviour, never a guess.
+ *
+ * @param {ReadonlyMap<string, string[]>} namesByGroup
+ * @param {readonly { id: string; name: string }[]} models
+ * @returns {Record<string, string>}
+ */
+function placeModels(namesByGroup, models) {
+  /** @type {Record<string, string>} */
+  const placed = {};
+  for (const model of models) {
+    const keys = new Set([comparable(model.id), comparable(model.name)].filter((key) => key !== ''));
+    /** @type {string[]} */
+    const owners = [];
+    for (const [group, names] of namesByGroup) {
+      if (names.some((name) => keys.has(comparable(name)))) owners.push(group);
+    }
+    if (owners.length === 1) placed[model.id] = owners[0];
+  }
+  return placed;
+}
+
+/**
+ * @typedef {{ utilization: number; resets_at: string; group?: string }} UsageWindow
+ * @typedef {{ windows: Record<string, UsageWindow | null>; extra: null; modelGroups?: Record<string, string> }} AccountUsage
  * @typedef {{ state: 'ok'; usage: AccountUsage } | { state: 'pending' } | { state: 'invalid'; reason: string }} QuotaReading
  */
 
@@ -181,10 +275,15 @@ function windowDurationSeconds(text) {
  * `remainingFraction` absent from a bucket that has a reset time is read as 0 (exhausted): the
  * server speaks proto3 JSON, which leaves out a field at its zero value.
  *
+ * Every window carries its group (`group`: the group's own name), and `models`, what `session/new`
+ * offered, puts each model it can in its group (`modelGroups`). The two meet on the model names the
+ * group's description lists; see `placeModels` for what is left out.
+ *
  * @param {unknown} payload
+ * @param {readonly { id: string; name: string }[]} [models]
  * @returns {QuotaReading}
  */
-export function parseQuotaSummary(payload) {
+export function parseQuotaSummary(payload, models = []) {
   const root = asRecord(payload);
   if (!root) return { state: 'invalid', reason: 'the answer is not an object' };
   if (root.response === undefined) return { state: 'pending' };
@@ -197,6 +296,8 @@ export function parseQuotaSummary(payload) {
 
   /** @type {Record<string, UsageWindow | null>} */
   const windows = {};
+  /** The model names each group lists, by group id. @type {Map<string, string[]>} */
+  const namesByGroup = new Map();
   const unique = (/** @type {string} */ name) => {
     let key = name;
     for (let n = 2; Object.hasOwn(windows, key); n += 1) key = `${name} ${n}`;
@@ -245,12 +346,20 @@ export function parseQuotaSummary(payload) {
         return aReset - bReset;
       });
     }
+    // Two groups with one name stay two groups.
+    let groupId = groupName;
+    for (let n = 2; namesByGroup.has(groupId); n += 1) groupId = `${groupName} ${n}`;
+    namesByGroup.set(groupId, groupModelNames(group.description));
     for (const item of parsedBuckets) {
       const key = unique(parsedBuckets.length > 1 && item.own ? `${groupName} (${item.own})` : groupName);
-      windows[key] = item.window;
+      windows[key] = item.window ? { ...item.window, group: groupId } : null;
     }
   }
-  return { state: 'ok', usage: { windows, extra: null } };
+  const modelGroups = placeModels(namesByGroup, models);
+  return {
+    state: 'ok',
+    usage: { windows, extra: null, ...(Object.keys(modelGroups).length > 0 ? { modelGroups } : {}) },
+  };
 }
 
 /**
@@ -596,13 +705,14 @@ export function createAntigravityUsage(opts) {
    *
    * @param {InstanceType<ProviderServices['runtime']['acp']['AcpTransport']>} transport
    * @param {string} cwd
-   * @returns {Promise<string>} the id agy gave the session
+   * @returns {Promise<{ sessionId: string; models: { id: string; name: string }[] }>} the id agy gave the
+   *   session, and the models it offered in the same answer
    */
   async function openSession(transport, cwd) {
     try {
-      const { sessionId } = await transport.newSession({ cwd, mcpServers: [] });
+      const { sessionId, result } = await transport.newSession({ cwd, mcpServers: [] });
       signIn = true;
-      return sessionId;
+      return { sessionId, models: sessionModels(result) };
     } catch (err) {
       if (!(err instanceof AcpRpcError)) throw err;
       const failure = agyStartFailure(err);
@@ -681,9 +791,10 @@ export function createAntigravityUsage(opts) {
   /**
    * @param {number} port
    * @param {number} stopAt
+   * @param {readonly { id: string; name: string }[]} models what `session/new` offered
    * @returns {Promise<AccountUsage>}
    */
-  async function readQuota(port, stopAt) {
+  async function readQuota(port, stopAt, models) {
     const url = `http://127.0.0.1:${port}${QUOTA_METHOD_PATH}`;
     for (;;) {
       const left = stopAt - Date.now();
@@ -714,7 +825,7 @@ export function createAntigravityUsage(opts) {
       /** @type {unknown} */
       let payload;
       try { payload = JSON.parse(text); } catch { throw new Error('agy returned a quota answer that is not JSON'); }
-      const reading = parseQuotaSummary(payload);
+      const reading = parseQuotaSummary(payload, models);
       if (reading.state === 'invalid') throw new Error(`agy returned a quota answer Timon does not recognise (${reading.reason})`);
       if (reading.state === 'ok') {
         const problems = accountUsageProblems(reading.usage);
@@ -778,9 +889,10 @@ export function createAntigravityUsage(opts) {
       const run = (async () => {
         const init = await open.transport.initialize();
         canClose = asRecord(asRecord(init.agentCapabilities)?.sessionCapabilities)?.close !== undefined;
-        sessionId = await openSession(open.transport, open.cwd);
+        const opened = await openSession(open.transport, open.cwd);
+        sessionId = opened.sessionId;
         const port = await waitForPort(logFile, () => exited, stopAt);
-        return readQuota(port, stopAt);
+        return readQuota(port, stopAt, opened.models);
       })();
       run.catch(() => undefined);
       try {

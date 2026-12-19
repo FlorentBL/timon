@@ -33,6 +33,7 @@ import {
 } from './backends/index.js';
 import { isUsageNotSignedInError, type UsageNotSignedInCode } from './backends/usage-error.js';
 import { listBackendAccountsFor } from './backends/accounts.js';
+import { rememberQuotaGroups } from './backends/quota-groups.js';
 import type { DbViewer } from './users/owned.js';
 import type { UsageEntry, UsageCollector } from './plugins/sdk-contract/usage.js';
 export type { UsageEntry, UsageCollector } from './plugins/sdk-contract/usage.js';
@@ -101,6 +102,9 @@ async function probeBackend(backend: Backend, force: boolean): Promise<UsageRepo
         reason: `usage probe not applicable to profile "${backend.name}"`,
       };
     }
+    // Keep the model → group map of the last reading: a rate-limit notice is
+    // synchronous and must not wait on a probe, so it reads the map from here.
+    rememberQuotaGroups(backend.name, usage);
     return { backend: backend.name, supported: true, connected: true, usage };
   } catch (error) {
     if (isUsageNotSignedInError(error)) {
