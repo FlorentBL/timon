@@ -137,6 +137,12 @@ On an installation with several accounts, a conversation is private to the perso
 
 Its owner can open one conversation to one other account, read-only. That person reads its messages, its pictures and its timeline, and follows it live; they cannot write in it, steer or stop it, rename, archive or fork it, answer its approval cards or its questions, or resume its session with the agent, and they do not see the missions it launched. On an installation where projects are shared with their members only, a conversation can only be shared with a member of its project, and a member removed from the project stops reading its conversations at once. Withdrawing the share closes it again, an open view included.
 
+In the app, on a plan that carries several accounts:
+
+- **Share…** in the right-click menu of one of your conversations opens a dialog with two short lists: the accounts it is shared with, each with a button to stop sharing with them, and the accounts you can still add, each with a **Share** button. It is offered on your own conversations only.
+- The **Shared with me** card lists what other accounts opened to you, with who shared it and when. Find it in the widget window and place it in a column of the chat like any card; a click opens the conversation, and the icon at the end of a row stops following it.
+- A shared conversation opens without a composer: a line in its place reads **Read-only · shared by** the owner's name, with **Stop following** to take it off your list. Approval cards and questions are not shown, since only the owner answers them.
+
 Through the API:
 
 - `PUT /api/missions/<id>/shares/<account id>` shares the mission, and `DELETE` on the same address withdraws it. Only the owner, signed in, may do it: an agent, the command line and an administrator who reads the mission are refused (403).
