@@ -74,7 +74,13 @@ one turn is one Hermes run:
   progress) and every unexpected end of the stream hand over to
   `GET /v1/runs/{id}`, which decides how the turn ended;
 - `approval.request` → the product's Allow/Deny card → `once` or `deny`,
-  answered by `request_id`, deduplicated, dropped once the run ended;
+  deduplicated, dropped once the run ended. Two protocols: Hermes 0.21 names
+  the request `request_id` and lists it in the status `approval`; Hermes 1.x
+  (session authority) names it `prompt_id` with an `execution_generation`,
+  lists it in the status `pending_controls` (`kind: approval`), and wants both
+  back in the answer. The card offers only the scopes the request's `choices`
+  lists; a generation gone stale (409) is read again from the status and the
+  same decision is resent once;
 - STOP → `POST /v1/runs/{id}/stop`; closing the session stops the run too.
 
 Two stream modes, detected on the first frame (no capability flag says it):

@@ -21,9 +21,9 @@ const FIXTURE = JSON.parse(readFileSync(new URL('./__fixtures__/hermes-frames.js
 const E = FIXTURE.events;
 const TERMINAL = new Set(['run.completed', 'run.cancelled', 'run.failed']);
 
-function script(input) {
+function script(input, v1) {
   if (/\bapprove\b/.test(input)) {
-    return [E.risky_started, { wait: 'approval', payload: E.approval_request }, { afterApproval: true }, E.delta_cleaned, E.completed_cleaned];
+    return [E.risky_started, { wait: 'approval', payload: v1 ? E.approval_request_v1 : E.approval_request }, { afterApproval: true }, E.delta_cleaned, E.completed_cleaned];
   }
   if (/\btool\b/.test(input)) return [E.delta_check, E.interim, E.tool_started, E.tool_completed, E.delta_done, E.completed_done];
   if (/\bsubagent\b/.test(input)) return [E.subagent_start, E.subagent_complete, E.delta_hello, E.delta_rest, E.completed_hello];
@@ -48,6 +48,8 @@ export async function startFakeGateway(options = {}) {
     maxRuns: 10, keepaliveMs: 10_000, stepMs: 5, retryAfter: '1', features: FIXTURE.features, ...options,
   };
   const replay = opts.version !== '0.21.0';
+  // Hermes 1.x: approvals go through the session authority (prompt_id, generation).
+  const v1 = Number(opts.version.split('.')[0]) >= 1;
   /** @type {Map<string, any>} */
   const runs = new Map();
   /** @type {Map<string, { messages: Array<{ role: string, content: string }> }>} */
@@ -66,10 +68,17 @@ export async function startFakeGateway(options = {}) {
     return {
       object: 'hermes.run', run_id: run.id, status: run.status, session_id: run.sessionId, model: run.profile,
       ...(run.output !== null ? { output: run.output } : {}),
-      ...(run.status === 'waiting_for_approval' && run.pendingApproval ? { approval: run.pendingApproval } : {}),
+      ...(run.status === 'waiting_for_approval' && run.pendingApproval ? pendingView(run) : {}),
       ...(run.error ? { error: run.error } : {}),
       ...(run.lastEvent ? { last_event: run.lastEvent } : {}),
     };
+  }
+
+  /** 0.21: `approval`. 1.x: the request as a `pending_controls` entry, nothing else. */
+  function pendingView(run) {
+    if (!v1) return { approval: run.pendingApproval };
+    const { event: _event, ...fields } = run.pendingApproval;
+    return { pending_controls: [{ kind: 'approval', ...fields, execution_generation: run.generation }] };
   }
 
   function frame(run, entry) {
@@ -98,10 +107,11 @@ export async function startFakeGateway(options = {}) {
   }
 
   async function play(run) {
-    for (const step of script(run.input)) {
+    for (const step of script(run.input, v1)) {
       if (run.status !== 'running') return;
       if (step.wait === 'approval') {
         run.pendingApproval = step.payload;
+        run.generation = step.payload.execution_generation ?? null;
         run.status = 'waiting_for_approval';
         publish(run, step.payload);
         const choice = await new Promise((resolve) => { run.answer = resolve; run.release = () => resolve(null); });
@@ -218,17 +228,24 @@ export async function startFakeGateway(options = {}) {
     if (req.method === 'POST' && action === '/approval') {
       const { value } = await body(req);
       const choice = value?.choice;
+      if (v1 && (typeof value?.request_id !== 'string' || !Number.isInteger(value?.execution_generation))) {
+        return json(res, 400, FIXTURE.errors.invalid_params);
+      }
       if (!['once', 'session', 'always', 'deny'].includes(choice)) return json(res, 400, FIXTURE.errors.invalid_approval_choice);
       if (run.status !== 'waiting_for_approval') {
         return json(res, 409, run.status === 'running' ? FIXTURE.errors.approval_not_pending : FIXTURE.errors.approval_not_active);
       }
-      if (value.request_id && value.request_id !== run.pendingApproval.request_id) return json(res, 409, FIXTURE.errors.approval_not_pending);
-      run.approvals.push({ choice, request_id: value.request_id ?? null });
-      const requestId = run.pendingApproval.request_id;
+      const pendingId = run.pendingApproval.request_id ?? run.pendingApproval.prompt_id;
+      if (value.request_id && value.request_id !== pendingId) return json(res, 409, FIXTURE.errors.approval_not_pending);
+      if (v1 && value.execution_generation !== run.generation) return json(res, 409, FIXTURE.errors.stale_generation);
+      if (v1 && !run.pendingApproval.choices.includes(choice)) return json(res, 400, FIXTURE.errors.invalid_approval_choice);
+      run.approvals.push({
+        choice, request_id: value.request_id ?? null, ...(v1 ? { execution_generation: value.execution_generation } : {}),
+      });
       run.pendingApproval = null;
-      publish(run, { event: 'approval.responded', choice, request_id: requestId, resolved: 1 });
+      publish(run, { event: 'approval.responded', choice, ...(v1 ? { prompt_id: pendingId } : { request_id: pendingId }), resolved: 1 });
       run.answer?.(choice);
-      return json(res, 200, { object: 'hermes.run.approval_response', run_id: run.id, choice, request_id: requestId, resolved: 1 });
+      return json(res, 200, { object: 'hermes.run.approval_response', run_id: run.id, choice, request_id: pendingId, resolved: 1 });
     }
     if (req.method === 'POST' && action === '/stop') {
       run.stopped = true;
@@ -288,6 +305,11 @@ export async function startFakeGateway(options = {}) {
           run.release?.();
         }
       }
+    },
+    /** 1.x: the run moved on to another execution generation under an open card. */
+    bumpGeneration(runId) {
+      const run = runs.get(runId);
+      if (run) run.generation += 1;
     },
     /** Finish a held (`slow`) run normally. */
     complete(runId) {
