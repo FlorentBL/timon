@@ -265,7 +265,11 @@ accepted types and limits are those of a task (15 MB per file, 20 files and
 - **Agents** list them with `project_todo_attachments_list`, which gives each
   file's path on this machine to open, attach one with
   `project_todo_attachments_add` (the path of a file on this machine) and remove
-  one with `project_todo_attachments_remove`.
+  one with `project_todo_attachments_remove`. Under
+  [mission isolation](mission-isolation.md), the mission that runs a task
+  carrying the idea (its automatic reviews and repair iterations included)
+  reads the idea's files, read-only, and no other idea's. Any other mission
+  cannot open them: promote the idea, or give the files in the conversation.
 - **Promoting the idea** gives the task its own copy of the files: its agent is
   told where they are, like for any task attachment, and the task keeps them
   if the idea is deleted later.
