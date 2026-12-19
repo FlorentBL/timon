@@ -498,12 +498,15 @@ function rejectUnprovenClose(res: express.Response, task: TaskRow, sha: string |
   return false;
 }
 
+type ScopedTaskReader = ReturnType<typeof scopedDb>['getTask'];
+
 export function closeTask(
-  taskId: string,
+  getTask: ScopedTaskReader,
   task: TaskRow,
   status: 'DONE' | 'BLOCKED',
   opts: { doneComment?: string; blockedReason?: string; summary?: string; byPerson?: boolean },
 ): void {
+  const taskId = task.id;
   let doneComment = opts.doneComment;
   // Before the transition, like the merge sha: `task_done` builds the return
   // from the stored row. Rewritten on every close so a reopened task never
@@ -526,7 +529,7 @@ export function closeTask(
   // pipeline does not start. So its process is terminated cleanly. killAgent
   // is idempotent (no-op if already dead). ONLY the missions of a dispatched task
   // are touched — never the interactive chat missions, persistent by design.
-  if (task.mission_id) stopClosedTaskMission(task.mission_id, taskId, `task ${taskId} ${status}`);
+  if (task.mission_id) stopClosedTaskMission(getTask, task.mission_id, taskId, `task ${taskId} ${status}`);
 }
 
 /**
@@ -553,7 +556,7 @@ const pendingStops = new Set<string>();
  * reopened meanwhile is left running; an explicit Stop still interrupts at once
  * (it does not go through here).
  */
-function stopClosedTaskMission(missionId: string, taskId: string, detail: string): void {
+function stopClosedTaskMission(getTask: ScopedTaskReader, missionId: string, taskId: string, detail: string): void {
   if (pendingStops.has(missionId)) return;
   pendingStops.add(missionId);
   let grace: NodeJS.Timeout | undefined;
@@ -566,7 +569,8 @@ function stopClosedTaskMission(missionId: string, taskId: string, detail: string
   };
   const stop = (): void => {
     settle();
-    const status = dbApi.getTask(taskId)?.status;
+    // The closing caller may have lost access to the project during the turn.
+    const status = getTask(taskId)?.status;
     if (status !== 'DONE' && status !== 'BLOCKED') return;
     killAgent(missionId, { source: 'kanban: task closed', detail });
   };
@@ -1129,7 +1133,7 @@ async function markIntegrationMerged(
   if (task.status === 'BLOCKED') {
     dbApi.setTaskMergedSha(task.id, sha);
     task.merged_commit_sha = sha;
-    closeTask(task.id, task, 'DONE', { doneComment: report });
+    closeTask(scope.getTask, task, 'DONE', { doneComment: report });
   } else {
     // A DONE task keeps the sha of its merge into the integration branch;
     // one without any gets the target's, as in a local chain.
@@ -1594,7 +1598,7 @@ export function registerRoutes(app: Router, deps: KanbanRouteDeps = {}): void {
         res.status(400).json(apiError('task_reason_required', 'reason is required to mark a task as failed'));
         return;
       }
-      closeTask(taskId, task, 'BLOCKED', { blockedReason: reason, byPerson: isPersonAuth(req.auth) });
+      closeTask(scope.getTask, task, 'BLOCKED', { blockedReason: reason, byPerson: isPersonAuth(req.auth) });
       res.json({ task: scope.getTask(taskId) });
       return;
     }
@@ -1635,7 +1639,7 @@ export function registerRoutes(app: Router, deps: KanbanRouteDeps = {}): void {
     const doneComment = verdict && !/^verdict\s*[:=]/i.test(comment)
       ? `verdict: ${verdict}\n\n${comment}`
       : comment;
-    closeTask(taskId, task, 'DONE', { doneComment, summary: parseSummary(body.summary) });
+    closeTask(scope.getTask, task, 'DONE', { doneComment, summary: parseSummary(body.summary) });
     res.json({ task: scope.getTask(taskId) });
   });
 
@@ -1716,7 +1720,7 @@ export function registerRoutes(app: Router, deps: KanbanRouteDeps = {}): void {
         console.error(`[kanban] TO DO closure failed for ${task.id}: ${(err as Error).message}`);
       }
     } else {
-      closeTask(task.id, task, 'DONE', { doneComment: report });
+      closeTask(scope.getTask, task, 'DONE', { doneComment: report });
     }
     auditRequest(req, 'task.mark_merged', `${task.id} ${sha}`);
     res.json({ task: scope.getTask(task.id), verified: found === 'contained' });
@@ -2037,7 +2041,7 @@ export function registerRoutes(app: Router, deps: KanbanRouteDeps = {}): void {
         // (code gate, transition, process stop). The non-terminal statuses
         // have neither a gate nor a process to stop.
         if (nextStatus === 'DONE' || nextStatus === 'BLOCKED') {
-          closeTask(req.params.id, task, nextStatus, {
+          closeTask(scope.getTask, task, nextStatus, {
             doneComment: body.done_comment ?? undefined,
             blockedReason: body.blocked_reason ?? undefined,
             summary: parseSummary(body.done_summary),
