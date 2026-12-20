@@ -1861,6 +1861,12 @@ export function buildPromptSegments(
     segments.push({ id, text: glue + body, body, ...extra });
     glue = '';
   };
+  // A bare agent is sent its own prompt file as it is: no preamble, instructions, identity, role, skills or
+  // memory. Made for local models, where every thousand tokens of preamble is minutes of prefill.
+  if (cfg.prompt_mode === 'bare') {
+    push('system-prompt', base);
+    return segments;
+  }
   // A backend that brings its own identity (`timonPreamble: false`) is sent the
   // agent's own prompt only: Timon's folders and tools mean nothing to it. A launch
   // that asked for `none` is sent the same, preamble and backend block both.

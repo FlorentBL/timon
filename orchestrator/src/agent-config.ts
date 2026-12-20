@@ -199,6 +199,13 @@ export type AgentConfig = {
    */
   global_context?: boolean;
   /**
+   * How much of Timon's own prompt the agent is sent. Absent or `full` is the product's prompt (preamble,
+   * global instructions, identity, role, skills, memory). `bare` sends the agent's own `system-prompt.md`
+   * and nothing else: for a small local model, whose context and prefill time a 20 000-token preamble
+   * would eat. It only narrows what the agent is told, so an agent may set it on itself.
+   */
+  prompt_mode?: 'full' | 'bare';
+  /**
    * Who created the agent when it was not a person: `plugin:<id>` for an agent
    * made through `ctx.agents.create`. Protected key — only that facade writes
    * it (`plugins/agent-origin.ts`), so a plugin may later update the agents it

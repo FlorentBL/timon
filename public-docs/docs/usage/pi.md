@@ -47,6 +47,10 @@ Every tool call Pi makes goes through Timon first, and follows the agent's **per
 
 Tools you allowed or disallowed for the agent are respected in every mode, and a few commands are refused in every mode but `bypassPermissions` (`sudo`, shutting the machine down, restarting Timon). Bypass blocks no command: whoever picks it takes the risk. A refused call does not run: the agent is told why. A tool from an MCP server you added does not skip the card by describing itself as read-only.
 
+## A lean agent for a local model
+
+A small model on your own machine reads every word of Timon's prompt again on each mission, and that reading is most of the wait. Setting `"prompt_mode": "bare"` in an agent's configuration (`PATCH /api/agents/<name>/config`) sends it only its own `system-prompt.md`: no preamble, global instructions, identity, role, skills or memory. Write the few lines the agent needs there. Absent or `"full"` keeps the usual prompt.
+
 ## Limitations
 
 - **Not yet tried with a tester's own provider.** Timon was checked against a real Pi with a scripted stand-in for the model provider, not with a real subscription or API key, so a first mission may still fail. Report what you see.
