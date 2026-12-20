@@ -24,7 +24,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { delimiter, dirname, isAbsolute, join, relative, sep } from 'node:path';
+import { basename, delimiter, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 // The user's home the fence reasons about: a throwaway one, with the CLIs' own folders in it, so
@@ -108,13 +108,16 @@ const EXPECTED = [
   'pack-codex', 'user-claude-key', ...PROCESS_DIALECTS.map((d) => `user-${d}`),
 ];
 /**
- * Dialects whose launch names no folder of the Timon home: Hermes, Qwen Code, Kimi Code and Antigravity get their
+ * Dialects whose launch names no folder of the Timon home: Qwen Code, Kimi Code and Antigravity get their
  * instructions and MCP servers over the protocol and keep their state in their own folder of the
  * user's home. opencode is
- * not here: its cache and state live in the profile folder, which the fence must open.
+ * not here: its cache and state live in the profile folder, which the fence must open. Neither is Hermes:
+ * it names one folder, its Python bytecode cache (`PYTHONPYCACHEPREFIX`), which Python writes.
  * Their missions are still checked for what they must not reach.
  */
-const NO_TIMON_FOLDER = new Set(['hermes', 'qwen', 'kimi-code', 'antigravity']);
+const NO_TIMON_FOLDER = new Set(['qwen', 'kimi-code', 'antigravity']);
+/** Dialects that name exactly one folder of the Timon home, and where: anything else they name is a new need to check. */
+const ONLY_FOLDER: Record<string, string> = { hermes: 'pycache' };
 
 const PROJECT = realpathSync.native(mkdtempSync(join(tmpdir(), 'timon-fence-project-')));
 process.on('exit', () => rmSync(PROJECT, { recursive: true, force: true }));
@@ -192,7 +195,7 @@ function launchNeeds(spec: SpawnResult, missionId: string): Need[] {
   };
   spec.args.forEach((arg, i) => scan(arg, false, `argument ${i} (${arg.slice(0, 60)})`));
   for (const [key, value] of Object.entries(spec.env ?? {})) {
-    for (const part of value.split(delimiter)) scan(part, /(?:^|_)HOME$|^TMPDIR$/.test(key), `env ${key}`);
+    for (const part of value.split(delimiter)) scan(part, /(?:^|_)HOME$|^TMPDIR$|^PYTHONPYCACHEPREFIX$/.test(key), `env ${key}`);
   }
   if (spec.cwd) scan(spec.cwd, true, 'working directory');
   const runs = join(TIMON_HOME, 'provider-runs');
@@ -285,6 +288,10 @@ for (const id of ACTIVE) {
       return;
     }
     assert.ok(run.needs.length > 0, `${id}: the launch names no folder of the Timon home, so this check would prove nothing`);
+    const only = ONLY_FOLDER[dialectOf(id)];
+    if (only) {
+      assert.deepEqual(run.needs.map((need) => basename(need.path)), [only], `${id}: its launch names folders other than its ${only} folder, which this suite must check`);
+    }
     const refused = run.needs.flatMap((need) => {
       const access = fenceAccess(run.strict, need.path);
       if (!access.read) return [`${need.path} not readable (${need.why})`];
