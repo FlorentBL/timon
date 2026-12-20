@@ -62,6 +62,7 @@ import type { SwitchContextChoice } from '@/components/chat/llm-menu';
 import type { SeriesPlanFormPayload } from '@/components/series-plan-form';
 import { Button } from '@/components/ui/button';
 import { AskUserForm } from '@/components/chat/ask-user-form';
+import { useNoAccountConnectorsToggle } from '@/components/chat/use-no-account-connectors-toggle';
 import { PermissionCountdown } from '@/components/chat/permission-countdown';
 import { clearAskDraft, loadAskDraft, saveAskDraft, sessionDraftStorage } from '@/lib/ask-user-draft';
 import { toast } from 'sonner';
@@ -2865,10 +2866,9 @@ export function ChatClient({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [agent.mcp_servers, agent.excluded_mcp_servers, allMcp]);
 
-  const toggleNoAccountConnectors = useCallback((next: boolean) => {
-    patchAgentConfig({ no_account_connectors: next });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  // patchAgentConfig is rebuilt each render around the agent on screen: the
+  // hook follows it, so a frozen one cannot save to the previous agent.
+  const toggleNoAccountConnectors = useNoAccountConnectorsToggle(patchAgentConfig);
 
   useEffect(() => {
     return () => {
