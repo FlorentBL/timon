@@ -10,12 +10,18 @@
 import '../../test-home.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { missionToolRules } from '../../agent.js';
+import { dbApi } from '../../db.js';
+import { agentConfig } from '../../paths.js';
 import { resolveMasterKey } from '../../secrets/key.js';
-import { registerGoogleMcpCredentials } from '../../mcp-google.js';
-import { googleHiddenToolRules, upsertMcp } from '../../mcp.js';
+import { registerGoogleMcpCredentials, type GoogleMcpCredentials } from '../../mcp-google.js';
+import { getMcp, googleHiddenToolRules, refreshToolsCacheFromInit, upsertMcp } from '../../mcp.js';
 import { clearGoogleAccountsForTests, saveGoogleConsent } from './accounts.js';
 import { resetGoogleAgentClientForTests } from './client.js';
 import { googleMcpProvider, googleServerId, syncGoogleMcpServers } from './servers.js';
+import { resetGoogleMcpVariantsForTests } from './servers.js';
 import { toolsHiddenAtLevel } from './tools.js';
 
 resolveMasterKey({ keyring: null });
@@ -92,4 +98,111 @@ test('a launch hides the tools above the account\'s level, by server id, for Goo
     unregister();
   }
   assert.deepEqual(googleHiddenToolRules([googleServerId(reader.id, 'gmail')]), [], 'connector off: nothing to hide');
+});
+
+const readerConsent = (sub: string) => saveGoogleConsent({
+  identity: { sub, email: `${sub}@example.com` },
+  tokens: {
+    access_token: 'access-0123456789', token_type: 'Bearer', refresh_token: 'refresh-0123456789',
+    expires_at: Date.now() + 3600_000,
+    scope: `openid ${A}userinfo.email ${A}gmail.readonly`,
+  },
+  levels: { gmail: 'read', calendar: 'none', drive: 'none' },
+  requestedScopes: [],
+  connectedBy: null,
+});
+
+/** A `system:init` payload as the CLI writes it: the tools of one server, as `mcp__<key>__<tool>`. */
+const initOf = (serverId: string, tools: string[]) => ({
+  tools: tools.map((t) => `mcp__${serverId}__${t}`),
+  mcp_servers: [{ name: serverId, status: 'connected' }],
+});
+
+test('a tool Google added, that the table lacks, is hidden once a mission has seen it', () => {
+  assert.equal(toolsHiddenAtLevel('gmail', 'organize').includes('brand_new_tool'), false, 'unseen: nothing to name');
+  assert.ok(toolsHiddenAtLevel('gmail', 'organize', ['search_threads', 'brand_new_tool']).includes('brand_new_tool'));
+  assert.equal(toolsHiddenAtLevel('gmail', 'organize', ['search_threads']).includes('search_threads'), false, 'a known tool follows its level');
+});
+
+test('an unknown tool is hidden from the next launch, warned once, and stays hidden', () => {
+  clearGoogleAccountsForTests();
+  resetGoogleMcpVariantsForTests();
+  const account = readerConsent('unknown-1');
+  syncGoogleMcpServers();
+  const id = googleServerId(account.id, 'gmail');
+  const unregister = registerGoogleMcpCredentials(googleMcpProvider);
+  const warnings: string[] = [];
+  const warn = console.warn;
+  console.warn = (...args: unknown[]) => { warnings.push(args.map(String).join(' ')); };
+  try {
+    // First mission: Google lists a tool the table does not know.
+    refreshToolsCacheFromInit(initOf(id, ['search_threads', 'brand_new_tool']), 'm-unknown-1');
+    const rules = googleHiddenToolRules([id]);
+    assert.ok(rules.includes(`mcp__${id}__brand_new_tool`), 'hidden at the next launch');
+    assert.equal(rules.includes(`mcp__${id}__search_threads`), false);
+    googleHiddenToolRules([id]);
+    assert.equal(warnings.filter((w) => w.includes('brand_new_tool')).length, 1, 'said once');
+    // The next mission no longer lists it (it was hidden): it must stay hidden.
+    refreshToolsCacheFromInit(initOf(id, ['search_threads']), 'm-unknown-2');
+    assert.ok(googleHiddenToolRules([id]).includes(`mcp__${id}__brand_new_tool`));
+  } finally {
+    console.warn = warn;
+    unregister();
+  }
+});
+
+test('the tools cache is kept per variant: v1\'s list does not stand for v1self\'s', () => {
+  clearGoogleAccountsForTests();
+  const account = readerConsent('variant-1');
+  syncGoogleMcpServers();
+  const id = googleServerId(account.id, 'gmail');
+  const unregister = registerGoogleMcpCredentials({
+    ...googleMcpProvider,
+    variantOf: (missionId) => (missionId === 'm-v1' ? 'v1' : 'v1self'),
+  } satisfies GoogleMcpCredentials);
+  try {
+    refreshToolsCacheFromInit(initOf(id, ['search_threads', 'get_thread', 'reply']), 'm-v1');
+    let server = getMcp(id)!;
+    assert.deepEqual(server.tools_cache, undefined, 'only v1 known: nothing passed off as the narrower list');
+    assert.deepEqual(JSON.parse(JSON.stringify(server)).tools_cache_by_variant.v1, ['get_thread', 'reply', 'search_threads']);
+    refreshToolsCacheFromInit(initOf(id, ['search_threads', 'get_thread']), 'm-self');
+    server = getMcp(id)!;
+    assert.deepEqual(server.tools_cache, ['get_thread', 'search_threads']);
+    // A later v1 mission leaves the v1self list as it is.
+    refreshToolsCacheFromInit(initOf(id, ['search_threads', 'get_thread', 'reply', 'forward']), 'm-v1');
+    server = getMcp(id)!;
+    assert.deepEqual(server.tools_cache, ['get_thread', 'search_threads']);
+    const variants = JSON.parse(JSON.stringify(server)).tools_cache_by_variant;
+    assert.deepEqual(variants.v1self, ['get_thread', 'search_threads']);
+    assert.deepEqual(variants.v1, ['forward', 'get_thread', 'reply', 'search_threads']);
+    // Without a mission the variant is unknown: the cache is not touched.
+    refreshToolsCacheFromInit(initOf(id, ['only_this']));
+    assert.deepEqual(getMcp(id)!.tools_cache, ['get_thread', 'search_threads']);
+  } finally {
+    unregister();
+  }
+});
+
+test('an ACP mission\'s tool rules carry the hidden Google tools, for the servers it runs with', () => {
+  clearGoogleAccountsForTests();
+  resetGoogleMcpVariantsForTests();
+  const account = readerConsent('acp-1');
+  syncGoogleMcpServers();
+  const id = googleServerId(account.id, 'gmail');
+  mkdirSync(dirname(agentConfig('acp-agent')), { recursive: true });
+  writeFileSync(agentConfig('acp-agent'), JSON.stringify({ backend: 'claude', mcp_servers: [], disallowed_tools: ['Bash'] }));
+  dbApi.createMission('m-acp', 'acp-agent', 'task', { channel: 'chat' });
+  const unregister = registerGoogleMcpCredentials(googleMcpProvider);
+  try {
+    assert.deepEqual(missionToolRules('m-acp', 'acp-agent').disallowed, ['Bash'], 'no Google server: nothing added');
+    dbApi.setMissionMcpOverride('m-acp', [id]);
+    const { disallowed } = missionToolRules('m-acp', 'acp-agent');
+    assert.ok(disallowed.includes('Bash'), 'the agent\'s own rules stay');
+    assert.ok(disallowed.includes(`mcp__${id}__create_draft`), 'above the granted level');
+    assert.ok(disallowed.includes(`mcp__${id}__create_filter`), 'never served');
+    assert.equal(disallowed.includes(`mcp__${id}__search_threads`), false);
+  } finally {
+    unregister();
+  }
+  assert.deepEqual(missionToolRules('m-acp', 'acp-agent').disallowed, ['Bash'], 'connector off: nothing to hide');
 });

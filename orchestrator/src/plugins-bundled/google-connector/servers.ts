@@ -30,7 +30,7 @@ import {
   type GoogleAccountView,
 } from './accounts.js';
 import { GOOGLE_SERVICES, type GoogleService } from './scopes.js';
-import { toolsHiddenAtLevel } from './tools.js';
+import { toolsHiddenAtLevel, unknownTools } from './tools.js';
 
 const SERVICE_NAMES: Record<GoogleService, string> = { gmail: 'Gmail', calendar: 'Google Calendar', drive: 'Google Drive' };
 
@@ -207,14 +207,30 @@ export const googleMcpProvider: GoogleMcpCredentials = {
     return view !== null && served(view, binding.service);
   },
   upstream,
-  hiddenTools(binding) {
+  hiddenTools(binding, seen = []) {
     const view = getGoogleAccount(binding.account);
     // An account no longer stored has no server in a launch: nothing to hide.
-    return view ? toolsHiddenAtLevel(binding.service, view.effective[binding.service]) : [];
+    if (!view) return [];
+    warnUnknownTools(binding.service, seen);
+    return toolsHiddenAtLevel(binding.service, view.effective[binding.service], seen);
   },
+  variantOf: googleMcpVariant,
 };
+
+const warnedUnknown = new Set<string>();
+
+/** A tool Google added is hidden until `tools.ts` says what it needs: said once per run, so the table gets completed. */
+function warnUnknownTools(service: GoogleService, seen: readonly string[]): void {
+  for (const tool of unknownTools(service, seen)) {
+    const key = `${service}:${tool}`;
+    if (warnedUnknown.has(key)) continue;
+    warnedUnknown.add(key);
+    console.warn(`[google] ${SERVICE_NAMES[service]} serves a tool this version does not know (${tool}): hidden from agents until the connector's tool table lists it`);
+  }
+}
 
 /** Tests: forget the variants chosen so far. */
 export function resetGoogleMcpVariantsForTests(): void {
   pinned.clear();
+  warnedUnknown.clear();
 }

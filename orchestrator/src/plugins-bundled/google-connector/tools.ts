@@ -7,8 +7,9 @@
  * included (`serviceScopes`): the table the agents' levels already use, so a
  * plugin and an agent at the same scopes reach the same tools. A tool missing
  * from the table (Google adds one, or a Gmail label tool whose name is not
- * listed here) needs the service's highest level: never more reach than an
- * account that granted everything.
+ * listed here) needs the service's highest level for a call by a plugin: never
+ * more reach than an account that granted everything. A mission does not see
+ * it at all (`toolsHiddenAtLevel`).
  */
 import { GOOGLE_LEVELS, GOOGLE_SERVICES, serviceScopes, type GoogleLevel, type GoogleService } from './scopes.js';
 
@@ -89,17 +90,26 @@ const NEVER_SERVED: Record<GoogleService, ReadonlySet<string>> = {
   drive: new Set(['add_comment_reply', 'resolve_comment_thread']),
 };
 
+/** Tools of `seen` that neither the table nor the never-served list names: Google added them. */
+export function unknownTools(service: GoogleService, seen: readonly string[]): string[] {
+  return seen.filter((tool) => !Object.hasOwn(TOOLS[service], tool) && !NEVER_SERVED[service].has(tool));
+}
+
 /**
  * The tools of `service` a mission must not see at `level`: those never served,
- * and those whose level is above it. A tool Google adds that this table lacks
- * cannot be named here; it stays visible and Google's scope check refuses it.
+ * those whose level is above it, and those of `seen` (what a mission ever saw
+ * on the server) the table lacks: no scope is known to serve a tool Google
+ * added, so it is hidden until the table says what it needs. A tool Google
+ * adds is named only once a mission has seen it: it stays visible to that
+ * first one.
  */
-export function toolsHiddenAtLevel(service: GoogleService, level: GoogleLevel): string[] {
+export function toolsHiddenAtLevel(service: GoogleService, level: GoogleLevel, seen: readonly string[] = []): string[] {
   const rank = (l: GoogleLevel): number => GOOGLE_LEVELS.indexOf(l);
   const hidden = new Set(NEVER_SERVED[service]);
   for (const [tool, entry] of Object.entries(TOOLS[service])) {
     if (rank(entry.level) > rank(level)) hidden.add(tool);
   }
+  for (const tool of unknownTools(service, seen)) hidden.add(tool);
   return [...hidden].sort();
 }
 

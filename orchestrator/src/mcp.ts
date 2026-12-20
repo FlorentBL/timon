@@ -37,7 +37,7 @@ import { SecretStoreError, createSecret, deleteSecret, readSecretValue, updateSe
 import { mcpRelayRoute } from './mcp-relay-route.js';
 import {
   googleMcpCredentials, googleMcpPublicOnly, googleMcpUrl, isGoogleMcpService,
-  type GoogleMcpBinding, type GoogleMcpCaller,
+  type GoogleMcpBinding, type GoogleMcpCaller, type GoogleMcpVariant,
 } from './mcp-google.js';
 import { pluginServesRoutes } from './plugins/plugin-route-dispatch.js';
 import { hasSecretArgs, maskSecretArgs, secretArgSpot } from './mcp-arg-secrets.js';
@@ -117,6 +117,19 @@ export type McpStoredStdioConfig = McpStdioConfig & {
 /** A server as its file holds it (`McpServer` plus the storage-only fields). */
 export type McpStoredServer = Omit<McpServer, 'transport'> & {
   transport: McpStoredStdioConfig | McpStoredHttpConfig | McpExternalConfig | McpPluginConfig;
+  /**
+   * A Google server only: the tools each variant listed at a mission's start
+   * (`v1` lists the tools that act for the person, `v1self` leaves them out),
+   * so one variant's list never stands for the other's. `tools_cache` mirrors
+   * the `v1self` one, the narrower.
+   */
+  tools_cache_by_variant?: Partial<Record<GoogleMcpVariant, string[]>>;
+  /**
+   * A Google server only: every tool a mission ever saw on it. Never shrinks:
+   * a tool hidden from a mission leaves its list, and must stay known to stay
+   * hidden. Lets the connector hide a tool Google added that its table lacks.
+   */
+  tools_seen?: string[];
 };
 
 export const MCP_DIR = join(TIMON_HOME, 'mcp');
@@ -1182,7 +1195,7 @@ export function googleHiddenToolRules(ids: readonly string[]): string[] {
     const s = readRaw(id);
     const binding = s ? googleBindingOf(s) : null;
     if (!binding) continue;
-    for (const tool of credentials.hiddenTools(binding)) out.push(`mcp__${id}__${tool}`);
+    for (const tool of credentials.hiddenTools(binding, s?.tools_seen)) out.push(`mcp__${id}__${tool}`);
   }
   return out;
 }
@@ -1228,6 +1241,8 @@ export function putGoogleMcpServer(input: { id: string; name: string; descriptio
       last_seen_at: existing.last_seen_at,
       tools_cache: existing.tools_cache,
       tools_cached_at: existing.tools_cached_at,
+      ...(existing.tools_cache_by_variant ? { tools_cache_by_variant: existing.tools_cache_by_variant } : {}),
+      ...(existing.tools_seen ? { tools_seen: existing.tools_seen } : {}),
     } : {}),
   };
   if (same && existing && existing.name === next.name && existing.description === next.description) return true;
@@ -1802,7 +1817,7 @@ export async function buildGrokMcpToml(ids: string[]): Promise<string | null> {
  * where <server> is the original key from .mcp.json with non-alnum chars
  * replaced by underscores. We match by trying both the server name and the id.
  */
-export function refreshToolsCacheFromInit(initPayload: unknown): void {
+export function refreshToolsCacheFromInit(initPayload: unknown, missionId?: string): void {
   if (!initPayload || typeof initPayload !== 'object') return;
   const p = initPayload as Record<string, unknown>;
   const tools = Array.isArray(p.tools) ? (p.tools as unknown[]) : [];
@@ -1811,7 +1826,7 @@ export function refreshToolsCacheFromInit(initPayload: unknown): void {
     : [];
 
   // Index TIMON-managed entries by the claude key they'd surface as.
-  type Indexed = { id: string; raw: McpServer; claudeKey: string };
+  type Indexed = { id: string; raw: McpStoredServer; claudeKey: string };
   const timonByKey = new Map<string, Indexed>();
   if (existsSync(MCP_DIR)) {
     for (const f of readdirSync(MCP_DIR)) {
@@ -1862,18 +1877,34 @@ export function refreshToolsCacheFromInit(initPayload: unknown): void {
   // 2) For every server we now know about (managed + external), gather tools
   //    and update status from this init payload.
   for (const { raw, claudeKey } of timonByKey.values()) {
-    const prefix = 'mcp__' + claudeKey.replace(/[^A-Za-z0-9]+/g, '_') + '__';
+    // The CLI keeps a `-` of the key (`mcp__google-gmail-…__tool`) and turns anything else into `_`.
+    const prefixes = new Set([
+      'mcp__' + claudeKey.replace(/[^A-Za-z0-9_-]+/g, '_') + '__',
+      'mcp__' + claudeKey.replace(/[^A-Za-z0-9]+/g, '_') + '__',
+    ]);
     const myTools: string[] = [];
     for (const t of tools) {
-      if (typeof t === 'string' && t.startsWith(prefix)) {
-        myTools.push(t.slice(prefix.length));
-      }
+      const prefix = typeof t === 'string' ? [...prefixes].find((p) => t.startsWith(p)) : undefined;
+      if (typeof t === 'string' && prefix) myTools.push(t.slice(prefix.length));
     }
     const statusEntry = serversStatus.find(
       (s) => s.name === claudeKey || s.name === raw.name || s.name === raw.id,
     );
-    const next: McpServer = { ...raw };
-    if (myTools.length) {
+    const next: McpStoredServer = { ...raw };
+    const google = googleBindingOf(raw);
+    if (myTools.length && google) {
+      // A Google server lists other tools per variant: without the mission's
+      // variant the list is not kept, rather than passed off as the other's.
+      const variant = missionId ? googleMcpCredentials()?.variantOf?.(missionId) : undefined;
+      if (variant) {
+        myTools.sort();
+        next.tools_cache_by_variant = { ...raw.tools_cache_by_variant, [variant]: myTools };
+        const narrow = next.tools_cache_by_variant.v1self;
+        if (narrow) next.tools_cache = narrow;
+        next.tools_cached_at = Date.now();
+        next.tools_seen = [...new Set([...(raw.tools_seen ?? []), ...myTools])].sort();
+      }
+    } else if (myTools.length) {
       next.tools_cache = myTools.sort();
       next.tools_cached_at = Date.now();
     }
