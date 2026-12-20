@@ -2176,6 +2176,7 @@ export function ChatClient({
             skills: a.skills ?? [],
             mcp_servers: a.mcp_servers ?? [],
             excluded_mcp_servers: a.excluded_mcp_servers ?? [],
+            no_account_connectors: a.no_account_connectors === true,
             emoji: a.emoji ?? null,
             color: a.color ?? null,
             icon_url: a.icon_url ?? null,
@@ -2800,6 +2801,7 @@ export function ChatClient({
     skills?: string[];
     mcp_servers?: string[];
     excluded_mcp_servers?: string[];
+    no_account_connectors?: boolean;
   }) {
     // Optimistic update so the chip flips immediately; rollback on failure.
     const prev = agent;
@@ -2862,6 +2864,11 @@ export function ChatClient({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [agent.mcp_servers, agent.excluded_mcp_servers, allMcp]);
+
+  const toggleNoAccountConnectors = useCallback((next: boolean) => {
+    patchAgentConfig({ no_account_connectors: next });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -6378,10 +6385,11 @@ export function ChatClient({
       allMcp,
       mcpRead,
       onToggleMcp: toggleMcp,
+      onToggleNoAccountConnectors: toggleNoAccountConnectors,
       onSkillsShown,
       onMcpShown,
     }),
-    [currentSessionId, stats, effBackend, effModel, agentTodos, allSkills, skillsRead, toggleSkill, allMcp, mcpRead, toggleMcp, onSkillsShown, onMcpShown],
+    [currentSessionId, stats, effBackend, effModel, agentTodos, allSkills, skillsRead, toggleSkill, allMcp, mcpRead, toggleMcp, toggleNoAccountConnectors, onSkillsShown, onMcpShown],
   );
   useLayoutEffect(() => {
     if (!chrome) return;
