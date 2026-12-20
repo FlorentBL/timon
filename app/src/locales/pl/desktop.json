@@ -136,6 +136,15 @@
       "leave": "Wyjdź bez zapisywania",
       "stay": "Zostań"
     },
+    "pageHealth": {
+      "hangMessage": "To okno nie odpowiada.",
+      "hangDetail": "Strona przestała odpowiadać. Poczekaj lub załaduj ją ponownie. Niezapisane w niej zmiany zostaną utracone.",
+      "goneMessage": "To okno przestało działać.",
+      "goneDetail": "Jego proces nieoczekiwanie się zakończył ({reason}). Załaduj stronę ponownie, aby kontynuować.",
+      "reload": "Załaduj ponownie",
+      "wait": "Czekaj dalej",
+      "dismiss": "Nie teraz"
+    },
     "backup": {
       "partial": "Timon wykonał kopię zapasową twoich danych przed ich aktualizacją, ale nie twoich wtyczek.",
       "failed": "Timon nie mógł wykonać kopii zapasowej twoich danych przed ich aktualizacją."

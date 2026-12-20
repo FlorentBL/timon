@@ -139,6 +139,15 @@
       "leave": "Quitter sans enregistrer",
       "stay": "Rester"
     },
+    "pageHealth": {
+      "hangMessage": "Cette fenêtre ne répond plus.",
+      "hangDetail": "La page ne répond plus. Attendez-la ou rechargez-la. Ce qui n’y est pas enregistré sera perdu.",
+      "goneMessage": "Cette fenêtre a cessé de fonctionner.",
+      "goneDetail": "Son processus s’est arrêté de façon inattendue ({reason}). Rechargez la page pour continuer.",
+      "reload": "Recharger",
+      "wait": "Continuer à attendre",
+      "dismiss": "Pas maintenant"
+    },
     "backup": {
       "partial": "Timon a sauvegardé vos données avant la mise à jour, mais pas vos plugins.",
       "failed": "Timon n’a pas pu sauvegarder vos données avant la mise à jour."

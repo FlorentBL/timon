@@ -136,6 +136,15 @@
       "leave": "Esci senza salvare",
       "stay": "Resta"
     },
+    "pageHealth": {
+      "hangMessage": "Questa finestra non risponde.",
+      "hangDetail": "La pagina ha smesso di rispondere. Aspetta o ricaricala. Ciò che non hai salvato al suo interno andrà perso.",
+      "goneMessage": "Questa finestra ha smesso di funzionare.",
+      "goneDetail": "Il suo processo si è interrotto in modo imprevisto ({reason}). Ricarica la pagina per continuare.",
+      "reload": "Ricarica",
+      "wait": "Continua ad aspettare",
+      "dismiss": "Non ora"
+    },
     "backup": {
       "partial": "Timon ha fatto una copia dei tuoi dati prima di aggiornarli, ma non dei tuoi plugin.",
       "failed": "Timon non è riuscito a fare una copia dei tuoi dati prima di aggiornarli."

@@ -131,6 +131,8 @@ import { appMenuTemplate, newWindowCopy, newWindowShortcut } from './app-menu.js
 import { contextMenuTemplate, type LinkActions } from './context-menu.js';
 import { launchedOtherBuild, shellBuild, staleShellCopy, type LaunchData } from './shell-build.js';
 import { shellLocalesDir, shellText, useShellLocales } from './shell-i18n.js';
+import { COOKIE_WATCHDOG_RELAUNCHED_ENV, startCookieWatchdog } from './cookie-watchdog.js';
+import { pageHealth } from './page-health.js';
 import { REINSTALL_URL, checkRuntime, describeRuntimeProblem, incompleteInstallDialog, runtimeDir, type RuntimeProblem } from './runtime-integrity.js';
 import { LOCALE_COOKIE, ShellLocale } from './shell-locale.js';
 import { devShellName } from './linux-desktop.js';
@@ -794,8 +796,21 @@ function createPage(record: AppWindow, machineId: string | null, url: string): P
   contents.on('did-fail-load', (_event, errorCode, _desc, _url, isMainFrame) => {
     if (isMainFrame && isTransientLoadError(errorCode)) void startup.retry();
   });
+  // A page that freezes or whose renderer dies says so and offers a reload, instead of staying frozen or blank (TODO #1435).
+  const health = pageHealth({
+    t: () => shellText(uiLocale()),
+    title: DISPLAY_NAME,
+    log: (line) => console.log(`${line} (page ${id})`),
+    ask: (box) => w.isDestroyed() ? Promise.resolve({ response: box.cancelId }) : dialog.showMessageBox(w, box),
+    reload: () => { if (!contents.isDestroyed()) contents.reload(); },
+    ignoring: () => quitInProgress || uninstalling || record.closing || contents.isDestroyed() || w.isDestroyed(),
+  });
+  contents.on('unresponsive', health.unresponsive);
+  contents.on('responsive', health.responsive);
+  contents.on('render-process-gone', (_event, details) => health.renderProcessGone(details));
   // Everything the shell kept of the page goes with it: its listeners went with its webContents.
   contents.once('destroyed', () => {
+    health.dispose();
     record.pages.forget(id);
     if (!w.isDestroyed()) w.contentView.removeChildView(view);
     detachBrowser(id);
@@ -2632,6 +2647,25 @@ function startShell(): void {
     log: (line) => console.log(`[desktop] late handover: ${line}`),
   });
   app.once('before-quit', () => lateAdoption.stop());
+  // Windows only, where the network service was seen to stop answering (TODO #1435): a store that misses two probes
+  // in a row relaunches the shell once. A quit also stops the browser profiles, whose cookies are copied first.
+  if (process.platform === 'win32') {
+    startCookieWatchdog({
+      probe: () => session.defaultSession.cookies.get({ name: 'timon-watchdog-probe' }),
+      relaunch: () => {
+        // Inherited by the relaunched shell: a store still stuck there is reported, not relaunched again.
+        process.env[COOKIE_WATCHDOG_RELAUNCHED_ENV] = '1';
+        const options = relaunchOptions(process.platform, process.env, process.argv);
+        if (options.execPath) queueAppImageRelaunch(options.execPath, options.args, desktopHome); else app.relaunch(options);
+        app.quit();
+        // A quit held by a stuck store must not keep the frozen shell alive: the relaunch is already queued.
+        setTimeout(() => app.exit(0), 20_000).unref();
+      },
+      log: (line) => console.log(line),
+      paused: () => quitInProgress || uninstalling || updateApproved,
+      alreadyRelaunched: process.env[COOKIE_WATCHDOG_RELAUNCHED_ENV] === '1',
+    });
+  }
   ipcMain.handle(SELECT_DIRECTORY_CHANNEL, async (event, defaultPath: unknown) => {
     const parent = senderWindow(event)?.window;
     return selectDirectory(senderOf(event), senderOrigin(event), defaultPath, (options) => dialog.showOpenDialog(parent!, options));

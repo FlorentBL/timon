@@ -136,6 +136,15 @@
       "leave": "Verlaten zonder opslaan",
       "stay": "Blijven"
     },
+    "pageHealth": {
+      "hangMessage": "Dit venster reageert niet.",
+      "hangDetail": "De pagina reageert niet meer. Wacht even of laad haar opnieuw. Wat je er niet hebt opgeslagen, gaat verloren.",
+      "goneMessage": "Dit venster werkt niet meer.",
+      "goneDetail": "Het proces is onverwacht gestopt ({reason}). Laad de pagina opnieuw om door te gaan.",
+      "reload": "Opnieuw laden",
+      "wait": "Blijven wachten",
+      "dismiss": "Niet nu"
+    },
     "backup": {
       "partial": "Timon heeft je gegevens vóór de update geback-upt, maar niet je plug-ins.",
       "failed": "Timon kon je gegevens vóór de update niet back-uppen."
