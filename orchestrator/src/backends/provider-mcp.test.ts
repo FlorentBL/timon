@@ -181,3 +181,13 @@ test('a bare agent is handed no browser server; a full one with a resolved profi
   assert.ok(!bare.includes('timon-browser'));
   assert.ok(bare.includes('timon'), 'Timon\'s own server stays');
 });
+
+test('a bare agent has no forms server, unless the CLI routes its permission prompts there', async () => {
+  const bare = { ...spawn, cfg: { ...spawn.cfg, prompt_mode: 'bare' } as BuildSpawnOpts['cfg'], readOnlyTools: false };
+  const without = await providerMcpPlan({ spawn: bare, seal: undefined, node: packaged });
+  assert.ok(!without.servers.some((server) => server.role === 'forms'));
+  const routed = await providerMcpPlan({ spawn: bare, seal: undefined, node: packaged, options: { permissionPrompt: true } });
+  assert.ok(routed.servers.some((server) => server.role === 'forms'));
+  const full = await providerMcpPlan({ spawn: { ...bare, cfg: { ...bare.cfg, prompt_mode: 'full' } }, seal: undefined, node: packaged });
+  assert.ok(full.servers.some((server) => server.role === 'forms'), 'a full agent keeps them');
+});

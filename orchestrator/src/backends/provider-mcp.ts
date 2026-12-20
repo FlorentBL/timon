@@ -152,7 +152,9 @@ export async function providerMcpPlan(input: {
       role: 'timon', type: 'stdio', name: 'timon', command: node.command, args: [TIMON_MCP_PATH],
       env: { ...identityEnv, TIMON_HOME, ...node.env },
     });
-    servers.push({
+    // The forms (`question`, `kanban_plan`, 8 KB of schemas) are a bare agent's to open or do without, except when
+    // the CLI routes its permission prompts through this server.
+    if (!bareAgent || permissionPrompt) servers.push({
       role: 'forms', type: 'stdio', name: ASK_MCP_SERVER, command: node.command, args: [PERMISSION_MCP_PATH],
       // `request` is listed only for a CLI that routes permission prompts to it:
       // otherwise nothing calls it, and it is kept out of the model's tool list.
