@@ -10,7 +10,7 @@
     "apiVersion": 2,
     "kind": "provider",
     "label": "Example provider pack",
-    "description": "Two declarative providers using existing CLI dialects.",
+    "description": "A declarative provider on the Codex provider's OpenAI Responses path.",
     "author": "Timon",
     "permissions": [
       "backends:register"
@@ -24,29 +24,11 @@
     ],
     "backends": [
       {
-        "id": "pack-anthropic",
-        "dialect": "claude",
-        "label": "Example Anthropic endpoint",
-        "env": {
-          "ANTHROPIC_BASE_URL": "https://anthropic.example.test",
-          "ANTHROPIC_AUTH_TOKEN": {
-            "setting": "apiKey"
-          }
-        },
-        "defaultModel": "example-model",
-        "models": [
-          {
-            "slug": "example-model",
-            "label": "Example model"
-          }
-        ]
-      },
-      {
         "id": "pack-responses",
         "dialect": "codex",
         "label": "Example Responses endpoint",
         "env": {
-          "EXAMPLE_API_KEY": {
+          "BACKEND_EXAMPLE_API_KEY": {
             "setting": "apiKey"
           }
         },
@@ -54,7 +36,7 @@
           "id": "example",
           "name": "Example Responses",
           "baseUrl": "https://responses.example.test/v1",
-          "envKey": "EXAMPLE_API_KEY",
+          "envKey": "BACKEND_EXAMPLE_API_KEY",
           "wireApi": "responses"
         },
         "defaultModel": "example-model",

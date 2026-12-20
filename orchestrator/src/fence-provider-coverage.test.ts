@@ -95,7 +95,10 @@ registerFileProfile('local-file', {
   env: { ANTHROPIC_BASE_URL: 'https://llm.invalid/anthropic', ANTHROPIC_API_KEY: 'test-only-key' },
 });
 // A provider pack's entry: data again, on another plugin's dialect.
-registerPackProfile('acme-pack', { id: 'pack-codex', dialect: 'codex', label: 'Pack', models: [], defaultModel: null });
+registerPackProfile('acme-pack', {
+  id: 'pack-codex', dialect: 'codex', label: 'Pack', models: [], defaultModel: null,
+  providerConfig: { id: 'pack-codex', name: 'Pack', baseUrl: 'https://llm.invalid/v1', envKey: 'BACKEND_ACME_API_KEY', wireApi: 'responses' },
+}, { envKeys: ['BACKEND_ACME_API_KEY'], probe: () => null, resolve: () => ({ BACKEND_ACME_API_KEY: 'test-only-key' }) });
 
 /**
  * Profiles that must be covered: a test that silently covers fewer is worse than none.
