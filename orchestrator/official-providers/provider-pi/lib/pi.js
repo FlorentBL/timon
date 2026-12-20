@@ -235,6 +235,11 @@ export function createPiProvider(services, log, timings = {}) {
       const args = oneShot
         ? ['--mode', 'rpc', ...PI_ONE_SHOT_ARGS]
         : ['--mode', 'rpc', '--session-id', piSessionId(spawn.resumeSession)];
+      // A bare agent (`prompt_mode: 'bare'`) is a small local model's. Pi would add the skills it finds on the
+      // machine and the project's AGENTS.md / CLAUDE.md to the prompt, thousands of tokens that model re-reads.
+      if (!oneShot && /** @type {{ prompt_mode?: unknown }} */ (spawn.cfg).prompt_mode === 'bare') {
+        args.push('--no-skills', '--no-prompt-templates', '--no-context-files');
+      }
       if (spawn.cfg.model) args.push('--model', spawn.cfg.model);
       const thinking = piThinkingLevel(spawn.cfg.reasoningEffort);
       if (thinking) args.push('--thinking', thinking);
