@@ -33,7 +33,14 @@ test('a line inside the project is shown without a warning', () => {
   });
 });
 
-test('without a line, the default is the project lead, the project node, the pole, or nothing at the top', () => {
+test('without a line, a project member defaults to the agent with the orchestrator role', () => {
+  const led = [...roster, { name: 'Ada', role: 'orchestrator', project: 'lab', main: false }];
+  assert.deepEqual(reportingLineOf('lab.coder', led, poles), {
+    explicit: null, fallback: { kind: 'agent', id: 'Ada' }, outside: null,
+  });
+});
+
+test('without a line, the default is the project node, the pole lead, or nothing at the top', () => {
   assert.deepEqual(reportingLineOf('core.main', roster, poles), { explicit: null, fallback: { kind: 'agent', id: 'pilot' }, outside: null });
   // Project lab has no lead: its agent hangs from the project's own node.
   assert.deepEqual(reportingLineOf('lab.coder', roster, poles), { explicit: null, fallback: { kind: 'project', slug: 'lab' }, outside: null });
