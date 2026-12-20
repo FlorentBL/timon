@@ -5615,6 +5615,31 @@ export function restartAgentSparingCaller(agentName: string, callerMissionId: st
   return { killed, spared: 1 };
 }
 
+/**
+ * What a launch-time change of `agentName` does to its live missions.
+ *
+ * By default nothing is interrupted: a mission mid-turn (a 20-minute code task
+ * with uncommitted work) keeps running on the settings it started with, and its
+ * persistent process is relaunched on its own session before its NEXT message,
+ * so the thread carries on with the new settings (a one-shot backend respawns
+ * every turn anyway). `deferred` counts those missions. With `restart`, the
+ * agent's processes are stopped as `restartAgentSparingCaller` does.
+ */
+export function applyAgentChangeToMissions(
+  agentName: string,
+  callerMissionId: string | null | undefined,
+  restart: boolean,
+): { killed: number; spared: number; deferred: number } {
+  if (restart) return { ...restartAgentSparingCaller(agentName, callerMissionId), deferred: 0 };
+  let deferred = 0;
+  for (const [missionId, ra] of running) {
+    if (ra.agentName !== agentName || ra.terminationIntent) continue;
+    relaunchBeforeNextMessage(missionId);
+    deferred++;
+  }
+  return { killed: 0, spared: 0, deferred };
+}
+
 /* ────────────────────────────────────────────────────────────────────────────
    Reaper — finalizes/kills ghost missions to keep the live counter accurate
    ──────────────────────────────────────────────────────────────────────────── */
