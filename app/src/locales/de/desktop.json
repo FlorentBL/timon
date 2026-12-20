@@ -136,6 +136,15 @@
       "leave": "Ohne Speichern verlassen",
       "stay": "Bleiben"
     },
+    "pageHealth": {
+      "hangMessage": "Dieses Fenster reagiert nicht.",
+      "hangDetail": "Die Seite antwortet nicht mehr. Warte ab oder lade sie neu. Nicht gespeicherte Änderungen darin gehen verloren.",
+      "goneMessage": "Dieses Fenster funktioniert nicht mehr.",
+      "goneDetail": "Sein Prozess wurde unerwartet beendet ({reason}). Lade die Seite neu, um fortzufahren.",
+      "reload": "Neu laden",
+      "wait": "Weiter warten",
+      "dismiss": "Nicht jetzt"
+    },
     "backup": {
       "partial": "Timon hat deine Daten vor dem Update gesichert, aber nicht deine Plugins.",
       "failed": "Timon konnte deine Daten vor dem Update nicht sichern."

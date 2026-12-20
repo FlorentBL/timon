@@ -139,6 +139,15 @@
       "leave": "Leave without saving",
       "stay": "Stay"
     },
+    "pageHealth": {
+      "hangMessage": "This window isn't responding.",
+      "hangDetail": "The page stopped answering. Wait for it, or reload it. Anything you haven't saved in it will be lost.",
+      "goneMessage": "This window stopped working.",
+      "goneDetail": "Its process ended unexpectedly ({reason}). Reload the page to carry on.",
+      "reload": "Reload",
+      "wait": "Keep waiting",
+      "dismiss": "Not now"
+    },
     "backup": {
       "partial": "Timon backed up your data before updating them, but not your plugins.",
       "failed": "Timon could not back up your data before updating them."

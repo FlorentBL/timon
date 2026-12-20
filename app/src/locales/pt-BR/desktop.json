@@ -136,6 +136,15 @@
       "leave": "Sair sem salvar",
       "stay": "Ficar"
     },
+    "pageHealth": {
+      "hangMessage": "Esta janela não está respondendo.",
+      "hangDetail": "A página parou de responder. Aguarde ou recarregue. O que você não salvou nela será perdido.",
+      "goneMessage": "Esta janela parou de funcionar.",
+      "goneDetail": "O processo dela foi encerrado inesperadamente ({reason}). Recarregue a página para continuar.",
+      "reload": "Recarregar",
+      "wait": "Continuar aguardando",
+      "dismiss": "Agora não"
+    },
     "backup": {
       "partial": "O Timon fez backup dos seus dados antes de atualizá-los, mas não dos seus plugins.",
       "failed": "O Timon não conseguiu fazer backup dos seus dados antes de atualizá-los."
