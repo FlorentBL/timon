@@ -1636,9 +1636,13 @@ export function missionToolRules(missionId: string, agentName: string): AgentToo
   const row = dbApi.getMission(missionId);
   if (row?.cwd_override) cfg.cwd = row.cwd_override;
   const grants = missionGrants(agentName, cfg, parseExtraSkills(row?.extra_skills), row?.extra_allowed_tools);
+  // The Google tools above the granted level, as a spawn hides them from a CLI: an ACP agent is told of
+  // no rule, so its gate refuses them instead. The servers are the mission's own, composed as the spawn does.
+  applyMissionMcpServers(cfg, row);
+  const googleHidden = googleHiddenToolRules(cfg.mcp_servers ?? []);
   return {
     allowed: [...new Set([...(cfg.allowed_tools ?? []), ...grants])],
-    disallowed: cfg.disallowed_tools ?? [],
+    disallowed: [...new Set([...(cfg.disallowed_tools ?? []), ...googleHidden])],
   };
 }
 
@@ -8216,7 +8220,7 @@ function processEvent(agent: RunningAgent, ev: NormalizedEvent): void {
   if (type === 'system' && (payload as { subtype?: string }).subtype === 'init') {
     // A scoped read-only launch lists only the server Timon wrote for it: recorded as discovered,
     // it would be cut as an external connector from every later launch, its own included.
-    try { if (!scopedReadOnlyLaunch(dbApi.getMission(agent.missionId))) refreshToolsCacheFromInit(payload); } catch {}
+    try { if (!scopedReadOnlyLaunch(dbApi.getMission(agent.missionId))) refreshToolsCacheFromInit(payload, agent.missionId); } catch {}
     void captureCliBaseline(agent);
   }
   const sid = agent.backend.extractSessionId(ev);

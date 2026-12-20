@@ -57,8 +57,13 @@ export type GoogleMcpCredentials = {
    * level for the service, or never served): a launch puts them in the
    * mission's disallowed tools so the model does not see them only to meet a
    * permission error. Names as Google spells them, without the `mcp__` prefix.
+   * `seen` is every tool a mission ever saw on this server: one the connector
+   * does not know (Google added it) is hidden too, since no scope is known to
+   * serve it.
    */
-  hiddenTools?(binding: GoogleMcpBinding): readonly string[];
+  hiddenTools?(binding: GoogleMcpBinding, seen?: readonly string[]): readonly string[];
+  /** The variant a mission is served: its tool list is not the other variant's. */
+  variantOf?(missionId: string): GoogleMcpVariant;
 };
 
 const DEFAULT_ORIGINS: Record<GoogleMcpService, string> = {
