@@ -17,6 +17,7 @@ import { delimiter, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
+import type { BuildSpawnOpts } from './backends/types.js';
 
 process.env.TIMON_RESOURCE_GUARD_ENABLED = '0';
 const AUTH = mkdtempSync(join(tmpdir(), 'timon-read-only-auth-'));
@@ -47,6 +48,7 @@ const {
   isReadOnlySource, readOnlySource, readOnlySourceMeta, readOnlyBackendRefusal, READ_ONLY_META_KEY,
 } = await import('./read-only-mission.js');
 const { githubIssueTools } = await import('../bin/read-only-github-mcp.mjs');
+const { getBackend } = await import('./backends/index.js');
 
 refreshToolsCacheFromInit({ tools: [], mcp_servers: [{ name: 'claude.ai Notes', status: 'connected' }] });
 createTestAccount(dbApi, { email: 'read-only@example.test', name: 'Owner', passwordHash: 'unused' });
@@ -168,6 +170,22 @@ test('a claude read-only mission runs in plan mode with no tool pre-allowed and 
   const disallowed = listArg(run.args, '--disallowedTools');
   assert.ok(disallowed.includes('ExitPlanMode'), disallowed.join(','));
   assert.ok(disallowed.includes('mcp__claude_ai_Notes__*'), 'no account connector');
+});
+
+test('a read-only mission tells its backend to load no context of its own; an ordinary one says nothing', async () => {
+  const backend = getBackend('claude');
+  const original = backend.buildSpawn;
+  const seen: BuildSpawnOpts[] = [];
+  backend.buildSpawn = (opts) => { seen.push(opts); return original(opts); };
+  try {
+    assert.equal((await launch('claude.reader', READ_ONLY)).error, undefined);
+    assert.equal((await launch('claude.reader')).error, undefined);
+  } finally {
+    backend.buildSpawn = original;
+  }
+  assert.equal(seen.length, 2, 'the registry hands out the same backend object');
+  assert.equal(seen[0]!.userContext, false);
+  assert.equal(seen[1]!.userContext, undefined);
 });
 
 test('a mode set on the mission row does not lift it', async () => {
