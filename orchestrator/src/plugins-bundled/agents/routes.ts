@@ -1158,7 +1158,7 @@ export function registerRoutes(app: express.IRouter): void {
       return;
     }
     const restartMissionsRequested = restartMissionsOf(body as Record<string, unknown>);
-    if (restartMissionsRequested === null) { res.status(400).json(apiError('agent_save_refused', RESTART_MISSIONS_REFUSAL)); return; }
+    if (restartMissionsRequested === null) { res.status(400).json(apiError('agent_save_refused', RESTART_MISSIONS_REFUSAL, { detail: RESTART_MISSIONS_REFUSAL })); return; }
     body.name = normalizeAgentName(body.name);
     // An upsert under `foo` next to `Foo` would write a second agent on Linux
     // and overwrite the first one on Windows and macOS.
@@ -1461,7 +1461,7 @@ export function registerRoutes(app: express.IRouter): void {
     try {
       const body = (req.body ?? {}) as Record<string, unknown>;
       const restartMissionsRequested = restartMissionsOf(body);
-      if (restartMissionsRequested === null) { res.status(400).json(apiError('agent_update_refused', RESTART_MISSIONS_REFUSAL)); return; }
+      if (restartMissionsRequested === null) { res.status(400).json(apiError('agent_update_refused', RESTART_MISSIONS_REFUSAL, { detail: RESTART_MISSIONS_REFUSAL })); return; }
       // Allow-list the patchable fields to keep arbitrary payloads from
       // sneaking unexpected keys into config.json.
       const allowed: (keyof import('../../agent.js').AgentConfig)[] = [
