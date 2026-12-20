@@ -17,6 +17,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
   DAEMON_ENV_KEYS, defaultRssMb, splitArgs, testTimeoutOf, withHeapCeiling, withoutDaemonEnv, withRssPreload, withTmpDir,
 } from './run-tests.mjs';
+import { neutralTmpdir } from './test-tmp.mjs';
 
 const WRAPPER = join(dirname(fileURLToPath(import.meta.url)), 'run-tests.mjs');
 const TMP_PRELOAD = join(dirname(fileURLToPath(import.meta.url)), 'test-tmp-preload.mjs');
@@ -445,8 +446,9 @@ test('each run gets its own compile cache, apart from the scratch, removed at th
   const { code, out } = await runWrapper(dir, 'probe.test.mjs', {});
   assert.equal(code, 0, out);
   const { cache, scratch } = JSON.parse(readFileSync(join(dir, 'PROBE'), 'utf8'));
-  // The wrapper inherited this test's temp dir: that is its "real" one.
-  const root = join(tmpdir(), 'timon-tests');
+  // The wrapper inherited this test's temp dir: that is its "real" one, or the
+  // short neutral folder it falls back to when that one is a mission's.
+  const root = join(neutralTmpdir(), 'timon-tests');
   assert.match(relative(root, cache), /^\d+-cache-[^\\/]+$/, cache);
   assert.match(relative(root, scratch), /^\d+-[0-9a-f]{6}$/, scratch);
   assert.ok(!scratch.startsWith(cache + sep), 'the scratch must not nest under the cache');
