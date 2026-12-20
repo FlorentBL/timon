@@ -16,7 +16,7 @@ row that fits.
 | You have | You write | Where |
 | --- | --- | --- |
 | An endpoint that speaks the Anthropic API or OpenAI Responses, for your own installation | Nothing: a form or a JSON file | [Add a provider](../usage/add-a-provider.md) |
-| The same endpoint, to share with other users | A declarative pack: JSON, no code | [Share a declarative pack](#share-a-declarative-pack) |
+| An OpenAI Responses endpoint, to share with other users | A declarative pack: JSON, no code | [Share a declarative pack](#share-a-declarative-pack) |
 | An agent that is in the official ACP registry | Nothing: install it from Settings | [Agents from the ACP registry](#agents-from-the-acp-registry) |
 | An OpenAI Responses endpoint whose token must be refreshed, or looked up per user | A profile with a few lines of code | [Add code for dynamic credentials](#add-code-for-dynamic-credentials) |
 | An agent that speaks ACP and is not in the registry | One row of data on the daemon's ACP engine | [Write it with the SDK's provider kit](#write-it-with-the-sdks-provider-kit) |
@@ -91,12 +91,12 @@ with values supported by your provider:
       "id": "acme-responses",
       "dialect": "codex",
       "label": "Acme Responses",
-      "env": { "ACME_API_KEY": { "setting": "apiKey" } },
+      "env": { "BACKEND_ACME_API_KEY": { "setting": "apiKey" } },
       "providerConfig": {
         "id": "acme",
         "name": "Acme",
         "baseUrl": "https://responses.example.test/v1",
-        "envKey": "ACME_API_KEY",
+        "envKey": "BACKEND_ACME_API_KEY",
         "wireApi": "responses"
       },
       "defaultModel": "example-model",
@@ -112,10 +112,26 @@ the key in its plugin settings. No JavaScript is loaded, even if an `index.js`
 file exists. API 2 is the original backend-facade floor; declarative packs need
 a Timon release supporting `timon.backends` (introduced on 18 September 2026).
 
-For an Anthropic-compatible endpoint, use `dialect: "claude"` with
-`ANTHROPIC_BASE_URL` as a literal URL and `ANTHROPIC_AUTH_TOKEN` as the setting
-reference; omit `providerConfig`. The [cookbook](examples.md#provider-pack)
-contains both complete profiles in one pack.
+A pack profile on `codex` is held to a narrow shape, because Timon starts the
+installed Codex CLI for it and a pack has no code to vouch for anything else:
+
+- `providerConfig` with `"wireApi": "responses"`, and an `https` or `http` URL;
+- `env` holds exactly one entry, a `{ "setting": … }` reference named like
+  `providerConfig.envKey`, which must start with `BACKEND_` or `OPENAI_`. A
+  literal value or a vault reference next to it is refused;
+- no `cmd`, and the user's ChatGPT sign-in is never used for it.
+
+An entry that does not fit stays inactive, and the reason appears in the
+plugin status and in the provider list, with the field it concerns. Its
+missions run as a third-party profile: they do not get the Timon MCP tools
+(kanban, memory and the like).
+
+A pack cannot offer an Anthropic-compatible endpoint: a profile on the `claude`
+provider would start Claude Code, which Timon never launches for a plugin, so it
+stays inactive, with its reason. Add that endpoint for your own installation from
+Settings, under Providers, or from a local backend file
+([Add a provider](../usage/add-a-provider.md)). The
+[cookbook](examples.md#provider-pack) has a complete Responses pack.
 
 For a real provider to start from, the cookbook also has a
 [ready-to-install OpenRouter pack](examples.md#provider-openrouter): a fixed
@@ -131,8 +147,8 @@ availability is checked when the catalogue is consulted. Saving, replacing or
 clearing it takes effect without reloading the plugin. A manifest secret
 default is not used. Keep actual keys out of the package.
 
-Alternatively, `{ "secret": "ACME_API_KEY" }` references a vault entry, subject
-to the mission's normal secret grants. See [Secrets](secrets.md). TypeScript
+Outside the Codex path above, `{ "secret": "ACME_API_KEY" }` references a vault
+entry, subject to the mission's normal secret grants. See [Secrets](secrets.md). TypeScript
 authors can import `SettingRef`, `SecretRef` and `LocalBackendFile` from the SDK.
 A setting reference is valid only in a plugin pack, not a standalone local file.
 
