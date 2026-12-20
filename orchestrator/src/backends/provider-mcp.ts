@@ -108,7 +108,7 @@ function withCompactCatalog(server: ProviderMcpServer): ProviderMcpServer {
  */
 export const MCP_TOOLSET_ENV = 'TIMON_MCP_TOOLSET';
 
-function withCoreToolset(server: ProviderMcpServer, profile: 'task' | 'chat'): ProviderMcpServer {
+function withCoreToolset(server: ProviderMcpServer, profile: 'task' | 'chat' | 'local'): ProviderMcpServer {
   return server.type === 'stdio' && server.role === 'timon'
     ? { ...server, env: { ...server.env, [MCP_TOOLSET_ENV]: profile } }
     : server;
@@ -217,7 +217,9 @@ export async function providerMcpPlan(input: {
 
   let planned: ProviderMcpServer[] = input.options?.compactCatalog === true ? servers.map(withCompactCatalog) : servers;
   if (input.options?.toolset === 'core') {
-    const profile = missionRunsTask(spawn.missionId) ? 'task' : 'chat';
+    // A bare agent is a local model's: the smallest list, the rest opened by `tool_get`. Read off the config
+    // without widening the SDK's `ProviderAgentConfig`, which is a contract plugins build against.
+    const profile = (cfg as { prompt_mode?: unknown }).prompt_mode === 'bare' ? 'local' : missionRunsTask(spawn.missionId) ? 'task' : 'chat';
     planned = planned.map((server) => withCoreToolset(server, profile));
   }
 

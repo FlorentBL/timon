@@ -1369,6 +1369,16 @@ function timonPreamble(memoryOn: boolean, ctx: PreambleContext): string {
     + timonPreambleTail(ctx);
 }
 
+/**
+ * What a bare agent still knows of Timon: where it runs, how to find a tool, where the documentation is. Three
+ * lines, because a model that is not told what `tool_list` is never calls it, and the rest of the catalogue stays shut.
+ */
+export const BARE_TIMON_NOTE = [
+  'You run inside Timon, a platform that runs agents on the user\'s own machine.',
+  'Your Timon tools are few: call `tool_list` to see the rest and `tool_get` to open the ones you need.',
+  'For anything about Timon itself, call `docs_search`, then `docs_read`, before guessing.',
+].join('\n') + '\n';
+
 /** Build the full prompt sent to `--append-system-prompt`: TIMON preamble
  *  + agent prompt + any SKILL.md files the agent is configured to use.
  *  Skills are folded in as imperative blocks so the model treats them as
@@ -1864,6 +1874,8 @@ export function buildPromptSegments(
   // A bare agent is sent its own prompt file as it is: no preamble, instructions, identity, role, skills or
   // memory. Made for local models, where every thousand tokens of preamble is minutes of prefill.
   if (cfg.prompt_mode === 'bare') {
+    push('preamble', BARE_TIMON_NOTE, { body: BARE_TIMON_NOTE });
+    glue = '\n';
     push('system-prompt', base);
     return segments;
   }

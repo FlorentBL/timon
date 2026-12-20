@@ -1470,6 +1470,10 @@ export function registerRoutes(app: express.IRouter): void {
         res.status(400).json(apiError('memory_scope_invalid', 'memory_scope must be NONE, SESSION, AGENT or GLOBAL'));
         return;
       }
+      if ('prompt_mode' in patch && patch.prompt_mode !== null && patch.prompt_mode !== 'full' && patch.prompt_mode !== 'bare') {
+        res.status(400).json(apiError('prompt_mode_invalid', "prompt_mode must be 'full' or 'bare'"));
+        return;
+      }
       // Checked against the pair the agent runs on once patched: a level the
       // model does not know would reach its CLI and fail the next spawn.
       if ('reasoningEffort' in patch) {

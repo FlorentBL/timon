@@ -160,3 +160,13 @@ test('toolset core: the `timon` server is told the profile of the mission, task 
     for (const [name, flag] of Object.entries(await flags('mission-toolset-task', toolset))) assert.equal(flag, undefined, `${name}: every tool by default`);
   }
 });
+
+test('toolset core: a bare agent is served the local profile, whatever the kind of mission', async () => {
+  const bare: BuildSpawnOpts = { ...spawn, cfg: { ...spawn.cfg, prompt_mode: 'bare' } as BuildSpawnOpts['cfg'], readOnlyTools: false };
+  const plan = await providerMcpPlan({ spawn: { ...bare, missionId: 'mission-bare-local' }, seal: undefined, node: packaged, options: { toolset: 'core' } });
+  const timon = plan.servers.find((server) => server.name === 'timon');
+  assert.equal(timon?.type === 'stdio' ? timon.env.TIMON_MCP_TOOLSET : undefined, 'local');
+  const full = await providerMcpPlan({ spawn: { ...bare, cfg: { ...bare.cfg, prompt_mode: 'full' }, missionId: 'mission-bare-local' }, seal: undefined, node: packaged, options: { toolset: 'core' } });
+  const other = full.servers.find((server) => server.name === 'timon');
+  assert.equal(other?.type === 'stdio' ? other.env.TIMON_MCP_TOOLSET : undefined, 'chat');
+});

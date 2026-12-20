@@ -28,7 +28,7 @@ export const TOOLSET_ENV = 'TIMON_MCP_TOOLSET';
 /** The profile this server process serves, or null for the whole catalogue. */
 export function toolsetRequested(env = process.env) {
   const value = env[TOOLSET_ENV];
-  return value === 'task' || value === 'chat' ? value : null;
+  return value === 'task' || value === 'chat' || value === 'local' ? value : null;
 }
 
 /** What a Kanban task's mission calls: 94 % of them need nothing else (traces of 30 days, 1,703 missions). */
@@ -49,7 +49,16 @@ export const CORE_CHAT = Object.freeze([
   'timon_http_call', 'ui_render', 'memory_rule_rm',
 ]);
 
-export const CORES = Object.freeze({ task: CORE_TASK, chat: CORE_CHAT });
+/**
+ * A bare agent's (`prompt_mode: 'bare'`), made for a small local model whose every tool schema is prefill time:
+ * how to read the documentation, how to report the end of a task and how to reach a person. `tool_list` and
+ * `tool_get` open anything else.
+ */
+export const CORE_LOCAL = Object.freeze([
+  'docs_search', 'docs_read', 'kanban_mark_as_done', 'kanban_mark_as_failed', 'notify', 'agent_send_message',
+]);
+
+export const CORES = Object.freeze({ task: CORE_TASK, chat: CORE_CHAT, local: CORE_LOCAL });
 
 /**
  * The families `tool_list <family>` and `tool_get family:<family>` name, in the order the catalogue shows them.

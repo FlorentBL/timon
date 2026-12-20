@@ -26,7 +26,12 @@ test('a bare agent gets its system prompt alone', () => {
   assert.ok(full.length > 'ONLY THIS'.length * 20, 'the full prompt is much larger than the agent prompt');
 
   const bare = buildEffectivePrompt(agent, { ...loadConfig(agent), prompt_mode: 'bare' }, backend);
-  assert.equal(bare.trim(), 'ONLY THIS');
+  assert.ok(bare.endsWith('ONLY THIS'), 'the agent prompt closes the bare prompt');
+  assert.match(bare, /You run inside Timon/, 'a bare agent is still told where it runs');
+  assert.match(bare, /`tool_list`/);
+  assert.match(bare, /`docs_search`/);
+  assert.doesNotMatch(bare, /# Who you are|# Role:|CUSTOM RULE|A personality/);
+  assert.ok(bare.length < 700, `a bare prompt stays tiny, got ${bare.length} characters`);
 });
 
 test('full is the default and an explicit full changes nothing', () => {
