@@ -172,6 +172,30 @@ test('a claude read-only mission runs in plan mode with no tool pre-allowed and 
   assert.ok(disallowed.includes('mcp__claude_ai_Notes__*'), 'no account connector');
 });
 
+/** Every `--settings` of a launch, read as JSON whether inline or a file. */
+const settingsOf = (args: string[]): Array<Record<string, unknown>> => args.flatMap((arg, at) => {
+  if (args[at - 1] !== '--settings') return [];
+  return [JSON.parse(arg.trimStart().startsWith('{') ? arg : readFileSync(arg, 'utf8')) as Record<string, unknown>];
+});
+
+test('a claude read-only mission loads no CLAUDE.md, memory, hook or settings file of the user or the project', async () => {
+  const run = await launch('claude.reader', READ_ONLY);
+  assert.equal(run.error, undefined);
+  assert.ok(run.args.includes('--setting-sources='), run.args.join(' '));
+  assert.equal(run.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY, '1');
+  const settings = settingsOf(run.args);
+  assert.ok(settings.some((s) => s.autoMemoryEnabled === false), JSON.stringify(settings));
+});
+
+test('a scoped read-only launch keeps its own settings and still loads no context of the user', async () => {
+  const run = await launch('claude.reader', SCOPED);
+  assert.equal(run.error, undefined);
+  assert.ok(run.args.includes('--setting-sources='), run.args.join(' '));
+  assert.equal(run.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY, '1');
+  const settings = settingsOf(run.args);
+  assert.ok(settings.some((s) => (s.permissions as { blockReadsOutsideWorkingDirectories?: boolean } | undefined)?.blockReadsOutsideWorkingDirectories === true));
+});
+
 test('a read-only mission tells its backend to load no context of its own; an ordinary one says nothing', async () => {
   const backend = getBackend('claude');
   const original = backend.buildSpawn;
@@ -362,6 +386,8 @@ test('an ordinary mission of the same agent keeps its mode, its grants and Timon
   assert.ok(listArg(run.args, '--allowedTools').includes('Write'));
   const servers = Object.keys((JSON.parse(valueOf(run.args, '--mcp-config') ?? '{"mcpServers":{}}') as { mcpServers: object }).mcpServers);
   assert.ok(servers.includes('timon'));
+  assert.equal(run.args.some((arg) => arg.startsWith('--setting-sources')), false, 'the user\'s own setup still applies');
+  assert.equal(run.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY, undefined);
 });
 
 test('the plugin facade checks `readOnly` before the spawn and hands it to the host', async () => {
