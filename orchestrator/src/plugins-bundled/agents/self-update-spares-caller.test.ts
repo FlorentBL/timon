@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
-import { test, after } from 'node:test';
+import { test, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import express from 'express';
 import type { Dialect, NormalizedEvent } from '../../backends/types.js';
@@ -66,7 +66,7 @@ const OWNER = (created.json.user as { id: string }).id;
 grantTestPermissions(dbApi, OWNER, ['agents:manage', 'agents:read', 'missions:read']);
 
 /** Every launch of the witness, with the session it resumed. */
-const launches: Array<{ resume: string | null }> = [];
+const launches: Array<{ resume: string | null; permissionMode: string | undefined }> = [];
 
 // Answers the first message at once. A line holding `CALL {…}` is a tool call:
 // the request goes out and the turn's result waits for its answer.
@@ -94,7 +94,7 @@ const dialect: Dialect = {
   defaultCmd: WITNESS_CLI, persistentProcess: true, finishMissionOnExit: true,
   sessionResumable: true, sessionStore: 'global', permissionModel: 'mcp-bridge', rateLimitReporting: 'none', hostedConnectors: false,
   async buildSpawn(opts) {
-    launches.push({ resume: opts.resumeSession });
+    launches.push({ resume: opts.resumeSession, permissionMode: opts.cfg.permission_mode });
     return { cmd: WITNESS_CLI, args: ['-e', SCRIPT], cwd: opts.cfg.cwd, initialStdin: null };
   },
   writeUserInput(proc, text) { proc.stdin.write(`${text.replace(/\n/g, ' ')}\n`); },
@@ -141,6 +141,12 @@ async function until(check: () => boolean, what: string): Promise<void> {
     await new Promise((r) => setTimeout(r, 20));
   }
 }
+
+// The counts below are per test: missions left alive by the previous one would be counted too.
+beforeEach(async () => {
+  for (const id of missions) killAgent(id, { source: 'test' });
+  await until(() => missions.every((id) => !isRunning(id)), 'the previous test\'s missions to stop');
+});
 
 async function liveMission(agent = AGENT): Promise<string> {
   const missionId = await spawnAgent(agent, 'hello', undefined, { ownerUserId: OWNER });
@@ -201,8 +207,18 @@ test('agent_update on its own agent: the call answers and the change applies fro
   const caller = await liveMission();
   const answer = await callFromOwnTurn(caller, 'PATCH', `/api/agents/${AGENT}/config`, { model: 'witness' });
   assert.equal(answer.status, 200, JSON.stringify(answer.body));
-  assert.equal(answer.body._restart_pending, 1);
+  assert.equal(answer.body._killed, 0);
+  assert.equal(answer.body._deferred, 1);
   assert.equal(loadConfig(AGENT).model, 'witness');
+  await relaunchedOnNextMessage(caller);
+});
+
+test('the same with restart_missions: the caller is spared and relaunched, as before', async () => {
+  const caller = await liveMission();
+  const answer = await callFromOwnTurn(caller, 'PATCH', `/api/agents/${AGENT}/config`, { model: 'witness', restart_missions: true });
+  assert.equal(answer.status, 200, JSON.stringify(answer.body));
+  assert.equal(answer.body._restart_pending, 1);
+  assert.equal(answer.body._deferred, 0);
   await relaunchedOnNextMessage(caller);
 });
 
@@ -210,23 +226,59 @@ test('the editor save on its own agent: the call answers and the turn ends', asy
   const caller = await liveMission();
   const answer = await callFromOwnTurn(caller, 'POST', '/api/agents', { name: AGENT, system_prompt: '# self, saved\n', config: { ...CONFIG, model: 'witness' } });
   assert.equal(answer.status, 200, JSON.stringify(answer.body));
-  assert.equal(answer.body._restart_pending, 1);
+  assert.equal(answer.body._deferred, 1);
   await relaunchedOnNextMessage(caller);
 });
 
-test('a mission changing another agent spares nothing: that agent restarts as before', async () => {
+test('a mission changing another agent leaves its running missions be, and they pick the change at their next message', async () => {
   const caller = await liveMission();
   upsertAgent({ name: OTHER, system_prompt: '# other\n', config: CONFIG });
   const other = await liveMission(OTHER);
-  const answer = await callFromOwnTurn(caller, 'PATCH', `/api/agents/${OTHER}/config`, { model: 'witness' });
+  const answer = await callFromOwnTurn(caller, 'PATCH', `/api/agents/${OTHER}/config`, { permission_mode: 'acceptEdits' });
   assert.equal(answer.status, 200, JSON.stringify(answer.body));
-  assert.equal(answer.body._killed, 1, 'the other agent restarts');
+  assert.equal(answer.body._killed, 0);
+  assert.equal(answer.body._deferred, 1);
   assert.equal(answer.body._restart_pending, 0);
-  await until(() => !isRunning(other), 'the other agent stopped');
-  // Its own process was not touched: no relaunch before the next message.
+  assert.ok(isRunning(other), 'the other agent\'s mission is still running');
+  assert.ok(!completed.includes(other));
+  assert.equal(loadConfig(OTHER).permission_mode, 'acceptEdits');
+  await relaunchedOnNextMessage(other);
+  assert.equal(launches.at(-1)?.permissionMode, 'acceptEdits', 'the next start carries the new level');
+  // The caller's own process was not touched: no relaunch before its next message.
   const launched = launches.length;
   const before = results(caller).length;
   assert.equal(await sendToAgent(caller, 'next turn'), 'delivered');
   await until(() => results(caller).length === before + 1, 'the next turn');
   assert.equal(launches.length, launched);
 });
+
+test('restart_missions stops the other agent\'s running missions; a new mission gets the change either way', async () => {
+  upsertAgent({ name: OTHER, system_prompt: '# other\n', config: CONFIG });
+  const running = await liveMission(OTHER);
+  const answer = await fetch(`${base}/api/agents/${OTHER}/config`, {
+    method: 'PATCH',
+    headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ permission_mode: 'plan', restart_missions: true }),
+  });
+  const body = await answer.json() as Record<string, unknown>;
+  assert.equal(answer.status, 200, JSON.stringify(body));
+  assert.equal(body._killed, 1);
+  assert.equal(body._deferred, 0);
+  await until(() => !isRunning(running), 'the mission restarted');
+  const fresh = await liveMission(OTHER);
+  assert.equal(launches.at(-1)?.permissionMode, 'plan');
+  assert.ok(isRunning(fresh));
+});
+
+test('restart_missions must be a boolean', async () => {
+  for (const [method, path, payload] of [
+    ['PATCH', `/api/agents/${AGENT}/config`, { model: 'witness', restart_missions: 'yes' }],
+    ['POST', '/api/agents', { name: AGENT, system_prompt: '# x\n', config: CONFIG, restart_missions: 1 }],
+  ] as const) {
+    const res = await fetch(`${base}${path}`, {
+      method, headers: { authorization: `Bearer ${TOKEN}`, 'content-type': 'application/json' }, body: JSON.stringify(payload),
+    });
+    assert.equal(res.status, 400, `${method} ${path}`);
+  }
+});
+

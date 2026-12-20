@@ -180,3 +180,18 @@ This launch runs inside a fence that refuses Unix sockets: a store the
  ssh-agent) is out of its reach, and a provider may point it at another
  (ACP `AcpAgentSpec.env`). Absent = nothing refuses them: no fence on this
  launch, an unguarded mission, a sockets exception, a one-shot.
+
+***
+
+### userContext?
+
+> `optional` **userContext?**: `boolean`
+
+`false`: the CLI must load on its own none of the context it would find
+ outside what the daemon hands it — the user's and the project's
+ instruction files (`CLAUDE.md`, `AGENTS.md` and their imports), its own
+ memory, hooks, skills and settings files. Only the launch's system
+ prompt, its `--settings`-like arguments and its MCP configuration count.
+ Set for a read-only mission, whose brief may carry text nobody vouches
+ for: the user's private instructions must not be there to echo back.
+ Absent = the CLI's usual loading.

@@ -2439,6 +2439,7 @@
         "readOnlyTools?": "boolean | undefined",
         "agentCommand?": "boolean | undefined",
         "oneShot?": "boolean | undefined",
+        "userContext?": "boolean | undefined",
         "minimalContext?": "boolean | undefined",
         "outputSchema?": "Record<string, unknown> | undefined",
         "maxOutputTokensPerRequest?": "number | undefined",

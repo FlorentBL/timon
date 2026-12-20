@@ -72,6 +72,9 @@ Agents & missions:
                                     (mascot look; --look null clears it)
            --avatar emoji|image|mascot   (head shown; --avatar null = picture, logo, emoji, initial)
     update only: --timeout SECONDS  limit per daemon request or stdin read (default 60)
+           --restart-missions       also restart the agent's RUNNING missions now. Without it they are
+                                    left alone and pick the change (model, permission mode, tools,
+                                    skills, MCP servers…) at their next start; the new missions get it at once
            --display-name "Any Name"     (the name shown on screen, free text; "" or null clears it;
                                           the identifier <name> does not change)
     (--allowed-tools Bash pre-allows every shell command, Bash(git:*) only those starting
@@ -730,10 +733,10 @@ usage: timon agent create <name> [--prompt-file PATH] [--backend …] [--model �
        (system prompt: pipe on stdin or pass --prompt-file)
 ```
 
-### timon agent update name [--timeout SECONDS] [--prompt-file PATH] [--backend …] …
+### timon agent update name [--timeout SECONDS] [--restart-missions] …
 
 ```text
-usage: timon agent update <name> [--timeout SECONDS] [--prompt-file PATH] [--backend …] [--model …] …
+usage: timon agent update <name> [--timeout SECONDS] [--restart-missions] [--prompt-file PATH] [--backend …] [--model …] …
        (everything optional; supply only the fields to change)
 ```
 

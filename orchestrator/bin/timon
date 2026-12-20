@@ -876,6 +876,9 @@ Agents & missions:
                                     (mascot look; --look null clears it)
            --avatar emoji|image|mascot   (head shown; --avatar null = picture, logo, emoji, initial)
     update only: --timeout SECONDS  limit per daemon request or stdin read (default ${AGENT_UPDATE_TIMEOUT_S})
+           --restart-missions       also restart the agent's RUNNING missions now. Without it they are
+                                    left alone and pick the change (model, permission mode, tools,
+                                    skills, MCP servers…) at their next start; the new missions get it at once
            --display-name "Any Name"     (the name shown on screen, free text; "" or null clears it;
                                           the identifier <name> does not change)
     (--allowed-tools Bash pre-allows every shell command, Bash(git:*) only those starting
@@ -1792,9 +1795,9 @@ function splitReasoningEffort(config) {
 }
 
 /** Sets the level after the agent exists; the daemon's refusal is printed as is. */
-async function patchReasoningEffort(name, effort) {
+async function patchReasoningEffort(name, effort, restartMissions = false) {
   if (effort === undefined) return;
-  const r = await httpRaw('PATCH', `/api/agents/${encodeURIComponent(name)}/config`, { reasoningEffort: effort });
+  const r = await httpRaw('PATCH', `/api/agents/${encodeURIComponent(name)}/config`, restartMissions ? { reasoningEffort: effort, restart_missions: true } : { reasoningEffort: effort });
   if (r.ok) return;
   const msg = r.body?.error ?? r.body?.message ?? `HTTP ${r.status}`;
   process.stderr.write(`timon: --reasoning-effort refused: ${msg}${r.body?.code ? ` (${r.body.code})` : ''}\n` +
@@ -1842,6 +1845,20 @@ function printAgentWarnings(j) {
   for (const w of Array.isArray(j?.warnings) ? j.warnings : []) process.stderr.write(`timon: warning: ${w}\n`);
 }
 
+/** Says on stderr what the update did to the agent's running missions: by default nothing is
+ *  interrupted, and the JSON on stdout stays whole for a script reading it. */
+function printMissionNotice(j) {
+  const killed = Number(j?._killed) || 0;
+  const deferred = Number(j?._deferred) || 0;
+  const spared = Number(j?._restart_pending) || 0;
+  const missions = (n) => `${n} running mission${n === 1 ? '' : 's'}`;
+  if (killed > 0) process.stderr.write(`timon: restarted ${missions(killed)} of this agent (--restart-missions); each resumes its conversation\n`);
+  if (spared > 0) process.stderr.write(`timon: ${missions(spared)} (this one) relaunches before its next message\n`);
+  if (deferred > 0) {
+    process.stderr.write(`timon: ${missions(deferred)} of this agent keep running; the change applies at their next start (--restart-missions restarts them now)\n`);
+  }
+}
+
 const AGENT_UPDATE_TIMEOUT_S = 60;
 const AGENT_UPDATE_MAX_TIMEOUT_S = 2_147_483; // Node timers are limited to 2³¹−1 ms.
 
@@ -1849,7 +1866,7 @@ async function cmdAgentUpdate(argv) {
   const name = argv.shift();
   if (!name) {
     process.stderr.write(
-      'usage: timon agent update <name> [--timeout SECONDS] [--prompt-file PATH] [--backend …] [--model …] …\n' +
+      'usage: timon agent update <name> [--timeout SECONDS] [--restart-missions] [--prompt-file PATH] [--backend …] [--model …] …\n' +
       '       (everything optional; supply only the fields to change)\n',
     );
     process.exit(64);
@@ -1876,6 +1893,7 @@ async function cmdAgentUpdate(argv) {
     process.stderr.write(`timon: agent "${name}" not found — use \`timon agent create\`\n`);
     process.exit(1);
   }
+  const restartMissions = takeSwitch(argv, 'restart-missions');
   const { rest: cfgPatch, effort } = splitReasoningEffort(takeConfigFlags(argv));
   const promptFile = takeFlag(argv, 'prompt-file');
   // Read new prompt only if explicitly requested (file or stdin-with-content);
@@ -1915,27 +1933,35 @@ async function cmdAgentUpdate(argv) {
     const j = await request(http, 'POST', '/api/agents', {
       name, system_prompt: newPrompt,
       config: Object.keys(mergedCfg).length ? mergedCfg : undefined,
+      ...(restartMissions ? { restart_missions: true } : {}),
     });
     process.stdout.write(JSON.stringify(j, null, 2) + '\n');
     printAgentWarnings(j);
-    await patchReasoningEffort(name, effort);
+    printMissionNotice(j);
+    await patchReasoningEffort(name, effort, restartMissions);
     return;
   }
 
   if (Object.keys(cfgPatch).length === 0 && effort !== undefined) {
     // Only the level: the PATCH answers with the whole config, errors included.
-    const j = await http('PATCH', `${agentPath}/config`, { reasoningEffort: effort });
+    const j = await http('PATCH', `${agentPath}/config`, restartMissions ? { reasoningEffort: effort, restart_missions: true } : { reasoningEffort: effort });
     process.stdout.write(JSON.stringify(j, null, 2) + '\n');
     printAgentWarnings(j);
+    printMissionNotice(j);
     return;
   }
   if (Object.keys(cfgPatch).length === 0) {
     process.stderr.write('timon: nothing to update — pass --prompt-file/stdin or any --config flag\n');
     process.exit(64);
   }
-  const j = await request(http, 'PATCH', `${agentPath}/config`, effort === undefined ? cfgPatch : { ...cfgPatch, reasoningEffort: effort });
+  const j = await request(http, 'PATCH', `${agentPath}/config`, {
+    ...cfgPatch,
+    ...(effort === undefined ? {} : { reasoningEffort: effort }),
+    ...(restartMissions ? { restart_missions: true } : {}),
+  });
   process.stdout.write(JSON.stringify(j, null, 2) + '\n');
   printAgentWarnings(j);
+  printMissionNotice(j);
 }
 
 async function cmdAgentSetScope(argv) {
