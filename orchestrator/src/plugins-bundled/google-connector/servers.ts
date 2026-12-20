@@ -165,16 +165,14 @@ async function upstream(binding: GoogleMcpBinding, caller: GoogleMcpCaller, reje
   }
   let token: string;
   try {
-    token = await googleAccessToken(binding.account);
-    // Google refused the token this request carried: a fresher one if another
-    // request already renewed it, else a forced refresh.
-    if (rejected !== undefined && `Bearer ${token}` === rejected) {
-      token = await googleAccessToken(binding.account, { force: true });
-      if (`Bearer ${token}` === rejected) {
-        markGoogleReconnectRequired(binding.account, 'unauthorized');
-        return refusal(`The Google account ${view.email} ${RECONNECT}`);
-      }
-    }
+    // Google refused the token this request carried: the account hands back a
+    // fresher one if another request already renewed it, else one refresh
+    // shared by every request refused the same token. Never a verdict here: a
+    // token that comes back unchanged is replayed, and the relay marks the
+    // account only when that replay is refused too (`onUnauthorized`); a real
+    // `invalid_grant` is marked by the refresh itself.
+    const bearer = rejected?.replace(/^Bearer /i, '');
+    token = await googleAccessToken(binding.account, bearer !== undefined ? { rejected: bearer } : {});
   } catch (err) {
     if (err instanceof GoogleAccountError) {
       if (err.code === 'reconnect_required') return refusal(`The Google account ${view.email} ${RECONNECT}`);

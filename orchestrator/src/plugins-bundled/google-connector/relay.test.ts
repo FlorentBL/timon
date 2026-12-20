@@ -58,6 +58,7 @@ globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => 
   const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
   if (url === 'https://oauth2.googleapis.com/token') {
     refreshCount++;
+    await new Promise((r) => setTimeout(r, 20));
     if (refreshAnswer === 'invalid_grant') return Response.json({ error: 'invalid_grant' }, { status: 400 });
     return Response.json({ access_token: `refreshed-access-${refreshCount}-abcdef`, token_type: 'Bearer', expires_in: 3600 });
   }
@@ -234,6 +235,19 @@ test('a refused token is refreshed once and replayed; still refused, the account
   assert.match(error.message, /4242@example\.com must be reconnected/);
   assert.equal(getGoogleAccount(account.id)!.state, 'reconnect_required');
   refreshAnswer = 'ok';
+});
+
+test('concurrent requests refused the same token share one refresh, and the account stays connected', async () => {
+  connect('4242', SCOPE, 'revoked-access-token-0789');
+  const gmail = (await launch([GMAIL], 'gwen', 'm-gwen'))[0]!;
+  assert.ok(gmail.type === 'http');
+  seen.length = 0;
+  const before = refreshCount;
+  const replies = await Promise.all([1, 2, 3, 4].map(() => call(gmail.url, gmail.headers)));
+  assert.deepEqual(replies.map((r) => r.status), [200, 200, 200, 200]);
+  assert.equal(replies.some((r) => r.body.includes('-32001')), false, 'no refusal in words either');
+  assert.equal(refreshCount - before, 1, 'one call to Google, not one per refused request');
+  assert.equal(getGoogleAccount(account.id)!.state, 'connected');
 });
 
 test('a service lowered to none loses its server; the connector off answers in words', async () => {
