@@ -9,7 +9,7 @@ import express from 'express';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { createRole, deleteRole, isSafeRoleIconSvg, listRoles, getRole, resetRoleDirectives, updateRole } from '../../agent-roles.js';
-import { canonicalAgentName, createEphemeralAgent, deleteAgent, getActivityBadge, getAgent, restoreAgent, setAgentOrchestrates, teamVisibleAgents, clientTurnState, getTurnState, isAutonomousMission, listAgents, missionTurnActive, loadConfig, patchAgentConfig, renamedTriggerReason, restartAgentSparingCaller, spawnAgent, upsertAgent } from '../../agent.js';
+import { applyAgentChangeToMissions, canonicalAgentName, createEphemeralAgent, deleteAgent, getActivityBadge, getAgent, restoreAgent, setAgentOrchestrates, teamVisibleAgents, clientTurnState, getTurnState, isAutonomousMission, listAgents, missionTurnActive, loadConfig, patchAgentConfig, renamedTriggerReason, spawnAgent, upsertAgent } from '../../agent.js';
 import { config } from '../../config/load.js';
 import { dropTrashedAgentBrowserProfiles, resolveBrowserProfile } from '../../browser-profiles.js';
 import { resolveBrowserProject } from '../../browser-project.js';
@@ -432,6 +432,15 @@ function reparentRefusal(req: express.Request, target: string, next: string | nu
 /** The mission whose token made this request, or null (a person, the CLI outside a mission). */
 function callerMissionId(req: express.Request): string | null {
   return req.auth?.kind === 'api-token' ? req.auth.missionId ?? null : null;
+}
+
+const RESTART_MISSIONS_REFUSAL = 'restart_missions must be true or false';
+
+/** `restart_missions` of a write: true stops the agent's running missions now, absent or false leaves them be. A non-boolean is refused (null). */
+function restartMissionsOf(body: Record<string, unknown>): boolean | null {
+  const v = body.restart_missions;
+  if (v === undefined) return false;
+  return typeof v === 'boolean' ? v : null;
 }
 
 /**
@@ -1134,11 +1143,14 @@ export function registerRoutes(app: express.IRouter): void {
       name?: string;
       system_prompt?: string;
       config?: import('../../agent.js').AgentConfig;
+      restart_missions?: boolean;
     };
     if (!body.name || typeof body.name !== 'string' || typeof body.system_prompt !== 'string') {
       res.status(400).json(apiError('agent_fields_required', 'name and system_prompt required'));
       return;
     }
+    const restartMissionsRequested = restartMissionsOf(body as Record<string, unknown>);
+    if (restartMissionsRequested === null) { res.status(400).json(apiError('agent_save_refused', RESTART_MISSIONS_REFUSAL)); return; }
     body.name = normalizeAgentName(body.name);
     // An upsert under `foo` next to `Foo` would write a second agent on Linux
     // and overwrite the first one on Windows and macOS.
@@ -1253,18 +1265,18 @@ export function registerRoutes(app: express.IRouter): void {
       });
       journalAllAppsChange(body.name, existing, agent.computer_use_all_apps);
       if (screenGranted) recordBypassScreenGrant(req, body.name, existing, agent);
-      // After an explicit Save through the agent editor, kill any
-      // currently-running process for that agent so the next user turn
-      // re-spawns with the updated args (model, permission_mode, skills,
-      // MCP set, …). The session_id is preserved on the mission row, so
-      // --resume restores the conversation context against the new
-      // command line. PATCH /api/agents/:name/config already does this
-      // for partial updates; the POST path used to skip it which is why
-      // changing the model mid-chat didn't take effect.
-      // A mission saving its own agent is spared: it waits for this answer.
-      const { killed, spared } = restartAgentSparingCaller(body.name, callerMissionId(req));
+      // After an explicit Save through the agent editor, the running processes
+      // of the agent must respawn with the updated args (model, permission_mode,
+      // skills, MCP set, …) or changing the model mid-chat would not take
+      // effect. The session_id is kept on the mission row, so --resume restores
+      // the conversation against the new command line. PATCH
+      // /api/agents/:name/config does the same for partial updates.
+      // Running missions are not stopped unless `restart_missions: true`: they
+      // pick the save up at their next start. A mission saving its own agent
+      // is spared either way: it waits for this answer.
+      const { killed, spared, deferred } = applyAgentChangeToMissions(body.name, callerMissionId(req), restartMissionsRequested);
       const notices = agentConfigNotices(body.name, agent);
-      res.json({ ...agent, _killed: killed, _restart_pending: spared, ...(notices.warnings.length ? notices : {}) });
+      res.json({ ...agent, _killed: killed, _restart_pending: spared, _deferred: deferred, ...(notices.warnings.length ? notices : {}) });
     } catch (err) {
       res.status(400).json(apiError('agent_save_refused', (err as Error).message, { detail: (err as Error).message }));
     }
@@ -1436,6 +1448,8 @@ export function registerRoutes(app: express.IRouter): void {
     if (rejectIfDenied(req, res, 'agents:manage')) return;
     try {
       const body = (req.body ?? {}) as Record<string, unknown>;
+      const restartMissionsRequested = restartMissionsOf(body);
+      if (restartMissionsRequested === null) { res.status(400).json(apiError('agent_update_refused', RESTART_MISSIONS_REFUSAL)); return; }
       // Allow-list the patchable fields to keep arbitrary payloads from
       // sneaking unexpected keys into config.json.
       const allowed: (keyof import('../../agent.js').AgentConfig)[] = [
@@ -1554,13 +1568,15 @@ export function registerRoutes(app: express.IRouter): void {
         'computer_use_all_apps', 'computer_use_excluded_apps', 'memory_scope', 'reasoningEffort',
       ] as const;
       const needsRespawn = respawnTriggers.some((k) => k in patch);
-      // A mission updating its own agent is spared: it waits for this answer,
-      // and picks the change up on its next turn.
-      const { killed, spared } = needsRespawn
-        ? restartAgentSparingCaller(req.params.name, callerMissionId(req))
-        : { killed: 0, spared: 0 };
+      // Running missions keep running (a 20-minute task is not worth a model
+      // swap) and pick the change up at their next start; `restart_missions:
+      // true` stops them now. A mission updating its own agent is spared
+      // either way: it waits for this answer.
+      const { killed, spared, deferred } = needsRespawn
+        ? applyAgentChangeToMissions(req.params.name, callerMissionId(req), restartMissionsRequested)
+        : { killed: 0, spared: 0, deferred: 0 };
       const notices = agentConfigNotices(req.params.name, next);
-      res.json({ ...next, _killed: killed, _restart_pending: spared, ...(notices.warnings.length ? notices : {}) });
+      res.json({ ...next, _killed: killed, _restart_pending: spared, _deferred: deferred, ...(notices.warnings.length ? notices : {}) });
     } catch (err) {
       const msg = (err as Error).message;
       if (msg.startsWith('agent not found')) {
