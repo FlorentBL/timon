@@ -12,8 +12,10 @@
  * installed. Verified on agy 1.5.9 with a Pro account; the method is internal to agy and versioned
  * with it, so every field is checked and an answer we cannot read is an error, never a zero.
  *
- * Security. That local server has NO authentication while it lives (any local process that knows the
- * port may call it). Hence:
+ * Security. Before agy 1.6.0 that local server had NO authentication (any local process that knows the
+ * port may call it); since 1.6.0 it enforces a CSRF token, which each probe sets itself (a fresh random
+ * `ANTIGRAVITY_SERVER_CSRF_TOKEN` for its own agy, sent as `x-codeium-csrf-token`), so only the probe
+ * can call it. Older agy ignores both, hence the other precautions stay:
  *  - a throwaway process per probe, started through the daemon (`binary.converse`: declared program,
  *    system whitelist plus the backend's own variables, a deadline, stopped with its tree, and with the
  *    plugin), stopped in `finally` on every path; never a mission's process, never a resident one;
@@ -40,6 +42,7 @@
  *
  * `docs/SECURITY.md` and `public-docs/docs/usage/antigravity.md` describe the same mechanism.
  */
+import { randomUUID } from 'node:crypto';
 import { closeSync, existsSync, lstatSync, mkdtempSync, openSync, readdirSync, readSync, rmSync, statSync, chmodSync } from 'node:fs';
 import { connect } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
@@ -57,6 +60,13 @@ const SERVER_PID_LINE = /Starting language server process with pid (\d{1,10})\b/
 
 /** Whole probe, start to kill. Measured: port after ~0.1 s, quota after ~1.1 s. */
 const PROBE_TIMEOUT_MS = 10_000;
+/**
+ * agy >= 1.6.0 refuses a Connect call that lacks its CSRF token (HTTP 401 "missing CSRF token"). The
+ * server reads the token it accepts from this variable at start; the same value goes in the header.
+ * agy 1.5.x knows neither and ignores both.
+ */
+const CSRF_ENV = 'ANTIGRAVITY_SERVER_CSRF_TOKEN';
+const CSRF_HEADER = 'x-codeium-csrf-token';
 /** The daemon's own deadline on the process, should this module's never fire. */
 const CONVERSATION_BACKSTOP_MS = 15_000;
 /** Each ACP request; the whole probe stays under `PROBE_TIMEOUT_MS`. */
@@ -792,9 +802,10 @@ export function createAntigravityUsage(opts) {
    * @param {number} port
    * @param {number} stopAt
    * @param {readonly { id: string; name: string }[]} models what `session/new` offered
+   * @param {string} csrfToken the token this probe gave its own agy; never logged, never in a URL
    * @returns {Promise<AccountUsage>}
    */
-  async function readQuota(port, stopAt, models) {
+  async function readQuota(port, stopAt, models, csrfToken) {
     const url = `http://127.0.0.1:${port}${QUOTA_METHOD_PATH}`;
     for (;;) {
       const left = stopAt - Date.now();
@@ -804,7 +815,7 @@ export function createAntigravityUsage(opts) {
       try {
         response = await fetchImpl(url, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'Connect-Protocol-Version': '1' },
+          headers: { 'Content-Type': 'application/json', 'Connect-Protocol-Version': '1', [CSRF_HEADER]: csrfToken },
           body: '{}',
           redirect: 'error',
           signal: AbortSignal.timeout(Math.min(left, HTTP_TIMEOUT_MS)),
@@ -858,6 +869,9 @@ export function createAntigravityUsage(opts) {
     let agyPid = null;
     // The mission's environment: the profile's, then the row's own (the billed switches, emptied).
     const env = { ...(profile?.env ?? {}), ...opts.env };
+    // A fresh secret per probe, known to this process and its own agy only: the server then answers
+    // nobody else on the port. Kept out of `env`, which also feeds the `conversations clean` calls.
+    const csrfToken = randomUUID();
     /** The probe's own session, the only conversation it may delete; null until agy names it. */
     /** @type {string | null} */
     let sessionId = null;
@@ -868,7 +882,7 @@ export function createAntigravityUsage(opts) {
       let conversation;
       try {
         conversation = await binary.converse(name, ['--log-file', logFile, 'acp'], {
-          env,
+          env: { ...env, [CSRF_ENV]: csrfToken },
           timeoutMs: CONVERSATION_BACKSTOP_MS,
         });
       } catch {
@@ -892,7 +906,7 @@ export function createAntigravityUsage(opts) {
         const opened = await openSession(open.transport, open.cwd);
         sessionId = opened.sessionId;
         const port = await waitForPort(logFile, () => exited, stopAt);
-        return readQuota(port, stopAt, opened.models);
+        return readQuota(port, stopAt, opened.models, csrfToken);
       })();
       run.catch(() => undefined);
       try {
