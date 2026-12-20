@@ -117,7 +117,7 @@ test('the reader\'s bar names the owner and leaving removes the conversation fro
   assert.match(text(), /Read-only/);
   assert.match(text(), /shared by Ana/);
   assert.doesNotMatch(text(), /missionSharing\./, 'unresolved i18n key');
-  assert.equal(document.querySelector('textarea'), null, 'no composer');
+  assert.ok(!document.querySelector('textarea'), 'no composer');
   await w.until(() => w.calls.some((c) => c.url === '/api/ui/auth/me'), 'the account to be read');
   const button = Array.from(document.querySelectorAll('button')).find((b) => /Stop following/.test(b.textContent ?? ''))!;
   await w.act(() => { button.click(); });
