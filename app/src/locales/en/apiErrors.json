@@ -90,6 +90,7 @@
     "agent_rename_refused": "This agent could not be renamed: {detail}",
     "agent_save_refused": "This agent could not be saved: {detail}",
     "agent_update_refused": "This agent could not be changed: {detail}",
+    "agent_no_account_connectors_refused": "The account connectors setting must be on or off.",
     "agent_delete_refused": "This agent could not be deleted: {detail}",
     "agent_restore_refused": "This agent could not be restored: {detail}",
     "agent_purge_failed": "This agent could not be deleted for good: {detail}",
