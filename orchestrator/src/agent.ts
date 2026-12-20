@@ -3104,6 +3104,9 @@ async function spawnTurn(args: {
     // Nor a read-only mission: Timon's own tools write through the API.
     ...(backendCapabilities(backend.name).timonMcp && !readOnlyMission ? {} : { timonMcp: false }),
     ...(readOnlyTools || readOnlyCommands ? { readOnlyTools: true } : {}),
+    // The preamble already leaves the global instructions out of a read-only mission; its CLI must not
+    // load them (nor its own memory, hooks and settings) by itself for text nobody vouches for to echo.
+    ...(readOnlyMission ? { userContext: false } : {}),
     ...(args.agentCommand ? { agentCommand: true } : {}),
   };
   // A remote backend spawns nothing: its session is opened below, and its

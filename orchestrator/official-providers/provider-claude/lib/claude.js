@@ -435,7 +435,16 @@ async function buildArgs(opts, thinkingArgs, endpoint) {
  // or when the model is not Anthropic's (`endpoint.thirdParty`): the account's mail, files and chats are not
  // handed to another vendor's model, and their schemas, never deferred there, do not fill its window.
  const cutConnectors = plan.allAccountConnectorsExcluded || endpoint.thirdParty;
- const settings = { ...(guard ?? {}), ...permissions, ...(cutConnectors ? { disableClaudeAiConnectors: true } : {}) };
+ const noUserContext = opts.userContext === false;
+ const settings = {
+   ...(guard ?? {}), ...permissions, ...(cutConnectors ? { disableClaudeAiConnectors: true } : {}),
+   ...(noUserContext ? { autoMemoryEnabled: false } : {}),
+ };
+ // No user, project or local source: the CLI then loads no CLAUDE.md (the config folder's nor the
+ // project's), no hook, skill or plugin and no settings file of its own. What `--settings` carries
+ // (the write guard, the fence's own, a scoped launch's) is a flag source and still applies.
+ // One argument, as in `minimalArgs`: a Windows `.cmd` shim would drop a separate `""`.
+ if (noUserContext) args.push('--setting-sources=');
  if (Object.keys(settings).length && platform === 'win32') {
    scratch.writeFile('write-guard-settings.json', JSON.stringify(settings));
    args.push('--settings', scratch.resolve('write-guard-settings.json'));
@@ -462,6 +471,11 @@ async function buildArgs(opts, thinkingArgs, endpoint) {
 }
 function withThinkingEnv(env, thinking) {
     return Object.keys(thinking).length ? { ...(env ?? {}), ...thinking } : env;
+}
+// The variable as well as the setting: a scoped read-only launch replaces the `--settings` this
+// provider wrote, and the memory under the config folder must stay unread there too.
+function withNoAutoMemory(env, off) {
+    return off ? { ...(env ?? {}), CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' } : env;
 }
 const legacy = {
     id: 'claude',
@@ -547,7 +561,7 @@ const legacy = {
             ...(opts.maxOutputTokensPerRequest !== undefined ? {
                 CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(opts.maxOutputTokensPerRequest),
             } : {}),
-        } : withToolSearchEnv(withThinkingEnv(env, thinking.env));
+        } : withNoAutoMemory(withToolSearchEnv(withThinkingEnv(env, thinking.env)), opts.userContext === false);
         // After the environment: the endpoint it names decides the toolset of the `timon` server and the connectors.
         const args = opts.minimalContext
             ? minimalArgs(opts, await services.scratch.mission(opts))

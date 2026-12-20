@@ -1620,6 +1620,13 @@ applies to any provider; the sections after it are what each CLI taught.
   back to an API key it finds in its environment, make sure `launch` does not
   hand it one the user did not choose: Timon runs on subscriptions, not on an API
   billed per token.
+- **A read-only mission brings no context of its own.** When `spawn.userContext`
+  is `false` (a read-only mission, whose brief may come from someone the user
+  does not vouch for), make your CLI load none of the instructions, memory,
+  hooks, skills or settings files it finds by itself, the user's or the
+  project's: only the system prompt and the configuration you hand it count.
+  Claude Code gets `--setting-sources=` and its auto memory off, Codex
+  `project_doc_max_bytes=0` on top of its per-mission home.
 - **On Windows, an npm-installed CLI is a `.cmd` shim.** Resolve and start it
   through `ctx.provider.binary`, never with a hand-written `spawn`. The bench's
   fake CLI writes a shim on Windows so you can test this.

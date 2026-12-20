@@ -251,6 +251,15 @@ export type BuildSpawnOpts = {
      *  confines it here (ACP `AcpAgentSpec.oneShotEnv`): the daemon's refusal of
      *  every permission request never reaches such an agent. Absent = a mission. */
     oneShot?: boolean;
+    /** `false`: the CLI must load on its own none of the context it would find
+     *  outside what the daemon hands it — the user's and the project's
+     *  instruction files (`CLAUDE.md`, `AGENTS.md` and their imports), its own
+     *  memory, hooks, skills and settings files. Only the launch's system
+     *  prompt, its `--settings`-like arguments and its MCP configuration count.
+     *  Set for a read-only mission, whose brief may carry text nobody vouches
+     *  for: the user's private instructions must not be there to echo back.
+     *  Absent = the CLI's usual loading. */
+    userContext?: boolean;
     /** Fresh subscription-only launch without project instructions or session history. */
     minimalContext?: boolean;
     /** Validated JSON Schema a minimal launch can hand to its CLI. */
