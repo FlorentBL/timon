@@ -172,16 +172,18 @@ export class SessionCookieMirror {
   settled(quietMs: number): boolean { return this.dirty && this.now() - this.lastChange >= quietMs; }
 
   /**
-   * One `changed` event. Returns false for an event the mirror itself caused.
-   * Only a session cookie that was added or changed asks for a copy: a persistent
-   * cookie (the copy's own event) and a removal never do.
+   * One `changed` event. Returns false while a pass runs: the caller schedules
+   * no flush from it, so the pass's own events cannot re-enter the store.
+   * Only a session cookie that was added or changed asks for a copy: the copy
+   * is persistent (session=false) and a removal never does. The mark is taken
+   * even during a pass, since a session cookie from the page may land after
+   * the pass read the store and the next pass must copy it.
    */
   noteChange(cookie: Pick<Cookie, 'session'>, removed: boolean): boolean {
     const now = this.now();
     this.rate.note(now);
-    if (this.running) return false;
     if (!removed && cookie.session) { this.dirty = true; this.lastChange = now; }
-    return true;
+    return this.running === null;
   }
 
   /** Copies every session cookie as a persistent one. Concurrent calls share the pass in progress. */
@@ -201,6 +203,7 @@ export class SessionCookieMirror {
     let readMs = 0;
     let setMs = 0;
     let slowest = 0;
+    let index = 0;
     try {
       let cookies: Cookie[];
       try { cookies = await withDeadline(this.cookies.get({}), this.snapshotDeadlineMs, 'reading the cookies'); }
@@ -217,17 +220,24 @@ export class SessionCookieMirror {
         const left = this.snapshotDeadlineMs - (this.now() - started);
         if (left <= 0) { result.stuck = true; break; }
         const begun = this.now();
+        index += 1;
+        let outcome = 'kept';
         try {
           await withDeadline(this.cookies.set(copy), Math.min(this.setDeadlineMs, left), 'a cookie set');
           result.kept += 1;
         } catch (error) {
           result.failed += 1;
+          outcome = error instanceof CookieStoreTimeout ? 'timed out' : 'failed';
           if (error instanceof CookieStoreTimeout) { result.stuck = true; break; }
           this.options.log(`[native-browser] could not keep a session cookie: ${(error as Error).message}`);
         } finally {
           const took = this.now() - begun;
           setMs += took;
           slowest = Math.max(slowest, took);
+          // The position only: neither the name, the domain nor the value of the cookie.
+          if (this.options.verbose || took >= this.slowMs) {
+            this.options.log(`[native-browser] session cookies (${reason}): set #${index} ${outcome} in ${took} ms`);
+          }
         }
       }
     } finally {
@@ -237,8 +247,6 @@ export class SessionCookieMirror {
         this.options.log(`[native-browser] session cookies (${reason}): ${result.read} read in ${readMs} ms, `
           + `${result.kept} kept, ${result.failed} failed, sets ${setMs} ms in total (slowest ${slowest} ms), pass ${result.ms} ms`
           + (result.stuck ? ', the store stopped answering' : ''));
-      } else if (slowest >= this.slowMs) {
-        this.options.log(`[native-browser] session cookies (${reason}): slowest set ${slowest} ms`);
       }
     }
     return result;

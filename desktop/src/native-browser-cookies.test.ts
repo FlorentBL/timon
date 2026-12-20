@@ -175,6 +175,43 @@ test('the events a pass causes are reported as its own and schedule nothing', as
   assert.equal(mirror.noteChange(cookie({}), false), true);
 });
 
+test('a session cookie that lands during a pass is copied by the next one; the copy\'s own event is not', async () => {
+  const fake = fakeStore(sessionJar(2), { setDelay: () => 20 });
+  const mirror = new SessionCookieMirror(fake.store, { log: () => {} });
+  const pass = mirror.snapshot('idle');
+  await new Promise<void>((resolve) => { setTimeout(resolve, 5); });
+  // The mirror's own persistent copy: no work, and no flush scheduled either.
+  assert.equal(mirror.noteChange(cookie({ session: false }), false), false);
+  await pass;
+  assert.equal(mirror.settled(0), false, 'the copy\'s own events leave nothing to do');
+  const second = mirror.snapshot('idle');
+  assert.equal(mirror.noteChange(cookie({ name: 'late' }), false), false, 'no flush from inside a pass');
+  await second;
+  assert.equal(mirror.settled(0), true, 'a cookie that arrived after the read is taken by the following pass');
+});
+
+test('each set is timed on its own line, without a name, a domain or a value', async () => {
+  const lines: string[] = [];
+  const fake = fakeStore([cookie({ name: 'sid-name', value: 'hunter2-value' }), cookie({ name: 'other-name' })], { setDelay: () => 3 });
+  const mirror = new SessionCookieMirror(fake.store, { log: (line) => lines.push(line), verbose: true });
+  await mirror.snapshot('stop');
+  const sets = lines.filter((line) => /set #\d+/.test(line));
+  assert.equal(sets.length, 2);
+  assert.match(sets[0]!, /set #1 kept in \d+ ms/);
+  assert.match(sets[1]!, /set #2 kept in \d+ ms/);
+  for (const line of lines) assert.ok(!/sid-name|other-name|hunter2-value|example/.test(line), line);
+});
+
+test('without the diagnostic mode only a slow set gets its own line', async () => {
+  const lines: string[] = [];
+  const fake = fakeStore(sessionJar(2), { setDelay: (index) => (index === 1 ? 25 : 0) });
+  const mirror = new SessionCookieMirror(fake.store, { log: (line) => lines.push(line), slowMs: 15 });
+  await mirror.snapshot('stop');
+  const sets = lines.filter((line) => /set #\d+/.test(line));
+  assert.equal(sets.length, 1);
+  assert.match(sets[0]!, /set #2 kept in \d+ ms/);
+});
+
 test('a store that stops answering ends the pass at the deadline and asks for a retry', async () => {
   const lines: string[] = [];
   const fake = fakeStore(sessionJar(3), { hang: new Set(['set']) });
