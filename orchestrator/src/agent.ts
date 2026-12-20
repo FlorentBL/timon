@@ -145,7 +145,7 @@ import {
 } from './read-only-mission.js';
 import { metaCarriesRemoteOrigin, sourceMetaWithRemoteOrigin, type RemoteOrigin } from './remote-origin.js';
 import { remoteRunsConfined } from './remote-execution.js';
-import { issueMissionApiToken, ownerForSpawn, PLUGIN_OWNER_PREFIX } from './users/api-tokens.js';
+import { issueMissionApiToken, ownerForSpawn, PLUGIN_OWNER_PREFIX, revokeEarlierMissionTokens } from './users/api-tokens.js';
 import { missionEgressEnv } from './egress/service.js';
 import { baseBackendId, isAccountInstanceId, splitBackendInstance } from './backends/instance-id.js';
 import { backendOwnerPlugin, backendTrust, builtinSignInKeys, type BackendTrust } from './backends/registry.js';
@@ -2531,6 +2531,12 @@ async function launchMissionProcess(
   // (`ctx.provider.mcp`): the seal is open for the whole launch of every backend a
   // plugin brought, and the daemon swaps what comes back at the points where the
   // data leaves for the process. A core dialect has no plugin to answer to.
+  // A process that gets no token of its own (a third party's CLI, a read-only mission) does not
+  // leave the earlier launches' tokens alive either. Before the seal: a reference `buildSpawn`
+  // resolves issues the third party's own token, which this must not revoke.
+  if (trust === 'third-party' || isReadOnlySource(dbApi.getMission(missionId)?.source_meta)) {
+    revokeEarlierMissionTokens(missionId);
+  }
   const seal = trust === 'core' ? null : openLaunchSeal(missionId, backend.name, spawnOpts, () => missionApiToken(missionId));
   // Before `buildSpawn`: a provider may move the account's keychain entry there, which only
   // a fenced launch needs (`mission-fence-state.ts`). Released however the launch ends.
