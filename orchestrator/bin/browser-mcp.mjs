@@ -80,7 +80,7 @@ const COMPACT = {
   navigate_page: 'Navigate the active tab.',
   new_page: 'Open a tab.',
   select_page: 'Select a tab.',
-  choose_navigation: 'Suggest an unclear public link. Recheck before acting.',
+  choose_navigation: 'Suggest an unclear public link. Recheck first.',
   close_page: 'Close a tab.',
   take_screenshot: 'Screenshot the page.',
   take_snapshot: 'Read text and uids. Use since for a diff.',
