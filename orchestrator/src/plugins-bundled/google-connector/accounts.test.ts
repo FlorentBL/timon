@@ -98,6 +98,31 @@ test('a fresh token is served without asking Google; an expiring one is refreshe
   assert.deepEqual(getGoogleAccount(view.id)?.granted.gmail, 'read', 'the scopes of the refresh answer are kept');
 });
 
+test('callers refused the same token share one refresh; one arriving after it takes the new token', async () => {
+  clearGoogleAccountsForTests();
+  const view = connect('210');
+  refreshes.length = 0;
+  answer = () => Response.json({ access_token: 'at-210-new', expires_in: 3600 });
+  const refused = await Promise.all([1, 2, 3].map(() => googleAccessToken(view.id, { rejected: 'at-210' })));
+  assert.deepEqual(refused, ['at-210-new', 'at-210-new', 'at-210-new']);
+  assert.equal(refreshes.length, 1, 'one refresh for every caller refused the same token');
+  assert.equal(await googleAccessToken(view.id, { rejected: 'at-210' }), 'at-210-new', 'a late caller finds the renewed token');
+  assert.equal(refreshes.length, 1, 'no second refresh for a token already replaced');
+  assert.equal(getGoogleAccount(view.id)?.state, 'connected');
+});
+
+test('an invalid_grant for a refresh token a consent replaced meanwhile does not turn the account', async () => {
+  clearGoogleAccountsForTests();
+  const view = connect('220', { expiresIn: 0 });
+  answer = () => Response.json({ error: 'invalid_grant' }, { status: 400 });
+  const pending = googleAccessToken(view.id);
+  // The person reconnects while Google answers the old refresh token's refusal.
+  connect('220', { refresh: 'rt-220-new' });
+  assert.equal(await pending, 'at-220', 'the stored token of the new consent');
+  assert.equal(getGoogleAccount(view.id)?.state, 'connected');
+  assert.equal(notificationsFor(view.id), 0);
+});
+
 test('a passing failure changes nothing; invalid_grant asks to reconnect, once', async () => {
   clearGoogleAccountsForTests();
   const view = connect('300', { expiresIn: 0 });

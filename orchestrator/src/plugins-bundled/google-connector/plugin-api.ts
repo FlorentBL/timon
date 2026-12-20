@@ -243,13 +243,17 @@ async function callTool(scope: GoogleCallerScope, call: PluginGoogleToolCall): P
     }, request)
     : undefined;
 
-  const attempt = async (force: boolean): Promise<McpCallOutcome> => {
+  let sent: string | undefined;
+  const attempt = async (retry: boolean): Promise<McpCallOutcome> => {
     let token: string;
     try {
-      token = await googleAccessToken(v.account.id, { force });
+      // The retry names the token Google refused: concurrent callers refused
+      // the same one share a single refresh instead of each forcing their own.
+      token = await googleAccessToken(v.account.id, retry && sent !== undefined ? { rejected: sent } : {});
     } catch (err) {
       fromAccountError(err);
     }
+    sent = token;
     return callMcpTool({
       url, token, tool: call.tool, args: call.args ?? {},
       ...(call.signal ? { signal: call.signal } : {}),
