@@ -735,6 +735,9 @@ const legacy = {
   // The binary and the sign-in folder: the manifest's entry, the one place they are written (`manifest.js`).
   declares: { binary: CLAUDE.binary,
     credentialDirs: CLAUDE.credentialDirs, hostedConnectors: true, spans: 'stream-json', localEnv: legacy.localEnv,
+    // The launch cuts the claude.ai connectors on an endpoint that is not Anthropic's (`buildArgs`): the
+    // model there must not be told it has them. Same test as the launch, on what the profile declares.
+    hostedConnectorsFor: (env) => !thirdPartyEndpoint(env),
     accounts: { login: claudeLoginDriver, host: { token: claudeTokenDriver(token, usage) } }, protocols: ['anthropic'], oneShot: { model: 'sonnet' },
     // Async: on macOS the sign-in lives in the keychain.
     authStatus: claudeAuthStatus },

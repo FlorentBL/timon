@@ -1187,6 +1187,14 @@ export interface Dialect {
    *  the MCPs TIMON declares to it? Determines what the agent has without
    *  configuration — notably semantic search of the vault. */
   readonly hostedConnectors: boolean;
+  /** Does THIS profile get the hosted-account connectors? Read once, when the
+   *  profile is bound, with the variables the profile itself declares (`env`,
+   *  and `envFrom` resolved from the daemon's environment; a vault reference
+   *  is not among them). For a CLI that cuts the connectors on a profile
+   *  pointed at another vendor's endpoint, so the preamble does not announce
+   *  what the model will not have. Absent = `hostedConnectors`, for every
+   *  profile. */
+  hostedConnectorsFor?(env: Readonly<Record<string, string>>): boolean;
   /** Line of the backend block telling the model how THIS CLI exposes Timon's
    *  browser, when the preamble's wording does not match what it sees.
    *  Absent = the preamble is enough. */

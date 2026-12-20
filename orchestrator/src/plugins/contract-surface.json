@@ -2373,6 +2373,7 @@
         "permissionModel": "\"mcp-bridge\" | \"sandbox\" | \"protocol\" | \"none\"",
         "rateLimitReporting": "\"none\" | \"structured\" | \"textual\"",
         "hostedConnectors": "boolean",
+        "hostedConnectorsFor?": "((env: Readonly<Record<string, string>>) => boolean) | undefined",
         "browserToolsHint?": "string | undefined",
         "permissionsHint?": "string | undefined",
         "capabilities?": "Partial<BackendCapabilities> | undefined",
@@ -2612,6 +2613,7 @@
         "permissionModel": "\"mcp-bridge\" | \"sandbox\" | \"protocol\" | \"none\"",
         "rateLimitReporting": "\"none\" | \"structured\" | \"textual\"",
         "hostedConnectors": "boolean",
+        "hostedConnectorsFor?": "((env: Readonly<Record<string, string>>) => boolean) | undefined",
         "browserToolsHint?": "string | undefined",
         "permissionsHint?": "string | undefined",
         "accountUsage?": "((profile: ProfileRuntime, options?: UsageProbeOptions) => Promise<AccountUsage | null>) | undefined",
@@ -3894,6 +3896,7 @@
         "capabilities?": "Partial<BackendCapabilities> | undefined",
         "localEnv?": "LocalEnvPolicy | undefined",
         "hostedConnectors?": "boolean | undefined",
+        "hostedConnectorsFor?": "((env: Readonly<Record<string, string>>) => boolean) | undefined",
         "browserToolsHint?": "string | undefined",
         "permissionsHint?": "string | undefined",
         "unverified?": "readonly ProviderUnverified[] | undefined"

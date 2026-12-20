@@ -982,6 +982,7 @@ strategies (`session`, `permission`, `limits`, `mcp`, `usage`, `models`, `reason
 | `passthroughEnv` — non-secret variables the CLI needs (its home or config folder) | copied into the process; a name that reads like a credential is refused |
 | `modelCache` — `{ slugs(), levels(), models?() }`, synchronous readers of the models the CLI lists for the signed-in account. `models()` (optional, API 20; a Timon that does not know it calls `slugs()` only) returns `{ slug, label?, rank?, contextWindow?, isDefault? }` entries: that list then decides which models exist, their order (lowest `rank` first), the default (`isDefault`, else the lowest rank), the label and the context window, and the profile only adds its own metadata by slug. Without `models()`, `slugs()` only appends the slugs the profile does not name | the model catalogue (the profile's own list serves when they return `null`, or `models()` an empty list). The user's own changes still win: models they added by hand, their order, their default and the models they removed |
 | `protocols` — `'anthropic'`, `'openai-responses'` | the *Add a provider* form: an endpoint that speaks that protocol is reached through your CLI (only for a provider shipped with Timon) |
+| `hostedConnectors`, `hostedConnectorsFor(env)` | the *Account connectors* line of the model's instructions: `hostedConnectorsFor` refines the flat flag for one profile (the same function, same meaning, as on a `Dialect`) |
 | `oneShot`, `authStatus` | the daemon's own tasks (the first active provider that declares `oneShot` is also the default backend), the sign-in status |
 | `spans` — `'stream-json'` or a function | the trace |
 | `accounts` — how the CLI signs in | several subscription accounts, signed in from the browser |
@@ -1345,6 +1346,7 @@ The required `Dialect` members are:
 | `permissionModel` | `mcp-bridge`, `sandbox` or `none`, matching the CLI's actual tool controls. |
 | `rateLimitReporting` | `structured`, `textual` or `none`, matching observable limit signals. |
 | `hostedConnectors` | Whether the CLI supplies hosted account connectors. |
+| `hostedConnectorsFor(env)` | Optional. The answer for one profile, from the variables it declares itself (`env`, and `envFrom` read from the daemon's environment; a vault reference is left out). For a CLI that cuts its connectors on a profile pointed at another vendor's endpoint, so the model is not told it has them. Absent = `hostedConnectors`, for every profile. |
 | `buildSpawn(opts, profile)` | Async function returning `cmd`, `args`, `initialStdin` and optional `env`/`cwd`. Use the resolved profile environment. |
 | `writeUserInput(proc, text, images?)` | Write another turn to persistent stdin; a one-shot implementation does nothing. |
 | `parseLine(line)` | Return normalized events; unusable lines produce `[]`, never an exception. |

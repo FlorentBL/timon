@@ -401,6 +401,8 @@ export type ProviderDeclarations = {
   readonly localEnv?: LocalEnvPolicy;
   /** Does the CLI bring the hosted-account connectors on top of Timon's MCP servers? Default no. */
   readonly hostedConnectors?: boolean;
+  /** Cf. `Dialect.hostedConnectorsFor`: the answer for one profile, from the variables it declares. Absent = `hostedConnectors`. */
+  hostedConnectorsFor?(env: Readonly<Record<string, string>>): boolean;
   readonly browserToolsHint?: string;
   readonly permissionsHint?: string;
   /**
@@ -712,6 +714,7 @@ export function declarationProblems(declares: unknown, ownId?: string): string[]
   }
   if (declares.accounts !== undefined) problems.push(...accountsProblems(declares.accounts));
   if (declares.authStatus !== undefined && typeof declares.authStatus !== 'function') problems.push('`declares.authStatus` must be a function');
+  if (declares.hostedConnectorsFor !== undefined && typeof declares.hostedConnectorsFor !== 'function') problems.push('`declares.hostedConnectorsFor` must be a function');
   if (declares.modelCache !== undefined
     && !(isRecord(declares.modelCache) && typeof declares.modelCache.slugs === 'function' && typeof declares.modelCache.levels === 'function'
       && (declares.modelCache.models === undefined || typeof declares.modelCache.models === 'function'))) {
