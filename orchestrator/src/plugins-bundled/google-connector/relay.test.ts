@@ -24,8 +24,8 @@ import { resolveMasterKey } from '../../secrets/key.js';
 import { config, setConfig } from '../../config/load.js';
 import { registerGoogleMcpCredentials, setGoogleMcpOriginsForTests } from '../../mcp-google.js';
 import {
-  getMcp, isGoogleMcpServer, listGoogleMcpServers, McpManagedServerError, resolveLaunchServers, upsertMcp,
-  upsertPluginRouteMcp,
+  getMcp, isGoogleMcpServer, listGoogleMcpServers, McpManagedServerError, putGoogleMcpServer, resolveLaunchServers,
+  upsertMcp, upsertPluginRouteMcp,
 } from '../../mcp.js';
 import { createMcpRelayMiddleware, missionHasServer } from '../../mcp-relay-server.js';
 import { mcpRelayLaunchTarget } from '../../mcp-relay.js';
@@ -144,7 +144,8 @@ const DRIVE = googleServerId(account.id, 'drive');
 test('one server per account and granted service; a service Google did not grant has none', () => {
   const { declared } = syncGoogleMcpServers();
   assert.deepEqual(declared.sort(), [DRIVE, GMAIL].sort());
-  assert.match(GMAIL, /^google-gmail-[0-9a-f]{8}$/);
+  assert.equal(GMAIL, `google-gmail-${account.id}`, 'the whole 16-hex account id, not its first 8');
+  assert.match(GMAIL, /^google-gmail-[0-9a-f]{16}$/);
   assert.equal(getMcp(CALENDAR), null, 'Calendar was not granted: not declared');
   const gmail = getMcp(GMAIL)!;
   assert.equal(gmail.name, 'Gmail (4242@example.com)');
@@ -267,6 +268,19 @@ test('a service lowered to none loses its server; the connector off answers in w
   }
   assert.deepEqual(removeGoogleAccountServers(account.id), [DRIVE]);
   assert.equal(listGoogleMcpServers().length, 0);
+});
+
+test('a server declared under the old 8-hex id keeps it; a new one takes the long id', () => {
+  const legacy = `google-drive-${account.id.slice(0, 8)}`;
+  assert.deepEqual(removeGoogleAccountServers(account.id), [], 'none left by the previous test');
+  assert.equal(googleServerId(account.id, 'drive'), `google-drive-${account.id}`, 'nothing declared: the long form');
+  assert.ok(putGoogleMcpServer({
+    id: legacy, binding: { account: account.id, service: 'drive' }, name: 'Google Drive (4242@example.com)', description: 'legacy',
+  }));
+  assert.equal(googleServerId(account.id, 'drive'), legacy, 'agents list it and transcripts name it: no migration');
+  assert.deepEqual(syncGoogleMcpServers(), { declared: [legacy], removed: [] }, 'kept, not replaced by a second server');
+  assert.deepEqual(listGoogleMcpServers().map((s) => s.id), [legacy]);
+  assert.deepEqual(removeGoogleAccountServers(account.id), [legacy]);
 });
 
 test('no access nor refresh token was ever logged', () => {

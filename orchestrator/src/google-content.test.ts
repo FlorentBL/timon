@@ -33,6 +33,9 @@ function markOf(payload: unknown, index = 0): GoogleContentMark | undefined {
 test('a Google server is read from the tool name, whatever the CLI did to the key', () => {
   assert.deepEqual(googleToolOf('mcp__google-gmail-1a2b3c4d__search_threads'), { service: 'gmail', prefix: '1a2b3c4d' });
   assert.deepEqual(googleToolOf('mcp__google_drive_1a2b3c4d__read_file_content'), { service: 'drive', prefix: '1a2b3c4d' });
+  assert.deepEqual(googleToolOf('mcp__google-gmail-1a2b3c4d5e6f7a8b__search_threads'), { service: 'gmail', prefix: '1a2b3c4d5e6f7a8b' }, 'the long id');
+  assert.deepEqual(googleToolOf('mcp__google_drive_1a2b3c4d5e6f7a8b'), { service: 'drive', prefix: '1a2b3c4d5e6f7a8b' });
+  assert.equal(googleToolOf('mcp__google-gmail-1a2b3c4d5e6f7a8b9__x'), null, 'neither 8 nor 16 hex');
   assert.equal(googleToolOf('mcp__timon__kanban_add'), null);
   assert.equal(googleToolOf('mcp__my-google-gmail-1a2b3c4d-copy__x'), null);
   assert.equal(googleToolOf(undefined), null);
