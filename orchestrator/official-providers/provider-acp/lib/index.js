@@ -46,7 +46,43 @@ const OPENCODE_STATE_VARS = Object.freeze({ XDG_CACHE_HOME: 'cache', XDG_STATE_H
  * @returns {AcpDefinition}
  */
 export function withOpencodeStateFolders(definition, scratch) {
-  if (!('launch' in definition)) throw new Error('opencode requires a process launcher')
+  return withProfileFolderEnv(definition, scratch, OPENCODE_STATE_VARS, 'opencode')
+}
+
+/** The folder Hermes' bundled Python writes its bytecode cache in, inside the profile's own folder. */
+const HERMES_PYCACHE_VARS = Object.freeze({ PYTHONPYCACHEPREFIX: 'pycache' })
+
+/**
+ * Hermes runs on its own bundled Python, whose launcher defaults `PYTHONPYCACHEPREFIX` to
+ * `~/.cache/hermes-pycache` (`$XDG_CACHE_HOME/hermes-pycache`) and keeps a value it finds already set. That
+ * folder is in the user's home, which the mission fence keeps read-only: on macOS the Seatbelt profile denies
+ * the `file-write-create` and `session/new` fails ("Native session unavailable"). The cache moves to the
+ * profile's own folder, which the fence grants to that profile's missions; Python recompiles once there and
+ * the user's own Hermes keeps its cache. The variable is a Python one, honoured the same on every OS, so
+ * Landlock on Linux gets the same relief. Only the bytecode cache moves: Hermes' configuration, its sign-in
+ * and its sessions stay in `~/.hermes`, and its gateway socket is a separate matter (`docs/FENCE-VIVABLE.md`).
+ *
+ * @param {AcpDefinition} definition
+ * @param {import('@timon-ai/sdk/provider').ProviderServices['scratch']} scratch
+ * @returns {AcpDefinition}
+ */
+export function withHermesPycacheFolder(definition, scratch) {
+  return withProfileFolderEnv(definition, scratch, HERMES_PYCACHE_VARS, 'hermes')
+}
+
+/**
+ * The definition whose launch carries each variable of `vars` pointing into a sub-folder of the profile's own
+ * folder. A variable the profile sets itself is kept. A launch on an account gets no profile folder
+ * (`scratch.profile` refuses it): it is left as the CLI would run it.
+ *
+ * @param {AcpDefinition} definition
+ * @param {import('@timon-ai/sdk/provider').ProviderServices['scratch']} scratch
+ * @param {Readonly<Record<string, string>>} vars environment variable -> sub-folder name
+ * @param {string} agent for the error of a definition with no launcher
+ * @returns {AcpDefinition}
+ */
+function withProfileFolderEnv(definition, scratch, vars, agent) {
+  if (!('launch' in definition)) throw new Error(`${agent} requires a process launcher`)
   return {
     ...definition,
     async launch(spawn, profile) {
@@ -58,7 +94,7 @@ export function withOpencodeStateFolders(definition, scratch) {
         return launch
       }
       const own = profile.env ?? {}
-      const moved = Object.fromEntries(Object.entries(OPENCODE_STATE_VARS)
+      const moved = Object.fromEntries(Object.entries(vars)
         .filter(([variable]) => !Object.hasOwn(own, variable))
         .map(([variable, sub]) => [variable, join(folder, sub)]))
       return { ...launch, env: { ...launch.env, ...moved } }
@@ -174,6 +210,7 @@ export function apply(ctx) {
     // Only Antigravity reports a quota; the row has no field for it (`agents.js`).
     if (agent.id === 'antigravity') ctx.provider.registerProvider(withAgyStartDiagnosis(withAntigravityKeychain(ctx, definition), ctx.provider.runtime))
     else if (agent.id === 'opencode') ctx.provider.registerProvider(withOpencodeStateFolders(definition, ctx.provider.scratch))
+    else if (agent.id === 'hermes') ctx.provider.registerProvider(withHermesPycacheFolder(definition, ctx.provider.scratch))
     else ctx.provider.registerProvider(definition)
   }
   for (const profile of [OPENCODE_PROFILE, HERMES_PROFILE, ANTIGRAVITY_PROFILE]) ctx.provider.registerProductProfile(profile)
