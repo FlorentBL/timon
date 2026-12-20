@@ -46,7 +46,22 @@ const OPENCODE_STATE_VARS = Object.freeze({ XDG_CACHE_HOME: 'cache', XDG_STATE_H
  * @returns {AcpDefinition}
  */
 export function withOpencodeStateFolders(definition, scratch) {
-  if (!('launch' in definition)) throw new Error('opencode requires a process launcher')
+  return withProfileFolderEnv(definition, scratch, OPENCODE_STATE_VARS, 'opencode')
+}
+
+/**
+ * The definition whose launch carries each variable of `vars` pointing into a sub-folder of the profile's own
+ * folder. A variable the profile sets itself is kept. A launch on an account gets no profile folder
+ * (`scratch.profile` refuses it): it is left as the CLI would run it.
+ *
+ * @param {AcpDefinition} definition
+ * @param {import('@timon-ai/sdk/provider').ProviderServices['scratch']} scratch
+ * @param {Readonly<Record<string, string>>} vars environment variable -> sub-folder name
+ * @param {string} agent for the error of a definition with no launcher
+ * @returns {AcpDefinition}
+ */
+function withProfileFolderEnv(definition, scratch, vars, agent) {
+  if (!('launch' in definition)) throw new Error(`${agent} requires a process launcher`)
   return {
     ...definition,
     async launch(spawn, profile) {
@@ -58,7 +73,7 @@ export function withOpencodeStateFolders(definition, scratch) {
         return launch
       }
       const own = profile.env ?? {}
-      const moved = Object.fromEntries(Object.entries(OPENCODE_STATE_VARS)
+      const moved = Object.fromEntries(Object.entries(vars)
         .filter(([variable]) => !Object.hasOwn(own, variable))
         .map(([variable, sub]) => [variable, join(folder, sub)]))
       return { ...launch, env: { ...launch.env, ...moved } }
