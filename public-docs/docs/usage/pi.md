@@ -49,7 +49,13 @@ Tools you allowed or disallowed for the agent are respected in every mode, and a
 
 ## A lean agent for a local model
 
-A small model on your own machine reads every word of Timon's prompt again on each mission, and that reading is most of the wait. Setting `"prompt_mode": "bare"` in an agent's configuration (`PATCH /api/agents/<name>/config`) sends it only its own `system-prompt.md`: no preamble, global instructions, identity, role, skills or memory. Write the few lines the agent needs there. Absent or `"full"` keeps the usual prompt.
+A small model on your own machine reads the whole prompt again on each mission, and that reading is most of the wait: with the usual prompt, a Qwen on a 32 GB Mac took 80 seconds before its first word. Setting `"prompt_mode": "bare"` in an agent's configuration (`PATCH /api/agents/<name>/config`) cuts it to a few seconds:
+
+- the agent is sent its own `system-prompt.md` and three lines that say it runs in Timon, how to open more tools (`tool_list`, `tool_get`) and where the documentation is (`docs_search`, `docs_read`); no preamble, global instructions, identity, role, skills or memory;
+- Timon's own tools are the few it needs (documentation, closing a task, a message, a notification), the others are opened on demand;
+- the built-in browser is left out, and Pi does not add the skills, prompt templates or `AGENTS.md` files it finds on the machine.
+
+Write the few lines the agent needs in its `system-prompt.md`. An agent that needs the browser stays on the usual prompt. Absent or `"full"` keeps it. For one mission only, `timon spawn --preamble minimal` or `none` shortens the preamble without changing the agent.
 
 ## Limitations
 
