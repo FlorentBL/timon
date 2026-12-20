@@ -169,6 +169,14 @@ function displayNameRefusal(value: unknown): ReturnType<typeof apiError> | null 
   return apiError('agent_display_name_refused', agentDisplayNameRefusal(reason), { reason });
 }
 
+/** `no_account_connectors` is a switch: anything but a boolean would be stored and then read as "on" or "off" by accident. */
+const noAccountConnectorsSchema = z.boolean();
+
+function noAccountConnectorsRefusal(value: unknown): ReturnType<typeof apiError> | null {
+  if (noAccountConnectorsSchema.safeParse(value).success) return null;
+  return apiError('agent_no_account_connectors_refused', 'no_account_connectors must be true or false');
+}
+
 const ICON_URL_REFUSAL = 'icon_url must be a picture served by Timon (/api/uploads/…); upload it with PUT /api/agents/:name/avatar';
 
 /** One literal code per import failure: the locale guard reads each one, and the values predate `apiError`. */
@@ -1170,6 +1178,10 @@ export function registerRoutes(app: express.IRouter): void {
       const refused = displayNameRefusal(body.config.display_name);
       if (refused) { res.status(400).json(refused); return; }
     }
+    if (body.config && 'no_account_connectors' in body.config) {
+      const refused = noAccountConnectorsRefusal(body.config.no_account_connectors);
+      if (refused) { res.status(400).json(refused); return; }
+    }
     // Project sharing: an existing agent is the gate's only under its own
     // name's route, so its current project is checked here, then where the
     // save puts it.
@@ -1455,7 +1467,7 @@ export function registerRoutes(app: express.IRouter): void {
       const allowed: (keyof import('../../agent.js').AgentConfig)[] = [
         'backend', 'cwd', 'model', 'permission_mode',
         'allowed_tools', 'disallowed_tools',
-        'skills', 'mcp_servers', 'excluded_mcp_servers', 'project',
+        'skills', 'mcp_servers', 'excluded_mcp_servers', 'no_account_connectors', 'project',
         'emoji', 'color', 'icon_url', 'look', 'avatar', 'display_name',
         'role', 'directives', 'global_context', 'browser_profile_id', 'computer_use', 'computer_use_apps', 'computer_use_mode', 'computer_use_machine',
         'computer_use_all_apps', 'computer_use_excluded_apps',
@@ -1514,6 +1526,10 @@ export function registerRoutes(app: express.IRouter): void {
         const refused = displayNameRefusal(patch.display_name);
         if (refused) { res.status(400).json(refused); return; }
       }
+      if ('no_account_connectors' in patch) {
+        const refused = noAccountConnectorsRefusal(patch.no_account_connectors);
+        if (refused) { res.status(400).json(refused); return; }
+      }
       if ('cwd' in patch) validateCwd(patch.cwd);
       if ('browser_profile_id' in patch || 'project' in patch || 'cwd' in patch) validateBrowserAssignment(req, req.params.name, { ...loadConfig(req.params.name), ...patch });
       const configured = (() => {
@@ -1562,7 +1578,7 @@ export function registerRoutes(app: express.IRouter): void {
       // a respawn with the updated config on the next user turn. The claude
       // session_id survives in the DB, so --resume preserves history.
       const respawnTriggers = [
-        'skills', 'mcp_servers', 'excluded_mcp_servers',
+        'skills', 'mcp_servers', 'excluded_mcp_servers', 'no_account_connectors',
         'allowed_tools', 'disallowed_tools', 'model', 'permission_mode',
         'role', 'directives', 'browser_profile_id', 'computer_use', 'computer_use_apps', 'computer_use_mode', 'computer_use_machine',
         'computer_use_all_apps', 'computer_use_excluded_apps', 'memory_scope', 'reasoningEffort',

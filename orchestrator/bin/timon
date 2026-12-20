@@ -1709,7 +1709,7 @@ async function cmdMcp(argv) {
 const AGENT_CONFIG_KEYS = [
   'backend', 'model', 'permission_mode', 'cwd', 'project', 'role',
   'allowed_tools', 'disallowed_tools',
-  'skills', 'mcp_servers', 'excluded_mcp_servers',
+  'skills', 'mcp_servers', 'excluded_mcp_servers', 'no_account_connectors',
   'memory_scope', 'look', 'avatar', 'display_name', 'reasoningEffort',
 ];
 
@@ -1721,6 +1721,7 @@ const AGENT_CONFIG_KEYS = [
  *  JSON field: --look (mascot look object, or null).
  *  --avatar emoji|image|mascot (null clears it).
  *  --display-name TEXT (the name shown on screen; empty or null clears it).
+ *  --no-account-connectors true|false (seal every claude.ai connector, even undiscovered ones).
  *  --reasoning-effort LEVEL (stored as `reasoningEffort`; the daemon checks it
  *  against the model, `null` or `default` clears it). */
 function takeConfigFlags(argv) {
@@ -1772,6 +1773,15 @@ function takeConfigFlags(argv) {
   // Free text, checked by the daemon; an agent cannot be shown as the word `null`.
   const shown = takeFlag(argv, 'display-name');
   if (shown !== undefined) cfg.display_name = shown.trim() === '' || shown === 'null' ? null : shown;
+  // A switch: `--no-account-connectors true` seals every claude.ai connector, `false` lifts it.
+  const noAccount = takeFlag(argv, 'no-account-connectors');
+  if (noAccount !== undefined) {
+    if (noAccount !== 'true' && noAccount !== 'false') {
+      process.stderr.write('timon: --no-account-connectors expects true or false\n');
+      process.exit(64);
+    }
+    cfg.no_account_connectors = noAccount === 'true';
+  }
   const effort = takeFlag(argv, 'reasoning-effort');
   if (effort !== undefined) cfg.reasoningEffort = effort === 'null' || effort === 'default' ? null : effort;
   return cfg;

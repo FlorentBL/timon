@@ -273,7 +273,7 @@ async function shownCard(key: 'skills' | 'mcp') {
     const value = { agentId: 'sable', agent: { name: 'sable', skills: [], mcp_servers: [] } } as unknown as ChatRailValue;
     const info: ChatInfoValue = {
       currentSessionId: null, stats: { tok: 0, cost: 0 }, backend: 'claude', model: 'opus', agentTodos: [],
-      allSkills: [], skillsRead: false, onToggleSkill: () => {}, allMcp: [], mcpRead: false, onToggleMcp: () => {},
+      allSkills: [], skillsRead: false, onToggleSkill: () => {}, allMcp: [], mcpRead: false, onToggleMcp: () => {}, onToggleNoAccountConnectors: () => {},
       onSkillsShown: () => { shown.push('skills'); },
       onMcpShown: () => { shown.push('mcp'); },
     };
