@@ -174,6 +174,30 @@ function bindNativeCompact(
   };
 }
 
+/**
+ * Whether the backend of `profile` gets the hosted-account connectors: the
+ * dialect's answer for this profile when it gives one, else its flat value. The
+ * variables handed over are the ones the profile declares itself, a vault
+ * reference excluded (nothing secret reaches a plugin's function here). A
+ * function that throws costs the profile its refinement, never its binding.
+ */
+function hostedConnectorsOf(profile: ResolvedProfile['profile'], dialect: AnyDialect): boolean {
+  if (!dialect.hostedConnectorsFor) return dialect.hostedConnectors;
+  const env: Record<string, string> = {};
+  for (const [name, value] of Object.entries(profile.env ?? {})) {
+    if (typeof value === 'string') env[name] = value;
+  }
+  for (const [name, source] of Object.entries(profile.envFrom ?? {})) {
+    const value = process.env[source];
+    if (value) env[name] = value;
+  }
+  try {
+    return dialect.hostedConnectorsFor(env);
+  } catch {
+    return dialect.hostedConnectors;
+  }
+}
+
 function backendFromProfile({ profile, dialect, runtimeFor }: ResolvedProfile): Backend {
   if (isRemoteDialect(dialect)) return remoteBackendFromProfile(profile, dialect, runtimeFor);
   const coreDialect = dialectTrust(profile, dialect) === 'core';
@@ -185,7 +209,7 @@ function backendFromProfile({ profile, dialect, runtimeFor }: ResolvedProfile): 
     sessionStore: dialect.sessionStore,
     permissionModel: dialect.permissionModel,
     rateLimitReporting: dialect.rateLimitReporting,
-    hostedConnectors: dialect.hostedConnectors,
+    hostedConnectors: hostedConnectorsOf(profile, dialect),
     ...(dialect.browserToolsHint ? { browserToolsHint: dialect.browserToolsHint } : {}),
     ...(dialect.permissionsHint ? { permissionsHint: dialect.permissionsHint } : {}),
     // The usage probe receives the profile: it is the one that says whether it is
@@ -274,7 +298,7 @@ function remoteBackendFromProfile(
     sessionStore: dialect.sessionStore,
     permissionModel: dialect.permissionModel,
     rateLimitReporting: dialect.rateLimitReporting,
-    hostedConnectors: dialect.hostedConnectors,
+    hostedConnectors: hostedConnectorsOf(profile, dialect),
     ...(dialect.browserToolsHint ? { browserToolsHint: dialect.browserToolsHint } : {}),
     ...(dialect.permissionsHint ? { permissionsHint: dialect.permissionsHint } : {}),
     ...(dialect.nativeCompact ? { nativeCompact: dialect.nativeCompact } : {}),

@@ -358,6 +358,8 @@ export type ProviderDeclarations = {
     readonly localEnv?: LocalEnvPolicy;
     /** Does the CLI bring the hosted-account connectors on top of Timon's MCP servers? Default no. */
     readonly hostedConnectors?: boolean;
+    /** Cf. `Dialect.hostedConnectorsFor`: the answer for one profile, from the variables it declares. Absent = `hostedConnectors`. */
+    hostedConnectorsFor?(env: Readonly<Record<string, string>>): boolean;
     readonly browserToolsHint?: string;
     readonly permissionsHint?: string;
     /**
