@@ -23,9 +23,11 @@ process.env.TIMON_RESOURCE_GUARD_ENABLED = '0';
 const AUTH = mkdtempSync(join(tmpdir(), 'timon-read-only-auth-'));
 writeFileSync(join(AUTH, 'auth.json'), JSON.stringify({ tokens: { access_token: 'test-only' } }));
 process.env.CODEX_AUTH_DIR = AUTH;
+// Grok links its sign-in from here into the mission's GROK_HOME: never the real `~/.grok`.
+process.env.GROK_AUTH_DIR = AUTH;
 // The profiles exist only when their CLI is found: stand-in files, nothing here executes them.
 const BIN = mkdtempSync(join(tmpdir(), 'timon-read-only-bin-'));
-for (const name of ['claude', 'codex']) writeFileSync(join(BIN, process.platform === 'win32' ? `${name}.cmd` : name), '', { mode: 0o755 });
+for (const name of ['claude', 'codex', 'grok']) writeFileSync(join(BIN, process.platform === 'win32' ? `${name}.cmd` : name), '', { mode: 0o755 });
 process.env.PATH = `${BIN}${delimiter}${process.env.PATH ?? ''}`;
 const PROJECT = mkdtempSync(join(tmpdir(), 'timon-read-only-project-'));
 process.on('exit', () => {
@@ -55,7 +57,7 @@ createTestAccount(dbApi, { email: 'read-only@example.test', name: 'Owner', passw
 await mountOfficialProviders();
 
 // The settings a read-only mission must override: a mode that asks nothing, grants that write.
-for (const backend of ['claude', 'codex']) {
+for (const backend of ['claude', 'codex', 'grok']) {
   upsertAgent({
     name: `${backend}.reader`,
     system_prompt: 'reader — does nothing.',
@@ -544,6 +546,27 @@ test('a read-only mission is refused the web, on claude and on codex', async () 
   // The control: an ordinary codex mission keeps its web tool.
   const ordinary = await launch('codex.reader');
   assert.equal(ordinary.args.includes('web_search=disabled'), false);
+});
+
+test('a grok read-only mission runs in plan with its web search and fetch off, and none of its agent\'s grants', async (t) => {
+  const personal = createSecret({ name: 'PRIVATE_TOKEN', value: 'private-test', grants: ['agent:grok.reader'] });
+  const shared = createSecret({ name: 'SHARED_KEY', value: 'shared-test', grants: ['everyone'] });
+  t.after(() => { for (const secret of [personal, shared]) deleteSecret(secret.id); });
+  const run = await launch('grok.reader', READ_ONLY);
+  assert.equal(run.error, undefined);
+  assert.equal(valueOf(run.args, '--permission-mode'), 'plan', 'the agent\'s bypass does not lift it');
+  assert.ok(run.args.includes('--disable-web-search'), run.args.join(' '));
+  for (const secret of [personal, shared]) {
+    assert.equal(secret.name in run.env, false, secret.name);
+    assert.equal(dbApi.listSecretAccess(secret.id).some((row) => row.mission_id === run.missionId), false, secret.name);
+  }
+  assert.equal(Object.keys(run.env).some((key) => key.toUpperCase() === 'TIMON_API_TOKEN'), false);
+  // The control: an ordinary mission of the same agent keeps its grants, its token and the web.
+  const ordinary = await launch('grok.reader');
+  assert.equal(ordinary.error, undefined);
+  assert.ok(ordinary.env.PRIVATE_TOKEN === 'private-test' && ordinary.env.SHARED_KEY === 'shared-test');
+  assert.ok(ordinary.env.TIMON_API_TOKEN);
+  assert.equal(ordinary.args.includes('--disable-web-search'), false);
 });
 
 test('a read-only mission gets no API token in its environment', async () => {
