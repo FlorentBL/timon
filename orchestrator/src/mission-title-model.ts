@@ -175,6 +175,11 @@ export function resolveMissionTitleLlm(mission: MissionRow): { backend: string; 
     if (!refusal) return { backend: choice.backend, model: choice.model };
     console.warn(`[mission-titles] ${choice.backend}:${choice.model} cannot title (${refusal.reason}); using auto`);
   }
+  // `auto` on a bare agent's mission would run the title on its small local model: a second request on a machine
+  // that has two places and a prefill measured in seconds. An explicit choice above still applies.
+  let bare = false;
+  try { bare = loadConfig(mission.agent_name).prompt_mode === 'bare'; } catch { /* an agent that cannot be read is titled as usual */ }
+  if (bare) return 'off';
   const own = missionBackend(mission);
   const backend = own && titleBackendEligibility(own).eligible ? own : anyEligibleBackend();
   if (!backend) return 'off';
