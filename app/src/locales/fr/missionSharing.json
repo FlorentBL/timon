@@ -1,0 +1,34 @@
+{
+  "missionSharing": {
+    "menu": "Partager…",
+    "loading": "Chargement…",
+    "loadFailed": "Impossible de charger le partage. Réessayez dans un instant.",
+    "shareFailed": "Impossible de partager cette conversation. Réessayez dans un instant.",
+    "unshareFailed": "Impossible de retirer le partage. Réessayez dans un instant.",
+    "leave": "Ne plus suivre",
+    "leaveNamed": "Ne plus suivre {title}",
+    "leaveFailed": "Impossible de retirer cette conversation de votre liste. Réessayez dans un instant.",
+    "unknownAccount": "Compte inconnu",
+    "access": {
+      "read": "Lecture seule"
+    },
+    "dialog": {
+      "title": "Partager cette conversation",
+      "sharedWith": "Partagée avec",
+      "nobody": "Personne pour l'instant",
+      "add": "Ajouter quelqu'un",
+      "noCandidates": "Aucun autre compte ne peut lire cette conversation.",
+      "share": "Partager",
+      "withdraw": "Ne plus partager avec {name}",
+      "done": "Terminé"
+    },
+    "readOnly": {
+      "label": "Lecture seule",
+      "sharedBy": "partagée par {name}"
+    },
+    "sharedWithMe": {
+      "none": "Rien n'est partagé avec vous pour l'instant.",
+      "by": "de {name}"
+    }
+  }
+}

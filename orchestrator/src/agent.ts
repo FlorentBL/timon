@@ -47,6 +47,7 @@ import { buildGlobalDigest } from './global-digest.js';
 import { enqueueMissionReturn } from './mission-return.js';
 import { nameDelegatedMission } from './mission-title-delegated.js';
 import { moduleActive } from './kernel/module-state.js';
+import { grepaiIndexAvailable } from './grepai-module.js';
 import { apiBaseUrl } from './api-url.js';
 import { bus, type AgentEventSnapshot } from './bus.js';
 import { redactDeep, redactText } from './secrets/redact.js';
@@ -60,9 +61,9 @@ import {
   restoreAgentSkillAttachments, setAgentSkills,
   type AgentSkillsDraft, type AgentSkillsWrite, type ResolvedSkill, type SkillMode, type SkillVia,
 } from './skill-attachments.js';
-import { getMcp, refreshToolsCacheFromInit, listMcp } from './mcp.js';
+import { getMcp, googleHiddenToolRules, refreshToolsCacheFromInit, listMcp } from './mcp.js';
 import { ensureChatAttachmentsDir } from './chat-attachments.js';
-import { taskAttachmentDirs } from './attachments.js';
+import { taskAttachmentDirs, todoAttachmentDirs } from './attachments.js';
 import { installedProgramOf, pluginPackageDirs, removeAgentPackageCache, worktreeGitDirs } from './mission-fence-target.js';
 import { missionTempEnv, missionTmpPath, prepareMissionTmpDir } from './mission-tmp.js';
 import { forgetMissionFence, missionFenced, prepareMissionLaunch, recordMissionFence } from './mission-fence-state.js';
@@ -70,6 +71,7 @@ import { credentialAccountOf } from './backends/host-sign-in.js';
 import { setAcpFenceSource } from './backends/acp/provider.js';
 import { setAcpPermissionModeSource } from './backends/acp/live-session-modes.js';
 import { missionPermissionFollowsInSession } from './mission-permission-mode.js';
+import { DEFAULT_PREAMBLE_MODE, preambleToStore, storedPreambleMode, type PreambleMode } from './preamble-mode.js';
 import type { FenceTarget } from './host/isolation.js';
 import { missionUploadScope, type MissionUploadScope } from './host/mission-upload.js';
 import { journalDirectSkillReads } from './skill-reads.js';
@@ -104,6 +106,7 @@ import {
   noteBackendUnavailable,
   clearBackendCooldown,
   isBackendCoolingDown,
+  isBackendCoolingDownFor,
   interruptionForCooldown,
   cooldownReason,
   fallbackFor,
@@ -151,7 +154,7 @@ import { cancelMissionElicitations, completeHostRequest, routeHostRequest, withd
 import { BUILTIN_DECLARATIONS } from './backends/builtin-declarations.js';
 import { checkDaemonNode, chooseLaunchNode, launchInterpreter, NoTrustedNodeError, withLaunchPath, type DaemonNodeCheck } from './host/launch-path.js';
 import { withNpmNativeEnv } from './host/binary-path.js';
-import { usableJobRun, watchJobRunLaunch } from './host/job-run.js';
+import { holdMissionJob, releaseMissionJob, usableJobRun, watchJobRunLaunch } from './host/job-run.js';
 import { missionProcessDir, trackMissionProcess } from './host/mission-processes.js';
 import { endMarkedProcesses, leftoverOpsFor, markPrefix, MISSION_MARK, missionMarkPrefix, newMissionMark } from './host/mission-leftovers.js';
 import { closeLaunchSeal, openLaunchSeal } from './backends/launch-seal.js';
@@ -264,7 +267,7 @@ export function missionEnv(opts: {
  *  daemon-token — not even on a machine with no account yet, where the operator's
  *  token would let the agent answer its own permission cards and create the first
  *  account (`getLiveApiToken` keeps the install's rights for it until then).
- *  Issuing revokes the previous row, so call it once per launch. */
+ *  Every call adds a live row until the mission ends, so call it once per launch. */
 export function missionApiToken(missionId: string): string {
   return issueMissionApiToken(missionId);
 }
@@ -512,6 +515,19 @@ export type RunningAgent = {
    *  the CLI's cumulative count starts over in each one. */
   cost: CostTally;
 };
+
+/** The model a running mission is actually on, resolved the same way the launch
+ *  resolves it. Read where a rate limit or a cooldown must know WHICH quota
+ *  group the turn belongs to; null when nothing can be read (config gone). */
+function modelOfAgent(agent: RunningAgent): string | null {
+  const mission = dbApi.getMission(agent.missionId);
+  if (!mission) return null;
+  try {
+    return missionModel(loadConfig(agent.agentName), mission);
+  } catch {
+    return null;
+  }
+}
 
 const running = new Map<string, RunningAgent>();
 // Context planning is asynchronous: sends and other switches must wait until
@@ -823,7 +839,7 @@ export function hostOsBullet(platform: NodeJS.Platform = process.platform): stri
 type PreambleContext = {
   /** Absolute path of the knowledge vault the user configured, or '' when none. */
   vault: string;
-  /** The project has a local semantic index (`.grepai`) at the root of the cwd. */
+  /** The `@timon/grepai` module runs and the project has a local semantic index (`.grepai`) at the root of the cwd. */
   grepai: boolean;
   /** The agent can hand work to others (orchestrator role or flag, or a delegation list). */
   pilot: boolean;
@@ -1301,6 +1317,46 @@ state your assumption in your report.
 }
 
 /**
+ * The preamble of a `minimal` launch (`preamble-mode.ts`): only what binds whatever the job is.
+ * The permission level itself is stated by the backend block, which stays. What is left out is
+ * the knowledge a job may not need: the tool tables, the communication contract, the browser,
+ * media and pilot sections, the memory gestures, the vault and index hints.
+ */
+function timonPreambleMinimal(ctx: PreambleContext): string {
+  const latitude = ctx.latitude ?? (ctx.unguarded ? 'unguarded' : 'guarded');
+  // The asking rules differ with the channel: the `question` tool exists only where Timon's MCP servers do.
+  const asking = ctx.timonMcp
+    ? `${ACT_BY_DEFAULT} When you do ask, call the \`question\` tool of the \`timon_ask\` MCP (one call per turn at
+most, 2–4 options, the recommended one first); never ask in plain text.${ctx.unguarded ? ` ${noGuardAsking()}` : ''}
+**Unattended = never ask the user.** Spawned by the daemon (Kanban task, wake, routine) or by another agent,
+nobody is in front of you: a real doubt goes to your referent through \`agent_send_message\` (kind: request),
+then you end your turn. No referent: decide, and state your assumption in your report.
+
+`
+    : timonAskingInText(ctx.unguarded);
+  return `# Runtime context — Timon (reduced)
+
+You are spawned by **Timon**, a local-first multi-agent platform running on the user's machine. This is
+the short form of its runtime context: the user's own conventions come from the global instructions, your
+role, your memory rules and the project's AGENTS.md / CLAUDE.md.
+${agentNamingBlock(ctx.named)}
+## Rules that always hold
+
+${hostOsBullet()}
+- **Your code**: your working directory (\`cwd\`) is set. Timon runs on the host, not in a container: never
+  invent a \`/workspace/...\` or another container path.
+- **NEVER start a process that does not end** from a shell tool (dev server, watcher,
+  \`docker compose up\` without \`-d\`, \`tail -f\`, daemon), even "in the background": the turn stays
+  attached to its output and freezes. Give the user the command, or bound a one-off with a timeout.
+- **Temporary files and folders** go in \`$TMPDIR\` (\`%TEMP%\` on Windows), never at a hard-coded path of the
+  system's shared temporary folder: it is this mission's own folder, which Timon removes when it ends.
+${NATIVE_EDITS_BULLET}${ctx.timonMcp ? commandsBullet(latitude) : ''}
+## Acting and asking the user
+
+${asking}`;
+}
+
+/**
  * The full preamble. Assembled rather than a constant since `memory` is an `opt`
  * module and since some parts depend on the user's setup: what the agent reads
  * must describe the Timon that actually runs, not the whole catalog.
@@ -1741,6 +1797,14 @@ export type PromptSegment = {
 /** What the agent editor holds unsaved and the prompt reads from storage otherwise. */
 export type PromptDraft = { skills?: AgentSkillsDraft; systemPrompt?: string };
 
+/** How the mission was launched, as far as its prompt is concerned. */
+export type PromptLaunch = {
+  /** A read-only mission (`read-only-mission.ts`): its prompt carries the role, nothing the agent learned. */
+  readOnly?: boolean;
+  /** How much of Timon's preamble the launch asked for (`preamble-mode.ts`); absent is `full`. */
+  preamble?: PreambleMode | null;
+};
+
 /**
  * The system prompt as an ordered list of segments. `buildEffectivePrompt` is
  * their concatenation, so the view of the injections is the spawn's own
@@ -1753,10 +1817,10 @@ export function buildPromptSegments(
   missionText = '',
   forcedSkills: string[] = [],
   draft: PromptDraft = {},
-  /** A read-only mission (`read-only-mission.ts`): its prompt carries the role, nothing the agent learned. */
-  confined: { readOnly?: boolean } = {},
+  launch: PromptLaunch = {},
 ): PromptSegment[] {
-  const readOnly = confined.readOnly === true;
+  const readOnly = launch.readOnly === true;
+  const preambleMode = launch.preamble ?? DEFAULT_PREAMBLE_MODE;
   // `cfg.model` already carries the mission override (set above from
   // `model_override`), so this is the model that will actually run.
   const model = cfg.model ?? null;
@@ -1798,11 +1862,12 @@ export function buildPromptSegments(
     glue = '';
   };
   // A backend that brings its own identity (`timonPreamble: false`) is sent the
-  // agent's own prompt only: Timon's folders and tools mean nothing to it.
-  if (backendCapabilities(backend.name).timonPreamble) {
-    push('preamble', timonPreamble(memoryOn, {
+  // agent's own prompt only: Timon's folders and tools mean nothing to it. A launch
+  // that asked for `none` is sent the same, preamble and backend block both.
+  if (backendCapabilities(backend.name).timonPreamble && preambleMode !== 'none') {
+    const preambleContext: PreambleContext = {
       vault,
-      grepai: !!cfg.cwd && existsSync(join(cfg.cwd, '.grepai')),
+      grepai: grepaiIndexAvailable(cfg.cwd),
       pilot: cfg.orchestrator === true || cfg.role === 'orchestrator'
         || (Array.isArray(cfg.orchestrates) ? cfg.orchestrates.length > 0 : cfg.orchestrates === '*'),
       timonMcp: backendCapabilities(backend.name).timonMcp,
@@ -1811,7 +1876,8 @@ export function buildPromptSegments(
       unguarded,
       latitude: modeLatitude(mode, backend.permissionModel),
       ...(shownAs ? { named: { name: agentName, displayName: shownAs } } : {}),
-    }));
+    };
+    push('preamble', preambleMode === 'minimal' ? timonPreambleMinimal(preambleContext) : timonPreamble(memoryOn, preambleContext));
     push('backend', backendContextBlock(backend, model, mode, vault));
   }
   // What the user wants from every agent, before anything about this one.
@@ -1850,9 +1916,9 @@ export function buildEffectivePrompt(
   backend: Backend,
   missionText = '',
   forcedSkills: string[] = [],
-  confined: { readOnly?: boolean } = {},
+  launch: PromptLaunch = {},
 ): string {
-  const prompt = buildPromptSegments(agentName, cfg, backend, missionText, forcedSkills, {}, confined).map((s) => s.text).join('');
+  const prompt = buildPromptSegments(agentName, cfg, backend, missionText, forcedSkills, {}, launch).map((s) => s.text).join('');
   if (settingBool('TIMON_LOG_SYSTEM_PROMPT')) {
     // 30k characters per spawn buried the daemon log's useful lines (TODO #343).
     // Masked here only: the file outlives the mission, the prompt itself goes out as written.
@@ -1921,6 +1987,9 @@ export type SpawnOptions = {
    *  backend/model regardless of the agent config. */
   backendOverride?: BackendName | null;
   modelOverride?: string | null;
+  /** How much of Timon's preamble this mission gets (`preamble-mode.ts`). Persisted on the
+   *  mission row, so every turn keeps it. Absent is `full`. The callers check who may ask. */
+  preamble?: PreambleMode | null;
   /** Who wrote the first message when it is not the human. Defaults to
    *  what the spawn source implies (`originFromSpawnSource`); callers that
    *  know the real sender (wake digest) pass it explicitly. */
@@ -2190,6 +2259,8 @@ export async function spawnAgent(
   if (opts.reasoningEffort !== undefined) {
     dbApi.setMissionReasoningEffort(missionId, opts.reasoningEffort ?? null);
   }
+  // Written before the first turn builds its prompt; the default is stored as nothing.
+  if (opts.preamble) dbApi.setMissionPreamble(missionId, preambleToStore(opts.preamble));
   if (opts.mcpServersOverride !== undefined) {
     dbApi.setMissionMcpOverride(missionId, opts.mcpServersOverride);
   }
@@ -2297,16 +2368,28 @@ function pilotSeriesOf(missionId: string): string | undefined {
 
 /**
  * The attachment folders of the tasks this mission runs, its verification
- * root's included, as the dispatcher lists them in the task's prompt. Only
- * these tasks' folders: another task's files stay behind the fence. Never
- * throws, it runs at a launch.
+ * root's included, as the dispatcher lists them in the task's prompt, and
+ * the folder of the TO DO idea each of them carries (`todo_id`), whose files
+ * `project_todo_attachments_list` points the agent at. Only these: another
+ * task's or idea's files stay behind the fence. Never throws, it runs at a
+ * launch.
  */
 function missionTaskAttachmentDirs(missionId: string): string[] {
   try {
-    return missionTaskIds(missionId).flatMap((id) => {
+    const dirs = missionTaskIds(missionId).flatMap((id) => {
       const task = dbApi.getTask(id);
-      return task ? taskAttachmentDirs(task) : [];
+      if (!task) return [];
+      const root = task.verification_root_id && task.verification_root_id !== task.id
+        ? dbApi.getTask(task.verification_root_id)
+        : undefined;
+      return [
+        ...taskAttachmentDirs(task),
+        ...todoAttachmentDirs(task.todo_id),
+        // An iteration or a review is a new task: the idea may be carried by its root only.
+        ...todoAttachmentDirs(root?.todo_id),
+      ];
     });
+    return [...new Set(dirs)];
   } catch (err) {
     console.warn(`[agent] mission ${missionId.slice(0, 8)}: task attachments not opened to the fence: ${(err as Error).message}`);
     return [];
@@ -2364,7 +2447,7 @@ export function missionFenceTarget(input: {
     pluginDirs: pluginPackageDirs(commandLines, TIMON_HOME),
     // An ACP registry agent runs from the folder the daemon extracted it to: its version folder only.
     installedProgram: installedProgramOf(input.backend),
-    // Read-only: the chat attachments folder, and the files of the Kanban task it runs.
+    // Read-only: the chat attachments folder, and the files of the Kanban task it runs and of its idea.
     timonRead: [...(attachments ? [attachments] : []), ...missionTaskAttachmentDirs(input.missionId)],
     // Read again from the agent's config file and the project's row, like
     // `agentCwd`: the folders a person gave the agent or its project, each
@@ -2596,7 +2679,7 @@ async function spawnMissionProcess(
     // run. In its environment the token would only be one `env` away from its answer.
     ...(readOnly ? { withoutToken: true } : {}),
     // One token per launch: an official plugin's references resolve to the one the
-    // process gets, so neither is revoked by the other.
+    // process gets, rather than to a second live row of the same mission.
     ...(seal && !untrusted && !readOnly ? { token: seal.token() } : {}),
   }), {
     platform: host.platform,
@@ -2615,6 +2698,10 @@ async function spawnMissionProcess(
   // CLI is started through the launcher and the end of the CLI, a kill or the daemon's death takes the lot.
   // Before `assertSpawnPinned`: nothing may be awaited between that check and the spawn.
   const jobRun = host.platform === 'win32' ? await usableJobRun(Date.now() + JOB_RUN_PROBE_MS) : null;
+  // One process per turn: the job of a turn's launcher would end with the turn and take the background
+  // commands of the mission with it, which POSIX keeps until the mission ends. The mission's own job,
+  // held open by a holder until `endMissionLeftovers`, takes them instead; null falls back to a job per turn.
+  const jobJoin = jobRun && !backend.persistentProcess ? await holdMissionJob(jobRun, missionId) : null;
   // A `mktemp` lands in the mission's own folder, not in a /tmp every other
   // mission shares, fenced or not, and goes with the mission (`mission-tmp.ts`).
   // Fenced, it is the folder the fence granted; it is the same path.
@@ -2669,6 +2756,7 @@ async function spawnMissionProcess(
     env: procEnv,
     stdio: ['pipe', 'pipe', 'pipe'],
     ...(jobRun ? { jobRun } : {}),
+    ...(jobRun && jobJoin ? { jobJoin } : {}),
   }) as ChildProcessWithoutNullStreams;
   if (jobRun) watchJobRunLaunch(proc);
   // A CLI that dies at launch (a shebang whose interpreter is missing: exit 127)
@@ -2692,8 +2780,11 @@ async function spawnMissionProcess(
     credentialStoreWritable: launch.fence?.state === 'fenced' && launch.fence.credentialStoreWritable,
   });
   proc.once('close', () => forgetMissionFence(missionId, proc));
-  // A read-only launch journals only the sign-in names its CLI actually kept in the environment.
-  const injected = readOnly ? (vault?.injected ?? []).filter((secret) => secret.name in procEnv) : vault?.injected ?? [];
+  // A read-only launch journals only the sign-in values its CLI actually kept in the environment: a
+  // name the launch filled itself (the token Timon keeps, an account's blank) is no vault access.
+  const injected = readOnly
+    ? (vault?.injected ?? []).filter((secret) => procEnv[secret.name] !== undefined && procEnv[secret.name] === vault?.env[secret.name])
+    : vault?.injected ?? [];
   journalInjectedSecrets({ missionId, agent: agentName, injected, expired: vault?.expired });
   requested?.consume();
   // On disk, for whoever comes after a daemon that dies without ending it.
@@ -2864,7 +2955,7 @@ async function spawnTurn(args: {
   // goes through cleanly.
   // The registry only records the last failure: the backend is re-tested
   // before the refusal (backend-recheck.ts), never taken at its word.
-  if (await whileTurnPrepares(missionId, () => backendStillDry(cfg.backend, { claimTrial: true }))) {
+  if (await whileTurnPrepares(missionId, () => backendStillDry(cfg.backend, { claimTrial: true }, cfg.model))) {
     // The registry knows WHY this backend is sidelined (quota window, account
     // with no credit, circuit breaker): we record that cause rather than
     // flattening all three into a usage limit.
@@ -2932,6 +3023,11 @@ async function spawnTurn(args: {
       console.log(`[spawn] ${what} (${agentName}): ${externalsToExclude.length} external connector(s) excluded [${externalsToExclude.join(', ')}]`);
     }
   }
+  // The Google tools no granted scope serves (`create_filter`, the tools above the account's level for a
+  // service) stay out of the model's sight: it would only meet Google's permission error. Read per launch,
+  // so a level lowered on the connector page holds from the mission's next turn.
+  const googleHidden = googleHiddenToolRules(cfg.mcp_servers ?? []);
+  if (googleHidden.length) cfg.disallowed_tools = [...new Set([...(cfg.disallowed_tools ?? []), ...googleHidden])];
   // allowed_tools: agent config + each active skill's frontmatter +
   // per-spawn extras. This way a skill (e.g. timon-task) carries its own
   // permission prerequisites without duplicating them on every agent.
@@ -2963,7 +3059,11 @@ async function spawnTurn(args: {
     agent: agentName, missionId, mode: cfg.permission_mode, permissionModel: backend.permissionModel,
     allowed: cfg.allowed_tools, modeSource: missionRow?.permission_mode_override ? 'mission' : 'agent',
   });
-  const systemPrompt = buildEffectivePrompt(agentName, cfg, backend, message, forcedSkills, { readOnly: Boolean(readOnlyMission) });
+  // Read at every turn, like the read-only mark: a resume or a fallback to another backend keeps the launch's preamble.
+  const systemPrompt = buildEffectivePrompt(agentName, cfg, backend, message, forcedSkills, {
+    readOnly: Boolean(readOnlyMission),
+    preamble: storedPreambleMode(missionRow?.preamble),
+  });
 
   // Resolve memory dir based on scope. Create it if needed.
   // A read-only mission is handed no memory folder: the agent's notes are not for whoever wrote its brief.
@@ -3430,6 +3530,8 @@ function endMissionLeftovers(missionId: string, exited: RunningAgent): void {
   // The mission is over for good: so are the counts of its tool loop breaker.
   clearToolLoop(missionId);
   clearUsage(missionId);
+  // Windows, one process per turn: the job the mission's turns shared ends with it.
+  releaseMissionJob(missionId);
   if (!exited.leftoverMark) return;
   const prefix = missionMarkPrefix(missionId);
   const liveMark = () => running.get(missionId)?.leftoverMark;
@@ -3593,8 +3695,8 @@ export async function sendToAgent(
   }
   if (live) {
     if (live.backend.persistentProcess) {
-      if (isBackendCoolingDown(live.backend.name)
-        && await backendStillDry(live.backend.name, { claimTrial: !live.turnActive })) {
+      if (isBackendCoolingDownFor(live.backend.name, modelOfAgent(live))
+        && await backendStillDry(live.backend.name, { claimTrial: !live.turnActive }, modelOfAgent(live))) {
         if (live.turnActive) return 'turn_in_flight';
         dbApi.setMissionInterrupted(missionId, interruptionForCooldown(live.backend.name));
         throw new BackendExhaustedError(live.backend.name);
@@ -4640,7 +4742,7 @@ export async function switchMissionBackend(
   // is, with no notice to take back. Not claiming the trial slot: the spawn
   // this leads to claims it (cf. `backendStillDry`).
   const targetLaunch = resolveLaunchBackend(backend, m.owner_user_id);
-  if (await backendStillDry(targetLaunch.backend, { claimTrial: false })) {
+  if (await backendStillDry(targetLaunch.backend, { claimTrial: false }, missionModel(cfg, m))) {
     throw new BackendExhaustedError(targetLaunch.backend);
   }
   // Same place, same reason (#567): a folder gone for good must refuse
@@ -7812,7 +7914,13 @@ function processEvent(agent: RunningAgent, ev: NormalizedEvent): void {
   // by `rate-limit.ts`, shared with `db.ts` autopsy — the paths cannot diverge.
   // `includePending`: a queued request counts here as a pause (the later
   // non-zero exit means "quota pending", not "failure"), while autopsy ignores it.
-  const rl = bestRateLimit([{ type, payload }], { includePending: true });
+  const found = bestRateLimit([{ type, payload }], { includePending: true });
+  // The text of a remote agent's failed run is what ITS machine said about its
+  // own upstream (an expired login answers "HTTP 429"): it says nothing of the
+  // quota of an account Timon holds, and reading it as one sidelined the whole
+  // backend and moved the conversation onto a local model (issue #598). The
+  // run's failure stays in the thread as it is. A structured signal still counts.
+  const rl = found?.source === 'text' && agent.backend.openRemoteSession ? null : found;
   if (rl) {
     // `rateLimited` stays true for BOTH families: it is the flag that keeps the
     // mission out of the replayable `crash` family. Lose it on a 402 and the
@@ -7825,7 +7933,7 @@ function processEvent(agent: RunningAgent, ev: NormalizedEvent): void {
     // The backend is sidelined for ALL TIMON, not just this mission: the limit
     // applies to the account. Otherwise every subsequent mission hits the same
     // wall (cascade from the 2026-08-20 quota incident).
-    noteBackendRateLimit(agent.backend.name, rl);
+    noteBackendRateLimit(agent.backend.name, rl, modelOfAgent(agent));
   }
   // Circuit breaker: a turn that failed instantly having produced nothing is a
   // BOUNCE off the provider. It is counted without reading a single error
@@ -8021,7 +8129,7 @@ function processEvent(agent: RunningAgent, ev: NormalizedEvent): void {
     // A dropped turn proves nothing either, and clearing here undid at once the
     // cooldown the breaker had just set for it.
     if (!agent.rateLimited && !sterile && !requestRefused && !transient) {
-      clearBackendCooldown(agent.backend.name);
+      clearBackendCooldown(agent.backend.name, modelOfAgent(agent));
       dbApi.setMissionInterrupted(agent.missionId, null);
     }
     if (steered) {

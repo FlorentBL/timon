@@ -11,7 +11,7 @@ import './test-home.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-const { whichBin, diagnose, formatDoctor, BINARIES, refreshPinnedIdentities } = await import('./doctor.js');
+const { whichBin, diagnose, formatDoctor, BINARIES, refreshPinnedIdentities, dockerInfoVerdict } = await import('./doctor.js');
 const { TimonConfigSchema } = await import('./config/schema.js');
 const { setConfig, resetConfig } = await import('./config/load.js');
 
@@ -26,6 +26,23 @@ test('a pinned binary short-circuits PATH, and a dead pin is not caught', () => 
   // A wrong pinned path must NOT silently fall back to PATH: the user
   // designated a specific binary, so we tell them it's not there.
   assert.deepEqual(whichBin('node', { node: '/nowhere/node' }), { path: null, pinned: true });
+});
+
+// GH #124: Docker 26 exits 0 with an empty ServerVersion when its daemon is unreachable.
+test('docker is usable only when `docker info` names a server version', () => {
+  const empty = dockerInfoVerdict({ code: 0, stdout: '\n', stderr: '' });
+  assert.equal(empty.usable, false);
+  assert.match(empty.detail, /unreachable/);
+
+  const refused = dockerInfoVerdict({ code: 0, stdout: '', stderr: 'Cannot connect to the Docker daemon at unix:///var/run/docker.sock' });
+  assert.equal(refused.usable, false);
+  assert.match(refused.detail, /Cannot connect/);
+
+  assert.deepEqual(dockerInfoVerdict({ code: 0, stdout: '26.1.0\n', stderr: '' }), { usable: true, detail: 'server 26.1.0' });
+
+  const failed = dockerInfoVerdict({ code: 1, stdout: '', stderr: 'error during connect: boom\nmore' });
+  assert.deepEqual(failed, { usable: false, detail: 'error during connect: boom' });
+  assert.equal(dockerInfoVerdict({ code: 1, stdout: '', stderr: '' }).detail, 'daemon unreachable');
 });
 
 /**

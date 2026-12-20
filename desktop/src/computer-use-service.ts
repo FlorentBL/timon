@@ -1147,6 +1147,7 @@ export class ComputerUseService {
       if (error.kind === 'not_found') {
         throw new ComputerCommandError(appNotFoundMessage(platform, spec), 404, 'app_not_found');
       }
+      if (error.kind === 'ambiguous') throw new ComputerCommandError(error.message, 404, 'app_not_found');
       throw new ComputerCommandError(error.message, 502, 'app_launch_failed');
     }
   }

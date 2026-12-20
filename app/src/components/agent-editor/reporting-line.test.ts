@@ -33,14 +33,22 @@ test('a line inside the project is shown without a warning', () => {
   });
 });
 
-test('without a line, the default is the project lead, the pole, or nothing at the top', () => {
+test('without a line, a project member defaults to the agent with the orchestrator role', () => {
+  const led = [...roster, { name: 'Ada', role: 'orchestrator', project: 'lab', main: false }];
+  assert.deepEqual(reportingLineOf('lab.coder', led, poles), {
+    explicit: null, fallback: { kind: 'agent', id: 'Ada' }, outside: null,
+  });
+});
+
+test('without a line, the default is the project node, the pole lead, or nothing at the top', () => {
   assert.deepEqual(reportingLineOf('core.main', roster, poles), { explicit: null, fallback: { kind: 'agent', id: 'pilot' }, outside: null });
-  assert.deepEqual(reportingLineOf('lab.coder', roster, poles), { explicit: null, fallback: { kind: 'workspace', slug: 'clients' }, outside: null });
+  // Project lab has no lead: its agent hangs from the project's own node.
+  assert.deepEqual(reportingLineOf('lab.coder', roster, poles), { explicit: null, fallback: { kind: 'project', slug: 'lab' }, outside: null });
   assert.deepEqual(reportingLineOf('boss', roster, poles), { explicit: null, fallback: null, outside: null });
   assert.equal(reportingLineOf('ghost', roster, poles), null);
 });
 
 test('a line to an agent that no longer exists counts as none', () => {
   const stale = roster.map((a) => (a.name === 'lab.coder' ? { ...a, reports_to: 'gone' } : a));
-  assert.deepEqual(reportingLineOf('lab.coder', stale, poles), { explicit: null, fallback: { kind: 'workspace', slug: 'clients' }, outside: null });
+  assert.deepEqual(reportingLineOf('lab.coder', stale, poles), { explicit: null, fallback: { kind: 'project', slug: 'lab' }, outside: null });
 });

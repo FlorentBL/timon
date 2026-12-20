@@ -340,6 +340,20 @@ export function taskAttachmentDirs(
   return dirs;
 }
 
+/**
+ * The folder `listTodoAttachments` reads for the idea, when it exists: what
+ * the fence of a mission running a task that carries the idea (`todo_id`)
+ * opens read-only. The task brief points its agent at
+ * `project_todo_attachments_list`, whose paths live there, not in the task's
+ * own copy made at promotion.
+ */
+export function todoAttachmentDirs(todoId: number | null | undefined): string[] {
+  if (todoId == null) return [];
+  let dir: string;
+  try { dir = ownerDir('todo', todoId); } catch { return []; }
+  try { return statSync(dir).isDirectory() ? [dir] : []; } catch { return []; }
+}
+
 /** The public shape: no path. */
 export function publicTaskAttachment(a: StoredTaskAttachment): TaskAttachment {
   return { id: a.id, task_id: a.task_id, name: a.name, size: a.size, mime: a.mime, kind: a.kind, created_at: a.created_at };

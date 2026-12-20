@@ -147,6 +147,7 @@
     "model_required": "Choose a model.",
     "model_refused": "This model was refused: {detail}",
     "backend_required": "Choose a backend.",
+    "preamble_invalid": "Choose \"full\", \"minimal\" or \"none\" for the mission preamble.",
     "permission_mode_invalid": "Choose a permission mode.",
     "permission_mode_unknown": "Unknown permission mode: {mode}.",
     "permission_mode_fixed": "This backend cannot change its permission mode during a mission.",

@@ -202,6 +202,20 @@ export function projectOrchestratorName(slug: string): string | null {
   return existsSync(agentDir(perProject)) && !workers.has(perProject.toLowerCase()) ? perProject : null;
 }
 
+/**
+ * Whether `name` is an orchestrator of project `slug`: the main agent, the
+ * legacy `<slug>.main`, the project's orchestrator, or an agent holding the
+ * orchestrator role. An agent the project's roles.json pins to a task type is a
+ * worker even when it carries the stamp every hand-made agent gets.
+ */
+export function isProjectOrchestrator(slug: string, name: string): boolean {
+  const lowered = name.toLowerCase();
+  if (pinnedWorkers(slug).has(lowered)) return false;
+  if (lowered === mainAgentName()?.toLowerCase() || lowered === `${slug}.main`.toLowerCase()) return true;
+  if (lowered === projectOrchestratorName(slug)?.toLowerCase()) return true;
+  return listAgents().some((a) => a.name.toLowerCase() === lowered && a.role === 'orchestrator');
+}
+
 /** Lower-cased names the project's roles.json pins to a task type. */
 function pinnedWorkers(slug: string): Set<string> {
   try {

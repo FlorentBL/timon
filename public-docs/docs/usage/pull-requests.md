@@ -118,7 +118,19 @@ Name the job by its series, or by the conversation that planned it (`current` fr
 - **In a project that merges locally**, Timon merges the branch into the target branch on your machine, never by pushing. When the target has not moved since the branch was cut, it simply moves forward to the branch. Otherwise Timon writes the merge commit itself (`merge: integrate <branch> into <target>`, with your repository's commit identity), without creating a working folder and without running any hook. A conflict is refused with the list of files in conflict: nothing is merged and nothing is ever resolved for you; resolve it on the branch, then land again. When the target branch is checked out in a folder, your checkout follows it (a fast-forward), but only if that folder has no uncommitted change and no untracked file; otherwise the landing is refused and nothing moves.
 - **In a project that lands through pull requests**, landing opens the job's pull request, with the same checks as `timon pr open`; a title is then required. Nothing is merged on your machine: the job lands once the pull request is merged, as below.
 
-Once the branch is in the target, the job's TO DO ideas close and its documentation task is created, once. Running the command again on a job that already landed, or whose pull request is already open, says so and changes nothing. When the job's pull request was closed without being merged, landing it again opens a new pull request, with the same checks and a new title; the closed one stays as it is on GitHub. A branch under embargo (`sec/…`) never lands this way.
+Once the branch is in the target, the job's TO DO ideas close and its documentation task is created, once. Running the command again on a job that already landed says so and changes nothing, and so does running it on a job whose pull request is open and whose branch holds nothing new (see [Add commits to an open pull request](#add-commits-to-an-open-pull-request)). When the job's pull request was closed without being merged, landing it again opens a new pull request, with the same checks and a new title; the closed one stays as it is on GitHub. A branch under embargo (`sec/…`) never lands this way.
+
+### Add commits to an open pull request
+
+Work done on a job after its pull request opened (a Kanban task on the job's branch, the fixes its reviewer asked for, a corrected file) is merged into the job's branch, not into the pull request. To bring it to the pull request without closing it and landing again, land the job once more:
+
+```bash
+timon pr land <job>
+```
+
+When the pull request is open and the job's branch holds commits it does not have, Timon pushes the branch forward to it. No title is needed: the pull request keeps its own title and description, and GitHub shows the new commits on it. The push is never forced, and the checks are those of the opening, the text aside: your commit identity, no internal identifier in a message, no ignored file, the public tree, and a remote branch that moved on its own is never overwritten (merge it into the local branch first). It is refused while a task of the job still waits or runs, so that the push leaves no work out, and it needs the permission to manage projects. A job whose pull request has nothing new to receive answers that it is already open, and nothing is pushed. A branch under embargo (`sec/…`) is never pushed.
+
+In the **Jobs** tab, the row of such a job shows how many commits are not on its pull request yet, and its icon (**Push N new commits to the pull request**) pushes them after a confirmation; see [Jobs](git.md#jobs). To add work, create a task on the job's branch the way you would for any iteration of the job, let it be reviewed and merged, then push.
 
 ## Open the pull request
 

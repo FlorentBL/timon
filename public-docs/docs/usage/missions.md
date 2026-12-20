@@ -137,6 +137,12 @@ On an installation with several accounts, a conversation is private to the perso
 
 Its owner can open one conversation to one other account, read-only. That person reads its messages, its pictures and its timeline, and follows it live; they cannot write in it, steer or stop it, rename, archive or fork it, answer its approval cards or its questions, or resume its session with the agent, and they do not see the missions it launched. On an installation where projects are shared with their members only, a conversation can only be shared with a member of its project, and a member removed from the project stops reading its conversations at once. Withdrawing the share closes it again, an open view included.
 
+In the app, on a plan that carries several accounts:
+
+- **Share…** in the right-click menu of one of your conversations opens a dialog with two short lists: the accounts it is shared with, each with a button to stop sharing with them, and the accounts you can still add, each with a **Share** button. It is offered on your own conversations only.
+- The **Shared with me** card lists what other accounts opened to you, with who shared it and when. Find it in the widget window and place it in a column of the chat like any card; a click opens the conversation, and the icon at the end of a row stops following it.
+- A shared conversation opens without a composer: a line in its place reads **Read-only · shared by** the owner's name, with **Stop following** to take it off your list. Approval cards and questions are not shown, since only the owner answers them.
+
 Through the API:
 
 - `PUT /api/missions/<id>/shares/<account id>` shares the mission, and `DELETE` on the same address withdraws it. Only the owner, signed in, may do it: an agent, the command line and an administrator who reads the mission are refused (403).
@@ -556,6 +562,28 @@ On a phone or a tablet the picker opens as a sheet at the bottom of the screen, 
 
 A model or account that is no longer offered stays shown, ticked and greyed, instead of silently reading as another one: pick another to change it. A [plugin](../plugins/slots.md) can replace the picker everywhere at once.
 
+## How much of Timon's preamble a mission reads
+
+Every mission starts with a block of text that tells the agent what runtime it is in: the tools of Timon, how to ask the user, where things live, how its permission level works. It is several thousand tokens, paid at every turn. A small, well-framed job (a one-line question, a lookup, a summary) does not need most of it, so whoever launches a mission can ask for less with `preamble`:
+
+| Value | What the agent reads |
+|---|---|
+| `full` | Today's preamble. This is the default, and what a launch that names nothing gets. |
+| `minimal` | A short core instead of the full text: the rules that hold whatever the job is (no process that never ends, temporary files in the mission's own folder, the CLI's edit tools, acting by default and never asking where nobody answers, what its permission level lets it run) and the block that states its backend and permission level. The tool tables, the communication contract, the browser, media, pilot and memory sections are left out. |
+| `none` | No preamble from Timon and no backend block: the agent gets its own prompt only. |
+
+Everything else is untouched in all three modes: your [global instructions](settings.md) (so the language you asked for), the agent's identity, role, prompt, skills and memory. The mode changes what the model is *told*, never what the mission is *allowed* to do: the permission level, the isolation and the tool grants do not read the prompt.
+
+```bash
+timon spawn project.writer "Summarise the last commit." --preamble minimal
+timon task create --title "Rename a variable" --agent project.coder --preamble minimal
+timon task update <id> --preamble full      # back to the default
+```
+
+`mission_spawn`, `kanban_add` and `kanban_update` take the same `preamble` field, and so does the `POST /api/missions` route. The mode is kept on the mission, so a resume, a follow-up message or a switch to the fallback backend after a quota stop keeps it. An unknown value is refused with a 400 naming the three accepted ones. A task's review, merge and doc tasks do not inherit it: they read the full preamble.
+
+`none` is reserved for whoever may already set the agent's system prompt: an account with the `agents:manage` permission, and, for an agent calling from a mission, only an agent it orchestrates that runs no higher than itself. Anyone else gets a 403 that says so; `full` and `minimal` are open to every caller that may launch the agent.
+
 ## Changing the model of a conversation
 
 If your local model has little room for conversation, [load Timon tools on demand](agent-tools.md#using-timon-tools-with-a-small-context-window).
@@ -622,6 +650,8 @@ If the provider rejects a request because the selected model is unknown or the r
 Timon records backend cooldowns and consults the fallback plan before dispatching more work. A recorded cooldown is never taken at its word: before each new mission or message, Timon checks the backend again, against the account's real usage when it can read it (the same figures as the LLM Quota widget), otherwise with a single attempt every two minutes. A backend whose quota has reopened is used again at once. Timon never falls back onto a backend whose CLI is not installed on the machine. Task-specific choices take precedence; a series can define different fallbacks for its coordinator and task types. An explicit refusal to fall back remains a refusal.
 
 A chat conversation whose backend rejects a turn for quota switches itself onto its fallback and continues the same conversation, with its history; your next message goes there too. If no fallback is available, the chat stays paused until the quota reopens.
+
+An agent that runs on another machine, such as one on a Hermes gateway, is never moved automatically: a local backend answering under its name would be a different agent, without its tools or memory. A failed run of such an agent stays in the thread with the reason the gateway gave (an expired login on its side, for instance), and the agent stays where it is. A fallback you declared yourself, on a task or for a series, still applies.
 
 An orchestrator found stopped when Timon restarts is moved to its fallback without being restarted. Its chat shows an **Automatic fallback** card, and your next message there gives the new backend the recorded conversation. A message from another agent or a finished task that wakes it first does not carry that conversation.
 

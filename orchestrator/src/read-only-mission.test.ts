@@ -530,6 +530,47 @@ test('only the selected profile credential reaches a read-only launch and its ac
   assert.equal(dbApi.listSecretAccess(provider.id).filter((row) => row.mission_id === keyed.missionId).length, 1);
 });
 
+test('a claude read-only mission keeps the Anthropic key granted to its agent and no other grant', async (t) => {
+  const saved = process.env.ANTHROPIC_API_KEY;
+  delete process.env.ANTHROPIC_API_KEY;
+  t.after(() => {
+    if (saved !== undefined) process.env.ANTHROPIC_API_KEY = saved;
+  });
+  const key = createSecret({ name: 'ANTHROPIC_API_KEY', value: 'anthropic-test', grants: [`agent:${KEEPER}`] });
+  const personal = createSecret({ name: 'PRIVATE_TOKEN', value: 'private-test', grants: [`agent:${KEEPER}`] });
+  const shared = createSecret({ name: 'SHARED_KEY', value: 'shared-test', grants: ['everyone'] });
+  t.after(() => { for (const secret of [key, personal, shared]) deleteSecret(secret.id); });
+  const ordinary = await launch(KEEPER);
+  assert.equal(ordinary.error, undefined);
+  assert.equal(ordinary.env.ANTHROPIC_API_KEY, 'anthropic-test', 'the control: an ordinary mission has the key');
+  for (const source of [READ_ONLY, SCOPED]) {
+    const run = await launch(KEEPER, source);
+    assert.equal(run.error, undefined);
+    assert.equal(run.env.ANTHROPIC_API_KEY, 'anthropic-test', 'the provider key reaches the CLI');
+    for (const secret of [personal, shared]) assert.equal(secret.name in run.env, false, secret.name);
+    assert.equal(dbApi.listSecretAccess(key.id).filter((row) => row.mission_id === run.missionId).length, 1);
+    for (const secret of [personal, shared]) {
+      assert.equal(dbApi.listSecretAccess(secret.id).some((row) => row.mission_id === run.missionId), false, secret.name);
+    }
+  }
+  // An agent the key was not granted to gets none, read-only or not.
+  const other = await launch('claude.reader', READ_ONLY);
+  assert.equal(other.error, undefined);
+  assert.equal('ANTHROPIC_API_KEY' in other.env, false);
+});
+
+test('a read-only launch journals no vault access for a sign-in value the CLI took elsewhere', async (t) => {
+  const { setClaudeToken, clearClaudeToken } = await import('../tests/helpers/claude-provider.js');
+  const kept = 'long-lived-claude-token-kept-0123456789';
+  setClaudeToken(kept);
+  const granted = createSecret({ name: 'CLAUDE_CODE_OAUTH_TOKEN', value: 'granted-token-0123456789', grants: [`agent:${KEEPER}`] });
+  t.after(() => { deleteSecret(granted.id); clearClaudeToken(); });
+  const run = await launch(KEEPER, READ_ONLY);
+  assert.equal(run.error, undefined);
+  assert.equal(run.env.CLAUDE_CODE_OAUTH_TOKEN, kept, 'the token Timon keeps wins, as on an ordinary launch');
+  assert.equal(dbApi.listSecretAccess(granted.id).some((row) => row.mission_id === run.missionId), false);
+});
+
 test('read-only keeps the CLI sign-in choice without exposing other provider keys', async (t) => {
   const fallback = createSecret({ name: 'OPENAI_API_KEY', value: 'fallback-test', grants: ['everyone'] });
   t.after(() => { deleteSecret(fallback.id); });

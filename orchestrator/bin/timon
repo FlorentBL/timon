@@ -601,12 +601,15 @@ async function cmdSpawn(argv) {
   const modelOverride = takeFlag(argv, 'model');
   const backendOverride = takeFlag(argv, 'backend');
   const title = takeFlag(argv, 'title');
+  // How much of Timon's preamble the mission reads: full (default), minimal, none. The daemon
+  // checks the value (zod) and who may ask for `none`.
+  const preamble = takeFlag(argv, 'preamble');
   const input = await takeTextInput(argv, 'spawn');
   const agent = argv[0];
   if (!agent || !input) {
     process.stderr.write(
       'usage: timon spawn <agent> <input...|--input-file PATH|--input-stdin> [--idempotency-key <hash>]\n' +
-      '       [--model SLUG] [--backend NAME] [--title "Short name"]\n' +
+      '       [--model SLUG] [--backend NAME] [--title "Short name"] [--preamble full|minimal|none]\n' +
       '       [--extra-skills skill1,skill2] [--extra-mcp mcp1,mcp2]\n' +
       '       [--allow "Bash(timon:*),Read(/tmp/*)"]\n',
     );
@@ -631,6 +634,7 @@ async function cmdSpawn(argv) {
     if (modelOverride) delegated.model = modelOverride;
     if (backendOverride) delegated.backend = backendOverride;
     if (title) delegated.title = title;
+    if (preamble) delegated.preamble = preamble;
     const j = await http('POST', '/api/missions/delegate', delegated);
     process.stdout.write(JSON.stringify(j) + '\n');
     return;
@@ -644,6 +648,7 @@ async function cmdSpawn(argv) {
   if (modelOverride) body.model_override = modelOverride;
   if (backendOverride) body.backend_override = backendOverride;
   if (title) body.title = title;
+  if (preamble) body.preamble = preamble;
   const j = await http('POST', '/api/missions', body);
   process.stdout.write(JSON.stringify(j) + '\n');
 }
@@ -837,6 +842,8 @@ Agents & missions:
              [--extra-mcp mcp1,mcp2]      inject MCP servers for this spawn only
              [--allow "Bash(timon:*)"]     pre-allow tool patterns for this spawn
              [--title "Short name"]        name the mission in the missions list
+             [--preamble full|minimal|none] how much of Timon's preamble it reads (default full;
+                                          none needs the right to set the agent's system prompt)
   timon send <mission_id> <input...>      send a follow-up to a running mission, without stopping its turn
   timon steer <mission_id> <input...> [--json]
                                          redirect the turn running now: the agent changes course
@@ -975,6 +982,7 @@ Tasks (Kanban backlog):
                    [--base BRANCH] [--todo TODO_ID] [--plan-group NAME] [--landing pr|local]
                    [--model SLUG] [--reasoning-effort LEVEL] [--permission-mode default|acceptEdits|bypassPermissions]
                    [--fallback-backend NAME|none] [--fallback-model SLUG] [--strict-agent]
+                   [--preamble full|minimal|none]
                    [--deps id1,id2] [--scheduled ISO8601]
                    [--extra-skills s1,s2] [--extra-mcp mcp1,mcp2]
                    [--allow "Bash(timon:*),Read(/tmp/*)"]
@@ -991,7 +999,7 @@ Tasks (Kanban backlog):
                                                runs a BLOCKED task again now (clears a quota wait), on another
                                                agent or backend if given; its chain is kept
   timon task update <id> [--status ...] [--priority N] [--title ...] [--agent ...] [--type ...]
-                   [--description D | --description-file PATH]
+                   [--description D | --description-file PATH] [--preamble full|minimal|none]
   timon task delete <id> [--chain]           --chain: also the verification chain it heads
 
   timon backends [--json]                      backends and models actually available
@@ -1040,7 +1048,9 @@ Pull requests (projects whose jobs land through one, see set-integration):
                                              lands a job kept on its branch: merged into the local target
                                              (fast-forward or merge commit, refused on a conflict or a dirty
                                              checkout of the target), or its pull request opened (title needed;
-                                             a new one when the previous one was closed without a merge)
+                                             a new one when the previous one was closed without a merge); on a job
+                                             whose pull request is open, pushes the commits its branch holds
+                                             beyond the pull request to it (never forced, no title needed)
   timon pr reconcile <task-id|series-id|job-id>
                                              adopts an open or merged pull request opened directly on the
                                              forge for the job's integration branch, target and repository
@@ -2405,6 +2415,8 @@ async function cmdTaskCreate(argv) {
   const fallbackBackend = takeFlag(argv, 'fallback-backend');
   const fallbackModel = takeFlag(argv, 'fallback-model');
   const permission = takeFlag(argv, 'permission-mode');
+  // Preamble of the task's mission: full (default), minimal, none. Checked by the daemon.
+  const preamble = takeFlag(argv, 'preamble');
   // Stored on the task and applied at spawn; the daemon checks nothing here, a
   // level the model refuses fails the run, not the creation.
   const reasoningEffort = takeFlag(argv, 'reasoning-effort');
@@ -2437,7 +2449,7 @@ async function cmdTaskCreate(argv) {
       '       [--type code|review|merge|research|doc|chore] [--project SLUG] [--base BRANCH]\n' +
       '       [--pipeline full|code-self|code-group] [--group-id ID] [--plan-group NAME] [--todo ID] [--landing pr|local]\n' +
       '       [--backend NAME] [--model SLUG] [--reasoning-effort LEVEL] [--permission-mode default|acceptEdits|bypassPermissions]\n' +
-      '       [--fallback-backend NAME|none] [--fallback-model SLUG] [--strict-agent]\n' +
+      '       [--fallback-backend NAME|none] [--fallback-model SLUG] [--strict-agent] [--preamble full|minimal|none]\n' +
       '       [--deps id1,id2] [--scheduled ISO] [--extra-skills s1,s2] [--extra-mcp m1,m2]\n' +
       '       [--allow "Bash(timon:*),Read(/tmp/*)"]\n');
     process.exit(64);
@@ -2473,6 +2485,7 @@ async function cmdTaskCreate(argv) {
     fallback_backend_override: fallbackBackend || undefined,
     fallback_model_override: fallbackModel || undefined,
     permission_mode_override: permission || undefined,
+    preamble: preamble || undefined,
     group_id: groupId || undefined,
     plan_group: planGroup || undefined,
     pipeline: pipeline || undefined,
@@ -2693,6 +2706,7 @@ async function cmdTaskUpdate(argv) {
   const fallbackBackend = takeFlag(argv, 'fallback-backend');
   const fallbackModel = takeFlag(argv, 'fallback-model');
   const permission = takeFlag(argv, 'permission-mode');
+  const preamble = takeFlag(argv, 'preamble');
   await assertBackend('task update', backend);
   if (status) fields.status = status;
   if (priority) fields.priority = Number(priority);
@@ -2711,6 +2725,8 @@ async function cmdTaskUpdate(argv) {
   if (fallbackBackend) fields.fallback_backend_override = fallbackBackend;
   if (fallbackModel) fields.fallback_model_override = fallbackModel;
   if (permission) fields.permission_mode_override = permission;
+  // `full` is stored as nothing, so it puts the standard preamble back.
+  if (preamble) fields.preamble = preamble;
   if (type) fields.type = type;
   const j = await http('PUT', `/api/tasks/${id}`, fields);
   process.stdout.write(JSON.stringify(j.task, null, 2) + '\n');

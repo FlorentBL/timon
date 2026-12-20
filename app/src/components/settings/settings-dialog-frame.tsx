@@ -53,7 +53,7 @@ export function SettingsDialogFrame({
         }}
         className={cn(
           'flex max-w-none gap-0 overflow-hidden p-0 outline-none focus-visible:outline-none',
-          'h-[var(--timon-vvh,100dvh)] w-screen rounded-none',
+          'top-[calc(50%+var(--timon-vvt,0px))] h-[var(--timon-vvh,100dvh)] w-screen rounded-none',
           'sm:h-[min(860px,calc(100dvh-3rem))] sm:w-[min(1240px,calc(100vw-3rem))] sm:rounded-xl',
         )}
       >

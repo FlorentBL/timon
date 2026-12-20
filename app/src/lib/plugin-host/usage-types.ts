@@ -11,10 +11,12 @@
 export type UsageWindow = {
   utilization: number;
   resets_at: string;
+  group?: string;
 };
 
 export type AccountUsage = {
   windows: Record<string, UsageWindow | null>;
+  modelGroups?: Record<string, string>;
   extra: {
     is_enabled: boolean;
     utilization: number;

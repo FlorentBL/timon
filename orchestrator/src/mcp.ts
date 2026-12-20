@@ -25,6 +25,7 @@ import {
 import { join } from 'node:path';
 import { TIMON_HOME, expandPath, portablePath } from './paths.js';
 import { isInjectedMcpServer, isInjectedMcpStubId } from './injected-mcp.js';
+import { grepaiIndexAvailable } from './grepai-module.js';
 import {
   serializeCodexMcpToml, serializeGrokMcpToml, serializeMcpJson, type McpLaunchServer,
 } from './backends/mcp-serialize.js';
@@ -1165,6 +1166,27 @@ export function isGoogleMcpServer(id: string): boolean {
   return s !== null && s.transport.type === 'http' && s.transport.google !== undefined;
 }
 
+/**
+ * The disallowed-tool rules (`mcp__<server>__<tool>`) that hide, from a mission
+ * launched with the servers `ids`, the Google tools no granted scope serves.
+ * A Google server is keyed by its id in a CLI's configuration (its name, with
+ * the account's email, is never a valid key). Empty while the connector is off:
+ * its servers are then left out of the launch anyway.
+ */
+export function googleHiddenToolRules(ids: readonly string[]): string[] {
+  const credentials = googleMcpCredentials();
+  if (!credentials?.hiddenTools) return [];
+  const out: string[] = [];
+  for (const id of ids) {
+    if (!ID_RE.test(id)) continue;
+    const s = readRaw(id);
+    const binding = s ? googleBindingOf(s) : null;
+    if (!binding) continue;
+    for (const tool of credentials.hiddenTools(binding)) out.push(`mcp__${id}__${tool}`);
+  }
+  return out;
+}
+
 /** Every server the Google connector declared, with its binding. */
 export function listGoogleMcpServers(): Array<{ id: string; binding: GoogleMcpBinding }> {
   if (!existsSync(MCP_DIR)) return [];
@@ -1877,11 +1899,14 @@ export function refreshToolsCacheFromInit(initPayload: unknown): void {
  * would start for nothing and add a failing server to the spawn of every
  * agent of an unindexed project (10 projects out of 14 today).
  *
+ * Also conditioned on the `@timon/grepai` module running: a project can keep
+ * its `.grepai` folder while the person switched the module off, and nothing
+ * of grepai may reach an agent then.
+ *
  * Injected by the claude and codex dialects, just like `timon` and
  * `timon_ask` — that is what makes it backend-agnostic.
  */
 export function grepaiMcpEntry(cwd?: string | null): { command: string; args: string[] } | null {
-  if (!cwd) return null;
-  if (!existsSync(join(cwd, '.grepai'))) return null;
+  if (!grepaiIndexAvailable(cwd)) return null;
   return { command: 'grepai', args: ['mcp-serve'] };
 }

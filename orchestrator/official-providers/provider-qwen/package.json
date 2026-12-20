@@ -6,7 +6,7 @@
   "main": "lib/index.js",
   "timon": {
     "id": "provider-qwen",
-    "apiVersion": 18,
+    "apiVersion": 20,
     "kind": "provider",
     "label": "Qwen Code",
     "description": "Runs missions on Qwen Code over the Agent Client Protocol, with the sign-in and plan Qwen Code itself holds.",

@@ -58,7 +58,7 @@ const OPS: PoleRecord = { slug: 'ops', name: 'Ops', color: '#22c55e', lead_agent
 
 function hierarchy(lead?: string): Hierarchy {
   return {
-    main: null, parentOf: new Map<string, Parent>(), leadOfProject: new Map<string, string>(), workspaceOfProject: new Map<string, string>(),
+    main: null, parentOf: new Map<string, Parent>(), leadOfProject: new Map<string, string>(), workspaceOfProject: new Map<string, string>(), projectNodes: new Map<string, Parent>(),
     leadOfWorkspace: new Map(lead ? [['ops', lead]] : []), workspaceOfLead: new Map(lead ? [[lead, 'ops']] : []),
   };
 }

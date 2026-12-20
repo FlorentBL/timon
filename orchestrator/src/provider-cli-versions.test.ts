@@ -44,8 +44,27 @@ test('the registry is asked for a scoped package with its slash encoded', () => 
 test('only the providers that said where their releases are get checked, never an ACP adapter', () => {
   const names = versionCheckedClis().map((cli) => cli.name);
   // Pi is its own CLI since the RPC switch (`pi --version`); `hermes-acp` is an adapter that may start instead.
-  assert.deepEqual(names, ['claude', 'codex', 'grok', 'copilot', 'opencode', 'qwen', 'pi', 'kimi']);
+  assert.deepEqual(names, ['claude', 'codex', 'grok', 'copilot', 'opencode', 'qwen', 'pi', 'agy', 'kimi']);
   assert.deepEqual(versionCheckedClis().find((cli) => cli.name === 'pi')?.latest, { npm: '@earendil-works/pi-coding-agent' });
+});
+
+test('a CLI with no published channel keeps its installed version and never asks a vendor', async () => {
+  const agy = versionCheckedClis().find((cli) => cli.name === 'agy');
+  assert.ok(agy, 'agy is version-checked');
+  assert.equal(agy.latest, undefined);
+
+  resetCliVersionsForTests();
+  const path = '/home/ann/.local/bin/agy';
+  let asked = false;
+  await refreshCliVersions(['agy'], {
+    locate: () => path,
+    copies: () => [],
+    readVersion: async () => '1.5.23',
+    latest: async () => { asked = true; return '9.9.9'; },
+    enabled: ON,
+  });
+  assert.equal(asked, false);
+  assert.deepEqual(cliVersionInfo('agy', path, ON), { version: '1.5.23', latest: null, updateAvailable: false, unsupportedVersion: false, otherCopy: null });
 });
 
 test('the published version: a registry document or a plain-text endpoint, anything else is no version', async () => {

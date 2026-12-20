@@ -150,7 +150,7 @@ Agents see the list of a task's files with `kanban_get` (`timon task get`).
 
 ### Which agent and model run a task
 
-A task runs on the agent it is assigned to when that agent exists in the task's project and is not an orchestrator (the main agent, `<project>.main`, the agent that created the task) nor the holder of another role. Otherwise Timon sends it to the project agent that holds the role for its type (`code` to the coder, `review` to the reviewer, and so on), or creates `<project>.<role>` when nobody holds it.
+A task runs on the agent it is assigned to when that agent exists in the task's project and is not an orchestrator (the main agent, `<project>.main`, the agent that created the task) nor the holder of another role. Otherwise Timon sends it to the project agent that holds the role for its type (`code` to the coder, `review` to the reviewer, and so on), or creates `<project>.<role>` when nobody holds it. A task started by a routine is the exception: when it names an orchestrator of its project (a nightly routine of the project's main agent, for example), that orchestrator runs it, even when the role is pinned to another agent.
 
 An agent Timon creates this way works in the project's registered folder, whatever the task type and whichever agent the task names: a lead that belongs to no project can hand a task to a project by naming itself, and the project's code tasks still get a worktree, a review and a merge. When the project has no registered folder and the named agent does not belong to it, Timon cannot create the role agent: the task is blocked with that reason, and `kanban_add` warns about it when you create the task. Register the project's folder, or assign one of its agents, then retry the task.
 
@@ -162,7 +162,7 @@ An agent pinned to the role for the project (`timon project set-role <project> <
 
 When a task runs under another agent than the one it names, its extra tools, MCP servers and skills are checked again against the agent that runs it, whoever created the task. If they would give that agent more than it holds, the task is blocked with that reason: remove the extras, or grant them to that agent, then retry the task. Just before a task starts, Timon also checks that the agent running it does not belong to another project; an agent with no project, such as the main agent, passes.
 
-A task created with `strict_agent: true` (the `kanban_add` field, `timon task create --strict-agent`, `POST /api/tasks`, or `strictAgent` in the plugin SDK), and every task a plugin creates from a background job, runs on the agent it names or not at all. Timon does not hand it to the role's holder nor create an agent for it: when the named agent does not exist, belongs to another project, is an orchestrator or holds another role, the task is blocked until you assign it to an agent of the project. Its review, merge, doc and further coding rounds keep the rule and only go to agents the project already has; a review nobody can run is blocked the same way, and the doc is skipped when the project has no librarian of its own. When its backend runs out of quota, it only moves to a fallback set on the task or on its series.
+A task created with `strict_agent: true` (the `kanban_add` field, `timon task create --strict-agent`, `POST /api/tasks`, or `strictAgent` in the plugin SDK), and every task a plugin creates from a background job, runs on the agent it names or not at all. Timon does not hand it to the role's holder nor create an agent for it: when the named agent does not exist, belongs to another project, is the task's creator (an orchestrator of the project may name itself) or holds another role, the task is blocked until you assign it to an agent of the project. Its review, merge, doc and further coding rounds keep the rule and only go to agents the project already has; a review nobody can run is blocked the same way, and the doc is skipped when the project has no librarian of its own. When its backend runs out of quota, it only moves to a fallback set on the task or on its series.
 
 An agent Timon creates this way runs on the backend and model of the orchestrator that created the task, so a mission on Codex gets Codex agents. Without that information it is a Claude agent. A task created by an orchestrator that is not on Claude, with no backend or model of its own, takes the orchestrator's backend and model, unless the series, the project's role, or the agent itself sets one. An account that may not choose a backend itself (no privileged-config permission) never gets one this way: its tasks run on the agent's own backend. The same account cannot name such a backend as a task's fallback or in a series' models and fallbacks either: only a backend that asks you before each tool use, or a remote one, is accepted there, and `none` (no fallback) always is.
 
@@ -265,7 +265,11 @@ accepted types and limits are those of a task (15 MB per file, 20 files and
 - **Agents** list them with `project_todo_attachments_list`, which gives each
   file's path on this machine to open, attach one with
   `project_todo_attachments_add` (the path of a file on this machine) and remove
-  one with `project_todo_attachments_remove`.
+  one with `project_todo_attachments_remove`. Under
+  [mission isolation](mission-isolation.md), the mission that runs a task
+  carrying the idea (its automatic reviews and repair iterations included)
+  reads the idea's files, read-only, and no other idea's. Any other mission
+  cannot open them: promote the idea, or give the files in the conversation.
 - **Promoting the idea** gives the task its own copy of the files: its agent is
   told where they are, like for any task attachment, and the task keeps them
   if the idea is deleted later.

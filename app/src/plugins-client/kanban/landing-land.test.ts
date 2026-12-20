@@ -335,3 +335,89 @@ test('the row\'s action and group of a kept job', async () => {
   assert.equal(titleFromBranch('feat/add-csv_export'), 'Add csv export');
   assert.equal(titleFromBranch('main'), 'Main');
 });
+
+// ─── Continuing on the open pull request ────────────────────────────────────
+
+const openAhead: Landing = {
+  ...keptPr, id: 'job-ahead', state: 'open', kept: false, finish: 'merge', pr_number: 81, pr_url: 'https://github.com/acme/app/pull/81',
+  pr_title: 'Export as CSV', head_sha: 'c'.repeat(40), ahead: 2, under_way: 0, links: undefined,
+  // Read already: the widget does not ask the forge for them.
+  checks: { read_at: 1, draft: false, mergeable: 'mergeable', review: null, counts: { pass: 1, fail: 0, pending: 0, skipped: 0 }, items: [] },
+};
+const pushButton = (id: string) => row(id)?.querySelector<HTMLButtonElement>('[data-landing-action="push"]') ?? null;
+const pushed = (job: Landing) => (): LandAnswer => ({
+  status: 200,
+  body: {
+    ok: true, outcome: 'pull_request', already: false, pr_url: job.pr_url, pr_number: job.pr_number,
+    updated: { head_sha: 'd'.repeat(40) }, landing: { ...job, ahead: 0, head_sha: 'd'.repeat(40) },
+  },
+});
+
+test('an open pull request whose branch is ahead: an icon pushes the new commits after a confirmation', async () => {
+  await show({ jobs: [openAhead], land: pushed(openAhead) }, async ({ bodies, asked, toasts, click }) => {
+    const r = row('job-ahead')!;
+    assert.equal(r.querySelector('[data-landing-ahead]')?.getAttribute('data-landing-ahead'), '2');
+    assert.equal(r.querySelector('[data-landing-ahead]')?.getAttribute('title'), '2 commits not on the pull request yet');
+    const button = pushButton('job-ahead');
+    assert.ok(button);
+    // One icon, no label: the row's width is the job's.
+    assert.equal(button.textContent, '');
+    assert.equal(button.getAttribute('aria-label'), 'Push 2 new commits to the pull request');
+    await click(button);
+    assert.equal(asked[0]?.title, 'Push feat/add-csv-export to its pull request?');
+    assert.match(asked[0]?.description ?? '', /^2 commits the pull request does not have yet go to it\./);
+    assert.equal(asked[0]?.confirmLabel, 'Push to the PR');
+    assert.deepEqual(bodies, [{}], 'the pull request keeps its own title: nothing is sent');
+    assert.deepEqual(toasts().map((t) => [t.type, t.title]), [['success', 'Pull request updated']]);
+    assert.ok(!pushButton('job-ahead'), 'nothing is ahead any more');
+    assert.ok(!row('job-ahead')!.querySelector('[data-landing-ahead]'));
+  });
+});
+
+test('a "no" to the confirmation pushes nothing', async () => {
+  await show({ jobs: [openAhead], confirm: false, land: () => { throw new Error('not called'); } }, async ({ calls, click }) => {
+    await click(pushButton('job-ahead'));
+    assert.deepEqual(lands(calls), []);
+  });
+});
+
+test('a push the daemon refuses is said in its own words, the row stays', async () => {
+  await show({
+    jobs: [openAhead],
+    land: () => ({ status: 409, body: { code: 'pr_precheck_failed', error: 'remote_branch: feat/add-csv-export moved on the remote', params: { detail: 'remote_branch: feat/add-csv-export moved on the remote' } } }),
+  }, async ({ toasts, click }) => {
+    await click(pushButton('job-ahead'));
+    const [toast] = toasts();
+    assert.equal(toast?.type, 'error');
+    assert.equal(toast?.title, 'Pull request not updated');
+    assert.match(toast?.description ?? '', /moved on the remote/);
+    assert.ok(pushButton('job-ahead'), 'it can be tried again');
+  });
+});
+
+test('while a task of the job runs, or without projects:manage, the push waits and says why', async () => {
+  await show({ jobs: [{ ...openAhead, under_way: 1 }], land: () => { throw new Error('not called'); } }, async () => {
+    assert.equal(pushButton('job-ahead')?.disabled, true);
+    assert.match(row('job-ahead')?.querySelector('[data-landing-land-reason]')?.getAttribute('title') ?? '', /1 task of the job is still running/);
+  });
+  await show({ jobs: [openAhead], manage: false, land: () => { throw new Error('not called'); } }, async () => {
+    assert.equal(pushButton('job-ahead')?.disabled, true);
+  });
+});
+
+test('the row\'s action of an open pull request: the repair first, then the push, else the preview', async () => {
+  const { landingAction, pushable, followsKept } = await import('./landing-api');
+  assert.equal(pushable(openAhead), true);
+  assert.equal(pushable({ ...openAhead, ahead: 0 }), false);
+  assert.equal(pushable({ ...openAhead, ahead: null }), false, 'unknown: nothing is offered');
+  assert.equal(pushable({ ...openAhead, ahead: undefined }), false, 'an older daemon says nothing');
+  assert.equal(pushable({ ...openAhead, state: 'merged' }), false);
+  assert.equal(landingAction(openAhead), 'push');
+  assert.equal(landingAction({ ...openAhead, ahead: 0 }), 'preview');
+  const needing: Landing = {
+    ...openAhead,
+    repairs: { used: 0, max: 3, running: null, last: null, needs: ['checks'] },
+  };
+  assert.equal(landingAction(needing), 'repair', 'a failing check is the first thing to repair');
+  assert.equal(followsKept([{ ...openAhead, ahead: 0 }]), true, 'commits may reach the branch at any time');
+});

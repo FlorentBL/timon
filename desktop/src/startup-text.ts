@@ -50,6 +50,9 @@ export const STARTUP_ENGLISH: Dictionary = {
       silent: 'The {app} daemon does not answer.',
       silentDetail:
         'Expected at {origin}, supervised by {supervisor}; nothing answered within {seconds} s. It may still be starting (a first launch after an update checks the installation and the providers), or it may have failed: {reopen}, and if it stays silent, read its log.\n\n{logHint} Your data has been preserved.',
+      dpapiLocked: 'Windows is blocking the background service.',
+      dpapiLockedDetail:
+        'Windows data protection (DPAPI) is locked in your session, so the service cannot start. Sign out of Windows and sign back in: the service then starts by itself, and you can {reopen}. Resetting or reinstalling the service will not help.\n\n{logHint} Your data has been preserved.',
       logSupervisor: 'Check the daemon supervisor configured for this installation.',
       logFile: 'Inspect its log in {path}.',
       logMissingWindows:

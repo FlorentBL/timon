@@ -32,3 +32,19 @@ export const SKILL_SOURCE_CLASS: Record<SkillSource, string> = {
 export function skillSourceLabel(source: SkillSource): string {
   return source === 'timon' ? BRAND.displayName : t(`skillsPage.source.${source}`);
 }
+
+/** The React key of a skill row: one skill can appear under several paths (shadowed copies). */
+export function skillRowKey(s: Pick<Skill, 'source' | 'id' | 'path'>): string {
+  return `${s.source}:${s.id}:${s.path}`;
+}
+
+/** Drops entries listed twice by the same file, which would share one row key. */
+export function dedupeSkills(skills: Skill[]): Skill[] {
+  const seen = new Set<string>();
+  return skills.filter((s) => {
+    const key = skillRowKey(s);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}

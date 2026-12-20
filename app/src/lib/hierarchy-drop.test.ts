@@ -55,6 +55,8 @@ test('an agent dropped on a project joins it, the lead of another project except
   assert.deepEqual(plan('blog.coder', projectDropId('Blog')), { kind: 'none', reason: 'unchanged' });
   assert.deepEqual(plan('shop.main', projectDropId('blog')), { kind: 'none', reason: 'leads-project' });
   assert.deepEqual(plan('workspace:lab', projectDropId('blog')), { kind: 'none', reason: 'pole-source' });
+  // A project's own grouping node moves nothing either.
+  assert.deepEqual(plan(projectDropId('blog'), 'main'), { kind: 'none', reason: 'pole-source' });
 });
 
 test('the main agent joins no project, whatever its name', () => {

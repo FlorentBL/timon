@@ -38,6 +38,12 @@ export type SpawnOpts = SpawnOptions & {
    * that checked the launcher runs here: elsewhere it is ignored.
    */
   jobRun?: string;
+  /**
+   * With `jobRun`: the name of a job already held open (`holdMissionJob`) that
+   * the program joins instead of getting a job of its own, so it outlives the
+   * launcher (a mission's turn, the next turn finds what this one started).
+   */
+  jobJoin?: string;
 };
 
 /**

@@ -29,6 +29,7 @@ import {
   type GoogleAccountView,
 } from './accounts.js';
 import { GOOGLE_SERVICES, type GoogleService } from './scopes.js';
+import { toolsHiddenAtLevel } from './tools.js';
 
 const SERVICE_NAMES: Record<GoogleService, string> = { gmail: 'Gmail', calendar: 'Google Calendar', drive: 'Google Drive' };
 
@@ -196,6 +197,11 @@ export const googleMcpProvider: GoogleMcpCredentials = {
     return view !== null && served(view, binding.service);
   },
   upstream,
+  hiddenTools(binding) {
+    const view = getGoogleAccount(binding.account);
+    // An account no longer stored has no server in a launch: nothing to hide.
+    return view ? toolsHiddenAtLevel(binding.service, view.effective[binding.service]) : [];
+  },
 };
 
 /** Tests: forget the variants chosen so far. */

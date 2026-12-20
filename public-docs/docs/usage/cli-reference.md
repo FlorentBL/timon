@@ -38,6 +38,8 @@ Agents & missions:
              [--extra-mcp mcp1,mcp2]      inject MCP servers for this spawn only
              [--allow "Bash(timon:*)"]     pre-allow tool patterns for this spawn
              [--title "Short name"]        name the mission in the missions list
+             [--preamble full|minimal|none] how much of Timon's preamble it reads (default full;
+                                          none needs the right to set the agent's system prompt)
   timon send <mission_id> <input...>      send a follow-up to a running mission, without stopping its turn
   timon steer <mission_id> <input...> [--json]
                                          redirect the turn running now: the agent changes course
@@ -176,6 +178,7 @@ Tasks (Kanban backlog):
                    [--base BRANCH] [--todo TODO_ID] [--plan-group NAME] [--landing pr|local]
                    [--model SLUG] [--reasoning-effort LEVEL] [--permission-mode default|acceptEdits|bypassPermissions]
                    [--fallback-backend NAME|none] [--fallback-model SLUG] [--strict-agent]
+                   [--preamble full|minimal|none]
                    [--deps id1,id2] [--scheduled ISO8601]
                    [--extra-skills s1,s2] [--extra-mcp mcp1,mcp2]
                    [--allow "Bash(timon:*),Read(/tmp/*)"]
@@ -192,7 +195,7 @@ Tasks (Kanban backlog):
                                                runs a BLOCKED task again now (clears a quota wait), on another
                                                agent or backend if given; its chain is kept
   timon task update <id> [--status ...] [--priority N] [--title ...] [--agent ...] [--type ...]
-                   [--description D | --description-file PATH]
+                   [--description D | --description-file PATH] [--preamble full|minimal|none]
   timon task delete <id> [--chain]           --chain: also the verification chain it heads
 
   timon backends [--json]                      backends and models actually available
@@ -241,7 +244,9 @@ Pull requests (projects whose jobs land through one, see set-integration):
                                              lands a job kept on its branch: merged into the local target
                                              (fast-forward or merge commit, refused on a conflict or a dirty
                                              checkout of the target), or its pull request opened (title needed;
-                                             a new one when the previous one was closed without a merge)
+                                             a new one when the previous one was closed without a merge); on a job
+                                             whose pull request is open, pushes the commits its branch holds
+                                             beyond the pull request to it (never forced, no title needed)
   timon pr reconcile <task-id|series-id|job-id>
                                              adopts an open or merged pull request opened directly on the
                                              forge for the job's integration branch, target and repository
@@ -604,7 +609,7 @@ These blocks supplement the root help (for example pipeline flags). Some command
 
 ```text
 usage: timon spawn <agent> <input...|--input-file PATH|--input-stdin> [--idempotency-key <hash>]
-       [--model SLUG] [--backend NAME] [--title "Short name"]
+       [--model SLUG] [--backend NAME] [--title "Short name"] [--preamble full|minimal|none]
        [--extra-skills skill1,skill2] [--extra-mcp mcp1,mcp2]
        [--allow "Bash(timon:*),Read(/tmp/*)"]
 ```
@@ -807,7 +812,7 @@ usage: timon task create --title TEXT --agent NAME [--description D | --descript
        [--type code|review|merge|research|doc|chore] [--project SLUG] [--base BRANCH]
        [--pipeline full|code-self|code-group] [--group-id ID] [--plan-group NAME] [--todo ID] [--landing pr|local]
        [--backend NAME] [--model SLUG] [--reasoning-effort LEVEL] [--permission-mode default|acceptEdits|bypassPermissions]
-       [--fallback-backend NAME|none] [--fallback-model SLUG] [--strict-agent]
+       [--fallback-backend NAME|none] [--fallback-model SLUG] [--strict-agent] [--preamble full|minimal|none]
        [--deps id1,id2] [--scheduled ISO] [--extra-skills s1,s2] [--extra-mcp m1,m2]
        [--allow "Bash(timon:*),Read(/tmp/*)"]
 ```

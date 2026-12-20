@@ -15,6 +15,13 @@ test('a role keeps its full name, the main agent and a pole theirs', () => {
   assert.equal(nodeInitials({ id: 'workspace:design-studio', kind: 'workspace', pole: { name: 'Design Studio' } }), 'DS');
 });
 
+test("a lead-less project's node is captioned by the project's name", () => {
+  const group = { id: 'project:video-factory', kind: 'workspace', projectGroup: { name: 'Video Factory' } };
+  assert.equal(nodeCaption(group), 'Video Factory');
+  assert.equal(nodeInitials(group), 'VF');
+  assert.equal(nodeName(group), 'Video Factory');
+});
+
 test('long captions are cut, initials never exceed two letters', () => {
   assert.equal(truncate('timon.workflow-architect'), 'timon.workflow-ar…');
   assert.equal(truncate('timon.workflow-architect').length, 18);

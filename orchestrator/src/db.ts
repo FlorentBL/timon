@@ -1278,6 +1278,8 @@ if (!taskCols.includes('pipeline')) db.exec(`ALTER TABLE tasks ADD COLUMN pipeli
 if (!taskCols.includes('backend_override')) db.exec(`ALTER TABLE tasks ADD COLUMN backend_override TEXT`);
 if (!taskCols.includes('model_override')) db.exec(`ALTER TABLE tasks ADD COLUMN model_override TEXT`);
 if (!taskCols.includes('permission_mode_override')) db.exec(`ALTER TABLE tasks ADD COLUMN permission_mode_override TEXT`);
+// Preamble the task's mission is launched with (`preamble-mode.ts`): `minimal` or `none`. NULL = full.
+if (!taskCols.includes('preamble')) db.exec(`ALTER TABLE tasks ADD COLUMN preamble TEXT`);
 // group Any other value (or null) =
 // full pipeline: the degraded mode must be the SAFE mode, never the reverse. EXPLICIT
 // fallback set on THIS task at creation, distinct from `backend_override` (which
@@ -1467,6 +1469,20 @@ if (!cooldownCols.includes('exact')) {
 if (!cooldownCols.includes('kind')) {
   db.exec(`ALTER TABLE backend_cooldowns ADD COLUMN kind TEXT NOT NULL DEFAULT 'rate_limit'`);
 }
+
+// A usage limit hit by a model whose quota group is known excludes that group only
+// (`UsageWindow.group`): the account's other groups keep serving. A table of its own,
+// because `backend_cooldowns` has the backend as its key and every other reader of that
+// table — the breaker, a 402, the account states — means the whole backend.
+db.exec(`CREATE TABLE IF NOT EXISTS backend_group_cooldowns (
+  backend TEXT NOT NULL,
+  quota_group TEXT NOT NULL,
+  until INTEGER NOT NULL,
+  quota_window TEXT,
+  noted_at INTEGER NOT NULL,
+  exact INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (backend, quota_group)
+)`);
 
 // fallback everywhere: the coder runs on a large model and must fall back to another
 // large model, whereas a review can make do with a small one. And the orchestrator has
@@ -1691,6 +1707,9 @@ if (!cols.includes('mcp_servers_override')) db.exec(`ALTER TABLE missions ADD CO
 // superseded (replaced, kept for history) | archived tier : core (foundational, ALWAYS
 if (!cols.includes('interrupted_reason')) db.exec(`ALTER TABLE missions ADD COLUMN interrupted_reason TEXT`);
 if (!cols.includes('reasoning_effort')) db.exec(`ALTER TABLE missions ADD COLUMN reasoning_effort TEXT`);
+// How much of Timon's preamble the mission was launched with (`preamble-mode.ts`): `minimal` or `none`.
+// NULL = the full preamble, what every mission launched before this column got.
+if (!cols.includes('preamble')) db.exec(`ALTER TABLE missions ADD COLUMN preamble TEXT`);
 // Work return already delivered to the pilot for THIS TURN of the mission, the
 // mission-level counterpart of `tasks.return_notified`. A mission WITHOUT a task
 // (`mission_spawn` delegation) reports at the END OF ITS TURN (wake.ts,
@@ -3097,6 +3116,8 @@ export type TaskRow = {
   fallback_backend_override: string | null;
   fallback_model_override: string | null;
   permission_mode_override: string | null;
+  /** `minimal` or `none`: the preamble the task's mission is launched with; null is the full one (`preamble-mode.ts`). */
+  preamble: string | null;
   routine_id: string | null;
   /** Native trigger that created the task (TODO #216), null otherwise. */
   trigger_id: string | null;
@@ -3316,6 +3337,8 @@ export type MissionRow = {
   extra_allowed_tools: string | null;
   cwd_override: string | null;
   permission_mode_override: string | null;
+  /** `minimal` or `none`: the preamble of every turn; null is the full one (`preamble-mode.ts`). */
+  preamble: string | null;
   parent_mission_id: string | null;
   parent_agent: string | null;
   task_id: string | null;
@@ -4228,6 +4251,8 @@ const markTaskSilentReturnStmt = db.prepare(
   `UPDATE tasks SET silent_return = 1, return_notified = 1 WHERE id = ?`,
 );
 const markTaskStrictAgentStmt = db.prepare(`UPDATE tasks SET strict_agent = 1 WHERE id = ?`);
+const setTaskPreambleStmt = db.prepare(`UPDATE tasks SET preamble = ? WHERE id = ?`);
+const setMissionPreambleStmt = db.prepare(`UPDATE missions SET preamble = ? WHERE id = ?`);
 const markMissionReturnNotifiedStmt = db.prepare(
   `UPDATE missions SET return_notified = ? WHERE id = ?`,
 );
@@ -4306,6 +4331,17 @@ function extractGitSha(text: string | null | undefined): string | null {
   return m ? m[0].toLowerCase() : null;
 }
 
+/** First hex run that looks like an abbreviated sha (7 to 39 hex). Task ids are
+ *  UUIDs and a comment routinely quotes the branch `timon/task/<uuid>`: their hex
+ *  groups (`9a4a1ac9`) are not shas and must not trip the guard (incident
+ *  2026-12-19: a merged branch stayed BLOCKED on its own name). */
+function findAbbreviatedSha(text: string | null | undefined): string | undefined {
+  const withoutIds = (text ?? '')
+    .replace(/\btimon\/(?:task|merge)\/[0-9a-f-]+/gi, ' ')
+    .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, ' ');
+  return /\b[0-9a-f]{7,39}\b/i.exec(withoutIds)?.[0];
+}
+
 function guardMergeDone(
   prev: TaskRow | undefined,
   status: TaskStatus,
@@ -4329,7 +4365,7 @@ function guardMergeDone(
     // say what is wrong: it goes looking for a merge already done.
     // Three agents exhausted themselves on this on one series (2026-08-20). So we name
     // the problem and give the command that solves it.
-    const short = /\b[0-9a-f]{7,39}\b/i.exec(text ?? '')?.[0];
+    const short = findAbbreviatedSha(text);
     const guard = prev?.type === 'code' ? 'code_self' : 'merge';
     return {
       status: 'BLOCKED',
@@ -5931,6 +5967,16 @@ const setBackendCooldownStmt = db.prepare(
 const getBackendCooldownStmt = db.prepare(`SELECT * FROM backend_cooldowns WHERE backend = ?`);
 const listBackendCooldownsStmt = db.prepare(`SELECT * FROM backend_cooldowns ORDER BY until DESC`);
 const clearBackendCooldownStmt = db.prepare(`DELETE FROM backend_cooldowns WHERE backend = ?`);
+const setBackendGroupCooldownStmt = db.prepare(
+  `INSERT INTO backend_group_cooldowns (backend, quota_group, until, quota_window, noted_at, exact)
+   VALUES (?, ?, ?, ?, ?, ?)
+   ON CONFLICT(backend, quota_group) DO UPDATE SET until = excluded.until,
+     quota_window = excluded.quota_window, noted_at = excluded.noted_at, exact = excluded.exact`,
+);
+const getBackendGroupCooldownStmt = db.prepare(`SELECT * FROM backend_group_cooldowns WHERE backend = ? AND quota_group = ?`);
+const listBackendGroupCooldownsStmt = db.prepare(`SELECT * FROM backend_group_cooldowns ORDER BY until DESC`);
+const clearBackendGroupCooldownStmt = db.prepare(`DELETE FROM backend_group_cooldowns WHERE backend = ? AND quota_group = ?`);
+const clearBackendGroupCooldownsStmt = db.prepare(`DELETE FROM backend_group_cooldowns WHERE backend = ?`);
 
 /** Scope of a fallback rule within a series. `'*'` applies to every task type not
  *  named explicitly; `'orchestrator'` targets the pilot mission and NEVER inherits
@@ -5982,6 +6028,17 @@ export type BackendCooldownRow = {
   /** Cf. `BackendCooldownKind`. Kept as a free `string`: an old row written
    *  before a kind existed must stay readable. */
   kind: string;
+};
+
+/** A usage limit on ONE quota group of a backend's account, always a quota window. */
+export type BackendGroupCooldownRow = {
+  backend: string;
+  quota_group: string;
+  until: number;
+  quota_window: string | null;
+  noted_at: number;
+  /** 1 when `until` comes from the provider, 0 when it is estimated. */
+  exact: number;
 };
 
 /** A `secrets` row, exactly as stored — `value_enc` is sealed, never plaintext. */
@@ -6483,6 +6540,9 @@ export const dbApi = {
       /** Runs on the agent it names or not at all (see `strict_agent`). The
        *  chain's own children pass their parent's. Fixed at creation. */
       strictAgent?: boolean;
+      /** `minimal` or `none`: the preamble the task's mission is launched with (`preamble-mode.ts`).
+       *  Not inherited by the chain's children. Absent is the full preamble. */
+      preamble?: string | null;
       /** Inert image of an external ticket (see the `mirror` migration). */
       mirror?: boolean;
       /** Group of volets in the series plan (see the `plan_group` migration).
@@ -6533,6 +6593,7 @@ export const dbApi = {
     );
     if (opts.silentReturn) markTaskSilentReturnStmt.run(id);
     if (opts.strictAgent) markTaskStrictAgentStmt.run(id);
+    if (opts.preamble) setTaskPreambleStmt.run(opts.preamble, id);
     if (opts.baseBranch) setTaskBaseBranchStmt.run(opts.baseBranch, now, id);
     if (opts.integrationMode || opts.baseRef) {
       setTaskIntegrationStmt.run(opts.integrationMode ?? null, opts.baseRef ?? null, now, id);
@@ -6819,6 +6880,8 @@ export const dbApi = {
       permissionModeOverride?: string | null;
       /** Restore the agent's mode; `permissionModeOverride: null` stays a no-op. */
       clearPermissionMode?: boolean;
+      /** `undefined` keeps the task's preamble, `null` puts the full one back (`preamble-mode.ts`). */
+      preamble?: string | null;
     },
   ): void {
     const prev = getTaskStmt.get(id) as TaskRow | undefined;
@@ -6847,6 +6910,8 @@ export const dbApi = {
       Date.now(),
       id,
     );
+    // `undefined` keeps the preamble, `null` puts the full one back.
+    if (fields.preamble !== undefined) setTaskPreambleStmt.run(fields.preamble, id);
     // Requalifying a BLOCKED task gives it a new set of guards: the old type's reason
     // no longer describes it (see `clearBlockedReasonsStmt`).
     if (prev?.status === 'BLOCKED' && fields.type && fields.type !== prev.type) {
@@ -7768,6 +7833,28 @@ export const dbApi = {
   },
   clearBackendCooldown(backend: string): void {
     clearBackendCooldownStmt.run(backend);
+  },
+  setBackendGroupCooldown(
+    backend: string,
+    quotaGroup: string,
+    until: number,
+    quotaWindow: string | null,
+    exact = false,
+  ): void {
+    setBackendGroupCooldownStmt.run(backend, quotaGroup, until, quotaWindow, Date.now(), exact ? 1 : 0);
+  },
+  getBackendGroupCooldown(backend: string, quotaGroup: string): BackendGroupCooldownRow | undefined {
+    return getBackendGroupCooldownStmt.get(backend, quotaGroup) as BackendGroupCooldownRow | undefined;
+  },
+  listBackendGroupCooldowns(): BackendGroupCooldownRow[] {
+    return listBackendGroupCooldownsStmt.all() as BackendGroupCooldownRow[];
+  },
+  clearBackendGroupCooldown(backend: string, quotaGroup: string): void {
+    clearBackendGroupCooldownStmt.run(backend, quotaGroup);
+  },
+  /** Every group exclusion of one backend: a sign-in or a manual reset speaks for the whole account. */
+  clearBackendGroupCooldowns(backend: string): void {
+    clearBackendGroupCooldownsStmt.run(backend);
   },
 
   // ── missions ───────────────────────────────────────────────────────────────
@@ -8834,6 +8921,14 @@ export const dbApi = {
       row.backend_override, row.model_override, row.session_id, row.status, row.ended_at,
       row.exit_code, row.interrupted_reason, row.return_notified, row.id,
     );
+  },
+  /** The preamble a mission is launched with (`preamble-mode.ts`); null is the full one. */
+  setMissionPreamble(id: string, preamble: string | null): void {
+    setMissionPreambleStmt.run(preamble, id);
+  },
+  /** The preamble a task's mission will be launched with, changed after creation; null is the full one. */
+  setTaskPreamble(id: string, preamble: string | null): void {
+    setTaskPreambleStmt.run(preamble, id);
   },
   /** Set or clear the per-mission reasoning effort. Pass null to use the
    *  model's default. */

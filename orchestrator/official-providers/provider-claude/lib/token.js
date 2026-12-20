@@ -27,6 +27,18 @@ export function claudeAccountEnv(configDir) {
     [CLAUDE_TOKEN_ENV]: '', ANTHROPIC_API_KEY: '', ANTHROPIC_AUTH_TOKEN: '',
   };
 }
+/** The variables the CLI signs in with: the manifest's `signInKeys`, the only grants a read-only mission keeps. */
+export const CLAUDE_SIGN_IN_ENV = Object.freeze([CLAUDE_TOKEN_ENV, 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN']);
+/**
+ * `env` with the sign-in variables of `granted` (the base the daemon hands the launch,
+ * `services.env`) underneath. The launch's own value wins: an account's blanks, the token Timon
+ * keeps, a profile's key. Unchanged, `undefined` included, when nothing was granted.
+ */
+export function withSignInEnv(env, granted) {
+  const picked = {};
+  for (const name of CLAUDE_SIGN_IN_ENV) if (typeof granted?.[name] === 'string') picked[name] = granted[name];
+  return Object.keys(picked).length > 0 ? { ...picked, ...(env ?? {}) } : env;
+}
 export function createClaudeToken(services) {
   const store = services.credentialStore({ store: CLAUDE_TOKEN_STORE, key: CLAUDE_TOKEN_KEY, marker: 'claude-token-configured' });
   const readClaudeToken = () => store.read();

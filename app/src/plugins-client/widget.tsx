@@ -34,10 +34,11 @@ export type WidgetEntry = {
   Component: ComponentType<WidgetProps>;
 };
 
-export function registerWidget(ctx: BundledClientContext, entry: WidgetEntry): void {
-  if (entry.zone && !ctx.zoneVisible(entry.zone)) return;
-  if (!isWidgetSurfaceAllowed(ctx.caps, ctx.id, entry.key)) return;
-  ctx.register(
+/** Returns what takes the card back out: a no-op when the zone or the viewer's surfaces kept it from registering. */
+export function registerWidget(ctx: BundledClientContext, entry: WidgetEntry): () => void {
+  if (entry.zone && !ctx.zoneVisible(entry.zone)) return () => {};
+  if (!isWidgetSurfaceAllowed(ctx.caps, ctx.id, entry.key)) return () => {};
+  return ctx.register(
     { slot: 'cockpit.widget', key: entry.key, widget: entry.widget },
     // The slot registry only types components without props — the ordinary
     // case, the host framing the card itself. A widget that took over its

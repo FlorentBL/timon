@@ -38,7 +38,8 @@
  */
 import { db, dbApi, type FallbackScope, type TaskType } from './db.js';
 import { settingBool, settingInt, settingStr } from './settings.js';
-import { asBackendName, type BackendName } from './backends/index.js';
+import { asBackendName, getBackend, type BackendName } from './backends/index.js';
+import { quotaGroupOf } from './backends/quota-groups.js';
 import { catalogBackend } from './backends/catalog.js';
 import { defaultEquivalentFallback } from './backends/equivalence.js';
 import { isAccountInstanceId, splitBackendInstance } from './backends/instance-id.js';
@@ -84,12 +85,26 @@ export type TaskFallbackOverride = { backend: string | null; model: string | nul
  * `pending` is ignored: the request is queued, not rejected — the turn may
  * still succeed, and sidelining the backend would be premature.
  */
-export function noteBackendRateLimit(backend: string | null | undefined, hit: RateLimitHit): void {
+export function noteBackendRateLimit(
+  backend: string | null | undefined,
+  hit: RateLimitHit,
+  model?: string | null,
+): void {
   const name = asBackendName(backend);
   if (!name || hit.pending) return;
   const known = dbApi.getBackendCooldown(name);
   if (hit.kind === 'exhausted') {
     noteBackendExhausted(name, known);
+    return;
+  }
+  // A usage limit on a model whose quota group is known blocks that group only:
+  // the account's other reserves keep serving. An access refusal and a balance
+  // refusal are always the whole account and stay on the backend row (`exhausted`
+  // above, `noteBackendUnavailable`). A model with no known group keeps the
+  // account-wide behaviour below, exactly as before groups existed.
+  const group = quotaGroupOf(name, model);
+  if (group) {
+    noteGroupRateLimit(name, group, hit);
     return;
   }
   // An account with no credit left is not shortened by a full window announced
@@ -113,6 +128,27 @@ export function noteBackendRateLimit(backend: string | null | undefined, hit: Ra
   dbApi.setBackendCooldown(name, until, hit.window, exact, 'rate_limit');
   console.warn(
     `[fallback] backend ${name} is dry (${hit.window ?? 'unknown window'}, source ${hit.source}) ` +
+    `— sidelined until ${messageTime(until)}`,
+  );
+}
+
+/** The per-group twin of `noteBackendRateLimit`'s quota branch: same precedence
+ *  (an exact provider figure wins, an estimate never shortens or extends one),
+ *  but the exclusion is keyed by `(backend, quota_group)` so the account's other
+ *  reserves keep serving. */
+function noteGroupRateLimit(name: BackendName, group: string, hit: RateLimitHit): void {
+  const known = dbApi.getBackendGroupCooldown(name, group);
+  const exact = Boolean(hit.resetsAt && hit.resetsAt > Date.now());
+  const until = exact
+    ? hit.resetsAt!
+    : Date.now() + Math.max(60_000, settingInt('TIMON_FALLBACK_COOLDOWN_MS'));
+  if (known) {
+    if (!exact && known.exact === 1) return;
+    if (exact === (known.exact === 1) && known.until >= until) return;
+  }
+  dbApi.setBackendGroupCooldown(name, group, until, hit.window, exact);
+  console.warn(
+    `[fallback] backend ${name} group ${group} is dry (${hit.window ?? 'unknown window'}, source ${hit.source}) ` +
     `— sidelined until ${messageTime(until)}`,
   );
 }
@@ -321,10 +357,20 @@ function notifyAccountSignedOut(backend: string, accountId: string): void {
 }
 
 /** Quota reopened: we lift the exclusion. Called as soon as a turn succeeds on
- *  this backend — empirical proof wins over the announced time. */
-export function clearBackendCooldown(backend: string | null | undefined): void {
+ *  this backend — empirical proof wins over the announced time. With a `model`,
+ *  only its group's exclusion is lifted; without one (a sign-in, a manual
+ *  reset), every group exclusion and the whole-backend one go together. */
+export function clearBackendCooldown(backend: string | null | undefined, model?: string | null): void {
   const name = asBackendName(backend);
-  if (!name || !dbApi.getBackendCooldown(name)) return;
+  if (!name) return;
+  const group = quotaGroupOf(name, model);
+  if (group) {
+    dbApi.clearBackendGroupCooldown(name, group);
+    console.log(`[fallback] backend ${name} group ${group} available again`);
+  } else {
+    dbApi.clearBackendGroupCooldowns(name);
+  }
+  if (!dbApi.getBackendCooldown(name)) return;
   dbApi.clearBackendCooldown(name);
   console.log(`[fallback] backend ${name} available again`);
 }
@@ -385,6 +431,24 @@ export function isBackendCoolingDown(backend: string | null | undefined): boolea
   if (!row) return false;
   if (row.until <= Date.now()) {
     dbApi.clearBackendCooldown(name);
+    return false;
+  }
+  return true;
+}
+
+/** `isBackendCoolingDown` narrowed to a model: a whole-backend exclusion still
+ *  counts, then the model's quota group. A model with no known group reads as
+ *  the backend alone — the account-wide behaviour before groups existed. */
+export function isBackendCoolingDownFor(backend: string | null | undefined, model?: string | null): boolean {
+  const name = asBackendName(backend);
+  if (!name) return false;
+  if (isBackendCoolingDown(name)) return true;
+  const group = quotaGroupOf(name, model);
+  if (!group) return false;
+  const row = dbApi.getBackendGroupCooldown(name, group);
+  if (!row) return false;
+  if (row.until <= Date.now()) {
+    dbApi.clearBackendGroupCooldown(name, group);
     return false;
   }
   return true;
@@ -539,6 +603,11 @@ export function fallbackFor(
 
   // A strict task's author chose its agent and LLM: nothing it did not declare moves it.
   if (scope?.declaredOnly) return null;
+  // An agent that runs on another machine (a Hermes gateway) has its own
+  // memory, tools and accounts: a local backend answering under its name is a
+  // different agent, with other tools, on this machine (issue #598). Only a
+  // fallback someone declared above may move it.
+  if (runsRemotely(from)) return null;
   const pilot = scope?.scope === 'orchestrator';
   // An account is a choice of subscription (TODO #52): for a task, only a
   // fallback someone declared above may move it, never the levels below.
@@ -576,6 +645,18 @@ export function fallbackFor(
   if (global) return global;
   if (pilot && scope) alertPilotStranded(from, scope.seriesId, owner ?? null);
   return null;
+}
+
+/** Whether `name` is a backend with no local process (a `RemoteDialect`). An
+ *  unknown or switched-off name is not: it has no session to protect. */
+function runsRemotely(name: string | null | undefined): boolean {
+  const backend = asBackendName(name);
+  if (!backend) return false;
+  try {
+    return !!getBackend(backend).openRemoteSession;
+  } catch {
+    return false;
+  }
 }
 
 /** Last alert raised per dry backend and recipient, keyed to the end of its
@@ -680,7 +761,7 @@ export function redirectIfExhausted(
   scope?: FallbackScopeArg,
   taskOverride?: TaskFallbackOverride | null,
 ): FallbackTarget | null {
-  if (!isBackendCoolingDown(fallbackSource(backend, scope))) return null;
+  if (!isBackendCoolingDownFor(fallbackSource(backend, scope), scope?.fromModel)) return null;
   return fallbackFor(backend, scope, taskOverride);
 }
 
@@ -696,7 +777,7 @@ export async function redirectIfStillDry(
   scope?: FallbackScopeArg,
   taskOverride?: TaskFallbackOverride | null,
 ): Promise<FallbackTarget | null> {
-  if (!(await backendStillDry(fallbackSource(backend, scope), { claimTrial: false }))) return null;
+  if (!(await backendStillDry(fallbackSource(backend, scope), { claimTrial: false }, scope?.fromModel))) return null;
   const target = fallbackFor(backend, scope, taskOverride);
   if (target) announceFallback(fallbackSource(backend, scope), target.backend);
   return target;
@@ -731,7 +812,7 @@ export async function redirectTaskSpawn(
   scope: FallbackScopeArg,
   taskOverride?: TaskFallbackOverride | null,
 ): Promise<FallbackTarget | null> {
-  await backendStillDry(fallbackSource(backend, scope), { claimTrial: false });
+  await backendStillDry(fallbackSource(backend, scope), { claimTrial: false }, scope.fromModel);
   const target = redirectIfExhausted(backend, scope, taskOverride);
   if (target) announceFallback(fallbackSource(backend, scope), target.backend);
   return target;
@@ -761,7 +842,7 @@ export function backendResumeRoute(
   reopenedAt?: number | null,
 ): 'reopened' | 'fallback' | null {
   const source = fallbackSource(backend, scope);
-  if (!isBackendCoolingDown(source)) return 'reopened';
+  if (!isBackendCoolingDownFor(source, scope?.fromModel)) return 'reopened';
   // Before the estimate below: `redirectTaskSpawn` reads the same row, and a
   // workable fallback is where that spawn goes.
   if (fallbackFor(backend, scope, taskOverride)) return 'fallback';

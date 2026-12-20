@@ -39,9 +39,14 @@ export type StdioBridgeDeps = {
   track?: (child: ChildProcess, missionId: string) => void;
   now?: () => number;
   log?: (line: string) => void;
+  /** The most bridges the daemon runs at once; read at each new bridge so a setting change applies at once. */
+  maxBridges?: () => number;
+  /** Whether a mission is over (or unknown): its bridges are given back when the cap is reached. */
+  missionOver?: (missionId: string) => boolean;
 };
 
 export const MAX_BRIDGES_PER_MISSION = 8;
+/** The cap when no `maxBridges` is given. */
 export const MAX_BRIDGES = 48;
 const MAX_RESPAWNS = 3;
 const RESPAWN_WINDOW_MS = 60_000;
@@ -433,7 +438,12 @@ export class StdioBridgeManager {
     }
     const fresh = !bridge;
     if (!bridge) {
-      if (this.bridges.size >= MAX_BRIDGES) return { reason: `the daemon already runs ${MAX_BRIDGES} bridged MCP servers` };
+      const cap = Math.max(1, this.deps.maxBridges?.() ?? MAX_BRIDGES);
+      // A bridge whose mission ended without telling us still counts: give it back before refusing.
+      if (this.bridges.size >= cap) this.releaseEnded();
+      if (this.bridges.size >= cap) {
+        return { reason: `the daemon already runs ${this.bridges.size} bridged MCP servers (limit ${cap}): raise TIMON_MCP_BRIDGE_MAX or wait for a mission to end` };
+      }
       let ofMission = 0;
       for (const b of this.bridges.values()) if (b.missionId === missionId) ofMission += 1;
       if (ofMission >= MAX_BRIDGES_PER_MISSION) return { reason: `this mission already runs ${MAX_BRIDGES_PER_MISSION} bridged MCP servers` };
@@ -449,6 +459,17 @@ export class StdioBridgeManager {
       return { reason: started.reason };
     }
     return { bridge };
+  }
+
+  /** Stops the bridges of missions that are over; how many. */
+  releaseEnded(): number {
+    const over = this.deps.missionOver;
+    if (!over) return 0;
+    let stopped = 0;
+    for (const missionId of new Set([...this.bridges.values()].map((b) => b.missionId))) {
+      if (over(missionId)) stopped += this.stopMission(missionId);
+    }
+    return stopped;
   }
 
   /** The mission is over: every server it ran stops. */

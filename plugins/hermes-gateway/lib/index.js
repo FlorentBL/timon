@@ -1,4 +1,4 @@
-// src/gateway.ts
+// ../plugins/hermes-gateway/src/gateway.ts
 var MIN_VERSION = "0.21.0";
 var RECOMMENDED_VERSION = "0.21.6";
 var GatewayError = class extends Error {
@@ -167,7 +167,7 @@ function compareVersions(a, b) {
   return 0;
 }
 
-// src/connection.ts
+// ../plugins/hermes-gateway/src/connection.ts
 var TYPE_NAME = "gateway";
 var TYPE_VERSION = 1;
 var SECRET_KEY = "apiKey";
@@ -313,10 +313,10 @@ function connectionType() {
   };
 }
 
-// src/driver.ts
+// ../plugins/hermes-gateway/src/driver.ts
 import { randomUUID as randomUUID2 } from "node:crypto";
 
-// src/events.ts
+// ../plugins/hermes-gateway/src/events.ts
 import { randomUUID } from "node:crypto";
 var SUBAGENT_TOOL = "hermes_subagent";
 function str(value) {
@@ -335,6 +335,39 @@ function parseEvent(data) {
   } catch {
     return null;
   }
+}
+function approvalFields(payload) {
+  const id = str(payload.request_id) ?? str(payload.prompt_id);
+  if (!id) return null;
+  const generation = payload.execution_generation;
+  const choices = Array.isArray(payload.choices) ? payload.choices.filter((c) => typeof c === "string") : null;
+  return {
+    id,
+    generation: typeof generation === "number" && Number.isInteger(generation) ? generation : null,
+    choices: choices && choices.length > 0 ? choices : null,
+    command: str(payload.command),
+    description: str(payload.description),
+    patternKeys: Array.isArray(payload.pattern_keys) ? payload.pattern_keys : null
+  };
+}
+function approvalId(ev) {
+  return str(ev.request_id) ?? str(ev.prompt_id);
+}
+function readApprovalEvent(ev) {
+  return approvalFields(ev);
+}
+function readApprovalStatus(status) {
+  const legacy = record3(status.approval);
+  if (legacy) return approvalFields(legacy);
+  const controls = Array.isArray(status.pending_controls) ? status.pending_controls : [];
+  for (const entry of controls) {
+    const control = record3(entry);
+    if (!control || control.kind !== "approval") continue;
+    const nested = record3(control.payload) ?? record3(control.request) ?? record3(control.approval);
+    const found = approvalFields({ ...control, ...nested });
+    if (found) return found;
+  }
+  return null;
 }
 function assistant(content) {
   return { type: "assistant", payload: { type: "assistant", message: { id: randomUUID(), role: "assistant", content } } };
@@ -486,7 +519,7 @@ var TurnMapper = class {
   }
 };
 
-// src/sse.ts
+// ../plugins/hermes-gateway/src/sse.ts
 async function* readSse(body) {
   const decoder = new TextDecoder();
   const reader = body.getReader();
@@ -531,7 +564,7 @@ async function* readSse(body) {
   }
 }
 
-// src/driver.ts
+// ../plugins/hermes-gateway/src/driver.ts
 var DIALECT_ID = "hermes-gateway";
 var PROFILE_ID = "hermes-gateway";
 var DEFAULT_TIMING = {
@@ -551,6 +584,12 @@ var LOST_ADMISSION = "Timon restarted while your message was being sent to Herme
 var RUN_GONE = "The Hermes gateway no longer knows the run of this answer (it expired, or the gateway lost it). Send your message again.";
 function str2(value) {
   return typeof value === "string" && value.length > 0 ? value : null;
+}
+function approvalChoice(allow, scope, choices) {
+  if (!allow) return "deny";
+  const wanted = scope ?? "once";
+  if (!choices || choices.includes(wanted)) return wanted;
+  return ["once", "session", "always"].find((c) => choices.includes(c)) ?? "deny";
 }
 function record4(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value) ? value : null;
@@ -911,11 +950,13 @@ var HermesDriver = class {
   }
   handle(turn, ev) {
     switch (ev.event) {
-      case "approval.request":
-        void this.approval(turn, ev);
+      case "approval.request": {
+        const request = readApprovalEvent(ev);
+        if (request) void this.approval(turn, request);
         return;
+      }
       case "approval.responded": {
-        const id = str2(ev.request_id);
+        const id = approvalId(ev);
         if (id) turn.approvals.add(id);
         return;
       }
@@ -952,7 +993,7 @@ var HermesDriver = class {
         await this.interrupted(turn);
         return true;
       case "waiting_for_approval": {
-        const approval = record4(status.approval);
+        const approval = readApprovalStatus(status);
         if (approval) void this.approval(turn, approval);
         return false;
       }
@@ -984,13 +1025,12 @@ var HermesDriver = class {
       return null;
     }
   }
-  /** `approval.request` → the product's Allow/Deny card → `once` or `deny`. */
-  async approval(turn, payload) {
-    const id = str2(payload.request_id);
-    if (!id || turn.approvals.has(id) || turn.done || this.closed) return;
+  /** `approval.request` → the product's Allow/Deny card → a choice Hermes lists. */
+  async approval(turn, approval) {
+    const id = approval.id;
+    if (turn.approvals.has(id) || turn.done || this.closed) return;
     turn.approvals.add(id);
-    const command = str2(payload.command);
-    const description = str2(payload.description);
+    const { command, description } = approval;
     const request = {
       toolCallId: id,
       tool: turn.mapper.lastTool ?? "terminal",
@@ -998,10 +1038,11 @@ var HermesDriver = class {
       input: {
         ...command ? { command } : {},
         ...description ? { description } : {},
-        ...Array.isArray(payload.pattern_keys) ? { pattern_keys: payload.pattern_keys } : {}
+        ...approval.patternKeys ? { pattern_keys: approval.patternKeys } : {}
       },
-      // Hermes remembers a choice for the session or for good: the card offers both.
-      scopes: ["session", "always"]
+      // Hermes remembers a choice for the session or for good: the card offers
+      // both, minus what this request does not list.
+      scopes: ["session", "always"].filter((s) => !approval.choices || approval.choices.includes(s))
     };
     let allow = false;
     let scope;
@@ -1013,12 +1054,29 @@ var HermesDriver = class {
       allow = false;
     }
     if (turn.done || this.closed || !turn.runId) return;
+    const choice = approvalChoice(allow, scope, approval.choices);
     try {
-      await call(this.deps.fetch, this.target, "POST", `v1/runs/${encodeURIComponent(turn.runId)}/approval`, {
-        body: { choice: allow ? scope ?? "once" : "deny", request_id: id }
-      });
+      await this.answerApproval(turn.runId, id, approval.generation, choice);
     } catch (err) {
       if (!(err instanceof GatewayError && err.status === 409)) this.deps.log?.warn(`hermes approval answer failed: ${readable(err)}`);
+    }
+  }
+  /** Hermes 1.x names the generation of the run in the answer, and refuses (409)
+   *  one that went stale while the card was open: the status carries the
+   *  current one, and the same decision is sent once more. */
+  async answerApproval(runId, id, generation, choice) {
+    const url = `v1/runs/${encodeURIComponent(runId)}/approval`;
+    const send2 = (g) => call(this.deps.fetch, this.target, "POST", url, {
+      body: { choice, request_id: id, ...g !== null ? { execution_generation: g } : {} }
+    });
+    try {
+      await send2(generation);
+    } catch (err) {
+      if (generation === null || !(err instanceof GatewayError && err.status === 409)) throw err;
+      const { body } = await call(this.deps.fetch, this.target, "GET", `v1/runs/${encodeURIComponent(runId)}`);
+      const current = readApprovalStatus(body);
+      if (!current || current.id !== id || current.generation === null || current.generation === generation) throw err;
+      await send2(current.generation);
     }
   }
   async stopRun(runId) {
@@ -1090,7 +1148,7 @@ function createHermesDialect(deps) {
   };
 }
 
-// src/agents.ts
+// ../plugins/hermes-gateway/src/agents.ts
 function profileSlug(profile) {
   return profile.toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^[-._]+/, "") || "default";
 }
@@ -1167,7 +1225,7 @@ async function syncAgents(ctx, connections) {
   return report;
 }
 
-// src/index.ts
+// ../plugins/hermes-gateway/src/index.ts
 var name = "hermes-gateway";
 var AGENT_ERROR_STATUS = { invalid: 400, forbidden: 403, not_found: 404, conflict: 409 };
 function apply(ctx) {

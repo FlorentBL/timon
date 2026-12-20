@@ -74,6 +74,7 @@ import { isRequestErrorEvent } from './backend-breaker.js';
 import { chainCapHold } from './verification-loop.js';
 import { resultFailureText } from './turn-retry.js';
 import { seriesLlmChoice } from './series-service.js';
+import { storedPreambleMode } from './preamble-mode.js';
 import { DispatchWaitTick, clearDispatchWait, setDispatchWaitInterval, type DispatchHold } from './dispatch-wait.js';
 
 export { inheritedBase, inheritedIntegration, plannedLanding, projectLanding, type ProjectLanding } from './task-landing.js';
@@ -208,9 +209,12 @@ function routeTask(task: TaskRow, seed: boolean): TaskRouting {
   // The pilot that assigns work to ITSELF is the case the role system
   // catches, not a choice of agent.
   const avoid = [creator?.agent_name];
+  // A routine names its own agent, an orchestrator included: it is no pilot
+  // assigning work to itself, so it is not rerouted to the role's holder.
+  const orchestratorRuns = !!task.routine_id;
   const canonical = seed
-    ? resolveRoleAgentPreview(slug, role, { cwd, spec, named: task.agent_name, avoid, inherit: inheritedLlm(task.creator_mission_id) })
-    : previewRoleAgent(slug, role, spec, { named: task.agent_name, avoid });
+    ? resolveRoleAgentPreview(slug, role, { cwd, spec, named: task.agent_name, avoid, orchestratorRuns, inherit: inheritedLlm(task.creator_mission_id) })
+    : previewRoleAgent(slug, role, spec, { named: task.agent_name, avoid, orchestratorRuns });
   if (!canonical) return asNamed;
   // Seeding needs a folder: without one the dispatcher falls back on the named
   // agent, unless that agent works outside the project.
@@ -256,7 +260,8 @@ function strictRouting(task: TaskRow, slug: string | null): TaskRouting {
   const role = roleFromTaskType(task.type);
   if (!slug || !CONVENTION_ROLES.has(role)) return asNamed;
   const creator = task.creator_mission_id ? dbApi.getMission(task.creator_mission_id) : undefined;
-  const verdict = judgeNamedAgent(slug, role, task.agent_name, [creator?.agent_name]);
+  // Its author chose the agent, an orchestrator of the project included.
+  const verdict = judgeNamedAgent(slug, role, task.agent_name, [creator?.agent_name], true);
   if ('agent' in verdict) return asNamed;
   const why = verdict.refusal === 'other_project' ? `it does not belong to project "${slug}"`
     : verdict.refusal === 'orchestrator' ? 'it is an orchestrator or the task\'s creator'
@@ -2052,6 +2057,7 @@ async function dispatchTick(tick: DispatchWaitTick): Promise<void> {
           backendOverride: backend,
           modelOverride: model,
           permissionModeOverride: permissionMode,
+          preamble: task.preamble ? storedPreambleMode(task.preamble) : null,
           explicitResume: null,
           ownerUserId: task.owner_user_id ?? null,
           // The task names its mission (`preset`): the list reads the title
@@ -2413,8 +2419,11 @@ function qualifyMissionDeath(
   const signal = dbApi.detectMissionDeathSignal(missionId);
   const quota = signal?.reason === 'rate_limit' ? signal : undefined;
   let backend: string | null | undefined;
+  let model: string | null = null;
   try {
-    backend = dbApi.getMission(missionId)?.backend_override ?? loadConfig(task.agent_name).backend;
+    const mission = dbApi.getMission(missionId);
+    backend = mission?.backend_override ?? loadConfig(task.agent_name).backend;
+    model = mission ? missionModel(loadConfig(task.agent_name), mission) : loadConfig(task.agent_name).model ?? null;
   } catch {
     backend = null;
   }
@@ -2424,7 +2433,7 @@ function qualifyMissionDeath(
   if (quota?.pending) {
     noteBackendRateLimit(backend, {
       kind: 'rate_limit', window: quota.rateLimitType, resetsAt: quota.resetsAt, source: 'event', pending: false,
-    });
+    }, model);
   }
   const row = backend ? dbApi.getBackendCooldown(backend) : undefined;
   const sidelined = row?.kind === 'rate_limit' && row.until > Date.now();

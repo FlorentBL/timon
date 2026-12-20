@@ -9,6 +9,8 @@ export type LabelNode = {
   isMain?: boolean;
   project?: string | null;
   pole?: { name: string } | null;
+  /** On the grouping node of a project nobody leads. */
+  projectGroup?: { name: string } | null;
   /** The display name the user gave the agent, when it has one. */
   displayName?: string | null;
 };
@@ -31,6 +33,7 @@ export function leadsItsProject(d: LabelNode): boolean {
  *  agent's identifier otherwise. */
 export function nodeCaption(d: LabelNode): string {
   if (d.pole) return truncate(d.pole.name);
+  if (d.projectGroup) return truncate(d.projectGroup.name);
   if (d.displayName) return truncate(d.displayName);
   if (leadsItsProject(d)) return truncate(d.project!);
   return truncate(d.id);
@@ -38,7 +41,7 @@ export function nodeCaption(d: LabelNode): string {
 
 /** The agent's whole name, for a tooltip or a screen reader: never the project standing in for it. */
 export function nodeName(d: LabelNode): string {
-  return d.pole?.name ?? d.displayName ?? d.id;
+  return d.pole?.name ?? d.projectGroup?.name ?? d.displayName ?? d.id;
 }
 
 /** Two letters for a node without a picture: `video-factory` → `VF`,
@@ -55,5 +58,6 @@ export function initials(name: string): string {
 /** Letters inside a node without a picture: its caption's initials. */
 export function nodeInitials(d: LabelNode): string {
   if (d.pole) return initials(d.pole.name);
+  if (d.projectGroup) return initials(d.projectGroup.name);
   return initials(d.displayName || (leadsItsProject(d) ? d.project! : d.id));
 }

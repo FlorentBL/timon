@@ -105,7 +105,7 @@ if (posix) {
     '    }',
     "    else server.listen(0, '127.0.0.1', () => {",
     "      if (cfg.mode !== 'noport') fs.appendFileSync(log, 'Language server listening on random port at ' + server.address().port + ' for HTTP\\n');",
-    "      send({ id: m.id, result: { sessionId } });",
+    "      send({ id: m.id, result: { sessionId, ...(cfg.models ? { models: { currentModelId: 'x', availableModels: cfg.models } } : {}) } });",
     '    });',
     '  }',
     '});',
@@ -117,7 +117,8 @@ const { officialContext } = await import('../../tests/helpers/official-providers
 const { ctx } = await officialContext('provider-acp');
 const usageModule = await import('../../official-providers/provider-acp/lib/antigravity-usage.js') as {
   QUOTA_METHOD_PATH: string;
-  parseQuotaSummary(payload: unknown): { state: 'ok'; usage: { windows: Record<string, { utilization: number; resets_at: string } | null>; extra: null } } | { state: 'pending' } | { state: 'invalid'; reason: string };
+  parseQuotaSummary(payload: unknown, models?: { id: string; name: string }[]): { state: 'ok'; usage: { windows: Record<string, { utilization: number; resets_at: string; group?: string } | null>; extra: null; modelGroups?: Record<string, string> } } | { state: 'pending' } | { state: 'invalid'; reason: string };
+  sessionModels(result: unknown): { id: string; name: string }[];
   portFromLog(file: string): number | null;
   readCapped(response: Response, max: number): Promise<string | null>;
   agyDataDir(env?: Record<string, string>, platform?: NodeJS.Platform): string;
@@ -127,14 +128,14 @@ const usageModule = await import('../../official-providers/provider-acp/lib/anti
     services: typeof ctx.provider; names: readonly string[]; env: Record<string, string>;
     signIn: string; timeoutMs?: number; dataDir?: string;
   }): {
-    getUsage(profile?: { cmd?: string; env?: Record<string, string> }, options?: { force?: boolean; now?: number }): Promise<{ windows: Record<string, { utilization: number; resets_at: string } | null>; extra: null }>;
+    getUsage(profile?: { cmd?: string; env?: Record<string, string> }, options?: { force?: boolean; now?: number }): Promise<{ windows: Record<string, { utilization: number; resets_at: string; group?: string } | null>; extra: null; modelGroups?: Record<string, string> }>;
     signedIn(profile?: { cmd?: string; env?: Record<string, string> }, options?: { read?: boolean }): Promise<boolean | null>;
     forget(): void;
     leftoverSweep(): Promise<number> | null;
   };
 };
 const { isUsageNotSignedInError } = await import('../backends/usage-error.js');
-const { parseQuotaSummary, portFromLog, readCapped, createAntigravityUsage, QUOTA_METHOD_PATH, agyDataDir, uriNamesFolder, probeLeftovers } = usageModule;
+const { parseQuotaSummary, sessionModels, portFromLog, readCapped, createAntigravityUsage, QUOTA_METHOD_PATH, agyDataDir, uriNamesFolder, probeLeftovers } = usageModule;
 
 /** The answer captured from agy 1.5.9 on a Pro account (research of 14/11/2026), descriptions trimmed. */
 const SUMMARY = {
@@ -155,8 +156,8 @@ const SUMMARY = {
   },
 };
 const EXPECTED = {
-  'Gemini Models': { utilization: 2.9, resets_at: '2026-11-21T09:11:45.000Z' },
-  'Claude and GPT models': { utilization: 0, resets_at: '2026-11-21T14:19:20.000Z' },
+  'Gemini Models': { utilization: 2.9, resets_at: '2026-11-21T09:11:45.000Z', group: 'Gemini Models' },
+  'Claude and GPT models': { utilization: 0, resets_at: '2026-11-21T14:19:20.000Z', group: 'Claude and GPT models' },
 };
 const SIGN_IN = 'run `agy` once in a terminal on this machine, then retry';
 const SWITCHES = { AGY_ADC_AUTH: '', GEMINI_API_KEY: '' };
@@ -166,6 +167,47 @@ const SWITCHES = { AGY_ADC_AUTH: '', GEMINI_API_KEY: '' };
 test('the summary becomes one weekly window per model group, named as agy names it', () => {
   assert.equal(QUOTA_METHOD_PATH, QUOTA_PATH);
   assert.deepEqual(parseQuotaSummary(SUMMARY), { state: 'ok', usage: { windows: EXPECTED, extra: null } });
+});
+
+test('a model is placed in the group whose description lists it, by its name or by its id', () => {
+  const reading = parseQuotaSummary(SUMMARY, [
+    { id: 'claude-sonnet-4-6', name: '' },
+    { id: 'm-2', name: 'Claude Opus 4.6' },
+    { id: 'gpt-oss-120b', name: 'GPT-OSS 120B' },
+    { id: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash' },
+    // Listed by no group, and not guessed from the family it looks like.
+    { id: 'gemini-9-pro', name: 'Gemini 9 Pro' },
+  ]);
+  assert.equal(reading.state, 'ok');
+  if (reading.state !== 'ok') return;
+  assert.deepEqual(reading.usage.modelGroups, {
+    'claude-sonnet-4-6': 'Claude and GPT models',
+    'm-2': 'Claude and GPT models',
+    'gpt-oss-120b': 'Claude and GPT models',
+    'gemini-3.8-flash': 'Gemini Models',
+  });
+});
+
+test('a model two groups list, or an answer with no model, leaves modelGroups out: the whole backend stays the unit', () => {
+  const twice = parseQuotaSummary({ response: { groups: [
+    { displayName: 'A', description: 'Models: Shared One', buckets: [{ remainingFraction: 1, resetTime: '2026-11-21T09:11:45Z' }] },
+    { displayName: 'B', description: 'Models: Shared One', buckets: [{ remainingFraction: 1, resetTime: '2026-11-21T09:11:45Z' }] },
+  ] } }, [{ id: 'shared-one', name: 'Shared One' }]);
+  assert.equal(twice.state === 'ok' && 'modelGroups' in twice.usage, false);
+  const none = parseQuotaSummary(SUMMARY, []);
+  assert.equal(none.state === 'ok' && 'modelGroups' in none.usage, false);
+  // A description with no colon names nothing.
+  const bare = parseQuotaSummary({ response: { groups: [{ displayName: 'A', description: 'Claude Sonnet 4.6', buckets: [{ remainingFraction: 1, resetTime: '2026-11-21T09:11:45Z' }] }] } }, [{ id: 'claude-sonnet-4-6', name: 'Claude Sonnet 4.6' }]);
+  assert.equal(bare.state === 'ok' && 'modelGroups' in bare.usage, false);
+});
+
+test('the session models are read from availableModels, or from the model select of configOptions', () => {
+  assert.deepEqual(sessionModels({ models: { availableModels: [{ modelId: 'a', name: 'Alpha\u0000' }, { modelId: 'b' }, { name: 'no id' }, 3] } }), [{ id: 'a', name: 'Alpha' }, { id: 'b', name: '' }]);
+  assert.deepEqual(sessionModels({ configOptions: [
+    { id: 'mode', options: [{ value: 'plan' }] },
+    { category: 'model', options: [{ value: 'x', name: 'X' }, { group: 'g', options: [{ value: 'y', name: 'Y' }] }] },
+  ] }), [{ id: 'x', name: 'X' }, { id: 'y', name: 'Y' }]);
+  assert.deepEqual(sessionModels(null), []);
 });
 
 test('an answer given before the account is loaded is asked again, not read as empty', () => {
@@ -192,7 +234,7 @@ test('an exhausted bucket (proto3 leaves the zero out) is full; a bucket without
     { displayName: 'Claude and GPT models', buckets: [{ window: 'weekly', remainingFraction: 0.5 }] },
   ] } });
   assert.deepEqual(reading, { state: 'ok', usage: { windows: {
-    'Gemini Models': { utilization: 100, resets_at: '2026-11-21T09:11:45.000Z' },
+    'Gemini Models': { utilization: 100, resets_at: '2026-11-21T09:11:45.000Z', group: 'Gemini Models' },
     'Claude and GPT models': null,
   }, extra: null } });
 });
@@ -284,10 +326,10 @@ type Run = {
   seen(): { log: string; cwd: string; dirMode: number; AGY_ADC_AUTH?: string; GEMINI_API_KEY?: string; keys: string[] };
 };
 
-function scenario(mode: string, answers: unknown[] = [SUMMARY], refuse: string[] = []): Run {
+function scenario(mode: string, answers: unknown[] = [SUMMARY], refuse: string[] = [], models?: unknown[]): Run {
   // One record folder per scenario, the stand-in writes into it.
   const dir = mkdtempSync(join(BIN, `run-${++unique}-`));
-  writeFileSync(CONFIG, JSON.stringify({ mode, answers, record: dir, refuse }));
+  writeFileSync(CONFIG, JSON.stringify({ mode, answers, record: dir, refuse, models }));
   const read = (name: string) => (existsSync(join(dir, name)) ? readFileSync(join(dir, name), 'utf8') : '');
   const lines = (name: string) => read(name).split('\n').filter(Boolean);
   return {
@@ -349,6 +391,20 @@ function assertCleanedUp(run: Run): void {
 
 test('the stand-in is the agy the daemon resolves: no real agy, no network', { skip: !posix }, async () => {
   assert.equal(await ctx.provider.binary.resolve('agy'), join(BIN, 'agy'));
+});
+
+test('the models agy offers at session/new are placed in their groups by the same reading', { skip: !posix }, async () => {
+  const run = scenario('ok', [SUMMARY], [], [
+    { modelId: 'gemini-3.8-flash', name: 'Gemini 3.8 Flash' },
+    { modelId: 'claude-opus-4-6', name: 'Claude Opus 4.6' },
+  ]);
+  const usage = await probe().getUsage({ cmd: 'agy' });
+  assert.deepEqual(usage, {
+    windows: EXPECTED,
+    extra: null,
+    modelGroups: { 'gemini-3.8-flash': 'Gemini Models', 'claude-opus-4-6': 'Claude and GPT models' },
+  });
+  assertCleanedUp(run);
 });
 
 test('nominal: the quota of each group, from a throwaway agy that is gone afterwards', { skip: !posix }, async () => {

@@ -271,7 +271,9 @@ The same pattern works for any service that can send an HTTP request: a monitori
 
 Timon listens only on your own computer by default. A webhook address works out of the box for senders on the same machine; a service on the internet (GitHub, a hosted bot, n8n cloud) cannot reach it until you choose to expose it.
 
-To receive calls from outside, put a tunnel or a reverse proxy in front of the address of the Timon app (the one you open in your browser), for example Cloudflare Tunnel, Tailscale Funnel, ngrok or Caddy. Where your tool allows it, expose only the path `/api/triggers/hooks/`, not the whole app. The webhook address to give the sender is then the public address of the tunnel followed by `/api/triggers/hooks/<route>`.
+To receive calls from outside, put a tunnel or a reverse proxy in front of the address of the Timon app (the one you open in your browser), for example Cloudflare Tunnel, ngrok or Caddy. Where your tool allows it, expose only the path `/api/triggers/hooks/`, not the whole app. The webhook address to give the sender is then the public address of the tunnel followed by `/api/triggers/hooks/<route>`.
+
+Tailscale Funnel does not carry webhooks: Timon answers `404` to every request that arrives through Funnel except the [MCP address of an AI connector](../installation/remote-access.md) and its sign-in steps.
 
 Never expose a route that uses the `none` scheme. Timon refuses those calls when they arrive through the app, through a proxy (such as `tailscale serve` or Caddy, even one running on the same computer) or from another machine, and while `daemon.behindTlsProxy` is set: `none` is only meant for a script on the same computer calling Timon's background service directly.
 
