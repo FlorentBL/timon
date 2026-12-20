@@ -402,6 +402,10 @@ export type RunningAgent = {
   rateLimited: boolean;
   /** A provider-queued request is a pause, not a rejected turn to replay. */
   rateLimitPending?: boolean;
+  /** The turn already ended on a quota error: the failed `result` that follows
+   *  it (some CLIs write two) restates it, and must neither end the turn nor
+   *  finalise the mission a second time. Cleared when a new turn begins. */
+  quotaTurnEnded?: boolean;
   /** Qualified death cause observed DURING this turn, or null. Set by the two
    *  detections that read the stream: the usage limit (`rate-limit.ts`) and the
    *  circuit breaker (`backend-breaker.ts`). The exit handler persists it so
@@ -3346,7 +3350,12 @@ async function spawnTurn(args: {
     // in `running`, the composer re-enables, and the user can retry once
     // their quota replenishes. We DON'T tear down codex's per-mission HOME
     // here either — the rollout file is what makes resume possible.
-    if (failed && agent.rateLimited) {
+    // Not a pause when we ended the process ourselves (below: a stop WE asked for
+    // ends the mission whatever the exit code), nor for a task mission whose limit
+    // is no queued request: nobody retries a task from a composer, and leaving it
+    // `running` with no process kept its task IN_PROGRESS until the orphan sweep.
+    if (failed && agent.rateLimited && !agent.terminationIntent
+        && (agent.rateLimitPending || !dbApi.getTaskByMission(missionId))) {
       // We persist the cause BEFORE handing back control: the mission
       // stays `running` with no process, so it's the reaper (several
       // minutes later, with no in-memory state) or the next boot's
@@ -7784,6 +7793,7 @@ function openMissionSession(
     requestPermission: host.requestPermission,
     onTurnStart: () => {
       if (!agent.turnActive) bus.publish({ kind: 'turn_started', missionId, at: Date.now() });
+      agent.quotaTurnEnded = false;
       agent.turnActive = true;
       agent.turnSince = Date.now();
       agent.budgetSince = agent.turnSince;
@@ -7843,6 +7853,7 @@ function beginTurn(live: RunningAgent): void {
   // this turn isn't misclassified as a throttle pause.
   live.rateLimited = false;
   live.rateLimitPending = undefined;
+  live.quotaTurnEnded = false;
   live.interruptedBy = null;
   live.requestRefused = false;
 }
@@ -8003,6 +8014,8 @@ function processEvent(agent: RunningAgent, ev: NormalizedEvent): void {
   // The second failed `result` of a turn already judged: it restates the
   // verdict, and must not close the turn (or count it) a second time.
   let echo = false;
+  /** This `result` is the one that ends a turn stopped by the usage limit. */
+  let quotaEnded = false;
   if (type === 'result') {
     if (transient) {
       const judged = judgeTransientTurn(agent, payload, unattended, !overloaded);
@@ -8046,6 +8059,15 @@ function processEvent(agent: RunningAgent, ev: NormalizedEvent): void {
     // skips it, as it skips a replayed failure (`agent-request-replies.ts`).
     if (steered) stored = { ...(payload as Record<string, unknown>), timon_steered: true };
     agent.providerRetries = undefined;
+    // A failed turn that the usage limit stopped (a queued request is not one:
+    // the provider may still serve it). The first such `result` ends the turn;
+    // the next one of the same turn is its echo.
+    // The echo is read first: the stop the first one asked for has set
+    // `terminationIntent` by the time it arrives.
+    if (agent.rateLimited && !agent.rateLimitPending && !steered && isFailedResult(payload)) {
+      if (agent.quotaTurnEnded) echo = true;
+      else if (!agent.terminationIntent) { agent.quotaTurnEnded = true; quotaEnded = true; }
+    }
   }
   // A hook that prints a lot reports it again at every session start: cut
   // before it reaches the events table (#471).
@@ -8139,7 +8161,7 @@ function processEvent(agent: RunningAgent, ev: NormalizedEvent): void {
       bus.publish({ kind: 'turn_complete', missionId: agent.missionId });
     }
     if ((requestRefused || (sterile && !replaying)) && !echo && !steered) finalizeBouncedTask(agent);
-    else if (tripped && !echo && !steered) finalizeUnservedTask(agent);
+    else if ((tripped || quotaEnded) && !echo && !steered) finalizeUnservedTask(agent);
     // A model switch requested during the turn: the process is idle now, so
     // this is the right time. Intentional `void` — stdout must not wait for the
     // control response.
