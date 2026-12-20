@@ -69,13 +69,13 @@ test('the Orchestration tab names the line, warns outside the project, and a sav
     });
     await waitUntil(React.act, () => q('[data-reporting-line-value]') !== null, 'the line is shown');
     assert.equal(q('[data-reporting-line-value]')!.textContent, 'core.main');
-    assert.match(q('[data-reporting-line]')!.textContent ?? '', /Default: boss/);
+    assert.match(q('[data-reporting-line]')!.textContent ?? '', /Default: project lab/);
     assert.equal(q('[data-reporting-line-outside]')!.textContent?.includes("Attached outside its project: it shows in core.main's group"), true);
 
     await React.act(async () => { q('[data-reporting-line-reset]')!.click(); });
     await waitUntil(React.act, () => q('[data-reporting-line-outside]') === null, 'the warning goes with the line');
     assert.deepEqual(patches, [{ reports_to: null }]);
-    assert.equal(q('[data-reporting-line-value]')!.textContent, 'Default: boss');
+    assert.equal(q('[data-reporting-line-value]')!.textContent, 'Default: project lab');
 
     // Back out of the project on disk, then a save that moves the agent to another project.
     rows[2] = { ...rows[2]!, reports_to: 'core.main' };
