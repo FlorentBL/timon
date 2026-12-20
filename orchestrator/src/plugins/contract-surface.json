@@ -3415,6 +3415,7 @@
         "disallowed_tools?": "string[] | undefined",
         "mcp_servers?": "string[] | undefined",
         "excluded_mcp_servers?": "string[] | undefined",
+        "no_account_connectors?": "boolean | undefined",
         "project?": "string | undefined",
         "browser_profile_id?": "string | null | undefined"
       }
