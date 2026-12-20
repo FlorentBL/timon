@@ -170,3 +170,14 @@ test('toolset core: a bare agent is served the local profile, whatever the kind 
   const other = full.servers.find((server) => server.name === 'timon');
   assert.equal(other?.type === 'stdio' ? other.env.TIMON_MCP_TOOLSET : undefined, 'chat');
 });
+
+test('a bare agent is handed no browser server; a full one with a resolved profile is', async () => {
+  const withProfile = { ...spawn.cfg, browser_profile_id: null } as BuildSpawnOpts['cfg'];
+  const names = async (mode: 'bare' | 'full') => (await providerMcpPlan({
+    spawn: { ...spawn, cfg: { ...withProfile, prompt_mode: mode } as BuildSpawnOpts['cfg'], readOnlyTools: false }, seal: undefined, node: packaged,
+  })).servers.map((server) => server.name);
+  assert.ok((await names('full')).includes('timon-browser'));
+  const bare = await names('bare');
+  assert.ok(!bare.includes('timon-browser'));
+  assert.ok(bare.includes('timon'), 'Timon\'s own server stays');
+});

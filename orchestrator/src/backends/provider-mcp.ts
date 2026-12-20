@@ -135,6 +135,10 @@ export async function providerMcpPlan(input: {
   };
 
   const servers: ProviderMcpServer[] = [];
+  // A bare agent (`prompt_mode: 'bare'`) is a small local model's: the browsers' tool schemas alone are thousands
+  // of tokens of prefill, and the agents that need a browser run on a full prompt. `ProviderAgentConfig`, the SDK's
+  // published contract, does not carry the field, hence the local type.
+  const bareAgent = (cfg as { prompt_mode?: unknown }).prompt_mode === 'bare';
   // Timon's own servers, unless the backend declares `timonMcp: false`.
   if (spawn.timonMcp !== false) {
     // The Node the daemon itself runs on when packaged (Electron's binary as Node): a CLI
@@ -161,12 +165,12 @@ export async function providerMcpPlan(input: {
   if (grepai) servers.push({ role: 'grepai', type: 'stdio', name: 'grepai', command: grepai.command, args: grepai.args, env: {} });
   // The agent's own Chrome window (`bin/chrome-mcp.mjs`): in every mission, wherever it started, once a Chrome profile is
   // paired with this daemon. Switched on or off in Chrome itself; a mission that must read no file gets no browser either.
-  const chromeInjected = spawn.timonMcp !== false && !spawn.readOnlyTools && anyProfilePaired();
+  const chromeInjected = spawn.timonMcp !== false && !spawn.readOnlyTools && !bareAgent && anyProfilePaired();
   if (chromeInjected) {
     const node = input.node ?? nodeRuntime(config());
     servers.push({ role: 'chrome', type: 'stdio', name: CHROME_AGENT_MCP_KEY, command: node.command, args: [CHROME_MCP_PATH], env: { ...identityEnv, ...node.env } });
   }
-  const browser = chromeDevtoolsMcpEntry(cfg);
+  const browser = bareAgent ? null : chromeDevtoolsMcpEntry(cfg);
   if (browser) {
     servers.push({
       role: 'browser', type: 'stdio', name: CHROME_DEVTOOLS_MCP_KEY, command: browser.command, args: browser.args,
@@ -217,9 +221,8 @@ export async function providerMcpPlan(input: {
 
   let planned: ProviderMcpServer[] = input.options?.compactCatalog === true ? servers.map(withCompactCatalog) : servers;
   if (input.options?.toolset === 'core') {
-    // A bare agent is a local model's: the smallest list, the rest opened by `tool_get`. Read off the config
-    // without widening the SDK's `ProviderAgentConfig`, which is a contract plugins build against.
-    const profile = (cfg as { prompt_mode?: unknown }).prompt_mode === 'bare' ? 'local' : missionRunsTask(spawn.missionId) ? 'task' : 'chat';
+    // A bare agent is a local model's: the smallest list, the rest opened by `tool_get`.
+    const profile = bareAgent ? 'local' : missionRunsTask(spawn.missionId) ? 'task' : 'chat';
     planned = planned.map((server) => withCoreToolset(server, profile));
   }
 
