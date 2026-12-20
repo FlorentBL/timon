@@ -370,6 +370,15 @@ test('a codex read-only mission runs in a read-only sandbox', async () => {
   // Under a fence (Landlock, Seatbelt) codex's own sandbox is switched off and the fence keeps the
   // working tree read-only instead; without one, the CLI's sandbox is read-only.
   if (run.args[0] !== '--policy' && run.args[0] !== '-f') assert.equal(level, 'read-only');
+  // Its CODEX_HOME is the mission's: the project's AGENTS.md is the only instruction file left to cut.
+  const docLimits = run.args.flatMap((arg, at) => run.args[at - 1] === '-c' && arg.startsWith('project_doc_max_bytes=') ? [arg] : []);
+  assert.deepEqual(docLimits, ['project_doc_max_bytes=0']);
+});
+
+test('an ordinary codex mission still reads the project\'s AGENTS.md', async () => {
+  const run = await launch('codex.reader');
+  assert.equal(run.error, undefined);
+  assert.equal(run.args.some((arg) => arg.startsWith('project_doc_max_bytes=')), false);
 });
 
 test('a backend that cannot keep it read-only never starts a process, a fallback included', async () => {
