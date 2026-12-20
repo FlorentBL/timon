@@ -34,6 +34,7 @@ const QUOTA_PATH = '/exa.language_server_pb.LanguageServerService/RetrieveUserQu
             | orphan: the server is a child of agy, and agy exits once the session is open, leaving it
               listening; it answers only after agy is gone, so the probe meets an agy already exited
             | orphan-nopid: the same, but the log never names the server's pid
+   csrf     true: like agy 1.6: the server answers 401 unless the header carries the token of its environment
    answers  what the quota method returns, one per request, the last one repeated
    refuse   ids `conversations clean` answers "not found" for (agy then refuses the whole call)
    record   folder where it writes `pid`, `children`, `seen.json`, `requests`, `sessions`, `closed`
@@ -74,7 +75,7 @@ if (posix) {
     "if (args.indexOf('--log-file') !== 0 || args[2] !== 'acp') process.exit(3);",
     "fs.appendFileSync(path.join(cfg.record, 'pid'), process.pid + '\\n');",
     "fs.writeFileSync(path.join(cfg.record, 'seen.json'), JSON.stringify({ log, cwd: process.cwd(), dirMode: fs.statSync(path.dirname(log)).mode & 0o777,",
-    "  AGY_ADC_AUTH: process.env.AGY_ADC_AUTH, GEMINI_API_KEY: process.env.GEMINI_API_KEY, keys: Object.keys(process.env) }));",
+    "  csrfEnv: process.env.ANTIGRAVITY_SERVER_CSRF_TOKEN ?? null, AGY_ADC_AUTH: process.env.AGY_ADC_AUTH, GEMINI_API_KEY: process.env.GEMINI_API_KEY, keys: Object.keys(process.env) }));",
     "fs.writeFileSync(log, 'I starting agy\\nLanguage server listening on random port at 1 for HTTPS\\n');",
     'setInterval(() => {}, 1000);',
     'let served = 0;',
@@ -82,6 +83,10 @@ if (posix) {
     "  fs.appendFileSync(path.join(cfg.record, 'requests'), req.method + ' ' + req.url + '\\n');",
     "  req.resume(); req.on('end', () => {",
     `    if (cfg.mode === 'old' || req.url !== '${QUOTA_PATH}') { res.statusCode = 404; res.end(); return; }`,
+    // agy >= 1.6.0: the server accepts only the token it was started with, sent back in the header.
+    "    fs.appendFileSync(path.join(cfg.record, 'csrf-headers'), JSON.stringify(req.headers['x-codeium-csrf-token'] ?? null) + '\\n');",
+    "    const token = process.env.ANTIGRAVITY_SERVER_CSRF_TOKEN;",
+    "    if (cfg.csrf && (cfg.csrf === 'always' || !token || req.headers['x-codeium-csrf-token'] !== token)) { res.statusCode = 401; res.end('{\"code\":\"unauthenticated\",\"message\":\"unauthenticated: missing CSRF token\"}'); return; }",
     '    const a = cfg.answers[Math.min(served++, cfg.answers.length - 1)];',
     "    res.setHeader('content-type', 'application/json'); res.end(typeof a === 'string' ? a : JSON.stringify(a));",
     '  });',
@@ -323,13 +328,14 @@ type Cleaned = { args: string[]; agyAlive: boolean };
 type Run = {
   record: string; pids(): number[]; children(): number[]; requests(): string[]; authenticated(): string[];
   sessions(): string[]; closed(): string[]; cleaned(): Cleaned[];
-  seen(): { log: string; cwd: string; dirMode: number; AGY_ADC_AUTH?: string; GEMINI_API_KEY?: string; keys: string[] };
+  csrfHeaders(): (string | null)[];
+  seen(): { log: string; csrfEnv: string | null; cwd: string; dirMode: number; AGY_ADC_AUTH?: string; GEMINI_API_KEY?: string; keys: string[] };
 };
 
-function scenario(mode: string, answers: unknown[] = [SUMMARY], refuse: string[] = [], models?: unknown[]): Run {
+function scenario(mode: string, answers: unknown[] = [SUMMARY], refuse: string[] = [], models?: unknown[], csrf = false): Run {
   // One record folder per scenario, the stand-in writes into it.
   const dir = mkdtempSync(join(BIN, `run-${++unique}-`));
-  writeFileSync(CONFIG, JSON.stringify({ mode, answers, record: dir, refuse, models }));
+  writeFileSync(CONFIG, JSON.stringify({ mode, answers, record: dir, refuse, models, csrf }));
   const read = (name: string) => (existsSync(join(dir, name)) ? readFileSync(join(dir, name), 'utf8') : '');
   const lines = (name: string) => read(name).split('\n').filter(Boolean);
   return {
@@ -337,6 +343,7 @@ function scenario(mode: string, answers: unknown[] = [SUMMARY], refuse: string[]
     pids: () => lines('pid').map(Number),
     children: () => lines('children').map(Number),
     requests: () => lines('requests'),
+    csrfHeaders: () => lines('csrf-headers').map((line) => JSON.parse(line) as string | null),
     authenticated: () => lines('authenticate'),
     sessions: () => lines('sessions'),
     closed: () => lines('closed'),
@@ -404,6 +411,37 @@ test('the models agy offers at session/new are placed in their groups by the sam
     extra: null,
     modelGroups: { 'gemini-3.8-flash': 'Gemini Models', 'claude-opus-4-6': 'Claude and GPT models' },
   });
+  assertCleanedUp(run);
+});
+
+test('agy 1.6: the probe gives its own agy a fresh CSRF token and sends the same one, else the server answers 401', { skip: !posix }, async () => {
+  const first = scenario('ok', [SUMMARY], [], undefined, true);
+  assert.deepEqual(await probe().getUsage({ cmd: 'agy' }), { windows: EXPECTED, extra: null });
+  const token = first.seen().csrfEnv;
+  assert.match(token ?? '', /^[0-9a-f-]{36}$/, 'a random token reaches the server through its environment');
+  assert.deepEqual(first.csrfHeaders(), [token], 'the request carries that very token');
+  assertCleanedUp(first);
+  const second = scenario('ok', [SUMMARY], [], undefined, true);
+  await probe().getUsage({ cmd: 'agy' }, { force: true });
+  assert.notEqual(second.seen().csrfEnv, token, 'a new token per probe');
+  assert.equal(second.seen().csrfEnv, second.csrfHeaders()[0]);
+});
+
+test('the CSRF token is the probe\'s own: a profile that sets the variable cannot replace it', { skip: !posix }, async () => {
+  const run = scenario('ok', [SUMMARY], [], undefined, true);
+  const usage = await probe().getUsage({ cmd: 'agy', env: { ANTIGRAVITY_SERVER_CSRF_TOKEN: 'profile-chosen' } });
+  assert.deepEqual(usage, { windows: EXPECTED, extra: null });
+  assert.notEqual(run.seen().csrfEnv, 'profile-chosen');
+});
+
+test('a server that refuses the token fails with its status only, never the token', { skip: !posix }, async () => {
+  // The stand-in expects its token; a mismatch is simulated by a server that always refuses.
+  const run = scenario('ok', [SUMMARY], [], undefined, true);
+  writeFileSync(CONFIG, JSON.stringify({ mode: 'ok', answers: [SUMMARY], record: run.record, refuse: [], csrf: 'always' }));
+  await assert.rejects(
+    probe().getUsage({ cmd: 'agy' }),
+    (err: Error) => /HTTP 401/.test(err.message) && !/[0-9a-f]{8}-[0-9a-f]{4}-/.test(err.message),
+  );
   assertCleanedUp(run);
 });
 
