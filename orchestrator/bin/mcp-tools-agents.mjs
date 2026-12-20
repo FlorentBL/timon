@@ -75,6 +75,7 @@ export const AGENT_CONFIG_PROPERTIES = {
   allowed_tools: { ...STR_LIST, description: 'Tool patterns pre-allowed, e.g. `Bash(timon:*)`; a bare `Bash` pre-allows every shell command, except in auto mode where the claude CLI ignores it (the answer then carries a warning). From a mission a call cannot add one the agent does not already hold (403 with a reason), whatever the account holds: the user adds tools from the Agents page. Removing tools, or sending the list unchanged, passes.' },
   disallowed_tools: { ...STR_LIST, description: 'Tool patterns refused. From a mission, a pattern already refused cannot be lifted.' },
   excluded_mcp_servers: { ...STR_LIST, description: 'MCP servers excluded for this agent.' },
+  no_account_connectors: { type: 'boolean', description: 'true seals every claude.ai account connector for this agent, including ones not discovered yet; false leaves excluded_mcp_servers in charge.' },
   memory_scope: { type: 'string', enum: ['NONE', 'SESSION', 'AGENT', 'GLOBAL'], description: 'Memory scope.' },
   reports_to: { type: ['string', 'null'], description: 'Name of the agent this one reports to (team hierarchy); null clears it.' },
   display_name: {

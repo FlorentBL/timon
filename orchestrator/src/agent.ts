@@ -6178,6 +6178,8 @@ export type AgentSummary = {
   skills: string[];
   mcp_servers: string[];
   excluded_mcp_servers: string[];
+  /** The whole claude.ai connector family is sealed for this agent. */
+  no_account_connectors: boolean;
   has_system_prompt: boolean;
   /** Explicit project from config, or inferred from cwd. Null = orphan. */
   project: string | null;
@@ -6270,6 +6272,7 @@ export function getAgent(name: string): AgentDetails | null {
     skills: ownAgentSkills(name),
     mcp_servers: cfg.mcp_servers ?? [],
     excluded_mcp_servers: cfg.excluded_mcp_servers ?? [],
+    no_account_connectors: cfg.no_account_connectors === true,
     has_system_prompt: existsSync(agentSystemPrompt(name)),
     system_prompt: existsSync(agentSystemPrompt(name))
       ? readFileSync(agentSystemPrompt(name), 'utf8')
@@ -6395,7 +6398,7 @@ export function upsertAgent(input: {
       'reports_to', 'team', 'orchestrator', 'orchestrates', 'directives', 'created_by', 'uid',
       'look', 'avatar', 'extra_dirs', 'computer_use', 'computer_use_apps', 'computer_use_mode',
       'computer_use_all_apps', 'computer_use_excluded_apps', 'computer_use_machine', 'display_name',
-      'memory_scope', 'disallowed_tools',
+      'memory_scope', 'disallowed_tools', 'no_account_connectors',
     ] as const) {
       if (!(key in config) && current[key] !== undefined) (config as Record<string, unknown>)[key] = current[key];
     }
@@ -7363,6 +7366,7 @@ export function listAgents(): AgentSummary[] {
       skills: skills.get(name) ?? [],
       mcp_servers: cfg.mcp_servers ?? [],
       excluded_mcp_servers: cfg.excluded_mcp_servers ?? [],
+      no_account_connectors: cfg.no_account_connectors === true,
       has_system_prompt: existsSync(agentSystemPrompt(name)),
       reports_to: cfg.reports_to,
       team: cfg.team ?? null,
