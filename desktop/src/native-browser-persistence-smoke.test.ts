@@ -61,20 +61,28 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
     return;
   }
   await engine.command({ profileId: 'p', action: 'navigate', url: 'http://127.0.0.1:' + server.address().port + '/login' });
-  for (let i = 0; i < 100; i++) {
+  if (mode === 'set-stop') {
+    // A quit right after the sign-in: the copy made while the profile stops is the only one there is.
+    await delay(1_000);
+    await engine.close();
+    app.exit(0);
+    return;
+  }
+  // The session cookie becomes a persistent copy in the idle pass (30 s tick, once nothing changed for 5 s), never from the cookie event.
+  for (let i = 0; i < 1_000; i++) {
     const kept = (await jar()).find(c => c.name === 'signed_in');
     if (kept && !kept.session) break;
     await delay(50);
   }
   if (mode === 'set-clean') { await engine.close(); app.exit(0); return; }
-  // Past the throttled flush, well inside Chromium's own ~30 s commit window.
+  // Past the flush that follows the copy, well inside Chromium's own ~30 s commit window.
   await delay(3_500);
   process.kill(process.pid, 'SIGKILL');
 })().catch(fail);
 `;
 
 test('a session sign-in survives a clean quit and a killed shell', {
-  skip: process.env.TIMON_ELECTRON_SMOKE !== '1', timeout: 90_000,
+  skip: process.env.TIMON_ELECTRON_SMOKE !== '1', timeout: 240_000,
 }, async () => {
   const root = await mkdtemp(join(tmpdir(), 'timon-native-browser-persistence-'));
   const electron = smokeElectron();
@@ -86,7 +94,7 @@ test('a session sign-in survives a clean quit and a killed shell', {
       const env: NodeJS.ProcessEnv = { ...process.env, TIMON_HOME: home, SMOKE_MODE: mode };
       delete env.ELECTRON_RUN_AS_NODE;
       try {
-        return (await promisify(execFile)(electron, smokeArgs(join(root, 'smoke.cjs')), { env: smokeEnv(env), timeout: 30_000, killSignal: 'SIGKILL' })).stdout;
+        return (await promisify(execFile)(electron, smokeArgs(join(root, 'smoke.cjs')), { env: smokeEnv(env), timeout: 90_000, killSignal: 'SIGKILL' })).stdout;
       } catch (error) {
         const failure = error as { signal?: string; stdout?: string; stderr?: string };
         if (mode === 'set-kill' && failure.signal === 'SIGKILL') return failure.stdout ?? '';
@@ -104,7 +112,7 @@ test('a session sign-in survives a clean quit and a killed shell', {
       assert.match(reopened, /"session_only:false"/, reopened);
       assert.match(reopened, /"from_server:false"/, reopened);
     }
-    for (const quit of ['set-clean', 'set-kill']) {
+    for (const quit of ['set-stop', 'set-clean', 'set-kill']) {
       const home = await mkdtemp(join(root, `${quit}-`));
       await launch(home, quit);
       const reopened = await launch(home, 'get');

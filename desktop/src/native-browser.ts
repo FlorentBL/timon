@@ -26,7 +26,7 @@ import {
   type AnnotationThumbnail, type CdpProperty,
 } from './native-browser-annotator.js';
 import { credentialScript } from './native-browser-credentials.js';
-import { describeCookieJar, persistentCopyOf } from './native-browser-cookies.js';
+import { describeCookieJar, SessionCookieMirror } from './native-browser-cookies.js';
 import { ChromeSignin } from './native-browser-chrome-signin.js';
 import {
   chromeVersion, desktopUserAgent, identityForUrl, identityHeaders, identityOverride, isGoogleSigninUrl, isSigninRequest, mobileUserAgent, userAgentMetadata,
@@ -110,6 +110,8 @@ interface ProfileSession {
   downloads: Map<string, BrowserDownload>;
   storageFlush: ReturnType<typeof setInterval> | null;
   cookieFlush: ReturnType<typeof setTimeout> | null;
+  /** Copies session cookies as persistent ones, outside any cookie event (TIM-0075, TODO #1435). */
+  mirror: SessionCookieMirror;
   /** In memory only: collected by recordStop or returned by `stop`, dropped when the app quits. */
   recording: RecordingSession | null;
   recordingTimer: ReturnType<typeof setTimeout> | null;
@@ -204,7 +206,12 @@ const MAIN_LANE_COMMANDS = new Set([
 const CRASH_RELOADS = 3;
 const CRASH_WINDOW_MS = 60_000;
 // Chromium commits cookies on its own roughly every 30 s; a kill inside that window loses a fresh sign-in.
-const COOKIE_FLUSH_DELAY_MS = 2_000;
+// A flush per burst of changes (2 s) kept the Windows cookie store busy while a restored sign-in settled (TODO #1435).
+const COOKIE_FLUSH_DELAY_MS = 15_000;
+/** The session cookies are copied once nothing changed for this long, never in the middle of a burst. */
+const COOKIE_QUIET_MS = 5_000;
+/** The first read of a profile's store, before its tabs load: past it the tabs load anyway and the log says why. */
+const COOKIE_PROBE_MS = 3_000;
 const STORAGE_FLUSH_MS = 30_000;
 const VIEWPORT_SETTLE_MS = 1_000;
 const IMMEDIATE_COMMANDS = new Set(['status', 'wait', 'dialogRespond', 'permissionRespond', 'revokePresentation',
@@ -1415,12 +1422,10 @@ export class NativeBrowserEngine {
       browserSession.cookies.on('changed', (_event, cookie, _cause, removed) => {
         const current = this.profiles.get(profileId);
         if (!current) return;
-        if (!current.stopping) this.scheduleCookieFlush(current);
-        if (removed) return;
-        const copy = persistentCopyOf(cookie);
-        if (copy) browserSession.cookies.set(copy).catch((error: Error) => {
-          console.error(`[native-browser] Could not keep session cookie ${cookie.name}: ${error.message}`);
-        });
+        // Never write to the store from here: a set made inside its own change event re-entered it on every
+        // change and froze the network service on Windows (TODO #1435). The mirror copies from a timer or at stop.
+        const fromPage = current.mirror.noteChange(cookie, removed);
+        if (fromPage && !current.stopping) this.scheduleCookieFlush(current);
       });
       this.presentAsChrome(browserSession);
       this.configuredSessions.add(browserSession);
@@ -1430,18 +1435,24 @@ export class NativeBrowserEngine {
       id: profileId, session: browserSession, directory, main, lanes: new Map(), starting: true, stopping: false,
       grantedPermissions: new Set(), downloads: new Map(),
       storageFlush: null, cookieFlush: null, recording: null, recordingTimer: null,
+      mirror: new SessionCookieMirror(browserSession.cookies, {
+        log: (line) => console.log(line), verbose: process.env.TIMON_BROWSER_COOKIE_LOG === '1',
+      }),
       annotation: null, annotationTimer: null, annotationPicks: [], annotationCapturing: 0, annotationWork: Promise.resolve(),
       annotationWaiters: new Map(), bubble: null, overlay: null, bubbleAnchors: new Map(), pwaPins: new Map(), pwaFollowed: [],
     };
     this.profiles.set(profileId, profile);
     profile.storageFlush = setInterval(() => {
-      this.flushProfile(profile);
+      this.keepSessionCookies(profile, 'idle');
       this.reapIdleLanes(profile, Date.now());
     }, STORAGE_FLUSH_MS);
-    browserSession.cookies.get({}).then((cookies) => {
+    // The persistent copies made by earlier passes are loaded by the store itself, before any tab: one timed
+    // read here, ahead of the tabs, shows a store that does not answer in the log instead of in a frozen shell.
+    const jar = await profile.mirror.probe(COOKIE_PROBE_MS);
+    if (jar) {
       console.log(`[native-browser] Profile ${profileId} ${reused ? 'reopened' : 'created'}: `
-        + describeCookieJar(cookies, process.env.TIMON_BROWSER_COOKIE_LOG === '1'));
-    }).catch(() => { /* Diagnostics only. */ });
+        + describeCookieJar(jar, process.env.TIMON_BROWSER_COOKIE_LOG === '1'));
+    }
     let urls = ['about:blank'];
     let activeIndex = 0;
     try {
@@ -2345,12 +2356,23 @@ ${CHROME_SHIM_SOURCE}`, runImmediately: true,
   }
 
   /** Covers a crash or a killed shell: stopProfile's flush never runs then. */
-  private flushProfile(profile: ProfileSession): void {
+  private flushProfile(profile: ProfileSession, reason = 'interval'): void {
     if (profile.stopping) return;
     profile.session.flushStorageData();
-    profile.session.cookies.flushStore().catch((error: Error) => {
-      console.error(`[native-browser] Could not flush cookies of profile ${profile.id}: ${error.message}`);
-    });
+    // Timed and bounded by the mirror, which logs a failure and a store that does not answer.
+    void profile.mirror.flush(reason);
+  }
+
+  /**
+   * The idle pass: once session cookies changed and settled, they are copied as persistent ones and flushed.
+   * Always sequential and never from a cookie event.
+   */
+  private keepSessionCookies(profile: ProfileSession, reason: string): void {
+    if (profile.stopping) return;
+    if (!profile.mirror.settled(COOKIE_QUIET_MS)) { this.flushProfile(profile); return; }
+    void profile.mirror.snapshot(reason)
+      .catch((error: unknown) => console.error('[native-browser] Could not keep the session cookies', error))
+      .finally(() => this.flushProfile(profile, 'after-copy'));
   }
 
   private releaseDialogs(lane: Lane): void {
@@ -2407,8 +2429,11 @@ ${CHROME_SHIM_SOURCE}`, runImmediately: true,
     this.tickets.revoke(profileId);
     this.profiles.delete(profileId);
     try {
+      // The session cookies become persistent copies first, so the flush below writes them: a sign-in survives the restart.
+      // Both steps are bounded: a cookie store that stopped answering must not hold the quit.
+      await profile.mirror.snapshot('stop');
       profile.session.flushStorageData();
-      await profile.session.cookies.flushStore();
+      await profile.mirror.flush('stop');
     } finally {
       rmSync(join(profile.directory, 'timon-uploads'), { recursive: true, force: true });
     }
