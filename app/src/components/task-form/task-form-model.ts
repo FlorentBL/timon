@@ -23,6 +23,10 @@ export type TaskFormSource = {
   status?: TaskStatus;
   priority: number;
   deps: string;
+  /** Shown in the summary rail; a screen that does not know them shows no row. */
+  created_at?: number | null;
+  updated_at?: number | null;
+  status_changed_at?: number | null;
   scheduled_at?: number | null;
   type?: TaskType;
   backend_override?: string | null;

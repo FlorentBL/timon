@@ -72,7 +72,7 @@
     "extraAllowedTools": "Extra allowed tools (comma-separated)",
     "allowedToolsPlaceholder": "Bash(git:*), mcp__timon__kanban_add",
     "schedule": { "label": "Schedule the start (optional)" },
-    "summary": { "label": "Summary", "type": "Type", "priority": "Priority", "deps": "Dependencies", "depsNone": "None", "depsCount": "{count} to finish first", "startAsap": "As soon as possible", "status": "Status", "attachments": "Files", "agentNone": "No agent chosen" },
+    "summary": { "label": "Summary", "type": "Type", "priority": "Priority", "deps": "Dependencies", "depsNone": "None", "depsCount": "{count} to finish first", "startAsap": "As soon as possible", "status": "Status", "created": "Created", "changed": "Status change", "duration": "Time in status", "attachments": "Files", "agentNone": "No agent chosen" },
     "cancel": "Cancel",
     "saving": "Saving…",
     "creating": "Creating…",

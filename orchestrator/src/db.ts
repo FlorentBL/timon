@@ -2604,6 +2604,36 @@ if (!taskCols.includes('started_at')) {
   db.exec(`UPDATE tasks SET started_at = updated_at
            WHERE started_at IS NULL AND (status <> 'PENDING' OR mission_id IS NOT NULL OR requeue_count > 0)`);
 }
+// When the task last changed status (TODO #589): the board's "blocked for" line and
+// the task dialog's "in this state" row. `updated_at` cannot say it, any edit moves
+// it. Rows that exist before this column take their last move as the best estimate;
+// the value is exact from then on.
+//
+// A trigger writes it rather than each of the places that set `status`: there are
+// a dozen of them (dispatcher, close, block, requeue, scope stop, API), and a
+// writer added later must not be able to forget it. It takes the statement's own
+// `updated_at` when that moved (the same instant, and a test's fake clock is
+// honoured), the wall clock otherwise. The inner UPDATE does not touch `status`,
+// so it cannot fire the trigger again.
+if (!taskCols.includes('status_changed_at')) {
+  db.exec(`ALTER TABLE tasks ADD COLUMN status_changed_at INTEGER`);
+  db.exec(`UPDATE tasks SET status_changed_at = updated_at WHERE status_changed_at IS NULL`);
+}
+db.exec(`
+CREATE TRIGGER IF NOT EXISTS tasks_status_changed_ai AFTER INSERT ON tasks
+WHEN NEW.status_changed_at IS NULL
+BEGIN
+  UPDATE tasks SET status_changed_at = NEW.created_at WHERE id = NEW.id;
+END;
+CREATE TRIGGER IF NOT EXISTS tasks_status_changed_au AFTER UPDATE OF status ON tasks
+WHEN OLD.status IS NOT NEW.status
+BEGIN
+  UPDATE tasks SET status_changed_at = CASE
+    WHEN NEW.updated_at IS NOT OLD.updated_at THEN NEW.updated_at
+    ELSE CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)
+  END WHERE id = NEW.id;
+END;
+`);
 // Task the orchestrator created in reaction to another (review, merge, doc,
 // repair iteration): the start of such a follow-up is not announced.
 if (!taskCols.includes('parent_task_id')) db.exec(`ALTER TABLE tasks ADD COLUMN parent_task_id TEXT`);
@@ -3179,6 +3209,8 @@ export type TaskRow = {
   done_summary: string | null;
   /** First dispatch (see migration). NULL = never started. */
   started_at: number | null;
+  /** Last status change (see migration). */
+  status_changed_at: number | null;
   /** Task this one follows, when the orchestrator created it (see migration). */
   parent_task_id: string | null;
   /** How the chain lands (see migration): null | 'local' | 'branch' | 'pr'. */

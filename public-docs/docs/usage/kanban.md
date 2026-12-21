@@ -53,6 +53,15 @@ says how many unfinished tasks it **waits on** and how many it **unblocks**
 P1 to P5 (P4 and P5 stand out). The Done column shows the latest tasks first;
 **N more tasks** loads the next ones.
 
+A blocked card also says **Blocked for** how long the task has been stuck, for
+example `Blocked for 1d 4h`. Durations keep their two largest units, with no
+space between a number and its unit: `42m`, `3h`, `1h 5m`, `7d 1h`. The task
+form's summary shows **Created** and **Status change**, each as a date and a
+time (when the task was created, and when it switched to its current status),
+then **Time in status**, how long it has had that status. A task from before
+Timon recorded this shows the time of its last edit as the status change; the
+value is exact from the first status change after the upgrade.
+
 Creating a task can lead to execution by the dispatcher. The following creates real work for an existing agent:
 
 ```bash

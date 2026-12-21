@@ -11,6 +11,7 @@ import { chatHref } from '@/lib/chat-island-params';
 import { t as i18n } from '@/lib/i18n';
 import { interruptionLabel } from '@/lib/interruption-labels';
 import {
+  blockedForLine,
   dispatchWaitLine,
   formatRunningFor,
   formatScheduled,
@@ -185,8 +186,11 @@ export function KanbanTaskCard({
     </>
   ) : null;
 
-  const meta = (scheduled || waits > 0 || unblocks > 0 || attachments > 0) ? (
+  // Only a stuck task says how long it has been so: the other columns read as before.
+  const blockedFor = blockedForLine(t, now);
+  const meta = (blockedFor || scheduled || waits > 0 || unblocks > 0 || attachments > 0) ? (
     <>
+      {blockedFor && <span data-blocked-for="" className="whitespace-nowrap tabular-nums">{blockedFor}</span>}
       {scheduled && (
         <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
           <Clock className="size-3.5 flex-none text-primary" aria-hidden />
