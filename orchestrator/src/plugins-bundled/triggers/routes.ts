@@ -66,7 +66,7 @@ import { thirdPartyPluginVisible } from '../../users/surfaces.js';
 import { auditRequest } from '../../users/audit-actor.js';
 import { rejectOverride, spawnWideningDenied } from '../../users/privileged-overrides.js';
 import { userAllows } from '../../users/permissions.js';
-import { routineTaskExtras } from '../../routines.js';
+import { routineStrictRefusal, routineTaskExtras } from '../../routines.js';
 import { scopedDb } from '../../users/scoped-db.js';
 import { ACTION_UNAVAILABLE, actionProvider, grantsAllow } from '../../triggers/actions.js';
 import { eventTriggerUnavailable, listBusinessEvents } from '../../triggers/business-events.js';
@@ -693,6 +693,12 @@ export function registerRoutes(app: Router, options: { listensOnLoopback?: () =>
           extra_skills: extras.extraSkills, extra_mcp_servers: extras.extraMcpServers, extra_allowed_tools: extras.extraAllowedTools,
         }, target, only.agent);
         if (widening) { rejectOverride(req, res, 'routine.override_denied', `agent:${only.agent}`, widening); return; }
+      }
+      // A strict routine runs on its agent or not at all: refused here, as on
+      // `PUT /api/routines/:id`, rather than failing at every tick.
+      if (routine?.strict_agent === 1 && (only.agent !== routine.agent_name || only.task_type !== routine.task_type)) {
+        const refusal = routineStrictRefusal({ agent_name: only.agent, task_type: only.task_type });
+        if (refusal) { res.status(400).json(apiError('routine_strict_agent_refused', refusal, { detail: refusal })); return; }
       }
     }
     // Routines stay system rows (NULL). A human re-grants with their own
