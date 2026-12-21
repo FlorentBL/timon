@@ -238,7 +238,9 @@ export function createPiProvider(services, log, timings = {}) {
       // A bare agent (`prompt_mode: 'bare'`) is a small local model's. Pi would add the skills it finds on the
       // machine and the project's AGENTS.md / CLAUDE.md to the prompt, thousands of tokens that model re-reads.
       const bare = !oneShot && /** @type {{ prompt_mode?: unknown }} */ (spawn.cfg).prompt_mode === 'bare';
-      if (bare) {
+      // The local-LLM settings can give Pi's own context back (`local_llm.piContext`, a machine with the memory for it).
+      const levers = /** @type {{ local_llm?: { piContext?: boolean } }} */ (spawn.cfg).local_llm;
+      if (bare && levers?.piContext !== true) {
         args.push('--no-skills', '--no-prompt-templates', '--no-context-files');
       }
       if (spawn.cfg.model) args.push('--model', spawn.cfg.model);

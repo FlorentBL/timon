@@ -25,6 +25,15 @@
 /** The variable the daemon sets on the `timon` server (`providerMcpPlan`): `task`, `chat`, or absent. */
 export const TOOLSET_ENV = 'TIMON_MCP_TOOLSET';
 
+/** The families a `local` profile lists from the start, comma separated; set by the daemon from the local-LLM settings. */
+export const LOCAL_FAMILIES_ENV = 'TIMON_MCP_LOCAL_FAMILIES';
+
+/** The family ids in a comma separated list, unknown ones dropped. */
+export function familiesRequested(env = process.env) {
+  const known = new Set(FAMILIES.map((family) => family.id));
+  return String(env[LOCAL_FAMILIES_ENV] ?? '').split(',').map((item) => item.trim()).filter((item) => known.has(item));
+}
+
 /** The profile this server process serves, or null for the whole catalogue. */
 export function toolsetRequested(env = process.env) {
   const value = env[TOOLSET_ENV];
@@ -160,10 +169,14 @@ function requestedNames(args) {
  */
 export function createToolset({
   tools, profile, table, readAccess, listedForm = (tool) => tool,
-  readSaved = async () => null, save = async () => {},
+  readSaved = async () => null, save = async () => {}, families = [],
 }) {
   const byName = new Map(tools.map((tool) => [tool.name, tool]));
   const core = new Set(CORES[profile] ?? CORE_TASK);
+  // Families the operator opened from the start for a local agent (`TIMON_LOCAL_LLM_FAMILIES`): a 128 GB machine
+  // affords more of the catalogue than a 32 GB one. The core and the families together are what a new mission lists.
+  const opened = new Set(families);
+  if (opened.size > 0) for (const tool of tools) if (opened.has(familyOf(tool.name) ?? '')) core.add(tool.name);
   /** The names listed, in the order listed: set at the first `tools/list`, then only appended to. */
   let open = null;
   let starting = null;

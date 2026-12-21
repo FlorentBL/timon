@@ -191,3 +191,28 @@ test('a bare agent has no forms server, unless the CLI routes its permission pro
   const full = await providerMcpPlan({ spawn: { ...bare, cfg: { ...bare.cfg, prompt_mode: 'full' } }, seal: undefined, node: packaged });
   assert.ok(full.servers.some((server) => server.role === 'forms'), 'a full agent keeps them');
 });
+
+test('the local-LLM profile reaches the plan: families, browser and forms follow the levers', async () => {
+  const { invalidateSettingsCache } = await import('../settings.js');
+  const bare = { ...spawn, cfg: { ...spawn.cfg, prompt_mode: 'bare', browser_profile_id: null } as BuildSpawnOpts['cfg'], readOnlyTools: false };
+  const plan = async () => providerMcpPlan({ spawn: { ...bare, missionId: 'mission-lever' }, seal: undefined, node: packaged, options: { toolset: 'core' } });
+  try {
+    process.env.TIMON_LOCAL_LLM_PRESET = 'wide';
+    invalidateSettingsCache();
+    const wide = await plan();
+    const timon = wide.servers.find((server) => server.name === 'timon');
+    assert.equal(timon?.type === 'stdio' ? timon.env.TIMON_MCP_TOOLSET : undefined, 'local');
+    assert.match(timon?.type === 'stdio' ? timon.env.TIMON_MCP_LOCAL_FAMILIES ?? '' : '', /kanban/);
+    assert.ok(wide.servers.some((server) => server.name === 'timon-browser'), 'wide gives the browser back');
+    assert.ok(wide.servers.some((server) => server.role === 'forms'));
+    process.env.TIMON_LOCAL_LLM_PRESET = 'compact';
+    invalidateSettingsCache();
+    const compact = await plan();
+    const small = compact.servers.find((server) => server.name === 'timon');
+    assert.equal(small?.type === 'stdio' ? small.env.TIMON_MCP_LOCAL_FAMILIES : 'x', undefined, 'no family on compact');
+    assert.ok(!compact.servers.some((server) => server.name === 'timon-browser'));
+  } finally {
+    delete process.env.TIMON_LOCAL_LLM_PRESET;
+    invalidateSettingsCache();
+  }
+});

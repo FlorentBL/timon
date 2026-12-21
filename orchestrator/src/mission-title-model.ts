@@ -28,6 +28,7 @@ import type { CatalogModel, ModelTier } from './backends/catalog-model.js';
 import { dbApi, type MissionRow } from './db.js';
 import { loadConfig } from './agent-config.js';
 import { resolve as resolveSetting } from './settings.js';
+import { localLlmLevers } from './local-llm.js';
 
 export const TITLE_MODEL_SETTING = 'TIMON_MISSION_TITLE_MODEL';
 
@@ -179,7 +180,7 @@ export function resolveMissionTitleLlm(mission: MissionRow): { backend: string; 
   // that has two places and a prefill measured in seconds. An explicit choice above still applies.
   let bare = false;
   try { bare = loadConfig(mission.agent_name).prompt_mode === 'bare'; } catch { /* an agent that cannot be read is titled as usual */ }
-  if (bare) return 'off';
+  if (bare && !localLlmLevers().titles) return 'off';
   const own = missionBackend(mission);
   const backend = own && titleBackendEligibility(own).eligible ? own : anyEligibleBackend();
   if (!backend) return 'off';

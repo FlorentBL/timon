@@ -1,3 +1,4 @@
+import { localLlmLevers, withLocalLlmLevers } from './local-llm.js';
 import { daemonMessage } from './daemon-message.js';
 import type { DispatchHold } from './dispatch-wait.js';
 import { assertAccountMayAct } from './users/account-access.js';
@@ -1874,8 +1875,10 @@ export function buildPromptSegments(
   // A bare agent is sent its own prompt file as it is: no preamble, instructions, identity, role, skills or
   // memory. Made for local models, where every thousand tokens of preamble is minutes of prefill.
   if (cfg.prompt_mode === 'bare') {
-    push('preamble', BARE_TIMON_NOTE, { body: BARE_TIMON_NOTE });
-    glue = '\n';
+    if (localLlmLevers().note) {
+      push('preamble', BARE_TIMON_NOTE, { body: BARE_TIMON_NOTE });
+      glue = '\n';
+    }
     push('system-prompt', base);
     return segments;
   }
@@ -3107,7 +3110,8 @@ async function spawnTurn(args: {
     images,
     resumeSession,
     ...(resumeSession && args.resumeAt ? { resumeAt: args.resumeAt } : {}),
-    cfg,
+    // A local agent's launch carries the levers of the local-LLM settings: a provider plugin reads them there.
+    cfg: withLocalLlmLevers(cfg),
     missionId,
     memoryDir,
     // A mission that reads no file is handed no folder either (its CLI still gets the `TMPDIR`).
