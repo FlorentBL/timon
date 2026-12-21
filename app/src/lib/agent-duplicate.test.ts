@@ -165,3 +165,9 @@ test('the copy keeps the source\'s face: its mascot look and its picked head', (
   const plain = duplicateBody({ look: null, avatar: null }, 'nova-3');
   assert.ok(!('look' in plain.config) && !('avatar' in plain.config), 'nothing written without them');
 });
+
+test('a copy of a local-LLM agent keeps the bare prompt mode', () => {
+  const { config } = duplicateBody({ system_prompt: '', prompt_mode: 'bare' }, 'x');
+  assert.equal(config.prompt_mode, 'bare');
+  assert.equal(duplicateBody({ system_prompt: '' }, 'x').config.prompt_mode, undefined);
+});

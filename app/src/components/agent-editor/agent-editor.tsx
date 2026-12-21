@@ -119,6 +119,8 @@ type AgentSummary = {
   directives?: string | null;
   /** Injects the cross-project digest (hot projects + goals) at spawn. */
   global_context?: boolean;
+  /** 'bare' = local-LLM mode: lean prompt and toolset (absent = 'full'). */
+  prompt_mode?: 'full' | 'bare';
   /** Lets the agent drive the desktop's mouse and keyboard (absent = off). */
   computer_use?: boolean;
   /** The applications the agent may click and type in (absent or empty = none). */
@@ -230,6 +232,8 @@ type Draft = {
   role: string;
   /** Injects the cross-project digest at spawn (business agents / _main). */
   globalContext: boolean;
+  /** Local-LLM mode: the agent launches with the lean `bare` prompt. */
+  localLlm: boolean;
   computerUse: boolean;
   computerUseApps: AllowedApp[];
   computerUseMode: ComputerAppMode;
@@ -355,6 +359,7 @@ function toDraft(a: AgentSummary): Draft {
     look: lookOfAgent({ look: a.look, role: a.role }),
     role: a.role || '',
     globalContext: a.global_context ?? false,
+    localLlm: a.prompt_mode === 'bare',
     computerUse: a.computer_use ?? false,
     computerUseApps: normalizeAllowedApps(a.computer_use_apps, computerAppMode(a.computer_use_mode)),
     computerUseMode: computerAppMode(a.computer_use_mode),
@@ -996,6 +1001,8 @@ export function AgentEditor({ agent, isNew, onClose, onDirtyChange, initialTab }
           role: draft.role || 'coder',
           reasoningEffort: draft.reasoningEffort || undefined,
           global_context: draft.globalContext || undefined,
+          // Always sent so that switching the mode off reaches the daemon.
+          prompt_mode: draft.localLlm ? 'bare' : 'full',
           // Always sent: an absent key keeps the stored value, so switching it off must say `false`.
           computer_use: draft.computerUse,
           // Always sent too: an empty list must say so, or the stored one is kept.
@@ -1552,6 +1559,20 @@ export function AgentEditor({ agent, isNew, onClose, onDirtyChange, initialTab }
                     </p>
                   </div>
                 )}
+              </FormRow>
+              <FormRow label={t('editPage.localLlm')}>
+                <label className="flex items-start gap-3 rounded-lg border border-border bg-muted/30 px-3.5 py-3">
+                  <Switch
+                    checked={draft.localLlm}
+                    onCheckedChange={(v) => updateDraft('localLlm', v)}
+                  />
+                  <div className="leading-tight">
+                    <div className="text-[13px] font-medium">{t('editPage.localLlmToggle')}</div>
+                    <div className="mt-0.5 text-[11.5px] text-muted-foreground">
+                      {t('editPage.localLlmHint')}
+                    </div>
+                  </div>
+                </label>
               </FormRow>
               <FormRow label={t('editPage.globalContext')}>
                 <label className="flex items-start gap-3 rounded-lg border border-border bg-muted/30 px-3.5 py-3">

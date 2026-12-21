@@ -48,6 +48,7 @@ export type DuplicateSource = {
   directives?: string | null;
   reasoning_effort?: string | null;
   global_context?: boolean;
+  prompt_mode?: 'full' | 'bare';
   reports_to?: string | null;
   team?: string | null;
   emoji?: string | null;
@@ -86,6 +87,7 @@ export function duplicateBody(source: DuplicateSource, name: string): { name: st
   keep('directives', source.directives);
   keep('reasoningEffort', source.reasoning_effort);
   if (source.global_context) config.global_context = true;
+  if (source.prompt_mode === 'bare') config.prompt_mode = 'bare';
   keep('reports_to', source.reports_to);
   keep('team', source.team);
   keep('emoji', source.emoji);
