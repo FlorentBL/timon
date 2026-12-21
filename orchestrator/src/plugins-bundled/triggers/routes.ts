@@ -889,11 +889,25 @@ export function registerRoutes(app: Router, options: { listensOnLoopback?: () =>
     if (!manager(req, res)) return;
     const row = loadVisible(req, res);
     if (!row) return;
-    const trigger = parseTrigger(row);
-    if (!trigger) { res.status(409).json(apiError('trigger_unreadable', 'stored trigger is unreadable')); return; }
+    const parsed = parseTrigger(row);
+    if (!parsed) { res.status(409).json(apiError('trigger_unreadable', 'stored trigger is unreadable')); return; }
     const body = testTriggerSchema.safeParse(req.body ?? {});
     if (!body.success) { res.status(400).json(apiError('trigger_test_invalid', zodMessage(body.error), { detail: zodMessage(body.error) })); return; }
-    const done = runTriggerTest(trigger, body.data, () => callerMayRun(req, trigger.actions));
+    // A strict routine keeps its flag on its column, out of the stored action
+    // (`PATCH` above): the test opens the task the tick would, strict, and is
+    // refused like the tick when that agent can no longer run it. Plugins never
+    // reach a routine's row (`ctx.triggers` hides them), so the route is enough.
+    const routine = row.created_by === 'routine' ? dbApi.getRoutine(row.id) : undefined;
+    const strict = routine?.strict_agent === 1;
+    const trigger = strict
+      ? { ...parsed, actions: parsed.actions.map((action) => (action.type === 'task' ? { ...action, strict_agent: true } : action)) }
+      : parsed;
+    const done = runTriggerTest<Refusal>(trigger, body.data, () => {
+      const denied = callerMayRun(req, trigger.actions);
+      if (denied || !strict || !routine) return denied;
+      const refusal = routineStrictRefusal(routine);
+      return refusal ? { status: 400, body: apiError('routine_strict_agent_refused', refusal, { detail: refusal }) } : null;
+    });
     if ('refused' in done) {
       const refused = done.refused;
       res.status(refused.status).json('body' in refused ? refused.body : apiError('payload_too_large', refused.error));

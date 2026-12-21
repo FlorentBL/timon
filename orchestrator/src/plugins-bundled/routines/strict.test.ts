@@ -199,3 +199,42 @@ test('a strict routine whose agent took another role fails its delivery instead 
   assert.match(String(delivery?.reason), /strict agent/);
   assert.ok((dbApi.getRoutine(id)?.next_run_at ?? 0) > due, 'the next run moved on: no retry loop');
 });
+
+test('testing a strict routine for real opens the strict task the tick would', async () => {
+  const r = await call('POST', '/api/routines', person, routine('pilotco.main', { strict_agent: true, name: 'Test strict' }));
+  assert.equal(r.status, 201, JSON.stringify(r.json));
+  const id = (r.json.routine as Saved).id;
+  const dry = await call('POST', `/api/triggers/${id}/test`, person, {});
+  assert.equal(dry.status, 200, JSON.stringify(dry.json));
+  const preview = (dry.json.outcomes as Array<{ preview?: Record<string, unknown> }>)[0]?.preview;
+  assert.equal(preview?.strictAgent, true, 'the dry run shows the task strict');
+  const run = await call('POST', `/api/triggers/${id}/test`, person, { execute: true });
+  assert.equal(run.status, 200, JSON.stringify(run.json));
+  const outcome = (run.json.outcomes as Array<{ ok: boolean; id?: string }>)[0]!;
+  assert.equal(outcome.ok, true, JSON.stringify(run.json));
+  const task = dbApi.getTask(String(outcome.id))!;
+  assert.equal(task.strict_agent, 1);
+  assert.equal(previewTaskRouting(task).agent, 'pilotco.main', 'the chore pin does not take it');
+});
+
+test('testing a strict routine whose agent took another role is refused, no task opened', async () => {
+  agent('pilotco.scout', {});
+  const r = await call('POST', '/api/routines', person, routine('pilotco.scout', { strict_agent: true, name: 'Scout strict' }));
+  assert.equal(r.status, 201, JSON.stringify(r.json));
+  const id = (r.json.routine as Saved).id;
+  agent('pilotco.scout', { role: 'coder' });
+  const before = dbApi.listTasks().length;
+  const run = await call('POST', `/api/triggers/${id}/test`, person, { execute: true });
+  assert.equal(run.status, 400, JSON.stringify(run.json));
+  assert.equal(run.json.code, 'routine_strict_agent_refused');
+  assert.equal(dbApi.listTasks().length, before, 'no task left blocked');
+});
+
+test('testing a routine that is not strict still opens a plain task', async () => {
+  const r = await call('POST', '/api/routines', person, routine('pilotco.main', { name: 'Test loose' }));
+  const id = (r.json.routine as Saved).id;
+  const run = await call('POST', `/api/triggers/${id}/test`, person, { execute: true });
+  assert.equal(run.status, 200, JSON.stringify(run.json));
+  const outcome = (run.json.outcomes as Array<{ id?: string }>)[0]!;
+  assert.equal(dbApi.getTask(String(outcome.id))?.strict_agent, 0);
+});

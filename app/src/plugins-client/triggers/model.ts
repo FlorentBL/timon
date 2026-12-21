@@ -68,7 +68,7 @@ export type Filter = FilterLeaf | { all: Filter[] } | { any: Filter[] } | { not:
 export type TodoAction = { type: 'todo'; text: string; notes?: string; project?: string; urgency?: string };
 export type TaskAction = {
   type: 'task'; agent: string; prompt: string; title?: string; task_type?: string;
-  project?: string | null; priority?: number; raw?: boolean; silent_return?: boolean;
+  project?: string | null; priority?: number; raw?: boolean; silent_return?: boolean; strict_agent?: boolean;
 };
 export type NotifyAction = { type: 'notify'; title: string; body?: string; level?: 'report' | 'alert'; urgent?: boolean };
 /** Offered only while the Workflows module runs; it starts the workflow at an entry node. */
@@ -176,6 +176,8 @@ export type ActionDraft = {
   raw?: boolean;
   /** The task's work return never goes up to the orchestrator. */
   silentReturn: boolean;
+  /** The task runs on `agent` or not at all: never reassigned by role. */
+  strictAgent: boolean;
   // notify
   notifyTitle: string; body: string; level: 'report' | 'alert'; urgent: boolean;
   // workflow
@@ -208,7 +210,7 @@ export type TriggerDraft = {
 export function emptyAction(type: ActionType, agent = ''): ActionDraft {
   return {
     type, text: '', notes: '', project: '', urgency: '',
-    agent, prompt: '', title: '', taskType: 'chore', priority: '', silentReturn: false,
+    agent, prompt: '', title: '', taskType: 'chore', priority: '', silentReturn: false, strictAgent: false,
     notifyTitle: '', body: '', level: 'report', urgent: false,
     workflow: '', node: '', url: '',
     command: '', scriptArgs: '', cwd: '', scriptEnv: '', timeoutS: '', allowOverlap: false, notifyOnFailure: true,
@@ -279,6 +281,7 @@ function actionToDraft(action: TriggerAction): ActionDraft {
         taskType: action.task_type ?? 'chore', project: action.project ?? '',
         priority: action.priority === undefined ? '' : String(action.priority), raw: action.raw,
         silentReturn: action.silent_return ?? false,
+        strictAgent: action.strict_agent ?? false,
       };
     case 'notify':
       return { ...draft, notifyTitle: action.title, body: action.body ?? '', level: action.level ?? 'report', urgent: action.urgent ?? false };
@@ -383,6 +386,8 @@ function draftAction(action: ActionDraft, index: number): TriggerAction | DraftP
         type: 'task', agent: action.agent, prompt: action.prompt.trim(), title: opt(action.title),
         task_type: action.taskType || undefined, project: opt(action.project), priority, raw: action.raw,
         silent_return: action.silentReturn || undefined,
+        // Off is left out, as silent_return: an action saved before reads the same.
+        strict_agent: action.strictAgent || undefined,
       });
     }
     case 'notify':

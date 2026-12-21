@@ -461,6 +461,7 @@
     "backup_enable_failed": "The backup could not be turned on: {detail}",
     "routine_fields_required": "A routine needs a name, an agent, a prompt and a schedule.",
     "routine_save_failed": "The routine could not be saved: {detail}",
+    "routine_strict_agent_refused": "This agent can't run the routine's tasks. Pick another agent, or untick \"Only this agent runs its tasks\". {detail}",
     "routine_enable_by_agent": "An agent cannot switch a routine on: the user does it from the Triggers page.",
     "trace_id_invalid": "The trace id must be a UUID.",
     "spawn_fields_required": "Choose an agent and write a message.",
