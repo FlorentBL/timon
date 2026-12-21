@@ -63,7 +63,7 @@ The same mode is a switch, **Local LLM mode**, in the LLM tab of the agent edito
 | `balanced` | 64 GB | to-do, agents, documentation, interface | off | on | off | off |
 | `wide` | 128 GB and more | most families, including Kanban, missions, projects, memory, skills | on | on | on | on |
 
-Each lever can be forced on or off whatever the profile says. The profile is read when a mission starts, so a change applies to the next one.
+Each lever can be forced whatever the profile says; **Timon tools at start** takes `none`, `few`, `many` or `all`. The profile is read when a mission starts, so a change applies to the next one.
 
 Write the few lines the agent needs in its `system-prompt.md`. An agent that needs the browser stays on the usual prompt. Absent or `"full"` keeps it. For one mission only, `timon spawn --preamble minimal` or `none` shortens the preamble without changing the agent.
 

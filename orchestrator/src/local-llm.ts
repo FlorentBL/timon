@@ -62,6 +62,18 @@ export function parseFamilies(raw: string): string[] {
   return [...new Set(raw.split(',').map((item) => item.trim().toLowerCase()).filter((item) => known.has(item)))];
 }
 
+/** `auto` follows the preset, `none` opens nothing, `few`/`many` take the balanced/wide set, `all` every family. */
+function familiesFor(raw: string, preset: readonly string[]): string[] {
+  switch (raw) {
+    case '': case 'auto': return [...preset];
+    case 'none': return [];
+    case 'few': return [...LOCAL_LLM_PRESET_VALUES.balanced.families];
+    case 'many': return [...LOCAL_LLM_PRESET_VALUES.wide.families];
+    case 'all': return [...LOCAL_LLM_FAMILIES];
+    default: return [...preset];
+  }
+}
+
 export function localLlmLevers(): LocalLlmLevers {
   const asked = settingStr('TIMON_LOCAL_LLM_PRESET');
   const preset: LocalLlmPreset = (LOCAL_LLM_PRESETS as readonly string[]).includes(asked) ? asked as LocalLlmPreset : 'compact';
@@ -74,8 +86,7 @@ export function localLlmLevers(): LocalLlmLevers {
     forms: lever('TIMON_LOCAL_LLM_FORMS', base.forms),
     piContext: lever('TIMON_LOCAL_LLM_PI_CONTEXT', base.piContext),
     titles: lever('TIMON_LOCAL_LLM_TITLES', base.titles),
-    // `auto` follows the preset, `none` opens nothing, a list names the families.
-    families: families === '' || families === 'auto' ? base.families : families === 'none' ? [] : parseFamilies(families),
+    families: familiesFor(families, base.families),
   };
 }
 

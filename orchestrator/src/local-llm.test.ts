@@ -66,8 +66,10 @@ test('a lever forced on or off wins over the profile; auto follows it', () => {
 
 test('the families setting: a list, none, auto; unknown names are dropped', () => {
   assert.deepEqual(parseFamilies('Kanban, todo ,bogus,kanban'), ['kanban', 'todo']);
-  withEnv({ TIMON_LOCAL_LLM_FAMILIES: 'kanban,memory' }, () => assert.deepEqual(localLlmLevers().families, ['kanban', 'memory']));
   withEnv({ TIMON_LOCAL_LLM_PRESET: 'wide', TIMON_LOCAL_LLM_FAMILIES: 'none' }, () => assert.deepEqual(localLlmLevers().families, []));
+  withEnv({ TIMON_LOCAL_LLM_FAMILIES: 'few' }, () => assert.deepEqual(localLlmLevers().families, ['todo', 'agent', 'docs', 'ui']));
+  withEnv({ TIMON_LOCAL_LLM_FAMILIES: 'many' }, () => assert.equal(localLlmLevers().families.length, 10));
+  withEnv({ TIMON_LOCAL_LLM_FAMILIES: 'all' }, () => assert.equal(localLlmLevers().families.length, 14));
   withEnv({ TIMON_LOCAL_LLM_PRESET: 'balanced', TIMON_LOCAL_LLM_FAMILIES: 'auto' }, () => assert.equal(localLlmLevers().families.length, 4));
 });
 
