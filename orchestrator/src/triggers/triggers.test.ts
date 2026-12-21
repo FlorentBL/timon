@@ -227,6 +227,37 @@ function pull(action: string, draft = false, sha = 'a'.repeat(40), number = 17, 
   return { action, number, repository: { full_name: repo }, pull_request: { number, draft, head: { sha } } };
 }
 
+test('webhook task action with strict_agent: stored, kept behind the route\'s auth, and forwarded to the task', async () => {
+  const definition = {
+    source: 'webhook', name: 'Strict hook', slug: 'strict-hook', config: { auth: 'github' },
+    actions: [{ type: 'task', agent: 'helper', prompt: 'Look at {issue.title}', strict_agent: true }],
+  };
+  // The management route keeps its daemon auth: nobody anonymous saves it.
+  assert.equal((await api('POST', '/api/triggers', definition, null)).status, 401);
+  assert.equal((await api('POST', '/api/triggers', {
+    ...definition, actions: [{ ...definition.actions[0], strict_agent: 'yes' }],
+  })).status, 400, 'a boolean only');
+  const created = await api('POST', '/api/triggers', definition);
+  assert.equal(created.status, 201, JSON.stringify(created.body));
+  const id = String((created.body.trigger as Json).id);
+  const listed = await api('GET', '/api/triggers');
+  const stored = (listed.body.triggers as Array<{ id: string; actions: Json[] }>).find((t) => t.id === id);
+  assert.equal(stored?.actions[0]?.strict_agent, true);
+
+  const tasks = () => db.prepare('SELECT strict_agent FROM tasks WHERE trigger_id = ?').all(id) as Array<{ strict_agent: number }>;
+  const raw = JSON.stringify({ action: 'opened', issue: { title: 'crash' } });
+  // The webhook keeps its declared GitHub signature: unsigned or forged, no task.
+  assert.equal((await hook('strict-hook', raw)).status, 401);
+  assert.equal((await hook('strict-hook', raw, { 'x-hub-signature-256': githubSig('forged', raw) })).status, 401);
+  assert.deepEqual(tasks(), []);
+
+  const signed = await hook('strict-hook', raw, {
+    'x-hub-signature-256': githubSig(String(created.body.secret), raw), 'x-github-delivery': randomUUID(), 'x-github-event': 'issues',
+  });
+  assert.equal(signed.status, 200, JSON.stringify(signed.body));
+  assert.deepEqual(tasks(), [{ strict_agent: 1 }]);
+});
+
 test('GitHub pull requests: drafts stay quiet through updates and ready_for_review starts one task', async () => {
   const trigger = await githubPulls('pull-drafts');
   for (const action of ['opened', 'synchronize', 'edited']) {

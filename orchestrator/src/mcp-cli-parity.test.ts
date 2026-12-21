@@ -725,6 +725,31 @@ test('routine extras: the MCP tools and `timon routine` send the same lists, and
   });
 });
 
+test('routine strict_agent: the MCP tools and `timon routine` send the same field, and absent means absent', async () => {
+  await withDaemon(async (base, seen) => {
+    const create = { name: 'n', agent_name: 'a', cron: '0 * * * *', prompt: 'p' };
+    await session(base, [{ method: 'tools/call', params: { name: 'routine_create', arguments: { ...create, strict_agent: true } } }], true);
+    const viaMcp = seen.find((x) => x.method === 'POST' && x.url === '/api/routines');
+    assert.equal(viaMcp?.body.strict_agent, true);
+    seen.length = 0;
+    assert.equal((await cli(base, ['routine', 'create', '--name', 'n', '--agent', 'a', '--cron', '0 * * * *', '--prompt', 'p', '--strict-agent'])).code, 0);
+    assert.deepEqual(seen.find((x) => x.method === 'POST' && x.url === '/api/routines')?.body, viaMcp?.body);
+    seen.length = 0;
+    assert.equal((await cli(base, ['routine', 'create', '--name', 'n', '--agent', 'a', '--cron', '0 * * * *', '--prompt', 'p'])).code, 0);
+    assert.equal('strict_agent' in (seen.find((x) => x.url === '/api/routines')?.body ?? {}), false);
+
+    seen.length = 0;
+    await session(base, [{ method: 'tools/call', params: { name: 'routine_update', arguments: { id: '7', strict_agent: false } } }], true);
+    assert.deepEqual(seen.find((x) => x.method === 'PUT' && x.url === '/api/routines/7')?.body, { strict_agent: false });
+    seen.length = 0;
+    assert.equal((await cli(base, ['routine', 'update', '7', '--strict-agent', 'false'])).code, 0);
+    assert.deepEqual(seen.find((x) => x.method === 'PUT' && x.url === '/api/routines/7')?.body, { strict_agent: false });
+    seen.length = 0;
+    assert.equal((await cli(base, ['routine', 'update', '7', '--strict-agent', '--cron', '1 * * * *'])).code, 0);
+    assert.deepEqual(seen.find((x) => x.method === 'PUT' && x.url === '/api/routines/7')?.body, { strict_agent: true, cron_expr: '1 * * * *' });
+  });
+});
+
 test('set-role: project_set_role and `timon project set-role` send force only when asked, and the CLI refuses an unknown flag', async () => {
   await withDaemon(async (base, seen) => {
     const route = '/api/projects/demo/roles/research';

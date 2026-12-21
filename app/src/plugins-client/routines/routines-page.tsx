@@ -17,11 +17,12 @@ import { responseErrorMessage } from '@/lib/api-error';
 import { ChipToggles } from '@/components/task-form/task-form-parts';
 import { parseJsonList } from '@/components/task-form/task-form-model';
 import type { RoutineRow } from '../triggers/automations';
+import { strictTypeMatters } from '../triggers/model';
 import { TriggerModal, TriggerModalTitle } from '../triggers/modal';
 import { PICKER_INPUT, SchedulePicker, type ScheduleValue } from '../triggers/schedule-picker';
 import { cn } from '@/lib/utils';
 
-type Agent = { name: string; project?: string | null };
+type Agent = { name: string; project?: string | null; role?: string | null };
 type McpSummary = { id: string };
 
 const TASK_TYPES = ['code', 'review', 'merge', 'research', 'doc', 'chore'] as const;
@@ -50,9 +51,11 @@ export function RoutineDialog({
   const [schedule, setSchedule] = useState<ScheduleValue>({ cron: routine?.cron_expr ?? '0 9 * * *', problem: null });
   const [project, setProject] = useState(routine?.project ?? '');
   const [enabled, setEnabled] = useState(routine ? routine.enabled === 1 : true);
+  const [strictAgent, setStrictAgent] = useState(routine?.strict_agent === 1);
   const [mcpServers, setMcpServers] = useState<string[]>(() => parseJsonList(routine?.extra_mcp_servers));
   const [mcps, setMcps] = useState<McpSummary[]>([]);
   const [saving, setSaving] = useState(false);
+  const [serverError, setServerError] = useState<string | null>(null);
 
   // The agent list arrives after the dialog may have opened: a new routine takes the first agent then.
   useEffect(() => {
@@ -68,6 +71,12 @@ export function RoutineDialog({
     return () => { cancelled = true; };
   }, []);
 
+  // Kept on an agent the type does not route (strict, orchestrator or no typed
+  // role), the tasks run whatever their type: the menu goes, its value stays
+  // and is saved as it was, and comes back with the switch off.
+  const agentRow = agents.find((a) => a.name === agent);
+  const showType = !strictAgent || strictTypeMatters(agentRow ? agentRow.role ?? null : undefined);
+
   function toggleMcp(id: string) {
     setMcpServers((list) => (list.includes(id) ? list.filter((v) => v !== id) : [...list, id]));
   }
@@ -76,6 +85,7 @@ export function RoutineDialog({
     e.preventDefault();
     if (!name.trim() || !agent || !prompt.trim() || !schedule.cron) return;
     setSaving(true);
+    setServerError(null);
     try {
       const body = {
         name: name.trim(),
@@ -85,6 +95,7 @@ export function RoutineDialog({
         cron_expr: schedule.cron,
         project: project.trim() || null,
         enabled,
+        strict_agent: strictAgent,
         extra_mcp_servers: mcpServers,
       };
       const res = await fetch(
@@ -103,7 +114,9 @@ export function RoutineDialog({
       onSaved(routine?.id ?? saved?.routine?.id ?? saved?.id ?? null);
       onClose();
     } catch (err) {
-      toast.error((err as Error).message);
+      // Shown beside Save, like the trigger editor: a refusal (a strict agent
+      // that cannot run these tasks) names what to change in this form.
+      setServerError((err as Error).message);
     } finally {
       setSaving(false);
     }
@@ -136,20 +149,29 @@ export function RoutineDialog({
 
           <section className={BLOCK} aria-label={t('triggersView.sheet.then')}>
             <div className={BLOCK_TITLE}>{t('triggersView.sheet.then')}</div>
-            <div className="grid gap-2.5 sm:grid-cols-[minmax(0,1fr)_10rem]">
+            <div className={cn('grid gap-2.5', showType && 'sm:grid-cols-[minmax(0,1fr)_10rem]')}>
               <div>
                 <label htmlFor="routine-agent" className={LABEL}>{t('routinesPage.agent')}</label>
                 <select id="routine-agent" required value={agent} onChange={(e) => setAgent(e.target.value)} className={cn(PICKER_INPUT, 'w-full')}>
                   {agents.map((a) => <option key={a.name} value={a.name}>{labelOf(a.name)}</option>)}
                 </select>
               </div>
-              <div>
-                <label htmlFor="routine-type" className={LABEL}>{t('routinesPage.taskType')}</label>
-                <select id="routine-type" value={taskType} onChange={(e) => setTaskType(e.target.value)} className={cn(PICKER_INPUT, 'w-full')}>
-                  {TASK_TYPES.map((type) => <option key={type} value={type}>{type}</option>)}
-                </select>
-              </div>
+              {showType && (
+                <div>
+                  <label htmlFor="routine-type" className={LABEL}>{t('routinesPage.taskType')}</label>
+                  <select id="routine-type" value={taskType} onChange={(e) => setTaskType(e.target.value)} className={cn(PICKER_INPUT, 'w-full')}>
+                    {TASK_TYPES.map((type) => <option key={type} value={type}>{type}</option>)}
+                  </select>
+                </div>
+              )}
             </div>
+            <label className="mt-2.5 flex items-start gap-2 text-[13px]">
+              <input type="checkbox" className="mt-0.5" checked={strictAgent} onChange={(e) => setStrictAgent(e.target.checked)} data-routine-strict="" />
+              <span>
+                {t('routinesPage.strictAgent')}
+                <span className="mt-0.5 block text-[11.5px] leading-relaxed text-muted-foreground">{t('routinesPage.strictAgentHint')}</span>
+              </span>
+            </label>
             <div className="mt-2.5">
               <label htmlFor="routine-prompt" className={LABEL}>{t('routinesPage.prompt')}</label>
               <textarea
@@ -197,6 +219,8 @@ export function RoutineDialog({
             {t('routinesPage.enabled')}
           </label>
         </div>
+
+        {serverError && <p role="alert" className="mt-3 text-[12px] text-destructive" data-routine-error="">{serverError}</p>}
 
         <div className="mt-4 flex justify-end gap-2">
           <Button type="button" variant="ghost" size="sm" onClick={onClose}>{t('routinesPage.cancel')}</Button>

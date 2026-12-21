@@ -249,7 +249,20 @@ function routeTask(task: TaskRow, seed: boolean): TaskRouting {
  * orchestrator nor the holder of another role); otherwise the task is
  * unroutable and waits for a person to assign it to one.
  */
-function strictRouting(task: TaskRow, slug: string | null): TaskRouting {
+type StrictTask = Pick<TaskRow, 'agent_name' | 'type' | 'project' | 'creator_mission_id'>;
+
+/**
+ * Why a `strict_agent` task shaped like `task` would be blocked at dispatch,
+ * or null when its agent would run it. A routine asks it when it is saved and
+ * at each tick, so a refusal reaches whoever set it up instead of leaving one
+ * BLOCKED task per occurrence.
+ */
+export function strictAgentRefusal(task: StrictTask): string | null {
+  const slug = taskProjectSlug(task, loadConfig(task.agent_name));
+  return strictRouting(task, slug).unroutable ?? null;
+}
+
+function strictRouting(task: StrictTask, slug: string | null): TaskRouting {
   const asNamed: TaskRouting = { agent: task.agent_name, source: 'as_named' };
   const fix = slug
     ? `Assign it to an existing agent of project "${slug}" that can run a ${task.type} task, then retry the task.`

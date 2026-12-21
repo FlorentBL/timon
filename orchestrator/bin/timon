@@ -1088,7 +1088,8 @@ Routines (cron → creates a Kanban task on each due tick):
   timon routine list
   timon routine create --name TEXT --agent NAME --cron EXPR --prompt TEXT [--type ...] [--project SLUG]
                        [--extra-mcp m1,m2] [--extra-skills s1,s2] [--allow t1,t2]   copied onto every task it opens
-  timon routine update <id> [--cron ...] [--enabled true|false] ...
+                       [--strict-agent]          its tasks run on --agent or not at all (no roles.json rerouting)
+  timon routine update <id> [--cron ...] [--enabled true|false] [--strict-agent true|false] ...
   timon routine delete <id>
 
 Workflows (graphs of nodes — agents, conditions, waits — run from a published version):
@@ -1116,7 +1117,7 @@ Triggers (source → filter → actions, run unattended):
   timon trigger create --source event --name TEXT --event EVENT [--filter JSON] --action JSON ...
     EVENT is a built-in kind or a plugin event name: <plugin-id>:<name>@<version>.
                        shortcuts instead of --action: --todo TEXT [--project SLUG] | --notify TITLE
-                       | --task-agent NAME --prompt TEXT
+                       | --task-agent NAME --prompt TEXT [--strict-agent]   (runs on NAME only, never rerouted by roles)
                        | --script BIN [--arg A ...] --cwd DIR [--env SECRET ...] [--timeout SECONDS]
                          [--allow-overlap] [--no-failure-alert]   runs a program, no agent (scripts:run);
                          from an agent's mission it becomes a proposal the user approves
@@ -3537,6 +3538,19 @@ function routineExtras(argv) {
   return extras;
 }
 
+/**
+ * `--strict-agent` of a routine: bare or `true` → its tasks run on its agent or
+ * not at all, `false` lifts it (update). Absent → undefined, nothing sent.
+ */
+function routineStrictFlag(argv) {
+  const at = argv.indexOf('--strict-agent');
+  if (at === -1) return undefined;
+  const next = argv[at + 1];
+  const value = next === 'false' ? false : true;
+  argv.splice(at, next === 'true' || next === 'false' ? 2 : 1);
+  return value;
+}
+
 async function cmdRoutineList() {
   const j = await http('GET', '/api/routines');
   process.stdout.write(JSON.stringify(j.routines, null, 2) + '\n');
@@ -3550,12 +3564,13 @@ async function cmdRoutineCreate(argv) {
   const taskType = takeFlag(argv, 'type');
   const project = takeFlag(argv, 'project');
   const enabledFlag = takeFlag(argv, 'enabled');
+  const strictAgent = routineStrictFlag(argv);
   const extras = routineExtras(argv);
   if (!name || !agent || !cron || !prompt) {
     process.stderr.write(
       'usage: timon routine create --name TEXT --agent NAME --cron EXPR --prompt TEXT\n' +
       '       [--type code|review|merge|research|doc|chore] [--project SLUG] [--enabled true|false]\n' +
-      '       [--extra-mcp m1,m2] [--extra-skills s1,s2] [--allow t1,t2]\n',
+      '       [--strict-agent] [--extra-mcp m1,m2] [--extra-skills s1,s2] [--allow t1,t2]\n',
     );
     process.exit(64);
   }
@@ -3564,6 +3579,7 @@ async function cmdRoutineCreate(argv) {
     task_type: taskType || undefined,
     project: project || undefined,
     enabled: enabledFlag === undefined ? true : enabledFlag !== 'false',
+    ...(strictAgent === undefined ? {} : { strict_agent: strictAgent }),
     ...extras,
   };
   const j = await http('POST', '/api/routines', body);
@@ -3583,6 +3599,7 @@ async function cmdRoutineUpdate(argv) {
   const taskType = takeFlag(argv, 'type');
   const project = takeFlag(argv, 'project');
   const enabledFlag = takeFlag(argv, 'enabled');
+  const strictAgent = routineStrictFlag(argv);
   if (name) fields.name = name;
   if (agent) fields.agent_name = agent;
   if (cron) fields.cron_expr = cron;
@@ -3590,6 +3607,7 @@ async function cmdRoutineUpdate(argv) {
   if (taskType) fields.task_type = taskType;
   if (project !== undefined) fields.project = project || null;
   if (enabledFlag !== undefined) fields.enabled = enabledFlag !== 'false';
+  if (strictAgent !== undefined) fields.strict_agent = strictAgent;
   Object.assign(fields, routineExtras(argv));
   const j = await http('PUT', `/api/routines/${id}`, fields);
   process.stdout.write(JSON.stringify(j.routine, null, 2) + '\n');
@@ -3656,7 +3674,7 @@ async function cmdTriggerList(argv) {
 async function cmdTriggerCreate(argv) {
   const usage = 'usage: timon trigger create --source schedule|webhook|event --name TEXT ' +
     '[--cron EXPR [--tz ZONE] | --slug NAME --auth SCHEME | --event EVENT] [--filter JSON] ' +
-    '(--action JSON ... | --todo TEXT [--project SLUG] | --notify TITLE | --task-agent NAME --prompt TEXT\n' +
+    '(--action JSON ... | --todo TEXT [--project SLUG] | --notify TITLE | --task-agent NAME --prompt TEXT [--strict-agent]\n' +
     '  | --script BIN [--arg A ...] --cwd DIR [--env SECRET ...] [--timeout SECONDS] [--allow-overlap] [--no-failure-alert])\n' +
     '  EVENT is a built-in kind or <plugin-id>:<name>@<version>.\n';
   const source = takeFlag(argv, 'source');
@@ -3667,9 +3685,14 @@ async function cmdTriggerCreate(argv) {
   const notify = takeFlag(argv, 'notify');
   const taskAgent = takeFlag(argv, 'task-agent');
   const prompt = takeFlag(argv, 'prompt');
+  const strictAgent = takeSwitch(argv, 'strict-agent');
+  if (strictAgent && !(taskAgent && prompt)) {
+    process.stderr.write('--strict-agent goes with --task-agent NAME --prompt TEXT (or set strict_agent in --action JSON)\n');
+    process.exit(64);
+  }
   if (todo) actions.push({ type: 'todo', text: todo, ...(project ? { project } : {}) });
   if (notify) actions.push({ type: 'notify', title: notify });
-  if (taskAgent && prompt) actions.push({ type: 'task', agent: taskAgent, prompt });
+  if (taskAgent && prompt) actions.push({ type: 'task', agent: taskAgent, prompt, ...(strictAgent ? { strict_agent: true } : {}) });
   const script = takeFlag(argv, 'script');
   if (script) {
     // argv, no shell: `--script bash --arg -c --arg '…'` when a shell is wanted.

@@ -972,7 +972,8 @@ const TOOLS = [
           type: 'array',
           description:
             '1 to 5 of: {type: "todo", text, notes?, project?, urgency?} | {type: "task", agent, prompt, ' +
-            'title?, task_type?, project?, priority?, silent_return? (true = its work return never reaches the orchestrator)} | {type: "notify", title, body?, level?: "report"|"alert", urgent?} | ' +
+            'title?, task_type?, project?, priority?, silent_return? (true = its work return never reaches the orchestrator), ' +
+            'strict_agent? (true = runs on `agent` or not at all, never rerouted to a role\'s holder)} |{type: "notify", title, body?, level?: "report"|"alert", urgent?} | ' +
             '{type: "workflow", workflow, node} (starts a published workflow at an entry node; needs workflows:run, ' +
             'which agent tokens do not hold) | {type: "webhook", url} (POSTs the payload, signed, to an https URL; ' +
             'needs http:outbound, which agent tokens do not hold) | {type: "script", command, args?, cwd, env?, timeout_s?, ' +

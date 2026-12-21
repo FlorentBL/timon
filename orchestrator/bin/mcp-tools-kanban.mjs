@@ -27,6 +27,14 @@ const ROUTINE_EXTRAS = {
   },
 };
 const ROUTINE_EXTRA_KEYS = Object.keys(ROUTINE_EXTRAS);
+const ROUTINE_STRICT = {
+  strict_agent: {
+    type: 'boolean',
+    description: 'true → every task this routine opens runs on `agent_name` or not at all: never handed to the role\'s holder ' +
+      '(roles.json pin included), no agent created for it. An orchestrator of the project is accepted; an agent that holds ' +
+      'another role, or of another project, is refused when the routine is saved. Default false (the usual rerouting).',
+  },
+};
 
 export const tools = [
   {
@@ -263,6 +271,7 @@ export const tools = [
         task_type: { type: 'string', enum: TASK_TYPES },
         project: { type: 'string', description: 'Project slug.' },
         enabled: { type: 'boolean', description: 'Default true; ignored from an agent (saved switched off), except in a mission running in bypassPermissions, where it is saved as asked.' },
+        ...ROUTINE_STRICT,
         ...ROUTINE_EXTRAS,
       },
       required: ['name', 'agent_name', 'cron', 'prompt'],
@@ -285,6 +294,7 @@ export const tools = [
         task_type: { type: 'string', enum: TASK_TYPES },
         project: { type: ['string', 'null'] },
         enabled: { type: 'boolean' },
+        ...ROUTINE_STRICT,
         ...ROUTINE_EXTRAS,
       },
       required: ['id'],
@@ -398,6 +408,7 @@ export const handlers = {
     };
     if (args.task_type !== undefined) body.task_type = args.task_type;
     if (args.project !== undefined) body.project = args.project;
+    if (args.strict_agent !== undefined) body.strict_agent = args.strict_agent;
     for (const key of ROUTINE_EXTRA_KEYS) {
       if (args[key] !== undefined) body[key] = args[key];
     }
@@ -411,7 +422,7 @@ export const handlers = {
   async routine_update(args, { call }) {
     const fields = {};
     for (const [from, to] of [['name', 'name'], ['agent_name', 'agent_name'], ['cron', 'cron_expr'], ['prompt', 'prompt'],
-      ['task_type', 'task_type'], ['project', 'project'], ['enabled', 'enabled'],
+      ['task_type', 'task_type'], ['project', 'project'], ['enabled', 'enabled'], ['strict_agent', 'strict_agent'],
       ...ROUTINE_EXTRA_KEYS.map((key) => [key, key])]) {
       if (args[from] !== undefined) fields[to] = args[from];
     }

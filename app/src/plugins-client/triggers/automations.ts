@@ -24,6 +24,8 @@ export type RoutineRow = {
   project: string | null;
   /** JSON list of the MCP server ids copied onto every task it opens; null = none. */
   extra_mcp_servers?: string | null;
+  /** 1: its tasks run on `agent_name` or not at all. Absent from an older daemon. */
+  strict_agent?: number;
   last_run_at: number | null;
   next_run_at: number | null;
   created_at: number;

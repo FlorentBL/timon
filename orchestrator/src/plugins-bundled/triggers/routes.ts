@@ -66,7 +66,7 @@ import { thirdPartyPluginVisible } from '../../users/surfaces.js';
 import { auditRequest } from '../../users/audit-actor.js';
 import { rejectOverride, spawnWideningDenied } from '../../users/privileged-overrides.js';
 import { userAllows } from '../../users/permissions.js';
-import { routineTaskExtras } from '../../routines.js';
+import { routineStrictRefusal, routineTaskExtras } from '../../routines.js';
 import { scopedDb } from '../../users/scoped-db.js';
 import { ACTION_UNAVAILABLE, actionProvider, grantsAllow } from '../../triggers/actions.js';
 import { eventTriggerUnavailable, listBusinessEvents } from '../../triggers/business-events.js';
@@ -667,6 +667,7 @@ export function registerRoutes(app: Router, options: { listensOnLoopback?: () =>
     const guarded = byAgent && !bypass;
     if (guarded && row.enabled !== 1 && def.enabled !== false) { res.status(403).json(apiError('trigger_enable_by_agent', AGENT_CANNOT_ENABLE)); return; }
     let actions: TriggerAction[] = def.actions;
+    let routineStrict: boolean | undefined;
     if (row.created_by === 'routine') {
       // A routine stays a routine: one task, prompt verbatim unless asked
       // otherwise — `/api/routines` and its readers depend on that shape.
@@ -682,7 +683,11 @@ export function registerRoutes(app: Router, options: { listensOnLoopback?: () =>
         res.status(400).json(apiError('routine_fields_unsupported', 'a routine has no title, priority, time zone or template: create a new trigger instead'));
         return;
       }
-      actions = [{ ...only, raw: true }];
+      // A routine's strict flag is its own column, the one the tick reads: kept
+      // out of the stored action, where it would be shown, then ignored.
+      const { strict_agent: strictAsked, ...kept } = only;
+      actions = [{ ...kept, raw: true }];
+      routineStrict = strictAsked;
       // The routine's extras follow it to its new agent: judged again against
       // that agent, as `PUT /api/routines/:id` does.
       const routine = dbApi.getRoutine(row.id);
@@ -693,6 +698,14 @@ export function registerRoutes(app: Router, options: { listensOnLoopback?: () =>
           extra_skills: extras.extraSkills, extra_mcp_servers: extras.extraMcpServers, extra_allowed_tools: extras.extraAllowedTools,
         }, target, only.agent);
         if (widening) { rejectOverride(req, res, 'routine.override_denied', `agent:${only.agent}`, widening); return; }
+      }
+      // A strict routine runs on its agent or not at all: refused here, as on
+      // `PUT /api/routines/:id`, rather than failing at every tick.
+      const wasStrict = routine?.strict_agent === 1;
+      if (routine && (strictAsked ?? wasStrict)
+        && (!wasStrict || only.agent !== routine.agent_name || only.task_type !== routine.task_type)) {
+        const refusal = routineStrictRefusal({ agent_name: only.agent, task_type: only.task_type });
+        if (refusal) { res.status(400).json(apiError('routine_strict_agent_refused', refusal, { detail: refusal })); return; }
       }
     }
     // Routines stay system rows (NULL). A human re-grants with their own
@@ -762,6 +775,7 @@ export function registerRoutes(app: Router, options: { listensOnLoopback?: () =>
       // does is unchanged.
       approvedAt: def.enabled === false ? null : guarded ? undefined : Date.now(),
     });
+    if (routineStrict !== undefined) dbApi.updateRoutine(row.id, { strict_agent: routineStrict });
     if (newSecret) setTriggerSecret(row.id, newSecret);
     if (pinned) setScriptPins(row.id, pinned.pins);
     // A first `webhook` action: its signing secret is born here, shown once.
@@ -875,11 +889,25 @@ export function registerRoutes(app: Router, options: { listensOnLoopback?: () =>
     if (!manager(req, res)) return;
     const row = loadVisible(req, res);
     if (!row) return;
-    const trigger = parseTrigger(row);
-    if (!trigger) { res.status(409).json(apiError('trigger_unreadable', 'stored trigger is unreadable')); return; }
+    const parsed = parseTrigger(row);
+    if (!parsed) { res.status(409).json(apiError('trigger_unreadable', 'stored trigger is unreadable')); return; }
     const body = testTriggerSchema.safeParse(req.body ?? {});
     if (!body.success) { res.status(400).json(apiError('trigger_test_invalid', zodMessage(body.error), { detail: zodMessage(body.error) })); return; }
-    const done = runTriggerTest(trigger, body.data, () => callerMayRun(req, trigger.actions));
+    // A strict routine keeps its flag on its column, out of the stored action
+    // (`PATCH` above): the test opens the task the tick would, strict, and is
+    // refused like the tick when that agent can no longer run it. Plugins never
+    // reach a routine's row (`ctx.triggers` hides them), so the route is enough.
+    const routine = row.created_by === 'routine' ? dbApi.getRoutine(row.id) : undefined;
+    const strict = routine?.strict_agent === 1;
+    const trigger = strict
+      ? { ...parsed, actions: parsed.actions.map((action) => (action.type === 'task' ? { ...action, strict_agent: true } : action)) }
+      : parsed;
+    const done = runTriggerTest<Refusal>(trigger, body.data, () => {
+      const denied = callerMayRun(req, trigger.actions);
+      if (denied || !strict || !routine) return denied;
+      const refusal = routineStrictRefusal(routine);
+      return refusal ? { status: 400, body: apiError('routine_strict_agent_refused', refusal, { detail: refusal }) } : null;
+    });
     if ('refused' in done) {
       const refused = done.refused;
       res.status(refused.status).json('body' in refused ? refused.body : apiError('payload_too_large', refused.error));

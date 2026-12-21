@@ -9,7 +9,7 @@ import { SchedulePicker } from './schedule-picker';
 import { TriggerModal, TriggerModalTitle } from './modal';
 import {
   ACTION_TYPES, AUTH_SCHEMES, EVENT_KINDS, EVENT_VARIABLES, FILTER_OPS, MAX_ACTIONS, SCHEDULE_VARIABLES, TASK_TYPES, URGENCIES,
-  draftFromTrigger, draftToBody, emptyAction, emptyCondition, isEventKind, PATH_RE, slugify,
+  draftFromTrigger, draftToBody, emptyAction, emptyCondition, isEventKind, PATH_RE, slugify, strictTypeMatters,
   type ActionDraft, type ActionType, type AuthScheme, type ConditionDraft, type BusinessEventInfo, type DraftProblem, type FilterDraft,
   type FilterOp, type TriggerDraft, type TriggerPublic, type TriggerSource,
 } from './model';
@@ -24,6 +24,10 @@ const SECTION = 'rounded-xl bg-muted/50 px-3.5 py-3';
 const SECTION_TITLE = 'mb-2.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground';
 
 export type SavedTrigger = { trigger: TriggerPublic; secret?: string; outbound_secret?: string };
+
+/** Agent name → its role (`null` when it has none). */
+export type AgentRoles = ReadonlyMap<string, string | null>;
+const NO_ROLES: AgentRoles = new Map();
 
 /** A workflow the `workflow` action may start; `null` list = the Workflows module is off. */
 export type WorkflowChoice = { id: string; name: string; published_version: number | null };
@@ -299,17 +303,22 @@ function WorkflowFields({ action, workflows, id, set }: {
   );
 }
 
-function ActionCard({ action, index, agents, workflows, plugin, onChange, onRemove }: {
+function ActionCard({ action, index, agents, agentRoles, workflows, plugin, onChange, onRemove }: {
   action: ActionDraft;
   plugin: PluginPayload | null;
   index: number;
   agents: readonly string[];
+  agentRoles: AgentRoles;
   workflows: readonly WorkflowChoice[] | null;
   onChange: (next: ActionDraft) => void;
   onRemove: (() => void) | null;
 }): React.ReactElement {
   const id = (name: string) => `trigger-action-${index}-${name}`;
   const set = (patch: Partial<ActionDraft>) => onChange({ ...action, ...patch });
+  // Kept on an agent the type does not route (strict, orchestrator or no typed
+  // role), the task runs whatever its type: the menu goes, its value stays
+  // and is saved as it was, and comes back with the switch off.
+  const showType = !action.strictAgent || strictTypeMatters(agentRoles.has(action.agent) ? agentRoles.get(action.agent) ?? null : undefined);
   // Offered only while Workflows runs; an action saved before stays shown.
   const types = ACTION_TYPES.filter((type) => type !== 'workflow' || workflows !== null || action.type === 'workflow');
   return (
@@ -354,19 +363,28 @@ function ActionCard({ action, index, agents, workflows, plugin, onChange, onRemo
 
       {action.type === 'task' && (
         <>
-          <div className="grid grid-cols-2 gap-3">
+          <div className={cn('grid gap-3', showType && 'grid-cols-2')}>
             <Field label={t('triggersPage.editor.agent')} htmlFor={id('agent')} hint={t('triggersPage.editor.agentHint')}>
               <select id={id('agent')} value={action.agent} onChange={(e) => set({ agent: e.target.value })} className={SELECT}>
                 <option value="">—</option>
                 {[...new Set([...agents, ...(action.agent ? [action.agent] : [])])].map((name) => <option key={name} value={name}>{name}</option>)}
               </select>
             </Field>
-            <Field label={t('triggersPage.editor.taskType')} htmlFor={id('type')}>
-              <select id={id('type')} value={action.taskType} onChange={(e) => set({ taskType: e.target.value })} className={SELECT}>
-                {TASK_TYPES.map((type) => <option key={type} value={type}>{type}</option>)}
-              </select>
-            </Field>
+            {showType && (
+              <Field label={t('triggersPage.editor.taskType')} htmlFor={id('type')}>
+                <select id={id('type')} value={action.taskType} onChange={(e) => set({ taskType: e.target.value })} className={SELECT}>
+                  {TASK_TYPES.map((type) => <option key={type} value={type}>{type}</option>)}
+                </select>
+              </Field>
+            )}
           </div>
+          <label className="flex items-start gap-1.5 text-sm">
+            <input type="checkbox" className="mt-0.5" checked={action.strictAgent} onChange={(e) => set({ strictAgent: e.target.checked })} data-testid="trigger-action-strict" />
+            <span>
+              {t('triggersPage.editor.strictAgent')}
+              <span className={cn(HINT, 'block')}>{t('triggersPage.editor.strictAgentHint')}</span>
+            </span>
+          </label>
           <Field label={t('triggersPage.editor.taskTitle')} htmlFor={id('title')}>
             <input id={id('title')} value={action.title} onChange={(e) => set({ title: e.target.value })} className={INPUT} placeholder={t('triggersPage.samples.taskTitle', { field: plugin?.template ?? '{issue.title}' })} />
           </Field>
@@ -475,9 +493,10 @@ function ActionCard({ action, index, agents, workflows, plugin, onChange, onRemo
   );
 }
 
-function ActionStep({ draft, agents, workflows, variables, plugin, set }: {
+function ActionStep({ draft, agents, agentRoles, workflows, variables, plugin, set }: {
   draft: TriggerDraft;
   agents: readonly string[];
+  agentRoles: AgentRoles;
   workflows: readonly WorkflowChoice[] | null;
   variables: readonly string[];
   plugin: PluginPayload | null;
@@ -494,7 +513,7 @@ function ActionStep({ draft, agents, workflows, variables, plugin, set }: {
       {draft.source !== 'schedule' && <p className={HINT}>{t('triggersPage.editor.untrusted')}</p>}
       {draft.actions.map((action, index) => (
         <ActionCard
-          key={index} action={action} index={index} agents={agents} workflows={workflows} plugin={plugin}
+          key={index} action={action} index={index} agents={agents} agentRoles={agentRoles} workflows={workflows} plugin={plugin}
           onChange={(next) => set(draft.actions.map((a, i) => (i === index ? next : a)))}
           onRemove={draft.actions.length > 1 ? () => set(draft.actions.filter((_, i) => i !== index)) : null}
         />
@@ -512,10 +531,12 @@ function ActionStep({ draft, agents, workflows, variables, plugin, set }: {
  * Creation and edition of a trigger in three steps: source → filter →
  * action. The source is fixed once created (the daemon refuses to move it).
  */
-export function TriggerEditor({ source, trigger, agents, workflows = null, onClose, onSaved }: {
+export function TriggerEditor({ source, trigger, agents, agentRoles = NO_ROLES, workflows = null, onClose, onSaved }: {
   source: TriggerSource;
   trigger: TriggerPublic | null;
   agents: readonly string[];
+  /** Each listed agent's role (`null` without one); an agent left out keeps its task type shown. */
+  agentRoles?: AgentRoles;
   workflows?: readonly WorkflowChoice[] | null;
   onClose: () => void;
   onSaved: (saved: SavedTrigger) => void;
@@ -642,7 +663,7 @@ export function TriggerEditor({ source, trigger, agents, workflows = null, onClo
           ) : null}
           <section className={SECTION} data-trigger-section="action" aria-label={t('triggersView.sheet.then')}>
             <div className={SECTION_TITLE}>{t('triggersView.sheet.then')}</div>
-            <ActionStep draft={draft} agents={agents} workflows={workflows} plugin={plugin}
+            <ActionStep draft={draft} agents={agents} agentRoles={agentRoles} workflows={workflows} plugin={plugin}
               variables={source === 'schedule' ? SCHEDULE_VARIABLES : source === 'event' ? eventVariables : []}
               set={(actions) => set({ actions })}
             />
