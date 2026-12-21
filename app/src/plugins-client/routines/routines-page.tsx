@@ -17,11 +17,12 @@ import { responseErrorMessage } from '@/lib/api-error';
 import { ChipToggles } from '@/components/task-form/task-form-parts';
 import { parseJsonList } from '@/components/task-form/task-form-model';
 import type { RoutineRow } from '../triggers/automations';
+import { strictTypeMatters } from '../triggers/model';
 import { TriggerModal, TriggerModalTitle } from '../triggers/modal';
 import { PICKER_INPUT, SchedulePicker, type ScheduleValue } from '../triggers/schedule-picker';
 import { cn } from '@/lib/utils';
 
-type Agent = { name: string; project?: string | null };
+type Agent = { name: string; project?: string | null; role?: string | null };
 type McpSummary = { id: string };
 
 const TASK_TYPES = ['code', 'review', 'merge', 'research', 'doc', 'chore'] as const;
@@ -69,6 +70,12 @@ export function RoutineDialog({
       .then((j) => { if (!cancelled) setMcps(j.servers ?? []); });
     return () => { cancelled = true; };
   }, []);
+
+  // Kept on an agent the type does not route (strict, orchestrator or no typed
+  // role), the tasks run whatever their type: the menu goes, its value stays
+  // and is saved as it was, and comes back with the switch off.
+  const agentRow = agents.find((a) => a.name === agent);
+  const showType = !strictAgent || strictTypeMatters(agentRow ? agentRow.role ?? null : undefined);
 
   function toggleMcp(id: string) {
     setMcpServers((list) => (list.includes(id) ? list.filter((v) => v !== id) : [...list, id]));
@@ -142,19 +149,21 @@ export function RoutineDialog({
 
           <section className={BLOCK} aria-label={t('triggersView.sheet.then')}>
             <div className={BLOCK_TITLE}>{t('triggersView.sheet.then')}</div>
-            <div className="grid gap-2.5 sm:grid-cols-[minmax(0,1fr)_10rem]">
+            <div className={cn('grid gap-2.5', showType && 'sm:grid-cols-[minmax(0,1fr)_10rem]')}>
               <div>
                 <label htmlFor="routine-agent" className={LABEL}>{t('routinesPage.agent')}</label>
                 <select id="routine-agent" required value={agent} onChange={(e) => setAgent(e.target.value)} className={cn(PICKER_INPUT, 'w-full')}>
                   {agents.map((a) => <option key={a.name} value={a.name}>{labelOf(a.name)}</option>)}
                 </select>
               </div>
-              <div>
-                <label htmlFor="routine-type" className={LABEL}>{t('routinesPage.taskType')}</label>
-                <select id="routine-type" value={taskType} onChange={(e) => setTaskType(e.target.value)} className={cn(PICKER_INPUT, 'w-full')}>
-                  {TASK_TYPES.map((type) => <option key={type} value={type}>{type}</option>)}
-                </select>
-              </div>
+              {showType && (
+                <div>
+                  <label htmlFor="routine-type" className={LABEL}>{t('routinesPage.taskType')}</label>
+                  <select id="routine-type" value={taskType} onChange={(e) => setTaskType(e.target.value)} className={cn(PICKER_INPUT, 'w-full')}>
+                    {TASK_TYPES.map((type) => <option key={type} value={type}>{type}</option>)}
+                  </select>
+                </div>
+              )}
             </div>
             <label className="mt-2.5 flex items-start gap-2 text-[13px]">
               <input type="checkbox" className="mt-0.5" checked={strictAgent} onChange={(e) => setStrictAgent(e.target.checked)} data-routine-strict="" />

@@ -41,6 +41,23 @@ export type BusinessEventInfo = {
 };
 
 export const TASK_TYPES = ['code', 'review', 'merge', 'research', 'doc', 'chore'] as const;
+
+/** Roles the daemon matches against a task's type (`CONVENTION_ROLES` in
+ *  `orchestrator/src/agent-seed.ts`, `researcher` folded into `research`). */
+const TYPED_ROLES = new Set(['coder', 'reviewer', 'merger', 'research', 'researcher', 'ops']);
+
+/**
+ * Whether the task type still decides anything once the tasks are kept on
+ * `role`'s holder (strict agent). The daemon refuses a strict agent holding
+ * a typed role another type maps to (a coder on a `chore`), so the type stays
+ * a choice there; for an orchestrator, an agent without a role or with a role
+ * of its own, it is only a label. An unknown agent keeps the type.
+ */
+export function strictTypeMatters(role: string | null | undefined): boolean {
+  if (role === undefined) return true;
+  return role !== null && TYPED_ROLES.has(role.toLowerCase());
+}
+
 export const URGENCIES = ['critical', 'bug', 'minor', 'idea'] as const;
 export const ACTION_TYPES = ['todo', 'task', 'notify', 'workflow', 'webhook', 'script'] as const;
 export type ActionType = (typeof ACTION_TYPES)[number];
