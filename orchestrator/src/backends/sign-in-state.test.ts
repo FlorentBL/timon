@@ -4,13 +4,17 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 const { mountOfficialProviders, stubCliBinaries } = await import('../../tests/helpers/official-providers.js');
-await stubCliBinaries('claude', 'codex');
+const providers = ['claude', 'codex'];
+delete process.env.TIMON_PREFERRED_BACKEND;
+await stubCliBinaries(...providers);
 await mountOfficialProviders();
 const {
   noteProviderSignedIn, noteProviderSignedInByPerson, noteProviderSignedOut, onProviderSignInChanged, primeProviderSignIn, providerSignedIn, providerSignedOut,
   refreshProviderSignIn, resetProviderSignInForTest, setSignInEnv,
 } = await import('./sign-in-state.js');
 const { tryDefaultBackendName } = await import('./index.js');
+const { installedProfiles } = await import('./registry.js');
+const { saveBackendOverlay } = await import('./overlays.js');
 const { mainAgentAuthEnv } = await import('../doctor.js');
 const { getAgent } = await import('../agent.js');
 const { agentDir } = await import('../paths.js');
@@ -19,6 +23,12 @@ const { join } = await import('node:path');
 const { invalidateSettingsCache } = await import('../settings.js');
 const { mkdtempSync } = await import('node:fs');
 const { tmpdir } = await import('node:os');
+
+// The default-backend walk checks every active provider. Keep the two stubs
+// in this file's temporary home even when other CLIs are on the host's PATH.
+for (const { id } of installedProfiles()) {
+  if (!providers.includes(id)) saveBackendOverlay(id, { disabled: true });
+}
 
 test('nothing is asked before the boot wires the environment: the verdict stays unknown', async () => {
   resetProviderSignInForTest();
@@ -57,10 +67,9 @@ test('an environment that itself asks the sign-in state does not recurse (TIM-01
   });
   try {
     assert.equal(providerSignedIn('claude'), null, 'the first caller gets no verdict and starts the refresh');
+    assert.equal(calls, 0, 'the guard must be in place before the environment is read');
     await primeProviderSignIn(['claude']);
-    // Each provider refreshes at most a few times here (claude, then the codex
-    // the default-backend walk asks about): a bounded count, not a stack.
-    assert.ok(calls <= 6, `bounded refreshes, got ${calls}`);
+    assert.equal(calls, providers.length, 'the re-entrant walk refreshes each provider once');
     assert.equal(providerSignedIn('claude'), true);
   } finally {
     resetProviderSignInForTest();
@@ -82,8 +91,9 @@ test('the real boot wiring: a main agent without a backend of its own does not l
   try {
     assert.equal(getAgent('_main')?.backend, 'claude', 'the default backend is resolved, not stored');
     assert.doesNotThrow(() => providerSignedIn('claude'));
-    await primeProviderSignIn(['claude', 'codex']);
-    assert.ok(evaluations <= 6, `a few refreshes, not a walk down the stack: ${evaluations} evaluations`);
+    assert.equal(evaluations, 0, 'resolving the default must not read the environment synchronously');
+    await primeProviderSignIn(providers);
+    assert.equal(evaluations, providers.length, 'boot joins the refresh already running for each provider');
     assert.equal(typeof tryDefaultBackendName(), 'string');
   } finally {
     resetProviderSignInForTest();
