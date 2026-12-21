@@ -1116,7 +1116,7 @@ Triggers (source → filter → actions, run unattended):
   timon trigger create --source event --name TEXT --event EVENT [--filter JSON] --action JSON ...
     EVENT is a built-in kind or a plugin event name: <plugin-id>:<name>@<version>.
                        shortcuts instead of --action: --todo TEXT [--project SLUG] | --notify TITLE
-                       | --task-agent NAME --prompt TEXT
+                       | --task-agent NAME --prompt TEXT [--strict-agent]   (runs on NAME only, never rerouted by roles)
                        | --script BIN [--arg A ...] --cwd DIR [--env SECRET ...] [--timeout SECONDS]
                          [--allow-overlap] [--no-failure-alert]   runs a program, no agent (scripts:run);
                          from an agent's mission it becomes a proposal the user approves
@@ -3656,7 +3656,7 @@ async function cmdTriggerList(argv) {
 async function cmdTriggerCreate(argv) {
   const usage = 'usage: timon trigger create --source schedule|webhook|event --name TEXT ' +
     '[--cron EXPR [--tz ZONE] | --slug NAME --auth SCHEME | --event EVENT] [--filter JSON] ' +
-    '(--action JSON ... | --todo TEXT [--project SLUG] | --notify TITLE | --task-agent NAME --prompt TEXT\n' +
+    '(--action JSON ... | --todo TEXT [--project SLUG] | --notify TITLE | --task-agent NAME --prompt TEXT [--strict-agent]\n' +
     '  | --script BIN [--arg A ...] --cwd DIR [--env SECRET ...] [--timeout SECONDS] [--allow-overlap] [--no-failure-alert])\n' +
     '  EVENT is a built-in kind or <plugin-id>:<name>@<version>.\n';
   const source = takeFlag(argv, 'source');
@@ -3667,9 +3667,14 @@ async function cmdTriggerCreate(argv) {
   const notify = takeFlag(argv, 'notify');
   const taskAgent = takeFlag(argv, 'task-agent');
   const prompt = takeFlag(argv, 'prompt');
+  const strictAgent = takeSwitch(argv, 'strict-agent');
+  if (strictAgent && !(taskAgent && prompt)) {
+    process.stderr.write('--strict-agent goes with --task-agent NAME --prompt TEXT (or set strict_agent in --action JSON)\n');
+    process.exit(64);
+  }
   if (todo) actions.push({ type: 'todo', text: todo, ...(project ? { project } : {}) });
   if (notify) actions.push({ type: 'notify', title: notify });
-  if (taskAgent && prompt) actions.push({ type: 'task', agent: taskAgent, prompt });
+  if (taskAgent && prompt) actions.push({ type: 'task', agent: taskAgent, prompt, ...(strictAgent ? { strict_agent: true } : {}) });
   const script = takeFlag(argv, 'script');
   if (script) {
     // argv, no shell: `--script bash --arg -c --arg '…'` when a shell is wanted.
