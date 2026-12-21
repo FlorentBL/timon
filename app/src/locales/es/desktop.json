@@ -136,6 +136,15 @@
       "leave": "Salir sin guardar",
       "stay": "Quedarme"
     },
+    "pageHealth": {
+      "hangMessage": "Esta ventana no responde.",
+      "hangDetail": "La página dejó de responder. Espera o recárgala. Lo que no hayas guardado en ella se perderá.",
+      "goneMessage": "Esta ventana dejó de funcionar.",
+      "goneDetail": "Su proceso terminó de forma inesperada ({reason}). Recarga la página para continuar.",
+      "reload": "Recargar",
+      "wait": "Seguir esperando",
+      "dismiss": "Ahora no"
+    },
     "backup": {
       "partial": "Timon hizo una copia de tus datos antes de actualizarlos, pero no de tus plugins.",
       "failed": "Timon no pudo hacer una copia de tus datos antes de actualizarlos."

@@ -378,6 +378,35 @@ test('navigate_page and take_snapshot tell the agent to hand a Google refusal to
   }
 });
 
+test('a fill whose reply is lost reports an unknown outcome and blocks the next gesture until an observation', async t => {
+  const gate = Promise.withResolvers<Reply>();
+  t.after(() => gate.resolve({ result: {} }));
+  let fills = 0;
+  const { requests, client } = await harness(t, body => {
+    if (body.operation === 'fill' && ++fills === 1) return gate.promise;
+    return { result: { fills } };
+  });
+  const rpc = client('mock');
+  const call = (name: string, args: Record<string, unknown>) => rpc('tools/call', { name, arguments: args });
+  const first = call('fill', { uid: '3', value: 'Ada' });
+  await t.waitFor(() => assert.equal(fills, 1));
+  assert.ok(Number(requests.at(-1)!.deadline) > Date.now(), 'the fill carries its gesture deadline');
+  await rpc('notifications/cancelled', { requestId: 1 });
+  const { result } = await first;
+  gate.resolve({ result: {} });
+  assert.equal(result.structuredContent.code, 'browser_result_unknown');
+  assert.equal(result.structuredContent.outcome, 'unknown');
+  assert.equal(result.structuredContent.requiresObservation, true);
+  const before = requests.length;
+  assert.equal((await call('fill', { uid: '3', value: 'again' })).result.structuredContent.code, 'browser_result_unknown');
+  assert.equal((await call('press_key', { key: 'Enter' })).result.structuredContent.code, 'browser_result_unknown');
+  assert.deepEqual(requests.slice(before).map(({ body }) => body.action), ['start', 'start'], 'nothing but the start reaches the daemon');
+  await call('take_snapshot', {});
+  assert.equal(JSON.parse((await call('fill', { uid: '3', value: 'again' })).result.content[0].text).fills, 2, 'a fill in time answers once observed');
+  assert.equal(fills, 2, 'the interrupted fill was the only one sent before the observation');
+});
+
+
 /**
  * A fake post editor behind the daemon route: a title and a body field, an attach button that opens a
  * file chooser, an attachment marker, and a publish button (uid 15, or at 400,300) that counts publications.
@@ -574,4 +603,32 @@ test('a sequence stops on its own deadline and on cancellation, leaving the late
   assert.deepEqual([cancelled.stopped?.reason, cancelled.stopped?.step, cancelled.completed], ['cancelled', 2, 1]);
   assert.ok(!requests.some(({ body }) => body.action === 'input'));
   assert.equal(hanging.page.published, 0);
+});
+
+test('a sequence interrupted during a fill reports an unknown outcome, and the next gesture waits for an observation', async (t) => {
+  const reached = Promise.withResolvers<void>();
+  const held = Promise.withResolvers<Reply>();
+  t.after(() => held.resolve({ result: {} }));
+  const editor = fakeEditor((body) => {
+    if (body.action === 'target' && body.operation === 'fill' && body.uid === '12') { reached.resolve(); return held.promise; }
+  });
+  const { requests, client } = await harness(t, editor.respond);
+  const rpc = client('mission-editor');
+  const pending = rpc('tools/call', { name: 'run_sequence', arguments: { steps: [
+    { op: 'fill', uid: '11', value: 'Title' }, { op: 'fill', uid: '12', value: 'Body' }, { op: 'click', uid: '15' },
+  ] } });
+  await reached.promise;
+  await rpc('notifications/cancelled', { requestId: 1 });
+  const interrupted = sequenceOf(await pending);
+  held.resolve({ result: {} });
+  assert.deepEqual([interrupted.stopped?.reason, interrupted.stopped?.step, interrupted.completed], ['result_unknown', 2, 1]);
+  assert.match(interrupted.stopped.next, /never repeat it blindly/);
+  assert.equal(editor.page.published, 0, 'the later click was never sent');
+  const before = requests.length;
+  const blocked = sequenceOf(await rpc('tools/call', { name: 'run_sequence', arguments: { steps: [{ op: 'fill', uid: '12', value: 'Body' }] } }));
+  assert.equal(blocked.stopped?.reason, 'result_unknown');
+  assert.ok(!requests.slice(before).some(({ body }) => body.action === 'target'), 'no fill goes out before an observation');
+  assert.ok(!(await rpc('tools/call', { name: 'take_snapshot' })).result.isError);
+  const after = sequenceOf(await rpc('tools/call', { name: 'run_sequence', arguments: { steps: [{ op: 'fill', uid: '12', value: 'Body' }] } }));
+  assert.equal(after.completed, 1);
 });

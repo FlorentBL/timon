@@ -51,6 +51,10 @@ In portable mode (no task), the daemon is started by the app and stops with it, 
 
 To remove the service for good, run `timon service uninstall` and allow the Windows permission prompt: it removes the task, ends the daemon and the terminal host, and keeps your data. Timon offers to install the task again at the next launch. If the permission prompt is refused, the command says so and the task stays.
 
+## When a window stops responding
+
+If a Timon window stays frozen for more than a few seconds, or its page stops working, Timon says so and offers to reload it. **Keep waiting** leaves the page as it is; **Reload** drops what the page held, so anything not saved in it is lost. If the app's cookie store stops answering altogether, Timon restarts itself once; your sign-ins in the built-in browser are kept.
+
 ## Uninstalling
 
 Uninstall Timon from Windows Settings or Control Panel. Allow the Windows permission prompt to remove the `TimonOrchestrator` scheduled task. Your Timon data directory, including missions, agents and the database, is kept.

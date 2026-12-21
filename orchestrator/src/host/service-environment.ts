@@ -132,6 +132,21 @@ export function stagesPackagedRuntime(platform: NodeJS.Platform, env: NodeJS.Pro
   return (platform === 'linux' || platform === 'darwin') && packaged;
 }
 
+/**
+ * The web app flags of a first launch (`firstLaunchPorts`), as the installing
+ * process holds them. The systemd unit and the macOS agent always carry them
+ * (`packagedServiceOptions`); the Windows launcher only has what it is given,
+ * and a service installed before any `timon.config.json` ran without the web
+ * app, then on the schema's port once it was switched on (Windows 0.1.17).
+ * Empty once the config exists: no variable was set, the file decides.
+ */
+function firstLaunchAppEnvironment(env: NodeJS.ProcessEnv): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (env.TIMON_APP_ENABLED !== undefined) out.TIMON_APP_ENABLED = env.TIMON_APP_ENABLED;
+  if (env.TIMON_APP_PORT !== undefined) out.TIMON_APP_PORT = env.TIMON_APP_PORT;
+  return out;
+}
+
 export function serviceOptsForPlatform(
   base: ServiceOpts,
   env: NodeJS.ProcessEnv,
@@ -146,7 +161,7 @@ export function serviceOptsForPlatform(
   // routes, opened (and migrated) the database unasked, and the desktop's
   // update window got a 401 (0.1.2-rc.4, 27/09/2026).
   if (base.platform === 'win32' && (env.TIMON_DESKTOP_EMBEDDED === '1' || env.TIMON_DESKTOP_SERVICE === '1')) {
-    return { ...base, environment: { ...base.environment, TIMON_DESKTOP_SERVICE: '1', TIMON_DESKTOP_EMBEDDED: '0' } };
+    return { ...base, environment: { ...base.environment, ...firstLaunchAppEnvironment(env), TIMON_DESKTOP_SERVICE: '1', TIMON_DESKTOP_EMBEDDED: '0' } };
   }
   return base;
 }

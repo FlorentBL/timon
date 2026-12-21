@@ -6,6 +6,7 @@ import { Settings2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { t as i18n } from '@/lib/i18n';
 import { widgetButtonClass } from '@/components/widget-toolbar';
+import { Switch } from '@/components/ui/switch';
 import type { Agent, McpItem } from './chat-types';
 
 /**
@@ -18,6 +19,7 @@ export function McpCard({
   allMcp,
   read,
   onToggleMcp,
+  onToggleNoAccountConnectors,
 }: {
   agent: Agent;
   allMcp: McpItem[];
@@ -25,13 +27,23 @@ export function McpCard({
    *  empty list says nothing about the servers. */
   read: boolean;
   onToggleMcp: (id: string) => void;
+  onToggleNoAccountConnectors: (next: boolean) => void;
 }) {
   const activeMcp = new Set(agent.mcp_servers || []);
   const excludedMcp = new Set(agent.excluded_mcp_servers || []);
+  const sealed = agent.no_account_connectors === true;
 
   return (
     <div className="px-3 pb-3">
-      <div className="flex h-9 items-center justify-end">
+      <div className="flex h-9 items-center justify-between gap-2">
+        <label className="flex min-w-0 items-center gap-2 text-[12px] text-foreground">
+          <Switch
+            checked={sealed}
+            onCheckedChange={onToggleNoAccountConnectors}
+            aria-label={i18n('chatCards.mcpNoAccountConnectors')}
+          />
+          <span className="truncate">{i18n('chatCards.mcpNoAccountConnectors')}</span>
+        </label>
         <Link
           prefetch={false}
           href="/mcp"
@@ -60,19 +72,21 @@ export function McpCard({
             // Externals are enabled by default; "on" means not in the
             // exclusion set. TIMON-managed are off by default; "on" means
             // explicitly listed in mcp_servers.
-            const on = isExternal ? !excludedMcp.has(m.id) : activeMcp.has(m.id);
+            const sealedOff = sealed && m.source === 'claude_ai';
+            const on = isExternal ? !sealedOff && !excludedMcp.has(m.id) : activeMcp.has(m.id);
             return (
               <button
                 key={m.id}
                 type="button"
                 onClick={() => onToggleMcp(m.id)}
+                disabled={sealedOff}
                 title={
                   isExternal
                     ? `${i18n(`mcpPage.external.${m.source === 'claude_ai' ? 'claudeAi' : 'claudeCli'}.badge`)} · ${i18n('mcpPage.toolCount', { count: m.tools_count })} · ${i18n('chatCards.mcpExternalToggle')}`
                     : `${m.transport_type} · ${i18n('mcpPage.toolCount', { count: m.tools_count })}`
                 }
                 className={cn(
-                  'rounded-md border px-2 py-0.5 text-[11px] transition-colors',
+                  'rounded-md border px-2 py-0.5 text-[11px] transition-colors disabled:cursor-not-allowed disabled:opacity-60',
                   isExternal && 'border-dashed',
                   on
                     ? 'border-primary bg-primary/15 text-primary'

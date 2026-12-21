@@ -17,14 +17,17 @@ import { delimiter, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomUUID } from 'node:crypto';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
+import type { BuildSpawnOpts } from './backends/types.js';
 
 process.env.TIMON_RESOURCE_GUARD_ENABLED = '0';
 const AUTH = mkdtempSync(join(tmpdir(), 'timon-read-only-auth-'));
 writeFileSync(join(AUTH, 'auth.json'), JSON.stringify({ tokens: { access_token: 'test-only' } }));
 process.env.CODEX_AUTH_DIR = AUTH;
+// Grok links its sign-in from here into the mission's GROK_HOME: never the real `~/.grok`.
+process.env.GROK_AUTH_DIR = AUTH;
 // The profiles exist only when their CLI is found: stand-in files, nothing here executes them.
 const BIN = mkdtempSync(join(tmpdir(), 'timon-read-only-bin-'));
-for (const name of ['claude', 'codex']) writeFileSync(join(BIN, process.platform === 'win32' ? `${name}.cmd` : name), '', { mode: 0o755 });
+for (const name of ['claude', 'codex', 'grok']) writeFileSync(join(BIN, process.platform === 'win32' ? `${name}.cmd` : name), '', { mode: 0o755 });
 process.env.PATH = `${BIN}${delimiter}${process.env.PATH ?? ''}`;
 const PROJECT = mkdtempSync(join(tmpdir(), 'timon-read-only-project-'));
 process.on('exit', () => {
@@ -47,13 +50,14 @@ const {
   isReadOnlySource, readOnlySource, readOnlySourceMeta, readOnlyBackendRefusal, READ_ONLY_META_KEY,
 } = await import('./read-only-mission.js');
 const { githubIssueTools } = await import('../bin/read-only-github-mcp.mjs');
+const { getBackend } = await import('./backends/index.js');
 
 refreshToolsCacheFromInit({ tools: [], mcp_servers: [{ name: 'claude.ai Notes', status: 'connected' }] });
 createTestAccount(dbApi, { email: 'read-only@example.test', name: 'Owner', passwordHash: 'unused' });
 await mountOfficialProviders();
 
 // The settings a read-only mission must override: a mode that asks nothing, grants that write.
-for (const backend of ['claude', 'codex']) {
+for (const backend of ['claude', 'codex', 'grok']) {
   upsertAgent({
     name: `${backend}.reader`,
     system_prompt: 'reader — does nothing.',
@@ -168,6 +172,46 @@ test('a claude read-only mission runs in plan mode with no tool pre-allowed and 
   const disallowed = listArg(run.args, '--disallowedTools');
   assert.ok(disallowed.includes('ExitPlanMode'), disallowed.join(','));
   assert.ok(disallowed.includes('mcp__claude_ai_Notes__*'), 'no account connector');
+});
+
+/** Every `--settings` of a launch, read as JSON whether inline or a file. */
+const settingsOf = (args: string[]): Array<Record<string, unknown>> => args.flatMap((arg, at) => {
+  if (args[at - 1] !== '--settings') return [];
+  return [JSON.parse(arg.trimStart().startsWith('{') ? arg : readFileSync(arg, 'utf8')) as Record<string, unknown>];
+});
+
+test('a claude read-only mission loads no CLAUDE.md, memory, hook or settings file of the user or the project', async () => {
+  const run = await launch('claude.reader', READ_ONLY);
+  assert.equal(run.error, undefined);
+  assert.ok(run.args.includes('--setting-sources='), run.args.join(' '));
+  assert.equal(run.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY, '1');
+  const settings = settingsOf(run.args);
+  assert.ok(settings.some((s) => s.autoMemoryEnabled === false), JSON.stringify(settings));
+});
+
+test('a scoped read-only launch keeps its own settings and still loads no context of the user', async () => {
+  const run = await launch('claude.reader', SCOPED);
+  assert.equal(run.error, undefined);
+  assert.ok(run.args.includes('--setting-sources='), run.args.join(' '));
+  assert.equal(run.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY, '1');
+  const settings = settingsOf(run.args);
+  assert.ok(settings.some((s) => (s.permissions as { blockReadsOutsideWorkingDirectories?: boolean } | undefined)?.blockReadsOutsideWorkingDirectories === true));
+});
+
+test('a read-only mission tells its backend to load no context of its own; an ordinary one says nothing', async () => {
+  const backend = getBackend('claude');
+  const original = backend.buildSpawn;
+  const seen: BuildSpawnOpts[] = [];
+  backend.buildSpawn = (opts) => { seen.push(opts); return original(opts); };
+  try {
+    assert.equal((await launch('claude.reader', READ_ONLY)).error, undefined);
+    assert.equal((await launch('claude.reader')).error, undefined);
+  } finally {
+    backend.buildSpawn = original;
+  }
+  assert.equal(seen.length, 2, 'the registry hands out the same backend object');
+  assert.equal(seen[0]!.userContext, false);
+  assert.equal(seen[1]!.userContext, undefined);
 });
 
 test('a mode set on the mission row does not lift it', async () => {
@@ -328,6 +372,15 @@ test('a codex read-only mission runs in a read-only sandbox', async () => {
   // Under a fence (Landlock, Seatbelt) codex's own sandbox is switched off and the fence keeps the
   // working tree read-only instead; without one, the CLI's sandbox is read-only.
   if (run.args[0] !== '--policy' && run.args[0] !== '-f') assert.equal(level, 'read-only');
+  // Its CODEX_HOME is the mission's: the project's AGENTS.md is the only instruction file left to cut.
+  const docLimits = run.args.flatMap((arg, at) => run.args[at - 1] === '-c' && arg.startsWith('project_doc_max_bytes=') ? [arg] : []);
+  assert.deepEqual(docLimits, ['project_doc_max_bytes=0']);
+});
+
+test('an ordinary codex mission still reads the project\'s AGENTS.md', async () => {
+  const run = await launch('codex.reader');
+  assert.equal(run.error, undefined);
+  assert.equal(run.args.some((arg) => arg.startsWith('project_doc_max_bytes=')), false);
 });
 
 test('a backend that cannot keep it read-only never starts a process, a fallback included', async () => {
@@ -344,6 +397,8 @@ test('an ordinary mission of the same agent keeps its mode, its grants and Timon
   assert.ok(listArg(run.args, '--allowedTools').includes('Write'));
   const servers = Object.keys((JSON.parse(valueOf(run.args, '--mcp-config') ?? '{"mcpServers":{}}') as { mcpServers: object }).mcpServers);
   assert.ok(servers.includes('timon'));
+  assert.equal(run.args.some((arg) => arg.startsWith('--setting-sources')), false, 'the user\'s own setup still applies');
+  assert.equal(run.env.CLAUDE_CODE_DISABLE_AUTO_MEMORY, undefined);
 });
 
 test('the plugin facade checks `readOnly` before the spawn and hands it to the host', async () => {
@@ -491,6 +546,27 @@ test('a read-only mission is refused the web, on claude and on codex', async () 
   // The control: an ordinary codex mission keeps its web tool.
   const ordinary = await launch('codex.reader');
   assert.equal(ordinary.args.includes('web_search=disabled'), false);
+});
+
+test('a grok read-only mission runs in plan with its web search and fetch off, and none of its agent\'s grants', async (t) => {
+  const personal = createSecret({ name: 'PRIVATE_TOKEN', value: 'private-test', grants: ['agent:grok.reader'] });
+  const shared = createSecret({ name: 'SHARED_KEY', value: 'shared-test', grants: ['everyone'] });
+  t.after(() => { for (const secret of [personal, shared]) deleteSecret(secret.id); });
+  const run = await launch('grok.reader', READ_ONLY);
+  assert.equal(run.error, undefined);
+  assert.equal(valueOf(run.args, '--permission-mode'), 'plan', 'the agent\'s bypass does not lift it');
+  assert.ok(run.args.includes('--disable-web-search'), run.args.join(' '));
+  for (const secret of [personal, shared]) {
+    assert.equal(secret.name in run.env, false, secret.name);
+    assert.equal(dbApi.listSecretAccess(secret.id).some((row) => row.mission_id === run.missionId), false, secret.name);
+  }
+  assert.equal(Object.keys(run.env).some((key) => key.toUpperCase() === 'TIMON_API_TOKEN'), false);
+  // The control: an ordinary mission of the same agent keeps its grants, its token and the web.
+  const ordinary = await launch('grok.reader');
+  assert.equal(ordinary.error, undefined);
+  assert.ok(ordinary.env.PRIVATE_TOKEN === 'private-test' && ordinary.env.SHARED_KEY === 'shared-test');
+  assert.ok(ordinary.env.TIMON_API_TOKEN);
+  assert.equal(ordinary.args.includes('--disable-web-search'), false);
 });
 
 test('a read-only mission gets no API token in its environment', async () => {

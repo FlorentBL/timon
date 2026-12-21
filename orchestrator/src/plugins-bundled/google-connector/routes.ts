@@ -192,7 +192,7 @@ export function registerGoogleRoutes(router: Router): void {
     }
     try {
       const started = startGoogleConsent({
-        levels, fitToGrant: offer, connectedBy: connectedBy(req), returnTo: returnOrigin(req),
+        levels, fitToGrant: offer, anyAccount: true, connectedBy: connectedBy(req), returnTo: returnOrigin(req),
         returnPath: oauthReturnPath(parsed.data.return_path),
       });
       res.json({ authorize_url: started.authorize_url, remote: browsingRemotely(req) });

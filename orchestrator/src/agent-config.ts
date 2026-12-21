@@ -109,6 +109,9 @@ export type AgentConfig = {
    *  user's claude.ai account — toggling one off means "block its tools
    *  via --disallowedTools for this agent". */
   excluded_mcp_servers?: string[];
+  /** Seals the whole claude.ai account-connector family for this agent, discovered or not yet
+   *  discovered (`excluded_mcp_servers` only names connectors Timon already knows). */
+  no_account_connectors?: boolean;
   /**
    * Project slug. If absent, we auto-derive it from `cwd` (first segment
    * under /workspace/). Use it to group agents across the UI and to scope

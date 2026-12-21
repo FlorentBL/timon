@@ -68,6 +68,20 @@ export function issueMissionApiToken(missionId: string): string {
 }
 
 /**
+ * Called before a launch whose process gets no `TIMON_API_TOKEN`: a third party's
+ * CLI, or a read-only mission. Keeping earlier tokens alive is for background jobs
+ * of a launch that had a token. A launch the mission is not trusted with must not
+ * leave them usable: a job that outlived its turn holds one in its environment,
+ * where a third party's process running as the same account can read it. Those
+ * jobs get 401 from now on. The egress credentials stay: they carry no grant, and
+ * a surviving job still sends its traffic through the proxy. A third party's
+ * launch issues its own sealed token AFTER this call (`launch-seal.ts`).
+ */
+export function revokeEarlierMissionTokens(missionId: string): number {
+  return dbApi.revokeApiTokensForMission(missionId, { keepScope: EGRESS_PROXY_TOKEN_SCOPE });
+}
+
+/**
  * The mission's egress proxy credential: what `HTTP(S)_PROXY` carries, so that
  * neither the daemon-token (an install with no account) nor the mission's API
  * token ever lands in a proxy URL — and a mission whose CLI is a third party's

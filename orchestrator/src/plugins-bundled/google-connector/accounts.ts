@@ -329,18 +329,23 @@ const refreshing = new Map<string, Promise<string>>();
 
 /**
  * A valid access token of an account, refreshed when it expires within a
- * minute or when `force` says the server refused it. Throws a
- * `GoogleAccountError`: `not_connected`, `reconnect_required`, `unavailable`
- * (no client, no vault) or `upstream` (Google unreachable; nothing changed).
+ * minute, when `force` says the server refused it, or when the stored token is
+ * still `rejected` (the one a server just refused). `rejected` is the safe form
+ * of `force`: callers that were all refused the same token share one refresh,
+ * and one that arrives after it finds the new token instead of starting a
+ * second refresh. Throws a `GoogleAccountError`: `not_connected`,
+ * `reconnect_required`, `unavailable` (no client, no vault) or `upstream`
+ * (Google unreachable; nothing changed).
  */
-export async function googleAccessToken(id: string, opts: { force?: boolean } = {}): Promise<string> {
+export async function googleAccessToken(id: string, opts: { force?: boolean; rejected?: string } = {}): Promise<string> {
   const row = ownRow(id);
   if (row.account.state === 'reconnect_required') {
     throw new GoogleAccountError('reconnect_required', 'This Google account must be reconnected.');
   }
   const { tokens } = row.account;
   const fresh = tokens.expires_at === undefined || tokens.expires_at - EXPIRY_MARGIN_MS > Date.now();
-  if (fresh && !opts.force) return tokens.access_token;
+  const refused = opts.force === true || (opts.rejected !== undefined && opts.rejected === tokens.access_token);
+  if (fresh && !refused) return tokens.access_token;
   const lockKey = keyOf(row.hash, row.account.sub);
   const running = refreshing.get(lockKey);
   if (running) return running;
@@ -362,6 +367,13 @@ async function refreshAccount(id: string, row: Row): Promise<string> {
     next = await refreshTokens(GOOGLE_OAUTH_METADATA, oauthClientOf(client), refreshToken);
   } catch (err) {
     if (err instanceof OAuthRefreshError && err.code === 'invalid_grant') {
+      // The refresh token this call sent may have been replaced while Google
+      // answered (a consent landed): its refusal says nothing of the new one.
+      const key = keyOf(row.hash, row.account.sub);
+      const stored = dbApi.pluginKvGet(GOOGLE_ACCOUNTS_STORE, key);
+      const current = stored ? openRow(key, stored) : null;
+      if (!current) throw new GoogleAccountError('not_connected', 'This Google account is not connected.');
+      if (current.tokens.refresh_token !== refreshToken) return current.tokens.access_token;
       markGoogleReconnectRequired(id, 'invalid_grant');
       throw new GoogleAccountError('reconnect_required', 'This Google account must be reconnected.');
     }

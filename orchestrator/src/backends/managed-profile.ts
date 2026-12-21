@@ -19,7 +19,7 @@
  *
  * Pure checks here; the registry holds the state.
  */
-import type { RegisteredProfile } from './types.js';
+import type { BackendProfile, RegisteredProfile } from './types.js';
 
 /** The protocol a provider must declare for a plugin's profile to ride on it this way. */
 export const MANAGED_PROFILE_PROTOCOL = 'openai-responses';
@@ -46,6 +46,36 @@ function httpUrl(value: unknown): boolean {
  * command runs that command, held to the operator's allowlist: it is not asked.)
  */
 export function managedProfileProblems(profile: RegisteredProfile): string[] {
+  const problems = responsesProfileProblems(profile);
+  if (typeof profile.env !== 'function') {
+    problems.push('its `env` is not a function: the token comes from a resolver called at every launch');
+  }
+  return problems;
+}
+
+/**
+ * The same question for an entry of a signed provider pack, which has no code. Its `env` is data: the
+ * one variable a resolver reads from the pack's own secret setting is named by `settingEnvKeys` (the
+ * pack loader binds it, so it is not in `profile.env`). It qualifies when that is exactly
+ * `providerConfig.envKey`, and the entry carries no literal or vault reference besides.
+ */
+export function packManagedProblems(profile: BackendProfile, settingEnvKeys: readonly string[]): string[] {
+  const problems = responsesProfileProblems(profile);
+  const config: unknown = profile.providerConfig;
+  const envKey = config !== null && typeof config === 'object' ? (config as Record<string, unknown>).envKey : undefined;
+  if (settingEnvKeys.length === 0) {
+    problems.push('its `env` binds no secret setting: the token must come from a `{ "setting": … }` reference to one of the pack\'s secret settings');
+  } else if (typeof envKey === 'string' && (settingEnvKeys.length !== 1 || settingEnvKeys[0] !== envKey)) {
+    problems.push('its `env` must bind exactly one secret setting, under the name `providerConfig.envKey`');
+  }
+  if (Object.keys(profile.env ?? {}).length > 0) {
+    problems.push('its `env` carries a literal or a vault reference besides the secret setting: a Responses profile receives only the token it declares');
+  }
+  return problems;
+}
+
+/** What a managed Responses profile shares whoever brings it: the endpoint and the missing sign-in folder. */
+function responsesProfileProblems(profile: Partial<Pick<BackendProfile, 'credentialDirs' | 'providerConfig'>>): string[] {
   const problems: string[] = [];
   if (profile.credentialDirs !== undefined) problems.push('it sets `credentialDirs`: its missions keep no sign-in folder');
   const config: unknown = profile.providerConfig;
@@ -61,9 +91,6 @@ export function managedProfileProblems(profile: RegisteredProfile): string[] {
     if (typeof envKey !== 'string' || !ENV_KEY_RE.test(envKey)) problems.push('`providerConfig.envKey` must be a variable name');
     if (wireApi !== 'responses') problems.push('`providerConfig.wireApi` must be `\'responses\'`');
   }
-  if (typeof profile.env !== 'function') {
-    problems.push('its `env` is not a function: the token comes from a resolver called at every launch');
-  }
   return problems;
 }
 
@@ -76,6 +103,19 @@ export function unsupportedProfileReason(profileId: string, dialectId: string, p
     + 'profile never runs. The one supported case is a profile on a provider that serves the OpenAI Responses API, whose '
     + '`env` function returns only the token named by `providerConfig.envKey`; this profile does not qualify because '
     + `${problems.join('; ')}`;
+}
+
+/**
+ * The same diagnostic for a pack entry. A pack has no `env` function, and the Anthropic path (Claude
+ * Code on a pack's endpoint) does not exist: the entry stays inactive with this reason rather than
+ * being offered and failing at every mission.
+ */
+export function unsupportedPackProfileReason(profileId: string, dialectId: string, program: string, problems: readonly string[]): string {
+  return `provider pack profile \`${profileId}\` cannot launch: on the \`${dialectId}\` provider it would run \`${program}\`, which a plugin's `
+    + 'profile never runs. A pack can use a provider that serves the OpenAI Responses API (the `codex` provider), with `providerConfig` '
+    + 'and its token in one secret setting named by `providerConfig.envKey`; '
+    + (problems.length ? `this profile does not qualify because ${problems.join('; ')}` : 'this profile does not qualify')
+    + '. A profile for another provider, such as an Anthropic endpoint, is added from Settings → Providers instead.';
 }
 
 /**
