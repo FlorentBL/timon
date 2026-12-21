@@ -43,7 +43,7 @@ test('the routine editor sends strict_agent and words its refusal', async () => 
     await page.click(document.querySelector('[data-routine-save]'));
     assert.equal(puts.at(-1)?.strict_agent, true);
     const alert = document.querySelector('[data-routine-dialog] [role="alert"]')?.textContent ?? '';
-    assert.match(alert, /^This agent can't run the routine's tasks on its own\. Pick another agent, or let the project reassign them\./);
+    assert.match(alert, /^This agent can't run the routine's tasks\. Pick another agent, or untick "Only this agent runs its tasks"\./);
     assert.match(alert, /holds the coder role/);
     assert.ok(document.querySelector('[data-routine-dialog]'), 'the editor stays open to fix it');
 
