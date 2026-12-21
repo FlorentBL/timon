@@ -27,6 +27,8 @@ If Timon was not running at a scheduled time, that occurrence runs once when Tim
 
 A Kanban task starts with no MCP server: only those of its project role and those it names itself. An agent outside any project role therefore has none of its tools when a routine opens its task. In the routine's editor, under **MCP servers for each task**, pick the servers the agent needs: every task the routine opens carries them. The agent's own configuration is never copied on its own. From the CLI or an agent's tools, the same lists are `--extra-mcp`, `--extra-skills` and `--allow` (`extra_mcp_servers`, `extra_skills`, `extra_allowed_tools`). An agent can only pass on servers, skills and tools the routine's agent already holds: a stdio server it does not hold, or a new tool, takes you.
 
+A routine's task normally goes to whoever holds its type's role in the project: a chore routine aimed at one agent runs on the agent the project assigns chores to. To make every task of a routine run on the agent it names, and on no other, create it with `--strict-agent` from the CLI (`timon routine update <id> --strict-agent false` lifts it), or `strict_agent: true` from an agent's tools. The project's orchestrator is accepted. An agent of another project, or one that holds another role, is refused when you save the routine. If it changes afterwards, the run fails, with the reason in the routine's journal, and no task is created.
+
 ### Webhooks
 
 A webhook gives an outside service an address to call. Each one has a readable route name, for example `discord-bugs`, and an address ending in `/api/triggers/hooks/discord-bugs`. Copy the full address from the trigger's sheet.
