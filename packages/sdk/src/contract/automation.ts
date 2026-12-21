@@ -19,7 +19,7 @@ export type TriggerAction =
   | {
     type: 'task'; agent: string; prompt: string; title?: string | undefined; task_type?: TaskType | undefined;
     project?: string | null | undefined; priority?: number | undefined; raw?: boolean | undefined;
-    silent_return?: boolean | undefined;
+    silent_return?: boolean | undefined; strict_agent?: boolean | undefined;
   }
   | {
     type: 'notify'; title: string; body?: string | undefined; level?: 'report' | 'alert' | undefined;

@@ -161,7 +161,7 @@ function untrustedHeader(trigger: Trigger): string {
 
 type Rendered =
   | { type: 'todo'; text: string; notes: string | null; project: string | null; urgency: ReturnType<typeof parseTodoUrgency> | null }
-  | { type: 'task'; title: string; agent: string; description: string; taskType: NonNullable<Extract<TriggerAction, { type: 'task' }>['task_type']>; project: string | null; priority: number; silentReturn: boolean }
+  | { type: 'task'; title: string; agent: string; description: string; taskType: NonNullable<Extract<TriggerAction, { type: 'task' }>['task_type']>; project: string | null; priority: number; silentReturn: boolean; strictAgent: boolean }
   | { type: 'notify'; title: string; body: string | null; level: 'report' | 'alert'; urgent: boolean }
   | { type: 'workflow'; workflow: string; node: string }
   | { type: 'webhook'; url: string; body: string }
@@ -192,6 +192,7 @@ export function renderAction(trigger: Trigger, action: TriggerAction, input: Tri
         project: action.project ?? null,
         priority: action.priority ?? 3,
         silentReturn: action.silent_return ?? false,
+        strictAgent: action.strict_agent ?? false,
       };
     }
     case 'notify':
@@ -245,6 +246,9 @@ function execute(trigger: Trigger, rendered: Rendered, input: TriggerInput, stat
         dbApi.createTask(id, rendered.title, rendered.agent, {
           description: rendered.description, type: rendered.taskType, priority: rendered.priority,
           project: rendered.project, ownerUserId: owner, silentReturn: rendered.silentReturn,
+          // The dispatcher's strict routing judges the named agent (an orchestrator
+          // of the project included), exactly as for a task created by hand.
+          strictAgent: rendered.strictAgent,
         });
         // Only the idea this very run filed, and only within one account: a link
         // across owners would let a task close someone else's notebook entry.

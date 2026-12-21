@@ -37,6 +37,7 @@ export type TriggerAction = {
     priority?: number | undefined;
     raw?: boolean | undefined;
     silent_return?: boolean | undefined;
+    strict_agent?: boolean | undefined;
 } | {
     type: 'notify';
     title: string;
