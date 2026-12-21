@@ -3123,6 +3123,8 @@ async function spawnTurn(args: {
   // handle ends when that session does.
   const remote = backend.openRemoteSession ? remoteHandle() : null;
   if (reattach && !remote) throw new Error(`backend ${backend.name} has no remote session to reattach`);
+  // Remote sessions never receive a mission token and skip the check in launchMissionProcess.
+  if (remote) revokeEarlierMissionTokens(missionId);
   const launched = remote ? null : await whileTurnPrepares(missionId, () =>
     launchMissionProcess(backend, spawnOpts, cfg, missionId, agentName, !!args.onStarted, readOnlyCommands));
   const proc = launched?.proc;
