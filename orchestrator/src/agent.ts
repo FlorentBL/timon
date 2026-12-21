@@ -6211,6 +6211,8 @@ export type AgentSummary = {
   orchestrates: string[] | '*' | null;
   /** Injects the cross-project digest (hot projects + goals) at spawn. */
   global_context: boolean;
+  /** `bare` = the agent runs in local-LLM mode (`local-llm.ts`); `full` is the product's prompt. */
+  prompt_mode: 'full' | 'bare';
   emoji: string | null;
   color: string | null;
   icon_url: string | null;
@@ -6306,6 +6308,7 @@ export function getAgent(name: string): AgentDetails | null {
     orchestrator: cfg.orchestrator === true || cfg.role === 'orchestrator',
     orchestrates: cfg.orchestrates ?? null,
     global_context: cfg.global_context === true,
+    prompt_mode: cfg.prompt_mode === 'bare' ? 'bare' : 'full',
     emoji: cfg.emoji ?? null,
     color: cfg.color ?? null,
     icon_url: servedIconUrl(cfg.icon_url),
@@ -7394,6 +7397,7 @@ export function listAgents(): AgentSummary[] {
       orchestrator: cfg.orchestrator === true || cfg.role === 'orchestrator',
       orchestrates: cfg.orchestrates ?? null,
       global_context: cfg.global_context === true,
+      prompt_mode: cfg.prompt_mode === 'bare' ? 'bare' : 'full',
       emoji: cfg.emoji ?? null,
       color: cfg.color ?? null,
       icon_url: servedIconUrl(cfg.icon_url),
