@@ -26,6 +26,7 @@ await import('../../../tests/helpers/claude-provider.js');
 const { createDaemonAuthMiddleware } = await import('../http/auth.js');
 const { registerRoutes: registerUserRoutes } = await import('../users/routes.js');
 const { registerRoutes: registerRoutineRoutes } = await import('./routes.js');
+const { registerRoutes: registerTriggerRoutes } = await import('../triggers/routes.js');
 const { dbApi } = await import('../../db.js');
 const { agentDir } = await import('../../paths.js');
 const { writeRoles } = await import('../../projects.js');
@@ -39,6 +40,7 @@ app.use(createDaemonAuthMiddleware({ token: TOKEN, required: true }));
 app.use(express.json());
 registerUserRoutes(app, { setupPolicy: 'free' });
 registerRoutineRoutes(app);
+registerTriggerRoutes(app);
 
 const server = app.listen(0, '127.0.0.1');
 await once(server, 'listening');
@@ -148,6 +150,25 @@ test('making a routine strict, or moving a strict one, judges its agent again', 
   const lifted = await call('PUT', `/api/routines/${id}`, person, { strict_agent: false });
   assert.equal(lifted.status, 200, JSON.stringify(lifted.json));
   assert.equal(dbApi.getRoutine(id)?.strict_agent, 0);
+});
+
+test('the Triggers route sets a routine\'s strict flag on its column, judged the same way', async () => {
+  const created = await call('POST', '/api/routines', person, routine('pilotco.dev'));
+  const id = (created.json.routine as Saved).id;
+  const action = { type: 'task', prompt: 'Plan the night.', task_type: 'chore', raw: true };
+  const refused = await call('PATCH', `/api/triggers/${id}`, person, { actions: [{ ...action, agent: 'pilotco.dev', strict_agent: true }] });
+  assert.equal(refused.status, 400, JSON.stringify(refused.json));
+  assert.equal(refused.json.code, 'routine_strict_agent_refused');
+  assert.equal(dbApi.getRoutine(id)?.strict_agent, 0);
+  const moved = await call('PATCH', `/api/triggers/${id}`, person, { actions: [{ ...action, agent: 'pilotco.main', strict_agent: true }] });
+  assert.equal(moved.status, 200, JSON.stringify(moved.json));
+  const row = dbApi.getRoutine(id)!;
+  assert.equal(row.strict_agent, 1);
+  assert.equal(row.agent_name, 'pilotco.main');
+  const stored = (moved.json.trigger as { actions: Array<Record<string, unknown>> }).actions[0]!;
+  assert.equal('strict_agent' in stored, false, 'kept out of the stored action');
+  const back = await call('PATCH', `/api/triggers/${id}`, person, { actions: [{ ...action, agent: 'pilotco.dev' }] });
+  assert.equal(back.status, 400, JSON.stringify(back.json));
 });
 
 test('the tick opens a strict task that runs on the orchestrator, pin or not', async () => {

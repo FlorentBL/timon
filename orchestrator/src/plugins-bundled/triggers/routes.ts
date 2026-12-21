@@ -667,6 +667,7 @@ export function registerRoutes(app: Router, options: { listensOnLoopback?: () =>
     const guarded = byAgent && !bypass;
     if (guarded && row.enabled !== 1 && def.enabled !== false) { res.status(403).json(apiError('trigger_enable_by_agent', AGENT_CANNOT_ENABLE)); return; }
     let actions: TriggerAction[] = def.actions;
+    let routineStrict: boolean | undefined;
     if (row.created_by === 'routine') {
       // A routine stays a routine: one task, prompt verbatim unless asked
       // otherwise — `/api/routines` and its readers depend on that shape.
@@ -682,7 +683,11 @@ export function registerRoutes(app: Router, options: { listensOnLoopback?: () =>
         res.status(400).json(apiError('routine_fields_unsupported', 'a routine has no title, priority, time zone or template: create a new trigger instead'));
         return;
       }
-      actions = [{ ...only, raw: true }];
+      // A routine's strict flag is its own column, the one the tick reads: kept
+      // out of the stored action, where it would be shown, then ignored.
+      const { strict_agent: strictAsked, ...kept } = only;
+      actions = [{ ...kept, raw: true }];
+      routineStrict = strictAsked;
       // The routine's extras follow it to its new agent: judged again against
       // that agent, as `PUT /api/routines/:id` does.
       const routine = dbApi.getRoutine(row.id);
@@ -696,7 +701,9 @@ export function registerRoutes(app: Router, options: { listensOnLoopback?: () =>
       }
       // A strict routine runs on its agent or not at all: refused here, as on
       // `PUT /api/routines/:id`, rather than failing at every tick.
-      if (routine?.strict_agent === 1 && (only.agent !== routine.agent_name || only.task_type !== routine.task_type)) {
+      const wasStrict = routine?.strict_agent === 1;
+      if (routine && (strictAsked ?? wasStrict)
+        && (!wasStrict || only.agent !== routine.agent_name || only.task_type !== routine.task_type)) {
         const refusal = routineStrictRefusal({ agent_name: only.agent, task_type: only.task_type });
         if (refusal) { res.status(400).json(apiError('routine_strict_agent_refused', refusal, { detail: refusal })); return; }
       }
@@ -768,6 +775,7 @@ export function registerRoutes(app: Router, options: { listensOnLoopback?: () =>
       // does is unchanged.
       approvedAt: def.enabled === false ? null : guarded ? undefined : Date.now(),
     });
+    if (routineStrict !== undefined) dbApi.updateRoutine(row.id, { strict_agent: routineStrict });
     if (newSecret) setTriggerSecret(row.id, newSecret);
     if (pinned) setScriptPins(row.id, pinned.pins);
     // A first `webhook` action: its signing secret is born here, shown once.
