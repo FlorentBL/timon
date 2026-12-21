@@ -313,7 +313,7 @@ Triggers (source → filter → actions, run unattended):
   timon trigger create --source event --name TEXT --event EVENT [--filter JSON] --action JSON ...
     EVENT is a built-in kind or a plugin event name: <plugin-id>:<name>@<version>.
                        shortcuts instead of --action: --todo TEXT [--project SLUG] | --notify TITLE
-                       | --task-agent NAME --prompt TEXT
+                       | --task-agent NAME --prompt TEXT [--strict-agent]   (runs on NAME only, never rerouted by roles)
                        | --script BIN [--arg A ...] --cwd DIR [--env SECRET ...] [--timeout SECONDS]
                          [--allow-overlap] [--no-failure-alert]   runs a program, no agent (scripts:run);
                          from an agent's mission it becomes a proposal the user approves
