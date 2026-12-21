@@ -50,7 +50,7 @@ test('the routine editor sends strict_agent and words its refusal', async () => 
     await page.fill('#routine-agent', 'acme.main');
     await page.click(document.querySelector('[data-routine-save]'));
     assert.deepEqual([puts.at(-1)?.agent_name, puts.at(-1)?.strict_agent], ['acme.main', true]);
-    assert.equal(document.querySelector('[data-routine-dialog]'), null, 'saved and closed');
+    assert.ok(!document.querySelector('[data-routine-dialog]'), 'saved and closed');
   } finally {
     await page.close();
   }
