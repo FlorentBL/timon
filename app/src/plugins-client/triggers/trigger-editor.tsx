@@ -367,6 +367,13 @@ function ActionCard({ action, index, agents, workflows, plugin, onChange, onRemo
               </select>
             </Field>
           </div>
+          <label className="flex items-start gap-1.5 text-sm">
+            <input type="checkbox" className="mt-0.5" checked={action.strictAgent} onChange={(e) => set({ strictAgent: e.target.checked })} data-testid="trigger-action-strict" />
+            <span>
+              {t('triggersPage.editor.strictAgent')}
+              <span className={cn(HINT, 'block')}>{t('triggersPage.editor.strictAgentHint')}</span>
+            </span>
+          </label>
           <Field label={t('triggersPage.editor.taskTitle')} htmlFor={id('title')}>
             <input id={id('title')} value={action.title} onChange={(e) => set({ title: e.target.value })} className={INPUT} placeholder={t('triggersPage.samples.taskTitle', { field: plugin?.template ?? '{issue.title}' })} />
           </Field>
