@@ -65,6 +65,8 @@ The same mode is a switch, **Local LLM mode**, in the LLM tab of the agent edito
 
 Each lever can be forced whatever the profile says; **Timon tools at start** takes `none`, `few`, `many` or `all`. The profile is read when a mission starts, so a change applies to the next one.
 
+How to declare a local model and size the profile against its context window: [Run a local model](local-llm.md).
+
 Write the few lines the agent needs in its `system-prompt.md`. An agent that needs the browser stays on the usual prompt. Absent or `"full"` keeps it. For one mission only, `timon spawn --preamble minimal` or `none` shortens the preamble without changing the agent.
 
 ## Limitations
