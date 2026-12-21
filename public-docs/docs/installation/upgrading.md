@@ -182,6 +182,8 @@ data first. It ends with `Timon <version> now runs (was <previous>).`, or
 
 - While missions are working, it stops before downloading anything and says
   how many: wait for them, or run `timon upgrade --force`, which stops them.
+- On Debian and Ubuntu, if APT reports unmet dependencies, Timon refreshes
+  the package lists and retries the installation once.
 - With no terminal to type the password (a script, `--json`), it prints the
   install command to run with `sudo`, then `timon upgrade` again to finish.
 - `timon upgrade --json` reports the outcome as JSON (`outcome`: `upgraded`,
