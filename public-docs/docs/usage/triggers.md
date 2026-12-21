@@ -140,6 +140,10 @@ When a trigger creates a TO DO idea and then an agent task, the task is linked t
 
 By default, when a task created by a trigger is done, its result goes back to your orchestrator, like any delegated work, and lands in the conversation of its latest mission. For work that reports on its own, such as the investigation of a ticket that writes its findings into the idea, that return is noise in an unrelated thread. **Silent return** (`silent_return: true` from the MCP tools and the command line) turns it off for that task action: the task runs, closes and updates its idea as usual, and nothing is sent to the orchestrator, even if the task is retried. A task that ends **blocked** is still reported, so a failure never goes unnoticed. It is off unless you tick it.
 
+### Strict agent
+
+A project's `roles.json` can hand a task to the agent that holds its role rather than to the one you named. To keep a trigger's task on the agent you picked, set **strict agent** on the task action (`strict_agent: true` from the MCP tools and `--action` JSON, or `--strict-agent` with the `--task-agent` shortcut of `timon trigger create`). The task then follows the [strict agent rule](kanban.md#which-agent-and-model-run-a-task) of any task: it runs on that agent or not at all, and an orchestrator of the project may be named. When the agent does not exist, belongs to another project or holds another role, the task is blocked until you assign it to an agent of the project. It is off unless you set it.
+
 ### Templates
 
 Text fields of an action are templates: `{path}` is replaced by the value found at that path, for example `Bug: {issue.title}`. A path that does not exist is left empty. Values are inserted as plain text and are never read as a second template.
