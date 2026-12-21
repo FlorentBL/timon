@@ -18,6 +18,7 @@
     "extra_dirs_invalid": "This list of folders is not valid: each folder needs an absolute path and an access, read or write.",
     "fence_grant_session_required": "Only a person signed in to the app can answer this card.",
     "fence_grant_invalid": "This answer is not valid: allow or refuse.",
+    "prompt_mode_invalid": "The prompt mode must be full or bare.",
     "usage_since_invalid": "This period is not valid: use a duration such as 24h, 7d or 2w, or a date.",
     "card_timeout_invalid": "This delay is not valid: give a whole number of milliseconds, or remove the setting to use the global delay.",
     "view_invalid": "This task list view does not exist: use deps or queue.",
