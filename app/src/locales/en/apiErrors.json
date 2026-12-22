@@ -534,6 +534,8 @@
     "browser_command_failed": "The browser command failed: {detail}",
     "browser_command_timeout": "The browser command took too long or was cancelled. Check the page before continuing.",
     "browser_result_unknown": "The action may have taken effect. Check the page before repeating it.",
+    "browser_user_driving": "You are using this tab. The agent has to look at the page again before it changes it.",
+    "browser_tab_changed": "The active tab changed before your input arrived. Check the tab shown, then try again.",
     "computer_unavailable": "Computer use is not ready: the Timon desktop app must be running and the permissions given.",
     "computer_stopped": "Computer control was stopped by the user. They must resume it first.",
     "computer_command_failed": "The computer command failed: {detail}",

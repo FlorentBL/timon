@@ -531,6 +531,8 @@
     "browser_command_failed": "La commande du navigateur a échoué : {detail}",
     "browser_command_timeout": "La commande du navigateur a pris trop de temps ou a été annulée. Vérifiez la page avant de continuer.",
     "browser_result_unknown": "L'action a peut-être déjà eu lieu. Vérifiez la page avant de la refaire.",
+    "browser_user_driving": "Vous utilisez cet onglet. L'agent doit regarder à nouveau la page avant de la modifier.",
+    "browser_tab_changed": "L'onglet actif a changé avant que votre saisie n'arrive. Vérifiez l'onglet affiché, puis recommencez.",
     "computer_unavailable": "Le contrôle de l'ordinateur n'est pas prêt : Timon desktop doit être ouvert et les autorisations accordées.",
     "computer_stopped": "Le contrôle de l'ordinateur a été arrêté par l'utilisateur. Il doit d'abord le reprendre.",
     "computer_command_failed": "La commande de l'ordinateur a échoué : {detail}",
