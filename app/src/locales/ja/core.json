@@ -3710,6 +3710,7 @@
     "errorMic": "マイクへのアクセスが拒否されました。",
     "errorGeneric": "音声会話を開始できませんでした: {detail}",
     "errorDropped": "音声会話が中断されました。",
+    "mediaTitle": "Timon の音声会話",
     "silent": "この端末では音声が再生されていません。",
     "hear": "タップして音声を聞く",
     "closing": "音声会話を終了中…",

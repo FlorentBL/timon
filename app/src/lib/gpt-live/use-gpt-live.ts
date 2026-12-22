@@ -10,7 +10,7 @@ import {
   type Step, type VoiceTranscript, type VoiceTurn,
 } from './bridge';
 import { openCallDevice, sendPlaybackReport, type CallDevice, type CallNavigator } from './call-device';
-import { endCodexCall, sayInCodexCall, startCodexCall, watchCodexCall } from './codex-call';
+import { endCodexCall, expectCodexAnswer, sayInCodexCall, setCodexHidden, startCodexCall, watchCodexCall } from './codex-call';
 import { createDelegationGate, readChannelEvent } from './events';
 import { missionFacts, type VoiceFacts } from './facts';
 import { isNoiseOnly } from './noises';
@@ -117,7 +117,9 @@ async function waitForIce(peer: RTCPeerConnection): Promise<void> {
  * `turns` feeds the live bubbles, `onJournal` receives each
  * settled turn to write into the mission, and `onDelegation` the request
  * rebuilt when GPT-Live hands a turn over. `reply` returns the agent's answer
- * for GPT-Live to say; `inform` hands it an answer it never asked for. What
+ * for GPT-Live to say; `inform` hands it an answer it never asked for. Through
+ * Codex, `expect` names the mission of a delegation so the daemon can bring its
+ * answer if this page is frozen. What
  * GPT-Live says next is that written answer read aloud: its turns are marked
  * `relay` until the user speaks again.
  */
@@ -149,6 +151,7 @@ export function useGptLive(opts: {
   /** `written`: the text is the agent's answer, already in the thread. */
   reply: (delegationId: string, text: string, written: boolean) => void;
   inform: (text: string) => void;
+  expect: (delegationId: string, missionId: string, fallback: string) => void;
 } {
   const [state, setState] = useState<GptLiveState>('idle');
   const [error, setError] = useState('');
@@ -174,6 +177,9 @@ export function useGptLive(opts: {
   const unknownTypes = useRef(new Set<string>());
   /** Audio time up to which the user's words are part of a request already announced whole. */
   const delegatedUntil = useRef<number | null>(null);
+  /** Requests of the Codex delegations whose mission the daemon was not told yet. */
+  const asked = useRef(new Map<string, string>());
+  const stopRef = useRef<() => void>(() => {});
   const callbacks = useRef(opts);
   callbacks.current = opts;
 
@@ -253,7 +259,8 @@ export function useGptLive(opts: {
 
   const reply = useCallback((delegationId: string, text: string, written: boolean) => {
     if (source.current === 'codex') {
-      if (codex.current) void sayInCodexCall(codex.current.callId, text, 'answer');
+      asked.current.delete(delegationId);
+      if (codex.current) void sayInCodexCall(codex.current.callId, text, 'answer', delegationId);
     } else {
       send({ type: 'session.commentary.append', delegation_id: delegationId, content: text });
     }
@@ -271,11 +278,19 @@ export function useGptLive(opts: {
     apply(startRelay(transcript.current));
   }, [send, apply]);
 
+  const expect = useCallback((delegationId: string, missionId: string, fallback: string) => {
+    const request = asked.current.get(delegationId);
+    if (request === undefined || !codex.current) return;
+    asked.current.delete(delegationId);
+    void expectCodexAnswer(codex.current.callId, { delegationId, missionId, request, fallback });
+  }, []);
+
   const delegate = useCallback((id: string, announced: string) => {
     const delegation = takeDelegation(transcript.current, announced);
     apply({ state: delegation.state, journal: [] });
     flushScreen();
     if (delegation.request) {
+      if (source.current === 'codex') asked.current.set(id, delegation.request);
       const sent = callbacks.current.onDelegation({
         id, request: delegation.request, context: delegation.context, consumed: delegation.consumed, over: delegation.over,
       });
@@ -351,6 +366,8 @@ export function useGptLive(opts: {
   const watch = useCallback((callId: string) => {
     const controller = new AbortController();
     codex.current = { callId, watch: controller };
+    // Locked while the call was opening.
+    if (document.visibilityState === 'hidden') void setCodexHidden(callId, true);
     void watchCodexCall(callId, {
       delegation: (id, request) => {
         const timer = setTimeout(() => {
@@ -379,6 +396,7 @@ export function useGptLive(opts: {
     gate.current = createDelegationGate();
     unknownTypes.current.clear();
     delegatedUntil.current = null;
+    asked.current.clear();
     // Through Codex both may talk at once: the turns are cut differently.
     transcript.current = emptyTranscript(source.current === 'codex');
     try {
@@ -393,6 +411,7 @@ export function useGptLive(opts: {
         onBlocked: setSilent,
         send: sendPlaybackReport,
         visible: () => document.visibilityState !== 'hidden',
+        system: { title: t('gptLive.mediaTitle'), hangUp: () => stopRef.current() },
       });
       device.current = speaker;
       let incoming: MediaStreamTrack | null = null;
@@ -416,7 +435,8 @@ export function useGptLive(opts: {
         throw new Error(t('gptLive.errorMic'));
       }
       for (const track of mic.current.getAudioTracks()) pc.addTrack(track, mic.current);
-      speaker.listening(mic.current.getAudioTracks()[0]?.label ?? '');
+      const track = mic.current.getAudioTracks()[0];
+      speaker.listening(track?.label ?? '', track);
       setStreams((current) => ({ ...current, mic: mic.current }));
 
       // The event channel must exist before the offer, or it is not negotiated.
@@ -496,14 +516,19 @@ export function useGptLive(opts: {
     send({ type: 'session.close' });
     closeTimer.current = setTimeout(cleanup, CLOSE_TIMEOUT_MS);
   }, [cleanup, flushScreen, send]);
+  stopRef.current = stop;
 
   const hear = useCallback(() => device.current?.resume(), []);
 
-  // A phone pauses a page it hides or locks: on the way back, play again, keep
-  // the screen on again, and say so if the call did not survive.
+  // A phone pauses a page it hides or locks: the daemon is told while the page
+  // still runs, and on the way back it plays again, keeps the screen on again,
+  // and says so if the call did not survive.
   useEffect(() => {
-    const back = () => {
-      if (document.visibilityState !== 'visible' || !peer.current) return;
+    const change = () => {
+      if (!peer.current) return;
+      const hidden = document.visibilityState === 'hidden';
+      if (codex.current) void setCodexHidden(codex.current.callId, hidden);
+      if (hidden) { device.current?.hide(); return; }
       device.current?.back();
       const connection = peer.current.connectionState;
       if (connection === 'failed' || connection === 'closed' || channel.current?.readyState === 'closed') {
@@ -512,8 +537,8 @@ export function useGptLive(opts: {
         cleanup();
       }
     };
-    document.addEventListener('visibilitychange', back);
-    return () => document.removeEventListener('visibilitychange', back);
+    document.addEventListener('visibilitychange', change);
+    return () => document.removeEventListener('visibilitychange', change);
   }, [cleanup]);
 
   // Leaving the chat must not leave a billed session running behind it.
@@ -528,5 +553,5 @@ export function useGptLive(opts: {
     };
   }, [cleanup]);
 
-  return { state, error, turns, streams, start, stop, silent, hear, reply, inform };
+  return { state, error, turns, streams, start, stop, silent, hear, reply, inform, expect };
 }

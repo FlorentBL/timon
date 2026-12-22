@@ -3710,6 +3710,7 @@
     "errorMic": "Der Mikrofonzugriff wurde verweigert.",
     "errorGeneric": "Die Sprachunterhaltung konnte nicht starten: {detail}",
     "errorDropped": "Die Sprachunterhaltung wurde unterbrochen.",
+    "mediaTitle": "Timon-Sprachunterhaltung",
     "silent": "Die Stimme wird auf diesem Gerät nicht abgespielt.",
     "hear": "Tippen, um die Stimme zu hören",
     "closing": "Sprachunterhaltung wird beendet…",

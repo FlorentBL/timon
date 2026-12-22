@@ -3710,6 +3710,7 @@
     "errorMic": "O acesso ao microfone foi negado.",
     "errorGeneric": "Não foi possível iniciar a conversa por voz: {detail}",
     "errorDropped": "A conversa por voz foi interrompida.",
+    "mediaTitle": "Conversa por voz do Timon",
     "silent": "A voz não está tocando neste dispositivo.",
     "hear": "Toque para ouvir a voz",
     "closing": "Encerrando a conversa por voz…",

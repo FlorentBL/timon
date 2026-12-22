@@ -3777,6 +3777,7 @@
     "errorMic": "麦克风访问权限被拒绝。",
     "errorGeneric": "无法开始语音通话：{detail}",
     "errorDropped": "语音通话已中断。",
+    "mediaTitle": "Timon 语音通话",
     "silent": "此设备上没有播放语音。",
     "hear": "轻触即可收听语音",
     "closing": "正在结束语音通话…",

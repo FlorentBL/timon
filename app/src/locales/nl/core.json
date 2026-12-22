@@ -3710,6 +3710,7 @@
     "errorMic": "Toegang tot de microfoon is geweigerd.",
     "errorGeneric": "Het spraakgesprek kon niet starten: {detail}",
     "errorDropped": "Het spraakgesprek is onderbroken.",
+    "mediaTitle": "Spraakgesprek met Timon",
     "silent": "De stem wordt niet afgespeeld op dit apparaat.",
     "hear": "Tik om de stem te horen",
     "closing": "Spraakgesprek beëindigen…",

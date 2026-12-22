@@ -167,6 +167,90 @@ test('only the audio received counts, and only known route names are told', () =
   );
 });
 
+/** A call on a clock the test moves. */
+function timed(t: TestContext, navigator: CallNavigator = {}, system?: { title: string; hangUp: () => void }) {
+  t.mock.method(console, 'warn', () => {});
+  const element = player();
+  const reports: PlaybackReport[] = [];
+  const clock = { at: 0 };
+  const device = openCallDevice({
+    element, navigator, source: 'codex', system,
+    onBlocked: () => {}, send: (report) => reports.push(report), now: () => clock.at,
+  });
+  const look = async (seconds: number, bytes: number) => {
+    clock.at += seconds * 1_000;
+    element.tick();
+    device.look(received(bytes), false);
+    await new Promise((resolve) => setImmediate(resolve));
+  };
+  return { element, device, reports, clock, look };
+}
+
+test('a frozen page is told apart: what arrived and played while it ran nothing', async (t) => {
+  const call = timed(t);
+  const listeners: Array<() => void> = [];
+  call.device.listening('', { muted: false, addEventListener: (_, listener) => listeners.push(listener) });
+  call.device.attach('stream');
+  await call.look(1, 1_000);
+  call.device.hide();
+  call.device.hide();
+  // Frozen for a minute: the player went on by itself, the page did nothing.
+  call.clock.at += 60_000;
+  call.element.currentTime += 58;
+  call.device.back();
+  await call.look(0, 500_000);
+  // A second period, during which the phone cuts the microphone.
+  call.device.hide();
+  await call.look(5, 500_000);
+  listeners[0]!();
+  call.clock.at += 5_000;
+  call.device.back();
+  await call.look(1, 500_000);
+  call.device.close();
+  assert.deepEqual(call.reports.at(-1)?.hidden, {
+    periods: 2, seconds: 70, longestGap: 60, bytes: 499_000, energy: 0, playedSeconds: 61, micMuted: true,
+  });
+});
+
+test('a call that ends off screen still says what it knows, one never left says nothing', async (t) => {
+  const stayed = timed(t);
+  stayed.device.attach('stream');
+  stayed.device.close();
+  assert.equal(stayed.reports[0]?.hidden, undefined);
+
+  const gone = timed(t);
+  gone.device.attach('stream');
+  await gone.look(1, 1_000);
+  gone.device.hide();
+  await gone.look(30, 4_000);
+  gone.device.close();
+  assert.deepEqual(gone.reports[0]?.hidden, {
+    periods: 1, seconds: 30, longestGap: 30, bytes: 3_000, energy: 0, playedSeconds: 1, micMuted: false,
+  });
+});
+
+test('the call is declared to the system, with a hang-up, and withdrawn at its end', (t) => {
+  const handlers = new Map<string, (() => void) | null>();
+  const mediaSession = {
+    metadata: null as unknown,
+    playbackState: 'none',
+    setActionHandler(action: string, handler: (() => void) | null) {
+      // A system that does not know an action throws.
+      if (action === 'stop') throw new TypeError('unsupported');
+      handlers.set(action, handler);
+    },
+  };
+  let hungUp = 0;
+  const call = timed(t, { mediaSession }, { title: 'Voice', hangUp: () => { hungUp += 1; } });
+  assert.equal(mediaSession.playbackState, 'none');
+  call.device.attach('stream');
+  assert.equal(mediaSession.playbackState, 'playing');
+  handlers.get('hangup')?.();
+  assert.equal(hungUp, 1);
+  call.device.close();
+  assert.deepEqual([mediaSession.playbackState, mediaSession.metadata, handlers.get('hangup')], ['none', null, null]);
+});
+
 test('the report says how the sphere ran during this call, not the one before', async (t) => {
   t.mock.method(console, 'warn', () => {});
   const meter = createSphereMeter();

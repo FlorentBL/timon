@@ -83,15 +83,43 @@ export async function watchCodexCall(
   }
 }
 
-/** `answer` is said aloud, `note` only informs the voice. */
-export async function sayInCodexCall(callId: string, text: string, kind: 'answer' | 'note', fetcher: Fetcher = fetch): Promise<void> {
+async function post(callId: string, path: string, body: unknown, fetcher: Fetcher): Promise<void> {
   try {
-    await fetcher(`${BASE}/calls/${encodeURIComponent(callId)}/speech`, {
+    await fetcher(`${BASE}/calls/${encodeURIComponent(callId)}/${path}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ text: text.slice(0, 4_000), kind }),
+      body: JSON.stringify(body),
+      // Sent as the page leaves the screen: it must still go out.
+      keepalive: path === 'visibility',
     });
   } catch { /* the answer stays written in the chat */ }
+}
+
+/** `answer` is said aloud, `note` only informs the voice. With `delegationId`,
+ *  the daemon drops an answer it already took to the voice itself. */
+export async function sayInCodexCall(
+  callId: string,
+  text: string,
+  kind: 'answer' | 'note',
+  delegationId?: string,
+  fetcher: Fetcher = fetch,
+): Promise<void> {
+  await post(callId, 'speech', { text: text.slice(0, 4_000), kind, ...(delegationId ? { delegationId } : {}) }, fetcher);
+}
+
+/** Names the mission working on a delegation: the daemon then answers it even
+ *  if this page is frozen. */
+export async function expectCodexAnswer(
+  callId: string,
+  expected: { delegationId: string; missionId: string; request: string; fallback: string },
+  fetcher: Fetcher = fetch,
+): Promise<void> {
+  await post(callId, 'delegations', { ...expected, request: expected.request.slice(0, 20_000) }, fetcher);
+}
+
+/** A page off screen is slowed or frozen: the daemon waits longer for it. */
+export async function setCodexHidden(callId: string, hidden: boolean, fetcher: Fetcher = fetch): Promise<void> {
+  await post(callId, 'visibility', { hidden }, fetcher);
 }
 
 /** `keepalive`: still sent while the page is being closed. */

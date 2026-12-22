@@ -43,7 +43,39 @@ export type PlaybackReport = {
   visibility: 'visible' | 'hidden';
   /** How the sphere ran on this device; null when it never drew. */
   sphere: SphereReport | null;
+  /** Absent when the page never left the screen. */
+  hidden?: HiddenReport;
 };
+
+/** What went on while the page was off screen, over all such periods. */
+export type HiddenReport = {
+  periods: number;
+  seconds: number;
+  /** Longest time the page ran nothing: large when the phone froze it. */
+  longestGap: number;
+  /** Sound received from the network and played by the player meanwhile. */
+  bytes: number;
+  energy: number | null;
+  playedSeconds: number;
+  micMuted: boolean;
+};
+
+/** The microphone's track, as far as a phone cutting it can be seen. */
+export type VoiceMic = {
+  readonly muted?: boolean;
+  readonly readyState?: string;
+  addEventListener?(type: 'mute', listener: () => void): void;
+};
+
+/** The system's media controls (a phone's lock screen and notification). */
+type CallMediaSession = {
+  metadata: unknown;
+  playbackState: string;
+  setActionHandler(action: string, handler: (() => void) | null): void;
+};
+
+/** `hangup` is what a call offers; some systems only draw `stop`. */
+const HANG_UP_ACTIONS = ['hangup', 'stop'];
 
 export type VoiceElement = {
   autoplay: boolean;
@@ -63,6 +95,7 @@ export type CallNavigator = {
   /** Safari: which kind of audio the page is doing. */
   audioSession?: { type: string };
   mediaDevices?: { enumerateDevices?(): Promise<Array<{ kind: string; label: string }>> };
+  mediaSession?: CallMediaSession;
 };
 
 export type StatsReport = { forEach(run: (stat: unknown) => void): void };
@@ -114,6 +147,8 @@ export function openCallDevice(opts: {
   visible?: () => boolean;
   now?: () => number;
   sphere?: { begin(): void; read(): SphereReport | null };
+  /** Declares the call to the system, under this title. */
+  system?: { title: string; hangUp: () => void };
 }) {
   const { element, navigator: device, source } = opts;
   const visible = opts.visible ?? (() => true);
@@ -135,6 +170,67 @@ export function openCallDevice(opts: {
   let last = { bytes: 0, energy: null as number | null, trackMuted: false, advancing: false };
   let micRoute: AudioRoute = 'default';
   let inputs: AudioRoute[] = [];
+  let micTrack: VoiceMic | null = null;
+
+  /** The period off screen in progress, with what had arrived when it began. */
+  let away: { since: number; until: number | null; bytes: number; energy: number | null; clock: number } | null = null;
+  const off = { periods: 0, ms: 0, gap: 0, bytes: 0, energy: null as number | null, played: 0, micMuted: false };
+  let lookedAt = openedAt;
+  const noteMic = () => {
+    if (away && (micTrack?.muted || micTrack?.readyState === 'ended')) off.micMuted = true;
+  };
+  const noteGap = (at: number) => {
+    if (away) off.gap = Math.max(off.gap, at - Math.max(lookedAt, away.since));
+    lookedAt = at;
+  };
+  /** Back on screen: the time spent away is known before what arrived is. */
+  const endPeriod = () => {
+    if (!away || away.until !== null) return;
+    noteMic();
+    away.until = now();
+    off.ms += away.until - away.since;
+  };
+  const settle = () => {
+    if (!away) return;
+    off.bytes += Math.max(0, last.bytes - away.bytes);
+    if (last.energy !== null) off.energy = (off.energy ?? 0) + Math.max(0, last.energy - (away.energy ?? 0));
+    off.played += Math.max(0, element.currentTime - away.clock);
+    away = null;
+  };
+  const hiddenReport = (): HiddenReport => ({
+    periods: off.periods,
+    seconds: Math.round(off.ms / 1_000),
+    longestGap: Math.round(off.gap / 1_000),
+    bytes: Math.round(off.bytes),
+    energy: off.energy,
+    playedSeconds: Math.round(off.played),
+    micMuted: off.micMuted,
+  });
+
+  const session = opts.system ? device.mediaSession : undefined;
+  let declared = false;
+  const setHandlers = (handler: (() => void) | null) => {
+    for (const action of HANG_UP_ACTIONS) {
+      // A system that does not know the action throws.
+      try { session?.setActionHandler(action, handler); } catch { /* not offered there */ }
+    }
+  };
+  /** A phone may keep a page running that the system knows to be playing: unproven for a call. */
+  const declare = () => {
+    if (!session || !opts.system) return;
+    declared = true;
+    const Metadata = (globalThis as { MediaMetadata?: new (init: { title: string }) => unknown }).MediaMetadata;
+    if (Metadata) session.metadata = new Metadata({ title: opts.system.title });
+    session.playbackState = 'playing';
+    setHandlers(opts.system.hangUp);
+  };
+  const withdraw = () => {
+    if (!session || !declared) return;
+    declared = false;
+    setHandlers(null);
+    session.metadata = null;
+    session.playbackState = 'none';
+  };
 
   let wakeLock: { release(): Promise<void> } | null = null;
   const keepAwake = () => {
@@ -177,6 +273,7 @@ export function openCallDevice(opts: {
     sink: element.sinkId ? 'chosen' : 'default',
     visibility: visible() ? 'visible' : 'hidden',
     sphere: sphere.read(),
+    ...(off.periods > 0 ? { hidden: hiddenReport() } : {}),
   });
 
   const setBlocked = (value: boolean) => {
@@ -218,8 +315,11 @@ export function openCallDevice(opts: {
 
   return {
     /** The microphone is open: which route the phone put it on. */
-    listening(label: string): void {
+    listening(label: string, track?: VoiceMic): void {
       micRoute = routeName(label);
+      micTrack = track ?? null;
+      // A cut made while the page was frozen is told here once it runs again.
+      micTrack?.addEventListener?.('mute', () => { if (away) off.micMuted = true; });
       keepAwake();
       device.mediaDevices?.enumerateDevices?.().then((devices) => {
         inputs = devices.filter((entry) => entry.kind === 'audioinput').map((entry) => routeName(entry.label)).slice(0, 12);
@@ -229,6 +329,7 @@ export function openCallDevice(opts: {
       attached = true;
       element.srcObject = stream;
       play();
+      declare();
     },
     voiceSpoke(): void {
       spoke = true;
@@ -236,9 +337,12 @@ export function openCallDevice(opts: {
     /** Looks at what arrived and what the player does with it. */
     look(stats: StatsReport | null, trackMuted: boolean): void {
       if (closed || !attached) return;
+      noteGap(now());
+      noteMic();
       const inbound = stats ? inboundAudio(stats) : { bytes: last.bytes, energy: last.energy };
       last = { ...inbound, trackMuted, advancing: element.currentTime > clock };
       clock = element.currentTime;
+      if (away && away.until !== null) settle();
       // A page in the background is throttled: what it shows then proves nothing.
       if (!visible()) return;
       stuck = element.paused || (heard() && !playing()) ? stuck + 1 : 0;
@@ -251,17 +355,38 @@ export function openCallDevice(opts: {
     resume(): void {
       if (attached) play();
     },
+    /** The page leaves the screen: locked, or behind another app. */
+    hide(): void {
+      if (closed) return;
+      if (away) {
+        if (away.until === null) return;
+        settle();
+      }
+      const at = now();
+      lookedAt = at;
+      off.periods += 1;
+      away = { since: at, until: null, bytes: last.bytes, energy: last.energy, clock: element.currentTime };
+      noteMic();
+    },
     /** The page is visible again: the screen lock was dropped with it. */
     back(): void {
+      // Before the next look: a page frozen until now ran nothing in between.
+      noteGap(now());
+      endPeriod();
       keepAwake();
       if (attached) play();
     },
     close(): void {
       if (closed) return;
+      // A call that ends off screen: what is known of it is told.
+      if (away?.until === null) noteGap(now());
+      endPeriod();
+      settle();
       // The summary of a call that had sound to play, sent whatever happened:
       // "played but not heard" cannot be seen from the page.
       if (attached || spoke) opts.send(report('end'));
       closed = true;
+      withdraw();
       setBlocked(false);
       element.srcObject = null;
       void wakeLock?.release().catch(() => {});

@@ -3817,6 +3817,7 @@
     "errorMic": "Microphone access was denied.",
     "errorGeneric": "The voice conversation could not start: {detail}",
     "errorDropped": "The voice conversation was interrupted.",
+    "mediaTitle": "Timon voice conversation",
     "silent": "The voice is not playing on this device.",
     "hear": "Tap to hear the voice",
     "closing": "Ending the voice conversation\u2026",

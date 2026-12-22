@@ -6139,10 +6139,14 @@ export function ChatClient({
       model: (currentMissionId ? missionModel : pendingModelOverride) ?? agent.model ?? undefined,
     }),
   });
-  const { reply: gptLiveReply, inform: gptLiveInform, state: gptLiveState, start: gptLiveStart, stop: gptLiveStop, turns: gptLiveTurns } = gptLive;
+  const { reply: gptLiveReply, inform: gptLiveInform, expect: gptLiveExpect, state: gptLiveState, start: gptLiveStart, stop: gptLiveStop, turns: gptLiveTurns } = gptLive;
   gptLiveStopRef.current = gptLiveStop;
 
   useEffect(() => {
+    // The daemon is named the mission at once: a locked phone may freeze this
+    // page before the answer, and the daemon then takes it to the voice.
+    const mission = activeMissionId.current;
+    if (mission) for (const item of liveDelegations.current) gptLiveExpect(item.id, mission, i18n('chatSurface.noWrittenAnswer'));
     const head = liveDelegations.current[0];
     if (!head) return;
     if (thinking) { head.started = true; return; }
@@ -6151,7 +6155,7 @@ export function ChatClient({
     undelegatedTurn.current = null;
     const text = delegationAnswer(messages, head.before, LIVE_RELAY_READER);
     gptLiveReply(head.id, text || i18n('chatSurface.noWrittenAnswer'), !!text);
-  }, [thinking, messages, gptLiveReply]);
+  }, [thinking, messages, currentMissionId, gptLiveReply, gptLiveExpect]);
 
   useEffect(() => {
     const step = relayStep(undelegatedTurn.current, {

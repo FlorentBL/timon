@@ -68,7 +68,7 @@ test('a call that no longer exists is not asked for again', async () => {
 
 test('an answer is cut to what the daemon takes, and hanging up outlives the page', async () => {
   const { fetcher, sent } = fakeFetch([new Response(null, { status: 204 }), new Response(null, { status: 204 })]);
-  await sayInCodexCall('c/1', 'x'.repeat(5_000), 'answer', fetcher);
+  await sayInCodexCall('c/1', 'x'.repeat(5_000), 'answer', undefined, fetcher);
   endCodexCall('c/1', fetcher);
   assert.equal(sent[0]?.url, '/api/ui/gpt-live/codex/calls/c%2F1/speech');
   assert.equal((sent[0]?.body as { text: string }).text.length, 4_000);

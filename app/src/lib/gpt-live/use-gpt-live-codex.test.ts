@@ -195,7 +195,7 @@ test('a real Codex exchange: one request, answered once through the daemon', asy
 
   await voice.act(() => voice.live().reply('item_z', 'Il y a deux fichiers.', true));
   await voice.say(...READING);
-  assert.deepEqual(voice.spoken(), [{ text: 'Il y a deux fichiers.', kind: 'answer' }]);
+  assert.deepEqual(voice.spoken(), [{ text: 'Il y a deux fichiers.', kind: 'answer', delegationId: 'item_z' }]);
 
   await voice.act(() => voice.live().stop());
   // The waiting phrase is the voice's own; only what follows the answer reads it.
@@ -209,6 +209,30 @@ test('a real Codex exchange: one request, answered once through the daemon', asy
   assert.ok(voice.requests.some((request) => request.method === 'DELETE' && request.url === '/api/ui/gpt-live/codex/calls/call-1'));
   // The daemon holds the call: nothing of this goes on the data channel.
   assert.deepEqual(voice.onChannel, []);
+});
+
+test('the daemon is named the mission of a delegation once, and told when the page leaves the screen', async (t) => {
+  const voice = await mount(t);
+  await voice.act(() => voice.live().start());
+  await voice.say(...OPENING, ...REQUESTED);
+  const [delegation] = voice.delegations;
+  await voice.act(() => {
+    voice.live().expect('unknown', 'mission-1', 'Nothing.');
+    voice.live().expect(delegation!.id, 'mission-1', 'Nothing.');
+    voice.live().expect(delegation!.id, 'mission-1', 'Nothing.');
+  });
+  const posted = (path: string) => voice.requests.filter((request) => request.url.endsWith(path)).map((request) => request.body);
+  assert.deepEqual(posted('/delegations'), [
+    { delegationId: delegation!.id, missionId: 'mission-1', request: REQUEST, fallback: 'Nothing.' },
+  ]);
+
+  let visibility = 'hidden';
+  Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visibility });
+  const change = () => document.dispatchEvent(new window.Event('visibilitychange'));
+  await voice.act(change);
+  visibility = 'visible';
+  await voice.act(change);
+  assert.deepEqual(posted('/visibility'), [{ hidden: true }, { hidden: false }]);
 });
 
 test('a Codex delegation only the daemon announces still reaches the agent', async (t) => {
