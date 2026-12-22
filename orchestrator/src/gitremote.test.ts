@@ -22,7 +22,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { statusForCwd } from './gitremote.js';
+import { authHint, statusForCwd } from './gitremote.js';
 
 function git(cwd: string, ...args: string[]): string {
   return execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
@@ -46,6 +46,19 @@ function makeRepo(commits = 3): { dir: string; work: string; cleanup: () => void
   git(work, 'push', '-q', '-u', 'origin', 'main');
   return { dir, work, cleanup: () => rmSync(dir, { recursive: true, force: true }) };
 }
+
+test('a remote git could not sign in to says what to check; another failure adds nothing', () => {
+  for (const stderr of [
+    "fatal: could not read Username for 'https://example.com': Device not configured",
+    "fatal: could not read Password for 'https://me@example.com': terminal prompts disabled",
+    "remote: Invalid username or token.\nfatal: Authentication failed for 'https://example.com/r.git/'",
+  ]) {
+    assert.match(authHint(stderr), /credential helper works \(`gh auth status`, `git credential fill`\), or switch the remote to SSH/, stderr);
+  }
+  for (const stderr of ['', '! [rejected] main -> main (non-fast-forward)', 'git@example.com: Permission denied (publickey).']) {
+    assert.equal(authHint(stderr), '');
+  }
+});
 
 test('current branch aligned with its upstream', async () => {
   const { work, cleanup } = makeRepo();

@@ -17,6 +17,7 @@ import {
   sshHostResolver,
   type ScratchRepo,
 } from './forge-scratch.js';
+import { neutralGitCall } from './git-neutral.js';
 
 const T = 'a'.repeat(40);
 const O = 'b'.repeat(40);
@@ -101,6 +102,19 @@ test('the environment: no system or user configuration, no git variable of the d
     'core.ignorecase=false', 'core.precomposeunicode=false']) {
     assert.ok(config.includes(pair), pair);
   }
+});
+
+test('the project\'s gh stays the only credential helper, whatever the host\'s git adds before', () => {
+  // Apple's git reads the helper of its developer tools despite GIT_CONFIG_NOSYSTEM.
+  const helpersAfterLastReset = (entries: Parameters<typeof neutralGitCall>[1]) => {
+    const call = neutralGitCall([...scratchConfig('/e').flatMap((pair) => ['-c', pair]), 'fetch', 'https://example.com/r.git'], entries, {});
+    assert.ok(!('refused' in call));
+    const helpers = call.args.filter((a) => /^credential\..*helper=/.test(a));
+    return helpers.slice(helpers.lastIndexOf('credential.helper=') + 1);
+  };
+  const apple = { scope: 'unknown', key: 'credential.helper', value: 'osxkeychain' };
+  assert.deepEqual(helpersAfterLastReset([apple]), ['credential.helper=!gh auth git-credential']);
+  assert.deepEqual(helpersAfterLastReset([apple, { scope: 'local', key: 'credential.helper', value: '!evil' }]), ['credential.helper=!gh auth git-credential']);
 });
 
 async function scratch(f: ReturnType<typeof forgeFixture>): Promise<ScratchRepo> {

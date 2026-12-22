@@ -179,6 +179,21 @@ function failure(r: Run): string {
   return redactUrlCredentials(r.err || r.out || 'unknown code');
 }
 
+const NO_CREDENTIALS = /could not read (Username|Password)|terminal prompts disabled|Authentication failed|Device not configured/i;
+
+/** What to do about an HTTPS remote git could not sign in to, to append to its
+ *  own message; empty for any other failure. */
+export function authHint(stderr: string): string {
+  return NO_CREDENTIALS.test(stderr)
+    ? '\nGit could not get credentials for this HTTPS remote. Check that your credential helper works (`gh auth status`, `git credential fill`), or switch the remote to SSH.'
+    : '';
+}
+
+/** The failure of a push or a fetch, with what to do when git had no credentials. */
+function networkFailure(r: Run): string {
+  return failure(r) + authHint(r.err);
+}
+
 /** Command output, or null if the command failed — avoids confusing "no value"
  *  with "empty string". */
 async function git(args: string[], cwd: string): Promise<string | null> {
@@ -695,7 +710,7 @@ export async function push(slug: string, branch?: string, repo?: string, remote?
     ? ['push', remoteName, mergeRef ? `refs/heads/${targetBranch}:${mergeRef}` : `refs/heads/${targetBranch}`]
     : ['push', '-u', remoteName, targetBranch];
   const r = await runMutation('git', args, cwd, NET_TIMEOUT_MS);
-  if (!r.ok) throw new Error(`git push failed: ${failure(r)}`);
+  if (!r.ok) throw new Error(`git push failed: ${networkFailure(r)}`);
 
   const after = await refreshStatus(slug, cwd, repo);
   const beforeAhead = branchInfo?.ahead ?? 0;
@@ -723,7 +738,7 @@ async function pushElsewhere(
 ): Promise<GitRemoteStatus> {
   const pending = (s: GitRemoteStatus) => s.remotes.find((r) => r.name === remote)?.branches.find((b) => b.name === branch) ?? null;
   const r = await runMutation('git', ['push', remote, `refs/heads/${branch}:refs/heads/${branch}`], cwd, NET_TIMEOUT_MS);
-  if (!r.ok) throw new Error(`git push failed: ${failure(r)}`);
+  if (!r.ok) throw new Error(`git push failed: ${networkFailure(r)}`);
   const after = await refreshStatus(slug, cwd, repo);
   const beforeAhead = pending(before)?.ahead ?? 0;
   const afterAhead = pending(after)?.ahead ?? 0;
@@ -741,7 +756,7 @@ export async function fetch(slug: string, repo?: string): Promise<GitRemoteStatu
   if (!before.remote_name) throw new Error('no remote to query');
 
   const r = await runMutation('git', ['fetch', '--prune', before.remote_name], cwd, NET_TIMEOUT_MS);
-  if (!r.ok) throw new Error(`git fetch failed: ${failure(r)}`);
+  if (!r.ok) throw new Error(`git fetch failed: ${networkFailure(r)}`);
   return refreshStatus(slug, cwd, repo);
 }
 
