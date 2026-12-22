@@ -211,6 +211,8 @@ export function ChatRailProvider({
 
 function MissionsWidget() {
   const chat = useContext(ChatRailContext);
+  const project = chat?.agent.project ?? null;
+  const archiveScope = useMemo(() => ({ project }), [project]);
   if (!chat) return null;
   return (
     <MissionRail
@@ -225,7 +227,7 @@ function MissionsWidget() {
       onNew={chat.onNew}
       newMission={chat.newMission}
       onKill={chat.onKill}
-      archiveScope={{ project: chat.agent.project ?? null }}
+      archiveScope={archiveScope}
       onMissionsChanged={chat.onMissionsChanged}
     />
   );
