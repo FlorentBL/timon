@@ -12,6 +12,7 @@ import {
 import { openCallDevice, sendPlaybackReport, type CallDevice, type CallNavigator } from './call-device';
 import { endCodexCall, sayInCodexCall, startCodexCall, watchCodexCall } from './codex-call';
 import { createDelegationGate, readChannelEvent } from './events';
+import { missionFacts, type VoiceFacts } from './facts';
 import { isNoiseOnly } from './noises';
 
 export type GptLiveState = 'idle' | 'connecting' | 'live' | 'closing';
@@ -127,6 +128,8 @@ export function useGptLive(opts: {
   history?: () => LiveHistoryMessage[];
   /** Read when the session opens; the API key by default. */
   source?: GptLiveSource;
+  /** Read once, when the session opens: who does the work. */
+  facts?: () => VoiceFacts;
 }): {
   state: GptLiveState;
   error: string;
@@ -403,7 +406,7 @@ export function useGptLive(opts: {
       const sdp = pc.localDescription?.sdp;
       if (!sdp) throw new Error(t('gptLive.errorGeneric', { detail: 'no SDP offer' }));
 
-      const language = `The user's interface language is ${getLocale()}.`;
+      const language = `The user's interface language is ${getLocale()}.\n${missionFacts(callbacks.current.facts?.() ?? {})}`;
       const history = callbacks.current.history?.() ?? [];
       const throughCodex = source.current === 'codex';
       const offer = {

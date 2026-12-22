@@ -82,6 +82,7 @@ async function mount(t: TestContext, history: LiveHistoryMessage[] = [], source:
     const session = useGptLive({
       source,
       history: () => history,
+      facts: () => ({ agent: 'Tim', backend: 'Claude' }),
       onDelegation: async (d) => {
         delegations.push(d);
         thread = withoutDelegated(thread, d);
@@ -146,6 +147,8 @@ test('a real Codex exchange: one request, answered once through the daemon', asy
   // The voice is not left believing it owes the last message an answer.
   const opened = voice.requests[0]?.body as { instructions: string; history: LiveHistoryMessage[] };
   assert.match(opened.instructions, /stay silent until the user speaks/);
+  assert.match(opened.instructions, /Facts about this mission:\n- Agent: Tim\n- Backend: Claude\n/);
+  assert.doesNotMatch(opened.instructions, /Model:/);
   assert.deepEqual(opened.history.map((message) => message.role), ['user', 'assistant']);
 
   await voice.say(...OPENING, ...REQUESTED.slice(0, -1));

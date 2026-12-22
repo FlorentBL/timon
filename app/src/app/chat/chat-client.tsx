@@ -6127,6 +6127,13 @@ export function ChatClient({
     },
     history: liveHistory,
     source: gptLiveStatus?.source,
+    // Only an explicit model is stated, and the backend's own name rather than
+    // the account's label.
+    facts: () => ({
+      agent: agentShown,
+      backend: backendLabel(backendCatalog, asBackend(effBackend.split('@')[0])),
+      model: (currentMissionId ? missionModel : pendingModelOverride) ?? agent.model ?? undefined,
+    }),
   });
   const { reply: gptLiveReply, inform: gptLiveInform, state: gptLiveState, start: gptLiveStart, stop: gptLiveStop, turns: gptLiveTurns } = gptLive;
   gptLiveStopRef.current = gptLiveStop;
