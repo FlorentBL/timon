@@ -861,6 +861,12 @@ export type RemoveResult = {
   accountLinksFailed: string[];
 };
 
+/** Ids of the children a removal of this bundle takes with it: those it brought (`installedBy`). */
+export function bundleChildIds(manifest: PluginManifest | null, configFile: string = CONFIG_FILE): string[] {
+  if (!manifest?.kind.includes('bundle')) return [];
+  return manifest.contains.filter((id) => pluginProvenance(id, configFile) === manifest.id);
+}
+
 /** `timon plugin remove <id>`. The data folder and the `plugin_kv` keys
  *  SURVIVE: reinstalling a plugin finds its settings again, and an uninstallation
  *  must not destroy data without anyone having asked for it.
@@ -930,9 +936,6 @@ async function removePluginAdmitted(
   const connectionsFailed: string[] = [];
   const forgetConnections = (id: string) => {
     try {
-      // A user copy of a built-in: the built-in keeps serving these connections,
-      // and no other package can load under its id.
-      if (builtinNamed(id, opts.builtins ?? resolveBuiltins())) return;
       for (const connection of withdrawPluginUserConnections(id)) connections.push(`${id}/${connection}`);
     } catch (error) {
       // The package has already left: throwing would lose the rest of this cleanup,
@@ -944,8 +947,6 @@ async function removePluginAdmitted(
   const accountLinksFailed: string[] = [];
   const forgetAccountLinks = (id: string) => {
     try {
-      // A user copy of a built-in: the built-in keeps the id, and the links the holders accepted for it.
-      if (builtinNamed(id, opts.builtins ?? resolveBuiltins())) return;
       // A reinstallation starts with none: no acceptance acts for a package its holder never saw.
       for (const link of revokePluginAccountLinks(id)) accountLinks.push(`${id}/${link}`);
     } catch (error) {
@@ -953,40 +954,37 @@ async function removePluginAdmitted(
       accountLinksFailed.push(`${id}: ${error instanceof Error ? error.message : 'unknown error'}`);
     }
   };
-  if (manifest?.kind.includes('bundle')) {
-    for (const id of manifest.contains) {
-      if (pluginProvenance(id, configFile) !== manifest.id) continue;
-      const childPkg = resolvePackage(id, root);
-      if (childPkg) await run(['uninstall', '--prefix', root, '--no-audit', '--no-fund', childPkg], root);
-      // The config entry is removed because the bundle is the one that had
-      // written it: leaving it would outlive what it describes.
-      forgetPlugin(id, configFile);
-      forgetWebhooks(id);
-      forgetHosts(id);
-      forgetGrants(id);
-      forgetConnections(id);
-      forgetAccountLinks(id);
-      await closePluginSecretCards(id);
-      await forgetPolicy(id);
-      children.push(id);
-    }
+  // A user copy of a built-in: the built-in keeps the id, serves what was granted
+  // to it, and no other package can load under it. Nothing to withdraw.
+  const heldByBuiltin = (id: string) => builtinNamed(id, opts.builtins ?? resolveBuiltins()) !== null;
+  const withdraw = async (id: string) => {
+    if (heldByBuiltin(id)) return;
+    forgetWebhooks(id);
+    forgetHosts(id);
+    forgetGrants(id);
+    forgetConnections(id);
+    forgetAccountLinks(id);
+    await closePluginSecretCards(id);
+    await forgetPolicy(id);
+  };
+  for (const id of bundleChildIds(manifest, configFile)) {
+    const childPkg = resolvePackage(id, root);
+    if (childPkg) await run(['uninstall', '--prefix', root, '--no-audit', '--no-fund', childPkg], root);
+    // The config entry is removed because the bundle is the one that had
+    // written it: leaving it would outlive what it describes.
+    forgetPlugin(id, configFile);
+    await withdraw(id);
+    children.push(id);
   }
 
   await run(['uninstall', '--prefix', root, '--no-audit', '--no-fund', pkg], root);
-  if (manifest) {
-    forgetWebhooks(manifest.id);
-    forgetHosts(manifest.id);
-    forgetGrants(manifest.id);
-    forgetConnections(manifest.id);
-    forgetAccountLinks(manifest.id);
-    await closePluginSecretCards(manifest.id);
-    await forgetPolicy(manifest.id);
-  }
+  const ownId = manifest && !heldByBuiltin(manifest.id) ? manifest.id : null;
+  if (ownId) await withdraw(ownId);
   return {
     pkg, children, webhooks, httpHosts, secretGrants, spawnApprovals, kanbanProjects, connections, connectionsFailed, mcpServers,
     accountLinks, accountLinksFailed,
-    agents: manifest ? agentsCreatedBy(pluginAgentOrigin(manifest.id)) : [],
-    automations: manifest ? disablePluginAutomations(manifest.id) : { routines: [], triggers: [], pipelines: [] },
+    agents: ownId ? agentsCreatedBy(pluginAgentOrigin(ownId)) : [],
+    automations: ownId ? disablePluginAutomations(ownId) : { routines: [], triggers: [], pipelines: [] },
   };
 }
 

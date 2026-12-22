@@ -973,6 +973,18 @@ test('remove takes out a user copy of a built-in, never the built-in', async () 
   cleanup(f);
 });
 
+test('remove of a user copy of a built-in leaves what the built-in was granted', async () => {
+  const f = fixture();
+  await addPlugin(QUOTA, f.root, { npm: f.npm, config: f.config });
+  const granted = { pluginPolicy: { http: { byPlugin: { 'quota-monitor': ['api.example'] } }, spawn: { approved: ['quota-monitor'] } } };
+  writeFileSync(f.config, JSON.stringify(granted));
+  const removed = await removePlugin('quota-monitor', f.root, { npm: f.npm, config: f.config, builtins });
+  assert.equal(removed.pkg, QUOTA_PKG);
+  assert.deepEqual([removed.httpHosts, removed.spawnApprovals], [[], []]);
+  assert.deepEqual(readJson(f.config), granted);
+  cleanup(f);
+});
+
 test('`timon plugin list` shows the built-in, flagged, next to a user copy it shadows', async () => {
   const f = fixture();
   await addPlugin(QUOTA, f.root, { npm: f.npm, config: f.config });
