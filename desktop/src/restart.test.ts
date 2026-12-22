@@ -193,7 +193,7 @@ test('the sandbox preload exposes narrow restart, directory and browser presenta
   assert.equal(JSON.stringify(calls.pop()), '["timon:standalone-apps-install",{"id":"app_0123456789abcdef"}]');
   await bridge.standaloneApps.uninstall('app_0123456789abcdef', '/tmp/x');
   assert.equal(JSON.stringify(calls.pop()), '["timon:standalone-apps-uninstall",{"id":"app_0123456789abcdef"}]');
-  assert.deepEqual(Object.keys(bridge.browser), ['attach', 'detach']);
+  assert.deepEqual(Object.keys(bridge.browser), ['attach', 'detach', 'onOpenUrl']);
   // Multi-window V3: an id crosses, nothing else; the main process checks it is one.
   assert.deepEqual(Object.keys(bridge.windowMachine), ['set']);
   await bridge.windowMachine.set('vps', 'https://evil.example');
