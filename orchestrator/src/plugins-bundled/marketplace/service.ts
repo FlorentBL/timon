@@ -17,9 +17,10 @@
 import type { CatalogIndexPayload, IndexPlugin, IndexVersion, MarketplaceChannel } from '../../plugins/marketplace/contract.js';
 import type { DocumentStatus, MarketplaceDocumentStore, StoreWarning } from '../../plugins/marketplace/store.js';
 import {
-  CatalogError, isPluginId, isPublisherHandle,
+  CatalogError, catalogMediaUrl, isPluginId, isPublisherHandle,
   type CatalogErrorCode, type MarketplaceClient, type PluginPage, type PluginVersionsPage, type PublisherPage, type ReadmePage,
 } from '../../plugins/marketplace/client.js';
+import { ICON_MAX_BYTES, SCREENSHOT_MAX_BYTES, mediaRev, type CatalogMediaCache, type Media } from '../../plugins/marketplace/media.js';
 import type { MarketplacePageCache, PageKey, PageOf } from '../../plugins/marketplace/pages.js';
 import { isMarketplaceVersion } from '../../plugins/marketplace/contract.js';
 import type { OfferRefusal } from '../../plugins/marketplace/install.js';
@@ -67,6 +68,10 @@ export type ListQuery = { q?: string; channel?: MarketplaceChannel; limit?: numb
 
 export type PageAnswer<T> = { page: T; fetchedAt: string; stale: boolean };
 
+/** A plugin's images as paths of this daemon; an address of the catalog never reaches a browser. */
+export type CatalogMediaPaths = { icon: string | null; screenshots: string[] };
+export type MediaSlot = 'icon' | number;
+
 export type RefreshOutcome = 'updated' | 'unchanged' | 'offline' | 'failed';
 
 export type MarketplaceStatus = {
@@ -81,6 +86,8 @@ export type MarketplaceServiceDeps = {
   store: MarketplaceDocumentStore;
   client: MarketplaceClient;
   pages: MarketplacePageCache;
+  /** Absent, no entry has an image. */
+  media?: CatalogMediaCache;
   /** The module's switch and Timon's offline setting, read at every call. */
   online: () => boolean;
   /** The plugin API this daemon implements (`PLUGIN_API_VERSION`). */
@@ -269,6 +276,28 @@ export class MarketplaceService {
   /** The signed index entry of a plugin, or `null` when the index does not list it. */
   indexed(id: string): IndexPlugin | null {
     return this.deps.store.index()?.plugins.find((plugin) => plugin.id === id) ?? null;
+  }
+
+  mediaPaths(id: string, page: PluginPage | null): CatalogMediaPaths {
+    const origin = this.deps.media ? this.deps.client.origin() : null;
+    const path = (link: string | null, name: string): string | null => {
+      const url = catalogMediaUrl(origin, link);
+      return url ? `/api/marketplace/plugins/${id}/${name}?rev=${mediaRev(url)}` : null;
+    };
+    return {
+      icon: path(page?.icon ?? null, 'icon'),
+      // The index of a path is the one in the page, so a screenshot left out shifts nothing.
+      screenshots: (page?.screenshots ?? []).flatMap((link, index) => path(link, `screenshots/${index}`) ?? []),
+    };
+  }
+
+  /** The bytes of an image the cached page of `id` names. The address is never the caller's. */
+  async image(id: string, slot: MediaSlot): Promise<Media> {
+    const page = isPluginId(id) ? this.deps.pages.read({ kind: 'plugin', id })?.page : undefined;
+    const link = slot === 'icon' ? page?.icon : page?.screenshots[slot];
+    const url = catalogMediaUrl(this.deps.client.origin(), link ?? null);
+    if (!url || !this.deps.media) throw new CatalogError('not_found', 'not in the catalog', 404);
+    return this.deps.media.get(url, slot === 'icon' ? ICON_MAX_BYTES : SCREENSHOT_MAX_BYTES);
   }
 
   plugin(id: string): Promise<PageAnswer<PluginPage>> {

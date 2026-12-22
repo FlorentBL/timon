@@ -31,6 +31,7 @@ import { fetchCatalogArchive } from '../../plugins/marketplace/archive.js';
 import { MarketplaceClient } from '../../plugins/marketplace/client.js';
 import type { MarketplaceChannel } from '../../plugins/marketplace/contract.js';
 import { CatalogInstaller } from '../../plugins/marketplace/install.js';
+import { CatalogMediaCache } from '../../plugins/marketplace/media.js';
 import { MarketplacePageCache } from '../../plugins/marketplace/pages.js';
 import { sharedMarketplaceStore } from '../../plugins/marketplace/shared.js';
 import { marketplaceCacheDir } from '../../plugins/marketplace/store.js';
@@ -93,6 +94,11 @@ export function createService(): { service: MarketplaceService; installer: Catal
     store,
     client,
     pages: new MarketplacePageCache(marketplaceCacheDir(TIMON_HOME)),
+    media: new CatalogMediaCache({
+      dir: marketplaceCacheDir(TIMON_HOME),
+      download: (url, max) => client.media(url, max),
+      online: catalogOnline,
+    }),
     online: catalogOnline,
     apiVersion: PLUGIN_API_VERSION,
     offer: (id, entry) => installer.offer(id, entry),

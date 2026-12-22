@@ -33,6 +33,9 @@ const MAX_REDIRECTS = 3;
 export const MAX_PAGE_BYTES = 1024 * 1024;
 /** A README already sanitised by the site, images hosted there. */
 export const MAX_README_BYTES = 2 * 1024 * 1024;
+/** Screenshots of a plugin kept from its page. */
+export const MAX_SCREENSHOTS = 8;
+const MEDIA_ACCEPT = 'image/png,image/jpeg,image/webp,image/gif,image/avif,image/svg+xml';
 
 export const DOCUMENT_PATHS: { [K in MarketplaceDocumentKind]: string } = {
   'catalog-index': '/api/v1/catalog/index.json',
@@ -101,6 +104,23 @@ export function catalogBaseUrl(raw: string): string | null {
   return `${url.origin}${url.pathname.replace(/\/+$/, '')}`;
 }
 
+/**
+ * `link` when it is an address of the catalog at `base` (same scheme, host and
+ * port, no credentials), else `null`: the one rule for what a page may have
+ * the daemon fetch.
+ */
+export function catalogMediaUrl(base: string | null, link: string | null): string | null {
+  if (!base || !link) return null;
+  try {
+    const url = new URL(link);
+    return acceptedTarget(url) && url.origin === new URL(base).origin ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+export type Downloaded = { body: Buffer; contentType: string | null };
+
 // ---------------------------------------------------------------------------
 // Pages. The site's reader rule applies: unknown fields are dropped (`z.object`
 // strips them), so a field added on the site never breaks an older daemon.
@@ -142,6 +162,9 @@ export const PluginPageSchema = z.object({
   label: Line(100),
   description: z.string().max(2000).nullable().default('').transform((value) => value ?? ''),
   icon: Link,
+  /** Not in the site's contract yet: read when it comes. A bad link is left out, never a refused page. */
+  screenshots: z.array(Link).default([]).catch([])
+    .transform((links) => links.filter((link): link is string => link !== null).slice(0, MAX_SCREENSHOTS)),
   categories: Words(20, 40),
   keywords: Words(30, 40),
   homepage: Link,
@@ -261,8 +284,22 @@ export class MarketplaceClient {
     if (!this.deps.allowed()) throw new CatalogError('offline', 'the plugin catalog is off');
     const base = this.origin();
     if (!base) throw new CatalogError('bad_address', 'TIMON_MARKETPLACE_URL is not an https address');
-    const body = await this.request(`${base}${path}`, max, 'application/json', this.deps.timeoutMs ?? CATALOG_TIMEOUT_MS);
+    const { body } = await this.request(`${base}${path}`, max, 'application/json', this.deps.timeoutMs ?? CATALOG_TIMEOUT_MS);
     return body.toString('utf8');
+  }
+
+  /**
+   * An image a catalog page names, from the catalog's own origin only: the
+   * address and every redirect. A page is not signed, so it may not make the
+   * daemon request anything else. The bytes are the caller's to check.
+   */
+  async media(url: string, max: number): Promise<Downloaded> {
+    if (!this.deps.allowed()) throw new CatalogError('offline', 'the plugin catalog is off');
+    const base = this.origin();
+    if (!base) throw new CatalogError('bad_address', 'TIMON_MARKETPLACE_URL is not an https address');
+    const sameOrigin = (target: URL): boolean => catalogMediaUrl(base, target.href) !== null;
+    if (catalogMediaUrl(base, url) === null) throw new CatalogError('bad_address', 'the image is not served by the catalog');
+    return this.request(url, max, MEDIA_ACCEPT, this.deps.timeoutMs ?? CATALOG_TIMEOUT_MS, sameOrigin);
   }
 
   /**
@@ -281,14 +318,18 @@ export class MarketplaceClient {
       throw new CatalogError('bad_address', 'the archive address is not an https address');
     }
     if (!acceptedTarget(target)) throw new CatalogError('bad_address', 'the archive address is not an https address');
-    return this.request(target.href, max, 'application/octet-stream', this.deps.archiveTimeoutMs ?? ARCHIVE_TIMEOUT_MS);
+    const { body } = await this.request(target.href, max, 'application/octet-stream', this.deps.archiveTimeoutMs ?? ARCHIVE_TIMEOUT_MS);
+    return body;
   }
 
   /**
-   * GET `target`, body capped at `max`, redirects followed by hand under the
-   * address rule. A 404 is `not_found`; any other non-2xx is `http_status`.
+   * GET `target`, body capped at `max`, redirects followed by hand: each one
+   * must pass `admits`, the address rule unless a caller narrows it. A 404 is
+   * `not_found`; any other non-2xx is `http_status`.
    */
-  private async request(start: string, max: number, accept: string, timeoutMs: number): Promise<Buffer> {
+  private async request(
+    start: string, max: number, accept: string, timeoutMs: number, admits: (target: URL) => boolean = acceptedTarget,
+  ): Promise<Downloaded> {
     const fetchImpl = this.deps.fetch ?? fetch;
     const signal = AbortSignal.timeout(timeoutMs);
     let target = start;
@@ -311,7 +352,7 @@ export class MarketplaceClient {
           } catch {
             throw new CatalogError('redirect', 'the catalog redirected to an invalid address');
           }
-          if (!location || !acceptedTarget(next)) throw new CatalogError('redirect', 'the catalog redirected off https');
+          if (!location || !admits(next)) throw new CatalogError('redirect', 'the catalog redirected to an address it may not use');
           target = next.href;
           continue;
         }
@@ -323,7 +364,7 @@ export class MarketplaceClient {
           await res.body?.cancel().catch(() => undefined);
           throw new CatalogError('http_status', `the catalog answered HTTP ${res.status}`, res.status);
         }
-        return await readCapped(res, max);
+        return { body: await readCapped(res, max), contentType: res.headers.get('content-type') };
       }
       throw new CatalogError('redirect', 'the catalog redirected too many times');
     } catch (error) {
