@@ -14,6 +14,7 @@ The `timon` field in `package.json` declares the plugin contract. The npm packag
 | `cover` | Optional package-relative image path, not a remote URL |
 | `icon` | Optional package-relative SVG: the picto of the gallery card, painted as a mask in the theme's text colour (only its shape counts; a 24×24 line drawing reads best). Not a remote URL |
 | `screenshots` | Additional package-relative images; default `[]` |
+| `title`, `summary`, `categories`, `keywords`, `homepage`, `repository`, `support` | Optional presentation of the plugin's page and of the catalogue's cards. Need `apiVersion: 35` to be checked ([below](#presentation)) |
 | `permissions` | Requested capabilities; default `[]` |
 | `client.slots` | Admitted UI surfaces; default `[]` |
 | `client.external` | External module declarations; default `[]` |
@@ -35,6 +36,47 @@ The `timon` field in `package.json` declares the plugin contract. The npm packag
 Slot names have lowercase alphanumeric dot-separated segments beginning with a letter. Routes start with `/`, use lowercase alphanumeric or hyphenated segments and contain no query or traversal. Covers and screenshots are confined to the package and accept PNG, WebP, JPG, JPEG or SVG paths.
 
 Unknown manifest keys are ignored. Known fields with invalid values, incompatible kinds/slots or an API version newer than the daemon are refused. Use the real templates' **ESM** mode for browser plugins; an accepted schema option alone does not demonstrate an alternate runtime integration.
+
+## Presentation
+
+Besides `label`, `description`, `author`, `cover`, `icon` and `screenshots`, a manifest can describe the plugin for its page and for the marketplace's cards and search (API 35). Every field is optional; the price of a plugin is never part of its manifest.
+
+| Field | Contract |
+| --- | --- |
+| `title` | Long title of the plugin's page, one line of at most 100 characters. `label` stays the short name of cards |
+| `summary` | One sentence for cards and search results, at most 200 characters |
+| `categories` | One to three lowercase slugs, such as `productivity`. The marketplace keeps the list of categories and files an unknown one under its default |
+| `keywords` | One to ten search words, at most 32 characters each, no duplicates |
+| `homepage` | The plugin's website, an `https://` address |
+| `repository` | The plugin's source repository, an `https://` address. Not npm's `{ "type", "url" }` object, which stays at the root of `package.json` |
+| `support` | Where a user asks for help: an `https://` address or an e-mail address |
+
+```json
+"timon": {
+  "id": "acme-crm-sync",
+  "apiVersion": 35,
+  "label": "Acme CRM",
+  "title": "Acme CRM sync: your contacts in every agent",
+  "summary": "Keeps the Acme CRM contacts your agents read up to date.",
+  "categories": ["productivity"],
+  "keywords": ["crm", "contacts"],
+  "homepage": "https://acme.example/timon",
+  "repository": "https://github.com/acme/timon-crm-sync",
+  "support": "help@acme.example"
+}
+```
+
+From `apiVersion: 35`, an invalid presentation field refuses the manifest, naming the field. A manifest that declares less loads on older versions of Timon, which ignore these fields; on a Timon that implements contract 35 or later, an invalid one is dropped rather than refused, and a valid one is read. `PluginPresentation` in `@timon-ai/sdk` lists every presentation field.
+
+### How the catalog shows your plugin
+
+In Timon's catalog (**Plugins → Discover**, see [Find and install plugins](../usage/find-and-install-plugins.md)):
+
+- the **card** shows your `label`, a short description, your publisher name and a trust badge. The badge (Official, Verified, Community) is given by the catalog's review, never by the manifest;
+- the **plugin's page** shows your package's `README.md`, the permissions your manifest asks for in plain words, its licence, its versions, and links to your `homepage`, `repository` and `support`;
+- `keywords` and `categories` help people find it by search.
+
+Timon renders the README on the user's computer and loads nothing from elsewhere: it drops images, styles and scripts, and opens links in the browser. Write a README that reads well as text and links, and say in it what the plugin does with each permission it asks for. A version whose plugin API is newer than the user's Timon, or whose `engines.node` excludes the Node.js Timon runs plugins on, is not offered to them.
 
 ## Database and migrations
 

@@ -86,7 +86,7 @@ export const FAMILIES = Object.freeze([
   { id: 'ui', d: 'chat cards, pages, widgets, islands, side menu', prefixes: ['ui_', 'islands_', 'widgets_', 'nav_', 'chat_'], names: ['computer_use_propose', 'terminal_propose'] },
   { id: 'browser', d: 'browser recordings, annotations, lent Chrome tabs', prefixes: ['browser_', 'chrome_'] },
   { id: 'secret', d: 'secrets and brokered HTTP calls', prefixes: ['secret_'], names: ['timon_http_call'] },
-  { id: 'system', d: 'diagnostics, backups, plugins, backends, notifications', prefixes: ['backup_', 'plugin_'], names: ['doctor', 'health', 'backends_list', 'notify'] },
+  { id: 'system', d: 'diagnostics, backups, plugins and their catalog, backends, notifications', prefixes: ['backup_', 'plugin_', 'marketplace_'], names: ['doctor', 'health', 'backends_list', 'notify'] },
   { id: 'setup', d: 'first-run welcome and onboarding', prefixes: ['setup_', 'onboarding_'] },
   { id: 'docs', d: 'Timon\'s own documentation', prefixes: ['docs_'] },
 ]);

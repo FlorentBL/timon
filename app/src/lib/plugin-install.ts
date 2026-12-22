@@ -45,7 +45,8 @@ export type TeamPreview = {
 
 export type PluginPreview = {
   token: string;
-  origin: 'upload' | 'path' | 'detected';
+  /** `catalog`: downloaded by the daemon from the plugin catalog and checked against its signed index. */
+  origin: 'upload' | 'path' | 'detected' | 'catalog';
   format: 'archive' | 'folder';
   pkg: string;
   version: string;
@@ -93,7 +94,49 @@ export type PluginPreview = {
   spawn?: SpawnApproval | null;
   installable: boolean;
   blocked: 'manifest' | 'tampered' | 'node-engine' | null;
+  /** From the plugin catalog only: what its signed index says, and the checks passed (`stageFromCatalog`). */
+  catalog?: CatalogFacts;
+  /** From the plugin catalog, a bundle only: the children it resolved there, installed with it. */
+  catalogChildren?: CatalogChild[];
 };
+
+export type CatalogTrust = 'official' | 'verified' | 'community';
+
+/** What an incompatible catalog version needs that this Timon lacks. */
+export type CatalogRequirement =
+  | { kind: 'api'; apiVersion: number; daemonApiVersion: number; timonVersion: string }
+  | { kind: 'node'; range: string; node: string };
+
+/** One check the daemon ran on a catalog package, in the order it ran them. */
+export type CatalogCheck =
+  | { check: 'index-signed' }
+  | { check: 'archive-digest'; sha256: string }
+  | { check: 'package-signature'; keyId: string }
+  | { check: 'publisher-signature'; keyId: string }
+  | { check: 'not-revoked' }
+  | { check: 'compatible'; apiVersion: number; node: string }
+  | { check: 'review'; reviewed: boolean };
+
+/** Read from the catalog's SIGNED index by the daemon, never from a page. */
+export type CatalogFacts = {
+  id: string;
+  version: string;
+  channel: 'stable' | 'beta';
+  publisher: string;
+  trust: CatalogTrust;
+  permissions: string[];
+  /** The permissions the daemon reads twice. */
+  sensitive: string[];
+  size: number;
+  publishedAt: string;
+  checks: CatalogCheck[];
+};
+
+/** A child of a catalog bundle: staged with it, refused (with why), or not in the catalog. */
+export type CatalogChild =
+  | { id: string; state: 'staged'; preview: PluginPreview; catalog: CatalogFacts }
+  | { id: string; state: 'refused'; code: string; message: string; requires: CatalogRequirement | null }
+  | { id: string; state: 'absent' };
 
 /**
  * Where a named secret stands on the daemon (`plugins/vault-grants.ts`):
@@ -249,6 +292,19 @@ export class PluginInstallError extends Error {
   }
 }
 
+/** The refusals of `POST /api/marketplace/install`, each a sentence of the locale. */
+const CATALOG_ERRORS = [
+  'catalog-off', 'catalog-empty', 'not-in-catalog', 'version-not-found', 'yanked', 'revoked', 'incompatible',
+  'download-failed', 'size-mismatch', 'sha256-mismatch', 'catalog-mismatch',
+];
+
+/** "Requires a Timon newer than 0.1.15", or the Node it needs: why an Install button stays off. */
+export function catalogRequirementText(requires: CatalogRequirement): string {
+  return requires.kind === 'api'
+    ? t('pluginsPage.catalog.requires.api', { version: requires.timonVersion })
+    : t('pluginsPage.catalog.requires.node', { range: requires.range, node: requires.node });
+}
+
 /**
  * What the user reads when a step fails. The daemon's codes are mapped to
  * sentences of the locale; an unknown code falls back to the daemon's own
@@ -260,9 +316,14 @@ export function installErrorMessage(status: number, body: unknown): string {
   if (status === 401) return t('pluginsPage.install.errors.unauthenticated');
   if (status === 403 && code === 'plugin_composition_fixed') return t('freeLicense.plugin_composition_fixed');
   if (status === 403) return t('pluginsPage.install.errors.forbidden');
+  if (code === 'incompatible') {
+    const requires = (body as { requires?: CatalogRequirement | null } | null)?.requires ?? null;
+    if (requires) return catalogRequirementText(requires);
+  }
+  if (CATALOG_ERRORS.includes(code)) return t(`pluginsPage.catalog.errors.${code}`);
   const known = ['too-large', 'too-many-entries', 'not-gzip', 'not-archive', 'not-zip', 'zip64', 'encrypted', 'multi-volume', 'compression', 'unsafe-path', 'link', 'layout', 'corrupt', 'not-a-plugin',
     'invalid-path', 'forbidden-path', 'unreadable', 'not-found', 'expired', 'tampered', 'manifest', 'npm-missing', 'install-failed', 'name-taken', 'already-installed',
-    'mismatch', 'refused', 'not-provider', 'not-grantable', 'conflict'];
+    'mismatch', 'refused', 'not-provider', 'not-grantable', 'conflict', 'unreviewed-acknowledgement-required'];
   if (known.includes(code)) return t(`pluginsPage.install.errors.${code}`);
   return message || t('pluginsPage.install.errors.generic', { status });
 }
@@ -316,19 +377,66 @@ export function stageUpload(file: Blob): Promise<PluginPreview> {
 }
 
 /**
+ * The daemon downloads the plugin from the catalog, checks it against the
+ * signed index and stages it, with the children of a bundle it resolves there.
+ * Only an id travels: the archive's address is the index's, never the
+ * browser's. Nothing installs: each token is confirmed like any other preview.
+ */
+export async function stageFromCatalog(id: string, opts: { version?: string; channel?: 'stable' | 'beta' } = {}): Promise<PluginPreview> {
+  const staged = await request<{ preview: PluginPreview; catalog: CatalogFacts; children: CatalogChild[] }>('POST', '/catalog', {
+    id,
+    ...(opts.version ? { version: opts.version } : {}),
+    ...(opts.channel ? { channel: opts.channel } : {}),
+  });
+  return { ...staged.preview, catalog: staged.catalog, catalogChildren: staged.children };
+}
+
+/** The tokens of a catalog bundle's children, confirmed before the bundle so it finds them installed. */
+export function stagedCatalogChildren(preview: PluginPreview): Array<{ id: string; preview: PluginPreview; catalog: CatalogFacts }> {
+  return (preview.catalogChildren ?? []).flatMap((child) => (child.state === 'staged' ? [{ id: child.id, preview: child.preview, catalog: child.catalog }] : []));
+}
+
+/**
+ * What no person reviewed in this install: whether the plugin or a child its
+ * bundle brings from the catalog is `community`, and the sensitive permissions
+ * those ask for, each once. The daemon refuses the latter without
+ * `acknowledgeUnreviewed`; `official` and `verified` never count.
+ */
+export function unreviewedCatalogRisk(preview: PluginPreview): { unreviewed: boolean; rootUnreviewed: boolean; sensitive: string[] } {
+  const facts = [
+    ...(preview.catalog ? [preview.catalog] : []),
+    ...stagedCatalogChildren(preview).map((child) => child.catalog),
+  ].filter((catalog) => catalog.trust === 'community');
+  return {
+    unreviewed: facts.length > 0,
+    rootUnreviewed: preview.catalog?.trust === 'community',
+    sensitive: [...new Set(facts.flatMap((catalog) => catalog.sensitive))],
+  };
+}
+
+/**
  * `authorizeExec`: the resolved paths the person accepted for a provider — only what the sheet showed.
  * `vault`: the named secrets and hosts, every line as shown; omitted when the preview had none.
  * `execChildren`: the same paths for the providers a bundle brings, only those ticked.
  * `vaultChildren`: the named lines of each child a bundle brings, every one as shown;
  * omitted when no child names anything, so nothing is granted to any child.
  * `approveSpawn`: the "Start missions" box was ticked; sent only then.
+ * `acknowledgeUnreviewed`: the person ticked the box accepting the sensitive
+ * permissions of a plugin no person reviewed (`unreviewedCatalogRisk`).
  */
 export function confirmInstall(
-  token: string, authorizeExec?: string[], vault?: VaultConsent, execChildren?: ChildExecConsent[], vaultChildren?: ChildVaultConsent[], approveSpawn?: boolean,
+  token: string,
+  authorizeExec?: string[],
+  vault?: VaultConsent,
+  execChildren?: ChildExecConsent[],
+  vaultChildren?: ChildVaultConsent[],
+  approveSpawn?: boolean,
+  acknowledgeUnreviewed = false,
 ): Promise<InstallOutcome> {
   return request('POST', '/confirm', {
     token,
     confirm: true,
+    ...(acknowledgeUnreviewed ? { acknowledgeUnreviewed: true } : {}),
     ...(authorizeExec ? { authorizeExec } : {}),
     ...(vault ? { vault } : {}),
     ...(execChildren?.length ? { authorizeExecChildren: execChildren } : {}),
@@ -402,6 +510,12 @@ export function isStalePreview(err: unknown): boolean {
 /** Best effort: an abandoned preview also expires on its own on the daemon. */
 export function discardPreview(token: string): void {
   void request('DELETE', `/staged/${encodeURIComponent(token)}`).catch(() => {});
+}
+
+/** A sheet closed unconfirmed: its token, and those of the catalog children staged with it. */
+export function discardPreviewGroup(preview: PluginPreview): void {
+  discardPreview(preview.token);
+  for (const child of stagedCatalogChildren(preview)) discardPreview(child.preview.token);
 }
 
 /**

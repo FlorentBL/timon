@@ -84,6 +84,8 @@ export const CATALOG: readonly ModuleDescriptor[] = [
   { id: '@timon/video-factory', name: './plugins-bundled/video-factory/index.js', tier: 'opt' },
   // Whether a newer Timon is published (docs/AUTO-UPDATE.md); TIMON_UPDATES_CHECK turns the request off.
   { id: '@timon/updates', name: './plugins-bundled/updates/index.js', tier: 'std' },
+  // The online plugin catalog (docs/MARKETPLACE-CDC.md §6.1): off, nothing contacts the site.
+  { id: '@timon/marketplace', name: './plugins-bundled/marketplace/index.js', tier: 'std' },
   // Anonymous product analytics (docs/TELEMETRY.md); its own setting turns the sending off.
   { id: '@timon/telemetry', name: './plugins-bundled/telemetry/index.js', tier: 'std' },
   // The fleet of machines (TODO #329): keeps device tokens to other daemons in

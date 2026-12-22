@@ -32,6 +32,7 @@ import {
   SQLITE_CACHE_BOUNDS, SQLITE_CACHE_DEFAULT_MB, SQLITE_CACHE_SETTING,
   SQLITE_MMAP_BOUNDS, SQLITE_MMAP_DEFAULT_MB, SQLITE_MMAP_SETTING,
 } from './sqlite-memory.js';
+import { BRAND } from './brand.js';
 
 export type SettingType = 'bool' | 'int' | 'float' | 'string';
 
@@ -140,6 +141,37 @@ export const SETTINGS: SettingDef[] = [
       + "instead of timon-ai.com's: https, or http on a loopback host (an SSH tunnel to a local file server), which "
       + "its installers may then use too. The signature, the version rules and the installer checks stay. "
       + "Empty: timon-ai.com." },
+
+  // ── Marketplace kill switch (no owner: it stays on with the marketplace module off, decision 8) ──
+  { key: 'TIMON_MARKETPLACE_REVOCATION_STALE_DAYS', type: 'int', default: 30, group: 'Misc', hidden: true,
+    unit: 'days', min: 1, max: 365,
+    label: 'Revocation list warning delay',
+    description: "Days after the expiry of the last marketplace revocation list Timon could fetch before it warns "
+      + "that the list is out of date. The list stays applied either way: an old list never unblocks a revoked "
+      + "plugin, nor blocks the others." },
+
+  // ── Plugin catalog (filed under @timon/marketplace) ───────────────────
+  // Hidden: pointing the daemon at another host is an operator's decision,
+  // taken in `timon.config.json` or the environment, never from a toggle.
+  { key: 'TIMON_MARKETPLACE_URL', type: 'string', default: BRAND.catalogUrl, group: 'Misc', owner: '@timon/marketplace',
+    hidden: true,
+    label: 'Plugin catalog address',
+    description: "Origin of the plugin catalog the gallery reads (https, no path beyond the origin's own prefix). "
+      + "An enterprise catalog replaces the official one here. Whatever the address, only a catalog signed by a "
+      + "marketplace key this build knows is shown." },
+  { key: 'TIMON_MARKETPLACE_CHANNEL', type: 'string', default: 'stable', group: 'Misc', owner: '@timon/marketplace',
+    options: ['stable', 'beta'],
+    label: 'Plugin update channel',
+    description: "Which catalog versions the plugin update check offers. stable: released versions only; beta: "
+      + "pre-releases as well, as soon as their publisher publishes them. A version this Timon cannot run is "
+      + "never offered." },
+  // Hidden for the same reason, and because it covers the catalog alone so
+  // far: the update check and the usage statistics keep their own switches.
+  { key: 'TIMON_OFFLINE', type: 'bool', default: false, group: 'Misc',
+    hidden: true,
+    label: 'Offline',
+    description: "Keeps Timon from reaching the online plugin catalog: the gallery shows the last catalog fetched, "
+      + "and nothing is requested. The update check and the usage statistics keep their own switches." },
 
   // ── Missions & concurrency ────────────────────────────────────────────
   { key: 'TIMON_MAX_LIVE_MISSIONS', type: 'int', default: 12, group: 'Missions',

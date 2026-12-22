@@ -2995,6 +2995,8 @@
     "enable": "启用 {name}",
     "disable": "停用 {name}",
     "notInLicence": "不在你的许可证范围内",
+    "revoked": "已被 Timon 撤销：不再运行，其数据会保留。",
+    "revokedReason": "已被 Timon 撤销（{reason}）：不再运行，其数据会保留。",
     "coreLocked": "核心模块，守护进程必须依赖它才能运行。",
     "themeLocked": "此模块提供所有颜色变量，停用后应用将没有配色。请在「外观」中更换主题。",
     "layoutLocked": "此模块绘制整个界面，停用后应用将一片空白。请在「外观」中更换布局。",

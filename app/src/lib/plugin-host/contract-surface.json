@@ -824,6 +824,14 @@
       "useStandaloneApp": {
         "type": "export",
         "since": 30
+      },
+      "useMarketplaceCard": {
+        "type": "export",
+        "since": 35
+      },
+      "useMarketplacePage": {
+        "type": "export",
+        "since": 35
       }
     },
     "api.js": {

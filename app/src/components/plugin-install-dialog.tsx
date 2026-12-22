@@ -29,6 +29,13 @@
  * each brings, the secrets to provide afterwards and how they start. A pure team
  * pack holds no code: unsigned, it gets one line on its author instead of the
  * code confirmation, and the developer-mode block only when it would not load.
+ *
+ * A plugin of the catalog (`preview.catalog`) adds its publisher and trust
+ * level, the checks the daemon ran, its permissions in plain words, and the
+ * plugins a bundle brings from the catalog, confirmed on the same click.
+ * A `community` plugin is signed after automated checks only: the sheet says
+ * it is unverified, and the sensitive permissions it (or a child) asks for get
+ * a box of their own, without which Install stays off and the daemon refuses.
  */
 import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
@@ -38,6 +45,7 @@ import { PluginKindBadge } from '@/components/plugin-kind-badge';
 import { PluginSettingsFold } from '@/components/plugin-settings-fold';
 import { ProviderInstallConsent } from '@/components/provider-install-consent';
 import { PluginInstallChildren } from '@/components/plugin-install-children';
+import { CatalogPermissionLines, PluginInstallCatalog } from '@/components/plugin-install-catalog';
 import { PluginVaultConsent } from '@/components/plugin-vault-consent';
 import { PluginSpawnConsent } from '@/components/plugin-spawn-consent';
 import { spawnTickable } from '@/lib/plugin-spawn';
@@ -66,6 +74,7 @@ import {
   signatureSummary,
   vaultConsent,
   vaultConsentLines,
+  unreviewedCatalogRisk,
   type ChildExecConsent,
   type ChildVaultConsent,
   type PluginPreview,
@@ -103,14 +112,21 @@ export function PluginInstallDialog({
   notice?: string | null;
   onOpenChange: (open: boolean) => void;
   onInstall: (
-    preview: PluginPreview, authorizeExec?: string[], vault?: VaultConsent, execChildren?: ChildExecConsent[], vaultChildren?: ChildVaultConsent[],
+    preview: PluginPreview,
+    authorizeExec?: string[],
+    vault?: VaultConsent,
+    execChildren?: ChildExecConsent[],
+    vaultChildren?: ChildVaultConsent[],
     approveSpawn?: boolean,
+    acknowledgeUnreviewed?: boolean,
   ) => void;
 }): React.ReactElement | null {
   // Accepting a provider's programs is its own act, off until the person ticks it.
   const [allow, setAllow] = useState(false);
   // So is letting it start missions: unticked for every new preview.
   const [allowSpawn, setAllowSpawn] = useState(false);
+  // So is accepting the sensitive permissions of a plugin no person reviewed.
+  const [acceptUnreviewed, setAcceptUnreviewed] = useState(false);
   // Tied to the token: a refreshed preview starts again from its own defaults, never from stale boxes.
   const [vaultTicks, setVaultTicks] = useState<{ token: string; ticks: VaultTicks } | null>(null);
   // Same for the boxes of a bundle's providers, one per child, never shared.
@@ -118,7 +134,7 @@ export function PluginInstallDialog({
   // And for each child's secrets and hosts, by id.
   const [childTicks, setChildTicks] = useState<{ token: string; ids: Record<string, VaultTicks> } | null>(null);
   const token = preview?.token;
-  useEffect(() => { setAllow(false); setAllowSpawn(false); }, [token]);
+  useEffect(() => { setAllow(false); setAllowSpawn(false); setAcceptUnreviewed(false); }, [token]);
   const caps = useCapabilities();
   // Developer mode as the daemon applies it now, read when the sheet shows unsigned code.
   const [developer, setDeveloper] = useState<DeveloperModeState | null>(null);
@@ -169,7 +185,10 @@ export function PluginInstallDialog({
     onOpenChange(false);
     openSettingsFromAnywhere(DEVELOPER_MODE_TARGET);
   };
+  const risk = unreviewedCatalogRisk(preview);
+  const awaitsAcceptance = risk.sensitive.length > 0 && !acceptUnreviewed;
   const confirmInstall = async (): Promise<void> => {
+    if (awaitsAcceptance) return;
     // Nothing installs without an explicit yes: Escape, a click outside or no
     // confirmation host on the page all answer no.
     if (unsignedCode && !pureTeam && !(await confirmAction({
@@ -180,9 +199,13 @@ export function PluginInstallDialog({
       destructive: true,
     }))) return;
     onInstall(
-      preview, provider && allow ? authorizable : undefined, named && ticks ? vaultConsent(named, ticks) : undefined,
-      childExecConsent(children, allowedChildren), childVaultConsent(children, tickedChildren),
+      preview,
+      provider && allow ? authorizable : undefined,
+      named && ticks ? vaultConsent(named, ticks) : undefined,
+      childExecConsent(children, allowedChildren),
+      childVaultConsent(children, tickedChildren),
       spawnTickable(preview.spawn) && allowSpawn,
+      risk.sensitive.length > 0 && acceptUnreviewed,
     );
   };
   const SignatureIcon = signature.tone === 'ok' ? ShieldCheck : signature.tone === 'danger' ? ShieldX : ShieldAlert;
@@ -258,8 +281,11 @@ export function PluginInstallDialog({
 
             {team && <PluginInstallTeam team={team} />}
 
+            {preview.catalog && <PluginInstallCatalog catalog={preview.catalog} bundled={preview.catalogChildren ?? []} />}
+
             <dl className="m-0 space-y-2 text-[12px]">
-              <Row label={t('pluginsPage.install.permissions')} values={preview.permissions} empty={t('pluginsPage.install.permissionsNone')} />
+              {/* From the catalog, the permissions are said in plain words above. */}
+              {!preview.catalog && <Row label={t('pluginsPage.install.permissions')} values={preview.permissions} empty={t('pluginsPage.install.permissionsNone')} />}
               {inserts.length > 0 && <Row label={t('pluginsPage.inserts')} values={inserts} />}
               {declares.length > 0 && <Row label={t('pluginsPage.declares')} values={declares} />}
               {preview.contains.length > 0 && <Row label={t('pluginsPage.contains')} values={preview.contains} />}
@@ -333,13 +359,54 @@ export function PluginInstallDialog({
               onVaultTick={(id, next) => setChildTicks({ token: preview.token, ids: { ...tickedChildren, [id]: next } })}
             />
 
-            <div className="flex gap-2.5 rounded-md bg-amber-500/10 px-3 py-2.5 text-[12px] leading-relaxed text-amber-900 dark:text-amber-200">
+            <div
+              className="flex gap-2.5 rounded-md bg-amber-500/10 px-3 py-2.5 text-[12px] leading-relaxed text-amber-900 dark:text-amber-200"
+              data-testid="install-disclaimer"
+              data-unverified={risk.unreviewed ? 'true' : undefined}
+            >
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
               <div className="space-y-1">
-                <p className="m-0 font-semibold">{t('pluginsPage.install.disclaimerTitle')}</p>
-                <p className="m-0">{t('pluginsPage.install.disclaimer')}</p>
+                {/* Each catalog level says what Timon did with it: built it, reviewed it, or only checked and signed it. */}
+                {preview.catalog
+                  ? (
+                    <>
+                      <p className="m-0 font-semibold">{t(`pluginsPage.catalog.disclaimerTitle.${preview.catalog.trust}`)}</p>
+                      <p className="m-0">{t(`pluginsPage.catalog.disclaimer.${preview.catalog.trust}`)}</p>
+                      {risk.unreviewed && !risk.rootUnreviewed && <p className="m-0">{t('pluginsPage.catalog.unverifiedChild')}</p>}
+                    </>
+                  )
+                  : (
+                    <>
+                      <p className="m-0 font-semibold">{t('pluginsPage.install.disclaimerTitle')}</p>
+                      <p className="m-0">{t('pluginsPage.install.disclaimer')}</p>
+                    </>
+                  )}
               </div>
             </div>
+
+            {risk.sensitive.length > 0 && (
+              <div className="space-y-2 rounded-md bg-destructive/10 px-3 py-2.5 text-[12px] leading-relaxed" data-testid="unreviewed-risk">
+                <div className="flex gap-2.5 text-destructive">
+                  <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+                  <div className="space-y-1">
+                    <p className="m-0 font-semibold">{t('pluginsPage.catalog.unreviewedRisk.title')}</p>
+                    <p className="m-0">{t('pluginsPage.catalog.unreviewedRisk.body')}</p>
+                  </div>
+                </div>
+                <CatalogPermissionLines permissions={risk.sensitive} sensitive={risk.sensitive} />
+                <label className="flex items-start gap-2">
+                  <input
+                    type="checkbox"
+                    className="mt-0.5"
+                    checked={acceptUnreviewed}
+                    disabled={busy}
+                    onChange={(e) => setAcceptUnreviewed(e.target.checked)}
+                    data-testid="accept-unreviewed"
+                  />
+                  <span>{t('pluginsPage.catalog.unreviewedRisk.accept')}</span>
+                </label>
+              </div>
+            )}
           </div>
         </ScrollArea>
 
@@ -347,7 +414,7 @@ export function PluginInstallDialog({
           <Button variant="ghost" disabled={busy} onClick={() => onOpenChange(false)}>
             {t('pluginsPage.install.cancel')}
           </Button>
-          <Button disabled={!preview.installable || busy || switching} onClick={() => { void confirmInstall(); }}>
+          <Button disabled={!preview.installable || busy || switching || awaitsAcceptance} onClick={() => { void confirmInstall(); }}>
             {busy
               ? t('pluginsPage.install.installing')
               : preview.installed ? t('pluginsPage.install.reinstall') : t('pluginsPage.install.confirm')}

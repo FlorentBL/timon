@@ -48,10 +48,10 @@ import { VoiceDestinationLines } from '@/components/dictation/voice-destination-
 import { StandaloneInstallSection, useStandaloneInstallView } from '@/components/standalone-install/standalone-install-section';
 import { StandaloneInstallPanel } from '@/components/standalone-install/standalone-install-dialog';
 import type { PluginCardData } from '@/components/plugin-card';
-import { containedEntries, mediaSlides } from '@/lib/plugin-gallery';
+import { blockedTone, containedEntries, mediaSlides } from '@/lib/plugin-gallery';
+import { cn } from '@/lib/utils';
 import { t } from '@/lib/i18n';
 import { isPureTeam, useTeamAgents } from '@/lib/team-packs';
-import { cn } from '@/lib/utils';
 
 export function PluginDetailDialog({
   plugin,
@@ -254,7 +254,7 @@ export function PluginDetailDialog({
               <p className="m-0 text-[12px] text-muted-foreground">{current.note}</p>
             )}
             {blocked && (
-              <p className="m-0 rounded bg-amber-500/10 px-2 py-1.5 text-[12px] text-amber-700 dark:text-amber-400">
+              <p className={cn('m-0 rounded px-2 py-1.5 text-[12px]', blockedTone(current))}>
                 {current.blockedReason}
               </p>
             )}

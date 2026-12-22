@@ -23,6 +23,9 @@ import { implicitBackendName } from '../../backends/index.js';
 import { catalogBackend } from '../../backends/catalog.js';
 import { TIMON_HOME } from '../../paths.js';
 import { currentGallery } from '../../plugins/runtime.js';
+import type { PluginPublic } from '../../plugins/public.js';
+import { PLUGIN_PUBLIC_KEYS } from '../../plugins/pubkey.js';
+import { marketplaceKeys } from '../../plugins/marketplace/envelope.js';
 import { onRequestFinished, type FinishedRequest } from '../../kernel/request-observer.js';
 import { listAgents } from '../../agent.js';
 import { listProjects } from '../../projects.js';
@@ -34,7 +37,7 @@ import type {
   ONBOARDING_LLM_CHOICES, ONBOARDING_LLM_CONNECTIONS, ONBOARDING_LLM_FAILURES, OnboardingScreen, OnboardingScreenAction,
 } from '../../onboarding-events.js';
 import {
-  EVENT_SCHEMA_VERSION, archValue, backendValue, licenseTierValue, platformValue, validateEvent, validateGlobals, versionValue,
+  ANONYMOUS_EVENTS, EVENT_SCHEMA_VERSION, archValue, backendValue, licenseTierValue, platformValue, validateEvent, validateGlobals, versionValue,
   type GlobalProperties, type TelemetryEventName,
 } from './events.js';
 import { resolvePreference, type PreferenceSources, type TelemetryPreference } from './preference.js';
@@ -111,7 +114,13 @@ export function isCatalogModel(backend: string, model: string): boolean {
   return entry.models.some((m) => m.slug === model && m.addedAt === undefined && !m.hidden);
 }
 
-function databaseDeps(): Pick<CollectorDeps, 'missionFacts' | 'taskFacts'> {
+/** A third-party package whose admitted signature is a marketplace key's (`fromMarketplace` in the loader). */
+function signedByMarketplace(plugin: PluginPublic): boolean {
+  const keyId = plugin.signature?.keyId;
+  return !plugin.builtin && Boolean(keyId) && marketplaceKeys(PLUGIN_PUBLIC_KEYS).some((key) => key.keyId === keyId);
+}
+
+function databaseDeps():Pick<CollectorDeps, 'missionFacts' | 'taskFacts'> {
   return {
     missionFacts(missionId) {
       const row = dbApi.getMission(missionId);
@@ -255,12 +264,29 @@ export function startTelemetry(opts: TelemetryOptions = {}): TelemetryRuntime {
     });
   };
 
+  /** The global properties that do not single out an installation: no account rank, no install age. */
+  const anonymousGlobals = (surface: Surface): GlobalProperties | null => {
+    let tier = 'unlicensed';
+    try { tier = licenseTierValue(licenseState()); } catch { /* licence not loaded yet */ }
+    return validateGlobals({
+      surface, app_version: version, platform: platformValue(), arch: archValue(),
+      event_schema_version: EVENT_SCHEMA_VERSION, license_tier: tier, build: packaged ? 'package' : 'source',
+    });
+  };
+
   const enqueue = (
     name: TelemetryEventName, props: Record<string, unknown>, surface: Surface, context?: EventContext, person = false,
   ): void => {
     const valid = validateEvent(name, props);
+    if (!valid) return;
+    if (ANONYMOUS_EVENTS.has(name)) {
+      // Never `identity()`: an anonymous event neither draws nor reads the installation id.
+      const global = anonymousGlobals(surface);
+      if (global) transport.enqueue({ type: 'track', payload: { name, properties: { ...global, ...valid } } });
+      return;
+    }
     const global = globals(surface, context);
-    if (!valid || !global) return;
+    if (!global) return;
     transport.enqueue({ type: 'track', payload: { name, profileId: identity().installId, properties: { ...global, ...valid } } }, { person });
   };
 
@@ -378,6 +404,7 @@ export function startTelemetry(opts: TelemetryOptions = {}): TelemetryRuntime {
     now,
     milestone: (m) => reachMilestone(m),
     usageKind: installationUsageKind,
+    fromCatalog: signedByMarketplace,
     installCreatedAt: () => {
       const created = Date.parse(identity().createdAt ?? '');
       return Number.isFinite(created) ? created : null;

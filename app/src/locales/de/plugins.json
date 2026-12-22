@@ -290,6 +290,10 @@
         "label": "Videofabrik",
         "description": "Rendert Videos aus einem Standbild und einem Prompt."
       },
+      "@timon/marketplace": {
+        "label": "Plugin-Katalog",
+        "description": "Durchsucht den von Timon signierten Online-Katalog der Plugins auf timon-ai.com und hält ihn offline bereit. Ausgeschaltet kontaktiert nichts die Website, und die Galerie zeigt nur die installierten Plugins."
+      },
       "@timon/telemetry": {
         "label": "Nutzungsstatistik",
         "description": "Sendet anonyme Nutzungsstatistiken an das Timon-Team: welche Funktionen genutzt werden, wie Turns verlaufen, wo die Einrichtung stockt. Nie deine Inhalte, Namen oder Pfade. Lässt sich in den Datenschutzeinstellungen ausschalten."
@@ -448,7 +452,8 @@
         "refused": "Dieses Programm darf nie von einem Plugin ausgeführt werden.",
         "not-provider": "Dieses Plugin ist kein Anbieter.",
         "not-grantable": "Ein angekreuztes Geheimnis kann über dieses Blatt nicht gewährt werden.",
-        "conflict": "Der Tresor hat die Gewährung abgelehnt: Ein Geheimnis dieses Namens ist dort bereits gewährt. Kläre das auf der Seite Geheimnisse."
+        "conflict": "Der Tresor hat die Gewährung abgelehnt: Ein Geheimnis dieses Namens ist dort bereits gewährt. Kläre das auf der Seite Geheimnisse.",
+        "unreviewed-acknowledgement-required": "Dieses Plugin wurde von niemandem geprüft und fordert sensible Berechtigungen an: Akzeptiere sie zuerst im Installationsdialog."
       },
       "pickFolderRemote": "Plugin-Ordner auf dem verbundenen Rechner wählen…",
       "pickArchiveRemote": "Plugin-Archiv auf dem verbundenen Rechner wählen…",
@@ -519,6 +524,20 @@
         "research": "Recherche",
         "doc": "Dokumentation",
         "chore": "Kleinaufgaben"
+      }
+    },
+    "catalog": {
+      "disclaimerTitle": {
+        "community": "Nicht verifiziert"
+      },
+      "disclaimer": {
+        "community": "Timon hat dieses Plugin automatisch geprüft und signiert, aber niemand bei Timon hat seinen Code gelesen. Nach der Installation läuft es in Timon mit den Rechten deines Kontos. Installiere nur Plugins von Autoren, denen du vertraust."
+      },
+      "unverifiedChild": "Ein Plugin, das dieses Paket mitbringt, ist nicht verifiziert: von Timon automatisch geprüft und signiert, aber von niemandem gelesen.",
+      "unreviewedRisk": {
+        "title": "Sensible Berechtigungen, die niemand geprüft hat",
+        "body": "Niemand bei Timon hat diesen Code gelesen, und doch fordert er Berechtigungen an, die auf deine Arbeit einwirken, statt sie nur zu lesen:",
+        "accept": "Ich habe diese Berechtigungen gelesen und erteile sie einem Plugin, das niemand geprüft hat"
       }
     }
   },

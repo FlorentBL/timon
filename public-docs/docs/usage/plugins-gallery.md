@@ -5,7 +5,7 @@ sidebar_position: 6
 
 Open **Plugins** to see installed extensions, including disabled ones. Account administration is a plugin too: with **Multi-user** installed and on, its **Team** page appears in the menu to invite other people to your Timon, sort them into groups, give them permissions and read the activity log. Cards show the manifest label, description, cover, kind and declared surfaces. A disabled plugin retains its card so it can be enabled again.
 
-The `@timon` family identifies product-authored plugins. Third-party packages appear in the Marketplace family; a verified badge describes signature verification, not the plugin's purpose or whether it is enabled. This view is a local installed catalogue, not a promise of a remote store.
+The `@timon` family identifies product-authored plugins. Third-party packages appear in the Marketplace family; a verified badge describes signature verification, not the plugin's purpose or whether it is enabled. The **Installed** tab lists what is on this computer; the **Discover** tab browses Timon's online catalog, see [Find and install plugins](find-and-install-plugins.md).
 
 ## Enable or disable
 
@@ -43,7 +43,13 @@ A refused plugin displays its reason. An incompatible contract, invalid signatur
 
 A built-in plugin can also run with part of it missing because this machine lacks a tool. Its card then says what is lost — for example the Kanban without Git refuses the code, review and merge tasks of a Git project. The **Git** plugin is the Branches, Graph and Publish widgets of the chat's [Git stack](git.md) and the branch shown above the message box, and works whether the Kanban is on or off. It needs Git on the machine, and its card in the gallery shows whether your licence includes it. The **Files** widget plugin (`@timon/files-widget`) is the Files card of the chat, the agent's working folder; it relies on the built-in Agents module, and turning it off removes the card without touching the folder or the agent. The **Skills** (`@timon/skills-widget`) and **MCP** (`@timon/mcp-widget`) widget plugins are, likewise, the Skills and MCP cards of the chat: turning one off removes its card, while the agent's skills and MCP servers, and the Capabilities pages, stay as they are.
 
+A plugin from Timon's catalog can also be **revoked** (red card, plugin stopped, data kept) or have an **update** waiting: see [Revoked plugins](find-and-install-plugins.md#revoked-plugins) and [Updates](find-and-install-plugins.md#updates).
+
 With several accounts, a restricted role sees a card of the chat's columns only if it holds the card's permission: `widget:missions` for the missions list, mission details and agent tasks, `widget:workflows` for Trace, and `widget:git`, `widget:files-widget`, `widget:skills-widget`, `widget:mcp-widget`, `widget:docker-supervision`, `widget:orchestrator-self` or `widget:video-factory` for the others. It opens the card, not the plugin's page. Without `widget:git`, the branch shown above the message box is hidden too, and the project's branches, changes and commits cannot be read. Driving containers from a card also takes `projects:manage`, and restarting the daemon `settings:write`.
+
+## Discover plugins
+
+With the **Plugin catalog** plugin on, **Plugins** has a second tab, **Discover**: the plugins of Timon's online catalog, their pages, and the **Install**, **Update to** and **Revert to** buttons. Everything in the catalog is free. See [Find and install plugins](find-and-install-plugins.md).
 
 ## Install a page as an app
 
@@ -64,7 +70,6 @@ A signed plugin can ask to act for your account: answer your missions' questions
 **Settings → Security → Linked plugins** lists your links, one row per link, with its state and when it ends; a request still waiting for your answer comes first, and its count shows next to **Security** in the column. Choose a row for the detail, or the unlink button to revoke it at once. A link is suspended while its plugin is turned off, and resumes when it is turned back on; removing the plugin ends all its links.
 
 A superadmin sees, in the plugin's sheet under **Rights**, an **Acts for accounts** row counting its links. **Show** lists them for every account, with a revoke button on each and **Revoke all**.
-
 ## Team packs
 
 A team pack brings a whole team of agents. The **Team** filter lists them; a pack's card names its agents and the projects it is installed in. Turning one on for the first time opens its assistant on the **Agents** page: see [Add a team](import-agents.md#add-a-team).
@@ -135,6 +140,10 @@ timon plugin add ./my-plugin
 ```
 
 `timon plugin add` takes a folder, a `.tgz` or `.zip` archive, or an npm package name, and asks for confirmation before activating. A plugin that starts missions gets a second question, **Allow it to start missions?**; `--approve-spawn` answers yes from a script, and `--yes` alone never does. Host plugins run inside the daemon process. See [Testing and installation](../plugins/testing.md) for signature and developer-mode requirements.
+
+### From the catalog
+
+`timon plugin search`, `info`, `install`, `outdated`, `update` and `rollback` reach Timon's online catalog from a terminal: see [Find and install plugins](find-and-install-plugins.md#from-the-command-line). An agent can search the catalog and read a plugin's page (`marketplace_search`, `marketplace_get`), never install, update or buy one.
 
 Removing a widget from a layout is different from disabling its plugin: the widget palette can restore a removed card, while an unavailable plugin cannot render it. Themes must also be selected in Appearance before their palette is used.
 
