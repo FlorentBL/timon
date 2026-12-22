@@ -18,6 +18,8 @@ await import('../../../tests/helpers/claude-provider.js');
 
 const { createDaemonAuthMiddleware } = await import('../http/auth.js');
 const { registerRoutes } = await import('./routes.js');
+const { registerRoutes: registerBackendRoutes } = await import('../backends/routes.js');
+const { saveBackendOverlay } = await import('../../backends/overlays.js');
 const { agentDir } = await import('../../paths.js');
 const { catalogBackend } = await import('../../backends/catalog.js');
 const { reasoningEffortsFor } = await import('./reasoning-effort.js');
@@ -27,6 +29,7 @@ const app = express();
 app.use(createDaemonAuthMiddleware({ token: TOKEN, required: true }));
 app.use(express.json());
 registerRoutes(app);
+registerBackendRoutes(app);
 const server = app.listen(0, '127.0.0.1');
 await once(server, 'listening');
 const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -88,3 +91,38 @@ test('null or an empty string clears it, back to the model default', async () =>
   assert.equal((await patch({ reasoningEffort: null })).status, 200);
   assert.equal(stored(), null);
 });
+
+const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+const ALIASES = ['fable', 'sonnet', 'opus', 'haiku'];
+const VERSIONED = 'claude-opus-5-6';
+
+const catalogRoute = async (): Promise<{ id: string; models: { slug: string }[]; unlistedReasoningLevels?: Record<string, string[]> }> => {
+  const res = await fetch(`${base}/api/backends/catalog`, { headers: { authorization: `Bearer ${TOKEN}` } });
+  assert.equal(res.status, 200);
+  const { backends } = (await res.json()) as { backends: Awaited<ReturnType<typeof catalogRoute>>[] };
+  return backends.find((entry) => entry.id === 'claude')!;
+};
+
+test('nothing is added to the catalogue while the built-ins are listed', async () => {
+  assert.equal((await catalogRoute()).unlistedReasoningLevels, undefined);
+});
+
+for (const [how, overlay] of [
+  ['hidden', { models: [...ALIASES.map((slug) => ({ slug, hidden: true })), { slug: VERSIONED }] }],
+  ['removed', { models: [{ slug: VERSIONED }], removedModels: ALIASES }],
+] as const) {
+  test(`with the built-in Claude entries ${how}, a versioned model keeps its family's levels`, async () => {
+    saveBackendOverlay('claude', overlay);
+    assert.deepEqual(catalogBackend('claude')!.models.map((model) => model.slug), [VERSIONED]);
+    assert.deepEqual(reasoningEffortsFor('claude', VERSIONED), EFFORTS);
+    // A slug typed by hand, and an agent still set on a built-in entry.
+    assert.deepEqual(reasoningEffortsFor('claude', 'claude-sonnet-5-6'), EFFORTS);
+    assert.deepEqual(reasoningEffortsFor('claude', 'opus'), EFFORTS);
+    assert.deepEqual((await catalogRoute()).unlistedReasoningLevels?.['opus'], EFFORTS);
+
+    assert.equal((await patch({ reasoningEffort: null })).status, 200);
+    const res = await patch({ model: VERSIONED, reasoningEffort: 'high' });
+    assert.equal(res.status, 200);
+    assert.equal(stored(), 'high');
+  });
+}

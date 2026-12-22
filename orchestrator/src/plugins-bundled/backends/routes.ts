@@ -6,11 +6,19 @@
  * had no caller and belonged to no provider: it went with the volet 5e migration.
  */
 import type { Router } from 'express';
+import { unlistedReasoningLevels } from '../../backends/catalog.js';
 import { catalogFor } from './account-routes.js';
 
 export function registerRoutes(app: Router): void {
   // Account instances are filtered by the caller's access list (TODO #52).
   app.get('/api/backends/catalog', (req, res) => {
-    res.json(catalogFor(req));
+    const catalog = catalogFor(req);
+    // For the selectors of the web client, which resolve a versioned slug's
+    // family themselves.
+    const backends = catalog.backends.map((entry) => {
+      const unlisted = unlistedReasoningLevels(entry);
+      return unlisted ? { ...entry, unlistedReasoningLevels: unlisted } : entry;
+    });
+    res.json({ ...catalog, backends });
   });
 }

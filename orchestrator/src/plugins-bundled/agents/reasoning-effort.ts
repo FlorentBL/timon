@@ -5,7 +5,7 @@
  * The two must stay in step: a value the bar shows has to pass here, and a
  * value refused here is one the bar would never send.
  */
-import { catalogBackend, type CatalogBackend } from '../../backends/catalog.js';
+import { catalogBackend, unlistedReasoningLevels, type CatalogBackend } from '../../backends/catalog.js';
 import { implicitBackendName } from '../../backends/index.js';
 import type { ModelReasoning, ReasoningControl } from '../../backends/reasoning-control.js';
 
@@ -42,16 +42,20 @@ function pickControl(reasoning: ModelReasoning | undefined, allowed: readonly Re
 }
 
 /** Exact slug first, then the levels of the slug's family on a backend that
- *  claims it by prefix, then the levels all its models share. */
+ *  claims it by prefix, then the levels all its models share. The provider's
+ *  declarations count even for a model the user hid or removed. */
 function levelsFor(entry: CatalogBackend, model: string): string[] {
-  const own = entry.models.find((m) => m.slug === model)?.supportedReasoningLevels;
+  const unlisted = unlistedReasoningLevels(entry) ?? {};
+  const own = entry.models.find((m) => m.slug === model)?.supportedReasoningLevels ?? unlisted[model];
   if (own) return own;
   if (!entry.slugPrefixes?.some((prefix) => model.startsWith(prefix))) return [];
-  const withLevels = entry.models.filter((m) => m.slug !== model && m.supportedReasoningLevels?.length);
+  const listed = entry.models.flatMap((m): [string, string[]][] =>
+    m.slug !== model && m.supportedReasoningLevels?.length ? [[m.slug, m.supportedReasoningLevels]] : []);
+  const hidden = Object.entries(unlisted);
   const tokens = model.split('-');
-  const family = withLevels.filter((m) => tokens.includes(m.slug));
-  const pool = family.length > 0 ? family : withLevels;
-  const [first, ...rest] = pool.map((m) => m.supportedReasoningLevels ?? []);
+  const family = [...listed, ...hidden].filter(([slug]) => tokens.includes(slug));
+  const pool = family.length > 0 ? family : listed.length > 0 ? listed : hidden;
+  const [first, ...rest] = pool.map(([, levels]) => levels);
   if (!first) return [];
   return first.filter((level) => rest.every((levels) => levels.includes(level)));
 }
