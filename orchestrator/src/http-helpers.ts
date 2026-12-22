@@ -34,6 +34,7 @@ import { launchErrorStatus, missionLaunchErrorBody } from './resources.js';
 import { isPrivilegedCaller, overrideAuthority, rejectOverride, type SpawnOverrides, spawnOverrideRefusal, spawnWideningDenied } from './users/privileged-overrides.js';
 import { apiError } from './api-error.js';
 import { parsePreambleMode, preambleRefusal } from './preamble-mode.js';
+import { requestedSourceMeta } from './read-only-mission.js';
 
 type SpawnBody = {
   trace_id?: string;
@@ -267,7 +268,7 @@ const handleSpawnOnce = async (req: express.Request, res: express.Response) => {
     }
   }
   const source = body.source_channel
-    ? { channel: body.source_channel, meta: body.source_meta }
+    ? { channel: body.source_channel, meta: requestedSourceMeta(body.source_meta) }
     : undefined;
   // The lineage code after the spawn can throw while the mission is alive: only
   // a spawn that did not happen frees the files.
