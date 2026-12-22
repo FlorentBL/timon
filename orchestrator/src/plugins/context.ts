@@ -1589,7 +1589,8 @@ export function createPluginContext(
             ...(images ? { images } : {}),
             ...(remote ? { remote } : {}),
             channel: `plugin:${id}`,
-            ownerUserId: currentPluginOwnerUserId(id),
+            // Called by a mission of a plugin's job, it starts one that ends with that plugin too.
+            ownerUserId: currentPluginViewer(id)?.pluginOwner ?? currentPluginOwnerUserId(id),
             parentMissionId: currentPluginCallerMission(),
           });
         } catch (err) {

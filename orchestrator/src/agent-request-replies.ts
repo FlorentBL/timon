@@ -1,5 +1,6 @@
-import { db, dbApi, type AgentMessageRow, type EventRow } from './db.js';
+import { db, dbApi, type AgentMessageRow, type EventRow, type MissionRow } from './db.js';
 import { transientFailureReply, type TransientFailureFields } from './turn-retry.js';
+import { isPluginOwner } from './users/api-tokens.js';
 
 type Delivery = { request_id: string; mission_id: string; event_id: number };
 
@@ -19,13 +20,23 @@ export function requestDeliveryBatch(messages: AgentMessageRow[]): AgentMessageR
   return first ? messages.filter((m) => m.owner_user_id === first.owner_user_id && m.remote_origin === first.remote_origin) : [];
 }
 
+/**
+ * Whether `sender` is the mission that sent `request`. Same account, except for
+ * a plugin's mission: it stays the plugin's while its messages are filed under
+ * the person it acted for when it sent them (`dbApi.missionWorkOwnerId`).
+ */
+export function askedBy(request: AgentMessageRow, sender: MissionRow): boolean {
+  return sender.id === request.from_mission && sender.agent_name === request.from_agent
+    && (sender.owner_user_id === request.owner_user_id || isPluginOwner(sender.owner_user_id));
+}
+
 export function recordRequestDelivery(missionId: string, eventId: number, ids: readonly string[]): void {
   const mission = dbApi.getMission(missionId);
   if (!mission) return;
   for (const id of ids) {
     const request = dbApi.getMessage(id);
     if (!request || request.kind !== 'request' || request.to_agent !== mission.agent_name
-        || request.owner_user_id !== mission.owner_user_id
+        || !dbApi.missionWorksFor(mission, request.owner_user_id)
         || (request.to_mission && request.to_mission !== missionId)) continue;
     db.prepare(`INSERT OR IGNORE INTO agent_request_deliveries (request_id, mission_id, event_id)
       VALUES (?, ?, ?)`).run(id, missionId, eventId);
@@ -122,9 +133,12 @@ export function completeRequestReplies(missionId: string, terminal?: string): vo
   const events = dbApi.listEvents(missionId);
   for (const delivery of deliveries) {
     const request = dbApi.getMessage(delivery.request_id);
-    if (!request || request.owner_user_id !== mission.owner_user_id || request.to_agent !== mission.agent_name) continue;
+    // The account was matched at delivery (`recordRequestDelivery`): a plugin's
+    // mission still owes its answer if the plugin was switched off since.
+    if (!request || request.to_agent !== mission.agent_name
+        || (request.owner_user_id !== mission.owner_user_id && !isPluginOwner(mission.owner_user_id))) continue;
     const sender = dbApi.getMission(request.from_mission);
-    if (!sender || sender.owner_user_id !== request.owner_user_id || sender.agent_name !== request.from_agent) continue;
+    if (!sender || !askedBy(request, sender)) continue;
     const body = turnReply(events.filter((e) => e.id > delivery.event_id), terminal);
     if (body === null) continue;
     db.transaction(() => {
