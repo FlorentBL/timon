@@ -3817,6 +3817,8 @@
     "errorMic": "L'acc\u00e8s au micro a \u00e9t\u00e9 refus\u00e9.",
     "errorGeneric": "La conversation vocale n'a pas pu d\u00e9marrer : {detail}",
     "errorDropped": "La conversation vocale a \u00e9t\u00e9 interrompue.",
+    "silent": "La voix ne sort pas sur cet appareil.",
+    "hear": "Toucher pour entendre la voix",
     "closing": "Fin de la conversation vocale\u2026",
     "voiceTag": "voix",
     "voiceUserHint": "Dit pendant une conversation GPT-Live (transcription)",

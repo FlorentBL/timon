@@ -3710,6 +3710,8 @@
     "errorMic": "Toegang tot de microfoon is geweigerd.",
     "errorGeneric": "Het spraakgesprek kon niet starten: {detail}",
     "errorDropped": "Het spraakgesprek is onderbroken.",
+    "silent": "De stem wordt niet afgespeeld op dit apparaat.",
+    "hear": "Tik om de stem te horen",
     "closing": "Spraakgesprek beëindigen…",
     "voiceTag": "stem",
     "voiceUserHint": "Uitgesproken tijdens een GPT-Live-gesprek (transcriptie)",

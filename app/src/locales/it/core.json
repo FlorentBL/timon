@@ -3710,6 +3710,8 @@
     "errorMic": "L’accesso al microfono è stato negato.",
     "errorGeneric": "Impossibile avviare la conversazione vocale: {detail}",
     "errorDropped": "La conversazione vocale è stata interrotta.",
+    "silent": "La voce non viene riprodotta su questo dispositivo.",
+    "hear": "Tocca per sentire la voce",
     "closing": "Chiusura della conversazione vocale…",
     "voiceTag": "voce",
     "voiceUserHint": "Detto durante una conversazione GPT-Live (trascrizione)",

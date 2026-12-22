@@ -254,6 +254,7 @@ import { turnText, type VoiceSpeaker, type VoiceTurn } from '@/lib/gpt-live/brid
 import { delegationAnswer, relayStep, type RelayReader, type UndelegatedWatch } from '@/lib/gpt-live/relay';
 import { useGptLiveStatus } from '@/lib/gpt-live/status';
 import { useGptLive, type LiveHistoryMessage } from '@/lib/gpt-live/use-gpt-live';
+import { GptLiveSilent } from '@/components/chat/gpt-live-silent';
 import { GptLiveStage } from '@/components/chat/gpt-live-stage';
 import { openAgentEditor } from '@/components/agent-editor/agent-editor-modal';
 import { HumanFace, humanSpeaker, parseMissionOwner } from '@/components/chat/human-speaker';
@@ -6991,6 +6992,8 @@ export function ChatClient({
           </ComposerTrays>
 
 
+
+          {gptLive.silent && <GptLiveSilent onHear={gptLive.hear} />}
 
           {gptLiveState !== 'idle' && (
             <GptLiveStage

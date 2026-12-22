@@ -3710,6 +3710,8 @@
     "errorMic": "마이크 접근이 거부되었습니다.",
     "errorGeneric": "음성 대화를 시작할 수 없습니다: {detail}",
     "errorDropped": "음성 대화가 중단되었습니다.",
+    "silent": "이 기기에서 음성이 재생되지 않습니다.",
+    "hear": "탭하여 음성 듣기",
     "closing": "음성 대화를 끝내는 중…",
     "voiceTag": "음성",
     "voiceUserHint": "GPT-Live 대화 중 말한 내용 (전사)",

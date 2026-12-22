@@ -20,7 +20,7 @@ async function mount(t: TestContext, history: LiveHistoryMessage[] = [], source:
   }
   install('navigator', { language: 'en', userAgent: dom.window.navigator.userAgent, mediaDevices: { getUserMedia: async () => ({ getAudioTracks: () => [], getTracks: () => [] }) } });
   install('IS_REACT_ACT_ENVIRONMENT', true);
-  install('Audio', class { autoplay = false; srcObject: unknown = null; });
+  install('Audio', class { autoplay = false; srcObject: unknown = null; async play() {} });
 
   const onChannel: string[] = [];
   const channel = Object.assign(new EventTarget(), {

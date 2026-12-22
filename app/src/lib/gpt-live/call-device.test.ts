@@ -1,0 +1,167 @@
+import assert from 'node:assert/strict';
+import { test, type TestContext } from 'node:test';
+
+import { inboundAudio, openCallDevice, routeName, type CallNavigator, type PlaybackReport, type StatsReport } from './call-device';
+
+/** A player that answers as told: refuses, stays paused, or lets time run. */
+function player(behaviour: { refuse?: string; stuck?: boolean } = {}) {
+  const element = {
+    autoplay: false,
+    srcObject: null as unknown,
+    paused: true,
+    muted: false,
+    volume: 1,
+    readyState: 4,
+    currentTime: 0,
+    plays: 0,
+    behaviour,
+    async play() {
+      element.plays += 1;
+      // The first play has no source yet: it says nothing.
+      if (element.srcObject === null) throw Object.assign(new Error('no source'), { name: 'NotSupportedError' });
+      if (element.behaviour.refuse) throw Object.assign(new Error('refused'), { name: element.behaviour.refuse });
+      if (!element.behaviour.stuck) element.paused = false;
+    },
+    tick() { if (!element.paused) element.currentTime += 1; },
+  };
+  return element;
+}
+
+const received = (bytes: number, energy = 0.5): StatsReport => [
+  { type: 'inbound-rtp', kind: 'audio', bytesReceived: bytes, totalAudioEnergy: energy },
+  { type: 'outbound-rtp', kind: 'audio', bytesReceived: 9 },
+];
+
+function open(t: TestContext, element = player(), navigator: CallNavigator = {}, visible = { now: true }) {
+  const warn = t.mock.method(console, 'warn', () => {});
+  const reports: PlaybackReport[] = [];
+  const blocked: boolean[] = [];
+  const device = openCallDevice({
+    element, navigator, source: 'codex',
+    onBlocked: (value) => blocked.push(value),
+    send: (report) => reports.push(report),
+    visible: () => visible.now,
+    now: () => 0,
+  });
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+  const look = async (stats: StatsReport | null) => { element.tick(); device.look(stats, false); await settle(); };
+  return { element, device, reports, blocked, warn, look, settle };
+}
+
+test('the player is started inside the gesture, before there is anything to play', (t) => {
+  const element = player();
+  open(t, element);
+  assert.equal(element.plays, 1);
+  assert.equal(element.autoplay, true);
+});
+
+test('a voice that plays offers nothing, and the call ends on one summary', async (t) => {
+  const call = open(t);
+  call.device.listening('Speakerphone');
+  call.device.attach('stream');
+  await call.settle();
+  call.device.voiceSpoke();
+  for (let i = 1; i <= 6; i += 1) await call.look(received(1_000 * i));
+  assert.equal(call.blocked.length, 0);
+  assert.equal(call.reports.length, 0);
+  call.device.close();
+  assert.equal(call.element.srcObject, null);
+  assert.deepEqual(call.reports.map((r) => [r.when, r.verdict, r.bytes, r.mic, r.blocked]), [['end', 'played', 6_000, 'speakerphone', false]]);
+  assert.equal(call.warn.mock.callCount(), 0);
+});
+
+test('a refused play offers the action, and a tap starts the voice', async (t) => {
+  const element = player({ refuse: 'NotAllowedError' });
+  const call = open(t, element);
+  call.device.attach('stream');
+  await call.settle();
+  assert.deepEqual(call.blocked, [true]);
+  assert.equal(call.reports[0]?.refusal, 'NotAllowedError');
+  element.behaviour.refuse = undefined;
+  call.device.resume();
+  await call.settle();
+  assert.deepEqual(call.blocked, [true, false]);
+  // One console line per call, whatever follows.
+  element.behaviour.refuse = 'NotAllowedError';
+  call.device.resume();
+  await call.settle();
+  assert.equal(call.warn.mock.callCount(), 1);
+  assert.equal(call.reports.length, 1);
+});
+
+test('sound that arrives in a player that stays paused is told apart from silence', async (t) => {
+  const call = open(t, player({ stuck: true }));
+  call.device.attach('stream');
+  await call.settle();
+  await call.look(received(500));
+  assert.deepEqual(call.blocked, []);
+  await call.look(received(900));
+  assert.deepEqual(call.blocked, [true]);
+  assert.equal(call.reports[0]?.verdict, 'received_not_played');
+  assert.equal(call.reports[0]?.paused, true);
+});
+
+test('a voice that spoke with nothing received is reported, without any action to tap', async (t) => {
+  const call = open(t);
+  call.device.attach('stream');
+  await call.settle();
+  call.device.voiceSpoke();
+  for (let i = 0; i < 3; i += 1) await call.look(received(0, 0));
+  assert.equal(call.reports.length, 0);
+  await call.look(received(0, 0));
+  assert.equal(call.reports[0]?.verdict, 'nothing_received');
+  assert.deepEqual(call.blocked, []);
+});
+
+test('a hidden page accuses nobody; coming back plays again and keeps the screen on', async (t) => {
+  let locks = 0;
+  let released = 0;
+  const session = { type: 'auto' };
+  const navigator: CallNavigator = {
+    wakeLock: { request: async () => { locks += 1; return { release: async () => { released += 1; } }; } },
+    audioSession: session,
+    mediaDevices: { enumerateDevices: async () => [
+      { kind: 'audioinput', label: 'Bluetooth headset' },
+      { kind: 'audioinput', label: 'Jane’s microphone' },
+      { kind: 'audiooutput', label: 'Speaker' },
+    ] },
+  };
+  const visible = { now: false };
+  const call = open(t, player({ stuck: true }), navigator, visible);
+  assert.equal(session.type, 'play-and-record');
+  call.device.listening('');
+  call.device.attach('stream');
+  await call.settle();
+  for (let i = 1; i <= 4; i += 1) await call.look(received(i * 100));
+  assert.deepEqual(call.blocked, []);
+
+  visible.now = true;
+  const plays = call.element.plays;
+  call.device.back();
+  await call.settle();
+  assert.equal(call.element.plays, plays + 1);
+  assert.equal(locks, 2);
+
+  call.device.close();
+  await call.settle();
+  assert.equal(session.type, 'auto');
+  assert.equal(released, 1);
+  assert.deepEqual(call.reports.at(-1)?.inputs, ['bluetooth', 'other']);
+});
+
+test('a call that never had sound to play reports nothing', (t) => {
+  const call = open(t);
+  call.device.close();
+  assert.deepEqual(call.reports, []);
+});
+
+test('only the audio received counts, and only known route names are told', () => {
+  assert.deepEqual(inboundAudio([
+    { type: 'inbound-rtp', kind: 'video', bytesReceived: 7 },
+    { type: 'inbound-rtp', mediaType: 'audio', bytesReceived: 3 },
+  ]), { bytes: 3, energy: null });
+  assert.deepEqual(
+    ['Headset earpiece', 'Wired headset', 'USB audio', 'Default - Built-in', 'My AirPods'].map(routeName),
+    ['earpiece', 'wired', 'usb', 'default', 'other'],
+  );
+});

@@ -3710,6 +3710,8 @@
     "errorMic": "Se denegó el acceso al micrófono.",
     "errorGeneric": "No se pudo iniciar la conversación por voz: {detail}",
     "errorDropped": "La conversación por voz se interrumpió.",
+    "silent": "La voz no suena en este dispositivo.",
+    "hear": "Toca para oír la voz",
     "closing": "Terminando la conversación por voz…",
     "voiceTag": "voz",
     "voiceUserHint": "Dicho durante una conversación GPT-Live (transcripción)",

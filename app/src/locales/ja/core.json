@@ -3710,6 +3710,8 @@
     "errorMic": "マイクへのアクセスが拒否されました。",
     "errorGeneric": "音声会話を開始できませんでした: {detail}",
     "errorDropped": "音声会話が中断されました。",
+    "silent": "この端末では音声が再生されていません。",
+    "hear": "タップして音声を聞く",
     "closing": "音声会話を終了中…",
     "voiceTag": "音声",
     "voiceUserHint": "GPT-Live の会話中に話した内容 (文字起こし)",

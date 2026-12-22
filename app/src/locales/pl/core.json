@@ -3710,6 +3710,8 @@
     "errorMic": "Odmówiono dostępu do mikrofonu.",
     "errorGeneric": "Nie udało się rozpocząć rozmowy głosowej: {detail}",
     "errorDropped": "Rozmowa głosowa została przerwana.",
+    "silent": "Głos nie jest odtwarzany na tym urządzeniu.",
+    "hear": "Dotknij, aby usłyszeć głos",
     "closing": "Kończenie rozmowy głosowej…",
     "voiceTag": "głos",
     "voiceUserHint": "Wypowiedziane podczas rozmowy GPT-Live (transkrypcja)",

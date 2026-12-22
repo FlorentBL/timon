@@ -9,6 +9,7 @@ import {
   appendFragment, closeIdle, emptyTranscript, flushAll, isSpeaking, startRelay, takeDelegation,
   type Step, type VoiceTranscript, type VoiceTurn,
 } from './bridge';
+import { openCallDevice, sendPlaybackReport, type CallDevice, type CallNavigator } from './call-device';
 import { endCodexCall, sayInCodexCall, startCodexCall, watchCodexCall } from './codex-call';
 import { createDelegationGate, readChannelEvent } from './events';
 
@@ -32,6 +33,8 @@ const ICE_TIMEOUT_MS = 10_000;
 const CLOSE_TIMEOUT_MS = 15_000;
 /** How often silent turns are checked for closing. */
 const IDLE_TICK_MS = 300;
+/** How often the player is checked against what arrives from the network. */
+const PLAYBACK_TICK_MS = 1_000;
 
 /** A chat message offered to GPT-Live as startup context. */
 export type LiveHistoryMessage = { role: 'user' | 'assistant'; text: string };
@@ -53,6 +56,15 @@ const NO_TURNS: LiveTurns = { visible: [], speaking: false };
 function liveTurns(state: VoiceTranscript, now = Date.now()): LiveTurns {
   const voice = state.open.voice && !state.open.voice.hidden ? [state.open.voice] : [];
   return { visible: [...state.held, ...voice], speaking: isSpeaking(state, now) };
+}
+
+/** The player of the voice, kept from one call to the next. */
+function newVoicePlayer(): HTMLAudioElement {
+  const element = new Audio();
+  element.setAttribute?.('playsinline', '');
+  // Some phones only play an element that belongs to the page.
+  if (typeof HTMLElement !== 'undefined' && element instanceof HTMLElement) document.body.append(element);
+  return element;
 }
 
 function newTurnId(): string {
@@ -119,6 +131,10 @@ export function useGptLive(opts: {
   streams: { mic: MediaStream | null; remote: MediaStream | null };
   start: () => Promise<void>;
   stop: () => void;
+  /** The voice arrives but the device does not play it. */
+  silent: boolean;
+  /** Starts the playback again; to call from a click. */
+  hear: () => void;
   /** `written`: the text is the agent's answer, already in the thread. */
   reply: (delegationId: string, text: string, written: boolean) => void;
   inform: (text: string) => void;
@@ -131,6 +147,9 @@ export function useGptLive(opts: {
   const channel = useRef<RTCDataChannel | null>(null);
   const mic = useRef<MediaStream | null>(null);
   const audio = useRef<HTMLAudioElement | null>(null);
+  const device = useRef<CallDevice | null>(null);
+  const playbackTimer = useRef<ReturnType<typeof setInterval> | null>(null);
+  const [silent, setSilent] = useState(false);
   const transcript = useRef<VoiceTranscript>(emptyTranscript());
   const idleTimer = useRef<ReturnType<typeof setInterval> | null>(null);
   const finalized = useRef(false);
@@ -159,6 +178,10 @@ export function useGptLive(opts: {
     closeTimer.current = null;
     if (idleTimer.current) clearInterval(idleTimer.current);
     idleTimer.current = null;
+    if (playbackTimer.current) clearInterval(playbackTimer.current);
+    playbackTimer.current = null;
+    device.current?.close();
+    device.current = null;
     pendingDelegations.current.forEach(clearTimeout);
     pendingDelegations.current.clear();
     if (codex.current) {
@@ -175,7 +198,6 @@ export function useGptLive(opts: {
     channel.current = null;
     peer.current?.close();
     peer.current = null;
-    if (audio.current) audio.current.srcObject = null;
     transcript.current = emptyTranscript();
     setTurns(NO_TURNS);
     setStreams({ mic: null, remote: null });
@@ -235,6 +257,8 @@ export function useGptLive(opts: {
           // not count as the user taking the floor again.
           if (delegatedUntil.current !== null && event.startMs !== null && event.startMs < delegatedUntil.current) return;
           gate.current.heard();
+        } else {
+          device.current?.voiceSpoke();
         }
         apply(appendFragment(
           transcript.current,
@@ -289,7 +313,10 @@ export function useGptLive(opts: {
         pendingDelegations.current.add(timer);
       },
       ended: (reason) => {
-        setError(reason ? apiErrorMessage(reason) : t('gptLive.errorDropped'));
+        // A call the daemon no longer knows ended while this page slept: the
+        // route's own wording would not say that.
+        const gone = (reason as { code?: unknown } | null)?.code === 'gpt_live_codex_call_not_found';
+        setError(reason && !gone ? apiErrorMessage(reason) : t('gptLive.errorDropped'));
         finalized.current = true;
         cleanup();
       },
@@ -310,15 +337,28 @@ export function useGptLive(opts: {
     try {
       const pc = new RTCPeerConnection();
       peer.current = pc;
-      audio.current ??= new Audio();
-      audio.current.autoplay = true;
-      pc.addEventListener('track', (event) => {
-        if (!audio.current) return;
-        const remote = new MediaStream([event.track]);
-        audio.current.srcObject = remote;
-        setStreams((current) => ({ ...current, remote }));
-        void audio.current.play().catch(() => { /* autoplay refused: the click that started us normally prevents it */ });
+      audio.current ??= newVoicePlayer();
+      // Before the first `await`: we are still inside the click.
+      const speaker = openCallDevice({
+        element: audio.current,
+        navigator: navigator as unknown as CallNavigator,
+        source: source.current,
+        onBlocked: setSilent,
+        send: sendPlaybackReport,
+        visible: () => document.visibilityState !== 'hidden',
       });
+      device.current = speaker;
+      let incoming: MediaStreamTrack | null = null;
+      pc.addEventListener('track', (event) => {
+        incoming = event.track;
+        const remote = new MediaStream([event.track]);
+        speaker.attach(remote);
+        setStreams((current) => ({ ...current, remote }));
+      });
+      playbackTimer.current = setInterval(() => {
+        const stats = pc.getStats?.() ?? Promise.resolve(null);
+        void stats.catch(() => null).then((report) => speaker.look(report, incoming?.muted ?? false));
+      }, PLAYBACK_TICK_MS);
       try {
         // Without echo cancellation the voice, out of the speakers, would be
         // heard as the user.
@@ -329,6 +369,7 @@ export function useGptLive(opts: {
         throw new Error(t('gptLive.errorMic'));
       }
       for (const track of mic.current.getAudioTracks()) pc.addTrack(track, mic.current);
+      speaker.listening(mic.current.getAudioTracks()[0]?.label ?? '');
       setStreams((current) => ({ ...current, mic: mic.current }));
 
       // The event channel must exist before the offer, or it is not negotiated.
@@ -409,6 +450,25 @@ export function useGptLive(opts: {
     closeTimer.current = setTimeout(cleanup, CLOSE_TIMEOUT_MS);
   }, [cleanup, send]);
 
+  const hear = useCallback(() => device.current?.resume(), []);
+
+  // A phone pauses a page it hides or locks: on the way back, play again, keep
+  // the screen on again, and say so if the call did not survive.
+  useEffect(() => {
+    const back = () => {
+      if (document.visibilityState !== 'visible' || !peer.current) return;
+      device.current?.back();
+      const connection = peer.current.connectionState;
+      if (connection === 'failed' || connection === 'closed' || channel.current?.readyState === 'closed') {
+        setError(t('gptLive.errorDropped'));
+        finalized.current = true;
+        cleanup();
+      }
+    };
+    document.addEventListener('visibilitychange', back);
+    return () => document.removeEventListener('visibilitychange', back);
+  }, [cleanup]);
+
   // Leaving the chat must not leave a billed session running behind it.
   useEffect(() => {
     // A closed tab runs no unmount: the daemon is told before the page goes.
@@ -421,5 +481,5 @@ export function useGptLive(opts: {
     };
   }, [cleanup]);
 
-  return { state, error, turns, streams, start, stop, reply, inform };
+  return { state, error, turns, streams, start, stop, silent, hear, reply, inform };
 }

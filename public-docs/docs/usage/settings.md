@@ -363,6 +363,8 @@ While the conversation runs:
 
 Click the button again, or the cross next to the status, to end the conversation. The microphone is released as soon as it ends.
 
+On a phone, the screen stays on during a conversation where the browser allows it; a locked screen or another app in front can end the call, and Timon says so when you come back. If the voice arrives but the device does not play it, **Tap to hear the voice** appears above the composer. If you still hear nothing, raise the call volume, not only the media volume: while the microphone is open, a phone can treat the conversation as a call, and send it to a connected Bluetooth or wired headset. Timon writes what the player did in its log (`[gpt-live] playback:`), with no word of the conversation.
+
 **Speaking pace** sets how quickly the voice talks: **Calm**, **Normal** (natural and lively, the default) or **Fast**, for its own remarks as well as when it reads the agent's answers. The voice model is asked for that pace when a call opens, so a change applies from the next call, and it follows it more or less closely. It works with both connections below.
 
 OpenAI bills voice time on your key (about $0.05 per minute at the time of writing). The mission itself keeps running on its usual backend.
