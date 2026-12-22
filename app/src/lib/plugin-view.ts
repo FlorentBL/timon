@@ -147,6 +147,17 @@ export function matchesView(view: PluginView, query: string): boolean {
     .some((text) => text?.toLowerCase().includes(needle));
 }
 
+/** The filter of the Installed screen: the name or the id, whatever the accents. */
+export function matchesName(view: PluginView, query: string): boolean {
+  const needle = fold(query);
+  if (!needle) return true;
+  return fold(view.name).includes(needle) || fold(view.id).includes(needle);
+}
+
+export function fold(text: string): string {
+  return text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().trim();
+}
+
 export function filterViews(views: readonly PluginView[], filter: { q?: string; trust?: TrustFilter; only?: 'all' | 'available' }): PluginView[] {
   return views.filter((view) =>
     matchesView(view, filter.q ?? '')
@@ -167,10 +178,15 @@ export function sortViews(views: readonly PluginView[], sort: PluginSort, query 
 
 export type InstalledGroup = 'attention' | 'updates' | 'active' | 'disabled';
 
-/** The Installed screen's groups: each plugin in one, by what it asks of the reader first. */
+/**
+ * The Installed screen's groups: each plugin in one, by what it asks of the
+ * reader first. To check: refused by the daemon (not loaded, revoked), or a
+ * package nobody signed.
+ */
 export function groupInstalled(views: readonly PluginView[]): Array<{ group: InstalledGroup; views: PluginView[] }> {
+  const unsigned = (view: PluginView): boolean => view.card.signed === false && view.card.builtin !== true;
   const groupOf = (view: PluginView): InstalledGroup =>
-    view.state === 'blocked' ? 'attention' : view.update ? 'updates' : view.state === 'disabled' ? 'disabled' : 'active';
+    view.state === 'blocked' || unsigned(view) ? 'attention' : view.update ? 'updates' : view.state === 'disabled' ? 'disabled' : 'active';
   const mine = sortViews(views.filter((view) => view.installed !== null && !view.bundled), 'name');
   return (['attention', 'updates', 'active', 'disabled'] as const)
     .map((group) => ({ group, views: mine.filter((view) => groupOf(view) === group) }))
