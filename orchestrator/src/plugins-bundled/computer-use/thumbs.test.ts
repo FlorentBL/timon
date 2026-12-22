@@ -100,14 +100,15 @@ test('the reduced copy is what is kept, and the agent never reads it', async () 
 
 test('a capture returned by any command is kept, with the call number the MCP sent', async () => {
   next = 'batch-click';
-  const res = await fetch(`${base}/click`, { method: 'POST', headers: { ...agentHeaders, 'x-timon-computer-call': 'ab12cd.7' }, body: JSON.stringify({ x: 1, y: 2 }) });
+  // A move, not a click: a click with no action rule is refused by default.
+  const res = await fetch(`${base}/move`, { method: 'POST', headers: { ...agentHeaders, 'x-timon-computer-call': 'ab12cd.7' }, body: JSON.stringify({ x: 1, y: 2 }) });
   const json = await res.json() as any;
   assert.match(json.result.thumb, /^[0-9a-f-]{36}\.jpg$/);
   const last = (await entries()).json.entries.at(-1);
-  assert.equal(last.command, 'click');
+  assert.equal(last.command, 'move');
   assert.equal(last.thumb, json.result.thumb);
   assert.equal(last.call_key, 'ab12cd.7');
-  await fetch(`${base}/click`, { method: 'POST', headers: { ...agentHeaders, 'x-timon-computer-call': '../../x' }, body: JSON.stringify({ x: 1, y: 2 }) });
+  await fetch(`${base}/move`, { method: 'POST', headers: { ...agentHeaders, 'x-timon-computer-call': '../../x' }, body: JSON.stringify({ x: 1, y: 2 }) });
   assert.equal((await entries()).json.entries.at(-1).call_key, null);
 });
 

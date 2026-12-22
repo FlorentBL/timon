@@ -145,6 +145,17 @@ export function userAllows(
 export const EGRESS_PROXY_TOKEN_SCOPE = 'egress-proxy';
 
 /**
+ * Stored in `api_tokens.scope` for the credential of a read-only mission's
+ * message server (`read-only-messages.ts`): it opens that one route and is no
+ * API identity, so `getLiveApiToken` never resolves it. Here for the same
+ * reason as the egress scope.
+ */
+export const READ_ONLY_MESSAGE_TOKEN_SCOPE = 'read-only-message';
+
+/** Scopes that open one door of their own and never the REST API. */
+export const SINGLE_DOOR_TOKEN_SCOPES: readonly string[] = [EGRESS_PROXY_TOKEN_SCOPE, READ_ONLY_MESSAGE_TOKEN_SCOPE];
+
+/**
  * Stored in `api_tokens.scope` for the one-call credential the MCP endpoint
  * mints when an outside client, approved by a person through OAuth
  * (`remote-mcp/oauth-store.ts`), runs a tool. It acts as that person, but

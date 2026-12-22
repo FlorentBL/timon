@@ -207,6 +207,13 @@
     "none": "Nulla in attesa",
     "inline": "{count, plural, one {# missione delegata} other {# missioni delegate}} in corso"
   },
+  "subagentRuns": {
+    "group": "Subagenti",
+    "label": "Subagente",
+    "title": "{model} su {backend}",
+    "more": "{count, plural, one {# altro subagente} other {altri # subagenti}}",
+    "status": { "running": "In corso", "done": "Completato", "failed": "Non riuscito", "refused": "Rifiutato", "outputLimit": "Limite di output", "quota": "Quota raggiunta", "timeout": "Tempo scaduto", "cancelled": "Annullato" }
+  },
   "missionEgress": {
     "loading": "Lettura del journal di rete…",
     "refresh": "Aggiorna",

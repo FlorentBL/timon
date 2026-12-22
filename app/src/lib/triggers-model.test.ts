@@ -1,20 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  availableTabs, draftFromTrigger, draftToBody, emptyAction, filterToDraft, hookUrl, slugify, tabFromSearch,
+  draftFromTrigger, draftToBody, emptyAction, filterToDraft, hookUrl, slugify, sourceHref,
   type Filter, type TriggerPublic,
 } from '../plugins-client/triggers/model';
 
-test('tabs: the asked one when shown, the first shown otherwise', () => {
-  const all = availableTabs({ routines: true, triggers: true });
-  assert.deepEqual(all, ['routines', 'webhooks', 'events']);
-  assert.deepEqual(availableTabs({ routines: true, triggers: false }), ['routines']);
-  assert.deepEqual(availableTabs({ routines: false, triggers: true }), ['routines', 'webhooks', 'events']);
-  assert.deepEqual(availableTabs({ routines: false, triggers: false }), []);
-  assert.equal(tabFromSearch('?tab=events', all), 'events');
-  assert.equal(tabFromSearch('?tab=nope', all), 'routines');
-  assert.equal(tabFromSearch('?tab=webhooks', ['routines']), 'routines');
-  assert.equal(tabFromSearch('', []), null);
+test('a source has its own address on the page', () => {
+  assert.equal(sourceHref('schedule'), '/triggers?filter=schedule');
+  assert.equal(sourceHref('webhook'), '/triggers?filter=webhook');
 });
 
 test('a webhook address is built on the page origin', () => {
@@ -107,6 +100,27 @@ test('a silent task action keeps its flag through an edit; off, the key is not s
   assert.ok(loud.ok);
   assert.equal('silent_return' in (loud.body.actions as Record<string, unknown>[])[0]!, false);
   assert.equal(emptyAction('task').silentReturn, false);
+});
+
+test('a strict task action keeps its flag through an edit; off, the key is not sent', () => {
+  const trigger: TriggerPublic = {
+    id: 't3', name: 'Nightly plan', slug: null, source: 'event', enabled: true,
+    config: { event: 'todo_done' }, filter: null,
+    actions: [{ type: 'task', agent: 'pilot', prompt: 'Plan {todo.text}', task_type: 'chore', strict_agent: true }],
+    created_by: 'user', creator_agent: null, has_secret: false, url: null,
+    last_run_at: null, next_run_at: null, created_at: 0, updated_at: 0,
+  };
+  const draft = draftFromTrigger(trigger, 'event');
+  assert.equal(draft.actions[0]?.strictAgent, true);
+  const built = draftToBody(draft);
+  assert.ok(built.ok);
+  assert.equal((built.body.actions as Record<string, unknown>[])[0]?.strict_agent, true);
+
+  draft.actions[0]!.strictAgent = false;
+  const loose = draftToBody(draft);
+  assert.ok(loose.ok);
+  assert.equal('strict_agent' in (loose.body.actions as Record<string, unknown>[])[0]!, false);
+  assert.equal(emptyAction('task').strictAgent, false);
 });
 
 function webhook(filter: Filter | null, config: TriggerPublic['config']): TriggerPublic {

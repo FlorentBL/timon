@@ -17,6 +17,7 @@
  * `Number('x')` reaches the wire as `null`.
  */
 import { z } from 'zod';
+import { PreambleModeSchema } from '../../preamble-mode.js';
 import { parseStrictBody } from './task-update-body.js';
 
 const absent = <T extends z.ZodTypeAny>(schema: T) => schema.nullable().transform((v) => v ?? undefined);
@@ -48,6 +49,9 @@ export const TASK_CREATE_FIELDS = {
   fallback_model_override: override,
   reasoning_effort: override,
   permission_mode_override: override,
+  /** How much of Timon's preamble the task's mission gets: `full` (the default), `minimal` or `none`.
+   *  `none` is judged by `taskOverrideDenied` (`preamble-mode.ts`). */
+  preamble: absent(PreambleModeSchema),
   group_id: override,
   /** Group of volets in the series plan (`--plan-group`): the task and the
    *  review, merge, doc and iterations chained after it resolve their LLM and

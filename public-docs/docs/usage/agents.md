@@ -64,7 +64,7 @@ Right-click an agent on the **Canvas**, on a **Projects** card or on a chat card
 
 ## The canvas
 
-The **Canvas** view draws the reporting graph: the main agent in the centre, each workspace and project lead around it, and a line from every agent to the one it reports to. A working agent has a status ring, and the main agent has a larger, accented avatar. When two agents exchange a message, or while one works on a mission or a task another agent delegated to it, a thin glint slides along the branches from the sender to the receiver, through the agents in between: two glints for a message, one every few seconds for a delegation. The stretch it has travelled lights faintly behind it, then fades, and a thin ring opens once around the receiver when the last glint arrives. Two agents no branch joins get a gentle arc between them, drawn only while the glint passes. A folded node stands in for the agents it hides, and its ring opens when both agents are hidden behind it. The glint keeps its size and its pace on screen whatever the zoom, so a longer way takes longer. If your system asks for reduced motion, nothing moves: the branches between the two agents light faintly for a moment instead.
+The **Canvas** view draws the reporting graph: the main agent in the centre, each workspace and project lead around it, and a line from every agent to the one it reports to. A project that has agents but no orchestrator gets a dashed node of its own, in the project's colour and icon and captioned with its name and its number of agents: its agents hang from it, and it hangs from its workspace's lead (or the workspace itself, or the main agent). It is not an agent, so a click on it opens no chat; its menu folds or unfolds its agents, and an agent dropped on it joins the project. A working agent has a status ring, and the main agent has a larger, accented avatar. When two agents exchange a message, or while one works on a mission or a task another agent delegated to it, a thin glint slides along the branches from the sender to the receiver, through the agents in between: two glints for a message, one every few seconds for a delegation. The stretch it has travelled lights faintly behind it, then fades, and a thin ring opens once around the receiver when the last glint arrives. Two agents no branch joins get a gentle arc between them, drawn only while the glint passes. A folded node stands in for the agents it hides, and its ring opens when both agents are hidden behind it. The glint keeps its size and its pace on screen whatever the zoom, so a longer way takes longer. If your system asks for reduced motion, nothing moves: the branches between the two agents light faintly for a moment instead.
 
 An agent without a project that reports to someone in a workspace belongs to that workspace: it stays bright when you focus the workspace.
 
@@ -174,6 +174,8 @@ Open an agent's editor by selecting its avatar or name in the chat, or from the 
 
 The header shows the avatar and the name only; select the avatar to open the **Avatar** tab. **Save** sits at the bottom right. Closing the editor with changes you have not saved, the Orchestration selection included, asks **Discard unsaved changes?**.
 
+**Save** keeps the agent's memory scope and denied tools when you edit other settings. In **Permissions → Denied tools**, type a tool name or pattern and press **Enter** to add it. Remove every entry and select **Save** to clear the list. To change the memory scope, use `timon agent set-scope <name> <scope>` ([CLI reference](cli-reference.md#timon-agent-set-scope-name-nonesessionagentglobal)).
+
 ### Change an agent's avatar
 
 Open the **Avatar** tab of the agent editor, or right-click the agent's avatar in a chat card or its node in the Agents graph and choose **Change avatar** (shown only if your account may edit agents). The head shows on the left; on the right, pick one of three heads, then set it:
@@ -201,7 +203,7 @@ When an agent's head is its mascot, the mascot shows what the agent is doing, wh
 | Happy, briefly | The agent just finished its turn. |
 | Celebrating, briefly | One of the agent's tasks was just marked done. |
 
-Menus and long lists show the mascot's plain look, without its state. A mascot that is off screen, or whose agent is asleep, does not move.
+Menus and long lists show the mascot's plain look, without its state. A mascot that is off screen, or whose agent is asleep, does not move. While you work in another window and Timon stays in view, mascots keep moving with fewer frames per second, to spare your computer; they move smoothly again as soon as you come back.
 
 To keep the mascots still, turn off **Settings → Appearance → Animate mascots**: they still show their state with their eyes, without moving. If your system asks to reduce motion, mascots never move, whatever this setting says.
 
@@ -218,6 +220,12 @@ From a terminal, `timon agent doc list|get|put|rm <agent> [<file>]` does the sam
 The agent's role is picked in the same tab. There is no separate Role tab.
 
 For `timon agent update`, each daemon request and any read from piped stdin have a 60-second limit. Set a different limit with `--timeout SECONDS`. Close stdin in scripts that only change settings, or pass `--prompt-file` when replacing the prompt from a file. If the daemon times out while saving, check the agent's settings before retrying. The change may already be saved.
+
+### Changing an agent while its missions run
+
+A change to how an agent starts (its model, permission mode, tools, skills, MCP servers, role or reasoning level) does not interrupt the missions it is running. They keep going on the settings they started with and pick the change up at their next start: a chat mission is relaunched on its own conversation just before its next message, and every new mission gets it at once. `timon agent update` prints how many running missions it left alone, and the `agent_update` tool and the save in the app say the same.
+
+Add `--restart-missions` (the `restart_missions` field of `agent_update`) to restart the running missions now. Each resumes its conversation, but a turn in progress is lost, so use it when the change must reach a mission immediately, for instance a tool you want it to stop using.
 
 ### Thinking level
 
@@ -288,7 +296,7 @@ Imported agents are named `timon.<name>`, or `import.<name>` when agents that th
 - **Arrange.** Dragging an agent carries its sub-agents with it. A group you drag by its top agent stays where you drop it, even after a reload; right-click it and choose **Reset position** to put it back.
 - **Keyboard.** Press Tab to reach a node, Enter to open its chat, and Shift+F10 or the menu key to open its menu. Its card opens after a moment: Tab moves into it, Escape closes it.
 - **Node menu.** Right-click a node to open its chat, configure it, duplicate it, change who it reports to, move its project to another workspace, edit the workspace or delete the agent.
-- **Reporting line in the editor.** The **Orchestration** tab of the agent editor opens on **Reports to**: the agent it reports to, or **Default:** followed by where it hangs without one (its project's lead, its workspace, or the top of the chart). **Change** picks another agent or **Back to the default line**. When the agent reports to an agent outside its project, the tab warns that it shows in that agent's group instead of its project's. Moving an agent to another project, or making it an orchestrator, drops a reporting line that points outside its new project, whether you do it from the canvas, the editor, the CLI or an agent's tools.
+- **Reporting line in the editor.** The **Orchestration** tab of the agent editor opens on **Reports to**: the agent it reports to, or **Default:** followed by where it hangs without one (its project's lead, its project when nobody leads it, its workspace, or the top of the chart). **Change** picks another agent or **Back to the default line**. When the agent reports to an agent outside its project, the tab warns that it shows in that agent's group instead of its project's. Moving an agent to another project, or making it an orchestrator, drops a reporting line that points outside its new project, whether you do it from the canvas, the editor, the CLI or an agent's tools.
 
 ## See what an agent is given at start
 
@@ -394,7 +402,11 @@ Skills are `SKILL.md` instruction packages attached to an agent; [Skills](#skill
 
 On the MCP servers page, a server Claude Code loads by itself is read-only and badged **claude.ai** when it is a connector of your claude.ai account, or **claude (local config)** when it comes from Claude Code's own configuration on the machine (`~/.claude.json`, a project's `.mcp.json`, a plugin). Turn either off per agent from the chat sidebar.
 
-An agent working a Kanban task does not inherit those account connectors: Timon turns them off for it unless its role lists them. Two advanced settings widen that:
+To cut every claude.ai connector at once, turn on **Block all account connectors** on the MCP servers card of the chat sidebar. Unlike turning connectors off one by one, it also covers a connector Timon has not discovered yet. While it is on, the connector buttons of that card stay off. The same setting is `no_account_connectors` in `agent_update` and `timon agent update --no-account-connectors true`.
+
+From the first turn of a Kanban task, Timon blocks known claude.ai connectors unless the project role or the task requests them, or you keep one for notes. A connector you turned off for the agent stays off. These task restrictions leave the agent's regular chats unchanged.
+
+Two advanced settings control access and approval separately.
 
 - **Notes connector kept for task agents** (**Settings → Memory → Obsidian**) names one connector, by its id on the MCP servers page, that every task agent and the librarian keep. It is meant for the connector that serves your notes.
 - **MCP tools allowed without asking** (**Settings → Missions → Permissions**) lists tool names (`mcp__server__tool`, comma-separated) that any agent may call without a permission card. List read tools only: a tool that writes should stay behind a decision.

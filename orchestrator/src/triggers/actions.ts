@@ -17,7 +17,6 @@
  * saved and reported unavailable when it fires, and every other action of the
  * same trigger still runs.
  */
-import { randomUUID } from 'node:crypto';
 import { listAgents } from '../agent.js';
 import { explainRefusal, mayDelegate } from '../agent-orchestration.js';
 import { dbApi, taskProjectOf } from '../db.js';
@@ -27,11 +26,12 @@ import { assertFetchAllowed, assertSpawnAllowed } from '../plugins/policy.js';
 import { publishPluginRealtime } from '../plugins/realtime.js';
 import { parseTodoUrgency } from '../project-todo-tags.js';
 import type { TriggerInput } from './payload.js';
+import { pullTaskKey } from './github.js';
 import { enqueueWebhook, webhookEnvelope } from './outbound.js';
-import { scriptPreview, startScript, type ScriptAction } from './script-run.js';
+import { hasScriptCapacity, scriptPreview, startScript, type ScriptAction } from './script-run.js';
 import { renderTemplate } from './template.js';
 import { ACTION_PERMISSION, isBusinessEventName, type TriggerAction } from './schema.js';
-import { setTaskTrigger, type Trigger } from './store.js';
+import { createTriggerTask, setTaskTrigger, type Trigger } from './store.js';
 import { PLUGIN_OWNER_PREFIX } from '../users/api-tokens.js';
 import { accountBlock, accountHolds } from '../users/account-access.js';
 import { projectWorkRefusal } from '../users/project-work.js';
@@ -85,6 +85,14 @@ export function missingProviders(trigger: Pick<Trigger, 'actions' | 'grants'>): 
     if (!providers.has(action.type)) missing.add(action.type);
   }
   return [...missing];
+}
+
+/** A permission refusal must still reach the journal even when all slots are busy. */
+export function holdForScripts(trigger: Trigger): boolean {
+  return !hasScriptCapacity(trigger)
+    && grantsAllow(trigger.grants, ACTION_PERMISSION.script)
+    && !triggerOwnerRefusal(trigger)
+    && accountHolds(trigger.ownerUserId, ACTION_PERMISSION.script);
 }
 
 export function triggerOriginOfMission(missionId: string | null | undefined): string | null {
@@ -153,7 +161,7 @@ function untrustedHeader(trigger: Trigger): string {
 
 type Rendered =
   | { type: 'todo'; text: string; notes: string | null; project: string | null; urgency: ReturnType<typeof parseTodoUrgency> | null }
-  | { type: 'task'; title: string; agent: string; description: string; taskType: NonNullable<Extract<TriggerAction, { type: 'task' }>['task_type']>; project: string | null; priority: number; silentReturn: boolean }
+  | { type: 'task'; title: string; agent: string; description: string; taskType: NonNullable<Extract<TriggerAction, { type: 'task' }>['task_type']>; project: string | null; priority: number; silentReturn: boolean; strictAgent: boolean }
   | { type: 'notify'; title: string; body: string | null; level: 'report' | 'alert'; urgent: boolean }
   | { type: 'workflow'; workflow: string; node: string }
   | { type: 'webhook'; url: string; body: string }
@@ -184,6 +192,7 @@ export function renderAction(trigger: Trigger, action: TriggerAction, input: Tri
         project: action.project ?? null,
         priority: action.priority ?? 3,
         silentReturn: action.silent_return ?? false,
+        strictAgent: action.strict_agent ?? false,
       };
     }
     case 'notify':
@@ -231,19 +240,22 @@ function execute(trigger: Trigger, rendered: Rendered, input: TriggerInput, stat
     case 'task': {
       // A plugin's trigger fires with nobody in front: the task it opens is a
       // spawn of that plugin, held to its approval and quota (TODO #591).
-      const owner = trigger.ownerUserId;
-      if (owner?.startsWith(PLUGIN_OWNER_PREFIX)) assertSpawnAllowed(owner.slice(PLUGIN_OWNER_PREFIX.length), Date.now(), 'ctx.triggers');
-      const id = randomUUID();
-      dbApi.createTask(id, rendered.title, rendered.agent, {
-        description: rendered.description, type: rendered.taskType, priority: rendered.priority,
-        project: rendered.project, ownerUserId: trigger.ownerUserId, silentReturn: rendered.silentReturn,
+      return createTriggerTask(pullTaskKey(trigger, input, index), (id) => {
+        const owner = trigger.ownerUserId;
+        if (owner?.startsWith(PLUGIN_OWNER_PREFIX)) assertSpawnAllowed(owner.slice(PLUGIN_OWNER_PREFIX.length), Date.now(), 'ctx.triggers');
+        dbApi.createTask(id, rendered.title, rendered.agent, {
+          description: rendered.description, type: rendered.taskType, priority: rendered.priority,
+          project: rendered.project, ownerUserId: owner, silentReturn: rendered.silentReturn,
+          // The dispatcher's strict routing judges the named agent (an orchestrator
+          // of the project included), exactly as for a task created by hand.
+          strictAgent: rendered.strictAgent,
+        });
+        // Only the idea this very run filed, and only within one account: a link
+        // across owners would let a task close someone else's notebook entry.
+        const todo = state.lastTodo;
+        if (todo && dbApi.getTask(id)?.owner_user_id === todo.ownerUserId) dbApi.setTaskTodoId(id, todo.id);
+        setTaskTrigger(id, trigger.id);
       });
-      // Only the idea this very run filed, and only within one account: a link
-      // across owners would let a task close someone else's notebook entry.
-      const todo = state.lastTodo;
-      if (todo && dbApi.getTask(id)?.owner_user_id === todo.ownerUserId) dbApi.setTaskTodoId(id, todo.id);
-      setTaskTrigger(id, trigger.id);
-      return id;
     }
     case 'notify': {
       const row = createNotification({

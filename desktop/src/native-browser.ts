@@ -26,7 +26,7 @@ import {
   type AnnotationThumbnail, type CdpProperty,
 } from './native-browser-annotator.js';
 import { credentialScript } from './native-browser-credentials.js';
-import { describeCookieJar, persistentCopyOf } from './native-browser-cookies.js';
+import { describeCookieJar, SessionCookieMirror } from './native-browser-cookies.js';
 import { ChromeSignin } from './native-browser-chrome-signin.js';
 import {
   chromeVersion, desktopUserAgent, identityForUrl, identityHeaders, identityOverride, isGoogleSigninUrl, isSigninRequest, mobileUserAgent, userAgentMetadata,
@@ -38,11 +38,17 @@ import {
   bubbleLabel, bubbleMessageOf, type AnnotationRoutes, type BubbleConversation, type BubbleHost, type BubbleScheme, type QueuedCapture,
 } from './native-browser-bubble.js';
 import { AnnotationOverlay } from './native-browser-annotation-overlay.js';
-import { clickHoldMs, glideParams, naturalPointerEnabled, pointerPath, type PointerPoint } from './native-browser-pointer.js';
+import { clickHoldMs, glideParams, playPointerPath, pointerMode, pointerPath, type PointerMode, type PointerPoint } from './native-browser-pointer.js';
+import { beginBrowserCdp, noteBrowserQueueExit, timeBrowserCommand } from './native-browser-click-timing.js';
+import { BrowserGesture } from './native-browser-gesture.js';
 import { CHROME_SHIM_SOURCE } from './native-browser-chrome-shim.js';
+import { BrowserAccessibility } from './native-browser-accessibility.js';
+import { BrowserWaits } from './native-browser-wait.js';
 import { isValidAgentName, normalizeAgentName } from './agent-name-rule.js';
 
 interface BrowserTab {
+  accessibility: BrowserAccessibility;
+  waits: BrowserWaits;
   id: string; view: WebContentsView; uiWaiters: Set<() => void>;
   /** The scripts every document of the tab runs first, once registered (`prepareDocuments`). */
   prepared: Promise<void> | null;
@@ -68,7 +74,8 @@ interface BrowserPermission {
   respond: (allow: boolean) => void; timer: ReturnType<typeof setTimeout>;
 }
 interface BrowserDownload {
-  id: string; name: string; mimeType: string; size: number; receivedBytes: number;
+  /** The lane whose tab started it. Only that lane, and the main one, can list, read, cancel or delete it. */
+  id: string; laneId: string; name: string; mimeType: string; size: number; receivedBytes: number;
   state: 'progressing' | 'completed' | 'cancelled' | 'interrupted'; url: string; createdAt: string;
   item?: DownloadItem;
 }
@@ -87,6 +94,8 @@ interface Lane {
   contextMenu: Record<string, unknown> | null;
   audioMuted: boolean;
   lastActivity: number;
+  /** Where an agent's pointer last was, in CSS pixels of the tab: the panel draws it over the page, which paints no cursor. */
+  agentPointer: { tabId: string; x: number; y: number } | null;
 }
 interface ProfileSession {
   id: string;
@@ -101,6 +110,8 @@ interface ProfileSession {
   downloads: Map<string, BrowserDownload>;
   storageFlush: ReturnType<typeof setInterval> | null;
   cookieFlush: ReturnType<typeof setTimeout> | null;
+  /** Copies session cookies as persistent ones, outside any cookie event (TIM-0075, TODO #1435). */
+  mirror: SessionCookieMirror;
   /** In memory only: collected by recordStop or returned by `stop`, dropped when the app quits. */
   recording: RecordingSession | null;
   recordingTimer: ReturnType<typeof setTimeout> | null;
@@ -195,10 +206,15 @@ const MAIN_LANE_COMMANDS = new Set([
 const CRASH_RELOADS = 3;
 const CRASH_WINDOW_MS = 60_000;
 // Chromium commits cookies on its own roughly every 30 s; a kill inside that window loses a fresh sign-in.
-const COOKIE_FLUSH_DELAY_MS = 2_000;
+// A flush per burst of changes (2 s) kept the Windows cookie store busy while a restored sign-in settled (TODO #1435).
+const COOKIE_FLUSH_DELAY_MS = 15_000;
+/** The session cookies are copied once nothing changed for this long, never in the middle of a burst. */
+const COOKIE_QUIET_MS = 5_000;
+/** The first read of a profile's store, before its tabs load: past it the tabs load anyway and the log says why. */
+const COOKIE_PROBE_MS = 3_000;
 const STORAGE_FLUSH_MS = 30_000;
 const VIEWPORT_SETTLE_MS = 1_000;
-const IMMEDIATE_COMMANDS = new Set(['status', 'dialogRespond', 'permissionRespond', 'revokePresentation',
+const IMMEDIATE_COMMANDS = new Set(['status', 'wait', 'dialogRespond', 'permissionRespond', 'revokePresentation',
   'fileUploadBegin', 'fileUploadChunk', 'fileUploadCommit', 'fileUploadCancel', 'downloadRead', 'downloadCancel', 'downloadDelete',
   // The sign-in window lives in its own process: nothing it does waits for, or blocks, a page command.
   'chromeSigninStart', 'chromeSigninStatus', 'chromeSigninFinish', 'chromeSigninCancel',
@@ -207,11 +223,14 @@ const IMMEDIATE_COMMANDS = new Set(['status', 'dialogRespond', 'permissionRespon
   // The PWA's pins read rectangles the preload already reported: never behind a page command.
   'annotatePins']);
 const DIALOG_BLOCKED_COMMANDS = new Set(['resize', 'screenshot', 'navigate', 'input', 'evaluate',
+  'snapshot', 'target', 'wait',
   'clipboardRead', 'clipboardPaste', 'fillCredential', 'captureCredential', 'fileUploadCommit', 'mediaSource',
   'emulate', 'performanceStart', 'performanceStop', 'annotateStart', 'annotatePick', 'annotateHighlight']);
 /** A capture without a composited frame is tried again this many times, a few frames apart. */
 const FRAME_RETRIES = 4;
 const FRAME_RETRY_MS = 100;
+/** How long a detaching panel waits for its last frame: the dialog that asked for the detach stays under the view meanwhile. */
+const PRESENTED_FRAME_MS = 150;
 
 /**
  * The view's last composited frame. With no frame (before the first paint, just after a resize)
@@ -234,6 +253,18 @@ async function captureFrame(contents: Pick<WebContents, 'capturePage' | 'isDestr
 
 /** Where each tab's pointer last was, so the next movement starts from there. */
 const pointerPositions = new WeakMap<BrowserTab, PointerPoint>();
+const pendingPointerFrames = new WeakSet<BrowserTab>();
+
+/** Repeated moves on a hidden page otherwise wait for Chromium's next background frame
+ * (about a second each). A minimal capture requests a visible frame without showing the
+ * window. Discard the image and never block input or stack requests on a stalled renderer. */
+function requestPointerFrame(tab: BrowserTab): void {
+  const contents = tab.view.webContents;
+  if (contents.isDestroyed() || pendingPointerFrames.has(tab)) return;
+  pendingPointerFrames.add(tab);
+  void contents.capturePage({ x: 0, y: 0, width: 1, height: 1 })
+    .catch(() => {}).finally(() => pendingPointerFrames.delete(tab));
+}
 
 /** How long a right button waits for the page's `context-menu`: none comes when the page cancels it. */
 const CONTEXT_MENU_WAIT_MS = 500;
@@ -901,8 +932,9 @@ export class NativeBrowserEngine {
 
   get hasSessions(): boolean { return this.profiles.size > 0; }
 
-  mediaSource(profileId: string): { webContents: WebContents; width: number; height: number } {
-    const lane = this.requireProfile(profileIdOf(profileId)).main;
+  mediaSource(profileId: string, laneId = MAIN_BROWSER_LANE): { webContents: WebContents; width: number; height: number } {
+    const lane = this.laneOf(this.requireProfile(profileIdOf(profileId)), laneIdOf(laneId));
+    if (!lane) throw new BrowserCommandError('The requested browser lane is not open.', 404);
     this.assertDialogAllows(lane, 'mediaSource');
     return { webContents: this.active(lane).view.webContents, width: lane.viewport.width, height: lane.viewport.height };
   }
@@ -919,7 +951,14 @@ export class NativeBrowserEngine {
   }
 
   /** A command stalled in one view cannot hold up another lane, even on the same session. */
-  command(body: Record<string, unknown>): Promise<unknown> {
+  command(body: Record<string, unknown>, signal?: AbortSignal): Promise<unknown> {
+    return timeBrowserCommand(body, async () => {
+      const gesture = new BrowserGesture(body.deadlineMs, signal);
+      return this.queueCommand(body, gesture, signal);
+    });
+  }
+
+  private queueCommand(body: Record<string, unknown>, gesture: BrowserGesture, signal?: AbortSignal): Promise<unknown> {
     if (this.closing) return Promise.reject(new BrowserCommandError('Browser provider is shutting down.', 503));
     const profileId = profileIdOf(body.profileId);
     const laneId = laneIdOf(body.laneId);
@@ -931,15 +970,18 @@ export class NativeBrowserEngine {
     catch (error) { return Promise.reject(error); }
     if (lane) lane.lastActivity = Date.now();
     const run = async () => {
+      noteBrowserQueueExit();
       const current = this.laneOf(this.profiles.get(profileId), laneId);
-      try { return await this.execute(profileId, laneId, body); }
+      try { return await gesture.run(() => this.execute(profileId, laneId, body, gesture, signal)); }
       finally { if (current && !current.stopping) current.lastActivity = Date.now(); }
     };
     // Responding to a modal must never wait behind the gesture/evaluation it suspended.
     if (IMMEDIATE_COMMANDS.has(action) || action === 'laneClose') return run();
     const key = `${profileId}:${laneId}`;
     const queue = this.queues.get(key) ?? { tail: Promise.resolve() };
-    const next = queue.tail.catch(() => {}).then(() => {
+    const previous = queue.tail.catch(() => {});
+    const admitted = gesture.wait(() => previous);
+    const next = previous.then(() => admitted).then(() => {
       // A lane can close while work waits here. A new lane with the same ID cannot inherit it.
       if (this.queues.get(key) !== queue) throw new BrowserCommandError('The browser lane was closed.', 404);
       if (this.closing) throw new BrowserCommandError('Browser provider is shutting down.', 503);
@@ -950,7 +992,8 @@ export class NativeBrowserEngine {
     void next.finally(() => {
       if (this.queues.get(key) === queue && queue.tail === next) this.queues.delete(key);
     }).catch(() => {});
-    return next;
+    // Let a cancelled waiter leave immediately without letting its successor jump the queue.
+    return admitted.then(() => next);
   }
 
   private assertCommandAllows(profileId: string, laneId: string, lane: Lane | undefined, body: Record<string, unknown>): void {
@@ -978,9 +1021,10 @@ export class NativeBrowserEngine {
       dialog: lane ? [...lane.dialogs.values()].map(({ respond: _respond, cancelTimer: _timer, source: _source, ...data }) => data)[0] ?? null : null,
       fileChooser: lane?.fileChooser ? (({ backendNodeId: _node, ...data }) => data)(lane.fileChooser) : null,
       permissions: lane ? [...lane.permissions.values()].map(({ respond: _respond, timer: _timer, ...data }) => data) : [],
-      downloads: lane && profile ? [...profile.downloads.values()].map(({ item: _item, ...data }) => data) : [],
+      downloads: lane && profile ? this.downloadsOf(profile, lane).map(({ item: _item, ...data }) => data) : [],
       contextMenu: lane?.contextMenu ?? null,
       audioMuted: lane?.audioMuted ?? true,
+      agentPointer: lane?.agentPointer && lane.agentPointer.tabId === lane.activeTabId ? { x: lane.agentPointer.x, y: lane.agentPointer.y } : null,
       recording: this.recordingStatus(main),
       annotation: this.annotationStatus(main),
       // Every lane of the profile, for its owner's panel: the daemon drops the list for anyone else.
@@ -1012,7 +1056,9 @@ export class NativeBrowserEngine {
     return tab;
   }
 
-  private async execute(profileId: string, laneId: string, body: Record<string, unknown>): Promise<unknown> {
+  private async execute(
+    profileId: string, laneId: string, body: Record<string, unknown>, gesture: BrowserGesture, signal?: AbortSignal,
+  ): Promise<unknown> {
     // A dialog can also open, or a recording start, while an otherwise valid command waits in the queue.
     const runningProfile = this.profiles.get(profileId);
     const lane = this.laneOf(runningProfile, laneId);
@@ -1152,14 +1198,14 @@ export class NativeBrowserEngine {
       case 'fileUploadChunk': return this.uploadChunk(lane, body);
       case 'fileUploadCommit': await this.commitUploads(lane, body); break;
       case 'fileUploadCancel': this.cancelUploads(lane, body.chooserId); break;
-      case 'downloadRead': return this.readDownload(profile, body);
+      case 'downloadRead': return this.readDownload(profile, lane, body);
       case 'downloadCancel': {
-        const download = this.downloadOf(profile, body.downloadId);
+        const download = this.downloadOf(profile, lane, body.downloadId);
         download.item?.cancel();
         break;
       }
       case 'downloadDelete': {
-        const download = this.downloadOf(profile, body.downloadId);
+        const download = this.downloadOf(profile, lane, body.downloadId);
         download.item?.cancel();
         profile.downloads.delete(download.id);
         rmSync(join(profile.directory, 'timon-downloads', download.id), { force: true });
@@ -1191,7 +1237,7 @@ export class NativeBrowserEngine {
         await this.viewportSettled(tab);
         break;
       }
-      case 'input': await this.input(lane, tab, objectOf(body.event)); break;
+      case 'input': await this.input(profile, lane, tab, body, objectOf(body.event), gesture); break;
       case 'screenshot': {
         // Not Page.captureScreenshot: on a page that paints nothing new, one call in two never
         // answers (TODO #473). capturePage reads the last composited frame, painted or not.
@@ -1228,6 +1274,7 @@ export class NativeBrowserEngine {
       case 'closeTab': {
         const id = this.tabId(lane, body.tabId);
         const closing = lane.tabs.get(id)!;
+        closing.waits.cancelAll();
         if (lane === profile.main && profile.annotation?.active && profile.annotation.tabId === id) this.stopAnnotation(profile, 'tab-closed');
         this.removeView(profile, lane, closing);
         lane.tabs.delete(id);
@@ -1240,6 +1287,27 @@ export class NativeBrowserEngine {
         }
         if (lane.activeTabId === id) this.activate(profile, lane, lane.tabs.keys().next().value!);
         this.saveTabs(profile, lane);
+        break;
+      }
+      case 'snapshot':
+      case 'wait':
+      case 'target': {
+        const owner = body.snapshotOwner;
+        if (typeof owner !== 'string' || !owner) throw new BrowserCommandError('A mission is required.', 403);
+        // A wait owns its own timeout and cancellation; it never presses anything.
+        const cdp = (method: string, params?: Record<string, unknown>, timeout?: number) => this.cdp(tab, method, params, timeout);
+        if (body.action === 'wait') return tab.waits.wait(cdp, tab.accessibility, owner, contents.getURL(), body, signal);
+        const send = (method: string, params?: Record<string, unknown>) => method === 'Runtime.releaseObject'
+          ? cdp(method, params) : gesture.wait(() => cdp(method, params));
+        if (body.action === 'snapshot') {
+          return tab.accessibility.snapshot(send, owner, contents.getURL(), contents.getTitle(), {
+            role: typeof body.role === 'string' ? body.role : undefined,
+            name: typeof body.name === 'string' ? body.name : undefined,
+            limit: typeof body.limit === 'number' ? body.limit : undefined,
+            since: typeof body.since === 'string' ? body.since : undefined,
+          });
+        }
+        await tab.accessibility.act(send, (event, verify) => this.input(profile, lane, tab, body, event, gesture, verify), owner, body, gesture);
         break;
       }
       case 'evaluate': {
@@ -1344,21 +1412,20 @@ export class NativeBrowserEngine {
       browserSession.setDisplayMediaRequestHandler((_request, callback) => callback({}));
       browserSession.on('will-download', (event, item, contents) => {
         const current = this.profiles.get(profileId);
-        if (!current || current.stopping || this.tabOf(contents)?.profile !== current) {
+        const owner = this.tabOf(contents);
+        if (!current || current.stopping || owner?.profile !== current) {
           event.preventDefault(); return;
         }
-        try { this.registerDownload(current, item); }
+        try { this.registerDownload(current, owner.lane.id, item); }
         catch (error) { item.cancel(); console.error('[native-browser] Download failed', error); }
       });
       browserSession.cookies.on('changed', (_event, cookie, _cause, removed) => {
         const current = this.profiles.get(profileId);
         if (!current) return;
-        if (!current.stopping) this.scheduleCookieFlush(current);
-        if (removed) return;
-        const copy = persistentCopyOf(cookie);
-        if (copy) browserSession.cookies.set(copy).catch((error: Error) => {
-          console.error(`[native-browser] Could not keep session cookie ${cookie.name}: ${error.message}`);
-        });
+        // Never write to the store from here: a set made inside its own change event re-entered it on every
+        // change and froze the network service on Windows (TODO #1435). The mirror copies from a timer or at stop.
+        const fromPage = current.mirror.noteChange(cookie, removed);
+        if (fromPage && !current.stopping) this.scheduleCookieFlush(current);
       });
       this.presentAsChrome(browserSession);
       this.configuredSessions.add(browserSession);
@@ -1368,18 +1435,24 @@ export class NativeBrowserEngine {
       id: profileId, session: browserSession, directory, main, lanes: new Map(), starting: true, stopping: false,
       grantedPermissions: new Set(), downloads: new Map(),
       storageFlush: null, cookieFlush: null, recording: null, recordingTimer: null,
+      mirror: new SessionCookieMirror(browserSession.cookies, {
+        log: (line) => console.log(line), verbose: process.env.TIMON_BROWSER_COOKIE_LOG === '1',
+      }),
       annotation: null, annotationTimer: null, annotationPicks: [], annotationCapturing: 0, annotationWork: Promise.resolve(),
       annotationWaiters: new Map(), bubble: null, overlay: null, bubbleAnchors: new Map(), pwaPins: new Map(), pwaFollowed: [],
     };
     this.profiles.set(profileId, profile);
     profile.storageFlush = setInterval(() => {
-      this.flushProfile(profile);
+      this.keepSessionCookies(profile, 'idle');
       this.reapIdleLanes(profile, Date.now());
     }, STORAGE_FLUSH_MS);
-    browserSession.cookies.get({}).then((cookies) => {
+    // The persistent copies made by earlier passes are loaded by the store itself, before any tab: one timed
+    // read here, ahead of the tabs, shows a store that does not answer in the log instead of in a frozen shell.
+    const jar = await profile.mirror.probe(COOKIE_PROBE_MS);
+    if (jar) {
       console.log(`[native-browser] Profile ${profileId} ${reused ? 'reopened' : 'created'}: `
-        + describeCookieJar(cookies, process.env.TIMON_BROWSER_COOKIE_LOG === '1'));
-    }).catch(() => { /* Diagnostics only. */ });
+        + describeCookieJar(jar, process.env.TIMON_BROWSER_COOKIE_LOG === '1'));
+    }
     let urls = ['about:blank'];
     let activeIndex = 0;
     try {
@@ -1417,7 +1490,7 @@ export class NativeBrowserEngine {
     return {
       id, host, tabs: new Map(), activeTabId: '', viewport: { ...DEFAULT_VIEWPORT }, stopping: false,
       dialogs: new Map(), fileChooser: null, permissions: new Map(), uploads: new Map(), contextMenu: null,
-      audioMuted: true, lastActivity: Date.now(),
+      audioMuted: true, lastActivity: Date.now(), agentPointer: null,
     };
   }
 
@@ -1451,6 +1524,24 @@ export class NativeBrowserEngine {
     this.tickets.revoke(profile.id, laneId);
     profile.lanes.delete(laneId);
     this.destroyLane(profile, lane);
+    this.removeLaneDownloads(profile, laneId);
+  }
+
+  /**
+   * Once a lane is closed nobody but the main panel can reach its downloads, and they would
+   * count against the profile's 100 until the user cleared them by hand.
+   */
+  private removeLaneDownloads(profile: ProfileSession, laneId: string): void {
+    let removed = false;
+    for (const download of [...profile.downloads.values()]) {
+      if (download.laneId !== laneId) continue;
+      download.item?.cancel();
+      profile.downloads.delete(download.id);
+      try { rmSync(join(profile.directory, 'timon-downloads', download.id), { force: true }); }
+      catch (error) { console.error('[native-browser] Could not remove browser download', error); }
+      removed = true;
+    }
+    if (removed) this.saveDownloads(profile);
   }
 
   private reapIdleLanes(profile: ProfileSession, now: number): void {
@@ -1484,7 +1575,7 @@ export class NativeBrowserEngine {
       preload: fileURLToPath(new URL('./native-browser-preload.cjs', import.meta.url)),
     } });
     const tab: BrowserTab = { id: randomUUID(), view, uiWaiters: new Set(), prepared: null, devtools: null, trace: null, identity: 'chrome',
-      crashWaiters: new Set(), crash: null, crashes: [] };
+      crashWaiters: new Set(), crash: null, crashes: [], accessibility: new BrowserAccessibility(), waits: new BrowserWaits() };
     lane.tabs.set(tab.id, tab);
     if (!lane.activeTabId) lane.activeTabId = tab.id;
     this.recordLaneStep(profile, lane, { t: Date.now(), type: 'newTab', tabId: tab.id, ...(openerTabId ? { openerTabId } : {}) });
@@ -1533,6 +1624,8 @@ export class NativeBrowserEngine {
       };
     });
     contents.on('did-navigate', (_event, url) => {
+      tab.accessibility.invalidate();
+      tab.waits.navigate(url);
       tab.pendingUrl = undefined;
       // Only once the navigation has committed: an identity changed during a navigation or a
       // redirect makes Electron cancel it, which breaks the cross-site POSTs of a sign-in.
@@ -1551,8 +1644,12 @@ export class NativeBrowserEngine {
       // Main frame only (sub-frames emit did-frame-navigate); internal pages and tokens never reach the step.
       this.recordLaneStep(profile, lane, navigationStep(url, { t: Date.now(), tabId: tab.id }));
     });
-    contents.on('did-navigate-in-page', (_event, _url, mainFrame) => {
-      if (mainFrame) tab.pendingUrl = undefined;
+    contents.on('did-navigate-in-page', (_event, url, mainFrame) => {
+      if (mainFrame) {
+        tab.accessibility.invalidate();
+        tab.waits.navigate(url);
+        tab.pendingUrl = undefined;
+      }
       this.saveTabs(profile, lane);
     });
     contents.on('did-fail-load', (_event, _code, _reason, url, mainFrame) => {
@@ -1560,6 +1657,7 @@ export class NativeBrowserEngine {
     });
     const contentsId = contents.id;
     contents.on('destroyed', () => {
+      tab.waits.cancelAll();
       this.googleSigninContents.delete(contentsId);
       if (profile.stopping || lane.stopping || !lane.tabs.delete(tab.id)) return;
       if (lane === profile.main && profile.annotation?.active && profile.annotation.tabId === tab.id) this.stopAnnotation(profile, 'tab-closed');
@@ -1584,6 +1682,8 @@ export class NativeBrowserEngine {
   private watchRenderer(lane: Lane, tab: BrowserTab): void {
     const contents = tab.view.webContents;
     contents.on('render-process-gone', (_event, details) => {
+      tab.accessibility.invalidate();
+      tab.waits.cancelAll();
       if (lane.stopping || contents.isDestroyed()) return;
       const now = Date.now();
       tab.crashes = tab.crashes.filter((at) => now - at < CRASH_WINDOW_MS);
@@ -1808,13 +1908,13 @@ export class NativeBrowserEngine {
     }
   }
 
-  private registerDownload(profile: ProfileSession, item: DownloadItem): void {
+  private registerDownload(profile: ProfileSession, laneId: string, item: DownloadItem): void {
     if (profile.downloads.size >= 100 || item.getTotalBytes() > BROWSER_MAX_FILE_BYTES) { item.cancel(); return; }
     const id = randomUUID();
     const directory = join(profile.directory, 'timon-downloads');
     mkdirSync(directory, { recursive: true, mode: 0o700 });
     item.setSavePath(join(directory, id));
-    const download: BrowserDownload = { id, name: browserFileName(item.getFilename()), mimeType: item.getMimeType(),
+    const download: BrowserDownload = { id, laneId, name: browserFileName(item.getFilename()), mimeType: item.getMimeType(),
       size: item.getTotalBytes(), receivedBytes: item.getReceivedBytes(), state: 'progressing', url: item.getURL(), createdAt: new Date().toISOString(), item };
     profile.downloads.set(id, download);
     item.on('updated', (_event, state) => {
@@ -1842,21 +1942,27 @@ export class NativeBrowserEngine {
       for (const row of rows.slice(0, 100)) {
         if (!row || typeof row.id !== 'string' || !/^[a-f0-9-]{36}$/.test(row.id)) continue;
         const size = statSync(join(profile.directory, 'timon-downloads', row.id)).size;
-        profile.downloads.set(row.id, { id: row.id, name: browserFileName(row.name), mimeType: String(row.mimeType ?? 'application/octet-stream'),
+        profile.downloads.set(row.id, { id: row.id, laneId: typeof row.laneId === 'string' && row.laneId ? row.laneId : MAIN_BROWSER_LANE, name: browserFileName(row.name), mimeType: String(row.mimeType ?? 'application/octet-stream'),
           size, receivedBytes: size, state: row.state === 'completed' ? 'completed' : 'interrupted',
           url: String(row.url ?? ''), createdAt: String(row.createdAt ?? '') });
       }
     } catch { /* A deleted download or corrupt list must not prevent opening a profile. */ }
   }
 
-  private downloadOf(profile: ProfileSession, id: unknown): BrowserDownload {
+  /** A mission lane sees the downloads of its own tabs; the main lane, the user's panel, sees them all. */
+  private downloadsOf(profile: ProfileSession, lane: Lane): BrowserDownload[] {
+    return [...profile.downloads.values()].filter((download) => lane === profile.main || download.laneId === lane.id);
+  }
+
+  private downloadOf(profile: ProfileSession, lane: Lane, id: unknown): BrowserDownload {
     const download = typeof id === 'string' ? profile.downloads.get(id) : undefined;
-    if (!download) throw new BrowserCommandError('The download does not belong to this browser profile.', 404);
+    // Another lane's download answers like a missing one: its id must not confirm that it exists.
+    if (!download || (lane !== profile.main && download.laneId !== lane.id)) throw new BrowserCommandError('The download does not belong to this browser profile.', 404);
     return download;
   }
 
-  private readDownload(profile: ProfileSession, body: Record<string, unknown>): unknown {
-    const download = this.downloadOf(profile, body.downloadId);
+  private readDownload(profile: ProfileSession, lane: Lane, body: Record<string, unknown>): unknown {
+    const download = this.downloadOf(profile, lane, body.downloadId);
     if (download.state !== 'completed') throw new BrowserCommandError('The browser download is not complete.', 409);
     const length = body.length ?? BROWSER_FILE_CHUNK_BYTES;
     if (!Number.isInteger(body.offset) || (body.offset as number) < 0 || (body.offset as number) > download.receivedBytes
@@ -1872,7 +1978,7 @@ export class NativeBrowserEngine {
     } finally { closeSync(fd); }
   }
 
-  private async cdp(tab: BrowserTab, method: string, parameters?: Record<string, unknown>): Promise<any> {
+  private async cdp(tab: BrowserTab, method: string, parameters?: Record<string, unknown>, timeoutMs?: number) {
     const contents = tab.view.webContents;
     if (contents.isDestroyed()) throw new BrowserCommandError('The browser tab was closed.', 409);
     // A navigation is what brings a dead renderer back: everything else would wait for nothing.
@@ -1880,9 +1986,12 @@ export class NativeBrowserEngine {
     if (!contents.debugger.isAttached()) contents.debugger.attach('1.3');
     let timeout: ReturnType<typeof setTimeout> | undefined;
     let uiReady: (() => void) | undefined;
+    const finish = beginBrowserCdp(method, parameters?.type);
+    let ok = false;
     try {
-      return await Promise.race([
-        this.untilCrash(tab, contents.debugger.sendCommand(method, parameters)),
+      // The debugger promise can outlive a timeout or prompt. Release the crash listener with the race.
+      const result = await this.untilCrash(tab, Promise.race([
+        contents.debugger.sendCommand(method, parameters),
         ...(method.startsWith('Input.') ? [new Promise<Record<string, never>>((resolve) => {
           uiReady = () => resolve({}); tab.uiWaiters.add(uiReady);
         })] : []),
@@ -1893,11 +2002,14 @@ export class NativeBrowserEngine {
               void contents.debugger.sendCommand('Runtime.terminateExecution').catch(() => {});
             }
             reject(new BrowserCommandError('The browser command timed out.', 504));
-          }, method === 'Runtime.evaluate' ? 6000 : 15_000);
+          }, timeoutMs ?? (method === 'Runtime.evaluate' ? 6000 : 15_000));
           timeout.unref();
         }),
-      ]);
+      ]));
+      ok = true;
+      return result;
     } finally {
+      finish?.(ok);
       if (timeout) clearTimeout(timeout);
       if (uiReady) tab.uiWaiters.delete(uiReady);
     }
@@ -2008,7 +2120,7 @@ ${CHROME_SHIM_SOURCE}`, runImmediately: true,
     await this.cdp(tab, 'Page.setInterceptFileChooserDialog', { enabled: true });
     await this.prepareDocuments(tab);
     const { width, height, mobile } = lane.viewport;
-    tab.view.setBounds({ x: 0, y: 0, width, height });
+    tab.view.setBounds(this.viewBounds(profile, lane, tab));
     await this.cdp(tab, 'Emulation.setDeviceMetricsOverride', {
       width, height, mobile, deviceScaleFactor: 1, screenWidth: width, screenHeight: height,
     });
@@ -2082,6 +2194,41 @@ ${CHROME_SHIM_SOURCE}`, runImmediately: true,
     }
   }
 
+  /**
+   * Where `tab`'s view belongs: the panel's rectangle for the tab a window shows, the host's corner
+   * otherwise. A resize setting the corner on the presented view moved the page to the top left of
+   * the app's window while its DevTools commands ran.
+   */
+  private viewBounds(profile: ProfileSession, lane: Lane, tab: BrowserTab): Rectangle {
+    const presentation = this.presentedOn(profile, lane);
+    if (presentation && !presentation.window.isDestroyed() && presentation.window.contentView.children.includes(tab.view)) {
+      return presentation.bounds;
+    }
+    return { x: 0, y: 0, width: lane.viewport.width, height: lane.viewport.height };
+  }
+
+  /**
+   * The last frame of the view `window` presents, taken before the view leaves: the app shows it in
+   * the panel instead of the empty surface under the view. Bounded, since a dialog waits on it.
+   */
+  async presentedFrame(window: BrowserWindow): Promise<{ data: string; mimeType: string; width: number; height: number } | null> {
+    const presentation = [...this.presentations.values()].find((each) => each.window === window);
+    if (!presentation) return null;
+    const lane = this.laneOf(this.profiles.get(presentation.profileId), presentation.laneId);
+    const contents = lane?.tabs.get(lane.activeTabId)?.view.webContents;
+    if (!contents || contents.isDestroyed()) return null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const image = await Promise.race([
+      contents.capturePage().catch(() => null),
+      new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), PRESENTED_FRAME_MS); timer.unref(); }),
+    ]).finally(() => clearTimeout(timer));
+    if (!image || image.isEmpty()) return null;
+    const { width, height } = presentation.bounds;
+    const size = image.getSize();
+    const sized = size.width === width && size.height === height ? image : image.resize({ width, height, quality: 'good' });
+    return { data: sized.toJPEG(85).toString('base64'), mimeType: 'image/jpeg', width, height };
+  }
+
   /** The presentation showing this lane, if any: a window presents one lane of a profile at a time. */
   private presentedOn(profile: ProfileSession, lane: Lane): Presentation | undefined {
     const presentation = this.presentations.get(profile.id);
@@ -2143,7 +2290,10 @@ ${CHROME_SHIM_SOURCE}`, runImmediately: true,
     for (const [id, presented] of this.presentations) {
       if (id !== profileId && presented.window === window) this.detachProfile(id);
     }
-    this.detachProfile(profileId, { keepOverlay: same, refocus: !same });
+    // The same panel renewed, moved or told a new conversation: its view stays in the window. Parking
+    // it in the hidden host and adding it back moved it between two windows each time (every 25 s).
+    if (same) clearTimeout(previous.timer);
+    else this.detachProfile(profileId);
     const presentation: Presentation = { profileId, laneId, window, bounds: rectangle, conversation: conversationOf(request.conversation), locale, scheme };
     this.presentations.set(profileId, presentation);
     this.presentActive(profile, lane);
@@ -2206,12 +2356,23 @@ ${CHROME_SHIM_SOURCE}`, runImmediately: true,
   }
 
   /** Covers a crash or a killed shell: stopProfile's flush never runs then. */
-  private flushProfile(profile: ProfileSession): void {
+  private flushProfile(profile: ProfileSession, reason = 'interval'): void {
     if (profile.stopping) return;
     profile.session.flushStorageData();
-    profile.session.cookies.flushStore().catch((error: Error) => {
-      console.error(`[native-browser] Could not flush cookies of profile ${profile.id}: ${error.message}`);
-    });
+    // Timed and bounded by the mirror, which logs a failure and a store that does not answer.
+    void profile.mirror.flush(reason);
+  }
+
+  /**
+   * The idle pass: once session cookies changed and settled, they are copied as persistent ones and flushed.
+   * Always sequential and never from a cookie event.
+   */
+  private keepSessionCookies(profile: ProfileSession, reason: string): void {
+    if (profile.stopping) return;
+    if (!profile.mirror.settled(COOKIE_QUIET_MS)) { this.flushProfile(profile); return; }
+    void profile.mirror.snapshot(reason)
+      .catch((error: unknown) => console.error('[native-browser] Could not keep the session cookies', error))
+      .finally(() => this.flushProfile(profile, 'after-copy'));
   }
 
   private releaseDialogs(lane: Lane): void {
@@ -2225,6 +2386,7 @@ ${CHROME_SHIM_SOURCE}`, runImmediately: true,
     for (const pending of lane.permissions.values()) this.completePermission(lane, pending, false);
     lane.fileChooser = null;
     for (const tab of lane.tabs.values()) {
+      tab.waits.cancelAll();
       this.removeView(profile, lane, tab);
       if (!tab.view.webContents.isDestroyed()) tab.view.webContents.close({ waitForBeforeUnload: false });
     }
@@ -2267,8 +2429,11 @@ ${CHROME_SHIM_SOURCE}`, runImmediately: true,
     this.tickets.revoke(profileId);
     this.profiles.delete(profileId);
     try {
+      // The session cookies become persistent copies first, so the flush below writes them: a sign-in survives the restart.
+      // Both steps are bounded: a cookie store that stopped answering must not hold the quit.
+      await profile.mirror.snapshot('stop');
       profile.session.flushStorageData();
-      await profile.session.cookies.flushStore();
+      await profile.mirror.flush('stop');
     } finally {
       rmSync(join(profile.directory, 'timon-uploads'), { recursive: true, force: true });
     }
@@ -2306,19 +2471,30 @@ ${CHROME_SHIM_SOURCE}`, runImmediately: true,
    */
   private async glidePointer(
     lane: Lane, tab: BrowserTab, target: PointerPoint,
-    params: Record<string, unknown>, targetWidth: number | undefined,
+    params: Record<string, unknown>, targetWidth: number | undefined, mode: PointerMode, gesture: BrowserGesture,
   ): Promise<void> {
     const from = pointerPositions.get(tab) ?? {
       x: Math.min(lane.viewport.width - 1, Math.max(0, target.x + (Math.random() < 0.5 ? -1 : 1) * (60 + Math.random() * 140))),
       y: Math.min(lane.viewport.height - 1, Math.max(0, target.y + (Math.random() < 0.5 ? -1 : 1) * (40 + Math.random() * 100))),
     };
-    for (const step of pointerPath(from, target, { targetWidth, viewport: lane.viewport })) {
-      if (step.delayMs) await new Promise((resolve) => setTimeout(resolve, step.delayMs));
-      await this.cdp(tab, 'Input.dispatchMouseEvent', { ...params, x: step.x, y: step.y, type: 'mouseMoved' });
-    }
+    const steps = pointerPath(from, target, { targetWidth, viewport: lane.viewport, mode });
+    // The gesture deadline bounds both the clock's waits and each acknowledgement.
+    await playPointerPath(steps, target, async step => {
+      if (lane.stopping) throw new BrowserCommandError('The browser lane was closed.', 404);
+      await gesture.wait(() => this.cdp(tab, 'Input.dispatchMouseEvent', { ...params, x: step.x, y: step.y, type: 'mouseMoved' }));
+      pointerPositions.set(tab, { x: step.x, y: step.y });
+      // Only an agent glides: its path is what a person watching the lane follows.
+      lane.agentPointer = { tabId: tab.id, x: step.x, y: step.y };
+    }, {
+      now: () => Date.now(),
+      wait: (ms) => gesture.wait(() => new Promise<void>((resolve) => setTimeout(resolve, ms))),
+    });
   }
 
-  private async input(lane: Lane, tab: BrowserTab, event: Record<string, unknown>): Promise<void> {
+  private async input(
+    profile: ProfileSession, lane: Lane, tab: BrowserTab, body: Record<string, unknown>,
+    event: Record<string, unknown>, gesture: BrowserGesture, verify?: () => Promise<void>,
+  ): Promise<void> {
     let modifiers = 0;
     if (Array.isArray(event.modifiers)) {
       for (const modifier of event.modifiers) {
@@ -2334,7 +2510,10 @@ ${CHROME_SHIM_SOURCE}`, runImmediately: true,
     }
     if (event.type === 'text') {
       if (typeof event.text !== 'string' || event.text.length > 32_768) throw new BrowserCommandError('Invalid browser text.');
-      await this.cdp(tab, 'Input.insertText', { text: event.text });
+      const text = event.text;
+      // Text typed into a field is a press like a click: past this point the page may have it.
+      await gesture.press(() => this.cdp(tab, 'Input.insertText', { text }), async () => {});
+      await gesture.lift();
       return;
     }
     if (event.type === 'key') {
@@ -2360,8 +2539,11 @@ ${CHROME_SHIM_SOURCE}`, runImmediately: true,
         key, code: definition.code, windowsVirtualKeyCode: definition.vk, modifiers,
         ...(definition.text ? { text: definition.text, unmodifiedText: definition.text } : {}),
       };
-      await this.cdp(tab, 'Input.dispatchKeyEvent', { type: 'keyDown', ...params });
-      await this.cdp(tab, 'Input.dispatchKeyEvent', { type: 'keyUp', ...params, text: undefined, unmodifiedText: undefined });
+      // The key goes down once under the gesture's deadline; a lost acknowledgement still gets its release,
+      // and the outcome is reported as unknown, never as a plain timeout.
+      await gesture.press(() => this.cdp(tab, 'Input.dispatchKeyEvent', { type: 'keyDown', ...params }),
+        () => this.cdp(tab, 'Input.dispatchKeyEvent', { type: 'keyUp', ...params, text: undefined, unmodifiedText: undefined }));
+      await gesture.lift();
       return;
     }
     if (!['click', 'down', 'up', 'move', 'wheel'].includes(String(event.type))) throw new BrowserCommandError('Unknown browser input type.');
@@ -2384,20 +2566,40 @@ ${CHROME_SHIM_SOURCE}`, runImmediately: true,
     // The menu opens on press, on release under Windows: only that half waits.
     const opensMenu = event.type === 'click' || event.type === (process.platform === 'win32' ? 'up' : 'down');
     // Only the agents' tools ask for `natural`: a person driving the page already moves like one.
-    if (event.natural === true && event.type !== 'wheel' && event.type !== 'up' && naturalPointerEnabled()) {
-      await this.glidePointer(lane, tab, { x, y }, glideParams({ type: String(event.type), button: params.button, buttons: buttons as number }, { x, y, modifiers }), typeof event.targetWidth === 'number' ? event.targetWidth : undefined);
+    const mode = event.natural === true && body.commandActor !== 'human' && event.type !== 'wheel' && event.type !== 'up'
+      ? pointerMode(body.pointerMode) : undefined;
+    if (mode) {
+      // A hidden Chromium host can take a second to acknowledge each extra move. A presented
+      // tab belongs to the panel window, even while the lane's own host stays hidden.
+      const window = this.presentedOn(profile, lane)?.window ?? lane.host;
+      const visible = !window.isDestroyed() && window.isVisible() && !window.isMinimized();
+      if (!visible) requestPointerFrame(tab);
+      await this.glidePointer(lane, tab, { x, y },
+        glideParams({ type: String(event.type), button: params.button, buttons: buttons as number }, { x, y, modifiers }),
+        typeof event.targetWidth === 'number' ? event.targetWidth : undefined, visible ? mode : 'instant', gesture);
+      // Hover can open an overlay or replace a target before the button goes down.
+      await verify?.();
+      if (event.type === 'move') return;
     }
     const menu = button === 'right' && opensMenu ? nextContextMenu(tab.view.webContents, CONTEXT_MENU_WAIT_MS) : null;
     pointerPositions.set(tab, { x, y });
-    if (event.type === 'click') {
-      await this.cdp(tab, 'Input.dispatchMouseEvent', { ...params, type: 'mousePressed', clickCount,
-        buttons: ({ left: 1, right: 2, middle: 4 } as Record<string, number>)[String(button)] });
-      if (event.natural === true && naturalPointerEnabled()) await new Promise((resolve) => setTimeout(resolve, clickHoldMs()));
-      await this.cdp(tab, 'Input.dispatchMouseEvent', { ...params, type: 'mouseReleased', clickCount, buttons: 0 });
+    const agent = body.commandActor !== 'human';
+    if (agent) lane.agentPointer = { tabId: tab.id, x, y };
+    const release = () => this.cdp(tab, 'Input.dispatchMouseEvent', { ...params, type: 'mouseReleased', clickCount, buttons: 0 });
+    if (event.type === 'click' || (event.type === 'down' && verify)) {
+      if (lane.stopping) throw new BrowserCommandError('The browser lane was closed.', 404);
+      await gesture.press(() => this.cdp(tab, 'Input.dispatchMouseEvent', { ...params, type: 'mousePressed', clickCount,
+        buttons: ({ left: 1, right: 2, middle: 4 } as Record<string, number>)[String(button)] }), release);
+      if (event.type === 'click') {
+        if (mode === 'natural') await gesture.wait(() => new Promise<void>((resolve) => setTimeout(resolve, clickHoldMs())));
+        await gesture.lift();
+      }
+    } else if (event.type === 'up' && gesture.held) {
+      await gesture.lift(release);
     } else if (event.type === 'down' || event.type === 'up') {
       await this.cdp(tab, 'Input.dispatchMouseEvent', { ...params, type: event.type === 'down' ? 'mousePressed' : 'mouseReleased', clickCount });
     } else if (event.type === 'move') {
-      await this.cdp(tab, 'Input.dispatchMouseEvent', { ...params, type: 'mouseMoved' });
+      await gesture.wait(() => this.cdp(tab, 'Input.dispatchMouseEvent', { ...params, type: 'mouseMoved' }));
     } else {
       const deltaX = event.deltaX ?? 0;
       const deltaY = event.deltaY ?? 0;
@@ -2406,6 +2608,8 @@ ${CHROME_SHIM_SOURCE}`, runImmediately: true,
       }
       await this.cdp(tab, 'Input.dispatchMouseEvent', { ...params, type: 'mouseWheel', deltaX, deltaY });
     }
+    pointerPositions.set(tab, { x, y });
+    if (agent) lane.agentPointer = { tabId: tab.id, x, y };
     // A failed dispatch leaves it to its own timer: it never holds a listener past CONTEXT_MENU_WAIT_MS.
     await menu;
   }

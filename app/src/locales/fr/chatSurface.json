@@ -32,6 +32,8 @@
     },
     "permission": "autorisation",
     "permissionToUse": "L'agent demande l'autorisation d'utiliser {tool}",
+    "minimizeTimonHeading": "Réduire Timon pour que l'agent prenne la main sur l'écran ?",
+    "minimizeTimonIntent": "Timon passe dans la barre des tâches ou le Dock pendant que l'agent travaille dans la fenêtre qu'il cachait. Cliquez sur Timon à cet endroit pour le rouvrir ; il revient aussi à la fin du tour de l'agent ou quand vous appuyez sur Stop. L'agent ne peut toujours ni cliquer ni taper dans Timon.",
     "lateAnswerHint": "Expiré — vous pouvez encore répondre ; votre réponse parviendra à l'agent sous forme de nouveau message",
     "lateAnswerSent": "Réponse envoyée à l'agent dans un nouveau message.",
     "lateAnswerNotified": "La tâche est close : votre réponse n'a pas été envoyée à l'agent, une notification vous a été adressée.",

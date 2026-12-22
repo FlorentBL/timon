@@ -19,14 +19,17 @@ import { join } from 'node:path';
 import { loadConfig } from './agent.js';
 import { config } from './config/load.js';
 import { dbApi, type IntegrationRow, type TaskRow } from './db.js';
-import { integrationBranchRefusal } from './git-integration.js';
+import { claimIntegrationBusy, integrationBranchRefusal } from './git-integration.js';
+export { claimIntegrationBusy };
 import {
   githubForge, githubRepoFromUrl, gitTransport, redactedOutput,
-  type Forge, type ForgeRunners, type GitTransport, type PullRequestRef,
+  type Forge, type ForgeRunners, type GitTransport, type PullRequestRef, type ReconcileCandidate,
 } from './host/forge.js';
 import { getHost } from './host/index.js';
 import { nodeRuntime } from './host/node-runtime.js';
 import type { ExecResult } from './host/types.js';
+import { concludeMerged, type Notify } from './integration-poller.js';
+import { integrationProject, integrationTaskProject } from './integration-project.js';
 import { readProjectIntegration, type ProjectIntegration } from './project-integration.js';
 import { issueLines, jobIssueClosings, pullRequestBody } from './issue-closing.js';
 import { notifyIntegrationOutcome } from './wake.js';
@@ -86,6 +89,27 @@ export type PrOpenOutcome =
     }
   | { ok: false; status: number; code: PrOpenRefusalCode; reason: string; checks?: PrCheck[] };
 
+export type PrReconcileRequest = {
+  /** What `id` names: a task of the job, its series, or its integration row. */
+  target: 'task' | 'series' | 'integration';
+  id: string;
+};
+
+export type PrReconcileOutcome =
+  | {
+      ok: true;
+      state: 'open' | 'merged';
+      /** True when the row had already recorded this state. */
+      existing: boolean;
+      pr: PullRequestRef;
+      branch: string;
+      target: string;
+      repository: string;
+      head_sha: string | null;
+      merge_sha: string | null;
+    }
+  | { ok: false; status: number; code: PrOpenRefusalCode; reason: string };
+
 export type PublicTreeOutcome =
   | { ran: false }
   | { ran: true; ok: boolean; summary: string };
@@ -101,6 +125,9 @@ export type PrOpenDeps = {
   /** Tells the job's pilot and the person that the pull request is open
    *  (`notifyIntegrationOutcome`); `recap` false keeps only the card. */
   notifyOpened?: (integrationId: string, recap: boolean) => void;
+  /** Tells the job's pilot and the person that a reconciled pull request has
+   *  already merged; guarded by `claimIntegrationNotice` like `defaultNotify`. */
+  notifyMerged?: Notify;
 };
 
 const defaultNotifyOpened = (id: string, recap: boolean): void => {
@@ -188,7 +215,8 @@ function resolveFromTask(task: TaskRow, agentCwd: (name: string) => string | nul
   if (!repo) return refuse(409, 'pr_refused', `the folder of agent ${task.agent_name} is unknown`);
   const row = dbApi.getIntegration(repo, branch);
   if (!row) return refuse(409, 'pr_refused', `${branch} was never created by Timon: dispatch the job first`);
-  return { row, chainIds: chainIdsOf(task.series_id, [task.id]), project: row.project ?? task.project };
+  const project = row.project ?? task.project ?? integrationTaskProject(row, task);
+  return { row, chainIds: chainIdsOf(task.series_id, [task.id]), project };
 }
 
 function resolveFromSeries(seriesId: string): Resolved | Refusal {
@@ -198,15 +226,15 @@ function resolveFromSeries(seriesId: string): Resolved | Refusal {
     return refuse(409, 'pr_refused', `the series has several integration branches (${rows.map((r) => r.branch).join(', ')}): name one of its tasks`);
   }
   const row = rows[0]!;
-  return { row, chainIds: chainIdsOf(seriesId, [seriesId]), project: row.project };
+  return { row, chainIds: chainIdsOf(seriesId, [seriesId]), project: integrationProject(row) };
 }
 
 function resolveFromIntegration(id: string): Resolved | Refusal {
   const row = dbApi.getIntegrationById(id);
   if (!row) return refuse(404, 'pr_target_not_found', 'no job with an integration branch has this id');
   const onBranch = dbApi.listTasksByBaseBranch(row.branch)
-    .filter((t) => !row.project || t.project === row.project).map((t) => t.id);
-  return { row, chainIds: chainIdsOf(row.series_id, row.series_id ? [row.series_id, ...onBranch] : onBranch), project: row.project };
+    .filter((t) => !row.project || !t.project || t.project === row.project).map((t) => t.id);
+  return { row, chainIds: chainIdsOf(row.series_id, row.series_id ? [row.series_id, ...onBranch] : onBranch), project: integrationProject(row) };
 }
 
 // ─── Checks ─────────────────────────────────────────────────────────────────
@@ -229,28 +257,61 @@ async function checkRemoteUrl(repo: string, remote: string, expected: string): P
 }
 
 async function repositoryIdentity(repo: string): Promise<{ name: string; email: string } | null> {
-  const name = (await gitRead(repo, ['config', '--get', 'user.name'])).stdout.trim();
-  const email = (await gitRead(repo, ['config', '--get', 'user.email'])).stdout.trim();
+  const r = await gitRead(repo, ['config', '--null', '--get-regexp', '^user\\.(name|email)$']);
+  if (r.code !== 0) return null;
+  let name = '';
+  let email = '';
+  for (const entry of r.stdout.split('\0')) {
+    const nl = entry.indexOf('\n');
+    if (nl < 0) continue;
+    const key = entry.slice(0, nl);
+    const value = entry.slice(nl + 1).trim();
+    if (key === 'user.name') name = value;
+    else if (key === 'user.email') email = value;
+  }
   return name && email ? { name, email } : null;
 }
 
 const FIELD = '\x1f';
 const RECORD = '\x1e';
 
-async function commitRecords(repo: string, range: string, format: string): Promise<string[][] | null> {
+type BranchCommit = {
+  hash: string;
+  authorName: string;
+  authorEmail: string;
+  committerName: string;
+  committerEmail: string;
+  message: string;
+};
+
+async function readBranchCommits(repo: string, range: string): Promise<BranchCommit[] | null> {
+  const format = ['%h', '%an', '%ae', '%cn', '%ce', '%B'].join(FIELD);
   const r = await gitRead(repo, ['log', '--no-color', `--format=${format}${RECORD}`, range]);
   if (r.code !== 0) return null;
-  return r.stdout.split(RECORD).map((rec) => rec.replace(/^\n/, '')).filter((rec) => rec.length > 0).map((rec) => rec.split(FIELD));
+  return r.stdout
+    .split(RECORD)
+    .map((rec) => rec.replace(/^\n/, ''))
+    .filter((rec) => rec.length > 0)
+    .map((rec) => {
+      const [hash = '', authorName = '', authorEmail = '', committerName = '', committerEmail = '', ...rest] = rec.split(FIELD);
+      return { hash, authorName, authorEmail, committerName, committerEmail, message: rest.join(FIELD) };
+    });
 }
 
-async function checkIdentity(repo: string, range: string): Promise<PrCheck> {
-  const expected = await repositoryIdentity(repo);
+function checkIdentity(
+  expected: { name: string; email: string } | null,
+  commits: readonly BranchCommit[] | null,
+): PrCheck {
   if (!expected) return { name: 'commit_identity', ok: false, detail: 'the repository configures no user.name and user.email to compare the commits with' };
-  const records = await commitRecords(repo, range, ['%h', '%an', '%ae', '%cn', '%ce'].join(FIELD));
-  if (!records) return { name: 'commit_identity', ok: false, detail: 'cannot read the commits of the branch' };
-  const wrong = records.filter(([, an, ae, cn, ce]) => an !== expected.name || ae !== expected.email || cn !== expected.name || ce !== expected.email);
+  if (!commits) return { name: 'commit_identity', ok: false, detail: 'cannot read the commits of the branch' };
+  const wrong = commits.filter((c) => (
+    c.authorName !== expected.name
+    || c.authorEmail !== expected.email
+    || c.committerName !== expected.name
+    || c.committerEmail !== expected.email
+  ));
   if (wrong.length === 0) return { name: 'commit_identity', ok: true, detail: `every commit is by ${expected.name} <${expected.email}>` };
-  const shown = wrong.slice(0, 5).map(([h]) => h).join(', ');
+  const shown = wrong.slice(0, 5).map((c) => c.hash).join(', ');
   return {
     name: 'commit_identity',
     ok: false,
@@ -258,16 +319,15 @@ async function checkIdentity(repo: string, range: string): Promise<PrCheck> {
   };
 }
 
-async function checkMessages(repo: string, range: string, chainIds: readonly string[]): Promise<PrCheck> {
-  const records = await commitRecords(repo, range, ['%h', '%B'].join(FIELD));
-  if (!records) return { name: 'commit_messages', ok: false, detail: 'cannot read the commit messages of the branch' };
+function checkMessages(commits: readonly BranchCommit[] | null, chainIds: readonly string[]): PrCheck {
+  if (!commits) return { name: 'commit_messages', ok: false, detail: 'cannot read the commit messages of the branch' };
   const bad: string[] = [];
-  for (const [hash, message] of records) {
-    const found = leakProblems(message ?? '', chainIds);
+  for (const { hash, message } of commits) {
+    const found = leakProblems(message, chainIds);
     if (found.length > 0) bad.push(`${hash}: ${found.join(', ')}`);
   }
   return bad.length === 0
-    ? { name: 'commit_messages', ok: true, detail: `${records.length} message(s) carry no id and no TODO number` }
+    ? { name: 'commit_messages', ok: true, detail: `${commits.length} message(s) carry no id and no TODO number` }
     : { name: 'commit_messages', ok: false, detail: `messages carry internal references (${bad.slice(0, 5).join('; ')})` };
 }
 
@@ -406,38 +466,59 @@ export type PrChecksInput = {
   keepText?: boolean;
 };
 
+async function checkTarget(
+  repo: string,
+  row: IntegrationRow,
+  remoteUrl: string,
+  transport: GitTransport,
+  dryRun: boolean,
+): Promise<{ check: PrCheck; target: string | null }> {
+  const tracking = `refs/remotes/${row.remote}/${row.target}`;
+  if (dryRun) {
+    const target = await refSha(repo, tracking);
+    return {
+      target,
+      check: target
+        ? { name: 'target', ok: true, detail: `compared with ${row.remote}/${row.target} as last fetched (the preview fetches nothing)` }
+        : { name: 'target', ok: false, detail: `${row.remote}/${row.target} was never fetched into the repository` },
+    };
+  }
+  const fetched = await transport.fetchBranch(remoteUrl, row.target, tracking);
+  const target = fetched.ok ? await refSha(repo, tracking) : null;
+  return {
+    target,
+    check: fetched.ok
+      ? { name: 'target', ok: true, detail: `${row.remote}/${row.target} is up to date` }
+      : { name: 'target', ok: false, detail: `cannot fetch ${row.target} from the remote: ${fetched.reason}` },
+  };
+}
+
 /** Runs every pre-check of a pull request, in order; nothing is pushed here. */
 export async function runPrChecks(input: PrChecksInput): Promise<{ checks: PrCheck[]; head: string | null }> {
   const { row, chainIds, remoteUrl, account, forge, transport } = input;
   const repo = row.repo;
   const branch = row.branch;
+  const dryRun = input.dryRun === true;
   const checks: PrCheck[] = [];
 
   const nameProblem = integrationBranchRefusal(branch);
+  const [accountCheck, remoteUrlCheck, head, targetOutcome] = await Promise.all([
+    checkAccount(forge, account),
+    checkRemoteUrl(repo, row.remote, remoteUrl),
+    refSha(repo, `refs/heads/${branch}`),
+    checkTarget(repo, row, remoteUrl, transport, dryRun),
+  ]);
   checks.push(nameProblem
     ? { name: 'branch_name', ok: false, detail: nameProblem }
     : { name: 'branch_name', ok: true, detail: `${branch} is a public branch name` });
-  checks.push(await checkAccount(forge, account));
-  checks.push(await checkRemoteUrl(repo, row.remote, remoteUrl));
+  checks.push(accountCheck);
+  checks.push(remoteUrlCheck);
+  checks.push(targetOutcome.check);
+  const target = targetOutcome.target;
 
-  const head = await refSha(repo, `refs/heads/${branch}`);
-  const tracking = `refs/remotes/${row.remote}/${row.target}`;
-  let target: string | null;
-  if (input.dryRun) {
-    target = await refSha(repo, tracking);
-    checks.push(target
-      ? { name: 'target', ok: true, detail: `compared with ${row.remote}/${row.target} as last fetched (the preview fetches nothing)` }
-      : { name: 'target', ok: false, detail: `${row.remote}/${row.target} was never fetched into the repository` });
-  } else {
-    const fetched = await transport.fetchBranch(remoteUrl, row.target, tracking);
-    checks.push(fetched.ok
-      ? { name: 'target', ok: true, detail: `${row.remote}/${row.target} is up to date` }
-      : { name: 'target', ok: false, detail: `cannot fetch ${row.target} from the remote: ${fetched.reason}` });
-    target = fetched.ok ? await refSha(repo, tracking) : null;
-  }
   const text = (): PrCheck => (input.keepText
     ? { name: 'pr_text', ok: true, skipped: true, detail: 'the pull request keeps its title and description' }
-    : input.dryRun && input.title.trim() === ''
+    : dryRun && input.title.trim() === ''
       ? { name: 'pr_text', ok: true, skipped: true, detail: 'no title yet: the text is checked when the pull request is opened' }
       : checkText(input.title, input.body, chainIds));
 
@@ -449,26 +530,29 @@ export async function runPrChecks(input: PrChecksInput): Promise<{ checks: PrChe
     checks.push(text());
   } else {
     const range = `${target}..${head}`;
-    const count = await gitRead(repo, ['rev-list', '--count', range]);
-    const commits = count.code === 0 ? Number(count.stdout.trim()) : NaN;
-    checks.push(Number.isFinite(commits) && commits > 0
-      ? { name: 'commits', ok: true, detail: `${commits} commit(s) beyond ${row.remote}/${row.target}` }
-      : { name: 'commits', ok: false, detail: Number.isFinite(commits) ? `${branch} brings nothing beyond ${row.remote}/${row.target}` : 'cannot count the commits of the branch' });
-    checks.push(await checkIdentity(repo, range));
-    checks.push(await checkMessages(repo, range, chainIds));
+    const [expectedIdentity, commits, privatePathsCheck, publicTreeCheck, remoteBranchCheck] = await Promise.all([
+      repositoryIdentity(repo),
+      readBranchCommits(repo, range),
+      checkPrivatePaths(repo, `${target}...${head}`),
+      dryRun
+        ? Promise.resolve<PrCheck>({ name: 'public_tree', ok: true, skipped: true, detail: 'runs a script of the repository: checked only when the pull request is opened' })
+        : checkPublicTree(repo, branch, input.publicTree),
+      checkRemoteBranch(repo, transport, remoteUrl, row.remote, branch, head, dryRun),
+    ]);
+    checks.push(commits && commits.length > 0
+      ? { name: 'commits', ok: true, detail: `${commits.length} commit(s) beyond ${row.remote}/${row.target}` }
+      : { name: 'commits', ok: false, detail: commits ? `${branch} brings nothing beyond ${row.remote}/${row.target}` : 'cannot count the commits of the branch' });
+    checks.push(checkIdentity(expectedIdentity, commits));
+    checks.push(checkMessages(commits, chainIds));
     checks.push(text());
-    checks.push(await checkPrivatePaths(repo, `${target}...${head}`));
-    checks.push(input.dryRun
-      ? { name: 'public_tree', ok: true, skipped: true, detail: 'runs a script of the repository: checked only when the pull request is opened' }
-      : await checkPublicTree(repo, branch, input.publicTree));
-    checks.push(await checkRemoteBranch(repo, transport, remoteUrl, row.remote, branch, head, input.dryRun === true));
+    checks.push(privatePathsCheck);
+    checks.push(publicTreeCheck);
+    checks.push(remoteBranchCheck);
   }
   return { checks, head };
 }
 
 // ─── The action ─────────────────────────────────────────────────────────────
-
-const busy = new Set<string>();
 
 function settingRefusal(setting: ProjectIntegration, row: IntegrationRow): string | null {
   if (setting.mode !== 'pr') return 'the project does not land through pull requests (mode "local")';
@@ -507,22 +591,27 @@ export function pullRequestSetting(row: IntegrationRow, project: string | null):
   return { setting, remoteUrl, account, repository };
 }
 
+function resolveTarget(
+  target: 'task' | 'series' | 'integration',
+  id: string,
+  agentCwd: (name: string) => string | null,
+): Resolved | Refusal {
+  if (target === 'task') {
+    const task = dbApi.getTask(id);
+    return task
+      ? resolveFromTask(task, agentCwd)
+      : refuse(404, 'pr_target_not_found', 'no task has this id');
+  }
+  if (target === 'series') return resolveFromSeries(id);
+  return resolveFromIntegration(id);
+}
+
 /**
  * Checks, pushes the job's integration branch and opens its pull request.
  * Nothing reaches the forge before every check passed.
  */
 export async function openPullRequest(request: PrOpenRequest, deps: PrOpenDeps = {}): Promise<PrOpenOutcome> {
-  let resolved: Resolved | Refusal;
-  if (request.target === 'task') {
-    const task = dbApi.getTask(request.id);
-    resolved = task
-      ? resolveFromTask(task, deps.agentCwd ?? defaultAgentCwd)
-      : refuse(404, 'pr_target_not_found', 'no task has this id');
-  } else if (request.target === 'series') {
-    resolved = resolveFromSeries(request.id);
-  } else {
-    resolved = resolveFromIntegration(request.id);
-  }
+  const resolved = resolveTarget(request.target, request.id, deps.agentCwd ?? defaultAgentCwd);
   if ('ok' in resolved) return resolved;
   const { row, chainIds, project } = resolved;
 
@@ -541,9 +630,8 @@ export async function openPullRequest(request: PrOpenRequest, deps: PrOpenDeps =
   if ('refusal' in resolvedSetting) return refuse(409, 'pr_refused', resolvedSetting.refusal);
   const { setting, remoteUrl, account, repository } = resolvedSetting;
 
-  const key = `${row.repo}\0${row.branch}`;
-  if (busy.has(key)) return refuse(409, 'pr_open_busy', `a pull request is already being opened for ${row.branch}`);
-  busy.add(key);
+  const release = claimIntegrationBusy(row.repo, row.branch);
+  if (!release) return refuse(409, 'pr_open_busy', `a pull request is already being opened for ${row.branch}`);
   try {
     const repo = row.repo;
     const branch = row.branch;
@@ -572,7 +660,8 @@ export async function openPullRequest(request: PrOpenRequest, deps: PrOpenDeps =
     if (!created.ok) {
       return refuse(502, 'pr_create_failed', `${branch} was pushed, the pull request was not created: ${created.reason}. Run the command again to retry.`, checks);
     }
-    const recorded = { number: created.pr.number, url: created.pr.url, headSha: head };
+    // Record the recovered project with the PR so the poller no longer depends on the agent.
+    const recorded = { number: created.pr.number, url: created.pr.url, headSha: head, project };
     const opened = reopening ? dbApi.markIntegrationReopened(row.id, recorded) : dbApi.markIntegrationOpen(row.id, recorded);
     if (opened) {
       // A task that opens it reports it to the pilot with its own return: the
@@ -595,7 +684,204 @@ export async function openPullRequest(request: PrOpenRequest, deps: PrOpenDeps =
       issues,
     };
   } finally {
-    busy.delete(key);
+    release();
+  }
+}
+
+function pullUrlMatchesRepo(urlText: string, repo: string, number: number): boolean {
+  let url: URL;
+  try { url = new URL(urlText); } catch { return false; }
+  if (url.protocol !== 'https:' || url.username || url.password) return false;
+  const m = /^\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)\/pull\/(\d+)\/?$/.exec(url.pathname);
+  return Boolean(m && `${m[1]}/${m[2]}`.toLowerCase() === repo.toLowerCase() && Number(m[3]) === number);
+}
+
+function integratedTaskShas(row: IntegrationRow): string[] {
+  const shas = dbApi.listTasksByBaseBranch(row.branch)
+    .filter((t) => (!row.project || !t.project || t.project === row.project) && t.status === 'DONE')
+    .map((t) => t.merged_commit_sha)
+    .filter((s): s is string => Boolean(s && /^[0-9a-f]{40,64}$/.test(s) && s !== row.base_sha));
+  return [...new Set(shas)];
+}
+
+async function candidateCommitsMatch(
+  row: IntegrationRow,
+  candidate: ReconcileCandidate,
+  remoteUrl: string,
+  transport: GitTransport,
+): Promise<boolean> {
+  if (!candidate.headRefOid) return false;
+  if (row.base_sha && candidate.headRefOid === row.base_sha) return false;
+  if (!existsSync(row.repo)) return true;
+
+  const localTip = await refSha(row.repo, `refs/heads/${row.branch}`);
+  const taskShas = integratedTaskShas(row);
+  const expectsLocalHistory = Boolean((localTip && localTip !== row.base_sha) || taskShas.length > 0);
+
+  let knownHead = await refSha(row.repo, candidate.headRefOid);
+  if (!knownHead && expectsLocalHistory) {
+    const branches = candidate.state === 'merged' ? [row.branch, row.target] : [row.branch];
+    for (const branchToFetch of branches) {
+      const tracking = `refs/remotes/${row.remote}/${branchToFetch}`;
+      await transport.fetchBranch(remoteUrl, branchToFetch, tracking).catch(() => ({ ok: false as const, reason: 'fetch failed' }));
+      knownHead = await refSha(row.repo, candidate.headRefOid);
+      if (knownHead) break;
+    }
+  }
+  if (!knownHead) return !expectsLocalHistory;
+
+  if (row.base_sha && (await refSha(row.repo, row.base_sha))) {
+    if (!(await isAncestor(row.repo, row.base_sha, candidate.headRefOid))) return false;
+  }
+  for (const sha of taskShas) {
+    if (await refSha(row.repo, sha)) {
+      if (!(await isAncestor(row.repo, sha, candidate.headRefOid))) return false;
+    }
+  }
+  if (localTip && localTip !== row.base_sha) {
+    const related = (await isAncestor(row.repo, localTip, candidate.headRefOid))
+      || (await isAncestor(row.repo, candidate.headRefOid, localTip));
+    if (!related) return false;
+  }
+  return true;
+}
+
+/**
+ * Reconciles a `pr`-mode integration row against the configured forge when its
+ * pull request was opened or merged outside `pr_open`. Fails closed (`409`)
+ * whenever the forge cannot be reached, the account or remote does not match
+ * the project's setting, or no same-repository pull request on `branch` ->
+ * `target` matches the row's age and git history.
+ */
+export async function reconcilePullRequest(
+  request: PrReconcileRequest,
+  deps: PrOpenDeps = {},
+): Promise<PrReconcileOutcome> {
+  const resolved = resolveTarget(request.target, request.id, deps.agentCwd ?? defaultAgentCwd);
+  if ('ok' in resolved) return resolved;
+  const { row, project } = resolved;
+
+  if (row.branch.startsWith('sec/') || row.mode !== 'pr') {
+    return refuse(409, 'pr_refused', `${row.branch} does not land through a pull request managed by Timon`);
+  }
+  const resolvedSetting = pullRequestSetting(row, project);
+  if ('refusal' in resolvedSetting) return refuse(409, 'pr_refused', resolvedSetting.refusal);
+  const { setting, remoteUrl, account, repository } = resolvedSetting;
+
+  const release = claimIntegrationBusy(row.repo, row.branch);
+  if (!release) return refuse(409, 'pr_open_busy', `another pull request operation is already running for ${row.branch}`);
+  try {
+    const forge = (deps.forge ?? ((dir) => githubForge(dir, deps.runners)))(setting.gh_config_dir);
+    const transport = (deps.transport ?? ((r) => gitTransport(r, deps.runners)))(row.repo);
+
+    const accountCheck = await checkAccount(forge, account);
+    if (!accountCheck.ok) return refuse(409, 'pr_refused', `${accountCheck.name}: ${accountCheck.detail}`);
+    if (existsSync(row.repo)) {
+      const remoteCheck = await checkRemoteUrl(row.repo, row.remote, remoteUrl);
+      if (!remoteCheck.ok) return refuse(409, 'pr_refused', `${remoteCheck.name}: ${remoteCheck.detail}`);
+    }
+
+    const notifyMerged = deps.notifyMerged;
+
+    const fresh = dbApi.getIntegrationById(row.id) ?? row;
+    if (fresh.state === 'merged' && fresh.pr_number !== null && fresh.pr_url !== null) {
+      if (fresh.landed_at === null) await concludeMerged(fresh.id, fresh.merge_sha, notifyMerged);
+      const after = dbApi.getIntegrationById(fresh.id) ?? fresh;
+      return {
+        ok: true,
+        state: 'merged',
+        existing: true,
+        pr: { number: fresh.pr_number, url: fresh.pr_url },
+        branch: fresh.branch,
+        target: fresh.target,
+        repository,
+        head_sha: after.head_sha,
+        merge_sha: after.merge_sha,
+      };
+    }
+    if (fresh.state === 'closed') {
+      return refuse(409, 'pr_refused', `the pull request of ${fresh.branch} was closed without a merge`);
+    }
+    if (!forge.findBranchPullRequests) {
+      return refuse(409, 'pr_refused', 'the configured forge cannot list pull requests for a branch');
+    }
+
+    const listed = await forge.findBranchPullRequests(repository, fresh.branch, fresh.target);
+    if (!listed.ok) {
+      return refuse(409, 'pr_refused', `cannot read pull requests of ${repository}: ${listed.reason}`);
+    }
+
+    // GitHub timestamps carry whole-second precision while SQLite stores ms.
+    const minCreatedMs = Math.floor(fresh.created_at / 1000) * 1000;
+    const verified: ReconcileCandidate[] = [];
+    for (const candidate of listed.pulls) {
+      if (candidate.state !== 'open' && candidate.state !== 'merged') continue;
+      if (candidate.isCrossRepository) continue;
+      if (!candidate.headRepository || candidate.headRepository.toLowerCase() !== repository.toLowerCase()) continue;
+      if (!pullUrlMatchesRepo(candidate.url, repository, candidate.number)) continue;
+      if (candidate.headRefName !== fresh.branch || candidate.baseRefName !== fresh.target) continue;
+      if (fresh.pr_number !== null && candidate.number !== fresh.pr_number) continue;
+      const createdMs = Date.parse(candidate.createdAt);
+      if (!Number.isFinite(createdMs) || createdMs < minCreatedMs) continue;
+      if (!(await candidateCommitsMatch(fresh, candidate, remoteUrl, transport))) continue;
+      verified.push(candidate);
+    }
+
+    const openCandidates = verified.filter((c) => c.state === 'open').sort((a, b) => b.number - a.number);
+    const mergedCandidates = verified.filter((c) => c.state === 'merged').sort((a, b) => b.number - a.number);
+    const chosen = openCandidates[0] ?? mergedCandidates[0];
+    if (!chosen || !chosen.headRefOid) {
+      return refuse(
+        409,
+        'pr_refused',
+        `no open or merged pull request on ${repository} matches ${fresh.branch} -> ${fresh.target}`,
+      );
+    }
+
+    if (chosen.state === 'open') {
+      const opened = dbApi.markIntegrationOpen(fresh.id, {
+        number: chosen.number, url: chosen.url, headSha: chosen.headRefOid, project,
+      });
+      if (opened) {
+        try {
+          (deps.notifyOpened ?? defaultNotifyOpened)(fresh.id, request.target !== 'task');
+        } catch (err) {
+          console.error(`[pr-open] notice of the reconciled pull request of ${fresh.branch} failed: ${(err as Error).message}`);
+        }
+      }
+      const after = dbApi.getIntegrationById(fresh.id) ?? fresh;
+      return {
+        ok: true,
+        state: 'open',
+        existing: !opened,
+        pr: { number: chosen.number, url: chosen.url },
+        branch: fresh.branch,
+        target: fresh.target,
+        repository,
+        head_sha: after.head_sha ?? chosen.headRefOid,
+        merge_sha: null,
+      };
+    }
+
+    const wasMerged = fresh.state === 'merged';
+    dbApi.setIntegrationPullRequest(fresh.id, {
+      number: chosen.number, url: chosen.url, headSha: chosen.headRefOid,
+    });
+    await concludeMerged(fresh.id, chosen.mergeSha, notifyMerged);
+    const after = dbApi.getIntegrationById(fresh.id) ?? fresh;
+    return {
+      ok: true,
+      state: 'merged',
+      existing: wasMerged,
+      pr: { number: chosen.number, url: chosen.url },
+      branch: fresh.branch,
+      target: fresh.target,
+      repository,
+      head_sha: after.head_sha ?? chosen.headRefOid,
+      merge_sha: after.merge_sha,
+    };
+  } finally {
+    release();
   }
 }
 
@@ -640,9 +926,8 @@ export async function pushIntegrationUpdate(row: IntegrationRow, chainIds: reado
         : `${row.branch} does not exist in the repository`,
     };
   }
-  const key = `${row.repo}\0${row.branch}`;
-  if (busy.has(key)) return { ok: false, stage: 'push', reason: `${row.branch} is already being pushed` };
-  busy.add(key);
+  const release = claimIntegrationBusy(row.repo, row.branch);
+  if (!release) return { ok: false, stage: 'push', reason: `${row.branch} is already being pushed` };
   try {
     const forge = (deps.forge ?? ((dir) => githubForge(dir, deps.runners)))(resolved.setting.gh_config_dir);
     const transport = (deps.transport ?? ((r) => gitTransport(r, deps.runners)))(row.repo);
@@ -662,6 +947,6 @@ export async function pushIntegrationUpdate(row: IntegrationRow, chainIds: reado
     dbApi.setIntegrationHead(row.id, head);
     return { ok: true, pushed: true, head_sha: head, checks };
   } finally {
-    busy.delete(key);
+    release();
   }
 }

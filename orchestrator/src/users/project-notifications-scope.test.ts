@@ -58,6 +58,11 @@ function notesOf(who: string): string[] {
   assert.deepEqual(dbApi.listActiveNotifications(undefined, viewer).map((n) => n.id).sort(), listed, `${who}: the active list differs`);
   assert.equal(dbApi.countActiveNotifications(viewer), listed.length, `${who}: the counter differs`);
   assert.equal(dbApi.countActiveByType(viewer).report, listed.length, `${who}: the per-type counter differs`);
+  assert.deepEqual(
+    dbApi.countActiveNotificationsSummary(viewer),
+    { counts: dbApi.countActiveByType(viewer), total: dbApi.countActiveNotifications(viewer) },
+    `${who}: the summary differs`,
+  );
   return listed;
 }
 

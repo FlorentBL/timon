@@ -15,7 +15,10 @@
  * - `POST /api/kanban/landings/:id/land` (`{ title?, body? }`): lands a job kept
  *   on its branch (`integration-land.ts`): merged into the local target in a
  *   project that merges locally, its pull request opened in one that lands
- *   through pull requests (the title is then required). `:id` is the job's id,
+ *   through pull requests (the title is then required). On a job whose pull
+ *   request is already open and whose branch holds commits it lacks, the same
+ *   call pushes the branch forward to it, never forced, and needs no title
+ *   (`updated` carries the new tip). `:id` is the job's id,
  *   or its series (`current` included) when the series has exactly one job.
  *   `projects:manage`, as opening a pull request: it moves the target branch,
  *   or pushes and writes on the forge. The daemon token passes: the CLI
@@ -54,6 +57,7 @@ import { withJobLinks } from '../../forge-links.js';
 import {
   isPrRefusal, landIntegrationBranch, withKeptState, type LandDeps, type LandRefusalCode,
 } from '../../integration-land.js';
+import { reconcilePullRequest } from '../../pr-open.js';
 import { resolveSeriesId } from '../../series-service.js';
 import { refusalBody as prRefusalBody } from './pr-routes.js';
 import {
@@ -251,11 +255,37 @@ export function registerLandingRoutes(app: Router, deps: PreviewDeps & RepairDep
         return;
       }
       if (!out.already) {
-        auditRequest(req, out.outcome === 'merged' ? 'integration.landed' : 'integration.pr_opened', row.branch);
+        const event = out.outcome === 'merged' ? 'integration.landed' : out.updated ? 'integration.pr_updated' : 'integration.pr_opened';
+        auditRequest(req, event, row.branch);
       }
       const fresh = dbApi.getIntegrationById(row.id) ?? row;
       const [landing] = withKeptState(withRepairs(withJobLinks([integrationView(fresh)], viewerFromRequest(req))));
       res.json({ ...out, landing });
     } catch (err) { failed(res, 'landing a job', err); }
+  });
+
+  app.post('/api/kanban/landings/:id/reconcile', async (req, res) => {
+    if (!requireAuth(req, res)) return;
+    if (rejectIfDenied(req, res, 'projects:manage')) return;
+    const row = landingToLand(req, res);
+    if (!row) return;
+    const body = EmptyBody.safeParse(req.body ?? {});
+    if (!body.success) { invalid(res, zodDetail(body.error)); return; }
+    try {
+      const out = await reconcilePullRequest(
+        { target: 'integration', id: row.id },
+        deps.notify && !deps.notifyMerged ? { ...deps, notifyMerged: deps.notify } : deps,
+      );
+      if (!out.ok) {
+        res.status(out.status).json(prRefusalBody(out.code, out.reason));
+        return;
+      }
+      if (!out.existing) {
+        auditRequest(req, 'integration.pr_reconciled', `${out.repository}#${out.pr.number}`);
+      }
+      const fresh = dbApi.getIntegrationById(row.id) ?? row;
+      const [landing] = withKeptState(withRepairs(withJobLinks([integrationView(fresh)], viewerFromRequest(req))));
+      res.json({ ...out, landing });
+    } catch (err) { failed(res, 'reconciling a pull request', err); }
   });
 }

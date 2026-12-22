@@ -150,6 +150,26 @@ test('without WebGL2 the 3D style draws the 2D mascot', async (t) => {
   assert.equal(w.document.querySelector('svg[data-mascot]')?.getAttribute('data-shape'), 'gem');
 });
 
+test('a still 2D head blinks; the 2D drawing standing in while the 3D head loads does not', async (t) => {
+  const { resetSlotsForTests } = await import('@/lib/plugin-host/slots');
+  const { AgentMascotHost } = await import('./agent-mascot');
+  const { mascotStylePref } = await import('./mascot-style-pref');
+  resetSlotsForTests();
+  const w = await mount(t, { webgl2: true });
+  await w.render(React.createElement(AgentMascotHost, { look: { shape: 'gem' }, size: 40 }));
+  await w.act(settle);
+  const standIn = w.document.querySelector('[data-mascot-fallback] svg[data-mascot]');
+  assert.ok(standIn, 'the stand-in is there');
+  assert.equal(standIn.hasAttribute('data-blink'), false, 'a moment on screen, it does not start a blink of its own');
+
+  // Without IntersectionObserver (this page has none) a still head is taken as on screen, and blinks as before.
+  await w.act(async () => { await mascotStylePref().set('2d'); });
+  const flat = w.document.querySelector('svg[data-mascot]');
+  assert.ok(flat && !flat.closest('[data-mascot-fallback]'));
+  assert.equal(flat.hasAttribute('data-blink'), true);
+  await w.act(async () => { await mascotStylePref().set('3d'); });
+});
+
 test('the configurator\'s cells: the eyes\' screen stays 2D, an accessory\'s cell is the 3D head wearing it', async (t) => {
   const { resetSlotsForTests } = await import('@/lib/plugin-host/slots');
   const { AgentMascotHost } = await import('./agent-mascot');

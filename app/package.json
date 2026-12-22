@@ -1,6 +1,6 @@
 {
   "name": "timon-app",
-  "version": "0.1.16",
+  "version": "0.1.17",
   "license": "AGPL-3.0-only",
   "private": true,
   "scripts": {
@@ -20,7 +20,8 @@
     "imports": [
       "tsx",
       "../scripts/test-tmp-preload.mjs",
-      "./scripts/test-codemirror-preload.mjs"
+      "./scripts/test-codemirror-preload.mjs",
+      "./scripts/test-locale-preload.mjs"
     ],
     "files": [
       "src/**/*.test.{ts,tsx}"

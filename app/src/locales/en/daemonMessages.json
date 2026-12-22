@@ -8,6 +8,7 @@
     "backend_cannot_use_worktree": "Backend `{backend}` does not work in Timon's folder (no `worktree` capability), so a `{type}` task cannot run on it. Assign the task to an agent on a local backend, or set a local backend on the task (backend override) or on the project's role.",
     "task_extras_widen": "The extras of this task would give agent \"{agent}\", which runs it, more than it holds: {refusal}. Remove these extras from the task, or grant them to \"{agent}\" first, then retry the task.",
     "task_agent_outside_project": "Agent \"{agent}\", which would run this task, belongs to project \"{agentProject}\", not to the task's project \"{project}\": the mission was not started. Assign the task to an agent of \"{project}\", then retry the task.",
+    "task_account_unusable": "{cause, select, reauth {The account must sign in again} missing {The account no longer exists} other {The account is not available to the owner of this task}}{backend, select, none {} other { ({backend})}}. The mission was not started: the task starts again by itself once this account works or another connection can take it.",
     "task_cwd_unusable": "{cause, select, denied {Working directory access denied ({errno}): {path}} other {{cause, select, not_a_directory {Working directory is not a directory: {path}} other {Working directory not found: {path}}}}}. The mission was not started: restore this folder, or change the working directory of the agent or its project, then retry the task.",
     "task_fence_refused": "Mission not started: the mission fence ({mechanism}) does not let this mission {access, select, write {write to} other {read}} {path}, which its CLI needs. {kind, select, timon_home {This is a defect of Timon, not of your setup: please report it. Workaround: set Mission isolation to Off in {settingsPath}.} grantable {To allow it, add the folder to this agent's writable exceptions in {settingsPath}.} other {The fence always keeps this folder from missions (credentials, or a path listed in host.isolation.deny); see {settingsPath}.}} Then retry the task.",
     "task_remote_execution_refused": "Mission not started: another computer ({machine}) placed this task, and this computer runs such a mission only in a fence it fully applies. {reason, select, windows {Windows has no mission fence.} off {The mission isolation is turned off.} no_fence {This computer cannot fence a mission.} landlock_abi {Its fence is only partial (Linux 6.2 or later is needed).} partial_fence {The fence of a kernel without Landlock is not qualified yet.} bypass {Its agent runs with no guard: give it a guarded permission mode.} unix_sockets {A Unix socket exception applies to it.} host_sign_in {It would use this computer's own sign-in of its AI tool: give the agent a subscription account.} home_folder {Its agent works in the whole home folder: give it a project folder.} other {This computer cannot fence it fully.}} Then retry the task.",
@@ -176,6 +177,10 @@
       "title": "Plugin `{pluginId}` wants to give agent `{agent}` the MCP server {server}",
       "body": "The agent would load the tools of {host} at its next mission. A signed-in superadmin can review the request."
     },
+    "plugin_account_link_requested": {
+      "title": "Plugin `{pluginId}` asks to act for your account",
+      "body": "Review what it would do and for how long, then allow or refuse it."
+    },
     "plugin_spawn_quota": {
       "title": "Plugin `{pluginId}` hit its spawn quota",
       "body": "{count} missions in {minutes} min{extra, plural, =0 {} other {, and `{via}` asked for # more}}. Raise `pluginPolicy.spawn.max` if this is expected."
@@ -206,6 +211,14 @@
     "triggers_check_after_rename": {
       "title": "{count, plural, one {Check a trigger} other {Check # triggers}}: agent {oldName} is now {newName}",
       "body": "The filter of these event triggers matches the agent’s name by pattern or substring and no longer reads it the same way. They were left unchanged: review each one on the Triggers page.\n{list}"
+    },
+    "secret_expiry_soon": {
+      "title": "{days, plural, one {Secret {name} ends in # day} other {Secret {name} ends in # days}}",
+      "body": "After {at, date, long}, nobody receives {name}. Open **Secrets** to extend it, or replace it if its provider gave you a new one."
+    },
+    "secret_expiry_ended": {
+      "title": "Secret {name} has ended",
+      "body": "Since {at, date, long}, no mission, plugin or call made by Timon receives {name}. Open **Secrets** to extend it, or delete it if it is no longer needed."
     },
     "main_seat_empty": {
       "title": "No main orchestrator",
@@ -382,7 +395,7 @@
     },
     "mcp_server_left_out": {
       "title": "MCP server `{serverId}` left out",
-      "body": "Timon could not start the MCP server `{serverId}` for this mission ({cause, select, vault {its variables cannot be read from the secrets vault} mission_limit {this mission already runs {max} bridged MCP servers} daemon_limit {the daemon already runs {max} bridged MCP servers} restarts {it restarted too often} stopped {its bridge was stopped} other {{detail}}}), so the agent runs without it. Its variables were not handed to the agent."
+      "body": "Timon could not start the MCP server `{serverId}` for this mission ({cause, select, vault {its variables cannot be read from the secrets vault} mission_limit {this mission already runs {max} bridged MCP servers} daemon_limit {the daemon already runs {max} bridged MCP servers, its limit (raise it in Settings, “Bridged MCP servers”)} restarts {it restarted too often} stopped {its bridge was stopped} other {{detail}}}), so the agent runs without it. Its variables were not handed to the agent."
     }
   }
 }

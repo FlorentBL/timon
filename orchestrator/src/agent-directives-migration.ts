@@ -14,7 +14,8 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { agentDir } from './paths.js';
-import { listAgents, loadConfig, patchAgentConfig } from './agent.js';
+import { listAgents, patchAgentConfig } from './agent.js';
+import { loadListedAgentConfig } from './agent-config.js';
 
 export const DIRECTIVES_DOC = 'directives.md';
 
@@ -23,7 +24,8 @@ export function migrateDirectivesToDocs(): number {
   let moved = 0;
   for (const agent of listAgents()) {
     try {
-      const text = (loadConfig(agent.name).directives ?? '').trim();
+      // The exact folder name the listing just read: no second read of the folder per agent.
+      const text = (loadListedAgentConfig(agent.name).directives ?? '').trim();
       if (!text) continue;
       const file = join(agentDir(agent.name), DIRECTIVES_DOC);
       const before = existsSync(file) ? readFileSync(file, 'utf8').trim() : '';

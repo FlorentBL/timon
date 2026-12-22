@@ -2,7 +2,9 @@ import { randomUUID } from 'node:crypto';
 
 export type PluginPolicyScope =
   | { kind: 'missions:spawn' }
-  | { kind: 'http:outbound'; host: string };
+  | { kind: 'http:outbound'; host: string }
+  // Granted from the plugin sheet only: a plugin never requests it, it reads what the operator allowed.
+  | { kind: 'kanban:read:project'; project: string };
 
 /** Consent covers the exact endpoint and the agent instance shown in the request. */
 export type PluginMcpAttachScope = {

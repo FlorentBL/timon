@@ -24,6 +24,7 @@ export type Agent = {
   skills?: string[];
   mcp_servers?: string[];
   excluded_mcp_servers?: string[];
+  no_account_connectors?: boolean;
   emoji?: string | null;
   color?: string | null;
   icon_url?: string | null;

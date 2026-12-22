@@ -180,7 +180,7 @@ test('the boot sweep settles agents deleted before the fix', () => {
   seed('ghost');
   assert.deepEqual(injected('legacy'), ['EVERYONE']);
   assert.deepEqual(injected('ghost'), ['EVERYONE']);
-  assert.ok(dbApi.listSecretGrantAgents().includes('plugin:acme'), 'a plugin address is not an agent name');
+  assert.ok(dbApi.listSecrets().some((row) => row.grants.some((g) => g.scope_kind === 'plugin' && g.scope_ref === 'acme')), 'a plugin recipient is not an agent name: the sweep leaves it');
   assert.deepEqual(injected('living'), ['EVERYONE', 'LIVING_TOKEN'], 'a living agent keeps its grants');
   assert.equal(getBrowserProfile(parked)?.scope_ref, `${TRASHED_AGENT_PROFILE_PREFIX}${legacyEntry.id}`);
   assert.equal(getBrowserProfile(ghostProfile), null);

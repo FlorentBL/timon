@@ -7,7 +7,7 @@ import { deleteAgentAfterConfirm } from '@/components/agent-editor/delete-agent'
 import { useCan } from '@/hooks/use-me';
 import { ChatLink } from '@/components/chat/chat-link';
 import { chatHref } from '@/lib/chat-island-params';
-import type { Hierarchy } from '@/lib/hierarchy';
+import { projectNodeId, type Hierarchy } from '@/lib/hierarchy';
 import { t } from '@/lib/i18n';
 import { agentLabel } from '@/lib/agent-label';
 import type { FoldInfo, PoleRecord } from './agents-client';
@@ -17,10 +17,12 @@ import { WorkspaceMenuItems, type WorkspaceMenuHost } from './workspace-menu';
 
 export type MenuTarget = { id: string; x: number; y: number };
 
+const PROJECT_NODE_PREFIX = projectNodeId('');
+
 type Agent = { name: string; display_name?: string | null; role?: string | null; project?: string | null };
 
 /** Right-click menu of a graph node (or of a row of the Organization tree). */
-export function NodeMenu({ target, agents, poles, hierarchy, mainAgent, fold, pinned, workspaceMenu, onClose, onReportsTo, onMovePole, onEditPole, onDuplicate, onRename, onToggleFold, onResetPosition }: {
+export function NodeMenu({ target, agents, poles, hierarchy, mainAgent, fold, pinned, workspaceMenu, projectLabel, onClose, onReportsTo, onMovePole, onEditPole, onDuplicate, onRename, onToggleFold, onResetPosition }: {
   target: MenuTarget;
   agents: readonly Agent[];
   poles: readonly PoleRecord[];
@@ -33,6 +35,8 @@ export function NodeMenu({ target, agents, poles, hierarchy, mainAgent, fold, pi
   pinned?: boolean;
   /** The canvas's side of a workspace's own menu; absent outside the canvas (the Organization tree's tests). */
   workspaceMenu?: (pole: PoleRecord) => WorkspaceMenuHost;
+  /** The name a project's grouping node (a project without a lead) wears; the slug when absent. */
+  projectLabel?: (slug: string) => string;
   onClose: () => void;
   onReportsTo: (agent: string, manager: string | null) => void;
   onMovePole: (agent: string, project: string, pole: PoleRecord | null) => void;
@@ -92,7 +96,8 @@ export function NodeMenu({ target, agents, poles, hierarchy, mainAgent, fold, pi
 
   // A lead's menu switched to its workspace names the workspace; otherwise the agent, by the name people read.
   const namesWorkspace = !!pole && (!agent || mode === 'workspace');
-  const label = namesWorkspace ? pole.name : agent ? agentLabel(agent) : target.id;
+  const groupedProject = target.id.startsWith(PROJECT_NODE_PREFIX) ? target.id.slice(PROJECT_NODE_PREFIX.length) : null;
+  const label = namesWorkspace ? pole.name : agent ? agentLabel(agent) : groupedProject ? projectLabel?.(groupedProject) ?? groupedProject : target.id;
   return (
     <AgentPointerMenu x={target.x} y={target.y} label={label} onClose={onClose}>
       <DropdownMenuLabel className="px-2 pb-1 pt-1.5 text-[11px] font-medium text-muted-foreground">

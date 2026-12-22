@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { escapeArgument, needsCmdShell, resolveNpmShim, windowsDirectLaunch, windowsShimLaunch } from './windows-shell.js';
+import { escapeArgument, needsCmdShell, resolveNpmShim, resolveWindowsCommand, windowsDirectLaunch, windowsShimLaunch } from './windows-shell.js';
 
 test('only npm shims go through cmd.exe', () => {
   assert.equal(needsCmdShell('C:\\Users\\sam\\AppData\\Roaming\\npm\\codex.cmd'), true);
@@ -280,4 +280,20 @@ test('windowsDirectLaunch hands back to cmd.exe what it cannot start directly', 
   assert.equal(windowsDirectLaunch('C:\\tools\\codex.exe', [], { ...known, findRuntime: found }), null, 'a real binary');
   assert.equal(windowsDirectLaunch(SHIM, [], { ...shimReads('@ECHO off\r\ncalc.exe\r\n'), platform: 'win32', findRuntime: found }), null, 'an unknown shim');
   assert.equal(windowsDirectLaunch(SHIM, [], { ...known, platform: 'linux', findRuntime: found }), null, 'off Windows');
+});
+
+test('resolveWindowsCommand finds npm.cmd on PATH through PATHEXT, like cmd.exe', () => {
+  const files = new Set(['C:\\nodejs\\npm.cmd', 'C:\\nodejs\\npm', 'C:\\tools\\git.exe', 'C:\\work\\npm.cmd']);
+  const env = { Path: '"C:\\tools";C:\\nodejs', PATHEXT: '.COM;.EXE;.BAT;.CMD' };
+  const options = { env, platform: 'win32' as const, isFile: (f: string) => files.has(f) };
+  assert.equal(resolveWindowsCommand('npm', options), 'C:\\nodejs\\npm.cmd', 'the extensionless npm file is not runnable; the .cmd is');
+  assert.equal(resolveWindowsCommand('git', options), 'C:\\tools\\git.exe');
+  assert.equal(resolveWindowsCommand('npm.cmd', options), 'C:\\nodejs\\npm.cmd');
+  assert.equal(resolveWindowsCommand('nope', options), 'nope', 'unknown: the spawn reports it');
+  assert.equal(resolveWindowsCommand('.\\npm', options), '.\\npm', 'a name with a folder part is left alone');
+  assert.equal(resolveWindowsCommand('npm', { ...options, env: { Path: 'C:\\other' } }), 'npm', 'the current folder is never searched');
+});
+
+test('resolveWindowsCommand is a no-op off Windows', () => {
+  assert.equal(resolveWindowsCommand('npm', { platform: 'linux', isFile: () => true }), 'npm');
 });

@@ -9,9 +9,13 @@
  */
 
 import { useAgentLabels } from '@/lib/agent-label';
-import { useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type ComponentType, type KeyboardEvent, type ReactNode } from 'react';
-import { Check, ChevronDown, Eye, Pencil, Search } from 'lucide-react';
+import { useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type ComponentType, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
+import { Check, ChevronDown, Copy, Eye, Pencil, Search } from 'lucide-react';
+import { toast } from 'sonner';
 import { AnchoredPopover } from '@/components/anchored-popover';
+import { daemonMessageText } from '@/lib/api-error';
+import { copyToClipboard } from '@/lib/clipboard';
+import { interruptionLabel } from '@/lib/interruption-labels';
 import { cn } from '@/lib/utils';
 import { toggleTaskItem } from '@/lib/markdown-task-list';
 import { t } from '@/lib/i18n';
@@ -21,7 +25,7 @@ import { useProjectMeta } from '@/hooks/use-project-meta';
 import { resolveRole, agentRoleKey } from '@/lib/roles';
 import { Field, PAPER_CLASS } from '@/components/form-field';
 import type { TaskFormAgent } from './task-form-context';
-import { matchesFilter, type TaskStatus } from './task-form-model';
+import { isLongBlockedReason, matchesFilter, type TaskStatus } from './task-form-model';
 
 // Moved out so the TO DO idea's popup paints the same field; the task form keeps its imports.
 export { Field, PAPER_CLASS } from '@/components/form-field';
@@ -444,25 +448,132 @@ export function DepsList({ candidates, selected, onToggle, filter }: {
 /** Toggle chips over a filtered list (skills, MCP servers). */
 export function ChipToggles({ label, options, values, onToggle, empty, noMatch, filter }: {
   label: string;
-  options: readonly string[];
+  options: readonly (string | { id: string; name?: string })[];
   values: readonly string[];
   onToggle: (value: string) => void;
   empty: string;
   noMatch: string;
   filter: string;
 }) {
-  // A value the catalogue no longer lists stays visible, so it can be removed.
-  const all = [...values.filter((v) => !options.includes(v)), ...options];
-  const shown = all.filter((o) => values.includes(o) || matchesFilter(filter, o));
+  // Only ids identify grants. Keep unlisted values removable without resolving old names to new grants.
+  const labels = new Map<string, string>();
+  const used = new Set([...values, ...options.map((o) => typeof o === 'string' ? o : o.id)]);
+  for (const option of options) {
+    const { id, name } = typeof option === 'string' ? { id: option } : option;
+    labels.set(id, name && !used.has(name) ? name : id);
+    if (name) used.add(name);
+  }
+  const all = [...values.filter((v) => !labels.has(v)), ...labels.keys()];
+  const shown = all.filter((id) => values.includes(id) || matchesFilter(filter, labels.get(id) ?? id));
   if (all.length === 0) return <p className="text-[13px] text-muted-foreground">{empty}</p>;
   if (shown.length === 0) return <p className="text-[13px] text-muted-foreground">{noMatch}</p>;
   return (
     <div role="group" aria-label={label} className="flex max-h-56 flex-wrap gap-1.5 overflow-y-auto">
       {shown.map((opt) => (
         <ChoiceButton key={opt} pressed={values.includes(opt)} onClick={() => onToggle(opt)} className="h-8 px-2.5 text-xs">
-          {opt}
+          {labels.get(opt) ?? opt}
         </ChoiceButton>
       ))}
     </div>
+  );
+}
+
+/**
+ * Blocked / interrupted diagnostic block inside the task dialog's General tab:
+ * selectable, clamped to 5 lines by default, with a Copy action that always
+ * writes the full untruncated localized text to the clipboard.
+ */
+export function BlockedReasonField({ reason, reasonCode, interruptedReason }: {
+  reason?: string | null;
+  reasonCode?: string | null;
+  interruptedReason?: string | null;
+}) {
+  const text = reason ? daemonMessageText(reasonCode, reason) : '';
+  const [expanded, setExpanded] = useState(false);
+  const [measuredOverflow, setMeasuredOverflow] = useState<boolean | null>(null);
+  const [prevText, setPrevText] = useState(text);
+  const textRef = useRef<HTMLParagraphElement | null>(null);
+
+  if (prevText !== text) {
+    setPrevText(text);
+    setExpanded(false);
+    setMeasuredOverflow(null);
+  }
+
+  useEffect(() => {
+    if (!text || expanded) return;
+    const el = textRef.current;
+    if (!el) return;
+    const measure = () => {
+      if (el.clientHeight > 0) setMeasuredOverflow(el.scrollHeight > el.clientHeight + 1);
+    };
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [text, expanded]);
+
+  if (!text && !interruptedReason) return null;
+
+  const expandable = text ? (measuredOverflow ?? isLongBlockedReason(text)) : false;
+
+  const handleCopy = async (e: MouseEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const ok = await copyToClipboard(text);
+    if (ok) toast.success(t('taskForm.copied'));
+    else toast.error(t('taskForm.copyFailed'));
+  };
+
+  return (
+    <Field
+      label={t('taskForm.blockedReason')}
+      aside={text ? (
+        <button
+          type="button"
+          data-copy-blocked-reason=""
+          aria-label={t('taskForm.copyBlockedReason')}
+          onClick={handleCopy}
+          className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <Copy className="size-3.5" aria-hidden="true" />
+          {t('taskForm.copy')}
+        </button>
+      ) : undefined}
+    >
+      <div className="flex flex-col gap-1.5">
+        {interruptedReason && (
+          <div data-task-interrupted={interruptedReason} className="flex flex-wrap items-center gap-1.5 rounded-md bg-warning/10 px-2.5 py-1 text-xs text-warning">
+            <span className="font-medium uppercase tabular-nums">{interruptedReason}</span>
+            <span className="text-muted-foreground">· {interruptionLabel(interruptedReason)}</span>
+          </div>
+        )}
+        {text && (
+          <p
+            ref={textRef}
+            data-task-blocked-reason=""
+            className={cn(
+              'whitespace-pre-wrap select-text break-words rounded-lg bg-destructive/10 px-3.5 py-2.5 text-[13px] leading-relaxed text-destructive',
+              !expanded && 'line-clamp-5',
+            )}
+          >
+            {text}
+          </p>
+        )}
+        {expandable && (
+          <button
+            type="button"
+            data-blocked-reason-toggle=""
+            aria-expanded={expanded}
+            onClick={() => setExpanded((v) => !v)}
+            className="inline-flex items-center gap-1 self-start rounded text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <ChevronDown className={cn('size-3.5 transition-transform', expanded && 'rotate-180')} aria-hidden="true" />
+            {expanded ? t('notifications.showLess') : t('notifications.showMore')}
+          </button>
+        )}
+      </div>
+    </Field>
   );
 }

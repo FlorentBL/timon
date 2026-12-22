@@ -17,7 +17,7 @@ test('a path of the Timon home: a defect of Timon, with the workaround', () => {
   assert.match(notice, /Landlock/);
   assert.match(notice, /read ~\/\.timon\/provider-runs\/p\/m\/config\.toml/);
   assert.match(notice, /defect of Timon/);
-  assert.match(notice, /Settings → System → Security/);
+  assert.match(notice, /Settings → Security/);
   assert.doesNotMatch(notice, /chatPage\./, 'unresolved i18n key');
   assert.equal(fenceRefusalEndsTurn({ stage: 'launch' }), true);
 });
@@ -67,7 +67,7 @@ test('a refusal naming no path: the words of the CLI, the fence as the likely ca
   assert.match(notice, /codex CLI stopped on “Operation not permitted \(os error 1\)” without naming a path/);
   assert.match(notice, /macOS sandbox/);
   assert.match(notice, /extra folders/);
-  assert.match(notice, /Settings → System → Security/);
+  assert.match(notice, /Settings → Security/);
   assert.doesNotMatch(fenceSuspicionNotice({}), /undefined|chatPage\./);
   setLocale('fr');
   // french-ok: the French message is what this line checks
@@ -80,7 +80,7 @@ test('a mission in full access: the protection of Timon\'s files, the path, and 
   const kept = fenceRefusalNotice({ ...BASE, display: '~/.timon/daemon-token', stage: 'run', timonHome: true, kept: true, grantable: false, unguarded: true });
   assert.match(kept, /protection of Timon’s files \(Landlock\)/);
   assert.match(kept, /read ~\/\.timon\/daemon-token/);
-  assert.match(kept, /Mission isolation to Off in Settings → System → Security/);
+  assert.match(kept, /Mission isolation to Off in Settings → Security/);
   assert.doesNotMatch(kept, /This is intended|defect of Timon|chatPage\./);
   // A hole in the mission's own folders is still a defect, whatever the level.
   const hole = fenceRefusalNotice({ ...BASE, stage: 'launch', timonHome: true, kept: false, grantable: false, unguarded: true });

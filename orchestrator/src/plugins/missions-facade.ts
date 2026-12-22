@@ -144,27 +144,31 @@ export function assertSpawnOverrides(agent: string, o: PluginMissionSpawnOverrid
  * `readOnly` (API 31): never combined with what widens a mission
  * (`extraMcp`, `allow`), on a backend that can keep it read-only. Checked before
  * the spawn so the plugin hears why; `spawnTurn` checks the backend again at
- * every turn, a quota fallback included.
+ * every turn, a quota fallback included. Returns the value as checked, a copy the
+ * plugin can no longer change before the launch reads it.
  */
-export async function assertReadOnlySpawn(agent: string, o: PluginMissionSpawnOverrides): Promise<void> {
-  if (o.readOnly === undefined || o.readOnly === false) return;
+export async function assertReadOnlySpawn(agent: string, o: PluginMissionSpawnOverrides): Promise<PluginMissionSpawnOverrides['readOnly']> {
+  const given = o.readOnly;
+  if (given === undefined || given === false) return given;
   const { ReadOnlyOptions, readOnlyBackendRefusal } = await import('../read-only-mission.js');
-  if (o.readOnly !== true && !ReadOnlyOptions.safeParse(o.readOnly).success) {
-    throw new PluginMissionError('invalid', '`readOnly` must be a boolean or a valid GitHub issue tool scope');
+  const readOnly = given === true ? true : ReadOnlyOptions.safeParse(given).data;
+  if (!readOnly) {
+    throw new PluginMissionError('invalid', '`readOnly` must be a boolean or a valid set of exceptions (`githubIssues`, `agentMessages`)');
   }
   if (o.extraMcp?.length || o.allow?.length) {
     throw new PluginMissionError('invalid', 'a read-only mission takes no `extraMcp` and no `allow`');
   }
   let backend: string | undefined = typeof o.backend === 'string' && o.backend.trim() ? o.backend : undefined;
   if (!backend) {
-    try { backend = loadConfig(agent).backend; } catch { /* unknown agent: the spawn itself refuses it */ return; }
+    try { backend = loadConfig(agent).backend; } catch { /* unknown agent: the spawn itself refuses it */ return readOnly; }
   }
   // On demand, like `daemonHost()`: loading a plugin must not pull the backends' graph.
   const { defaultBackendName } = await import('../backends/index.js');
   let resolved: string;
   try { resolved = backend ?? defaultBackendName(); } catch { throw new PluginMissionError('override_denied', 'no backend is available to run a read-only mission'); }
-  const refusal = readOnlyBackendRefusal(resolved, o.readOnly !== true);
+  const refusal = readOnlyBackendRefusal(resolved, readOnly !== true);
   if (refusal) throw new PluginMissionError('override_denied', refusal);
+  return readOnly;
 }
 
 /**
@@ -278,6 +282,12 @@ export function missionControlFor(scope: MissionControlCallerScope): ScopedMissi
           const resumed = await respawnWithResume(mission.id, text, undefined, origin);
           if (!resumed) throw new PluginMissionError('not_running', 'the mission has no live process and cannot be resumed');
           return { resumed: true };
+        }
+        if (outcome === 'cwd_unusable') {
+          // #567: a gone working directory (usually a disposed task worktree) is refused
+          // outright, not silently reported as delivered — the fall-through below would
+          // otherwise tell the plugin its turn ran when nothing happened.
+          throw new PluginMissionError('not_running', 'the mission\'s working directory is gone and cannot be recreated');
         }
         return { resumed: false };
       } catch (err) {

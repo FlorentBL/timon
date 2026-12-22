@@ -39,6 +39,7 @@ import { closePluginSecretCards, revokePluginSecretGrants } from '../secrets/plu
 import { closePluginLaunchCard } from '../backends/launch-card.js';
 import { closePluginSpawnCards, narrowLivePluginGrants } from './policy.js';
 import { withdrawPluginUserConnections } from './user-connections-host.js';
+import { revokePluginAccountLinks } from './account-links-store.js';
 import { DEFAULT_TAR_LIMITS, readTarGz } from './tar-reader.js';
 
 /** A line of `timon plugin list`. Built offline, without a daemon. */
@@ -842,7 +843,7 @@ export type RemoveResult = {
   webhooks: string[];
   /** `<plugin id>/<host>` of every host its `pluginPolicy.http.byPlugin` entry opened, now closed. */
   httpHosts: string[];
-  /** `<plugin id>/<secret name>` of every vault entry granted to it (`agent:plugin:<id>`), grant now withdrawn. */
+  /** `<plugin id>/<secret name>` of every vault entry granted to it (`plugin:<id>`), grant now withdrawn. */
   secretGrants: string[];
   /** Ids whose `pluginPolicy.spawn.approved` entry was withdrawn: the plugin and the children it took. */
   spawnApprovals: string[];
@@ -854,6 +855,10 @@ export type RemoveResult = {
   connectionsFailed: string[];
   /** Ids of the MCP servers a person attached on its requests (`mcp:attach`), now detached and deleted. */
   mcpServers: string[];
+  /** `<plugin id>/<link id>` of every account link it held, waiting or accepted, now revoked (`plugin_removed`). */
+  accountLinks: string[];
+  /** `<plugin id>: <reason>` when its account links could not be reached: they may still stand. */
+  accountLinksFailed: string[];
 };
 
 /** `timon plugin remove <id>`. The data folder and the `plugin_kv` keys
@@ -863,7 +868,7 @@ export type RemoveResult = {
  *  Except its webhooks' secrets (TODO #529): a package republished under the
  *  same id, by another author included, would otherwise receive the calls signed for
  *  the old one, on behalf of the account that had generated the secret. Nor the vault's
- *  `agent:plugin:<id>` grants (TODO #659): they name the id, not the package,
+ *  `plugin:<id>` grants (TODO #659): they name the id, not the package,
  *  and would otherwise read those secrets for the first comer who republishes that id. Nor its
  *  "global secret only" cards (TODO #661): their Grant button would grant the
  *  secret to the id, hence to the next package published under that id. Nor its per-id
@@ -935,6 +940,19 @@ async function removePluginAdmitted(
       connectionsFailed.push(`${id}: ${error instanceof Error ? error.message : 'unknown error'}`);
     }
   };
+  const accountLinks: string[] = [];
+  const accountLinksFailed: string[] = [];
+  const forgetAccountLinks = (id: string) => {
+    try {
+      // A user copy of a built-in: the built-in keeps the id, and the links the holders accepted for it.
+      if (builtinNamed(id, opts.builtins ?? resolveBuiltins())) return;
+      // A reinstallation starts with none: no acceptance acts for a package its holder never saw.
+      for (const link of revokePluginAccountLinks(id)) accountLinks.push(`${id}/${link}`);
+    } catch (error) {
+      // Same reason as the connections: the rest of the cleanup must still run.
+      accountLinksFailed.push(`${id}: ${error instanceof Error ? error.message : 'unknown error'}`);
+    }
+  };
   if (manifest?.kind.includes('bundle')) {
     for (const id of manifest.contains) {
       if (pluginProvenance(id, configFile) !== manifest.id) continue;
@@ -947,6 +965,7 @@ async function removePluginAdmitted(
       forgetHosts(id);
       forgetGrants(id);
       forgetConnections(id);
+      forgetAccountLinks(id);
       await closePluginSecretCards(id);
       await forgetPolicy(id);
       children.push(id);
@@ -959,11 +978,13 @@ async function removePluginAdmitted(
     forgetHosts(manifest.id);
     forgetGrants(manifest.id);
     forgetConnections(manifest.id);
+    forgetAccountLinks(manifest.id);
     await closePluginSecretCards(manifest.id);
     await forgetPolicy(manifest.id);
   }
   return {
     pkg, children, webhooks, httpHosts, secretGrants, spawnApprovals, kanbanProjects, connections, connectionsFailed, mcpServers,
+    accountLinks, accountLinksFailed,
     agents: manifest ? agentsCreatedBy(pluginAgentOrigin(manifest.id)) : [],
     automations: manifest ? disablePluginAutomations(manifest.id) : { routines: [], triggers: [], pipelines: [] },
   };

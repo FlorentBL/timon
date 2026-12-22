@@ -21,6 +21,7 @@ const { readManifest, PLUGIN_API_VERSION } = await import('./manifest.js');
 const { createPluginContext, daemonHost, PluginPermissionError } = await import('./context.js');
 const { runPluginRequest } = await import('./als.js');
 const { dbApi } = await import('../db.js');
+const { updateProjectIntegration } = await import('../project-integration.js');
 const { hashPassword } = await import('../users/password.js');
 const { PluginTaskError } = await import('./tasks-facade.js');
 const { TimonConfigSchema } = await import('../config/schema.js');
@@ -351,6 +352,19 @@ test('overrides never widen the agent: refused, then repeated is fine', async ()
   await dispose();
 });
 
+test('a plugin cannot start an integration on a reserved task branch', async () => {
+  const { plugin, dispose } = await pluginWith(ALL);
+  const project = 'plugin-pr';
+  dbApi.upsertProject(project, { cwd: process.env.TIMON_HOME! });
+  updateProjectIntegration(project, { mode: 'pr', account: 'octocat' });
+  const error = await codeOf(() => asRoot(() => plugin.kanban.add({
+    title: 'Stacked', agent: 'worker', project, type: 'code', base: 'timon/task/abc',
+  })));
+  assert.equal(error?.code, 'invalid');
+  assert.match(error.message, /reserved for Timon's own task branches/);
+  await dispose();
+});
+
 test('the legacy refusals keep their wording', async () => {
   const { plugin, dispose } = await pluginWith(ALL);
   await assert.rejects(asAda(() => plugin.kanban.add({ title: 't', agent: 'a', scheduledAt: '2026-01-01' as unknown as number })), /scheduled_at/i);
@@ -422,6 +436,31 @@ test('delete follows the board\'s guards and reports why it refused', async () =
   assert.deepEqual(await asAda(() => plugin.kanban.delete(parent.id)), { deleted: [parent.id] });
   assert.equal(dbApi.getTask(child.id), undefined);
   assert.equal((await codeOf(() => asAda(() => plugin.kanban.delete(child.id))))?.code, 'not_found');
+  await dispose();
+});
+
+test('strictAgent: an account asks for it, a job always gets it, a mirror refuses it, a non-boolean is invalid (TODO #1386)', async () => {
+  const { plugin, dispose } = await pluginWith(ALL);
+  const plain = await asAda(() => plugin.kanban.add({ title: 'plain', agent: 'worker' }));
+  assert.equal(dbApi.getTask(plain.id)?.strict_agent, 0);
+  const strict = await asAda(() => plugin.kanban.add({ title: 'strict', agent: 'worker', strictAgent: true }));
+  assert.equal(dbApi.getTask(strict.id)?.strict_agent, 1);
+  const off = await asAda(() => plugin.kanban.add({ title: 'off', agent: 'worker', strictAgent: false }));
+  assert.equal(dbApi.getTask(off.id)?.strict_agent, 0);
+
+  assert.equal((await codeOf(() => asAda(() => plugin.kanban.add({ title: 'bad', agent: 'worker', strictAgent: 'yes' } as never))))?.code, 'invalid');
+  assert.equal((await codeOf(() => asAda(() => plugin.kanban.add({ title: 'm', mirror: true, strictAgent: true }))))?.code, 'invalid');
+  // `false` on a mirror says nothing: the card is created.
+  const card = await asAda(() => plugin.kanban.add({ title: 'm2', mirror: true, strictAgent: false }));
+  assert.equal(dbApi.getTask(card.id)?.strict_agent, 0);
+
+  setConfig(TimonConfigSchema.parse({ pluginPolicy: { spawn: { approved: [PLUGIN_ID] } } }));
+  resetPluginPolicyState();
+  const job = await plugin.kanban.add({ title: 'job strict', agent: 'worker' });
+  assert.equal(dbApi.getTask(job.id)?.strict_agent, 1);
+  // The next test lists what a job sees: leave nothing of this one behind.
+  await plugin.kanban.delete(job.id);
+  setConfig(TimonConfigSchema.parse({}));
   await dispose();
 });
 

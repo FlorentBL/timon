@@ -431,6 +431,12 @@ Timon's background task waits for a small file in `%USERPROFILE%\.timon\run` tha
 
 Opening the Timon app repairs it by itself. Without the app, run `timon service repair` in a normal (not administrator) terminal, signed in as the same user. `timon service status` says whether the file opens (`session witness: opens`) and, when it does not, why (`cause: …`); a service installed by this version also writes that cause once to `daemon.log`, before `waiting for the first logon since boot`.
 
+### The cause is "Key not valid for use in specified state"
+
+That message means Windows data protection (DPAPI) is locked in your session itself, not that the file is stale. It happens after an automatic restart with sign-in, or with some Windows Hello, PIN or remote-desktop logons. Sealing the file again fails too, so `timon service repair` and reinstalling the service change nothing: **sign out of Windows and sign back in**. The service then starts by itself.
+
+When the app finds this, it says so after about 15 seconds instead of waiting three minutes. `timon service status` and `daemon.log` say the same.
+
 ## The daemon keeps restarting with "disk I/O error" (TIM-0109)
 
 Timon could not read or write its database: the disk is full, read-only or returning errors. The daemon log (`~/.timon/tmp/daemon-<date>.log`) has a `[storage]` line with the database path and the free space left; the daemon then waits a minute and its supervisor starts it again. This holds whether the disk fails at startup or while Timon is already running.
@@ -482,7 +488,7 @@ The window waited two minutes for the interface and nothing listens on the daemo
 
 ## Slow start behind an antivirus
 
-At every launch, the desktop app checks that the files of its installation are intact before it starts anything, and the background service does the same when it starts. Each file is read in full: an antivirus that scans every read can stretch this to a minute on a managed work PC. Since the version that follows 0.1.5, a small **Checking the installation…** window shows while it runs, instead of an app that seems frozen.
+At every launch, the desktop app checks that the files of its installation are intact before it starts anything, and the background service does the same when it starts. Each file is read in full: an antivirus that scans every read can stretch this to a minute on a managed work PC. Timon's window shows from the start of the check, at its usual place and size, with **Checking the installation…** in its corner card, instead of an app that seems frozen. It stays until the interface is ready, saying the step under way.
 
 Excluding the Timon folders from real-time scanning shortens the start. The check itself still runs on every launch.
 

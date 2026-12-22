@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { clickHoldMs, fittsDurationMs, glideParams, minimumJerk, naturalPointerEnabled, pointerPath } from './native-browser-pointer.js';
+import { clickHoldMs, fittsDurationMs, glideParams, minimumJerk, playPointerPath, pointerMode, pointerPath, type PointerPoint } from './native-browser-pointer.js';
 
 /** A small deterministic generator (mulberry32). */
 function seeded(seed: number): () => number {
@@ -17,7 +17,7 @@ test('takes longer for a far or small target (Fitts)', () => {
   assert.ok(fittsDurationMs(800, 24) > fittsDurationMs(100, 24));
   assert.ok(fittsDurationMs(300, 8) > fittsDurationMs(300, 200));
   assert.ok(fittsDurationMs(1, 24) >= 90);
-  assert.ok(fittsDurationMs(100000, 1) <= 800);
+  assert.equal(fittsDurationMs(100000, 1), 480);
 });
 
 test('accelerates then decelerates', () => {
@@ -65,11 +65,48 @@ test('holds a click for a short, human time', () => {
   assert.ok(clickHoldMs(() => 0.999) <= 100);
 });
 
-test('can be turned off from the environment', () => {
-  assert.equal(naturalPointerEnabled({}), true);
-  assert.equal(naturalPointerEnabled({ TIMON_BROWSER_NATURAL_POINTER: '0' }), false);
-  assert.equal(naturalPointerEnabled({ TIMON_BROWSER_NATURAL_POINTER: 'off' }), false);
-  assert.equal(naturalPointerEnabled({ TIMON_BROWSER_NATURAL_POINTER: '1' }), true);
+test('defaults to fast and respects explicit desktop overrides', () => {
+  assert.equal(pointerMode(undefined, {}), 'fast');
+  assert.equal(pointerMode('unknown', {}), 'fast');
+  assert.equal(pointerMode('natural', {}), 'natural');
+  for (const value of ['0', 'false', ' OFF ']) {
+    assert.equal(pointerMode('natural', { TIMON_BROWSER_NATURAL_POINTER: value }), 'instant');
+  }
+  assert.equal(pointerMode('fast', { TIMON_BROWSER_NATURAL_POINTER: '1' }), 'natural');
+  assert.equal(pointerMode('instant', { TIMON_BROWSER_POINTER_MODE: 'fast', TIMON_BROWSER_NATURAL_POINTER: '1' }), 'fast');
+});
+
+test('slow acknowledgements consume the travel budget and never overtake the exact final move', async () => {
+  const target = { x: 1000.125, y: 200.25 };
+  for (const mode of ['instant', 'fast', 'natural'] as const) {
+    const steps = pointerPath({ x: 0, y: 0 }, target, { mode, random: seeded(3) });
+    const budget = { instant: 0, fast: 48, natural: 480 }[mode];
+    for (const delay of [0, 30, 1000]) {
+      let now = 0;
+      const moves: PointerPoint[] = [];
+      await playPointerPath(steps, target, async point => {
+        moves.push(point);
+        now += delay;
+      }, { now: () => now, wait: async ms => { now += ms; } });
+      assert.deepEqual(moves.at(-1), target);
+      assert.equal(moves.filter(point => point === target).length, 1);
+      assert.ok(now >= budget + delay && now <= budget + 2 * delay);
+      if (delay === 1000) assert.equal(moves.length, mode === 'instant' ? 1 : 2);
+      if (!delay) assert.equal(moves.length, mode === 'instant' ? 1 : mode === 'fast' ? 3 : 40);
+    }
+  }
+});
+
+test('a late wake skips obsolete points and a rejected final move fails the gesture', async () => {
+  const target = { x: 700, y: 10 };
+  const steps = pointerPath({ x: 0, y: 0 }, target);
+  let now = 0;
+  const moves: PointerPoint[] = [];
+  await assert.rejects(playPointerPath(steps, target, async point => {
+    moves.push(point);
+    throw new Error('renderer failed');
+  }, { now: () => now, wait: async () => { now += 900; } }), /renderer failed/);
+  assert.deepEqual(moves, [target]);
 });
 
 test('a glide never announces a button before the press', () => {

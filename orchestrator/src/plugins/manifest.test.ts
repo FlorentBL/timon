@@ -400,7 +400,7 @@ test('the permissions that act on other people\'s work or validate an action are
     'questions:answer', 'missions:control', 'missions:transcript', 'kanban:delete', 'kanban:read:project', 'triggers:write', 'triggers:execute',
     'routines:write', 'pipelines:write', 'pipelines:run', 'workflows:run', 'memory:write', 'chat:command', 'agents:manage', 'messages:send', 'host:exec',
     'projects:manage', 'memory:read', 'chat:media', 'secrets:read', 'mcp:issue', 'connections:users:read', 'accounts:manage', 'plugins:manage',
-    'browser:control', 'browser:annotations:read', 'browser:annotations:write', 'dictation:engine',
+    'browser:control', 'browser:annotations:read', 'browser:annotations:write', 'dictation:engine', 'connections:users:write',
   ]) assert.ok((SENSITIVE_PLUGIN_PERMISSIONS as readonly string[]).includes(permission), permission);
   // Public documentation is not a secret.
   assert.ok(!(SENSITIVE_PLUGIN_PERMISSIONS as readonly string[]).includes('docs:read'));

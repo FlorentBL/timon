@@ -9,8 +9,9 @@ import { ActiveAgentAvatar, AgentAvatar, type AgentIdentity } from '@/components
 import { daemonMessageText } from '@/lib/api-error';
 import { chatHref } from '@/lib/chat-island-params';
 import { t as i18n } from '@/lib/i18n';
-import { INTERRUPTION_LABEL_KEYS } from '@/lib/interruption-labels';
+import { interruptionLabel } from '@/lib/interruption-labels';
 import {
+  blockedForLine,
   dispatchWaitLine,
   formatRunningFor,
   formatScheduled,
@@ -43,13 +44,6 @@ const PRIORITY_CLASS: Record<PriorityTone, string> = {
 };
 
 const ICON_BUTTON = 'grid size-6 place-items-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
-
-/** The system death cause, as a sentence for the reader who doesn't know the
- *  nomenclature; the badge beside it keeps the raw, grepable value. */
-function interruptionLabel(reason: string): string {
-  const key = (INTERRUPTION_LABEL_KEYS as Record<string, string | undefined>)[reason];
-  return key ? i18n(key) : i18n('kanbanPage.interruptionDefault');
-}
 
 /**
  * One task of the board, laid out on `BoardCard` like an idea of the TO DO
@@ -192,8 +186,11 @@ export function KanbanTaskCard({
     </>
   ) : null;
 
-  const meta = (scheduled || waits > 0 || unblocks > 0 || attachments > 0) ? (
+  // Only a stuck task says how long it has been so: the other columns read as before.
+  const blockedFor = blockedForLine(t, now);
+  const meta = (blockedFor || scheduled || waits > 0 || unblocks > 0 || attachments > 0) ? (
     <>
+      {blockedFor && <span data-blocked-for="" className="whitespace-nowrap tabular-nums">{blockedFor}</span>}
       {scheduled && (
         <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
           <Clock className="size-3.5 flex-none text-primary" aria-hidden />

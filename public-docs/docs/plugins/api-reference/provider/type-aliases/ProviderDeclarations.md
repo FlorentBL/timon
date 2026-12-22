@@ -165,3 +165,21 @@ Whether the user is signed in to the CLI, read from the environment it would run
 #### Returns
 
 [`ProviderAuthStatus`](ProviderAuthStatus.md) \| `Promise`\<[`ProviderAuthStatus`](ProviderAuthStatus.md)\>
+
+***
+
+### hostedConnectorsFor()?
+
+> `optional` **hostedConnectorsFor**(`env`): `boolean`
+
+Cf. `Dialect.hostedConnectorsFor`: the answer for one profile, from the variables it declares. Absent = `hostedConnectors`.
+
+#### Parameters
+
+##### env
+
+`Readonly`\<`Record`\<`string`, `string`\>\>
+
+#### Returns
+
+`boolean`

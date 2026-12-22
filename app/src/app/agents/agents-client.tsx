@@ -27,6 +27,7 @@ import { canvasDensity, captionRoom, DESKTOP_DENSITY, nodeGeometry } from './can
 import { drawsElbowLinks, holdsNodesStill } from './canvas-arrangement-styles';
 import { circleRingLayer } from './canvas-circle-ring';
 import { BEAM_CSS, beamLayer, delegationsUnderWay, resolveShownNode, type DelegatedMission } from './canvas-beams';
+import { canvasAgentTotals } from './canvas-totals';
 import { LINK_TONE_CSS, WORKSPACE_HALO_CSS, workspaceHaloLayer } from './canvas-workspace-halo';
 import { amplifiedWorkspace, linkTone, type HaloLanding } from '@/lib/workspace-halo';
 import { onNodeKey } from './canvas-node-keys';
@@ -39,14 +40,14 @@ import { Focus, ListCollapse, ListTree, Scan } from 'lucide-react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
-import { onAgentStateEvent } from '@/lib/active-agents';
+import { readActiveAgents, subscribeActiveAgents } from '@/lib/active-agents';
 import { sseOn } from '@/lib/sse-stream';
 import { t as i18n } from '@/lib/i18n';
 import type { ActiveAgent, ActiveState } from '@/lib/agent-state';
 import { livenessHint } from '@/plugins-client/missions/liveness-badge';
 import { mainAgentOf, mainSeatCandidates } from '@/lib/main-agent';
 import { MainSeatNotice } from './main-seat-notice';
-import { resolveHierarchy, workspaceNodeId } from '@/lib/hierarchy';
+import { parentNodeId, projectNodeId, resolveHierarchy, workspaceNodeId } from '@/lib/hierarchy';
 import { planDrop, projectDropId, type DropPlan } from '@/lib/hierarchy-drop';
 import { attachRadius, nodeRing, regionRing, resolvePush, type AttachRing, type Offset, type PushBody, type PushShape } from '@/lib/canvas-drag';
 import { applyPlan, setProjectPole, setReportsTo, type MoveSnapshot } from './hierarchy-actions';
@@ -377,7 +378,7 @@ export function AgentsClient() {
   const describeNode = useCallback((id: string): NodeCardSubject | null => {
     const a = graphAgents.find((x) => x.name === id);
     const n = stateRef.current.nodes.find((x) => x.id === id);
-    if (!a || !n || n.pole) return null;
+    if (!a || !n || n.pole || n.projectGroup) return null;
     const state = liveStatesRef.current.get(id) ?? 'idle';
     const live = liveInfoRef.current.get(id);
     const key = a.project?.toLowerCase() ?? null;
@@ -486,7 +487,7 @@ export function AgentsClient() {
     filter: '',
   });
 
-  // Live agent-state mirror: poll /api/ui/agents/active and stamp a
+  // Live agent-state mirror: read the shared /api/ui/agents/active store and stamp a
   // `data-state` attribute on each matching <g.node>. The CSS rules below
   // pick that up to colour the pulse-ring / status-dot the same way the
   // chat topbar strip does, so the canvas reflects "thinking / needs you
@@ -499,11 +500,10 @@ export function AgentsClient() {
   // Fine state per agent (finished turn / open / cut), for the small dot on a node.
   const liveInfoRef = useRef<Map<string, ActiveAgent>>(new Map());
   // Repaints from the last poll; applyFilter calls it after a fold change
-  // rather than leaving the bubble stale until the next 4 s tick.
+  // rather than leaving the bubble stale until the states change again.
   const paintStatesRef = useRef<() => void>(() => {});
   useEffect(() => {
     let cancelled = false;
-    let timer: ReturnType<typeof setInterval> | null = null;
 
     function paint() {
       const svgEl = stageRef.current;
@@ -514,7 +514,7 @@ export function AgentsClient() {
         const id = g.getAttribute('data-id');
         if (!id) return;
         // Written only on change: every write re-styles the graph, and
-        // this runs every 4 s on every node.
+        // this runs on every node at each change of the states or the folds.
         const s = shown.get(id) ?? null;
         if (g.getAttribute('data-state') !== s) {
           if (s) g.setAttribute('data-state', s);
@@ -549,25 +549,24 @@ export function AgentsClient() {
     }
     paintStatesRef.current = paint;
 
-    async function refresh() {
-      try {
-        const r = await fetch('/api/ui/agents/active', { cache: 'no-store' });
-        if (!r.ok) return;
-        const j = (await r.json()) as { agents: ActiveAgent[] };
-        if (cancelled) return;
-        liveStatesRef.current = new Map(j.agents.map((a) => [a.name, a.state]));
-        liveInfoRef.current = new Map(j.agents.map((a) => [a.name, a]));
-        paint();
-      } catch { /* ignore */ }
+    // The shared reader of the states (the top bar's strip reads it too): one
+    // poll and one set of stream listeners for both, and a call here only
+    // when the answer changed. A fold change or a rebuilt scene repaints
+    // through `paintStatesRef`.
+    function update() {
+      if (cancelled) return;
+      const list = readActiveAgents();
+      liveStatesRef.current = new Map(list.map((a) => [a.name, a.state]));
+      liveInfoRef.current = new Map(list.map((a) => [a.name, a]));
+      paint();
     }
-    refresh();
-    timer = setInterval(refresh, 4000);
-    const stopStateEvents = onAgentStateEvent(() => { void refresh(); });
+    const unsubscribe = subscribeActiveAgents(update);
+    // What the strip already read is shown at once.
+    update();
     return () => {
       cancelled = true;
       paintStatesRef.current = () => {};
-      if (timer) clearInterval(timer);
-      stopStateEvents();
+      unsubscribe();
     };
   }, []);
 
@@ -721,6 +720,8 @@ export function AgentsClient() {
     // Pole hub: the agent leading a pole, or the grouping node of a pole
     // without one. Heavier anchor and charge.
     const isHub = (d: Node) => !!d.hubOf || !!d.pole;
+    // A node that groups without being an agent: nothing to chat with, nothing it can be dropped onto as a manager.
+    const isGrouping = (d: Node) => !!d.pole || !!d.projectGroup;
 
     // Only the orchestrators show by default: the main agent, the pole hubs
     // and any other root stay open, every other agent with sub-agents starts
@@ -1036,7 +1037,7 @@ export function AgentsClient() {
       return {
         from, group, carried, base, regions, own, mover, bodies,
         // On the Circle the others hold their spots on the ring: nothing is pushed aside.
-        pushing: !holding && (group.length > 0 || ownRegions.length > 0 || !!d.pole),
+        pushing: !holding && (group.length > 0 || ownRegions.length > 0 || isGrouping(d)),
         pushes: new Map(), candidate: null, refused: null, landing,
       };
     }
@@ -1046,7 +1047,7 @@ export function AgentsClient() {
     // The attach target under the pointer: the nearest node within a fixed
     // distance on screen, else the innermost region that takes a drop.
     function targetAt(s: DragSession, d: Node, x: number, y: number): Candidate | null {
-      if (d.pole) return null;
+      if (isGrouping(d)) return null;
       const reach = attachRadius(d3.zoomTransform(svgEl!).k);
       let best: Node | null = null;
       let bestD = reach;
@@ -1382,7 +1383,7 @@ export function AgentsClient() {
           if (key.key === 'Tab' && !key.shiftKey && cardRef.current?.enter(d.id)) { key.preventDefault(); return; }
           onNodeKey(key, this, {
             menu: (x, y) => { cardRef.current?.close(); menuRef.current?.({ id: d.id, x, y }); },
-            open: () => { if (!d.pole) openChat(chatHref(d.id), routerRef.current); },
+            open: () => { if (!isGrouping(d)) openChat(chatHref(d.id), routerRef.current); },
           });
         })
         // The card opens for a mouse resting on the node, never for a touch
@@ -1402,8 +1403,8 @@ export function AgentsClient() {
           openNodeMenu(d, (e as MouseEvent).clientX, (e as MouseEvent).clientY);
         })
         .on('click', (_e, d) => {
-          // A pole without a lead is not an agent: nothing to chat with.
-          if (d.pole) return;
+          // A pole without a lead, or a project without one, is not an agent: nothing to chat with.
+          if (isGrouping(d)) return;
           // The click some browsers send after a long press: the press already answered.
           if (press.echoes()) return;
           // A tap has no hover to show the card: it opens it, and the card opens the chat.
@@ -1566,9 +1567,9 @@ export function AgentsClient() {
         nodes: state.nodes.map((node) => ({
           id: node.id,
           name: nodeName(node),
-          kind: node.isMain ? 'main' : node.pole ? 'workspace' : 'agent',
+          kind: node.isMain ? 'main' : node.pole ? 'workspace' : node.projectGroup ? 'project' : 'agent',
           workspace: node.workspace ?? null,
-          project: node.project?.toLowerCase() ?? null,
+          project: (node.projectGroup?.slug ?? node.project)?.toLowerCase() ?? null,
           state: liveStatesRef.current.get(node.id) ?? 'idle',
           hidden: hiddenOwnerRef.current.has(node.id),
           folded: foldParents.has(node.id) && isFolded(node),
@@ -2060,6 +2061,8 @@ export function AgentsClient() {
         mainName = mainAgentOf(live, poles.map((p) => p.lead_agent));
         const hierarchy = resolveHierarchy(live, poles, mainName);
         rootAgents = new Set(live.filter((a) => !hierarchy.parentOf.get(a.name)).map((a) => a.name));
+        // A project node with nothing above it is a root like any other: it stays open.
+        for (const [slug, parent] of hierarchy.projectNodes) if (!parent) rootAgents.add(projectNodeId(slug));
         // In the order of the wheel's cards, from the same list: the arrangements lay them out that way.
         const cardOrder = workspaceCardOrder(workspaceChoices({
           agents: live, workspaces: poles, projects: [...metaBySlug.keys()], hierarchy, labels: { all: '', unassigned: '' },
@@ -2076,7 +2079,7 @@ export function AgentsClient() {
           return {
             key, label: meta?.name || key, color: meta?.color || null, icon: meta?.icon || null,
             workspace: hierarchy.workspaceOfProject.get(key) ?? null,
-            target: hierarchy.leadOfProject.get(key) ?? null,
+            target: hierarchy.leadOfProject.get(key) ?? (hierarchy.projectNodes.has(key) ? projectNodeId(key) : null),
           };
         });
         projectLabelsRef.current = new Map(projects.map((project) => [project.key, project.label]));
@@ -2122,10 +2125,31 @@ export function AgentsClient() {
           n.lastAction = i18n('agentsPage.poleProjects', { count: ws.projects.length });
           nodes.push(n);
         }
+        // A project nobody leads is a node of its own, in the family of a
+        // lead-backed project (its colour, its glyph) and of a pole's grouping
+        // node: its agents hang from it, and it hangs from the pole or the main agent.
+        const agentsOf = new Map<string, number>();
+        for (const parent of hierarchy.parentOf.values()) if (parent?.kind === 'project') agentsOf.set(parent.slug, (agentsOf.get(parent.slug) ?? 0) + 1);
+        for (const slug of hierarchy.projectNodes.keys()) {
+          const id = projectNodeId(slug);
+          const meta = metaBySlug.get(slug);
+          const n = previous.get(id) ?? makeNode('workspace', id);
+          n.projectGroup = { slug, name: meta?.name || slug };
+          n.workspace = hierarchy.workspaceOfProject.get(slug) ?? null;
+          n.projectColor = meta?.color ?? null;
+          n.projectIcon = meta?.icon ?? null;
+          n.status = 'project';
+          n.lastAction = i18n('agentsViews.agentCount', { count: agentsOf.get(slug) ?? 0 });
+          nodes.push(n);
+        }
         const links: { source: string; target: string }[] = [];
         for (const [child, parent] of hierarchy.parentOf) {
-          if (!parent) continue;
-          links.push({ source: parent.kind === 'agent' ? parent.id : workspaceNodeId(parent.slug), target: child });
+          const source = parentNodeId(parent);
+          if (source) links.push({ source, target: child });
+        }
+        for (const [slug, parent] of hierarchy.projectNodes) {
+          const source = parentNodeId(parent);
+          if (source) links.push({ source, target: projectNodeId(slug) });
         }
         state.nodes = nodes;
         state.links = links;
@@ -2227,21 +2251,24 @@ export function AgentsClient() {
     // ─── live stats refresh ───
     async function refreshNodeStats() {
       try {
-        const r = await fetch('/api/ui/missions?limit=500', { cache: 'no-store' });
+        // The sums of the latest 500 missions per agent, and only the rows
+        // the canvas draws (running ones and their parents). An older daemon
+        // ignores `totals` and sends the 500 rows, summed here instead.
+        const r = await fetch('/api/ui/missions?limit=500&totals=agent', { cache: 'no-store' });
         if (!r.ok) return;
-        const { missions } = await r.json();
+        const body = await r.json();
+        const missions = Array.isArray(body.missions) ? body.missions : [];
         state.totalCost = 0;
         state.totalEvents = 0;
         missionTitlesRef.current = new Map((missions as MissionTitleFields[]).map((m) => [m.id, missionDisplayTitle(m)]));
         beams.setDelegations(delegationsUnderWay(missions as DelegatedMission[]));
         state.nodes.forEach((n) => {
-          const mine = missions.filter((m: any) => m.agent_name === n.id);
-          n.events = mine.reduce((s: number, m: any) => s + (m.event_count || 0), 0);
-          n.cost = mine.reduce((s: number, m: any) => s + (m.total_cost_usd || 0), 0);
-          n.tokIn = mine.reduce((s: number, m: any) => s + (m.tokens_in || 0), 0);
-          n.tokOut = mine.reduce((s: number, m: any) => s + (m.tokens_out || 0), 0);
-          const last = mine[0];
-          n.lastAction = last ? `mission ${last.id.slice(0, 8)} · ${last.status}` : '—';
+          const totals = canvasAgentTotals(body, n.id);
+          n.events = totals.events;
+          n.cost = totals.cost;
+          n.tokIn = totals.tokIn;
+          n.tokOut = totals.tokOut;
+          n.lastAction = totals.lastAction;
           state.totalCost += n.cost;
           state.totalEvents += n.events;
         });
@@ -2434,6 +2461,7 @@ export function AgentsClient() {
         poles={poles}
         hierarchy={hierarchy}
         main={mainAgent}
+        projectLabel={projectLabel}
         notice={seatCandidates && <MainSeatNotice candidates={seatCandidates} />}
         menuOpen={!!menu}
         onDrop={onDrop}
@@ -2447,6 +2475,7 @@ export function AgentsClient() {
           poles={poles}
           hierarchy={hierarchy}
           mainAgent={mainAgent}
+          projectLabel={projectLabel}
           fold={foldRef.current?.info(menu.id) ?? null}
           onToggleFold={() => foldRef.current?.toggle(menu.id)}
           pinned={pinRef.current?.has(menu.id) ?? false}

@@ -71,7 +71,7 @@ export type CompactBody = z.infer<typeof CompactBodySchema>;
 export type MissionLlm = { agent: string; backend: string; model: string | null; reasoningEffort: string | null };
 
 /** Outcome of handing the compaction command to the mission's agent. */
-export type CommandOutcome = 'delivered' | 'turn_in_flight' | 'not_resumable';
+export type CommandOutcome = 'delivered' | 'turn_in_flight' | 'not_resumable' | 'cwd_unusable';
 
 export type CompactDeps = {
   currentLlm(missionId: string): MissionLlm;
@@ -313,6 +313,7 @@ async function runNative(op: CompactOperation, command: string, message: string 
     const sent = await deps.sendCommand(op.missionId, command);
     if (sent === 'turn_in_flight') settle({ error: 'the agent is answering: compact once its turn is over' });
     else if (sent === 'not_resumable') settle({ error: 'this conversation has no session left to compact' });
+    else if (sent === 'cwd_unusable') settle({ error: 'this mission\'s working directory is gone — nothing to compact' });
     const outcome = await ended;
     if ('error' in outcome) {
       conclude(op, deps, outcome);

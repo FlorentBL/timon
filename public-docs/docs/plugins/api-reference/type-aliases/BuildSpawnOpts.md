@@ -51,6 +51,14 @@ Optional image attachments for the first turn.
 
 ***
 
+### maxOutputTokensPerRequest?
+
+> `optional` **maxOutputTokensPerRequest?**: `number`
+
+Per-model-request output limit for a minimal launch. Only dialects with a native limit use it.
+
+***
+
 ### memoryDir?
 
 > `optional` **memoryDir?**: `string`
@@ -70,6 +78,14 @@ First user message of the turn. Backends that pass the prompt as argv
 
 ***
 
+### minimalContext?
+
+> `optional` **minimalContext?**: `boolean`
+
+Fresh subscription-only launch without project instructions or session history.
+
+***
+
 ### missionId
 
 > **missionId**: `string`
@@ -85,6 +101,14 @@ This launch is one of the daemon's own one-shot prompts (summary,
  a third party wrote. A provider whose agent arbitrates its own tool uses
  confines it here (ACP `AcpAgentSpec.oneShotEnv`): the daemon's refusal of
  every permission request never reaches such an agent. Absent = a mission.
+
+***
+
+### outputSchema?
+
+> `optional` **outputSchema?**: `Record`\<`string`, `unknown`\>
+
+Validated JSON Schema a minimal launch can hand to its CLI.
 
 ***
 
@@ -167,3 +191,18 @@ This launch runs inside a fence that refuses Unix sockets: a store the
  ssh-agent) is out of its reach, and a provider may point it at another
  (ACP `AcpAgentSpec.env`). Absent = nothing refuses them: no fence on this
  launch, an unguarded mission, a sockets exception, a one-shot.
+
+***
+
+### userContext?
+
+> `optional` **userContext?**: `boolean`
+
+`false`: the CLI must load on its own none of the context it would find
+ outside what the daemon hands it — the user's and the project's
+ instruction files (`CLAUDE.md`, `AGENTS.md` and their imports), its own
+ memory, hooks, skills and settings files. Only the launch's system
+ prompt, its `--settings`-like arguments and its MCP configuration count.
+ Set for a read-only mission, whose brief may carry text nobody vouches
+ for: the user's private instructions must not be there to echo back.
+ Absent = the CLI's usual loading.

@@ -15,12 +15,16 @@
  * (`BackendLaunchContext.kind === 'probe'`).
  */
 
-import { existsSync, lstatSync, mkdirSync, readdirSync, readlinkSync, renameSync, rmSync, statSync } from 'node:fs';
+import {
+  closeSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readlinkSync, readSync, renameSync, rmSync, statSync,
+} from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, parse, relative, resolve, toNamespacedPath } from 'node:path';
+import Database from 'better-sqlite3';
 import { protectedHomeDirProblem } from './credential-home-dirs.js';
 import { isDirectoryLink, linkDirectory, removeDirectoryLink } from '../host/directory-link.js';
 import { TIMON_HOME } from '../paths.js';
+import { drain } from '../sliced-work.js';
 import { PROVIDER_PROFILES, providerSharedCacheDir } from '../host/isolation.js';
 import { holdsSealReference, type LaunchSeal } from './launch-seal.js';
 import { forgetProviderMediaRoots } from './provider-media.js';
@@ -74,7 +78,9 @@ function adoptLegacyMissionDir(pluginId: string, missionId: string): void {
  * to a temporary name and renames it over the old one, keys its catalog by account, and installs a
  * plugin in a private staging folder before moving it into place.
  */
-const SHARED_CACHE_DIRS: Readonly<Record<string, readonly string[]>> = { 'provider-codex': ['cache', 'plugins/cache'] };
+const MISSION_STORAGE = new Map<string, { shared: readonly string[]; checkpointWal: boolean }>([
+  ['provider-codex', { shared: ['cache', 'plugins/cache'], checkpointWal: true }],
+]);
 
 /** The provider cache tree, outside `provider-runs/`, which the purge reads as mission folders. */
 export function providerCacheDir(): string {
@@ -82,7 +88,7 @@ export function providerCacheDir(): string {
 }
 
 function sharedCacheDirs(pluginId: string): readonly string[] {
-  return (Object.hasOwn(SHARED_CACHE_DIRS, pluginId) ? SHARED_CACHE_DIRS[pluginId] : undefined) ?? [];
+  return MISSION_STORAGE.get(pluginId)?.shared ?? [];
 }
 
 /** The plugin whose missions a folder of `TIMON_HOME` holds: a plugin's folder under `provider-runs/`, or one it took over. */
@@ -330,9 +336,19 @@ export function purgeProviderScratch(
   ttlMs: number,
   now: number = Date.now(),
 ): ScratchPurgeOutcome {
+  return drain(purgeProviderScratchSteps(lifetimeOf, ttlMs, now));
+}
+
+/** `purgeProviderScratch` one folder per step: a folder's decision and its removal stay in the same step. */
+export function* purgeProviderScratchSteps(
+  lifetimeOf: (missionId: string) => ScratchMissionLifetime | null,
+  ttlMs: number,
+  now: number = Date.now(),
+): Generator<void, ScratchPurgeOutcome> {
   const out: ScratchPurgeOutcome = { removed: [], keptLive: 0, keptRecent: 0 };
   for (const { root, pluginId } of missionRoots()) {
     for (const missionId of listDir(root)) {
+      yield;
       const dir = join(root, missionId);
       let since: number | null;
       try {
@@ -361,9 +377,9 @@ export type CacheTrimOutcome = { missions: number; bytes: number };
 
 /**
  * Removes, from the folders of missions that are over, the caches their CLI can download again
- * (`SHARED_CACHE_DIRS`), without waiting for the session retention: the conversation next to them
- * stays resumable as long as before, and a resumed mission is linked to the shared caches on its
- * next turn. A running mission is never touched. A link costs nothing and stays; what goes is a
+ * and checkpoints stranded SQLite logs where requested, without waiting for the session retention.
+ * A resumed mission is linked to the shared caches on its next turn. A running mission
+ * is never touched. A link costs nothing and stays; what goes is a
  * real folder a mission filled before the caches were shared, which is how an existing install
  * gets its disk back on the first pass.
  */
@@ -371,24 +387,36 @@ export function trimProviderCaches(
   lifetimeOf: (missionId: string) => ScratchMissionLifetime | null,
   now: number = Date.now(),
 ): CacheTrimOutcome {
+  return drain(trimProviderCachesSteps(lifetimeOf, now));
+}
+
+/** `trimProviderCaches` one mission per step: a mission's decision and its trim stay in the same step. */
+export function* trimProviderCachesSteps(
+  lifetimeOf: (missionId: string) => ScratchMissionLifetime | null,
+  now: number = Date.now(),
+): Generator<void, CacheTrimOutcome> {
   const out: CacheTrimOutcome = { missions: 0, bytes: 0 };
   for (const { root, pluginId } of missionRoots()) {
-    const dirs = pluginId ? sharedCacheDirs(pluginId) : [];
-    if (!dirs.length) continue;
+    const storage = pluginId && MISSION_STORAGE.get(pluginId);
+    if (!storage) continue;
     for (const missionId of listDir(root)) {
+      yield;
       const missionDir = join(root, missionId);
       try {
+        if (!lstatSync(root).isDirectory() || isDirectoryLink(dirname(root))) break;
         const stat = lstatSync(missionDir);
         if (!stat.isDirectory()) continue;
         const life = lifetimeOf(missionId);
         if (life?.live) continue;
         if (!life && now - stat.mtimeMs < UNKNOWN_MISSION_CACHE_GRACE_MS) continue;
+        // Even an old folder without a mission row may belong to a running one-shot.
+        if (storage.checkpointWal && life?.endedAt != null) checkpointMissionStores(missionDir);
       } catch { continue; }
       let trimmed = false;
-      for (const dir of dirs) {
+      for (const dir of storage.shared) {
         const at = inMission(missionDir, dir);
         try {
-          if (isDirectoryLink(at) || !lstatSync(at).isDirectory()) continue;
+          if (isDirectoryLink(dirname(at)) || !lstatSync(at).isDirectory()) continue;
         } catch { continue; }
         const bytes = treeBytes(at);
         try {
@@ -403,6 +431,45 @@ export function trimProviderCaches(
     }
   }
   return out;
+}
+
+/** SQLite can discard a stray -wal on open. Check both file signatures before giving it the pair. */
+function readHeader(path: string, size: number): Buffer {
+  const fd = openSync(path, 'r');
+  try {
+    const header = Buffer.alloc(size);
+    return header.subarray(0, readSync(fd, header));
+  } finally { closeSync(fd); }
+}
+
+/**
+ * An interrupted CLI can leave committed pages only in the WAL. Let SQLite fold them back,
+ * never unlink a sidecar by hand. The next sweep retries busy stores without blocking a resume.
+ */
+function checkpointMissionStores(dir: string): void {
+  for (const name of listDir(dir)) {
+    if (!/^[a-zA-Z0-9_-]+\.sqlite-wal$/.test(name)) continue;
+    const file = join(dir, name.slice(0, -4));
+    try {
+      // The CLI controls this directory. SQLite opens its companions by name too.
+      const main = lstatSync(file);
+      const wal = lstatSync(`${file}-wal`);
+      const shm = lstatSync(`${file}-shm`, { throwIfNoEntry: false });
+      if (!main.isFile() || main.nlink !== 1 || main.size < 100
+          || !wal.isFile() || wal.nlink !== 1 || wal.size <= 32
+          || (shm && (!shm.isFile() || shm.nlink !== 1))
+          || lstatSync(`${file}-journal`, { throwIfNoEntry: false })) continue;
+      if (readHeader(file, 16).toString('latin1') !== 'SQLite format 3\0') continue;
+      // The last bit of the WAL magic selects the checksum byte order.
+      const magic = readHeader(`${file}-wal`, 4).readUInt32BE();
+      if (magic !== 0x377f0682 && magic !== 0x377f0683) continue;
+      const db = new Database(file, { fileMustExist: true, timeout: 0 });
+      try {
+        db.pragma('trusted_schema = OFF');
+        db.pragma('wal_checkpoint(TRUNCATE)');
+      } finally { db.close(); }
+    } catch { /* A missing or unreadable store must not prevent cleanup of its siblings. */ }
+  }
 }
 
 /** The size of what is under `path`, links counted as themselves: a link to a shared folder is not this folder's. */

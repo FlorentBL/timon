@@ -100,7 +100,9 @@
           ],
           "seedsMainAgent": true,
           "readOnlyTools": true,
+          "minimalContext": true,
           "signInCommand": "claude",
+          "signInKeys": ["CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"],
           "signInThen": "/login",
           "installDocs": "https://docs.anthropic.com/en/docs/claude-code/setup",
           "updateCheck": {

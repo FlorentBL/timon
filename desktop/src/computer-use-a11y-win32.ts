@@ -5,7 +5,7 @@
  * run as code.
  */
 import {
-  A11Y_ACTIONS, A11yError, type A11yActArgs, type A11yAction, type A11yBackend, type A11yCheck, type A11yRawNode, type A11yRawTree, type A11yTreeArgs,
+  A11Y_ACTIONS, A11yError, requireA11yIdentity, type A11yActArgs, type A11yAction, type A11yBackend, type A11yCheck, type A11yRawNode, type A11yRawTree, type A11yTargetPath, type A11yTreeArgs,
 } from './computer-use-a11y.js';
 import { windowsQueryCommand, type WindowsQuery } from './computer-use-input.js';
 import type { Exec } from './computer-use-windows.js';
@@ -56,11 +56,16 @@ export function win32A11yBackend(exec: Exec): A11yBackend {
       return { truncated: answer.truncated === true, nodes };
     },
 
+    async prepareTarget({ windowId, path, pid }: A11yTargetPath): Promise<string> {
+      if (!HWND.test(windowId)) throw new A11yError('stale', 'The window is gone.');
+      return requireA11yIdentity((await ask(exec, { q: 'a11y_prepare', id: windowId, path, pid })).identity);
+    },
     async act(args: A11yActArgs): Promise<void> {
       if (!HWND.test(args.windowId)) throw new A11yError('stale', 'The element is gone.');
-      const query: WindowsQuery = { q: 'a11y_act', id: args.windowId, path: args.path, action: args.action };
+      const query: WindowsQuery = { q: 'a11y_act', id: args.windowId, path: args.path, action: args.action, ...args.approval };
       if (args.action === 'set_value') query.value = args.value ?? '';
       if (args.background) query.background = true;
+      if (args.noKeyboard) query.noKeyboard = true;
       const answer = await ask(exec, query);
       if (answer.ok === true) return;
       if (answer.stale === true) throw new A11yError('stale', 'The element is gone.');

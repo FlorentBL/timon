@@ -70,7 +70,7 @@ import { composePrompt } from './prompt-presentation.js';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { bus, type BusEvent } from './bus.js';
-import { CRASH_LOOP_HARD_CEILING, MAX_SYSTEM_REQUEUES, dbApi, type TaskRow, type AgentMessageRow, type MissionRow, type IntegrationRow, type IntegrationNotice } from './db.js';
+import { CRASH_LOOP_HARD_CEILING, MAX_SYSTEM_REQUEUES, db, dbApi, type TaskRow, type AgentMessageRow, type MissionRow, type IntegrationRow, type IntegrationNotice } from './db.js';
 import { diedOfSystemCause } from './crash-loop.js';
 import { isRequeueableInterruption, requeueBackoffMs, toInterruptionReason } from './interruption.js';
 import { presentInboxDigest, isUrgentReturn, returnPayloadOf, type ReturnPayload } from './wake-digest.js';
@@ -91,8 +91,10 @@ import {
   sendToAgent,
   spawnAgent,
   switchMissionBackend,
+  taskWorktreeReclaimed,
   loadConfig,
 } from './agent.js';
+import { CwdUnusableError } from './cwd-check.js';
 import { discardLegacyWorkflowReturns, enqueueMissionReturn } from './mission-return.js';
 import { cooldownReason, redirectIfStillDry } from './backend-fallback.js';
 import { agentDir } from './paths.js';
@@ -107,6 +109,7 @@ import { mainAgentName, mainAgentNameOrSeed } from './main-agent.js';
 import { settingNum } from './settings.js';
 import { admitAgentMessage, clearAgentPairs, isHumanInput, resetAgentPairs } from './agent-pair-breaker.js';
 import { isMirrorTask } from './task-mirror.js';
+import { readStoredRemoteOrigin, type RemoteOrigin } from './remote-origin.js';
 import { integrationOfTask } from './chain-landing.js';
 import { integrationTargetLabel, usesIntegrationBranch } from './git-integration.js';
 
@@ -130,7 +133,8 @@ const SWEEP_INTERVAL_MS = (): number => settingNum('TIMON_WAKE_SWEEP_MS');
 /** A pending message WITHOUT `to_mission` older than this is STALE: we never
  *  wake for it and we expire it. Prevents a fresh orchestrator from surfacing
  *  an obsolete backlog (old notifications of finished tasks) on every
- *  boot/wake.
+ *  boot/wake. A plain `msg` is exempt from the expiry: it never wakes anyone,
+ *  and the docs promise it waits in the inbox (issue #489).
  *
  *  Messages that DO carry a live `to_mission` escape this expiry
  *  (see deliverablePending / expireStalePending): they are addressed to a
@@ -258,9 +262,20 @@ function ensureWakeSystemMission(): string {
       });
       dbApi.finishMission(WAKE_SYSTEM_MISSION_ID, 'completed', 0);
     }
-    wakeSystemReady = true;
+    // A failed return can still roll back the creation of this mission.
+    wakeSystemReady = !db.inTransaction;
   }
   return WAKE_SYSTEM_MISSION_ID;
+}
+
+/** A recap contains contributions from the entire group, even when its
+ *  anchor was local or never launched. */
+function recapRemoteOrigin(tasks: TaskRow[]): RemoteOrigin | null {
+  for (const task of tasks) {
+    const remote = dbApi.taskRemoteOrigin(task.id);
+    if (remote) return remote;
+  }
+  return null;
 }
 
 /** Queue a recap in the orchestrator's inbox. `fromMission`, if valid, is used
@@ -273,11 +288,13 @@ function enqueueRecap(
   taskId: string | null,
   ownerUserId?: string | null,
   toMission: string | null = null,
+  remoteOrigin: RemoteOrigin | null = taskId ? dbApi.taskRemoteOrigin(taskId) : null,
 ): void {
   const src = fromMission && dbApi.getMission(fromMission) ? fromMission : ensureWakeSystemMission();
   dbApi.enqueueMessage({
     id: randomUUID(),
     fromMission: src,
+    remoteOrigin,
     // The system mission has no owner to inherit: the work's own owner stands in.
     ownerUserId: ownerUserId ?? undefined,
     fromAgent: WAKE_SENDER,
@@ -341,6 +358,11 @@ const blockedWakes = new Map<string, { count: number; lastAt: number }>();
  *  be reset by the other one's deliveries and the fallback would never fire).
  *  Purged on delivery or fallback. */
 const routeDeferrals = new Map<string, number>();
+/** A pinned exchange whose target mission refused its launch folder, but not for
+ *  good (a user's own folder that may come back): the sweep waits this long
+ *  before trying that mission again instead of writing a `spawn_failed` event
+ *  every 30 s. Purged on delivery. */
+const routeCwdRefusals = new Map<string, { tries: number; retryAfter: number }>();
 
 function stateFor(agent: string): WakeState {
   let st = wakeStates.get(agent);
@@ -419,7 +441,13 @@ function deliverablePending(agent: string): AgentMessageRow[] {
         !m.id.startsWith('workflow-report:') &&
         callsForTurn(m) &&
         (m.created_at >= cutoff || ownerMissionOf(m, agent) !== null),
-    );
+    )
+    .map((m) => {
+      // Messages already pending at upgrade predate the stored mark.
+      if (m.remote_origin !== null) return m;
+      const remote = dbApi.missionRemoteOrigin(m.from_mission);
+      return remote ? { ...m, remote_origin: JSON.stringify(remote) } : m;
+    });
 }
 
 /** Destination mission of a message, if it is routable: `to_mission` is set,
@@ -620,6 +648,14 @@ function resumablePilot(pilotMissionId: string | null): string | null {
   return m.id;
 }
 
+/** The mission's task worktree is gone and its task is closed: no later sweep
+ *  can resume it, whatever it is sent. A user's own folder that went missing is
+ *  not (`taskWorktreeReclaimed` only recognises a worktree Timon disposed). */
+function worktreeGoneForGood(missionId: string): boolean {
+  const cwd = dbApi.getMission(missionId)?.cwd_override;
+  return Boolean(cwd) && !existsSync(cwd!) && taskWorktreeReclaimed(missionId, cwd!);
+}
+
 /**
  * Deliver the messages into the mission that is waiting for them (`to_mission`).
  *
@@ -659,6 +695,14 @@ async function routeToOwnerMissions(
     // Judge that mission itself; when it cannot be resumed, the return falls
     // back to a wake mission, which then takes the helm (`adoptSeries`).
     const target = owner ? dbApi.getMission(owner) : null;
+    // Neither a live process nor its transcript can acquire a stricter
+    // fence by receiving input. Exact exchanges must stay in their own
+    // conversation, just as when that conversation cannot be resumed.
+    const remote = readStoredRemoteOrigin(msg.remote_origin);
+    if (target && remote?.machine !== dbApi.missionRemoteOrigin(target.id)?.machine) {
+      if (!isPinnedExchange(msg)) unrouted.push(msg);
+      continue;
+    }
     const routable = isPinnedExchange(msg) ||
       (target && !sameAgent(target.agent_name, agent) ? resumablePilot(target.id) !== null : resumable);
     if (!routable) {
@@ -708,9 +752,38 @@ async function routeToOwnerMissions(
     unrouted.push(...msgs);
   };
 
+  // The launch folder of this mission is refused. Gone for good (a task
+  // worktree disposed once its task closed) → the pinned exchange can never be
+  // read: settle it, and let anything that is not pinned fall back to a wake
+  // mission as usual. Otherwise keep it pending, but back off.
+  const onCwdRefused = (missionId: string, msgs: AgentMessageRow[], exactReply: boolean): void => {
+    if (worktreeGoneForGood(missionId)) {
+      const pinned = msgs.filter(isPinnedExchange);
+      const n = dbApi.expirePendingMessages(pinned.map((m) => m.id));
+      routeCwdRefusals.delete(missionId);
+      console.warn(
+        `[wake] ${agent}: mission ${missionId.slice(0, 8)} can never be resumed (worktree removed, task closed)` +
+        (n > 0 ? ` — ${n} pinned message(s) expired` : ''),
+      );
+      unrouted.push(...msgs.filter((m) => !isPinnedExchange(m)));
+      return;
+    }
+    if (!exactReply) {
+      unrouted.push(...msgs);
+      return;
+    }
+    const tries = (routeCwdRefusals.get(missionId)?.tries ?? 0) + 1;
+    routeCwdRefusals.set(missionId, { tries, retryAfter: Date.now() + spawnRetryDelayMs(tries) });
+    console.warn(
+      `[wake] ${agent}: mission ${missionId.slice(0, 8)} launch folder unusable — reply remains pending ` +
+      `(attempt ${tries}, next retry in ${Math.round(spawnRetryDelayMs(tries) / 1000)}s)`,
+    );
+  };
+
   for (const [missionId, batch] of byMission) {
     const msgs = requestDeliveryBatch(batch);
     const exactReply = msgs.some(isPinnedExchange);
+    if (exactReply && Date.now() < (routeCwdRefusals.get(missionId)?.retryAfter ?? 0)) continue;
     // Turn in progress: injecting now would clobber the turn accounting
     // (turnActive/turnSince), the very one the hung and turn budget reaps read.
     if (getTurnState(missionId)?.turnActive) {
@@ -761,6 +834,12 @@ async function routeToOwnerMissions(
           defer(missionId, msgs, exactReply, 'turn in flight');
           continue;
         }
+        // `sendToAgent` already recorded the refusal: resuming would only
+        // refuse again and write the same `spawn_failed` a second time.
+        if (sent === 'cwd_unusable') {
+          onCwdRefused(missionId, msgs, exactReply);
+          continue;
+        }
         delivered = sent === 'delivered';
       }
       if (!delivered) {
@@ -785,10 +864,17 @@ async function routeToOwnerMissions(
       }
       for (const m of msgs) dbApi.pickMessage(m.id);
       routeDeferrals.delete(missionId);
+      routeCwdRefusals.delete(missionId);
       console.log(
         `[wake] ${agent}: ${msgs.length} msg(s) delivered into mission ${missionId.slice(0, 8)}`,
       );
     } catch (err) {
+      // `respawnWithResume` throws a refused folder (its `spawn_failed` is
+      // already written): a persistent backend never reaches `sendToAgent`'s own check.
+      if (err instanceof CwdUnusableError) {
+        onCwdRefused(missionId, msgs, exactReply);
+        continue;
+      }
       console.error(
         `[wake] ${agent}: delivery to ${missionId.slice(0, 8)} : ` +
         `${(err as Error).message} — ${exactReply ? 'reply remains pending in its original mission' : 'falling back to a wake mission'}`,
@@ -1047,6 +1133,7 @@ async function flushWakeInner(agent: string, st: WakeState): Promise<void> {
   ], digest.presentation.segments);
   const prompt = composed.text;
   const ownerUserId = deliveryOwner(deliverable);
+  const remoteOrigin = readStoredRemoteOrigin(deliverable[0]!.remote_origin);
   try {
     // Resume only if (a) the agent does not already have an active mission (otherwise
     // collision on the --resume transcript) AND (b) its backend knows how to resume
@@ -1056,7 +1143,7 @@ async function flushWakeInner(agent: string, st: WakeState): Promise<void> {
     // found" — that is what prevented ANY wake of TIMON.main). With the content
     // injected into the prompt, a fresh session loses nothing essential.
     const session =
-      !deliverable.some((m) => m.kind === 'request') && !isAgentLive(agent) && canResumeForeignSession(agent)
+      !remoteOrigin && !deliverable.some((m) => m.kind === 'request') && !isAgentLive(agent) && canResumeForeignSession(agent)
         ? dbApi.getLatestSessionForAgent(agent, ownerUserId)
         : null;
     // Agent backend exhausted: the wake would be born dead. Spawn it on the
@@ -1094,6 +1181,7 @@ async function flushWakeInner(agent: string, st: WakeState): Promise<void> {
         // The chat names the real author of the digest, not the human.
         origin: { ...originOfDigest(deliverable), presentation: composed.presentation },
         ownerUserId,
+        remoteOrigin,
       },
     );
     if (resumesUserSession) dbApi.markMissionUserEngaged(missionId);
@@ -1115,7 +1203,7 @@ async function flushWakeInner(agent: string, st: WakeState): Promise<void> {
     for (const m of deliverable) dbApi.pickMessage(m.id);
     // THIS mission becomes the pilot of the projects these
     // returns come from: later ones will be delivered INTO it instead of spawning others.
-    adoptSeries(deliverable, agent, missionId);
+    if (!remoteOrigin) adoptSeries(deliverable, agent, missionId);
     wakeMissions.set(missionId, agent);
     st.lastWakeAt = spawnedAt;
     st.spawnFailures = 0;
@@ -1302,10 +1390,11 @@ export function handleTaskBlocked(taskId: string, reason: string | null, opts: {
     standIn ? `\n${standIn}` : '',
   ].filter(Boolean).join('\n');
 
-  enqueueRecap(agent, task.mission_id, `Task blocked: ${task.title}`, body, taskId, task.owner_user_id, toMission);
-  // The pilot has been served: the `mission_complete` that this mission's death
-  // will produce (sometimes 10 min later) would have nothing more to tell it.
-  dbApi.markTaskReturnNotified(taskId);
+  // A listener can report process exit during the synchronous inbox publication.
+  db.transaction(() => {
+    dbApi.markTaskReturnNotified(taskId);
+    enqueueRecap(agent, task.mission_id, `Task blocked: ${task.title}`, body, taskId, task.owner_user_id, toMission);
+  }).immediate();
   scheduleWake(agent);
 }
 
@@ -1461,9 +1550,12 @@ function capReturnField(task: TaskRow): Pick<ReturnPayload, 'review_cap_reached'
  * sweeps and debounced flush would try to spawn real agents).
  */
 export function handleTaskDone(taskId: string): void {
+  db.transaction(queueTaskReturn).immediate(taskId);
+}
+
+function queueTaskReturn(taskId: string): void {
   const task = dbApi.getTask(taskId);
-  if (!task || task.status !== 'DONE' || isMirrorTask(task)) return;
-  if (dbApi.isTaskReturnNotified(taskId)) return;
+  if (!task || task.status !== 'DONE' || isMirrorTask(task) || task.return_notified) return;
   const mission = task.mission_id ? dbApi.getMission(task.mission_id) : null;
   // The return no longer depends on `parent_agent` being set. A task closed
   // outside dispatch (typed closure by an agent that was not spawned by the
@@ -1477,6 +1569,7 @@ export function handleTaskDone(taskId: string): void {
   // otherwise.
   if (recipient === (mission?.agent_name ?? task.agent_name)) return;
 
+  dbApi.markTaskReturnNotified(taskId);
   dbApi.enqueueMessage({
     id: randomUUID(),
     // Same provenance as the historical return: that is what lets
@@ -1484,6 +1577,7 @@ export function handleTaskDone(taskId: string): void {
     // mission, the system mission carries it (an unknown source id would be
     // rejected and the return lost).
     fromMission: mission?.id ?? ensureWakeSystemMission(),
+    remoteOrigin: dbApi.taskRemoteOrigin(task.id),
     fromAgent: mission?.agent_name ?? task.agent_name,
     toAgent: recipient,
     toMission: mission?.parent_mission_id ?? task.creator_mission_id ?? null,
@@ -1511,7 +1605,6 @@ export function handleTaskDone(taskId: string): void {
       ...todoReturnFields(task),
     }),
   });
-  dbApi.markTaskReturnNotified(taskId);
   // `enqueueMessage` already publishes `agent_message` → scheduleWake. We do not
   // add another: the urgent/held split will decide whether this return deserves a turn.
 }
@@ -1545,7 +1638,7 @@ export function handleMissionTurnComplete(missionId: string): void {
   // (`handleTaskDone` / `handleTaskBlocked`). Doubling it here would produce the
   // second message this work removes.
   if (m.task_id) return;
-  enqueueMissionReturn(missionId, 'completed');
+  enqueueMissionReturn(missionId, dbApi.lastTurnFailed(missionId) ? 'failed' : 'completed');
   // `enqueueMessage` already publishes `agent_message` → the wake is scheduled by
   // the bus handler, as for a task return.
 }
@@ -1687,7 +1780,7 @@ export function evaluateGroupCompleteForTask(taskId: string): void {
   if (standIn) lines.push('', standIn);
 
   enqueueRecap(agent, task.mission_id, `Group complete: ${done.length}/${tasks.length} done`, lines.join('\n'), null,
-    tasks.find((t) => t.owner_user_id)?.owner_user_id, toMission);
+    tasks.find((t) => t.owner_user_id)?.owner_user_id, toMission, recapRemoteOrigin(tasks));
   scheduleWake(agent);
 }
 
@@ -1793,7 +1886,7 @@ export function notifyIntegrationOutcome(
           `Decide what comes next: reopen it on the forge, plan a new pull request, or abandon the job.`,
         ];
     if (agent) {
-      enqueueRecap(agent, anchor?.mission_id ?? null, title, body.join('\n'), anchor?.id ?? null, owner);
+      enqueueRecap(agent, anchor?.mission_id ?? null, title, body.join('\n'), anchor?.id ?? null, owner, null, recapRemoteOrigin(tasks));
       wake(agent);
     } else if (opts.recap !== false) {
       console.log(`[wake] pilot of ${row.branch} no longer exists: the ${outcome} notice goes to the notification centre only`);
@@ -2021,6 +2114,7 @@ export function startWake(): () => void {
     wakeStates.clear();
     wakeMissions.clear();
     routeDeferrals.clear();
+    routeCwdRefusals.clear();
     clearAgentPairs();
   };
 }

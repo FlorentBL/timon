@@ -1,5 +1,14 @@
 {
   "apiErrors": {
+    "account_link_not_found": "이 플러그인 연결이 없거나 내 것이 아닙니다.",
+    "account_link_already_accepted": "이 요청은 이미 수락되었습니다.",
+    "account_link_ended": "이 요청은 철회되었거나 이미 답변되었습니다.",
+    "account_link_expired": "이 요청은 만료되었습니다. 플러그인이 다시 요청해야 합니다.",
+    "account_link_account_inactive": "지금은 내 계정이 여기에서 플러그인에 대리 작업을 허용할 수 없습니다.",
+    "account_link_quota_exceeded": "이 플러그인은 이미 가질 수 있는 최대 개수의 연결을 가지고 있습니다.",
+    "account_link_invalid": "플러그인 연결이 올바르지 않습니다.",
+    "account_link_refused": "Timon이 이 플러그인 연결의 변경을 거부했습니다.",
+    "account_link_failed": "플러그인 연결을 변경할 수 없습니다. 다시 시도하세요.",
     "unknown": "문제가 발생했습니다.",
     "http_status": "HTTP {status}",
     "module_unavailable": "이 설치에서는 이 기능을 사용할 수 없습니다. 이 기능을 제공하는 모듈이 꺼져 있거나 설치되지 않았습니다.",

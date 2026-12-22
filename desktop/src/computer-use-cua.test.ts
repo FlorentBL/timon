@@ -47,6 +47,18 @@ test('finds the driver where each official installer puts it', () => {
   assert.deepEqual(cuaBinaryCandidates({ platform: 'darwin', ...env }).slice(0, 1), [BIN]);
   assert.ok(cuaBinaryCandidates({ platform: 'darwin', ...env }).includes('/Users/x/.local/bin/cua-driver'));
   assert.equal(cuaBinaryCandidates({ platform: 'win32', home: 'C:\\Users\\x', env: { LOCALAPPDATA: 'C:\\L' } })[0], join('C:\\L', 'Programs', 'Cua', 'cua-driver', 'bin', 'cua-driver.exe'));
+  const win = cuaBinaryCandidates({ platform: 'win32', home: 'C:\\Users\\x', env: { LOCALAPPDATA: 'C:\\L', CUA_DRIVER_RS_INSTALL_DIR: 'C:\\Tools\\cua' } });
+  assert.ok(win.includes(join('C:\\Tools\\cua', 'bin', 'cua-driver.exe')) && win.includes(join('C:\\Tools\\cua', 'cua-driver.exe')), 'a custom install folder is searched');
+  assert.ok(win.includes(join('C:\\L', 'Programs', 'trycua', 'cua-driver-rs', 'bin', 'cua-driver.exe')), 'the legacy layout is kept');
+  assert.equal(win[0], join('C:\\Tools\\cua', 'cua-driver.exe'), 'the installer puts the program straight in the folder it is given');
+  const blank = cuaBinaryCandidates({ platform: 'win32', home: 'C:\\Users\\x', env: { LOCALAPPDATA: 'C:\\L', CUA_DRIVER_RS_INSTALL_DIR: '  ' } });
+  assert.deepEqual(blank, cuaBinaryCandidates({ platform: 'win32', home: 'C:\\Users\\x', env: { LOCALAPPDATA: 'C:\\L' } }), 'a blank folder adds nothing');
+  // Behind the junction: the package folder of the per-user install, at its default and where CUA_DRIVER_RS_HOME moves it.
+  assert.ok(blank.includes(join('C:\\Users\\x', '.cua-driver', 'packages', 'current', 'cua-driver.exe')), 'the package the junction points at');
+  assert.ok(blank.includes(join('C:\\Users\\x', '.cua-driver-rs', 'packages', 'current', 'cua-driver.exe')), 'the pre-0.2.14 package folder');
+  assert.ok(cuaBinaryCandidates({ platform: 'win32', home: 'C:\\Users\\x', env: { LOCALAPPDATA: 'C:\\L', CUA_DRIVER_RS_HOME: 'D:\\cua' } }).includes(join('D:\\cua', 'packages', 'current', 'cua-driver.exe')));
+  assert.ok(cuaBinaryCandidates({ platform: 'win32', home: 'C:\\Users\\x', env: { USERPROFILE: 'D:\\Profiles\\x' } }).includes(join('D:\\Profiles\\x', '.cua-driver', 'packages', 'current', 'cua-driver.exe')), 'USERPROFILE wins over the home Node reports');
+  assert.ok(cuaBinaryCandidates({ platform: 'win32', home: 'C:\\Users\\x', env: {} }).includes(join('C:\\Users\\x', 'AppData', 'Local', 'Programs', 'Cua', 'cua-driver', 'bin', 'cua-driver.exe')), 'no LOCALAPPDATA: the default under the home');
   assert.ok(cuaBinaryCandidates({ platform: 'linux', ...env }).includes('/Users/x/.local/bin/cua-driver'));
   assert.equal(cuaBinaryCandidates({ platform: 'linux', home: '/h', env: { TIMON_CUA_DRIVER: '/opt/cua' } })[0], '/opt/cua');
   assert.equal(findCuaDriver(fakeCua({ installed: false }).deps.environment), null);
@@ -77,6 +89,16 @@ test('compares versions', () => {
 test('absent driver is a typed error with an install hint', async () => {
   const client = new CuaClient(fakeCua({ installed: false }).deps);
   await assert.rejects(client.call('list_apps'), (e: CuaError) => e.code === 'absent' && /Install/.test(e.detail.hint ?? ''));
+});
+
+test('absent driver names every path searched and the setup card, never a repository to install from', async () => {
+  const { deps } = fakeCua({ installed: false });
+  await assert.rejects(new CuaClient(deps).call('list_apps'), (e: CuaError) => {
+    assert.deepEqual(e.detail.searched, cuaBinaryCandidates(deps.environment));
+    assert.match(e.detail.hint ?? '', /"Install Cua Driver" on the Computer use setup card/);
+    assert.doesNotMatch(e.detail.hint ?? '', /github\.com/);
+    return true;
+  });
 });
 
 test('too old a driver is refused before any tool runs', async () => {
@@ -227,7 +249,8 @@ test('end() never throws when the daemon is gone', async () => {
 });
 
 test('the real socket transport speaks one JSON line per request, and times out', { skip: process.platform === 'win32' }, async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'cua-fake-'));
+  // The runner's per-file scratch can exceed sun_path once the socket name is appended.
+  const dir = mkdtempSync(join(process.env.TIMON_TEST_REAL_TMPDIR ?? tmpdir(), 'cu-'));
   const path = join(dir, 'cua.sock');
   const server = createServer((c) => {
     c.setEncoding('utf8');

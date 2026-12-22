@@ -803,7 +803,8 @@
     "passwordSaving": "正在保存…",
     "account": "账号",
     "profile": "个人资料",
-    "license": "许可证"
+    "license": "许可证",
+    "pluginLinksWaiting": "{count, plural, other {# 个请求待答复}}"
   },
   "profile": {
     "eyebrow": "账号",
@@ -2174,6 +2175,8 @@
       "nextMessage": "从下一条消息开始生效",
       "changed": "权限模式将从下一条消息起设为：{mode}",
       "changeFailed": "无法更改权限模式",
+      "agentKept": "智能体没有切换：仍在其自身的“{agentMode}”模式下运行。",
+      "agentKeptUnknown": "智能体没有切换：仍在其自身的模式下运行。",
       "bypassTitle": "要绕过权限检查吗？",
       "bypassConfirm": "智能体将直接运行所有工具，不显示允许或拒绝的确认卡片，也不进行分类判断，直到你选择其他模式。",
       "bypassCancel": "取消",
@@ -2818,22 +2821,20 @@
   },
   "secretsPage": {
     "title": "机密",
-    "subtitle": "API 密钥和令牌以加密方式存储，仅在你授权的范围内提供给智能体。",
-    "writeOnlyNotice": "默认不显示已存储的值。要查看，请点击「显示」（需输入账户密码）；要修改，请替换该值。",
-    "new": "新建机密",
-    "refresh": "刷新",
-    "empty": "尚无机密。守护进程仍会读取 ~/.timon/secrets.env，但未向任何智能体授权。",
+    "new": "新建",
+    "empty": "还没有密钥。创建一个，再开放给需要它的智能体。",
+    "noMatch": "没有匹配的机密。",
+    "gone": "没有名为 {name} 的密钥。",
     "saved": "机密已保存。",
     "confirmDelete": "删除 {name}？依赖它的智能体将无法再访问它。",
-    "configured": "已配置",
+    "confirmDeleteValue": "删除 {name} 的这个值？",
     "notConfigured": "未配置",
-    "daemonOnly": "仅限守护进程",
-    "updatedAt": "更新于 {date}",
-    "edit": "编辑",
-    "delete": "删除",
-    "editTitle": "编辑机密",
     "newTitle": "新建机密",
-    "keepValue": "保留已存储的值",
+    "newHint": "在你把它开放给项目、智能体或插件之前，没有人能收到。",
+    "create": "创建",
+    "replace": "替换",
+    "replaceValue": "替换值",
+    "replaceTitle": "替换 {name} 的值",
     "reveal": {
       "title": "显示 {name}",
       "askPassword": "请验证账户密码以查看此机密。",
@@ -2852,60 +2853,31 @@
       "close": "关闭",
       "button": "显示"
     },
-    "search": "搜索机密",
-    "filterProject": "按项目筛选",
-    "filterProjectHint": "仅显示此项目可访问的机密：全局机密和已授予此项目的机密。",
-    "allProjects": "所有项目",
-    "noMatch": "没有匹配的机密。",
-    "valueHidden": "已存储，不显示。",
-    "replace": "替换",
-    "grantsHint": "授权范围可叠加。未设置范围时，机密仅保留在守护进程中，不会提供给任何智能体。全局范围覆盖所有智能体，但不覆盖插件；插件必须按名称单独授权。",
-    "backendReservationHint": "「仅限后端」不是新增授权对象，而是收紧密钥的使用范围：密钥只进入指定后端的进程，其他后端、智能体工具和插件均无法获取。其余授权范围决定该后端的哪些任务会话可以获得密钥；未设置其他范围时，该后端的所有会话都可获得。移除此限制后，其余范围内的任务会话无论使用哪个后端，都可获得密钥。",
-    "removeGrant": "移除此授权范围",
-    "addGrant": "添加授权范围",
-    "noScopeRef": "无可用项",
-    "pluginGrant": {
-      "title": "向插件授予机密",
-      "ask": "要向插件 {plugin} 授予机密 {name} 吗？",
-      "inject": "该插件可以读取机密的值。只有这个插件会收到该机密，全局共享不覆盖插件。",
-      "broker": "该插件可使用此机密调用 {hosts}，但始终无法看到机密的值。调用还要求插件清单声明 http:outbound 权限，且目标主机已通过 pluginPolicy.http.allow 或 pluginPolicy.http.byPlugin 向该插件开放。",
-      "revoke": "你可以随时在机密编辑器中撤销授权。",
-      "missing": "机密库中没有名为 {name} 的机密。请先创建，再在机密编辑器中向插件授权。",
-      "already": "插件 {plugin} 已获授 {name}。",
-      "choose": "有多个名为 {name} 的机密。请选择要授予的机密：",
-      "grant": "授权",
-      "done": "已将 {name} 授予 {plugin}。"
-    },
     "field": {
       "name": "名称",
       "nameHint": "环境变量标识符：仅可使用大写字母、数字和下划线，且必须以字母开头。",
       "value": "值",
       "valuePlaceholder": "粘贴机密值",
-      "mode": "模式",
-      "grants": "授权范围",
       "note": "备注",
-      "brokerPreset": "守护进程如何使用此机密",
+      "brokerPreset": "Timon 如何使用此机密",
       "brokerHosts": "允许的主机",
-      "brokerHostsHint": "每行一个主机名。必须设置允许列表，否则任何智能体都能让守护进程将密钥发送到任意地址。请填写完整主机名或 .domain 后缀，不要包含协议或路径。",
+      "brokerHostsHint": "每行一个主机名。必须设置允许列表，否则任何智能体都能让 Timon 将密钥发送到任意地址。请填写完整主机名或 .domain 后缀，不要包含协议或路径。",
       "brokerHeader": "请求头名称",
-      "brokerQuery": "查询参数名称",
-      "brokerTemplate": "请求头值",
-      "brokerTemplateHint": "守护进程会将 '{{value}}' 替换为已存储的机密值。"
+      "brokerJson": "规范 (JSON)"
     },
-    "scope": {
-      "global": "全局",
-      "project": "项目",
-      "agent": "智能体",
-      "plugin": "插件",
-      "backend": "仅限后端"
+    "brokerSpecKept": "已保留原有代理配置。",
+    "brokerSpecEdit": "修改配置",
+    "brokerPreset": {
+      "bearer": "Bearer 令牌",
+      "header": "自定义请求头",
+      "git": "GitHub (git)",
+      "advanced": "自定义模板"
     },
-    "mode": {
-      "inject": "注入",
-      "broker": "代理"
-    },
-    "modeHint": {
-      "inject": "智能体通过环境变量接收密钥。",
-      "broker": "智能体只能获取调用结果，无法获取密钥。"
+    "brokerPresetHint": {
+      "bearer": "通过 Authorization 请求头发送：Bearer 后接已存储的值。",
+      "header": "通过你指定名称的请求头发送，该请求头只包含已存储的值。",
+      "git": "Timon 在任务会话的工作树中响应 Git 凭据协议请求。",
+      "advanced": "直接编辑规范：类型、主机以及值的注入方式。"
     },
     "error": {
       "name": "名称无效：仅可使用大写字母、数字和下划线，且必须以字母开头。",
@@ -2913,25 +2885,103 @@
       "brokerHosts": "代理模式至少需要一个允许的主机。",
       "brokerHostFormat": "主机只需填写主机名，不能包含协议、端口、路径或通配符。",
       "brokerHeader": "必须填写请求头名称。",
-      "brokerQuery": "必须填写查询参数名称。",
       "brokerTemplate": "请求头值必须包含 '{{value}}'。",
-      "brokerReserved": "代理模式的机密不能设为仅限后端，否则任何请求都无法使用它。请移除后端范围或切换到注入模式。"
+      "brokerJson": "该 JSON 不是有效的代理规范。"
     },
-    "brokerSpecKept": "已保留原有代理配置。",
-    "brokerSpecEdit": "修改配置",
-    "brokerPreset": {
-      "bearer": "Bearer 令牌",
-      "header": "自定义请求头",
-      "query": "查询参数",
-      "git": "Git 凭据",
-      "advanced": "自定义模板"
+    "pluginGrant": {
+      "title": "向插件授予机密",
+      "broker": "该插件可使用此机密调用 {hosts}，但始终无法看到机密的值。调用还要求插件清单声明 http:outbound 权限，且目标主机已通过 pluginPolicy.http.allow 或 pluginPolicy.http.byPlugin 向该插件开放。",
+      "choose": "有多个名为 {name} 的机密。请选择要授予的机密：",
+      "grant": "授权",
+      "ask": "把 {name} 开放给 {plugin}？",
+      "already": "{plugin} 已经收到 {name}。",
+      "done": "已把 {name} 开放给 {plugin}。",
+      "inject": "该插件将能读取它的值，且只有这个插件能收到：向所有智能体开放的密钥不会到达插件。",
+      "revoke": "你可以随时在密钥详情中撤回。",
+      "missing": "保险库中没有名为 {name} 的密钥。请先创建，再在其详情中开放给该插件。"
     },
-    "brokerPresetHint": {
-      "bearer": "通过 Authorization 请求头发送：Bearer 后接已存储的值。",
-      "header": "通过你指定名称的请求头发送，该请求头只包含已存储的值。",
-      "query": "通过你指定名称的查询参数发送。智能体仍无法看到该值。",
-      "git": "守护进程在任务会话的工作树中响应 Git 凭据协议请求。",
-      "advanced": "自行填写请求头名称和替换模板。"
+    "phrase": {
+      "everyone": "所有智能体",
+      "daemonOnly": "仅 Timon",
+      "theAgents": "智能体",
+      "withOwnValue": "{base} · {who} 使用单独的值",
+      "withOwnValues": "{base} · {count} 个单独的值",
+      "usedByTimonFor": "Timon 为{who}使用",
+      "reservedFor": "仅限 {backend} 后端的凭据使用（不会进入智能体的环境）",
+      "unusable": "无法使用：经由代理调用，但仅限 {backend} 后端的凭据使用",
+      "neverShown": "从不显示",
+      "until": "直到 {date}",
+      "expiredOn": "{date} 已到期"
+    },
+    "summary": {
+      "general": "所有智能体都收到通用值。",
+      "apartAndGeneral": "{who} 使用自己的值，其他智能体都收到通用值。",
+      "apartOnly": "收到者：{who}。其他智能体收不到。",
+      "nobody": "没有人收到：只有 Timon 保管。",
+      "onBackend": "仅限 {backend} 后端的凭据使用，不会进入智能体的环境。",
+      "unusable": "无法使用：Timon 通过代理调用，而代理从不提供限定到某个后端（{backend}）的密钥。请移除后端条件，或将其作为环境变量使用。",
+      "until": "直到 {date}。",
+      "expired": "自 {date} 起不再分发。"
+    },
+    "usage": {
+      "inject": "环境变量",
+      "injectHint": "智能体在自己的环境中收到该值。",
+      "broker": "由 Timon 使用，从不显示",
+      "brokerHint": "Timon 代替智能体发起调用，且仅限这些主机。",
+      "variable": "变量名为"
+    },
+    "brokerAdvanced": "高级模式 (JSON)",
+    "brokerSimple": "返回模板",
+    "recipient": {
+      "everyone": "所有智能体",
+      "project": "项目",
+      "agent": "智能体",
+      "plugin": "插件",
+      "projectNamed": "项目 {name}",
+      "agentNamed": "智能体 {name}",
+      "pluginNamed": "插件 {name}",
+      "theProject": "项目 {name}",
+      "theAgent": "智能体 {name}",
+      "thePlugin": "插件 {name}",
+      "kindLabel": "接收方",
+      "refLabel": "具体哪个",
+      "none": "无可选项"
+    },
+    "access": {
+      "receivedBy": "接收方",
+      "remove": "移除",
+      "addRecipient": "添加",
+      "deleteValue": "删除此值"
+    },
+    "apart": {
+      "title": "单独的值",
+      "hint": "同名 {name}，但只属于某一个接收方。",
+      "add": "添加值"
+    },
+    "condition": {
+      "addTitle": "添加条件",
+      "extendTitle": "延期",
+      "backendKind": "仅限某个后端的凭据",
+      "expiryKind": "直到某天",
+      "backendHint": "只有该后端自己的进程会通过配置档案的凭据收到它。它不会进入智能体的环境，代理也不会提供它。",
+      "expiryHint": "过了这一天，没有人再能收到。",
+      "forValue": "针对哪个值",
+      "add": "添加",
+      "extend": "延期"
+    },
+    "history": {
+      "empty": "还没有人收到或使用过这个密钥。",
+      "denied": "已拒绝",
+      "mission": "任务",
+      "kind": {
+        "inject": "在环境中收到",
+        "broker": "Timon 发起的调用",
+        "reveal": "已显示值",
+        "create": "已创建",
+        "request": "已请求",
+        "erase": "已清除",
+        "fill": "在浏览器中输入"
+      }
     }
   },
   "pluginsPage": {
@@ -3725,7 +3775,6 @@
     "promptPlaceholder": "智能体每次触发时要做什么",
     "agent": "智能体 *",
     "taskType": "任务类型",
-    "cron": "Cron 表达式 *",
     "project": "项目（标识符，可选）",
     "enabled": "已启用",
     "mcpServers": "每个任务的 MCP 服务器",
@@ -3739,28 +3788,8 @@
     "updated": "例行任务已更新",
     "created": "例行任务已创建",
     "failed": "操作失败：{status}",
-    "toggleFailed": "无法切换例行任务的启用状态",
-    "deleteConfirm": "要删除此例行任务吗？",
-    "deleted": "例行任务已删除",
-    "deleteFailed": "无法删除例行任务",
     "conversionFailed": "转换失败",
-    "workflowCreated": "工作流已创建",
-    "newButton": "+ 新建例行任务",
-    "count": "{count} 个例行任务",
-    "empty": "尚未配置例行任务。创建后可通过 Cron 定期向看板添加任务。",
-    "disable": "点击禁用",
-    "enable": "点击启用",
-    "next": "下次：{date}",
-    "last": "上次：{date}",
-    "delete": "删除",
-    "presets": {
-      "every5": "每 5 分钟",
-      "hourly": "每小时",
-      "daily9": "每天上午 9 点",
-      "daily2": "每天凌晨 2 点",
-      "monday9": "每周一上午 9 点",
-      "monthly": "每月 1 日上午 9 点"
-    }
+    "workflowCreated": "工作流已创建"
   },
   "triggersPage": {
     "eventUnavailable": {
@@ -3769,37 +3798,13 @@
       "owner_cannot_use_plugin": "触发器的所有者无法使用此插件。"
     },
     "title": "触发器",
-    "subtitle": "按计划、收到 Webhook 或发生内部事件时，可自动执行操作，例如创建待办想法、向智能体分派任务或发送通知。",
-    "tabsLabel": "触发来源",
-    "tabs": {
-      "routines": "例行任务",
-      "webhooks": "Webhook",
-      "events": "事件"
-    },
-    "tabHints": {
-      "routines": "定时计划（cron）：每到设定时间就执行操作。",
-      "webhooks": "外部服务使用密钥签名，向 Timon 的指定地址发起请求。",
-      "events": "由 Timon 内部事件触发，例如任务关闭、任务会话结束、智能体发送消息或收到通知。"
-    },
     "redirecting": "例行任务页面已移至「触发器」下的「例行任务」标签页…",
     "loopback": {
-      "body": "守护进程仅监听本机（回环地址）。如需从外部访问 Webhook，必须自行配置隧道或反向代理；Timon 不会主动开放访问。",
       "none": "未经身份验证的路由仅响应本机直接发给守护进程的请求。切勿通过隧道对外开放此类路由。"
     },
-    "scheduleTriggers": "定时触发器",
-    "scheduleTriggersHint": "按计划创建待办想法、发送通知或按模板向智能体分派任务。",
     "loading": "正在加载…",
     "forbidden": "你的账号没有管理触发器所需的 triggers:manage 权限。",
     "loadFailed": "无法加载触发器：{error}",
-    "count": "{count} 个触发器",
-    "empty": {
-      "schedule": "暂无定时触发器。",
-      "webhook": "暂无 Webhook。创建一个，让 GitHub、GitLab 或机器人等服务向 Timon 提交工作。",
-      "event": "暂无事件触发器。"
-    },
-    "enable": "点击启用",
-    "disable": "点击停用",
-    "delete": "删除",
     "deleteConfirm": "要删除触发器「{name}」吗？它的日志也会一并删除。",
     "deleted": "已删除触发器",
     "copyUrl": "复制 Webhook 地址",
@@ -3835,16 +3840,9 @@
       "webhook": "Webhook",
       "event": "事件"
     },
-    "new": {
-      "schedule": "+ 新建定时触发器",
-      "webhook": "+ 新建 Webhook",
-      "event": "+ 新建事件触发器"
-    },
     "saved": "已保存触发器",
-    "rotate": "更换密钥",
     "rotateConfirm": "要为「{name}」更换密钥吗？当前密钥会立即失效，必须更新发送方的配置。",
     "rotateFailed": "守护进程未返回密钥",
-    "rotateOutbound": "更换签名密钥",
     "rotateOutboundConfirm": "要为「{name}」更换签名密钥吗？接收方在配置新密钥前会拒绝它的请求。",
     "scriptApproval": {
       "unapproved": "脚本未批准",
@@ -3875,14 +3873,6 @@
     "editor": {
       "newTitle": "新建{source}触发器",
       "editTitle": "编辑{source}触发器",
-      "steps": {
-        "source": "来源",
-        "filter": "筛选",
-        "action": "操作"
-      },
-      "stepN": "{n}. {label}",
-      "next": "下一步",
-      "back": "上一步",
       "create": "创建触发器",
       "refused": "守护进程拒绝了请求：{error}",
       "discardPrompt": "要放弃对此触发器的修改吗？",
@@ -3894,7 +3884,6 @@
         "webhook": "GitHub 议题",
         "event": "任务受阻提醒"
       },
-      "cron": "Cron 表达式 *",
       "tz": "时区（可选）",
       "tzHint": "填写 IANA 时区名称。留空则使用守护进程的时区。",
       "slug": "路由名称 *",
@@ -4024,7 +4013,6 @@
       "dry_run": "试运行"
     },
     "test": {
-      "open": "发送示例",
       "title": "发送示例 — {name}",
       "payload": "载荷（粘贴 JSON）",
       "headers": "请求头（JSON，可选）",
@@ -4039,7 +4027,6 @@
       "done": "已创建（{id}）"
     },
     "journal": {
-      "open": "日志",
       "title": "日志 — {name}",
       "hint": "查看最近的请求：已接收、被筛选器忽略、出错或重复（重放或已处理过的重试）等。",
       "refresh": "刷新",

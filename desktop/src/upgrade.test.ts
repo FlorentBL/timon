@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import ts from 'typescript';
 import type { DesktopConfig } from './config.js';
 import {
   activeReleaseFile,
@@ -312,11 +313,23 @@ test('Windows: a task that starts clears the refusal marker', () => {
 
   // The start clears it on 'started', and only there: 'never-ran' writes it.
   const main = readFileSync(new URL('./main.ts', import.meta.url), 'utf8');
-  const neverRan = main.indexOf("service === 'never-ran'");
-  const cleared = main.indexOf('clearServiceRefused(cfg.home)');
-  assert.ok(neverRan > 0 && cleared > neverRan, 'cleared after the never-ran branch');
-  assert.ok(cleared < main.indexOf('waitForHealth(daemonOrigin, SERVICE_BOOT_BUDGET_MS)', neverRan), 'in the started branch');
-  assert.equal(main.indexOf('clearServiceRefused(cfg.home)', cleared + 1), -1);
+  const parsed = ts.createSourceFile('main.ts', main, ts.ScriptTarget.Latest, true);
+  function findRefusal(node: ts.Node): ts.IfStatement | undefined {
+    if (ts.isIfStatement(node) && node.expression.getText() === "service === 'never-ran'") return node;
+    return ts.forEachChild(node, findRefusal);
+  }
+  const refusal = findRefusal(parsed);
+  assert.ok(refusal?.elseStatement && ts.isBlock(refusal.elseStatement), 'missing started branch');
+  assert.match(refusal.thenStatement.getText(), /recordServiceRefused\(cfg\.home\)/);
+  const started = refusal.elseStatement.statements;
+  const cleared = started.findIndex(statement => ts.isExpressionStatement(statement)
+    && statement.expression.getText() === 'clearServiceRefused(cfg.home)');
+  assert.ok(cleared >= 0, 'a started task must clear the marker unconditionally');
+  assert.equal(main.match(/\bclearServiceRefused\s*\(/g)?.length, 1, 'only a started task clears the marker');
+  // The DPAPI check can split the wait into two budgets.
+  const firstWait = started.findIndex(statement => /\bwaitForHealth\s*\(/.test(statement.getText()));
+  assert.ok(firstWait >= 0, 'a started task must check daemon health');
+  assert.ok(firstWait > cleared, 'clear the marker before the first service health check');
 });
 
 test('repair offer and failure: localised texts, runner reason without a stack', () => {

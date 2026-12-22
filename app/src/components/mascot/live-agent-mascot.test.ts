@@ -107,7 +107,10 @@ test('an avatar shows its agent\'s state, alive; thirty share one poll and one o
 
     assert.equal(env.requests.filter((r) => r.url === '/api/ui/agents/active').length, 1, 'one request for thirty avatars');
     assert.equal(FakeObserver.instances.length, 1, 'one observer');
-    assert.equal(FakeObserver.instances[0]!.targets.size, 30);
+    // Thirty avatars, and the still heads among them, which blink only in view.
+    const watched = [...FakeObserver.instances[0]!.targets];
+    assert.equal(watched.filter((el) => el.tagName === 'SPAN').length, 30);
+    assert.equal(watched.filter((el) => el.tagName.toLowerCase() === 'svg').length, 28);
 
     // Scrolled out of view: it stops moving, its state stays.
     await env.React.act(async () => { FakeObserver.instances[0]!.fire(live[0]!, false); });
@@ -129,7 +132,8 @@ test('live={false}: the bare look, still, and nothing watched', async () => {
     assert.equal(svg.getAttribute('data-expr'), 'code', 'the look\'s own eyes');
     assert.ok(!svg.hasAttribute('data-live'));
     assert.equal(env.requests.filter((r) => r.url === '/api/ui/agents/active').length, 0, 'no subscription, no request');
-    assert.equal(FakeObserver.instances[0]?.targets.size ?? 0, 0);
+    // No state to follow; the still head alone is watched, so that it blinks only in view.
+    assert.deepEqual([...(FakeObserver.instances[0]?.targets ?? [])], [svg]);
   } finally {
     await env.done();
   }
@@ -173,6 +177,57 @@ test('"Animate mascots" off keeps the state still; the switch stores the choice'
     await env.React.act(async () => { toggle.click(); });
     await env.settle();
     assert.ok(svg().hasAttribute('data-live'));
+  } finally {
+    await env.done();
+  }
+});
+
+test('a still head blinks only on screen, with "Animate mascots" on; a moving one leaves its blink to the engine', async () => {
+  const env = await setup({ rows: [row('nova', 'thinking')] });
+  try {
+    const { MascotAnimationSetting } = await import('@/plugins-client/ui-theme-appearance');
+    const { AgentAvatar, agentIdentity } = await import('../agent-avatar');
+    const { createElement, Fragment } = env.React;
+    // nova works (it moves), luna sleeps (a still head, the one that blinks by CSS).
+    await env.mount(createElement(Fragment, null,
+      createElement(MascotAnimationSetting),
+      ...['nova', 'luna'].map((name) => createElement(AgentAvatar, { key: name, identity: agentIdentity({ name, look: LOOK, avatar: 'mascot' }, null) }))));
+    const svg = (state: string) => env.q<SVGSVGElement>(`[data-mascot-state="${state}"] svg`)[0]!;
+    const io = FakeObserver.instances[0]!;
+    assert.ok(svg('thinking').hasAttribute('data-live'));
+    assert.equal(svg('thinking').hasAttribute('data-blink'), false, 'the engine blinks a moving head');
+    assert.equal(io.targets.has(svg('thinking')), false);
+
+    const still = svg('sleeping');
+    assert.ok(io.targets.has(still), 'the still head is watched by the page\'s one observer');
+    assert.equal(still.hasAttribute('data-blink'), false, 'not before the observer says it is in view');
+    await env.React.act(async () => { io.fire(still, true); });
+    assert.equal(still.hasAttribute('data-blink'), true, 'in view: it blinks');
+    await env.React.act(async () => { io.fire(still, false); });
+    assert.equal(still.hasAttribute('data-blink'), false, 'scrolled out of view: no blink');
+    await env.React.act(async () => { io.fire(still, true); });
+
+    const toggle = env.q<HTMLButtonElement>('[data-mascot-animation-switch]')[0]!;
+    await env.React.act(async () => { toggle.click(); });
+    await env.settle();
+    assert.equal(still.hasAttribute('data-blink'), false, '"Animate mascots" off: no blink either');
+    assert.equal(io.targets.has(still), false, 'and nothing watched for it');
+    await env.React.act(async () => { toggle.click(); });
+    await env.settle();
+    await env.React.act(async () => { io.fire(still, true); });
+    assert.equal(still.hasAttribute('data-blink'), true, 'back on: it blinks again');
+  } finally {
+    await env.done();
+  }
+});
+
+test('reduced motion: no head blinks, and none is watched for it', async () => {
+  const env = await setup({ rows: [], reduced: true });
+  try {
+    await avatars(env, ['luna']);
+    const still = env.q<SVGSVGElement>('[data-mascot-state="sleeping"] svg')[0]!;
+    assert.equal(still.hasAttribute('data-blink'), false);
+    assert.equal(FakeObserver.instances[0]?.targets.has(still) ?? false, false);
   } finally {
     await env.done();
   }

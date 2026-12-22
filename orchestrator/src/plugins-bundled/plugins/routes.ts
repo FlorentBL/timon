@@ -27,6 +27,7 @@ import { registerDeveloperModeRoutes } from './developer-routes.js';
 import { registerProviderRoutes } from './provider-routes.js';
 import { registerAcpRegistryRoutes } from './acp-registry-routes.js';
 import { registerPluginPermissionRoutes } from './permission-routes.js';
+import { registerAccountLinkRoutes } from './account-links-routes.js';
 import { coverRouter } from '../../plugins/covers.js';
 import { readDictationPack } from '../../plugins/dictation-packs.js';
 import { readTeamDocument } from '../../plugins/loader.js';
@@ -100,6 +101,7 @@ export function registerRoutes(router: Router): void {
   registerProviderRoutes(router);
   registerAcpRegistryRoutes(router);
   registerPluginPermissionRoutes(router);
+  registerAccountLinkRoutes(router);
 
   router.get('/api/plugins', (req, res) => {
     const viewer = viewerFromRequest(req);

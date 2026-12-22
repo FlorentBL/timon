@@ -61,7 +61,8 @@
     "permanentInstructions": "Permanent instructions (always injected)", "technicalDecisions": "Technical decisions",
     "editorPlaceholder": "No {file} for {slug}. Write permanent rules — they will be injected into every project agent.",
     "noCapturedMemory": "No memory captured for {agent} (at least 3 turns and capture must be enabled).",
-    "injectedPitfalls": "Injected pitfalls (pieges.md)", "saving": "saving…", "saved": "saved ✓", "saveFailed": "failed",
+    "injectedPitfalls": "Injected pitfalls (pieges.md)", "saving": "saving…", "saved": "saved ✓", "saveFailed": "failed", "readFailed": "could not be read: nothing will be saved", "retryRead": "Retry",
+    "conflict": "changed elsewhere since you opened it (another window or an agent): your text is kept here, not saved", "conflictReload": "Load the other version", "conflictOverwrite": "Overwrite it with mine",
     "browseByProject": "Browse by project"
   },
   "gitWidget": {

@@ -84,10 +84,36 @@ export type ComputerCommand =
   | { command: 'cua_update' }
   | { command: 'cua_grant' }
   | { command: 'cursor_settings'; patch: Partial<AgentCursorSettings> }
-  | { command: 'restart_app' };
+  | { command: 'restart_app' }
+  /**
+   * Minimises Timon's own windows so an agent can work in the window they hid. The daemon sends it only
+   * after a signed-in person approved it on a card, for that call: the desktop cannot tell, so it never
+   * relaxes the refusal of input on a Timon window either.
+   */
+  | { command: 'minimize_timon' }
+  /** Puts back the windows `minimize_timon` minimised: the end of the agent's turn, or a person. */
+  | { command: 'restore_timon' };
 
 const NAMES = new Set(['status', 'screenshot', 'cursor_position', 'move', 'click', 'double_click', 'drag',
-  'type', 'key', 'scroll', 'list_windows', 'focus_window', 'open_app', 'wait_for', 'a11y_tree', 'a11y_action', 'a11y_probe_app', 'wait', 'stop', 'resume', 'request_permissions', 'reset_permission', 'repair_permissions', 'cua_install', 'cua_update', 'cua_grant', 'cursor_settings', 'restart_app']);
+  'type', 'key', 'scroll', 'list_windows', 'focus_window', 'open_app', 'wait_for', 'a11y_tree', 'a11y_action', 'a11y_probe_app', 'wait', 'stop', 'resume', 'request_permissions', 'reset_permission', 'repair_permissions', 'cua_install', 'cua_update', 'cua_grant', 'cursor_settings', 'restart_app',
+  'minimize_timon', 'restore_timon']);
+
+export type ComputerRequest = ComputerCommand
+  | { command: 'prepare_action'; action: ComputerCommand }
+  | { command: 'confirmed_action'; action: ComputerCommand; approval: string };
+
+// Separate IPC verbs keep an older desktop from treating an approved action as unguarded input.
+const CONFIRMABLE = new Set(['move', 'click', 'double_click', 'drag', 'scroll', 'type', 'key', 'a11y_action', 'focus_window', 'open_app']);
+export function parseComputerRequest(name: unknown, rawArgs: unknown): ComputerRequest {
+  if (name !== 'prepare_action' && name !== 'confirmed_action') return parseComputerCommand(name, rawArgs);
+  if (!rawArgs || typeof rawArgs !== 'object' || Array.isArray(rawArgs)) throw new ComputerCommandError('Invalid confirmation arguments.');
+  const { command, args, approval } = rawArgs as Record<string, unknown>;
+  if (typeof command !== 'string' || !CONFIRMABLE.has(command)) throw new ComputerCommandError('This command cannot be confirmed.');
+  const action = parseComputerCommand(command, args);
+  if (name === 'prepare_action') return { command: name, action };
+  if (typeof approval !== 'string' || !/^[a-f0-9-]{36}$/.test(approval)) throw new ComputerCommandError('Invalid action approval.');
+  return { command: name, action, approval };
+}
 
 function coordinate(args: Record<string, unknown>, name: string): number {
   const value = args[name];

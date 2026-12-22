@@ -53,14 +53,14 @@ const BodySchema = z.object({ decision: z.enum(['allow', 'refuse']), scope: z.en
 const RefusalId = z.string().min(1).max(64).regex(/^[A-Za-z0-9-]+$/);
 
 /** Relaunches `mission` with `text` once its folder is open; true when the turn was delivered. */
-export type FenceGrantRelaunch = (mission: MissionRow, text: string) => Promise<boolean>;
+export type FenceGrantRelaunch = (mission: MissionRow, text: string, viewer?: DbViewer | null) => Promise<boolean>;
 
-export async function relaunchAfterGrant(mission: MissionRow, text: string): Promise<boolean> {
+export async function relaunchAfterGrant(mission: MissionRow, text: string, viewer: DbViewer | null = null): Promise<boolean> {
   await restartMissionProcess(mission.id);
   // The route already checked that the person may see this mission; this only re-reads its row after the restart.
   const fresh = scopedDb(null).getMission(mission.id) ?? mission;
   try {
-    const outcome = await sendMissionTurn(fresh, { input: text }, null);
+    const outcome = await sendMissionTurn(fresh, { input: text }, null, undefined, viewer);
     if (outcome.status >= 300) {
       console.warn(`[fence] mission ${mission.id.slice(0, 8)} not relaunched after the accord: ${String(outcome.body.error ?? outcome.status)}`);
     }
@@ -213,7 +213,7 @@ export function registerFenceGrantRoutes(app: IRouter, deps: { relaunch?: FenceG
       res.json({ ok: true, resolution, relaunched: false, requeued, taskId: step.task.id });
       return;
     }
-    const relaunched = step.kind === 'relaunch' ? await relaunch(mission, fenceGrantTurn(refusal, offer, scope)) : false;
+    const relaunched = step.kind === 'relaunch' ? await relaunch(mission, fenceGrantTurn(refusal, offer, scope), viewerFromRequest(req)) : false;
     res.json({ ok: true, resolution, relaunched, requeued: false, ...(step.kind === 'none' ? { taskMovedOn: true } : {}) });
   });
 }

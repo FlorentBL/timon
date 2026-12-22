@@ -6,14 +6,19 @@ const REQUESTS = '/api/ui/plugins/-/permission-requests';
 export type PluginPermissionScope =
   | { kind: 'missions:spawn' }
   | { kind: 'http:outbound'; host: string }
+  | { kind: 'kanban:read:project'; project: string }
   | { kind: 'mcp:attach'; server: string; agent: string; url: string };
 
 export type PluginPolicyScope = Exclude<PluginPermissionScope, { kind: 'mcp:attach' }>;
+
+/** The board right before a project is chosen: what the sheet lists to open the picker. */
+export type PluginKanbanChoice = { kind: 'kanban:read:project'; project?: undefined };
 
 export function pluginPermissionLabel(scope: Pick<PluginPermissionScope, 'kind'>): string {
   switch (scope.kind) {
     case 'missions:spawn': return t('pluginPermissions.spawn');
     case 'http:outbound': return t('pluginPermissions.http');
+    case 'kanban:read:project': return t('pluginPermissions.kanban');
     case 'mcp:attach': return t('pluginPermissions.mcpAttach');
   }
 }
@@ -112,7 +117,7 @@ const RIGHT_STATES = [
   'signed', 'approved', 'denied', 'shared', 'inherited', 'pending', 'refused', 'not-granted', 'attached',
 ] as const;
 export type PluginRight = {
-  scope: PluginPolicyScope | { kind: 'mcp:attach'; server: string; agent?: string };
+  scope: PluginPolicyScope | PluginKanbanChoice | { kind: 'mcp:attach'; server: string; agent?: string };
   state: typeof RIGHT_STATES[number];
   withdraw?: boolean;
   name?: string;
@@ -141,6 +146,7 @@ function isPluginRight(value: unknown): value is PluginRight {
   if (state === 'attached' && (scope?.kind !== 'mcp:attach' || !scope.agent || typeof attachmentId !== 'string')) return false;
   return scope?.kind === 'missions:spawn'
     || (scope?.kind === 'http:outbound' && typeof scope.host === 'string')
+    || (scope?.kind === 'kanban:read:project' && (scope.project === undefined || typeof scope.project === 'string'))
     || (scope?.kind === 'mcp:attach' && typeof scope.server === 'string'
       && (scope.agent === undefined || typeof scope.agent === 'string')
       && (name === undefined || typeof name === 'string'));
@@ -168,11 +174,22 @@ export async function withdrawPluginRight(pluginId: string, scope: PluginRightWi
   await savePluginPermission(`${rightsPath(pluginId)}/withdraw`, scope);
 }
 
+/**
+ * Makes the signed-in superadmin the one whose subscription the plugin's
+ * missions use. Unlike `grantPluginRight`, it writes nothing into the
+ * configuration: a plugin allowed by its signature stays allowed by it.
+ */
+export async function claimPluginSpawnPayer(pluginId: string): Promise<void> {
+  await savePluginPermission(`${rightsPath(pluginId)}/spawn-approver`, {});
+}
+
 function permissionError(status: number, error?: unknown): string {
   if (status === 401) return t('pluginPermissions.signIn');
   if (status === 403) return t('pluginPermissions.forbidden');
   if (status === 404) return t('pluginPermissions.unavailable');
+  if (error === 'unknown-project') return t('pluginPermissions.unknownProject');
   if (error === 'spawn-denied') return t('pluginPermissions.spawnDenied');
+  if (error === 'spawn-not-allowed') return t('pluginPermissions.spawnNotAllowed');
   if (error === 'config-changed') return t('pluginPermissions.configChanged');
   if (error === 'config-write-failed') return t('pluginPermissions.configWriteFailed');
   if (error === 'mcp-url-refused') return t('pluginPermissions.mcpUrlRefused');

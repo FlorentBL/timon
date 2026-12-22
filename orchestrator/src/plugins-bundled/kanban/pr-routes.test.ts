@@ -15,6 +15,7 @@ const deps: PrOpenDeps = {
   forge: () => ({
     async login() { touched += 1; return { ok: true, login: 'ai-bot' }; },
     async createPullRequest() { touched += 1; return { ok: false, code: 'gh_failed', reason: 'stub' }; },
+    async findBranchPullRequests() { touched += 1; return { ok: true, pulls: [] }; },
   }),
   transport: () => ({
     async remoteBranchSha() { touched += 1; return { ok: true, sha: null }; },
@@ -43,6 +44,7 @@ const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 
 const ID = 'f2b0b1a4-6c3e-4a51-9a63-0c1d2e3f4a5b';
 const ROUTES = [`/api/tasks/${ID}/pull-request`, `/api/series/${ID}/pull-request`];
+const RECONCILE_ROUTES = [`/api/tasks/${ID}/pull-request/reconcile`, `/api/series/${ID}/pull-request/reconcile`];
 
 function post(who: 'anonymous' | 'writer' | 'manager' | 'daemon', body: unknown, path = ROUTES[0]!) {
   const headers: Record<string, string> = { 'content-type': 'application/json' };
@@ -91,3 +93,40 @@ test('the daemon token and a manager reach the action: an unknown job is 404', a
   assert.equal(touched, 0);
   assert.equal(dbApi.getTask(ID), undefined);
 });
+
+test('reconcile: anonymous and unprivileged callers are refused before anything is read', async () => {
+  for (const path of RECONCILE_ROUTES) {
+    assert.equal((await post('anonymous', {}, path)).status, 401, `anonymous ${path}`);
+    assert.equal((await post('writer', {}, path)).status, 403, `writer ${path}`);
+  }
+  assert.equal(touched, 0);
+});
+
+test('reconcile: caller-supplied pull request fields or an odd identifier are refused with 400', async () => {
+  for (const body of [
+    { url: 'https://github.com/acme/app/pull/7' },
+    { pr_number: 7 },
+    { state: 'open' },
+    ['unexpected'],
+  ]) {
+    for (const path of RECONCILE_ROUTES) {
+      const res = await post('manager', body, path);
+      assert.equal(res.status, 400, `${path} ${JSON.stringify(body)}`);
+      assert.equal(((await res.json()) as { code: string }).code, 'pr_request_invalid');
+    }
+  }
+  assert.equal((await post('manager', {}, '/api/tasks/a.b/pull-request/reconcile')).status, 400);
+  assert.equal(touched, 0);
+});
+
+test('reconcile: the daemon token and a manager reach the action and get 404 on an unknown target', async () => {
+  for (const who of ['daemon', 'manager'] as const) {
+    for (const path of RECONCILE_ROUTES) {
+      const res = await post(who, {}, path);
+      assert.equal(res.status, 404, `${who} ${path}`);
+      assert.equal(((await res.json()) as { code: string }).code, 'pr_target_not_found');
+    }
+  }
+  assert.equal(touched, 0);
+});
+

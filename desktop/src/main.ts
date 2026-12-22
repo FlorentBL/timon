@@ -10,7 +10,8 @@
  * replace Timon.app during an update. In embedded mode (§5.2) the daemon is our child and dies with us,
  * which is why the window says so.
  */
-import { checkWithWindow, describeCheck, verifyReleaseInWorker, type CheckedRelease } from './release-check.js';
+import { describeCheck, verifyReleaseInWorker, type CheckedRelease } from './release-check.js';
+import { FRAME_HANDOVER_MS, StartupFrame, type FrameWindow } from './startup-frame.js';
 import { assignBootstrapPorts } from './bootstrap.js';
 import { spawn } from 'node:child_process';
 import { accessSync, constants, createReadStream, mkdirSync, realpathSync, existsSync, lstatSync, readFileSync, statSync } from 'node:fs';
@@ -19,7 +20,7 @@ import { join, resolve } from 'node:path';
 import { hostname } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import {
-  controlDesktopService, daemonLogHint, forgetMissingWindowsService, forgetServiceStopped, hasDesktopService, repairSessionWitness,
+  controlDesktopService, DPAPI_LOCKED_CHECK_AFTER_MS, daemonLogHint, forgetMissingWindowsService, forgetServiceStopped, hasDesktopService, repairSessionWitness,
   restartDesktopService, serviceStoppedByUser, startDesktopService, startStoppedServiceFailureMessage, stopServiceCopy, stopServiceFailureMessage,
   endWindowsLauncher, serviceHeldOutSince, windowsRestartSeams, windowsServiceRefusedFile, windowsTaskRunning,
   readWindowsTask, disableWindowsTask, type WindowsTaskReading,
@@ -59,7 +60,7 @@ import {
 } from './embedded.js';
 import { daemonRuntime, type DaemonRuntime } from './daemon-runtime.js';
 import { isTransientLoadError, giveUpMessage } from './window-load.js';
-import { waitingUrl } from './waiting-page.js';
+import { isChatRoute, waitingUrl, type PageStep } from './waiting-page.js';
 import { FIRST_RUN_THEME } from './first-run-theme.js';
 import { StartupView, probeUi } from './startup-view.js';
 import { DaemonRevival, giveUpBox, recordingExec, requestAppRearm, serviceProgram, type GiveUpVerdict, type RelaunchOutcome } from './app-rearm.js';
@@ -83,6 +84,7 @@ import {
   selectDirectory, selectExecutable, selectPluginSource, SELECT_DIRECTORY_CHANNEL, SELECT_EXECUTABLE_CHANNEL, SELECT_PLUGIN_SOURCE_CHANNEL,
 } from './directory-picker.js';
 import { revealEntry, REVEAL_PATH_CHANNEL } from './reveal-path.js';
+import { openEntryWithApp, OPEN_FILE_CHANNEL } from './open-file.js';
 import { TailscaleInstaller, TAILSCALE_INSTALLER_CHANNEL, TAILSCALE_OPEN_APP_CHANNEL } from './tailscale-installer.js';
 import {
   keepCurrentData, requestRestore, restoreDialog, restoreOffer, restoreOutcome, restorePending,
@@ -129,6 +131,8 @@ import { appMenuTemplate, newWindowCopy, newWindowShortcut } from './app-menu.js
 import { contextMenuTemplate, type LinkActions } from './context-menu.js';
 import { launchedOtherBuild, shellBuild, staleShellCopy, type LaunchData } from './shell-build.js';
 import { shellLocalesDir, shellText, useShellLocales } from './shell-i18n.js';
+import { COOKIE_WATCHDOG_RELAUNCHED_ENV, startCookieWatchdog } from './cookie-watchdog.js';
+import { pageHealth } from './page-health.js';
 import { REINSTALL_URL, checkRuntime, describeRuntimeProblem, incompleteInstallDialog, runtimeDir, type RuntimeProblem } from './runtime-integrity.js';
 import { LOCALE_COOKIE, ShellLocale } from './shell-locale.js';
 import { devShellName } from './linux-desktop.js';
@@ -267,7 +271,9 @@ let stopBrowserProvider: (() => Promise<void>) | null = null;
 let stopComputerUse: (() => Promise<void>) | null = null;
 /** Until the installed release is verified, no other window opens (TODO #439). */
 let releasePending = false;
+/** The startup frame's window, from the release check until the first interface window replaces it. */
 let releaseCheckWindow: BrowserWindow | null = null;
+let startupFrame: StartupFrame | null = null;
 /** The check window was closed by us as the only window: the next `window-all-closed` is not a quit (macOS). */
 let releaseCheckWindowRetired = false;
 /** No window destroyed and no quit while an error box is open (TODO #478). */
@@ -697,7 +703,21 @@ function createPage(record: AppWindow, machineId: string | null, url: string): P
       if (justUpdated) forgetInstalledUpdate(justUpdated.root, justUpdated.version);
       justUpdated = null;
     },
+    trace: (line) => console.log(`[window-trace] page ${id}: ${line}`),
   });
+  // The milestones of each interface load, once each, timed from the start of
+  // the wait: a slow reopening shows whether it waited on the first byte, the
+  // document or the first key the page handled. No address: a route can be private.
+  const traced = new Map<string, number>();
+  const traceMark = (mark: string): void => {
+    const run = startup.loadRun;
+    if (run === 0 || startup.state !== 'ready' || traced.get(mark) === run) return;
+    traced.set(mark, run);
+    console.log(`[window-trace] page ${id}: interface ${mark} at +${startup.elapsedMs()} ms`);
+  };
+  contents.on('did-navigate', () => traceMark('response committed'));
+  contents.on('dom-ready', () => traceMark('document ready'));
+  contents.on('before-input-event', (_event, input) => { if (input.type === 'keyDown') traceMark('first key'); });
   const page: Page = { contentsId: id, machineId, view: { view, startup, closed: null, settle: null, route: routeOfUrl(url, record.origin) } };
   if (process.env.TIMON_RENDERER_DIAGNOSTICS === '1') {
     startRendererDiagnostic(contents.debugger, (line) => console.log(line));
@@ -776,8 +796,21 @@ function createPage(record: AppWindow, machineId: string | null, url: string): P
   contents.on('did-fail-load', (_event, errorCode, _desc, _url, isMainFrame) => {
     if (isMainFrame && isTransientLoadError(errorCode)) void startup.retry();
   });
+  // A page that freezes or whose renderer dies says so and offers a reload, instead of staying frozen or blank (TODO #1435).
+  const health = pageHealth({
+    t: () => shellText(uiLocale()),
+    title: DISPLAY_NAME,
+    log: (line) => console.log(`${line} (page ${id})`),
+    ask: (box) => w.isDestroyed() ? Promise.resolve({ response: box.cancelId }) : dialog.showMessageBox(w, box),
+    reload: () => { if (!contents.isDestroyed()) contents.reload(); },
+    ignoring: () => quitInProgress || uninstalling || record.closing || contents.isDestroyed() || w.isDestroyed(),
+  });
+  contents.on('unresponsive', health.unresponsive);
+  contents.on('responsive', health.responsive);
+  contents.on('render-process-gone', (_event, details) => health.renderProcessGone(details));
   // Everything the shell kept of the page goes with it: its listeners went with its webContents.
   contents.once('destroyed', () => {
+    health.dispose();
     record.pages.forget(id);
     if (!w.isDestroyed()) w.contentView.removeChildView(view);
     detachBrowser(id);
@@ -907,6 +940,7 @@ function createWindow(url: string, begin: 'service' | 'interface', opening: Wind
     id, window: w, origin: windowOrigin, machineId: opening.machineId, pages: new ViewPool<MachinePage>(), closing: false, route: null,
   });
   console.log(`[desktop] window ${id} opened on machine ${record.machineId ?? '(cookie)'}; ${windows.size} open`);
+  handOverStartupFrame();
   w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   w.webContents.on('will-navigate', (event) => event.preventDefault());
   // The pages follow the window's content area: no view resizes on its own.
@@ -1189,13 +1223,14 @@ function openLayout(url: string, begin: 'service' | 'interface'): void {
 }
 
 function showWindow(url: string): void {
-  if (releasePending) { releaseCheckWindow?.show(); releaseCheckWindow?.focus(); return; }
+  // Within its first 200 ms the frame is not open yet: the click opens it at once.
+  if (releasePending) { startupFrame?.show(); releaseCheckWindow?.show(); releaseCheckWindow?.focus(); return; }
   if (updateWindow) { updateWindow.window.show(); updateWindow.window.focus(); return; }
   openPendingLink();
   standalone?.resume();
   checkLaunchersOnce();
   // Started for an app's window: Timon answering does not open its own on top of it.
-  if (appOnlyLaunch && liveWindows().length === 0) return;
+  if (appOnlyLaunch && liveWindows().length === 0) { retireStartupFrame(); return; }
   const open = liveWindows();
   if (open.length > 0) {
     for (const { pages } of open) {
@@ -1292,7 +1327,7 @@ function showStartingWindow(url: string): void {
   if (releasePending || updateWindow || liveWindows().length > 0) return;
   // An app's window waits on its own page.
   openPendingLink();
-  if (appOnlyLaunch) return;
+  if (appOnlyLaunch) { retireStartupFrame(); return; }
   openLayout(url, 'service');
 }
 
@@ -1334,7 +1369,8 @@ function buildTray(cfg: DesktopConfig, uiUrl: string): void {
 /** "About Timon" (TODO #582): version and the speech-model licences, opened by the tray, the macOS menu bar or Settings › System. */
 function openAbout(): void {
   // The menu bar exists before the release is verified, and no other window opens until then (TODO #439).
-  if (releasePending) { releaseCheckWindow?.show(); releaseCheckWindow?.focus(); return; }
+  // Within its first 200 ms the frame is not open yet: the click opens it at once.
+  if (releasePending) { startupFrame?.show(); releaseCheckWindow?.show(); releaseCheckWindow?.focus(); return; }
   showAboutWindow({
     version: app.getVersion(),
     electron: process.versions.electron ?? '',
@@ -1641,6 +1677,27 @@ function offerServiceInstall(cfg: DesktopConfig): void {
 }
 
 /**
+ * Windows: the session's DPAPI refuses the session witness, and sealing it
+ * again (above) refused too: the service's launcher keeps waiting and nothing
+ * but a Windows sign-out and sign-in unlocks it (#446). Said at once, with that
+ * fix, instead of the generic "does not answer" after the full wait. The
+ * launcher starts the daemon by itself once DPAPI opens.
+ */
+function offerDpapiLocked(cfg: DesktopConfig): void {
+  failStartup();
+  const locale = uiLocale();
+  const t = startupText(locale);
+  void reportProblem({
+    type: 'warning',
+    message: t('startup.dpapiLocked'),
+    detail: t('startup.dpapiLockedDetail', {
+      reopen: reopenHint(locale, tray !== null, DISPLAY_NAME),
+      logHint: daemonLogHint(locale, cfg.home, hasDesktopService(cfg.home)),
+    }),
+  });
+}
+
+/**
  * Windows: the boot task is gone (an uninstall deleted it, a reinstall did not
  * write it back). Before any daemon starts, so the runner finds the port free;
  * the same runner as an update registers it and removes it again if its
@@ -1749,15 +1806,27 @@ async function completeApprovedUpdate(cfg: DesktopConfig): Promise<void> {
 }
 
 /**
- * The release check outlasted its delay: a small local page says what Timon is
- * doing, instead of an app that looks frozen for up to a minute (TODO #439).
- * Returns what retires it.
+ * The startup frame (`startup-frame.ts`): from the release check on, a local
+ * page at the place and size of the first interface window says what Timon
+ * is doing, instead of no window at all, then a window that looks frozen
+ * (TODO #439). `null` when this launch must not show Timon's window.
  */
-function showReleaseCheckWindow(): () => void {
-  const scheme = windowScheme(desktopHome);
-  const check = new BrowserWindow({ width: 480, height: 340, resizable: false, maximizable: false, fullscreenable: false,
+function openStartupFrame(step: PageStep): FrameWindow | null {
+  if (appOnlyLaunch || updateWindow || liveWindows().length > 0) return null;
+  const layout = layoutKeeper?.current ?? { windows: [], lastMachine: null };
+  // The window the layout opens first: its place, its machine's mode, whether it shows a chat.
+  const first = placeSavedWindows(layout.windows, displayAreas())[0] ?? { placement: cascadeFrom(null, []), machineId: null, route: null };
+  const place = first.placement;
+  const scheme = windowScheme(desktopHome, first.machineId);
+  const chat = first.route !== null && isChatRoute(pageUrl('http://127.0.0.1', { route: first.route }));
+  const check = new BrowserWindow({
+    width: place.width, height: place.height,
+    ...(place.x !== undefined && place.y !== undefined ? { x: place.x, y: place.y } : {}),
     title: DISPLAY_NAME, icon: APP_ICON_PATH, backgroundColor: windowBackground(scheme), autoHideMenuBar: true,
-    webPreferences: { sandbox: true, nodeIntegration: false, contextIsolation: true } });
+    ...framelessWindowOptions(process.platform, framelessWindows),
+    webPreferences: { sandbox: true, nodeIntegration: false, contextIsolation: true },
+  });
+  if (place.maximized || place.fullScreen) check.maximize();
   releaseCheckWindow = check;
   // A local page without script: nothing may open or navigate from it.
   check.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -1768,13 +1837,33 @@ function showReleaseCheckWindow(): () => void {
     // Nothing else is open yet: closing it is leaving Timon.
     if (!retired) app.quit();
   });
-  void check.loadURL(waitingUrl(uiLocale(), scheme, 'verifying', false, firstRun)).catch(() => { /* closed meanwhile */ });
-  return () => {
+  const paint = (next: PageStep) => {
     if (check.isDestroyed()) return;
-    retired = true;
-    if (BrowserWindow.getAllWindows().length === 1) releaseCheckWindowRetired = true;
-    check.destroy();
+    void check.loadURL(waitingUrl(uiLocale(), scheme, next, false, firstRun, framelessWindows, false, chat)).catch(() => { /* closed meanwhile */ });
   };
+  paint(step);
+  return {
+    paint,
+    close: () => {
+      if (check.isDestroyed()) return;
+      retired = true;
+      if (BrowserWindow.getAllWindows().length === 1) releaseCheckWindowRetired = true;
+      check.destroy();
+    },
+  };
+}
+
+/** Something else owns the screen now (the update window, an app-only launch): the frame goes at once. */
+function retireStartupFrame(): void {
+  startupFrame?.retire();
+  startupFrame = null;
+}
+
+/** The first interface window exists: the frame under it goes once that window has painted its own waiting page. */
+function handOverStartupFrame(): void {
+  const frame = startupFrame;
+  startupFrame = null;
+  if (frame) setTimeout(() => frame.retire(), FRAME_HANDOVER_MS);
 }
 
 /**
@@ -1799,12 +1888,16 @@ async function verifyInstalledRelease(): Promise<void> {
   const publicKey = readFileSync(join(app.getAppPath(), 'release-public-key.pem'), 'utf8');
   const started = Date.now();
   releasePending = true;
+  // Static and local: the frame runs no file of the release under check.
+  startupFrame = new StartupFrame({ verifying: true, open: openStartupFrame });
   let stats: CheckedRelease['stats'] | null = null;
   try {
-    ({ stats } = await checkWithWindow({
-      verify: () => verifyReleaseInWorker(join(process.resourcesPath, 'orchestrator'), publicKey),
-      show: showReleaseCheckWindow,
-    }));
+    ({ stats } = await verifyReleaseInWorker(join(process.resourcesPath, 'orchestrator'), publicKey));
+    startupFrame?.verified();
+  } catch (error) {
+    // The failure's box comes next, alone, as before the frame.
+    retireStartupFrame();
+    throw error;
   } finally {
     releasePending = false;
     console.log(`[desktop] ${describeCheck(Date.now() - started, stats)}`);
@@ -1997,6 +2090,7 @@ async function main(): Promise<void> {
     const installedDaemon = localDaemonGet(originOf(cfg.daemon.listen), cfg.home);
     // The AppImage this update replaced waits beside it until approval: refusing can put it back.
     const previous = process.platform === 'linux' && !preApproved ? await previousAppImage(process.env.APPIMAGE) : null;
+    retireStartupFrame();
     updateWindow = new UpdateWindow(offer,
       join(process.resourcesPath, 'orchestrator', 'scripts', 'release-notes.json'), uiLocale(),
       windowScheme(desktopHome),
@@ -2030,7 +2124,7 @@ async function main(): Promise<void> {
     scheme: () => windowScheme(desktopHome),
     locale: () => uiLocale(),
   });
-  browserMedia = new NativeBrowserMedia(desktopHome, profileId => nativeBrowser!.mediaSource(profileId));
+  browserMedia = new NativeBrowserMedia(desktopHome, (profileId, laneId) => nativeBrowser!.mediaSource(profileId, laneId));
   const browserProvider = await startNativeBrowserServer(desktopHome, providerCommand(() => ({ browser: nativeBrowser!, media: browserMedia! })));
   stopBrowserProvider = browserProvider.close;
   // The computer-native service never blocks startup: the daemon answers `computer_unavailable` without it.
@@ -2051,7 +2145,7 @@ async function main(): Promise<void> {
   const taskReading = winService ? await (earlyTask && !updateApproved && restoreId === null ? earlyTask : readWindowsTask()) : null;
   const taskState = taskReading?.state ?? null;
   if (taskState) {
-    console.log(`[desktop] boot task: schtasks ${taskState.schtasks ? 'sees' : 'does not see'} it, ScheduledTasks ${taskState.lookup === 'not asked' ? 'not asked' : `says ${taskState.lookup}`}`);
+    console.log(`[desktop] boot task: schtasks ${taskState.schtasks ? 'sees' : 'does not see'} it, ${taskState.lookup === 'not asked' ? 'ScheduledTasks not asked' : `${taskState.lookupBy === 'schtasks' ? 'schtasks /XML' : 'ScheduledTasks'} says ${taskState.lookup}`}`);
     if (taskState.confirmedAbsent) {
       const forgotten = forgetMissingWindowsService(cfg.home);
       if (forgotten.length > 0) console.log(`[desktop] the boot task was deleted outside Timon: forgot ${forgotten.join(', ')}`);
@@ -2067,10 +2161,14 @@ async function main(): Promise<void> {
   // The session witness the launcher waits on can go stale (password reset):
   // sealed again here, in the user's own session. Not awaited, the launcher
   // retries every 10 s whatever this answers.
+  // The verdict is read again below: a locked DPAPI ends the wait for the service early (#446).
+  let witnessVerdict: Promise<Awaited<ReturnType<typeof repairSessionWitness>>> | null = null;
   if (winService && serviceInstalled) {
-    void repairSessionWitness(cfg.home)
-      .then(result => console.log(`[desktop] session witness: ${result}`))
-      .catch((error: unknown) => console.error('[desktop] session witness check failed', error));
+    witnessVerdict = repairSessionWitness(cfg.home).catch((error: unknown) => {
+      console.error('[desktop] session witness check failed', error);
+      return 'skipped' as const;
+    });
+    void witnessVerdict.then(result => console.log(`[desktop] session witness: ${result}`));
   }
   let serviceUnusable = false;
   const upgradeNeeded = serviceUpgradeNeeded(cfg.home, app.getVersion(), {
@@ -2229,12 +2327,25 @@ async function main(): Promise<void> {
       // Windows ran the task this time: kept, the marker would keep the setup
       // on the portable mode and the repair offer silent (TODO #342).
       clearServiceRefused(cfg.home);
-      const serviceHealth = await waitForHealth(daemonOrigin, SERVICE_BOOT_BUDGET_MS);
+      // A daemon that answers within the first seconds wins whatever the witness says;
+      // only a silent one is asked whether the session's DPAPI is locked, so the
+      // happy path loses nothing and a locked session does not wait the full budget.
+      let waitedMs = witnessVerdict ? DPAPI_LOCKED_CHECK_AFTER_MS : SERVICE_BOOT_BUDGET_MS;
+      let serviceHealth = await waitForHealth(daemonOrigin, waitedMs);
+      let dpapiLocked = false;
+      if (!serviceHealth.ok && witnessVerdict) {
+        dpapiLocked = (await witnessVerdict) === 'locked';
+        if (!dpapiLocked) {
+          serviceHealth = await waitForHealth(daemonOrigin, SERVICE_BOOT_BUDGET_MS - waitedMs);
+          waitedMs = SERVICE_BOOT_BUDGET_MS;
+        }
+      }
       daemonUp = isTimon(serviceHealth, cfg.home);
       noteDesktopOpened(cfg);
-      console.log(`[desktop] service health after ${SERVICE_BOOT_BUDGET_MS / 1000}s: ${describeHealth(serviceHealth, cfg.home)}`);
+      console.log(`[desktop] service health after ${waitedMs / 1000}s: ${describeHealth(serviceHealth, cfg.home)}`);
       refreshTray(cfg, uiUrl);
       if (daemonUp) { await completeApprovedUpdate(cfg); showWindow(uiUrl); }
+      else if (dpapiLocked) offerDpapiLocked(cfg);
       else offerServiceInstall(cfg);
     }
   } else if (cfg.daemon.supervisor === 'none' || app.isPackaged) {
@@ -2536,6 +2647,25 @@ function startShell(): void {
     log: (line) => console.log(`[desktop] late handover: ${line}`),
   });
   app.once('before-quit', () => lateAdoption.stop());
+  // Windows only, where the network service was seen to stop answering (TODO #1435): a store that misses two probes
+  // in a row relaunches the shell once. A quit also stops the browser profiles, whose cookies are copied first.
+  if (process.platform === 'win32') {
+    startCookieWatchdog({
+      probe: () => session.defaultSession.cookies.get({ name: 'timon-watchdog-probe' }),
+      relaunch: () => {
+        // Inherited by the relaunched shell: a store still stuck there is reported, not relaunched again.
+        process.env[COOKIE_WATCHDOG_RELAUNCHED_ENV] = '1';
+        const options = relaunchOptions(process.platform, process.env, process.argv);
+        if (options.execPath) queueAppImageRelaunch(options.execPath, options.args, desktopHome); else app.relaunch(options);
+        app.quit();
+        // A quit held by a stuck store must not keep the frozen shell alive: the relaunch is already queued.
+        setTimeout(() => app.exit(0), 20_000).unref();
+      },
+      log: (line) => console.log(line),
+      paused: () => quitInProgress || uninstalling || updateApproved,
+      alreadyRelaunched: process.env[COOKIE_WATCHDOG_RELAUNCHED_ENV] === '1',
+    });
+  }
   ipcMain.handle(SELECT_DIRECTORY_CHANNEL, async (event, defaultPath: unknown) => {
     const parent = senderWindow(event)?.window;
     return selectDirectory(senderOf(event), senderOrigin(event), defaultPath, (options) => dialog.showOpenDialog(parent!, options));
@@ -2627,6 +2757,29 @@ function startShell(): void {
   // the local daemon verified, for this machine, into the data directory. Pages of
   // another machine neither start it nor hear of it: it updates this app.
   const localPage = (caller: Caller | null): boolean => caller !== null && (caller.page.machineId === null || caller.page.machineId === LOCAL_MACHINE_ID);
+  // "Open with the system application" in the file preview: the daemon checks
+  // the file, this process opens it in the user's session (`open-file.ts`).
+  ipcMain.handle(OPEN_FILE_CHANNEL, (event, request: unknown) => openEntryWithApp(senderOf(event), senderOrigin(event), request, {
+    platform: process.platform,
+    localPage: localPage(senderPage(event)),
+    callRoute: async (agentId, path) => {
+      const caller = senderPage(event);
+      if (!caller) throw new Error('The Timon window is closed.');
+      const res = await pageFetch(caller)(
+        `${caller.record.origin}/api/ui/agents/${encodeURIComponent(agentId)}/files/desktop-open`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ path }),
+          credentials: 'include',
+          signal: AbortSignal.timeout(15_000),
+        },
+      );
+      return { status: res.status, body: await res.json().catch(() => null) as unknown };
+    },
+    stat: (path) => statSync(path, { throwIfNoEntry: false }) ?? null,
+    openPath: (path) => shell.openPath(path),
+  }));
   let updates: UpdateController | null = null;
   const updateController = (): UpdateController => {
     if (updates) return updates;
@@ -2694,12 +2847,15 @@ function startShell(): void {
     browserOwners.set(caller.record.id, caller.page.contentsId);
     return { attached: true };
   });
-  ipcMain.handle(BROWSER_DETACH_CHANNEL, (event) => {
+  ipcMain.handle(BROWSER_DETACH_CHANNEL, async (event) => {
     if (!browserSenderAllowed(event)) throw new Error('Browser presentation is only available from Timon.');
     // Only the page the panel shows for takes it down: another window's, or a hidden page's, leaves it alone.
     const caller = senderPage(event);
     if (!caller || browserOwners.get(caller.record.id) !== caller.page.contentsId) return;
+    // Taken before the view leaves: the panel shows it rather than the black surface under the view.
+    const frame = await nativeBrowser?.presentedFrame(caller.record.window).catch(() => null) ?? null;
     detachBrowser(caller.page.contentsId);
+    return { frame };
   });
   const uninstallSenderAllowed = (event: Electron.IpcMainInvokeEvent) => app.isPackaged && canUninstall(senderOf(event), senderOrigin(event));
   ipcMain.handle(UNINSTALL_INFO_CHANNEL, event => {
@@ -3005,7 +3161,8 @@ function startShell(): void {
   app.on('session-created', (created) => keepDictionariesLocal(created, process.platform));
   // Taken from a browser host after Electron was ready: the default session was created before the listener.
   if (app.isReady()) keepDictionariesLocal(session.defaultSession, process.platform);
-  app.whenReady().then(main).catch(async (e: unknown) => {
+  // A startup that opened no interface window (a daemon of another install on the port, a quit) leaves no frame behind.
+  app.whenReady().then(main).then(retireStartupFrame).catch(async (e: unknown) => {
     console.error('[desktop] startup failed', e);
     // Quit only once the box is closed: on Linux the copied report would go with the app.
     await reportProblemThenQuit(e instanceof DaemonStartTimeoutError

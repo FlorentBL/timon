@@ -31,7 +31,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { RpcSessionDriver } from './rpc-driver.js';
-import { discoverPiModels } from './models.js';
+import { discoverPiModels, PI_NOT_INSTALLED } from './models.js';
 import { piPermissionPolicy } from './permissions.js';
 import { manifestBackend } from './manifest.js';
 
@@ -65,6 +65,33 @@ let bridgeSource;
 function readBridgeSource() {
   bridgeSource ??= readFileSync(new URL('./timon-bridge.js', import.meta.url), 'utf8');
   return bridgeSource;
+}
+
+/**
+ * What Timon's own MCP servers list for a Pi mission. Pi mostly runs models with a small context window
+ * (local ones, among others), where the whole `timon` catalogue (about 38k tokens of schemas) would not
+ * fit: always the core toolset, the rest opened on demand (`tool_get`; the bridge and the driver make
+ * the tools it opens callable). A model whose window Pi reports at or under `SMALL_CONTEXT_WINDOW`
+ * gets the compact catalogue too (short descriptions), so the core costs about 1.5k tokens.
+ */
+export const SMALL_CONTEXT_WINDOW = 32_768;
+
+/**
+ * The options of `ctx.provider.mcp()` for a launch on `model`, given the windows `pi --list-models`
+ * last reported (empty until the model list was read: then no compact catalogue, the core only).
+ * @param {string | null | undefined} model `provider/id`, or a bare id
+ * @param {ReadonlyMap<string, number>} windows by `provider/id`
+ * @returns {import('@timon-ai/sdk/provider').ProviderMcpOptions}
+ */
+export function piMcpOptions(model, windows) {
+  const want = model?.trim();
+  let window = want ? windows.get(want) : undefined;
+  if (want && window === undefined && !want.includes('/')) {
+    // A bare id names the model Pi would pick: only an id no two providers share tells its window.
+    const matches = [...windows].filter(([slug]) => slug.slice(slug.indexOf('/') + 1) === want);
+    if (matches.length === 1) window = matches[0]?.[1];
+  }
+  return { toolset: 'core', ...(window !== undefined && window <= SMALL_CONTEXT_WINDOW ? { compactCatalog: true } : {}) };
 }
 
 /** The levels `--thinking` accepts; anything else leaves the model's own default. */
@@ -124,7 +151,9 @@ function olderThan(a, b) {
  */
 export function createPiProvider(services, log, timings = {}) {
   const { runtime } = services;
-  const binaryName = PI.binary.names[0];
+  // The manifest's declaration is optional in its type; Pi's always names `pi`, the fallback only
+  // keeps the checked JS sound.
+  const binaryName = PI.binary?.names[0] ?? 'pi';
   /** Open sessions by mission, so that killing a mission lets go of its pipes. @type {Map<string, RpcSessionDriver>} */
   const sessions = new Map();
   /** The bridge each launch prepared, taken by the session that opens on it. @type {Map<string, import('./rpc-driver.js').BridgeLaunch>} */
@@ -138,6 +167,8 @@ export function createPiProvider(services, log, timings = {}) {
    * @type {number[] | undefined}
    */
   let acceptedVersion;
+  /** The context windows the last `pi --list-models` reported, by `provider/id`. @type {Map<string, number>} */
+  const contextWindows = new Map();
 
   /**
    * Refuses to start a Pi older than the profile's `minCliVersion`, with the command that updates it.
@@ -192,6 +223,8 @@ export function createPiProvider(services, log, timings = {}) {
       },
     },
     async launch(spawn, profile) {
+      // Say so plainly instead of letting the spawn fail on a bare ENOENT.
+      if (!(await services.binary.resolve(binaryName))) throw new Error(PI_NOT_INSTALLED);
       await assertCliVersion(profile);
       const oneShot = spawn.oneShot === true;
       if (oneShot && spawn.cfg.allowed_tools?.length) {
@@ -202,6 +235,14 @@ export function createPiProvider(services, log, timings = {}) {
       const args = oneShot
         ? ['--mode', 'rpc', ...PI_ONE_SHOT_ARGS]
         : ['--mode', 'rpc', '--session-id', piSessionId(spawn.resumeSession)];
+      // A bare agent (`prompt_mode: 'bare'`) is a small local model's. Pi would add the skills it finds on the
+      // machine and the project's AGENTS.md / CLAUDE.md to the prompt, thousands of tokens that model re-reads.
+      const bare = !oneShot && /** @type {{ prompt_mode?: unknown }} */ (spawn.cfg).prompt_mode === 'bare';
+      // The local-LLM settings can give Pi's own context back (`local_llm.piContext`, a machine with the memory for it).
+      const levers = /** @type {{ local_llm?: { piContext?: boolean } }} */ (spawn.cfg).local_llm;
+      if (bare && levers?.piContext !== true) {
+        args.push('--no-skills', '--no-prompt-templates', '--no-context-files');
+      }
       if (spawn.cfg.model) args.push('--model', spawn.cfg.model);
       const thinking = piThinkingLevel(spawn.cfg.reasoningEffort);
       if (thinking) args.push('--thinking', thinking);
@@ -209,14 +250,17 @@ export function createPiProvider(services, log, timings = {}) {
         const scratch = await services.scratch.mission(spawn);
         // A one-shot's prompt REPLACES Pi's own ("an expert coding assistant… reading files,
         // executing commands"), which describes tools it does not have; a mission's is appended to it.
-        args.push(oneShot ? '--system-prompt' : '--append-system-prompt', scratch.writeFile('system-prompt.md', spawn.systemPrompt));
+        // A bare agent's prompt replaces Pi's too: its default one is 2.9 KB of guidance on a coding harness and a
+        // pointer to Pi's own documentation, which the model re-reads at every cold start.
+        const replaces = oneShot || bare;
+        args.push(replaces ? '--system-prompt' : '--append-system-prompt', scratch.writeFile('system-prompt.md', spawn.systemPrompt));
       }
       bridges.delete(spawn.missionId);
       if (!oneShot) {
         // The plan holds references, never the token: the driver writes them on the sealed pipe.
         // Read even without Timon's servers: the product's pre-approved tools and command rules
         // are part of the permission policy.
-        const plan = await services.mcp(spawn);
+        const plan = await services.mcp(spawn, piMcpOptions(spawn.cfg.model, contextWindows));
         const scratch = await services.scratch.mission(spawn);
         const file = scratch.writeFile(BRIDGE_FILE, readBridgeSource());
         args.push('-e', file);
@@ -251,7 +295,11 @@ export function createPiProvider(services, log, timings = {}) {
     limits: { reporting: 'textual' },
     mcp: { timon: true },
     models: {
-      discover: (profile) => discoverPiModels(services.binary, binaryName, profile).catch((err) => {
+      discover: (profile) => discoverPiModels(services.binary, binaryName, profile).then((models) => {
+        contextWindows.clear();
+        for (const m of models) if (m.contextWindow) contextWindows.set(m.slug, m.contextWindow);
+        return models;
+      }, (err) => {
         log.warn(`pi: the model list could not be read (${err instanceof Error ? err.message : String(err)})`);
         throw err;
       }),

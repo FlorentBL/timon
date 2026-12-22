@@ -27,6 +27,7 @@ import { registerGoogleRoutes } from './routes.js';
 import { completeGoogleConsent } from './flow.js';
 import { clearGoogleAccountsForTests, googleAccountRowsForTests, listGoogleAccounts, saveGoogleConsent } from './accounts.js';
 import { resetGoogleAgentClientForTests } from './client.js';
+import { addGooglePluginGrant, revokeGooglePluginGrant } from './plugin-grants.js';
 
 resolveMasterKey({ keyring: null });
 process.env.TIMON_PUBLIC_API_URL = 'https://timon.example.com';
@@ -217,7 +218,7 @@ test('a whole consent: loopback redirect, offline access, granted scopes stored,
   assert.deepEqual(accounts[0]!.levels, { gmail: 'draft', calendar: 'read', drive: 'none' });
   assert.deepEqual(accounts[0]!.effective, { gmail: 'draft', calendar: 'none', drive: 'none' });
   // The page lists agents against the servers a usable service has: Calendar was not granted, so none.
-  assert.deepEqual(accounts[0]!.servers, { gmail: `google-gmail-${accounts[0]!.id.slice(0, 8)}` });
+  assert.deepEqual(accounts[0]!.servers, { gmail: `google-gmail-${accounts[0]!.id}` });
   assert.equal(JSON.stringify(list.json).includes('rt-g'), false, 'no token in an answer');
   assert.equal(JSON.stringify(list.json).includes('sub-1'), false, 'no sub either');
   assert.equal(googleAccountRowsForTests()[0]!.value.includes('rt-g'), false);
@@ -231,7 +232,7 @@ test('a whole consent: loopback redirect, offline access, granted scopes stored,
   assert.equal(lower.status, 200);
   assert.equal(lower.json.authorize_url, null);
   assert.deepEqual((lower.json.account as { levels: unknown }).levels, { gmail: 'read', calendar: 'none', drive: 'none' });
-  assert.deepEqual((lower.json.account as { servers: unknown }).servers, { gmail: `google-gmail-${accounts[0]!.id.slice(0, 8)}` });
+  assert.deepEqual((lower.json.account as { servers: unknown }).servers, { gmail: `google-gmail-${accounts[0]!.id}` });
 
   // Higher: a new consent for the whole set, the account preselected.
   const higher = await call('admin', 'POST', `/api/google/accounts/${accounts[0]!.id}/scopes`, { levels: { gmail: 'organize', drive: 'read' } },
@@ -272,8 +273,40 @@ test('"Connect an account" asks everything, and the account keeps what the perso
   const [account] = (await call('admin', 'GET', '/api/google/accounts')).json.accounts as { id: string; levels: unknown; effective: unknown; servers: unknown }[];
   assert.deepEqual(account!.levels, { gmail: 'read', calendar: 'none', drive: 'draft' });
   assert.deepEqual(account!.effective, account!.levels);
-  const short = account!.id.slice(0, 8);
-  assert.deepEqual(account!.servers, { gmail: `google-gmail-${short}`, drive: `google-drive-${short}` }, 'no server for Calendar');
+  assert.deepEqual(account!.servers, { gmail: `google-gmail-${account!.id}`, drive: `google-drive-${account!.id}` }, 'no server for Calendar');
+});
+
+test('"Connect an account" also asks the scopes plugins hold on any account: Google may land on one already connected', async () => {
+  withClient();
+  clearGoogleAccountsForTests();
+  resetOAuthFlowsForTests();
+  const existing = saveGoogleConsent({
+    identity: { sub: 'sub-plugged', email: 'plugged@example.com' },
+    tokens: { access_token: 'at-p', refresh_token: 'rt-p', token_type: 'Bearer', scope: `openid ${A}userinfo.email ${A}gmail.readonly` },
+    levels: { gmail: 'read', calendar: 'none', drive: 'none' }, requestedScopes: [], connectedBy: null,
+  });
+  addGooglePluginGrant(existing.id, 'sheets-sync', [`${A}spreadsheets`], null);
+
+  const start = await call('admin', 'POST', '/api/google/accounts', { levels: { gmail: 'read' } });
+  assert.equal(start.status, 200, JSON.stringify(start.json));
+  const url = new URL(String(start.json.authorize_url));
+  const asked = url.searchParams.get('scope')?.split(' ') ?? [];
+  assert.ok(asked.includes(`${A}spreadsheets`), 'the plugin scope rides along, or the replaced refresh token would drop it');
+  assert.ok(asked.includes(`${A}gmail.readonly`));
+
+  // Google lands on the account already connected: its plugin scope is still granted.
+  tokenAnswer = () => Response.json({
+    access_token: 'at-p2', refresh_token: 'rt-p2', expires_in: 3599, token_type: 'Bearer',
+    scope: `openid ${A}userinfo.email ${A}gmail.readonly ${A}spreadsheets`,
+    id_token: idToken('sub-plugged', 'plugged@example.com'),
+  });
+  const cb = await fetch(`${base}${OAUTH_CALLBACK_PATH}?${new URLSearchParams({ state: url.searchParams.get('state') ?? '', code: 'c-p' })}`);
+  assert.equal(cb.status, 200, await cb.text());
+  assert.equal(listGoogleAccounts().length, 1, 'the same account, not a second one');
+  assert.ok(listGoogleAccounts()[0]!.granted_scopes.includes(`${A}spreadsheets`));
+
+  revokeGooglePluginGrant(existing.id, 'sheets-sync');
+  clearGoogleAccountsForTests();
 });
 
 test('every service unticked: the account is kept with none, and no server is declared', async () => {

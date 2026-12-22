@@ -45,6 +45,26 @@ test('a switch from the cache measures its restore and paint, then its delta fro
   assert.equal(start('delta'), start('cache'), 'the delta counts from the click');
 });
 
+test('a screenful first measures its paint, then the whole page from the start, once painted', () => {
+  const paint = heldPaint();
+  const timer = startChatBind('m-6', performance, paint.afterPaint);
+  timer.phase('request');
+  timer.phase('json');
+  timer.phase('replay');
+  timer.painted(() => true);
+  paint.flush();
+  timer.completed(() => true);
+  assert.ok(!measures().some((m) => m.name === CHAT_BIND_PREFIX + 'complete'), 'not before the paint');
+  paint.flush();
+  assert.deepEqual(measures().map((m) => m.name), named('request', 'json', 'replay', 'paint', 'total', 'complete'));
+  const all = performance.getEntriesByType('measure').filter((e) => e.name.startsWith(CHAT_BIND_PREFIX));
+  const start = (name: string) => all.find((e) => e.name === CHAT_BIND_PREFIX + name)?.startTime;
+  assert.equal(start('complete'), start('request'), 'from the click');
+  startChatBind('m-7', performance, paint.afterPaint).completed(() => false);
+  paint.flush();
+  assert.ok(!measures().some((m) => m.name === CHAT_BIND_PREFIX + 'complete'), 'a switch left measures no completion');
+});
+
 test('a new switch clears the previous one, and an overtaken switch measures nothing more', () => {
   const paint = heldPaint();
   const first = startChatBind('m-1', performance, paint.afterPaint);

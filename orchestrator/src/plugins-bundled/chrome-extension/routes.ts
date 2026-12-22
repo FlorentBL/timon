@@ -373,7 +373,7 @@ export function registerChromeExtensionRoutes(app: Router, options: ChromeExtens
         return;
       }
       const turn = turnFor(mission.id, backendOf(agent, mission.backend_override));
-      const outcome = await sendMissionTurn(mission, { input: turn.input, images: turn.images }, chromeOrigin(body.data.window_id), turn.shown);
+      const outcome = await sendMissionTurn(mission, { input: turn.input, images: turn.images }, chromeOrigin(body.data.window_id), turn.shown, viewerFromRequest(req));
       if (outcome.status >= 300) {
         res.status(outcome.status).json(outcome.body);
         return;

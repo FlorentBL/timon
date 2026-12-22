@@ -53,19 +53,33 @@ export function accountUsageProblems(usage: unknown): string[] {
   if (usage === null) return [];
   if (typeof usage !== 'object' || usage === undefined) return ['accountUsage must resolve to an object or null'];
   const problems: string[] = [];
-  const { windows, extra } = usage as Partial<AccountUsage>;
+  const { windows, extra, modelGroups } = usage as Partial<AccountUsage>;
   if (windows === null || typeof windows !== 'object' || Array.isArray(windows)) {
     return ['`windows` must be an object of named windows'];
   }
   for (const [name, window] of Object.entries(windows)) {
     if (window === null) continue;
     if (typeof window !== 'object') { problems.push(`window \`${name}\` must be an object or null`); continue; }
-    const { utilization, resets_at: resetsAt } = window as Partial<UsageWindow>;
+    const { utilization, resets_at: resetsAt, group } = window as Partial<UsageWindow>;
+    if (group !== undefined && (typeof group !== 'string' || group === '')) {
+      problems.push(`window \`${name}\`: group must be a non-empty string when present`);
+    }
     if (typeof utilization !== 'number' || !Number.isFinite(utilization) || utilization < 0 || utilization > 100) {
       problems.push(`window \`${name}\`: utilization must be a percentage in [0, 100], got ${String(utilization)}`);
     }
     if (typeof resetsAt !== 'string' || toIso(resetsAt) === null) {
       problems.push(`window \`${name}\`: resets_at must be an ISO-8601 instant, got ${String(resetsAt)}`);
+    }
+  }
+  if (modelGroups !== undefined) {
+    if (modelGroups === null || typeof modelGroups !== 'object' || Array.isArray(modelGroups)) {
+      problems.push('`modelGroups` must be an object of model slug to group id');
+    } else {
+      for (const [model, group] of Object.entries(modelGroups)) {
+        if (typeof group !== 'string' || group === '') {
+          problems.push(`\`modelGroups\`: model \`${model}\` must name its group with a non-empty string`);
+        }
+      }
     }
   }
   if (extra !== null && extra !== undefined) {

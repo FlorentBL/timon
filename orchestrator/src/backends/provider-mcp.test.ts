@@ -132,3 +132,87 @@ test('compactCatalog: Timon\'s own servers are told to list the compact catalogu
   for (const [name, flag] of Object.entries(await flags())) assert.equal(flag, undefined, `${name}: the full catalogue by default`);
   for (const [name, flag] of Object.entries(await flags(false))) assert.equal(flag, undefined, name);
 });
+
+test('toolset core: the `timon` server is told the profile of the mission, task or chat, and only when asked', async () => {
+  const { dbApi } = await import('../db.js');
+  const taskId = 'task-toolset';
+  dbApi.createTask(taskId, 'toolset witness', 'witness', { type: 'code' });
+  // At launch the task is named by the mission's source only; the task row names its mission later.
+  dbApi.createMission('mission-toolset-task', 'witness', 'brief', { channel: 'dispatcher', meta: { task_id: taskId } });
+  dbApi.createMission('mission-toolset-chat', 'witness', 'hello', { channel: 'web' });
+  const on: BuildSpawnOpts = { ...spawn, cfg: { ...spawn.cfg, computer_use: true } as BuildSpawnOpts['cfg'], readOnlyTools: false };
+  const flags = async (missionId: string, toolset?: 'full' | 'core') => {
+    const options = toolset === undefined ? {} : { options: { toolset } };
+    const plan = await providerMcpPlan({ spawn: { ...on, missionId }, seal: undefined, node: packaged, ...options });
+    return Object.fromEntries(plan.servers.map((s) => [s.name, s.type === 'stdio' ? s.env.TIMON_MCP_TOOLSET : undefined]));
+  };
+
+  const task = await flags('mission-toolset-task', 'core');
+  assert.equal(task.timon, 'task');
+  for (const name of ['timon_ask', 'timon-browser', 'timon-computer']) assert.equal(task[name], undefined, `${name} keeps every tool`);
+  assert.equal((await flags('mission-toolset-chat', 'core')).timon, 'chat');
+  assert.equal((await flags('mission-unknown', 'core')).timon, 'chat', 'a mission with no row is a conversation');
+
+  dbApi.assignTaskMission(taskId, 'mission-toolset-chat');
+  assert.equal((await flags('mission-toolset-chat', 'core')).timon, 'task', 'the task row names its mission once dispatched');
+
+  for (const toolset of [undefined, 'full'] as const) {
+    for (const [name, flag] of Object.entries(await flags('mission-toolset-task', toolset))) assert.equal(flag, undefined, `${name}: every tool by default`);
+  }
+});
+
+test('toolset core: a bare agent is served the local profile, whatever the kind of mission', async () => {
+  const bare: BuildSpawnOpts = { ...spawn, cfg: { ...spawn.cfg, prompt_mode: 'bare' } as BuildSpawnOpts['cfg'], readOnlyTools: false };
+  const plan = await providerMcpPlan({ spawn: { ...bare, missionId: 'mission-bare-local' }, seal: undefined, node: packaged, options: { toolset: 'core' } });
+  const timon = plan.servers.find((server) => server.name === 'timon');
+  assert.equal(timon?.type === 'stdio' ? timon.env.TIMON_MCP_TOOLSET : undefined, 'local');
+  const full = await providerMcpPlan({ spawn: { ...bare, cfg: { ...bare.cfg, prompt_mode: 'full' }, missionId: 'mission-bare-local' }, seal: undefined, node: packaged, options: { toolset: 'core' } });
+  const other = full.servers.find((server) => server.name === 'timon');
+  assert.equal(other?.type === 'stdio' ? other.env.TIMON_MCP_TOOLSET : undefined, 'chat');
+});
+
+test('a bare agent is handed no browser server; a full one with a resolved profile is', async () => {
+  const withProfile = { ...spawn.cfg, browser_profile_id: null } as BuildSpawnOpts['cfg'];
+  const names = async (mode: 'bare' | 'full') => (await providerMcpPlan({
+    spawn: { ...spawn, cfg: { ...withProfile, prompt_mode: mode } as BuildSpawnOpts['cfg'], readOnlyTools: false }, seal: undefined, node: packaged,
+  })).servers.map((server) => server.name);
+  assert.ok((await names('full')).includes('timon-browser'));
+  const bare = await names('bare');
+  assert.ok(!bare.includes('timon-browser'));
+  assert.ok(bare.includes('timon'), 'Timon\'s own server stays');
+});
+
+test('a bare agent has no forms server, unless the CLI routes its permission prompts there', async () => {
+  const bare = { ...spawn, cfg: { ...spawn.cfg, prompt_mode: 'bare' } as BuildSpawnOpts['cfg'], readOnlyTools: false };
+  const without = await providerMcpPlan({ spawn: bare, seal: undefined, node: packaged });
+  assert.ok(!without.servers.some((server) => server.role === 'forms'));
+  const routed = await providerMcpPlan({ spawn: bare, seal: undefined, node: packaged, options: { permissionPrompt: true } });
+  assert.ok(routed.servers.some((server) => server.role === 'forms'));
+  const full = await providerMcpPlan({ spawn: { ...bare, cfg: { ...bare.cfg, prompt_mode: 'full' } }, seal: undefined, node: packaged });
+  assert.ok(full.servers.some((server) => server.role === 'forms'), 'a full agent keeps them');
+});
+
+test('the local-LLM profile reaches the plan: families, browser and forms follow the levers', async () => {
+  const { invalidateSettingsCache } = await import('../settings.js');
+  const bare = { ...spawn, cfg: { ...spawn.cfg, prompt_mode: 'bare', browser_profile_id: null } as BuildSpawnOpts['cfg'], readOnlyTools: false };
+  const plan = async () => providerMcpPlan({ spawn: { ...bare, missionId: 'mission-lever' }, seal: undefined, node: packaged, options: { toolset: 'core' } });
+  try {
+    process.env.TIMON_LOCAL_LLM_PRESET = 'wide';
+    invalidateSettingsCache();
+    const wide = await plan();
+    const timon = wide.servers.find((server) => server.name === 'timon');
+    assert.equal(timon?.type === 'stdio' ? timon.env.TIMON_MCP_TOOLSET : undefined, 'local');
+    assert.match(timon?.type === 'stdio' ? timon.env.TIMON_MCP_LOCAL_FAMILIES ?? '' : '', /kanban/);
+    assert.ok(wide.servers.some((server) => server.name === 'timon-browser'), 'wide gives the browser back');
+    assert.ok(wide.servers.some((server) => server.role === 'forms'));
+    process.env.TIMON_LOCAL_LLM_PRESET = 'compact';
+    invalidateSettingsCache();
+    const compact = await plan();
+    const small = compact.servers.find((server) => server.name === 'timon');
+    assert.equal(small?.type === 'stdio' ? small.env.TIMON_MCP_LOCAL_FAMILIES : 'x', undefined, 'no family on compact');
+    assert.ok(!compact.servers.some((server) => server.name === 'timon-browser'));
+  } finally {
+    delete process.env.TIMON_LOCAL_LLM_PRESET;
+    invalidateSettingsCache();
+  }
+});

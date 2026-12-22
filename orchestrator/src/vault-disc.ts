@@ -6,13 +6,8 @@
  */
 import { type FSWatcher, lstatSync, existsSync, readFileSync, readdirSync, statSync, watch } from 'node:fs';
 import { basename, join, sep } from 'node:path';
-import { configuredVaultRoot } from './vault-root.js';
+import { configuredVaults, isExcluded, type ResolvedVault } from './vault-root.js';
 import { dateTally, localDay, resolveCreated, type DateTally } from './vault-disc-dates.js';
-
-
-function vaultRoot(): string {
-  return configuredVaultRoot();
-}
 
 export interface VaultDiscNode {
   id: string;
@@ -93,9 +88,9 @@ function formatGenerated(d: Date): string {
   return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
 }
 
-function readJson(rel: string): unknown {
+function readJson(root: string, rel: string): unknown {
   try {
-    return JSON.parse(readFileSync(join(vaultRoot(), rel), 'utf8')) as unknown;
+    return JSON.parse(readFileSync(join(root, rel), 'utf8')) as unknown;
   } catch {
     return null;
   }
@@ -105,26 +100,26 @@ function asFolder(value: unknown): string {
   return typeof value === 'string' && value.trim() ? norm(value) : '';
 }
 
-function templateDirs(): string[] {
+function templateDirs(root: string): string[] {
   const out = new Set<string>();
-  const core = readJson('.obsidian/templates.json');
+  const core = readJson(root, '.obsidian/templates.json');
   if (core && typeof core === 'object' && 'folder' in core) {
     const folder = asFolder((core as { folder?: unknown }).folder);
     if (folder) out.add(folder);
   }
-  const templater = readJson('.obsidian/plugins/templater-obsidian/data.json');
+  const templater = readJson(root, '.obsidian/plugins/templater-obsidian/data.json');
   if (templater && typeof templater === 'object' && 'templates_folder' in templater) {
     const folder = asFolder((templater as { templates_folder?: unknown }).templates_folder);
     if (folder) out.add(folder);
   }
-  if (out.size === 0 && existsSync(join(vaultRoot(), 'templates'))) {
+  if (out.size === 0 && existsSync(join(root, 'templates'))) {
     out.add('templates');
   }
   return [...out];
 }
 
-function dailyDir(): string {
-  const dn = readJson('.obsidian/daily-notes.json');
+function dailyDir(root: string): string {
+  const dn = readJson(root, '.obsidian/daily-notes.json');
   if (dn && typeof dn === 'object' && 'folder' in dn) {
     return asFolder((dn as { folder?: unknown }).folder);
   }
@@ -293,7 +288,7 @@ export function inferType(
   return type || 'note';
 }
 
-function walk(dir: string, acc: string[] = []): string[] {
+function walk(root: string, dir: string, excludes: readonly string[], acc: string[] = []): string[] {
   let entries: string[] = [];
   try {
     entries = readdirSync(dir);
@@ -311,7 +306,9 @@ function walk(dir: string, acc: string[] = []): string[] {
     }
     if (st.isDirectory()) {
       if (SKIP_DIRS.has(entry) || entry.startsWith('.')) continue;
-      walk(p, acc);
+      // A folder entry is `<name>/x.md`-shaped for the matcher: it tests the dirs of a file.
+      if (isExcluded(`${relativePosix(root, p)}/x.md`, excludes)) continue;
+      walk(root, p, excludes, acc);
     } else if (entry.toLowerCase().endsWith('.md') && !SKIP_FILES.has(entry.toLowerCase())) {
       acc.push(p);
     }
@@ -328,8 +325,7 @@ function flattenFmList(v: FmValue | undefined): string[] {
     .filter(Boolean);
 }
 
-function relativePosix(abs: string): string {
-  const root = vaultRoot();
+function relativePosix(root: string, abs: string): string {
   const rel = abs.startsWith(root + sep)
     ? abs.slice(root.length + 1)
     : abs;
@@ -350,16 +346,16 @@ interface RawNote {
   links: string[];
 }
 
-function buildDisc(): VaultDiscData {
-  const root = vaultRoot();
+function buildDisc(vault: ResolvedVault): VaultDiscData {
+  const root = vault.root;
   if (!existsSync(root)) return emptyDisc();
 
-  const tplDirs = templateDirs();
-  const daily = dailyDir();
+  const tplDirs = templateDirs(root);
+  const daily = dailyDir(root);
   const isTpl = (rel: string) => tplDirs.some((d) => under(rel, d));
 
-  const files = walk(root).filter((abs) => {
-    const rel = relativePosix(abs);
+  const files = walk(root, root, vault.exclude).filter((abs) => {
+    const rel = relativePosix(root, abs);
     return !isTpl(rel);
   });
 
@@ -368,7 +364,7 @@ function buildDisc(): VaultDiscData {
   const dates = dateTally();
 
   for (const abs of files) {
-    const relPath = relativePosix(abs);
+    const relPath = relativePosix(root, abs);
     let raw: string;
     let st;
     try {
@@ -465,7 +461,7 @@ function buildDisc(): VaultDiscData {
 
   return {
     // The folder's own name: the product has no name of its own for a user's notes.
-    vault: basename(root) || 'vault',
+    vault: vault.name || basename(root) || 'vault',
     generated: formatGenerated(new Date()),
     nodes,
     edges,
@@ -482,46 +478,108 @@ function buildDisc(): VaultDiscData {
   };
 }
 
-let cachedDisc: VaultDiscData | null = null;
-let watchedRoot = '';
-let watcher: FSWatcher | null = null;
-let watchInitialized = false;
-let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+// One cache and one watcher per vault root.
+interface DiscState {
+  cached: VaultDiscData | null;
+  excludeKey: string;
+  watcher: FSWatcher | null;
+  watchInitialized: boolean;
+  debounceTimer: ReturnType<typeof setTimeout> | null;
+}
+const states = new Map<string, DiscState>();
 
-function invalidateCache(): void {
-  if (debounceTimer) clearTimeout(debounceTimer);
-  debounceTimer = setTimeout(() => {
-    cachedDisc = null;
-  }, 2000);
+function stateFor(root: string): DiscState {
+  let st = states.get(root);
+  if (!st) {
+    st = { cached: null, excludeKey: '', watcher: null, watchInitialized: false, debounceTimer: null };
+    states.set(root, st);
+  }
+  return st;
 }
 
-function initWatcher(): void {
-  if (watchInitialized) return;
+function invalidateCache(st: DiscState): void {
+  if (st.debounceTimer) clearTimeout(st.debounceTimer);
+  st.debounceTimer = setTimeout(() => {
+    st.cached = null;
+  }, 2000);
+  st.debounceTimer.unref();
+}
+
+function initWatcher(root: string, st: DiscState): void {
+  if (st.watchInitialized) return;
   try {
-    watcher = watch(vaultRoot(), { recursive: true }, () => {
-      invalidateCache();
+    st.watcher = watch(root, { recursive: true }, () => {
+      invalidateCache(st);
     });
-    watchInitialized = true;
+    st.watcher.unref();
+    st.watchInitialized = true;
   } catch {
     // Vault inaccessible — disc stays empty, no crash
   }
 }
 
-export function getVaultDisc(): VaultDiscData {
-  const root = vaultRoot();
-  if (root !== watchedRoot) {
-    watcher?.close();
-    watcher = null;
-    watchInitialized = false;
-    cachedDisc = null;
-    watchedRoot = root;
+/** Closes every watcher and pending timer (see closeVaultGraphWatchers). */
+export function closeVaultDiscWatchers(): void {
+  for (const st of states.values()) {
+    st.watcher?.close();
+    if (st.debounceTimer) clearTimeout(st.debounceTimer);
   }
-  if (!root) return emptyDisc();
-  initWatcher();
-  if (!cachedDisc) {
-    const disc = buildDisc();
-    if (disc.stats.nodes > 0) cachedDisc = disc;
-    return disc;
+  states.clear();
+}
+
+function discOf(vault: ResolvedVault): VaultDiscData {
+  const st = stateFor(vault.root);
+  initWatcher(vault.root, st);
+  const key = vault.exclude.join('\n');
+  if (st.excludeKey !== key) { st.cached = null; st.excludeKey = key; }
+  if (st.cached) return st.cached;
+  const disc = buildDisc(vault);
+  if (disc.stats.nodes > 0) st.cached = disc;
+  return disc;
+}
+
+/** Id separator of the combined view, same as the graph's (`<vault>::<path>`). */
+const VAULT_ID_SEP = '::';
+
+/**
+ * The disc of one vault, or of every vault side by side (`'all'`). In the
+ * combined view each vault is the first-level group of its notes, so the disc's
+ * own colouring gives one colour per vault. Links stay inside a vault.
+ */
+export function getVaultDisc(vaultId?: string): VaultDiscData {
+  const vaults = configuredVaults();
+  const live = new Set(vaults.map((v) => v.root));
+  for (const [root, st] of states) {
+    if (live.has(root)) continue;
+    st.watcher?.close();
+    if (st.debounceTimer) clearTimeout(st.debounceTimer);
+    states.delete(root);
   }
-  return cachedDisc;
+  if (vaults.length === 0) return emptyDisc();
+  if (vaultId !== 'all') return discOf(vaults.find((v) => v.id === vaultId) ?? vaults[0]!);
+
+  const out = emptyDisc();
+  out.vault = 'all';
+  for (const vault of vaults) {
+    const d = discOf(vault);
+    const offset = out.nodes.length;
+    for (const n of d.nodes) {
+      out.nodes.push({
+        ...n,
+        id: `${vault.id}${VAULT_ID_SEP}${n.id}`,
+        folder: vault.name,
+        // The vault's own first-level folder moves one level down.
+        dirs: [n.folder, ...n.dirs],
+        sub: n.folder,
+      });
+    }
+    for (const e of d.edges) out.edges.push({ s: e.s + offset, t: e.t + offset, w: e.w });
+    out.stats.files += d.stats.files;
+    out.stats.unresolved += d.stats.unresolved;
+    out.stats.orphans += d.stats.orphans;
+    for (const k of Object.keys(d.stats.dates) as (keyof DateTally)[]) out.stats.dates[k] += d.stats.dates[k];
+  }
+  out.stats.nodes = out.nodes.length;
+  out.stats.edges = out.edges.length;
+  return out;
 }

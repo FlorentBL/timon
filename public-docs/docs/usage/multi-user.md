@@ -35,7 +35,7 @@ A mission started by an account that is not a superadmin therefore runs **confin
 - **Linux 6.2 or later with Landlock, and macOS**: those missions are confined. Before Linux 6.12, and on macOS, a confined mission can still send signals to the other programs of the computer.
 - **Windows, Linux without Landlock, Linux older than 6.2, or the isolation mode set to Off**: Timon cannot confine them, so it refuses to start them. Only superadmins can start missions there.
 
-**Settings › System › Security**, row **Other accounts' missions**, says which case applies. A confined mission still reaches the network, and Timon's interface with the permissions of the account that started it.
+**Settings › Security**, row **Other accounts' missions**, says which case applies. A confined mission still reaches the network, and Timon's interface with the permissions of the account that started it.
 
 Even confined, a mission writes the projects it works on: what it leaves there runs later with the rights of whoever runs it. Review the changes of missions started by other accounts before you run them, and give each account its own [subscription accounts](subscription-accounts.md).
 

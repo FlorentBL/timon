@@ -53,6 +53,7 @@ import type { ProjectAction } from '../users/project-access.js';
 import { projectRoleDenial, taskLaunchSlugs } from '../plugins-bundled/kanban/project-role.js';
 import { validateScheduledAt } from '../task-guards.js';
 import { gitTaskRefusal } from '../task-git.js';
+import { taskIntegrationBaseRefusal } from '../task-landing.js';
 import { taskWorkspaceRefusal } from '../task-workspace.js';
 import { isMirrorTask } from '../task-mirror.js';
 import { countTaskAttachments } from '../attachments.js';
@@ -100,6 +101,12 @@ export type TaskCallerScope = {
   superadmin: boolean;
   /** Projects a job may read beyond its own tasks (`grantedKanbanProjects`). */
   projects: readonly string[];
+  /**
+   * The account link the task is opened through (`account-links-facade.ts`):
+   * written in the task's `source_meta`, so the plugin's standby holds a
+   * task whose owner is the account, not the plugin.
+   */
+  accountLink?: string;
 };
 
 export type ScopedTasks = {
@@ -259,6 +266,9 @@ export function tasksFor(scope: TaskCallerScope): ScopedTasks {
     if (input.priority !== undefined && !Number.isFinite(input.priority)) {
       throw new PluginTaskError('invalid', '`priority` must be a number');
     }
+    if (input.strictAgent != null && typeof input.strictAgent !== 'boolean') {
+      throw new PluginTaskError('invalid', '`strictAgent` must be a boolean');
+    }
     stringList('deps', input.deps);
     stringList('extraSkills', input.extraSkills);
     stringList('extraMcp', input.extraMcp);
@@ -286,7 +296,7 @@ export function tasksFor(scope: TaskCallerScope): ScopedTasks {
     if (mirror) {
       const refused = [
         ['groupId', input.groupId], ['planGroup', input.planGroup], ['todoId', input.todoId], ['pipeline', input.pipeline], ['base', input.base],
-        ['silentReturn', input.silentReturn], ['fallbackBackend', input.fallbackBackend], ['remote', input.remote],
+        ['silentReturn', input.silentReturn], ['strictAgent', input.strictAgent === true], ['fallbackBackend', input.fallbackBackend], ['remote', input.remote],
         ['fallbackModel', input.fallbackModel], ['extraSkills', input.extraSkills?.length],
       ].find(([, v]) => v != null && v !== false && v !== 0)
         ?? (powerful ? ['model, backend, permissionMode, extraMcp or extraAllowedTools', true] : undefined);
@@ -342,6 +352,12 @@ export function tasksFor(scope: TaskCallerScope): ScopedTasks {
     const f = checked(input);
     // A card is work started on its project (`launch`), as on `POST /api/tasks`.
     if (input.mirror !== true) mustLaunch(input.project || null, f.agent);
+    if (f.base) {
+      const refusal = taskIntegrationBaseRefusal({
+        project: input.project ?? null, agent_name: f.agent, title: f.title, deps: input.deps,
+      }, f.base, readable);
+      if (refusal) throw new PluginTaskError('invalid', refusal);
+    }
     if (input.todoId !== undefined) {
       // Same rule as a trigger's task after its idea: one account only, so a
       // task cannot close someone else's notebook entry.
@@ -361,10 +377,12 @@ export function tasksFor(scope: TaskCallerScope): ScopedTasks {
       groupId: input.groupId ?? null,
       planGroup: typeof input.planGroup === 'string' && input.planGroup.trim() ? input.planGroup.trim() : null,
       project: input.project || null,
+      baseBranch: f.base,
       silentReturn: input.silentReturn === true,
       // A job's task was judged against the agent it names, with nobody in
       // front to see it run elsewhere: it runs there or not at all (TODO #1383).
-      strictAgent: scope.job && input.mirror !== true,
+      // An account's call may ask for the same with `strictAgent`.
+      strictAgent: input.mirror !== true && (scope.job || input.strictAgent === true),
       extraSkills: input.extraSkills,
       extraMcpServers: input.extraMcp,
       extraAllowedTools: input.extraAllowedTools,
@@ -378,7 +396,7 @@ export function tasksFor(scope: TaskCallerScope): ScopedTasks {
     });
     // Same tick as the insert: the dispatcher never sees the task without its mark.
     if (f.remote) dbApi.setTaskRemoteOrigin(id, f.remote);
-    if (f.base) dbApi.setTaskBaseBranch(id, f.base);
+    if (scope.accountLink) dbApi.setTaskSourceMeta(id, { account_link: scope.accountLink, plugin: scope.pluginId });
     if (input.todoId !== undefined) dbApi.setTaskTodoId(id, input.todoId);
     return id;
   };
@@ -560,7 +578,7 @@ export function tasksFor(scope: TaskCallerScope): ScopedTasks {
       return asPlugin(() => {
         if (status && status !== task.status) {
           if (status === 'DONE' || status === 'BLOCKED') {
-            closeTask(task.id, task, status, status === 'DONE'
+            closeTask(scoped.getTask, task, status, status === 'DONE'
               ? { doneComment: task.done_comment ?? 'closed from an external system' }
               : { blockedReason: task.blocked_reason ?? 'blocked from an external system' });
           } else {
@@ -609,7 +627,7 @@ export function tasksFor(scope: TaskCallerScope): ScopedTasks {
           dbApi.setTaskMergedSha(task.id, input.mergedSha);
           task.merged_commit_sha = input.mergedSha;
         }
-        closeTask(task.id, task, 'DONE', { doneComment: input.comment.trim(), summary: input.summary?.trim() || undefined });
+        closeTask(scoped.getTask, task, 'DONE', { doneComment: input.comment.trim(), summary: input.summary?.trim() || undefined });
         return view(scoped.getTask(task.id)!);
       });
     },
@@ -619,7 +637,7 @@ export function tasksFor(scope: TaskCallerScope): ScopedTasks {
       const task = writable(id);
       if (!nonBlank(reason)) throw new PluginTaskError('invalid', 'a reason is required to mark a task as blocked');
       return asPlugin(() => {
-        closeTask(task.id, task, 'BLOCKED', { blockedReason: reason.trim() });
+        closeTask(scoped.getTask, task, 'BLOCKED', { blockedReason: reason.trim() });
         return view(scoped.getTask(task.id)!);
       });
     },

@@ -41,6 +41,14 @@ import { nestMissionRows } from '@/lib/missions-page-groups';
 import { setMissionArchived } from '@/lib/mission-archive';
 import { MissionArchivedBadge, MissionPinnedMark } from '@/components/chat/mission-marks';
 import { sharedGet } from '@/lib/shared-read';
+import { startSecondaryPoll } from '@/lib/secondary-poll';
+import { useIslandRouteVisible } from '@/components/islands/island-workspace';
+import { firstBatchLeftRowsOut, LIST_FIRST_BATCH } from '@/lib/list-first-batch';
+
+/** The latest missions the page lists, filtered and summed on screen. */
+const MISSIONS_PAGE = 200;
+import { createMissionDetailReader } from '@/lib/mission-detail-reader';
+import { onAccountSwitch } from '@/lib/account-change';
 
 type RawMission = {
   id: string;
@@ -245,6 +253,9 @@ export function MissionsClient() {
   // head their children's group, as in the Missions widget, never a row alone.
   const [ancestors, setAncestors] = useState<Row[]>([]);
   const [agents, setAgents] = useState<Agent[]>([]);
+  // The list holds only its first rows, or none yet, the rest on its way:
+  // counts and the empty row say so instead of "none".
+  const [filling, setFilling] = useState(true);
   const [filters, setFilters] = useState({
     agent: 'all',
     project: 'all',
@@ -261,43 +272,74 @@ export function MissionsClient() {
   // `?selected=<id>` is how Messages, Pipelines and the lineage links of the
   // detail panel point at one mission (TIM-0100).
   const deepLinked = useSearchParams()?.get('selected') ?? null;
-  const [detailEvents, setDetailEvents] = useState<DetailEvent[]>([]);
-  const [lineage, setLineage] = useState<Lineage | null>(null);
+  const detailId = selected?.fullId ?? null;
+  const [detail, setDetail] = useState<{ id: string; events: DetailEvent[]; links: Lineage } | null>(null);
+  const showing = detail && detail.id === detailId ? detail : null;
+  const detailEvents = showing?.events ?? [];
+  const lineage = showing?.links ?? null;
+  const refreshDetail = useRef<(() => void) | null>(null);
   const [tab, setTab] = useState<'timeline' | 'output' | 'logs' | 'trace'>('timeline');
 
   // The origin filters on the daemon, before its limit: the user's own
   // conversations are a small share of the latest 200 missions.
   const originRef = useRef(filters.origin);
   originRef.current = filters.origin;
-  const fetchAll = useCallback(async () => {
+  /** Bumped by every read: only the latest one started may land (a gesture's
+   *  read can run beside the poll's). */
+  const readSeq = useRef(0);
+  /** The origin whose list was last shown whole: read again, it comes whole at once. */
+  const wholeFor = useRef<string | null>(null);
+  const fetchAll = useCallback(async (signal?: AbortSignal) => {
     const origin = originRef.current;
-    const qs = new URLSearchParams({ limit: '200', ancestors: '1' });
-    if (origin !== 'all') qs.set('origin', origin);
-    try {
-      const [mr, ar] = await Promise.all([
-        fetch(`/api/ui/missions?${qs}`, { cache: 'no-store' }).then((r) =>
-          r.ok ? r.json() : { missions: [] },
-        ),
-        sharedGet('/api/ui/agents').then((r) =>
-          r.ok ? r.json() : { agents: [] },
-        ),
-      ]);
-      // A poll started before the filter changed must not overwrite its result.
-      if (origin !== originRef.current) return;
-      const shaped = (mr.missions || []).map((m: RawMission) => shape(m));
-      setMissions(shaped);
+    const ticket = ++readSeq.current;
+    // A poll started before the filter changed, or dropped while in flight,
+    // must not overwrite what is shown.
+    const current = () => !signal?.aborted && ticket === readSeq.current && origin === originRef.current;
+    // The agents (project badges and filter) land on their own: the rows
+    // never wait for them.
+    void sharedGet('/api/ui/agents')
+      .then((r) => (r.ok ? r.json() : { agents: [] }))
+      .then((ar) => { if (current()) setAgents(ar.agents || []); })
+      .catch(() => { /* keep state */ });
+    const read = async (limit: number) => {
+      const qs = new URLSearchParams({ limit: String(limit), ancestors: '1' });
+      if (origin !== 'all') qs.set('origin', origin);
+      const r = await fetch(`/api/ui/missions?${qs}`, { cache: 'no-store', signal });
+      return r.ok ? r.json() : null;
+    };
+    const show = (mr: { missions?: RawMission[]; ancestors?: unknown }, partial: boolean) => {
+      setMissions((mr.missions || []).map((m: RawMission) => shape(m)));
       setAncestors(Array.isArray(mr.ancestors) ? mr.ancestors.map((m: RawMission) => shape(m)) : []);
-      setAgents(ar.agents || []);
+      setFilling(partial);
+      if (!partial) wholeFor.current = origin;
+    };
+    try {
+      // The first read of a list asks for what fills a screen, then for the
+      // whole page, which replaces it; a later one for the whole page at once.
+      const short = wholeFor.current !== origin;
+      const first = await read(short ? LIST_FIRST_BATCH : MISSIONS_PAGE);
+      if (!current()) return;
+      if (!first) {
+        // Unreadable: no list to show, but no false "loading" either.
+        if (short) setFilling(false);
+        return;
+      }
+      const partial = short && firstBatchLeftRowsOut(first, (first.missions || []).length, LIST_FIRST_BATCH);
+      show(first, partial);
+      if (!partial) return;
+      const whole = await read(MISSIONS_PAGE);
+      if (!current()) return;
+      if (whole) show(whole, false);
+      else setFilling(false);
     } catch {
       /* keep state */
     }
   }, []);
 
-  useEffect(() => {
-    fetchAll();
-    const id = setInterval(fetchAll, 3000);
-    return () => clearInterval(id);
-  }, [fetchAll, filters.origin]);
+  // One read at a time, none behind Settings, a hidden window or another tab
+  // of the island; one at once when the page shows again.
+  const shown = useIslandRouteVisible();
+  useEffect(() => (shown ? startSecondaryPoll(fetchAll, 3000) : undefined), [fetchAll, filters.origin, shown]);
 
   const missionsRef = useRef(missions);
   missionsRef.current = missions;
@@ -352,32 +394,46 @@ export function MissionsClient() {
     if (fresh && fresh !== selected) setSelected(fresh);
   }, [missions, ancestors, selected]);
 
+  // The list rebuilds Row objects on each poll. Only a different id
+  // invalidates a read. Otherwise a 4 s read could never beat a 3 s poll.
   useEffect(() => {
-    if (!selected) return;
-    let cancelled = false;
-    (async () => {
-      try {
-        const r = await fetch(`/api/ui/missions/${selected.fullId}`, {
-          cache: 'no-store',
-        });
-        if (!r.ok) return;
-        const d = await r.json();
-        if (!cancelled && Array.isArray(d.events)) setDetailEvents(d.events);
-        if (!cancelled) {
-          setLineage({
-            parent_mission_id: d.parent_mission_id ?? null,
-            parent_agent: d.parent_agent ?? null,
-            task_id: d.task_id ?? null,
-            routine_id: d.routine_id ?? null,
-            children: Array.isArray(d.children) ? d.children : [],
-          });
-        }
-      } catch {}
-    })();
+    setDetail(null);
+    if (!detailId) return;
+    const reader = createMissionDetailReader(detailId, (data) => {
+      if (!data) { setDetail(null); return; }
+      setDetail({
+        id: detailId,
+        events: data.events,
+        links: {
+          parent_mission_id: data.parent_mission_id ?? null,
+          parent_agent: data.parent_agent ?? null,
+          task_id: data.task_id ?? null,
+          routine_id: data.routine_id ?? null,
+          children: Array.isArray(data.children) ? data.children : [],
+        },
+      });
+    });
+    const unsubscribe = onAccountSwitch(() => {
+      reader.dispose();
+      setDetail(null);
+      setSelected(null);
+      // The address must not reopen the previous account's mission.
+      router.replace('/missions', { scroll: false });
+    });
+    refreshDetail.current = reader.refresh;
+    document.addEventListener('visibilitychange', reader.refresh);
     return () => {
-      cancelled = true;
+      unsubscribe();
+      document.removeEventListener('visibilitychange', reader.refresh);
+      refreshDetail.current = null;
+      reader.dispose();
     };
-  }, [selected]);
+  }, [detailId, router]);
+
+  // Runs on selection and when the row really changed (new events, new status),
+  // after the reader above is installed: the poll rebuilds an equal row every 3 s.
+  const rowKey = selected ? `${selected.fullId}:${selected.events}:${selected.status}` : null;
+  useEffect(() => { refreshDetail.current?.(); }, [rowKey]);
 
   const agentProject = useMemo(() => {
     const m = new Map<string, string | null>();
@@ -503,15 +559,16 @@ export function MissionsClient() {
         {t('missionsPage.description')}
       </p>
       <div className="mt-4 grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
-        <Stat label={t('missionsPage.title')} value={formats.number.format(stats.count)} />
-        <Stat label={t('missionsPage.stats.totalCost')} value={formats.totalCost.format(stats.cost)} unit="USD" />
-        <Stat label={t('missionsPage.stats.tokens')} value={formats.compact.format(stats.tok)} unit={t('missionsPage.stats.inOut')} />
+        {/* Sums of the whole list: none is given while it fills. */}
+        <Stat label={t('missionsPage.title')} value={filling ? '…' : formats.number.format(stats.count)} />
+        <Stat label={t('missionsPage.stats.totalCost')} value={filling ? '…' : formats.totalCost.format(stats.cost)} unit="USD" />
+        <Stat label={t('missionsPage.stats.tokens')} value={filling ? '…' : formats.compact.format(stats.tok)} unit={t('missionsPage.stats.inOut')} />
         <Stat
           label={t('missionsPage.stats.successRate')}
-          value={stats.succ === null ? '—' : formats.percent.format(stats.succ)}
+          value={filling ? '…' : stats.succ === null ? '—' : formats.percent.format(stats.succ)}
           accent
-          delta={stats.failed ? t('missionsPage.stats.failed', { count: stats.failed, formattedCount: formats.number.format(stats.failed) }) : t('missionsPage.stats.allGreen')}
-          bad={stats.failed > 0}
+          delta={filling ? undefined : stats.failed ? t('missionsPage.stats.failed', { count: stats.failed, formattedCount: formats.number.format(stats.failed) }) : t('missionsPage.stats.allGreen')}
+          bad={!filling && stats.failed > 0}
         />
       </div>
 
@@ -612,8 +669,9 @@ export function MissionsClient() {
         </Button>
         <div className="flex-1" />
         <span className="tabular-nums text-[12px] text-muted-foreground">
-          <b className="font-medium text-foreground">{formats.number.format(rows.length)}</b>{' '}
-          {t('missionsPage.missionCount', { count: rows.length })}
+          <b className="font-medium text-foreground">{filling ? '…' : formats.number.format(rows.length)}</b>{' '}
+          {/* The plural word while the count is still unknown. */}
+          {t('missionsPage.missionCount', { count: filling ? 2 : rows.length })}
         </span>
       </div>
 
@@ -715,7 +773,7 @@ export function MissionsClient() {
                   colSpan={8}
                   className="py-10 text-center text-[12.5px] text-muted-foreground/70"
                 >
-                  {t('missionsPage.empty')}
+                  {filling ? t('missionRail.listLoading') : t('missionsPage.empty')}
                 </td>
               </tr>
             )}

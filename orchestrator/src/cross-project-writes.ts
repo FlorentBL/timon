@@ -311,12 +311,81 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v);
 }
 
-function shellCommandOf(toolName: string, input: unknown): string | null {
-  if (!SHELL_TOOLS.has(toolName.trim().toLowerCase()) || !isRecord(input)) return null;
-  const raw = input.command ?? input.cmd ?? input.script;
-  const text = typeof raw === 'string' ? raw
-    : Array.isArray(raw) && raw.every((p) => typeof p === 'string') ? raw.join(' ') : null;
-  return text && text.length <= MAX_INPUT_CHARS ? text : null;
+/** Input fields a shell call names its command line with, whatever their case, in this order: `command`, codex's
+ *  `cmd`, agy's `CommandLine`, `script`. */
+const COMMAND_FIELDS = ['command', 'cmd', 'commandline', 'script'];
+
+/** A command line a call's input names: its text (a list of words joined by spaces), and whether it was a list. */
+export type InputCommand = { readonly text: string; readonly words: boolean };
+
+/**
+ * Every command line `input` names, in the order of `COMMAND_FIELDS`, one per
+ * distinct text. Only a non-blank string or a non-empty list of strings is a
+ * command: a field of another type (a number, an empty string) is skipped,
+ * never taken for the call's command, so it cannot hide the field that holds
+ * it. The one reading of a shell call's command line for the permission
+ * layer, the write guards and the terminal card.
+ */
+export function inputCommands(input: unknown): InputCommand[] {
+  if (!isRecord(input)) return [];
+  const found: InputCommand[] = [];
+  const entries = Object.entries(input);
+  for (const name of COMMAND_FIELDS) {
+    for (const [key, value] of entries) {
+      if (key.toLowerCase() !== name) continue;
+      const command: InputCommand | null = typeof value === 'string' ? { text: value, words: false }
+        : Array.isArray(value) && value.length > 0 && value.every((p) => typeof p === 'string')
+          ? { text: value.join(' '), words: true } : null;
+      const text = command?.text.trim();
+      if (command && text && !found.some((f) => f.text.trim() === text)) found.push(command);
+    }
+  }
+  return found;
+}
+
+/**
+ * The one command line `input` names, or null when it names none, or
+ * different ones in different fields: which of them the agent runs cannot be
+ * known, so nothing that keeps a single line (a grant, a terminal card) may
+ * pick one. A check that refuses reads every line (`inputCommands`).
+ */
+export function inputCommand(input: unknown): InputCommand | null {
+  const found = inputCommands(input);
+  return found.length === 1 ? found[0] ?? null : null;
+}
+
+/** Every command line a shell tool's call names, within bounds; none for any other tool. */
+function shellCommandsOf(toolName: string, input: unknown): string[] {
+  if (!SHELL_TOOLS.has(toolName.trim().toLowerCase())) return [];
+  return inputCommands(input).map((c) => c.text).filter((text) => text.length <= MAX_INPUT_CHARS);
+}
+
+/** A field that holds the text an edit puts in place: next to it, `target` may be the text it replaces. */
+const REPLACEMENT_FIELD = /^replacement(_?content)?$/i;
+
+/**
+ * Whether the `target` of this edit is the text it replaces rather than a
+ * file: agy's `edit_file` (`{ Path, Target, Replacement }`). Only when the
+ * edit carries a replacement AND another field names the file it writes: a
+ * `target` with no other destination beside it is read as a path, so an
+ * input that does not say which is which may raise a card, never hide a
+ * write. A move's `target` has no replacement, and stays a path. An edit of a
+ * list may take its file from the call that carries the list (`fileAbove`).
+ */
+function targetIsSnippet(input: Record<string, unknown>, fileAbove = false): boolean {
+  const entries = Object.entries(input);
+  return entries.some(([key]) => REPLACEMENT_FIELD.test(key)) && (fileAbove || namesFile(input));
+}
+
+/** Whether a field other than `target` names a file the call writes. */
+function namesFile(input: Record<string, unknown>): boolean {
+  return Object.entries(input).some(([key, value]) => key.toLowerCase() !== 'target' && PATH_FIELD.test(key)
+    && typeof value === 'string' && value.trim() !== '' && !value.includes('\n') && value.length <= MAX_INPUT_CHARS);
+}
+
+/** Whether a field names a file: every path field, but the `target` of a replacement. */
+function isPathField(field: string, snippet: boolean): boolean {
+  return PATH_FIELD.test(field) && !(snippet && field.toLowerCase() === 'target');
 }
 
 /**
@@ -324,11 +393,12 @@ function shellCommandOf(toolName: string, input: unknown): string | null {
  * (a shell tool's own `workdir` / `cwd` field wins when it names one).
  */
 export function writeTargetsOf(toolName: string, input: unknown, cwd: string, home: string = homedir()): string[] {
-  const command = shellCommandOf(toolName, input);
-  if (command !== null) {
+  const commands = shellCommandsOf(toolName, input);
+  if (commands.length) {
     const own = isRecord(input) ? input.workdir ?? input.cwd ?? input.working_directory : null;
     const base = typeof own === 'string' && own ? resolve(cwd, expandHome(own, home) ?? cwd) : cwd;
-    return shellWriteTargets(command, base, home);
+    // Fields that disagree: what any of them would write counts.
+    return [...new Set(commands.flatMap((command) => shellWriteTargets(command, base, home)))];
   }
   if (!WRITING_TOOL.test(toolName) || !isRecord(input)) return [];
   const targets: string[] = [];
@@ -336,19 +406,22 @@ export function writeTargetsOf(toolName: string, input: unknown, cwd: string, ho
     const expanded = expandHome(raw.trim(), home);
     if (expanded) targets.push(resolve(cwd, expanded));
   };
+  const topSnippet = targetIsSnippet(input);
   for (const [field, value] of Object.entries(input)) {
     if (typeof value !== 'string' || value.length > MAX_INPUT_CHARS) continue;
-    if (PATH_FIELD.test(field) && value.trim() && !value.includes('\n')) add(value.replace(/^file:\/\//, ''));
+    if (isPathField(field, topSnippet) && value.trim() && !value.includes('\n')) add(value.replace(/^file:\/\//, ''));
     // An apply-patch body names its files itself.
     for (const m of value.matchAll(PATCH_FILE)) add((m[1] ?? m[2] ?? '').trim());
   }
   // An edit tool may carry a list of edits, each naming its file.
+  const fileAbove = namesFile(input);
   for (const list of Object.values(input)) {
     if (!Array.isArray(list)) continue;
     for (const item of list.slice(0, 64)) {
       if (!isRecord(item)) continue;
+      const snippet = targetIsSnippet(item, fileAbove);
       for (const [field, value] of Object.entries(item)) {
-        if (typeof value === 'string' && PATH_FIELD.test(field) && value.trim() && !value.includes('\n')) add(value);
+        if (typeof value === 'string' && isPathField(field, snippet) && value.trim() && !value.includes('\n')) add(value);
       }
     }
   }
@@ -367,10 +440,9 @@ export type SessionCall = { readonly kind: string | null; readonly paths: readon
 const WRITE_KINDS = new Set(['edit', 'delete', 'move']);
 /** ACP kinds that change nothing: what they name is read, never written. */
 const READ_KINDS = new Set(['read', 'search', 'think', 'fetch']);
-const COMMAND_FIELDS = ['command', 'commandline', 'cmd', 'script'];
 const WORKDIR_FIELDS = ['workdir', 'cwd', 'working_directory', 'workingdirectory'];
 
-/** A field of `input` by any of `names`, whatever its case (agy says `CommandLine`, opencode `command`). */
+/** A field of `input` by any of `names`, whatever its case. */
 function fieldOf(input: unknown, names: readonly string[]): unknown {
   if (!isRecord(input)) return undefined;
   for (const [key, value] of Object.entries(input)) {
@@ -379,13 +451,15 @@ function fieldOf(input: unknown, names: readonly string[]): unknown {
   return undefined;
 }
 
-/** The command line of an `execute` call: its input's, or its title (agy titles a call with its command). */
-function sessionCommandOf(title: string, input: unknown): string | null {
-  const raw = fieldOf(input, COMMAND_FIELDS);
-  const text = typeof raw === 'string' ? raw
-    : Array.isArray(raw) && raw.every((p) => typeof p === 'string') ? raw.join(' ')
-      : title.trim();
-  return text && text.length <= MAX_INPUT_CHARS ? text : null;
+/**
+ * The command lines of an `execute` call: every one its input names, else its
+ * title (agy titles a call with its command). Null when one of them is out of
+ * bounds, or there is none: the call cannot be read.
+ */
+function sessionCommandsOf(title: string, input: unknown): string[] | null {
+  const named = inputCommands(input).map((c) => c.text);
+  const texts = named.length ? named : [title.trim()];
+  return texts.every((text) => text && text.length <= MAX_INPUT_CHARS) ? texts : null;
 }
 
 export type CallTargets = {
@@ -416,11 +490,11 @@ export function callWriteTargets(
   }
   if (READ_KINDS.has(kind)) return { targets: [], unread: false };
   if (kind === 'execute') {
-    const command = sessionCommandOf(toolName, input);
-    if (command === null) return { targets: [], unread: true };
+    const commands = sessionCommandsOf(toolName, input);
+    if (commands === null) return { targets: [], unread: true };
     const own = fieldOf(input, WORKDIR_FIELDS);
     const base = typeof own === 'string' && own ? resolve(cwd, expandHome(own, home) ?? cwd) : cwd;
-    return { targets: shellWriteTargets(command, base, home), unread: false };
+    return { targets: [...new Set(commands.flatMap((command) => shellWriteTargets(command, base, home)))], unread: false };
   }
   const targets: string[] = [];
   for (const raw of call.paths.slice(0, 64)) {

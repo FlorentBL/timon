@@ -21,6 +21,8 @@ export type Task = {
   updated_at: number;
   /** First time the dispatcher started the task; the card's running time. */
   started_at?: number | null;
+  /** When the status last changed; the card's "blocked for" line. */
+  status_changed_at?: number | null;
   scheduled_at?: number | null;
   blocked_reason?: string | null;
   /** JSON code of a reason the daemon wrote, translated on display (`daemonMessageText`). */

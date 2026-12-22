@@ -53,6 +53,15 @@ says how many unfinished tasks it **waits on** and how many it **unblocks**
 P1 to P5 (P4 and P5 stand out). The Done column shows the latest tasks first;
 **N more tasks** loads the next ones.
 
+A blocked card also says **Blocked for** how long the task has been stuck, for
+example `Blocked for 1d 4h`. Durations keep their two largest units, with no
+space between a number and its unit: `42m`, `3h`, `1h 5m`, `7d 1h`. The task
+form's summary shows **Created** and **Status change**, each as a date and a
+time (when the task was created, and when it switched to its current status),
+then **Time in status**, how long it has had that status. A task from before
+Timon recorded this shows the time of its last edit as the status change; the
+value is exact from the first status change after the upgrade.
+
 Creating a task can lead to execution by the dispatcher. The following creates real work for an existing agent:
 
 ```bash
@@ -70,7 +79,10 @@ tab tells what it already holds:
 - **General**: the type, the priority (5 urgent to 1 someday), the description,
   the attached files and the TO DO idea the task carries out (its number: the
   idea closes by itself when the task's work lands). The description accepts
-  Markdown: **Preview** shows it as the agent's brief will read.
+  Markdown: **Preview** shows it as the agent's brief will read. When an
+  existing task is blocked or closed, its **Blocked reason** (with **Copy** and
+  **Show more** for long errors, plus any interruption cause) and its
+  **Report** appear here as well.
 - **Execution**: the agent, chosen from cards with its picture and role; the
   model, with its logo (**Project role** shows the model the task inherits);
   the backend that goes with it; the permission mode, among those that backend
@@ -80,7 +92,11 @@ tab tells what it already holds:
 - **Dependencies**: the tasks that must be done before this one starts, with a
   filter and their status.
 - **Capabilities**: extra skills, MCP servers and tools for this task only.
-  Nothing selected: the agent keeps its own.
+  Select a connector by name to add it to the servers requested by the project
+  role. The task uses the server ID, so renaming it keeps the selection.
+  [Account connector restrictions](agents.md#skills-and-tools) apply from the first turn.
+  If an older task saved a display name instead of an ID, remove that selection
+  and select the connector again.
 - **Schedule**: a start date, and **Clear** to remove it.
 
 On a wide screen a summary on the right repeats the agent, model, type,
@@ -143,7 +159,7 @@ Agents see the list of a task's files with `kanban_get` (`timon task get`).
 
 ### Which agent and model run a task
 
-A task runs on the agent it is assigned to when that agent exists in the task's project and is not an orchestrator (the main agent, `<project>.main`, the agent that created the task) nor the holder of another role. Otherwise Timon sends it to the project agent that holds the role for its type (`code` to the coder, `review` to the reviewer, and so on), or creates `<project>.<role>` when nobody holds it.
+A task runs on the agent it is assigned to when that agent exists in the task's project and is not an orchestrator (the main agent, `<project>.main`, the agent that created the task) nor the holder of another role. Otherwise Timon sends it to the project agent that holds the role for its type (`code` to the coder, `review` to the reviewer, and so on), or creates `<project>.<role>` when nobody holds it. A task started by a routine is the exception: when it names an orchestrator of its project (a nightly routine of the project's main agent, for example), that orchestrator runs it, even when the role is pinned to another agent.
 
 An agent Timon creates this way works in the project's registered folder, whatever the task type and whichever agent the task names: a lead that belongs to no project can hand a task to a project by naming itself, and the project's code tasks still get a worktree, a review and a merge. When the project has no registered folder and the named agent does not belong to it, Timon cannot create the role agent: the task is blocked with that reason, and `kanban_add` warns about it when you create the task. Register the project's folder, or assign one of its agents, then retry the task.
 
@@ -155,7 +171,7 @@ An agent pinned to the role for the project (`timon project set-role <project> <
 
 When a task runs under another agent than the one it names, its extra tools, MCP servers and skills are checked again against the agent that runs it, whoever created the task. If they would give that agent more than it holds, the task is blocked with that reason: remove the extras, or grant them to that agent, then retry the task. Just before a task starts, Timon also checks that the agent running it does not belong to another project; an agent with no project, such as the main agent, passes.
 
-A task created with `strict_agent: true` on `POST /api/tasks`, and every task a plugin creates from a background job, runs on the agent it names or not at all. Timon does not hand it to the role's holder nor create an agent for it: when the named agent does not exist, belongs to another project, is an orchestrator or holds another role, the task is blocked until you assign it to an agent of the project. Its review, merge, doc and further coding rounds keep the rule and only go to agents the project already has; a review nobody can run is blocked the same way, and the doc is skipped when the project has no librarian of its own. When its backend runs out of quota, it only moves to a fallback set on the task or on its series.
+A task created with `strict_agent: true` (the `kanban_add` field, `timon task create --strict-agent`, `POST /api/tasks`, `strictAgent` in the plugin SDK, or `strict_agent` on the task action of a [trigger or incoming webhook](triggers.md#strict-agent)), and every task a plugin creates from a background job, runs on the agent it names or not at all. Timon does not hand it to the role's holder nor create an agent for it: when the named agent does not exist, belongs to another project, is the task's creator (an orchestrator of the project may name itself) or holds another role, the task is blocked until you assign it to an agent of the project. Its review, merge, doc and further coding rounds keep the rule and only go to agents the project already has; a review nobody can run is blocked the same way, and the doc is skipped when the project has no librarian of its own. When its backend runs out of quota, it only moves to a fallback set on the task or on its series.
 
 An agent Timon creates this way runs on the backend and model of the orchestrator that created the task, so a mission on Codex gets Codex agents. Without that information it is a Claude agent. A task created by an orchestrator that is not on Claude, with no backend or model of its own, takes the orchestrator's backend and model, unless the series, the project's role, or the agent itself sets one. An account that may not choose a backend itself (no privileged-config permission) never gets one this way: its tasks run on the agent's own backend. The same account cannot name such a backend as a task's fallback or in a series' models and fallbacks either: only a backend that asks you before each tool use, or a remote one, is accepted there, and `none` (no fallback) always is.
 
@@ -258,7 +274,11 @@ accepted types and limits are those of a task (15 MB per file, 20 files and
 - **Agents** list them with `project_todo_attachments_list`, which gives each
   file's path on this machine to open, attach one with
   `project_todo_attachments_add` (the path of a file on this machine) and remove
-  one with `project_todo_attachments_remove`.
+  one with `project_todo_attachments_remove`. Under
+  [mission isolation](mission-isolation.md), the mission that runs a task
+  carrying the idea (its automatic reviews and repair iterations included)
+  reads the idea's files, read-only, and no other idea's. Any other mission
+  cannot open them: promote the idea, or give the files in the conversation.
 - **Promoting the idea** gives the task its own copy of the files: its agent is
   told where they are, like for any task attachment, and the task keeps them
   if the idea is deleted later.
@@ -349,11 +369,23 @@ chains landed (for example 1/7). A blocked sibling task keeps the idea open; a
 
 ![Full pipeline: code, then review when the code has a diff, then merge on a pass verdict, then doc when an agent holds the librarian role. Changes requested return to another code round, three rounds at most, then the task is blocked. code-self and code-group have no automatic review.](/img/diagrams/kanban-pipeline.svg)
 
-The stages are described step by step in [How Timon works](how-timon-works.md#the-kanban-pipeline).
+In the `full` pipeline, Timon creates at most one automatic review per coding round. If the reviewer requests changes, the next coding round gets its own review. See [How Timon works](how-timon-works.md#the-kanban-pipeline) for each stage.
+
+If the third review still requests changes, Timon blocks the first coding task.
+Retrying it or moving it back to **Pending** is refused because the first round
+already has a review. To continue, create a new coding task with the latest
+review feedback and point dependent tasks at the new task. The original chain
+keeps its reports and reviews.
 
 A project can also land its jobs through a pull request instead of a local merge: see [Land a job through a pull request](pull-requests.md).
 
 Git coding tasks use dedicated worktrees. This isolates tracked files, not an external database or a running service. A completed code task can still require downstream integration in a full pipeline.
+
+If a reviewer requests changes and the repair ends without a review, you can
+move the original coding task back to **Pending** while review rounds remain.
+When the coder finishes with changes, Timon starts the next review on the same
+branch. The earlier verdict stays in the task history. If another review in
+the chain is **Blocked**, resolve it first. Timon runs only one review at a time.
 
 A `code` or `merge` task of a Git project never runs in the project's own folder, the checkout you and every agent share. When its base branch does not exist, or its worktree cannot be created, the task is blocked with the reason: create the branch or change the task's base, then move the task back to Pending. When a task is merged, its base branch moves by reference only: your checkout, its files and its current position stay as they are, unless you stand on that base branch yourself.
 
@@ -372,7 +404,7 @@ Timon links a listed folder only when it exists in the main checkout, when the w
 
 The board works without Git installed, but the `code`, `review` and `merge` tasks of a project that is a Git repository need it: on a machine without Git they are refused when created, and an existing one is blocked with the reason "git not found on this host". A project folder that is not a Git repository keeps its code and review tasks. Install Git, then restart Timon. `timon doctor` lists what the missing Git switches off or reduces.
 
-Every task agent receives the `timon-task` skill, and the `timon-worktree` skill when its task runs in a worktree: they tell it how to close its task, write a review verdict and integrate a branch. Both ship with Timon and appear on the Skills page; Timon never overwrites a copy you edited.
+Every task agent receives the `timon-task` skill, and the `timon-worktree` skill when its task runs in a worktree: they tell it how to close its task, write a review verdict and integrate a branch. Each is a short text pasted into the task, with reference files next to it (`references/…`: creating and scheduling tasks, pipelines, landing, the merger's steps) that the agent reads only when its task needs them. Both ship with Timon and appear on the Skills page; Timon never overwrites a copy you edited, nor a reference file you edited, and puts back one you deleted.
 
 Inspect a task with `timon task get TASK_ID` and its Git context with `timon worktree info TASK_ID`. Record a precise completion comment; for longer text use `--comment-file`.
 

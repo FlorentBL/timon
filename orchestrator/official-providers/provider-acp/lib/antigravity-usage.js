@@ -12,8 +12,10 @@
  * installed. Verified on agy 1.5.9 with a Pro account; the method is internal to agy and versioned
  * with it, so every field is checked and an answer we cannot read is an error, never a zero.
  *
- * Security. That local server has NO authentication while it lives (any local process that knows the
- * port may call it). Hence:
+ * Security. Before agy 1.6.0 that local server had NO authentication (any local process that knows the
+ * port may call it); since 1.6.0 it enforces a CSRF token, which each probe sets itself (a fresh random
+ * `ANTIGRAVITY_SERVER_CSRF_TOKEN` for its own agy, sent as `x-codeium-csrf-token`), so only the probe
+ * can call it. Older agy ignores both, hence the other precautions stay:
  *  - a throwaway process per probe, started through the daemon (`binary.converse`: declared program,
  *    system whitelist plus the backend's own variables, a deadline, stopped with its tree, and with the
  *    plugin), stopped in `finally` on every path; never a mission's process, never a resident one;
@@ -40,11 +42,13 @@
  *
  * `docs/SECURITY.md` and `public-docs/docs/usage/antigravity.md` describe the same mechanism.
  */
+import { randomUUID } from 'node:crypto';
 import { closeSync, existsSync, lstatSync, mkdtempSync, openSync, readdirSync, readSync, rmSync, statSync, chmodSync } from 'node:fs';
 import { connect } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
 import { join, posix, resolve, win32 } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { agyStartFailure } from './antigravity-start.js';
 
 /** The one method this probe calls on agy's language server. */
 export const QUOTA_METHOD_PATH = '/exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary';
@@ -56,6 +60,13 @@ const SERVER_PID_LINE = /Starting language server process with pid (\d{1,10})\b/
 
 /** Whole probe, start to kill. Measured: port after ~0.1 s, quota after ~1.1 s. */
 const PROBE_TIMEOUT_MS = 10_000;
+/**
+ * agy >= 1.6.0 refuses a Connect call that lacks its CSRF token (HTTP 401 "missing CSRF token"). The
+ * server reads the token it accepts from this variable at start; the same value goes in the header.
+ * agy 1.5.x knows neither and ignores both.
+ */
+const CSRF_ENV = 'ANTIGRAVITY_SERVER_CSRF_TOKEN';
+const CSRF_HEADER = 'x-codeium-csrf-token';
 /** The daemon's own deadline on the process, should this module's never fire. */
 const CONVERSATION_BACKSTOP_MS = 15_000;
 /** Each ACP request; the whole probe stays under `PROBE_TIMEOUT_MS`. */
@@ -116,12 +127,107 @@ function label(/** @type {unknown} */ value) {
   return value.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, MAX_LABEL_CHARS);
 }
 
+const MAX_GROUP_MODELS = 64;
+const MAX_MODEL_NAME_CHARS = 80;
+const MAX_SESSION_MODELS = 256;
+
+/** A name to compare, not to show: `Claude Sonnet 4.6` and `claude-sonnet-4-6` are the same model. */
+function comparable(/** @type {string} */ name) {
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, '');
+}
+
 /**
- * @typedef {{ utilization: number; resets_at: string }} UsageWindow
- * @typedef {{ windows: Record<string, UsageWindow | null>; extra: null }} AccountUsage
+ * The model names a quota group lists in its own description ("Models within this group: A, B, C"):
+ * display names, never ids. Nothing is read from a description that has no colon.
+ *
+ * @param {unknown} description
+ * @returns {string[]}
+ */
+function groupModelNames(description) {
+  if (typeof description !== 'string') return [];
+  const colon = description.indexOf(':');
+  if (colon < 0) return [];
+  return description.slice(colon + 1).split(',')
+    .map((part) => label(part).slice(0, MAX_MODEL_NAME_CHARS))
+    .filter((part) => comparable(part) !== '')
+    .slice(0, MAX_GROUP_MODELS);
+}
+
+/**
+ * The models a `session/new` answer offers, as the id a turn is launched with and the name agy shows
+ * for it: `models.availableModels[]` (`modelId`, `name`), or the `model` select of `configOptions`
+ * (`value`, `name`).
+ *
+ * @param {unknown} result
+ * @returns {{ id: string; name: string }[]}
+ */
+export function sessionModels(result) {
+  const root = asRecord(result);
+  /** @type {{ id: string; name: string }[]} */
+  const found = [];
+  /** @param {unknown} id @param {unknown} name */
+  const add = (id, name) => {
+    if (typeof id === 'string' && id.length > 0 && found.length < MAX_SESSION_MODELS) {
+      found.push({ id, name: typeof name === 'string' ? label(name) : '' });
+    }
+  };
+  const available = asRecord(root?.models)?.availableModels;
+  if (Array.isArray(available)) {
+    for (const entry of available) {
+      const model = asRecord(entry);
+      add(model?.modelId, model?.name);
+    }
+  }
+  if (found.length === 0 && Array.isArray(root?.configOptions)) {
+    for (const rawOption of root.configOptions) {
+      const option = asRecord(rawOption);
+      if (!option || (option.category !== 'model' && option.id !== 'model')) continue;
+      /** @param {unknown} choices @param {number} depth */
+      const walk = (choices, depth) => {
+        for (const rawChoice of Array.isArray(choices) ? choices : []) {
+          const choice = asRecord(rawChoice);
+          if (!choice) continue;
+          if (typeof choice.value === 'string') add(choice.value, choice.name);
+          else if (depth === 0) walk(choice.options, 1);
+        }
+      };
+      walk(option.options, 0);
+    }
+  }
+  return found;
+}
+
+/**
+ * Which group each of the session's models belongs to: a model is placed when its id or its name is
+ * one of the names a SINGLE group lists. A model no group lists, or two groups list, is left out: its
+ * limit then blocks the whole backend, which is today's behaviour, never a guess.
+ *
+ * @param {ReadonlyMap<string, string[]>} namesByGroup
+ * @param {readonly { id: string; name: string }[]} models
+ * @returns {Record<string, string>}
+ */
+function placeModels(namesByGroup, models) {
+  /** @type {Record<string, string>} */
+  const placed = {};
+  for (const model of models) {
+    const keys = new Set([comparable(model.id), comparable(model.name)].filter((key) => key !== ''));
+    /** @type {string[]} */
+    const owners = [];
+    for (const [group, names] of namesByGroup) {
+      if (names.some((name) => keys.has(comparable(name)))) owners.push(group);
+    }
+    if (owners.length === 1) placed[model.id] = owners[0];
+  }
+  return placed;
+}
+
+/**
+ * @typedef {{ utilization: number; resets_at: string; group?: string }} UsageWindow
+ * @typedef {{ windows: Record<string, UsageWindow | null>; extra: null; modelGroups?: Record<string, string> }} AccountUsage
  * @typedef {{ state: 'ok'; usage: AccountUsage } | { state: 'pending' } | { state: 'invalid'; reason: string }} QuotaReading
  */
 
+/** @type {Readonly<Record<string, number>>} */
 const UNIT_SECONDS = {
   s: 1, sec: 1, secs: 1, second: 1, seconds: 1,
   m: 60, min: 60, mins: 60, minute: 60, minutes: 60,
@@ -131,6 +237,7 @@ const UNIT_SECONDS = {
   mo: 30 * 86_400, mos: 30 * 86_400, month: 30 * 86_400, months: 30 * 86_400,
 };
 
+/** @type {Readonly<Record<string, number>>} */
 const NAMED_WINDOW_SECONDS = {
   hourly: 3_600,
   five_hour: 5 * 3_600,
@@ -178,10 +285,15 @@ function windowDurationSeconds(text) {
  * `remainingFraction` absent from a bucket that has a reset time is read as 0 (exhausted): the
  * server speaks proto3 JSON, which leaves out a field at its zero value.
  *
+ * Every window carries its group (`group`: the group's own name), and `models`, what `session/new`
+ * offered, puts each model it can in its group (`modelGroups`). The two meet on the model names the
+ * group's description lists; see `placeModels` for what is left out.
+ *
  * @param {unknown} payload
+ * @param {readonly { id: string; name: string }[]} [models]
  * @returns {QuotaReading}
  */
-export function parseQuotaSummary(payload) {
+export function parseQuotaSummary(payload, models = []) {
   const root = asRecord(payload);
   if (!root) return { state: 'invalid', reason: 'the answer is not an object' };
   if (root.response === undefined) return { state: 'pending' };
@@ -194,6 +306,8 @@ export function parseQuotaSummary(payload) {
 
   /** @type {Record<string, UsageWindow | null>} */
   const windows = {};
+  /** The model names each group lists, by group id. @type {Map<string, string[]>} */
+  const namesByGroup = new Map();
   const unique = (/** @type {string} */ name) => {
     let key = name;
     for (let n = 2; Object.hasOwn(windows, key); n += 1) key = `${name} ${n}`;
@@ -242,12 +356,20 @@ export function parseQuotaSummary(payload) {
         return aReset - bReset;
       });
     }
+    // Two groups with one name stay two groups.
+    let groupId = groupName;
+    for (let n = 2; namesByGroup.has(groupId); n += 1) groupId = `${groupName} ${n}`;
+    namesByGroup.set(groupId, groupModelNames(group.description));
     for (const item of parsedBuckets) {
       const key = unique(parsedBuckets.length > 1 && item.own ? `${groupName} (${item.own})` : groupName);
-      windows[key] = item.window;
+      windows[key] = item.window ? { ...item.window, group: groupId } : null;
     }
   }
-  return { state: 'ok', usage: { windows, extra: null } };
+  const modelGroups = placeModels(namesByGroup, models);
+  return {
+    state: 'ok',
+    usage: { windows, extra: null, ...(Object.keys(modelGroups).length > 0 ? { modelGroups } : {}) },
+  };
 }
 
 /**
@@ -593,15 +715,19 @@ export function createAntigravityUsage(opts) {
    *
    * @param {InstanceType<ProviderServices['runtime']['acp']['AcpTransport']>} transport
    * @param {string} cwd
-   * @returns {Promise<string>} the id agy gave the session
+   * @returns {Promise<{ sessionId: string; models: { id: string; name: string }[] }>} the id agy gave the
+   *   session, and the models it offered in the same answer
    */
   async function openSession(transport, cwd) {
     try {
-      const { sessionId } = await transport.newSession({ cwd, mcpServers: [] });
+      const { sessionId, result } = await transport.newSession({ cwd, mcpServers: [] });
       signIn = true;
-      return sessionId;
+      return { sessionId, models: sessionModels(result) };
     } catch (err) {
-      if (err instanceof AcpRpcError && err.code === RPC_AUTH_REQUIRED) {
+      if (!(err instanceof AcpRpcError)) throw err;
+      const failure = agyStartFailure(err);
+      if (failure) throw failure;
+      if (err.code === RPC_AUTH_REQUIRED) {
         signIn = false;
         throw notSignedIn();
       }
@@ -675,9 +801,11 @@ export function createAntigravityUsage(opts) {
   /**
    * @param {number} port
    * @param {number} stopAt
+   * @param {readonly { id: string; name: string }[]} models what `session/new` offered
+   * @param {string} csrfToken the token this probe gave its own agy; never logged, never in a URL
    * @returns {Promise<AccountUsage>}
    */
-  async function readQuota(port, stopAt) {
+  async function readQuota(port, stopAt, models, csrfToken) {
     const url = `http://127.0.0.1:${port}${QUOTA_METHOD_PATH}`;
     for (;;) {
       const left = stopAt - Date.now();
@@ -687,7 +815,7 @@ export function createAntigravityUsage(opts) {
       try {
         response = await fetchImpl(url, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'Connect-Protocol-Version': '1' },
+          headers: { 'Content-Type': 'application/json', 'Connect-Protocol-Version': '1', [CSRF_HEADER]: csrfToken },
           body: '{}',
           redirect: 'error',
           signal: AbortSignal.timeout(Math.min(left, HTTP_TIMEOUT_MS)),
@@ -708,7 +836,7 @@ export function createAntigravityUsage(opts) {
       /** @type {unknown} */
       let payload;
       try { payload = JSON.parse(text); } catch { throw new Error('agy returned a quota answer that is not JSON'); }
-      const reading = parseQuotaSummary(payload);
+      const reading = parseQuotaSummary(payload, models);
       if (reading.state === 'invalid') throw new Error(`agy returned a quota answer Timon does not recognise (${reading.reason})`);
       if (reading.state === 'ok') {
         const problems = accountUsageProblems(reading.usage);
@@ -741,6 +869,9 @@ export function createAntigravityUsage(opts) {
     let agyPid = null;
     // The mission's environment: the profile's, then the row's own (the billed switches, emptied).
     const env = { ...(profile?.env ?? {}), ...opts.env };
+    // A fresh secret per probe, known to this process and its own agy only: the server then answers
+    // nobody else on the port. Kept out of `env`, which also feeds the `conversations clean` calls.
+    const csrfToken = randomUUID();
     /** The probe's own session, the only conversation it may delete; null until agy names it. */
     /** @type {string | null} */
     let sessionId = null;
@@ -751,7 +882,7 @@ export function createAntigravityUsage(opts) {
       let conversation;
       try {
         conversation = await binary.converse(name, ['--log-file', logFile, 'acp'], {
-          env,
+          env: { ...env, [CSRF_ENV]: csrfToken },
           timeoutMs: CONVERSATION_BACKSTOP_MS,
         });
       } catch {
@@ -772,9 +903,10 @@ export function createAntigravityUsage(opts) {
       const run = (async () => {
         const init = await open.transport.initialize();
         canClose = asRecord(asRecord(init.agentCapabilities)?.sessionCapabilities)?.close !== undefined;
-        sessionId = await openSession(open.transport, open.cwd);
+        const opened = await openSession(open.transport, open.cwd);
+        sessionId = opened.sessionId;
         const port = await waitForPort(logFile, () => exited, stopAt);
-        return readQuota(port, stopAt);
+        return readQuota(port, stopAt, opened.models, csrfToken);
       })();
       run.catch(() => undefined);
       try {

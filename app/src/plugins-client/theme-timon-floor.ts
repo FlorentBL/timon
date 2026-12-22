@@ -133,3 +133,27 @@ export const TIMON_THEME_TOKENS_CSS = `
 }
 `;
 
+/**
+ * A COPY of the plugin's two glows (`GLOW` in `plugins/theme-timon/lib/client.js`),
+ * painted in the floor with the tokens. When the plugin's `<style>` mounts, it
+ * then changes no computed value: a stylesheet that changes the body's
+ * background made Chromium restyle the whole page, 0.3 to 0.4 s on a large
+ * chat, right when the user starts typing, whereas one that changes nothing
+ * costs a few milliseconds. The page also shows its glows from the first
+ * paint instead of a second or two later. `theme-timon.test.ts` keeps the two
+ * equal.
+ */
+export const TIMON_THEME_GLOW_CSS = `
+body {
+    background-image:
+        radial-gradient(1100px 640px at 88% -10%, hsl(24 90% 77% / 0.05), transparent 62%),
+        radial-gradient(900px 560px at -8% 110%, hsl(15 45% 45% / 0.045), transparent 60%);
+    background-attachment: fixed;
+}
+:root.light body {
+    background-image:
+        radial-gradient(1100px 640px at 88% -10%, hsl(24 90% 70% / 0.08), transparent 62%),
+        radial-gradient(900px 560px at -8% 110%, hsl(21 48% 48% / 0.04), transparent 60%);
+}
+`;
+

@@ -1,9 +1,10 @@
 /**
  * The production path of the interface language (TODO #498): the root layout
  * resolves the request's locale and mounts `LocaleProvider`, which must fetch
- * the French dictionary itself. Only the loader is set here (the sources,
- * standing in for the browser's fetch), nothing is loaded beforehand: the
- * test fails if the provider renders French without loading it.
+ * the dictionaries itself, English included. Only the loader is set here (the
+ * sources, standing in for the browser's fetch), and English, registered by
+ * the test preload, is dropped where a test needs it absent: the test fails
+ * if the provider renders a language without loading it.
  */
 import { strict as assert } from 'node:assert';
 import { readFileSync } from 'node:fs';
@@ -13,7 +14,7 @@ import { fileURLToPath } from 'node:url';
 import React, { Suspense, type ReactElement } from 'react';
 import { renderToPipeableStream } from 'react-dom/server';
 import { LocaleProvider } from '../components/locale-provider';
-import { getLocale, isLocaleLoaded, t, type Locale } from './i18n';
+import { forgetLocale, getLocale, isLocaleLoaded, isLocaleReady, localesToLoad, localeUrl, setLocale, t, type Locale } from './i18n';
 import { useSourceLocaleLoader } from './i18n-sources';
 
 useSourceLocaleLoader();
@@ -55,6 +56,34 @@ test('a request in English after a French one renders in English', async () => {
   const html = await render('en');
   assert.match(html, /Create task/);
   assert.equal(getLocale(), 'en');
+});
+
+test('English is fetched like any language: nothing renders before it is in, no key on screen', async () => {
+  forgetLocale('en');
+  assert.equal(isLocaleReady('en'), false);
+  const html = await render('en');
+  assert.match(html, /Create task/);
+  assert.doesNotMatch(html, /taskForm\.create/);
+  assert.equal(isLocaleReady('en'), true);
+});
+
+test('French without English loads both before rendering: a key French lacks still reads in English', async () => {
+  forgetLocale('en');
+  forgetLocale('fr');
+  const html = await render('fr');
+  assert.match(html, /Créer la tâche/); // french-ok: the French locale under test
+  assert.equal(isLocaleLoaded('en'), true, 'the fallback came along');
+  setLocale('en');
+});
+
+test('the dictionaries are preloaded from the page head, with the mode of the fetch that reads them', async () => {
+  const html = await render('fr');
+  for (const info of localesToLoad('fr')) {
+    const href = localeUrl(info).replace(/&/g, '&amp;');
+    // `crossorigin=""` is the anonymous mode, the one of a same-origin `fetch()`.
+    assert.ok(html.includes(`<link rel="preload" href="${href}" as="fetch" crossorigin=""/>`), `${info.tag}: ${html.slice(0, 400)}`);
+  }
+  setLocale('en');
 });
 
 test('the root layout mounts the provider around every page it renders, with the request locale', () => {

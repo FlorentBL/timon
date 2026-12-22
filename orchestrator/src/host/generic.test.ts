@@ -338,7 +338,14 @@ test('services: the pid of a started unit is known until it is stopped', async (
 });
 
 test('services are started detached, without stdio and without a console window', () => {
-  assert.deepEqual(serviceSpawnOptions('/some/dir'), { cwd: '/some/dir', detached: true, stdio: 'ignore', windowsHide: true });
+  assert.deepEqual(serviceSpawnOptions('/some/dir', 'linux'), { cwd: '/some/dir', detached: true, stdio: 'ignore', windowsHide: true });
+  assert.deepEqual(serviceSpawnOptions('/some/dir', 'darwin'), { cwd: '/some/dir', detached: true, stdio: 'ignore', windowsHide: true });
+});
+
+test('on Windows a service keeps a hidden console its children inherit (#291)', () => {
+  // `detached` is DETACHED_PROCESS there: no console at all, so the git the
+  // grepai watcher runs would open a visible one each.
+  assert.deepEqual(serviceSpawnOptions('C:\\proj', 'win32'), { cwd: 'C:\\proj', stdio: 'ignore', windowsHide: true });
 });
 
 /**

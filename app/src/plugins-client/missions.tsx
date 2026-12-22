@@ -16,6 +16,7 @@ import type { BundledClientPlugin } from './types';
 import { widgetPicto } from './widget-pictos';
 import { ChatIsland } from './missions/chat-island';
 import { ChatTabIcon } from './missions/chat-tab-icon';
+import { registerMissionSharing } from './missions/sharing/register';
 import { CHAT_ISLAND_KEY, parseChatIslandParams } from '@/lib/chat-island-params';
 import { CHAT_COLUMNS_EXCLUSIVE } from '@/components/chat/chat-island-host';
 import { ChatMediaCard } from '@/components/chat/media-block';
@@ -23,12 +24,15 @@ import { FenceGrantCard } from '@/components/chat/fence-grant-card';
 import { ElicitationCard } from '@/components/chat/elicitation-card';
 import { CHAT_ELICITATION_SLOT, CHAT_FENCE_GRANT_SLOT, CHAT_MEDIA_SLOT } from '@/lib/plugin-host/slots';
 import { EGRESS_ISLAND_KEY, parseEgressIslandParams } from '@/lib/egress';
+import { pictoSvg } from '@/lib/picto';
 
 // Loaded on demand (docs/BUNDLE-SIZE.md): statically imported, every page of the app paid for it.
 const DelegationsWidget = dynamic(() => import('./missions/delegations-widget').then((m) => m.DelegationsWidget), { ssr: false });
 // Framed by the host (`frame` left to `tile`): the props it is typed with never reach it.
 const EgressWidget = dynamic<WidgetProps>(() => import('./missions/egress-view').then((m) => m.EgressWidget), { ssr: false });
 const EgressIsland = dynamic(() => import('./missions/egress-view').then((m) => m.EgressIsland), { ssr: false });
+// The vault's card plus the "opened after the launch" lines (its own dates come from the vault).
+const MissionSecretsWidget = dynamic<WidgetProps>(() => import('./missions/mission-secrets-opened').then((m) => m.MissionSecretsCard), { ssr: false });
 const SeriesPlanDefaultSettings = dynamic(() => import('./missions/series-plan-default-settings').then((m) => m.SeriesPlanDefaultSettings), { ssr: false });
 const MissionTitleModelSettings = dynamic(() => import('./missions/title-model-settings').then((m) => m.MissionTitleModelSettings), { ssr: false });
 
@@ -51,6 +55,10 @@ export const coreMissionsClient: BundledClientPlugin = {
     // An MCP server's request for the person's confirmation (elicitation), the
     // default occupant of its boot slot; the loader keeps third parties out of it.
     ctx.register({ slot: CHAT_ELICITATION_SLOT, fallback: true }, ElicitationCard);
+    // Sharing a conversation read-only (Pro): the share dialog, the bar that
+    // stands in for the composer of a shared conversation, and the
+    // "Shared with me" card while the licence carries several accounts.
+    registerMissionSharing(ctx);
     registerWidget(ctx, { key: 'recent', widget: { title: t('widgetCatalog.recentMissions.title'), icon: widgetPicto('recentMissions'), description: t('widgetCatalog.recentMissions.description'), zone: 'gauche', height: 300, minHeight: 150 }, Component: RecentMissions });
     // Delegated missions still owed a return. Registered like any other card
     // (`cockpit.widget`), so it is movable into the chat rails as well as the
@@ -59,6 +67,9 @@ export const coreMissionsClient: BundledClientPlugin = {
     // The open mission's outbound connections (TODO #590): a card of the chat
     // rails, waiting in the palette like any new card.
     registerWidget(ctx, { key: 'egress', widget: { title: t('widgetCatalog.missionNetwork.title'), icon: widgetPicto('missionNetwork'), description: t('widgetCatalog.missionNetwork.description'), zone: 'chat.right.widget', height: 320, minHeight: 160 }, Component: EgressWidget });
+    // What the open mission received at launch and did with secrets since,
+    // read from the access journal. Its copy lives with the Secrets views.
+    registerWidget(ctx, { key: 'secrets', widget: { title: t('secretsViews.sheet.mission.title'), icon: pictoSvg('<rect x="5" y="10.5" width="14" height="9.5" rx="2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/>'), description: t('secretsViews.sheet.mission.description'), zone: 'chat.right.widget', height: 280, minHeight: 140 }, Component: MissionSecretsWidget });
     // The same view for a named mission, beside any page: what the new-host
     // alert opens (`lib/egress-deep-link.ts`).
     ctx.register({

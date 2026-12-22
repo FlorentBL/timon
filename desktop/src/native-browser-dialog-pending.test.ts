@@ -57,7 +57,7 @@ test('pending dialogs reject new renderer work immediately but allow status and 
   lane.dialogs.set('dialog', { id: 'dialog', tabId: 'tab', type: 'prompt', respond: () => { answered = true; } });
   engine.queues.set(`${profile.id}:main`, { tail: new Promise(() => {}) });
   try {
-    for (const action of ['resize', 'screenshot', 'evaluate', 'input', 'clipboardRead', 'captureCredential']) {
+    for (const action of ['resize', 'screenshot', 'snapshot', 'target', 'wait', 'evaluate', 'input', 'clipboardRead', 'captureCredential']) {
       await assert.rejects(command(action), (error: unknown) => error instanceof protocol.BrowserCommandError && error.statusCode === 409);
     }
     assert.throws(() => engine.mediaSource(profile.id), /pending browser dialog/);

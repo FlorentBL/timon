@@ -17,7 +17,7 @@ import '../../test-home.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -197,12 +197,309 @@ test('checkout: the TypeScript source stays launched by tsx, even after a build'
   assert.deepEqual(webApp.appEntryArgs(appDir, 'server'), [join(appDir, 'node_modules', 'tsx', 'dist', 'cli.mjs'), 'src/server.ts']);
 });
 
-test('package: the compiled JS goes through tsx, the only one able to require() an ESM module under Node 20', () => {
+test('package on a Node of unknown version: the compiled JS goes through tsx, the only one able to require() an ESM module under Node 20', () => {
   const appDir = builtApp(false);
   assert.deepEqual(webApp.appEntryArgs(appDir, 'server'), [
     join(appDir, 'node_modules', 'tsx', 'dist', 'cli.mjs'),
     join(appDir, '.next', 'timon', 'server.cjs'),
   ]);
+});
+
+test('direct: the compiled server starts without tsx, the workers and the sources keep it', () => {
+  const appDir = builtApp(false);
+  const tsx = join(appDir, 'node_modules', 'tsx', 'dist', 'cli.mjs');
+  assert.deepEqual(webApp.appEntryArgs(appDir, 'server', true), [join(appDir, '.next', 'timon', 'server.cjs')]);
+  mkdirSync(join(appDir, '.next', 'timon', 'workers'), { recursive: true });
+  writeFileSync(join(appDir, '.next', 'timon', 'workers', 'telegram-poll.cjs'), '');
+  assert.deepEqual(webApp.appEntryArgs(appDir, 'telegram-poll'), [tsx, join(appDir, '.next', 'timon', 'workers', 'telegram-poll.cjs')]);
+  const checkout = builtApp(true);
+  assert.deepEqual(webApp.appEntryArgs(checkout, 'server', true), [join(checkout, 'node_modules', 'tsx', 'dist', 'cli.mjs'), 'src/server.ts']);
+});
+
+/** Where each package lays its Node out (`host/bundled-node.ts`). */
+const SHIPPED_NODES = [
+  { platform: 'win32', execPath: 'C:\\Program Files\\Timon\\resources\\node\\node.exe' }, // portability: simulated path
+  { platform: 'darwin', execPath: '/Applications/Timon.app/Contents/Resources/node/node' }, // portability: simulated path
+  { platform: 'linux', execPath: '/opt/Timon/resources/node/node' }, // portability: simulated path
+] as const;
+
+/** The Node a package ships today: a 24.x, which requires ES modules natively. */
+const SHIPPED_VERSION = '24.11.1';
+const SHIPPED_LINUX = { execPath: '/opt/Timon/resources/node/node', node: SHIPPED_VERSION, platform: 'linux' } as const; // portability: simulated path
+
+for (const { platform, execPath } of SHIPPED_NODES) {
+  test(`${platform} package: the shipped Node runs server.cjs itself, the tsx command line is the fallback`, () => {
+    const appDir = builtApp(false);
+    const cfg = configFor(mkdtempSync(join(tmpdir(), 'timon-web-app-')), { enabled: true });
+    const launch = webApp.serverLaunch(cfg, appDir, { execPath, node: SHIPPED_VERSION, platform });
+    const built = join(appDir, '.next', 'timon', 'server.cjs');
+    assert.equal(launch.command, execPath);
+    assert.deepEqual(launch.env, {});
+    assert.deepEqual(launch.args, [built]);
+    assert.deepEqual(launch.fallback, {
+      args: [join(appDir, 'node_modules', 'tsx', 'dist', 'cli.mjs'), built],
+      ready: webApp.SERVER_READY,
+      reason: 'starting the server through tsx instead',
+    });
+  });
+}
+
+test('a Node of unknown version keeps tsx: the one in the PATH, or the one host.binaries.node names', () => {
+  const appDir = builtApp(false);
+  const viaTsx = [join(appDir, 'node_modules', 'tsx', 'dist', 'cli.mjs'), join(appDir, '.next', 'timon', 'server.cjs')];
+  // The daemon's own version says nothing about the Node the child runs on.
+  const plain = webApp.serverLaunch(TimonConfigSchema.parse({}), appDir, { execPath: '/usr/bin/node', node: SHIPPED_VERSION, platform: 'linux' });
+  assert.equal(plain.command, 'node');
+  assert.deepEqual(plain.args, viaTsx);
+  assert.equal(plain.fallback, undefined);
+  const named = TimonConfigSchema.parse({ host: { binaries: { node: '/usr/local/bin/node' } } });
+  const operator = webApp.serverLaunch(named, appDir, SHIPPED_LINUX);
+  assert.equal(operator.command, '/usr/local/bin/node');
+  assert.deepEqual(operator.args, viaTsx);
+  assert.equal(operator.fallback, undefined);
+});
+
+test('a package without tsx starts server.cjs directly, with nothing to fall back on', () => {
+  const appDir = builtApp(false);
+  rmSync(join(appDir, 'node_modules'), { recursive: true, force: true });
+  const launch = webApp.serverLaunch(TimonConfigSchema.parse({}), appDir, SHIPPED_LINUX);
+  assert.deepEqual(launch.args, [join(appDir, '.next', 'timon', 'server.cjs')]);
+  assert.equal(launch.fallback, undefined);
+});
+
+test('requiresEsmNatively: 22.12 and later on the 22 line, every release from 23.0', () => {
+  for (const version of ['22.12.0', 'v22.12.0', '22.20.1', '23.0.0', '24.11.1', '25.2.0']) {
+    assert.equal(webApp.requiresEsmNatively(version), true, version);
+  }
+  for (const version of ['20.18.3', '20.19.0', '22.11.0', '22.0.0', '18.20.4', '', 'unknown', undefined]) {
+    assert.equal(webApp.requiresEsmNatively(version), false, String(version));
+  }
+});
+
+test('an Electron whose Node cannot require() ES modules keeps tsx, with no fallback to arm', () => {
+  const appDir = builtApp(false);
+  const viaTsx = [join(appDir, 'node_modules', 'tsx', 'dist', 'cli.mjs'), join(appDir, '.next', 'timon', 'server.cjs')];
+  // Electron 33 runs Node 20.18: jsdom would fail at the first markdown render, after the server listens.
+  const old = webApp.serverLaunch(TimonConfigSchema.parse({}), appDir, { execPath: '/opt/Timon/timon', electron: '33.4.0', node: '20.18.3', platform: 'linux' }); // portability: simulated path
+  assert.equal(old.command, '/opt/Timon/timon'); // portability: simulated path
+  assert.deepEqual(old.env, { ELECTRON_RUN_AS_NODE: '1' });
+  assert.deepEqual(old.args, viaTsx);
+  assert.equal(old.fallback, undefined);
+  const unknown = webApp.serverLaunch(TimonConfigSchema.parse({}), appDir, { execPath: '/opt/Timon/timon', electron: '33.4.0', platform: 'linux' }); // portability: simulated path
+  assert.deepEqual(unknown.args, viaTsx, 'an unknown version keeps tsx');
+});
+
+test('an Electron whose Node requires ES modules natively starts server.cjs directly', () => {
+  const appDir = builtApp(false);
+  const built = join(appDir, '.next', 'timon', 'server.cjs');
+  const launch = webApp.serverLaunch(TimonConfigSchema.parse({}), appDir, { execPath: '/opt/Timon/timon', electron: '39.2.0', node: '22.20.0', platform: 'linux' }); // portability: simulated path
+  assert.deepEqual(launch.env, { ELECTRON_RUN_AS_NODE: '1' });
+  assert.deepEqual(launch.args, [built]);
+  assert.deepEqual(launch.fallback?.args, [join(appDir, 'node_modules', 'tsx', 'dist', 'cli.mjs'), built]);
+});
+
+test('a shipped Node too old for require(esm), or of unknown version, keeps tsx', () => {
+  const appDir = builtApp(false);
+  const viaTsx = [join(appDir, 'node_modules', 'tsx', 'dist', 'cli.mjs'), join(appDir, '.next', 'timon', 'server.cjs')];
+  for (const node of ['22.11.0', undefined]) {
+    const launch = webApp.serverLaunch(TimonConfigSchema.parse({}), appDir, { ...SHIPPED_LINUX, node });
+    assert.equal(launch.command, SHIPPED_LINUX.execPath);
+    assert.deepEqual(launch.args, viaTsx, String(node));
+    assert.equal(launch.fallback, undefined);
+  }
+});
+
+test('the readiness marker is what the server prints once it listens', () => {
+  const repo = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..');
+  assert.ok(readFileSync(join(repo, 'app', 'src', 'server.ts'), 'utf8').includes(`console.log(\`${webApp.SERVER_READY}`));
+});
+
+type PipedChild = FakeChild & { stdout: EventEmitter; stderr: EventEmitter };
+
+/**
+ * A fake host whose children have a standard output and error, as the
+ * supervisor pipes them. The error pipe reads as already ended, so an exit is
+ * reported at once rather than after the wait for its last chunks.
+ */
+function pipedHost() {
+  const calls: { name: string; args: string[] }[] = [];
+  const children: PipedChild[] = [];
+  const host = {
+    ...fakeHost(fakeChild(1)).host,
+    spawn: (name: string, args: string[]) => {
+      const stderr = Object.assign(new EventEmitter(), { readableEnded: true });
+      const child = Object.assign(fakeChild(2000 + children.length), { stdout: new EventEmitter(), stderr });
+      calls.push({ name, args });
+      children.push(child);
+      return child as never;
+    },
+  };
+  return { host, calls, children };
+}
+
+test('a direct start that dies before listening falls back to tsx at once, logs why, and stays on it', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const appDir = builtApp(false);
+  const cfg = configFor(mkdtempSync(join(tmpdir(), 'timon-web-app-')), { enabled: true });
+  const built = join(appDir, '.next', 'timon', 'server.cjs');
+  const viaTsx = [join(appDir, 'node_modules', 'tsx', 'dist', 'cli.mjs'), built];
+  const { host, calls, children } = pipedHost();
+  const warnings: string[] = [];
+  const realWarn = console.warn;
+  console.warn = (...a: unknown[]) => { warnings.push(a.join(' ')); };
+  try {
+    const dispose = webApp.superviseApp(host as never, cfg, appDir, SHIPPED_LINUX);
+    assert.deepEqual(calls.map((c) => c.args), [[built]]);
+    assert.equal(calls[0].name, '/opt/Timon/resources/node/node'); // portability: simulated path
+    children[0].emit('exit', 1, null);
+    assert.deepEqual(calls.map((c) => c.args), [[built], viaTsx], 'no backoff: the fallback starts right away');
+    assert.equal(calls[1].name, calls[0].name, 'the same Node, only the arguments change');
+    assert.ok(warnings.some((w) => w.includes('process exit (code 1') && w.includes('before it was ready — starting the server through tsx instead')), warnings.join('\n'));
+
+    // From now on, an ordinary fall: backoff, and still tsx.
+    children[1].emit('exit', 1, null);
+    t.mock.timers.tick(2_000);
+    assert.deepEqual(calls.map((c) => c.args), [[built], viaTsx, viaTsx]);
+    dispose();
+  } finally {
+    console.warn = realWarn;
+    t.mock.timers.reset();
+  }
+});
+
+test('a direct start that fell after listening is an ordinary fall: no tsx', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const appDir = builtApp(false);
+  const cfg = configFor(mkdtempSync(join(tmpdir(), 'timon-web-app-')), { enabled: true });
+  const built = join(appDir, '.next', 'timon', 'server.cjs');
+  const { host, calls, children } = pipedHost();
+  const realWarn = console.warn;
+  const realWrite = process.stdout.write;
+  console.warn = () => {};
+  try {
+    const dispose = webApp.superviseApp(host as never, cfg, appDir, SHIPPED_LINUX);
+    // The marker split over two chunks still counts.
+    process.stdout.write = (() => true) as typeof process.stdout.write;
+    children[0].stdout.emit('data', Buffer.from('[timon-app] ht'));
+    children[0].stdout.emit('data', Buffer.from('tp://127.0.0.1:3100 (dev=false)\n'));
+    process.stdout.write = realWrite;
+    children[0].emit('exit', 1, null);
+    assert.equal(calls.length, 1, 'a fall after listening waits for the backoff');
+    t.mock.timers.tick(2_000);
+    assert.deepEqual(calls.map((c) => c.args), [[built], [built]]);
+    dispose();
+  } finally {
+    process.stdout.write = realWrite;
+    console.warn = realWarn;
+    t.mock.timers.reset();
+  }
+});
+
+test('a clean exit before listening is not a load failure: no tsx', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const appDir = builtApp(false);
+  const cfg = configFor(mkdtempSync(join(tmpdir(), 'timon-web-app-')), { enabled: true });
+  const built = join(appDir, '.next', 'timon', 'server.cjs');
+  const { host, calls, children } = pipedHost();
+  const realWarn = console.warn;
+  console.warn = () => {};
+  try {
+    const dispose = webApp.superviseApp(host as never, cfg, appDir, SHIPPED_LINUX);
+    children[0].emit('exit', 0, null);
+    t.mock.timers.tick(2_000);
+    assert.deepEqual(calls.map((c) => c.args), [[built], [built]]);
+    dispose();
+  } finally {
+    console.warn = realWarn;
+    t.mock.timers.reset();
+  }
+});
+
+test('a direct start killed by a signal before listening is an ordinary fall: no tsx', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const appDir = builtApp(false);
+  const cfg = configFor(mkdtempSync(join(tmpdir(), 'timon-web-app-')), { enabled: true });
+  const built = join(appDir, '.next', 'timon', 'server.cjs');
+  const viaTsx = [join(appDir, 'node_modules', 'tsx', 'dist', 'cli.mjs'), built];
+  const { host, calls, children } = pipedHost();
+  const realWarn = console.warn;
+  console.warn = () => {};
+  try {
+    const dispose = webApp.superviseApp(host as never, cfg, appDir, SHIPPED_LINUX);
+    // A restart or an installer stopping the server while it starts.
+    children[0].emit('exit', null, 'SIGTERM');
+    t.mock.timers.tick(300);
+    assert.equal(calls.length, 1, 'a signal waits for the backoff, like any fall');
+    t.mock.timers.tick(2_000);
+    assert.deepEqual(calls.map((c) => c.args), [[built], [built]], 'still the direct start');
+    // The swap is still armed: a real load failure afterwards falls back.
+    children[1].emit('exit', 1, null);
+    assert.deepEqual(calls.map((c) => c.args), [[built], [built], viaTsx]);
+    dispose();
+  } finally {
+    console.warn = realWarn;
+    t.mock.timers.reset();
+  }
+});
+
+test('a spawn error before listening is an ordinary fall: no tsx', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const appDir = builtApp(false);
+  const cfg = configFor(mkdtempSync(join(tmpdir(), 'timon-web-app-')), { enabled: true });
+  const built = join(appDir, '.next', 'timon', 'server.cjs');
+  const { host, calls, children } = pipedHost();
+  const realWarn = console.warn;
+  console.warn = () => {};
+  try {
+    const dispose = webApp.superviseApp(host as never, cfg, appDir, SHIPPED_LINUX);
+    // Node emits `error` then `exit` for a missing binary: one fall, after the backoff.
+    children[0].emit('error', new Error('spawn ENOENT'));
+    children[0].emit('exit', null, null);
+    assert.equal(calls.length, 1);
+    t.mock.timers.tick(2_000);
+    assert.deepEqual(calls.map((c) => c.args), [[built], [built]]);
+    dispose();
+  } finally {
+    console.warn = realWarn;
+    t.mock.timers.reset();
+  }
+});
+
+test('the readiness marker counts after a large output burst, and only on the standard output', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const appDir = builtApp(false);
+  const cfg = configFor(mkdtempSync(join(tmpdir(), 'timon-web-app-')), { enabled: true });
+  const built = join(appDir, '.next', 'timon', 'server.cjs');
+  const viaTsx = [join(appDir, 'node_modules', 'tsx', 'dist', 'cli.mjs'), built];
+  const { host, calls, children } = pipedHost();
+  const realWarn = console.warn;
+  const realWrite = process.stdout.write;
+  const realErrWrite = process.stderr.write;
+  console.warn = () => {};
+  try {
+    const dispose = webApp.superviseApp(host as never, cfg, appDir, SHIPPED_LINUX);
+    process.stdout.write = (() => true) as typeof process.stdout.write;
+    children[0].stdout.emit('data', Buffer.alloc(5_000_000, 'x'));
+    children[0].stdout.emit('data', Buffer.from('[timon-app] http://127.0.0.1:3100 (dev=false)\n'));
+    process.stdout.write = realWrite;
+    children[0].emit('exit', 1, null);
+    t.mock.timers.tick(300);
+    assert.equal(calls.length, 1, 'ready was seen: an ordinary fall');
+    t.mock.timers.tick(2_000);
+    assert.equal(calls.length, 2);
+    process.stderr.write = (() => true) as typeof process.stderr.write;
+    children[1].stderr.emit('data', Buffer.from('[timon-app] http://127.0.0.1:3100\n'));
+    process.stderr.write = realErrWrite;
+    children[1].emit('exit', 1, null);
+    t.mock.timers.tick(300);
+    assert.deepEqual(calls.map((c) => c.args), [[built], [built], viaTsx], 'a marker on stderr is not readiness');
+    dispose();
+  } finally {
+    process.stdout.write = realWrite;
+    process.stderr.write = realErrWrite;
+    console.warn = realWarn;
+    t.mock.timers.reset();
+  }
 });
 
 test('appEntryRunnable: neither compiled JS nor tsx, nothing can start', () => {

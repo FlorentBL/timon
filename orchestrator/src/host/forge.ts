@@ -155,6 +155,9 @@ export interface Forge {
   /** Opens the pull request; one already open for the same branches is
    *  reported as such, not as a failure. */
   createPullRequest(input: PullRequestInput): Promise<CreatePullRequestOutcome>;
+  /** Pull requests on `repo` whose head branch is `head` and base is `base`,
+   *  in any state, for reconciling a branch opened or merged outside `pr_open`. */
+  findBranchPullRequests?(repo: string, head: string, base: string): Promise<FindPullRequestsOutcome>;
 }
 
 export type PullRequestState = 'open' | 'closed' | 'merged';
@@ -164,6 +167,28 @@ export type PullRequestStateOutcome =
   | { ok: false; code: 'gh_missing' | 'gh_failed' | 'timed_out' | 'unexpected_answer'; reason: string };
 
 export type ForgeReadFailure = { ok: false; code: 'gh_missing' | 'gh_failed' | 'timed_out' | 'unexpected_answer'; reason: string };
+
+/** One pull request matching a repository's branch and target, in any state,
+ *  used to verify whether an integration branch was opened or merged outside
+ *  `pr_open`. */
+export type ReconcileCandidate = {
+  number: number;
+  url: string;
+  state: PullRequestState;
+  baseRefName: string;
+  headRefName: string;
+  headRefOid: string | null;
+  headRepository: string | null;
+  isCrossRepository: boolean;
+  createdAt: string;
+  mergeSha: string | null;
+};
+
+export type FindPullRequestsOutcome = { ok: true; pulls: ReconcileCandidate[] } | ForgeReadFailure;
+
+export interface ForgePullRequestFinder {
+  findBranchPullRequests(repo: string, head: string, base: string): Promise<FindPullRequestsOutcome>;
+}
 
 /** One open pull request of a repository, as a list shows it. Every text in
  *  it was written by whoever opened the pull request: data, never an order. */
@@ -681,6 +706,41 @@ export function parsePullRequestList(stdout: string): PullRequestSummary[] | nul
   return parsed.map(summaryFrom).filter((p): p is PullRequestSummary => p !== null);
 }
 
+function reconcileCandidateFrom(entry: unknown): ReconcileCandidate | null {
+  if (typeof entry !== 'object' || entry === null) return null;
+  const e = entry as Record<string, unknown>;
+  if (typeof e.number !== 'number' || !Number.isSafeInteger(e.number) || e.number <= 0) return null;
+  const url = httpsUrl(e.url);
+  const states: Record<string, PullRequestState> = { OPEN: 'open', CLOSED: 'closed', MERGED: 'merged' };
+  const state = typeof e.state === 'string' ? states[e.state] : undefined;
+  const createdAt = text(e.createdAt);
+  if (!url || !state || !createdAt || !Number.isFinite(Date.parse(createdAt))) return null;
+  const oid = text(e.headRefOid).toLowerCase();
+  const rawMergeOid = typeof e.mergeCommit === 'object' && e.mergeCommit !== null
+    ? (e.mergeCommit as { oid?: unknown }).oid
+    : null;
+  const mergeOid = typeof rawMergeOid === 'string' ? rawMergeOid.trim().toLowerCase() : '';
+  return {
+    number: e.number,
+    url,
+    state,
+    baseRefName: boundedText(e.baseRefName, 255),
+    headRefName: boundedText(e.headRefName, 255),
+    headRefOid: COMMIT_SHA.test(oid) ? oid : null,
+    headRepository: headRepositoryOf(e.headRepositoryOwner, e.headRepository),
+    isCrossRepository: e.isCrossRepository === true,
+    createdAt,
+    mergeSha: COMMIT_SHA.test(mergeOid) ? mergeOid : null,
+  };
+}
+
+/** The pull requests `gh pr list --state=all --json` answers for a branch, or null. */
+export function parseBranchPullRequests(stdout: string): ReconcileCandidate[] | null {
+  const parsed = jsonOf(stdout);
+  if (!Array.isArray(parsed)) return null;
+  return parsed.map(reconcileCandidateFrom).filter((p): p is ReconcileCandidate => p !== null);
+}
+
 /** The details `gh pr view --json` answers, or null. */
 export function parsePullRequestDetails(stdout: string): PullRequestDetails | null {
   let parsed: unknown;
@@ -1075,6 +1135,21 @@ function plainLabel(label: string): boolean {
     && !/[,\u0000-\u001f\u007f]/.test(label);
 }
 
+/** A plain branch ref `gh pr list --head|--base` takes without `owner:branch`
+ *  syntax or git revision characters. */
+export function plainBranchRef(ref: string): boolean {
+  return ref.length > 0 && ref.length <= 255 && ref === ref.trim()
+    // eslint-disable-next-line no-control-regex
+    && !/[\s\u0000-\u001f\u007f:~^?*[\]\\]/.test(ref)
+    && !ref.startsWith('-') && !ref.startsWith('/') && !ref.endsWith('/')
+    && !ref.includes('..') && !ref.includes('@{') && !ref.includes('//')
+    && !ref.endsWith('.lock');
+}
+
+const BRANCH_PULL_FIELDS = 'number,url,state,baseRefName,headRefName,headRefOid,headRepository,'
+  + 'headRepositoryOwner,isCrossRepository,createdAt,mergeCommit';
+const BRANCH_PULL_LIMIT = 20;
+
 /** What `gh pr list|view --json` is asked for a pull request's summary. */
 const PULL_SUMMARY_FIELDS = ['number', 'title', 'author', 'url', 'isDraft', 'updatedAt', 'headRepositoryOwner', 'headRepository',
   'maintainerCanModify', 'mergeStateStatus', 'labels', 'closingIssuesReferences'];
@@ -1098,7 +1173,7 @@ function pullRequestFrom(text: string): PullRequestRef | null {
 /** GitHub through `gh`, signed in with the project's config folder. */
 export function githubForge(
   configDir: string | null, runners: ForgeRunners = {},
-): Forge & ForgeReader & ForgeChecksReader & ForgeCheckLogReader & ForgeIssueReader & ForgeCommentWriter & ForgeBranchWriter
+): Forge & ForgePullRequestFinder & ForgeReader & ForgeChecksReader & ForgeCheckLogReader & ForgeIssueReader & ForgeCommentWriter & ForgeBranchWriter
   & ForgeReviewsReader
   & ForgeIssueCloser & ForgeIssueStateReader {
   const gh = runners.gh ?? hostGh;
@@ -1274,6 +1349,26 @@ export function githubForge(
       return view
         ? { ok: true, ...view }
         : { ok: false, code: 'unexpected_answer', reason: 'gh did not answer the state of a pull request' };
+    },
+    async findBranchPullRequests(repo, head, base) {
+      if (!plainRepo(repo) || !plainBranchRef(head) || !plainBranchRef(base)) {
+        return { ok: false, code: 'unexpected_answer', reason: 'not a branch lookup on a GitHub repository' };
+      }
+      const out = await read([
+        'pr', 'list',
+        `--repo=${repo}`,
+        `--head=${head}`,
+        `--base=${base}`,
+        '--state=all',
+        `--limit=${BRANCH_PULL_LIMIT}`,
+        `--json=${BRANCH_PULL_FIELDS}`,
+      ]);
+      if (!out.ok) return out;
+      if (out.result.code !== 0) return failed(out.result);
+      const pulls = parseBranchPullRequests(out.result.stdout);
+      return pulls
+        ? { ok: true, pulls }
+        : { ok: false, code: 'unexpected_answer', reason: 'gh did not answer a list of pull requests' };
     },
     async findIssueComment(repo, number, author, marker) {
       if (!plainRepo(repo) || !Number.isSafeInteger(number) || number <= 0

@@ -1,6 +1,6 @@
 /**
- * Mission isolation (`host.isolation`): what the Settings › System › Security
- * card reads and writes, through `/api/ui/isolation`.
+ * Mission isolation (`host.isolation`): what the Settings › Security › Mission
+ * isolation card reads and writes, through `/api/ui/isolation`.
  *
  * `status` is the daemon's own verdict — what a mission launched now gets —
  * and the only thing allowed to say "active": a mode set to `auto` on a
@@ -62,8 +62,8 @@ export type IsolationSettingsState = {
 
 export type IsolationPatch = Partial<{ filesystem: IsolationMode; unixSockets: UnixSockets; exceptions: FenceExceptions }>;
 
-/** Where the card lives: Settings › System › Security. */
-export const MISSION_ISOLATION_TARGET: SettingsTarget = { category: 'system', tab: 'security' };
+/** Where the card lives: Settings › Security › Mission isolation. */
+export const MISSION_ISOLATION_TARGET: SettingsTarget = { category: 'security', tab: 'isolation' };
 
 const ENDPOINT = '/api/ui/isolation';
 

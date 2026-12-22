@@ -52,7 +52,13 @@ Once the project is in `pr` mode, its jobs land through a pull request and nothi
 - Reviews and merges run as usual, into the integration branch.
 - The plan ends with a final task, **Pull request — *job title***. It starts once every part of the job is merged into the branch: an agent brings the target branch in if it has moved, writes the title and the description, and opens the pull request as described below. The task is done as soon as the pull request is open; you review and merge it on the forge.
 
-A task you create by hand in such a project without a base branch gets an integration branch named after its own title. A task whose base is the target branch itself (`main`) is blocked: in this mode no work starts from it. To add the final task by hand:
+If you omit `project` when creating a task with `kanban_add`, Timon uses the assigned agent's project for the pull request. If an earlier job reported “the job belongs to no project”, retry `pr_open` with its task ID while the agent still points to that project and repository.
+
+When you create a task by hand, omit `base` to let Timon name the integration branch after the task title, or give it a topic branch such as `feat/add-csv-export`. Timon rejects the target itself (`main` or `origin/main`), names containing a task or commit ID, and reserved names such as `timon/task/…` at creation. A job that merges locally without an integration branch can still start from another task's branch.
+
+If a task is already blocked on a bad branch name, ask your agent to change its `base` with `kanban_update` and set `status` to `PENDING` to retry. The same fields work with `PUT /api/tasks/:id`. You can change the base only while the task is pending or blocked and has neither a worktree nor a recorded merge commit. Changing the base alone leaves the task's status unchanged.
+
+To add the final task by hand, use the job's integration branch.
 
 ```bash
 timon task create --type merge --landing pr --agent my-app.merger --base feat/add-csv-export \
@@ -112,7 +118,19 @@ Name the job by its series, or by the conversation that planned it (`current` fr
 - **In a project that merges locally**, Timon merges the branch into the target branch on your machine, never by pushing. When the target has not moved since the branch was cut, it simply moves forward to the branch. Otherwise Timon writes the merge commit itself (`merge: integrate <branch> into <target>`, with your repository's commit identity), without creating a working folder and without running any hook. A conflict is refused with the list of files in conflict: nothing is merged and nothing is ever resolved for you; resolve it on the branch, then land again. When the target branch is checked out in a folder, your checkout follows it (a fast-forward), but only if that folder has no uncommitted change and no untracked file; otherwise the landing is refused and nothing moves.
 - **In a project that lands through pull requests**, landing opens the job's pull request, with the same checks as `timon pr open`; a title is then required. Nothing is merged on your machine: the job lands once the pull request is merged, as below.
 
-Once the branch is in the target, the job's TO DO ideas close and its documentation task is created, once. Running the command again on a job that already landed, or whose pull request is already open, says so and changes nothing. When the job's pull request was closed without being merged, landing it again opens a new pull request, with the same checks and a new title; the closed one stays as it is on GitHub. A branch under embargo (`sec/…`) never lands this way.
+Once the branch is in the target, the job's TO DO ideas close and its documentation task is created, once. Running the command again on a job that already landed says so and changes nothing, and so does running it on a job whose pull request is open and whose branch holds nothing new (see [Add commits to an open pull request](#add-commits-to-an-open-pull-request)). When the job's pull request was closed without being merged, landing it again opens a new pull request, with the same checks and a new title; the closed one stays as it is on GitHub. A branch under embargo (`sec/…`) never lands this way.
+
+### Add commits to an open pull request
+
+Work done on a job after its pull request opened (a Kanban task on the job's branch, the fixes its reviewer asked for, a corrected file) is merged into the job's branch, not into the pull request. To bring it to the pull request without closing it and landing again, land the job once more:
+
+```bash
+timon pr land <job>
+```
+
+When the pull request is open and the job's branch holds commits it does not have, Timon pushes the branch forward to it. No title is needed: the pull request keeps its own title and description, and GitHub shows the new commits on it. The push is never forced, and the checks are those of the opening, the text aside: your commit identity, no internal identifier in a message, no ignored file, the public tree, and a remote branch that moved on its own is never overwritten (merge it into the local branch first). It is refused while a task of the job still waits or runs, so that the push leaves no work out, and it needs the permission to manage projects. A job whose pull request has nothing new to receive answers that it is already open, and nothing is pushed. A branch under embargo (`sec/…`) is never pushed.
+
+In the **Jobs** tab, the row of such a job shows how many commits are not on its pull request yet, and its icon (**Push N new commits to the pull request**) pushes them after a confirmation; see [Jobs](git.md#jobs). To add work, create a task on the job's branch the way you would for any iteration of the job, let it be reviewed and merged, then push.
 
 ## Open the pull request
 
@@ -145,6 +163,16 @@ A branch under embargo (`sec/<topic>`, for a security fix) is never pushed by th
 If the push succeeds but the pull request cannot be created, run the command again: the branch is already there and only the pull request is opened.
 
 Once the pull request is open, a card in your notifications gives its link, and the conversation that planned the job gets a message with it, unless the job's own final task opened it: that task's report already says so.
+
+### Adopt a pull request opened on GitHub
+
+When a pull request for the job's branch was opened or merged directly on GitHub instead of through `timon pr open`, reconcile the job from a terminal:
+
+```bash
+timon pr reconcile <task-id|series-id|job>
+```
+
+Agents with the permission to manage projects use the `pr_reconcile` tool. Timon checks that `gh` signs in as the project's account, looks up the pull request on the project's repository for the job's branch and target, and verifies that it belongs to this job (created since the job's branch, or sharing its commits). An open pull request is recorded so Timon watches it and the job's final merge task can close as done; a merged pull request concludes the job at once, closing its TO DO ideas and creating its documentation task. When no matching pull request exists, Timon changes nothing and refuses the call.
 
 ## Once the pull request is merged
 

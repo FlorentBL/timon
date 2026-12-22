@@ -25,8 +25,13 @@
  */
 import { dbApi } from './db.js';
 import { config } from './config/load.js';
+import { poolSettingError } from './backend-pool-config.js';
 import { memoryPresetSettings, resourceMemoryInfo } from './resource-memory-presets.js';
 import { BROWSER_HOST_SETTING } from './host/browser-host-service.js';
+import {
+  SQLITE_CACHE_BOUNDS, SQLITE_CACHE_DEFAULT_MB, SQLITE_CACHE_SETTING,
+  SQLITE_MMAP_BOUNDS, SQLITE_MMAP_DEFAULT_MB, SQLITE_MMAP_SETTING,
+} from './sqlite-memory.js';
 
 export type SettingType = 'bool' | 'int' | 'float' | 'string';
 
@@ -70,6 +75,8 @@ export type SettingDef = {
    * table is skipped as unreadable, so the next source down applies.
    */
   options?: readonly string[];
+  /** Why a string value is refused on write, or null. For a structured value. */
+  check?: (raw: string) => string | null;
 };
 
 export type SettingSource = 'env' | 'config' | 'db' | 'default';
@@ -145,6 +152,11 @@ export const SETTINGS: SettingDef[] = [
   { key: 'TIMON_MAX_PARALLEL', type: 'int', default: 8, group: 'Missions',
     label: 'Kanban tasks dispatched in parallel',
     description: "Number of Kanban tasks dispatched at the same time. The global live-mission cap bounds the rest." },
+  { key: 'TIMON_MCP_BRIDGE_MAX', type: 'int', default: 0, group: 'Missions', min: 0, max: 10_000, advanced: true,
+    label: 'Bridged MCP servers (limit)',
+    description: "Most stdio MCP servers with variables the daemon runs at once, one process per mission and server. "
+      + "0 = automatic: parallel tasks × the bridged servers you declared, never under 48. "
+      + "Past it, a mission starts without the server that did not fit." },
   { key: 'TIMON_MAX_STEPS_PER_TURN', type: 'int', default: 0, group: 'Missions', unit: 'calls',
     label: 'Tool calls per turn (limit)',
     description: "0 disables it (default). Ceiling on the tool calls one turn may make. At 80 % the agent is warned in its running turn; at the limit the mission is stopped with the cause \"tool call limit reached\", and its Kanban task is not replayed automatically. The count starts again at each turn." },
@@ -185,6 +197,27 @@ export const SETTINGS: SettingDef[] = [
       + "its first turn. Past this delay the call is killed and the mission keeps the first "
       + "message as its label; nothing is retried.",
     advanced: true },
+  { key: 'TIMON_LOCAL_LLM_PRESET', type: 'string', default: 'compact', group: 'Local LLM',
+    label: 'Memory profile', options: ['compact', 'balanced', 'wide'],
+    description: "Sets the defaults below: compact for 32 GB, balanced for 64 GB, wide for 128 GB. Auto follows it." },
+  { key: 'TIMON_LOCAL_LLM_FAMILIES', type: 'string', default: 'auto', group: 'Local LLM',
+    label: 'Timon tools at start', options: ['auto', 'none', 'few', 'many', 'all'],
+    description: "How many of Timon's tools the agent sees at once; it can open the others with tool_get." },
+  { key: 'TIMON_LOCAL_LLM_NOTE', type: 'string', default: 'auto', group: 'Local LLM',
+    label: 'Short Timon intro', options: ['auto', 'on', 'off'],
+    description: "Three lines telling the agent it runs in Timon and where to find tools and docs." },
+  { key: 'TIMON_LOCAL_LLM_BROWSER', type: 'string', default: 'auto', group: 'Local LLM',
+    label: 'Browser', options: ['auto', 'on', 'off'],
+    description: "The 31 tools of the built-in browser." },
+  { key: 'TIMON_LOCAL_LLM_FORMS', type: 'string', default: 'auto', group: 'Local LLM',
+    label: 'Question forms', options: ['auto', 'on', 'off'],
+    description: "The question and plan-form tools, about 2,000 tokens." },
+  { key: 'TIMON_LOCAL_LLM_PI_CONTEXT', type: 'string', default: 'auto', group: 'Local LLM',
+    label: 'Pi skills and AGENTS.md', options: ['auto', 'on', 'off'],
+    description: "The skills and instruction files Pi finds on this machine." },
+  { key: 'TIMON_LOCAL_LLM_TITLES', type: 'string', default: 'auto', group: 'Local LLM',
+    label: 'Conversation titles', options: ['auto', 'on', 'off'],
+    description: "A generated title costs one more request on the local model." },
   { key: 'TIMON_SUMMARY_TIMEOUT_MS', type: 'int', default: 300_000, group: 'Missions', unit: 'ms',
     label: 'Summariser timeout',
     description: "Compacting a transcript spawns a one-shot CLI that no reaper watches: "
@@ -209,12 +242,19 @@ export const SETTINGS: SettingDef[] = [
   { key: 'TIMON_PREFERRED_BACKEND', type: 'string', default: '', group: 'LLM fallback',
     label: 'Preferred provider',
     description: "Provider a new agent, mission or chat runs on when nothing else names one, as long as it is active and signed in. Empty (default) = the first active provider that is signed in." },
+  { key: 'TIMON_LLM_POOL', type: 'string', default: '', group: 'LLM fallback',
+    label: 'Model pool',
+    description: "Connections and models Timon may move work to when the planned one is unavailable, as JSON lists per kind of work. At each launch it takes a usable one of the same level with the most quota left, and never leaves the list. Empty (default) = the single fallback below.",
+    check: poolSettingError },
   { key: 'TIMON_FALLBACK_BACKEND', type: 'string', default: '', group: 'LLM fallback',
     label: 'Fallback backend (last resort)',
     description: "Fallback used LAST, when neither the task, nor the series, nor the model-equivalence matrix proposed a workable target. Must be the id of a provider that is installed and active (claude, codex, a provider plugin…). Empty (default) = stop at equivalence: nothing assumes a given provider exists." },
   { key: 'TIMON_FALLBACK_MODEL', type: 'string', default: '', group: 'LLM fallback',
     label: 'Fallback model',
     description: "Model used when the fallback backend above is the one that answers. Empty = that backend's default model. Has no effect on fallbacks coming from the series or the equivalence matrix, which carry their own model." },
+  { key: 'TIMON_FALLBACK_GLOBAL_FIRST', type: 'bool', default: false, group: 'LLM fallback',
+    label: 'Try my fallback before automatic matching',
+    description: "Off (default): the fallback backend above is used last, after the model-equivalence matrix, which keeps the original model tier. On: when a fallback backend is set, it is tried right after the pilot's other connections and before the matrix; if it is unavailable, the matrix takes over as usual. Task and series rules always win." },
   { key: 'TIMON_FALLBACK_COOLDOWN_MS', type: 'int', default: 5 * 60 * 60 * 1000, group: 'LLM fallback',
     unit: 'ms', label: 'How long a backend stays sidelined',
     description: "Applied only when the provider does NOT give the time its quota reopens. When it does, that time is the one that counts. Default: 5 h, Anthropic's sliding window.",
@@ -574,7 +614,10 @@ export const SETTINGS: SettingDef[] = [
   // ── Misc ──────────────────────────────────────────────────────────────
   { key: 'TIMON_BRAIN_VAULT', type: 'string', default: '', group: 'Misc', input: 'directory',
     label: 'Obsidian vault folder',
-    description: "Empty = automatic detection in the usual locations." },
+    description: "Path of your first vault. Empty = none: nothing is detected on its own. Add more vaults from the Brain view." },
+  { key: 'TIMON_BRAIN_VAULTS', type: 'string', default: '', group: 'Misc', advanced: true,
+    label: 'Brain vaults',
+    description: "JSON list of named vaults (id, name, path, excluded folders), kept by the Brain view when you add or remove a vault there. The vault folder above is always the first one." },
   { key: 'TIMON_VAULT_AGENT_WRITE', type: 'bool', default: true, group: 'Misc',
     label: 'Let agents write in the vault',
     description: "On: every agent may write in the vault folder without asking, like in its own project. Off: a write there asks first, or is refused on a mission nobody watches." },
@@ -595,6 +638,10 @@ export const SETTINGS: SettingDef[] = [
     options: ['per-mission', 'shared'],
     label: 'Built-in browser tabs per mission',
     description: "per-mission: each mission browses in its own tabs of the profile, sharing its sign-ins. shared: every mission and the panel share the same tabs, as before." },
+  { key: 'TIMON_BROWSER_POINTER_MODE', type: 'string', default: 'fast', group: 'Misc', owner: '@timon/browser-embedded',
+    options: ['instant', 'fast', 'natural'],
+    label: 'Agent pointer speed',
+    description: 'Applies to the next click, hover or drag in the built-in browser. Your mouse is unaffected.' },
   { key: 'TIMON_BROWSER_MAX_LANES', type: 'int', default: 4, group: 'Misc', owner: '@timon/browser-embedded',
     min: 2, max: 16,
     label: 'Built-in browser: simultaneous tab sets',
@@ -617,6 +664,17 @@ export const SETTINGS: SettingDef[] = [
   { key: 'TIMON_REMOTE_MCP', type: 'bool', default: false, group: 'Infra', hidden: true,
     label: 'MCP access for outside AI apps',
     description: "Experimental, off by default, env or config only. Serves /mcp and its OAuth 2.1 server so an outside AI app connects with one address, and shows that address on the MCP page. Off: those routes answer 404 and the section is not shown. The remote MCP tokens plugins hand their missions keep working either way." },
+  // Hidden: `db.ts` reads them before the database opens (`sqlite-memory.ts`),
+  // so a value saved in the table could never be the one in force.
+  { key: SQLITE_CACHE_SETTING, type: 'int', default: SQLITE_CACHE_DEFAULT_MB, group: 'Infra', hidden: true,
+    min: SQLITE_CACHE_BOUNDS.min, max: SQLITE_CACHE_BOUNDS.max, unit: 'MB',
+    label: 'Database page cache',
+    description: "Env or config only, read at start. Memory SQLite keeps for recently read pages of timon.db." },
+  { key: SQLITE_MMAP_SETTING, type: 'int', default: SQLITE_MMAP_DEFAULT_MB, group: 'Infra', hidden: true,
+    min: SQLITE_MMAP_BOUNDS.min, max: SQLITE_MMAP_BOUNDS.max, unit: 'MB',
+    label: 'Database memory map',
+    description: "Env or config only, read at start. How much of timon.db SQLite reads through a memory map rather "
+      + "than file reads. 0 turns the map off." },
   { key: 'TIMON_ORCH_URL', type: 'string', default: 'http://localhost:3000', group: 'Infra', advanced: true,
     label: 'Orchestrator URL for agents',
     description: "Injected into TIMON MCPs launched in missions." },
@@ -676,6 +734,9 @@ export const SETTINGS: SettingDef[] = [
   { key: 'TIMON_TRACE_SPAN_MAX_BYTES', type: 'int', default: 4096, group: 'Infra', unit: 'bytes', advanced: true,
     label: 'Trace span payload ceiling',
     description: "Maximum size of a span's input / output (tool arguments, tool result) kept in trace_spans. Larger values are truncated; the events table keeps the full payload." },
+  { key: 'TIMON_HOOK_OUTPUT_MAX_BYTES', type: 'int', default: 4096, group: 'Infra', unit: 'bytes', advanced: true,
+    label: 'Hook output ceiling',
+    description: "Maximum size of each text a CLI hook reports (stdout, stderr, output) in a stored mission event. Larger texts are cut and marked as truncated." },
   { key: 'TIMON_TTS_URL', type: 'string', default: '', group: 'Infra', owner: '@timon/tts', advanced: true,
     label: 'External TTS service URL',
     description: "Empty = the local TTS service (container) is used." },
@@ -759,7 +820,13 @@ function buildCache(): Map<string, ResolvedSetting> {
   for (const registered of SETTINGS) {
     const def = { ...registered, default: memoryDefaults[registered.key] ?? registered.default };
     const dbValue = stored[def.key] ?? null;
-    const envRaw = process.env[def.key];
+    let envRaw = process.env[def.key];
+    // Keep the original desktop switch visible as an environment lock in Settings.
+    if (def.key === 'TIMON_BROWSER_POINTER_MODE' && !def.options?.includes(envRaw ?? '')) {
+      const legacy = process.env.TIMON_BROWSER_NATURAL_POINTER?.trim().toLowerCase() ?? '';
+      if (['0', 'false', 'off'].includes(legacy)) envRaw = 'instant';
+      if (['1', 'true', 'on'].includes(legacy)) envRaw = 'natural';
+    }
     let value: ResolvedSetting['value'] = def.default;
     let source: SettingSource = 'default';
 
@@ -847,6 +914,8 @@ export function setSetting(key: string, raw: string | null): { ok: true } | { ok
   }
   const range = outOfRange(def, parsed);
   if (range) return { ok: false, error: range };
+  const refused = def.check?.(raw);
+  if (refused) return { ok: false, error: refused };
   dbApi.setSetting(key, raw);
   invalidateSettingsCache();
   return { ok: true };

@@ -22,6 +22,9 @@ export const PI_REASONING_LEVELS = Object.freeze(['low', 'medium', 'high']);
 
 const LIST_TIMEOUT_MS = 20_000;
 
+/** What a launch or a model listing says when `pi` resolves nowhere on this host. */
+export const PI_NOT_INSTALLED = 'Pi is not installed on this machine (no `pi` program found). Install it from https://pi.dev, then send the message again.';
+
 /**
  * Pi prints a token count with one decimal and a unit (`184.3K`, `1M`) or as a bare integer.
  * @param {string | undefined} cell
@@ -40,7 +43,11 @@ export function parsePiTokenCount(cell) {
  * @returns {DiscoveredModel[] | null} null when the output is not the table (the list cannot be told)
  */
 export function parsePiModelList(output) {
-  const lines = output.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  // A terminal-aware Pi on Windows may colour the header or start the stream with a byte-order mark:
+  // either one hides the `provider  model` header from the match below.
+  // eslint-disable-next-line no-control-regex
+  const plain = output.replace(/^﻿/, '').replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, '');
+  const lines = plain.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
   const headerAt = lines.findIndex((line) => /^provider\s+model\b/i.test(line));
   if (headerAt < 0) return null;
   const header = lines[headerAt].toLowerCase().split(/\s+/);
@@ -78,10 +85,12 @@ export function parsePiModelList(output) {
  * @returns {Promise<DiscoveredModel[]>}
  */
 export async function discoverPiModels(binary, name, profile) {
+  if (!(await binary.resolve(name))) throw new Error(PI_NOT_INSTALLED);
   const res = await binary.probe(name, ['--list-models'], { env: profile.env, timeoutMs: LIST_TIMEOUT_MS });
   if (res.timedOut) throw new Error('`pi --list-models` did not answer in time');
   if (res.code !== 0) throw new Error(`\`pi --list-models\` failed (exit ${res.code})`);
-  const models = parsePiModelList(res.stdout);
+  // Some Pi builds print the table on stderr when stdout is a pipe: read it there rather than failing.
+  const models = parsePiModelList(res.stdout) ?? parsePiModelList(res.stderr ?? '');
   if (models === null) {
     // A Pi with no model configured says so instead of printing an empty table: that is an answer.
     if (/no models/i.test(`${res.stdout}\n${res.stderr}`)) return [];

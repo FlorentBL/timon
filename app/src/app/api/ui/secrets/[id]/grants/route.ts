@@ -12,3 +12,10 @@ export async function POST(req: Request, props: { params: Promise<{ id: string }
   const body = await req.json().catch(() => ({}));
   return proxyJson('POST', `/api/secrets/${encodeURIComponent(params.id)}/grants`, body);
 }
+
+/** Withdraw ONE recipient: `?scope=everyone|project:<slug>|agent:<name>|plugin:<id>`. */
+export async function DELETE(req: Request, props: { params: Promise<{ id: string }> }): Promise<Response> {
+  const params = await props.params;
+  const scope = new URL(req.url).searchParams.get('scope') ?? '';
+  return proxyJson('DELETE', `/api/secrets/${encodeURIComponent(params.id)}/grants?scope=${encodeURIComponent(scope)}`);
+}

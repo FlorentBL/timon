@@ -93,6 +93,9 @@ export const QWEN_AGENT = Object.freeze({
   modelProbe: 'session-new',
   // No `authenticateWith`: the one method announced is the per-token API key.
   signIn: { byMethod: { openai: QWEN_SIGN_IN }, fallback: QWEN_SIGN_IN },
+  // Qwen Code takes `McpServerHttp` entries: affirm it rather than wait for the announcement, so the
+  // user's remote servers reach it (and a stdio server may run behind the daemon's relay).
+  mcpHttp: 'always',
   binary: /** @type {NonNullable<typeof QWEN.binary>} */ (QWEN.binary),
   declares: { credentialDirs: QWEN.credentialDirs },
 });

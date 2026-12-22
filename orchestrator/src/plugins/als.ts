@@ -10,7 +10,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { Request } from 'express';
 import { PLUGIN_OWNER_PREFIX } from '../users/api-tokens.js';
-import { isPersonAuth, viewerFromRequest } from '../users/identity.js';
+import { isPersonAuth, isSessionAuth, viewerFromRequest } from '../users/identity.js';
 import type { DbViewer } from '../users/owned.js';
 import { viewerAllows } from '../users/surfaces.js';
 
@@ -36,6 +36,11 @@ export type PluginRequestIdentity = {
    * `identityFromRequest` sets it.
    */
   person?: true;
+  /**
+   * The person's own browser session on this machine, not a paired device.
+   * Only `identityFromRequest` sets it; `ctx.accountLinks.request` needs it.
+   */
+  session?: true;
   /**
    * What `ctx.caller()` answers (API 20). Only `identityFromRequest` sets it,
    * and only for an authenticated request: a callback that acts for an
@@ -67,6 +72,7 @@ export function identityFromRequest(req: Request): PluginRequestIdentity {
     user,
     ownerUserId: auth?.user?.id ?? null,
     ...(isPersonAuth(auth) && auth.user ? { person: true as const } : {}),
+    ...(isSessionAuth(auth) && auth.user ? { session: true as const } : {}),
     ...(auth ? { caller: callerOf(auth) } : {}),
     ...(auth?.kind === 'api-token' && auth.missionId ? { callerMissionId: auth.missionId } : {}),
   };
@@ -104,6 +110,11 @@ export function pluginCallUnattended(): boolean {
 /** A signed-in person made the request this call serves. False in a job. */
 export function pluginCallByPerson(): boolean {
   return pluginRequestAls.getStore()?.person === true;
+}
+
+/** A person made this request from a browser session of this machine (no paired device). False in a job. */
+export function pluginCallBySession(): boolean {
+  return pluginRequestAls.getStore()?.session === true;
 }
 
 export function currentPluginUser(): PluginUser | undefined {

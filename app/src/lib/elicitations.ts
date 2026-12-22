@@ -57,6 +57,8 @@ export type ElicitationView = {
   acceptable: boolean;
   createdAt: number;
   expiresAt: number;
+  /** `url` mode: when the server reported the external step done; the card still awaits the answer. */
+  completedAt: number | null;
   status: ElicitationStatus;
 };
 
@@ -136,8 +138,25 @@ export function parseElicitationRequest(raw: unknown): ElicitationView | null {
     acceptable: raw.acceptable !== false && (mode === 'form' || url !== null),
     createdAt: num(raw.createdAt) ?? 0,
     expiresAt: num(raw.expiresAt) ?? 0,
+    completedAt: mode === 'url' ? num(raw.completedAt) : null,
     status: 'pending',
   };
+}
+
+export const ELICITATION_COMPLETED_EVENT = 'elicitation_completed';
+
+/** The payload of an `elicitation_completed` event: the card it concerns and when. */
+export function parseElicitationCompletion(raw: unknown): { id: string; completedAt: number } | null {
+  if (!isRecord(raw)) return null;
+  const id = str(raw.id);
+  const completedAt = num(raw.completedAt);
+  return id && completedAt !== null ? { id, completedAt } : null;
+}
+
+/** A card already answered keeps its outcome; only an open `url` card is marked done. */
+export function applyElicitationCompletion(view: ElicitationView, completion: { id: string; completedAt: number }): ElicitationView {
+  if (view.id !== completion.id || view.status !== 'pending' || view.mode !== 'url') return view;
+  return { ...view, completedAt: completion.completedAt };
 }
 
 export type ElicitationResolution = { id: string; status: Exclude<ElicitationStatus, 'pending' | 'gone'> };

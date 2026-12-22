@@ -31,7 +31,7 @@ const TITLED = [
   'mission_reindex', 'trace_backfill',
   // mcp-tools-kanban.mjs
   'kanban_get', 'kanban_attach_series', 'kanban_retry', 'series_fallback_clear', 'series_role_clear', 'worktree_info', 'worktree_create',
-  'worktree_dispose', 'pr_open', 'pr_land', 'pr_branch', 'pipeline_list', 'pipeline_get', 'pipeline_create', 'pipeline_run',
+  'worktree_dispose', 'pr_open', 'pr_land', 'pr_reconcile', 'pr_branch', 'pipeline_list', 'pipeline_get', 'pipeline_create', 'pipeline_run',
   'pipeline_run_status', 'pipeline_delete', 'routine_list', 'routine_create', 'routine_update',
   'routine_delete',
   // mcp-tools-projects.mjs
@@ -65,7 +65,7 @@ const TITLED = [
   'mission_search', 'trace_get', 'workflow_list', 'workflow_status', 'workflow_run', 'workflow_get',
   'workflow_node_types', 'workflow_propose', 'workflow_node_done', 'mission_message_get', 'chat_show_media', 'chat_post_message', 'terminal_propose',
   'mission_spawn', 'agent_create', 'agent_set_avatar', 'project_create', 'project_update',
-  'project_demo_create', 'workspace_list', 'timon_http_call', 'secret_create', 'secret_request',
+  'project_demo_create', 'workspace_list', 'timon_http_call', 'secret_create', 'secret_list', 'secret_request',
 ];
 
 test('a tool title follows the convention', async () => {

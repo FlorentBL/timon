@@ -22,6 +22,15 @@ export async function GET(req: Request): Promise<Response> {
   // `1`: the person's pins older than the first page, under `pinned_missions`.
   const pinned = url.searchParams.get('pinned');
   if (pinned) qs.set('pinned', pinned);
+  // Only the rows that fill a screen, `partial: true` when some were held back.
+  const first = url.searchParams.get('first');
+  if (first) qs.set('first', first);
+  // Only these missions, in place of a page; validated by the daemon.
+  const ids = url.searchParams.get('ids');
+  if (ids) qs.set('ids', ids);
+  // `agent`: per-agent sums of the page, and only the rows the Agents canvas draws.
+  const totals = url.searchParams.get('totals');
+  if (totals) qs.set('totals', totals);
   return proxyJson('GET', `/api/missions?${qs}`);
 }
 

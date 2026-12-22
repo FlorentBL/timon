@@ -1,13 +1,17 @@
 /**
- * Open the pull request of a Kanban job (`pr-open.ts`), named by one of its
- * tasks (`POST /api/tasks/:id/pull-request`) or by its series
- * (`POST /api/series/:id/pull-request`). The CLI `timon pr open` and the MCP
- * tool `pr_open` call the first, then the second when no task has the id.
+ * Open or reconcile the pull request of a Kanban job (`pr-open.ts`), named by
+ * one of its tasks (`POST /api/tasks/:id/pull-request[/reconcile]`) or by its
+ * series (`POST /api/series/:id/pull-request[/reconcile]`). The CLI
+ * `timon pr open` / `timon pr reconcile` and the MCP tools `pr_open` /
+ * `pr_reconcile` call the task route first, then the series route when no task
+ * has the id.
  *
- * Authentication is required, and `projects:manage`: the gesture pushes to
- * the remote of a project and writes on its forge with the account its
- * setting names. The daemon token passes, as for every project setting the
- * CLI and the agents write; an anonymous request never reaches the checks.
+ * Authentication is required, and `projects:manage`: opening pushes to the
+ * remote of a project and writes on its forge with the account its setting
+ * names; reconciling verifies the project's remote and account against the
+ * forge before moving an integration row out of `branch`. The daemon token
+ * passes, as for every project setting the CLI and the agents write; an
+ * anonymous request never reaches the checks.
  *
  * `POST /api/series/:id/integration-branch` (`timon pr branch`, MCP
  * `pr_branch`) cuts the integration branch of a sequential job and gives its
@@ -19,7 +23,7 @@ import type { Request, Response, Router } from 'express';
 import { z } from 'zod';
 import { apiError } from '../../api-error.js';
 import { MAX_PLAN_BRANCH_CHARS } from '../../plan-landing.js';
-import { openPullRequest, type PrOpenDeps, type PrOpenRefusalCode } from '../../pr-open.js';
+import { openPullRequest, reconcilePullRequest, type PrOpenDeps, type PrOpenRefusalCode } from '../../pr-open.js';
 import { prepareSeriesBranch, type SeriesBranchDeps, type SeriesBranchRefusalCode } from '../../series-integration.js';
 import { resolveSeriesId, SeriesParamSchema, seriesVisibleTo } from '../../series-service.js';
 import { auditRequest } from '../../users/audit-actor.js';
@@ -33,6 +37,8 @@ const PrOpenBody = z.object({
   title: z.string().trim().min(1).max(256),
   body: z.string().max(16_000).default(''),
 }).strict();
+
+const PrReconcileBody = z.object({}).strict();
 
 const SeriesBranchBody = z.object({
   branch: z.string().trim().min(1).max(MAX_PLAN_BRANCH_CHARS),
@@ -100,6 +106,36 @@ export function registerPrRoutes(app: Router, deps: PrOpenDeps & SeriesBranchDep
   };
   app.post('/api/tasks/:id/pull-request', handler('task'));
   app.post('/api/series/:id/pull-request', handler('series'));
+
+  const reconcileHandler = (target: 'task' | 'series') => async (req: Request, res: Response): Promise<void> => {
+    if (!requireAuth(req, res)) return;
+    if (rejectIfDenied(req, res, 'projects:manage')) return;
+    const params = PrOpenParams.safeParse(req.params);
+    const parsed = PrReconcileBody.safeParse(req.body ?? {});
+    if (!params.success || !parsed.success) {
+      const detail = !params.success ? zodDetail(params.error) : !parsed.success ? zodDetail(parsed.error) : '';
+      res.status(400).json(apiError('pr_request_invalid', detail, { detail }));
+      return;
+    }
+    let out;
+    try {
+      out = await reconcilePullRequest({ target, id: params.data.id }, deps);
+    } catch (err) {
+      console.error('[kanban] reconciling a pull request failed:', (err as Error).message);
+      res.status(500).json(apiError('pr_request_failed', 'the pull request could not be reconciled'));
+      return;
+    }
+    if (!out.ok) {
+      res.status(out.status).json(refusalBody(out.code, out.reason));
+      return;
+    }
+    if (!out.existing) {
+      auditRequest(req, 'integration.pr_reconciled', `${out.repository}#${out.pr.number}`);
+    }
+    res.json(out);
+  };
+  app.post('/api/tasks/:id/pull-request/reconcile', reconcileHandler('task'));
+  app.post('/api/series/:id/pull-request/reconcile', reconcileHandler('series'));
 
   app.post('/api/series/:id/integration-branch', async (req: Request, res: Response): Promise<void> => {
     if (!requireAuth(req, res)) return;

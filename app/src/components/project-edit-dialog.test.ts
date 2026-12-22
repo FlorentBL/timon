@@ -199,7 +199,7 @@ test('the panel is one scroll of sections, no tabs, the form first with every fi
     assert.equal(view.document.querySelector('[data-project-panel] h2')?.textContent, 'Acme', 'the name, from the record the host read');
     assert.equal(view.document.querySelector('[data-project-panel-workspace]')?.textContent, 'work');
     assert.equal(view.document.querySelectorAll('[role="tab"], [role="tablist"]').length, 0, 'no tabs');
-    assert.deepEqual(view.sections(), ['project'], 'no agent, nothing waiting, no state line, no integration: the form alone');
+    assert.deepEqual(view.sections(), ['project', 'secrets'], 'no agent, nothing waiting, no state line, no integration: the form and the secrets, which always say who receives what');
     assert.equal(view.document.querySelector('[data-project-section="project"] h4')?.textContent, 'Project', 'under its short label');
     assert.ok(view.document.querySelector('[data-project-section="project"] [data-project-form="edit"]'));
     assert.ok(!view.document.querySelector('[data-project-panel-work]'), 'no "nothing waits" row, no "no mission" row');
@@ -242,7 +242,7 @@ test('Git and Services are the project\'s state lines, and a section none of its
   ];
   const view = await mount('acme');
   try {
-    assert.deepEqual(view.sections(), ['project', 'services'], 'Git hidden, Services shown after the form');
+    assert.deepEqual(view.sections(), ['project', 'services', 'secrets'], 'Git hidden, Services shown after the form');
     const services = view.document.querySelector('[data-project-section="services"]');
     assert.equal(services?.querySelector('h4')?.textContent, 'Services');
     assert.ok(services?.querySelector('[data-ci-line="acme:panel"]'), 'the plugin\'s line, in the panel\'s mode');
@@ -279,7 +279,7 @@ test('an opener asking for a section scrolls to it once its lines paint; a secti
 test('a click on an agent opens its conversation, and its chat icon names the gesture in a tooltip', async () => {
   const view = await mount('acme', { agents: [{ name: 'acme.coder', project: 'acme', role: 'coder' }, { name: 'other.coder', project: 'beta' }] });
   try {
-    assert.deepEqual(view.sections(), ['project', 'agents'], 'the agents, second');
+    assert.deepEqual(view.sections(), ['project', 'agents', 'secrets'], 'the agents, second');
     const rows = Array.from(view.document.querySelectorAll('[data-project-agent]')).map((row) => row.getAttribute('data-project-agent'));
     assert.deepEqual(rows, ['acme.coder'], 'the project\'s agents only');
     const open = view.document.querySelector('[data-project-agent="acme.coder"] [data-project-agent-open]');

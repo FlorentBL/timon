@@ -522,7 +522,7 @@ From `examples/plugin-team/team.json`, line 64 (excerpt):
 
 Source: `examples/plugin-provider-pack`. Manifest ID: `provider-pack-example`. Minimum API: **2**.
 
-Two declarative profiles reuse installed CLI dialects. Replace the example endpoints and model IDs, then enter the key in the plugin settings. The manifest contains no main and no JavaScript is loaded. Signature and licence rules still apply.
+One declarative profile on the installed Codex provider, which speaks the OpenAI Responses API. Replace the example endpoint and model ID, then enter the key in the plugin settings. The manifest contains no main and no JavaScript is loaded. Signature and licence rules still apply.
 
 Permissions: `backends:register`. Read the [related guide](providers.md).
 
@@ -543,7 +543,7 @@ From `examples/plugin-provider-pack/package.json`, line 1:
     "apiVersion": 2,
     "kind": "provider",
     "label": "Example provider pack",
-    "description": "Two declarative providers using existing CLI dialects.",
+    "description": "A declarative provider on the Codex provider's OpenAI Responses path.",
     "author": "Timon",
     "permissions": [
       "backends:register"
@@ -557,29 +557,11 @@ From `examples/plugin-provider-pack/package.json`, line 1:
     ],
     "backends": [
       {
-        "id": "pack-anthropic",
-        "dialect": "claude",
-        "label": "Example Anthropic endpoint",
-        "env": {
-          "ANTHROPIC_BASE_URL": "https://anthropic.example.test",
-          "ANTHROPIC_AUTH_TOKEN": {
-            "setting": "apiKey"
-          }
-        },
-        "defaultModel": "example-model",
-        "models": [
-          {
-            "slug": "example-model",
-            "label": "Example model"
-          }
-        ]
-      },
-      {
         "id": "pack-responses",
         "dialect": "codex",
         "label": "Example Responses endpoint",
         "env": {
-          "EXAMPLE_API_KEY": {
+          "BACKEND_EXAMPLE_API_KEY": {
             "setting": "apiKey"
           }
         },
@@ -587,7 +569,7 @@ From `examples/plugin-provider-pack/package.json`, line 1:
           "id": "example",
           "name": "Example Responses",
           "baseUrl": "https://responses.example.test/v1",
-          "envKey": "EXAMPLE_API_KEY",
+          "envKey": "BACKEND_EXAMPLE_API_KEY",
           "wireApi": "responses"
         },
         "defaultModel": "example-model",
@@ -2509,7 +2491,9 @@ export function apply(ctx) {
 
 Source: `examples/plugin-quota-monitor`. Manifest ID: `quota-monitor`. Minimum API: **17**.
 
-The monitor combines host storage/settings with topbar, widget and settings surfaces. This function computes risk only from known finite measurements. Unknown usage remains null. The full template also preserves the last known reading during transient failures. Timon ships this package built in and enabled, so an installed copy with the same manifest ID is ignored: to experiment, copy the folder and change `timon.id` first.
+The monitor combines host storage/settings with topbar, widget and settings surfaces. Its compact view renders concentric usage rings per provider — short-term hourly or daily utilization inside and weekly or monthly utilization outside, or a single ring when one window is reported — around a scaled brand mark with fallbacks for Mistral Vibe and other known backends; Gemini's daily quota keeps its source period label. Warning and critical thresholds remain configurable in the plugin settings. This function computes risk only from known finite measurements. Unknown usage remains null. The full template also preserves the last known reading during transient failures. Timon ships this package built in and enabled, so an installed copy with the same manifest ID is ignored: to experiment, copy the folder and change `timon.id` first.
+
+Measured providers render in a two-column tile grid with bottom-aligned quota bars above compact unprobed rows. Its seven-day trend stays visible — above the provider tiles in a wide card and pinned at the bottom of the 472 px compact popover — using a high-contrast dual-theme palette with visible point markers even on single snapshots, and a high-contrast hover tooltip along the timeline without a static legend.
 
 Permissions: `usage:read`, `storage`, `settings`. Read the [related guide](ui-kit.md).
 

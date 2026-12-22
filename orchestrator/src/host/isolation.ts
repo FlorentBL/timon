@@ -481,6 +481,13 @@ export type FenceTarget = {
    * writable. A program outside the Timon home needs nothing: the system is readable.
    */
   installedProgram?: string | undefined;
+  /**
+   * The program the mission's CLI is started from, as the daemon resolved it
+   * (`config.host.binaries`, then its own PATH). When it resolves into a CLI
+   * package kept inside a refused state folder (`CLI_PACKAGE_ROOTS`), that
+   * package, and nothing else of the folder, is readable and executable.
+   */
+  launchProgram?: string | undefined;
   /** Further paths under the Timon home the daemon hands the mission (chat attachments): readable. */
   timonRead?: readonly string[] | undefined;
   /**
@@ -676,6 +683,35 @@ export function acpAgentInstallOf(timonHome: string, path: string): string | nul
   if (!contains(timonHome, path)) return null;
   const segments = relative(timonHome, path).split(sep).slice(0, ACP_REGISTRY_AGENTS.length + 2);
   return isAcpAgentInstall(segments) ? join(timonHome, ...segments) : null;
+}
+
+/**
+ * Folders inside a backend's state folder that hold only a CLI's programs, one
+ * package per entry, relative to the home (`/`-separated). OpenAI's standalone
+ * install script puts Codex in `~/.codex/packages/<package>/releases/<version>`
+ * and links `~/.local/bin/codex` there, beside `~/.codex/auth.json`.
+ */
+export const CLI_PACKAGE_ROOTS: readonly string[] = Object.freeze(['.codex/packages']);
+
+/**
+ * The package folder `path` sits in, `<root>/<package>` for one of `roots`
+ * (absolute), with `path` strictly below that folder; null otherwise. Compared
+ * through `fold`, returned in the spelling of `path`. Pure path arithmetic.
+ */
+export function cliPackageOf(
+  roots: readonly string[],
+  path: string,
+  fold: (path: string) => string = (p) => p,
+): string | null {
+  const parts = path.split(sep);
+  for (const root of roots) {
+    const depth = root.split(sep).length;
+    if (parts.length < depth + 2 || fold(parts.slice(0, depth).join(sep)) !== fold(root)) continue;
+    const name = parts[depth] ?? '';
+    if (name === '' || name === '.' || name === '..') continue;
+    return parts.slice(0, depth + 1).join(sep);
+  }
+  return null;
 }
 
 /**
@@ -1020,6 +1056,36 @@ export function resolveFence(config: TimonConfig, target: FenceTarget): FencePol
       ...iso.deny.map((p) => expand(p, home)),
     ];
 
+  // A CLI installed inside a state folder the fence refuses (Codex's official
+  // script links `~/.local/bin/codex` into `~/.codex/packages`) is refused
+  // with it: `execvp` fails before the CLI starts. Only the package the
+  // launched program resolves into opens, read-only and executable; the
+  // sign-in files beside it (`~/.codex/auth.json`) stay refused. Nothing
+  // changes where the folder is not refused (the running backend's own state
+  // folder, an unguarded mission): same test as the refusal below.
+  const refusedHolders = candidates.filter((c) => confined || !ownDirs.includes(c));
+  let launchPackage: string | null = null;
+  if (target.launchProgram && isAbsolute(target.launchProgram)) {
+    const resolved = resolveLinks(target.launchProgram);
+    const spellings = (path: string): string[] => {
+      const real = resolveLinks(path);
+      return real !== null && real !== path ? [path, real] : [path];
+    };
+    const holder = resolved === null
+      ? undefined
+      : refusedHolders.find((c) => spellings(c).some((s) => contains(fold(s), fold(resolved))));
+    if (resolved !== null && holder !== undefined) {
+      const roots = CLI_PACKAGE_ROOTS.flatMap((root) => spellings(expand(`~/${root}`, home)));
+      const pkg = cliPackageOf(roots, resolved, fold);
+      if (pkg === null) {
+        ignored.push({ path: target.launchProgram, reason: `it lies in ${holder}, a folder of credentials a mission never reaches; only a CLI package folder in it is opened` });
+      } else {
+        launchPackage = grant(pkg, 'ro', 'install');
+        if (launchPackage) exec.add(launchPackage);
+      }
+    }
+  }
+
   for (const path of exceptions.writable) grant(expand(path, home), 'rw', 'config');
   // An agent's extra folders: a grant on a refused folder would reopen it (the
   // same-path rule below), so they never land on one, nor on the Timon home's
@@ -1055,6 +1121,8 @@ export function resolveFence(config: TimonConfig, target: FenceTarget): FencePol
       const path = resolve(raw);
       const resolved = resolveLinks(path);
       if (resolved === null || contains(foldedHome, fold(resolved))) continue;
+      // The launched CLI's own package is already open, above.
+      if (launchPackage !== null && contains(fold(launchPackage), fold(resolved))) continue;
       if ([path, resolved].some((p) => credentials.some((c) => contains(c, fold(p))))) {
         ignored.push({ path: raw, reason: 'it lies in a folder of credentials a mission never reaches' });
         continue;

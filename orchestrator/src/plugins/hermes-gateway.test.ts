@@ -32,7 +32,7 @@ const plugin = await import('../../../plugins/hermes-gateway/lib/index.js') as {
 
 type FakeRun = {
   id: string; status: string; sessionKey: string | null; body: Record<string, unknown>;
-  approvals: Array<{ choice: string; request_id: string | null }>; stopped: boolean; profile: string;
+  approvals: Array<{ choice: string; request_id: string | null; execution_generation?: number }>; stopped: boolean; profile: string;
 };
 type FakeGateway = {
   url: string;
@@ -42,6 +42,7 @@ type FakeGateway = {
   failNext(n: number): void;
   cut(runId: string): void;
   restart(): void;
+  bumpGeneration(runId: string): void;
   complete(runId: string): void;
   lastRun(): FakeRun | undefined;
   close(): Promise<void>;
@@ -355,6 +356,77 @@ for (const version of ['0.21.0', '0.21.6']) {
     driver.close();
   }));
 }
+
+// Hermes 1.x: approvals go through the session authority. The request has a
+// `prompt_id` and an `execution_generation` (no `request_id`), the status lists
+// it in `pending_controls`, and the answer must name both.
+test('[1.0.3] approval: the card is raised from prompt_id and the answer names the generation', () => withGateway({ version: '1.0.3' }, async (gw) => {
+  const { driver, asked } = open(gw, { answers: [true] });
+  await driver.start();
+  const outcome = await driver.prompt('approve this cleanup');
+  assert.equal(outcome.stopReason, 'end_turn');
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0]!.toolCallId, 'pr-7c1e0a52');
+  assert.equal((asked[0]!.input as { command: string }).command, 'mkdir -p /tmp/probe && rm -rf /tmp/probe');
+  assert.deepEqual(gw.lastRun()!.approvals, [{ choice: 'once', request_id: 'pr-7c1e0a52', execution_generation: 3 }]);
+  driver.close();
+}));
+
+test('[1.0.3] approval: the card offers only the scopes the request lists', () => withGateway({ version: '1.0.3' }, async (gw) => {
+  const { driver, asked } = open(gw, { answers: ['session'] });
+  await driver.start();
+  await driver.prompt('approve this cleanup');
+  assert.deepEqual(asked[0]!.scopes, ['session']);
+  assert.deepEqual(gw.lastRun()!.approvals, [{ choice: 'session', request_id: 'pr-7c1e0a52', execution_generation: 3 }]);
+  driver.close();
+}));
+
+test('[1.0.3] approval: a scope the request does not list falls back to once', () => withGateway({ version: '1.0.3' }, async (gw) => {
+  const { driver } = open(gw, { answers: ['always'] });
+  await driver.start();
+  await driver.prompt('approve this cleanup');
+  assert.deepEqual(gw.lastRun()!.approvals, [{ choice: 'once', request_id: 'pr-7c1e0a52', execution_generation: 3 }]);
+  driver.close();
+}));
+
+test('[1.0.3] approval: deny → the tool is blocked, the run still completes', () => withGateway({ version: '1.0.3' }, async (gw) => {
+  const { driver, emitted } = open(gw, { answers: [false] });
+  await driver.start();
+  const outcome = await driver.prompt('approve this cleanup');
+  assert.equal(outcome.stopReason, 'end_turn');
+  assert.deepEqual(gw.lastRun()!.approvals, [{ choice: 'deny', request_id: 'pr-7c1e0a52', execution_generation: 3 }]);
+  assert.equal(blocks(emitted, 'tool_result').filter((b) => b.is_error === true).length, 1);
+  driver.close();
+}));
+
+test('[1.0.3] reattach under a pending approval: the card comes back from pending_controls', () => withGateway({ version: '1.0.3' }, async (gw) => {
+  const first = killableFetch();
+  const a = open(gw, { fetch: first.fetch });
+  const info = await a.driver.start();
+  void a.driver.prompt('approve this cleanup').catch(() => undefined);
+  await until(() => a.asked.length === 1 && gw.lastRun()?.status === 'waiting_for_approval', 'the first card');
+  first.kill();
+  const b = open(gw, { resumeSession: info.sessionId, resume: { state: a.saved.at(-1)!, turnActive: true }, answers: [true] });
+  await b.driver.start();
+  await until(() => results(b.emitted).length === 1, 'the run to complete after the new answer');
+  assert.equal(b.asked[0]?.toolCallId, 'pr-7c1e0a52');
+  assert.deepEqual(gw.lastRun()!.approvals, [{ choice: 'once', request_id: 'pr-7c1e0a52', execution_generation: 3 }]);
+  b.driver.close();
+}));
+
+test('[1.0.3] approval: a generation gone stale under the card is read again and the same decision resent', () => withGateway({ version: '1.0.3' }, async (gw) => {
+  const { driver, asked, waiting } = open(gw);
+  await driver.start();
+  const pending = driver.prompt('approve this cleanup');
+  await until(() => asked.length === 1, 'the card');
+  gw.bumpGeneration(gw.lastRun()!.id);
+  waiting[0]!(true);
+  const outcome = await pending;
+  assert.equal(outcome.stopReason, 'end_turn');
+  assert.equal(asked.length, 1, 'the card is not raised twice');
+  assert.deepEqual(gw.lastRun()!.approvals, [{ choice: 'once', request_id: 'pr-7c1e0a52', execution_generation: 4 }]);
+  driver.close();
+}));
 
 test('[0.21.6] a cut stream resumes with Last-Event-ID, without repeating a delta', () => withGateway({ version: '0.21.6' }, async (gw) => {
   const { driver, emitted } = open(gw);

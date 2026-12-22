@@ -152,6 +152,16 @@ test('the system prompt goes out by file, never on the command line (Windows cap
   assert.equal(argAfter(none.args, '--append-system-prompt'), null);
 });
 
+test('a bare agent runs Pi without the machine\'s skills, prompt templates and context files; a full one does not', async () => {
+  const bare = await provider.launch(opts({}, { prompt_mode: 'bare' } as never), PROFILE);
+  for (const flag of ['--no-skills', '--no-prompt-templates', '--no-context-files']) assert.ok(bare.args.includes(flag), flag);
+  assert.ok(argAfter(bare.args, '--system-prompt'), 'its prompt replaces Pi\'s own');
+  assert.equal(argAfter(bare.args, '--append-system-prompt'), null);
+  const full = await provider.launch(opts({}), PROFILE);
+  assert.equal(argAfter(full.args, '--system-prompt'), null);
+  for (const flag of ['--no-skills', '--no-prompt-templates', '--no-context-files']) assert.ok(!full.args.includes(flag), `${flag} stays off by default`);
+});
+
 test('model and thinking level travel as Pi documents them; an unknown level is left out', async () => {
   const sp = await provider.launch(opts({}, { model: 'anthropic/claude-sonnet-5', reasoningEffort: 'high' }), PROFILE);
   assert.equal(argAfter(sp.args, '--model'), 'anthropic/claude-sonnet-5');
@@ -168,6 +178,15 @@ test('a Pi older than the pinned version is refused with the command that update
   await newer.launch(opts(), PROFILE);
   const unknown = mount({}).provider;
   await unknown.launch(opts(), PROFILE);
+});
+
+test('where Pi is not installed, a launch and the model listing say so plainly', async () => {
+  const absent = kit.createProviderContext({ binaries: {} });
+  plugin.apply(absent);
+  process.on('exit', () => absent.cleanup());
+  const missing = absent.registered.providers.get('pi') as Launchable;
+  await assert.rejects(missing.launch(opts(), PROFILE), /Pi is not installed on this machine/);
+  await assert.rejects(missing.models.discover!(PROFILE), /Pi is not installed on this machine/);
 });
 
 test('a refusal is not remembered: Pi updated after it starts at the next message, and an accepted version is read once', async () => {
@@ -200,6 +219,15 @@ test('a Pi with no provider answers an empty list; a failure or an unknown outpu
   const odd = mount({ probe: () => ({ stdout: 'something else entirely' }) }).provider;
   await assert.rejects(odd.models!.discover(PROFILE), /no model table/);
   assert.equal(parsePiModelList(''), null);
+});
+
+test('a Windows-style table (CRLF, ANSI colours, BOM) parses like the plain one, also when printed on stderr', async () => {
+  const plain = ['provider  model  context  max-out  thinking  images', 'mock  mock-r  200K  16K  yes  no'];
+  const dressed = `﻿\u001b[1m${plain[0]}\u001b[0m\r\n\u001b[32m${plain[1]}\u001b[0m\r\n`;
+  const expected = [{ slug: 'mock/mock-r', supportedReasoningLevels: ['low', 'medium', 'high'], contextWindow: 200000 }];
+  assert.deepEqual(parsePiModelList(dressed), expected);
+  const onStderr = mount({ probe: () => ({ stdout: '', stderr: dressed }) }).provider;
+  assert.deepEqual(await onStderr.models!.discover(PROFILE), expected);
 });
 
 test('the context column is read by name: K and M units, decimals, unreadable cells give no window', () => {

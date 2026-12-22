@@ -69,7 +69,9 @@ test('every computer tool the method names is one the computer MCP server expose
   assert.ok(exposed.size > 10, 'the tool list of the server was read');
   const named = new Set([...computerUseSection().matchAll(/`(computer_[a-z0-9_]+)`/g)].map((m) => m[1]));
   for (const tool of COMPUTER_METHOD_TOOLS) assert.ok(named.has(tool), `${tool} is listed and named in the method`);
-  const refusals = new Set(['computer_app_not_allowed', 'computer_background_only', 'computer_screen_locked']);
+  const refusals = new Set([
+    'computer_app_not_allowed', 'computer_background_only', 'computer_screen_locked', 'computer_action_denied', 'computer_timon_page',
+  ]);
   for (const tool of named) {
     if (refusals.has(tool!)) continue;
     assert.ok(exposed.has(tool!), `${tool} is named by the method but the server does not expose it`);

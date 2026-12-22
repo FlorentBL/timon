@@ -8,6 +8,8 @@ import { buttonVariants } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { t } from '@/lib/i18n';
 import { bellBadgeText } from '@/lib/notification-bell';
+import { reportNoUnread } from '@/lib/app-badge';
+import { AccountLinkDialog, type AccountLinkDialogTarget } from '@/components/plugin-permissions/account-link-dialog';
 import { PluginPermissionDialog } from '@/components/plugin-permissions/permission-dialog';
 import type { PluginPermissionTarget } from '@/lib/plugin-permission-requests';
 import type { PopoverPlacement } from '@/lib/popover-placement';
@@ -33,14 +35,20 @@ export function NotificationBell({ placement = 'below' }: { placement?: PopoverP
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [permission, setPermission] = useState<PluginPermissionTarget | null>(null);
+  const [accountLink, setAccountLink] = useState<AccountLinkDialogTarget | null>(null);
   const button = useRef<HTMLButtonElement>(null);
   const panelId = useId();
   const badge = bellBadgeText(feed.total);
   const label = badge ? t('notifications.bell.unread', { count: badge }) : t('notifications.bell.open');
   const close = () => setOpen(false);
 
+  // Nothing unread: the badge a push left on the app's icon is stale.
+  useEffect(() => {
+    if (!feed.loading && feed.total === 0) reportNoUnread();
+  }, [feed.loading, feed.total]);
+
   // A route change (a row followed, "See all") closes the panel.
-  useEffect(() => { setOpen(false); setPermission(null); }, [pathname]);
+  useEffect(() => { setOpen(false); setPermission(null); setAccountLink(null); }, [pathname]);
 
   return (
     <>
@@ -101,6 +109,10 @@ export function NotificationBell({ placement = 'below' }: { placement?: PopoverP
             close();
             setPermission(target);
           }}
+          onAccountLinkReview={(linkId) => {
+            close();
+            setAccountLink({ linkId });
+          }}
           className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-1.5"
         />
         <div className="shrink-0 px-2 pb-2 pt-1">
@@ -110,6 +122,11 @@ export function NotificationBell({ placement = 'below' }: { placement?: PopoverP
       <PluginPermissionDialog
         target={permission}
         onClose={() => setPermission(null)}
+        restoreFocus={() => button.current?.focus()}
+      />
+      <AccountLinkDialog
+        target={accountLink}
+        onClose={() => setAccountLink(null)}
         restoreFocus={() => button.current?.focus()}
       />
     </>

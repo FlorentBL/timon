@@ -70,6 +70,8 @@
       "portTakenDetail": "Algo responde nesse endereço, mas não se identifica como este diretório de dados de {app}.\n\nDefina daemon.listen.port (e app.listen.port) com portas livres em {config} e depois {reopen}.",
       "silent": "O daemon de {app} não responde.",
       "silentDetail": "Esperado em {origin}, supervisionado por {supervisor}; nada respondeu em {seconds} s. Ele pode ainda estar iniciando (a primeira inicialização após uma atualização verifica a instalação e os provedores) ou pode ter falhado: {reopen} e, se continuar em silêncio, leia o log dele.\n\n{logHint} Seus dados foram preservados.",
+      "dpapiLocked": "O Windows está bloqueando o serviço em segundo plano.",
+      "dpapiLockedDetail": "A proteção de dados do Windows (DPAPI) está bloqueada na sua sessão, então o serviço não consegue iniciar. Saia do Windows e entre novamente: o serviço inicia sozinho e você pode {reopen}. Redefinir ou reinstalar o serviço não adianta.\n\n{logHint} Seus dados foram preservados.",
       "logSupervisor": "Verifique o supervisor do daemon configurado para esta instalação.",
       "logFile": "Consulte o log dele em {path}.",
       "logMissingWindows": "Ele ainda não gravou um log: verifique se a tarefa {task} existe e está ativada no Agendador de Tarefas.",
@@ -133,6 +135,15 @@
       "detail": "Um documento que você abriu tem alterações não salvas. Elas serão perdidas se você continuar.",
       "leave": "Sair sem salvar",
       "stay": "Ficar"
+    },
+    "pageHealth": {
+      "hangMessage": "Esta janela não está respondendo.",
+      "hangDetail": "A página parou de responder. Aguarde ou recarregue. O que você não salvou nela será perdido.",
+      "goneMessage": "Esta janela parou de funcionar.",
+      "goneDetail": "O processo dela foi encerrado inesperadamente ({reason}). Recarregue a página para continuar.",
+      "reload": "Recarregar",
+      "wait": "Continuar aguardando",
+      "dismiss": "Agora não"
     },
     "backup": {
       "partial": "O Timon fez backup dos seus dados antes de atualizá-los, mas não dos seus plugins.",

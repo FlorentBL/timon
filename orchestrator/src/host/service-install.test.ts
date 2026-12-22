@@ -533,6 +533,9 @@ test('windows: the scheduled task is created from an XML, at boot, in S4U', () =
   assert.match(xml, /<DisallowStartIfOnBatteries>false<\/DisallowStartIfOnBatteries>/);
   assert.match(xml, /<StopIfGoingOnBatteries>false<\/StopIfGoingOnBatteries>/);
   assert.match(xml, /<RestartOnFailure>/);
+  // A task without it runs at priority 7, "below normal": on a busy session start the
+  // daemon got no CPU for minutes. 5 is the normal class, as `windows-run-task.ts` uses.
+  assert.match(xml, /<Priority>5<\/Priority>/);
   // Never admin rights: that is what tells a task from a real service.
   assert.match(xml, /<RunLevel>LeastPrivilege<\/RunLevel>/);
   assert.doesNotMatch(xml, /HighestAvailable/);
@@ -1868,7 +1871,7 @@ test('TODO #550: an unreadable witness leaves its cause on stderr, never its con
 });
 
 test('TODO #550: status and repair show why the witness cannot be opened', () => {
-  const cause = 'CryptographicException: Key not valid for use in specified state.';
+  const cause = 'CryptographicException: Padding is invalid and cannot be removed.';
   const notes = windowsServiceNotes(fixture('win32', (_n, a) => (
     a.at(-1)!.includes('Get-ScheduledTask') ? { code: 0, stdout: 'present\r\n', stderr: '' } : { code: 1, stdout: '', stderr: `${cause}\r\n` })));
   assert.ok(notes.some((line) => line.includes('timon service repair') && line.endsWith(`(cause: ${cause})`)), notes.join('\n'));
@@ -1880,6 +1883,24 @@ test('TODO #550: status and repair show why the witness cannot be opened', () =>
   mkdirSync(dirname(files.launcher), { recursive: true });
   writeFileSync(files.launcher, 'x');
   assert.ok(repairSessionWitness(opts).lines.includes(`the session witness cannot be opened (cause: ${cause})`));
+});
+
+test('#446: a locked DPAPI is reported as a sign-out/sign-in, not as a witness to repair', () => {
+  const cause = 'CryptographicException: Key not valid for use in specified state.';
+  const notes = windowsServiceNotes(fixture('win32', (_n, a) => (
+    a.at(-1)!.includes('Get-ScheduledTask') ? { code: 0, stdout: 'present\r\n', stderr: '' } : { code: 1, stdout: '', stderr: `${cause}\r\n` })));
+  const line = notes.find((l) => l.startsWith('session witness:'))!;
+  assert.match(line, /sign out of Windows and sign back in/);
+  assert.doesNotMatch(line, /run `timon service repair`/);
+  assert.ok(line.endsWith(`(cause: ${cause})`), line);
+
+  const opts = fixture('win32', (_n, a) => ({ code: 1, stdout: '', stderr: a.at(-1)!.includes('ConvertFrom-SecureString') ? cause : `${cause}\r\n` }));
+  const files = windowsServiceFiles(opts.timonHome, join);
+  mkdirSync(dirname(files.launcher), { recursive: true });
+  writeFileSync(files.launcher, 'x');
+  const repaired = repairSessionWitness(opts);
+  assert.equal(repaired.ok, false);
+  assert.ok(repaired.lines.some((l) => /sign out of Windows and sign back in/.test(l)), repaired.lines.join('\n'));
 });
 
 test('TIM-0107 / TIM-0108: the status notes say whether the witness opens and whether the module sees the task', () => {

@@ -86,6 +86,18 @@ export type SuperviseOpts = {
    * it is stamped and lands in the dated log like the rest.
    */
   outputTail?: number;
+  /**
+   * A second command line for a child whose first one may not load at all.
+   * When the child exits with a non-zero code, without a signal, before
+   * printing `ready` on its standard output, the supervisor logs why and starts
+   * `args` at once instead; that swap is not counted as a fall, happens once,
+   * and holds for the rest of the supervisor's life. A kill by a signal, a
+   * spawn error and a fall after `ready` are ordinary falls; Windows reports
+   * a stop from another process as code 1 without a signal, so there it
+   * swaps (only speed is lost). Read only when
+   * the output is captured (`outputTail` with `stdio: 'inherit'`).
+   */
+  fallback?: { args: string[]; ready: string; reason: string };
 };
 
 /**
@@ -150,6 +162,8 @@ export function superviseChild(host: Host, opts: SuperviseOpts): () => void {
   let waitAlerted = false;
   let startedAt = 0;
   let publishedPid: number | undefined;
+  let args = opts.args;
+  let fellBack = false;
 
   const abandon = (why: string): void => {
     stopped = true;
@@ -249,11 +263,20 @@ export function superviseChild(host: Host, opts: SuperviseOpts): () => void {
     let spawned: ChildProcess;
     const capture = Boolean(opts.outputTail) && opts.spawn.stdio === 'inherit';
     const tail = lineTail(opts.outputTail ?? 0);
+    const fallback = capture && !fellBack ? opts.fallback : undefined;
+    // The marker may straddle two chunks: keep just enough of the previous one.
+    let seen = '';
+    let ready = !fallback;
     try {
-      spawned = host.spawn(opts.command, opts.args, capture ? { ...opts.spawn, stdio: ['inherit', 'pipe', 'pipe'] } : opts.spawn);
+      spawned = host.spawn(opts.command, args, capture ? { ...opts.spawn, stdio: ['inherit', 'pipe', 'pipe'] } : opts.spawn);
     } catch { scheduleRestart('spawn failed; check executable configuration'); return; }
     if (capture) {
-      spawned.stdout?.on('data', (chunk: Buffer) => process.stdout.write(chunk));
+      spawned.stdout?.on('data', (chunk: Buffer) => {
+        process.stdout.write(chunk);
+        if (ready || !fallback) return;
+        seen = (seen + chunk.toString('utf8')).slice(-(fallback.ready.length + 4096));
+        ready = seen.includes(fallback.ready);
+      });
       spawned.stderr?.on('data', (chunk: Buffer) => {
         process.stderr.write(chunk);
         tail.push(chunk.toString('utf8'));
@@ -265,12 +288,25 @@ export function superviseChild(host: Host, opts: SuperviseOpts): () => void {
     // The same exit only counts once: on an ENOENT, node emits `error`
     // AND `exit`, and two scheduled relaunches would step on each other.
     let down = false;
-    const fell = (why: string, clean = false) => {
+    // `failed`: the child exited with a non-zero code and no signal. A signal
+    // (a restart or an installer stopping it mid-start) or a spawn error says
+    // nothing about whether its command line can load, so neither swaps. Only
+    // where the OS reports the signal (Linux, macOS): on Windows a stop from
+    // another process (`process.kill`, taskkill) is TerminateProcess, seen as
+    // exit code 1 with no signal, so it still swaps until the daemon restarts.
+    const fell = (why: string, clean = false, failed = false) => {
       if (down || child !== spawned) return;
       down = true;
       child = undefined;
       clearPid();
       if (stopped) return;
+      if (fallback && !ready && failed) {
+        fellBack = true;
+        args = fallback.args;
+        console.warn(`[${opts.label}] ${why}; uptime ${Date.now() - startedAt}ms, before it was ready — ${fallback.reason}`);
+        start();
+        return;
+      }
       console.warn(`[${opts.label}] ${why}; uptime ${Date.now() - startedAt}ms`);
       // A child that held an hour was an isolated exit: counted over the
       // supervisor's life, three clean exits days apart took the web app down
@@ -284,10 +320,11 @@ export function superviseChild(host: Host, opts: SuperviseOpts): () => void {
     spawned.on('error', (err: Error) => fell(`spawn failed: ${err.message}`));
     spawned.on('exit', (code, signal) => {
       const clean = code === 0 && !signal;
+      const failed = typeof code === 'number' && code !== 0 && !signal;
       const report = (): void => {
         const stderr = clean ? [] : tail.lines();
         fell(`${clean ? 'clean exit' : 'process exit'} (code ${code ?? 'null'}, signal ${signal ?? 'null'})`
-          + (stderr.length ? `; last stderr: ${stderr.join(' | ')}` : ''), clean);
+          + (stderr.length ? `; last stderr: ${stderr.join(' | ')}` : ''), clean, failed);
       };
       // `exit` can precede the last chunks of the pipe; a grandchild holding it
       // open must not hold the restart, hence the short bound.

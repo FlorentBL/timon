@@ -1,5 +1,14 @@
 {
   "apiErrors": {
+    "account_link_not_found": "このプラグインのリンクは存在しないか、あなたのものではありません。",
+    "account_link_already_accepted": "このリクエストはすでに承諾されています。",
+    "account_link_ended": "このリクエストは取り下げられたか、すでに回答済みです。",
+    "account_link_expired": "このリクエストは期限切れです。プラグインがもう一度リクエストする必要があります。",
+    "account_link_account_inactive": "あなたのアカウントは現在、ここでプラグインに代理操作を許可できません。",
+    "account_link_quota_exceeded": "このプラグインはすでに保持できる上限までリンクを持っています。",
+    "account_link_invalid": "プラグインのリンクが無効です。",
+    "account_link_refused": "Timon はこのプラグインのリンクの変更を拒否しました。",
+    "account_link_failed": "プラグインのリンクを変更できませんでした。もう一度お試しください。",
     "unknown": "問題が発生しました。",
     "http_status": "HTTP {status}",
     "module_unavailable": "この機能はこのインストールでは利用できません。提供するモジュールが無効か、インストールされていません。",

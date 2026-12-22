@@ -13,6 +13,7 @@ All calls run with the rights of the account that makes the request, never more.
 | `secrets:manage` | `ctx.secrets.set / grant / revoke` |
 | `secrets:broker` + `http:outbound` | `ctx.secrets.httpCall()` — an HTTP call under a brokered identity |
 | `accounts:read`, `accounts:manage` | `ctx.users`, `ctx.backendAccounts` |
+| `accounts:act-for` | `ctx.accountLinks` — request a link to one account, then act for it once its holder accepts ([below](#acting-for-a-linked-account)) |
 | `plugins:read`, `plugins:manage` | `ctx.plugins.list / setEnabled`, `ctx.modules.list` |
 | `system:read`, `system:logs` | `ctx.system.health / doctor / remoteExecution`, `ctx.system.logs` |
 | `backup:read`, `backup:manage` | `ctx.backup.status / enable` |
@@ -35,8 +36,8 @@ const res = await ctx.secrets.httpCall({ identity: 'CRM_API', path: '/v1/contact
 
 - `list` in a request shows the whole vault to an account that manages secrets. In a job it shows the secrets your plugin deposited and the ones granted to it.
 - `set` creates a name that does not exist yet, with **no grant**. It changes an existing secret only if your plugin created it, or if the request comes from a superadmin. A name held at several scopes answers `conflict`: use the Secrets page.
-- `grant` and `revoke` are a superadmin's, in a request: a job and a plain account are refused. `scope` is `project:<slug>` or `agent:<name>`. A plugin never grants `global` nor `agent:plugin:…`, since either would let a plugin read a value it was not given, nor `backend:<id>`. `revoke` takes any scope but `backend:<id>`: a key reserved to a backend stays reserved unless an administrator changes it on the Secrets page.
-- `httpCall` acts as the agent `plugin:<your id>` and also needs `http:outbound` in the manifest. The identity must be a brokered secret granted to your plugin by name (`agent:plugin:<id>`); a `global` grant does not reach plugins. The target must be both among the identity's hosts and allowed for your plugin (`pluginPolicy.http.allow`, or `pluginPolicy.http.byPlugin` under your ID), the same rule `ctx.fetch` obeys: the operator allows the host once for both, or ticks it on the install sheet when your manifest [declares it](secrets.md#name-what-you-will-ask-for). Redirects are returned, never followed, the value is masked in the answer and every call is journalled. Fields: `identity`, `path`, optional `method`, `host`, `headers`, `body`. The answer is `{ status, body, host }`. A refusal has `code` `forbidden`/`not_found`/`invalid` and a `reason` (`no-grant`, `host-denied`, `policy-denied`, `unknown-identity`…).
+- `grant` and `revoke` are a superadmin's, in a request: a job and a plain account are refused. `scope` is `project:<slug>` or `agent:<name>`. A plugin never grants `everyone` nor `plugin:…` (the older `global` and `agent:plugin:…` are refused the same), since either would let a plugin read a value it was not given, nor a condition such as `backend:<id>`. `revoke` takes any recipient but never lifts a condition: a key reserved to a backend, or with an expiry date, stays so unless an administrator changes it on the Secrets page.
+- `httpCall` acts as the agent `plugin:<your id>` and also needs `http:outbound` in the manifest. The identity must be a brokered secret granted to your plugin by name (`plugin:<id>`); an `everyone` grant does not reach plugins. The target must be both among the identity's hosts and allowed for your plugin (`pluginPolicy.http.allow`, or `pluginPolicy.http.byPlugin` under your ID), the same rule `ctx.fetch` obeys: the operator allows the host once for both, or ticks it on the install sheet when your manifest [declares it](secrets.md#name-what-you-will-ask-for). Redirects are returned, never followed, the value is masked in the answer and every call is journalled. Fields: `identity`, `path`, optional `method`, `host`, `headers`, `body`. The answer is `{ status, body, host }`. A refusal has `code` `forbidden`/`not_found`/`invalid` and a `reason` (`no-grant`, `host-denied`, `policy-denied`, `unknown-identity`…).
 
 ## Accounts
 
@@ -161,6 +162,83 @@ const rows = ctx.permissionSource.explainAll(held, catalogue.actions.map((a) => 
 - A Timon older than API 31 has neither: declare `apiVersion: 31`, or check `typeof ctx.permissionSource.explain === 'function'`.
 
 To share each project with part of the team only, the same plugin names the members of each project: see [Project sharing](project-sharing.md).
+
+## Acting for a linked account
+
+A plugin that serves other machines sometimes has to act on this machine for one of its accounts while that person is not signed in here: answer a question their agent asks, stop or talk to one of their missions, start one, open a task. It declares the sensitive permission `accounts:act-for` (`apiVersion: 33`, signed plugins only). It never grants itself that power: it **requests** a link, Timon shows the request to the account's holder, and the link acts only once that person accepts it.
+
+```js
+// 1. In a route the person calls from their browser, on your plugin's page:
+const link = await ctx.accountLinks.request({
+  userId,                                          // the local account
+  subject: `peer:${peerKey} remote:${remoteId}`,   // what the link stands for in your plugin
+  actions: ['questions.resolve', 'missions.kill', 'kanban.add'],
+  days: 30,                                        // 1 to 90, counted from the acceptance
+  reason: 'Lets your laptop answer and stop the missions it started here.',
+  remote: { machine: 'Laptop of Alice' },          // the work comes from another machine
+});
+// link.status === 'pending': it acts on nothing yet.
+
+// 2. Hear the answer instead of polling:
+ctx.events.on('account_link_accepted', ({ linkId, userId, subject }) => { /* tell your peer it can act */ });
+ctx.events.on('account_link_revoked', ({ linkId, reasonCode }) => { /* forget it */ });
+
+// 3. Later, from your public route, a job or an event handler:
+const acts = ctx.accountLinks.actFor(link.id);
+await acts.questions.resolve(questionId, { answers: { 'Ship it?': 'Yes' } });
+await acts.missions.kill(missionId);
+await acts.kanban.add(
+  { title: 'Fix the login page', agent: 'webapp.coder', project: 'webapp' },
+  { idempotencyKey: `task:${peerRequestId}` },
+);
+```
+
+### What the account's holder sees
+
+- **The request.** Timon, not your plugin, shows it to the holder: your plugin's name and publisher, the `subject`, each action in Timon's own words, the lifetime, the ceilings, the other machine when the link is `remote`, and your `reason` as a quote. They accept or decline it in Timon, signed in from a browser on this machine. Nobody accepts for someone else, an administrator included, and a paired device cannot accept. A request nobody answers lapses after 24 hours.
+- **Their links.** Each account sees the links that act for it in its own settings, with their status and end date, and revokes any of them there at once. An administrator sees every link of a plugin on that plugin's sheet, and can revoke them too.
+- **Removing your plugin** revokes all its links; reinstalling it starts with none. Disabling it, or a licence that no longer covers it, suspends them: they act again when the plugin does, until they expire.
+
+### Requesting a link
+
+- **Who may request.** `request` works only in a request a person made from a browser session of this machine: for their own account, or by an administrator for another account, whose holder still has to accept. A job, a public route, a paired device, a mission's token and the daemon token are refused with `forbidden`. The account must be active and allowed to use your plugin (`account_inactive` otherwise).
+- **What a link carries.** One account, one `subject` of yours (1 to 200 printable characters on one line, never a secret), at least one action, each once, a lifetime of 1 to 90 days, an optional `reason` (1 to 300 printable characters), an optional `remote` origin and optional `limits`. With `messages.send` (API 35), and only then, it also carries `agents`: the exact names of the 1 to 20 agents it may write to, each one the account can see. The holder is shown these names. Such a link cannot be `remote`. Any other field is `invalid`.
+- **Waiting requests.** At most 20 requests of your plugin, and 3 for one account, wait at once; past that, `quota_exceeded`. A new request for the same account and subject replaces the one still waiting. Accepting a request for a subject that already has an active link replaces that link with a new id: the previous one answers `link_revoked`.
+- **Reading them back.** `list()` returns your links, newest first (at most 500), `get(linkId)` one of them. Each carries its `status` and, when it is `revoked` or `suspended`, a `reasonCode`:
+
+| `status` | Meaning | `reasonCode` |
+| --- | --- | --- |
+| `pending` | Requested, not answered. Acts on nothing. | — |
+| `active` | Accepted, acting. | — |
+| `suspended` | Accepted, but cannot act now. Acts again when the cause goes, until it expires. | `plugin_inactive`, `account_inactive` (the account is disabled or suspended by the licence), `plugin_access_withdrawn` (the account may no longer use your plugin) |
+| `expired` | Past its end, or a request that lapsed. Final. | — |
+| `revoked` | Ended. Final. | `declined`, `holder`, `superadmin`, `plugin`, `replaced`, `plugin_removed` |
+
+- **Ending one.** `revoke(linkId)` ends a pending or active link of yours and returns `true`, `false` when there was nothing to end.
+- **Events.** With `events:subscribe` as well, `ctx.events.on` hears `account_link_accepted`, `account_link_declined`, `account_link_revoked`, `account_link_suspended` and `account_link_resumed`, each with `{ linkId, userId, subject, reasonCode }`. Only the plugin that holds the link hears of it.
+
+### Acting through a link
+
+- **The actions.** `questions.resolve`, `missions.send`, `missions.kill`, `missions.spawn`, `kanban.add`, and nothing else: no read, no edit, no deletion, no administration. Each also needs the manifest permission its own facade needs (`questions:answer`, `missions:control`, `missions:spawn`, `kanban:write`), and `missions.spawn` and `kanban.add` need the account's own `missions:spawn` and `kanban:write` rights. Every call checks the link, the account and these permissions again: a revocation takes effect at the next call.
+- **Leaving messages for agents (API 35).** `messages.send` has no method on `actFor`. It lets a [read-only mission](missions-control.md#let-it-write-to-an-agent-api-35) of your plugin leave messages that belong to the account, for the link's `agents` and no other: name the link in `readOnly: { agentMessages: { to, max, accountLink: link.id } }`. It needs the manifest permission `messages:send`, and an account allowed to send and read agent messages. The mission stays your plugin's and gains no other right.
+- **Only the account's own rows.** A mission, question or task of another account answers `not_found`, like one that does not exist, even when the linked account is an administrator.
+- **Nothing chosen by the caller.** A mission or a task opened through a link belongs to the account and runs with its agent's own configuration, on the account's own subscription: a link never borrows anyone else's (`account_right_missing`). An extra field (`model`, `backend`, `permissionMode`, `allow`, `extraMcp`, `extraSkills`, `pipeline`, `mirror`, `owner`…) is refused with `invalid`. `readOnly` only narrows. A task still goes through the project's review chain.
+- **Remote work.** When the link carries `remote`, every mission and task it starts is work another machine causes, whatever the caller passes: where this machine cannot fence it strictly, the action fails with `remote_execution_refused` and nothing runs ([A mission another computer causes](missions-control.md#a-mission-another-computer-causes)).
+- **Ceilings.** Per sliding hour, a link starts at most 20 missions and tasks together and sends at most 60 messages (`missions.send` and `messages.send` together), and at most 3 missions it started run at once. A request may lower these in `limits`, never raise them (`invalid`). Missions and tasks also take your plugin's spawn approval (`forbidden` while the operator has not approved it) and its quota, and the account's own limits apply. Past any ceiling: `quota_exceeded`, and nothing happened.
+- **Idempotency keys.** `missions.spawn`, `missions.send` and `kanban.add` take a required `{ idempotencyKey }`: 8 to 128 printable characters, one per call you mean to make once, for instance the id of your peer's request. Within 24 hours, a call that reuses a key on the same link has no effect and fails with `duplicate`. When the input was the same (a replay), the error carries what the first call returned in `result`; when it differed, it carries none. `missions.kill` and `questions.resolve` take no key. Protecting the transport between your machines against replay (a nonce, a timestamp) stays your plugin's work.
+- **The caller lends nothing.** `actFor` acts with the account's rights whoever calls: your public route (where you authenticated your peer yourself), a job, an event handler. A request carried by a mission's token or by the daemon token, or one made by another person, is refused with `forbidden`. It is no session: `ctx.user()` and `ctx.caller()` keep answering for the real caller, and no cookie or token is issued.
+- **While your plugin is inactive.** Missions started through its links stop, and its tasks are held, like your plugin's own work; they resume when it is active again.
+- **Traces.** Every request, answer, revocation and action, refused ones included, lands in the audit log under the account, with `plugin:<id>` as actor; writes carry `origin: { kind: 'plugin', id }` on their events.
+- **Errors.** A refusal of the link throws a `PluginAccountLinkError`. The class lives in Timon, so tell it by `name`, then read its `code`: `invalid`, `forbidden`, `link_not_found` (also for a link of another plugin), `link_pending`, `link_expired`, `link_revoked`, `link_suspended` (your plugin is inactive), `account_inactive`, `action_not_granted`, `account_right_missing`, `quota_exceeded`, `duplicate`. A refusal of the action itself is the matching facade's (`PluginQuestionError`, `PluginMissionError`, `PluginTaskError`).
+
+```js
+try {
+  return await acts.missions.spawn({ agent: 'webapp.coder', mission }, { idempotencyKey: peerRequestId });
+} catch (err) {
+  if (err.name === 'PluginAccountLinkError' && err.code === 'duplicate' && 'result' in err) return err.result;
+  throw err;
+}
+```
 
 ## Plugins and modules
 

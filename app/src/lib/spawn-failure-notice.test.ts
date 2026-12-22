@@ -55,3 +55,17 @@ test('a working directory that is gone: the notice names the folder, never the b
     assert.doesNotMatch(other, /host\.binaries|chatPage\./);
   }
 });
+
+test('a disposed task worktree: a different notice, never "restore it"', () => {
+  setLocale('en');
+  const notice = spawnFailureNotice({
+    backend: 'claude', binary: null, cause: 'cwd_missing', cwd: '/home/me/.timon/worktrees/t1', taskClosed: true,
+  });
+  assert.match(notice, /\/home\/me\/.timon\/worktrees\/t1/);
+  assert.match(notice, /finished/);
+  assert.doesNotMatch(notice, /Restore the folder/);
+  assert.doesNotMatch(notice, /host\.binaries|chatPage\./);
+  // The same cause with no closed task keeps the existing "restore it" text.
+  const userFolder = spawnFailureNotice({ backend: 'claude', cause: 'cwd_missing', cwd: '/home/me/projects/a', taskClosed: false });
+  assert.match(userFolder, /Restore the folder/);
+});

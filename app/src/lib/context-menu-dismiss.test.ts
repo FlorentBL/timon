@@ -50,7 +50,7 @@ test('NodeMenu closes on a mousedown whose propagation is stopped outside it', a
     poles: [],
     hierarchy: {
       main: null, parentOf: new Map(), leadOfWorkspace: new Map(), workspaceOfLead: new Map(),
-      workspaceOfProject: new Map(), leadOfProject: new Map(),
+      workspaceOfProject: new Map(), leadOfProject: new Map(), projectNodes: new Map(),
     },
     onClose: () => { closed += 1; },
     onReportsTo: noop, onMovePole: noop, onEditPole: noop, onDuplicate: noop,

@@ -21,6 +21,11 @@
       "label": "Show Timon announcements",
       "description": "Reads the signed list of announcements on timon-ai.com with the update check, to show them as cards at the bottom left. Same request as the update check: no licence, account or machine identifier. Off, or with the update check off: nothing is requested."
     },
+    "TIMON_BROWSER_POINTER_MODE": {
+      "label": "Agent pointer speed",
+      "description": "Applies to the next click, hover or drag in the built-in browser. Your mouse is unaffected.",
+      "options": { "instant": "Instant", "fast": "Fast", "natural": "Natural" }
+    },
     "TIMON_BROWSER_MAX_LANES": {
       "label": "Built-in browser: simultaneous tab sets",
       "description": "How many tab sets one browser profile can hold at once, your own panel included. Each mission that browses takes one; a mission that finds none free is refused until another finishes. Takes effect for the next mission."
@@ -82,6 +87,10 @@
       "label": "Preferred provider",
       "description": "Provider a new agent, mission or chat runs on when nothing else names one, as long as it is active and signed in. Empty (default) = the first active provider that is signed in."
     },
+    "TIMON_LLM_POOL": {
+      "label": "Model pool",
+      "description": "Connections and models Timon may move work to when the planned one is unavailable, as JSON lists per kind of work. At each launch it takes a usable one of the same level with the most quota left, and never leaves the list. Empty (default) = the single fallback below."
+    },
     "TIMON_FALLBACK_BACKEND": {
       "label": "Fallback backend (last resort)",
       "description": "Fallback used LAST, when neither the task, nor the series, nor the model-equivalence matrix proposed a workable target. Must be the id of a provider that is installed and active (claude, codex, a provider plugin…). Empty (default) = stop at equivalence: nothing assumes a given provider exists."
@@ -89,6 +98,10 @@
     "TIMON_FALLBACK_MODEL": {
       "label": "Fallback model",
       "description": "Model used when the fallback backend above is the one that answers. Empty = that backend's default model. Has no effect on fallbacks coming from the series or the equivalence matrix, which carry their own model."
+    },
+    "TIMON_FALLBACK_GLOBAL_FIRST": {
+      "label": "Try my fallback before automatic matching",
+      "description": "Off (default): the fallback backend above is used last, after the model-equivalence matrix, which keeps the original model tier. On: when a fallback backend is set, it is tried right after the pilot's other connections and before the matrix; if it is unavailable, the matrix takes over as usual. Task and series rules always win."
     },
     "TIMON_FALLBACK_COOLDOWN_MS": {
       "label": "How long a backend stays sidelined",
@@ -222,6 +235,10 @@
       "label": "Silent turn before reap",
       "description": "45 min by default. A running turn is stopped as hung once its agent has produced nothing for this long — no output, no tool progress, no event. A long turn that keeps working is left alone (see the turn budget below). Also the implicit ceiling of an automatic permission timeout: a longer one is pointless.",
       "unit": "ms"
+    },
+    "TIMON_MCP_BRIDGE_MAX": {
+      "label": "Bridged MCP servers (limit)",
+      "description": "Most stdio MCP servers with variables the daemon runs at once, one process per mission and server. 0 = automatic: parallel tasks × the bridged servers you declared, never under 48. Past it, a mission starts without the server that did not fit."
     },
     "TIMON_MAX_STEPS_PER_TURN": {
       "label": "Tool calls per turn (limit)",
@@ -542,7 +559,11 @@
     },
     "TIMON_BRAIN_VAULT": {
       "label": "Obsidian vault folder",
-      "description": "Empty = automatic detection in the usual locations."
+      "description": "Path of your first vault. Empty = none: nothing is detected on its own. Add more vaults from the Brain view."
+    },
+    "TIMON_BRAIN_VAULTS": {
+      "label": "Brain vaults",
+      "description": "JSON list of named vaults (id, name, path, excluded folders), kept by the Brain view when you add or remove a vault there. The vault folder above is always the first one."
     },
     "TIMON_VAULT_AGENT_WRITE": {
       "label": "Let agents write in the vault",

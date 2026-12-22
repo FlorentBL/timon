@@ -54,13 +54,17 @@ export function sealTree(root, keys) {
   cpSync(new URL('./release-integrity.mjs', import.meta.url), join(root, 'dist/release-integrity.mjs'));
   // The verified inventory is handed to the daemon, which trusts a built-in
   // plugin only for files it lists (orchestrator/src/plugins/builtin.ts).
-  writeFileSync(join(root, 'dist/boot.js'), `import { fileURLToPath } from 'node:url';\nimport { RELEASE_MARKER, verifyRelease } from './release-integrity.mjs';\nconst release = verifyRelease(fileURLToPath(new URL('../', import.meta.url)), ${JSON.stringify(keys.publicKey)});\nglobalThis[RELEASE_MARKER] = Object.freeze({ files: Object.freeze({ ...release.files }) });\nawait import('./boot-verified.js');\n`);
+  // The concurrent check: the same checks and the same first failure as
+  // `verifyRelease`, with several files read at once, so a fresh install whose
+  // every file an antivirus scans on first open does not wait for each scan in
+  // turn. Nothing runs beside it: the top-level await still holds every import.
+  writeFileSync(join(root, 'dist/boot.js'), `import { fileURLToPath } from 'node:url';\nimport { RELEASE_MARKER, verifyReleaseAsync } from './release-integrity.mjs';\nconst release = await verifyReleaseAsync(fileURLToPath(new URL('../', import.meta.url)), ${JSON.stringify(keys.publicKey)});\nglobalThis[RELEASE_MARKER] = Object.freeze({ files: Object.freeze({ ...release.files }) });\nawait import('./boot-verified.js');\n`);
   // The terminal host is the daemon's second entry point, and it sees every
   // keystroke of the web terminal: it checks the release the same way.
   const terminalHost = join(root, 'dist/terminal-host/main.js');
   if (existsSync(terminalHost)) {
     renameSync(terminalHost, join(root, 'dist/terminal-host/main-verified.js'));
-    writeFileSync(terminalHost, `import { fileURLToPath } from 'node:url';\nimport { verifyRelease } from '../release-integrity.mjs';\nverifyRelease(fileURLToPath(new URL('../../', import.meta.url)), ${JSON.stringify(keys.publicKey)});\nawait import('./main-verified.js');\n`);
+    writeFileSync(terminalHost, `import { fileURLToPath } from 'node:url';\nimport { verifyReleaseAsync } from '../release-integrity.mjs';\nawait verifyReleaseAsync(fileURLToPath(new URL('../../', import.meta.url)), ${JSON.stringify(keys.publicKey)});\nawait import('./main-verified.js');\n`);
   }
 
   const names = productFiles(root);

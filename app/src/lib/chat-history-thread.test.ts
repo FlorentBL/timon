@@ -40,7 +40,10 @@ const OLDER = {
   resolutions: [ev(102, 'permission_resolved', { id: 'p-old', behavior: 'allow' })],
 };
 
-async function chatDom(search: string) {
+/** A test's own answer to a read of m1, or `undefined` for the default pages. */
+type Answer = (url: URL) => Response | Promise<Response> | undefined;
+
+async function chatDom(search: string, answer?: Answer, list?: (url: URL) => Response) {
   const { JSDOM } = await import('jsdom');
   const dom = new JSDOM('<div id="root"></div>', { url: `http://localhost/chat?${search}`, pretendToBeVisual: true });
   dom.window.HTMLElement.prototype.scrollIntoView = () => {};
@@ -60,10 +63,17 @@ async function chatDom(search: string) {
   install('EventSource', class { close() {} addEventListener() {} removeEventListener() {} });
   install('IS_REACT_ACT_ENVIRONMENT', true);
   const reads: string[] = [];
+  const lists: URLSearchParams[] = [];
   install('fetch', async (url: string) => {
-    if (url.startsWith('/api/ui/missions?')) return Response.json({ missions: [{ id: 'm1', agent: 'a', started_at: 1, last_event_at: 2, running: false }] });
+    if (url.startsWith('/api/ui/missions?')) {
+      const at = new URL(url, 'http://localhost');
+      lists.push(at.searchParams);
+      return list?.(at) ?? Response.json({ missions: [{ id: 'm1', agent: 'a', started_at: 1, last_event_at: 2, running: false }] });
+    }
     if (url.startsWith('/api/ui/missions/m1?')) {
       reads.push(url);
+      const own = answer?.(new URL(url, 'http://localhost'));
+      if (own) return own;
       return Response.json(new URL(url, 'http://localhost').searchParams.has('before') ? OLDER : TAIL);
     }
     return Response.json({ modules: [], ui: { hidden: [] }, agents: [], missions: [], items: [] });
@@ -96,6 +106,7 @@ async function chatDom(search: string) {
   return {
     React,
     reads,
+    lists,
     settle,
     text: () => document.body.textContent ?? '',
     card: (id: string) => document.querySelector(`[data-perm-id="${id}"]`),
@@ -121,7 +132,7 @@ const position = (text: string, needle: string): number => {
 test('the bind reads the tail and its prelude; "show older" reads the page before, in its place', async () => {
   const chat = await chatDom('mission=m1');
   try {
-    assert.deepEqual(chat.reads, ['/api/ui/missions/m1?tail=300'], 'one read, of the last page');
+    assert.deepEqual(chat.reads, ['/api/ui/missions/m1?tail=40', '/api/ui/missions/m1?tail=300'], 'a screenful, then the last page');
     assert.match(chat.text(), /newest question/);
     assert.match(chat.text(), /newest answer/);
     assert.doesNotMatch(chat.text(), /oldest question/, 'the older page is not loaded yet');
@@ -133,7 +144,7 @@ test('the bind reads the tail and its prelude; "show older" reads the page befor
     await chat.React.act(async () => { button.click(); });
     await chat.settle();
 
-    assert.deepEqual(chat.reads.slice(1), ['/api/ui/missions/m1?tail=300&before=100']);
+    assert.deepEqual(chat.reads.slice(2), ['/api/ui/missions/m1?tail=300&before=100']);
     const text = chat.text();
     assert.ok(position(text, 'oldest question') < position(text, 'old answer'));
     assert.ok(position(text, 'old answer') < position(text, 'newest question'), 'the older page goes above');
@@ -151,8 +162,104 @@ test('a deep link to a permission older than the page reads back until the card 
   const chat = await chatDom('mission=m1&highlight=p-old');
   try {
     await chat.settle();
-    assert.deepEqual(chat.reads, ['/api/ui/missions/m1?tail=300', '/api/ui/missions/m1?tail=300&before=100']);
+    assert.deepEqual(chat.reads, ['/api/ui/missions/m1?tail=40', '/api/ui/missions/m1?tail=300', '/api/ui/missions/m1?tail=300&before=100']);
     assert.ok(chat.card('p-old'), 'the linked card is mounted');
+  } finally {
+    await chat.close();
+  }
+});
+
+/** The screenful a chat reads first (`tail=40`), then the whole last page. */
+const SCREEN = { ...TAIL, oldest_event_id: 280, events: [userSays(280, 'latest question'), agentSays(281, 'latest answer')] };
+const WHOLE = {
+  running: false,
+  turn_active: false,
+  has_more: false,
+  oldest_event_id: 1,
+  events: [userSays(1, 'first question'), agentSays(2, 'first answer'), ...SCREEN.events],
+};
+const count = (text: string, needle: string): number => text.split(needle).length - 1;
+
+test('a screenful is shown first, then the whole page replaces it without doubling a row', async () => {
+  let release: (response: Response) => void = () => {};
+  const chat = await chatDom('mission=m1', (url) => {
+    const tail = url.searchParams.get('tail');
+    if (tail === '40') return Response.json(SCREEN);
+    if (tail === '300' && !url.searchParams.has('before')) return new Promise<Response>((resolve) => { release = resolve; });
+    return undefined;
+  });
+  try {
+    assert.deepEqual(chat.reads, ['/api/ui/missions/m1?tail=40', '/api/ui/missions/m1?tail=300']);
+    assert.match(chat.text(), /latest answer/, 'the screenful is on screen while the whole page is read');
+    assert.doesNotMatch(chat.text(), /first question/);
+
+    release(Response.json(WHOLE));
+    await chat.settle();
+    const text = chat.text();
+    assert.ok(position(text, 'first question') < position(text, 'latest question'), 'the older rows land above');
+    assert.equal(count(text, 'latest question'), 1, 'the screenful is replaced, not added to');
+    assert.equal(count(text, 'latest answer'), 1);
+    assert.equal(chat.olderButton(), undefined, 'the whole page says there is nothing before it');
+    assert.equal(chat.reads.length, 2, 'nothing else read');
+  } finally {
+    await chat.close();
+  }
+});
+
+test('when the whole page cannot be read, the screenful stays and "show older" reads on from it', async () => {
+  const chat = await chatDom('mission=m1', (url) => {
+    const tail = url.searchParams.get('tail');
+    if (tail === '40') return Response.json(SCREEN);
+    if (tail === '300' && !url.searchParams.has('before')) return new Response('{}', { status: 500 });
+    return undefined;
+  });
+  try {
+    assert.match(chat.text(), /latest answer/);
+    const button = chat.olderButton();
+    assert.ok(button, 'the screenful says there is more');
+    await chat.React.act(async () => { button.click(); });
+    await chat.settle();
+    assert.deepEqual(chat.reads.slice(2), ['/api/ui/missions/m1?tail=300&before=280']);
+    assert.ok(position(chat.text(), 'oldest question') < position(chat.text(), 'latest question'));
+  } finally {
+    await chat.close();
+  }
+});
+
+test('a daemon too old to page answers with the whole journal: one read', async () => {
+  const journal = { running: false, turn_active: false, events: WHOLE.events };
+  const chat = await chatDom('mission=m1', () => Response.json(journal));
+  try {
+    assert.deepEqual(chat.reads, ['/api/ui/missions/m1?tail=40']);
+    assert.match(chat.text(), /first question/);
+    assert.equal(count(chat.text(), 'latest answer'), 1);
+  } finally {
+    await chat.close();
+  }
+});
+
+test('the mission list reads the rows a screen shows, then the whole list', async () => {
+  const row = (id: string, at: number) => ({ id, agent: 'a', started_at: at, last_event_at: at, running: false });
+  const chat = await chatDom('mission=m1', undefined, (url) => (url.searchParams.has('first')
+    ? Response.json({ missions: [row('m1', 9)], partial: true })
+    : Response.json({ missions: [row('m1', 9), row('m0', 1)] })));
+  try {
+    const [first, whole] = chat.lists;
+    assert.equal(first?.get('first'), '30', 'the first read asks for a screenful');
+    assert.equal(first?.get('limit'), '300', 'out of the same page');
+    assert.ok(whole && !whole.has('first') && whole.get('limit') === '300', 'then the whole page');
+    assert.ok(chat.lists.slice(2).every((q) => !q.has('first')), 'a list read whole is never cut back to its first rows');
+  } finally {
+    await chat.close();
+  }
+});
+
+test('a daemon that ignores `first` answers with the whole list: no second read for it', async () => {
+  const chat = await chatDom('mission=m1');
+  try {
+    assert.equal(chat.lists[0]?.get('first'), '30');
+    assert.ok(chat.lists.slice(1).every((q) => !q.has('first')), 'whole at once: later reads ask for the whole list');
+    assert.ok(chat.lists.length <= 2, `no completion read (${chat.lists.length} list reads)`);
   } finally {
     await chat.close();
   }

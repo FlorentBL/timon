@@ -16,7 +16,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSy
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { after, test } from 'node:test';
+import { after, afterEach, test } from 'node:test';
 import express from 'express';
 import { dbApi, type IntegrationRow } from '../../db.js';
 import type { Forge, GitTransport } from '../../host/forge.js';
@@ -96,10 +96,18 @@ const forge: Forge = {
     return { ok: true, pr: { number: 31, url: 'https://github.com/acme/app/pull/31' }, existing: false };
   },
 };
+/** What the remote holds of a branch, and what a push answers: tests move them. */
+let remoteSha: (branch: string) => string | null = () => null;
+let pushAnswer: { ok: true } | { ok: false; reason: string } = { ok: true };
+afterEach(() => { remoteSha = () => null; pushAnswer = { ok: true }; });
 const transport: GitTransport = {
-  async remoteBranchSha() { return { ok: true, sha: null }; },
+  async remoteBranchSha(_url, branch) { return { ok: true, sha: remoteSha(branch) }; },
   async fetchBranch() { return { ok: true }; },
-  async pushBranch() { forgeCalls.push += 1; return { ok: true }; },
+  async pushBranch() {
+    if (!pushAnswer.ok) return pushAnswer;
+    forgeCalls.push += 1;
+    return { ok: true };
+  },
 };
 
 type Who = 'anonymous' | 'owner' | 'owner-reader' | 'stranger' | 'daemon';
@@ -459,4 +467,136 @@ test('a closed pull request is reopened only by the landing gesture, never by pr
   assert.equal(out.ok, false);
   assert.equal(!out.ok && out.code, 'pr_refused');
   assert.equal(dbApi.getIntegrationById(j.row.id)?.state, 'closed');
+});
+
+// ─── Continuing on the open pull request ────────────────────────────────────
+
+/** A job whose pull request is open, then one more commit integrated into its branch. */
+async function openJobAhead(message: (j: Job) => string = () => 'fix: tick the checklist'): Promise<Job & { tip: string }> {
+  const j = job({ pr: true, detached: true });
+  const opened = await land(j.row.id, 'owner', { title: 'Add b to the app' });
+  assert.equal(opened.status, 200, JSON.stringify(opened.json));
+  const head = dbApi.getIntegrationById(j.row.id)!.head_sha!;
+  remoteSha = () => head;
+  git(j.repo, 'checkout', '-q', j.branch);
+  const tip = commit(j.repo, 'c.txt', 'c\n', message(j));
+  git(j.repo, 'checkout', '-q', '--detach', 'main');
+  return { ...j, tip };
+}
+
+type View = { state: string; ahead: number | null; under_way: number; head_sha: string | null };
+async function view(id: string): Promise<View> {
+  const res = await fetch(`${base}/api/kanban/landings/${id}`, { headers: { 'x-test-who': 'owner' } });
+  return (await res.json() as { landing: View }).landing;
+}
+
+test('an open pull request whose branch is ahead: the gesture pushes it forward, no second pull request', async () => {
+  const j = await openJobAhead();
+  const before = dbApi.getIntegrationById(j.row.id)!;
+  assert.equal((await view(j.row.id)).ahead, 1);
+  const pushes = forgeCalls.push;
+  const created = forgeCalls.created;
+
+  // No title: the pull request keeps its own text.
+  const out = await land(j.row.id, 'owner');
+  assert.equal(out.status, 200, JSON.stringify(out.json));
+  assert.equal(out.json.outcome, 'pull_request');
+  assert.equal(out.json.already, false);
+  assert.deepEqual(out.json.updated, { head_sha: j.tip });
+  assert.equal(forgeCalls.push, pushes + 1);
+  assert.equal(forgeCalls.created, created, 'the pull request is not opened again');
+  const after = dbApi.getIntegrationById(j.row.id)!;
+  assert.equal(after.state, 'open');
+  assert.equal(after.pr_number, before.pr_number);
+  assert.equal(after.head_sha, j.tip);
+  assert.equal((await view(j.row.id)).ahead, 0);
+
+  // Again: nothing is ahead any more, nothing is pushed twice.
+  remoteSha = () => j.tip;
+  const again = await land(j.row.id, 'owner');
+  assert.equal(again.status, 200);
+  assert.equal(again.json.already, true);
+  assert.equal(again.json.updated, null);
+  assert.equal(forgeCalls.push, pushes + 1);
+});
+
+test('an open pull request whose branch is not ahead is reported as it is, with nothing pushed', async () => {
+  const j = job({ pr: true, detached: true });
+  assert.equal((await land(j.row.id, 'owner', { title: 'Add b' })).status, 200);
+  const pushes = forgeCalls.push;
+  assert.equal((await view(j.row.id)).ahead, 0);
+  const out = await land(j.row.id, 'owner');
+  assert.equal(out.status, 200);
+  assert.equal(out.json.already, true);
+  assert.equal(out.json.updated, null);
+  assert.equal(forgeCalls.push, pushes);
+});
+
+test('continuing needs the same rights as opening: anonymous 401, no projects:manage 403, another owner 404', async () => {
+  const j = await openJobAhead();
+  const pushes = forgeCalls.push;
+  assert.equal((await land(j.row.id, 'anonymous')).status, 401);
+  assert.equal((await land(j.row.id, 'owner-reader')).status, 403);
+  assert.equal((await land(j.row.id, 'stranger')).status, 404);
+  assert.equal(forgeCalls.push, pushes);
+  assert.equal(dbApi.getIntegrationById(j.row.id)?.head_sha, git(j.repo, 'rev-parse', `${j.tip}~1`));
+});
+
+test('a task of the job still running: the branch is not pushed yet', async () => {
+  const j = await openJobAhead();
+  dbApi.createTask(randomUUID(), 'More work', 'acme.coder', {
+    type: 'code', project: j.project, baseBranch: j.branch, integrationMode: 'pr', baseRef: 'origin/main', seriesId: j.seriesId,
+  });
+  assert.equal((await view(j.row.id)).under_way, 1);
+  const pushes = forgeCalls.push;
+  const out = await land(j.row.id, 'owner');
+  assert.equal(out.status, 409);
+  assert.equal(out.json.code, 'landing_job_running');
+  assert.equal(forgeCalls.push, pushes);
+});
+
+test('the opening\'s checks still apply to a push: an id in a commit message refuses it', async () => {
+  // The message carries the id of a task of the job.
+  const j = await openJobAhead((job) => `fix: follow up ${job.codeId}`);
+  const pushes = forgeCalls.push;
+  const out = await land(j.row.id, 'owner');
+  assert.equal(out.status, 409);
+  assert.equal(out.json.code, 'pr_precheck_failed');
+  assert.equal(forgeCalls.push, pushes);
+  assert.equal(dbApi.getIntegrationById(j.row.id)?.head_sha, git(j.repo, 'rev-parse', `${j.tip}~1`));
+});
+
+test('a remote branch that moved on its own is never overwritten', async () => {
+  const j = await openJobAhead();
+  remoteSha = () => 'f'.repeat(40);
+  const pushes = forgeCalls.push;
+  const out = await land(j.row.id, 'owner');
+  assert.equal(out.status, 409);
+  assert.equal(out.json.code, 'pr_precheck_failed');
+  assert.equal(forgeCalls.push, pushes);
+});
+
+test('a push the remote refuses leaves the pull request where it was, ready to be tried again', async () => {
+  const j = await openJobAhead();
+  const was = dbApi.getIntegrationById(j.row.id)!.head_sha;
+  pushAnswer = { ok: false, reason: 'remote rejected' };
+  const out = await land(j.row.id, 'owner');
+  assert.equal(out.status, 502);
+  assert.equal(out.json.code, 'pr_push_failed');
+  assert.equal(dbApi.getIntegrationById(j.row.id)?.head_sha, was);
+  assert.equal((await view(j.row.id)).ahead, 1);
+  pushAnswer = { ok: true };
+  assert.equal((await land(j.row.id, 'owner')).status, 200);
+});
+
+test('an embargoed branch is never pushed', async () => {
+  const j = await openJobAhead();
+  const sec = dbApi.recordIntegration({
+    repo: j.repo, branch: 'sec/fix-for-continue', remote: 'origin', target: 'main', mode: 'branch', project: j.project, seriesId: j.seriesId,
+  });
+  const pushes = forgeCalls.push;
+  const out = await land(sec.id, 'owner');
+  assert.equal(out.status, 409);
+  assert.equal(out.json.code, 'landing_refused');
+  assert.equal(forgeCalls.push, pushes);
 });

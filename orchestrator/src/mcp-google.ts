@@ -52,6 +52,18 @@ export type GoogleMcpCredentials = {
    * answered 401 to: a fresher token, or a refusal, never the same one again.
    */
   upstream(binding: GoogleMcpBinding, caller: GoogleMcpCaller, rejected?: string): Promise<GoogleMcpGrant | GoogleMcpRefusal>;
+  /**
+   * The tools of this server no granted scope can serve (above the account's
+   * level for the service, or never served): a launch puts them in the
+   * mission's disallowed tools so the model does not see them only to meet a
+   * permission error. Names as Google spells them, without the `mcp__` prefix.
+   * `seen` is every tool a mission ever saw on this server: one the connector
+   * does not know (Google added it) is hidden too, since no scope is known to
+   * serve it.
+   */
+  hiddenTools?(binding: GoogleMcpBinding, seen?: readonly string[]): readonly string[];
+  /** The variant a mission is served: its tool list is not the other variant's. */
+  variantOf?(missionId: string): GoogleMcpVariant;
 };
 
 const DEFAULT_ORIGINS: Record<GoogleMcpService, string> = {

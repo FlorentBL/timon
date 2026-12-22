@@ -306,6 +306,11 @@ async function prepareWorktree(
     // was ever committed from it; its branch is kept and the folder made again.
     console.warn(`[worktree] ${path} holds a checkout that never finished: making it again`);
     await discardHalfMadeWorktree(repoCwd, path);
+  } else if (existsSync(path)) {
+    // A folder without `.git` (a removal cut short, an index a watcher wrote
+    // back) made `git worktree add` refuse the path on every retry, and the
+    // task stayed BLOCKED until someone deleted the folder by hand.
+    await clearLeftover(repoCwd, path);
   }
   // Only a new checkout: an existing worktree above costs nothing more. A full
   // disk mid-checkout leaves a half-made folder, then SQLite fails next.
@@ -409,6 +414,26 @@ async function discardHalfMadeWorktree(repoCwd: string, path: string): Promise<v
     console.warn(`[worktree] could not delete the half-made worktree ${path}: ${(error as Error).message}`);
   }
   try { await exec('git', ['-C', repoCwd, 'worktree', 'prune'], { timeout: 30_000 }); } catch { /* the next prune will do */ }
+}
+
+/**
+ * Removes a leftover folder that is no worktree from a task's worktree path,
+ * through the same guards as the garbage collector's shell purge: a `.git`,
+ * even a dangling one, keeps the folder, and links inside are removed one by
+ * one, never followed. The prune drops a registration git may still hold for
+ * the path, which `git worktree add` refuses as well.
+ */
+async function clearLeftover(repoCwd: string, path: string): Promise<void> {
+  const verdict = purgeShell(WORKTREES_ROOT, path, 0, Date.now());
+  if (verdict !== 'purged') {
+    // `grace` with no grace means the removal itself failed (a file still open).
+    const why = verdict === 'held' ? 'a grepai process still works in it'
+      : verdict === 'not-shell' ? 'it holds a .git, or is not a folder'
+        : 'a file or a link inside could not be removed';
+    throw worktreeError(`the folder ${path} is in the way and was kept: ${why}. Delete it or move it away, then move the task back to Pending.`);
+  }
+  console.warn(`[worktree] ${path} was a leftover without .git: removed before making the worktree`);
+  try { await exec('git', ['-C', repoCwd, 'worktree', 'prune'], { timeout: 30_000 }); } catch { /* git worktree add reports what remains */ }
 }
 
 /**
@@ -581,6 +606,15 @@ export async function unlinkBeforeRemoval(worktreePath: string, check: () => voi
   const keep = await trackedLinks(worktreePath);
   check();
   unlinkWorktreeLinks(worktreePath, keep);
+}
+
+/**
+ * The daemon's environment with git's messages forced to English. A refusal is
+ * recognised by its text (the submodule case below): on a machine whose git
+ * speaks another language the pattern would miss and the worktree be kept forever.
+ */
+function untranslatedGitEnv(): NodeJS.ProcessEnv {
+  return { ...process.env, LC_ALL: 'C', LANGUAGE: 'C' };
 }
 
 /**
@@ -826,7 +860,7 @@ export async function removeWorktreeGuarded(r: GuardedRemoval): Promise<GuardedR
       check();
       // From the common dir, never from inside the folder: Windows locks a process's current directory.
       try {
-        await exec('git', ['-C', own, 'worktree', 'remove', r.path], { timeout: 15_000 });
+        await exec('git', ['-C', own, 'worktree', 'remove', r.path], { timeout: 15_000, env: untranslatedGitEnv() });
       } catch (err) {
         // Git refuses a worktree holding an initialized submodule unless forced,
         // and that refusal repeats forever. It is only overridden once every

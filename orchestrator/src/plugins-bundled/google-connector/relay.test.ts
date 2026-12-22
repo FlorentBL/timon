@@ -24,8 +24,8 @@ import { resolveMasterKey } from '../../secrets/key.js';
 import { config, setConfig } from '../../config/load.js';
 import { registerGoogleMcpCredentials, setGoogleMcpOriginsForTests } from '../../mcp-google.js';
 import {
-  getMcp, isGoogleMcpServer, listGoogleMcpServers, McpManagedServerError, resolveLaunchServers, upsertMcp,
-  upsertPluginRouteMcp,
+  getMcp, isGoogleMcpServer, listGoogleMcpServers, McpManagedServerError, putGoogleMcpServer, resolveLaunchServers,
+  upsertMcp, upsertPluginRouteMcp,
 } from '../../mcp.js';
 import { createMcpRelayMiddleware, missionHasServer } from '../../mcp-relay-server.js';
 import { mcpRelayLaunchTarget } from '../../mcp-relay.js';
@@ -58,6 +58,7 @@ globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => 
   const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
   if (url === 'https://oauth2.googleapis.com/token') {
     refreshCount++;
+    await new Promise((r) => setTimeout(r, 20));
     if (refreshAnswer === 'invalid_grant') return Response.json({ error: 'invalid_grant' }, { status: 400 });
     return Response.json({ access_token: `refreshed-access-${refreshCount}-abcdef`, token_type: 'Bearer', expires_in: 3600 });
   }
@@ -143,7 +144,8 @@ const DRIVE = googleServerId(account.id, 'drive');
 test('one server per account and granted service; a service Google did not grant has none', () => {
   const { declared } = syncGoogleMcpServers();
   assert.deepEqual(declared.sort(), [DRIVE, GMAIL].sort());
-  assert.match(GMAIL, /^google-gmail-[0-9a-f]{8}$/);
+  assert.equal(GMAIL, `google-gmail-${account.id}`, 'the whole 16-hex account id, not its first 8');
+  assert.match(GMAIL, /^google-gmail-[0-9a-f]{16}$/);
   assert.equal(getMcp(CALENDAR), null, 'Calendar was not granted: not declared');
   const gmail = getMcp(GMAIL)!;
   assert.equal(gmail.name, 'Gmail (4242@example.com)');
@@ -236,6 +238,19 @@ test('a refused token is refreshed once and replayed; still refused, the account
   refreshAnswer = 'ok';
 });
 
+test('concurrent requests refused the same token share one refresh, and the account stays connected', async () => {
+  connect('4242', SCOPE, 'revoked-access-token-0789');
+  const gmail = (await launch([GMAIL], 'gwen', 'm-gwen'))[0]!;
+  assert.ok(gmail.type === 'http');
+  seen.length = 0;
+  const before = refreshCount;
+  const replies = await Promise.all([1, 2, 3, 4].map(() => call(gmail.url, gmail.headers)));
+  assert.deepEqual(replies.map((r) => r.status), [200, 200, 200, 200]);
+  assert.equal(replies.some((r) => r.body.includes('-32001')), false, 'no refusal in words either');
+  assert.equal(refreshCount - before, 1, 'one call to Google, not one per refused request');
+  assert.equal(getGoogleAccount(account.id)!.state, 'connected');
+});
+
 test('a service lowered to none loses its server; the connector off answers in words', async () => {
   connect('4242', `openid ${A}userinfo.email ${A}drive.readonly`);
   syncGoogleMcpServers();
@@ -253,6 +268,19 @@ test('a service lowered to none loses its server; the connector off answers in w
   }
   assert.deepEqual(removeGoogleAccountServers(account.id), [DRIVE]);
   assert.equal(listGoogleMcpServers().length, 0);
+});
+
+test('a server declared under the old 8-hex id keeps it; a new one takes the long id', () => {
+  const legacy = `google-drive-${account.id.slice(0, 8)}`;
+  assert.deepEqual(removeGoogleAccountServers(account.id), [], 'none left by the previous test');
+  assert.equal(googleServerId(account.id, 'drive'), `google-drive-${account.id}`, 'nothing declared: the long form');
+  assert.ok(putGoogleMcpServer({
+    id: legacy, binding: { account: account.id, service: 'drive' }, name: 'Google Drive (4242@example.com)', description: 'legacy',
+  }));
+  assert.equal(googleServerId(account.id, 'drive'), legacy, 'agents list it and transcripts name it: no migration');
+  assert.deepEqual(syncGoogleMcpServers(), { declared: [legacy], removed: [] }, 'kept, not replaced by a second server');
+  assert.deepEqual(listGoogleMcpServers().map((s) => s.id), [legacy]);
+  assert.deepEqual(removeGoogleAccountServers(account.id), [legacy]);
 });
 
 test('no access nor refresh token was ever logged', () => {

@@ -2,8 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { BackendCatalog } from './backends';
 import {
+  blockedForLine,
   formatRunningFor,
+  formatSpan,
   formatWait,
+  statusSince,
   pendingPermissionLine,
   parseDeps,
   priorityTone,
@@ -44,9 +47,40 @@ test('a malformed deps column reads as no dependency', () => {
 test('the running time reads in minutes, then hours', () => {
   const start = 1_000_000;
   assert.equal(formatRunningFor(start, start + 20_000), 'just started');
-  assert.equal(formatRunningFor(start, start + 26 * 60_000), '26 min');
-  assert.equal(formatRunningFor(start, start + 65 * 60_000), '1 h 05');
+  assert.equal(formatRunningFor(start, start + 26 * 60_000), '26m');
+  assert.equal(formatRunningFor(start, start + 65 * 60_000), '1h 5m');
   assert.equal(formatRunningFor(start, start - 5_000), 'just started', 'a clock skew never shows a negative time');
+});
+
+const MIN = 60_000;
+
+test('a span keeps its two largest units and no space between a number and its unit', () => {
+  assert.equal(formatSpan(20_000), '<1m');
+  assert.equal(formatSpan(-5_000), '<1m', 'a clock skew never shows a negative time');
+  assert.equal(formatSpan(MIN), '1m');
+  assert.equal(formatSpan(59 * MIN), '59m');
+  assert.equal(formatSpan(60 * MIN), '1h');
+  assert.equal(formatSpan(65 * MIN), '1h 5m');
+  assert.equal(formatSpan((23 * 60 + 59) * MIN), '23h 59m');
+  assert.equal(formatSpan(24 * 60 * MIN), '1d');
+  assert.equal(formatSpan((28 * 60 + 40) * MIN), '1d 4h', 'minutes are dropped once there are days');
+  assert.equal(formatSpan((7 * 24 * 60 + 61) * MIN), '7d 1h');
+});
+
+test('only a BLOCKED card says how long it has been blocked', () => {
+  const now = 10_000_000_000;
+  const since = now - (28 * 60 + 40) * MIN;
+  assert.equal(blockedForLine({ status: 'BLOCKED', status_changed_at: since, updated_at: now }, now), 'Blocked for 1d 4h');
+  for (const status of ['PENDING', 'IN_PROGRESS', 'DONE']) {
+    assert.equal(blockedForLine({ status, status_changed_at: since, updated_at: now }, now), null, status);
+  }
+});
+
+test('a blocked task with no recorded status time falls back to its last edit, then to nothing', () => {
+  const now = 10_000_000_000;
+  assert.equal(blockedForLine({ status: 'BLOCKED', status_changed_at: null, updated_at: now - 3 * 60 * MIN }, now), 'Blocked for 3h');
+  assert.equal(blockedForLine({ status: 'BLOCKED' }, now), null);
+  assert.equal(statusSince({ status_changed_at: 5, updated_at: 9 }), 5);
 });
 
 test('a waiting card reads as a line with its deadline, and the other cards in the tooltip', () => {

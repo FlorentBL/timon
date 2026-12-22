@@ -160,9 +160,20 @@ function safeRead(path: string): string | null {
   try { return readFileSync(path, 'utf8'); } catch { return null; }
 }
 
+/**
+ * Sub-folders of `dir`, symbolic links (junctions on Windows) to a folder
+ * included: a skill kept in its own repository and linked into
+ * `~/.claude/skills` is loaded by Claude Code, and `Dirent.isDirectory()` is
+ * false for a link. A dangling link or a link to a file is dropped.
+ */
 function listDirs(dir: string): string[] {
-  try { return readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name); }
-  catch { return []; }
+  let entries: import('node:fs').Dirent[];
+  try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return []; }
+  return entries.filter((d) => {
+    if (d.isDirectory()) return true;
+    if (!d.isSymbolicLink()) return false;
+    try { return statSync(join(dir, d.name)).isDirectory(); } catch { return false; }
+  }).map((d) => d.name);
 }
 
 /** Recursive list of the `*.md` under a folder (for namespaced commands). */
@@ -339,16 +350,35 @@ function scanPlugins(): SkillEntry[] {
   let parsed: { plugins?: Record<string, Array<{ installPath?: string }>> };
   try { parsed = JSON.parse(manifest); } catch { return []; }
   const out: SkillEntry[] = [];
+  // A plugin installed with `--scope local` is recorded once per project, all
+  // sharing one cache folder: scan each folder once, or every skill repeats.
+  const scanned = new Set<string>();
+  // The same plugin can sit in two cache folders (two versions, or two
+  // marketplaces): its ids then repeat across installs. The first keeps the
+  // id, the others are shadowed, as already done within one install.
+  const seenIds = new Set<string>();
   for (const [key, installs] of Object.entries(parsed.plugins ?? {})) {
     const pluginName = key.split('@')[0]!; // "code-review@market" → "code-review"
     for (const inst of installs ?? []) {
       const root = inst.installPath;
       if (!root || !existsSync(root)) continue;
-      out.push(...scanPluginSkills(root, pluginName));
+      let real: string;
+      try { real = realpathSync(root); } catch { real = resolve(root); }
+      const dedupeKey = process.platform === 'win32' ? real.toLowerCase() : real;
+      if (scanned.has(dedupeKey)) continue;
+      scanned.add(dedupeKey);
+      const fromInstall = scanPluginSkills(root, pluginName);
       // commands : <root>/commands/ ou <root>/.claude/commands/
       for (const sub of ['commands', join('.claude', 'commands')]) {
-        out.push(...scanCommandDir(join(root, sub), 'plugin', 'global', false, pluginName));
+        fromInstall.push(...scanCommandDir(join(root, sub), 'plugin', 'global', false, pluginName));
       }
+      const idsOfInstall = new Set<string>();
+      for (const e of fromInstall) {
+        if (seenIds.has(e.id)) e.shadowed = true;
+        idsOfInstall.add(e.id);
+      }
+      for (const id of idsOfInstall) seenIds.add(id);
+      out.push(...fromInstall);
     }
   }
   return out;

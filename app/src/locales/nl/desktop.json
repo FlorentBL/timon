@@ -70,6 +70,8 @@
       "portTakenDetail": "Er antwoordt iets op dat adres, maar het maakt zich niet bekend als deze {app}-gegevensmap.\n\nZet daemon.listen.port (en app.listen.port) op vrije poorten in {config}, en {reopen}.",
       "silent": "De {app}-daemon antwoordt niet.",
       "silentDetail": "Verwacht op {origin}, bewaakt door {supervisor}; niets antwoordde binnen {seconds} s. Misschien start hij nog (een eerste start na een update controleert de installatie en de providers), of is hij mislukt: {reopen}, en lees zijn log als hij stil blijft.\n\n{logHint} Je gegevens zijn behouden.",
+      "dpapiLocked": "Windows blokkeert de achtergronddienst.",
+      "dpapiLockedDetail": "Windows-gegevensbescherming (DPAPI) is vergrendeld in je sessie, dus de dienst kan niet starten. Meld je af bij Windows en weer aan: de dienst start dan vanzelf en je kunt {reopen}. De dienst resetten of opnieuw installeren helpt niet.\n\n{logHint} Je gegevens zijn bewaard.",
       "logSupervisor": "Controleer de daemonbewaker die voor deze installatie is ingesteld.",
       "logFile": "Bekijk zijn log in {path}.",
       "logMissingWindows": "Hij heeft nog geen log geschreven: controleer in Taakplanner of de taak {task} bestaat en is ingeschakeld.",
@@ -133,6 +135,15 @@
       "detail": "Een document dat je hebt geopend, heeft niet-opgeslagen wijzigingen. Ze gaan verloren als je doorgaat.",
       "leave": "Verlaten zonder opslaan",
       "stay": "Blijven"
+    },
+    "pageHealth": {
+      "hangMessage": "Dit venster reageert niet.",
+      "hangDetail": "De pagina reageert niet meer. Wacht even of laad haar opnieuw. Wat je er niet hebt opgeslagen, gaat verloren.",
+      "goneMessage": "Dit venster werkt niet meer.",
+      "goneDetail": "Het proces is onverwacht gestopt ({reason}). Laad de pagina opnieuw om door te gaan.",
+      "reload": "Opnieuw laden",
+      "wait": "Blijven wachten",
+      "dismiss": "Niet nu"
     },
     "backup": {
       "partial": "Timon heeft je gegevens vóór de update geback-upt, maar niet je plug-ins.",

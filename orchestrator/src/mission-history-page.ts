@@ -224,15 +224,25 @@ export interface HistoryPrelude {
 
 const TODO_TOOLS = ['TodoWrite', 'TaskCreate', 'TaskUpdate', 'TaskStop'] as const;
 
-/** Card requests and what settles them; ids are the payload's `id`. */
-const CARD_REQUESTS = ['permission_request', 'command_request', 'ui_document', 'layout_proposal', 'setup_avatar_request', 'secret_request', 'fence_refused', 'elicitation_request'] as const;
+/**
+ * Card requests and what settles them; ids are the payload's `id`, or its
+ * `run_id` for a disposable subagent (`plugins-bundled/missions/subagent-lifecycle.ts`):
+ * a run still going is not a card, but it is open state a reload must find
+ * the same way, and its finish settles it.
+ */
+const SUBAGENT_STARTED = 'subagent_started';
+const CARD_REQUESTS = ['permission_request', 'command_request', 'ui_document', 'layout_proposal', 'setup_avatar_request', 'secret_request', 'secret_opening', 'fence_refused', 'elicitation_request', SUBAGENT_STARTED] as const;
 const CARD_RESOLUTIONS = [
   'permission_resolved', 'permission_expired', 'permission_late_answered', 'command_request_resolved',
   'ui_document_resolved', 'layout_proposal_resolved', 'setup_avatar_answered',
-  'secret_request_resolved', 'fence_grant_resolved', 'elicitation_resolved',
+  'secret_request_resolved', 'secret_opening_resolved', 'fence_grant_resolved', 'elicitation_resolved',
+  'subagent_finished',
 ] as const;
+/** SQL of a card's id: no card payload carries both keys. */
+const CARD_ID_SQL = `COALESCE(json_extract(payload, '$.id'), json_extract(payload, '$.run_id'))`;
+const cardId = (payload: Json | null): unknown => payload?.id ?? payload?.run_id;
 /** Updates that move a card without settling it. */
-const CARD_UPDATES = ['permission_timeout_adapted'] as const;
+const CARD_UPDATES = ['permission_timeout_adapted', 'elicitation_completed'] as const;
 const ANNOTATION_STATUS = 'annotation_status';
 
 const sqlList = (values: readonly string[]): string => values.map((v) => `'${v}'`).join(', ');
@@ -416,24 +426,47 @@ function extendFold(missionId: string, base: PreludeFold, cut: number): PreludeF
   return fold;
 }
 
-function rememberFold(missionId: string, fold: PreludeFold): void {
-  preludeFolds.delete(missionId);
-  preludeFolds.set(missionId, fold);
-  while (preludeFolds.size > PRELUDE_FOLD_CACHE_MAX) {
-    const oldest = preludeFolds.keys().next().value;
+function rememberIn<T>(folds: Map<string, T>, missionId: string, fold: T): void {
+  folds.delete(missionId);
+  folds.set(missionId, fold);
+  while (folds.size > PRELUDE_FOLD_CACHE_MAX) {
+    const oldest = folds.keys().next().value;
     if (oldest === undefined) break;
-    preludeFolds.delete(oldest);
+    folds.delete(oldest);
   }
+}
+
+function rememberFold(missionId: string, fold: PreludeFold): void {
+  rememberIn(preludeFolds, missionId, fold);
+}
+
+/**
+ * The fold of a cut behind the one kept above. Opening a chat asks a short
+ * tail page, then a wider one that cuts earlier: without a fold of its own,
+ * that earlier cut swept the whole journal again at every opening. Kept in
+ * memory only, with the rewind count it was built under: a rewind or its undo
+ * changes which past rows the chat view holds, and the fold is then rebuilt.
+ */
+interface EarlierFold { fold: PreludeFold; rewindEdits: number }
+const earlierFolds = new Map<string, EarlierFold>();
+
+function earlierFold(missionId: string, cut: number): PreludeFold {
+  const rewindEdits = dbApi.rewindEdits();
+  const kept = earlierFolds.get(missionId);
+  const base = kept && kept.rewindEdits === rewindEdits && kept.fold.upTo <= cut ? kept.fold : emptyFold();
+  const fold = base.upTo === cut ? base : extendFold(missionId, base, cut);
+  rememberIn(earlierFolds, missionId, { fold, rewindEdits });
+  return fold;
 }
 
 /** The fold of every row before `cut`, read from where the last opening stopped. */
 function preludeFold(missionId: string, cut: number): PreludeFold {
   const known = preludeFolds.get(missionId) ?? loadStoredFold(missionId);
   // A cut behind the known one (a wider tail asked later) cannot be un-folded:
-  // it is read whole, and the further fold stays.
+  // it is read from the earlier fold, else whole, and the further fold stays.
   if (known && known.upTo > cut) {
     rememberFold(missionId, known);
-    return extendFold(missionId, emptyFold(), cut);
+    return earlierFold(missionId, cut);
   }
   const fold = known && known.upTo === cut ? known : extendFold(missionId, known ?? emptyFold(), cut);
   if (fold !== known) storeFold(missionId, fold);
@@ -444,21 +477,25 @@ function preludeFold(missionId: string, cut: number): PreludeFold {
 /** Forget the folds held in memory, as a daemon restart does; the stored ones stay (tests). */
 export function clearPreludeFolds(): void {
   preludeFolds.clear();
+  earlierFolds.clear();
 }
 
 /** Cards requested before `cut` and settled nowhere in the journal, with their updates. */
 function pendingCards(missionId: string, cut: number): EventRow[] {
-  type Req = { id: number; type: string; card: string | null; status: string | null; offer: string | null };
+  type Req = { id: number; type: string; card: string | null; status: string | null; offer: string | null; deadline: number | null };
   const requests = scan<Req>(missionId, `id < ? AND type IN (${sqlList(CARD_REQUESTS)})`, [cut], 'ASC', {
-    columns: `id, type, json_extract(payload, '$.id') AS card, json_extract(payload, '$.status') AS status,
-      json_extract(payload, '$.grant.path') AS offer`,
+    columns: `id, type, ${CARD_ID_SQL} AS card, json_extract(payload, '$.status') AS status,
+      json_extract(payload, '$.grant.path') AS offer, json_extract(payload, '$.deadline_at') AS deadline`,
   });
+  const now = Date.now();
   // A fence refusal is a card only when it offers a folder: the others are a notice, never waiting.
+  // A subagent past its deadline was cut by a daemon restart: its finish will never come.
   const open = requests.filter((r) => typeof r.card === 'string' && (r.status === null || r.status === 'pending')
-    && (r.type !== 'fence_refused' || typeof r.offer === 'string'));
+    && (r.type !== 'fence_refused' || typeof r.offer === 'string')
+    && (r.type !== SUBAGENT_STARTED || (typeof r.deadline === 'number' && r.deadline > now)));
   if (!open.length) return [];
   const settled = new Set(scan<{ card: unknown }>(missionId, `type IN (${sqlList(CARD_RESOLUTIONS)})`, [], 'ASC', {
-    columns: `id, json_extract(payload, '$.id') AS card`,
+    columns: `id, ${CARD_ID_SQL} AS card`,
   }).map((r) => r.card));
   const waiting = open.filter((r) => !settled.has(r.card));
   if (!waiting.length) return [];
@@ -545,9 +582,9 @@ export function readLaterResolutions(missionId: string, page: readonly EventRow[
   if (newest === undefined) return [];
   const cards = new Set<unknown>();
   for (const row of page) {
-    if ((CARD_REQUESTS as readonly string[]).includes(row.type)) cards.add(parse(row.payload)?.id);
+    if ((CARD_REQUESTS as readonly string[]).includes(row.type)) cards.add(cardId(parse(row.payload)));
   }
   const types = cards.size ? [...CARD_RESOLUTIONS, ...CARD_UPDATES, ANNOTATION_STATUS] : [ANNOTATION_STATUS];
   return scan<EventRow>(missionId, `id > ? AND type IN (${sqlList(types)})`, [newest], 'ASC', { limit: 1000 })
-    .filter((row) => row.type === ANNOTATION_STATUS || cards.has(parse(row.payload)?.id));
+    .filter((row) => row.type === ANNOTATION_STATUS || cards.has(cardId(parse(row.payload))));
 }

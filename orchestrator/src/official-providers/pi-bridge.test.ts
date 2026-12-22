@@ -55,6 +55,8 @@ const bridge = await import('../../official-providers/provider-pi/lib/timon-brid
   BRIDGE_COMMAND: string;
   BRIDGE_REPORT: string;
   BRIDGE_PERMISSION: string;
+  BRIDGE_TOOLS: string;
+  bridgeServers(pi: unknown, servers: BridgeServer[], clients: Client[], hints?: Map<string, unknown>, onAdded?: (added: string[]) => void): Promise<Array<{ server: string; tools: number; error?: string }>>;
   encodeBridgeConfig(servers: readonly BridgeServer[], launch: { nonce: string; policy: Policy }): string;
   decodeBridgeConfig(args: string): { nonce: string; policy: Policy; servers: BridgeServer[] };
   peekBridgeNonce(args: string): string | null;
@@ -74,8 +76,14 @@ const bridge = await import('../../official-providers/provider-pi/lib/timon-brid
 };
 const kit = await import('../../../packages/provider-testing/src/index.js');
 const plugin = await import('../../official-providers/provider-pi/lib/index.js') as { apply(ctx: unknown): void };
-const { RpcSessionDriver } = await import('../../official-providers/provider-pi/lib/rpc-driver.js') as {
+const { RpcSessionDriver, MAX_CONTINUATIONS, continuationPrompt } = await import('../../official-providers/provider-pi/lib/rpc-driver.js') as {
   RpcSessionDriver: new (opts: Record<string, unknown>) => SessionDriver;
+  MAX_CONTINUATIONS: number;
+  continuationPrompt(names: readonly string[]): string;
+};
+const { piMcpOptions, SMALL_CONTEXT_WINDOW } = await import('../../official-providers/provider-pi/lib/pi.js') as {
+  piMcpOptions(model: string | null | undefined, windows: ReadonlyMap<string, number>): { toolset?: string; compactCatalog?: boolean };
+  SMALL_CONTEXT_WINDOW: number;
 };
 
 const WORK = mkdtempSync(join(tmpdir(), 'timon-pi-bridge-'));
@@ -593,11 +601,13 @@ function peer(bridgeLaunch: BridgeLaunch | null, stdin = new PassThrough(), requ
   const host: SessionHost = { emit: (ev) => { events.push(ev); }, requestPermission };
   const write = (record: Json): void => { stdout.write(`${JSON.stringify(record)}\n`); };
   const waitSent = async (type: string, n = 1): Promise<Sent> => {
-    for (;;) {
+    const deadline = Date.now() + 5_000;
+    while (Date.now() < deadline) {
       const found = sent.filter((c) => c.type === type);
       if (found.length >= n) return found[n - 1]!;
       await tick();
     }
+    throw new Error(`Pi RPC did not send ${type} #${n}`);
   };
   return { stdin, stdout, sent, events, host, write, waitSent, bridge: bridgeLaunch };
 }
@@ -1165,4 +1175,418 @@ test('the launch hands the bridge the mission\'s policy: its mode, the product\'
   assert.deepEqual(bypass.denyCommands, ['git push']);
   assert.equal(bridge.permissionVerdict(bypass, { toolName: 'bash', input: { command: 'timon service status' } }, WHERE).verdict, 'allow');
   assert.equal(bridge.permissionVerdict(bypass, { toolName: 'bash', input: { command: 'git push origin main' } }, WHERE).verdict, 'deny');
+});
+
+/* ── Tools opened during a run (`tool_get`) ───────────────────────────── */
+
+/**
+ * A `timon` server in its core toolset, run by the daemon's own module (`bin/mcp-toolset.mjs`): a
+ * small catalogue, `tool_get` announcing what it opens, and the list a process opened kept in a file
+ * where the daemon's route keeps it, so that the next process of the same mission replays it.
+ */
+const TOOLSET_SERVER = join(WORK, 'toolset-mcp.mjs');
+writeFileSync(TOOLSET_SERVER, `
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+const [store, moduleUrl, catalogueUrl] = process.argv.slice(2);
+const { createToolset } = await import(moduleUrl);
+const tool = (name) => ({ name, description: name + ' does its job.', inputSchema: { type: 'object', properties: {} } });
+const catalog = catalogueUrl ? await import(catalogueUrl) : null;
+const toolset = createToolset({
+  tools: catalog?.TOOLS ?? ['kanban_mark_as_done', 'kanban_get', 'kanban_add', 'mission_spawn', 'agent_list'].map(tool),
+  profile: 'task',
+  table: {},
+  readAccess: async () => ({ granted: [], denied: [] }),
+  readSaved: async () => (existsSync(store) ? JSON.parse(readFileSync(store, 'utf8')) : null),
+  save: async (names) => { writeFileSync(store, JSON.stringify(names)); },
+});
+const send = (o) => process.stdout.write(JSON.stringify(o) + '\\n');
+async function handle(m) {
+  if (m.method === undefined || m.method.startsWith('notifications/')) return;
+  if (m.method === 'initialize') {
+    send({ jsonrpc: '2.0', id: m.id, result: { protocolVersion: m.params.protocolVersion, capabilities: { tools: { listChanged: true } }, serverInfo: { name: 'toolset', version: '1' } } });
+  } else if (m.method === 'tools/list') {
+    send({ jsonrpc: '2.0', id: m.id, result: { tools: await toolset.listed() } });
+  } else if (m.method === 'tools/call') {
+    const { name, arguments: a } = m.params;
+    try {
+      const own = await toolset.call(name, a ?? {});
+      if (!own) return send({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: 'ran ' + name }] } });
+      if (own.changed) send({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' });
+      send({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: own.text }] } });
+    } catch (err) {
+      send({ jsonrpc: '2.0', id: m.id, result: { content: [{ type: 'text', text: String(err.message) }], isError: true } });
+    }
+  } else {
+    send({ jsonrpc: '2.0', id: m.id, error: { code: -32601, message: 'unknown ' + m.method } });
+  }
+}
+let buf = '';
+process.stdin.setEncoding('utf8');
+process.stdin.on('data', (d) => {
+  buf += d;
+  for (let i = buf.indexOf('\\n'); i !== -1; i = buf.indexOf('\\n')) {
+    const line = buf.slice(0, i); buf = buf.slice(i + 1);
+    if (line.trim()) void handle(JSON.parse(line));
+  }
+});
+process.stdin.on('end', () => process.exit(0));
+`);
+const TOOLSET_MODULE = new URL('../../bin/mcp-toolset.mjs', import.meta.url).href;
+let storeCount = 0;
+const toolsetStore = (): string => join(WORK, `toolset-${(storeCount += 1)}.json`);
+const toolsetServer = (store: string): StdioServer => ({ type: 'stdio', name: 'timon', command: process.execPath, args: [TOOLSET_SERVER, store, TOOLSET_MODULE], env: {} });
+const timonTools = (...names: string[]): string[] => names.map((n) => `mcp__timon__${n}`);
+const CORE_LISTED = timonTools('tool_list', 'tool_get', 'kanban_mark_as_done', 'kanban_get', 'agent_list');
+const textOf = (result: { content: PiContent[] }): string => result.content.map((c) => (c.type === 'text' ? c.text : '')).join('\n');
+const toolNotices = (pi: FakePi): Json[] => pi.notes.filter((n) => n.startsWith(bridge.BRIDGE_TOOLS)).map((n) => JSON.parse(n.slice(bridge.BRIDGE_TOOLS.length)) as Json);
+
+test('a tool `tool_get` opens is declared before its call returns, at the end of Pi\'s list, and announced under the nonce', async () => {
+  const pi = fakePi();
+  bridge.default(pi.api);
+  await runCommand(pi, argsOf(bridge.encodeBridgeConfig([toolsetServer(toolsetStore())], LAUNCH)));
+  assert.deepEqual([...pi.tools.keys()], CORE_LISTED, 'the core of a task, and the two tools that open the rest');
+
+  const opened = await pi.tools.get('mcp__timon__tool_get')!.execute('c1', { names: ['kanban_add', 'mission_spawn'] });
+  assert.match(textOf(opened), /Opened: kanban_add, mission_spawn/);
+  assert.deepEqual([...pi.tools.keys()], [...CORE_LISTED, ...timonTools('kanban_add', 'mission_spawn')], 'at the end, in the order opened, before the call returned');
+  assert.deepEqual(toolNotices(pi), [{ nonce: NONCE, added: timonTools('kanban_add', 'mission_spawn') }], 'one notice for the batch, Pi\'s names');
+
+  await pi.tools.get('mcp__timon__tool_get')!.execute('c2', { names: ['kanban_add'] });
+  assert.equal(toolNotices(pi).length, 1, 'a tool already open opens nothing, and nothing is announced');
+  assert.equal(pi.tools.size, CORE_LISTED.length + 2);
+
+  assert.deepEqual((await pi.tools.get('mcp__timon__kanban_add')!.execute('c3', {})).content, [{ type: 'text', text: 'ran kanban_add' }]);
+  // The gate judges an opened tool by its real name, as any other: pre-approved passes, a spawn asks.
+  const gate = pi.handlers.get('tool_call')![0] as unknown as Gate;
+  const noUi: GateCtx = { ui: { notify: () => undefined }, hasUI: false, cwd: WHERE.cwd };
+  assert.equal(await gate({ type: 'tool_call', toolName: 'mcp__timon__kanban_add', toolCallId: 'g1', input: {} }, noUi), undefined);
+  const spawn = await gate({ type: 'tool_call', toolName: 'mcp__timon__mission_spawn', toolCallId: 'g2', input: {} }, noUi);
+  assert.equal(spawn?.block, true);
+  assert.match(String(spawn?.reason), /did not allow `mcp__timon__mission_spawn`/);
+  shutdown(pi);
+});
+
+test('a resumed session declares the tools a previous process opened, in the same order, before any call', async () => {
+  const store = toolsetStore();
+  const first = fakePi();
+  bridge.default(first.api);
+  await runCommand(first, argsOf(bridge.encodeBridgeConfig([toolsetServer(store)], LAUNCH)));
+  await first.tools.get('mcp__timon__tool_get')!.execute('c1', { names: ['mission_spawn'] });
+  await first.tools.get('mcp__timon__tool_get')!.execute('c2', { names: ['kanban_add'] });
+  const shown = [...first.tools.keys()];
+  assert.deepEqual(shown, [...CORE_LISTED, ...timonTools('mission_spawn', 'kanban_add')]);
+  shutdown(first);
+
+  // The CLI's process is gone (an idle reap); the conversation goes on in a new one, with a new server.
+  const again = fakePi();
+  bridge.default(again.api);
+  await runCommand(again, argsOf(bridge.encodeBridgeConfig([toolsetServer(store)], LAUNCH)));
+  assert.deepEqual([...again.tools.keys()], shown, 'what the history was shown, in its order: the prompt cache holds');
+  assert.deepEqual(toolNotices(again), [], 'declared at the start, not opened during a run: no continuation');
+  assert.deepEqual((await again.tools.get('mcp__timon__kanban_add')!.execute('c3', {})).content, [{ type: 'text', text: 'ran kanban_add' }]);
+  shutdown(again);
+});
+
+test('over HTTP, a list change announced in the stream of a call declares the new tool; a list that cannot be read does not hold the call', async () => {
+  let listed = ['tool_get'];
+  let failList = false;
+  const http = createServer((req, res) => {
+    let raw = '';
+    req.on('data', (d: Buffer) => { raw += d.toString('utf8'); });
+    req.on('end', () => {
+      const body = raw ? JSON.parse(raw) as Json : null;
+      if (req.method === 'DELETE' || body?.id === undefined) { res.writeHead(202).end(); return; }
+      if (body.method === 'initialize') {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ jsonrpc: '2.0', id: body.id, result: { protocolVersion: '2025-03-26', capabilities: { tools: { listChanged: true } } } }));
+      } else if (body.method === 'tools/list') {
+        if (failList) { res.writeHead(500).end(); return; }
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ jsonrpc: '2.0', id: body.id, result: { tools: listed.map((name) => ({ name })) } }));
+      } else if (body.method === 'tools/call') {
+        listed = [...listed, `extra_${listed.length}`];
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        res.write(`data: ${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/tools/list_changed' })}\n\n`);
+        res.end(`data: ${JSON.stringify({ jsonrpc: '2.0', id: body.id, result: { content: [{ type: 'text', text: 'opened' }] } })}\n\n`);
+      } else {
+        res.writeHead(500).end();
+      }
+    });
+  });
+  http.listen(0, '127.0.0.1');
+  await once(http, 'listening');
+  const pi = fakePi();
+  const clients: Client[] = [];
+  const added: string[][] = [];
+  const server: HttpServer = { type: 'http', name: 'remote', url: `http://127.0.0.1:${(http.address() as AddressInfo).port}/mcp`, headers: {} };
+  await bridge.bridgeServers(pi.api, [server], clients, new Map(), (names) => { added.push(names); });
+  assert.deepEqual([...pi.tools.keys()], ['mcp__remote__tool_get']);
+  assert.deepEqual(textOf(await pi.tools.get('mcp__remote__tool_get')!.execute('c1', {})), 'opened');
+  assert.deepEqual([...pi.tools.keys()], ['mcp__remote__tool_get', 'mcp__remote__extra_1']);
+  assert.deepEqual(added, [['mcp__remote__extra_1']]);
+
+  failList = true;
+  assert.deepEqual(textOf(await pi.tools.get('mcp__remote__tool_get')!.execute('c2', {})), 'opened', 'the call still returns its result');
+  assert.equal(pi.tools.size, 2);
+  assert.equal(added.length, 1);
+  for (const client of clients) client.close();
+  http.close();
+});
+
+/** Tells the driver, as the bridge does, that tools were opened during the run. */
+const announceTools = (b: Awaited<ReturnType<typeof bridged>>, added: string[], nonce = b.nonce): void => {
+  b.p.write({ type: 'extension_ui_request', id: `tools-${added.join('-')}`, method: 'notify', message: `${bridge.BRIDGE_TOOLS}${JSON.stringify({ nonce, added })}` });
+};
+const resultsOf = (p: ReturnType<typeof peer>): Json[] => p.events.filter((e) => e.type === 'result').map((e) => e.payload as Json);
+/** Answers the driver's n-th prompt `started`, and begins Pi's run. */
+const startRun = async (b: Awaited<ReturnType<typeof bridged>>, n: number): Promise<Sent> => {
+  const sent = await b.p.waitSent('prompt', n);
+  b.p.write({ id: sent.id, type: 'response', command: 'prompt', success: true, data: { disposition: 'started' } });
+  b.p.write({ type: 'agent_start' });
+  return sent;
+};
+/** A turn whose run Pi has begun: the records written next belong to it (`outcome` is not awaited here). */
+const beginTurn = async (b: Awaited<ReturnType<typeof bridged>>, n: number): Promise<{ outcome: Promise<unknown> }> => {
+  const outcome = b.driver.prompt('go');
+  await startRun(b, n);
+  return { outcome };
+};
+
+test('tools opened during a run: one more prompt when it settles, inside the same turn, which ends with ONE result', async () => {
+  const b = await bridged();
+  const turn = await beginTurn(b, 2);
+  // Two `tool_get` calls in one run: one continuation for the whole batch.
+  announceTools(b, timonTools('kanban_add'));
+  announceTools(b, timonTools('kanban_add', 'mission_spawn'));
+  b.p.write({ type: 'message_end', message: { role: 'assistant', content: [{ type: 'text', text: 'opening tools' }], stopReason: 'toolUse', usage: { input: 3, output: 1, totalTokens: 4, cost: { total: 0 } } } });
+  b.p.write({ type: 'agent_end' });
+  b.p.write({ type: 'agent_settled', aborted: false });
+  const next = await startRun(b, 3);
+  assert.equal(next.message, continuationPrompt(timonTools('kanban_add', 'mission_spawn')));
+  assert.equal(next.message, 'Tools unlocked: mcp__timon__kanban_add, mcp__timon__mission_spawn. Continue.');
+  assert.equal(next.streamingBehavior, 'followUp');
+  assert.deepEqual(resultsOf(b.p), [], 'the turn goes on: no result yet');
+
+  settle(b.p);
+  assert.deepEqual(await turn.outcome, { stopReason: 'end_turn' });
+  const results = resultsOf(b.p);
+  assert.equal(results.length, 1);
+  assert.equal(results[0]!.result, 'done', 'the answer of the run that used the tools');
+  assert.equal((results[0]!.usage as Json).input_tokens, 4, 'both runs are counted');
+  await tick();
+  assert.equal(b.p.sent.filter((c) => c.type === 'prompt').length, 3, 'a run that opened nothing is not continued');
+  b.driver.close();
+});
+
+test('a scripted OpenAI-compatible endpoint calls the Pi tools on a continuation and after switching processes', async (t) => {
+  const snapshots: Array<Array<{ type: string; function: { name: string; description: unknown; parameters: unknown } }>> = [];
+  const history: Json[][] = [];
+  const script = ['tool_list', 'tool_get', null, 'health', null, 'health', null];
+  const mock = createServer(async (req, res) => {
+    try {
+      assert.equal(req.url, '/v1/chat/completions');
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(Buffer.from(chunk));
+      const body = JSON.parse(Buffer.concat(chunks).toString()) as { tools: typeof snapshots[number]; messages: Json[] };
+      snapshots.push(body.tools);
+      history.push(body.messages);
+      assert.ok(snapshots.length <= script.length, 'the scripted turns are bounded');
+      const tool = script[snapshots.length - 1];
+      const args = tool === 'tool_list' ? { keyword: 'health' } : tool === 'tool_get' ? { names: ['health'] } : {};
+      if (tool) assert.ok(body.tools.some(({ function: fn }) => fn.name === timonTools(tool)[0]));
+      const assistant = tool ? {
+        role: 'assistant', content: null,
+        tool_calls: [{ id: `call_${snapshots.length}`, type: 'function', function: { name: timonTools(tool)[0], arguments: JSON.stringify(args) } }],
+      } : { role: 'assistant', content: 'Acceptance complete.' };
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({
+        id: `chat_${snapshots.length}`, object: 'chat.completion', model: 'mock',
+        choices: [{ index: 0, message: assistant, finish_reason: tool ? 'tool_calls' : 'stop' }],
+      }));
+    } catch (error) {
+      res.writeHead(400).end(String(error));
+    }
+  });
+  mock.listen(0, '127.0.0.1');
+  await once(mock, 'listening');
+  t.after(() => { mock.close(); mock.closeAllConnections(); });
+  const url = `http://127.0.0.1:${(mock.address() as AddressInfo).port}/v1/chat/completions`;
+  const base = toolsetServer(toolsetStore());
+  const server = { ...base, args: [...base.args, new URL('../../bin/timon-mcp-catalog.mjs', import.meta.url).href] };
+
+  const start = async () => {
+    const pi = fakePi();
+    bridge.default(pi.api);
+    t.after(() => shutdown(pi));
+    const p = peer({ file: FILE, servers: [server], policy: POLICY });
+    const driver = driverOn(p);
+    t.after(() => driver.close());
+    const started = driver.start();
+    await answerState(p);
+    const list = await p.waitSent('get_commands');
+    p.write({ id: list.id, type: 'response', command: 'get_commands', success: true, data: { commands: [ourCommand()] } });
+    const config = await p.waitSent('prompt');
+    await runCommand(pi, argsOf(String(config.message)));
+    p.write({ type: 'extension_ui_request', id: 'report', method: 'notify', message: pi.notes[0] });
+    p.write({ id: config.id, type: 'response', command: 'prompt', success: true, data: { disposition: 'handled' } });
+    assert.equal((await started).capabilities.mcp, true);
+    const run = async (n: number) => {
+      const sent = await p.waitSent('prompt', n);
+      p.write({ id: sent.id, type: 'response', command: 'prompt', success: true, data: { disposition: 'started' } });
+      p.write({ type: 'agent_start' });
+      // Pi snapshots active tools once per prompt. Continue reading the same schemas until the run settles.
+      const tools = [...pi.tools].map(([name, value]) => ({ type: 'function', function: { name, description: value.description, parameters: value.parameters } }));
+      const messages: Json[] = [{ role: 'user', content: sent.message }];
+      const previousNotes = pi.notes.length;
+      for (let i = 0; i < script.length; i++) {
+        const response = await fetch(url, {
+          method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ model: 'mock', messages, tools }),
+        });
+        assert.ok(response.ok, await response.clone().text());
+        const body = await response.json() as { choices: Array<{ message: { content: string | null; tool_calls?: Array<{ id: string; function: { name: string; arguments: string } }> } }> };
+        const assistant = body.choices[0]!.message;
+        if (!assistant.tool_calls?.length) {
+          for (const note of pi.notes.slice(previousNotes)) {
+            p.write({ type: 'extension_ui_request', id: 'notice', method: 'notify', message: note });
+          }
+          settle(p);
+          return sent;
+        }
+        messages.push(assistant);
+        for (const call of assistant.tool_calls) {
+          const tool = pi.tools.get(call.function.name);
+          assert.ok(tool, call.function.name);
+          const result = await tool.execute(call.id, JSON.parse(call.function.arguments));
+          messages.push({ role: 'tool', tool_call_id: call.id, content: textOf(result) });
+        }
+      }
+      assert.fail('the fake model never ended its run');
+    };
+    return { pi, p, driver, run };
+  };
+  const first = await start();
+  const turn = first.driver.prompt('Discover health.');
+  await first.run(2);
+  const continuation = await first.run(3);
+  assert.equal(continuation.message, continuationPrompt(timonTools('health')));
+  assert.deepEqual(await turn, { stopReason: 'end_turn' });
+  assert.equal(resultsOf(first.p).length, 1);
+  shutdown(first.pi);
+  first.driver.close();
+
+  const resumed = await start();
+  const again = resumed.driver.prompt('Call health again.');
+  await resumed.run(2);
+  assert.deepEqual(await again, { stopReason: 'end_turn' });
+  const core = snapshots[0]!;
+  const opened = snapshots[3]!;
+  assert.deepEqual(core.slice(0, 2).map(({ function: fn }) => fn.name), timonTools('tool_list', 'tool_get'));
+  assert.equal(new Set(core.map(({ function: fn }) => fn.name)).size, core.length);
+  assert.deepEqual(snapshots.slice(0, 3), [core, core, core]);
+  assert.deepEqual(opened.slice(0, -1), core);
+  assert.equal(opened.at(-1)?.function.name, timonTools('health')[0]);
+  assert.deepEqual(snapshots.slice(3), [opened, opened, opened, opened]);
+  assert.match(JSON.stringify(history[1]), /health/);
+  assert.match(JSON.stringify(history[2]), /Opened: health/);
+  assert.match(JSON.stringify(history[4]), /ran health/);
+  assert.match(JSON.stringify(history[6]), /ran health/);
+  t.diagnostic(`Pi RPC: ${core.length} schemas / ${Buffer.byteLength(JSON.stringify(core))} bytes at first, ${opened.length} / ${Buffer.byteLength(JSON.stringify(opened))} after opening and replay`);
+});
+
+test('the continuations of a turn are bounded: a model that opens tools at every run cannot keep the turn going', async () => {
+  const b = await bridged();
+  const turn = await beginTurn(b, 2);
+  for (let run = 0; run <= MAX_CONTINUATIONS; run += 1) {
+    if (run > 0) await startRun(b, 2 + run);
+    announceTools(b, timonTools(`tool_${run}`));
+    settle(b.p);
+  }
+  assert.deepEqual(await turn.outcome, { stopReason: 'end_turn' });
+  await tick();
+  assert.equal(b.p.sent.filter((c) => c.type === 'prompt').length, 2 + MAX_CONTINUATIONS);
+  assert.equal(resultsOf(b.p).length, 1);
+
+  // The bound is per turn: the next one may continue again.
+  const second = await beginTurn(b, 3 + MAX_CONTINUATIONS);
+  announceTools(b, timonTools('later'));
+  settle(b.p);
+  await startRun(b, 4 + MAX_CONTINUATIONS);
+  settle(b.p);
+  assert.deepEqual(await second.outcome, { stopReason: 'end_turn' });
+  b.driver.close();
+});
+
+test('a notice not under the nonce, a stopped run or a failed one is not continued', async () => {
+  const b = await bridged();
+  let turn = await beginTurn(b, 2);
+  announceTools(b, timonTools('kanban_add'), 'f'.repeat(32));
+  b.p.write({ type: 'extension_ui_request', id: 'forged', method: 'notify', message: `${bridge.BRIDGE_TOOLS}not json` });
+  settle(b.p);
+  assert.deepEqual(await turn.outcome, { stopReason: 'end_turn' }, 'another extension cannot make Pi prompt itself');
+
+  turn = await beginTurn(b, 3);
+  announceTools(b, timonTools('kanban_add'));
+  settle(b.p, true);
+  assert.deepEqual(await turn.outcome, { stopReason: 'cancelled' }, 'a run Pi aborted');
+
+  turn = await beginTurn(b, 4);
+  announceTools(b, timonTools('kanban_add'));
+  await tick();
+  await b.driver.cancel();
+  announceTools(b, timonTools('mission_spawn'));
+  const abort = await b.p.waitSent('abort');
+  b.p.write({ type: 'agent_settled', aborted: true });
+  b.p.write({ id: abort.id, type: 'response', command: 'abort', success: true });
+  assert.deepEqual(await turn.outcome, { stopReason: 'cancelled' }, 'a Stop');
+
+  turn = await beginTurn(b, 5);
+  announceTools(b, timonTools('kanban_add'));
+  b.p.write({ type: 'message_end', message: { role: 'assistant', content: [], stopReason: 'error', errorMessage: '500: upstream down' } });
+  b.p.write({ type: 'agent_settled', aborted: false });
+  assert.deepEqual(await turn.outcome, { stopReason: 'error' }, 'a provider error ends the turn, it is not retried as a continuation');
+
+  await tick();
+  assert.equal(b.p.sent.filter((c) => c.type === 'prompt').length, 5, 'no continuation was sent');
+  b.driver.close();
+});
+
+test('a continuation Pi refuses ends the turn on the run it had', async () => {
+  const b = await bridged();
+  const turn = await beginTurn(b, 2);
+  announceTools(b, timonTools('kanban_add'));
+  settle(b.p);
+  const next = await b.p.waitSent('prompt', 3);
+  b.p.write({ id: next.id, type: 'response', command: 'prompt', success: false, error: 'busy' });
+  assert.deepEqual(await turn.outcome, { stopReason: 'end_turn' });
+  assert.equal(resultsOf(b.p).length, 1);
+  assert.equal(resultsOf(b.p)[0]!.is_error, false);
+  b.driver.close();
+});
+
+/* ── Pi's toolset ─────────────────────────────────────────────────────── */
+
+test('Pi asks for the core toolset; a model whose window Pi reports at 32k or less gets the compact catalogue too', async () => {
+  const windows = new Map([['local/qwen-small', 32_000], ['cloud/big', 200_000], ['a/twin', 8_000], ['b/twin', 8_000]]);
+  assert.deepEqual(piMcpOptions('local/qwen-small', windows), { toolset: 'core', compactCatalog: true });
+  assert.deepEqual(piMcpOptions('qwen-small', windows), { toolset: 'core', compactCatalog: true }, 'a bare id one provider holds');
+  assert.deepEqual(piMcpOptions('cloud/big', windows), { toolset: 'core' });
+  assert.deepEqual(piMcpOptions('twin', windows), { toolset: 'core' }, 'a bare id two providers share tells no window');
+  assert.deepEqual(piMcpOptions('local/unknown', windows), { toolset: 'core' });
+  assert.deepEqual(piMcpOptions(null, windows), { toolset: 'core' }, 'Pi\'s own default model');
+  assert.deepEqual(piMcpOptions('local/qwen-small', new Map()), { toolset: 'core' }, 'the model list not read yet');
+  assert.equal(SMALL_CONTEXT_WINDOW, 32_768);
+
+  // At launch, with the windows the last model list reported.
+  const local = kit.createProviderContext({ binaries: { pi: { path: '/opt/pi/bin/pi', version: '1.4.0', probe: () => ({ stdout: 'provider  model  context\nlocal  qwen-small  32K\ncloud  big  200K\n' }) } } });
+  const asked: unknown[] = [];
+  const realMcp = local.provider.mcp.bind(local.provider);
+  local.provider.mcp = async (spawn, options) => { asked.push(options); return realMcp(spawn, options); };
+  plugin.apply(local);
+  process.on('exit', () => local.cleanup());
+  const pi = local.registered.providers.get('pi') as Launchable;
+  await pi.launch(spawnOpts({ cfg: { cwd: WORK, permission_mode: 'auto', model: 'local/qwen-small' } }), PROFILE);
+  await pi.models!.discover!(PROFILE);
+  await pi.launch(spawnOpts({ cfg: { cwd: WORK, permission_mode: 'auto', model: 'local/qwen-small' } }), PROFILE);
+  await pi.launch(spawnOpts({ cfg: { cwd: WORK, permission_mode: 'auto', model: 'cloud/big' } }), PROFILE);
+  assert.deepEqual(asked, [{ toolset: 'core' }, { toolset: 'core', compactCatalog: true }, { toolset: 'core' }]);
 });

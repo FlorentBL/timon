@@ -32,7 +32,7 @@ import { dbApi } from '../db.js';
 import { DEFAULT_COMPUTER_USE_EXCLUDED_APPS } from '../agent-config.js';
 import { loosestComputerUseMode, stricterComputerUseMode, type ComputerUseMode } from '../computer-use-mode.js';
 import { callNativeComputer, computerErrorBody, NativeComputerError } from '../native-computer-provider.js';
-import { commandTimeout, isComputerCommand, journalArgs, SCHEMAS } from '../plugins-bundled/computer-use/routes.js';
+import { commandTimeout, isComputerCommand, isGuardedComputerCommand, journalArgs, parseGuardedComputerCommand, SCHEMAS } from '../plugins-bundled/computer-use/routes.js';
 import { machineRequest, type MachineResolver } from './client.js';
 import { pendingConsentAgents, recordConsentRequest } from './computer-consent.js';
 import {
@@ -161,7 +161,8 @@ function refusal(error: NativeComputerError): HostOutcome {
 
 /** Commands a person may give from the agent daemon: stopping only. The rest of the set-up is this computer's. */
 const REMOTE_PERSON_COMMANDS = new Set(['stop']);
-const NEVER_REMOTE = new Set(['resume', 'request_permissions', 'reset_permission', 'repair_permissions', 'cua_install', 'cua_update', 'cua_grant', 'cursor_settings', 'restart_app', 'a11y_probe_app']);
+// Minimising Timon needs the approval of the person in front of it: the agent daemon's card is not theirs.
+const NEVER_REMOTE = new Set(['resume', 'request_permissions', 'reset_permission', 'repair_permissions', 'cua_install', 'cua_update', 'cua_grant', 'cursor_settings', 'restart_app', 'a11y_probe_app', 'minimize_timon', 'restore_timon']);
 
 /** One command against this computer's policy, run by the local desktop. */
 export async function executeHostCommand(
@@ -170,7 +171,12 @@ export async function executeHostCommand(
   call: typeof callNativeComputer,
 ): Promise<HostOutcome> {
   try {
-    if (!isComputerCommand(cmd.command)) return refusal(new NativeComputerError(apiError('computer_command_unknown', 'Unknown computer command.'), 400));
+    const guarded = isGuardedComputerCommand(cmd.command) ? parseGuardedComputerCommand(cmd.command, cmd.args) : null;
+    if (isGuardedComputerCommand(cmd.command) && !guarded) {
+      return refusal(new NativeComputerError(apiError('computer_args_invalid', 'Invalid arguments for this computer command.'), 400));
+    }
+    const command = guarded?.command ?? cmd.command;
+    if (!isComputerCommand(command)) return refusal(new NativeComputerError(apiError('computer_command_unknown', 'Unknown computer command.'), 400));
     if (NEVER_REMOTE.has(cmd.command)) {
       return refusal(new NativeComputerError(apiError('computer_command_user_only', 'Stopping, resuming and setting up computer control is reserved for the user.'), 403));
     }
@@ -178,7 +184,7 @@ export async function executeHostCommand(
     if (!policy.share) {
       return refusal(new NativeComputerError(apiError('computer_unavailable', 'Sharing this computer was turned off.'), 503));
     }
-    const parsed = SCHEMAS[cmd.command].safeParse(cmd.args ?? {});
+    const parsed = SCHEMAS[command].safeParse(guarded?.args ?? cmd.args ?? {});
     if (!parsed.success) return refusal(new NativeComputerError(apiError('computer_args_invalid', 'Invalid arguments for this computer command.'), 400));
     const args = parsed.data as Record<string, unknown>;
     // Stopping is always allowed: no policy entry is needed, and it acts as the person it comes from.
@@ -207,10 +213,10 @@ export async function executeHostCommand(
     const scope = hostScope(cmd, entry);
     return {
       ok: true,
-      result: await call(cmd.command, args, 'agent', {
+      result: await call(cmd.command, guarded ?? args, 'agent', {
         allowedApps: scope.apps, mode: scope.mode, agent: cmd.agent,
         ...(scope.allApps ? { allApps: true, excludedApps: scope.excludedApps } : {}),
-        ...commandTimeout(cmd.command),
+        ...commandTimeout(command),
       }),
     };
   } catch (error) {
@@ -220,14 +226,17 @@ export async function executeHostCommand(
 }
 
 function journal(machine: Pick<MachineRow, 'name'>, cmd: HostCommand, outcome: HostOutcome, started: number): void {
+  if (cmd.command === 'prepare_action') return;
+  const guarded = cmd.command === 'confirmed_action' ? parseGuardedComputerCommand(cmd.command, cmd.args) : null;
+  const command = guarded?.command ?? cmd.command;
   // A failing journal never blocks the command it describes.
   try {
     dbApi.recordComputerJournal({
       agent: cmd.agent,
       origin: machine.name,
       mission_id: cmd.missionId ?? null,
-      command: cmd.command,
-      args: isComputerCommand(cmd.command) ? journalArgs(cmd.command, cmd.args ?? {}) : { invalid: true },
+      command,
+      args: isComputerCommand(command) ? journalArgs(command, guarded?.args ?? cmd.args ?? {}) : { invalid: true },
       result: outcome.ok ? 'ok' : outcome.code,
       duration_ms: Date.now() - started,
     });

@@ -5,11 +5,14 @@
  *
  * Cua's installer is run with `--no-connect` (Timon never lets it wire Cua's MCP server into Claude
  * Code, Codex or Cursor), `--no-test`, and with telemetry off in the environment; telemetry is then
- * switched off again in the driver's own settings, which is what counts.
+ * switched off again in the driver's own settings, which is what counts. On Windows it also gets
+ * `-NoAutoStart`: install.ps1 otherwise registers a `cua-driver-serve` scheduled task that runs at
+ * every logon with the highest privileges, behind a UAC prompt, and Timon never uses that daemon (it
+ * starts its own, on its own pipe, see `cuaSocketPath`).
  *
  * Effects go through {@link CuaDeps}, so the tests run a scripted CLI.
  */
-import { CuaError, MIN_CUA_VERSION, cuaVersionAtLeast, findCuaDriver, parseCuaPermissions, parseCuaVersion, realCuaDeps, type CuaDeps, type CuaPermissions } from './computer-use-cua.js';
+import { CuaError, MIN_CUA_VERSION, cuaVersionAtLeast, findCuaDriver, parseCuaPermissions, parseCuaVersion, realCuaDeps, type CuaDeps, type CuaErrorCode, type CuaPermissions } from './computer-use-cua.js';
 
 export const CUA_INSTALL_SH_URL = 'https://cua.ai/driver/install.sh';
 export const CUA_INSTALL_PS1_URL = 'https://cua.ai/driver/install.ps1';
@@ -84,7 +87,7 @@ export function cuaInstallerCommand(platform: NodeJS.Platform): { command: strin
   if (platform === 'win32') {
     return {
       command: 'powershell.exe',
-      args: ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', `& ([scriptblock]::Create((irm ${CUA_INSTALL_PS1_URL}))) -NoConnect`],
+      args: ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', `& ([scriptblock]::Create((irm ${CUA_INSTALL_PS1_URL}))) -NoConnect -NoTest -NoAutoStart`],
     };
   }
   return {
@@ -113,18 +116,23 @@ export async function installCua(deps: CuaDeps = realCuaDeps(), consent = false)
   const out = await deps.run(command, args, INSTALL_TIMEOUT_MS, INSTALLER_ENV);
   const binary = findCuaDriver(deps.environment);
   if (out.code !== 0 || !binary) {
-    throw new CuaError('absent', 'The Cua Driver installer did not finish.', { hint: `Run it yourself: ${command === '/bin/bash' ? `/bin/bash -c "$(curl -fsSL ${CUA_INSTALL_SH_URL})"` : `irm ${CUA_INSTALL_PS1_URL} | iex`}` });
+    throw new CuaError('absent', 'The Cua Driver installer did not finish.', { hint: `Run it yourself: ${command === '/bin/bash' ? `/bin/bash -c "$(curl -fsSL ${CUA_INSTALL_SH_URL})"` : args[args.length - 1]}` });
   }
   await disableTelemetry(deps, binary);
   return readCuaSetup(deps);
 }
 
-/** `cua-driver update --apply`, which delegates to the same official installer. Needs the person's agreement. */
+/**
+ * `cua-driver update --apply`, which delegates to the same official installer. Needs the person's agreement.
+ * On Windows the installer is run directly instead: `update --apply` pipes install.ps1 into `iex`, which
+ * takes no switch, so it would register the logon task this module keeps out.
+ */
 export async function updateCua(deps: CuaDeps = realCuaDeps(), consent = false): Promise<CuaSetupState> {
   requireConsent(consent, 'Updating Cua Driver');
   const binary = findCuaDriver(deps.environment);
   if (!binary) throw new CuaError('absent', 'Cua Driver is not installed.');
-  const out = await deps.run(binary, ['update', '--apply'], INSTALL_TIMEOUT_MS, INSTALLER_ENV);
+  const installer = deps.environment.platform === 'win32' ? cuaInstallerCommand('win32') : { command: binary, args: ['update', '--apply'] };
+  const out = await deps.run(installer.command, installer.args, INSTALL_TIMEOUT_MS, INSTALLER_ENV);
   if (out.code !== 0) throw new CuaError('refused', 'The Cua Driver update did not finish.', { refusal: 'update_failed' });
   await disableTelemetry(deps, findCuaDriver(deps.environment) ?? binary);
   return readCuaSetup(deps);
@@ -157,9 +165,11 @@ export interface CuaSetupSummary {
   screenRecording: boolean | null;
   ownerOk: boolean | null;
   ready: boolean;
+  /** Why the engine could not be used at its last try; absent while it answers or before any try. */
+  problem?: CuaEngineProblem;
 }
 
-export function summariseCuaSetup(state: CuaSetupState, platform: NodeJS.Platform): CuaSetupSummary {
+export function summariseCuaSetup(state: CuaSetupState, platform: NodeJS.Platform, problem: CuaEngineProblem | null = null): CuaSetupSummary {
   const p = state.permissions;
   const mac = platform === 'darwin';
   const grantsOk = !mac || (!!p && p.accessibility && p.screenRecording && p.owner !== 'other');
@@ -172,6 +182,57 @@ export function summariseCuaSetup(state: CuaSetupState, platform: NodeJS.Platfor
     accessibility: mac ? (p ? p.accessibility : false) : null,
     screenRecording: mac ? (p ? p.screenRecording : false) : null,
     ownerOk: mac && p ? p.owner !== 'other' : null,
-    ready: state.installed && state.versionOk && state.telemetry !== 'enabled' && grantsOk,
+    ready: state.installed && state.versionOk && state.telemetry !== 'enabled' && grantsOk && !problem,
+    ...(problem ? { problem } : {}),
   };
+}
+
+// ── Why the engine is down ──────────────────────────────────────────────────
+
+/**
+ * The last reason Cua Driver could not be used, kept by the service so that the agent and the setup card
+ * name the real cause (a binary not found, a version too old, a daemon that does not start) instead of a
+ * vague "not running".
+ */
+export interface CuaEngineProblem {
+  code: CuaErrorCode;
+  message: string;
+  hint?: string;
+  /** `absent`: every path the binary was looked for at. */
+  searched?: string[];
+}
+
+export function cuaEngineProblem(error: unknown): CuaEngineProblem {
+  if (!(error instanceof CuaError)) return { code: 'protocol', message: 'Cua Driver could not be prepared.' };
+  return {
+    code: error.code,
+    message: error.message,
+    ...(error.detail.hint ? { hint: error.detail.hint } : {}),
+    ...(error.detail.searched ? { searched: [...error.detail.searched] } : {}),
+  };
+}
+
+const SETUP_CARD = 'the Computer use setup card of the agent\'s settings, in the Timon desktop app';
+
+/**
+ * What an agent is told about the engine when a command needed it. Sentences, ending with a full stop; a
+ * request to the user that the agent can relay as it is. No problem known: the driver simply is not running.
+ */
+export function cuaProblemSentence(problem: CuaEngineProblem | null): string {
+  if (!problem) return 'Cua Driver is not running.';
+  switch (problem.code) {
+    case 'absent': {
+      const where = problem.searched?.length ? ` Looked for it at: ${problem.searched.join(', ')}.` : '';
+      return `Cua Driver is not installed: no cua-driver program was found.${where} `
+        + `Ask the user to press "Install Cua Driver" on ${SETUP_CARD}, or to set TIMON_CUA_DRIVER to the program's path.`;
+    }
+    case 'version':
+      return `${problem.message} Ask the user to press "Update Cua Driver" on ${SETUP_CARD}, or to run \`cua-driver update --apply\`.`;
+    case 'daemon_lost':
+    case 'timeout':
+      return `Cua Driver is installed, but its background process does not start or does not answer (${problem.message}). `
+        + 'Ask the user to run `cua-driver doctor` in a terminal: it says what is wrong.';
+    default:
+      return `Cua Driver cannot be used: ${problem.message}${problem.hint ? ` ${problem.hint}` : ''}`;
+  }
 }

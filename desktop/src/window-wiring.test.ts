@@ -141,7 +141,7 @@ test('V3: one request hook for the session names the machine of the window each 
   assert.deepEqual(sent(40), { 'X-Timon-Machine': LOCAL_MACHINE_ID }, 'an app window always names this computer');
 });
 
-test('browser panels attach in every local window; hidden and remote pages cannot steal them', () => {
+test('browser panels attach in every local window; hidden and remote pages cannot steal them', async () => {
   const windows = fleet();
   const second = windows.get(2)!;
   second.pages.enter('local', () => ({ contentsId: 21, machineId: 'local', view: { contents: { id: 21, isDestroyed: () => false } } }));
@@ -153,16 +153,22 @@ test('browser panels attach in every local window; hidden and remote pages canno
     windows, browserOwners, LOCAL_MACHINE_ID,
     senderPage: pageFor(windows),
     browserSenderAllowed: () => allowed,
-    nativeBrowser: { attach: (w: FakeWindow) => { attached.push(w.webContents.id); }, detachWindow: (w: FakeWindow) => { detached.push(w.webContents.id); } },
+    nativeBrowser: {
+      attach: (w: FakeWindow) => { attached.push(w.webContents.id); },
+      detachWindow: (w: FakeWindow) => { detached.push(w.webContents.id); },
+      // Read while the view is still there: a frame taken after the detach would be the empty surface.
+      presentedFrame: async (w: FakeWindow) => (detached.includes(w.webContents.id) ? null : { data: `frame-${w.webContents.id}` }),
+    },
   };
   runInNewContext(compile(functionText('detachBrowser')), context);
   const attach = runInNewContext(compile(`(${handlerOf('BROWSER_ATTACH_CHANNEL')})`), context) as (e: unknown, r: unknown) => { attached: boolean } | undefined;
-  const detach = runInNewContext(compile(`(${handlerOf('BROWSER_DETACH_CHANNEL')})`), context) as (e: unknown) => void;
+  const detach = runInNewContext(compile(`(${handlerOf('BROWSER_DETACH_CHANNEL')})`), context) as (e: unknown) => Promise<{ frame: unknown } | undefined>;
   assert.equal(attach(event(10), {})?.attached, true);
   assert.equal(attach(event(21), {})?.attached, true);
   assert.deepEqual(attached, [1, 2]);
   assert.deepEqual([...browserOwners], [[1, 10], [2, 21]]);
-  detach(event(21));
+  // Compared as JSON: the handler builds its answer in the test's VM context, whose prototypes differ.
+  assert.equal(JSON.stringify(await detach(event(21))), '{"frame":{"data":"frame-2"}}', 'the panel gets the frame its view showed');
   assert.deepEqual(detached, [2], 'another window keeps its panel');
   assert.equal(browserOwners.get(1), 10);
   attach(event(21), {});
@@ -170,14 +176,14 @@ test('browser panels attach in every local window; hidden and remote pages canno
   attach(event(10), {});
   assert.deepEqual(attached, [1, 2, 2], 'a hidden page renewing its panel shows nothing');
   attach(event(11), {});
-  detach(event(10));
+  assert.equal(await detach(event(10)), undefined);
   assert.deepEqual(detached, [2], 'a hidden page cannot detach the active page or another window');
   second.pages.enter('vps', () => { throw new Error('page already alive'); });
   assert.equal(attach(event(20), {})?.attached, false, 'a remote page selects its video path, never a local profile');
   assert.deepEqual(attached, [1, 2, 2, 1]);
   allowed = false;
   assert.throws(() => attach(event(11), {}), /only available from Timon/);
-  assert.throws(() => detach(event(11)), /only available from Timon/);
+  await assert.rejects(detach(event(11)), /only available from Timon/);
   allowed = true;
   assert.throws(() => attach(event(999), {}), /only available from Timon/);
 });
@@ -540,7 +546,7 @@ function windowWiring() {
     windowScheme: () => 'dark', windowBackground: () => '#000000',
     layoutKeeper: { changed: () => {} }, watchDisplays: () => {}, enterMachine: () => null,
     layoutPages: (record: unknown) => { layouts.push(record); },
-    process: { platform: 'win32' }, framelessWindows: true, framelessWindowOptions, sendWindowFrame: () => {},
+    process: { platform: 'win32' }, framelessWindows: true, framelessWindowOptions, sendWindowFrame: () => {}, handOverStartupFrame: () => {},
     setImmediate: (run: Listener) => { timers.push({ kind: 'immediate', delay: 0, run }); },
     setTimeout: (run: Listener, delay: number) => { timers.push({ kind: 'timeout', delay, run }); },
   };
@@ -924,6 +930,8 @@ test('context menu: a right click on a page pops the menu over its window, and n
   const w = { id: 'window' };
   const context = {
     w, contextMenuTemplate, uiLocale: () => 'en-US',
+    // No link is right-clicked here: the link actions are never called.
+    pageLinkActions: () => ({}),
     contents: { cut: () => {}, copy: () => {}, paste: () => {}, selectAll: () => {}, replaceMisspelling: () => {} },
     Menu: { buildFromTemplate: (items: MenuItemConstructorOptions[]) => ({ popup: (options: { window: unknown }) => popped.push({ items, window: options.window }) }) },
   };

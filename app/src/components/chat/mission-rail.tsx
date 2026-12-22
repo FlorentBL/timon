@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import { AlertCircle, AppWindow, Archive, ArchiveRestore, Check, ChevronDown, Copy, Filter, GitFork, PanelLeft, PanelRight, Pencil, PictureInPicture2, Pin, PinOff, Search, Square, SquarePen, TerminalSquare, Trash2, X, type LucideIcon } from 'lucide-react';
+import { AlertCircle, AppWindow, Archive, ArchiveRestore, Check, ChevronDown, Copy, Filter, GitFork, PanelLeft, PanelRight, Pencil, PictureInPicture2, Pin, PinOff, Search, Share2, Square, SquarePen, TerminalSquare, Trash2, X, type LucideIcon } from 'lucide-react';
 import * as Dropdown from '@radix-ui/react-dropdown-menu';
 import { toast } from 'sonner';
 
@@ -41,6 +41,9 @@ import { archiveExplainerSkipped, archivedMissionsQuery, setMissionArchived, ski
 import { mayPurgeMission, purgeMission } from '@/lib/mission-purge';
 import { setMissionPinned } from '@/lib/mission-pin';
 import { forkMission, forkSourceOf } from '@/lib/mission-fork';
+import { useLicense } from '@/lib/license';
+import { sharingAvailable } from '@/lib/mission-sharing';
+import { MissionShareSlot } from './mission-share';
 
 /** Picto of each button of the menu's "Open" row; `center` is the single choice below 768 px. */
 const OPEN_ICONS: Partial<Record<string, LucideIcon>> = {
@@ -80,9 +83,13 @@ export function MissionRail({
   onKill,
   archiveScope,
   onMissionsChanged,
+  loading = false,
 }: {
   agentId: string;
   missions: MissionSummary[];
+  /** `missions` holds only the list's first rows, the rest on its way: no
+   *  count is given and no filter says "none" until it is whole. */
+  loading?: boolean;
   /** Parents of `missions` outside the list (`?ancestors=1`): grouped, they head their children. */
   ancestors?: MissionSummary[];
   /** The person's pins older than `missions` (`?pinned=1`): rows of the current view, at its head. */
@@ -137,6 +144,10 @@ export function MissionRail({
   const [searchMenu, setSearchMenu] = useState<{ result: MissionSearchResult; x: number; y: number } | null>(null);
   /** The mission whose archive explanation is open. */
   const [archiveAsk, setArchiveAsk] = useState<{ id: string; title: string } | null>(null);
+  /** The conversation whose share dialog is open (`mission.share`). */
+  const [shareAsk, setShareAsk] = useState<{ id: string; title: string } | null>(null);
+  const closeShare = useCallback(() => setShareAsk(null), []);
+  const sharingOffered = sharingAvailable(useLicense());
   /** Missions deleted here, kept out of the list until the chat's next read drops them. */
   const [justDeleted, setJustDeleted] = useState<ReadonlySet<string>>(() => new Set());
   /** The mission whose "delete for good" warning is open. */
@@ -163,6 +174,8 @@ export function MissionRail({
     }
   }
   const archives = view === 'archives' && archiveScope !== undefined;
+  /** The current view still waits for the rest of its list. */
+  const filling = loading && !archives;
   const archiveProject = archiveScope?.project ?? null;
   const loadArchived = useCallback(async () => {
     try {
@@ -422,6 +435,17 @@ export function MissionRail({
           icon: <GitFork className="size-3.5" />,
           onSelect: () => { void doFork(menuMission); },
         },
+        // Pro: only the owner shares, and only where several accounts exist.
+        // The routes check both again; this keeps an entry that could only
+        // be refused out of the menu.
+        ...(sharingOffered && viewer && menuMission.owner?.id === viewer.id
+          ? [{
+              key: 'share',
+              label: i18n('missionSharing.menu'),
+              icon: <Share2 className="size-3.5" />,
+              onSelect: () => setShareAsk({ id: menuMission.id, title: titleOf(menuMission) }),
+            }]
+          : []),
       ]
     : [];
   const copySection: FileMenuItem[] = menuMission
@@ -786,7 +810,7 @@ export function MissionRail({
             {i18n('missionRail.summary', {
               filter: [archives ? i18n('missionRail.archives') : null, activeRole === 'all' ? (archives ? null : i18n('missionRail.all')) : roleLabel(activeRole)]
                 .filter(Boolean).join(' · '),
-              count: rail.count,
+              count: filling ? '…' : rail.count,
             })}
           </span>
         )}
@@ -842,7 +866,7 @@ export function MissionRail({
                           <Dropdown.ItemIndicator><Check className="size-3" /></Dropdown.ItemIndicator>
                         </span>
                         <span className="min-w-0 flex-1 truncate">{r.role === 'all' ? i18n('missionRail.all') : roleLabel(r.role)}</span>
-                        <span className="tabular-nums text-muted-foreground">{r.count}</span>
+                        {!filling && <span className="tabular-nums text-muted-foreground">{r.count}</span>}
                       </Dropdown.RadioItem>
                     ))}
                   </Dropdown.RadioGroup>
@@ -883,6 +907,7 @@ export function MissionRail({
       {searchMenu && (
         <FileContextMenu x={searchMenu.x} y={searchMenu.y} label={searchHitTitle} items={searchMenuItems} onClose={() => setSearchMenu(null)} />
       )}
+      {shareAsk && <MissionShareSlot missionId={shareAsk.id} title={shareAsk.title} onClose={closeShare} />}
       {archiveAsk && (
         <MissionRemovalDialog
           open
@@ -969,6 +994,8 @@ export function MissionRail({
           <div className="px-2 py-3 text-[11.5px] text-muted-foreground/70">
             {archives && !archived?.length
               ? i18n(archived === null ? 'missionRail.archivesLoading' : 'missionRail.noArchives')
+              : filling
+              ? i18n('missionRail.listLoading')
               : listed.length === 0
               ? i18n('missionRail.noMissions')
               : rail.total === 0

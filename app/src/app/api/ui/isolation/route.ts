@@ -1,6 +1,6 @@
 /**
  * `/api/ui/isolation` → the daemon's `/api/admin/isolation`, the mission
- * isolation card of Settings › System › Security.
+ * isolation card of Settings › Security.
  *
  * Auth: the `timon_session` cookie only (`proxyJson`). The daemon admits a
  * superadmin SESSION and nothing else; the daemon token never travels here,

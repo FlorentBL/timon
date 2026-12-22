@@ -15,12 +15,6 @@ export function describeCheck(elapsedMs: number, stats: Partial<ReleaseCheckStat
   return `${line} (${stats.files} files, ${mib} MiB: inventory ${ms(stats.inventoryMs)}, reads ${ms(stats.readMs)} of which hashing ${ms(stats.hashMs)})`;
 }
 
-/**
- * Below this, the check ends before a window could even paint: showing one
- * would only flash. A managed Windows PC takes 36 to 54 s (TODO #439).
- */
-export const CHECK_WINDOW_DELAY_MS = 1000;
-
 const WORKER_URL = new URL('../scripts/release-integrity-worker.mjs', import.meta.url);
 
 /**
@@ -41,27 +35,4 @@ export function verifyReleaseInWorker(root: string, publicKey: string, script: U
       if (!settled) reject(new Error(`The release check stopped before its verdict (exit code ${code}).`));
     });
   });
-}
-
-export type CheckDeps<T> = {
-  verify: () => Promise<T>;
-  /** Opens the waiting window; returns what closes it. */
-  show: () => () => void;
-  delayMs?: number;
-  setTimer?: (fn: () => void, ms: number) => unknown;
-  clearTimer?: (handle: unknown) => void;
-};
-
-/** Runs the check, with a window only if it outlasts the delay; the window is gone once it settles, either way. */
-export async function checkWithWindow<T>(deps: CheckDeps<T>): Promise<T> {
-  const setTimer = deps.setTimer ?? ((fn, ms) => setTimeout(fn, ms));
-  const clearTimer = deps.clearTimer ?? ((handle) => clearTimeout(handle as ReturnType<typeof setTimeout>));
-  const shown: { close: (() => void) | null } = { close: null };
-  const timer = setTimer(() => { shown.close = deps.show(); }, deps.delayMs ?? CHECK_WINDOW_DELAY_MS);
-  try {
-    return await deps.verify();
-  } finally {
-    clearTimer(timer);
-    shown.close?.();
-  }
 }
