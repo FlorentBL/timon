@@ -353,11 +353,12 @@ test('the overlay layer lets clicks through, except on what a plugin paints', ()
  * toggle must await syncClientPlugins on this tab (SSE still covers others).
  */
 test('gallery toggle awaits syncClientPlugins after a successful enable POST', () => {
-  const src = readFileSync(new URL('../app/(main)/plugins/plugins-client.tsx', import.meta.url), 'utf8');
+  const src = readFileSync(new URL('../components/plugins-area/area-data.tsx', import.meta.url), 'utf8');
   assert.match(src, /import \{ syncClientPlugins \} from '@\/lib\/plugin-host\/loader'/);
   // `load` now takes a `strict` flag so a failed gallery GET cannot pass for a
   // successful refresh; the sync itself is still awaited on this tab.
   assert.match(src, /await Promise\.all\(\[load\(\{ strict: true \}\), syncClientPlugins\(\)\]\)/);
+  assert.match(src, /await reload\(\);/);
   // The early `if (!response.ok) return;` this test used to pin WAS the bug:
   // it dropped 401/403/404 on the floor, which is what made a refused switch
   // look like a dead one. A refusal is now shown to the user.

@@ -1,0 +1,42 @@
+{
+  "pluginsArea": {
+    "sidebar": {
+      "label": "Plugins",
+      "search": "Search",
+      "searchLabel": "Search plugins",
+      "clear": "Clear the search",
+      "discover": "Discover",
+      "installed": "Installed",
+      "categories": "Categories",
+      "modules": "Timon modules",
+      "installFile": "Install a file",
+      "results": "Results"
+    },
+    "categories": {
+      "ai": { "name": "AI providers", "text": "Connect your subscriptions and keys. Your agents run on them." },
+      "communication": { "name": "Communication", "text": "Reach your agents, and let them reach you." },
+      "development": { "name": "Development", "text": "Code, repositories and the tools around them." },
+      "publishing": { "name": "Creation and publishing", "text": "Write, design and publish." },
+      "agents": { "name": "Agents and teams", "text": "Ready-made agents, teams and ways of working." },
+      "voice": { "name": "Voice", "text": "Dictate and listen." },
+      "monitoring": { "name": "Monitoring", "text": "Watch what runs and what it costs." },
+      "appearance": { "name": "Appearance", "text": "Themes and the look of the app." },
+      "others": { "name": "Others", "text": "Everything that fits nowhere else." }
+    },
+    "pieces": {
+      "install": "Install",
+      "installNamed": "Install {name}",
+      "update": "Update",
+      "updateNamed": "Update {name}",
+      "installed": "Installed",
+      "reading": "Checking…",
+      "alwaysOn": "Always on",
+      "enable": "Turn {name} on or off",
+      "installs": "{count, plural, one {# install} other {# installs}}",
+      "notLoaded": "Not loaded",
+      "disabled": "Turned off",
+      "noMatch": "No plugin matches these filters",
+      "clearFilters": "Remove the filters"
+    }
+  }
+}

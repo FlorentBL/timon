@@ -19,11 +19,11 @@
  */
 import { useCallback, useEffect, useMemo, useState, type ReactElement, type ReactNode } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { ArrowLeft, Blocks, CloudOff, ExternalLink, Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useCatalogInstall } from '@/components/catalog-install';
+import { useAreaNav } from '@/components/plugins-area/area-nav';
 import { CatalogPermissionLines, CatalogTrustBadge } from '@/components/plugin-install-catalog';
 import { useMe } from '@/hooks/use-me';
 import { actingUser } from '@/lib/auth';
@@ -92,7 +92,7 @@ async function readPage(id: string): Promise<Loaded> {
 
 /** The route's body: reads the plugin, holds the gestures, paints the page slot. */
 export function MarketplacePluginRoute({ id }: { id: string }): ReactElement {
-  const router = useRouter();
+  const { back } = useAreaNav();
   const licence = useLicense();
   const canManage = actingUser(useMe())?.is_superadmin === true && licence?.capabilities?.plugins !== 'fixed';
   const [loaded, setLoaded] = useState<Loaded | null>(null);
@@ -152,9 +152,9 @@ export function MarketplacePluginRoute({ id }: { id: string }): ReactElement {
       updateNow: () => { void startUpdate(id); },
       revert: () => { void revert(); },
       publisherHref: loaded?.answer ? publisherHref(loaded.answer.page.publisher.handle) : null,
-      back: () => router.push('/plugins?v=discover'),
+      back,
     };
-  }, [id, loaded, error, canManage, reverting, staging, start, startUpdate, revert, router]);
+  }, [id, loaded, error, canManage, reverting, staging, start, startUpdate, revert, back]);
 
   return (
     <>
@@ -227,10 +227,10 @@ export function ProductMarketplacePage(): ReactElement | null {
   const refused = page.state === 'refused' && offered?.refusal ? offered.refusal : null;
 
   return (
-    <div className="relative z-[1] h-full overflow-auto px-6 pt-5 pb-8" data-testid="marketplace-page" data-state={page.state ?? 'unknown'}>
+    <div className="px-6 pt-5 pb-8" data-testid="marketplace-page" data-state={page.state ?? 'unknown'}>
       <Button type="button" variant="ghost" size="sm" className="-ml-2 text-muted-foreground" onClick={page.back}>
         <ArrowLeft aria-hidden />
-        {t('pluginsPage.discover.back')}
+        {t('pluginsPlugin.back')}
       </Button>
 
       {page.loading && <p className="mt-6 text-sm text-muted-foreground">{t('common.loading')}</p>}

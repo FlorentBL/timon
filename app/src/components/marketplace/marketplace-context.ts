@@ -67,7 +67,7 @@ export type MarketplacePageValue = {
   updateNow: () => void;
   revert: () => void;
   publisherHref: string | null;
-  /** Back to the gallery's Discover tab. */
+  /** Back to the view the reader came from, else the Plugins home. */
   back: () => void;
 };
 

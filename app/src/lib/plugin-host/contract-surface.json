@@ -832,6 +832,22 @@
       "useMarketplacePage": {
         "type": "export",
         "since": 35
+      },
+      "usePluginEmptyState": {
+        "type": "export",
+        "since": 35
+      },
+      "usePluginInstallButton": {
+        "type": "export",
+        "since": 35
+      },
+      "usePluginRow": {
+        "type": "export",
+        "since": 35
+      },
+      "usePluginTile": {
+        "type": "export",
+        "since": 35
       }
     },
     "api.js": {

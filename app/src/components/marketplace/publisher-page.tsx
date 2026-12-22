@@ -10,6 +10,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactElement } from 're
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, BadgeCheck, CloudOff, ExternalLink } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { useAreaNav } from '@/components/plugins-area/area-nav';
 import { useCatalogInstall } from '@/components/catalog-install';
 import { useMe } from '@/hooks/use-me';
 import { actingUser } from '@/lib/auth';
@@ -68,6 +69,7 @@ async function readInstalled(): Promise<PluginPublic[]> {
 
 export function PublisherRoute({ handle }: { handle: string }): ReactElement {
   const router = useRouter();
+  const { back } = useAreaNav();
   const licence = useLicense();
   const canInstall = actingUser(useMe())?.is_superadmin === true && licence?.capabilities?.plugins !== 'fixed';
   const [loaded, setLoaded] = useState<Loaded | null>(null);
@@ -117,10 +119,10 @@ export function PublisherRoute({ handle }: { handle: string }): ReactElement {
   const site = publisher ? publisherSiteUrl(loaded?.origin ?? null, publisher.handle) : null;
 
   return (
-    <div className="relative z-[1] h-full overflow-auto px-6 pt-5 pb-8" data-testid="publisher-page">
-      <Button type="button" variant="ghost" size="sm" className="-ml-2 text-muted-foreground" onClick={() => router.push('/plugins?v=discover')}>
+    <div className="px-6 pt-5 pb-8" data-testid="publisher-page">
+      <Button type="button" variant="ghost" size="sm" className="-ml-2 text-muted-foreground" onClick={back}>
         <ArrowLeft aria-hidden />
-        {t('pluginsPage.discover.back')}
+        {t('pluginsPlugin.back')}
       </Button>
       {!loaded && !error && <p className="mt-6 text-sm text-muted-foreground">{t('common.loading')}</p>}
       {error && <p className="mt-6 text-sm text-muted-foreground" role="alert" data-failure={error.failure}>{error.message}</p>}

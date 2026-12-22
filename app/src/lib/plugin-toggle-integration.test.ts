@@ -42,6 +42,8 @@ test('rendered gallery toggles through Next and session auth, persists and reloa
   };
   for (const key of ['window', 'document', 'navigator', 'HTMLElement', 'HTMLInputElement', 'Element', 'Node', 'NodeFilter', 'MutationObserver', 'CustomEvent', 'Event', 'getComputedStyle']) install(key, Reflect.get(dom.window, key));
   install('AsyncLocalStorage', AsyncLocalStorage);
+  // `next/link` schedules its prefetch on `self`.
+  install('self', dom.window);
   install('IS_REACT_ACT_ENVIRONMENT', true);
   const React = await import('react');
   install('React', React);
@@ -50,7 +52,11 @@ test('rendered gallery toggles through Next and session auth, persists and reloa
   const { SearchParamsContext } = await import('next/dist/shared/lib/hooks-client-context.shared-runtime');
   const { POST } = await import('../app/api/ui/plugins/enabled/route');
   const { GET } = await import('../app/api/ui/plugins/route');
-  const { PluginsClient } = await import('../app/(main)/plugins/plugins-client');
+  const { PluginsAreaData } = await import('../components/plugins-area/area-data');
+  const { ModulesScreen } = await import('../components/plugins-area/screens/modules-screen');
+  const { AppRouterContext } = await import('next/dist/shared/lib/app-router-context.shared-runtime');
+  // The rows only ever read it to open a page, which this test does not.
+  const router = { push: () => {}, replace: () => {}, back: () => {}, forward: () => {}, refresh: () => {}, prefetch: () => {} } as never;
   let authenticated = true;
   const session = <T,>(fn: () => T): T => requestAsyncStorage.run(
     { headers: new Headers(), cookies: { get: (name: string) => name === 'timon_session' && authenticated ? { value: token } : undefined } } as never, fn,
@@ -87,7 +93,9 @@ test('rendered gallery toggles through Next and session auth, persists and reloa
     assert.ok(ready(), 'gallery settles after HTTP response');
   };
   try {
-    await React.act(async () => root.render(React.createElement(SearchParamsContext.Provider, { value: new URLSearchParams('q=memory') }, React.createElement(PluginsClient))));
+    await React.act(async () => root.render(React.createElement(AppRouterContext.Provider, { value: router },
+      React.createElement(SearchParamsContext.Provider, { value: new URLSearchParams('q=memory') },
+        React.createElement(PluginsAreaData, null, React.createElement(ModulesScreen))))));
     await settle(() => !!memorySwitch());
     for (let i = 0; i < 2; i++) {
       const button = memorySwitch()!;

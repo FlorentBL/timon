@@ -274,18 +274,6 @@ export function refusalText(refusal: CatalogRefusal): string {
   return t(`pluginsPage.discover.refusal.${refusal.code}`);
 }
 
-export type CatalogFilter = {
-  trust: CatalogTrust | 'all';
-  state: 'all' | 'available' | 'installed' | 'update';
-};
-
-export function matchesCatalogFilter(entry: CatalogEntry, state: CatalogState, filter: CatalogFilter): boolean {
-  if (filter.trust !== 'all' && entry.trust !== filter.trust) return false;
-  if (filter.state === 'all') return true;
-  if (filter.state === 'installed') return state === 'installed' || state === 'update';
-  return state === filter.state;
-}
-
 /**
  * A catalog entry as the gallery's card draws it. No picture (the icon is a
  * remote address), no switch (`enabled: null`: the catalog does not run

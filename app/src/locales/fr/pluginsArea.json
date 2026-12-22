@@ -1,0 +1,42 @@
+{
+  "pluginsArea": {
+    "sidebar": {
+      "label": "Plugins",
+      "search": "Rechercher",
+      "searchLabel": "Rechercher un plugin",
+      "clear": "Effacer la recherche",
+      "discover": "Découvrir",
+      "installed": "Installés",
+      "categories": "Catégories",
+      "modules": "Modules de Timon",
+      "installFile": "Installer un fichier",
+      "results": "Résultats"
+    },
+    "categories": {
+      "ai": { "name": "Fournisseurs d'IA", "text": "Branchez vos abonnements et vos clés. Vos agents tournent dessus." },
+      "communication": { "name": "Communication", "text": "Parlez à vos agents, et laissez-les vous joindre." },
+      "development": { "name": "Développement", "text": "Le code, les dépôts et les outils autour." },
+      "publishing": { "name": "Création et publication", "text": "Écrire, dessiner et publier." },
+      "agents": { "name": "Agents et équipes", "text": "Des agents, des équipes et des méthodes prêts à l'emploi." },
+      "voice": { "name": "Voix", "text": "Dicter et écouter." },
+      "monitoring": { "name": "Suivi", "text": "Voir ce qui tourne et ce que ça coûte." },
+      "appearance": { "name": "Apparence", "text": "Les thèmes et l'allure de l'application." },
+      "others": { "name": "Autres", "text": "Tout ce qui n'entre nulle part ailleurs." }
+    },
+    "pieces": {
+      "install": "Installer",
+      "installNamed": "Installer {name}",
+      "update": "Mettre à jour",
+      "updateNamed": "Mettre à jour {name}",
+      "installed": "Installé",
+      "reading": "Vérification…",
+      "alwaysOn": "Toujours actif",
+      "enable": "Activer ou désactiver {name}",
+      "installs": "{count, plural, one {# installation} other {# installations}}",
+      "notLoaded": "Non chargé",
+      "disabled": "Désactivé",
+      "noMatch": "Aucun plugin avec ces filtres",
+      "clearFilters": "Retirer les filtres"
+    }
+  }
+}
