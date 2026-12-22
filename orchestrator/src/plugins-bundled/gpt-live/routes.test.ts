@@ -294,6 +294,17 @@ test('a playback report is logged for a signed-in person, content-free and bound
   assert.equal(info.mock.callCount(), 1);
   assert.equal(info.mock.calls[0]?.arguments[0], `[gpt-live] playback: ${JSON.stringify(report)}`);
 
+  // How the sphere ran is optional: a page that predates it is still heard.
+  const sphere = { images: 1_800, fps: 58.7, worstMs: 420, slowShare: 0.031, rung: 1, targetFps: 60, drawMs: 1.24, longTasks: 3, longTaskMs: 610 };
+  for (const extra of [sphere, { ...sphere, longTasks: null, longTaskMs: null }, null]) {
+    assert.equal((await post({ cookie: admin, body: { ...report, sphere: extra } })).status, 204);
+    assert.equal(info.mock.calls.at(-1)?.arguments[0], `[gpt-live] playback: ${JSON.stringify({ ...report, sphere: extra })}`);
+  }
+  for (const wrong of [{ ...sphere, note: 'hello' }, { ...sphere, fps: 'fast' }, { ...sphere, slowShare: 2 }, { fps: 60 }]) {
+    assert.equal((await post({ cookie: admin, body: { ...report, sphere: wrong } })).status, 400);
+  }
+  assert.equal(info.mock.callCount(), 4);
+
   for (let i = 0; i < 20; i += 1) assert.equal((await post({ cookie: admin, body: report })).status, 204);
   assert.equal(info.mock.callCount(), 10);
 });

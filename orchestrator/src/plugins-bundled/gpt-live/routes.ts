@@ -194,6 +194,18 @@ function status(): { enabled: boolean; source: 'api_key' | 'codex'; pace: VoiceP
 }
 
 const AudioRoute = z.enum(['default', 'speakerphone', 'earpiece', 'wired', 'bluetooth', 'usb', 'other']);
+/** How the voice sphere ran on that device: a slow phone is only seen from here. */
+const SphereReport = z.object({
+  images: z.number().int().min(0).max(1e8),
+  fps: z.number().min(0).max(1_000),
+  worstMs: z.number().min(0).max(86_400_000),
+  slowShare: z.number().min(0).max(1),
+  rung: z.number().int().min(0).max(20),
+  targetFps: z.number().min(0).max(1_000),
+  drawMs: z.number().min(0).max(86_400_000),
+  longTasks: z.number().int().min(0).max(1e8).nullable(),
+  longTaskMs: z.number().min(0).max(86_400_000).nullable(),
+}).strict();
 /** What a page tells about playing the voice. Numbers and fixed words only,
  *  unknown keys refused: nothing said in a call can reach the log this way. */
 const PlaybackReport = z.object({
@@ -217,6 +229,8 @@ const PlaybackReport = z.object({
   inputs: z.array(AudioRoute).max(12),
   sink: z.enum(['default', 'chosen']),
   visibility: z.enum(['visible', 'hidden']),
+  /** Null when the sphere never drew; absent from a page older than it. */
+  sphere: SphereReport.nullable().optional(),
 }).strict();
 
 /** A call sends two reports; the rest of a minute's allowance is for retries. */
