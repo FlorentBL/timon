@@ -11,8 +11,8 @@
  *    beyond being authenticated is asked.
  *
  *  - `GET /api/marketplace` — the catalog's state: online, origin, index held;
- *  - `GET /api/marketplace/plugins?q=&channel=&limit=&offset=` — the catalog
- *    from the signed index, searched locally;
+ *  - `GET /api/marketplace/plugins?q=&category=&channel=&limit=&offset=` —
+ *    the catalog from the signed index, searched and filtered locally;
  *  - `GET /api/marketplace/plugins/:id` — a plugin's page, its signed index
  *    entry and the paths of its images;
  *  - `GET /api/marketplace/plugins/:id/icon` and `…/screenshots/:index` — an
@@ -43,6 +43,7 @@
 import type { Request, Response, Router } from 'express';
 import { z } from 'zod';
 import { apiError } from '../../api-error.js';
+import { PLUGIN_CATEGORIES } from '../../plugins/categories.js';
 import { CHANNELS } from '../../plugins/marketplace/contract.js';
 import { CatalogError, isPluginId } from '../../plugins/marketplace/client.js';
 import { CatalogInstallError, type CatalogInstaller } from '../../plugins/marketplace/install.js';
@@ -54,6 +55,7 @@ import { LIST_LIMIT_MAX, QUERY_MAX, type MarketplaceService, type MediaSlot } fr
 const NoQuery = z.object({}).strict();
 const ListQuery = z.object({
   q: z.string().max(QUERY_MAX).optional(),
+  category: z.enum(PLUGIN_CATEGORIES).optional(),
   channel: z.enum(CHANNELS).optional(),
   limit: z.coerce.number().int().min(1).max(LIST_LIMIT_MAX).optional(),
   offset: z.coerce.number().int().min(0).max(100_000).optional(),

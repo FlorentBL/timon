@@ -31,7 +31,10 @@ function find(word: string, fields: SearchFields): CatalogMatch | null {
     for (const value of fields[field]) {
       const candidates = PROSE.has(field) ? value.split(/\s+/) : [value];
       const hit = candidates.find((candidate) => fold(candidate).includes(word));
-      if (hit !== undefined) return { field, word: bare(hit) || hit };
+      if (hit === undefined) continue;
+      // An elided article ("d'avancement") is not part of the word found.
+      const part = PROSE.has(field) ? hit.split(/['’]/).find((piece) => fold(piece).includes(word)) ?? hit : hit;
+      return { field, word: bare(part) || part };
     }
   }
   return null;

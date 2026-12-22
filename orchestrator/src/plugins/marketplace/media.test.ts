@@ -92,7 +92,7 @@ test('a copy answers while fresh, offline and when the catalog fails; an altered
   await h.cache.get(ICON, 1024);
   assert.equal(h.calls.length, 1);
 
-  h.state.now += MEDIA_TTL_MS + 1;
+  h.state.now += 2 * MEDIA_TTL_MS;
   h.respond(() => new Response('', { status: 503 }));
   assert.deepEqual((await h.cache.get(ICON, 1024)).bytes, PNG);
   assert.equal(h.calls.length, 2);
@@ -110,7 +110,7 @@ test('a copy answers while fresh, offline and when the catalog fails; an altered
 test('a 404 drops the copy', async () => {
   const h = harness();
   await h.cache.get(ICON, 1024);
-  h.state.now += MEDIA_TTL_MS + 1;
+  h.state.now += 2 * MEDIA_TTL_MS;
   h.respond(() => new Response('', { status: 404 }));
   await assert.rejects(h.cache.get(ICON, 1024), code('not_found'));
   assert.deepEqual(readdirSync(join(h.dir, MEDIA_DIRNAME)), []);

@@ -116,7 +116,9 @@ test('an unsigned or malformed index never becomes a catalog', async () => {
   const h = harness();
   h.respond(() => Response.json({ plugins: [{ id: 'evil-plugin' }] }));
   assert.equal(await h.service.refresh(), 'failed');
-  assert.deepEqual(h.service.list(), { items: [], total: 0, index: { seq: null, expiresAt: null, expired: false, source: null } });
+  const empty = h.service.list();
+  assert.deepEqual([empty.items, empty.total, empty.index], [[], 0, { seq: null, expiresAt: null, expired: false, source: null }]);
+  assert.ok(empty.categories.every((category) => category.count === 0));
 });
 
 test('offline: nothing is requested, the cached state answers', async () => {
@@ -256,6 +258,43 @@ test('a fill runs a few requests at a time and gives up on a site that fails', a
   assert.equal(await service.fillPages(), 0);
   assert.equal(peak, FILL_CONCURRENCY);
   assert.ok(calls < ids.length, `gave up after ${calls} requests`);
+});
+
+test('search: every word, accents aside, and where each was found; categories filtered and counted', async () => {
+  const h = harness();
+  h.respond((url) => (url.endsWith('/api/v1/plugins/kanban-stats')
+    ? Response.json({
+      ...PAGE, label: 'Statistiques Kanban', description: 'Graphiques d\'avancement, à jour.',
+      publisher: { handle: 'acme-tools', displayName: 'Éditions Acme' },
+      categories: ['development', 'finance'], keywords: ['modèle', 'burndown'], installs: 530,
+    })
+    : indexResponder(url)));
+  await h.service.refresh();
+  await h.service.plugin('kanban-stats');
+
+  const [entry] = h.service.list().items;
+  assert.ok(entry);
+  assert.deepEqual(
+    [entry.categories, entry.keywords, entry.installs, entry.publisherName, entry.icon, entry.screenshots, entry.matches],
+    [['development', 'other'], ['modèle', 'burndown'], 530, 'Éditions Acme', null, [], []],
+  );
+  const unread = h.service.list().items[1];
+  assert.deepEqual([unread?.categories, unread?.keywords, unread?.installs, unread?.publisherName], [[], [], null, null]);
+
+  const hit = (q: string) => h.service.list({ q }).items.find((item) => item.id === 'kanban-stats')?.matches;
+  assert.deepEqual(hit('statistiques MODELE'), [{ field: 'name', word: 'Statistiques' }, { field: 'keyword', word: 'modèle' }]);
+  assert.deepEqual(hit('avancement'), [{ field: 'description', word: 'avancement' }]);
+  assert.deepEqual(hit('finan editions'), [{ field: 'category', word: 'finance' }, { field: 'publisher', word: 'Éditions' }]);
+  assert.equal(hit('statistiques absent'), undefined, 'every word must be found');
+
+  assert.deepEqual(h.service.list({ category: 'development' }).items.map((item) => item.id), ['kanban-stats']);
+  assert.equal(h.service.list({ category: 'other' }).total, 1);
+  assert.equal(h.service.list({ category: 'voice' }).total, 0);
+  assert.deepEqual(
+    h.service.list({ q: 'weather', category: 'voice' }).categories.filter((category) => category.count > 0),
+    [{ id: 'development', count: 1 }, { id: 'other', count: 1 }],
+    'the counts are of the catalog, whatever is searched',
+  );
 });
 
 test('a malformed id is not_found without a request', async () => {
