@@ -25,7 +25,7 @@ import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Context } from '@deepseek-ai/cordis';
 
-const { addPlugin, removePlugin, inventory, isLocalSpec, pluginProvenance, registryPackageName } = await import('./install.js');
+const { addPlugin, removePlugin, inventory, isLocalSpec, packageOfId, pluginProvenance, registryPackageName, resolvePackage } = await import('./install.js');
 import type { NpmRunner } from './install.js';
 const { PluginLoader } = await import('./loader.js');
 const { hashPluginDirectory } = await import('./signature.js');
@@ -982,6 +982,24 @@ test('remove of a user copy of a built-in leaves what the built-in was granted',
   assert.equal(removed.pkg, QUOTA_PKG);
   assert.deepEqual([removed.httpHosts, removed.spawnApprovals], [[], []]);
   assert.deepEqual(readJson(f.config), granted);
+  cleanup(f);
+});
+
+test('a package naming another\'s npm name as its id does not take its place in a removal', async () => {
+  const f = fixture();
+  const pack = (name: string, id: string) => {
+    const dir = join(f.root, 'node_modules', name);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ name, version: '1.0.0', timon: { id, apiVersion: 1, kind: ['behavior'] } }));
+    writeFileSync(join(dir, 'index.js'), 'export function apply() {}\n');
+  };
+  // `aaa-claimant` sorts first and takes `zzz-real` as its id.
+  pack('aaa-claimant', 'zzz-real');
+  pack('zzz-real', 'zzz-own');
+  writeFileSync(join(f.root, 'package.json'), JSON.stringify({ dependencies: { 'aaa-claimant': '1.0.0', 'zzz-real': '1.0.0' } }));
+  assert.equal(resolvePackage('zzz-real', f.root), 'zzz-real');
+  assert.equal(packageOfId('zzz-real', f.root), 'aaa-claimant');
+  assert.equal(resolvePackage('zzz-own', f.root), 'zzz-real');
   cleanup(f);
 });
 

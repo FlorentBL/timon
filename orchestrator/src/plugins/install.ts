@@ -820,13 +820,21 @@ async function expandBundle(
   return out;
 }
 
-/** Resolves a manifest id (or an npm name) to the installed package name. */
+/**
+ * Resolves an npm name (or a manifest id) to the installed package name. The
+ * npm name wins: a package whose manifest takes another's npm name as its id
+ * must not be the one removed when that other package is asked for by name.
+ */
 export function resolvePackage(idOrPkg: string, root: string = PLUGINS_DIR): string | null {
-  for (const d of discoverPlugins(root)) {
-    if (d.pkg === idOrPkg) return d.pkg;
-    if (!('refusal' in d) && d.manifest.id === idOrPkg) return d.pkg;
-  }
-  return null;
+  const found = discoverPlugins(root);
+  const hit = found.find((d) => d.pkg === idOrPkg) ?? found.find((d) => !('refusal' in d) && d.manifest.id === idOrPkg);
+  return hit?.pkg ?? null;
+}
+
+/** The package holding a manifest id, else the one of that npm name: what a screen or a `contains` list names. */
+export function packageOfId(id: string, root: string = PLUGINS_DIR): string | null {
+  const holder = discoverPlugins(root).find((d) => !('refusal' in d) && d.manifest.id === id);
+  return holder?.pkg ?? resolvePackage(id, root);
 }
 
 export type RemoveResult = {
@@ -968,7 +976,7 @@ async function removePluginAdmitted(
     await forgetPolicy(id);
   };
   for (const id of bundleChildIds(manifest, configFile)) {
-    const childPkg = resolvePackage(id, root);
+    const childPkg = packageOfId(id, root);
     if (childPkg) await run(['uninstall', '--prefix', root, '--no-audit', '--no-fund', childPkg], root);
     // The config entry is removed because the bundle is the one that had
     // written it: leaving it would outlive what it describes.
