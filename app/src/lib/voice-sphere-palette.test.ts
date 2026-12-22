@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { derivePalettes, FALLBACK_PALETTES, parsePrimaryHsl } from './voice-sphere-palette';
+import { derivePalettes, FALLBACK_PALETTES, isLightSurface, parsePrimaryHsl } from './voice-sphere-palette';
 
 const hslOf = (css: string) => {
   const m = /^hsl\((\d+), (\d+)%, (\d+)%\)$/.exec(css);
@@ -45,4 +45,10 @@ test('the token parser accepts the shadcn form and common variants', () => {
   assert.deepEqual(parsePrimaryHsl(' 13 67% 63% '), { h: 13, s: 67, l: 63 });
   assert.deepEqual(parsePrimaryHsl('hsl(13, 67%, 63%)'), { h: 13, s: 67, l: 63 });
   assert.deepEqual(parsePrimaryHsl('13deg 67% 63% / 0.9'), { h: 13, s: 67, l: 63 });
+});
+
+test('a light page is told from a dark one, and an unreadable one is dark', () => {
+  assert.equal(isLightSurface('40 20% 96%'), true);
+  assert.equal(isLightSurface('0 0% 8%'), false);
+  assert.equal(isLightSurface(''), false);
 });
