@@ -231,6 +231,18 @@ const PlaybackReport = z.object({
   visibility: z.enum(['visible', 'hidden']),
   /** Null when the sphere never drew; absent from a page older than it. */
   sphere: SphereReport.nullable().optional(),
+  /** What went on while the page was off screen, over all such periods. */
+  hidden: z.object({
+    periods: z.number().int().min(1).max(10_000),
+    seconds: z.number().int().min(0).max(86_400),
+    /** Longest time the page ran nothing: large when the phone froze it. */
+    longestGap: z.number().int().min(0).max(86_400),
+    /** Sound received from the network and played by the player meanwhile. */
+    bytes: z.number().int().min(0).max(1e12),
+    energy: z.number().min(0).max(1e9).nullable(),
+    playedSeconds: z.number().int().min(0).max(86_400),
+    micMuted: z.boolean(),
+  }).strict().optional(),
 }).strict();
 
 /** A call sends two reports; the rest of a minute's allowance is for retries. */

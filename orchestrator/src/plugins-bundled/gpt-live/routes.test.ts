@@ -305,6 +305,15 @@ test('a playback report is logged for a signed-in person, content-free and bound
   }
   assert.equal(info.mock.callCount(), 4);
 
+  // What went on off screen: numbers only, and only when the page left it.
+  const hidden = { periods: 2, seconds: 95, longestGap: 61, bytes: 380_000, energy: 1.2, playedSeconds: 94, micMuted: false };
+  assert.equal((await post({ cookie: admin, body: { ...report, hidden } })).status, 204);
+  assert.equal(info.mock.calls.at(-1)?.arguments[0], `[gpt-live] playback: ${JSON.stringify({ ...report, hidden })}`);
+  for (const wrong of [{ ...hidden, said: 'hello' }, { ...hidden, micMuted: 'no' }, { periods: 1 }]) {
+    assert.equal((await post({ cookie: admin, body: { ...report, hidden: wrong } })).status, 400);
+  }
+  assert.equal(info.mock.callCount(), 5);
+
   for (let i = 0; i < 20; i += 1) assert.equal((await post({ cookie: admin, body: report })).status, 204);
   assert.equal(info.mock.callCount(), 10);
 });
