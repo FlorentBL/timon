@@ -27,7 +27,7 @@ const t = createTranslator({
  *
  * `marketplace.card` is a `single` slot declared at boot, whose default
  * occupant is the gallery's card (`fallback`). Registering here claims every
- * card of the Discover tab and of a publisher's page at once; removing the
+ * card of a publisher's page at once; removing the
  * plugin gives the product's cards back.
  *
  * The component receives no props: it reads its plugin with
