@@ -91,6 +91,21 @@ export function routineTaskExtras(r: Pick<RoutineRow, keyof RoutineExtras>): {
   };
 }
 
+/** The Kanban task a routine opens, under the id the caller chose. */
+export function openRoutineTask(taskId: string, r: RoutineRow): void {
+  dbApi.createTask(taskId, r.name, r.agent_name, {
+    description: r.prompt,
+    type: r.task_type,
+    priority: 3,
+    // The routine's creator: the task, and the mission it starts, run on
+    // that account's behalf.
+    ownerUserId: r.owner_user_id,
+    strictAgent: r.strict_agent === 1,
+    ...routineTaskExtras(r),
+  });
+  dbApi.setTaskRoutine(taskId, r.id);
+}
+
 /** Computes the next tick of a cron expression. Throws if invalid. */
 export function nextRunFromCron(expr: string, from: Date = new Date()): number {
   const it = CronExpressionParser.parse(expr, { currentDate: from });
@@ -584,21 +599,10 @@ export async function tickRoutines(): Promise<void> {
       // Checked on save, judged again here: the agent may have been deleted
       // or given another role since. The refusal is this occurrence's failed
       // delivery (Triggers page), not one more BLOCKED task at every tick.
-      const strict = r.strict_agent === 1;
-      const refusal = strict ? routineStrictRefusal(r) : null;
+      const refusal = r.strict_agent === 1 ? routineStrictRefusal(r) : null;
       if (refusal) throw new Error(refusal);
       const taskId = randomUUID();
-      dbApi.createTask(taskId, r.name, r.agent_name, {
-        description: r.prompt,
-        type: r.task_type,
-        priority: 3,
-        // The routine's creator: the task, and the mission it starts, run on
-        // that account's behalf.
-        ownerUserId: r.owner_user_id,
-        strictAgent: strict,
-        ...routineTaskExtras(r),
-      });
-      dbApi.setTaskRoutine(taskId, r.id);
+      openRoutineTask(taskId, r);
       console.log(`[routines] ${r.id} (${r.name}) → task ${taskId}`);
       recordDelivery({ triggerId: r.id, status: 'received', result: [{ type: 'task', ok: true, id: taskId }] });
       // Moves next_run_at forward — based on "now" so that a routine
