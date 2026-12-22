@@ -2,16 +2,16 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-  CALM_FRAME_MS, frameBudget, FULL_FRAME_MS, governFrame, isFrameDue, PIXEL_RATIOS, startGovernor, trackTick, type Governor,
+  FULL_FRAME_MS, governFrame, HALF_FRAME_MS, isFrameDue, PIXEL_RATIOS, startGovernor, trackTick, type Governor,
 } from './voice-sphere-quality';
 
 /** Runs `seconds` of images whose pace depends on the rung; returns every rung seen. */
-function run(pace: (rung: number) => number, seconds: number, rungs = 4, governor: Governor = startGovernor(0), allowedMs = FULL_FRAME_MS) {
+function run(pace: (rung: number) => number, seconds: number, rungs = 4, governor: Governor = startGovernor(0), screenMs = FULL_FRAME_MS) {
   const seen = [governor.rung];
   let next = governor;
   for (let ms = 0; ms < seconds * 1000;) {
     const elapsedMs = pace(next.rung);
-    next = governFrame(next, { elapsedMs, allowedMs }, rungs);
+    next = governFrame(next, { elapsedMs, screenMs }, rungs);
     if (next.rung !== seen.at(-1)) seen.push(next.rung);
     ms += elapsedMs;
   }
@@ -40,27 +40,51 @@ test('it stops at the first rung that holds, and never climbs back', () => {
   assert.deepEqual(run(() => 8, 60, 4, governor).seen, [2]);
 });
 
-test('a slowness no rung can cure costs two rungs, not the whole look', () => {
-  assert.deepEqual(run(() => 33.3, 120).seen, [0, 1, 2]);
+test('a slowness no rung can cure costs two rungs, then half the rhythm', () => {
+  const { governor, seen } = run(() => 33.3, 120);
+  assert.deepEqual(seen, [0, 1, 2]);
+  assert.equal(governor.frameMs, HALF_FRAME_MS);
+});
+
+test('a device short of the full rhythm at the coarsest rung draws half as often, for good', () => {
+  const { governor, seen } = run((rung) => [48, 40, 32, 24][rung]!, 60);
+  assert.deepEqual(seen, [0, 1, 2, 3]);
+  assert.equal(governor.frameMs, HALF_FRAME_MS);
+  const later = run(() => 33.3, 60, 4, governor).governor;
+  assert.deepEqual([later.rung, later.frameMs], [3, HALF_FRAME_MS]);
 });
 
 test('a screen known to be capped at 30 costs nothing', () => {
-  assert.deepEqual(run(() => 33.3, 60, 4, startGovernor(0), 33.3).seen, [0]);
+  const { governor, seen } = run(() => 33.3, 60, 4, startGovernor(0), 33.3);
+  assert.deepEqual([seen, governor.frameMs], [[0], FULL_FRAME_MS]);
 });
 
-test('a pause of the page is not slowness', () => {
-  let governor = startGovernor(0);
-  for (let i = 0; i < 40; i += 1) governor = governFrame(governor, { elapsedMs: 5000, allowedMs: FULL_FRAME_MS }, 4);
-  assert.equal(governor.rung, 0);
+test('very slow images are the reason to act, not a reason to look away', () => {
+  /** Time until a rung is reached, at a steady pace. */
+  const until = (rung: number, fps: number) => {
+    let governor = startGovernor(0);
+    for (let ms = 0; ms < 60_000; ms += 1000 / fps) {
+      governor = governFrame(governor, { elapsedMs: 1000 / fps, screenMs: FULL_FRAME_MS }, 4);
+      if (governor.rung >= rung) return ms + 1000 / fps;
+    }
+    return Infinity;
+  };
+  for (const [fps, first, bottom] of [[2, 2_000, 3_600], [4, 1_300, 2_600], [10, 1_100, 2_200], [30, 3_100, 60_000]] as const) {
+    assert.ok(until(1, fps) <= first, `${fps} images a second: first step after ${until(1, fps)} ms`);
+    if (fps < 30) assert.ok(until(3, fps) <= bottom, `${fps} images a second: coarsest after ${until(3, fps)} ms`);
+  }
 });
 
-test('half the images when little moves, all of them for a voice or a change', () => {
-  const budget = (state: 'listening' | 'speaking' | 'thinking', level: number, sinceChangeMs = 5000) => frameBudget({ state, level, sinceChangeMs });
-  assert.equal(budget('listening', 0), CALM_FRAME_MS);
-  assert.equal(budget('listening', 0.3), FULL_FRAME_MS);
-  assert.equal(budget('speaking', 0), FULL_FRAME_MS);
-  assert.equal(budget('thinking', 0.3), CALM_FRAME_MS);
-  assert.equal(budget('thinking', 0.3, 100), FULL_FRAME_MS);
+test('one hitch, however long, changes nothing; the same every second does', () => {
+  for (const hitch of [210, 700, 3_000]) {
+    let since = 0;
+    const once = run(() => (since++ === 100 ? hitch : 17), 30);
+    assert.deepEqual([once.seen, once.governor.frameMs], [[0], FULL_FRAME_MS], `${hitch} ms`);
+    let i = 0;
+    assert.deepEqual(run(() => ((i += 1) % 600 === 0 ? hitch : 17), 60).seen, [0], `${hitch} ms every ten seconds`);
+  }
+  let i = 0;
+  assert.ok(run(() => ((i += 1) % 30 === 0 ? 700 : 17), 30).seen.length > 1);
 });
 
 test('images are evenly spaced on every kind of screen', () => {
@@ -78,7 +102,7 @@ test('images are evenly spaced on every kind of screen', () => {
     return [...gaps];
   };
   assert.deepEqual([30, 60, 90, 120, 144, 240].map((hz) => drawn(hz, FULL_FRAME_MS)), [[1], [1], [1], [2], [2], [4]]);
-  assert.deepEqual([30, 60, 90, 120].map((hz) => drawn(hz, CALM_FRAME_MS)), [[1], [2], [3], [4]]);
+  assert.deepEqual([30, 60, 90, 120].map((hz) => drawn(hz, HALF_FRAME_MS)), [[1], [2], [3], [4]]);
 });
 
 test('a screen that slows down from 120 to 60 Hz keeps every image', () => {

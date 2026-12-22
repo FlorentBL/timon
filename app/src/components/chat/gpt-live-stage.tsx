@@ -109,8 +109,8 @@ export function GptLiveStage({ turns, streams, waiting, compact }: {
   });
 
   return (
-    // `z-20` lifts the sphere ABOVE the composer (`z-10`): laid behind a
-    // blurred card it read as a shapeless halo. It takes no pointer event, so
+    // `z-20` lifts the sphere ABOVE the composer (`z-10`): laid behind its
+    // card it read as a shapeless halo. It takes no pointer event, so
     // the input and its buttons stay clickable through it.
     <div
       className={cn(

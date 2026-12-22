@@ -137,7 +137,7 @@ uniform float uSwell;
 attribute vec3 aGrain; // brightness, size, phase
 varying float vLight;
 void main() {
-  vec4 mv = modelViewMatrix * vec4(position * (1.0 + uSwell * 0.05), 1.0);
+  vec4 mv = modelViewMatrix * vec4(position, 1.0);
   gl_Position = projectionMatrix * mv;
   float size = aGrain.y * uPoint / -mv.z;
   // Under three pixels a point blinks as it crosses the grid: it is drawn at

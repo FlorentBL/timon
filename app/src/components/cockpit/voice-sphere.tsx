@@ -11,15 +11,8 @@ import {
   type Heard,
 } from '@/lib/voice-sphere-motion';
 import { derivePalettes, isLightSurface, type VoiceSpherePalettes, type VoiceSphereState } from '@/lib/voice-sphere-palette';
-import {
-  FULL_FRAME_MS,
-  frameBudget,
-  governFrame,
-  isFrameDue,
-  PIXEL_RATIOS,
-  startGovernor,
-  trackTick,
-} from '@/lib/voice-sphere-quality';
+import { createPace, type Image } from '@/lib/voice-sphere-pace';
+import { PIXEL_RATIOS } from '@/lib/voice-sphere-quality';
 import { createSphereScene, type SphereScene } from '@/lib/voice-sphere-scene';
 import { cn } from '@/lib/utils';
 
@@ -65,10 +58,6 @@ function createEar(): (analyser: AnalyserNode | null) => Heard | null {
  *  one bad moment is not held against it for ever. */
 let lastRung = 0;
 
-/** Ticks watched before the first image. They tell how fast this screen runs
- *  when nothing is drawn, and leave the shaders time to compile. */
-const WARM_UP_TICKS = 10;
-
 /** The star of a voice conversation: it lives on the sound it is given.
  *
  *  The visual state and the analyser are read through refs in the drawing
@@ -104,21 +93,12 @@ export default function VoiceSphere({ state, analyser }: Props) {
 
     const stillness = window.matchMedia('(prefers-reduced-motion: reduce)');
     const listen = createEar();
-    let governor = startGovernor(Math.max(0, lastRung - 1));
-    lastRung = governor.rung;
+    const pace = createPace(Math.max(0, lastRung - 1));
+    lastRung = pace.rung;
 
     let raf = 0;
-    let lastTick: number | null = null;
-    let tickMs = 1000;
-    let warmUp: number[] = [];
-    /** Pace of the bare screen: a display capped at 30 is not a slow GPU. */
-    let screenMs = FULL_FRAME_MS;
-    let lastDrawn: number | null = null;
-    let lastBudget = 0;
-    let shownState = stateRef.current;
-    let changedAt = 0;
     let lastListened: AnalyserNode | null = null;
-    let motion = restingMotion(shownState);
+    let motion = restingMotion(stateRef.current);
     let stale = true;
     let shown = true;
     let lost = false;
@@ -129,16 +109,15 @@ export default function VoiceSphere({ state, analyser }: Props) {
       const height = host.clientHeight;
       sized = width > 0 && height > 0;
       if (!sized) return;
-      scene.resize(width, height, PIXEL_RATIOS[governor.rung]!);
+      scene.resize(width, height, PIXEL_RATIOS[pace.rung]!);
       stale = true;
     };
 
-    const draw = (now: number) => {
-      const elapsed = lastDrawn === null ? 0 : now - lastDrawn;
+    const draw = (image: Image) => {
       const current = stateRef.current;
-      if (current !== shownState) {
-        shownState = current;
-        changedAt = now;
+      if (image.lowered) {
+        lastRung = pace.rung;
+        fit();
       }
       if (analyserRef.current !== lastListened) {
         // Another voice, another loudness: the last one is no reference.
@@ -147,51 +126,24 @@ export default function VoiceSphere({ state, analyser }: Props) {
       }
       const reduced = stillness.matches;
       const before = motion;
-      motion = stepMotion(motion, { state: current, heard: listen(lastListened), reduced }, elapsed);
-      const budget = frameBudget({ state: current, level: motion.level, sinceChangeMs: now - changedAt });
-
-      if (lastDrawn !== null && budget === lastBudget) {
-        const next = governFrame(governor, { elapsedMs: elapsed, allowedMs: Math.max(budget, screenMs) }, PIXEL_RATIOS.length);
-        const lowered = next.rung !== governor.rung;
-        governor = next;
-        if (lowered) {
-          lastRung = next.rung;
-          fit();
-        }
-      }
-      lastDrawn = now;
-      lastBudget = budget;
+      motion = stepMotion(motion, { state: current, heard: listen(lastListened), reduced }, image.elapsedMs);
 
       // With reduced motion nothing travels: an image like the last is not drawn.
       const still = reduced && !stale && scene.settled() && looksAlike(motion, before);
       if (still) return;
-      scene.draw(motion, palettes[current], elapsed);
+      scene.draw(motion, palettes[current], image.elapsedMs);
       stale = false;
       setDrawn(true);
     };
 
     const tick = (now: number) => {
       raf = window.requestAnimationFrame(tick);
-      const elapsed = lastTick === null ? null : now - lastTick;
-      lastTick = now;
-      if (elapsed !== null && elapsed > 0) tickMs = trackTick(tickMs, elapsed);
-      if (warmUp.length < WARM_UP_TICKS) {
-        if (elapsed !== null) warmUp.push(elapsed);
-        if (warmUp.length === WARM_UP_TICKS) {
-          const sorted = [...warmUp].sort((a, b) => a - b);
-          // The faster ticks: opening a call keeps the page busy.
-          screenMs = Math.min(50, Math.max(FULL_FRAME_MS, sorted[2]!));
-        }
+      if (!sized) {
+        pace.rest();
         return;
       }
-      if (!sized) return;
-      const budget = frameBudget({
-        state: stateRef.current,
-        level: motion.level,
-        sinceChangeMs: stateRef.current === shownState ? now - changedAt : 0,
-      });
-      if (lastDrawn !== null && !isFrameDue(now - lastDrawn, budget, tickMs)) return;
-      draw(now);
+      const image = pace.tick(now);
+      if (image) draw(image);
     };
 
     const stop = () => {
@@ -203,9 +155,7 @@ export default function VoiceSphere({ state, analyser }: Props) {
       const run = shown && !lost && !document.hidden;
       if (!run) stop();
       else if (raf === 0) {
-        // The time spent away is not motion to catch up with.
-        lastTick = null;
-        lastDrawn = null;
+        pace.rest();
         stale = true;
         raf = window.requestAnimationFrame(tick);
       }
@@ -225,7 +175,7 @@ export default function VoiceSphere({ state, analyser }: Props) {
     };
     const onRestored = () => {
       lost = false;
-      warmUp = [];
+      pace.warmUp();
       fit();
       scene.prepare();
       sync();

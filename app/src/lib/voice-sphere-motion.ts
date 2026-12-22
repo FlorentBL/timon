@@ -92,7 +92,7 @@ function heartbeat(seconds: number): number {
 type Pose = {
   /** Size of the star at rest. */
   body: number;
-  /** How fast its surface churns and the comets turn, at rest and per level. */
+  /** How fast its surface churns, at rest and per level. */
   churn: number;
   churnGain: number;
   /** Spread of the comets' orbits. */
@@ -114,27 +114,46 @@ const POSES: Record<VoiceSphereState, Pose> = {
 };
 
 const POSE_TAU_MS = 260;
+/** The orbits open and close much slower than the star changes: a comet that
+ *  is moved across reads as one that speeds up. */
+const ORBITS_TAU_MS = 1100;
+
+/** Way made along the orbits in a second. One pace for a whole call: a comet
+ *  that follows the voice seems to stutter at every sentence. */
+const ORBIT_PACE = 0.32;
 
 export type Motion = Pose & {
   level: number;
   swell: number;
   air: number;
   referenceDb: number;
-  /** Position in the noise and along the orbits. Accumulated, so a change of
-   *  speed never makes them jump. */
+  /** Position in the noise. Accumulated, so a change of speed never makes it
+   *  jump. */
   flow: number;
+  /** Position along the orbits, which the sound never touches. */
   orbit: number;
   /** Way made by the light, outward or inward. */
   drift: number;
   seconds: number;
+  /** Time the last image took, to tell a hitch from a slow device. */
+  gapMs: number;
 };
 
 export function restingMotion(state: VoiceSphereState): Motion {
-  return { ...POSES[state], level: 0, swell: 0, air: 0, referenceDb: REFERENCE_FLOOR_DB, flow: 0, orbit: 0, drift: 0, seconds: 0 };
+  return { ...POSES[state], level: 0, swell: 0, air: 0, referenceDb: REFERENCE_FLOOR_DB, flow: 0, orbit: 0, drift: 0, seconds: 0, gapMs: 0 };
 }
 
-/** A step longer than this is a pause (hidden tab, blocked page), not motion. */
-const LONGEST_STEP_MS = 100;
+/** The most one image moves after others that came in time: what a hitch took
+ *  is dropped, or everything would leap when it ends. */
+const HITCH_STEP_MS = 100;
+/** And the most any image moves. */
+const LONGEST_STEP_MS = 1000;
+
+/** The time an image stands for. A device that is slow image after image is
+ *  given all of it, or its comets would crawl. */
+export function stepMs(elapsedMs: number, previousMs: number): number {
+  return Math.min(Math.max(0, elapsedMs), Math.max(HITCH_STEP_MS, previousMs * 1.5), LONGEST_STEP_MS);
+}
 
 export type MotionInput = {
   state: VoiceSphereState;
@@ -145,7 +164,7 @@ export type MotionInput = {
 };
 
 export function stepMotion(motion: Motion, input: MotionInput, elapsedMs: number): Motion {
-  const dt = Math.min(LONGEST_STEP_MS, Math.max(0, elapsedMs));
+  const dt = stepMs(elapsedMs, motion.gapMs);
   const { state, heard, reduced } = input;
   const seconds = motion.seconds + dt / 1000;
   const pose = POSES[state];
@@ -172,7 +191,7 @@ export function stepMotion(motion: Motion, input: MotionInput, elapsedMs: number
   const push = ease(motion.push, pose.push, dt, POSE_TAU_MS);
   return {
     body: ease(motion.body, pose.body, dt, POSE_TAU_MS),
-    orbits: ease(motion.orbits, pose.orbits, dt, POSE_TAU_MS),
+    orbits: ease(motion.orbits, pose.orbits, dt, ORBITS_TAU_MS),
     shine: ease(motion.shine, pose.shine, dt, POSE_TAU_MS),
     shineGain: ease(motion.shineGain, pose.shineGain, dt, POSE_TAU_MS),
     twist: ease(motion.twist, pose.twist, dt, POSE_TAU_MS),
@@ -184,14 +203,16 @@ export function stepMotion(motion: Motion, input: MotionInput, elapsedMs: number
     air,
     referenceDb,
     flow: motion.flow + travelled,
-    orbit: motion.orbit + travelled,
+    orbit: motion.orbit + (reduced ? 0 : (dt / 1000) * ORBIT_PACE),
     drift: motion.drift + (reduced ? 0 : (dt / 1000) * push * (0.22 + 0.85 * swell)),
     seconds,
+    gapMs: elapsedMs,
   };
 }
 
 /** Whether two motions would give the same image, colours aside. */
 export function looksAlike(a: Motion, b: Motion): boolean {
   return Math.abs(a.level - b.level) < 0.0005 && Math.abs(a.body - b.body) < 0.0005
-    && Math.abs(a.twist - b.twist) < 0.0005 && a.flow === b.flow && a.swell === b.swell;
+    && Math.abs(a.twist - b.twist) < 0.0005 && Math.abs(a.orbits - b.orbits) < 0.0005
+    && a.flow === b.flow && a.swell === b.swell;
 }

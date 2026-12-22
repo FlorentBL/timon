@@ -1,9 +1,8 @@
 /**
- * What the voice sphere spends: how often it draws, and how finely. Every
+ * What the voice sphere spends: how finely it draws, and how often. Every
  * device starts with the full rendering; only a measured lack of speed takes
- * something away, one rung at a time and never back up during a call.
+ * something away, step by step and never back up during a call.
  */
-import type { VoiceSphereState } from './voice-sphere-palette';
 
 /** Physical pixels drawn per CSS pixel, best first. Every edge is computed
  *  smooth, so this is fineness alone, and nearly the whole cost. A plain screen
@@ -11,21 +10,13 @@ import type { VoiceSphereState } from './voice-sphere-palette';
  *  pixels. */
 export const PIXEL_RATIOS = [2, 1.5, 1.2, 1] as const;
 
+/** Time between two images. The same through a whole call, whatever is said:
+ *  the eye sees a change of rhythm on a thin moving comet better than it sees
+ *  the rhythm itself. */
 export const FULL_FRAME_MS = 1000 / 60;
-export const CALM_FRAME_MS = 1000 / 30;
-
-/** Time a change of state takes to settle: drawn at full rate. */
-const SETTLE_MS = 900;
-const QUIET_LEVEL = 0.04;
-
-/** The time between two images the current motion deserves. Slow drifting
- *  looks the same at half the rate, for half the heat. */
-export function frameBudget(input: { state: VoiceSphereState; level: number; sinceChangeMs: number }): number {
-  if (input.sinceChangeMs < SETTLE_MS || input.state === 'speaking') return FULL_FRAME_MS;
-  // The beat of 'thinking' is slow by design, whatever its level.
-  if (input.state === 'thinking') return CALM_FRAME_MS;
-  return input.level > QUIET_LEVEL ? FULL_FRAME_MS : CALM_FRAME_MS;
-}
+/** For a device that cannot hold the full rhythm: half of it, evenly, looks
+ *  smoother than anything uneven in between. */
+export const HALF_FRAME_MS = 1000 / 30;
 
 /** Time between two ticks of the display: shrinks at once, grows slowly, so one
  *  late tick is not taken for a slower screen. */
@@ -40,47 +31,77 @@ export function isFrameDue(sinceDrawnMs: number, budgetMs: number, tickMs: numbe
 }
 
 export type Governor = {
+  /** Index in `PIXEL_RATIOS`. */
   rung: number;
+  /** Time meant between two images: full rhythm, or half of it. */
+  frameMs: number;
   /** Time spent and time allowed in the window being measured. */
   spentMs: number;
   allowedMs: number;
+  images: number;
   slowWindows: number;
   /** Slowness before the last step down, to tell what the step gained. */
   before: number | null;
   /** Steps in a row that gained nothing. */
   vain: number;
+  /** Time since the last hitch. */
+  sinceHitchMs: number;
 };
 
 export function startGovernor(rung: number): Governor {
-  return { rung, spentMs: 0, allowedMs: 0, slowWindows: 0, before: null, vain: 0 };
+  return {
+    rung, frameMs: FULL_FRAME_MS, spentMs: 0, allowedMs: 0, images: 0, slowWindows: 0, before: null, vain: 0, sinceHitchMs: Infinity,
+  };
 }
 
 const WINDOW_MS = 1500;
 /** Below 48 images a second where 60 were due. */
 const SLOW = 1.25;
 const SLOW_WINDOWS = 2;
-/** A gap this long is a pause of the page, and says nothing of the GPU. */
-const PAUSE_MS = 250;
+/** Below 20 where 60 were due: no second look, and two rungs at once. */
+const AWFUL = 3;
+const AWFUL_WINDOW_MS = 1000;
+const AWFUL_IMAGES = 3;
+/** One image this late may be anything (a page busy for a moment) and is not
+ *  held against the drawing, unless it happens again soon. */
+const HITCH_MS = 200;
+const HITCHES_APART_MS = 4000;
+
+function stepDown(governor: Governor, slowness: number, by: number, rungs: number): Governor {
+  // Fewer pixels are left to give up, or giving some up changed nothing (the
+  // time goes elsewhere): what is left is to draw half as often.
+  if (governor.vain >= 2 || governor.rung >= rungs - 1) {
+    if (governor.frameMs >= HALF_FRAME_MS) return governor;
+    return { ...governor, frameMs: HALF_FRAME_MS, slowWindows: 0, before: null, vain: 0 };
+  }
+  return { ...governor, rung: Math.min(rungs - 1, governor.rung + by), slowWindows: 0, before: slowness };
+}
 
 /**
- * Counts one drawn image. Two slow windows in a row take one rung down. When
- * two steps gained nothing, the slowness is not ours (a screen capped by the
- * battery saver, a busy page) and the quality left is kept.
+ * Counts one image, `elapsedMs` after the last, on a screen that shows one
+ * every `screenMs`. The time the page spent hidden must not be given: from
+ * here it could not be told from a device that is very slow.
  */
-export function governFrame(governor: Governor, frame: { elapsedMs: number; allowedMs: number }, rungs: number): Governor {
-  if (frame.elapsedMs > PAUSE_MS) return { ...governor, spentMs: 0, allowedMs: 0 };
-  const spentMs = governor.spentMs + frame.elapsedMs;
-  const allowedMs = governor.allowedMs + frame.allowedMs;
-  if (spentMs < WINDOW_MS) return { ...governor, spentMs, allowedMs };
+export function governFrame(governor: Governor, image: { elapsedMs: number; screenMs: number }, rungs: number): Governor {
+  const { elapsedMs } = image;
+  const hitch = elapsedMs > HITCH_MS;
+  const sinceHitchMs = hitch ? 0 : governor.sinceHitchMs + elapsedMs;
+  if (hitch && governor.sinceHitchMs > HITCHES_APART_MS) return { ...governor, sinceHitchMs };
 
+  const spentMs = governor.spentMs + elapsedMs;
+  const allowedMs = governor.allowedMs + Math.max(governor.frameMs, image.screenMs);
+  const images = governor.images + 1;
   const slowness = spentMs / allowedMs;
-  const next = { ...governor, spentMs: 0, allowedMs: 0 };
+  const awful = slowness >= AWFUL && spentMs >= AWFUL_WINDOW_MS && images >= AWFUL_IMAGES;
+  if (!awful && spentMs < WINDOW_MS) return { ...governor, sinceHitchMs, spentMs, allowedMs, images };
+
+  const next = { ...governor, sinceHitchMs, spentMs: 0, allowedMs: 0, images: 0 };
   if (slowness <= SLOW) return { ...next, slowWindows: 0, before: null, vain: 0 };
   if (next.before !== null) {
     next.vain = slowness > next.before * 0.92 ? next.vain + 1 : 0;
     next.before = null;
   }
+  if (awful) return stepDown(next, slowness, 2, rungs);
   next.slowWindows += 1;
-  if (next.slowWindows < SLOW_WINDOWS || next.vain >= 2 || next.rung >= rungs - 1) return next;
-  return { ...next, rung: next.rung + 1, slowWindows: 0, before: slowness };
+  return next.slowWindows < SLOW_WINDOWS ? next : stepDown(next, slowness, 1, rungs);
 }
