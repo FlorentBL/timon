@@ -92,7 +92,7 @@ export function ModelPoolSettings({ setting, busy, onSave }: {
             const model = backend?.models.find((m) => m.slug === entry.model);
             const name = model ? (model.presetLabel ?? model.label) : entry.model || t('fallbackSettings.defaultModel');
             return (
-              <li key={`${entry.backend} ${entry.model}`} className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-muted/60">
+              <li key={`${entry.backend} ${entry.model}`} className="flex flex-wrap items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-muted/60 sm:flex-nowrap">
                 <BrandMark
                   icon={model?.icon}
                   brand={model?.brand}
@@ -101,7 +101,8 @@ export function ModelPoolSettings({ setting, busy, onSave }: {
                   fallbackBrand={backend?.brand}
                   className="size-4 shrink-0"
                 />
-                <span className="min-w-0 flex-1">
+                {/* Narrow: the name keeps its line, the controls go under it. */}
+                <span className="min-w-0 flex-1 basis-[calc(100%-2rem)] sm:basis-0">
                   <span className="block truncate text-[12.5px] font-medium">{name}</span>
                   <span className="block truncate text-[11px] text-muted-foreground">
                     {backend ? backendLabel(catalog, entry.backend) : t('modelPool.gone')}
