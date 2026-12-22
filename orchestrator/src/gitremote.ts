@@ -185,7 +185,7 @@ const NO_CREDENTIALS = /could not read (Username|Password)|terminal prompts disa
  *  own message; empty for any other failure. */
 export function authHint(stderr: string): string {
   return NO_CREDENTIALS.test(stderr)
-    ? '\nGit could not get credentials for this HTTPS remote. Check that your credential helper works (`gh auth status`, `git credential fill`), or switch the remote to SSH.'
+    ? '\nGit could not get credentials for this HTTPS remote. Check that your credential helper works (`gh auth status`, `git ls-remote <remote>`), or switch the remote to SSH.'
     : '';
 }
 
