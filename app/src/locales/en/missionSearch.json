@@ -1,8 +1,8 @@
 {
   "missionSearch": {
-    "show": "Search missions",
-    "placeholder": "Search missions",
-    "label": "Search missions by id or by what was said",
+    "show": "Find a mission",
+    "placeholder": "Find a mission",
+    "label": "Find a mission by id or by what was said in it",
     "clear": "Clear the search",
     "searching": "Searching…",
     "failed": "The search failed. Try again in a moment.",
