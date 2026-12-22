@@ -61,6 +61,7 @@
     "attachment_invalid": "無効な添付ファイルです。",
     "attachment_not_found": "添付ファイルが見つかりません。",
     "attachment_write_failed": "ファイルを保存できませんでした。もう一度お試しください。",
+    "todo_other_project": "このアイデアは別のプロジェクトのものです。この会話で開けるのは、この会話のプロジェクトのアイデアのファイルだけです。",
     "sha_invalid": "コミット ID は 7〜40 文字の 16 進数である必要があります。",
     "task_not_mergeable": "マージ済みにできるのは code または merge タスクのみです。",
     "task_delete_failed": "タスクを削除できませんでした。もう一度お試しください。",
