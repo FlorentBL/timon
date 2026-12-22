@@ -9,9 +9,20 @@ The catalog is the **Plugin catalog** plugin (`@timon/marketplace`), on by defau
 
 ## Discover plugins
 
-Open **Plugins**: it starts on **Discover**, with a search box, the categories and the most installed plugins. The side column lists the categories that hold something, with how many plugins each has; on a narrow window it becomes a band at the top. Press `/` to start a search.
+Open **Plugins**: it starts on **Discover**. The side column lists the categories that hold something, with how many plugins each has; on a narrow window it becomes a band at the top. Press `/` to start a search.
 
-A category or a search lists one row per plugin, with its trust level, its publisher and what you can do with it. Search by name or word, filter by trust level or keep only what is **Not installed**, and sort by relevance, installs or name. Each view has its own address, so you can share it or go back to it. The search runs on your computer: nothing you type is sent to the catalog.
+**Discover** has a large search box with a few suggestions under it, offered only when they find something, then these sections, each shown only when it has something to show:
+
+- the plugins put forward: the official ones that have a screenshot first, then the most installed;
+- **Your AI subscriptions**: the AI providers, and where each stands;
+- **Most installed**: the plugins you do not have yet, ranked by installs;
+- **From the community**: Community plugins.
+
+When the catalog holds no plugin, **Discover** lists what you have installed, by category.
+
+A category, a search or a publisher's page lists one row per plugin, with its trust level, its publisher and one action: **Install**, **Update**, or where it stands (**Installed**, **Turned off**, **Not loaded**, **Revoked**, **Withdrawn** or **Incompatible**). A search covers both the catalog and your installed plugins; the modules of Timon are not part of it. The words you typed are marked, and a row says what matched when it does not show the word. Filter by trust level or keep only what is **Not installed**, and sort by relevance, installs or name. Each view has its own address, so you can share it or go back to it. The search runs on your computer: nothing you type is sent to the catalog.
+
+When nothing matches, **Ask an agent for it** opens a new conversation with your main agent, with a message already written in the box. Nothing is sent until you send it.
 
 Timon reads the catalog's pages in the background after each refresh, so rows have their names and descriptions when you open the page.
 
@@ -23,7 +34,7 @@ Every plugin of the catalog carries a trust badge:
 
 Every plugin of the catalog is signed by Timon, whatever its trust level: a Community plugin is signed once it passes the automated checks, without anyone reading its code.
 
-A row says **Installed** for a plugin you already have, and offers **Update** when a newer version this Timon can run is out. A plugin Timon revoked shows the reason in red. A version its publisher withdrew, or one that needs a newer Timon, has an amber line. None of them can be installed.
+A plugin Timon revoked shows the reason in red. A version its publisher withdrew, or one that needs a newer Timon, has an amber line. None of them can be installed.
 
 Timon keeps a copy of the catalog on this computer. Offline, or when the catalog cannot be refreshed, **Discover** shows that copy and says so.
 
