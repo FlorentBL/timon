@@ -80,7 +80,18 @@ export function readOnlySourceMeta(meta: unknown, readOnly: ReadOnlyMission = tr
   return { ...base, [READ_ONLY_META_KEY]: readOnly === true ? true : ReadOnlyOptions.parse(readOnly) };
 }
 
-/** An invalid scoped mark stays read-only and loses its exception. */
+/**
+ * The source meta a REQUEST names for a mission: a scoped mark keeps the mission read-only and
+ * loses its exceptions. Only the plugin host writes those, after the checks of the plugin's facade;
+ * the channel of a request is free text, so `plugin:<id>` there proves nothing.
+ */
+export function requestedSourceMeta(meta: unknown): unknown {
+  if (meta === null || typeof meta !== 'object' || Array.isArray(meta)) return meta;
+  const mark = (meta as Record<string, unknown>)[READ_ONLY_META_KEY];
+  return mark !== null && typeof mark === 'object' ? { ...meta, [READ_ONLY_META_KEY]: true } : meta;
+}
+
+/** An invalid scoped mark stays read-only and loses its exceptions. */
 export function readOnlySource(sourceMeta: string | null | undefined): ReadOnlyMission | false {
   if (!sourceMeta) return false;
   try {
