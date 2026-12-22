@@ -421,6 +421,44 @@ test('a streamed fragment renders its bubble, never the chat page nor its thread
   }
 });
 
+test('a voice call renders the page once for new words of the voice, never for words not shown', async () => {
+  const live = fakeWebRtc();
+  const chat = await chatDom({ live });
+  try {
+    const start = document.querySelector<HTMLButtonElement>('button[aria-label="Start a voice conversation (GPT-Live)"]');
+    assert.ok(start, 'the composer offers GPT-Live');
+    await chat.React.act(async () => { start.click(); });
+    await chat.settle();
+    const { waitUntil } = await import('./test-wait');
+    const shows = (text: string) => waitUntil(chat.React.act, () => (document.body.textContent ?? '').includes(text), `"${text}"`);
+    const hear = (speaker: 'input' | 'output', delta: string) => chat.React.act(async () => { live.receive({ type: `session.${speaker}_transcript.delta`, delta }); });
+    const renders = (name: string) => chat.commits.reduce((n, commit) => n + (commit.get(name)?.count ?? 0), 0);
+    await chat.React.act(async () => { live.receive({ type: 'session.started' }); });
+
+    await hear('input', 'Indigo');
+    await chat.settle();
+    chat.commits.length = 0;
+    for (const word of [' and', ' Mousse', ' sleep']) await hear('input', word);
+    await chat.settle();
+    assert.equal(renders('ChatClient'), 0, 'the page did not render for a sentence it does not show yet');
+
+    await hear('output', 'Sable');
+    await shows('Indigo and Mousse sleep');
+    await chat.settle();
+    let shown = 'Sable';
+    for (const word of [' walks', ' in', ' the', ' garden']) {
+      shown += word;
+      chat.commits.length = 0;
+      await hear('output', word);
+      await shows(shown);
+      assert.equal(renders('ChatClient'), 1, `one page render for "${word}"`);
+      assert.equal(renders('Message'), 1, 'only the bubble being said rendered');
+    }
+  } finally {
+    await chat.close();
+  }
+});
+
 test('the page sends what was typed, then the field and its stored draft are empty', async () => {
   const chat = await chatDom();
   try {

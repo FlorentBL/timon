@@ -34,6 +34,11 @@ async function mount(t: TestContext, history: LiveHistoryMessage[] = [], source:
   }
   install('navigator', { language: 'en', userAgent: dom.window.navigator.userAgent, mediaDevices: { getUserMedia: async () => ({ getAudioTracks: () => [], getTracks: () => [] }) } });
   install('IS_REACT_ACT_ENVIRONMENT', true);
+  // The display only moves when the test says so.
+  const frames = new Map<number, () => void>();
+  let frameId = 0;
+  install('requestAnimationFrame', (paint: () => void) => { frames.set(frameId += 1, paint); return frameId; });
+  install('cancelAnimationFrame', (id: number) => { frames.delete(id); });
   install('Audio', class { autoplay = false; srcObject: unknown = null; async play() {} });
 
   const onChannel: string[] = [];
@@ -78,7 +83,9 @@ async function mount(t: TestContext, history: LiveHistoryMessage[] = [], source:
     events.push(event);
     thread = replay(thread, event);
   };
+  let renders = 0;
   function Probe() {
+    renders += 1;
     const session = useGptLive({
       source,
       history: () => history,
@@ -94,11 +101,11 @@ async function mount(t: TestContext, history: LiveHistoryMessage[] = [], source:
         journal.push(...turns);
         for (const turn of turns) record({ type: 'voice', id: turn.id, speaker: turn.speaker, text: turnText(turn), relay: !!turn.relay });
       },
+      onTurns: (visible) => {
+        thread = withLiveTurns(thread, visible, (text) => text.replace(/\s+/g, ' ').trim(), (bubble) => bubble);
+      },
     });
     live.current = session;
-    React.useEffect(() => {
-      thread = withLiveTurns(thread, session.turns.visible, (text) => text.replace(/\s+/g, ' ').trim(), (bubble) => bubble);
-    }, [session.turns]);
     return null;
   }
   const root = createRoot(document.getElementById('root')!);
@@ -106,11 +113,19 @@ async function mount(t: TestContext, history: LiveHistoryMessage[] = [], source:
   const act = (run: () => unknown) => React.act(async () => { await run(); });
   // Also after a failure: a live session keeps a timer running.
   t.after(() => act(() => root.unmount()));
+  const receive = (event: Record<string, unknown>) => {
+    channel.dispatchEvent(Object.assign(new Event('message'), { data: JSON.stringify(event) }));
+  };
+  const paint = () => act(() => {
+    const due = [...frames.values()];
+    frames.clear();
+    for (const run of due) run();
+  });
+  /** Each event on screen before the next one. */
   const say = async (...events: Array<Record<string, unknown>>) => {
     for (const event of events) {
-      await act(() => {
-        channel.dispatchEvent(Object.assign(new Event('message'), { data: JSON.stringify(event) }));
-      });
+      await act(() => receive(event));
+      await paint();
     }
   };
   const shownAs = (bubbles: Bubble[]) => bubbles.map((bubble) => `${bubble.voice ?? (bubble.role === 'user' ? 'message' : 'agent')}: ${bubble.content}`);
@@ -123,6 +138,15 @@ async function mount(t: TestContext, history: LiveHistoryMessage[] = [], source:
     requests,
     onChannel,
     say,
+    /** Events received one by one while the display draws nothing. */
+    burst: async (...events: Array<Record<string, unknown>>) => { for (const event of events) await act(() => receive(event)); },
+    paint,
+    /** Renders of the page during `run`. */
+    rendersOf: async (run: () => Promise<unknown>) => {
+      const before = renders;
+      await run();
+      return renders - before;
+    },
     live: () => live.current!,
     act,
     poll: async (body: unknown) => {
@@ -293,4 +317,85 @@ test('a question the voice answered is not glued onto the next request', async (
   ];
   assert.deepEqual(voice.screen(), expected);
   assert.deepEqual(voice.reloaded(), expected);
+});
+
+const delta = (speaker: 'input' | 'output', text: string) => ({ type: `session.${speaker}_transcript.delta`, delta: text });
+
+test('words the screen does not show render nothing', async (t) => {
+  for (const source of ['api_key', 'codex'] as const) {
+    await t.test(source, async (tt) => {
+      const voice = await mount(tt, [], source);
+      const said = (i: number) => (source === 'codex' ? heard(i * 100, i * 100 + 90, ` word${i}`) : delta('input', ` word${i}`));
+      await voice.act(() => voice.live().start());
+      await voice.say({ type: 'session.started' }, said(1));
+      assert.equal(await voice.rendersOf(() => voice.say(...[2, 3, 4, 5].map(said))), 0);
+      await voice.act(() => voice.live().stop());
+      if (source === 'api_key') await voice.say({ type: 'session.closed' });
+      assert.deepEqual(lines(voice.journal), [['user', 'word1 word2 word3 word4 word5', false]]);
+    });
+  }
+});
+
+test('an answer read aloud renders nothing while it is read', async (t) => {
+  const voice = await mount(t, [], 'api_key');
+  await voice.act(() => voice.live().start());
+  await voice.say({ type: 'session.started' });
+  await voice.act(() => voice.live().reply('d1', 'Two files.', true));
+  await voice.say(delta('output', 'Two'));
+  assert.equal(await voice.rendersOf(() => voice.say(delta('output', ' files'), delta('output', '.'))), 0);
+  assert.deepEqual(voice.screen(), []);
+});
+
+test('words of the voice render once a frame, however many fragments bring them', async (t) => {
+  const voice = await mount(t, [], 'api_key');
+  await voice.act(() => voice.live().start());
+  await voice.say({ type: 'session.started' });
+  assert.equal(await voice.rendersOf(() => voice.burst(delta('output', 'One'))), 1, 'a new bubble does not wait');
+  assert.deepEqual(voice.screen(), ['voice: One']);
+  assert.equal(await voice.rendersOf(() => voice.burst(delta('output', ' two'), delta('output', ' three'), delta('output', ' four'))), 0);
+  assert.equal(await voice.rendersOf(voice.paint), 1);
+  assert.deepEqual(voice.screen(), ['voice: One two three four']);
+  assert.equal(await voice.rendersOf(voice.paint), 0);
+});
+
+test('words waiting for their frame show at once when the turn ends, is handed over or the call stops', async (t) => {
+  const waiting = [delta('output', 'One'), delta('output', ' two')];
+  const ends: Array<[string, GptLiveSource, (voice: Awaited<ReturnType<typeof mount>>) => Promise<void>]> = [
+    ['the user takes the floor', 'api_key', (voice) => voice.burst(delta('input', 'Wait'))],
+    ['a delegation', 'api_key', (voice) => voice.burst({ type: 'session.delegation.created', delegation: { id: 'd1' } })],
+    ['an answer handed to the voice', 'api_key', (voice) => voice.act(() => voice.live().inform('Done.'))],
+    ['a hang-up', 'api_key', (voice) => voice.act(() => voice.live().stop())],
+    ['a hang-up through Codex', 'codex', (voice) => voice.act(() => voice.live().stop())],
+    ['a call closed from outside', 'api_key', (voice) => voice.burst({ type: 'session.closed' })],
+  ];
+  for (const [name, source, end] of ends) {
+    await t.test(name, async (tt) => {
+      const voice = await mount(tt, [], source);
+      await voice.act(() => voice.live().start());
+      await voice.say({ type: 'session.started' });
+      await voice.burst(...(source === 'codex' ? [spoke(0, 100, 'One'), spoke(100, 200, ' two')] : waiting));
+      assert.deepEqual(voice.screen(), ['voice: One']);
+      await end(voice);
+      assert.equal(voice.screen()[0], 'voice: One two');
+    });
+  }
+});
+
+test('the journal is the same whether the display follows or not', async (t) => {
+  const events = [
+    { type: 'session.started' }, ...OVERLAPPED, heard(57_800, 58_000, ' peut'), handOver(58_100, 'je pense qu\'il peut'),
+    spoke(58_200, 60_000, ', le halo'), spoke(60_000, 61_000, ' est coupé.'), heard(64_000, 65_000, ' Merci'), spoke(67_000, 70_000, ' Avec plaisir, à tout à l’heure alors.'),
+  ];
+  const written: unknown[] = [];
+  for (const mode of ['say', 'burst'] as const) {
+    await t.test(mode, async (tt) => {
+      const voice = await mount(tt);
+      await voice.act(() => voice.live().start());
+      await voice[mode](...events);
+      await voice.act(() => voice.live().stop());
+      assert.deepEqual(voice.screen(), voice.reloaded());
+      written.push([lines(voice.journal), voice.delegations.map((d) => [d.request, d.context]), voice.screen()]);
+    });
+  }
+  assert.deepEqual(written[1], written[0]);
 });

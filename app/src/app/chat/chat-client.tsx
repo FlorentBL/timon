@@ -6125,6 +6125,10 @@ export function ChatClient({
       journalQueue.current.push(...turns.map((turn) => ({ turn, thread })));
       void flushJournal();
     },
+    // Live bubbles: every turn still open or held is drawn in the thread as it
+    // is heard, at the place it began; the journal echo lands on the same id.
+    onTurns: (visible) => setMessages((m) => withLiveTurns(m, visible, voiceBubbleHtml,
+      (bubble) => ({ ...bubble, t: fmtTimeAt(Date.now()) }))),
     history: liveHistory,
     source: gptLiveStatus?.source,
     // Only an explicit model is stated, and the backend's own name rather than
@@ -6137,14 +6141,6 @@ export function ChatClient({
   });
   const { reply: gptLiveReply, inform: gptLiveInform, state: gptLiveState, start: gptLiveStart, stop: gptLiveStop, turns: gptLiveTurns } = gptLive;
   gptLiveStopRef.current = gptLiveStop;
-
-  // Live bubbles: every turn still open or held is drawn in the thread as it
-  // is heard, at the place it began; the journal echo lands on the same id.
-  useEffect(() => {
-    if (gptLiveTurns.visible.length === 0) return;
-    setMessages((m) => withLiveTurns(m, gptLiveTurns.visible, voiceBubbleHtml,
-      (bubble) => ({ ...bubble, t: fmtTimeAt(Date.now()) })));
-  }, [gptLiveTurns]);
 
   useEffect(() => {
     const head = liveDelegations.current[0];

@@ -14,6 +14,7 @@ import { endCodexCall, sayInCodexCall, startCodexCall, watchCodexCall } from './
 import { createDelegationGate, readChannelEvent } from './events';
 import { missionFacts, type VoiceFacts } from './facts';
 import { isNoiseOnly } from './noises';
+import { turnsChange } from './thread';
 
 export type GptLiveState = 'idle' | 'connecting' | 'live' | 'closing';
 
@@ -124,6 +125,9 @@ export function useGptLive(opts: {
   /** A promise, when given, settles once the request is in the thread. */
   onDelegation: (delegation: LiveDelegation) => void | Promise<void>;
   onJournal: (turns: VoiceTurn[]) => void;
+  /** The visible turns changed. Called along with the update of `turns`, so a
+   *  page that draws them into its own state renders once, not twice. */
+  onTurns?: (visible: VoiceTurn[]) => void;
   /** Read once, when the session opens. */
   history?: () => LiveHistoryMessage[];
   /** Read when the session opens; the API key by default. */
@@ -173,14 +177,42 @@ export function useGptLive(opts: {
   const callbacks = useRef(opts);
   callbacks.current = opts;
 
-  /** Applies a transition: new state, settled turns out, screen refreshed. */
-  const apply = useCallback((step: Step) => {
-    transcript.current = step.state;
-    if (step.journal.length > 0) callbacks.current.onJournal(step.journal);
-    setTurns(liveTurns(step.state));
+  /** Turns last given to the screen, and the display frame that will give the
+   *  words heard since. Only the screen waits: the transcript never does. */
+  const onScreen = useRef<LiveTurns>(NO_TURNS);
+  const frame = useRef<number | null>(null);
+
+  const show = useCallback((next: LiveTurns) => {
+    if (frame.current !== null) cancelAnimationFrame(frame.current);
+    frame.current = null;
+    const change = turnsChange(onScreen.current.visible, next.visible);
+    if (change === 'none' && next.speaking === onScreen.current.speaking) return;
+    onScreen.current = next;
+    setTurns(next);
+    if (change !== 'none') callbacks.current.onTurns?.(next.visible);
   }, []);
 
+  /** Shows at once the words waiting for their frame. */
+  const flushScreen = useCallback(() => {
+    if (frame.current !== null) show(liveTurns(transcript.current));
+  }, [show]);
+
+  /** Applies a transition: new state, settled turns out, screen refreshed. A
+   *  turn that starts or ends shows at once, after the last words of the
+   *  previous state; more words in the same bubbles show with the next frame,
+   *  however many fragments bring them. */
+  const apply = useCallback((step: Step) => {
+    const next = liveTurns(step.state);
+    const change = turnsChange(onScreen.current.visible, next.visible);
+    if (change === 'turns') flushScreen();
+    transcript.current = step.state;
+    if (step.journal.length > 0) callbacks.current.onJournal(step.journal);
+    if (change === 'turns' || next.speaking !== onScreen.current.speaking) show(next);
+    else if (change === 'words') frame.current ??= requestAnimationFrame(() => show(liveTurns(transcript.current)));
+  }, [flushScreen, show]);
+
   const cleanup = useCallback(() => {
+    flushScreen();
     if (closeTimer.current) clearTimeout(closeTimer.current);
     closeTimer.current = null;
     if (idleTimer.current) clearInterval(idleTimer.current);
@@ -206,10 +238,11 @@ export function useGptLive(opts: {
     peer.current?.close();
     peer.current = null;
     transcript.current = emptyTranscript();
+    onScreen.current = NO_TURNS;
     setTurns(NO_TURNS);
     setStreams({ mic: null, remote: null });
     setState('idle');
-  }, []);
+  }, [flushScreen]);
 
   const send = useCallback((event: Record<string, unknown>) => {
     const dc = channel.current;
@@ -240,8 +273,8 @@ export function useGptLive(opts: {
 
   const delegate = useCallback((id: string, announced: string) => {
     const delegation = takeDelegation(transcript.current, announced);
-    transcript.current = delegation.state;
-    setTurns(liveTurns(delegation.state));
+    apply({ state: delegation.state, journal: [] });
+    flushScreen();
     if (delegation.request) {
       const sent = callbacks.current.onDelegation({
         id, request: delegation.request, context: delegation.context, consumed: delegation.consumed, over: delegation.over,
@@ -254,7 +287,7 @@ export function useGptLive(opts: {
       // Nothing was heard: let GPT-Live ask again rather than post an empty turn.
       send({ type: 'session.thinking.append', delegation_id: id, content: NOTHING_HEARD });
     }
-  }, [send, apply]);
+  }, [send, apply, flushScreen]);
 
   const onMessage = useCallback((raw: string) => {
     const event = readChannelEvent(raw);
@@ -444,16 +477,16 @@ export function useGptLive(opts: {
         if (step.state !== transcript.current) { apply(step); return; }
         // GPT-Live's turn stays open through its pauses: the sphere must still
         // stop "speaking" when the audio does.
-        const speaking = isSpeaking(step.state, now);
-        setTurns((current) => (current.speaking === speaking ? current : { ...current, speaking }));
+        if (isSpeaking(step.state, now) !== onScreen.current.speaking) show(liveTurns(step.state, now));
       }, IDLE_TICK_MS);
     } catch (e) {
       setError((e as Error).message);
       cleanup();
     }
-  }, [apply, cleanup, onMessage, watch]);
+  }, [apply, cleanup, onMessage, show, watch]);
 
   const stop = useCallback(() => {
+    flushScreen();
     const dc = channel.current;
     // The daemon hangs a Codex call up: nothing to wait for on the channel.
     if (source.current === 'codex' || !dc || dc.readyState !== 'open') { cleanup(); return; }
@@ -462,7 +495,7 @@ export function useGptLive(opts: {
     // final usage and lets pending speech drain.
     send({ type: 'session.close' });
     closeTimer.current = setTimeout(cleanup, CLOSE_TIMEOUT_MS);
-  }, [cleanup, send]);
+  }, [cleanup, flushScreen, send]);
 
   const hear = useCallback(() => device.current?.resume(), []);
 

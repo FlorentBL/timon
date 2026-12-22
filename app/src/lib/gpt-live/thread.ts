@@ -11,6 +11,22 @@ export function voiceBubble(id: string, speaker: VoiceSpeaker, content: string):
   return { id, role: speaker === 'user' ? 'user' : 'agent', voice: speaker, content };
 }
 
+/** An agent answer read aloud has no bubble: the written one already says it. */
+function hasBubble(turn: VoiceTurn): boolean {
+  return !turn.relay && !!turnText(turn);
+}
+
+/** What newer turns change in the thread: nothing, only the words of a
+ *  bubble, or which turns there are. */
+export function turnsChange(before: readonly VoiceTurn[], after: readonly VoiceTurn[]): 'none' | 'words' | 'turns' {
+  const same = before.length === after.length && before.every((turn, i) => {
+    const now = after[i]!;
+    return turn === now || (turn.id === now.id && !!turn.anchored === !!now.anchored && hasBubble(turn) === hasBubble(now));
+  });
+  if (!same) return 'turns';
+  return before.some((turn, i) => turn.text !== after[i]!.text && hasBubble(turn)) ? 'words' : 'none';
+}
+
 /** The turns on screen right now, drawn or updated where they began. */
 export function withLiveTurns<M extends { id: string; content: string }>(
   messages: M[],
@@ -20,10 +36,8 @@ export function withLiveTurns<M extends { id: string; content: string }>(
 ): M[] {
   let next = messages;
   for (const turn of turns) {
-    // Read-aloud agent answer: the written bubble above already says it.
-    const words = turnText(turn);
-    if (turn.relay || !words) continue;
-    const content = render(words);
+    if (!hasBubble(turn)) continue;
+    const content = render(turnText(turn));
     const at = next.findIndex((message) => message.id === turn.id);
     if (at >= 0) {
       if (next[at]!.content !== content) next = next.map((message, i) => (i === at ? { ...message, content } : message));
