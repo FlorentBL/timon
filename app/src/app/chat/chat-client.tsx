@@ -252,6 +252,7 @@ import {
 } from '@/lib/chat-history-page';
 import { turnText, type VoiceSpeaker, type VoiceTurn } from '@/lib/gpt-live/bridge';
 import { delegationAnswer, relayStep, type RelayReader, type UndelegatedWatch } from '@/lib/gpt-live/relay';
+import { voiceBubble, withJournaled, withLiveTurns, withoutDelegated } from '@/lib/gpt-live/thread';
 import { useGptLiveStatus } from '@/lib/gpt-live/status';
 import { useGptLive, type LiveHistoryMessage } from '@/lib/gpt-live/use-gpt-live';
 import { GptLiveSilent } from '@/components/chat/gpt-live-silent';
@@ -3929,16 +3930,7 @@ export function ChatClient({
       const speaker: VoiceSpeaker = p.role;
       const id = typeof p.client_id === 'string' && p.client_id ? p.client_id : crypto.randomUUID();
       const content = voiceBubbleHtml(p.text);
-      setMessages((m) => {
-        if (m.some((msg) => msg.id === id)) return m.map((msg) => (msg.id === id ? { ...msg, content } : msg));
-        return [...m, {
-          id,
-          role: speaker === 'user' ? 'user' : 'agent',
-          voice: speaker,
-          t: fmtTimeAt(meta.timestamp),
-          content,
-        }];
-      });
+      setMessages((m) => withJournaled(m, id, content, () => ({ ...voiceBubble(id, speaker, content), t: fmtTimeAt(meta.timestamp) })));
       return;
     }
     // The provider retries on its own (TODO #459): the turn goes on, one line
@@ -6103,7 +6095,7 @@ export function ChatClient({
   }, []);
 
   const gptLive = useGptLive({
-    onDelegation: ({ id, request, context, consumed }) => {
+    onDelegation: ({ id, request, context, consumed, over }) => {
       // Before the chat can send, `send` would drop the turn while the
       // delegation stayed queued, and the next typed turn's answer would be
       // read aloud as its reply: GPT-Live is told at once instead.
@@ -6116,8 +6108,7 @@ export function ChatClient({
       }
       // The request becomes the mission's user message: its live bubbles go,
       // or the thread would show the same words twice.
-      const gone = new Set(consumed.map((turn) => turn.id));
-      if (gone.size > 0) setMessages((m) => m.filter((message) => !gone.has(message.id)));
+      setMessages((m) => withoutDelegated(m, { consumed, over }));
       undelegatedTurn.current = null;
       liveDelegations.current.push({
         id,
@@ -6126,7 +6117,7 @@ export function ChatClient({
       });
       voiceTurnText.current = request;
       voiceTurnContext.current = context;
-      void sendRef.current();
+      return sendRef.current();
     },
     onJournal: (turns) => {
       const thread = liveThread.current;
@@ -6144,29 +6135,8 @@ export function ChatClient({
   // is heard, at the place it began; the journal echo lands on the same id.
   useEffect(() => {
     if (gptLiveTurns.visible.length === 0) return;
-    setMessages((m) => {
-      let next = m;
-      for (const turn of gptLiveTurns.visible) {
-        // Read-aloud agent answer: the written bubble above already says it.
-        if (turn.relay) continue;
-        const content = voiceBubbleHtml(turn.text);
-        if (!turnText(turn)) continue;
-        const at = next.findIndex((message) => message.id === turn.id);
-        if (at >= 0) {
-          if (next[at]!.content === content) continue;
-          next = next.map((message, i) => (i === at ? { ...message, content } : message));
-        } else {
-          next = [...next, {
-            id: turn.id,
-            role: turn.speaker === 'user' ? 'user' : 'agent',
-            voice: turn.speaker,
-            t: fmtTimeAt(Date.now()),
-            content,
-          }];
-        }
-      }
-      return next;
-    });
+    setMessages((m) => withLiveTurns(m, gptLiveTurns.visible, voiceBubbleHtml,
+      (bubble) => ({ ...bubble, t: fmtTimeAt(Date.now()) })));
   }, [gptLiveTurns]);
 
   useEffect(() => {

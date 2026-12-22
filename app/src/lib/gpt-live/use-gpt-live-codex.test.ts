@@ -1,11 +1,25 @@
+// french-ok-file: sequences seen in French voice calls, replayed as recorded
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 
 import '../i18n-test-locales';
 import { waitUntil } from '../test-wait';
-import type { VoiceTurn } from './bridge';
+import { turnText, type VoiceSpeaker, type VoiceTurn } from './bridge';
 import { OPENING, READING, REQUEST, REQUESTED, WAITING } from './codex-events.fixture';
+import { voiceBubble, withJournaled, withLiveTurns, withoutDelegated } from './thread';
 import type { GptLiveSource, LiveDelegation, LiveHistoryMessage } from './use-gpt-live';
+
+type Bubble = { id: string; role: 'user' | 'agent'; voice?: VoiceSpeaker; content: string };
+type ThreadEvent =
+  | { type: 'user' | 'agent'; id: string; text: string }
+  | { type: 'voice'; id: string; speaker: VoiceSpeaker; text: string; relay: boolean };
+
+/** One event of a mission's history, as the chat draws it. */
+function replay(thread: Bubble[], event: ThreadEvent): Bubble[] {
+  if (event.type !== 'voice') return [...thread, { id: event.id, role: event.type, content: event.text }];
+  if (event.relay) return thread;
+  return withJournaled(thread, event.id, event.text, () => voiceBubble(event.id, event.speaker, event.text));
+}
 
 /** The hook against a Codex call: fake WebRTC, fake daemon, no sound. */
 async function mount(t: TestContext, history: LiveHistoryMessage[] = [], source: GptLiveSource = 'codex') {
@@ -57,13 +71,33 @@ async function mount(t: TestContext, history: LiveHistoryMessage[] = [], source:
   const delegations: LiveDelegation[] = [];
   const journal: VoiceTurn[] = [];
   const live: { current: ReturnType<typeof useGptLive> | null } = { current: null };
+  // The chat thread as the page keeps it, and the events a reload replays.
+  const events: ThreadEvent[] = [];
+  let thread: Bubble[] = [];
+  const record = (event: ThreadEvent) => {
+    events.push(event);
+    thread = replay(thread, event);
+  };
   function Probe() {
-    live.current = useGptLive({
+    const session = useGptLive({
       source,
       history: () => history,
-      onDelegation: (d) => delegations.push(d),
-      onJournal: (turns) => journal.push(...turns),
+      onDelegation: async (d) => {
+        delegations.push(d);
+        thread = withoutDelegated(thread, d);
+        // The message reaches the thread by the daemon's echo, a moment later.
+        await null;
+        record({ type: 'user', id: d.id, text: d.request });
+      },
+      onJournal: (turns) => {
+        journal.push(...turns);
+        for (const turn of turns) record({ type: 'voice', id: turn.id, speaker: turn.speaker, text: turnText(turn), relay: !!turn.relay });
+      },
     });
+    live.current = session;
+    React.useEffect(() => {
+      thread = withLiveTurns(thread, session.turns.visible, (text) => text.replace(/\s+/g, ' ').trim(), (bubble) => bubble);
+    }, [session.turns]);
     return null;
   }
   const root = createRoot(document.getElementById('root')!);
@@ -78,9 +112,13 @@ async function mount(t: TestContext, history: LiveHistoryMessage[] = [], source:
       });
     }
   };
+  const shownAs = (bubbles: Bubble[]) => bubbles.map((bubble) => `${bubble.voice ?? (bubble.role === 'user' ? 'message' : 'agent')}: ${bubble.content}`);
   return {
     delegations,
     journal,
+    screen: () => shownAs(thread),
+    reloaded: () => shownAs(events.reduce(replay, [] as Bubble[])),
+    agentWrites: (text: string) => record({ type: 'agent', id: 'agent-1', text }),
     requests,
     onChannel,
     say,
@@ -188,4 +226,68 @@ test('a Codex call the daemon ends says why', async (t) => {
   await voice.poll({ events: [], ended: { error: { error: 'x', code: 'gpt_live_codex_usage_limit' } } });
   await voice.until(() => voice.live().state === 'idle', 'the end of the call');
   assert.match(voice.live().error, /limit/i);
+});
+
+const heard = (start_ms: number, end_ms: number, text: string) => ({ type: 'input_transcript.added', start_ms, end_ms, item: { id: `in_${start_ms}`, text } });
+const spoke = (start_ms: number, end_ms: number, text: string) => ({ type: 'output_transcript.added', start_ms, end_ms, item: { id: `out_${start_ms}`, text } });
+const handOver = (offset_ms: number, text: string) => ({ type: 'delegation.created', offset_ms, item: { id: 'item_d', type: 'delegation', target: 'client', content: [{ type: 'input_text', text }] } });
+
+/** A call seen on screen: the voice talking over the end of the sentence, and a
+ *  delegation that only carries that end. */
+const OVERLAPPED = [
+  heard(47_200, 48_000, 'Pour le mobile'),
+  heard(49_200, 54_400, ', envoie un coder sous Opus 5.6 avec Claude Il y a eu'),
+  heard(54_400, 55_600, ' des grosses améliorations de'),
+  spoke(56_400, 57_200, ' J’ai déjà un indice'),
+  heard(57_200, 57_400, ' Donc,'),
+  spoke(57_200, 57_400, ' : sur'),
+  heard(57_400, 57_800, ' je pense qu\'il'),
+  spoke(57_600, 58_000, ' écran tactile'),
+];
+const WHOLE = 'Pour le mobile, envoie un coder sous Opus 5.6 avec Claude Il y a eu des grosses améliorations de Donc, je pense qu\'il peut';
+
+for (const [variant, late] of [['the last word only in the delegation', []], ['the last word heard too', [heard(57_800, 58_000, ' peut')]]] as const) {
+  test(`talked over, ${variant}: one message, one voice bubble, then the agent`, async (t) => {
+    const voice = await mount(t);
+    await voice.act(() => voice.live().start());
+    await voice.say({ type: 'session.started' }, ...OVERLAPPED, ...late);
+    assert.deepEqual(voice.screen(), []);
+    await voice.say(handOver(58_100, 'je pense qu\'il peut'));
+    assert.equal(voice.delegations[0]?.request, WHOLE);
+    await voice.until(() => voice.screen().length === 2, 'the message, then what was said over it');
+    await voice.act(() => voice.agentWrites('Je lance le coder.'));
+    await voice.say(spoke(58_200, 73_400, ', le halo et le lissage sont désactivés.'));
+    await voice.act(() => voice.live().stop());
+
+    const expected = [
+      `message: ${WHOLE}`,
+      'voice: J’ai déjà un indice : sur écran tactile, le halo et le lissage sont désactivés.',
+      'agent: Je lance le coder.',
+    ];
+    assert.deepEqual(voice.screen(), expected);
+    assert.deepEqual(voice.reloaded(), expected);
+  });
+}
+
+test('a question the voice answered is not glued onto the next request', async (t) => {
+  const voice = await mount(t);
+  await voice.act(() => voice.live().start());
+  await voice.say(
+    { type: 'session.started' },
+    heard(1_000, 2_000, 'Quelle heure est-il ?'),
+    spoke(2_300, 5_000, ' Il est quinze heures trente passées.'),
+    heard(8_000, 9_000, ' Lance les tests'),
+    handOver(9_100, 'Lance les tests'),
+  );
+  assert.equal(voice.delegations[0]?.request, 'Lance les tests');
+  assert.match(voice.delegations[0]?.context ?? '', /Quelle heure est-il/);
+  await voice.until(() => voice.screen().includes('message: Lance les tests'), 'the request');
+  await voice.act(() => voice.live().stop());
+  const expected = [
+    'user: Quelle heure est-il ?',
+    'voice: Il est quinze heures trente passées.',
+    'message: Lance les tests',
+  ];
+  assert.deepEqual(voice.screen(), expected);
+  assert.deepEqual(voice.reloaded(), expected);
 });

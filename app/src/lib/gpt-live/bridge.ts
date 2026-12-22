@@ -66,6 +66,9 @@ export type VoiceTurn = {
   /** Said by the voice over the user's sentence: not on screen, so that it
    *  cannot appear above what it answers. */
   hidden?: boolean;
+  /** Said over a request now sent: its bubble goes after that message, so only
+   *  the journal's echo may create it (see `journalAnchored`). */
+  anchored?: boolean;
 };
 
 export type VoiceTranscript = {
@@ -101,8 +104,11 @@ export function emptyTranscript(blocks = false): VoiceTranscript {
   };
 }
 
+/** Punctuation left at the head of a sentence cut in two. */
+const ORPHAN_PUNCTUATION = /^[\s,.;:!?…]+/;
+
 export function turnText(turn: VoiceTurn): string {
-  return turn.text.replace(/\s+/g, ' ').trim();
+  return turn.text.replace(/\s+/g, ' ').replace(ORPHAN_PUNCTUATION, '').trim();
 }
 
 /** Letters and digits only, to compare two transcriptions of the same words. */
@@ -196,9 +202,10 @@ function publish(state: VoiceTranscript): VoiceTranscript {
 function voiceTurnIsOver(state: VoiceTranscript, speaker: VoiceSpeaker, at: number | null, now: number): boolean {
   const voice = state.open.voice;
   if (!voice) return false;
-  if (speaker === 'voice' && now - voice.lastAt > VOICE_GAP_MS) return true;
-  if (at === null || voice.endMs === null) return false;
-  const paused = at - voice.endMs;
+  const paused = at === null || voice.endMs === null ? null : at - voice.endMs;
+  // Audio that follows on is the same sentence, however late its words arrive.
+  if (speaker === 'voice' && now - voice.lastAt > VOICE_GAP_MS) return paused === null || paused > TURN_GAP_MS;
+  if (at === null || voice.endMs === null || paused === null) return false;
   if (speaker === 'user') return paused > TURN_GAP_MS;
   if (paused > TURN_GAP_MS && (state.heardUntil ?? -1) > voice.endMs) return true;
   // What it was saying when the user cut in is not its answer to them.
@@ -220,11 +227,10 @@ function appendToBlock(state: VoiceTranscript, speaker: VoiceSpeaker, fragment: 
     const block = step.state.open.user;
     const said = { ...step.state, relaying: false, heardUntil: fragment.endMs ?? step.state.heardUntil };
     if (block) return { state: withTurn(said, 'user', grow(block, fragment, now)), journal: step.journal };
-    // Words transcribed after the answer began, but said before it: they
-    // complete the sentence already on screen.
+    // Going on without a real pause is the same sentence, even once the voice
+    // talked over it and it went on screen.
     const last = [...said.held].reverse().find((turn) => turn.speaker === 'user');
-    const reply = said.open.voice?.startMs ?? null;
-    if (last && at !== null && last.endMs !== null && at - last.endMs <= TURN_GAP_MS && reply !== null && at < reply) {
+    if (last && at !== null && last.endMs !== null && at - last.endMs <= TURN_GAP_MS) {
       const held = said.held.map((turn) => (turn === last ? grow(turn, fragment, now) : turn));
       return { state: { ...said, held }, journal: step.journal };
     }
@@ -242,7 +248,10 @@ function appendToBlock(state: VoiceTranscript, speaker: VoiceSpeaker, fragment: 
         ...(block && (at ?? 0) >= (block.startMs ?? 0) ? { hidden: true } : {}),
       };
   const next = withTurn(step.state, 'voice', turn);
-  const answers = turn.hidden && !turn.relay && letters(turn.text).length > ACK_MAX_LETTERS;
+  // Words alone do not make an answer while the user is still talking: it must
+  // also run on after they stopped.
+  const outlasts = !block || turn.endMs === null || block.endMs === null || turn.endMs - block.endMs > TURN_GAP_MS;
+  const answers = turn.hidden && !turn.relay && outlasts && letters(turn.text).length > ACK_MAX_LETTERS;
   return { state: answers ? publish(next) : next, journal: step.journal };
 }
 
@@ -326,49 +335,110 @@ export type Delegation = {
   /** Turns folded into the request: their live bubbles give way to the
    *  mission's user message. */
   consumed: VoiceTurn[];
+  /** What the voice said over the request: these bubbles go after it. */
+  over: VoiceTurn[];
 };
-
-/** Punctuation left at the head of a sentence cut in two. */
-const ORPHAN_PUNCTUATION = /^[\s,.;:!?…]+/;
 
 function words(text: string): Array<{ word: string; end: number }> {
   return [...text.matchAll(/[\p{L}\p{N}]+/gu)].map((match) => ({ word: match[0].toLowerCase(), end: match.index + match[0].length }));
 }
 
-/** `announced` after `heard`, the words that end one and start the other said once. */
-function stitch(heard: string, announced: string): string {
+/** `announced` after `heard`, the words that end one and start the other said
+ *  once; `null` when they share none there. */
+function stitch(heard: string, announced: string): string | null {
   const head = words(heard);
   const tail = words(announced);
   let shared = Math.min(head.length, tail.length);
   while (shared > 0 && !tail.slice(0, shared).every((part, i) => part.word === head[head.length - shared + i]!.word)) shared -= 1;
-  return shared > 0 ? `${heard}${announced.slice(tail[shared - 1]!.end)}` : `${heard} ${announced}`;
+  return shared > 0 ? `${heard}${announced.slice(tail[shared - 1]!.end)}` : null;
 }
 
+/** Share of the words heard that `announced` carries too, in the same order. */
+function covered(heard: string, announced: string): number {
+  const head = words(heard);
+  const tail = words(announced);
+  let row = new Array<number>(tail.length + 1).fill(0);
+  for (const part of head) {
+    const next = [0];
+    tail.forEach((other, i) => next.push(part.word === other.word ? row[i]! + 1 : Math.max(row[i + 1]!, next[i]!)));
+    row = next;
+  }
+  return head.length > 0 ? row[tail.length]! / head.length : 1;
+}
+
+/** Above this share, the announced text is the same speech transcribed anew. */
+const SAME_SPEECH = 0.7;
+
 /**
- * The delegation carries the request as the voice service cut it, which wins
- * over the fragments heard here, unless it is only the end of them: a sentence
- * the service split (it then starts on its punctuation) is put back together.
+ * The delegation carries the request as the voice service cut it, often only
+ * the end of what was said. Words heard are never dropped for it: the two are
+ * joined, unless it is the same speech written anew, and then what was heard
+ * is kept aside for the agent.
  */
-function wholeRequest(heard: string, announced: string): string {
+function wholeRequest(heard: string, announced: string): { request: string; asHeard: string } {
   const head = letters(heard);
   const tail = letters(announced);
-  if (!tail) return heard;
-  if (head.includes(tail)) return heard;
-  if (!head || !ORPHAN_PUNCTUATION.test(announced)) return announced;
-  return stitch(heard, announced);
+  const only = (request: string) => ({ request, asHeard: '' });
+  if (!tail || head.includes(tail)) return only(heard);
+  if (!head || tail.includes(head)) return only(announced);
+  const joined = stitch(heard, announced);
+  if (joined !== null) return only(joined);
+  if (tail.length >= head.length && covered(heard, announced) >= SAME_SPEECH) return { request: announced, asHeard: heard };
+  return only(`${heard} ${announced}`);
 }
 
 export function takeDelegation(state: VoiceTranscript, announced = ''): Delegation {
   const closed = close(state, 'user').state;
   const consumed = closed.held.filter((turn) => turn.speaker === 'user');
   const heard = consumed.map(turnText).join(' ').trim();
-  const request = wholeRequest(heard, announced.trim()).replace(ORPHAN_PUNCTUATION, '') || state.lastRequest;
-  return {
-    state: { ...closed, held: closed.held.filter((turn) => turn.speaker === 'voice'), recent: [], lastRequest: request },
-    request,
-    context: voiceContext(closed.recent),
-    consumed,
+  const whole = wholeRequest(heard, announced.trim());
+  const request = whole.request.replace(ORPHAN_PUNCTUATION, '') || state.lastRequest;
+  const from = consumed[0]?.startMs ?? null;
+  const over: VoiceTurn[] = [];
+  const anchor = (turn: VoiceTurn): VoiceTurn => {
+    const said = turn.speaker === 'voice' && !turn.relay
+      && (turn.hidden || (consumed.length > 0 && from !== null && turn.startMs !== null && turn.startMs >= from));
+    if (!said) return turn;
+    const anchored = { ...shown(turn), anchored: true };
+    over.push(anchored);
+    return anchored;
   };
+  const voice = closed.open.voice;
+  return {
+    state: {
+      ...closed,
+      open: { user: null, voice: voice ? anchor(voice) : null },
+      held: closed.held.filter((turn) => turn.speaker === 'voice').map(anchor),
+      aside: closed.aside.map(anchor),
+      recent: [],
+      lastRequest: request,
+    },
+    request,
+    context: [voiceContext(closed.recent), whole.asHeard && `User (as heard): ${whole.asHeard}`].filter(Boolean).join('\n'),
+    consumed,
+    over,
+  };
+}
+
+/** The request is in the thread: what the voice said over it is written after
+ *  it. A turn still being said is written as it stands, and again once over. */
+export function journalAnchored(state: VoiceTranscript): Step {
+  const done = [...state.held, ...state.aside].filter((turn) => turn.anchored);
+  const open = state.open.voice?.anchored ? [state.open.voice] : [];
+  return {
+    state: {
+      ...state,
+      held: state.held.filter((turn) => !turn.anchored),
+      aside: state.aside.filter((turn) => !turn.anchored),
+      recent: remember(state.recent, done),
+    },
+    journal: [...done, ...open].filter((turn) => !!turnText(turn)),
+  };
+}
+
+/** Whether words transcribed late are already part of the request sent. */
+export function alreadyAsked(state: VoiceTranscript, delta: string): boolean {
+  return letters(state.lastRequest).includes(letters(delta));
 }
 
 /** Agent bubbles are HTML; GPT-Live wants plain prose, without code blocks it

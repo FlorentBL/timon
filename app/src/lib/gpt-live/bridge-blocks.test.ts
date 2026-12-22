@@ -131,6 +131,50 @@ test('cutting the voice off leaves its words before, and its answer after', () =
   ]);
 });
 
+test('no word heard is lost by a delegation, whatever it announces', () => {
+  const heardWords = 'envoie un coder sur le mobile et vérifie le halo';
+  const cases: Array<[announced: string, request: string]> = [
+    ['', heardWords],
+    ['le halo', heardWords],
+    ['le halo et le lissage', `${heardWords} et le lissage`],
+    [`Bon, ${heardWords}`, `Bon, ${heardWords}`],
+    ['puis commit', `${heardWords} puis commit`],
+    // The same speech transcribed anew wins; what was heard stays for the agent.
+    ['envoie un codeur sur le mobile et vérifie le halo lumineux', 'envoie un codeur sur le mobile et vérifie le halo lumineux'],
+  ];
+  for (const [announced, request] of cases) {
+    const delegation = session().say('user', heardWords, 0, 3000).delegate(announced);
+    assert.equal(delegation.request, request, announced);
+    const kept = `${delegation.request}\n${delegation.context}`;
+    for (const word of heardWords.split(' ')) assert.ok(kept.includes(word), `${announced}: ${word}`);
+  }
+});
+
+test('the voice talking over a sentence that goes on does not publish it', () => {
+  const call = session()
+    .say('user', 'Alors pour le mobile', 1000, 3000)
+    .say('voice', ' J’ai déjà un indice sur écran tactile', 2500, 3400)
+    .say('user', ' je pense qu\'il peut', 3200, 3600);
+  assert.equal(call.state.held.length, 0);
+  assert.equal(call.state.open.voice?.hidden, true);
+  const delegation = call.delegate('je pense qu\'il peut');
+  assert.equal(delegation.request, 'Alors pour le mobile je pense qu\'il peut');
+  assert.deepEqual(delegation.over.map(turnText), ['J’ai déjà un indice sur écran tactile']);
+});
+
+test('a sentence that goes on after the answer showed is absorbed by the message', () => {
+  const call = session()
+    .say('user', 'Regarde le mobile', 1000, 2000)
+    .say('voice', ' Je regarde le rendu sur ton téléphone maintenant', 2500, 4000);
+  assert.equal(call.state.held.length, 1);
+  call.say('user', ' et la sphère', 2900, 3500);
+  const delegation = call.delegate('et la sphère');
+  assert.equal(delegation.request, 'Regarde le mobile et la sphère');
+  assert.equal(delegation.consumed.length, 1);
+  assert.equal(delegation.over.length, 1);
+  assert.deepEqual(call.lines(), []);
+});
+
 test('an answer read while the user talks does not close their sentence', () => {
   const call = session()
     .say('user', 'Et pendant ce temps', 0, 1000)

@@ -6,7 +6,7 @@ import { getLocale, t } from '@/lib/i18n';
 import { settingsPath } from '@/lib/settings-path';
 import { apiErrorMessage } from '@/lib/api-error';
 import {
-  appendFragment, closeIdle, emptyTranscript, flushAll, isSpeaking, startRelay, takeDelegation,
+  alreadyAsked, appendFragment, closeIdle, emptyTranscript, flushAll, isSpeaking, journalAnchored, startRelay, takeDelegation,
   type Step, type VoiceTranscript, type VoiceTurn,
 } from './bridge';
 import { openCallDevice, sendPlaybackReport, type CallDevice, type CallNavigator } from './call-device';
@@ -45,6 +45,8 @@ export type LiveDelegation = {
   context: string;
   /** Turns folded into the request, whose live bubbles must go. */
   consumed: VoiceTurn[];
+  /** Voice turns said over the request: their bubbles go after its message. */
+  over: VoiceTurn[];
 };
 
 /** Turns on screen right now. The user's sentence is not one of them while
@@ -117,7 +119,8 @@ async function waitForIce(peer: RTCPeerConnection): Promise<void> {
  * `relay` until the user speaks again.
  */
 export function useGptLive(opts: {
-  onDelegation: (delegation: LiveDelegation) => void;
+  /** A promise, when given, settles once the request is in the thread. */
+  onDelegation: (delegation: LiveDelegation) => void | Promise<void>;
   onJournal: (turns: VoiceTurn[]) => void;
   /** Read once, when the session opens. */
   history?: () => LiveHistoryMessage[];
@@ -236,14 +239,18 @@ export function useGptLive(opts: {
     transcript.current = delegation.state;
     setTurns(liveTurns(delegation.state));
     if (delegation.request) {
-      callbacks.current.onDelegation({ id, request: delegation.request, context: delegation.context, consumed: delegation.consumed });
+      const sent = callbacks.current.onDelegation({
+        id, request: delegation.request, context: delegation.context, consumed: delegation.consumed, over: delegation.over,
+      });
+      const after = () => apply(journalAnchored(transcript.current));
+      void Promise.resolve(sent).then(after, after);
     } else if (source.current === 'codex') {
       if (codex.current) void sayInCodexCall(codex.current.callId, NOTHING_HEARD, 'note');
     } else {
       // Nothing was heard: let GPT-Live ask again rather than post an empty turn.
       send({ type: 'session.thinking.append', delegation_id: id, content: NOTHING_HEARD });
     }
-  }, [send]);
+  }, [send, apply]);
 
   const onMessage = useCallback((raw: string) => {
     const event = readChannelEvent(raw);
@@ -255,7 +262,9 @@ export function useGptLive(opts: {
         if (event.speaker === 'user') {
           // Transcribed after its delegation: no second bubble, and it does
           // not count as the user taking the floor again.
-          if (delegatedUntil.current !== null && event.startMs !== null && event.startMs < delegatedUntil.current) return;
+          // Words the request does not carry keep a bubble of their own.
+          if (delegatedUntil.current !== null && event.startMs !== null && event.startMs < delegatedUntil.current
+            && alreadyAsked(transcript.current, event.delta)) return;
           gate.current.heard();
         } else {
           device.current?.voiceSpoke();
