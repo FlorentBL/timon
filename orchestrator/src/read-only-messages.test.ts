@@ -187,7 +187,8 @@ test('only a plugin\'s local mission with the exception may send', async () => {
 test('the list grants nothing: the account\'s own rights decide at each send', async () => {
   const id = mission();
   assert.equal((await send(id)).status, 201);
-  for (const denied of ['-agents:communicate', '-messages:send']) {
+  // `messages:read` too: the recipient's mission runs with the account's rights and could not read it.
+  for (const denied of ['-agents:communicate', '-messages:send', '-messages:read']) {
     grantTestPermissions(dbApi, member.id, [denied]);
     const answer = await send(id);
     assert.equal(answer.status, 403, denied);
@@ -196,7 +197,7 @@ test('the list grants nothing: the account\'s own rights decide at each send', a
   assert.equal((await send(mission(undefined, null))).body.error, 'communication_denied', 'a mission with no owner');
   assert.equal((await send(mission(undefined, randomUUID()))).body.error, 'communication_denied', 'an account that is gone');
   assert.equal((await send(mission(undefined, 'plugin:another'))).body.error, 'communication_denied', 'another plugin\'s job');
-  assert.equal((await send(mission(undefined, CHANNEL))).status, 201, 'the plugin\'s own job');
+  assert.equal((await send(mission(undefined, CHANNEL))).body.error, 'communication_denied', 'the plugin\'s own job, with no account to hold the message');
   assert.equal(sentBy(id).length, 1);
 });
 

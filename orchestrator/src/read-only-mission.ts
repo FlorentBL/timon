@@ -30,7 +30,7 @@
 import { existsSync } from 'node:fs';
 import { isAbsolute, resolve } from 'node:path';
 import { z } from 'zod';
-import { agentNameKey, isValidAgentName } from './agent-name.js';
+import { MessageRecipients } from './agent-message-account.js';
 import { apiBaseUrl } from './api-url.js';
 import { getBackend } from './backends/index.js';
 import { isProductBackend } from './backends/registry.js';
@@ -83,10 +83,9 @@ export const READ_ONLY_MESSAGE_PATH = '/api/read-only/messages';
 export const READ_ONLY_MESSAGE_MAX_CHARS = 4_000;
 
 const AgentMessages = z.strictObject({
-  to: z.array(z.string().refine(isValidAgentName)).min(1).max(20)
-    // Two spellings of one folder on a case-insensitive disk are one recipient.
-    .refine((names) => new Set(names.map(agentNameKey)).size === names.length),
+  to: MessageRecipients,
   max: z.number().int().min(1).max(READ_ONLY_MESSAGES_MAX),
+  accountLink: z.uuid().optional(),
 });
 
 export const ReadOnlyOptions = z.strictObject({
@@ -247,7 +246,8 @@ export function scopedReadOnlySpawn(
       TIMON_READ_ONLY_MESSAGES: JSON.stringify({
         url: `${apiBaseUrl()}${READ_ONLY_MESSAGE_PATH}`,
         token: issueReadOnlyMessageToken(missionId),
-        ...scope.agentMessages, maxChars: READ_ONLY_MESSAGE_MAX_CHARS,
+        // Not `accountLink`: whose messages they are is the daemon's to read from the mission's row.
+        to: scope.agentMessages.to, max: scope.agentMessages.max, maxChars: READ_ONLY_MESSAGE_MAX_CHARS,
       }),
     }, ['send_message']);
   }

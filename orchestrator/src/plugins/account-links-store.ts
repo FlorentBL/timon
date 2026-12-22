@@ -48,8 +48,10 @@ export class PluginAccountLinkError extends Error {
 type _AccountLinkErrorMatchesContract = Assert<Equals<PluginAccountLinkError, ContractPluginAccountLinkError>>;
 
 export const ACCOUNT_LINK_ACTIONS = [
-  'questions.resolve', 'missions.send', 'missions.kill', 'missions.spawn', 'kanban.add',
+  'questions.resolve', 'missions.send', 'missions.kill', 'missions.spawn', 'kanban.add', 'messages.send',
 ] as const satisfies readonly PluginAccountLinkAction[];
+/** What `sendsPerHour` counts, together. */
+const SEND_ACTIONS = ['missions.send', 'messages.send'] as const satisfies readonly PluginAccountLinkAction[];
 
 export const ACCOUNT_LINK_MAX_DAYS = 90;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -66,9 +68,10 @@ const ENDED_RETENTION_MS = ACCOUNT_LINK_MAX_DAYS * DAY_MS;
 
 /**
  * Timon's ceilings for one link, which are also its defaults: a request may
- * only lower them. Starts count `missions.spawn` and `kanban.add` together,
- * per sliding hour; `runningMissions` counts the live missions the link
- * started, its tasks' included.
+ * only lower them. Per sliding hour, starts count `missions.spawn` and
+ * `kanban.add` together, sends count `missions.send` and `messages.send`
+ * together; `runningMissions` counts the live missions the link started, its
+ * tasks' included.
  */
 export const ACCOUNT_LINK_LIMITS: Readonly<Required<PluginAccountLinkLimits>> = Object.freeze({
   spawnsPerHour: 20, sendsPerHour: 60, runningMissions: 3,
@@ -87,6 +90,8 @@ export type AccountLinkRow = {
   remote: string | null;
   /** JSON of the ceilings the request asked for; NULL = Timon's. */
   limits: string | null;
+  /** JSON list of the agents `messages.send` may write to; NULL = none. */
+  agents: string | null;
 };
 
 const TABLE = `
@@ -107,7 +112,8 @@ CREATE TABLE IF NOT EXISTS plugin_account_links (
   revoked_at INTEGER,
   end_reason TEXT,
   remote TEXT,
-  limits TEXT
+  limits TEXT,
+  agents TEXT
 )`;
 
 /**
@@ -144,11 +150,12 @@ db.exec(`${TABLE};
 CREATE INDEX IF NOT EXISTS plugin_account_links_owner ON plugin_account_links (plugin_id, user_id, subject);
 CREATE INDEX IF NOT EXISTS plugin_account_links_user ON plugin_account_links (user_id);
 `);
-// The shape before the ceilings and the remote mark: both default to nothing asked.
+// The shapes before the ceilings, the remote mark and the agents: each defaults to nothing asked.
 {
   const columns = (db.prepare('PRAGMA table_info(plugin_account_links)').all() as { name: string }[]).map((c) => c.name);
   if (!columns.includes('remote')) db.exec('ALTER TABLE plugin_account_links ADD COLUMN remote TEXT');
   if (!columns.includes('limits')) db.exec('ALTER TABLE plugin_account_links ADD COLUMN limits TEXT');
+  if (!columns.includes('agents')) db.exec('ALTER TABLE plugin_account_links ADD COLUMN agents TEXT');
 }
 
 /**
@@ -178,6 +185,15 @@ export function actionsOf(row: AccountLinkRow): PluginAccountLinkAction[] {
   } catch { return []; }
 }
 
+/** The agents the holder let `messages.send` write to: none without that action, or when unreadable. */
+export function agentsOf(row: AccountLinkRow): string[] {
+  if (!row.agents || !actionsOf(row).includes('messages.send')) return [];
+  try {
+    const list = JSON.parse(row.agents) as unknown;
+    return Array.isArray(list) ? list.filter((name): name is string => typeof name === 'string') : [];
+  } catch { return []; }
+}
+
 /** Why `user` cannot act for `pluginId` now, or `null`. */
 export function accountLinkAccountProblem(
   user: UserRow | undefined, pluginId: string,
@@ -202,6 +218,22 @@ export function accountLinkStatus(row: AccountLinkRow, now = Date.now()): { stat
   return { status: 'active', reasonCode: null };
 }
 
+/** The account `row` acts for with `action` now, or the refusal: accepted, live, not suspended, carrying the action. */
+export function accountLinkActor(row: AccountLinkRow, action: PluginAccountLinkAction): UserRow {
+  const { status, reasonCode } = accountLinkStatus(row);
+  if (status === 'revoked') throw new PluginAccountLinkError('link_revoked', 'the link was revoked');
+  if (status === 'expired') throw new PluginAccountLinkError('link_expired', 'the link expired: the plugin must ask again');
+  if (status === 'pending') throw new PluginAccountLinkError('link_pending', 'the account\'s holder has not accepted the link');
+  if (status === 'suspended' && reasonCode === 'plugin_inactive') {
+    throw new PluginAccountLinkError('link_suspended', 'the link is suspended while the plugin is inactive');
+  }
+  if (!actionsOf(row).includes(action)) throw new PluginAccountLinkError('action_not_granted', `the link does not allow \`${action}\``);
+  const user = dbApi.getUserById(row.user_id);
+  const problem = accountLinkAccountProblem(user, row.plugin_id);
+  if (problem || !user) throw new PluginAccountLinkError('account_inactive', problem?.text ?? 'the account no longer exists');
+  return user;
+}
+
 /** The machine the link serves, or `null`. An unreadable mark reads as remote all the same: never looser. */
 export function remoteOf(row: Pick<AccountLinkRow, 'remote'>): RemoteOrigin | null {
   if (row.remote === null || row.remote === undefined) return null;
@@ -224,7 +256,7 @@ export function projectAccountLink(row: AccountLinkRow, now = Date.now()): Plugi
   const { status, reasonCode } = accountLinkStatus(row, now);
   const remote = remoteOf(row);
   return Object.freeze({
-    id: row.id, userId: row.user_id, subject: row.subject, actions: actionsOf(row), status,
+    id: row.id, userId: row.user_id, subject: row.subject, actions: actionsOf(row), agents: agentsOf(row), status,
     days: row.days, reason: row.reason, requestedBy: row.requested_by, requestedAt: row.requested_at,
     acceptedBy: row.accepted_by, acceptedAt: row.accepted_at, expiresAt: row.expires_at, revokedAt: row.revoked_at,
     reasonCode, remote: remote ? { machine: remote.machine } : null, limits: limitsOf(row),
@@ -263,7 +295,7 @@ function announce(event: AccountLinkBusEventName, row: AccountLinkRow, reasonCod
 export type AccountLinkRequestInput = {
   pluginId: string; userId: string; subject: string; actions: readonly PluginAccountLinkAction[];
   days: number; reason: string | null; requestedBy: string;
-  remote?: RemoteOrigin | null; limits?: PluginAccountLinkLimits | null;
+  remote?: RemoteOrigin | null; limits?: PluginAccountLinkLimits | null; agents?: readonly string[] | null;
 };
 
 /**
@@ -294,12 +326,13 @@ export function insertAccountLinkRequest(input: AccountLinkRequestInput, now = D
     }
     db.prepare(`INSERT INTO plugin_account_links
       (id, plugin_id, user_id, subject, actions, state, days, reason, requested_by, requested_at,
-       accepted_by, accepted_at, expires_at, revoked_at, end_reason, remote, limits)
-      VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, NULL, NULL, ?, NULL, NULL, ?, ?)`)
+       accepted_by, accepted_at, expires_at, revoked_at, end_reason, remote, limits, agents)
+      VALUES (?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, NULL, NULL, ?, NULL, NULL, ?, ?, ?)`)
       .run(id, input.pluginId, input.userId, input.subject, JSON.stringify(input.actions), input.days, input.reason,
         input.requestedBy, now, now + ACCOUNT_LINK_PENDING_TTL_MS,
         input.remote ? JSON.stringify({ machine: input.remote.machine }) : null,
-        JSON.stringify(limitsOf({ limits: input.limits ? JSON.stringify(input.limits) : null })));
+        JSON.stringify(limitsOf({ limits: input.limits ? JSON.stringify(input.limits) : null })),
+        input.agents?.length ? JSON.stringify(input.agents) : null);
   }).immediate();
   for (const row of replaced) announce('revoked', { ...row, state: 'revoked', revoked_at: now, end_reason: 'plugin' }, 'plugin');
   const row = getAccountLinkRow(id)!;
@@ -392,9 +425,13 @@ export type AccountLinkOp = {
   link_id: string; key: string; action: PluginAccountLinkAction; input_hash: string; result_json: string | null; at: number;
 };
 
+export function forgetOldAccountLinkOps(now = Date.now()): void {
+  db.prepare('DELETE FROM plugin_account_link_ops WHERE at < ?').run(now - ACCOUNT_LINK_OPS_RETENTION_MS);
+}
+
 /** What `key` already did on this link in the last 24 hours, if anything. Forgets older keys on the way. */
 export function findAccountLinkOp(linkId: string, key: string, now = Date.now()): AccountLinkOp | undefined {
-  db.prepare('DELETE FROM plugin_account_link_ops WHERE at < ?').run(now - ACCOUNT_LINK_OPS_RETENTION_MS);
+  forgetOldAccountLinkOps(now);
   return db.prepare('SELECT * FROM plugin_account_link_ops WHERE link_id = ? AND key = ?').get(linkId, key) as AccountLinkOp | undefined;
 }
 
@@ -403,6 +440,14 @@ export function countAccountLinkOps(linkId: string, actions: readonly PluginAcco
   const marks = actions.map(() => '?').join(', ');
   return (db.prepare(`SELECT COUNT(*) AS n FROM plugin_account_link_ops WHERE link_id = ? AND action IN (${marks}) AND at >= ?`)
     .get(linkId, ...actions, since) as { n: number }).n;
+}
+
+/** Refuses a message past the link's hourly ceiling. */
+export function assertAccountLinkMaySend(row: AccountLinkRow, now = Date.now()): void {
+  const { sendsPerHour } = limitsOf(row);
+  if (countAccountLinkOps(row.id, SEND_ACTIONS, now - ACCOUNT_LINK_QUOTA_WINDOW_MS) >= sendsPerHour) {
+    throw new PluginAccountLinkError('quota_exceeded', `this link sends at most ${sendsPerHour} messages per hour`);
+  }
 }
 
 /** Holds `key` for a call about to act: a concurrent replay finds it and acts on nothing. */
