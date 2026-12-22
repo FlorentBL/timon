@@ -26,8 +26,11 @@ const {
 } = await import('./backend-fallback.js');
 const { setUsageProbeForTest } = await import('./backend-recheck.js');
 const { setBackendBinaryAvailabilityForTest } = await import('./backends/binary-check.js');
+const { setProviderSignInForTest } = await import('./backends/sign-in-state.js');
 const { dispatch, requeueBackendBlockedTasks } = await import('./dispatcher.js');
-const { mountOfficialProviders } = await import('../tests/helpers/official-providers.js');
+const { mountOfficialProviders, stubCliBinaries } = await import('../tests/helpers/official-providers.js');
+// Grok only exists as a backend where its CLI is found: without a stub, these tests need it installed.
+await stubCliBinaries('grok');
 await mountOfficialProviders();
 setBackendBinaryAvailabilityForTest(() => true);
 
@@ -61,9 +64,20 @@ beforeEach(() => {
   setSetting(POOL_SETTING, null);
   setPoolUsageForTest(async () => null);
   setUsageProbeForTest(async () => null);
+  for (const b of ['claude', 'codex', 'grok']) setProviderSignInForTest(b, true);
   for (const b of ['claude', 'codex', 'grok', workId, spareId]) clearBackendCooldown(b);
   accounts.setBackendAccountStatus(work.id, 'active');
   accounts.setBackendAccountStatus(spare.id, 'active');
+});
+
+test('a listed provider signed out on this machine is skipped', () => {
+  pool({ default: THREE });
+  dry('claude');
+  setProviderSignInForTest('codex', false);
+  assert.equal(fallbackFor('claude', code())?.backend, spareId, 'an account has its own sign-in');
+  dry(spareId);
+  setProviderSignInForTest('grok', false);
+  assert.equal(fallbackFor('claude', code()), null);
 });
 
 test('the second model out too: the third one takes the task', () => {
