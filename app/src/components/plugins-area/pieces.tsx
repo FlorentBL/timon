@@ -18,6 +18,7 @@ import { CatalogTrustBadge } from '@/components/plugin-install-catalog';
 import { Button } from '@/components/ui/button';
 import { t } from '@/lib/i18n';
 import { CATEGORY_HUES, type PluginCategory } from '@/lib/plugin-categories';
+import { highlightParts } from '@/lib/plugin-search';
 import { SlotSingle, useSlotEntries } from '@/lib/plugin-host/render';
 import {
   PLUGINS_EMPTY_SLOT,
@@ -100,10 +101,18 @@ export function PluginTile({ value }: { value: PluginTileValue }): ReactElement 
   );
 }
 
+/** `text` with the searched words marked. */
+function Marked({ text, words }: { text: string; words: readonly string[] | undefined }): ReactNode {
+  if (!words?.length) return text;
+  return highlightParts(text, words).map((part, index) => (part.mark
+    ? <mark key={index} className="-mx-0.5 rounded bg-primary/15 px-0.5 text-primary">{part.text}</mark>
+    : part.text));
+}
+
 export function ProductPluginRow(): ReactElement | null {
   const row = usePluginRow();
   if (!row) return null;
-  const { plugin, dense } = row;
+  const { plugin, dense, highlight } = row;
   return (
     <div
       data-plugin-row={plugin.id}
@@ -121,16 +130,18 @@ export function ProductPluginRow(): ReactElement | null {
               dense ? 'text-[13.5px]' : 'text-[14.5px]',
             )}
           >
-            {plugin.name}
+            <Marked text={plugin.name} words={highlight} />
           </Link>
-          {plugin.trust && !dense && <CatalogTrustBadge trust={plugin.trust} plain />}
+          {plugin.trust && !dense && !row.bare && <CatalogTrustBadge trust={plugin.trust} plain />}
         </div>
         {plugin.description && (
-          <p className={cn('m-0 line-clamp-1 text-muted-foreground', dense ? 'text-[12.5px]' : 'text-[13.5px]')}>{plugin.description}</p>
+          <p className={cn('m-0 text-muted-foreground', row.lines === 2 ? 'line-clamp-2' : 'line-clamp-1', dense ? 'text-[12.5px]' : 'text-[13.5px]')}>
+            <Marked text={plugin.description} words={highlight} />
+          </p>
         )}
         {row.meta.length > 0 && (
           <p className="m-0 mt-0.5 flex flex-wrap gap-x-3 text-[12.5px] tabular-nums text-muted-foreground">
-            {row.meta.map((line) => <span key={line}>{line}</span>)}
+            {row.meta.map((line) => <span key={line}><Marked text={line} words={highlight} /></span>)}
           </p>
         )}
         {plugin.refusal && (
@@ -200,7 +211,7 @@ export function ProductPluginEmptyState(): ReactElement | null {
       <h2 className="m-0 text-[18px] font-semibold">{empty.title}</h2>
       {empty.text && <p className="m-0 mb-2 max-w-md text-muted-foreground">{empty.text}</p>}
       {empty.action && (
-        <Button type="button" variant="secondary" size="sm" onClick={empty.action.run}>{empty.action.label}</Button>
+        <Button type="button" variant={empty.action.primary ? 'default' : 'secondary'} size="sm" onClick={empty.action.run}>{empty.action.label}</Button>
       )}
     </div>
   );

@@ -46,8 +46,13 @@ function withQuery(path: string, entries: Array<[string, string | null]>): strin
 }
 
 export function listHref(category: PluginCategory | null, filters: Partial<ListFilters> = {}): string {
+  return filtersHref(category ? `/plugins/category/${category}` : PLUGINS_SEARCH, filters);
+}
+
+/** A list view's address with its filters; a publisher's page is one too. */
+export function filtersHref(path: string, filters: Partial<ListFilters>): string {
   const next = { ...NO_FILTERS, ...filters };
-  return withQuery(category ? `/plugins/category/${category}` : PLUGINS_SEARCH, [
+  return withQuery(path, [
     ['q', next.q],
     ['trust', next.trust === 'all' ? null : next.trust],
     ['only', next.only === 'all' ? null : next.only],

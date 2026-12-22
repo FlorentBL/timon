@@ -44,6 +44,12 @@ export type PluginRowValue = {
   meta: string[];
   /** A compact row: the modules of the product. */
   dense: boolean;
+  /** A short row, in a shelf of Discover: no trust badge beside the name. */
+  bare?: boolean;
+  /** How many lines the description may take; one when absent. */
+  lines?: 1 | 2;
+  /** The words searched, to mark where they stand; absent outside a search. */
+  highlight?: string[];
   /** The plugin's page in the app. */
   href: string;
   open: () => void;
@@ -64,7 +70,8 @@ export type PluginInstallButtonValue = {
 export type PluginEmptyStateValue = {
   title: string;
   text: string | null;
-  action: { label: string; run: () => void } | null;
+  /** `primary`: the way out this screen recommends, drawn as the main button. */
+  action: { label: string; run: () => void; primary?: boolean } | null;
 };
 
 const TileContext = createContext<PluginTileValue | null>(null);

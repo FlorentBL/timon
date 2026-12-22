@@ -45,10 +45,13 @@ export function viewStates(view: PluginView): string[] {
   ].filter((line): line is string => Boolean(line));
 }
 
-export function ViewRow({ view, meta = [], dense = false, action = null }: {
+export function ViewRow({ view, meta = [], dense = false, bare, lines, highlight, action = null }: {
   view: PluginView;
   meta?: string[];
   dense?: boolean;
+  bare?: boolean;
+  lines?: 1 | 2;
+  highlight?: string[];
   action?: ReactNode;
 }): ReactElement {
   const router = useRouter();
@@ -75,6 +78,9 @@ export function ViewRow({ view, meta = [], dense = false, action = null }: {
             tile: <ViewTile view={view} size={dense ? 'sm' : 'md'} />,
             meta: [...meta, ...viewStates(view)],
             dense,
+            bare,
+            lines,
+            highlight,
             href,
             open: () => router.push(href),
             action,
@@ -113,14 +119,20 @@ export function InstallAction({ view, size = 'md' }: { view: PluginView; size?: 
   return <PluginInstallButton value={{ id: view.id, name: view.name, step, run, size }} />;
 }
 
+/** The few words that stand where a button would, and their colour. */
+export function standing(view: PluginView): { key: string; tone: string } | null {
+  if (view.revoked) return { key: 'pluginsArea.pieces.revoked', tone: 'text-destructive' };
+  if (view.state === 'blocked') return { key: 'pluginsArea.pieces.notLoaded', tone: 'text-warning' };
+  if (view.state === 'disabled') return { key: 'pluginsArea.pieces.disabled', tone: 'text-muted-foreground' };
+  if (view.state !== 'refused') return null;
+  const withdrawn = view.entry?.refusal?.code === 'yanked';
+  return { key: withdrawn ? 'pluginsArea.pieces.withdrawn' : 'pluginsArea.pieces.incompatible', tone: 'text-warning' };
+}
+
 /** The action of a row among the catalog's: Install, Update, or where it already stands. */
 export function DirectoryAction({ view }: { view: PluginView }): ReactElement | null {
-  if (view.state === 'disabled' || view.state === 'blocked') {
-    return (
-      <span className={view.state === 'blocked' ? 'text-[13px] text-warning' : 'text-[13px] text-muted-foreground'}>
-        {t(view.state === 'blocked' ? 'pluginsArea.pieces.notLoaded' : 'pluginsArea.pieces.disabled')}
-      </span>
-    );
-  }
+  const { canInstall } = usePluginsArea();
+  const stands = view.update && canInstall ? null : standing(view);
+  if (stands) return <span className={`whitespace-nowrap text-[13px] ${stands.tone}`}>{t(stands.key)}</span>;
   return <InstallAction view={view} />;
 }
