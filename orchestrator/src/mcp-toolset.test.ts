@@ -303,7 +303,8 @@ test('tool_list: the catalogue by family, a family, or a word of a name or line,
   assert.equal(all, await make('task').list(), 'the same for every mission of the profile');
   for (const tool of TOOLS) assert.ok(all.includes(`- ${tool.name}`), tool.name);
   assert.match(all, /- kanban_get \(open\): /);
-  assert.match(all, /- kanban_add: Create a Kanban task/);
+  // The short line is trimmed to fit the compact catalogue's byte budget: pin the tool and its subject, not the verb.
+  assert.match(all, /- kanban_add: \w+ a Kanban task/);
   assert.ok(all.indexOf('kanban:') < all.indexOf('todo:') && all.indexOf('todo:') < all.indexOf('docs:'), 'families in their order');
 
   const family = await set.list({ keyword: 'Memory' });

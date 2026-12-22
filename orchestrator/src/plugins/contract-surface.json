@@ -2373,6 +2373,7 @@
         "permissionModel": "\"mcp-bridge\" | \"sandbox\" | \"protocol\" | \"none\"",
         "rateLimitReporting": "\"none\" | \"structured\" | \"textual\"",
         "hostedConnectors": "boolean",
+        "hostedConnectorsFor?": "((env: Readonly<Record<string, string>>) => boolean) | undefined",
         "browserToolsHint?": "string | undefined",
         "permissionsHint?": "string | undefined",
         "capabilities?": "Partial<BackendCapabilities> | undefined",
@@ -2439,6 +2440,7 @@
         "readOnlyTools?": "boolean | undefined",
         "agentCommand?": "boolean | undefined",
         "oneShot?": "boolean | undefined",
+        "userContext?": "boolean | undefined",
         "minimalContext?": "boolean | undefined",
         "outputSchema?": "Record<string, unknown> | undefined",
         "maxOutputTokensPerRequest?": "number | undefined",
@@ -2611,6 +2613,7 @@
         "permissionModel": "\"mcp-bridge\" | \"sandbox\" | \"protocol\" | \"none\"",
         "rateLimitReporting": "\"none\" | \"structured\" | \"textual\"",
         "hostedConnectors": "boolean",
+        "hostedConnectorsFor?": "((env: Readonly<Record<string, string>>) => boolean) | undefined",
         "browserToolsHint?": "string | undefined",
         "permissionsHint?": "string | undefined",
         "accountUsage?": "((profile: ProfileRuntime, options?: UsageProbeOptions) => Promise<AccountUsage | null>) | undefined",
@@ -3415,6 +3418,7 @@
         "disallowed_tools?": "string[] | undefined",
         "mcp_servers?": "string[] | undefined",
         "excluded_mcp_servers?": "string[] | undefined",
+        "no_account_connectors?": "boolean | undefined",
         "project?": "string | undefined",
         "browser_profile_id?": "string | null | undefined"
       }
@@ -3892,6 +3896,7 @@
         "capabilities?": "Partial<BackendCapabilities> | undefined",
         "localEnv?": "LocalEnvPolicy | undefined",
         "hostedConnectors?": "boolean | undefined",
+        "hostedConnectorsFor?": "((env: Readonly<Record<string, string>>) => boolean) | undefined",
         "browserToolsHint?": "string | undefined",
         "permissionsHint?": "string | undefined",
         "unverified?": "readonly ProviderUnverified[] | undefined"

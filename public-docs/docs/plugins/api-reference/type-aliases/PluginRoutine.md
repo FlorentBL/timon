@@ -79,6 +79,14 @@ Created by THIS plugin: `update` and `delete` accept it.
 
 ***
 
+### strictAgent
+
+> **strictAgent**: `boolean`
+
+Its tasks run on `agent` or not at all, never handed to the holder of their role.
+
+***
+
 ### taskType
 
 > **taskType**: `TaskType`

@@ -54,12 +54,15 @@ const routine = await ctx.routines.create({
   prompt: 'Summarise the week',
   cron: '0 8 * * 1',               // never more often than every 5 minutes
   project: 'acme',                 // optional, an existing project
+  strictAgent: true,               // optional: only this agent runs its tasks
 })
 await ctx.routines.update(routine.id, { enabled: false })
 await ctx.routines.delete(routine.id)
 ```
 
 A plugin owns at most 50 routines. `create` and `update` need `kanban:write` in your manifest too.
+
+With `strictAgent: true`, the routine's tasks run on `agent` or not at all: they are never handed to the agent that holds their role. The agent is checked when you save, as for a strict task: the project's orchestrator is accepted, an agent that holds another role is refused with `code: 'invalid'`. Every routine you read carries `strictAgent`.
 
 ## Triggers
 

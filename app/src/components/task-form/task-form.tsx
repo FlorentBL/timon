@@ -29,7 +29,7 @@ import { BrandMark } from '@/components/brand-mark';
 import { ModelPickerPopover, pickLabel, type ModelPick, type ModelPickerTriggerProps } from '@/components/model-picker';
 import { taskModelPick, taskOverrides } from '@/lib/task-model-pick';
 import { runByTitle } from '@/lib/task-runner';
-import { pendingPermissionLine } from '@/lib/kanban-card';
+import { formatSpan, formatStamp, pendingPermissionLine, statusSince } from '@/lib/kanban-card';
 import { useTaskPendingPermission } from '@/lib/pending-permission-events';
 import { MarkMergedSection } from '@/components/mark-merged-section';
 import { canMarkMerged } from '@/lib/mark-merged';
@@ -312,6 +312,22 @@ function TaskForm({ host }: { host: TaskFormValue }): ReactElement {
             <p data-task-todo="" className="line-clamp-3 rounded-lg bg-muted/40 px-2.5 py-1.5 text-xs text-muted-foreground">{todoText}</p>
           )}
           <SummaryRow label={t('taskForm.summary.status')}><StatusLabel status={isEdit ? task.status ?? null : null} /></SummaryRow>
+          {isEdit && task.created_at ? (
+            <SummaryRow label={t('taskForm.summary.created')}>
+              <span data-task-created="" className="whitespace-nowrap tabular-nums">{formatStamp(task.created_at)}</span>
+            </SummaryRow>
+          ) : null}
+          {isEdit && statusSince(task) !== null ? (
+            <>
+              <SummaryRow label={t('taskForm.summary.changed')}>
+                <span data-task-changed="" className="whitespace-nowrap tabular-nums">{formatStamp(statusSince(task)!)}</span>
+              </SummaryRow>
+              {/* Its own row: the date and the duration never share a line that wraps. */}
+              <SummaryRow label={t('taskForm.summary.duration')}>
+                <span data-task-duration="" className="whitespace-nowrap tabular-nums">{formatSpan(live.now - statusSince(task)!)}</span>
+              </SummaryRow>
+            </>
+          ) : null}
           {/* What the running mission waits on, live: the board's line, the same words. */}
           {waiting && (
             <p

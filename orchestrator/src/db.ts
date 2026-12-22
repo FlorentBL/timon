@@ -2304,6 +2304,13 @@ if (!triggerLaterCols.includes('script_pins')) db.exec(`ALTER TABLE triggers ADD
 for (const col of ['extra_skills', 'extra_mcp_servers', 'extra_allowed_tools']) {
   if (!triggerLaterCols.includes(col)) db.exec(`ALTER TABLE triggers ADD COLUMN ${col} TEXT`);
 }
+// A routine whose tasks run on the agent it names or not at all (`tasks.strict_agent`):
+// a chore routine aimed at the project orchestrator is otherwise rerouted to
+// the agent roles.json pins chore to. Read on routine rows only, a column for
+// the same reason as the extras above. 0 on every row saved before.
+if (!triggerLaterCols.includes('strict_agent')) {
+  db.exec(`ALTER TABLE triggers ADD COLUMN strict_agent INTEGER NOT NULL DEFAULT 0`);
+}
 // Pipelines and their runs gain an owner for `ctx.pipelines` (a plugin sees what
 // it created, a user what is theirs). Earlier pipelines stay NULL: shared system
 // rows, readable and runnable by every account, changed by a superadmin only
@@ -2604,6 +2611,36 @@ if (!taskCols.includes('started_at')) {
   db.exec(`UPDATE tasks SET started_at = updated_at
            WHERE started_at IS NULL AND (status <> 'PENDING' OR mission_id IS NOT NULL OR requeue_count > 0)`);
 }
+// When the task last changed status (TODO #589): the board's "blocked for" line and
+// the task dialog's "in this state" row. `updated_at` cannot say it, any edit moves
+// it. Rows that exist before this column take their last move as the best estimate;
+// the value is exact from then on.
+//
+// A trigger writes it rather than each of the places that set `status`: there are
+// a dozen of them (dispatcher, close, block, requeue, scope stop, API), and a
+// writer added later must not be able to forget it. It takes the statement's own
+// `updated_at` when that moved (the same instant, and a test's fake clock is
+// honoured), the wall clock otherwise. The inner UPDATE does not touch `status`,
+// so it cannot fire the trigger again.
+if (!taskCols.includes('status_changed_at')) {
+  db.exec(`ALTER TABLE tasks ADD COLUMN status_changed_at INTEGER`);
+  db.exec(`UPDATE tasks SET status_changed_at = updated_at WHERE status_changed_at IS NULL`);
+}
+db.exec(`
+CREATE TRIGGER IF NOT EXISTS tasks_status_changed_ai AFTER INSERT ON tasks
+WHEN NEW.status_changed_at IS NULL
+BEGIN
+  UPDATE tasks SET status_changed_at = NEW.created_at WHERE id = NEW.id;
+END;
+CREATE TRIGGER IF NOT EXISTS tasks_status_changed_au AFTER UPDATE OF status ON tasks
+WHEN OLD.status IS NOT NEW.status
+BEGIN
+  UPDATE tasks SET status_changed_at = CASE
+    WHEN NEW.updated_at IS NOT OLD.updated_at THEN NEW.updated_at
+    ELSE CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)
+  END WHERE id = NEW.id;
+END;
+`);
 // Task the orchestrator created in reaction to another (review, merge, doc,
 // repair iteration): the start of such a follow-up is not announced.
 if (!taskCols.includes('parent_task_id')) db.exec(`ALTER TABLE tasks ADD COLUMN parent_task_id TEXT`);
@@ -3179,6 +3216,8 @@ export type TaskRow = {
   done_summary: string | null;
   /** First dispatch (see migration). NULL = never started. */
   started_at: number | null;
+  /** Last status change (see migration). */
+  status_changed_at: number | null;
   /** Task this one follows, when the orchestrator created it (see migration). */
   parent_task_id: string | null;
   /** How the chain lands (see migration): null | 'local' | 'branch' | 'pr'. */
@@ -3761,6 +3800,9 @@ export type RoutineRow = {
   extra_skills: string | null;
   extra_mcp_servers: string | null;
   extra_allowed_tools: string | null;
+  /** 1 = every task it opens is `strict_agent`: it runs on `agent_name` or
+   *  not at all, never rerouted to a role's holder. */
+  strict_agent: number;
   last_run_at: number | null;
   next_run_at: number | null;
   created_at: number;
@@ -3788,7 +3830,7 @@ const ROUTINE_VIEW = `SELECT id, name,
   enabled,
   json_extract(actions, '$[0].project') AS project,
   owner_user_id,
-  extra_skills, extra_mcp_servers, extra_allowed_tools,
+  extra_skills, extra_mcp_servers, extra_allowed_tools, strict_agent,
   last_run_at, next_run_at, created_at, updated_at
   FROM triggers WHERE created_by = 'routine'`;
 
@@ -9729,14 +9771,14 @@ export const dbApi = {
   // every reader (graph, backup, workflows import, /api/routines) is unchanged.
   // Update semantics are the historical COALESCE ones: a null keeps the value.
   createRoutine(
-    r: Omit<RoutineRow, 'created_at' | 'updated_at' | 'last_run_at' | 'owner_user_id' | keyof RoutineExtras>
-      & { last_run_at?: number | null; owner_user_id?: string | null } & RoutineExtras,
+    r: Omit<RoutineRow, 'created_at' | 'updated_at' | 'last_run_at' | 'owner_user_id' | 'strict_agent' | keyof RoutineExtras>
+      & { last_run_at?: number | null; owner_user_id?: string | null; strict_agent?: boolean } & RoutineExtras,
   ): void {
     const now = Date.now();
     db.prepare(
       `INSERT INTO triggers (id, name, source, enabled, config, actions, created_by, owner_user_id,
-         extra_skills, extra_mcp_servers, extra_allowed_tools, last_run_at, next_run_at, created_at, updated_at)
-       VALUES (?, ?, 'schedule', ?, ?, ?, 'routine', ?, ?, ?, ?, ?, ?, ?, ?)`,
+         extra_skills, extra_mcp_servers, extra_allowed_tools, strict_agent, last_run_at, next_run_at, created_at, updated_at)
+       VALUES (?, ?, 'schedule', ?, ?, ?, 'routine', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       r.id, r.name,
       r.enabled ? 1 : 0,
@@ -9746,6 +9788,7 @@ export const dbApi = {
       storedList(r.extra_skills),
       storedList(r.extra_mcp_servers),
       storedList(r.extra_allowed_tools),
+      r.strict_agent ? 1 : 0,
       r.last_run_at ?? null,
       r.next_run_at ?? null,
       now, now,
@@ -9774,6 +9817,7 @@ export const dbApi = {
       enabled?: boolean;
       project?: string | null;
       next_run_at?: number | null;
+      strict_agent?: boolean;
     } & RoutineExtras,
   ): void {
     const current = this.getRoutine(id);
@@ -9797,6 +9841,7 @@ export const dbApi = {
          extra_skills = ?,
          extra_mcp_servers = ?,
          extra_allowed_tools = ?,
+         strict_agent = COALESCE(?, strict_agent),
          updated_at = ?
        WHERE id = ? AND created_by = 'routine'`,
     ).run(
@@ -9808,6 +9853,7 @@ export const dbApi = {
       extra('extra_skills'),
       extra('extra_mcp_servers'),
       extra('extra_allowed_tools'),
+      fields.strict_agent === undefined ? null : (fields.strict_agent ? 1 : 0),
       Date.now(),
       id,
     );

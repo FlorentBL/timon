@@ -63,6 +63,13 @@ export type StartConsent = {
    * token and one without them would cut that plugin off.
    */
   accountId?: string;
+  /**
+   * The consent does not know which account Google will land on (a "Connect an
+   * account" the person may answer with one already connected): it asks the
+   * scopes plugins hold on any account, so the refresh token Google replaces
+   * on an existing one keeps them. It is not an account's: no grant moves.
+   */
+  anyAccount?: boolean;
   /** A plugin opened this consent: once it comes back, the account is granted to it for these scopes (full URLs). */
   pluginGrant?: { pluginId: string; scopes: readonly string[] };
   connectedBy: string | null;
@@ -85,7 +92,7 @@ export function startGoogleConsent(input: StartConsent): { authorize_url: string
   const redirectUri = loopbackRedirectUri(apiPort());
   const scopes = [...new Set([
     ...scopesForLevels(input.levels),
-    ...(input.accountId ? googlePluginScopesInUse(input.accountId) : []),
+    ...(input.accountId ? googlePluginScopesInUse(input.accountId) : input.anyAccount ? googlePluginScopesInUse() : []),
     ...(input.pluginGrant?.scopes ?? []),
   ])];
   const { verifier, challenge } = pkcePair();

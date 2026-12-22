@@ -53,6 +53,15 @@ says how many unfinished tasks it **waits on** and how many it **unblocks**
 P1 to P5 (P4 and P5 stand out). The Done column shows the latest tasks first;
 **N more tasks** loads the next ones.
 
+A blocked card also says **Blocked for** how long the task has been stuck, for
+example `Blocked for 1d 4h`. Durations keep their two largest units, with no
+space between a number and its unit: `42m`, `3h`, `1h 5m`, `7d 1h`. The task
+form's summary shows **Created** and **Status change**, each as a date and a
+time (when the task was created, and when it switched to its current status),
+then **Time in status**, how long it has had that status. A task from before
+Timon recorded this shows the time of its last edit as the status change; the
+value is exact from the first status change after the upgrade.
+
 Creating a task can lead to execution by the dispatcher. The following creates real work for an existing agent:
 
 ```bash
@@ -162,7 +171,7 @@ An agent pinned to the role for the project (`timon project set-role <project> <
 
 When a task runs under another agent than the one it names, its extra tools, MCP servers and skills are checked again against the agent that runs it, whoever created the task. If they would give that agent more than it holds, the task is blocked with that reason: remove the extras, or grant them to that agent, then retry the task. Just before a task starts, Timon also checks that the agent running it does not belong to another project; an agent with no project, such as the main agent, passes.
 
-A task created with `strict_agent: true` (the `kanban_add` field, `timon task create --strict-agent`, `POST /api/tasks`, or `strictAgent` in the plugin SDK), and every task a plugin creates from a background job, runs on the agent it names or not at all. Timon does not hand it to the role's holder nor create an agent for it: when the named agent does not exist, belongs to another project, is the task's creator (an orchestrator of the project may name itself) or holds another role, the task is blocked until you assign it to an agent of the project. Its review, merge, doc and further coding rounds keep the rule and only go to agents the project already has; a review nobody can run is blocked the same way, and the doc is skipped when the project has no librarian of its own. When its backend runs out of quota, it only moves to a fallback set on the task or on its series.
+A task created with `strict_agent: true` (the `kanban_add` field, `timon task create --strict-agent`, `POST /api/tasks`, `strictAgent` in the plugin SDK, or `strict_agent` on the task action of a [trigger or incoming webhook](triggers.md#strict-agent)), and every task a plugin creates from a background job, runs on the agent it names or not at all. Timon does not hand it to the role's holder nor create an agent for it: when the named agent does not exist, belongs to another project, is the task's creator (an orchestrator of the project may name itself) or holds another role, the task is blocked until you assign it to an agent of the project. Its review, merge, doc and further coding rounds keep the rule and only go to agents the project already has; a review nobody can run is blocked the same way, and the doc is skipped when the project has no librarian of its own. When its backend runs out of quota, it only moves to a fallback set on the task or on its series.
 
 An agent Timon creates this way runs on the backend and model of the orchestrator that created the task, so a mission on Codex gets Codex agents. Without that information it is a Claude agent. A task created by an orchestrator that is not on Claude, with no backend or model of its own, takes the orchestrator's backend and model, unless the series, the project's role, or the agent itself sets one. An account that may not choose a backend itself (no privileged-config permission) never gets one this way: its tasks run on the agent's own backend. The same account cannot name such a backend as a task's fallback or in a series' models and fallbacks either: only a backend that asks you before each tool use, or a remote one, is accepted there, and `none` (no fallback) always is.
 

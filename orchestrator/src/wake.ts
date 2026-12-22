@@ -91,8 +91,10 @@ import {
   sendToAgent,
   spawnAgent,
   switchMissionBackend,
+  taskWorktreeReclaimed,
   loadConfig,
 } from './agent.js';
+import { CwdUnusableError } from './cwd-check.js';
 import { discardLegacyWorkflowReturns, enqueueMissionReturn } from './mission-return.js';
 import { cooldownReason, redirectIfStillDry } from './backend-fallback.js';
 import { agentDir } from './paths.js';
@@ -356,6 +358,11 @@ const blockedWakes = new Map<string, { count: number; lastAt: number }>();
  *  be reset by the other one's deliveries and the fallback would never fire).
  *  Purged on delivery or fallback. */
 const routeDeferrals = new Map<string, number>();
+/** A pinned exchange whose target mission refused its launch folder, but not for
+ *  good (a user's own folder that may come back): the sweep waits this long
+ *  before trying that mission again instead of writing a `spawn_failed` event
+ *  every 30 s. Purged on delivery. */
+const routeCwdRefusals = new Map<string, { tries: number; retryAfter: number }>();
 
 function stateFor(agent: string): WakeState {
   let st = wakeStates.get(agent);
@@ -641,6 +648,14 @@ function resumablePilot(pilotMissionId: string | null): string | null {
   return m.id;
 }
 
+/** The mission's task worktree is gone and its task is closed: no later sweep
+ *  can resume it, whatever it is sent. A user's own folder that went missing is
+ *  not (`taskWorktreeReclaimed` only recognises a worktree Timon disposed). */
+function worktreeGoneForGood(missionId: string): boolean {
+  const cwd = dbApi.getMission(missionId)?.cwd_override;
+  return Boolean(cwd) && !existsSync(cwd!) && taskWorktreeReclaimed(missionId, cwd!);
+}
+
 /**
  * Deliver the messages into the mission that is waiting for them (`to_mission`).
  *
@@ -737,9 +752,38 @@ async function routeToOwnerMissions(
     unrouted.push(...msgs);
   };
 
+  // The launch folder of this mission is refused. Gone for good (a task
+  // worktree disposed once its task closed) → the pinned exchange can never be
+  // read: settle it, and let anything that is not pinned fall back to a wake
+  // mission as usual. Otherwise keep it pending, but back off.
+  const onCwdRefused = (missionId: string, msgs: AgentMessageRow[], exactReply: boolean): void => {
+    if (worktreeGoneForGood(missionId)) {
+      const pinned = msgs.filter(isPinnedExchange);
+      const n = dbApi.expirePendingMessages(pinned.map((m) => m.id));
+      routeCwdRefusals.delete(missionId);
+      console.warn(
+        `[wake] ${agent}: mission ${missionId.slice(0, 8)} can never be resumed (worktree removed, task closed)` +
+        (n > 0 ? ` — ${n} pinned message(s) expired` : ''),
+      );
+      unrouted.push(...msgs.filter((m) => !isPinnedExchange(m)));
+      return;
+    }
+    if (!exactReply) {
+      unrouted.push(...msgs);
+      return;
+    }
+    const tries = (routeCwdRefusals.get(missionId)?.tries ?? 0) + 1;
+    routeCwdRefusals.set(missionId, { tries, retryAfter: Date.now() + spawnRetryDelayMs(tries) });
+    console.warn(
+      `[wake] ${agent}: mission ${missionId.slice(0, 8)} launch folder unusable — reply remains pending ` +
+      `(attempt ${tries}, next retry in ${Math.round(spawnRetryDelayMs(tries) / 1000)}s)`,
+    );
+  };
+
   for (const [missionId, batch] of byMission) {
     const msgs = requestDeliveryBatch(batch);
     const exactReply = msgs.some(isPinnedExchange);
+    if (exactReply && Date.now() < (routeCwdRefusals.get(missionId)?.retryAfter ?? 0)) continue;
     // Turn in progress: injecting now would clobber the turn accounting
     // (turnActive/turnSince), the very one the hung and turn budget reaps read.
     if (getTurnState(missionId)?.turnActive) {
@@ -790,6 +834,12 @@ async function routeToOwnerMissions(
           defer(missionId, msgs, exactReply, 'turn in flight');
           continue;
         }
+        // `sendToAgent` already recorded the refusal: resuming would only
+        // refuse again and write the same `spawn_failed` a second time.
+        if (sent === 'cwd_unusable') {
+          onCwdRefused(missionId, msgs, exactReply);
+          continue;
+        }
         delivered = sent === 'delivered';
       }
       if (!delivered) {
@@ -814,10 +864,17 @@ async function routeToOwnerMissions(
       }
       for (const m of msgs) dbApi.pickMessage(m.id);
       routeDeferrals.delete(missionId);
+      routeCwdRefusals.delete(missionId);
       console.log(
         `[wake] ${agent}: ${msgs.length} msg(s) delivered into mission ${missionId.slice(0, 8)}`,
       );
     } catch (err) {
+      // `respawnWithResume` throws a refused folder (its `spawn_failed` is
+      // already written): a persistent backend never reaches `sendToAgent`'s own check.
+      if (err instanceof CwdUnusableError) {
+        onCwdRefused(missionId, msgs, exactReply);
+        continue;
+      }
       console.error(
         `[wake] ${agent}: delivery to ${missionId.slice(0, 8)} : ` +
         `${(err as Error).message} — ${exactReply ? 'reply remains pending in its original mission' : 'falling back to a wake mission'}`,
@@ -2057,6 +2114,7 @@ export function startWake(): () => void {
     wakeStates.clear();
     wakeMissions.clear();
     routeDeferrals.clear();
+    routeCwdRefusals.clear();
     clearAgentPairs();
   };
 }

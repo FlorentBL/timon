@@ -26,7 +26,7 @@ import { CronExpressionParser } from 'cron-parser';
 import { canonicalAgentName } from '../agent-config.js';
 import { dbApi, isTaskType, type RoutineRow, type TaskType } from '../db.js';
 import { agentDir } from '../paths.js';
-import { createRoutine, updateRoutine } from '../routines.js';
+import { createRoutine, routineStrictRefusal, updateRoutine } from '../routines.js';
 import {
   ownedByPlugin, PluginAutomationError, pluginOwnerOf, visibleTo, type AutomationCaller,
 } from './automation-scope.js';
@@ -80,7 +80,7 @@ const text = (field: string, value: unknown, max: number): string => {
 export function routineView(row: RoutineRow, pluginId: string): PluginRoutine {
   return {
     id: row.id, name: row.name, agent: row.agent_name, prompt: row.prompt, taskType: row.task_type,
-    cron: row.cron_expr, enabled: row.enabled === 1, project: row.project,
+    cron: row.cron_expr, enabled: row.enabled === 1, project: row.project, strictAgent: row.strict_agent === 1,
     lastRunAt: row.last_run_at, nextRunAt: row.enabled === 1 ? row.next_run_at : null, createdAt: row.created_at,
     mine: ownedByPlugin({ pluginId }, row.owner_user_id),
   };
@@ -109,6 +109,17 @@ export function routinesFor(caller: RoutineCallerScope): ScopedRoutines {
     return value;
   };
 
+  const strictOf = (value: unknown): boolean | undefined => {
+    if (value === undefined) return undefined;
+    if (typeof value !== 'boolean') throw new PluginAutomationError('invalid', 'strictAgent: a boolean');
+    return value;
+  };
+  /** As `PUT /api/routines/:id`: a strict routine's agent is refused at the save, not blocked at every tick. */
+  const strictRoutable = (agent: string, taskType: TaskType): void => {
+    const refusal = routineStrictRefusal({ agent_name: agent, task_type: taskType });
+    if (refusal) throw new PluginAutomationError('invalid', refusal);
+  };
+
   /** An enabled routine will tick as the plugin: the operator must have approved it. */
   const approved = (via: string): void => {
     try {
@@ -135,6 +146,8 @@ export function routinesFor(caller: RoutineCallerScope): ScopedRoutines {
         throw new PluginAutomationError('invalid', 'enabled: a boolean');
       }
       const project = projectOf(fields.project);
+      const strict = strictOf(fields.strictAgent) === true;
+      if (strict) strictRoutable(agent, taskType);
       if (mineCount() >= MAX_PLUGIN_ROUTINES) {
         throw new PluginAutomationError('quota', `a plugin owns at most ${MAX_PLUGIN_ROUTINES} routines`);
       }
@@ -144,6 +157,7 @@ export function routinesFor(caller: RoutineCallerScope): ScopedRoutines {
         created = createRoutine({
           name, agent_name: agent, prompt, task_type: taskType, cron_expr: cron,
           enabled: fields.enabled as boolean | undefined, project, ownerUserId: pluginOwnerOf(caller.pluginId),
+          strict_agent: strict,
         });
       } catch (err) {
         throw new PluginAutomationError('invalid', (err as Error).message);
@@ -162,17 +176,27 @@ export function routinesFor(caller: RoutineCallerScope): ScopedRoutines {
       if (fields.enabled !== undefined && typeof fields.enabled !== 'boolean') {
         throw new PluginAutomationError('invalid', 'enabled: a boolean');
       }
+      const agent = fields.agent === undefined ? undefined : agentOf(fields.agent);
+      const taskType = fields.taskType === undefined ? undefined : taskTypeOf(fields.taskType);
+      const strict = strictOf(fields.strictAgent);
+      // Judged when it will be strict and that verdict may have changed: made
+      // strict, or a strict one given another agent or task type.
+      const wasStrict = row.strict_agent === 1;
+      if ((strict ?? wasStrict) && (!wasStrict || agent !== undefined || taskType !== undefined)) {
+        strictRoutable(agent ?? row.agent_name, taskType ?? row.task_type);
+      }
       if (fields.enabled === true && row.enabled !== 1) approved('ctx.routines.update');
       let updated: RoutineRow;
       try {
         updated = updateRoutine(row.id, {
           name: fields.name === undefined ? undefined : text('name', fields.name, 200),
-          agent_name: fields.agent === undefined ? undefined : agentOf(fields.agent),
+          agent_name: agent,
           prompt: fields.prompt === undefined ? undefined : text('prompt', fields.prompt, 20_000),
-          task_type: fields.taskType === undefined ? undefined : taskTypeOf(fields.taskType),
+          task_type: taskType,
           cron_expr: fields.cron === undefined ? undefined : checkCron(fields.cron),
           enabled: fields.enabled as boolean | undefined,
           project: fields.project === undefined ? undefined : projectOf(fields.project),
+          strict_agent: strict,
         });
       } catch (err) {
         if (err instanceof PluginAutomationError) throw err;

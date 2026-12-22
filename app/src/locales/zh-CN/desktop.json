@@ -128,6 +128,15 @@
       "leave": "不保存并离开",
       "stay": "留在此处"
     },
+    "pageHealth": {
+      "hangMessage": "此窗口没有响应。",
+      "hangDetail": "页面不再响应。你可以等待，或重新加载。其中未保存的内容将会丢失。",
+      "goneMessage": "此窗口已停止工作。",
+      "goneDetail": "它的进程意外结束（{reason}）。请重新加载页面以继续。",
+      "reload": "重新加载",
+      "wait": "继续等待",
+      "dismiss": "暂不"
+    },
     "backup": {
       "partial": "Timon 在更新数据前备份了数据，但未备份插件。",
       "failed": "Timon 未能在更新前备份数据。"

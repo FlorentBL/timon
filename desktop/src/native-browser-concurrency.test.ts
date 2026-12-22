@@ -205,6 +205,38 @@ test('a key acknowledged after its deadline reports an unknown outcome, one ackn
   assert.deepEqual(events, ['keyDown', 'keyUp']);
 });
 
+const typed = { profileId: 'p1', action: 'input', event: { type: 'text', text: 'Ada' } };
+
+test('typed text, which a fill ends with, expires in the queue, and once sent a lost or late acknowledgement is an unknown outcome', async t => {
+  const { engine, command, close } = await fixture();
+  t.after(close);
+  await command('start');
+  const sent: unknown[] = [];
+  engine.cdp = async (_, method) => {
+    if (method === 'Input.insertText') sent.push(method);
+    return {};
+  };
+  await assert.rejects(engine.command({ ...typed, deadlineMs: Date.now() - 1 }), hasCode('browser_command_timeout'));
+  assert.deepEqual(sent, [], 'an expired fill types nothing');
+  await engine.command({ ...typed, deadlineMs: Date.now() + 5000 });
+  assert.deepEqual(sent, ['Input.insertText'], 'within the deadline it answers as before');
+  const controller = new AbortController();
+  engine.cdp = async (_, method) => {
+    if (method === 'Input.insertText') {
+      sent.push(method);
+      controller.abort();
+      return new Promise<never>(() => {});
+    }
+    return {};
+  };
+  await assert.rejects(engine.command(typed, controller.signal), hasCode('browser_result_unknown'));
+  engine.cdp = async (_, method) => {
+    if (method === 'Input.insertText') await new Promise((resolve) => setTimeout(resolve, 80));
+    return {};
+  };
+  await assert.rejects(engine.command({ ...typed, deadlineMs: Date.now() + 30 }), hasCode('browser_result_unknown'));
+});
+
 test('a pending navigation cannot block another profile or expose the first profile’s tabs', { timeout: 5000 }, async () => {
   const { engine, command, close } = await fixture();
   const first = await command('start');

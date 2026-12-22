@@ -176,6 +176,7 @@ export type ChatInfoValue = {
   /** A read of the MCP servers has finished, as `skillsRead`. */
   mcpRead: boolean;
   onToggleMcp: (id: string) => void;
+  onToggleNoAccountConnectors: (next: boolean) => void;
   /** The Skills card is on screen: the chat reads the skills from then on. */
   onSkillsShown: () => void;
   /** The MCP card is on screen: the chat reads the servers from then on. */
@@ -304,7 +305,7 @@ function McpWidget() {
   const shown = info?.onMcpShown;
   useEffect(() => { shown?.(); }, [shown]);
   if (!chat || !info) return null;
-  return <McpCard agent={chat.agent} allMcp={info.allMcp} read={info.mcpRead} onToggleMcp={info.onToggleMcp} />;
+  return <McpCard agent={chat.agent} allMcp={info.allMcp} read={info.mcpRead} onToggleMcp={info.onToggleMcp} onToggleNoAccountConnectors={info.onToggleNoAccountConnectors} />;
 }
 
 /** The agent's todo list: the client half of `@timon/missions` (it is

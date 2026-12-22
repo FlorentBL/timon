@@ -9,7 +9,7 @@ import { z } from 'zod';
 import { dbApi, isTaskType, type RoutineExtras, type RoutineRow, type TaskType } from '../../db.js';
 import { delegationRefusal } from '../../delegation-guard.js';
 import { automationOriginOf, emitAutomationEvent } from '../../plugins/automation-events.js';
-import { backupStatus, createRoutine, enableBackupRoutine, routineTaskExtras, updateRoutine } from '../../routines.js';
+import { backupStatus, createRoutine, enableBackupRoutine, routineStrictRefusal, routineTaskExtras, updateRoutine } from '../../routines.js';
 import { forbidden, requestHasPermission } from '../../users/identity.js';
 import { rejectOverride, spawnWideningDenied } from '../../users/privileged-overrides.js';
 import { loadConfig, type AgentConfig } from '../../agent-config.js';
@@ -80,7 +80,7 @@ function taskRefusal(req: Request, agent: string): ApiErrorBody | null {
  */
 const AGENT_ROUTINE_OFF = 'Saved switched off: a routine an agent sets up only runs once the user switches it on '
   + '(Triggers page). Tell the user it is waiting for them; do not create it again.';
-const ROUTINE_BEHAVIOUR = ['agent_name', 'prompt', 'task_type', 'cron_expr', 'project'] as const;
+const ROUTINE_BEHAVIOUR = ['agent_name', 'prompt', 'task_type', 'cron_expr', 'project', 'strict_agent'] as const;
 
 /**
  * The extras a routine copies onto each task it opens (`kanban_add`'s fields,
@@ -99,6 +99,25 @@ function parseExtras(body: unknown): { ok: true; value: RoutineExtras } | { ok: 
   if (parsed.success) return { ok: true, value: parsed.data };
   const issue = parsed.error.issues[0];
   return { ok: false, error: `${issue?.path.join('.') || 'body'}: ${issue?.message ?? 'invalid'}` };
+}
+
+/** `strict_agent` of a request body: absent = unchanged on an update, false on a create. */
+const strictSchema = z.object({ strict_agent: z.boolean().optional() });
+
+function parseStrict(body: unknown): { ok: true; value: boolean | undefined } | { ok: false; error: string } {
+  const parsed = strictSchema.safeParse(body ?? {});
+  if (parsed.success) return { ok: true, value: parsed.data.strict_agent };
+  return { ok: false, error: `strict_agent: ${parsed.error.issues[0]?.message ?? 'invalid'}` };
+}
+
+/**
+ * A strict routine's agent is judged as the dispatcher will judge its tasks
+ * (an orchestrator of the project is accepted, the holder of another role is
+ * not): refused at the save rather than blocked at every tick.
+ */
+function strictRefusal(agent: string, taskType: TaskType | undefined): ApiErrorBody | null {
+  const refusal = routineStrictRefusal({ agent_name: agent, task_type: taskType });
+  return refusal ? apiError('routine_strict_agent_refused', refusal, { detail: refusal }) : null;
 }
 
 function hasExtras(extras: RoutineExtras): boolean {
@@ -206,8 +225,12 @@ export function registerRoutes(app: Router): void {
     }
     const extras = parseExtras(req.body);
     if (!extras.ok) { res.status(400).json({ error: extras.error }); return; }
+    const strict = parseStrict(req.body);
+    if (!strict.ok) { res.status(400).json({ error: strict.error }); return; }
     const refused = taskRefusal(req, body.agent_name);
     if (refused) { res.status(403).json(refused); return; }
+    const unroutable = strict.value === true ? strictRefusal(body.agent_name, body.task_type as TaskType | undefined) : null;
+    if (unroutable) { res.status(400).json(unroutable); return; }
     const widening = extrasWidening(req, extras.value, body.agent_name, null);
     if (widening) { rejectOverride(req, res, 'routine.override_denied', `agent:${body.agent_name}`, widening); return; }
     const byAgent = callerIsAgent(req);
@@ -223,6 +246,7 @@ export function registerRoutes(app: Router): void {
         enabled: guarded ? false : body.enabled,
         project: body.project ?? null,
         ownerUserId: req.auth?.user?.id ?? null,
+        strict_agent: strict.value === true,
         ...extras.value,
       });
       emitAutomationEvent({ kind: 'routine_created', row: r, origin: automationOriginOf(req) });
@@ -251,6 +275,8 @@ export function registerRoutes(app: Router): void {
     }
     const extras = parseExtras(body);
     if (!extras.ok) { res.status(400).json({ error: extras.error }); return; }
+    const strict = parseStrict(body);
+    if (!strict.ok) { res.status(400).json({ error: strict.error }); return; }
     const fields = {
       name: typeof body.name === 'string' ? body.name : undefined,
       agent_name: typeof body.agent_name === 'string' ? body.agent_name : undefined,
@@ -259,6 +285,7 @@ export function registerRoutes(app: Router): void {
       cron_expr: typeof body.cron_expr === 'string' ? body.cron_expr : undefined,
       enabled: typeof body.enabled === 'boolean' ? body.enabled : undefined,
       project: 'project' in body ? (body.project as string | null) : undefined,
+      strict_agent: strict.value,
       ...extras.value,
     };
     // Switching off (or renaming) asks nothing more; anything that leaves it
@@ -268,6 +295,9 @@ export function registerRoutes(app: Router): void {
     if (!offOnly) {
       const refused = taskRefusal(req, fields.agent_name ?? r.agent_name);
       if (refused) { res.status(403).json(refused); return; }
+      const willBeStrict = fields.strict_agent ?? r.strict_agent === 1;
+      const unroutable = willBeStrict ? strictRefusal(fields.agent_name ?? r.agent_name, fields.task_type ?? r.task_type) : null;
+      if (unroutable) { res.status(400).json(unroutable); return; }
     }
     // A routine handed to another agent carries its extras there: they are
     // judged again against that agent, as a reassigned task's are.
@@ -290,7 +320,8 @@ export function registerRoutes(app: Router): void {
         return;
       }
       switchedOff = r.enabled === 1 && fields.enabled !== false
-        && (ROUTINE_BEHAVIOUR.some((key) => fields[key] !== undefined && fields[key] !== r[key])
+        && (ROUTINE_BEHAVIOUR.some((key) => fields[key] !== undefined
+          && (key === 'strict_agent' ? fields.strict_agent !== (r.strict_agent === 1) : fields[key] !== r[key]))
           || extrasChanged(extras.value, r));
       if (switchedOff) fields.enabled = false;
     }

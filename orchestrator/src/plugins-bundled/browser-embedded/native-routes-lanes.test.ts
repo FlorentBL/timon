@@ -224,6 +224,34 @@ test('a lost publish reply blocks both click paths until a successful observatio
   assert.equal((await post('mission/command', { action: 'evaluate' }, a.auth)).status, 200);
 });
 
+for (const [name, gesture] of [
+  ['key', { action: 'input', event: { type: 'key', key: 'Enter' } }],
+  ['fill', { action: 'target', operation: 'fill', uid: '42', value: 'Ada' }],
+] as const) {
+  test(`a lost ${name} reply expires like a click: unknown outcome, then a barrier until an observation`, async t => {
+    const profile = createBrowserProfile({ name: `Lost ${name}`, owner_user_id: alice.id });
+    const a = missionOn(profile);
+    let sent = 0;
+    let lost = true;
+    intercept = async (_, command) => {
+      if (command.action === 'input' || command.action === 'target') {
+        sent++;
+        if (lost) throw new NativeBrowserError(browserResultUnknown(), 409);
+      }
+    };
+    t.after(() => { intercept = undefined; });
+    assert.equal((await post('mission/command', gesture, a.auth)).json.code, 'browser_result_unknown');
+    // The same gesture, another gesture and a read that is not an observation are all refused.
+    assert.equal((await post('mission/command', gesture, a.auth)).json.code, 'browser_result_unknown');
+    assert.equal((await post('mission/command', { action: 'input', event: { type: 'key', key: 'Tab' } }, a.auth)).json.code, 'browser_result_unknown');
+    assert.equal(sent, 1, 'nothing reaches the desktop behind the barrier');
+    lost = false;
+    assert.equal((await post('mission/command', { action: 'screenshot' }, a.auth)).status, 200);
+    assert.equal((await post('mission/command', gesture, a.auth)).status, 200, 'within the deadline and observed, a gesture answers');
+    assert.equal(sent, 2);
+  });
+}
+
 test('click timing requires opt-in and a valid header, never a body field', async (t) => {
   const previous = process.env.TIMON_BROWSER_CLICK_TIMING;
   t.after(() => {

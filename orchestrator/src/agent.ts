@@ -146,7 +146,7 @@ import {
 } from './read-only-mission.js';
 import { metaCarriesRemoteOrigin, sourceMetaWithRemoteOrigin, type RemoteOrigin } from './remote-origin.js';
 import { remoteRunsConfined } from './remote-execution.js';
-import { issueMissionApiToken, ownerForSpawn, PLUGIN_OWNER_PREFIX } from './users/api-tokens.js';
+import { issueMissionApiToken, ownerForSpawn, PLUGIN_OWNER_PREFIX, revokeEarlierMissionTokens } from './users/api-tokens.js';
 import { missionEgressEnv } from './egress/service.js';
 import { baseBackendId, isAccountInstanceId, splitBackendInstance } from './backends/instance-id.js';
 import { backendOwnerPlugin, backendTrust, builtinSignInKeys, type BackendTrust } from './backends/registry.js';
@@ -403,6 +403,10 @@ export type RunningAgent = {
   rateLimited: boolean;
   /** A provider-queued request is a pause, not a rejected turn to replay. */
   rateLimitPending?: boolean;
+  /** The turn already ended on a quota error: the failed `result` that follows
+   *  it (some CLIs write two) restates it, and must neither end the turn nor
+   *  finalise the mission a second time. Cleared when a new turn begins. */
+  quotaTurnEnded?: boolean;
   /** Qualified death cause observed DURING this turn, or null. Set by the two
    *  detections that read the stream: the usage limit (`rate-limit.ts`) and the
    *  circuit breaker (`backend-breaker.ts`). The exit handler persists it so
@@ -1643,9 +1647,13 @@ export function missionToolRules(missionId: string, agentName: string): AgentToo
   const row = dbApi.getMission(missionId);
   if (row?.cwd_override) cfg.cwd = row.cwd_override;
   const grants = missionGrants(agentName, cfg, parseExtraSkills(row?.extra_skills), row?.extra_allowed_tools);
+  // The Google tools above the granted level, as a spawn hides them from a CLI: an ACP agent is told of
+  // no rule, so its gate refuses them instead. The servers are the mission's own, composed as the spawn does.
+  applyMissionMcpServers(cfg, row);
+  const googleHidden = googleHiddenToolRules(cfg.mcp_servers ?? []);
   return {
     allowed: [...new Set([...(cfg.allowed_tools ?? []), ...grants])],
-    disallowed: cfg.disallowed_tools ?? [],
+    disallowed: [...new Set([...(cfg.disallowed_tools ?? []), ...googleHidden])],
   };
 }
 
@@ -2548,6 +2556,12 @@ async function launchMissionProcess(
   // (`ctx.provider.mcp`): the seal is open for the whole launch of every backend a
   // plugin brought, and the daemon swaps what comes back at the points where the
   // data leaves for the process. A core dialect has no plugin to answer to.
+  // A process that gets no token of its own (a third party's CLI, a read-only mission) does not
+  // leave the earlier launches' tokens alive either. Before the seal: a reference `buildSpawn`
+  // resolves issues the third party's own token, which this must not revoke.
+  if (trust === 'third-party' || isReadOnlySource(dbApi.getMission(missionId)?.source_meta)) {
+    revokeEarlierMissionTokens(missionId);
+  }
   const seal = trust === 'core' ? null : openLaunchSeal(missionId, backend.name, spawnOpts, () => missionApiToken(missionId));
   // Before `buildSpawn`: a provider may move the account's keychain entry there, which only
   // a fenced launch needs (`mission-fence-state.ts`). Released however the launch ends.
@@ -3122,6 +3136,9 @@ async function spawnTurn(args: {
     // Nor a read-only mission: Timon's own tools write through the API.
     ...(backendCapabilities(backend.name).timonMcp && !readOnlyMission ? {} : { timonMcp: false }),
     ...(readOnlyTools || readOnlyCommands ? { readOnlyTools: true } : {}),
+    // The preamble already leaves the global instructions out of a read-only mission; its CLI must not
+    // load them (nor its own memory, hooks and settings) by itself for text nobody vouches for to echo.
+    ...(readOnlyMission ? { userContext: false } : {}),
     ...(args.agentCommand ? { agentCommand: true } : {}),
   };
   // A remote backend spawns nothing: its session is opened below, and its
@@ -3368,7 +3385,12 @@ async function spawnTurn(args: {
     // in `running`, the composer re-enables, and the user can retry once
     // their quota replenishes. We DON'T tear down codex's per-mission HOME
     // here either — the rollout file is what makes resume possible.
-    if (failed && agent.rateLimited) {
+    // Not a pause when we ended the process ourselves (below: a stop WE asked for
+    // ends the mission whatever the exit code), nor for a task mission whose limit
+    // is no queued request: nobody retries a task from a composer, and leaving it
+    // `running` with no process kept its task IN_PROGRESS until the orphan sweep.
+    if (failed && agent.rateLimited && !agent.terminationIntent
+        && (agent.rateLimitPending || !dbApi.getTaskByMission(missionId))) {
       // We persist the cause BEFORE handing back control: the mission
       // stays `running` with no process, so it's the reaper (several
       // minutes later, with no in-memory state) or the next boot's
@@ -5625,6 +5647,31 @@ export function restartAgentSparingCaller(agentName: string, callerMissionId: st
   return { killed, spared: 1 };
 }
 
+/**
+ * What a launch-time change of `agentName` does to its live missions.
+ *
+ * By default nothing is interrupted: a mission mid-turn (a 20-minute code task
+ * with uncommitted work) keeps running on the settings it started with, and its
+ * persistent process is relaunched on its own session before its NEXT message,
+ * so the thread carries on with the new settings (a one-shot backend respawns
+ * every turn anyway). `deferred` counts those missions. With `restart`, the
+ * agent's processes are stopped as `restartAgentSparingCaller` does.
+ */
+export function applyAgentChangeToMissions(
+  agentName: string,
+  callerMissionId: string | null | undefined,
+  restart: boolean,
+): { killed: number; spared: number; deferred: number } {
+  if (restart) return { ...restartAgentSparingCaller(agentName, callerMissionId), deferred: 0 };
+  let deferred = 0;
+  for (const [missionId, ra] of running) {
+    if (ra.agentName !== agentName || ra.terminationIntent) continue;
+    relaunchBeforeNextMessage(missionId);
+    deferred++;
+  }
+  return { killed: 0, spared: 0, deferred };
+}
+
 /* ────────────────────────────────────────────────────────────────────────────
    Reaper — finalizes/kills ghost missions to keep the live counter accurate
    ──────────────────────────────────────────────────────────────────────────── */
@@ -6200,6 +6247,8 @@ export type AgentSummary = {
   skills: string[];
   mcp_servers: string[];
   excluded_mcp_servers: string[];
+  /** The whole claude.ai connector family is sealed for this agent. */
+  no_account_connectors: boolean;
   has_system_prompt: boolean;
   /** Explicit project from config, or inferred from cwd. Null = orphan. */
   project: string | null;
@@ -6294,6 +6343,7 @@ export function getAgent(name: string): AgentDetails | null {
     skills: ownAgentSkills(name),
     mcp_servers: cfg.mcp_servers ?? [],
     excluded_mcp_servers: cfg.excluded_mcp_servers ?? [],
+    no_account_connectors: cfg.no_account_connectors === true,
     has_system_prompt: existsSync(agentSystemPrompt(name)),
     system_prompt: existsSync(agentSystemPrompt(name))
       ? readFileSync(agentSystemPrompt(name), 'utf8')
@@ -6420,7 +6470,7 @@ export function upsertAgent(input: {
       'reports_to', 'team', 'orchestrator', 'orchestrates', 'directives', 'created_by', 'uid',
       'look', 'avatar', 'extra_dirs', 'computer_use', 'computer_use_apps', 'computer_use_mode',
       'computer_use_all_apps', 'computer_use_excluded_apps', 'computer_use_machine', 'display_name',
-      'memory_scope', 'disallowed_tools',
+      'memory_scope', 'disallowed_tools', 'no_account_connectors',
     ] as const) {
       if (!(key in config) && current[key] !== undefined) (config as Record<string, unknown>)[key] = current[key];
     }
@@ -7388,6 +7438,7 @@ export function listAgents(): AgentSummary[] {
       skills: skills.get(name) ?? [],
       mcp_servers: cfg.mcp_servers ?? [],
       excluded_mcp_servers: cfg.excluded_mcp_servers ?? [],
+      no_account_connectors: cfg.no_account_connectors === true,
       has_system_prompt: existsSync(agentSystemPrompt(name)),
       reports_to: cfg.reports_to,
       team: cfg.team ?? null,
@@ -7810,6 +7861,7 @@ function openMissionSession(
     requestPermission: host.requestPermission,
     onTurnStart: () => {
       if (!agent.turnActive) bus.publish({ kind: 'turn_started', missionId, at: Date.now() });
+      agent.quotaTurnEnded = false;
       agent.turnActive = true;
       agent.turnSince = Date.now();
       agent.budgetSince = agent.turnSince;
@@ -7869,6 +7921,7 @@ function beginTurn(live: RunningAgent): void {
   // this turn isn't misclassified as a throttle pause.
   live.rateLimited = false;
   live.rateLimitPending = undefined;
+  live.quotaTurnEnded = false;
   live.interruptedBy = null;
   live.requestRefused = false;
 }
@@ -8029,6 +8082,8 @@ function processEvent(agent: RunningAgent, ev: NormalizedEvent): void {
   // The second failed `result` of a turn already judged: it restates the
   // verdict, and must not close the turn (or count it) a second time.
   let echo = false;
+  /** This `result` is the one that ends a turn stopped by the usage limit. */
+  let quotaEnded = false;
   if (type === 'result') {
     if (transient) {
       const judged = judgeTransientTurn(agent, payload, unattended, !overloaded);
@@ -8072,6 +8127,15 @@ function processEvent(agent: RunningAgent, ev: NormalizedEvent): void {
     // skips it, as it skips a replayed failure (`agent-request-replies.ts`).
     if (steered) stored = { ...(payload as Record<string, unknown>), timon_steered: true };
     agent.providerRetries = undefined;
+    // A failed turn that the usage limit stopped (a queued request is not one:
+    // the provider may still serve it). The first such `result` ends the turn;
+    // the next one of the same turn is its echo.
+    // The echo is read first: the stop the first one asked for has set
+    // `terminationIntent` by the time it arrives.
+    if (agent.rateLimited && !agent.rateLimitPending && !steered && isFailedResult(payload)) {
+      if (agent.quotaTurnEnded) echo = true;
+      else if (!agent.terminationIntent) { agent.quotaTurnEnded = true; quotaEnded = true; }
+    }
   }
   // A hook that prints a lot reports it again at every session start: cut
   // before it reaches the events table (#471).
@@ -8165,7 +8229,7 @@ function processEvent(agent: RunningAgent, ev: NormalizedEvent): void {
       bus.publish({ kind: 'turn_complete', missionId: agent.missionId });
     }
     if ((requestRefused || (sterile && !replaying)) && !echo && !steered) finalizeBouncedTask(agent);
-    else if (tripped && !echo && !steered) finalizeUnservedTask(agent);
+    else if ((tripped || quotaEnded) && !echo && !steered) finalizeUnservedTask(agent);
     // A model switch requested during the turn: the process is idle now, so
     // this is the right time. Intentional `void` — stdout must not wait for the
     // control response.
@@ -8182,7 +8246,7 @@ function processEvent(agent: RunningAgent, ev: NormalizedEvent): void {
   if (type === 'system' && (payload as { subtype?: string }).subtype === 'init') {
     // A scoped read-only launch lists only the server Timon wrote for it: recorded as discovered,
     // it would be cut as an external connector from every later launch, its own included.
-    try { if (!scopedReadOnlyLaunch(dbApi.getMission(agent.missionId))) refreshToolsCacheFromInit(payload); } catch {}
+    try { if (!scopedReadOnlyLaunch(dbApi.getMission(agent.missionId))) refreshToolsCacheFromInit(payload, agent.missionId); } catch {}
     void captureCliBaseline(agent);
   }
   const sid = agent.backend.extractSessionId(ev);

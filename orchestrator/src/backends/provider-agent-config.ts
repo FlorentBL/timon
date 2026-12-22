@@ -20,6 +20,8 @@ export type ProviderAgentConfig = {
   mcp_servers?: string[];
   /** External MCP ids the operator disabled for this agent. */
   excluded_mcp_servers?: string[];
+  /** Hides every claude.ai account connector, whether or not Timon has discovered it. */
+  no_account_connectors?: boolean;
   /** Project slug; absent when the agent runs outside any project. */
   project?: string;
   /** undefined inherits; null disables browsing; an id is an explicit assignment. */

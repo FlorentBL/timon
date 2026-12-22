@@ -5,7 +5,7 @@
  */
 import type { BackendCatalog, CatalogBackend } from '@/lib/backends';
 import { t } from '@/lib/i18n';
-import { formatDate, formatNumber, formatTime } from '@/lib/intl';
+import { formatDate, formatDateTime, formatNumber, formatTime } from '@/lib/intl';
 
 type StatusLookup = ReadonlyMap<string, { status: string }>;
 
@@ -112,12 +112,46 @@ export function dispatchWaitLine(w: DispatchWait, now: number): { label: string;
 
 /** How long a running task has been at it: "26 min", "1 h 05". */
 export function formatRunningFor(startedAt: number, now: number): string {
-  const minutes = Math.max(0, Math.floor((now - startedAt) / 60_000));
-  if (minutes < 1) return t('kanbanPage.card.runningJustNow');
-  if (minutes < 60) return t('kanbanPage.card.runningMinutes', { minutes });
-  const hours = Math.floor(minutes / 60);
-  const rest = String(minutes % 60).padStart(2, '0');
-  return t('kanbanPage.card.runningHours', { hours, minutes: rest });
+  if (Math.floor((now - startedAt) / 60_000) < 1) return t('kanbanPage.card.runningJustNow');
+  return formatSpan(now - startedAt);
+}
+
+/**
+ * A duration with no space between the number and its unit, the two largest
+ * units only: "42m", "3h", "1h 5m", "1d 4h", "7d 1h". A clock skew never shows a
+ * negative time. The unit letters are messages: a language writes its own.
+ */
+export function formatSpan(ms: number): string {
+  const minutes = Math.max(0, Math.floor(ms / 60_000));
+  if (minutes < 1) return t('kanbanPage.card.spanUnderMinute');
+  const days = Math.floor(minutes / 1440);
+  const hours = Math.floor((minutes % 1440) / 60);
+  const rest = minutes % 60;
+  const d = t('kanbanPage.card.spanDays', { n: days });
+  const h = t('kanbanPage.card.spanHours', { n: days > 0 ? hours : Math.floor(minutes / 60) });
+  if (days > 0) return hours > 0 ? `${d} ${h}` : d;
+  if (hours > 0) return rest > 0 ? `${h} ${t('kanbanPage.card.spanMinutes', { n: rest })}` : h;
+  return t('kanbanPage.card.spanMinutes', { n: rest });
+}
+
+/** A moment, always as a date and a time: "18 Dec 2026, 07:40". */
+export function formatStamp(ms: number, locale?: string): string {
+  return formatDateTime(ms, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }, locale);
+}
+
+/** The task's time in its current status. A row from before the daemon recorded it falls back to its last edit. */
+export function statusSince(task: { status_changed_at?: number | null; updated_at?: number | null }): number | null {
+  return task.status_changed_at ?? task.updated_at ?? null;
+}
+
+/**
+ * The line a BLOCKED card gets: how long it has been stuck. Any other status
+ * has none, the board reads the same as before for them.
+ */
+export function blockedForLine(task: { status: string; status_changed_at?: number | null; updated_at?: number | null }, now: number): string | null {
+  if (task.status !== 'BLOCKED') return null;
+  const since = statusSince(task);
+  return since === null ? null : t('kanbanPage.card.blockedFor', { span: formatSpan(now - since) });
 }
 
 /** The "Scheduled" line: short weekday, day and month, then the time. */

@@ -89,9 +89,11 @@ export function dropGooglePluginGrants(account: string): void {
 /**
  * Every scope the plugins granted on an account rely on. A new consent asks
  * for them too: Google replaces the refresh token, and one that dropped a
- * scope would cut another plugin off without anyone asking.
+ * scope would cut another plugin off without anyone asking. Without an
+ * account: those of every account, for a consent that does not know yet which
+ * account Google will land on.
  */
-export function googlePluginScopesInUse(account: string): string[] {
+export function googlePluginScopesInUse(account?: string): string[] {
   return [...new Set(listGooglePluginGrants(account).flatMap((g) => g.scopes))].sort();
 }
 

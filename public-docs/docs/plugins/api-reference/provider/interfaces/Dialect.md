@@ -377,6 +377,30 @@ Cf. `Backend.enrichEvent`.
 
 ***
 
+### hostedConnectorsFor()?
+
+> `optional` **hostedConnectorsFor**(`env`): `boolean`
+
+Does THIS profile get the hosted-account connectors? Read once, when the
+ profile is bound, with the variables the profile itself declares (`env`,
+ and `envFrom` resolved from the daemon's environment; a vault reference
+ is not among them). For a CLI that cuts the connectors on a profile
+ pointed at another vendor's endpoint, so the preamble does not announce
+ what the model will not have. Absent = `hostedConnectors`, for every
+ profile.
+
+#### Parameters
+
+##### env
+
+`Readonly`\<`Record`\<`string`, `string`\>\>
+
+#### Returns
+
+`boolean`
+
+***
+
 ### isSessionNotFoundError()?
 
 > `optional` **isSessionNotFoundError**(`stderr`): `boolean`

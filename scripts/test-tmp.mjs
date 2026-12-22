@@ -10,10 +10,39 @@
  * Plain ESM with node built-ins only, so each package can load it with
  * `--import` without depending on another package's toolchain.
  */
-import { chmodSync, lstatSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { accessSync, chmodSync, constants, lstatSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { randomBytes } from 'node:crypto';
+
+/** Longest temp dir the scratch can sit under: `<tmp>/timon-tests/<pid>-<hex>/`
+ *  adds ~30 bytes and a test's own socket name the rest, against macOS's 104. */
+export const MAX_TMP_LENGTH = 64;
+
+/**
+ * The temp dir the scratch roots go under. `os.tmpdir()` unless it would break
+ * tests that are right to refuse it: a mission's TMPDIR sits inside the Timon
+ * home (`~/.timon/tmp/missions/<id>`), a hidden folder where the upload check
+ * rightly refuses to attach a file, and so long that a Unix socket path
+ * overflows. Then the system's short temp folder; Windows has none that is
+ * better (named pipes, no hidden-folder rule on its per-user temp dir).
+ * @param {string} [tmp] os.tmpdir(), overridable for tests
+ * @param {{ fallback?: string, platform?: string }} [opts] tests only
+ */
+export function neutralTmpdir(tmp = tmpdir(), opts = {}) {
+  const platform = opts.platform ?? process.platform;
+  if (platform === 'win32') return tmp;
+  const hidden = tmp.split(sep).some((part) => part.startsWith('.') && part !== '.' && part !== '..');
+  if (!hidden && tmp.length <= MAX_TMP_LENGTH) return tmp;
+  const fallback = opts.fallback ?? '/tmp'; // portability: POSIX-only branch, win32 returned above
+  try {
+    if (!statSync(fallback).isDirectory()) return tmp;
+    accessSync(fallback, constants.W_OK);
+    return fallback;
+  } catch {
+    return tmp;
+  }
+}
 
 /** Kept short: macOS caps a Unix socket path (sun_path) at 104 bytes. */
 export const ROOT_NAME = 'timon-tests';

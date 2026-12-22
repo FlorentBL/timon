@@ -37,6 +37,7 @@ export type TriggerAction = {
     priority?: number | undefined;
     raw?: boolean | undefined;
     silent_return?: boolean | undefined;
+    strict_agent?: boolean | undefined;
 } | {
     type: 'notify';
     title: string;
@@ -315,6 +316,8 @@ export type PluginRoutine = {
     cron: string;
     enabled: boolean;
     project: string | null;
+    /** Its tasks run on `agent` or not at all, never handed to the holder of their role. */
+    strictAgent: boolean;
     lastRunAt: number | null;
     nextRunAt: number | null;
     createdAt: number;
@@ -333,6 +336,13 @@ export type PluginRoutineInput = {
     enabled?: boolean;
     /** An existing project slug. */
     project?: string | null;
+    /**
+     * Its tasks run on `agent` or not at all: roles.json never hands them to
+     * the holder of their role. The agent is judged as the dispatcher judges a
+     * strict task (the project's orchestrator is accepted, the holder of another
+     * role is not), at the save and again at each tick. Default `false`.
+     */
+    strictAgent?: boolean;
 };
 /** Fields of `PluginRoutineInput` to change. */
 export type PluginRoutinePatch = Partial<PluginRoutineInput>;

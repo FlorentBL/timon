@@ -550,6 +550,36 @@ test('a task that does not run shows no waiting line, whatever it was read with'
   }
 });
 
+test('an edited task shows when it was created and since when it has its status (#589)', async () => {
+  const created = Date.UTC(2026, 11, 18, 7, 40);
+  const since = Date.now() - 42 * 60_000;
+  const m = await mount({ task: { ...TASK, status: 'IN_PROGRESS', created_at: created, updated_at: Date.now(), status_changed_at: since } });
+  try {
+    await m.until(() => !!m.$('[data-task-created]'), 'the created row');
+    assert.match(m.$('[data-task-created]')?.textContent ?? '', /2026/, 'a date, never "x days ago"');
+    const changed = m.$('[data-task-changed]')?.textContent ?? '';
+    assert.match(changed, /20\d\d/, 'the date the status changed, never "x days ago"');
+    assert.doesNotMatch(changed, /42m/, 'the duration is not on the date line');
+    assert.match(m.$('[data-task-duration]')?.textContent ?? '', /^42m$/, 'the duration on its own row');
+    const labels = Array.from(m.$('[data-task-duration]')?.closest('dl')?.querySelectorAll('dt') ?? []).map((dt) => dt.textContent ?? '');
+    assert.deepEqual(labels.filter((l) => /^(Created|Status change|Time in status)$/.test(l)), ['Created', 'Status change', 'Time in status'], 'in this order, one under the other');
+  } finally {
+    await m.unmount();
+  }
+});
+
+test('a task that carries no times shows no created or in-state row', async () => {
+  const m = await mount({ task: { ...TASK } });
+  try {
+    await m.until(() => !!m.$('[data-task-status]') || !!m.title(), 'the form');
+    assert.equal(m.$('[data-task-created]'), null);
+    assert.equal(m.$('[data-task-changed]'), null);
+    assert.equal(m.$('[data-task-duration]'), null);
+  } finally {
+    await m.unmount();
+  }
+});
+
 test('an edited task can inherit its fallback and permission again from the popup', async () => {
   const m = await mount({ task: {
     ...TASK, fallback_backend_override: 'claude', fallback_model_override: 'haiku', permission_mode_override: 'plan',

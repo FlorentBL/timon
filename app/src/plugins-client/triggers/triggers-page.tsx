@@ -22,7 +22,7 @@ import { copyWithToast } from './modal';
 import { hookUrl, TRIGGERS_MODULE, type AuthScheme, type TriggerPublic, type TriggerSource, type WebhookConfig } from './model';
 import { SecretDialog } from './secret-dialog';
 import { JournalDialog, TestDialog } from './test-and-journal';
-import { TriggerEditor, type SavedTrigger, type WorkflowChoice } from './trigger-editor';
+import { TriggerEditor, type AgentRoles, type SavedTrigger, type WorkflowChoice } from './trigger-editor';
 import { useAutomations } from './use-automations';
 
 export { TRIGGERS_MODULE };
@@ -56,16 +56,19 @@ function authOf(trigger: TriggerPublic | null): AuthScheme | null {
   return trigger?.source === 'webhook' && trigger.config ? (trigger.config as WebhookConfig).auth : null;
 }
 
-function useAgentNames(): { names: string[]; rows: { name: string; project?: string | null }[] } {
-  const [rows, setRows] = useState<{ name: string; project?: string | null }[]>([]);
+type AgentRow = { name: string; project?: string | null; role?: string | null };
+
+function useAgentNames(): { names: string[]; rows: AgentRow[]; roles: AgentRoles } {
+  const [rows, setRows] = useState<AgentRow[]>([]);
   useEffect(() => {
     let alive = true;
-    void requestJson<{ agents?: { name: string; project?: string | null }[] }>('GET', '/api/ui/agents').then((res) => {
+    void requestJson<{ agents?: AgentRow[] }>('GET', '/api/ui/agents').then((res) => {
       if (alive && res.ok) setRows(res.data.agents ?? []);
     });
     return () => { alive = false; };
   }, []);
-  return { names: rows.map((row) => row.name), rows };
+  const roles = useMemo<AgentRoles>(() => new Map(rows.map((row) => [row.name, row.role ?? null])), [rows]);
+  return { names: rows.map((row) => row.name), rows, roles };
 }
 
 function useWorkflowChoices(on: boolean): WorkflowChoice[] | null {
@@ -268,7 +271,7 @@ export function TriggersPage(): React.ReactElement | null {
       ) : null}
       {editing?.kind === 'trigger' ? (
         <TriggerEditor
-          source={editing.source} trigger={editing.trigger} agents={agents.names} workflows={workflows}
+          source={editing.source} trigger={editing.trigger} agents={agents.names} agentRoles={agents.roles} workflows={workflows}
           onClose={() => setEditing(null)} onSaved={saved}
         />
       ) : null}

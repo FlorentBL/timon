@@ -900,7 +900,8 @@ export function fenceMissionCommand(
   const runtime = target.runtime ?? daemonRuntimePaths(nodeRuntime(cfg));
   const policy = resolveFence(
     { ...cfg, host: { ...cfg.host, isolation: { ...cfg.host.isolation, filesystem: mode } } },
-    { ...target, confined, workspace, runtime },
+    // `cmd` is the CLI itself, even when an interpreter starts it: where it is installed must be reachable.
+    { ...target, confined, workspace, runtime, launchProgram: target.launchProgram ?? cmd },
   );
   for (const { path, reason, config: configured } of policy.ignored) {
     if (reason !== UNRESOLVED_GRANT) warn(`${label} fence grant on ${path} dropped: ${reason}`);

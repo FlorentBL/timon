@@ -43,6 +43,7 @@ export type DuplicateSource = {
   skills?: string[];
   mcp_servers?: string[];
   excluded_mcp_servers?: string[];
+  no_account_connectors?: boolean;
   memory_scope?: string | null;
   role?: string | null;
   directives?: string | null;
@@ -82,6 +83,9 @@ export function duplicateBody(source: DuplicateSource, name: string): { name: st
   // Always written, even empty: a fresh agent without this key gets the
   // default-deny list of external connectors, not the source's choice.
   config.excluded_mcp_servers = [...(source.excluded_mcp_servers ?? [])];
+  // A sealed source must give a sealed copy: dropping the switch would let the
+  // account's claude.ai connectors load again on the copy's next launch.
+  if (source.no_account_connectors) config.no_account_connectors = true;
   if (source.memory_scope && source.memory_scope !== 'NONE') config.memory_scope = source.memory_scope;
   keep('role', source.role);
   keep('directives', source.directives);

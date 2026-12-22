@@ -5,7 +5,7 @@
  * rhythm and the quota.
  */
 import { createTestAccount, grantTestPermissions } from '../../tests/helpers/accounts.js';
-import { mkdirSync, mkdtempSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -15,6 +15,8 @@ import { Context } from '@deepseek-ai/cordis';
 process.env.TIMON_HOME = mkdtempSync(join(tmpdir(), 'timon-plugin-routines-'));
 await import('../../tests/helpers/paid-license.js');
 process.env.TIMON_RESOURCE_GUARD_ENABLED = '0';
+// The strict verdict reads the agents, which needs one active backend.
+await import('../../tests/helpers/claude-provider.js');
 
 const { readManifest, PLUGIN_API_VERSION } = await import('./manifest.js');
 const { createPluginContext, daemonHost, PluginPermissionError, PluginCallerError } = await import('./context.js');
@@ -222,6 +224,49 @@ test('a plugin routine is a spawn: refused unapproved at creation and at every t
     assert.throws(() => assertSpawnAllowed(id), /quota reached/, 'and the tick counted against missions.spawn');
   } finally {
     policy();
+    await dispose();
+  }
+});
+
+test('strictAgent: read on every routine, judged as the dispatcher judges a strict task', async () => {
+  const project = 'strictco';
+  const cwd = mkdtempSync(join(tmpdir(), 'timon-plugin-routines-strict-'));
+  dbApi.upsertProject(project, { cwd });
+  const member = (name: string, role: string | null) => {
+    mkdirSync(agentDir(name), { recursive: true });
+    writeFileSync(join(agentDir(name), 'config.json'), JSON.stringify({ cwd, project, ...(role ? { role } : {}) }));
+  };
+  member('strictco.main', 'orchestrator');
+  member('strictco.dev', 'coder');
+  const { plugin, dispose } = await pluginWith(['routines:write', 'routines:read', 'kanban:write'], 'acme-strict');
+  const off = { enabled: false, taskType: 'chore' as const };
+  try {
+    const loose = await asAda(() => plugin.routines.create({ ...input('Loose'), ...off }));
+    assert.equal(loose.strictAgent, false, 'off by default');
+
+    const strict = await asAda(() => plugin.routines.create({ ...input('Strict'), ...off, agent: 'strictco.main', strictAgent: true }));
+    assert.equal(strict.strictAgent, true);
+    assert.equal(dbApi.getRoutine(strict.id)?.strict_agent, 1);
+
+    await assert.rejects(asAda(() => plugin.routines.create({ ...input('Wrong'), ...off, strictAgent: 'yes' as never })), code('invalid'));
+    const before = dbApi.listRoutines().length;
+    await assert.rejects(
+      asAda(() => plugin.routines.create({ ...input('Coder'), ...off, agent: 'strictco.dev', strictAgent: true })),
+      (e: unknown) => code('invalid')(e) && /holds the coder role/.test((e as Error).message),
+    );
+    assert.equal(dbApi.listRoutines().length, before, 'nothing saved');
+
+    // Moving a strict routine to an agent that holds another role is refused; lifting the flag is not.
+    await assert.rejects(asAda(() => plugin.routines.update(strict.id, { agent: 'strictco.dev' })), code('invalid'));
+    assert.equal(dbApi.getRoutine(strict.id)?.agent_name, 'strictco.main');
+    const lifted = await asAda(() => plugin.routines.update(strict.id, { strictAgent: false }));
+    assert.equal(lifted.strictAgent, false);
+    // Making a routine strict judges its current agent.
+    const onDev = await asAda(() => plugin.routines.update(loose.id, { agent: 'strictco.dev' }));
+    assert.equal(onDev.strictAgent, false);
+    await assert.rejects(asAda(() => plugin.routines.update(loose.id, { strictAgent: true })), code('invalid'));
+    assert.equal(dbApi.getRoutine(loose.id)?.strict_agent, 0);
+  } finally {
     await dispose();
   }
 });

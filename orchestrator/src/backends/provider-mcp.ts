@@ -244,12 +244,13 @@ export async function providerMcpPlan(input: {
     permissionTool: permissionPrompt && spawn.timonMcp !== false ? CLAUDE_PERMISSION_PROMPT_TOOL : null,
     preApprovedTools: Object.freeze([...claudeAskToolNames(), ...PRE_APPROVED_MCP_TOOLS, ...configuredPreApprovedMcpTools(settingStr('TIMON_PREAPPROVED_MCP_TOOLS'))]),
     excludedServers: Object.freeze(seal ? listMcp().flatMap((summary) => {
-      if (!isDiscoveredMcp(summary) || !cfg.excluded_mcp_servers?.includes(summary.id)) return [];
+      const sealedFamily = cfg.no_account_connectors === true && summary.source === 'claude_ai';
+      if (!isDiscoveredMcp(summary) || !(sealedFamily || cfg.excluded_mcp_servers?.includes(summary.id))) return [];
       const full = getMcp(summary.id);
       const name = full?.transport.type === 'external' ? full.transport.claude_key : summary.name || summary.id;
       return isInjectedMcpServer(name) ? [] : [name];
     }) : []),
-    allAccountConnectorsExcluded: seal ? allAccountConnectorsExcluded(cfg.excluded_mcp_servers ?? []) : false,
+    allAccountConnectorsExcluded: seal ? cfg.no_account_connectors === true || allAccountConnectorsExcluded(cfg.excluded_mcp_servers ?? []) : false,
     commandPolicy: COMMAND_POLICY,
   });
 }
@@ -258,7 +259,8 @@ export async function providerMcpPlan(input: {
  * Whether the agent excludes every claude.ai connector Timon has discovered (and there is at least
  * one). Only then can a provider switch the whole family off: that is all-or-nothing in Claude Code,
  * so a partial exclusion keeps the connectors loaded. A connector Timon has not discovered yet is
- * unknown here; the all-or-nothing switch would also hide it.
+ * unknown here; the all-or-nothing switch would also hide it. `no_account_connectors` skips this
+ * rule: it seals the family whatever Timon has discovered, a later connector included.
  */
 function allAccountConnectorsExcluded(excluded: readonly string[]): boolean {
   const connectors = listMcp().filter((summary) => {
