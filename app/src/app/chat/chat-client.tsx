@@ -277,11 +277,9 @@ import {
   type LlmHandover,
   type ModelSwitchStatus,
 } from '@/components/llm-handover-card';
-import { ExternalFileDialog } from '@/components/chat/external-file-dialog';
-import { resolveFileLink } from '@/lib/file-links';
+import { FileLinkLayer } from '@/components/chat/file-link-layer';
 import { clickedUserImage, userImageHtml, userImageSrc } from '@/lib/user-image';
 import { UserImageDialog } from '@/components/chat/user-image-dialog';
-import { openAgentFile } from '@/lib/open-agent-file';
 import {
   ChatMissionsList,
   useChatMissionsAllowed,
@@ -2089,12 +2087,8 @@ export function ChatClient({
   // manage these nodes, so an onClick set on them would never fire. A
   // single native listener on the thread's container is enough — it
   // survives the markdown's re-render and costs nothing per block.
-  // A link to a file outside the agent's folder waits for the user's yes.
-  const [externalLink, setExternalLink] = useState<string | null>(null);
   // An image the user sent, opened from its thumbnail.
   const [enlargedImage, setEnlargedImage] = useState<string | null>(null);
-  const agentCwdRef = useRef<string | undefined>(undefined);
-  agentCwdRef.current = agent.cwd;
   useEffect(() => {
     const root = scrollRef.current;
     if (!root) return;
@@ -2108,16 +2102,7 @@ export function ChatClient({
           setEnlargedImage(image);
           return;
         }
-        // A link to a file the agent made points at the machine it runs on and
-        // never works from a browser: open it in the Files viewer instead.
-        const link = target?.closest?.('a[href]') as HTMLAnchorElement | null;
-        const cwd = agentCwdRef.current;
-        if (!link || !cwd || ev.button !== 0) return;
-        const resolved = resolveFileLink(link.getAttribute('href') ?? '', [cwd]);
-        if (!resolved) return;
-        ev.preventDefault();
-        if (resolved.kind === 'outside') setExternalLink(resolved.path);
-        else void openAgentFile(agentId, resolved.path);
+        // The file links are `FileLinkLayer`'s.
         return;
       }
       ev.preventDefault();
@@ -7601,11 +7586,7 @@ export function ChatClient({
           font-style: italic;
         }
       `}</style>
-      <ExternalFileDialog
-        path={externalLink}
-        onClose={() => setExternalLink(null)}
-        onConfirm={(path) => { setExternalLink(null); void openAgentFile(agentId, path, true); }}
-      />
+      <FileLinkLayer container={scrollRef} agentId={agentId} cwd={agent.cwd} />
       <UserImageDialog src={enlargedImage} onClose={() => setEnlargedImage(null)} />
   </ChatEditProvider></ComposerReplyProvider>);
   if (chrome) return <BubbleFaceContext.Provider value={bubbleFace}><WithoutChatChrome>{body}</WithoutChatChrome></BubbleFaceContext.Provider>;
