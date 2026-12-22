@@ -39,6 +39,8 @@ export type VoiceLimits = {
   pollWaitMs: number;
   /** A call whose page stopped polling for this long is ended. */
   idleMs: number;
+  /** The same for a page that said it went to the background: a phone slows or freezes it. */
+  hiddenIdleMs: number;
   maxCallMs: number;
   sweepMs: number;
   rpcMs: number;
@@ -51,11 +53,26 @@ export type VoiceLimits = {
 const DEFAULT_LIMITS: VoiceLimits = {
   pollWaitMs: 5_000,
   idleMs: 45_000,
+  hiddenIdleMs: 10 * 60_000,
   maxCallMs: 30 * 60_000,
   sweepMs: 5_000,
   rpcMs: 20_000,
   answerMs: 30_000,
   retainMs: 60_000,
+};
+
+/** Delegations waiting for their answer, per call, at most. */
+const MAX_EXPECTED = 20;
+/** The message of a delegation is not older than this before the daemon heard of it. */
+const EXPECTED_SLACK_MS = 5_000;
+
+/** A delegation whose answer the daemon hands to the voice itself. */
+export type Expected = {
+  missionId: string;
+  /** Said when the agent wrote nothing, in the page's language. */
+  fallback: string;
+  /** What the mission holds for it, `null` while it does not (or may no longer be read). */
+  read: (since: number) => { text: string; over: boolean } | null;
 };
 
 export type CodexLauncher = {
@@ -141,7 +158,13 @@ type Call = {
   live: boolean;
   ended: CallEnd | null;
   events: CallEvent[];
-  delegated: Set<string>;
+  /** When each delegation was heard of. */
+  delegated: Map<string, number>;
+  expected: Map<string, Expected & { since: number }>;
+  /** Delegations whose answer went to the voice: never twice. */
+  answered: Set<string>;
+  /** The page said it is in the background. */
+  hidden: boolean;
   waiters: Set<() => void>;
   unknown: Set<string>;
   lastSeen: number;
@@ -246,7 +269,7 @@ export function createCodexVoice(deps: CodexVoiceDeps) {
         return;
       case 'delegation': {
         if (call.delegated.has(notice.id)) return;
-        call.delegated.add(notice.id);
+        call.delegated.set(notice.id, Date.now());
         call.events.push({ seq: call.events.length + 1, type: 'delegation', id: notice.id, request: notice.request });
         wake(call);
         return;
@@ -350,8 +373,8 @@ export function createCodexVoice(deps: CodexVoiceDeps) {
     if (previous) end(previous, null);
     const call: Call = {
       id: randomUUID(), userId, server: null, home: null, threadId: null, live: false, ended: null,
-      events: [], delegated: new Set(), waiters: new Set(), unknown: new Set(), lastSeen: 0, startedAt: 0,
-      answer: null, done: Promise.resolve(),
+      events: [], delegated: new Map(), expected: new Map(), answered: new Set(), hidden: false,
+      waiters: new Set(), unknown: new Set(), lastSeen: 0, startedAt: 0, answer: null, done: Promise.resolve(),
     };
     // Taken before the first await, so two starts cannot both keep a process.
     calls.set(call.id, call);
@@ -395,9 +418,13 @@ export function createCodexVoice(deps: CodexVoiceDeps) {
     return { events: fresh(), ended: call.ended };
   }
 
-  /** `answer` is said aloud; `note` only informs the voice. */
-  async function speak(userId: string, callId: string, text: string, kind: 'answer' | 'note'): Promise<void> {
+  function liveCall(userId: string, callId: string): Call {
     const call = owned(userId, callId);
+    if (call.ended) throw callNotFound();
+    return call;
+  }
+
+  async function push(call: Call, text: string, kind: 'answer' | 'note'): Promise<void> {
     if (call.ended || !call.server || !call.threadId) throw callNotFound();
     try {
       if (kind === 'answer') {
@@ -410,6 +437,69 @@ export function createCodexVoice(deps: CodexVoiceDeps) {
     }
   }
 
+  /** The answer of one delegation, said once: whoever brings it first. */
+  async function answerOnce(call: Call, delegationId: string, text: string): Promise<void> {
+    if (call.answered.has(delegationId)) return;
+    call.answered.add(delegationId);
+    call.expected.delete(delegationId);
+    try {
+      await push(call, text, 'answer');
+    } catch (error) {
+      // Not said: the other side may still bring it.
+      call.answered.delete(delegationId);
+      throw error;
+    }
+  }
+
+  /** `answer` is said aloud; `note` only informs the voice. */
+  async function speak(userId: string, callId: string, text: string, kind: 'answer' | 'note', delegationId?: string): Promise<void> {
+    const call = owned(userId, callId);
+    if (kind === 'answer' && delegationId !== undefined) await answerOnce(call, delegationId, text);
+    else await push(call, text, kind);
+  }
+
+  function deliver(call: Call, delegationId: string, expected: Expected, text: string): void {
+    console.info(`[gpt-live] answer sent to the voice by the daemon (page ${call.hidden ? 'hidden' : 'visible'})`);
+    void answerOnce(call, delegationId, text || expected.fallback)
+      .catch(() => console.warn('[gpt-live] the voice did not take an answer'));
+  }
+
+  /** The page names the mission working on a delegation: the daemon answers it. */
+  function expect(userId: string, callId: string, delegationId: string, expected: Expected): void {
+    const call = liveCall(userId, callId);
+    if (call.answered.has(delegationId)) return;
+    const now = Date.now();
+    const since = Math.min(call.delegated.get(delegationId) ?? now, now) - EXPECTED_SLACK_MS;
+    if (!call.expected.has(delegationId) && call.expected.size >= MAX_EXPECTED) {
+      call.expected.delete(call.expected.keys().next().value!);
+    }
+    call.expected.set(delegationId, { ...expected, since });
+    // A turn already over when the page names it: no end of turn is coming.
+    const answer = expected.read(since);
+    if (answer?.over) deliver(call, delegationId, expected, answer.text);
+  }
+
+  /** A turn of `missionId` ended: the oldest delegation it answers, one per turn as in the page. */
+  function turnEnded(missionId: string): void {
+    for (const call of byUser.values()) {
+      if (!call.live || call.ended) continue;
+      for (const [delegationId, expected] of call.expected) {
+        if (expected.missionId !== missionId) continue;
+        const answer = expected.read(expected.since);
+        if (!answer) continue;
+        deliver(call, delegationId, expected, answer.text);
+        break;
+      }
+    }
+  }
+
+  /** The page says it leaves the screen, or comes back. */
+  function setHidden(userId: string, callId: string, hidden: boolean): void {
+    const call = liveCall(userId, callId);
+    call.hidden = hidden;
+    call.lastSeen = Date.now();
+  }
+
   function stop(userId: string, callId: string): void {
     end(owned(userId, callId), null);
   }
@@ -418,7 +508,7 @@ export function createCodexVoice(deps: CodexVoiceDeps) {
     const now = Date.now();
     for (const call of byUser.values()) {
       if (!call.live) continue;
-      if (now - call.lastSeen > limits.idleMs) end(call, expired());
+      if (now - call.lastSeen > (call.hidden ? limits.hiddenIdleMs : limits.idleMs)) end(call, expired());
       else if (now - call.startedAt > limits.maxCallMs) end(call, maxDuration());
       // A sign-in refreshed during a long call reaches the account at once.
       else if (call.home) returnRefreshedAuth(call.home.dir);
@@ -445,5 +535,5 @@ export function createCodexVoice(deps: CodexVoiceDeps) {
     await Promise.all([...ending]);
   }
 
-  return { status, start, poll, speak, stop, dispose, settled };
+  return { status, start, poll, speak, expect, turnEnded, setHidden, stop, dispose, settled };
 }

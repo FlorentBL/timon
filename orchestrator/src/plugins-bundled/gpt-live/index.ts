@@ -22,6 +22,7 @@ import type { Context } from '@deepseek-ai/cordis';
 import { join } from 'node:path';
 import type { ModuleManifest } from '../../kernel/registry.js';
 import { TIMON_HOME } from '../../paths.js';
+import { followTurnEnds } from './codex/answer.js';
 import { createCodexVoice, hostCodexLauncher } from './codex/calls.js';
 import { codexAuthFile } from './codex/home.js';
 import { registerCodexRoutes } from './codex/routes.js';
@@ -47,4 +48,6 @@ export function apply(ctx: Context): void {
   registerCodexRoutes(router, voice);
   // Module turned off or daemon stopping: no call keeps its process.
   ctx.effect(() => () => voice.dispose());
+  // The end of a turn takes its answer to a voice call that waits for it.
+  ctx.effect(() => followTurnEnds(voice));
 }

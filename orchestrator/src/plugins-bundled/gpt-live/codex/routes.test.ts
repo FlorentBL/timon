@@ -101,6 +101,8 @@ const ROUTES: Array<[string, string, unknown?]> = [
   ['POST', '/api/gpt-live/codex/calls', { sdp: 'v=0 offer' }],
   ['GET', `/api/gpt-live/codex/calls/${ID}/events`],
   ['POST', `/api/gpt-live/codex/calls/${ID}/speech`, { text: 'x', kind: 'answer' }],
+  ['POST', `/api/gpt-live/codex/calls/${ID}/delegations`, { delegationId: 'h1', missionId: 'm', request: 'x', fallback: 'x' }],
+  ['POST', `/api/gpt-live/codex/calls/${ID}/visibility`, { hidden: true }],
   ['DELETE', `/api/gpt-live/codex/calls/${ID}`],
 ];
 
@@ -150,5 +152,39 @@ test('the owner drives the call; another user, superadmin included, finds none',
   assert.equal((await call('POST', `${url}/speech`, { cookie: ada.cookie, body: { text: 'Done.', kind: 'shout' } })).status, 400);
   assert.equal((await call('POST', `${url}/speech`, { cookie: ada.cookie, body: { text: 'Done.', kind: 'answer' } })).status, 204);
   assert.equal((await call('DELETE', url, { cookie: ada.cookie })).status, 204);
+  await voice.settled();
+});
+
+test('the daemon answers a delegation from a mission the caller may read, and from no other', async (t) => {
+  t.mock.method(console, 'info', () => {});
+  dbApi.createMission('ada-mission', 'demo.agent', 'voice', undefined, ada.id);
+  dbApi.createMission('admin-mission', 'demo.agent', 'private', undefined, null);
+  const started = await call('POST', '/api/gpt-live/codex/calls', { cookie: ada.cookie, body: { sdp: 'v=0 offer' } });
+  const url = `/api/gpt-live/codex/calls/${started.json?.callId as string}`;
+  const name = (missionId: string, extra: Record<string, unknown> = {}) =>
+    call('POST', `${url}/delegations`, { cookie: ada.cookie, body: { delegationId: 'h1', missionId, request: 'run the tests', fallback: 'Nothing.', ...extra } });
+
+  for (const missionId of ['admin-mission', 'no-such-mission']) {
+    const refused = await name(missionId);
+    assert.deepEqual([refused.status, refused.json?.code], [404, 'mission_not_found'], missionId);
+  }
+  assert.equal((await name('ada-mission', { note: 'x' })).status, 400);
+  assert.equal((await call('POST', `${url}/visibility`, { cookie: ada.cookie, body: { hidden: 'yes' } })).status, 400);
+  assert.equal((await call('POST', `${url}/visibility`, { cookie: ada.cookie, body: { hidden: true } })).status, 204);
+  assert.equal((await call('POST', `${url}/visibility`, { cookie: admin, body: { hidden: true } })).status, 404);
+
+  assert.equal((await name('ada-mission')).status, 204);
+  dbApi.insertEvent('ada-mission', 'user', { type: 'user', message: { role: 'user', content: 'run the tests' } });
+  dbApi.insertEvent('ada-mission', 'assistant', { type: 'assistant', message: { content: [{ type: 'text', text: '**All** green.' }] } });
+  const said = (): string[] => readFileSync(join(dir, 'log.jsonl'), 'utf8').split('\n').filter((line) => line.includes('"thread/realtime/appendSpeech"'));
+  const before = said().length;
+  voice.turnEnded('ada-mission');
+  const limit = Date.now() + 5_000;
+  while (said().length === before && Date.now() < limit) await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.match(said().at(-1) ?? '', /"text":"All green\."/);
+  // The page comes back and brings the same answer: it is not said twice.
+  assert.equal((await call('POST', `${url}/speech`, { cookie: ada.cookie, body: { text: 'All green.', kind: 'answer', delegationId: 'h1' } })).status, 204);
+  assert.equal(said().length, before + 1);
+  await call('DELETE', url, { cookie: ada.cookie });
   await voice.settled();
 });

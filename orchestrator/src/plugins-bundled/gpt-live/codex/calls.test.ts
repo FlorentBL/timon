@@ -178,6 +178,57 @@ test('a call answers to its owner alone', async () => {
   await r.voice.dispose();
 });
 
+/** A delegation as the page names it, over a mission whose state the test sets. */
+function waiting(missionId = 'm1') {
+  const mission: { answer: { text: string; over: boolean } | null } = { answer: null };
+  return { mission, expected: { missionId, fallback: 'Nothing written.', read: () => mission.answer } };
+}
+
+test('the daemon says a delegated answer at the end of the turn, once even if the page brings it too', async (t) => {
+  t.mock.method(console, 'info', () => {});
+  const r = rig();
+  const { callId } = await r.voice.start('ada', INPUT);
+  const first = waiting();
+  r.voice.expect('ada', callId, 'h1', first.expected);
+  r.voice.turnEnded('m1');
+  first.mission.answer = { text: 'All green.', over: false };
+  r.voice.turnEnded('another');
+  r.voice.turnEnded('m1');
+  r.voice.turnEnded('m1');
+  await r.voice.speak('ada', callId, 'All green, from the page.', 'answer', 'h1');
+  r.voice.expect('ada', callId, 'h1', first.expected);
+  await until(() => r.sent('thread/realtime/appendSpeech').length > 0, 'the answer');
+  assert.deepEqual(r.sent('thread/realtime/appendSpeech'), [{ threadId: 't1', text: 'All green.' }]);
+
+  // The page first: the daemon stays silent. A turn already over is said at once,
+  // with the page's words when the agent wrote nothing.
+  const second = waiting();
+  r.voice.expect('ada', callId, 'h2', second.expected);
+  await r.voice.speak('ada', callId, 'From the page.', 'answer', 'h2');
+  second.mission.answer = { text: 'Again.', over: true };
+  r.voice.turnEnded('m1');
+  const third = waiting();
+  third.mission.answer = { text: '', over: true };
+  r.voice.expect('ada', callId, 'h3', third.expected);
+  await until(() => r.sent('thread/realtime/appendSpeech').length > 2, 'three answers');
+  assert.deepEqual(r.sent('thread/realtime/appendSpeech').map((params) => params.text), ['All green.', 'From the page.', 'Nothing written.']);
+
+  assert.throws(() => r.voice.expect('bob', callId, 'h4', third.expected), { name: 'VoiceError' });
+  assert.throws(() => r.voice.setHidden('bob', callId, true), { name: 'VoiceError' });
+  await r.voice.dispose();
+});
+
+test('a page in the background keeps its call longer, not forever', async () => {
+  const r = rig('ok', { idleMs: 80, hiddenIdleMs: 600 });
+  const { callId } = await r.voice.start('ada', INPUT);
+  r.voice.setHidden('ada', callId, true);
+  await new Promise((resolve) => setTimeout(resolve, 250));
+  assert.equal(r.boots().filter((boot) => alive(boot.pid)).length, 1);
+  await until(() => !alive(r.boots()[0]!.pid), 'the hang-up');
+  assert.equal((await r.voice.poll('ada', callId, 0)).ended?.error?.code, 'gpt_live_codex_expired');
+  await r.voice.dispose();
+});
+
 test('hanging up stops the session, ends the process and removes its folder', async () => {
   const r = rig();
   const { callId } = await r.voice.start('ada', INPUT);
