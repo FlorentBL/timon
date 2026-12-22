@@ -262,3 +262,27 @@ test('a signed-in user without the right to talk to missions is refused and writ
   assert.ok(res.status === 403 || res.status === 404, `got ${res.status}`);
   assert.equal(dbApi.listEvents(missionId).length, 0);
 });
+
+test('a playback report is logged for a signed-in person, content-free and bounded', async (t) => {
+  const info = t.mock.method(console, 'info', () => {});
+  const report = {
+    when: 'end', source: 'codex', verdict: 'received_not_played', refusal: 'NotAllowedError',
+    attached: true, paused: true, muted: false, silenced: false, readyState: 4, advancing: false,
+    trackMuted: false, bytes: 4_200, energy: 0.4, spoke: true, blocked: true, seconds: 12,
+    mic: 'speakerphone', inputs: ['speakerphone', 'bluetooth'], sink: 'default', visibility: 'visible',
+  };
+  const post = (opts: Parameters<typeof call>[2]) => call('POST', '/api/gpt-live/diagnostics', opts);
+  assert.equal((await post({ body: report })).status, 401);
+  assert.equal((await post({ body: report, bearer: TOKEN })).status, 403);
+  // Nothing that could carry speech: an extra key or a free label is refused.
+  assert.equal((await post({ cookie: admin, body: { ...report, transcript: 'hello' } })).status, 400);
+  assert.equal((await post({ cookie: admin, body: { ...report, mic: 'Jane’s headphones' } })).status, 400);
+  assert.equal(info.mock.callCount(), 0);
+
+  assert.equal((await post({ cookie: admin, body: report })).status, 204);
+  assert.equal(info.mock.callCount(), 1);
+  assert.equal(info.mock.calls[0]?.arguments[0], `[gpt-live] playback: ${JSON.stringify(report)}`);
+
+  for (let i = 0; i < 20; i += 1) assert.equal((await post({ cookie: admin, body: report })).status, 204);
+  assert.equal(info.mock.callCount(), 10);
+});

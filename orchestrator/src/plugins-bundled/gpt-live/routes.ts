@@ -13,7 +13,7 @@ import { dbApi } from '../../db.js';
 import { vaultEnabled } from '../../secrets/availability.js';
 import { readSecretValue } from '../../secrets/store.js';
 import { settingBool, settingStr } from '../../settings.js';
-import { rejectIfDenied, requireAuth, viewerFromRequest } from '../../users/identity.js';
+import { forbidden, isPersonAuth, rejectIfDenied, requireAuth, viewerFromRequest } from '../../users/identity.js';
 import { scopedDb } from '../../users/scoped-db.js';
 import { apiError } from '../../api-error.js';
 
@@ -182,6 +182,35 @@ function status(): { enabled: boolean; source: 'api_key' | 'codex'; pace: VoiceP
   };
 }
 
+const AudioRoute = z.enum(['default', 'speakerphone', 'earpiece', 'wired', 'bluetooth', 'usb', 'other']);
+/** What a page tells about playing the voice. Numbers and fixed words only,
+ *  unknown keys refused: nothing said in a call can reach the log this way. */
+const PlaybackReport = z.object({
+  when: z.enum(['anomaly', 'end']),
+  source: z.enum(['api_key', 'codex']),
+  verdict: z.enum(['nothing_received', 'received_not_played', 'played']),
+  refusal: z.enum(['NotAllowedError', 'NotSupportedError', 'other']).nullable(),
+  attached: z.boolean(),
+  paused: z.boolean(),
+  muted: z.boolean(),
+  silenced: z.boolean(),
+  readyState: z.number().int().min(0).max(4),
+  advancing: z.boolean(),
+  trackMuted: z.boolean(),
+  bytes: z.number().int().min(0).max(1e12),
+  energy: z.number().min(0).max(1e9).nullable(),
+  spoke: z.boolean(),
+  blocked: z.boolean(),
+  seconds: z.number().int().min(0).max(86_400),
+  mic: AudioRoute,
+  inputs: z.array(AudioRoute).max(12),
+  sink: z.enum(['default', 'chosen']),
+  visibility: z.enum(['visible', 'hidden']),
+}).strict();
+
+/** A call sends two reports; the rest of a minute's allowance is for retries. */
+const REPORTS_PER_MINUTE = 10;
+
 export type LiveFetch = (url: string, init: RequestInit) => Promise<globalThis.Response>;
 
 export function registerRoutes(router: Router, deps: { fetch?: LiveFetch } = {}): void {
@@ -190,6 +219,26 @@ export function registerRoutes(router: Router, deps: { fetch?: LiveFetch } = {})
   router.get('/api/gpt-live/status', (req: Request, res: Response) => {
     if (!requireAuth(req, res)) return;
     res.json(status());
+  });
+
+  const reports = new Map<string, { since: number; count: number }>();
+  router.post('/api/gpt-live/diagnostics', (req: Request, res: Response) => {
+    if (!requireAuth(req, res)) return;
+    if (!isPersonAuth(req.auth) || !req.auth.user) {
+      forbidden(req, res, { kind: 'account_required', reason: 'a voice call is for a signed-in person' });
+      return;
+    }
+    if (rejectIfDenied(req, res, 'missions:spawn')) return;
+    const parsed = PlaybackReport.safeParse(req.body);
+    if (!parsed.success) { res.status(400).json(apiError('gpt_live_session_invalid', 'not a playback report')); return; }
+    const now = Date.now();
+    const seen = reports.get(req.auth.user.id);
+    const window = seen && now - seen.since < 60_000 ? seen : { since: now, count: 0 };
+    window.count += 1;
+    reports.set(req.auth.user.id, window);
+    // Past the allowance the report is dropped: the page has nothing to do about it.
+    if (window.count <= REPORTS_PER_MINUTE) console.info(`[gpt-live] playback: ${JSON.stringify(parsed.data)}`);
+    res.status(204).end();
   });
 
   router.post('/api/gpt-live/session', async (req: Request, res: Response) => {
