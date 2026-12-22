@@ -317,7 +317,11 @@ export function useGptLive(opts: {
         void audio.current.play().catch(() => { /* autoplay refused: the click that started us normally prevents it */ });
       });
       try {
-        mic.current = await navigator.mediaDevices.getUserMedia({ audio: true });
+        // Without echo cancellation the voice, out of the speakers, would be
+        // heard as the user.
+        mic.current = await navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        });
       } catch {
         throw new Error(t('gptLive.errorMic'));
       }
