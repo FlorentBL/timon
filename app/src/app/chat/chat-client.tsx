@@ -2869,7 +2869,7 @@ export function ChatClient({
   }, [agent.mcp_servers, agent.excluded_mcp_servers, allMcp]);
 
   // patchAgentConfig is rebuilt each render around the agent on screen: the
-  // hook follows it, so a frozen one cannot save to the previous agent.
+  // hook calls the latest one, so a click never saves to the previous agent.
   const toggleNoAccountConnectors = useNoAccountConnectorsToggle(patchAgentConfig);
 
   useEffect(() => {
