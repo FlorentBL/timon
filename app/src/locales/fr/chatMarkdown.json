@@ -61,6 +61,14 @@
     "findCount": "{index} / {total}",
     "findNone": "Aucun résultat"
   },
+  "chatFind": {
+    "label": "Rechercher dans la conversation",
+    "partialCount": "{index} / {total}+",
+    "loading": "Lecture des messages plus anciens : le compte n’est pas encore définitif.",
+    "incomplete": "Les messages plus anciens n’ont pas pu être lus : ce compte est partiel.",
+    "retry": "Réessayer",
+    "streaming": "La réponse en cours d’écriture n’est pas encore incluse."
+  },
   "fileEditor": {
     "view": "Lecture",
     "edit": "Édition",

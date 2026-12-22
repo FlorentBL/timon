@@ -47,6 +47,14 @@
     "findCount": "{index} / {total}",
     "findNone": "Geen resultaten"
   },
+  "chatFind": {
+    "label": "Zoeken in het gesprek",
+    "partialCount": "{index} / {total}+",
+    "loading": "Oudere berichten worden gelezen: het aantal is nog niet definitief.",
+    "incomplete": "Oudere berichten konden niet worden gelezen: dit aantal is onvolledig.",
+    "retry": "Opnieuw proberen",
+    "streaming": "Het antwoord dat nu wordt geschreven, wordt nog niet doorzocht."
+  },
   "fileEditor": {
     "view": "Bekijken",
     "edit": "Bewerken",

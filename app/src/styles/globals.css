@@ -142,12 +142,15 @@
     background: hsl(var(--primary) / 0.35);
   }
 
-  /* Find in the file preview (`lib/file-preview/find.ts`): every match, and
-     the current one stronger. Painted ranges, the document's nodes untouched. */
-  ::highlight(timon-preview-find) {
+  /* Find in the file preview and in a conversation (`lib/file-preview/find.ts`):
+     every match, and the current one stronger. Painted ranges, the document's
+     nodes untouched. */
+  ::highlight(timon-preview-find),
+  ::highlight(timon-chat-find) {
     background-color: hsl(var(--primary) / 0.25);
   }
-  ::highlight(timon-preview-find-current) {
+  ::highlight(timon-preview-find-current),
+  ::highlight(timon-chat-find-current) {
     background-color: hsl(var(--primary) / 0.6);
     color: hsl(var(--primary-foreground));
   }

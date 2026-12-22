@@ -70,7 +70,7 @@ These choices are remembered for your account, except the role, which applies to
 
 ### Searching past missions
 
-The field at the top of the list finds a mission among all those your account can see, in every project:
+The **Find a mission** field at the top of the list finds a mission among all those your account can see, in every project. To search inside the conversation you have open, use [Find in the conversation](#find-in-the-conversation) instead. The field:
 
 - type the start of its id (four characters at least, such as `51e1a754`), or the whole id, to find it by id;
 - type words to find the missions where they were said: in the first message or in what you and the agent wrote. Tool output is not searched. Several words must all appear, `"rate limit"` in quotes looks for the exact phrase, and `deploy*` for every word starting with `deploy`.
@@ -78,6 +78,14 @@ The field at the top of the list finds a mission among all those your account ca
 There is one row per mission: its title, an excerpt with the words found highlighted (or the id, for a search by id), its agent and when it was said. Click a row to open the mission; Enter opens the first one. The icon on the right of a row copies the mission's id. Empty the field, or press Escape, to see the list again. While Timon is still indexing an older history, a line says that some missions may be missing.
 
 From the API, `GET /api/missions/find?q=<words or id>` returns the same rows (`limit` from 1 to 50, 30 by default, and optionally `agent` or `project`). Agents search with the `mission_search` tool.
+
+### Find in the conversation
+
+In an open mission, `Ctrl+F` (`⌘F` on macOS) or `F3` opens a search bar above the conversation. It searches your messages and the agent's replies across the whole conversation, including older messages that are not on screen yet, and takes you to the first match. **Enter** or `F3` goes to the next one, **Shift+Enter** or `Shift+F3` to the previous one, and **Escape** closes the bar. Case and accents do not matter. Tool calls, the agent's reasoning and cards (permissions, questions) are not searched.
+
+While older messages are still being read, or if they cannot be, the bar says so and the count ends with a `+`. A reply being written is searched once it is complete. Once a match is shown, and until you close the bar, the conversation stays where you are reading instead of following new messages. A search that found nothing does not move you when a match arrives later: the count shows it, and **Enter** takes you there.
+
+The keys act on the conversation that has the focus: click in it first, especially with several on screen, or your browser's own find may open instead. In a file preview, `Ctrl+F` still searches the document.
 
 ### Reading the whole list through the API
 
