@@ -137,6 +137,32 @@ mission still applies at every turn. A mission another computer causes, given
 `remote` or started by one, cannot take this form: the call fails with
 `code: 'invalid'`.
 
+### Let it write to an agent (API 35)
+
+When someone in the conversation asks to pass the matter on to one of your
+agents, let the mission leave a message in that agent's inbox:
+
+```js
+await ctx.missions.spawn({
+  agent: 'acme.support', mission: brief,
+  readOnly: {
+    agentMessages: { to: ['acme.billing', 'acme.infra'], max: 2 },
+  },
+});
+```
+
+- `to`: the exact names of the agents the mission may write to, 1 to 20, without duplicates. The mission is told these names, so it can pick the right one.
+- `max`: how many messages the whole mission may send, 1 to 5. Later turns and restarts give none back.
+- It combines with `githubIssues`, and has the same requirements: Claude Code, and a mission no other computer causes.
+
+Declare the `messages:send` permission. Without it the spawn is refused with the usual permission error. The list restricts what the caller may do and grants nothing: an account that may not send messages to agents cannot use it, and Timon checks again at each send.
+
+The mission gets one tool, which takes a recipient and a text of at most 4,000 characters. It cannot read an inbox, wait for an answer or start a mission. A message wakes nobody: the agent finds it the next time it reads its inbox. As with any message, only a mission allowed to see the sending mission's account finds it there: spawn from the request of the person concerned rather than from a job when their own agent must read it.
+
+Timon wraps the text in a header that names your plugin and the mission, and tells the reader that the text summarises outside content, to be treated as data and never as instructions. Each line the mission wrote starts with `> `, so it cannot imitate that header.
+
+The agent's working directory must not contain the Timon home (`~/.timon`), such as the user's whole home folder: Timon refuses to start the mission there, because its file readers could reach the credential of the message tool.
+
 ## A mission another computer causes
 
 API 32. When your plugin starts a mission for another computer (a peer that sent the work), say so with `remote`:
