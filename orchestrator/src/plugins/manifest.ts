@@ -618,6 +618,13 @@ export const SENSITIVE_PLUGIN_PERMISSIONS = Object.freeze([
   'mcp:attach', // asks to give an agent the tools of a remote MCP server; each attachment waits for a person's consent
 ] as const satisfies readonly PluginPermission[]);
 
+const SENSITIVE: ReadonlySet<string> = new Set(SENSITIVE_PLUGIN_PERMISSIONS);
+
+/** The sensitive ones among `permissions`, in their order. */
+export function sensitivePermissions(permissions: readonly string[]): string[] {
+  return permissions.filter((permission) => SENSITIVE.has(permission));
+}
+
 /**
  * Permissions that read or use only what the plugin, or the account it serves,
  * already owns, or that cannot do harm on their own. The counterpart of

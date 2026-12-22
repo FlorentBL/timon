@@ -25,6 +25,7 @@ import type { MarketplacePageCache, PageKey, PageOf } from '../../plugins/market
 import { isMarketplaceVersion } from '../../plugins/marketplace/contract.js';
 import type { OfferRefusal } from '../../plugins/marketplace/install.js';
 import { PLUGIN_CATEGORIES, pluginCategories, type PluginCategory } from '../../plugins/categories.js';
+import { sensitivePermissions } from '../../plugins/manifest.js';
 import { matchWords, searchWords, type CatalogMatch, type SearchFields } from './search.js';
 
 /** A page fresher than this is not requested again. */
@@ -52,6 +53,8 @@ export type CatalogEntry = {
   /** Why the Install button stays off (revoked, withdrawn, incompatible); `null`: it is offered. Same answer as an install. */
   refusal: OfferRefusal | null;
   permissions: string[];
+  /** Of `permissions`, the sensitive ones: the page says them first. */
+  sensitive: string[];
   size: number;
   publishedAt: string;
   /** From the plugin's page when it is cached; `null` until it is read once. */
@@ -282,6 +285,7 @@ export class MarketplaceService {
         compatible: version.apiVersion <= this.deps.apiVersion && refusal?.code !== 'incompatible',
         refusal,
         permissions: version.permissions,
+        sensitive: sensitivePermissions(version.permissions),
         size: version.size,
         publishedAt: version.publishedAt,
         label: page?.label ?? null,

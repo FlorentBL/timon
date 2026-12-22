@@ -30,6 +30,15 @@ test('categories and declared permissions, from the manifest or deduced from the
   }), NO_BUNDLES);
   assert.deepEqual(declared.categories, ['communication', 'other']);
   assert.deepEqual(declared.permissions, ['http:outbound']);
+  assert.deepEqual(declared.sensitivePermissions, [], 'reaching a declared host is not one the page flags');
+
+  // The hosts are only said for a plugin that asks to contact them.
+  const mail = status({
+    id: 'acme-reader', kind: 'widget', client: { slots: ['cockpit.widget'] },
+    permissions: ['missions:transcript', 'storage', 'http:outbound'], http: { hosts: [{ host: 'api.acme.com' }] },
+  });
+  assert.deepEqual(toPublicPlugin(mail, NO_BUNDLES).sensitivePermissions, ['missions:transcript']);
+  assert.deepEqual(toPublicPlugin(mail, NO_BUNDLES).httpHosts, ['api.acme.com']);
 
   const theme = status({ id: 'acme-theme', kind: 'theme', client: { slots: ['theme'] } });
   assert.deepEqual(toPublicPlugin(theme, NO_BUNDLES).categories, ['appearance']);
