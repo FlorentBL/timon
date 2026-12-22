@@ -112,6 +112,17 @@ test('a plugin page is validated: unknown fields dropped, a bad link reads as no
   assert.equal('addedLater' in page, false);
 });
 
+test('a page the site accepts is read: no description, names at the site\'s length limits', async () => {
+  const name = 'n'.repeat(100);
+  const { instance } = client(() => json({
+    ...PLUGIN_PAGE, description: null, label: name, license: name, publisher: { handle: 'acme', displayName: name },
+  }));
+  const page = await instance.plugin('crypto-ticker');
+  assert.equal(page.description, '');
+  assert.equal(page.label, name);
+  assert.equal(page.publisher.displayName, name);
+});
+
 test('a response out of schema is refused', async () => {
   const { instance } = client(() => json({ ...PLUGIN_PAGE, trust: 'gold' }));
   const error = await rejection(instance.plugin('crypto-ticker'));

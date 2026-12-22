@@ -9,6 +9,7 @@
 import type { BundledModuleRow } from '../kernel/capabilities.js';
 import type { ModuleTier } from '../kernel/registry.js';
 import type { Bundle } from './bundles.js';
+import { pluginCategories, type PluginCategory } from './categories.js';
 import type { Cover } from './covers.js';
 import { bundledIconUrl } from './bundled-icons.js';
 import { BUNDLED_AUTHOR, bundledIdentity } from './bundled-identity.js';
@@ -56,6 +57,13 @@ export type PluginPublic = {
   /** Gallery title. `null` → the card shows the `id`. */
   label: string | null;
   description: string | null;
+  /**
+   * Where the gallery files it (`categories.ts`), never empty: the manifest's
+   * known slugs, else what its kind says, else `other`.
+   */
+  categories: PluginCategory[];
+  /** What the manifest asks for. Empty for a bundled module and for a refused package. */
+  permissions: string[];
   /**
    * Third-party Ed25519 admission. `null` for a bundled module (trust is the
    * catalogue, not a signature). `false` when unsigned, even if developer
@@ -157,6 +165,8 @@ export function toPublicPlugin(
     kind: [...(manifest?.kind ?? [])],
     label: manifest?.label ?? null,
     description: manifest?.description ?? null,
+    categories: pluginCategories(manifest?.categories, manifest?.kind),
+    permissions: [...(manifest?.permissions ?? [])],
     author: manifest?.author ?? null,
     signed: status.signed,
     signature: status.signature ? { ...status.signature } : null,
@@ -214,6 +224,8 @@ export function toPublicBundled(row: BundledModuleRow): PluginPublic {
     kind: [...identity.kind],
     label: null,
     description: null,
+    categories: pluginCategories([], identity.kind),
+    permissions: [],
     author: BUNDLED_AUTHOR,
     signed: null,
     signature: null,

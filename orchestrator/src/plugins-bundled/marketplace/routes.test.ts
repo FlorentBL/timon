@@ -31,6 +31,7 @@ const { SESSION_COOKIE } = await import('../../users/session.js');
 const { MarketplaceDocumentStore } = await import('../../plugins/marketplace/store.js');
 const { MarketplaceClient } = await import('../../plugins/marketplace/client.js');
 const { MarketplacePageCache } = await import('../../plugins/marketplace/pages.js');
+const { CatalogMediaCache } = await import('../../plugins/marketplace/media.js');
 const { MarketplaceService } = await import('./service.js');
 const { registerRoutes } = await import('./routes.js');
 
@@ -41,25 +42,32 @@ const PAGE = {
   trust: 'verified',
   label: 'Kanban statistics',
   latest: { stable: '1.4.1', beta: '2.0.0-beta.1' },
+  icon: 'https://catalog.example.com/media/icon.svg',
+  screenshots: ['https://evil.example.org/shot.png', 'https://catalog.example.com/media/shot.png'],
 };
+const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
 
 const requested: string[] = [];
 let online = true;
 const cacheDir = mkdtempSync(join(tmpdir(), 'timon-marketplace-routes-cache-'));
 const store = new MarketplaceDocumentStore({ dir: cacheDir, keys: () => [siteTestKey()], now: () => FIXTURE_NOW });
+const client = new MarketplaceClient({
+  baseUrl: () => 'https://catalog.example.com',
+  allowed: () => online,
+  fetch: async (url) => {
+    requested.push(url);
+    if (url.endsWith('/api/v1/catalog/index.json')) return new Response(fixtureText('catalog-index.json'));
+    if (url.endsWith('/api/v1/plugins/kanban-stats')) return Response.json(PAGE);
+    if (url.endsWith('/api/v1/plugins/broken-page')) return Response.json({ ...PAGE, id: 'broken-page', trust: 'gold' });
+    if (url.endsWith('/media/icon.svg')) return new Response('<svg/>', { headers: { 'content-type': 'image/svg+xml' } });
+    if (url.endsWith('/media/shot.png')) return new Response(PNG, { headers: { 'content-type': 'image/png' } });
+    return new Response('', { status: 404 });
+  },
+});
 const service = new MarketplaceService({
   store,
-  client: new MarketplaceClient({
-    baseUrl: () => 'https://catalog.example.com',
-    allowed: () => online,
-    fetch: async (url) => {
-      requested.push(url);
-      if (url.endsWith('/api/v1/catalog/index.json')) return new Response(fixtureText('catalog-index.json'));
-      if (url.endsWith('/api/v1/plugins/kanban-stats')) return Response.json(PAGE);
-      if (url.endsWith('/api/v1/plugins/broken-page')) return Response.json({ ...PAGE, id: 'broken-page', trust: 'gold' });
-      return new Response('', { status: 404 });
-    },
-  }),
+  client,
+  media: new CatalogMediaCache({ dir: cacheDir, download: (url, max) => client.media(url, max), online: () => online }),
   pages: new MarketplacePageCache(cacheDir),
   online: () => online,
   apiVersion: 29,
@@ -83,6 +91,8 @@ const ROUTES = [
   '/api/marketplace/plugins/kanban-stats',
   '/api/marketplace/plugins/kanban-stats/versions',
   '/api/marketplace/plugins/kanban-stats/readme',
+  '/api/marketplace/plugins/kanban-stats/icon',
+  '/api/marketplace/plugins/kanban-stats/screenshots/1',
   '/api/marketplace/publishers/acme-tools',
 ];
 
@@ -156,6 +166,29 @@ test('a signed-in member reads the catalog, a plugin page and its signed entry',
   const viaMission = await get('/api/marketplace/plugins/kanban-stats', { authorization: `Bearer ${missionToken}` });
   assert.equal(viaMission.status, 200);
   assert.equal((viaMission.body.page as { label: string }).label, 'Kanban statistics');
+});
+
+test('images: served by the daemon, sandboxed, from the catalog\'s origin only', async () => {
+  const cookie = await login('member@example.com', 'member-secret');
+  const page = await get('/api/marketplace/plugins/kanban-stats', { cookie });
+  const media = page.body.media as { icon: string; screenshots: string[] };
+  assert.match(media.icon, /^\/api\/marketplace\/plugins\/kanban-stats\/icon\?rev=[a-f0-9]{16}$/);
+  assert.equal(media.screenshots.length, 1, 'the screenshot of another origin has no path');
+  assert.match(media.screenshots[0] ?? '', /\/screenshots\/1\?rev=/);
+
+  const icon = await fetch(base + media.icon, { headers: { cookie } });
+  assert.equal(icon.status, 200);
+  assert.equal(icon.headers.get('content-type'), 'image/svg+xml');
+  assert.equal(icon.headers.get('x-content-type-options'), 'nosniff');
+  assert.match(icon.headers.get('content-security-policy') ?? '', /default-src 'none';.*sandbox/);
+  const shot = await fetch(base + (media.screenshots[0] ?? ''), { headers: { authorization: `Bearer ${missionToken}` } });
+  assert.deepEqual(Buffer.from(await shot.arrayBuffer()), PNG);
+
+  assert.equal((await get('/api/marketplace/plugins/kanban-stats/screenshots/0', { cookie })).status, 404);
+  assert.equal((await get('/api/marketplace/plugins/kanban-stats/screenshots/9', { cookie })).status, 404);
+  assert.equal((await get('/api/marketplace/plugins/unknown-plugin/icon', { cookie })).status, 404);
+  assert.equal((await get('/api/marketplace/plugins/kanban-stats/icon?url=https://evil.example.org/x.png', { cookie })).status, 400);
+  assert.equal(requested.some((url) => url.includes('evil.example.org')), false);
 });
 
 test('queries are strict, failures map to statuses without a cause', async () => {

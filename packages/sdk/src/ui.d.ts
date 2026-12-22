@@ -2364,7 +2364,19 @@ declare module '@timon/ui' {
     publishedAt: string;
     label: string | null;
     description: string | null;
+    /** From the cached page too: empty or `null` while it is unread. An unknown category reads `other`. */
+    categories: MarketplaceCategory[];
+    keywords: string[];
+    installs: number | null;
+    publisherName: string | null;
+    /** Paths of the daemon (`/api/marketplace/plugins/…`), never addresses of the catalog. */
+    icon: string | null;
+    screenshots: string[];
+    /** One per word searched: the field that answered and the word there (a category's slug). */
+    matches: { field: 'name' | 'description' | 'keyword' | 'category' | 'publisher'; word: string }[];
   };
+  export type MarketplaceCategory =
+    | 'ai' | 'communication' | 'development' | 'publishing' | 'agents' | 'voice' | 'monitoring' | 'appearance' | 'other';
   /** The words the product's card draws, already in the reader's language. */
   export type MarketplaceCardData = {
     id: string;

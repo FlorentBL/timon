@@ -14,7 +14,10 @@ const DAEMON = '/api/marketplace';
 const PLUGIN_ID = /^[a-z0-9-]{3,40}$/;
 const HANDLE = /^[a-z0-9-]{3,39}$/;
 const VERSION = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-beta\.(0|[1-9]\d*))?$/;
-const LIST_PARAMS = ['q', 'channel', 'limit', 'offset'] as const;
+const LIST_PARAMS = ['q', 'category', 'channel', 'limit', 'offset'] as const;
+const REV = /^[a-f0-9]{16}$/;
+/** The daemon keeps at most eight screenshots of a plugin. */
+const SCREENSHOT = /^\d$/;
 
 function query(url: URL, names: readonly string[]): string {
   const out = new URLSearchParams();
@@ -45,6 +48,20 @@ export function marketplaceReadPath(path: readonly string[], url: URL): string |
     if (v !== null && !VERSION.test(v)) return null;
     return `${DAEMON}/plugins/${id}/readme${v === null ? '' : `?v=${v}`}`;
   }
+  return null;
+}
+
+/**
+ * The daemon path of an image a GET asks for (bytes, not JSON), or `null` when
+ * it asks for none. The request names a plugin, never an address.
+ */
+export function marketplaceMediaPath(path: readonly string[], url: URL): string | null {
+  const [head, id, kind, index, ...rest] = path;
+  if (head !== 'plugins' || id === undefined || !PLUGIN_ID.test(id) || rest.length > 0) return null;
+  const rev = url.searchParams.get('rev');
+  const query = rev !== null && REV.test(rev) ? `?rev=${rev}` : '';
+  if (kind === 'icon' && index === undefined) return `${DAEMON}/plugins/${id}/icon${query}`;
+  if (kind === 'screenshots' && index !== undefined && SCREENSHOT.test(index)) return `${DAEMON}/plugins/${id}/screenshots/${index}${query}`;
   return null;
 }
 

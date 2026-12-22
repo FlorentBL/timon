@@ -13,6 +13,7 @@
   "timon": {
     "id": "provider-example",
     "apiVersion": 12,
+    "categories": ["ai"],
     "kind": "provider",
     "label": "Example LLM provider",
     "description": "Adds a compatible provider profile and a custom dialect for a different CLI protocol.",

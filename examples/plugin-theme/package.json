@@ -12,6 +12,7 @@
   "timon": {
     "id": "example-theme",
     "apiVersion": 1,
+    "categories": ["appearance"],
     "kind": "theme",
     "label": "Example theme",
     "description": "A \"lagoon\" palette (teal / indigo) in place of the product's salmon.",

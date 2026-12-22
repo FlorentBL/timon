@@ -11,9 +11,13 @@
  *    beyond being authenticated is asked.
  *
  *  - `GET /api/marketplace` — the catalog's state: online, origin, index held;
- *  - `GET /api/marketplace/plugins?q=&channel=&limit=&offset=` — the catalog
- *    from the signed index, searched locally;
- *  - `GET /api/marketplace/plugins/:id` — a plugin's page and its signed index entry;
+ *  - `GET /api/marketplace/plugins?q=&category=&channel=&limit=&offset=` —
+ *    the catalog from the signed index, searched and filtered locally;
+ *  - `GET /api/marketplace/plugins/:id` — a plugin's page, its signed index
+ *    entry and the paths of its images;
+ *  - `GET /api/marketplace/plugins/:id/icon` and `…/screenshots/:index` — an
+ *    image the page names, fetched by the daemon from the catalog's origin and
+ *    checked (`plugins/marketplace/media.ts`); the request names no address;
  *  - `GET /api/marketplace/plugins/:id/versions` — its versions;
  *  - `GET /api/marketplace/plugins/:id/readme?v=` — its README (HTML sanitised
  *    by the site, to sanitise again before rendering);
@@ -39,22 +43,26 @@
 import type { Request, Response, Router } from 'express';
 import { z } from 'zod';
 import { apiError } from '../../api-error.js';
+import { PLUGIN_CATEGORIES } from '../../plugins/categories.js';
 import { CHANNELS } from '../../plugins/marketplace/contract.js';
 import { CatalogError, isPluginId } from '../../plugins/marketplace/client.js';
 import { CatalogInstallError, type CatalogInstaller } from '../../plugins/marketplace/install.js';
 import { PluginSourceError } from '../../plugins/install-sources.js';
 import { forbidden, isPersonAuth, requireAuth } from '../../users/identity.js';
 import { pluginInstallSourcesOf } from '../plugins/install-routes.js';
-import { LIST_LIMIT_MAX, QUERY_MAX, type MarketplaceService } from './service.js';
+import { LIST_LIMIT_MAX, QUERY_MAX, type MarketplaceService, type MediaSlot } from './service.js';
 
 const NoQuery = z.object({}).strict();
 const ListQuery = z.object({
   q: z.string().max(QUERY_MAX).optional(),
+  category: z.enum(PLUGIN_CATEGORIES).optional(),
   channel: z.enum(CHANNELS).optional(),
   limit: z.coerce.number().int().min(1).max(LIST_LIMIT_MAX).optional(),
   offset: z.coerce.number().int().min(0).max(100_000).optional(),
 }).strict();
 const ReadmeQuery = z.object({ v: z.string().max(64).optional() }).strict();
+/** `rev` follows the address in the page, so a browser asks again when it changes. */
+const MediaQuery = z.object({ rev: z.string().max(64).optional() }).strict();
 const InstallBody = z.object({
   id: z.string().refine(isPluginId),
   version: z.string().max(64).optional(),
@@ -175,9 +183,38 @@ export function registerRoutes(app: Router, service: MarketplaceService, install
     if (!NoQuery.safeParse(req.query).success) { badQuery(res); return; }
     const id = param(req, 'id');
     service.plugin(id).then(
-      (answer) => { res.json({ ...answer, indexed: service.indexed(id) }); },
+      (answer) => { res.json({ ...answer, indexed: service.indexed(id), media: service.mediaPaths(id, answer.page) }); },
       (error: unknown) => { sendFailure(res, error); },
     );
+  });
+
+  const sendImage = (req: Request, res: Response, slot: MediaSlot): void => {
+    if (!MediaQuery.safeParse(req.query).success) { badQuery(res); return; }
+    service.image(param(req, 'id'), slot).then(
+      (media) => {
+        // As the covers of installed plugins: an SVG opened in a tab stays inert.
+        res.set({
+          'Content-Type': media.type,
+          'X-Content-Type-Options': 'nosniff',
+          'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+          'Cache-Control': 'private, max-age=86400',
+        });
+        res.send(media.bytes);
+      },
+      (error: unknown) => { sendFailure(res, error); },
+    );
+  };
+
+  app.get('/api/marketplace/plugins/:id/icon', (req, res) => {
+    if (!requireCatalogReader(req, res)) return;
+    sendImage(req, res, 'icon');
+  });
+
+  app.get('/api/marketplace/plugins/:id/screenshots/:index', (req, res) => {
+    if (!requireCatalogReader(req, res)) return;
+    const index = param(req, 'index');
+    if (!/^\d$/.test(index)) { badQuery(res); return; }
+    sendImage(req, res, Number(index));
   });
 
   app.get('/api/marketplace/plugins/:id/versions', (req, res) => {

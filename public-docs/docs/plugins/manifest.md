@@ -45,7 +45,7 @@ Besides `label`, `description`, `author`, `cover`, `icon` and `screenshots`, a m
 | --- | --- |
 | `title` | Long title of the plugin's page, one line of at most 100 characters. `label` stays the short name of cards |
 | `summary` | One sentence for cards and search results, at most 200 characters |
-| `categories` | One to three lowercase slugs, such as `productivity`. The marketplace keeps the list of categories and files an unknown one under its default |
+| `categories` | One to three lowercase slugs, from the [categories Timon knows](#categories) |
 | `keywords` | One to ten search words, at most 32 characters each, no duplicates |
 | `homepage` | The plugin's website, an `https://` address |
 | `repository` | The plugin's source repository, an `https://` address. Not npm's `{ "type", "url" }` object, which stays at the root of `package.json` |
@@ -58,7 +58,7 @@ Besides `label`, `description`, `author`, `cover`, `icon` and `screenshots`, a m
   "label": "Acme CRM",
   "title": "Acme CRM sync: your contacts in every agent",
   "summary": "Keeps the Acme CRM contacts your agents read up to date.",
-  "categories": ["productivity"],
+  "categories": ["communication"],
   "keywords": ["crm", "contacts"],
   "homepage": "https://acme.example/timon",
   "repository": "https://github.com/acme/timon-crm-sync",
@@ -68,6 +68,10 @@ Besides `label`, `description`, `author`, `cover`, `icon` and `screenshots`, a m
 
 From `apiVersion: 35`, an invalid presentation field refuses the manifest, naming the field. A manifest that declares less loads on older versions of Timon, which ignore these fields; on a Timon that implements contract 35 or later, an invalid one is dropped rather than refused, and a valid one is read. `PluginPresentation` in `@timon-ai/sdk` lists every presentation field.
 
+### Categories
+
+Timon files plugins under `ai`, `communication`, `development`, `publishing`, `agents`, `voice`, `monitoring` and `appearance`. Any other slug is accepted and filed under `other`. A plugin that names no category is filed from its kind: `provider` under `ai`, `theme` under `appearance`, `dictation` under `voice`, and everything else under `other`. Naming a category needs no newer `apiVersion`: an older Timon ignores it.
+
 ### How the catalog shows your plugin
 
 In Timon's catalog (**Plugins → Discover**, see [Find and install plugins](../usage/find-and-install-plugins.md)):
@@ -76,7 +80,7 @@ In Timon's catalog (**Plugins → Discover**, see [Find and install plugins](../
 - the **plugin's page** shows your package's `README.md`, the permissions your manifest asks for in plain words, its licence, its versions, and links to your `homepage`, `repository` and `support`;
 - `keywords` and `categories` help people find it by search.
 
-Timon renders the README on the user's computer and loads nothing from elsewhere: it drops images, styles and scripts, and opens links in the browser. Write a README that reads well as text and links, and say in it what the plugin does with each permission it asks for. A version whose plugin API is newer than the user's Timon, or whose `engines.node` excludes the Node.js Timon runs plugins on, is not offered to them.
+Timon renders the README on the user's computer and the user's browser loads nothing from elsewhere: it drops images, styles and scripts, and opens links in the browser. Write a README that reads well as text and links, and say in it what the plugin does with each permission it asks for. A version whose plugin API is newer than the user's Timon, or whose `engines.node` excludes the Node.js Timon runs plugins on, is not offered to them.
 
 ## Database and migrations
 

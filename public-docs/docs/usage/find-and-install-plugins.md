@@ -9,7 +9,9 @@ The catalog is the **Plugin catalog** plugin (`@timon/marketplace`), on by defau
 
 ## Discover plugins
 
-Open **Plugins** and choose the **Discover** tab, next to **Installed**. Each plugin of the catalog has a card, the same card as the installed ones. Search by name or word, and filter by trust level and by what is already on this computer (**Not installed**, **Installed**, **Updates**).
+Open **Plugins** and choose the **Discover** tab, next to **Installed**. Each plugin of the catalog has a card, the same card as the installed ones. Search by name or word, and filter by trust level and by what is already on this computer (**Not installed**, **Installed**, **Updates**). The search looks at names, descriptions, keywords, categories and publishers, ignores accents and capitals, and lists the plugins that match every word you typed. It runs on your computer: nothing you type is sent to the catalog.
+
+Timon reads the catalog's pages in the background after each refresh, so cards have their names and descriptions when you open the tab.
 
 Every card carries a trust badge:
 

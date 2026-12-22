@@ -14,7 +14,7 @@ import { FIXTURE_NOW, fixtureEnvelope, fixtureText, siteTestKey } from '../../..
 const { MarketplaceDocumentStore } = await import('../../plugins/marketplace/store.js');
 const { CatalogError, MarketplaceClient } = await import('../../plugins/marketplace/client.js');
 const { MarketplacePageCache } = await import('../../plugins/marketplace/pages.js');
-const { MarketplaceService, PAGE_TTL_MS } = await import('./service.js');
+const { FILL_CONCURRENCY, FILL_MAX_AGE_MS, MarketplaceService, PAGE_TTL_MS } = await import('./service.js');
 
 const PAGE = {
   id: 'kanban-stats',
@@ -33,6 +33,7 @@ type Harness = {
   store: InstanceType<typeof MarketplaceDocumentStore>;
   calls: string[];
   changes: number[];
+  filled: number[];
   clock: { now: Date };
   setOnline: (value: boolean) => void;
   respond: (responder: (url: string) => Response) => void;
@@ -44,6 +45,7 @@ function harness(dir = mkdtempSync(join(tmpdir(), 'timon-marketplace-service-'))
   let responder: (url: string) => Response = () => new Response('', { status: 503 });
   const calls: string[] = [];
   const changes: number[] = [];
+  const filled: number[] = [];
   const store = new MarketplaceDocumentStore({ dir, keys: () => [siteTestKey()], now: () => clock.now });
   store.load();
   const client = new MarketplaceClient({
@@ -59,10 +61,11 @@ function harness(dir = mkdtempSync(join(tmpdir(), 'timon-marketplace-service-'))
     apiVersion: 24,
     now: () => clock.now,
     onIndexChanged: (seq) => { changes.push(seq); },
+    onPagesFilled: (seq) => { filled.push(seq); },
     log: () => undefined,
   });
   return {
-    service, store, calls, changes, clock,
+    service, store, calls, changes, filled, clock,
     setOnline: (value) => { online = value; },
     respond: (next) => { responder = next; },
   };
@@ -113,7 +116,9 @@ test('an unsigned or malformed index never becomes a catalog', async () => {
   const h = harness();
   h.respond(() => Response.json({ plugins: [{ id: 'evil-plugin' }] }));
   assert.equal(await h.service.refresh(), 'failed');
-  assert.deepEqual(h.service.list(), { items: [], total: 0, index: { seq: null, expiresAt: null, expired: false, source: null } });
+  const empty = h.service.list();
+  assert.deepEqual([empty.items, empty.total, empty.index], [[], 0, { seq: null, expiresAt: null, expired: false, source: null }]);
+  assert.ok(empty.categories.every((category) => category.count === 0));
 });
 
 test('offline: nothing is requested, the cached state answers', async () => {
@@ -171,6 +176,125 @@ test('pages: fresh from the cache, searched locally, dropped on a 404', async ()
   await assert.rejects(h.service.plugin('kanban-stats'), (error: unknown) => error instanceof CatalogError && error.code === 'not_found');
   h.respond(() => { throw new TypeError('fetch failed'); });
   await assert.rejects(h.service.plugin('kanban-stats'), 'the copy went with the 404');
+});
+
+function pageResponder(url: string): Response {
+  const match = url.match(/\/api\/v1\/plugins\/([a-z0-9-]+)$/);
+  if (match?.[1] === 'weather') return new Response('', { status: 404 });
+  if (match) {
+    const latest = match[1] === 'kanban-stats' ? PAGE.latest : { stable: '0.3.0', beta: null };
+    return Response.json({ ...PAGE, id: match[1], label: `Label of ${match[1]}`, latest });
+  }
+  return indexResponder(url);
+}
+
+test('a fill reads the pages the list lacks, once, and announces them', async () => {
+  const h = harness();
+  h.respond(pageResponder);
+  await h.service.refresh();
+  h.calls.length = 0;
+  const [first, second] = [h.service.fillPages(), h.service.fillPages()];
+  assert.equal(await first, 2);
+  assert.equal(await second, 2, 'a fill in progress is shared');
+  assert.equal(h.calls.length, 3, 'one request per plugin');
+  assert.deepEqual(h.service.list().items.map((item) => item.label), ['Label of kanban-stats', 'Label of pomodoro-widget', null]);
+  assert.deepEqual(h.filled, [42]);
+
+  h.calls.length = 0;
+  assert.equal(await h.service.fillPages(), 0);
+  assert.deepEqual(h.calls.map((url) => url.split('/').at(-1)), ['weather'], 'only what the cache still lacks');
+
+  h.calls.length = 0;
+  h.clock.now = new Date(FIXTURE_NOW.getTime() + FILL_MAX_AGE_MS);
+  assert.equal(await h.service.fillPages(), 2, 'a page a day old is read again');
+});
+
+test('a fill requests nothing offline, without an index, or once stopped', async () => {
+  const empty = harness();
+  empty.respond(pageResponder);
+  assert.equal(await empty.service.fillPages(), 0);
+  assert.deepEqual(empty.calls, []);
+
+  const h = harness();
+  h.respond(pageResponder);
+  await h.service.refresh();
+  h.calls.length = 0;
+  h.setOnline(false);
+  assert.equal(await h.service.fillPages(), 0);
+  h.setOnline(true);
+  h.service.stop();
+  assert.equal(await h.service.fillPages(), 0);
+  assert.deepEqual(h.calls, []);
+});
+
+test('a fill runs a few requests at a time and gives up on a site that fails', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'timon-marketplace-fill-'));
+  const ids = Array.from({ length: 40 }, (_, i) => `plugin-${i}`);
+  const store = {
+    index: () => ({ seq: 1, plugins: ids.map((id) => ({ id, latest: { stable: '1.0.0', beta: null } })) }),
+  } as unknown as InstanceType<typeof MarketplaceDocumentStore>;
+  let running = 0;
+  let peak = 0;
+  let calls = 0;
+  const service = new MarketplaceService({
+    store,
+    client: new MarketplaceClient({
+      baseUrl: () => 'https://catalog.example.com',
+      allowed: () => true,
+      fetch: async () => {
+        calls += 1;
+        running += 1;
+        peak = Math.max(peak, running);
+        await new Promise((resolve) => setImmediate(resolve));
+        running -= 1;
+        return new Response('', { status: 503 });
+      },
+    }),
+    pages: new MarketplacePageCache(dir),
+    online: () => true,
+    apiVersion: 24,
+    log: () => undefined,
+  });
+  assert.equal(await service.fillPages(), 0);
+  assert.equal(peak, FILL_CONCURRENCY);
+  assert.ok(calls < ids.length, `gave up after ${calls} requests`);
+});
+
+test('search: every word, accents aside, and where each was found; categories filtered and counted', async () => {
+  const h = harness();
+  h.respond((url) => (url.endsWith('/api/v1/plugins/kanban-stats')
+    ? Response.json({
+      ...PAGE, label: 'Statistiques Kanban', description: 'Graphiques d\'avancement, à jour.', // french-ok: accented words under search
+      publisher: { handle: 'acme-tools', displayName: 'Éditions Acme' }, // french-ok: accented words under search
+      categories: ['development', 'finance'], keywords: ['modèle', 'burndown'], installs: 530, // french-ok: accented words under search
+    })
+    : indexResponder(url)));
+  await h.service.refresh();
+  await h.service.plugin('kanban-stats');
+
+  const [entry] = h.service.list().items;
+  assert.ok(entry);
+  assert.deepEqual(
+    [entry.categories, entry.keywords, entry.installs, entry.publisherName, entry.icon, entry.screenshots, entry.matches],
+    [['development', 'other'], ['modèle', 'burndown'], 530, 'Éditions Acme', null, [], []], // french-ok: the fixture above
+  );
+  const unread = h.service.list().items[1];
+  assert.deepEqual([unread?.categories, unread?.keywords, unread?.installs, unread?.publisherName], [[], [], null, null]);
+
+  const hit = (q: string) => h.service.list({ q }).items.find((item) => item.id === 'kanban-stats')?.matches;
+  assert.deepEqual(hit('statistiques MODELE'), [{ field: 'name', word: 'Statistiques' }, { field: 'keyword', word: 'modèle' }]); // french-ok: accents aside
+  assert.deepEqual(hit('avancement'), [{ field: 'description', word: 'avancement' }]);
+  assert.deepEqual(hit('finan editions'), [{ field: 'category', word: 'finance' }, { field: 'publisher', word: 'Éditions' }]); // french-ok: accents aside
+  assert.equal(hit('statistiques absent'), undefined, 'every word must be found');
+
+  assert.deepEqual(h.service.list({ category: 'development' }).items.map((item) => item.id), ['kanban-stats']);
+  assert.equal(h.service.list({ category: 'other' }).total, 1);
+  assert.equal(h.service.list({ category: 'voice' }).total, 0);
+  assert.deepEqual(
+    h.service.list({ q: 'weather', category: 'voice' }).categories.filter((category) => category.count > 0),
+    [{ id: 'development', count: 1 }, { id: 'other', count: 1 }],
+    'the counts are of the catalog, whatever is searched',
+  );
 });
 
 test('a malformed id is not_found without a request', async () => {

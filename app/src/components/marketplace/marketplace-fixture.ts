@@ -22,6 +22,13 @@ export const ENTRY: CatalogEntry = {
   publishedAt: '2026-12-01T10:00:00.000Z',
   label: 'Acme Notes',
   description: 'Notes for your agents.',
+  categories: ['other'],
+  keywords: [],
+  installs: 1200,
+  publisherName: 'Acme Inc.',
+  icon: null,
+  screenshots: [],
+  matches: [],
 };
 
 export const REVOKED: CatalogEntry = { ...ENTRY, id: 'evil-thing', label: 'Evil', refusal: { code: 'revoked', message: 'evil-thing@1.2.0 was revoked by the plugin catalog: malware', requires: null } };

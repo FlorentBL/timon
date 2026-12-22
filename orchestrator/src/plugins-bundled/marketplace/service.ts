@@ -17,17 +17,26 @@
 import type { CatalogIndexPayload, IndexPlugin, IndexVersion, MarketplaceChannel } from '../../plugins/marketplace/contract.js';
 import type { DocumentStatus, MarketplaceDocumentStore, StoreWarning } from '../../plugins/marketplace/store.js';
 import {
-  CatalogError, isPluginId, isPublisherHandle,
+  CatalogError, catalogMediaUrl, isPluginId, isPublisherHandle,
   type CatalogErrorCode, type MarketplaceClient, type PluginPage, type PluginVersionsPage, type PublisherPage, type ReadmePage,
 } from '../../plugins/marketplace/client.js';
+import { ICON_MAX_BYTES, SCREENSHOT_MAX_BYTES, mediaRev, type CatalogMediaCache, type Media } from '../../plugins/marketplace/media.js';
 import type { MarketplacePageCache, PageKey, PageOf } from '../../plugins/marketplace/pages.js';
 import { isMarketplaceVersion } from '../../plugins/marketplace/contract.js';
 import type { OfferRefusal } from '../../plugins/marketplace/install.js';
+import { PLUGIN_CATEGORIES, pluginCategories, type PluginCategory } from '../../plugins/categories.js';
+import { matchWords, searchWords, type CatalogMatch, type SearchFields } from './search.js';
 
 /** A page fresher than this is not requested again. */
 export const PAGE_TTL_MS = 15 * 60_000;
 export const LIST_LIMIT_MAX = 100;
 export const QUERY_MAX = 100;
+/** Pages requested at once when the cache is filled in the background. */
+export const FILL_CONCURRENCY = 4;
+/** A cached page older than this is read again by a fill: its installs and words move. */
+export const FILL_MAX_AGE_MS = 24 * 3_600_000;
+/** Failures in a row after which a fill stops: the site is down, or asks to be left alone. */
+const FILL_FAILURES_MAX = 8;
 
 export type CatalogEntry = {
   id: string;
@@ -48,18 +57,35 @@ export type CatalogEntry = {
   /** From the plugin's page when it is cached; `null` until it is read once. */
   label: string | null;
   description: string | null;
+  // The rest comes from the cached page too: empty or `null` while it is unread.
+  /** Known slugs, `other` for a page that names none or an unknown one (`plugins/categories.ts`). */
+  categories: PluginCategory[];
+  keywords: string[];
+  installs: number | null;
+  publisherName: string | null;
+  /** Paths of this daemon (`CatalogMediaPaths`), never addresses of the catalog. */
+  icon: string | null;
+  screenshots: string[];
+  /** Where each word of the search was found; empty without one. */
+  matches: CatalogMatch[];
 };
 
 export type CatalogListing = {
   items: CatalogEntry[];
   total: number;
+  /** Every category and how many plugins of the channel it holds, search and filter aside. */
+  categories: Array<{ id: PluginCategory; count: number }>;
   /** The index served, or all nulls when none was ever verified. */
   index: Pick<DocumentStatus, 'seq' | 'expiresAt' | 'expired' | 'source'>;
 };
 
-export type ListQuery = { q?: string; channel?: MarketplaceChannel; limit?: number; offset?: number };
+export type ListQuery = { q?: string; category?: PluginCategory; channel?: MarketplaceChannel; limit?: number; offset?: number };
 
 export type PageAnswer<T> = { page: T; fetchedAt: string; stale: boolean };
+
+/** A plugin's images as paths of this daemon; an address of the catalog never reaches a browser. */
+export type CatalogMediaPaths = { icon: string | null; screenshots: string[] };
+export type MediaSlot = 'icon' | number;
 
 export type RefreshOutcome = 'updated' | 'unchanged' | 'offline' | 'failed';
 
@@ -75,6 +101,8 @@ export type MarketplaceServiceDeps = {
   store: MarketplaceDocumentStore;
   client: MarketplaceClient;
   pages: MarketplacePageCache;
+  /** Absent, no entry has an image. */
+  media?: CatalogMediaCache;
   /** The module's switch and Timon's offline setting, read at every call. */
   online: () => boolean;
   /** The plugin API this daemon implements (`PLUGIN_API_VERSION`). */
@@ -84,6 +112,8 @@ export type MarketplaceServiceDeps = {
   now?: () => Date;
   /** A newer index was accepted. */
   onIndexChanged?: (seq: number) => void;
+  /** A background fill read pages: the list has new words to show. */
+  onPagesFilled?: (seq: number) => void;
   log?: (message: string) => void;
 };
 
@@ -93,14 +123,21 @@ function entryVersion(plugin: IndexPlugin, channel: MarketplaceChannel): IndexVe
   return plugin.versions.find((entry) => entry.version === wanted && entry.yanked === null) ?? null;
 }
 
-function matches(entry: CatalogEntry, keywords: readonly string[], needle: string): boolean {
-  const haystack = [entry.id, entry.publisher, entry.label ?? '', entry.description ?? '', ...keywords].join('\n').toLowerCase();
-  return haystack.includes(needle);
+function searchFields(entry: CatalogEntry, page: PluginPage | null): SearchFields {
+  return {
+    name: [entry.label ?? '', entry.id],
+    description: [entry.description ?? ''],
+    keyword: entry.keywords,
+    category: page?.categories ?? [],
+    publisher: [entry.publisherName ?? '', entry.publisher],
+  };
 }
 
 export class MarketplaceService {
   private lastRefresh: MarketplaceStatus['lastRefresh'] = null;
   private refreshing: Promise<RefreshOutcome> | null = null;
+  private filling: Promise<number> | null = null;
+  private stopped = false;
   private readonly inFlight = new Map<string, Promise<unknown>>();
 
   constructor(private readonly deps: MarketplaceServiceDeps) {}
@@ -161,13 +198,73 @@ export class MarketplaceService {
     for (const warning of warnings) this.log(warning.message);
   }
 
+  /**
+   * Reads the pages the list lacks, so it has names and descriptions before
+   * anyone opens a plugin. `FILL_CONCURRENCY` at a time; answers how many were
+   * read, never rejects, and requests nothing offline. One fill at a time.
+   */
+  fillPages(): Promise<number> {
+    if (!this.filling) {
+      this.filling = this.runFill()
+        .catch((error: unknown) => {
+          this.log(`catalog pages not read: ${error instanceof Error ? error.message : 'failed'}`);
+          return 0;
+        })
+        .finally(() => { this.filling = null; });
+    }
+    return this.filling;
+  }
+
+  /** The module is switched off: a fill in progress requests nothing more. */
+  stop(): void {
+    this.stopped = true;
+  }
+
+  private outdated(plugin: IndexPlugin): boolean {
+    const cached = this.deps.pages.read({ kind: 'plugin', id: plugin.id });
+    if (!cached) return true;
+    if (cached.page.latest.stable !== plugin.latest.stable || cached.page.latest.beta !== plugin.latest.beta) return true;
+    return this.now().getTime() - Date.parse(cached.fetchedAt) >= FILL_MAX_AGE_MS;
+  }
+
+  private async runFill(): Promise<number> {
+    const index = this.deps.store.index();
+    if (!index || !this.deps.online()) return 0;
+    const due = index.plugins.filter((plugin) => this.outdated(plugin));
+    let next = 0;
+    let read = 0;
+    let failures = 0;
+    const worker = async (): Promise<void> => {
+      while (!this.stopped && this.deps.online() && failures < FILL_FAILURES_MAX) {
+        const plugin = due[next++];
+        if (!plugin) return;
+        try {
+          const answer = await this.plugin(plugin.id);
+          if (answer.stale) failures += 1;
+          else {
+            failures = 0;
+            read += 1;
+          }
+        } catch (error) {
+          // A plugin the site does not show is an answer, not a failure of the site.
+          if (!(error instanceof CatalogError && error.code === 'not_found')) failures += 1;
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(FILL_CONCURRENCY, due.length) }, worker));
+    if (read > 0 && !this.stopped) this.deps.onPagesFilled?.(index.seq);
+    return read;
+  }
+
   list(query: ListQuery = {}): CatalogListing {
     const index: CatalogIndexPayload | null = this.deps.store.index();
     const status = this.deps.store.status('catalog-index');
     const meta = { seq: status.seq, expiresAt: status.expiresAt, expired: status.expired, source: status.source };
-    if (!index) return { items: [], total: 0, index: meta };
+    const counts = new Map<PluginCategory, number>(PLUGIN_CATEGORIES.map((id) => [id, 0]));
+    const categories = (): CatalogListing['categories'] => [...counts].map(([id, count]) => ({ id, count }));
+    if (!index) return { items: [], total: 0, categories: categories(), index: meta };
     const channel = query.channel ?? 'stable';
-    const needle = (query.q ?? '').trim().toLowerCase().slice(0, QUERY_MAX);
+    const words = searchWords((query.q ?? '').slice(0, QUERY_MAX));
     const found: CatalogEntry[] = [];
     for (const plugin of index.plugins) {
       const version = entryVersion(plugin, channel);
@@ -189,18 +286,48 @@ export class MarketplaceService {
         publishedAt: version.publishedAt,
         label: page?.label ?? null,
         description: page?.description ?? null,
+        categories: page ? pluginCategories(page.categories) : [],
+        keywords: page?.keywords ?? [],
+        installs: page?.installs ?? null,
+        publisherName: page?.publisher.displayName ?? null,
+        ...this.mediaPaths(plugin.id, page),
+        matches: [],
       };
-      if (needle && !matches(entry, page ? [...page.keywords, ...page.categories] : [], needle)) continue;
-      found.push(entry);
+      for (const category of entry.categories) counts.set(category, (counts.get(category) ?? 0) + 1);
+      if (query.category && !entry.categories.includes(query.category)) continue;
+      const hits = matchWords(words, searchFields(entry, page));
+      if (hits) found.push({ ...entry, matches: hits });
     }
     const offset = Math.max(0, Math.trunc(query.offset ?? 0));
     const limit = Math.min(LIST_LIMIT_MAX, Math.max(1, Math.trunc(query.limit ?? LIST_LIMIT_MAX)));
-    return { items: found.slice(offset, offset + limit), total: found.length, index: meta };
+    return { items: found.slice(offset, offset + limit), total: found.length, categories: categories(), index: meta };
   }
 
   /** The signed index entry of a plugin, or `null` when the index does not list it. */
   indexed(id: string): IndexPlugin | null {
     return this.deps.store.index()?.plugins.find((plugin) => plugin.id === id) ?? null;
+  }
+
+  mediaPaths(id: string, page: PluginPage | null): CatalogMediaPaths {
+    const origin = this.deps.media ? this.deps.client.origin() : null;
+    const path = (link: string | null, name: string): string | null => {
+      const url = catalogMediaUrl(origin, link);
+      return url ? `/api/marketplace/plugins/${id}/${name}?rev=${mediaRev(url)}` : null;
+    };
+    return {
+      icon: path(page?.icon ?? null, 'icon'),
+      // The index of a path is the one in the page, so a screenshot left out shifts nothing.
+      screenshots: (page?.screenshots ?? []).flatMap((link, index) => path(link, `screenshots/${index}`) ?? []),
+    };
+  }
+
+  /** The bytes of an image the cached page of `id` names. The address is never the caller's. */
+  async image(id: string, slot: MediaSlot): Promise<Media> {
+    const page = isPluginId(id) ? this.deps.pages.read({ kind: 'plugin', id })?.page : undefined;
+    const link = slot === 'icon' ? page?.icon : page?.screenshots[slot];
+    const url = catalogMediaUrl(this.deps.client.origin(), link ?? null);
+    if (!url || !this.deps.media) throw new CatalogError('not_found', 'not in the catalog', 404);
+    return this.deps.media.get(url, slot === 'icon' ? ICON_MAX_BYTES : SCREENSHOT_MAX_BYTES);
   }
 
   plugin(id: string): Promise<PageAnswer<PluginPage>> {
