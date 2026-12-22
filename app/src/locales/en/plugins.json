@@ -584,6 +584,18 @@
       "uploadArchive": "Send an archive from this computer…",
       "hintRemote": "A plugin folder or its .tgz or .zip archive on the machine this window is connected to, or an archive sent from this computer. You will see its details before anything is installed."
     },
+    "uninstall": {
+      "action": "Uninstall",
+      "title": "Uninstall {name}?",
+      "kept": "Its data and settings are kept: you get them back if you install this plugin again.",
+      "withdrawn": "It loses its access to your secrets, sites, accounts and missions, and its webhook secrets and connection keys are deleted.",
+      "left": "The agents it created stay. Its routines and triggers are switched off.",
+      "children": "{count, plural, one {This plugin is uninstalled with it: {names}.} other {These plugins are uninstalled with it: {names}.}}",
+      "done": "{name} was uninstalled.",
+      "stillAllowed": "Some access could not be removed and may still be in place for {names}. Check its connections and account links before you install it again.",
+      "unauthenticated": "Your session has expired. Sign in again.",
+      "forbidden": "Only the superadmin, signed in to the app, can uninstall a plugin."
+    },
     "spawn": {
       "title": "Start missions",
       "lead": "Each mission it starts uses this machine’s AI subscriptions.",
