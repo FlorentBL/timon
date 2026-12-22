@@ -117,6 +117,9 @@ export type CatalogBackend = {
   defaultModel: string | null;
   custom?: boolean;
   slugPrefixes?: string[];
+  /** Levels the provider declares for its models that `models` no longer lists
+   *  (hidden or removed by the user), by slug. Read by `reasoningLevelsFor`. */
+  unlistedReasoningLevels?: Record<string, string[]>;
   /* ── Capabilities reported by the orchestrator ──────────────────────────
      Every UI adaptation to a backend goes through these fields. Comparing
      `backend.id` to a literal name is a bug in waiting: the registry is open,
@@ -471,18 +474,24 @@ export function modelLabel(cat: BackendCatalog, backend: BackendName, slug: stri
  * model), failing that the ones ALL the backend's models share. A slug no
  * prefix claims, or a model without levels, gets no slider: better no slider
  * than values the CLI would refuse.
+ *
+ * The provider's declarations count even for a model the user hid or removed.
+ * Mirror of `levelsFor` in the daemon's `reasoning-effort.ts`.
  */
 export function reasoningLevelsFor(cat: BackendCatalog, backend: BackendName, model: string): string[] {
   const b = cat.backends.find((item) => item.id === backend);
   if (!b || !model) return [];
-  const own = b.models.find((m) => m.slug === model)?.supportedReasoningLevels;
+  const unlisted = b.unlistedReasoningLevels ?? {};
+  const own = b.models.find((m) => m.slug === model)?.supportedReasoningLevels ?? unlisted[model];
   if (own) return own;
   if (!b.slugPrefixes?.some((prefix) => model.startsWith(prefix))) return [];
-  const withLevels = b.models.filter((m) => m.slug !== model && m.supportedReasoningLevels?.length);
+  const listed = b.models.flatMap((m): [string, string[]][] =>
+    m.slug !== model && m.supportedReasoningLevels?.length ? [[m.slug, m.supportedReasoningLevels]] : []);
+  const hidden = Object.entries(unlisted);
   const tokens = model.split('-');
-  const family = withLevels.filter((m) => tokens.includes(m.slug));
-  const pool = family.length > 0 ? family : withLevels;
-  const [first, ...rest] = pool.map((m) => m.supportedReasoningLevels ?? []);
+  const family = [...listed, ...hidden].filter(([slug]) => tokens.includes(slug));
+  const pool = family.length > 0 ? family : listed.length > 0 ? listed : hidden;
+  const [first, ...rest] = pool.map(([, levels]) => levels);
   if (!first) return [];
   return first.filter((level) => rest.every((levels) => levels.includes(level)));
 }
