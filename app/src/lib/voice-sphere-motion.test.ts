@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-  airOf, ease, follow, levelFromDb, loudnessDb, restingMotion, SILENCE_DB, stepMotion, syntheticLevel, type Heard, type Motion,
+  airOf, ease, follow, levelFromDb, looksAlike, loudnessDb, restingMotion, SILENCE_DB, stepMotion, syntheticLevel, type Heard, type Motion,
 } from './voice-sphere-motion';
 import type { VoiceSphereState } from './voice-sphere-palette';
 
@@ -57,7 +57,7 @@ test('the sphere moves alike at 30, 60 and 120 images a second', () => {
       near(end.swell, ends[2]!.swell, 0.06, `${state} swell`);
       // Distance covered: a sum over the samples of a sound that jumps.
       near(end.flow / ends[2]!.flow, 1, 0.03, `${state} flow`);
-      near(end.grain, ends[2]!.grain, 1e-6, `${state} grain`);
+      near(end.drift, ends[2]!.drift, 0.05 * Math.abs(ends[2]!.drift), `${state} drift`);
     }
   }
 });
@@ -106,9 +106,29 @@ test('sound shows through the beat of thinking', () => {
   assert.ok(heard.level > still.level + 0.2);
 });
 
+test('each situation has its own movement of light', () => {
+  const voice = (ms: number) => (Math.sin(ms / 45) > -0.2 ? -18 : -60);
+  const of = (state: VoiceSphereState, db: (ms: number) => number) => play(state, 2000, 60, db).motion;
+  const waiting = of('listening', () => SILENCE_DB);
+  const heard = of('listening', voice);
+  const speaking = of('speaking', voice);
+  const thinking = of('thinking', () => SILENCE_DB);
+  assert.ok(speaking.drift > 0.5, 'a voice sends its light out');
+  assert.ok(heard.drift < waiting.drift && waiting.drift < 0, 'listening draws it in, more so when there is a voice to hear');
+  assert.deepEqual([waiting.twist, speaking.twist, thinking.twist], [0, 0, 1], 'only thinking winds it');
+});
+
+test('two images are alike only when nothing visible moved', () => {
+  const rest = restingMotion('listening');
+  assert.ok(looksAlike(rest, { ...rest, seconds: 3, referenceDb: -12 }));
+  for (const change of [{ level: 0.01 }, { body: 1 }, { flow: 0.01 }, { swell: 0.01 }, { twist: 0.5 }]) {
+    assert.ok(!looksAlike(rest, { ...rest, ...change }), JSON.stringify(change));
+  }
+});
+
 test('reduced motion: nothing travels or swells, the light still answers', () => {
   const { motion, trace } = play('speaking', 2000, 60, () => -16, { reduced: true });
-  assert.deepEqual([motion.flow, motion.orbit, motion.swell], [0, 0, 0]);
+  assert.deepEqual([motion.flow, motion.orbit, motion.drift, motion.swell], [0, 0, 0, 0]);
   assert.ok(motion.level > 0.5);
   assert.ok(Math.max(...trace.map((m, i) => m.level - (trace[i - 1]?.level ?? 0))) < 0.1, 'no flash');
 });

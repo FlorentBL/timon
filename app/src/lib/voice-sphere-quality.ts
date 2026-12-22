@@ -5,33 +5,11 @@
  */
 import type { VoiceSphereState } from './voice-sphere-palette';
 
-export type Quality = {
-  pixelRatio: number;
-  /** Multisampling of the scene: what makes the outline smooth. */
-  samples: number;
-  /** Shorter side of the image the glow is computed from; 0 draws a plain
-   *  halo instead. */
-  glowSize: number;
-};
-
-const RUNGS: readonly Quality[] = [
-  { pixelRatio: 2, samples: 4, glowSize: 224 },
-  { pixelRatio: 1.5, samples: 4, glowSize: 224 },
-  { pixelRatio: 1.25, samples: 2, glowSize: 112 },
-  { pixelRatio: 1, samples: 2, glowSize: 0 },
-];
-
-/** The rungs that differ on this screen, best first. */
-export function qualityLadder(devicePixelRatio: number): Quality[] {
-  const ladder: Quality[] = [];
-  for (const rung of RUNGS) {
-    const next = { ...rung, pixelRatio: Math.min(rung.pixelRatio, Math.max(1, devicePixelRatio)) };
-    const last = ladder.at(-1);
-    if (last && last.pixelRatio === next.pixelRatio && last.samples === next.samples && last.glowSize === next.glowSize) continue;
-    ladder.push(next);
-  }
-  return ladder;
-}
+/** Physical pixels drawn per CSS pixel, best first. Every edge is computed
+ *  smooth, so this is fineness alone, and nearly the whole cost. A plain screen
+ *  starts at twice its density too: the finest rays are thinner than its
+ *  pixels. */
+export const PIXEL_RATIOS = [2, 1.5, 1.2, 1] as const;
 
 export const FULL_FRAME_MS = 1000 / 60;
 export const CALM_FRAME_MS = 1000 / 30;

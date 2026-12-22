@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import {
   airOf,
+  looksAlike,
   loudnessDb,
   restingMotion,
   stepMotion,
@@ -15,7 +16,7 @@ import {
   frameBudget,
   governFrame,
   isFrameDue,
-  qualityLadder,
+  PIXEL_RATIOS,
   startGovernor,
   trackTick,
 } from '@/lib/voice-sphere-quality';
@@ -68,7 +69,7 @@ let lastRung = 0;
  *  when nothing is drawn, and leave the shaders time to compile. */
 const WARM_UP_TICKS = 10;
 
-/** Audio-reactive "galactic" orb.
+/** The star of a voice conversation: it lives on the sound it is given.
  *
  *  The visual state and the analyser are read through refs in the drawing
  *  loop: recreating the scene on every state change would recreate a WebGL
@@ -81,7 +82,7 @@ export default function VoiceSphere({ state, analyser }: Props) {
   stateRef.current = state;
   analyserRef.current = analyser;
   /** Something is on the canvas. Until then, or once the GPU took its context
-   *  back, a plain orb holds the place. */
+   *  back, a plain sun holds the place. */
   const [drawn, setDrawn] = useState(false);
 
   useEffect(() => {
@@ -95,7 +96,7 @@ export default function VoiceSphere({ state, analyser }: Props) {
     try {
       scene = createSphereScene(palettes[stateRef.current]);
     } catch {
-      return; // No WebGL here: the plain orb stays.
+      return; // No WebGL here: the plain sun stays.
     }
     const { canvas } = scene;
     host.appendChild(canvas);
@@ -103,8 +104,7 @@ export default function VoiceSphere({ state, analyser }: Props) {
 
     const stillness = window.matchMedia('(prefers-reduced-motion: reduce)');
     const listen = createEar();
-    let ladder = qualityLadder(window.devicePixelRatio);
-    let governor = startGovernor(Math.min(ladder.length - 1, Math.max(0, lastRung - 1)));
+    let governor = startGovernor(Math.max(0, lastRung - 1));
     lastRung = governor.rung;
 
     let raf = 0;
@@ -129,7 +129,7 @@ export default function VoiceSphere({ state, analyser }: Props) {
       const height = host.clientHeight;
       sized = width > 0 && height > 0;
       if (!sized) return;
-      scene.resize(width, height, ladder[governor.rung]!);
+      scene.resize(width, height, PIXEL_RATIOS[governor.rung]!);
       stale = true;
     };
 
@@ -151,7 +151,7 @@ export default function VoiceSphere({ state, analyser }: Props) {
       const budget = frameBudget({ state: current, level: motion.level, sinceChangeMs: now - changedAt });
 
       if (lastDrawn !== null && budget === lastBudget) {
-        const next = governFrame(governor, { elapsedMs: elapsed, allowedMs: Math.max(budget, screenMs) }, ladder.length);
+        const next = governFrame(governor, { elapsedMs: elapsed, allowedMs: Math.max(budget, screenMs) }, PIXEL_RATIOS.length);
         const lowered = next.rung !== governor.rung;
         governor = next;
         if (lowered) {
@@ -163,8 +163,7 @@ export default function VoiceSphere({ state, analyser }: Props) {
       lastBudget = budget;
 
       // With reduced motion nothing travels: an image like the last is not drawn.
-      const still = reduced && !stale && scene.settled()
-        && Math.abs(motion.level - before.level) < 0.0005 && Math.abs(motion.grain - before.grain) < 0.0005;
+      const still = reduced && !stale && scene.settled() && looksAlike(motion, before);
       if (still) return;
       scene.draw(motion, palettes[current], elapsed);
       stale = false;
@@ -231,12 +230,7 @@ export default function VoiceSphere({ state, analyser }: Props) {
       scene.prepare();
       sync();
     };
-    const sizes = new ResizeObserver(() => {
-      // The window may have moved to a screen of another density.
-      ladder = qualityLadder(window.devicePixelRatio);
-      governor = { ...governor, rung: Math.min(governor.rung, ladder.length - 1) };
-      fit();
-    });
+    const sizes = new ResizeObserver(fit);
     const sight = new IntersectionObserver((entries) => {
       shown = entries.at(-1)?.isIntersecting ?? true;
       sync();
@@ -269,8 +263,8 @@ export default function VoiceSphere({ state, analyser }: Props) {
     <div className="relative size-full" aria-hidden>
       <div
         className={cn(
-          'absolute inset-[32%] rounded-full bg-[radial-gradient(circle_at_40%_35%,hsl(var(--primary)),hsl(var(--primary)/0.55))]',
-          'shadow-[0_0_2.5rem_hsl(var(--primary)/0.55)] transition-opacity duration-300',
+          'absolute inset-[34%] rounded-full bg-[radial-gradient(closest-side,white_35%,hsl(var(--primary))_92%)]',
+          'shadow-[0_0_2.5rem_0.4rem_hsl(var(--primary)/0.6)] transition-opacity duration-300',
           drawn && 'opacity-0',
         )}
       />

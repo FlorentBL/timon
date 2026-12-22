@@ -90,25 +90,27 @@ function heartbeat(seconds: number): number {
 
 /** Character of each state; everything in it is eased into. */
 type Pose = {
-  /** Depth of the relief at rest, and what the voice adds to it. */
-  relief: number;
-  reliefGain: number;
-  /** Fineness of the relief. */
-  grain: number;
-  /** How fast the surface churns and the comets turn, at rest and per level. */
+  /** Size of the star at rest. */
+  body: number;
+  /** How fast its surface churns and the comets turn, at rest and per level. */
   churn: number;
   churnGain: number;
   /** Spread of the comets' orbits. */
   orbits: number;
-  /** Light spilled around the sphere, at rest and per level. */
-  glow: number;
-  glowGain: number;
+  /** Light spilled around the star, at rest and per level. */
+  shine: number;
+  shineGain: number;
+  /** Which way its light travels: 1 sends it out, a voice that speaks; below
+   *  zero draws it in, a star that listens. */
+  push: number;
+  /** How much the crown winds into a spiral: energy held and turned over. */
+  twist: number;
 };
 
 const POSES: Record<VoiceSphereState, Pose> = {
-  listening: { relief: 0.05, reliefGain: 0.2, grain: 1.05, churn: 0.3, churnGain: 0.9, orbits: 1, glow: 0.42, glowGain: 0.75 },
-  speaking: { relief: 0.065, reliefGain: 0.27, grain: 1.3, churn: 0.5, churnGain: 1.3, orbits: 1.05, glow: 0.55, glowGain: 0.95 },
-  thinking: { relief: 0.05, reliefGain: 0.08, grain: 1.9, churn: 0.75, churnGain: 0.5, orbits: 0.8, glow: 0.45, glowGain: 0.7 },
+  listening: { body: 0.95, churn: 0.28, churnGain: 0.7, orbits: 1, shine: 0.5, shineGain: 0.6, push: -0.55, twist: 0 },
+  speaking: { body: 1.04, churn: 0.42, churnGain: 1, orbits: 1.05, shine: 0.75, shineGain: 0.75, push: 1, twist: 0 },
+  thinking: { body: 0.84, churn: 0.8, churnGain: 0.4, orbits: 0.8, shine: 0.45, shineGain: 0.6, push: -0.3, twist: 1 },
 };
 
 const POSE_TAU_MS = 260;
@@ -122,11 +124,13 @@ export type Motion = Pose & {
    *  speed never makes them jump. */
   flow: number;
   orbit: number;
+  /** Way made by the light, outward or inward. */
+  drift: number;
   seconds: number;
 };
 
 export function restingMotion(state: VoiceSphereState): Motion {
-  return { ...POSES[state], level: 0, swell: 0, air: 0, referenceDb: REFERENCE_FLOOR_DB, flow: 0, orbit: 0, seconds: 0 };
+  return { ...POSES[state], level: 0, swell: 0, air: 0, referenceDb: REFERENCE_FLOOR_DB, flow: 0, orbit: 0, drift: 0, seconds: 0 };
 }
 
 /** A step longer than this is a pause (hidden tab, blocked page), not motion. */
@@ -165,13 +169,14 @@ export function stepMotion(motion: Motion, input: MotionInput, elapsedMs: number
   const churn = ease(motion.churn, pose.churn, dt, POSE_TAU_MS);
   const churnGain = ease(motion.churnGain, pose.churnGain, dt, POSE_TAU_MS);
   const travelled = reduced ? 0 : (dt / 1000) * (churn + churnGain * swell);
+  const push = ease(motion.push, pose.push, dt, POSE_TAU_MS);
   return {
-    relief: ease(motion.relief, pose.relief, dt, POSE_TAU_MS),
-    reliefGain: ease(motion.reliefGain, pose.reliefGain, dt, POSE_TAU_MS),
-    grain: ease(motion.grain, pose.grain, dt, POSE_TAU_MS),
+    body: ease(motion.body, pose.body, dt, POSE_TAU_MS),
     orbits: ease(motion.orbits, pose.orbits, dt, POSE_TAU_MS),
-    glow: ease(motion.glow, pose.glow, dt, POSE_TAU_MS),
-    glowGain: ease(motion.glowGain, pose.glowGain, dt, POSE_TAU_MS),
+    shine: ease(motion.shine, pose.shine, dt, POSE_TAU_MS),
+    shineGain: ease(motion.shineGain, pose.shineGain, dt, POSE_TAU_MS),
+    twist: ease(motion.twist, pose.twist, dt, POSE_TAU_MS),
+    push,
     churn,
     churnGain,
     level,
@@ -180,6 +185,13 @@ export function stepMotion(motion: Motion, input: MotionInput, elapsedMs: number
     referenceDb,
     flow: motion.flow + travelled,
     orbit: motion.orbit + travelled,
+    drift: motion.drift + (reduced ? 0 : (dt / 1000) * push * (0.22 + 0.85 * swell)),
     seconds,
   };
+}
+
+/** Whether two motions would give the same image, colours aside. */
+export function looksAlike(a: Motion, b: Motion): boolean {
+  return Math.abs(a.level - b.level) < 0.0005 && Math.abs(a.body - b.body) < 0.0005
+    && Math.abs(a.twist - b.twist) < 0.0005 && a.flow === b.flow && a.swell === b.swell;
 }

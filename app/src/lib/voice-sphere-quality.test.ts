@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 import {
-  CALM_FRAME_MS, frameBudget, FULL_FRAME_MS, governFrame, isFrameDue, qualityLadder, startGovernor, trackTick, type Governor,
+  CALM_FRAME_MS, frameBudget, FULL_FRAME_MS, governFrame, isFrameDue, PIXEL_RATIOS, startGovernor, trackTick, type Governor,
 } from './voice-sphere-quality';
 
 /** Runs `seconds` of images whose pace depends on the rung; returns every rung seen. */
@@ -18,25 +18,9 @@ function run(pace: (rung: number) => number, seconds: number, rungs = 4, governo
   return { governor: next, seen };
 }
 
-test('a phone starts with the smooth outline and the glow of a desktop', () => {
-  const [phone] = qualityLadder(2.625);
-  const [desktop] = qualityLadder(1);
-  assert.ok(phone!.samples >= 4 && desktop!.samples >= 4);
-  assert.equal(phone!.glowSize, desktop!.glowSize);
-  assert.equal(phone!.pixelRatio, 2);
-});
-
-test('the ladder only holds rungs that differ on this screen, each cheaper', () => {
-  assert.equal(qualityLadder(3).length, 4);
-  assert.equal(qualityLadder(1).length, 3);
-  for (const dpr of [0.8, 1, 1.3, 2, 3.5]) {
-    const ladder = qualityLadder(dpr);
-    ladder.slice(1).forEach((rung, i) => {
-      const above = ladder[i]!;
-      assert.ok(rung.pixelRatio <= above.pixelRatio && rung.samples <= above.samples && rung.glowSize <= above.glowSize);
-      assert.notDeepEqual(rung, above);
-    });
-  }
+test('every screen starts at the finest rendering, each rung below is cheaper', () => {
+  assert.equal(PIXEL_RATIOS[0], 2);
+  PIXEL_RATIOS.slice(1).forEach((ratio, i) => assert.ok(ratio < PIXEL_RATIOS[i]! && ratio >= 1));
 });
 
 test('a fast enough device never loses anything, a stutter included', () => {

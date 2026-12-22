@@ -35,6 +35,23 @@ test('a blue theme gives a blue orb, hue wrapping included', () => {
   assert.ok(h >= 0 && h < 360 && hueGap(h, 355) <= 20, `hue ${h} did not wrap`);
 });
 
+test('the heart is nearly white and never colder than the theme, whatever its colour', () => {
+  for (const primary of ['13 67% 63%', '221 83% 53%', '150 60% 45%', '24 90% 77%', '300 60% 30%']) {
+    const { h } = parsePrimaryHsl(primary)!;
+    for (const x of Object.values(derivePalettes(primary))) {
+      assert.ok(hslOf(x.hot).l >= 92, `${primary}: ${x.hot} is not white-hot`);
+      assert.ok(hueGap(hslOf(x.hot).h, h) <= 30, `${primary}: ${x.hot} belongs to another theme`);
+      assert.ok(hslOf(x.a).l < hslOf(x.b).l && hslOf(x.b).l < hslOf(x.glow).l, `${primary}: heat must only brighten`);
+    }
+  }
+});
+
+test('a theme without colour keeps a star without colour', () => {
+  for (const x of Object.values(derivePalettes('0 0% 60%'))) {
+    for (const css of Object.values(x)) assert.equal(hslOf(css).s, 0);
+  }
+});
+
 test('an empty or unreadable primary falls back to the built-in palette', () => {
   assert.equal(derivePalettes(''), FALLBACK_PALETTES);
   assert.equal(derivePalettes(null), FALLBACK_PALETTES);
