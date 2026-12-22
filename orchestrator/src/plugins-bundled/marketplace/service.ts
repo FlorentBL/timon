@@ -28,6 +28,12 @@ import type { OfferRefusal } from '../../plugins/marketplace/install.js';
 export const PAGE_TTL_MS = 15 * 60_000;
 export const LIST_LIMIT_MAX = 100;
 export const QUERY_MAX = 100;
+/** Pages requested at once when the cache is filled in the background. */
+export const FILL_CONCURRENCY = 4;
+/** A cached page older than this is read again by a fill: its installs and words move. */
+export const FILL_MAX_AGE_MS = 24 * 3_600_000;
+/** Failures in a row after which a fill stops: the site is down, or asks to be left alone. */
+const FILL_FAILURES_MAX = 8;
 
 export type CatalogEntry = {
   id: string;
@@ -84,6 +90,8 @@ export type MarketplaceServiceDeps = {
   now?: () => Date;
   /** A newer index was accepted. */
   onIndexChanged?: (seq: number) => void;
+  /** A background fill read pages: the list has new words to show. */
+  onPagesFilled?: (seq: number) => void;
   log?: (message: string) => void;
 };
 
@@ -101,6 +109,8 @@ function matches(entry: CatalogEntry, keywords: readonly string[], needle: strin
 export class MarketplaceService {
   private lastRefresh: MarketplaceStatus['lastRefresh'] = null;
   private refreshing: Promise<RefreshOutcome> | null = null;
+  private filling: Promise<number> | null = null;
+  private stopped = false;
   private readonly inFlight = new Map<string, Promise<unknown>>();
 
   constructor(private readonly deps: MarketplaceServiceDeps) {}
@@ -159,6 +169,64 @@ export class MarketplaceService {
 
   private warn(warnings: readonly StoreWarning[]): void {
     for (const warning of warnings) this.log(warning.message);
+  }
+
+  /**
+   * Reads the pages the list lacks, so it has names and descriptions before
+   * anyone opens a plugin. `FILL_CONCURRENCY` at a time; answers how many were
+   * read, never rejects, and requests nothing offline. One fill at a time.
+   */
+  fillPages(): Promise<number> {
+    if (!this.filling) {
+      this.filling = this.runFill()
+        .catch((error: unknown) => {
+          this.log(`catalog pages not read: ${error instanceof Error ? error.message : 'failed'}`);
+          return 0;
+        })
+        .finally(() => { this.filling = null; });
+    }
+    return this.filling;
+  }
+
+  /** The module is switched off: a fill in progress requests nothing more. */
+  stop(): void {
+    this.stopped = true;
+  }
+
+  private outdated(plugin: IndexPlugin): boolean {
+    const cached = this.deps.pages.read({ kind: 'plugin', id: plugin.id });
+    if (!cached) return true;
+    if (cached.page.latest.stable !== plugin.latest.stable || cached.page.latest.beta !== plugin.latest.beta) return true;
+    return this.now().getTime() - Date.parse(cached.fetchedAt) >= FILL_MAX_AGE_MS;
+  }
+
+  private async runFill(): Promise<number> {
+    const index = this.deps.store.index();
+    if (!index || !this.deps.online()) return 0;
+    const due = index.plugins.filter((plugin) => this.outdated(plugin));
+    let next = 0;
+    let read = 0;
+    let failures = 0;
+    const worker = async (): Promise<void> => {
+      while (!this.stopped && this.deps.online() && failures < FILL_FAILURES_MAX) {
+        const plugin = due[next++];
+        if (!plugin) return;
+        try {
+          const answer = await this.plugin(plugin.id);
+          if (answer.stale) failures += 1;
+          else {
+            failures = 0;
+            read += 1;
+          }
+        } catch (error) {
+          // A plugin the site does not show is an answer, not a failure of the site.
+          if (!(error instanceof CatalogError && error.code === 'not_found')) failures += 1;
+        }
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(FILL_CONCURRENCY, due.length) }, worker));
+    if (read > 0 && !this.stopped) this.deps.onPagesFilled?.(index.seq);
+    return read;
   }
 
   list(query: ListQuery = {}): CatalogListing {

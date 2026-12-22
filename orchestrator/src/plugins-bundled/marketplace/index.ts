@@ -97,6 +97,7 @@ export function createService(): { service: MarketplaceService; installer: Catal
     apiVersion: PLUGIN_API_VERSION,
     offer: (id, entry) => installer.offer(id, entry),
     onIndexChanged: (seq) => { bus.publish({ kind: 'marketplace_changed', seq }); },
+    onPagesFilled: (seq) => { bus.publish({ kind: 'marketplace_changed', seq }); },
   });
   return { service, installer };
 }
@@ -148,6 +149,7 @@ export function apply(ctx: Context): void {
   registerUpdateRoutes(router, updates);
   setPluginUpdateSource(() => new Map(updates.list().items.map((item) => [item.id, { version: item.version, channel: item.channel, consent: item.consent }])));
   ctx.effect(() => () => { setPluginUpdateSource(null); });
+  ctx.effect(() => () => { service.stop(); });
 
   // Not under the test runner: a suite that boots the kernel must not reach timon-ai.com.
   if (process.env.NODE_TEST_CONTEXT) return;
@@ -160,6 +162,8 @@ export function apply(ctx: Context): void {
     const refreshed = catalogOnline() ? service.refresh() : Promise.resolve<RefreshOutcome>('offline');
     void refreshed.then(async (outcome) => {
       dueAt = Date.now() + (outcome === 'failed' ? RETRY_MS : REFRESH_INTERVAL_MS);
+      // Not awaited: a large catalog must not hold the update check back.
+      void service.fillPages();
       await updates.check();
     }).finally(() => { running = false; });
   };
