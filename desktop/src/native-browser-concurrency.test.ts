@@ -310,6 +310,32 @@ test('active tabs and tab ownership stay local while the same-origin warning all
   } finally { await close(); }
 });
 
+test('the user’s commands go ahead of an agent’s waiting ones, never the running one, in arrival order', { timeout: 5000 }, async () => {
+  const { engine, command, close } = await fixture();
+  try {
+    await command('start');
+    const gate = Promise.withResolvers<void>();
+    const entered = Promise.withResolvers<void>();
+    const order: string[] = [];
+    engine.cdp = async (_, method, params) => {
+      if (method === 'Page.navigate') {
+        order.push(String(params?.url));
+        if (params?.url === 'https://running.example.test/') { entered.resolve(); await gate.promise; }
+      }
+      return {};
+    };
+    const go = (path: string, commandActor?: string) => command('navigate', undefined,
+      { url: `https://${path}.example.test/`, ...(commandActor ? { commandActor } : {}) });
+    const running = go('running');
+    await entered.promise;
+    const queued = [go('agent-1'), go('agent-2'), go('user-1', 'human'), go('user-2', 'human')];
+    gate.resolve();
+    await Promise.all([running, ...queued]);
+    assert.deepEqual(order.map((url) => new URL(url).hostname.split('.')[0]),
+      ['running', 'user-1', 'user-2', 'agent-1', 'agent-2']);
+  } finally { await close(); }
+});
+
 test('a pending command cannot stall another lane or act on a reopened lane', { timeout: 5000 }, async () => {
   const { engine, command, close } = await fixture();
   const renderer = new EventEmitter();
