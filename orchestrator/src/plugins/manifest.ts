@@ -274,6 +274,10 @@ import { classifyAddress } from './net-guard.js';
  * page) and `marketplace.plugin.section` (a block added to that page), read
  * through `useMarketplaceCard` / `useMarketplacePage`: a manifest naming one
  * must declare 35 (docs/SDK-COMPAT.md §163).
+ * And the pieces the screens of the Plugins area share: `plugins.tile`,
+ * `plugins.row`, `plugins.install` and `plugins.empty`, read through
+ * `usePluginTile`, `usePluginRow`, `usePluginInstallButton` and
+ * `usePluginEmptyState` (docs/SDK-COMPAT.md §183).
  */
 export const PLUGIN_API_VERSION = 35;
 
@@ -367,6 +371,10 @@ export const SLOT_API_VERSIONS: Readonly<Record<string, number>> = Object.freeze
   'marketplace.card': 35,
   'marketplace.page': 35,
   'marketplace.plugin.section': 35,
+  'plugins.tile': 35,
+  'plugins.row': 35,
+  'plugins.install': 35,
+  'plugins.empty': 35,
 });
 
 /** A public path relative to the plugin prefix: lowercase segments or `:name` parameters, never a wildcard. */

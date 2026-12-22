@@ -1,0 +1,67 @@
+/**
+ * The `examples/plugin-gallery-pieces` template, loaded the way the host loads
+ * it: its imports are the platform modules, so it paints the four pieces with
+ * the SDK alone, and leaves them to the product when disposed.
+ */
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import test from 'node:test';
+import { pathToFileURL } from 'node:url';
+import React, { createElement, type ComponentType } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { setLocale } from '@/lib/i18n';
+import { register, resetSlotsForTests } from '@/lib/plugin-host/slots';
+import { PluginEmptyState, PluginInstallButton, PluginRow, PluginTile } from './pieces';
+import type { PluginRowValue } from './pieces-context';
+
+// The components are compiled with the classic JSX runtime under the test runner.
+(globalThis as { React?: typeof React }).React = React;
+
+const ROW: PluginRowValue = {
+  plugin: {
+    id: 'acme-notes', name: 'Acme Notes', description: null, category: 'other', publisher: 'acme',
+    trust: null, state: 'available', version: '1.0.0', update: null, refusal: null, revoked: false, installs: null,
+  },
+  tile: null,
+  meta: ['acme'],
+  dense: false,
+  href: '/plugins/catalog/acme-notes',
+  open: () => {},
+  action: null,
+};
+
+test('the examples/plugin-gallery-pieces template paints the four pieces with the SDK alone', async () => {
+  resetSlotsForTests();
+  setLocale('en');
+  const source = readFileSync(resolve(process.cwd(), '..', 'examples', 'plugin-gallery-pieces', 'lib', 'client.js'), 'utf8');
+  const platform = source
+    .replace(/import React from 'react'\n/, 'const React = globalThis.__piecesTestReact\n')
+    .replace(/import \{([^}]*)\} from '@timon\/ui'\n/, 'const {$1} = globalThis.__piecesTestUi\n');
+  assert.notEqual(platform, source, 'the client still imports react and @timon/ui');
+  const { UI_KIT } = await import('@/lib/plugin-host/ui-kit');
+  Object.assign(globalThis, { __piecesTestReact: React, __piecesTestUi: UI_KIT });
+  const dir = mkdtempSync(join(tmpdir(), 'pieces-example-'));
+  const tile = () => renderToStaticMarkup(createElement(PluginTile, {
+    value: { id: 'acme-notes', name: 'Acme Notes', category: 'other', brand: null, iconUrl: null, size: 'md' },
+  }));
+  const button = () => renderToStaticMarkup(createElement(PluginInstallButton, {
+    value: { id: 'acme-notes', name: 'Acme Notes', step: 'install', run: () => {}, size: 'md' },
+  }));
+  try {
+    const file = join(dir, 'client.mjs');
+    writeFileSync(file, platform);
+    const mod = await import(pathToFileURL(file).href) as { apply: (ctx: unknown) => () => void };
+    const dispose = mod.apply({ slots: { register: (options: { slot: string }, Component: ComponentType) => register({ ...options, pluginId: 'example-gallery-pieces' }, Component) } });
+    assert.match(tile(), /data-square-tile="acme-notes"/);
+    assert.match(renderToStaticMarkup(createElement(PluginRow, { value: ROW })), /data-card-row="acme-notes"/);
+    assert.match(button(), /data-get="install"/);
+    assert.match(renderToStaticMarkup(createElement(PluginEmptyState, { title: 'Nothing' })), /data-quiet-empty/);
+    dispose();
+    assert.doesNotMatch(tile(), /data-square-tile/);
+    assert.match(button(), /data-plugin-install="install"/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

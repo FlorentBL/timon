@@ -2476,6 +2476,77 @@ declare module '@timon/ui' {
   /** The page of `marketplace.page` and `marketplace.plugin.section` (client API 35); `null` elsewhere. */
   export function useMarketplacePage(): MarketplacePageValue | null;
 
+  /** The category a plugin is listed under in the Plugins area (client API 35). */
+  export type PluginCategory = MarketplaceCategory;
+  /** Where a plugin stands: `blocked` is installed and refused by Timon, `refused` is not installable. */
+  export type PluginState = 'available' | 'active' | 'disabled' | 'blocked' | 'refused';
+  /** The tile a `plugins.tile` occupant draws (client API 35). */
+  export type PluginTileValue = {
+    id: string;
+    name: string;
+    category: PluginCategory;
+    /** A provider's logo key, read with `BrandMark`; `null` for any other plugin. */
+    brand: string | null;
+    /** The plugin's own picto (an address Timon serves, or a `data:` URL); `null` when it has none. */
+    iconUrl: string | null;
+    size: 'sm' | 'md' | 'lg';
+  };
+  /** The row a `plugins.row` occupant draws (client API 35). */
+  export type PluginRowValue = {
+    plugin: {
+      id: string;
+      name: string;
+      description: string | null;
+      category: PluginCategory;
+      publisher: string | null;
+      trust: MarketplaceTrust | null;
+      state: PluginState;
+      version: string | null;
+      /** The newer version waiting to be applied. */
+      update: string | null;
+      /** Why it is not running or not offered, already worded. */
+      refusal: string | null;
+      /** Timon revoked it: `refusal` reads in red, it must not run. */
+      revoked: boolean;
+      installs: number | null;
+    };
+    /** The tile of this plugin, `plugins.tile` included: a React node, to place as given. */
+    tile: unknown;
+    /** The words under the description, already in the reader's language. */
+    meta: string[];
+    /** A compact row: the modules of Timon. */
+    dense: boolean;
+    /** The plugin's page in the app. */
+    href: string;
+    open(): void;
+    /** The row's one action (a switch, Install, Update): a React node Timon drew; `null` when there is none. */
+    action: unknown;
+  };
+  /** The button a `plugins.install` occupant draws (client API 35). */
+  export type PluginInstallButtonValue = {
+    id: string;
+    name: string;
+    /** `reading`: the package is being downloaded and checked, before the consent sheet. */
+    step: 'install' | 'reading' | 'update' | 'installed';
+    /** Opens Timon's consent sheet; `null` when not the reader's to do. */
+    run: (() => void) | null;
+    size: 'md' | 'lg';
+  };
+  /** The empty state a `plugins.empty` occupant draws (client API 35). */
+  export type PluginEmptyStateValue = {
+    title: string;
+    text: string | null;
+    action: { label: string; run(): void } | null;
+  };
+  /** The tile of `plugins.tile` (client API 35); `null` outside the slot. */
+  export function usePluginTile(): PluginTileValue | null;
+  /** The row of `plugins.row` (client API 35); `null` outside the slot. */
+  export function usePluginRow(): PluginRowValue | null;
+  /** The button of `plugins.install` (client API 35); `null` outside the slot. */
+  export function usePluginInstallButton(): PluginInstallButtonValue | null;
+  /** The empty state of `plugins.empty` (client API 35); `null` outside the slot. */
+  export function usePluginEmptyState(): PluginEmptyStateValue | null;
+
   /**
    * What a widget hands its tab when it is one tab of a stack (client API 19).
    * Register it with `widget.liveCount` so it stays mounted, hidden, behind

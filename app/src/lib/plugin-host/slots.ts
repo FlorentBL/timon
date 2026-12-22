@@ -640,6 +640,18 @@ export const MARKETPLACE_PAGE_SLOT = 'marketplace.page';
 export const MARKETPLACE_SECTION_SLOT = 'marketplace.plugin.section';
 
 /**
+ * Slots of the pieces the screens of the Plugins area share (client API 35):
+ * the tile of a plugin, its row in a list, the Install button with its steps
+ * and the empty state. Each occupant reads its value through the hook of the
+ * same name (`usePluginTile`…). Boot slots like `apps.card`: the product's
+ * piece is the fallback.
+ */
+export const PLUGINS_TILE_SLOT = 'plugins.tile';
+export const PLUGINS_ROW_SLOT = 'plugins.row';
+export const PLUGINS_INSTALL_SLOT = 'plugins.install';
+export const PLUGINS_EMPTY_SLOT = 'plugins.empty';
+
+/**
  * Slot of the secret requests of a conversation (`secret_request`): the card
  * with the masked field an agent's request opens. A boot slot like
  * `chat.document`: a replacement registers when the plugins load, before any
@@ -979,6 +991,10 @@ function declareBootSlots(): void {
   declareSlot(MARKETPLACE_CARD_SLOT, 'single');
   declareSlot(MARKETPLACE_PAGE_SLOT, 'single');
   declareSlot(MARKETPLACE_SECTION_SLOT, 'list');
+  declareSlot(PLUGINS_TILE_SLOT, 'single');
+  declareSlot(PLUGINS_ROW_SLOT, 'single');
+  declareSlot(PLUGINS_INSTALL_SLOT, 'single');
+  declareSlot(PLUGINS_EMPTY_SLOT, 'single');
   declareSlot(KANBAN_CARD_SLOT, 'single');
   declareSlot(TODO_FORM_SLOT, 'single');
   declareSlot(TODO_LANDING_SLOT, 'single');

@@ -1,13 +1,25 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import { Blocks } from 'lucide-react';
+import { PLUGINS_EMPTY_SLOT, PLUGINS_INSTALL_SLOT, PLUGINS_ROW_SLOT, PLUGINS_TILE_SLOT } from '@/lib/plugin-host/slots';
 import { registerNavItem } from './nav';
 import type { BundledClientPlugin } from './types';
 
-/** The local gallery lists what `@timon/plugins` serves on `/api/plugins`. */
+// Loaded on demand (docs/BUNDLE-SIZE.md): only the Plugins area paints them.
+const ProductPluginTile = dynamic(() => import('@/components/plugins-area/pieces').then((m) => m.ProductPluginTile), { ssr: false });
+const ProductPluginRow = dynamic(() => import('@/components/plugins-area/pieces').then((m) => m.ProductPluginRow), { ssr: false });
+const ProductPluginInstallButton = dynamic(() => import('@/components/plugins-area/pieces').then((m) => m.ProductPluginInstallButton), { ssr: false });
+const ProductPluginEmptyState = dynamic(() => import('@/components/plugins-area/pieces').then((m) => m.ProductPluginEmptyState), { ssr: false });
+
+/** The Plugins area lists what `@timon/plugins` serves on `/api/plugins`. */
 export const corePluginsClient: BundledClientPlugin = {
   module: '@timon/plugins',
   apply(ctx) {
     registerNavItem(ctx, { href: '/plugins', labelKey: 'nav.plugins', icon: Blocks, order: 270 });
+    ctx.register({ slot: PLUGINS_TILE_SLOT, fallback: true }, ProductPluginTile);
+    ctx.register({ slot: PLUGINS_ROW_SLOT, fallback: true }, ProductPluginRow);
+    ctx.register({ slot: PLUGINS_INSTALL_SLOT, fallback: true }, ProductPluginInstallButton);
+    ctx.register({ slot: PLUGINS_EMPTY_SLOT, fallback: true }, ProductPluginEmptyState);
   },
 };

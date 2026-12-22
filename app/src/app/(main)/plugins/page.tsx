@@ -1,20 +1,17 @@
-import { Suspense } from 'react';
-import { PluginsClient } from './plugins-client';
+import { redirect } from 'next/navigation';
+import { HomeScreen } from '@/components/plugins-area/screens/home-screen';
+import { legacyTarget } from '@/lib/plugins-routes';
 
 export const dynamic = 'force-dynamic';
 
 /**
- * The gallery: the plugins PRESENT on this machine, plugged in and unplugged,
- * and, while `@timon/marketplace` runs, a Discover tab listing the catalog
- * the daemon holds, with the same cards (plan §10.12).
- *
- * A Next route rather than a `kind: page` plugin: the plan (§10.12) allows it
- * explicitly until page-keyed slots are wired (volet 10).
+ * The home of the Plugins area. Its views are Next routes rather than a
+ * `kind: page` plugin (plan §10.12 allows it); this address also answers the
+ * ones the old one-page gallery kept in its query.
  */
-export default function PluginsPage() {
-  return (
-    <Suspense>
-      <PluginsClient />
-    </Suspense>
-  );
+export default async function PluginsPage(props: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const query = await props.searchParams;
+  const target = legacyTarget({ get: (name) => [query[name]].flat()[0] ?? null });
+  if (target) redirect(target);
+  return <HomeScreen />;
 }

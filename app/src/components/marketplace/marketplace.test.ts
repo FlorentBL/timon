@@ -23,14 +23,12 @@ import { setLocale } from '@/lib/i18n';
 import {
   catalogIsStale,
   catalogState,
-  matchesCatalogFilter,
   readmeHtml,
   type MarketplaceStatus,
 } from '@/lib/marketplace';
 import { toCardData } from '@/lib/plugin-gallery';
 import { MarketplaceCardHost } from './marketplace-card';
 import { MarketplacePageHost } from './plugin-page';
-import { discoverCards } from './discover-tab';
 import { publisherEntries, publisherSiteUrl } from './publisher-page';
 import { useMarketplaceCard, useMarketplacePage } from './marketplace-context';
 import { ENTRY, REVOKED, TOO_NEW, YANKED, cardValue, installedPlugin, pageValue } from './marketplace-fixture';
@@ -45,19 +43,6 @@ test('a plugin of the catalog stands available, installed, with an update, or re
   assert.equal(catalogState(REVOKED, null, null), 'refused');
   // Installed before its revocation: the gallery's own red card says it, not the catalog.
   assert.equal(catalogState(REVOKED, { version: '1.2.0' }, null), 'installed');
-});
-
-test('the filters keep a trust level and where the plugin stands here', () => {
-  const local = [installedPlugin('acme-notes', '1.1.0', '1.2.0')];
-  const all = [ENTRY, REVOKED, YANKED, TOO_NEW];
-  const ids = (trust: 'all' | 'verified' | 'community' | 'official', state: 'all' | 'available' | 'installed' | 'update') =>
-    discoverCards(all, local, { trust, state }).map((c) => c.entry.id);
-  assert.deepEqual(ids('all', 'all'), ['acme-notes', 'evil-thing', 'old-thing', 'future-thing']);
-  assert.deepEqual(ids('verified', 'all'), ['acme-notes', 'evil-thing']);
-  assert.deepEqual(ids('all', 'update'), ['acme-notes']);
-  assert.deepEqual(ids('all', 'installed'), ['acme-notes'], 'an update is installed too');
-  assert.deepEqual(ids('all', 'available'), []);
-  assert.equal(matchesCatalogFilter(ENTRY, 'available', { trust: 'all', state: 'available' }), true);
 });
 
 test('the product card: trust badge, Install button, update badge, and no picture of the catalog', () => {
@@ -109,8 +94,6 @@ test('offline, or with a refresh that failed, the catalog is the copy this machi
   assert.equal(catalogIsStale({ ...base, online: false }), true);
   assert.equal(catalogIsStale({ ...base, lastRefresh: { at: 'x', outcome: 'failed', error: 'network' } }), true);
   assert.equal(catalogIsStale({ ...base, index: { ...index, expired: true } }), true);
-  // An empty catalog is a fact, never-read is a wait: both list nothing.
-  assert.deepEqual(discoverCards([], [], { trust: 'all', state: 'all' }), []);
 });
 
 test('the README is sanitised again: no script, no style, no remote image, links apart', () => {

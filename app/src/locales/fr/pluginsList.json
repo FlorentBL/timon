@@ -1,0 +1,13 @@
+{
+  "pluginsList": {
+    "all": "Tous les plugins",
+    "results": "{count, plural, one {# résultat} other {# résultats}} pour « {query} »",
+    "notInstalled": "Non installés",
+    "nothing": "Personne ne l'a encore fait",
+    "sort": {
+      "relevance": "Pertinence",
+      "installs": "Les plus installés",
+      "name": "Nom A à Z"
+    }
+  }
+}

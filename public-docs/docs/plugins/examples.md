@@ -3,7 +3,7 @@ title: Example cookbook
 sidebar_position: 18
 ---
 
-54 supplied packages demonstrate the public contract. Commentary is written for this guide; code excerpts are copied verbatim from the named files. Some original strings are French. Regenerate excerpts with `node scripts/gen-examples.mjs`.
+55 supplied packages demonstrate the public contract. Commentary is written for this guide; code excerpts are copied verbatim from the named files. Some original strings are French. Regenerate excerpts with `node scripts/gen-examples.mjs`.
 
 The packages are in the [`examples`](https://github.com/ai-timon/timon/tree/main/examples) folder of the public repository, [github.com/ai-timon/timon](https://github.com/ai-timon/timon). They are unsigned: turn on developer mode first, as [Testing](testing.md) explains; Free is enough. Read a package before you install it, as you would any third-party code.
 
@@ -1146,7 +1146,7 @@ export function apply(ctx) {
 
 Source: `examples/plugin-marketplace-card`. Manifest ID: `example-marketplace-card`. Minimum API: **35**.
 
-API 35. One registration in the single marketplace.card slot replaces every card of the Discover tab of Plugins, and of a publisher's page, with one compact row per plugin; a second one in the list slot marketplace.plugin.section adds an at-a-glance section to every plugin page. The card reads useMarketplaceCard(): the catalog entry (title, summary, publisher, trust level, latest version, refusal), its state on this machine (available, installed, update, refused), open(), which shows the plugin's page, and install(), null when the person may not install or nothing is to install. The section reads useMarketplacePage(): the plugin on screen, its versions, its state and the update and revert gestures. Timon opens the consent sheet and makes every call: the card never calls the daemon and never loads the plugin's remote icon. Remove the plugin and Timon's own cards come back.
+API 35. One registration in the single marketplace.card slot replaces every card of a publisher's page with one compact row per plugin; a second one in the list slot marketplace.plugin.section adds an at-a-glance section to every plugin page. The card reads useMarketplaceCard(): the catalog entry (title, summary, publisher, trust level, latest version, refusal), its state on this machine (available, installed, update, refused), open(), which shows the plugin's page, and install(), null when the person may not install or nothing is to install. The section reads useMarketplacePage(): the plugin on screen, its versions, its state and the update and revert gestures. Timon opens the consent sheet and makes every call: the card never calls the daemon and never loads the plugin's remote icon. Remove the plugin and Timon's own cards come back.
 
 Permissions: none. Read the [related guide](slots.md).
 
@@ -1208,6 +1208,42 @@ export function apply(ctx) {
   ]
   return () => { for (const dispose of disposers) dispose() }
 }
+```
+
+## Redraw the pieces of the Plugins page {#gallery-pieces}
+
+Source: `examples/plugin-gallery-pieces`. Manifest ID: `example-gallery-pieces`. Minimum API: **35**.
+
+API 35. Four single slots, plugins.tile, plugins.row, plugins.install and plugins.empty, replace the tile, the list row, the Install button and the empty state on every view of the Plugins page at once. Each component reads its value with its hook (usePluginTile, usePluginRow, usePluginInstallButton, usePluginEmptyState) and places the nodes Timon drew, the tile and the row's single action, as given. open() shows the plugin's page and run() opens Timon's consent sheet: the pieces never call the daemon. Remove the plugin and Timon's own pieces come back.
+
+Permissions: none. Read the [related guide](slots.md).
+
+`timon plugin add ./examples/plugin-gallery-pieces` installs this package on the target instance.
+
+From `examples/plugin-gallery-pieces/lib/client.js`, line 36 (excerpt):
+
+```js
+function CardRow() {
+  const row = usePluginRow()
+  if (!row) return null
+  const { plugin } = row
+  return React.createElement('div', {
+    'data-card-row': plugin.id,
+    className: 'flex min-w-0 items-center gap-3 rounded-xl bg-card px-3 py-2',
+  },
+    row.tile,
+    React.createElement('a', {
+      href: row.href,
+      onClick: (event) => { event.preventDefault(); row.open() },
+      className: 'flex min-w-0 flex-1 flex-col',
+    },
+      React.createElement('span', { className: 'truncate text-sm font-medium' }, plugin.name),
+      React.createElement('span', { className: 'truncate text-xs text-muted-foreground' },
+        plugin.refusal ?? row.meta.join(' · '))),
+    row.action)
+}
+
+/** `plugins.install`: `run()` opens Timon's consent sheet; never call the daemon from here. */
 ```
 
 ## Replace the update window {#update-dialog}

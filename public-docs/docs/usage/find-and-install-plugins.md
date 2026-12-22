@@ -9,11 +9,13 @@ The catalog is the **Plugin catalog** plugin (`@timon/marketplace`), on by defau
 
 ## Discover plugins
 
-Open **Plugins** and choose the **Discover** tab, next to **Installed**. Each plugin of the catalog has a card, the same card as the installed ones. Search by name or word, and filter by trust level and by what is already on this computer (**Not installed**, **Installed**, **Updates**). The search looks at names, descriptions, keywords, categories and publishers, ignores accents and capitals, and lists the plugins that match every word you typed. It runs on your computer: nothing you type is sent to the catalog.
+Open **Plugins**: it starts on **Discover**, with a search box, the categories and the most installed plugins. The side column lists the categories that hold something, with how many plugins each has; on a narrow window it becomes a band at the top. Press `/` to start a search.
 
-Timon reads the catalog's pages in the background after each refresh, so cards have their names and descriptions when you open the tab.
+A category or a search lists one row per plugin, with its trust level, its publisher and what you can do with it. Search by name or word, filter by trust level or keep only what is **Not installed**, and sort by relevance, installs or name. Each view has its own address, so you can share it or go back to it. The search runs on your computer: nothing you type is sent to the catalog.
 
-Every card carries a trust badge:
+Timon reads the catalog's pages in the background after each refresh, so rows have their names and descriptions when you open the page.
+
+Every plugin of the catalog carries a trust badge:
 
 - **Official**: made by the Timon team;
 - **Verified**: a person read its code, and the publisher's identity was checked;
@@ -21,13 +23,13 @@ Every card carries a trust badge:
 
 Every plugin of the catalog is signed by Timon, whatever its trust level: a Community plugin is signed once it passes the automated checks, without anyone reading its code.
 
-A card says **Installed** for a plugin you already have, and **Update** with the version when a newer one this Timon can run is out. A plugin Timon revoked has a red card with the reason. A version its publisher withdrew, or one that needs a newer Timon, has an amber line. None of them can be installed.
+A row says **Installed** for a plugin you already have, and offers **Update** when a newer version this Timon can run is out. A plugin Timon revoked shows the reason in red. A version its publisher withdrew, or one that needs a newer Timon, has an amber line. None of them can be installed.
 
 Timon keeps a copy of the catalog on this computer. Offline, or when the catalog cannot be refreshed, **Discover** shows that copy and says so.
 
 ## A plugin's page
 
-Click a card to open the plugin's page:
+Click a row to open the plugin's page:
 
 - its README, shown on your computer. Timon removes scripts, styles and images from it, loads nothing from elsewhere, and opens its links in your browser;
 - the permissions it asks for, in plain words;
@@ -49,13 +51,13 @@ When you click **Install**, Timon downloads the plugin and checks that it is exa
 
 A Community plugin is marked **Unverified** on the sheet: Timon checked it automatically and signed it, but nobody at Timon reviewed it. When it asks for a sensitive permission — one that acts on your work rather than only reading it — the sheet lists those permissions apart, and **Install** stays off until you tick the box accepting them. The same goes for a Community plugin a bundle brings. Official and Verified plugins only carry their badge.
 
-Nothing is installed until you confirm. Programs the plugin launches and secrets it names are granted afterwards, from its card in **Installed**.
+Nothing is installed until you confirm. Programs the plugin launches and secrets it names are granted afterwards, from **Settings and details** on its page.
 
 A version that needs a newer Timon than yours is not offered: the page says **Requires a Timon newer than** your version. Update Timon first.
 
 ## Updates
 
-Timon compares the plugins you installed from the catalog with the catalog about a minute after it starts, then every 6 hours. When newer versions appear, you get **one** notification that lists them all, and the **Installed** tab shows how many are waiting. You are not told twice about the same versions.
+Timon compares the plugins you installed from the catalog with the catalog about a minute after it starts, then every 6 hours. When newer versions appear, you get **one** notification that lists them all, and **Installed**, in the side column, shows how many are waiting. You are not told twice about the same versions.
 
 - Only a plugin installed from the catalog is compared. A plugin installed from a file or a folder is not, even if the catalog signed it.
 - Only a version Timon can run is offered. One that needs a newer Timon, or a Node.js version Timon does not run plugins on, is not. A version withdrawn by its publisher or revoked by Timon is not offered either.

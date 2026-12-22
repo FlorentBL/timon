@@ -1,0 +1,17 @@
+{
+  "pluginsInstalled": {
+    "title": "Installés",
+    "filter": "Filtrer",
+    "removeFilter": "Retirer le filtre {filter}",
+    "empty": "Aucun plugin installé",
+    "emptyText": "Ce que vous installez apparaît ici.",
+    "discover": "Découvrir des plugins",
+    "versions": "{from} → {to}",
+    "group": {
+      "attention": "À vérifier",
+      "updates": "À mettre à jour",
+      "active": "Actifs",
+      "disabled": "Désactivés"
+    }
+  }
+}

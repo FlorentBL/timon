@@ -105,6 +105,9 @@ import { useTodoOpener } from '@/plugins-client/kanban/todo-opener';
 import { useProjectSettings } from '@/components/project-settings-slot';
 import { useProjectSignal } from '@/components/project-signal/project-signal';
 import { useMarketplaceCard, useMarketplacePage } from '@/components/marketplace/marketplace-context';
+import {
+  usePluginEmptyState, usePluginInstallButton, usePluginRow, usePluginTile,
+} from '@/components/plugins-area/pieces-context';
 import { ProjectSignalAction, ProjectSignalLine } from '@/components/project-signal/signal-line';
 import { useWidgetAttention, useWidgetCount, useWidgetInFront, useWidgetMenu } from '@/components/widget-host/widget-self';
 import { onAccountSwitch } from '@/lib/account-change';
@@ -253,6 +256,9 @@ export const UI_KIT = {
   // (`marketplace.card`), and a plugin's page (`marketplace.page`, `marketplace.plugin.section`).
   // The occupant paints; the reads and the Install, Update and Revert gestures stay the host's.
   useMarketplaceCard, useMarketplacePage,
+  // The pieces the screens of the Plugins area share (client API 35): `plugins.tile`,
+  // `plugins.row`, `plugins.install` and `plugins.empty`.
+  usePluginTile, usePluginRow, usePluginInstallButton, usePluginEmptyState,
   // What a widget hands its tab in a stack (client API 19): a count, a dot while something waits
   // for the person, its header actions moved to the widget's menu, and whether it is in view.
   useWidgetCount, useWidgetAttention, useWidgetMenu, useWidgetInFront,

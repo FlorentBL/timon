@@ -1,9 +1,8 @@
 # plugin-marketplace-card
 
-Redraws the cards of the plugin catalog (slot `marketplace.card`: the gallery's
-Discover tab and a publisher's page) as one compact row each: the plugin's
-name, where it stands on this computer, and an Install icon button when it is
-offered. It also adds a block to a plugin's page (slot
+Redraws the cards of the plugin catalog (slot `marketplace.card`: a publisher's
+page) as one compact row each: the plugin's name, where it stands on this
+computer, and an Install icon button when it is offered. It also adds a block to a plugin's page (slot
 `marketplace.plugin.section`) that sums up how many permissions it asks for.
 The product's cards come back as soon as the plugin is removed.
 

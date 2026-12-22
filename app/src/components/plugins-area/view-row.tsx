@@ -1,0 +1,126 @@
+'use client';
+
+/**
+ * A `PluginView` drawn with the shared pieces: its tile, its row and the one
+ * action each screen gives it.
+ */
+import { useRouter } from 'next/navigation';
+import type { ReactElement, ReactNode } from 'react';
+import { Switch } from '@/components/ui/switch';
+import { t } from '@/lib/i18n';
+import { PluginBoundary } from '@/lib/plugin-host/plugin-boundary';
+import type { PluginView } from '@/lib/plugin-view';
+import { pluginHref } from '@/lib/plugins-routes';
+import { usePluginsArea } from './area-data';
+import { PluginInstallButton, PluginRow, PluginTile } from './pieces';
+import type { PluginTileValue } from './pieces-context';
+
+export function tileOf(view: PluginView, size: PluginTileValue['size'] = 'md'): PluginTileValue {
+  return { id: view.id, name: view.name, category: view.category, brand: view.brand, iconUrl: view.iconUrl, size };
+}
+
+export function ViewTile({ view, size }: { view: PluginView; size?: PluginTileValue['size'] }): ReactElement {
+  return <PluginTile value={tileOf(view, size)} />;
+}
+
+/** The words under a row's description: publisher, category (unless the page is one), installs. */
+export function rowMeta(view: PluginView, options: { category?: boolean } = {}): string[] {
+  return [
+    view.publisher,
+    options.category === false ? null : t(`pluginsArea.categories.${view.category}.name`),
+    view.installs === null ? null : t('pluginsArea.pieces.installs', { count: view.installs }),
+  ].filter((line): line is string => Boolean(line));
+}
+
+/**
+ * What no state or trust badge says: an unsigned package, a browser half not yet
+ * approved on this computer, a module running with a part missing.
+ */
+export function viewStates(view: PluginView): string[] {
+  const { card } = view;
+  return [
+    view.trust === null && card.signed === false ? t('pluginsPage.unverified') : null,
+    card.awaitingApproval ? t('pluginsPage.awaitingApproval') : null,
+    card.note,
+  ].filter((line): line is string => Boolean(line));
+}
+
+export function ViewRow({ view, meta = [], dense = false, action = null }: {
+  view: PluginView;
+  meta?: string[];
+  dense?: boolean;
+  action?: ReactNode;
+}): ReactElement {
+  const router = useRouter();
+  const href = pluginHref(view.id);
+  return (
+    <li data-plugin-id={view.id}>
+      <PluginBoundary pluginId={view.id}>
+        <PluginRow
+          value={{
+            plugin: {
+              id: view.id,
+              name: view.name,
+              description: view.description,
+              category: view.category,
+              publisher: view.publisher,
+              trust: view.trust,
+              state: view.state,
+              version: view.version,
+              update: view.update,
+              refusal: view.refusal,
+              revoked: view.revoked,
+              installs: view.installs,
+            },
+            tile: <ViewTile view={view} size={dense ? 'sm' : 'md'} />,
+            meta: [...meta, ...viewStates(view)],
+            dense,
+            href,
+            open: () => router.push(href),
+            action,
+          }}
+        />
+      </PluginBoundary>
+    </li>
+  );
+}
+
+/** The switch of an installed plugin. A module of the core has none to flip. */
+export function EnableSwitch({ view }: { view: PluginView }): ReactElement {
+  const { toggle, busy } = usePluginsArea();
+  const { card } = view;
+  if (card.locked) {
+    return <span className="whitespace-nowrap text-[13px] text-muted-foreground">{t('pluginsArea.pieces.alwaysOn')}</span>;
+  }
+  return (
+    <Switch
+      checked={card.enabled === true}
+      disabled={!toggle || view.state === 'blocked' || busy === view.id}
+      onCheckedChange={(enabled) => toggle?.(view.id, enabled)}
+      aria-label={t('pluginsArea.pieces.enable', { name: view.name })}
+    />
+  );
+}
+
+export function InstallAction({ view, size = 'md' }: { view: PluginView; size?: 'md' | 'lg' }): ReactElement | null {
+  const { canInstall, install, update, staging } = usePluginsArea();
+  const reading = staging === view.id;
+  const step = reading ? 'reading' : view.update ? 'update' : view.installed ? 'installed' : 'install';
+  const run = !canInstall || reading || view.state === 'refused' ? null
+    : view.update ? () => update(view.id)
+      : view.installed ? null : () => install(view.id);
+  if (!run && (step === 'install' || step === 'update')) return null;
+  return <PluginInstallButton value={{ id: view.id, name: view.name, step, run, size }} />;
+}
+
+/** The action of a row among the catalog's: Install, Update, or where it already stands. */
+export function DirectoryAction({ view }: { view: PluginView }): ReactElement | null {
+  if (view.state === 'disabled' || view.state === 'blocked') {
+    return (
+      <span className={view.state === 'blocked' ? 'text-[13px] text-warning' : 'text-[13px] text-muted-foreground'}>
+        {t(view.state === 'blocked' ? 'pluginsArea.pieces.notLoaded' : 'pluginsArea.pieces.disabled')}
+      </span>
+    );
+  }
+  return <InstallAction view={view} />;
+}

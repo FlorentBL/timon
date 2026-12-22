@@ -24,8 +24,19 @@ const TRUST_TONE: Record<CatalogTrust, string> = {
   community: 'border-border bg-muted/60 text-muted-foreground',
 };
 
-export function CatalogTrustBadge({ trust }: { trust: CatalogTrust }): React.ReactElement {
+/** `plain`: a few coloured words beside a name, as the rows of the Plugins area read it. */
+const TRUST_TEXT: Record<CatalogTrust, string> = { official: 'text-primary', verified: 'text-success', community: 'text-muted-foreground' };
+
+export function CatalogTrustBadge({ trust, plain = false }: { trust: CatalogTrust; plain?: boolean }): React.ReactElement {
   const Icon = TRUST_ICON[trust];
+  if (plain) {
+    return (
+      <span className={cn('inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs font-medium', TRUST_TEXT[trust])} data-trust={trust}>
+        <Icon className="h-3 w-3" aria-hidden />
+        {t(`pluginsPage.catalog.trust.${trust}`)}
+      </span>
+    );
+  }
   return (
     <Badge variant="outline" className={cn('gap-1 border font-medium shadow-none', TRUST_TONE[trust])} data-trust={trust}>
       <Icon className="h-3 w-3" aria-hidden />
