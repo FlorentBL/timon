@@ -96,7 +96,7 @@
     },
     "permission": "権限",
     "permissionModes": {
-      "default": "エージェントから継承",
+      "default": "プロジェクトロールまたはエージェント",
       "acceptEdits": "acceptEdits",
       "plan": "plan",
       "bypassPermissions": "bypassPermissions"
