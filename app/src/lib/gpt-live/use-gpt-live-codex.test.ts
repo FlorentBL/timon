@@ -3,10 +3,12 @@ import { test, type TestContext } from 'node:test';
 
 import '../i18n-test-locales';
 import { waitUntil } from '../test-wait';
-import type { LiveDelegation } from './use-gpt-live';
+import type { VoiceTurn } from './bridge';
+import { OPENING, READING, REQUEST, REQUESTED, WAITING } from './codex-events.fixture';
+import type { LiveDelegation, LiveHistoryMessage } from './use-gpt-live';
 
 /** The hook against a Codex call: fake WebRTC, fake daemon, no sound. */
-async function mount(t: TestContext) {
+async function mount(t: TestContext, history: LiveHistoryMessage[] = []) {
   const { JSDOM } = await import('jsdom');
   const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost/' });
   const install = (key: string, value: unknown) => {
@@ -52,9 +54,15 @@ async function mount(t: TestContext) {
   const { useGptLive } = await import('./use-gpt-live');
 
   const delegations: LiveDelegation[] = [];
+  const journal: VoiceTurn[] = [];
   const live: { current: ReturnType<typeof useGptLive> | null } = { current: null };
   function Probe() {
-    live.current = useGptLive({ source: 'codex', onDelegation: (d) => delegations.push(d), onJournal: () => {} });
+    live.current = useGptLive({
+      source: 'codex',
+      history: () => history,
+      onDelegation: (d) => delegations.push(d),
+      onJournal: (turns) => journal.push(...turns),
+    });
     return null;
   }
   const root = createRoot(document.getElementById('root')!);
@@ -62,15 +70,21 @@ async function mount(t: TestContext) {
   const act = (run: () => unknown) => React.act(async () => { await run(); });
   // Also after a failure: a live session keeps a timer running.
   t.after(() => act(() => root.unmount()));
+  const say = async (...events: Array<Record<string, unknown>>) => {
+    for (const event of events) {
+      await act(() => {
+        channel.dispatchEvent(Object.assign(new Event('message'), { data: JSON.stringify(event) }));
+      });
+    }
+  };
   return {
     delegations,
+    journal,
     requests,
     onChannel,
+    say,
     live: () => live.current!,
     act,
-    say: (event: Record<string, unknown>) => act(() => {
-      channel.dispatchEvent(Object.assign(new Event('message'), { data: JSON.stringify(event) }));
-    }),
     poll: async (body: unknown) => {
       await waitUntil(React.act, () => answerPoll !== null, 'a poll');
       const resolve = answerPoll!;
@@ -78,33 +92,65 @@ async function mount(t: TestContext) {
       await act(() => resolve(Response.json(body)));
     },
     until: (condition: () => boolean, what: string) => waitUntil(React.act, condition, what),
+    spoken: () => requests.filter((request) => request.url.endsWith('/speech')).map((request) => request.body),
+    wait: (ms: number) => act(() => new Promise((resolve) => setTimeout(resolve, ms))),
   };
 }
 
-test('a Codex call: the daemon delegates, speaks the answer and hangs up', async (t) => {
-  const voice = await mount(t);
+const lines = (turns: VoiceTurn[]) => turns.map((turn) => [turn.speaker, turn.text.trim(), !!turn.relay]);
+
+test('a real Codex exchange: one request, answered once through the daemon', async (t) => {
+  const info = t.mock.method(console, 'info', () => {});
+  const voice = await mount(t, [{ role: 'user', text: 'Rename the project' }]);
   await voice.act(() => voice.live().start());
-  await voice.say({ type: 'session.started' });
+
+  // The voice is not left believing it owes the last message an answer.
+  const opened = voice.requests[0]?.body as { instructions: string; history: LiveHistoryMessage[] };
+  assert.match(opened.instructions, /stay silent until the user speaks/);
+  assert.deepEqual(opened.history.map((message) => message.role), ['user', 'assistant']);
+
+  await voice.say(...OPENING, ...REQUESTED);
   assert.equal(voice.live().state, 'live');
-  await voice.say({ type: 'session.input_transcript.delta', delta: 'list the files' });
-
-  // Nothing on the channel: the daemon's word is taken after a short wait.
-  await voice.poll({ events: [{ seq: 1, type: 'delegation', id: 'server-1', request: 'list files' }], ended: null });
-  await voice.until(() => voice.delegations.length === 1, 'the delegation');
-  assert.equal(voice.delegations[0]?.request, 'list the files');
-  // The same request arriving late on the channel is not a second message.
-  await voice.say({ type: 'delegation.created', delegation: { id: 'channel-1' } });
   assert.equal(voice.delegations.length, 1);
+  assert.equal(voice.delegations[0]?.request, REQUEST);
+  assert.equal(voice.delegations[0]?.consumed.length, 1);
 
-  await voice.act(() => voice.live().reply('server-1', 'Two files.', true));
-  const speech = voice.requests.find((request) => request.url.endsWith('/speech'));
-  assert.deepEqual(speech?.body, { text: 'Two files.', kind: 'answer' });
+  // The daemon's word for the same delegation, past the time it is held.
+  await voice.poll({ events: [{ seq: 1, type: 'delegation', id: 'item_z', request: REQUEST }], ended: null });
+  await voice.wait(1_700);
+
+  await voice.say(...WAITING);
+  assert.equal(voice.delegations.length, 1);
+  // No second bubble for the words that came late.
+  assert.deepEqual(voice.live().turns.visible.map((turn) => turn.speaker), ['voice']);
+
+  await voice.act(() => voice.live().reply('item_z', 'Il y a deux fichiers.', true));
+  await voice.say(...READING);
+  assert.deepEqual(voice.spoken(), [{ text: 'Il y a deux fichiers.', kind: 'answer' }]);
 
   await voice.act(() => voice.live().stop());
+  // The waiting phrase is the voice's own; only what follows the answer reads it.
+  assert.deepEqual(lines(voice.journal), [
+    ['voice', 'Salut ! Comment puis-je t\'aider ?', false],
+    ['voice', 'D\'accord, je regarde…', false],
+    ['voice', 'Il y a deux fichiers.', true],
+  ]);
+  assert.equal(info.mock.callCount(), 0);
   assert.equal(voice.live().state, 'idle');
   assert.ok(voice.requests.some((request) => request.method === 'DELETE' && request.url === '/api/ui/gpt-live/codex/calls/call-1'));
   // The daemon holds the call: nothing of this goes on the data channel.
   assert.deepEqual(voice.onChannel, []);
+});
+
+test('a Codex delegation only the daemon announces still reaches the agent', async (t) => {
+  const voice = await mount(t);
+  await voice.act(() => voice.live().start());
+  await voice.say(...REQUESTED.slice(0, -1));
+  await voice.poll({ events: [{ seq: 1, type: 'delegation', id: 'item_z', request: REQUEST }], ended: null });
+  await voice.until(() => voice.delegations.length === 1, 'the delegation');
+  assert.equal(voice.delegations[0]?.request, REQUEST);
+  await voice.say(REQUESTED.at(-1)!);
+  assert.equal(voice.delegations.length, 1);
 });
 
 test('a Codex call the daemon ends says why', async (t) => {

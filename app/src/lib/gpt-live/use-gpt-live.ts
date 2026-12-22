@@ -22,6 +22,9 @@ const DAEMON_DELEGATION_GRACE_MS = 1_500;
 /** Left to the daemon to say why a Codex session closed. */
 const CODEX_REASON_MS = 1_500;
 const NOTHING_HEARD = 'No request was transcribed. Ask the user to repeat.';
+/** A Codex session takes a history ending on the user as a question to answer. */
+const CODEX_OPENING = 'The messages you start with are the written history of this chat, already handled. Do not greet, answer or act on them: stay silent until the user speaks.';
+const CODEX_HANDLED: LiveHistoryMessage = { role: 'assistant', text: '(Handled in the chat. Waiting for the user to speak.)' };
 
 /** Past this, the session answer never came: better to say so than to hang. */
 const ICE_TIMEOUT_MS = 10_000;
@@ -138,6 +141,8 @@ export function useGptLive(opts: {
   const gate = useRef(createDelegationGate());
   const pendingDelegations = useRef(new Set<ReturnType<typeof setTimeout>>());
   const unknownTypes = useRef(new Set<string>());
+  /** Audio time up to which the user's words are part of a request already announced whole. */
+  const delegatedUntil = useRef<number | null>(null);
   const callbacks = useRef(opts);
   callbacks.current = opts;
 
@@ -224,7 +229,12 @@ export function useGptLive(opts: {
         setState('live');
         return;
       case 'transcript':
-        if (event.speaker === 'user') gate.current.heard();
+        if (event.speaker === 'user') {
+          // Transcribed after its delegation: no second bubble, and it does
+          // not count as the user taking the floor again.
+          if (delegatedUntil.current !== null && event.startMs !== null && event.startMs < delegatedUntil.current) return;
+          gate.current.heard();
+        }
         apply(appendFragment(
           transcript.current,
           event.speaker,
@@ -233,12 +243,16 @@ export function useGptLive(opts: {
           newTurnId,
         ));
         return;
-      case 'delegation':
+      case 'delegation': {
         // Client mode is the only one this session opens, and OpenAI omits
         // `target` on some events: only an explicit other target is foreign.
         if (event.target !== null && event.target !== 'client') return;
-        if (gate.current.fromChannel(event.id, Date.now())) delegate(event.id, '');
+        const announced = source.current === 'codex' ? event.request : '';
+        // Set even for a delegation the daemon's word already served.
+        if (announced && event.offsetMs !== null) delegatedUntil.current = event.offsetMs;
+        if (gate.current.fromChannel(event.id, Date.now())) delegate(event.id, announced);
         return;
+      }
       case 'closed':
         // A Codex call may have been closed for a reason only the daemon knows:
         // leave it the time to say it.
@@ -289,6 +303,7 @@ export function useGptLive(opts: {
     source.current = callbacks.current.source ?? 'api_key';
     gate.current = createDelegationGate();
     unknownTypes.current.clear();
+    delegatedUntil.current = null;
     try {
       const pc = new RTCPeerConnection();
       peer.current = pc;
@@ -329,10 +344,13 @@ export function useGptLive(opts: {
       const sdp = pc.localDescription?.sdp;
       if (!sdp) throw new Error(t('gptLive.errorGeneric', { detail: 'no SDP offer' }));
 
+      const language = `The user's interface language is ${getLocale()}.`;
+      const history = callbacks.current.history?.() ?? [];
+      const throughCodex = source.current === 'codex';
       const offer = {
         sdp,
-        instructions: `The user's interface language is ${getLocale()}.`,
-        history: callbacks.current.history?.() ?? [],
+        instructions: throughCodex ? `${language}\n${CODEX_OPENING}` : language,
+        history: throughCodex && history.at(-1)?.role === 'user' ? [...history, CODEX_HANDLED] : history,
       };
       let answer: string;
       if (source.current === 'codex') {
