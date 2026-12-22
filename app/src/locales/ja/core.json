@@ -3680,7 +3680,18 @@
     "keyFailed": "キーを保存できませんでした。",
     "keyForbidden": "あなたのアカウントではシークレット保管庫に書き込めません。",
     "toggleFailed": "設定を変更できませんでした。",
-    "needsKey": "キーが保存されるまで、会話モードは非表示のままです。"
+    "needsKey": "キーが保存されるまで、会話モードは非表示のままです。",
+    "source": "接続方法",
+    "sourceApiKey": "OpenAI API キー",
+    "sourceCodex": "Codex（ChatGPT サブスクリプション）",
+    "enableDescriptionCodex": "チャットのマイクの横に会話ボタンを追加します。試験的な機能です。Codex の ChatGPT サインインを使い、ご利用プランの上限内で動作します。",
+    "codexChecking": "Codex を確認しています…",
+    "codexUnavailable": "Codex の状態を読み取れませんでした。",
+    "codexCliMissing": "このコンピューターに Codex CLI がインストールされていません。",
+    "codexCliOutdated": "Codex {version} は古すぎます。{required} 以降に更新してください。",
+    "codexNoAccount": "利用できる Codex アカウントがありません。",
+    "codexSignedOut": "Codex が ChatGPT でサインインしていません。",
+    "codexReady": "準備完了：ChatGPT のサインインを使用します（Codex {version}）。API キーは不要です。"
   },
   "gptLive": {
     "start": "音声会話を開始 (GPT-Live)",

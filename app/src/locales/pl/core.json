@@ -3680,7 +3680,18 @@
     "keyFailed": "Nie udało się zapisać klucza.",
     "keyForbidden": "Twoje konto nie może zapisywać w sejfie sekretów.",
     "toggleFailed": "Nie udało się zmienić ustawienia.",
-    "needsKey": "Tryb rozmowy pozostaje ukryty, dopóki nie zapiszesz klucza."
+    "needsKey": "Tryb rozmowy pozostaje ukryty, dopóki nie zapiszesz klucza.",
+    "source": "Połączenie",
+    "sourceApiKey": "Klucz API OpenAI",
+    "sourceCodex": "Codex (subskrypcja ChatGPT)",
+    "enableDescriptionCodex": "Dodaje w czacie przycisk rozmowy obok mikrofonu. Funkcja eksperymentalna: korzysta z logowania ChatGPT w Codex, w ramach limitów Twojego planu.",
+    "codexChecking": "Sprawdzanie Codex…",
+    "codexUnavailable": "Nie udało się odczytać stanu Codex.",
+    "codexCliMissing": "Codex CLI nie jest zainstalowany na tym komputerze.",
+    "codexCliOutdated": "Codex {version} jest za stary: zaktualizuj go do wersji {required} lub nowszej.",
+    "codexNoAccount": "Nie masz konta Codex, którego można użyć.",
+    "codexSignedOut": "Codex nie jest zalogowany przez ChatGPT.",
+    "codexReady": "Gotowe: używane jest Twoje logowanie ChatGPT (Codex {version}). Klucz API nie jest potrzebny."
   },
   "gptLive": {
     "start": "Rozpocznij rozmowę głosową (GPT-Live)",

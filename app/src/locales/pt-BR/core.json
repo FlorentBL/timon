@@ -3680,7 +3680,18 @@
     "keyFailed": "Não foi possível salvar a chave.",
     "keyForbidden": "Sua conta não pode gravar no cofre de segredos.",
     "toggleFailed": "Não foi possível alterar a configuração.",
-    "needsKey": "O modo de conversa fica oculto até que uma chave seja armazenada."
+    "needsKey": "O modo de conversa fica oculto até que uma chave seja armazenada.",
+    "source": "Conexão",
+    "sourceApiKey": "Chave de API da OpenAI",
+    "sourceCodex": "Codex (assinatura do ChatGPT)",
+    "enableDescriptionCodex": "Adiciona um botão de conversa ao lado do microfone no chat. Experimental: usa seu login do ChatGPT no Codex, dentro dos limites do seu plano.",
+    "codexChecking": "Verificando o Codex…",
+    "codexUnavailable": "Não foi possível ler o estado do Codex.",
+    "codexCliMissing": "A CLI do Codex não está instalada neste computador.",
+    "codexCliOutdated": "O Codex {version} é antigo demais: atualize para a versão {required} ou mais recente.",
+    "codexNoAccount": "Você não tem uma conta do Codex para usar.",
+    "codexSignedOut": "O Codex não está conectado com o ChatGPT.",
+    "codexReady": "Pronto: seu login do ChatGPT é usado (Codex {version}). Não é preciso chave de API."
   },
   "gptLive": {
     "start": "Iniciar uma conversa por voz (GPT-Live)",

@@ -7,19 +7,21 @@ import { settingsPath } from '@/lib/settings-path';
 import { apiErrorMessage } from '@/lib/api-error';
 import {
   appendFragment, closeIdle, emptyTranscript, flushAll, isSpeaking, startRelay, takeDelegation,
-  type Step, type VoiceSpeaker, type VoiceTranscript, type VoiceTurn,
+  type Step, type VoiceTranscript, type VoiceTurn,
 } from './bridge';
+import { endCodexCall, sayInCodexCall, startCodexCall, watchCodexCall } from './codex-call';
+import { createDelegationGate, readChannelEvent } from './events';
 
 export type GptLiveState = 'idle' | 'connecting' | 'live' | 'closing';
 
-type LiveEvent = {
-  type: string;
-  delta?: unknown;
-  start_ms?: unknown;
-  end_ms?: unknown;
-  delegation?: { id?: unknown; target?: unknown };
-  error?: { message?: unknown; code?: unknown };
-};
+/** Who opens the session: the API key of the vault, or the Codex CLI's sign-in. */
+export type GptLiveSource = 'api_key' | 'codex';
+
+/** Left to the data channel to announce a delegation before the daemon's word is taken. */
+const DAEMON_DELEGATION_GRACE_MS = 1_500;
+/** Left to the daemon to say why a Codex session closed. */
+const CODEX_REASON_MS = 1_500;
+const NOTHING_HEARD = 'No request was transcribed. Ask the user to repeat.';
 
 /** Past this, the session answer never came: better to say so than to hang. */
 const ICE_TIMEOUT_MS = 10_000;
@@ -47,10 +49,6 @@ const NO_TURNS: LiveTurns = { visible: [], speaking: false };
 function liveTurns(state: VoiceTranscript, now = Date.now()): LiveTurns {
   const open = [state.open.user, state.open.voice].filter((turn): turn is VoiceTurn => !!turn);
   return { visible: [...state.held, ...open], speaking: isSpeaking(state, now) };
-}
-
-function timeline(value: unknown): number | null {
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.round(value) : null;
 }
 
 function newTurnId(): string {
@@ -91,8 +89,10 @@ async function waitForIce(peer: RTCPeerConnection): Promise<void> {
 /**
  * A GPT-Live voice session over WebRTC, in client delegation.
  *
- * Audio goes browser ↔ OpenAI directly; the daemon only trades the SDP offer
- * (it holds the key). Both transcripts are grouped into turns (`bridge.ts`):
+ * Audio goes browser ↔ OpenAI directly. With an API key the daemon only trades
+ * the SDP offer (it holds the key); through Codex it also holds the call, so
+ * answers and the hang-up go to it rather than on the data channel
+ * (`codex-call.ts`). Both transcripts are grouped into turns (`bridge.ts`):
  * `turns` feeds the live bubbles, `onJournal` receives each
  * settled turn to write into the mission, and `onDelegation` the request
  * rebuilt when GPT-Live hands a turn over. `reply` returns the agent's answer
@@ -105,6 +105,8 @@ export function useGptLive(opts: {
   onJournal: (turns: VoiceTurn[]) => void;
   /** Read once, when the session opens. */
   history?: () => LiveHistoryMessage[];
+  /** Read when the session opens; the API key by default. */
+  source?: GptLiveSource;
 }): {
   state: GptLiveState;
   error: string;
@@ -130,6 +132,12 @@ export function useGptLive(opts: {
   const finalized = useRef(false);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const eventSeq = useRef(0);
+  const codex = useRef<{ callId: string; watch: AbortController } | null>(null);
+  /** Source of the session in progress, whatever the setting becomes meanwhile. */
+  const source = useRef<GptLiveSource>('api_key');
+  const gate = useRef(createDelegationGate());
+  const pendingDelegations = useRef(new Set<ReturnType<typeof setTimeout>>());
+  const unknownTypes = useRef(new Set<string>());
   const callbacks = useRef(opts);
   callbacks.current = opts;
 
@@ -145,6 +153,13 @@ export function useGptLive(opts: {
     closeTimer.current = null;
     if (idleTimer.current) clearInterval(idleTimer.current);
     idleTimer.current = null;
+    pendingDelegations.current.forEach(clearTimeout);
+    pendingDelegations.current.clear();
+    if (codex.current) {
+      codex.current.watch.abort();
+      endCodexCall(codex.current.callId);
+      codex.current = null;
+    }
     // Whatever was said and not yet settled still belongs to the conversation.
     const rest = flushAll(transcript.current);
     if (rest.journal.length > 0) callbacks.current.onJournal(rest.journal);
@@ -169,72 +184,111 @@ export function useGptLive(opts: {
   }, []);
 
   const reply = useCallback((delegationId: string, text: string, written: boolean) => {
-    send({ type: 'session.commentary.append', delegation_id: delegationId, content: text });
+    if (source.current === 'codex') {
+      if (codex.current) void sayInCodexCall(codex.current.callId, text, 'answer');
+    } else {
+      send({ type: 'session.commentary.append', delegation_id: delegationId, content: text });
+    }
     if (written) apply(startRelay(transcript.current));
   }, [send, apply]);
 
   // A null delegation id is OpenAI's "general session context": GPT-Live
   // paraphrases commentary aloud whether or not it delegated anything.
   const inform = useCallback((text: string) => {
-    send({ type: 'session.commentary.append', delegation_id: null, content: text });
+    if (source.current === 'codex') {
+      if (codex.current) void sayInCodexCall(codex.current.callId, text, 'answer');
+    } else {
+      send({ type: 'session.commentary.append', delegation_id: null, content: text });
+    }
     apply(startRelay(transcript.current));
   }, [send, apply]);
 
+  const delegate = useCallback((id: string, announced: string) => {
+    const delegation = takeDelegation(transcript.current, announced);
+    transcript.current = delegation.state;
+    setTurns(liveTurns(delegation.state));
+    if (delegation.request) {
+      callbacks.current.onDelegation({ id, request: delegation.request, context: delegation.context, consumed: delegation.consumed });
+    } else if (source.current === 'codex') {
+      if (codex.current) void sayInCodexCall(codex.current.callId, NOTHING_HEARD, 'note');
+    } else {
+      // Nothing was heard: let GPT-Live ask again rather than post an empty turn.
+      send({ type: 'session.thinking.append', delegation_id: id, content: NOTHING_HEARD });
+    }
+  }, [send]);
+
   const onMessage = useCallback((raw: string) => {
-    let event: LiveEvent;
-    try { event = JSON.parse(raw) as LiveEvent; } catch { return; }
-    switch (event.type) {
-      case 'session.started':
+    const event = readChannelEvent(raw);
+    switch (event.kind) {
+      case 'started':
         setState('live');
         return;
-      case 'session.input_transcript.delta':
-      case 'session.output_transcript.delta': {
-        if (typeof event.delta !== 'string' || !event.delta) return;
-        const speaker: VoiceSpeaker = event.type === 'session.input_transcript.delta' ? 'user' : 'voice';
+      case 'transcript':
+        if (event.speaker === 'user') gate.current.heard();
         apply(appendFragment(
           transcript.current,
-          speaker,
-          { delta: event.delta, startMs: timeline(event.start_ms), endMs: timeline(event.end_ms) },
+          event.speaker,
+          { delta: event.delta, startMs: event.startMs, endMs: event.endMs },
           Date.now(),
           newTurnId,
         ));
         return;
-      }
-      case 'session.delegation.created': {
-        const id = event.delegation?.id;
+      case 'delegation':
         // Client mode is the only one this session opens, and OpenAI omits
         // `target` on some events: only an explicit other target is foreign.
-        const target = event.delegation?.target;
-        if (typeof id !== 'string' || (target !== undefined && target !== null && target !== 'client')) return;
-        const delegation = takeDelegation(transcript.current);
-        transcript.current = delegation.state;
-        setTurns(liveTurns(delegation.state));
-        if (delegation.request) {
-          callbacks.current.onDelegation({ id, request: delegation.request, context: delegation.context, consumed: delegation.consumed });
-        } else {
-          // Nothing was heard: let GPT-Live ask again rather than post an empty turn.
-          send({ type: 'session.thinking.append', delegation_id: id, content: 'No request was transcribed. Ask the user to repeat.' });
-        }
+        if (event.target !== null && event.target !== 'client') return;
+        if (gate.current.fromChannel(event.id, Date.now())) delegate(event.id, '');
         return;
-      }
-      case 'session.closed':
+      case 'closed':
+        // A Codex call may have been closed for a reason only the daemon knows:
+        // leave it the time to say it.
+        if (source.current === 'codex') {
+          closeTimer.current ??= setTimeout(cleanup, CODEX_REASON_MS);
+          return;
+        }
         finalized.current = true;
         cleanup();
         return;
-      case 'error': {
-        const message = typeof event.error?.message === 'string' ? event.error.message : 'unknown error';
-        console.warn(`[gpt-live] ${message}`);
+      case 'error':
+        console.warn(`[gpt-live] ${event.message}`);
         return;
-      }
-      default:
+      case 'unknown':
+        if (!unknownTypes.current.has(event.type)) {
+          unknownTypes.current.add(event.type);
+          console.info(`[gpt-live] unknown event: ${event.type}`);
+        }
+        return;
+      case 'ignored':
     }
-  }, [apply, cleanup, send]);
+  }, [apply, cleanup, delegate]);
+
+  const watch = useCallback((callId: string) => {
+    const controller = new AbortController();
+    codex.current = { callId, watch: controller };
+    void watchCodexCall(callId, {
+      delegation: (id, request) => {
+        const timer = setTimeout(() => {
+          pendingDelegations.current.delete(timer);
+          if (gate.current.fromDaemon(id, Date.now())) delegate(id, request);
+        }, DAEMON_DELEGATION_GRACE_MS);
+        pendingDelegations.current.add(timer);
+      },
+      ended: (reason) => {
+        setError(reason ? apiErrorMessage(reason) : t('gptLive.errorDropped'));
+        finalized.current = true;
+        cleanup();
+      },
+    }, controller.signal);
+  }, [cleanup, delegate]);
 
   const start = useCallback(async () => {
     if (peer.current) return;
     setError('');
     setState('connecting');
     finalized.current = false;
+    source.current = callbacks.current.source ?? 'api_key';
+    gate.current = createDelegationGate();
+    unknownTypes.current.clear();
     try {
       const pc = new RTCPeerConnection();
       peer.current = pc;
@@ -261,8 +315,13 @@ export function useGptLive(opts: {
       dc.addEventListener('message', ({ data }) => { if (typeof data === 'string') onMessage(data); });
       dc.addEventListener('close', () => {
         if (channel.current !== dc || finalized.current) return;
-        setError(t('gptLive.errorDropped'));
-        cleanup();
+        const drop = () => {
+          setError(t('gptLive.errorDropped'));
+          cleanup();
+        };
+        // Through Codex the daemon may know why: it gets the time to say so.
+        if (source.current === 'codex') closeTimer.current ??= setTimeout(drop, CODEX_REASON_MS);
+        else drop();
       });
 
       await pc.setLocalDescription(await pc.createOffer());
@@ -270,20 +329,35 @@ export function useGptLive(opts: {
       const sdp = pc.localDescription?.sdp;
       if (!sdp) throw new Error(t('gptLive.errorGeneric', { detail: 'no SDP offer' }));
 
-      const res = await fetch('/api/ui/gpt-live/session', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          sdp,
-          instructions: `The user's interface language is ${getLocale()}.`,
-          history: callbacks.current.history?.() ?? [],
-        }),
-      });
-      const body = (await res.json().catch(() => ({}))) as { sdp?: unknown; code?: unknown };
-      if (!res.ok || typeof body.sdp !== 'string') throw new Error(sessionError(body, res.status));
+      const offer = {
+        sdp,
+        instructions: `The user's interface language is ${getLocale()}.`,
+        history: callbacks.current.history?.() ?? [],
+      };
+      let answer: string;
+      if (source.current === 'codex') {
+        const call = await startCodexCall(offer);
+        // A stop() while the daemon was opening the call: it must not stay open.
+        if (peer.current !== pc) {
+          if (call.ok) endCodexCall(call.callId);
+          return;
+        }
+        if (!call.ok) throw new Error(apiErrorMessage(call.body, { status: call.status }));
+        watch(call.callId);
+        answer = call.sdp;
+      } else {
+        const res = await fetch('/api/ui/gpt-live/session', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(offer),
+        });
+        const body = (await res.json().catch(() => ({}))) as { sdp?: unknown; code?: unknown };
+        if (!res.ok || typeof body.sdp !== 'string') throw new Error(sessionError(body, res.status));
+        answer = body.sdp;
+      }
       // A stop() during the exchange already tore the peer down.
       if (peer.current !== pc) return;
-      await pc.setRemoteDescription({ type: 'answer', sdp: body.sdp });
+      await pc.setRemoteDescription({ type: 'answer', sdp: answer });
       idleTimer.current = setInterval(() => {
         const now = Date.now();
         const step = closeIdle(transcript.current, now);
@@ -297,11 +371,12 @@ export function useGptLive(opts: {
       setError((e as Error).message);
       cleanup();
     }
-  }, [apply, cleanup, onMessage]);
+  }, [apply, cleanup, onMessage, watch]);
 
   const stop = useCallback(() => {
     const dc = channel.current;
-    if (!dc || dc.readyState !== 'open') { cleanup(); return; }
+    // The daemon hangs a Codex call up: nothing to wait for on the channel.
+    if (source.current === 'codex' || !dc || dc.readyState !== 'open') { cleanup(); return; }
     setState('closing');
     // Keep media and events alive until `session.closed`: it carries the
     // final usage and lets pending speech drain.
@@ -310,9 +385,15 @@ export function useGptLive(opts: {
   }, [cleanup, send]);
 
   // Leaving the chat must not leave a billed session running behind it.
-  useEffect(() => () => {
-    finalized.current = true;
-    cleanup();
+  useEffect(() => {
+    // A closed tab runs no unmount: the daemon is told before the page goes.
+    const leave = () => { if (codex.current) endCodexCall(codex.current.callId); };
+    window.addEventListener('pagehide', leave);
+    return () => {
+      window.removeEventListener('pagehide', leave);
+      finalized.current = true;
+      cleanup();
+    };
   }, [cleanup]);
 
   return { state, error, turns, streams, start, stop, reply, inform };

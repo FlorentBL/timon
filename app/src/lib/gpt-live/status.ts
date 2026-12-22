@@ -2,7 +2,23 @@
 
 import { useCallback, useEffect, useState } from 'react';
 
-export type GptLiveStatus = { enabled: boolean; hasKey: boolean; secretName: string; model: string };
+import type { GptLiveSource } from './use-gpt-live';
+
+export type GptLiveStatus = {
+  enabled: boolean;
+  hasKey: boolean;
+  secretName: string;
+  model: string;
+  /** Absent from an older daemon: the API key is then the only source. */
+  source?: GptLiveSource;
+};
+
+/** `GET /api/ui/gpt-live/codex/status`: whether Codex can open a session for this person. */
+export type CodexVoiceStatus = {
+  state: 'cli_missing' | 'cli_outdated' | 'no_account' | 'signed_out' | 'ready';
+  version?: string;
+  required: string;
+};
 
 /** Fired after Settings changes the flag or the key, so the composer's button
  *  appears or leaves without a reload. */

@@ -197,11 +197,13 @@ export type Delegation = {
   consumed: VoiceTurn[];
 };
 
-export function takeDelegation(state: VoiceTranscript): Delegation {
+/** `announced`: the request as the delegation itself carried it, used when
+ *  nothing was transcribed here. */
+export function takeDelegation(state: VoiceTranscript, announced = ''): Delegation {
   const closed = close(state, 'user').state;
   const consumed = closed.held;
   const heard = consumed.map(turnText).join(' ').trim();
-  const request = heard || state.lastRequest;
+  const request = heard || announced.trim() || state.lastRequest;
   return {
     state: { ...closed, held: [], recent: [], lastRequest: request },
     request,

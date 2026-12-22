@@ -3787,7 +3787,18 @@
     "keyFailed": "La cl\u00e9 n'a pas pu \u00eatre enregistr\u00e9e.",
     "keyForbidden": "Votre compte ne peut pas \u00e9crire dans le coffre de secrets.",
     "toggleFailed": "Le r\u00e9glage n'a pas pu \u00eatre modifi\u00e9.",
-    "needsKey": "Le mode conversation reste masqu\u00e9 tant qu'aucune cl\u00e9 n'est enregistr\u00e9e."
+    "needsKey": "Le mode conversation reste masqu\u00e9 tant qu'aucune cl\u00e9 n'est enregistr\u00e9e.",
+    "source": "Connexion",
+    "sourceApiKey": "Clé API OpenAI",
+    "sourceCodex": "Codex (abonnement ChatGPT)",
+    "enableDescriptionCodex": "Ajoute un bouton conversation à côté du micro dans le chat. Expérimental : passe par votre connexion ChatGPT dans Codex, dans les limites de votre abonnement.",
+    "codexChecking": "Vérification de Codex…",
+    "codexUnavailable": "L’état de Codex n’a pas pu être lu.",
+    "codexCliMissing": "Le CLI Codex n’est pas installé sur cet ordinateur.",
+    "codexCliOutdated": "Codex {version} est trop ancien : passez à la version {required} ou plus récente.",
+    "codexNoAccount": "Vous n’avez aucun compte Codex utilisable.",
+    "codexSignedOut": "Codex n’est pas connecté avec ChatGPT.",
+    "codexReady": "Prêt : votre connexion ChatGPT est utilisée (Codex {version}). Aucune clé API nécessaire."
   },
   "gptLive": {
     "start": "D\u00e9marrer une conversation vocale (GPT-Live)",

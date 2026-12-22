@@ -1,19 +1,62 @@
 'use client';
 
-import { useState, type ReactElement } from 'react';
+import { useEffect, useState, type ReactElement } from 'react';
 import { AudioLines, KeyRound } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { t } from '@/lib/i18n';
-import { notifyGptLiveChanged, useGptLiveStatus } from '@/lib/gpt-live/status';
+import { notifyGptLiveChanged, useGptLiveStatus, type CodexVoiceStatus } from '@/lib/gpt-live/status';
 
 const SETTING_KEY = 'TIMON_GPT_LIVE_ENABLED';
+const SOURCE_KEY = 'TIMON_GPT_LIVE_SOURCE';
 
 type PublicSecretRow = { id: string; name: string };
 
+function codexLine(status: CodexVoiceStatus | 'loading' | 'unavailable'): string {
+  if (status === 'loading') return t('gptLiveSettings.codexChecking');
+  if (status === 'unavailable') return t('gptLiveSettings.codexUnavailable');
+  switch (status.state) {
+    case 'cli_missing':
+      return t('gptLiveSettings.codexCliMissing');
+    case 'cli_outdated':
+      return t('gptLiveSettings.codexCliOutdated', { version: status.version ?? '?', required: status.required });
+    case 'no_account':
+      return t('gptLiveSettings.codexNoAccount');
+    case 'signed_out':
+      return t('gptLiveSettings.codexSignedOut');
+    case 'ready':
+      return t('gptLiveSettings.codexReady', { version: status.version ?? '?' });
+  }
+}
+
+/** Whether Codex can open a session for this person: no key to type, only a state to read. */
+function CodexState(): ReactElement {
+  const [status, setStatus] = useState<CodexVoiceStatus | 'loading' | 'unavailable'>('loading');
+  useEffect(() => {
+    let gone = false;
+    void (async () => {
+      try {
+        const res = await fetch('/api/ui/gpt-live/codex/status', { cache: 'no-store' });
+        if (!res.ok) throw new Error(String(res.status));
+        const body = (await res.json()) as CodexVoiceStatus;
+        if (!gone) setStatus(body);
+      } catch {
+        if (!gone) setStatus('unavailable');
+      }
+    })();
+    return () => { gone = true; };
+  }, []);
+  const tone = typeof status === 'string'
+    ? 'text-muted-foreground'
+    : status.state === 'ready' ? 'text-emerald-600' : 'text-amber-600';
+  return <p role="status" className={`text-[12px] leading-snug ${tone}`}>{codexLine(status)}</p>;
+}
+
 /**
- * GPT-Live in the Voice pane: the on/off switch and the API key it uses.
+ * GPT-Live in the Voice pane: the on/off switch, and who opens the session —
+ * an API key, or the Codex CLI with the person's ChatGPT sign-in.
  *
  * The key is written to the secrets vault with no grant, so no agent ever
  * receives it in its environment — only the daemon reads it to open a
@@ -29,13 +72,15 @@ export function GptLiveSettings(): ReactElement | null {
   // Module disabled, or a caller without access: the section simply isn't there.
   if (!status) return null;
 
-  const toggle = async (enabled: boolean) => {
+  const source = status.source ?? 'api_key';
+
+  const saveSetting = async (key: string, value: string) => {
     setBusy(true); setError(''); setSaved('');
     try {
       const res = await fetch('/api/ui/settings', {
         method: 'PUT',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ key: SETTING_KEY, value: enabled ? '1' : '0' }),
+        body: JSON.stringify({ key, value }),
       });
       if (!res.ok) throw new Error(String(res.status));
       await refresh();
@@ -95,20 +140,37 @@ export function GptLiveSettings(): ReactElement | null {
         <span>
           <span className="block text-[13px] font-medium leading-snug">{t('gptLiveSettings.enable')}</span>
           <span className="mt-0.5 block max-w-[65ch] text-[12px] leading-snug text-muted-foreground">
-            {t('gptLiveSettings.enableDescription')}
+            {source === 'codex' ? t('gptLiveSettings.enableDescriptionCodex') : t('gptLiveSettings.enableDescription')}
           </span>
         </span>
         <input
           type="checkbox"
           checked={status.enabled}
           disabled={busy}
-          onChange={(event) => { void toggle(event.target.checked); }}
+          onChange={(event) => { void saveSetting(SETTING_KEY, event.target.checked ? '1' : '0'); }}
           className="mt-1 size-4 shrink-0 accent-primary"
           aria-label={t('gptLiveSettings.enable')}
         />
       </label>
 
-      <div className="rounded-lg border border-border p-4">
+      <div className="space-y-2 rounded-lg border border-border p-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-[13px] font-medium leading-snug">{t('gptLiveSettings.source')}</p>
+          <Select value={source} disabled={busy} onValueChange={(value) => { void saveSetting(SOURCE_KEY, value); }}>
+            <SelectTrigger className="h-7 w-72 max-w-full text-[12px]" aria-label={t('gptLiveSettings.source')}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="api_key">{t('gptLiveSettings.sourceApiKey')}</SelectItem>
+              <SelectItem value="codex">{t('gptLiveSettings.sourceCodex')}</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+        {source === 'codex' && <CodexState />}
+        {source === 'codex' && error && <p role="alert" className="text-[12px] text-destructive">{error}</p>}
+      </div>
+
+      {source === 'api_key' && <div className="rounded-lg border border-border p-4">
         <p className="flex items-center gap-2 text-[13px] font-medium leading-snug">
           <KeyRound className="size-3.5" aria-hidden />
           {t('gptLiveSettings.key')}
@@ -141,7 +203,7 @@ export function GptLiveSettings(): ReactElement | null {
         {status.enabled && !status.hasKey && (
           <p className="mt-2 text-[12px] text-amber-600">{t('gptLiveSettings.needsKey')}</p>
         )}
-      </div>
+      </div>}
     </section>
   );
 }

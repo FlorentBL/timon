@@ -3680,7 +3680,18 @@
     "keyFailed": "De sleutel kon niet worden opgeslagen.",
     "keyForbidden": "Je account kan niet naar de geheimenkluis schrijven.",
     "toggleFailed": "De instelling kon niet worden gewijzigd.",
-    "needsKey": "De gespreksmodus blijft verborgen tot er een sleutel is opgeslagen."
+    "needsKey": "De gespreksmodus blijft verborgen tot er een sleutel is opgeslagen.",
+    "source": "Verbinding",
+    "sourceApiKey": "OpenAI API-sleutel",
+    "sourceCodex": "Codex (ChatGPT-abonnement)",
+    "enableDescriptionCodex": "Voegt in de chat een gespreksknop naast de microfoon toe. Experimenteel: werkt met je ChatGPT-aanmelding in Codex, binnen de limieten van je abonnement.",
+    "codexChecking": "Codex controleren…",
+    "codexUnavailable": "De status van Codex kon niet worden gelezen.",
+    "codexCliMissing": "De Codex CLI is niet geïnstalleerd op deze computer.",
+    "codexCliOutdated": "Codex {version} is te oud: werk bij naar {required} of nieuwer.",
+    "codexNoAccount": "Je hebt geen Codex-account om te gebruiken.",
+    "codexSignedOut": "Codex is niet aangemeld met ChatGPT.",
+    "codexReady": "Klaar: je ChatGPT-aanmelding wordt gebruikt (Codex {version}). Geen API-sleutel nodig."
   },
   "gptLive": {
     "start": "Een spraakgesprek starten (GPT-Live)",

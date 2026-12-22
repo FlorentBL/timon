@@ -3747,7 +3747,18 @@
     "keyFailed": "无法保存密钥。",
     "keyForbidden": "你的账号无权写入密钥保险库。",
     "toggleFailed": "无法更改此设置。",
-    "needsKey": "保存密钥后才会显示语音通话功能。"
+    "needsKey": "保存密钥后才会显示语音通话功能。",
+    "source": "连接方式",
+    "sourceApiKey": "OpenAI API 密钥",
+    "sourceCodex": "Codex（ChatGPT 订阅）",
+    "enableDescriptionCodex": "在聊天的麦克风旁添加对话按钮。实验性功能：使用 Codex 中的 ChatGPT 登录，受订阅额度限制。",
+    "codexChecking": "正在检查 Codex…",
+    "codexUnavailable": "无法读取 Codex 的状态。",
+    "codexCliMissing": "这台电脑上未安装 Codex CLI。",
+    "codexCliOutdated": "Codex {version} 版本过旧：请更新到 {required} 或更高版本。",
+    "codexNoAccount": "您没有可用的 Codex 账号。",
+    "codexSignedOut": "Codex 尚未使用 ChatGPT 登录。",
+    "codexReady": "已就绪：使用您的 ChatGPT 登录（Codex {version}），无需 API 密钥。"
   },
   "gptLive": {
     "start": "开始语音通话（GPT-Live）",

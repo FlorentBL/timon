@@ -3787,7 +3787,18 @@
     "keyFailed": "The key could not be saved.",
     "keyForbidden": "Your account cannot write to the secrets vault.",
     "toggleFailed": "The setting could not be changed.",
-    "needsKey": "Conversation mode stays hidden until a key is stored."
+    "needsKey": "Conversation mode stays hidden until a key is stored.",
+    "source": "Connection",
+    "sourceApiKey": "OpenAI API key",
+    "sourceCodex": "Codex (ChatGPT subscription)",
+    "enableDescriptionCodex": "Adds a conversation button next to the mic in the chat. Experimental: it runs on your ChatGPT sign-in in Codex, within the limits of your plan.",
+    "codexChecking": "Checking Codex…",
+    "codexUnavailable": "The state of Codex could not be read.",
+    "codexCliMissing": "The Codex CLI is not installed on this computer.",
+    "codexCliOutdated": "Codex {version} is too old: update it to {required} or later.",
+    "codexNoAccount": "You have no Codex account to use.",
+    "codexSignedOut": "Codex is not signed in with ChatGPT.",
+    "codexReady": "Ready: your ChatGPT sign-in is used (Codex {version}). No API key needed."
   },
   "gptLive": {
     "start": "Start a voice conversation (GPT-Live)",

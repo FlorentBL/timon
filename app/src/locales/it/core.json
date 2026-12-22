@@ -3680,7 +3680,18 @@
     "keyFailed": "Impossibile salvare la chiave.",
     "keyForbidden": "Il tuo account non può scrivere nell’archivio dei segreti.",
     "toggleFailed": "Impossibile modificare l’impostazione.",
-    "needsKey": "La modalità conversazione resta nascosta finché non è salvata una chiave."
+    "needsKey": "La modalità conversazione resta nascosta finché non è salvata una chiave.",
+    "source": "Connessione",
+    "sourceApiKey": "Chiave API OpenAI",
+    "sourceCodex": "Codex (abbonamento ChatGPT)",
+    "enableDescriptionCodex": "Aggiunge un pulsante di conversazione accanto al microfono nella chat. Sperimentale: usa il tuo accesso ChatGPT in Codex, entro i limiti del tuo piano.",
+    "codexChecking": "Verifica di Codex…",
+    "codexUnavailable": "Impossibile leggere lo stato di Codex.",
+    "codexCliMissing": "La CLI di Codex non è installata su questo computer.",
+    "codexCliOutdated": "Codex {version} è troppo vecchio: aggiornalo alla versione {required} o successiva.",
+    "codexNoAccount": "Non hai alcun account Codex utilizzabile.",
+    "codexSignedOut": "Codex non ha effettuato l’accesso con ChatGPT.",
+    "codexReady": "Pronto: viene usato il tuo accesso ChatGPT (Codex {version}). Non serve una chiave API."
   },
   "gptLive": {
     "start": "Avvia una conversazione vocale (GPT-Live)",

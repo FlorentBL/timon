@@ -3680,7 +3680,18 @@
     "keyFailed": "키를 저장할 수 없습니다.",
     "keyForbidden": "계정으로 시크릿 볼트에 쓸 수 없습니다.",
     "toggleFailed": "설정을 변경할 수 없습니다.",
-    "needsKey": "키가 저장될 때까지 대화 모드는 숨겨져 있습니다."
+    "needsKey": "키가 저장될 때까지 대화 모드는 숨겨져 있습니다.",
+    "source": "연결 방식",
+    "sourceApiKey": "OpenAI API 키",
+    "sourceCodex": "Codex (ChatGPT 구독)",
+    "enableDescriptionCodex": "채팅의 마이크 옆에 대화 버튼을 추가합니다. 실험 기능: Codex의 ChatGPT 로그인을 사용하며 요금제 한도 내에서 작동합니다.",
+    "codexChecking": "Codex 확인 중…",
+    "codexUnavailable": "Codex 상태를 읽을 수 없습니다.",
+    "codexCliMissing": "이 컴퓨터에 Codex CLI가 설치되어 있지 않습니다.",
+    "codexCliOutdated": "Codex {version} 버전은 너무 오래되었습니다. {required} 이상으로 업데이트하세요.",
+    "codexNoAccount": "사용할 수 있는 Codex 계정이 없습니다.",
+    "codexSignedOut": "Codex가 ChatGPT로 로그인되어 있지 않습니다.",
+    "codexReady": "준비 완료: ChatGPT 로그인을 사용합니다(Codex {version}). API 키가 필요 없습니다."
   },
   "gptLive": {
     "start": "음성 대화 시작 (GPT-Live)",

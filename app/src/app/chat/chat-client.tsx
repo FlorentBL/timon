@@ -6134,6 +6134,7 @@ export function ChatClient({
       void flushJournal();
     },
     history: liveHistory,
+    source: gptLiveStatus?.source,
   });
   const { reply: gptLiveReply, inform: gptLiveInform, state: gptLiveState, start: gptLiveStart, stop: gptLiveStop, turns: gptLiveTurns } = gptLive;
   gptLiveStopRef.current = gptLiveStop;
@@ -6201,7 +6202,8 @@ export function ChatClient({
     void gptLiveStart();
   }, [gptLiveState, gptLiveStop, gptLiveStart]);
 
-  const composerGptLive = gptLiveStatus?.enabled && gptLiveStatus.hasKey
+  // Through Codex no key is needed: what it lacks, the click says.
+  const composerGptLive = gptLiveStatus?.enabled && (gptLiveStatus.source === 'codex' || gptLiveStatus.hasKey)
     ? { state: gptLiveState, toggle: toggleGptLive }
     : null;
 
