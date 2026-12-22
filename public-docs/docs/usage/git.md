@@ -126,7 +126,7 @@ Timon runs Git in the background, where nobody can type a password: Git takes th
    gh auth setup-git
    ```
 
-   On macOS, Git also reads the keychain without any setup, once a password or token for the server is saved in it. On Windows, Git Credential Manager comes with Git; push once from a terminal to sign in, since Timon never opens its sign-in window.
+   On macOS, Git also reads the keychain without any setup, once a password or token for the server is saved in it. On Windows, Git Credential Manager comes with Git: when it needs you to sign in again, its window opens on the machine Timon runs on.
 2. Check that the helper answers: `git ls-remote https://github.com/owner/repo.git` on a private repository must list its branches without asking for anything.
 3. Push again from Timon.
 

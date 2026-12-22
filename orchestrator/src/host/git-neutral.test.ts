@@ -296,10 +296,11 @@ test('git never waits for a password nobody can type, unless the environment say
     assert.ok(!('refused' in call));
     return call.env;
   };
-  assert.deepEqual(env({}), { GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' });
-  assert.deepEqual(env({ GIT_TERMINAL_PROMPT: '1' }), { GIT_TERMINAL_PROMPT: '1', GCM_INTERACTIVE: 'never' });
+  // Nothing else is added: Git Credential Manager keeps its sign-in window.
+  assert.deepEqual(env({}), { GIT_TERMINAL_PROMPT: '0' });
+  assert.deepEqual(env({ GIT_TERMINAL_PROMPT: '1' }), { GIT_TERMINAL_PROMPT: '1' });
   // Windows reads a variable whatever its case: no second spelling is added.
-  assert.deepEqual(env({ gcm_interactive: 'auto' }, 'win32'), { gcm_interactive: 'auto', GIT_TERMINAL_PROMPT: '0' });
+  assert.deepEqual(env({ git_terminal_prompt: '1' }, 'win32'), { git_terminal_prompt: '1' });
 });
 
 test('the PATH git gets loses every folder a mission can write', () => {

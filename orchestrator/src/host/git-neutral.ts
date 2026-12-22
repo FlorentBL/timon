@@ -279,12 +279,13 @@ export function fixedGitConfig(): string[] {
   ];
 }
 
-/** The daemon has no terminal and nobody in front of it: git and Git Credential
- *  Manager fail at once, in clear words, rather than ask for a password. The
- *  helpers and `core.askPass` still answer. Whoever set one of them keeps it. */
+/** The daemon has no terminal: git fails at once, in clear words, rather than
+ *  prompt for a password there. The helpers and `core.askPass` still answer,
+ *  and Git Credential Manager keeps its own sign-in window: it is not a
+ *  terminal prompt, and on Windows it is how an expired token is renewed.
+ *  Whoever set the variable keeps it. */
 const PROMPT_FREE_ENV: Readonly<Record<string, string>> = Object.freeze({
   GIT_TERMINAL_PROMPT: '0',
-  GCM_INTERACTIVE: 'never',
 });
 
 function fixedGitArgs(): string[] {

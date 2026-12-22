@@ -53,7 +53,7 @@ test('a remote git could not sign in to says what to check; another failure adds
     "fatal: could not read Password for 'https://me@example.com': terminal prompts disabled",
     "remote: Invalid username or token.\nfatal: Authentication failed for 'https://example.com/r.git/'",
   ]) {
-    assert.match(authHint(stderr), /credential helper works \(`gh auth status`, `git credential fill`\), or switch the remote to SSH/, stderr);
+    assert.match(authHint(stderr), /credential helper works \(`gh auth status`, `git ls-remote <remote>`\), or switch the remote to SSH/, stderr);
   }
   for (const stderr of ['', '! [rejected] main -> main (non-fast-forward)', 'git@example.com: Permission denied (publickey).']) {
     assert.equal(authHint(stderr), '');
