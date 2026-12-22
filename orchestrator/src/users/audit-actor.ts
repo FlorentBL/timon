@@ -22,7 +22,7 @@ import { config } from '../config/load.js';
 import { dbApi } from '../db.js';
 
 /** What the caller was, when it is not a plain user session. */
-export type AuditActor = 'daemon' | 'api-token' | `device:${string}` | null;
+export type AuditActor = 'daemon' | 'api-token' | `api-token:${string}` | `device:${string}` | null;
 
 /**
  * `::ffff:127.0.0.1` and `127.0.0.1` are the same host: Node hands out the
@@ -76,7 +76,11 @@ export function auditUserId(req: Request): string | null {
 
 export function auditActor(req: Request): AuditActor {
   if (req.auth?.kind === 'daemon-token') return 'daemon';
-  if (req.auth?.kind === 'api-token') return 'api-token';
+  // `user_id` names the person whose rights a plugin's mission acts with: the
+  // row says a plugin's mission acted, not one that person started.
+  if (req.auth?.kind === 'api-token') {
+    return req.auth.pluginOwner ? `api-token:${req.auth.pluginOwner}` : 'api-token';
+  }
   // The owner is in `user_id`; which of their machines acted is worth keeping.
   if (req.auth?.kind === 'device' && req.auth.deviceId) return `device:${req.auth.deviceId}`;
   return null;
@@ -112,7 +116,8 @@ export function requestActor(req: Request): string {
     case 'api-token': {
       if (auth.missionId) {
         const agent = dbApi.getMission(auth.missionId)?.agent_name;
-        return `mission ${auth.missionId}${agent ? ` (${agent})` : ''}${at}`;
+        const plugin = auth.pluginOwner ? ` of ${auth.pluginOwner}` : '';
+        return `mission ${auth.missionId}${agent ? ` (${agent})` : ''}${plugin}${at}`;
       }
       return `api-token ${auth.actorId ?? auth.user?.id ?? 'unknown'}${at}`;
     }

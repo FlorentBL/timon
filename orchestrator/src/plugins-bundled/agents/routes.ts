@@ -15,7 +15,7 @@ import { dropTrashedAgentBrowserProfiles, resolveBrowserProfile } from '../../br
 import { resolveBrowserProject } from '../../browser-project.js';
 import { dropTrashedAgentMemory } from '../../agent-memory-trash.js';
 import { db, dbApi } from '../../db.js';
-import { forbidden, isSessionAuth, rejectIfDenied, rejectIfNotDaemonToken, rejectUnlessAny, requestHasPermission, viewerFromRequest } from '../../users/identity.js';
+import { forbidden, isSessionAuth, rejectIfDenied, rejectIfNotDaemonToken, rejectUnlessAny, requestHasPermission, spawnOwnerOf, viewerFromRequest } from '../../users/identity.js';
 import { agentAvatarSchema, applyAgentAvatar } from '../../agent-avatar.js';
 import { recordWriteOrigin } from '../../write-origin.js';
 import { GLOBAL_INSTRUCTIONS_FILE } from '../../paths.js';
@@ -237,7 +237,8 @@ function validateBrowserAssignment(req: express.Request, name: string, cfg: impo
     const mission = scopedDb(viewerFromRequest(req)).getMission(req.auth.missionId);
     if (!mission?.browser_profile_resolved || cfg.browser_profile_id !== mission.browser_profile_id) throw new Error('a mission cannot change its browser profile assignment');
   }
-  resolveBrowserProfile({ ownerUserId: req.auth?.user?.id ?? req.auth?.actorId ?? null,
+  // A plugin's mission browses with the plugin's own profiles, never the person's sign-ins.
+  resolveBrowserProfile({ ownerUserId: spawnOwnerOf(req.auth) ?? req.auth?.actorId ?? null,
     agentName: name, project: resolveBrowserProject({ agentProject: cfg.project, agentCwd: cfg.cwd }), selection: cfg.browser_profile_id });
 }
 
@@ -611,7 +612,7 @@ export function ephemeralOwner(req: Pick<express.Request, 'auth'>, sourceMeta: u
     const mission = scopedDb(viewerFromRequest(req)).getMission(parent);
     if (mission) return mission.owner_user_id ?? null;
   }
-  return req.auth?.user?.id ?? null;
+  return spawnOwnerOf(req.auth);
 }
 
 export function registerRoutes(app: express.IRouter): void {

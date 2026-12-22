@@ -260,8 +260,13 @@ import { classifyAddress } from './net-guard.js';
  * named in `accountLink`: `ctx.accountLinks` gains the action `messages.send`
  * and its list of `agents`. A daemon before it refuses both. 34 is taken by
  * waves not on `main` yet.
+ *
+ * 36 — `ctx.missions.spawn({ newConversation: true })`: the mission starts a
+ * conversation of its own instead of resuming the latest one its agent had for
+ * the same owner, which every job of a plugin shares. A daemon before it
+ * ignores the option, and resumes.
  */
-export const PLUGIN_API_VERSION = 35;
+export const PLUGIN_API_VERSION = 36;
 
 /** First contract that knows `license.features` and `ctx.license.entitled`. */
 export const LICENSE_FEATURES_API_VERSION = 32;
