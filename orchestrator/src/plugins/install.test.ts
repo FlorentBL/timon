@@ -37,6 +37,8 @@ const { UserConnectionService, UserConnectionStore } = await import('./user-conn
 import type { StoredUserConnection } from './user-connections.js';
 const { daemonUserConnectionHost, withdrawPluginUserConnections } = await import('./user-connections-host.js');
 const { DestinationRefusedError } = await import('./net-guard.js');
+const { addGooglePluginGrant, getGooglePluginGrant, listGooglePluginGrants } = await import('../plugins-bundled/google-connector/plugin-grants.js');
+const { createGooglePluginConsent, getGooglePluginConsent } = await import('../plugins-bundled/google-connector/plugin-consents.js');
 
 const EXAMPLES = join(dirname(fileURLToPath(import.meta.url)), '../../../examples');
 
@@ -982,6 +984,22 @@ test('remove of a user copy of a built-in leaves what the built-in was granted',
   assert.equal(removed.pkg, QUOTA_PKG);
   assert.deepEqual([removed.httpHosts, removed.spawnApprovals], [[], []]);
   assert.deepEqual(readJson(f.config), granted);
+  cleanup(f);
+});
+
+test('remove withdraws the plugin\'s access to Google accounts and its waiting requests', async () => {
+  const f = fixture();
+  await addPlugin(join(EXAMPLES, 'plugin-bundle'), f.root, { npm: f.npm, config: f.config });
+  addGooglePluginGrant('account-a', 'example-widget', ['scope-a'], null);
+  addGooglePluginGrant('account-a', 'someone-else', ['scope-a'], null);
+  const request = createGooglePluginConsent({ plugin: 'example-widget', pluginLabel: 'Widget', email: null, scopes: ['scope-b'], ownerUserId: null });
+
+  const removed = await removePlugin('example-bundle', f.root, { npm: f.npm, config: f.config });
+
+  assert.deepEqual(removed.googleGrants, ['example-widget']);
+  assert.equal(getGooglePluginGrant('account-a', 'example-widget'), null);
+  assert.equal(getGooglePluginConsent(request.id), null);
+  assert.deepEqual(listGooglePluginGrants('account-a').map((g) => g.plugin), ['someone-else']);
   cleanup(f);
 });
 

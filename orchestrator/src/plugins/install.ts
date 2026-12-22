@@ -40,6 +40,8 @@ import { closePluginLaunchCard } from '../backends/launch-card.js';
 import { closePluginSpawnCards, narrowLivePluginGrants } from './policy.js';
 import { withdrawPluginUserConnections } from './user-connections-host.js';
 import { revokePluginAccountLinks } from './account-links-store.js';
+import { dropGooglePluginConsentsOf } from '../plugins-bundled/google-connector/plugin-consents.js';
+import { dropGooglePluginGrantsOf } from '../plugins-bundled/google-connector/plugin-grants.js';
 import { DEFAULT_TAR_LIMITS, readTarGz } from './tar-reader.js';
 
 /** A line of `timon plugin list`. Built offline, without a daemon. */
@@ -867,6 +869,8 @@ export type RemoveResult = {
   accountLinks: string[];
   /** `<plugin id>: <reason>` when its account links could not be reached: they may still stand. */
   accountLinksFailed: string[];
+  /** Ids whose access to people's Google accounts was withdrawn. */
+  googleGrants: string[];
 };
 
 /** Ids of the children a removal of this bundle takes with it: those it brought (`installedBy`). */
@@ -962,6 +966,11 @@ async function removePluginAdmitted(
       accountLinksFailed.push(`${id}: ${error instanceof Error ? error.message : 'unknown error'}`);
     }
   };
+  const googleGrants: string[] = [];
+  const forgetGoogle = (id: string) => {
+    if (dropGooglePluginGrantsOf(id) > 0) googleGrants.push(id);
+    dropGooglePluginConsentsOf(id);
+  };
   // A user copy of a built-in: the built-in keeps the id, serves what was granted
   // to it, and no other package can load under it. Nothing to withdraw.
   const heldByBuiltin = (id: string) => builtinNamed(id, opts.builtins ?? resolveBuiltins()) !== null;
@@ -972,6 +981,7 @@ async function removePluginAdmitted(
     forgetGrants(id);
     forgetConnections(id);
     forgetAccountLinks(id);
+    forgetGoogle(id);
     await closePluginSecretCards(id);
     await forgetPolicy(id);
   };
@@ -990,7 +1000,7 @@ async function removePluginAdmitted(
   if (ownId) await withdraw(ownId);
   return {
     pkg, children, webhooks, httpHosts, secretGrants, spawnApprovals, kanbanProjects, connections, connectionsFailed, mcpServers,
-    accountLinks, accountLinksFailed,
+    accountLinks, accountLinksFailed, googleGrants,
     agents: ownId ? agentsCreatedBy(pluginAgentOrigin(ownId)) : [],
     automations: ownId ? disablePluginAutomations(ownId) : { routines: [], triggers: [], pipelines: [] },
   };
