@@ -6,8 +6,9 @@
  * Everything that bounds a send is read here, from the mission's row:
  *  - the recipients and the ceiling, from the mark the plugin host wrote at spawn. The ceiling
  *    counts the messages stored for the mission, so a resume or a daemon restart gives none back;
- *  - the account the mission runs for: the plugin's list restricts what that account may do and
- *    grants nothing. A plugin's job has no account and keeps what its ordinary missions have;
+ *  - the account the message belongs to: the mission's owner, or for a plugin's job the one that
+ *    accepted the link named at spawn (`plugins/account-link-messages.ts`). The plugin's list
+ *    restricts what that account may do and grants nothing. The mission's own rights never move;
  *  - the envelope, written around the text so the recipient knows where it comes from.
  *
  * Always a `msg`: it waits in the recipient's inbox, wakes nobody and expects no answer.
@@ -16,15 +17,14 @@ import { randomUUID } from 'node:crypto';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
 import { canonicalAgentName } from './agent-config.js';
+import { accountMessageProblem, accountSeesAgent } from './agent-message-account.js';
 import { CrossTeamError, sendAgentMessage, UnknownAgentError } from './agent-messages.js';
 import { dbApi, type MissionRow } from './db.js';
+import { sendThroughLink } from './plugins/account-link-messages.js';
+import { PluginAccountLinkError } from './plugins/account-links-store.js';
 import { pluginActive } from './plugins/plugin-activity.js';
 import { READ_ONLY_MESSAGE_MAX_CHARS, scopedReadOnlyLaunch } from './read-only-mission.js';
-import { accountBlock } from './users/account-access.js';
-import { agentVisibleTo } from './users/agent-access.js';
-import { agentCommunicationAllowed } from './users/agent-permissions.js';
 import { isPluginOwner, missionOfReadOnlyMessageToken } from './users/api-tokens.js';
-import { emailCodePending } from './users/email-code-gate.js';
 
 /** `READ_ONLY_MESSAGE_PATH` as Express matches it, whatever the case and the trailing slash. */
 const PATH_RE = /^\/api\/read-only\/messages\/?$/i;
@@ -94,18 +94,38 @@ export function readOnlyMessageEnvelope(origin: { pluginId: string; missionId: s
   ].join('\n');
 }
 
-/** The account's own right to write to agents, as `POST /api/messages` reads it for a mission of that owner. */
-function assertOwnerMayWrite(mission: MissionRow, pluginId: string): void {
-  const denied = (): never => {
-    throw new ReadOnlyMessageError('communication_denied', 'The account this mission runs for may not send messages to agents.');
-  };
-  const owner = mission.owner_user_id;
+const denied = (why: string): ReadOnlyMessageError =>
+  new ReadOnlyMessageError('communication_denied', `The message was not sent: ${why}.`);
+
+/**
+ * Runs `send` for the account the message will belong to, or refuses. An agent's mission reads its
+ * own account's messages only, so a message no account holds would be lost: the owner of the
+ * mission must be an account, or the plugin must name a link one accepted (`accountLink`).
+ */
+function sendForAccount(
+  mission: MissionRow, pluginId: string, to: string, linkId: string | undefined, send: (userId: string) => void,
+): void {
   // A plugin switched off stops acting at once, whoever its mission runs for.
-  if (!owner || !pluginActive(pluginId)) return denied();
-  if (isPluginOwner(owner)) return owner === `plugin:${pluginId}` ? undefined : denied();
-  const user = dbApi.getUserById(owner);
-  if (!user || accountBlock(owner) !== null || emailCodePending(owner)) return denied();
-  if (!agentCommunicationAllowed(user, dbApi.listPermissionsForUser(owner), 'messages:send')) return denied();
+  if (!pluginActive(pluginId)) throw denied('the plugin that started this mission is switched off');
+  const owner = mission.owner_user_id;
+  if (linkId === undefined) {
+    if (!owner || isPluginOwner(owner)) throw denied('this mission runs for no account, so no agent could read it');
+    const problem = accountMessageProblem(owner);
+    if (problem) throw denied(problem);
+    send(owner);
+    return;
+  }
+  try {
+    sendThroughLink({ pluginId, missionId: mission.id, linkId, to }, (userId) => {
+      // The spawn checked it; a row that says otherwise was not written by it.
+      if (owner !== `plugin:${pluginId}` && owner !== userId) throw denied('this mission runs for another account');
+      send(userId);
+    });
+  } catch (err) {
+    if (!(err instanceof PluginAccountLinkError)) throw err;
+    if (err.code === 'quota_exceeded') throw new ReadOnlyMessageError('limit_reached', `The message was not sent: ${err.message}.`);
+    throw denied(err.message);
+  }
 }
 
 /** Sends `body` for `missionId`, or throws `ReadOnlyMessageError`. Synchronous: two calls cannot share the last send. */
@@ -128,21 +148,25 @@ export function sendReadOnlyMessage(missionId: string, body: unknown): { to: str
     throw new ReadOnlyMessageError('limit_reached', `This mission already sent the ${scope.max} message(s) it may send.`);
   }
   const pluginId = mission.source_channel!.slice('plugin:'.length);
-  assertOwnerMayWrite(mission, pluginId);
   const unknown = (): ReadOnlyMessageError => new ReadOnlyMessageError('unknown_agent', `No agent named ${to} can be reached.`);
-  // An agent of a project the account may not see answers like a missing one.
-  const viewer = { id: mission.owner_user_id!, isSuperadmin: false, permissions: [] };
-  if (!agentVisibleTo(viewer, to)) throw unknown();
   try {
-    sendAgentMessage({
-      id: randomUUID(),
-      fromMission: mission.id,
-      fromAgent: mission.agent_name,
-      toAgent: canonicalAgentName(to),
-      kind: 'msg',
-      payload: readOnlyMessageEnvelope({ pluginId, missionId: mission.id, agent: mission.agent_name }, text),
-      // `sendAgentMessage` turns a message to an agent whose request is open into its answer, which wakes it: never here.
-    }, (message) => dbApi.enqueueMessage({ ...message, kind: 'msg', toMission: null, inReplyTo: null }));
+    sendForAccount(mission, pluginId, to, scope.accountLink, (userId) => {
+      // An agent of a project the account may not see answers like a missing one.
+      if (!accountSeesAgent(userId, to)) throw unknown();
+      // The inbox hides a message whose sender the account may not see either.
+      if (!accountSeesAgent(userId, mission.agent_name)) {
+        throw denied('the account it is for does not see the agent that runs this mission');
+      }
+      sendAgentMessage({
+        id: randomUUID(),
+        fromMission: mission.id,
+        fromAgent: mission.agent_name,
+        toAgent: canonicalAgentName(to),
+        kind: 'msg',
+        payload: readOnlyMessageEnvelope({ pluginId, missionId: mission.id, agent: mission.agent_name }, text),
+        // `sendAgentMessage` turns a message to an agent whose request is open into its answer, which wakes it: never here.
+      }, (message) => dbApi.enqueueMessage({ ...message, kind: 'msg', toMission: null, inReplyTo: null, ownerUserId: userId }));
+    });
   } catch (err) {
     if (err instanceof UnknownAgentError) throw unknown();
     if (err instanceof CrossTeamError) throw new ReadOnlyMessageError('cross_team', err.message);

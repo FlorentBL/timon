@@ -29,6 +29,14 @@ The holder, once they accepted; `null` before.
 
 ***
 
+### agents
+
+> **agents**: `string`[]
+
+API 35 — the agents `messages.send` may write to; empty without that action.
+
+***
+
 ### days
 
 > **days**: `number`

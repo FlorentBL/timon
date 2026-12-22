@@ -39,7 +39,7 @@
  * makes the contract testable without spawning an agent and later allows a
  * plugin to run outside the daemon process without rewriting its surface.
  */
-import { createAccountLinksFacade } from './account-links-facade.js';
+import { assertMessagesHaveReader, createAccountLinksFacade } from './account-links-facade.js';
 import { isPluginAccountLinkEventKind, PLUGIN_ACCOUNT_LINK_EVENT_KINDS, subscribePluginAccountLinkEvent } from './account-link-events.js';
 import type { PluginAccountLinkEventKind, PluginAccountLinkEventMap } from './sdk-contract/account-links.js';
 import { createAccountProviderFacade } from './account-provider-facade.js';
@@ -1067,6 +1067,11 @@ export function createPluginContext(
     }
     return who;
   };
+  const linkingPlugin = {
+    pluginId: id,
+    trusted: spec.builtin === true || spec.publisher?.trust === 'signed' || spec.publisher?.trust === 'builtin',
+    assert,
+  };
   const agentDocs = (write: boolean): ScopedAgentDocs => {
     const permission: PluginPermission = write ? 'agents:docs:write' : 'agents:docs:read';
     const who = caller(permission, write ? ['agents:manage'] : ['agents:read', 'agents:manage']);
@@ -1416,12 +1421,7 @@ export function createPluginContext(
       trusted: spec.builtin === true || spec.publisher?.trust === 'signed' || spec.publisher?.trust === 'builtin',
       onUnload: (fn) => { ctx.effect(() => fn); },
     }),
-    accountLinks: createAccountLinksFacade({
-      pluginId: id,
-      trusted: spec.builtin === true || spec.publisher?.trust === 'signed' || spec.publisher?.trust === 'builtin',
-      assert,
-      host,
-    }),
+    accountLinks: createAccountLinksFacade({ ...linkingPlugin, host }),
     sql: {
       // Checked at the call, like `storage.kv`: the facade itself is always there.
       prepare(sql: string) {
@@ -1564,7 +1564,10 @@ export function createPluginContext(
         const readOnly = await assertReadOnlySpawn(mission.agent, mission);
         // The mission writes to agents for the plugin: same permission and same caller's right as
         // `ctx.messages.send`. Each send checks the account again (`read-only-messages.ts`).
-        if (typeof readOnly === 'object' && readOnly.agentMessages) mayCommunicate('messages:send', 'messages:send');
+        if (typeof readOnly === 'object' && readOnly.agentMessages) {
+          mayCommunicate('messages:send', 'messages:send');
+          assertMessagesHaveReader(linkingPlugin, mission.agent, readOnly.agentMessages);
+        }
         assertMayLaunchOn(mission.agent, currentPluginViewer(id));
         assertSpawnOverrides(mission.agent, mission, currentPluginViewer(id));
         const remote = await assertRemoteSpawn(mission);

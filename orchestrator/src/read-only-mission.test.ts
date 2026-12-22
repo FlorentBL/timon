@@ -782,6 +782,7 @@ test('a read-only mission with GitHub issue operations keeps every confinement a
 });
 
 const MESSAGE_SCOPE = { agentMessages: { to: ['codex.reader', 'grok.reader'], max: 2 } };
+const LINKED_SCOPE = { agentMessages: { ...MESSAGE_SCOPE.agentMessages, accountLink: '6b1c4a51-1f0e-4f43-9d3b-2f1a7a0c9e11' } };
 type ServerList = { mcpServers: Record<string, { command: string; args: string[]; env: Record<string, string> }> };
 const serversOf = (args: string[]): ServerList['mcpServers'] => (JSON.parse(readFileSync(valueOf(args, '--mcp-config')!, 'utf8')) as ServerList).mcpServers;
 type MessageServer = { url: string; token: string; to: string[]; max: number };
@@ -792,10 +793,12 @@ test('a mark is read with one exception, both, or none: a malformed one stays re
   assert.deepEqual(read(GITHUB_SCOPE), GITHUB_SCOPE, 'a mark written before `agentMessages`');
   assert.deepEqual(read(MESSAGE_SCOPE), MESSAGE_SCOPE);
   assert.deepEqual(read({ ...GITHUB_SCOPE, ...MESSAGE_SCOPE }), { ...GITHUB_SCOPE, ...MESSAGE_SCOPE });
+  assert.deepEqual(read(LINKED_SCOPE), LINKED_SCOPE);
   const { to, max } = MESSAGE_SCOPE.agentMessages;
   for (const agentMessages of [
     null, {}, { to }, { max }, { to: [], max }, { to: 'codex.reader', max }, { to: ['../x'], max }, { to: ['a.b', 'a.b'], max }, { to: ['a.b', 'A.B'], max },
     { to: Array.from({ length: 21 }, (_, i) => `a.n${i}`), max }, { to, max: 0 }, { to, max: 6 }, { to, max: 1.5 }, { to, max: '2' }, { to, max, kind: 'request' },
+    { to, max, accountLink: 'x' }, { to, max, accountLink: null }, { to, max, ownerUserId: randomUUID() },
   ]) {
     assert.equal(read({ agentMessages }), true, JSON.stringify(agentMessages));
     assert.equal(read({ ...GITHUB_SCOPE, agentMessages }), true, 'a malformed part takes the other with it');
@@ -837,6 +840,14 @@ test('a read-only mission that may write to agents gets that one tool, at each t
   assert.equal(next.error, undefined);
   assert.equal(valueOf(next.args, '--resume'), 'its-message-session');
   assert.equal(new Set(tokens).size, 2);
+});
+
+test('the message server starts, and knows nothing of the account link', async () => {
+  const { agentMessageTools } = await import('../bin/read-only-message-mcp.mjs');
+  const run = await launch(KEEPER, { ...READ_ONLY, meta: readOnlySourceMeta({}, LINKED_SCOPE) });
+  assert.equal(run.error, undefined);
+  assert.deepEqual(agentMessageTools(messageServerOf(run.args)).list().map((tool: { name: string }) => tool.name), ['send_message']);
+  assert.equal(JSON.stringify([run.args, run.env, run.prompt, serversOf(run.args)]).includes(LINKED_SCOPE.agentMessages.accountLink), false);
 });
 
 test('both exceptions open together, and neither opens without being asked for', async () => {
@@ -894,10 +905,14 @@ test('a plugin must declare `messages:send`, and its caller hold the right, to l
     );
     await assert.rejects(asked(['*', '-agents:communicate']), { name: 'PluginCallerError' });
     assert.equal(seen.length, 0, 'a refused spawn never reaches the host');
-    assert.equal(await asked(['*']), 'm-ro');
-    seen.length = 0;
+    // A job has no account to hold the messages, and naming one takes a link: `accounts:act-for`.
+    await assert.rejects(plugin.missions.spawn(request), { name: 'PluginMissionError', code: 'forbidden' });
+    await assert.rejects(plugin.missions.spawn({
+      ...request, readOnly: { agentMessages: { ...MESSAGE_SCOPE.agentMessages, accountLink: randomUUID() } },
+    }), /accounts:act-for/);
+    assert.equal(seen.length, 0);
 
-    assert.equal(await plugin.missions.spawn(request), 'm-ro');
+    assert.equal(await asked(['*']), 'm-ro');
     assert.deepEqual(seen[0]?.readOnly, MESSAGE_SCOPE);
     // A copy: the plugin cannot add an exception to what was checked.
     const launched = seen[0]?.readOnly as typeof MESSAGE_SCOPE;

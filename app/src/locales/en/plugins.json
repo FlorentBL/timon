@@ -12,7 +12,8 @@
       "missionsSend": "Send messages to your missions",
       "missionsKill": "Stop your missions",
       "missionsSpawn": "Start missions in your name",
-      "kanbanAdd": "Create tasks in your name"
+      "kanbanAdd": "Create tasks in your name",
+      "messagesSend": "Leave messages for your agents"
     },
     "status": {
       "pending": "Waiting for an answer until {date}",
@@ -51,6 +52,7 @@
       "remote": "From another machine: {machine}",
       "status": "Status",
       "actions": "It could",
+      "agents": "Agents",
       "duration": "Duration",
       "days": "{days, plural, one {# day} other {# days}} from your answer",
       "daysUntil": "{days, plural, one {# day} other {# days}}, until {date}",

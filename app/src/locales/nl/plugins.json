@@ -12,7 +12,8 @@
       "missionsSend": "Berichten naar je missies sturen",
       "missionsKill": "Je missies stoppen",
       "missionsSpawn": "Missies starten in jouw naam",
-      "kanbanAdd": "Taken aanmaken in jouw naam"
+      "kanbanAdd": "Taken aanmaken in jouw naam",
+      "messagesSend": "Berichten achterlaten voor je agenten"
     },
     "status": {
       "pending": "Wacht op antwoord tot {date}",
@@ -51,6 +52,7 @@
       "remote": "Vanaf een andere machine: {machine}",
       "status": "Status",
       "actions": "Hij zou kunnen",
+      "agents": "Agenten",
       "duration": "Duur",
       "days": "{days, plural, one {# dag} other {# dagen}} vanaf je antwoord",
       "daysUntil": "{days, plural, one {# dag} other {# dagen}}, tot {date}",
