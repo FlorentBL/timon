@@ -15,8 +15,9 @@ plugin answers the same. `link_pending`: the holder has not accepted it.
 plugin is inactive. `account_inactive`: the account cannot act here now
 (disabled, suspended by the licence, or no longer allowed to use this
 plugin): the link reads `suspended` meanwhile. `action_not_granted`: the
-link does not carry this action. `account_right_missing`: the account
-itself lacks the right (`missions:spawn`, `kanban:write`), or has no
+link does not carry this action, or not for this agent.
+`account_right_missing`: the account itself lacks the right
+(`missions:spawn`, `kanban:write`, writing to agents), or has no
 subscription to run the agent on (a link never borrows someone else's).
 `quota_exceeded`: too many requests wait for an answer, a ceiling of the
 link is reached, or the plugin's own spawn quota is; nothing happened.

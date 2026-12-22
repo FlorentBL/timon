@@ -157,7 +157,36 @@ await ctx.missions.spawn({
 
 Declare the `messages:send` permission. Without it the spawn is refused with the usual permission error. The list restricts what the caller may do and grants nothing: an account that may not send messages to agents cannot use it, and Timon checks again at each send.
 
-The mission gets one tool, which takes a recipient and a text of at most 4,000 characters. It cannot read an inbox, wait for an answer or start a mission. A message wakes nobody: the agent finds it the next time it reads its inbox. As with any message, only a mission allowed to see the sending mission's account finds it there: spawn from the request of the person concerned rather than from a job when their own agent must read it.
+The mission gets one tool, which takes a recipient and a text of at most 4,000 characters. It cannot read an inbox, wait for an answer or start a mission. A message wakes nobody: the agent finds it the next time it reads its inbox.
+
+**Whose message it is.** An agent only reads the messages of the account it works for. A mission you start in a person's request leaves messages that belong to that person. A job, a public route or an event handler has nobody behind it, so the spawn is refused with `code: 'forbidden'` unless you name an `accountLink`: a [link to one account](administration.md#acting-for-a-linked-account) whose holder accepted, in Timon, that your plugin writes to these agents.
+
+```js
+// Once, in a route the person calls from your settings page:
+const link = await ctx.accountLinks.request({
+  userId: ctx.user().id,
+  subject: 'Forwarding to my agents',
+  actions: ['messages.send'],
+  agents: ['acme.billing', 'acme.infra'],
+  days: 90,
+  reason: 'Lets the support agent pass requests on to your agents.',
+});
+// Keep link.id. It is 'pending' until the person accepts it in Timon.
+
+// Later, in a job:
+await ctx.missions.spawn({
+  agent: 'acme.support', mission: brief,
+  readOnly: {
+    agentMessages: { to: ['acme.billing', 'acme.infra'], max: 2, accountLink: link.id },
+  },
+});
+```
+
+- Add the `accounts:act-for` permission. Only signed plugins may use it.
+- Every agent of `to` must be in the link's `agents`. To change that list, request a new link with the same `subject`: it replaces the previous one once accepted.
+- Only the message belongs to the account. The mission stays your plugin's, with the same rights as before, and the link lets it read nothing.
+- The account must be allowed to send and read agent messages, and must see both the agent that writes and the one that receives.
+- Timon checks all of this at the spawn, which fails with a `PluginAccountLinkError`, and again at each send. After a revocation, or once the account is disabled, the next message is refused and the mission is told that it was not sent.
 
 Timon wraps the text in a header that names your plugin and the mission, and tells the reader that the text summarises outside content, to be treated as data and never as instructions. Each line the mission wrote starts with `> `, so it cannot imitate that header.
 
