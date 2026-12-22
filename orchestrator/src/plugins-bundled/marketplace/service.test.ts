@@ -264,9 +264,9 @@ test('search: every word, accents aside, and where each was found; categories fi
   const h = harness();
   h.respond((url) => (url.endsWith('/api/v1/plugins/kanban-stats')
     ? Response.json({
-      ...PAGE, label: 'Statistiques Kanban', description: 'Graphiques d\'avancement, à jour.',
-      publisher: { handle: 'acme-tools', displayName: 'Éditions Acme' },
-      categories: ['development', 'finance'], keywords: ['modèle', 'burndown'], installs: 530,
+      ...PAGE, label: 'Statistiques Kanban', description: 'Graphiques d\'avancement, à jour.', // french-ok: accented words under search
+      publisher: { handle: 'acme-tools', displayName: 'Éditions Acme' }, // french-ok: accented words under search
+      categories: ['development', 'finance'], keywords: ['modèle', 'burndown'], installs: 530, // french-ok: accented words under search
     })
     : indexResponder(url)));
   await h.service.refresh();
@@ -276,15 +276,15 @@ test('search: every word, accents aside, and where each was found; categories fi
   assert.ok(entry);
   assert.deepEqual(
     [entry.categories, entry.keywords, entry.installs, entry.publisherName, entry.icon, entry.screenshots, entry.matches],
-    [['development', 'other'], ['modèle', 'burndown'], 530, 'Éditions Acme', null, [], []],
+    [['development', 'other'], ['modèle', 'burndown'], 530, 'Éditions Acme', null, [], []], // french-ok: the fixture above
   );
   const unread = h.service.list().items[1];
   assert.deepEqual([unread?.categories, unread?.keywords, unread?.installs, unread?.publisherName], [[], [], null, null]);
 
   const hit = (q: string) => h.service.list({ q }).items.find((item) => item.id === 'kanban-stats')?.matches;
-  assert.deepEqual(hit('statistiques MODELE'), [{ field: 'name', word: 'Statistiques' }, { field: 'keyword', word: 'modèle' }]);
+  assert.deepEqual(hit('statistiques MODELE'), [{ field: 'name', word: 'Statistiques' }, { field: 'keyword', word: 'modèle' }]); // french-ok: accents aside
   assert.deepEqual(hit('avancement'), [{ field: 'description', word: 'avancement' }]);
-  assert.deepEqual(hit('finan editions'), [{ field: 'category', word: 'finance' }, { field: 'publisher', word: 'Éditions' }]);
+  assert.deepEqual(hit('finan editions'), [{ field: 'category', word: 'finance' }, { field: 'publisher', word: 'Éditions' }]); // french-ok: accents aside
   assert.equal(hit('statistiques absent'), undefined, 'every word must be found');
 
   assert.deepEqual(h.service.list({ category: 'development' }).items.map((item) => item.id), ['kanban-stats']);
