@@ -19,6 +19,8 @@ const { db, dbApi } = await import('./db.js');
 const { agentDir } = await import('./paths.js');
 const { createRoutine, tickRoutines, updateRoutine } = await import('./routines.js');
 const { resolveRoleSpec, taskMcpServers } = await import('./dispatcher.js');
+const { runTriggerTest } = await import('./triggers/test-run.js');
+const { getTriggerRow, parseTrigger } = await import('./triggers/store.js');
 
 mkdirSync(agentDir('assistant'), { recursive: true });
 writeFileSync(join(agentDir('assistant'), 'config.json'), JSON.stringify({
@@ -54,6 +56,45 @@ test('without extras the task keeps zero MCP server: the agent config is not inh
   assert.ok(task);
   assert.equal(task.extra_mcp_servers, null);
   assert.deepEqual(taskMcpServers(resolveRoleSpec(task).roleMcpServers, task), []);
+});
+
+function testRun(routineId: string, execute: boolean) {
+  const trigger = parseTrigger(getTriggerRow(routineId)!)!;
+  const done = runTriggerTest(trigger, { execute }, () => null);
+  assert.ok('result' in done, JSON.stringify(done));
+  const outcome = done.result.status === 'ignored' ? undefined : done.result.outcomes[0];
+  assert.ok(outcome?.ok, JSON.stringify(done.result));
+  return outcome;
+}
+
+test('a real test run opens the same task as the schedule', async () => {
+  const routine = createRoutine({
+    name: 'Weekly', agent_name: 'assistant', prompt: 'List the week.', cron_expr: '0 8 * * 1',
+    extra_mcp_servers: ['mail'], extra_skills: ['inbox-rules'], extra_allowed_tools: ['Read'],
+  });
+  const outcome = testRun(routine.id, true);
+  const tested = dbApi.getTask(String(outcome.id))!;
+  const scheduled = await tickedTaskOf(routine.id);
+  assert.ok(scheduled && scheduled.id !== tested.id);
+  const shape = (t: typeof tested) => [
+    t.title, t.description, t.agent_name, t.type, t.priority, t.project, t.owner_user_id, t.strict_agent,
+    t.extra_mcp_servers, t.extra_skills, t.extra_allowed_tools, t.routine_id, t.trigger_id,
+  ];
+  assert.deepEqual(shape(tested), shape(scheduled));
+  assert.equal(tested.extra_mcp_servers, '["mail"]');
+  assert.equal(tested.routine_id, routine.id);
+});
+
+test('the dry run of a routine shows the lists its real run adds', () => {
+  const routine = createRoutine({
+    name: 'Preview', agent_name: 'assistant', prompt: 'List.', cron_expr: '0 8 * * 1', extra_mcp_servers: ['mail'],
+  });
+  const before = dbApi.listTasks().length;
+  const preview = testRun(routine.id, false).preview as Record<string, unknown>;
+  assert.deepEqual(preview.extraMcpServers, ['mail']);
+  assert.deepEqual(preview.extraSkills, []);
+  assert.deepEqual(preview.extraAllowedTools, []);
+  assert.equal(dbApi.listTasks().length, before);
 });
 
 test('an update keeps the extras it does not name, and an empty list clears them', () => {
