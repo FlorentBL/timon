@@ -365,7 +365,15 @@ Click the button again, or the cross next to the status, to end the conversation
 
 The voice speaks for the agent of the mission: it does not do the work itself. Ask it who is working and it names the agent, its backend and its model as they were when the conversation opened.
 
-On a phone, the screen stays on during a conversation where the browser allows it; a locked screen or another app in front can end the call, and Timon says so when you come back. If the voice arrives but the device does not play it, **Tap to hear the voice** appears above the composer. If you still hear nothing, raise the call volume, not only the media volume: while the microphone is open, a phone can treat the conversation as a call, and send it to a connected Bluetooth or wired headset. Timon writes what the player did, and how smoothly the sun was drawn, in its log (`[gpt-live] playback:`), with no word of the conversation.
+On a phone, the screen stays on during a conversation where the browser allows it; a locked screen or another app in front can end the call, and Timon says so when you come back. With the Codex connection, the agent's answer to a spoken request reaches the voice even if the phone has frozen the page, and a call left in the background without a sign ends after 10 minutes. Timon also announces the call to the system, with a hang-up button where the phone shows one; whether that keeps it audible with the screen locked depends on the phone and browser.
+
+If the voice arrives but the device does not play it, **Tap to hear the voice** appears above the composer.
+
+:::tip No sound on Android: check the call volume
+While the microphone is open, a phone can treat the conversation as a phone call. On Android, **call volume** is often a separate setting from **media volume**: turn it up in the phone's sound settings, or with the volume buttons during the conversation. The sound may also go to a connected Bluetooth or wired headset.
+:::
+
+Timon writes in its log (`[gpt-live] playback:`) what the player did, how smoothly the sun was drawn, and what kept arriving while the page was off screen, with no word of the conversation.
 
 **Speaking pace** sets how quickly the voice talks: **Calm**, **Normal** (natural and lively, the default) or **Fast**, for its own remarks as well as when it reads the agent's answers. The voice model is asked for that pace when a call opens, so a change applies from the next call, and it follows it more or less closely. It works with both connections below.
 
