@@ -37,10 +37,12 @@ const {
   noteBackendRateLimit,
   clearBackendCooldown,
   isBackendCoolingDown,
+  isBackendCoolingDownFor,
   fallbackFor,
   redirectIfExhausted,
   cooldownReason,
 } = await import('./backend-fallback.js');
+const { rememberQuotaGroups, forgetQuotaGroups } = await import('./backends/quota-groups.js');
 const { setBackendBinaryAvailabilityForTest } = await import('./backends/binary-check.js');
 // The cascade skips a backend whose CLI is missing: these tests must not
 // depend on the CLIs installed on the machine that runs them.
@@ -375,6 +377,47 @@ test('the fixed setting stays the last resort when the equivalence finds nothing
   }
 });
 
+test('TIMON_FALLBACK_GLOBAL_FIRST: the global fallback is tried before the matrix, falls through when unusable', async () => {
+  const { invalidateSettingsCache } = await import('./settings.js');
+  clearBackendCooldown('claude');
+  clearBackendCooldown('codex');
+  clearBackendCooldown('grok');
+  const scope = { seriesId: null, scope: 'orchestrator' as const, fromModel: 'haiku' };
+  const setFirst = (v: string | undefined) => {
+    if (v === undefined) delete process.env.TIMON_FALLBACK_GLOBAL_FIRST;
+    else process.env.TIMON_FALLBACK_GLOBAL_FIRST = v;
+    invalidateSettingsCache();
+  };
+  try {
+    // Off (default): the matrix keeps the tier.
+    setFirst(undefined);
+    assert.equal(fallbackFor('claude', scope)?.model, 'gpt-5.6-luna');
+    // On: the fixed setting wins, with its backend's default model.
+    setFirst('1');
+    const first = fallbackFor('claude', scope);
+    assert.equal(first?.backend, 'codex');
+    assert.notEqual(first?.model, 'gpt-5.6-luna');
+    // A task override still wins over it.
+    assert.equal(fallbackFor('claude', scope, { backend: 'grok', model: null })?.backend, 'grok');
+    // Unavailable global fallback: the matrix takes over.
+    noteBackendRateLimit('codex', hit());
+    const dry = fallbackFor('claude', scope);
+    assert.ok(dry, 'the matrix must still find a target');
+    assert.notEqual(dry?.backend, 'codex');
+    assert.notEqual(dry?.backend, 'claude');
+    clearBackendCooldown('codex');
+    // Global fallback unset: nothing changes, the matrix answers.
+    delete process.env.TIMON_FALLBACK_BACKEND;
+    invalidateSettingsCache();
+    assert.equal(fallbackFor('claude', scope)?.model, 'gpt-5.6-luna');
+  } finally {
+    process.env.TIMON_FALLBACK_BACKEND = 'codex';
+    setFirst(undefined);
+    clearBackendCooldown('codex');
+    clearBackendCooldown('grok');
+  }
+});
+
 test('no manual config anywhere: the equivalence matrix takes over, at an equal tier', async () => {
   const { invalidateSettingsCache } = await import('./settings.js');
   // Empty the env TOO: it overrides the database, and as long as it is 'codex' the
@@ -454,6 +497,83 @@ test('only a reported limit is called a quota; a breaker cooldown is named as su
     assert.match(cooldownReason('codex'), /^sidelined after an authentication failure until /);
   } finally {
     clearBackendCooldown('codex');
+  }
+});
+
+test('a usage limit on a model with a known quota group sidelines that group only, the account stays up', () => {
+  clearBackendCooldown('claude');
+  rememberQuotaGroups('claude', {
+    windows: {},
+    extra: null,
+    modelGroups: { 'claude-opus-5-5': 'claude', 'gpt-5.6-sol': 'gpt' },
+  });
+  try {
+    noteBackendRateLimit('claude', hit({ resetsAt: Date.now() + 3600_000 }), 'claude-opus-5-5');
+    assert.equal(dbApi.getBackendCooldown('claude'), undefined, 'the whole backend stays up');
+    assert.ok(dbApi.getBackendGroupCooldown('claude', 'claude'), 'the dry group is sidelined');
+    assert.equal(dbApi.getBackendGroupCooldown('claude', 'gpt'), undefined, 'the other group is untouched');
+  } finally {
+    forgetQuotaGroups();
+    clearBackendCooldown('claude');
+  }
+});
+
+test('a usage limit on a model with no known group blocks the whole backend, as before', () => {
+  clearBackendCooldown('claude');
+  rememberQuotaGroups('claude', {
+    windows: {},
+    extra: null,
+    modelGroups: { 'claude-opus-5-5': 'claude' },
+  });
+  try {
+    noteBackendRateLimit('claude', hit(), 'claude-haiku');
+    assert.ok(dbApi.getBackendCooldown('claude'), 'unknown group → whole backend');
+    assert.equal(dbApi.getBackendGroupCooldown('claude', 'claude'), undefined);
+  } finally {
+    forgetQuotaGroups();
+    clearBackendCooldown('claude');
+  }
+});
+
+test('isBackendCoolingDownFor reads the model group, and a successful turn lifts that group only', () => {
+  clearBackendCooldown('claude');
+  rememberQuotaGroups('claude', {
+    windows: {},
+    extra: null,
+    modelGroups: { 'claude-opus-5-5': 'claude', 'gpt-5.6-sol': 'gpt' },
+  });
+  try {
+    noteBackendRateLimit('claude', hit(), 'claude-opus-5-5');
+    assert.equal(isBackendCoolingDownFor('claude', 'claude-opus-5-5'), true);
+    assert.equal(isBackendCoolingDownFor('claude', 'gpt-5.6-sol'), false, 'the other group serves');
+    clearBackendCooldown('claude', 'claude-opus-5-5');
+    assert.equal(isBackendCoolingDownFor('claude', 'claude-opus-5-5'), false);
+    assert.equal(dbApi.getBackendGroupCooldown('claude', 'claude'), undefined);
+  } finally {
+    forgetQuotaGroups();
+    clearBackendCooldown('claude');
+  }
+});
+
+test('a dry group redirects its model, an open group of the same account does not', () => {
+  clearBackendCooldown('claude');
+  clearBackendCooldown('codex');
+  clearBackendCooldown('grok');
+  rememberQuotaGroups('claude', {
+    windows: {},
+    extra: null,
+    modelGroups: { 'claude-opus-5-5': 'claude', 'gpt-5.6-sol': 'gpt' },
+  });
+  const scope = (fromModel: string) => ({ seriesId: null, scope: 'orchestrator' as const, fromModel });
+  try {
+    noteBackendRateLimit('claude', hit(), 'claude-opus-5-5');
+    assert.ok(redirectIfExhausted('claude', scope('claude-opus-5-5')), 'the dry group falls back');
+    assert.equal(redirectIfExhausted('claude', scope('gpt-5.6-sol')), null, 'the open group keeps serving');
+  } finally {
+    forgetQuotaGroups();
+    clearBackendCooldown('claude');
+    clearBackendCooldown('codex');
+    clearBackendCooldown('grok');
   }
 });
 

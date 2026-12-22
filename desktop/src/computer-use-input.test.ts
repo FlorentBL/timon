@@ -69,7 +69,12 @@ test('Windows: fixed encoded script, steps in the environment, absolute normalis
   assert.equal(command.args.join(' ').includes('rm -rf'), false);
   // The persistent form: same fixed script family, the request is one JSON line, never code.
   assert.equal(command.worker!.env!.TIMON_CU_SCRIPT, WINDOWS_WORKER_SCRIPT);
-  assert.ok(WINDOWS_WORKER_SCRIPT.length < 32_000, 'an environment variable holds 32 767 characters at most');
+  for (const env of [command.env!, command.worker!.env!]) {
+    assert.ok(env.TIMON_CU_A11Y?.includes('Initialize-TimonUia'));
+    for (const script of [env.TIMON_CU_SCRIPT, env.TIMON_CU_A11Y]) {
+      assert.ok(script!.length < 32_000, 'an environment variable holds 32 767 characters at most');
+    }
+  }
   assert.equal(command.worker!.input, command.env!.TIMON_CU_STEPS);
   assert.equal(command.worker!.input.includes('\n'), false);
   assert.equal(/[^\x20-\x7e]/.test(command.worker!.input), false, 'ASCII only: the console code page cannot alter it');

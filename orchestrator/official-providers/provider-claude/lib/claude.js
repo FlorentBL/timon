@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { claudeThinking } from './thinking.js';
-import { CLAUDE_TOKEN_ENV, claudeAccountEnv } from './token.js';
+import { CLAUDE_TOKEN_ENV, claudeAccountEnv, withSignInEnv } from './token.js';
 import { adoptSession, folderAt, needsOwnConfigDir } from './profile-config.js';
 import { claudeLoginDriver } from './login.js';
 import { claudeTokenDriver } from './setup-token.js';
@@ -15,6 +15,32 @@ import { manifestBackend } from './manifest.js';
  * would drop if it were a separate `""`.
  */
 export const NO_TOOLS_ARGS = Object.freeze(['--tools=', '--strict-mcp-config']);
+
+const STRUCTURED_OUTPUT_TOOL = 'StructuredOutput';
+
+function minimalArgs(opts, scratch) {
+    scratch.writeFile('system-prompt.md', opts.systemPrompt);
+    scratch.writeFile('mcp-config.json', '{"mcpServers":{}}');
+    scratch.writeFile('minimal-settings.json', JSON.stringify({
+        disableClaudeAiConnectors: true,
+        disableAllHooks: true,
+        autoMemoryEnabled: false,
+        forceLoginMethod: 'claudeai',
+    }));
+    // Not `plan`: Claude Code 2.1.340 answers a plan-mode turn with Sonnet whatever `--model` says, so a
+    // Haiku sub-agent ran on Sonnet at about 29 times the cost. `dontAsk` refuses every tool nobody
+    // allowed, and none is offered here anyway.
+    const args = ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose',
+        '--append-system-prompt-file', scratch.resolve('system-prompt.md'),
+        '--setting-sources=', '--settings', scratch.resolve('minimal-settings.json'),
+        // A schema is answered through the StructuredOutput tool, which costs turns of its own: with one
+        // turn, Sonnet ended on error_max_turns 23 times in 24. No other tool is offered.
+        '--no-session-persistence', '--disable-slash-commands', '--max-turns', opts.outputSchema ? '3' : '1', '--permission-mode', 'dontAsk',
+        ...NO_TOOLS_ARGS, '--mcp-config', scratch.resolve('mcp-config.json'), '--model', opts.cfg.model];
+    if (opts.outputSchema)
+        args.push('--json-schema', JSON.stringify(opts.outputSchema));
+    return args;
+}
 
 /**
  * The agent's extra folders (`opts.extraDirs`, checked by the daemon) as Claude reads them:
@@ -102,12 +128,22 @@ export const FILE_EDIT_GUIDANCE = [
     'generators) and to read (`cat`, `grep`, `ls`).',
 ].join('\n');
 
-/** The system prompt the CLI appends to its own: the agent's, then the product's file-editing rule. */
+const RESUME_WARNING = 'The job may still be running. Its Timon token works until the mission ends; if the mission ended and was reopened since, its Timon calls get HTTP 401. Check its output and any changes before retrying.';
+
+// The CLI can deliver a task notification to the model internally, before Timon sees its stream.
+export const BACKGROUND_GUIDANCE = [
+    '# Background jobs in Timon',
+    '',
+    'Prefer the foreground for Timon CLI and API calls. A background job keeps its access while the mission runs, and loses it (HTTP 401) once the mission ends, even if it is reopened later.',
+    `A task marked unfinished_at_resume lost its connection to the session. ${RESUME_WARNING}`,
+].join('\n');
+
+/** A tool-free mission needs neither shell nor editing instructions. */
 export function appendedSystemPrompt(opts) {
     const base = opts.systemPrompt ?? '';
     if (opts.readOnlyTools)
         return base;
-    return base ? `${base.replace(/\s+$/, '')}\n\n${FILE_EDIT_GUIDANCE}\n` : `${FILE_EDIT_GUIDANCE}\n`;
+    return [base.trimEnd(), FILE_EDIT_GUIDANCE, BACKGROUND_GUIDANCE].filter(Boolean).join('\n\n') + '\n';
 }
 
 /** The calls claude's `PreToolUse` hook checks: every tool that writes a file, and the shell. */
@@ -163,6 +199,12 @@ function anthropicHost(url) {
     }
 }
 
+/** Whether a launch with environment `env` talks to another endpoint than Anthropic's own API. */
+export function thirdPartyEndpoint(env, inherited = process.env) {
+    const base = env?.ANTHROPIC_BASE_URL || inherited.ANTHROPIC_BASE_URL;
+    return !!base && !anthropicHost(base);
+}
+
 /**
  * Tool search off on any endpoint that is not Anthropic's own. With it on, the CLI declares MCP
  * tools as deferred and sends their schema as a `tool_reference` block once `ToolSearch` selects
@@ -172,12 +214,23 @@ function anthropicHost(url) {
  * value the profile sets itself is kept.
  */
 export function withToolSearchEnv(env, inherited = process.env) {
-    const base = env?.ANTHROPIC_BASE_URL || inherited.ANTHROPIC_BASE_URL;
-    if (!base || anthropicHost(base))
+    if (!thirdPartyEndpoint(env, inherited))
         return env;
     if (env && typeof env[TOOL_SEARCH_ENV] === 'string')
         return env;
     return { ...(env ?? {}), [TOOL_SEARCH_ENV]: 'false' };
+}
+
+/**
+ * The toolset Timon's `timon` server lists for a launch with environment `env` (after
+ * `withToolSearchEnv`). With tool search off, every one of its ~160 tool schemas reaches the model
+ * in full at each request, on endpoints that are mostly small-window models (GLM, Kimi, a local
+ * server): the core set then, the rest opened on demand with `tool_get`. With tool search on, the
+ * CLI already defers them and the core would only add a step. On these endpoints an opened tool is
+ * callable from the next turn, not this one: `tool_get`'s answer says so.
+ */
+export function claudeToolset(env) {
+    return env?.[TOOL_SEARCH_ENV] === 'false' ? 'core' : 'full';
 }
 
 /** What the core reads about this provider (C1, C2); why its values are what they are: `profile.js`. */
@@ -239,6 +292,7 @@ export function hostRequestEvent(obj, unknown) {
             mode,
             requestedSchema: schema !== null && typeof schema === 'object' && !Array.isArray(schema) ? schema : null,
             ...(mode === 'url' && typeof request.url === 'string' ? { url: request.url } : {}),
+            ...(mode === 'url' && typeof request.elicitation_id === 'string' && request.elicitation_id ? { elicitationId: request.elicitation_id } : {}),
         } };
     }
     unknown.add(requestId);
@@ -257,6 +311,19 @@ export function hostRequestCancelledEvent(obj) {
     if (!requestId)
         return null;
     return { type: 'host_request_cancelled', payload: { type: 'host_request_cancelled', requestId } };
+}
+
+/**
+ * The `system` message `elicitation_complete`: the external step of a `url` mode elicitation is
+ * over (MCP `notifications/elicitation/complete`, which names the elicitation by its
+ * `elicitation_id`, not by the request id). It becomes a `host_request_complete` event: the daemon
+ * marks the card done and answers nothing. `null` without an id.
+ */
+export function hostRequestCompleteEvent(obj) {
+    const elicitationId = typeof obj.elicitation_id === 'string' && obj.elicitation_id ? obj.elicitation_id : null;
+    if (!elicitationId)
+        return null;
+    return { type: 'host_request_complete', payload: { type: 'host_request_complete', kind: 'elicitation', elicitationId } };
 }
 
 /**
@@ -313,7 +380,9 @@ function answerHostRequest(io, requestId, answer) {
     }
 }
 
-async function buildArgs(opts, thinkingArgs) {
+/** `endpoint`: what the launch's environment says of its API (`toolset`, `thirdParty`), read by `buildSpawn`. */
+async function buildArgs(opts, thinkingArgs, endpoint) {
+ const toolset = endpoint.toolset;
  const cfg = opts.cfg;
  const scratch = await services.scratch.mission(opts);
  scratch.writeFile('system-prompt.md', appendedSystemPrompt(opts));
@@ -327,7 +396,7 @@ async function buildArgs(opts, thinkingArgs) {
  const mode = cfg.permission_mode ?? 'auto';
  const unguarded = mode === 'bypassPermissions';
  const prompts = opts.timonMcp !== false && !unguarded;
- const plan = await services.mcp(opts, { permissionPrompt: prompts });
+ const plan = await services.mcp(opts, { permissionPrompt: prompts, ...(toolset === 'core' ? { toolset } : {}) });
  args.push('--allowedTools', [...new Set([...(cfg.allowed_tools ?? []), ...plan.preApprovedTools])].join(','));
  // MCP children inherit the mission token. It must never enter argv; user secrets live in a private file.
  const roles = ['user', 'forms', 'timon', 'grepai', 'browser', 'chrome', 'computer'];
@@ -364,8 +433,20 @@ async function buildArgs(opts, thinkingArgs) {
    : {};
  // `--disallowedTools` hides the tools of an excluded claude.ai connector but not its server
  // instructions, which are sent in every request (#318). Claude Code's only switch is all-or-nothing
- // (`disableClaudeAiConnectors`, Claude Code 2.1.321), so it is set only when the agent excludes every connector.
- const settings = { ...(guard ?? {}), ...permissions, ...(plan.allAccountConnectorsExcluded ? { disableClaudeAiConnectors: true } : {}) };
+ // (`disableClaudeAiConnectors`, Claude Code 2.1.321), so it is set only when the agent excludes every connector,
+ // or when the model is not Anthropic's (`endpoint.thirdParty`): the account's mail, files and chats are not
+ // handed to another vendor's model, and their schemas, never deferred there, do not fill its window.
+ const cutConnectors = plan.allAccountConnectorsExcluded || endpoint.thirdParty;
+ const noUserContext = opts.userContext === false;
+ const settings = {
+   ...(guard ?? {}), ...permissions, ...(cutConnectors ? { disableClaudeAiConnectors: true } : {}),
+   ...(noUserContext ? { autoMemoryEnabled: false } : {}),
+ };
+ // No user, project or local source: the CLI then loads no CLAUDE.md (the config folder's nor the
+ // project's), no hook, skill or plugin and no settings file of its own. What `--settings` carries
+ // (the write guard, the fence's own, a scoped launch's) is a flag source and still applies.
+ // One argument, as in `minimalArgs`: a Windows `.cmd` shim would drop a separate `""`.
+ if (noUserContext) args.push('--setting-sources=');
  if (Object.keys(settings).length && platform === 'win32') {
    scratch.writeFile('write-guard-settings.json', JSON.stringify(settings));
    args.push('--settings', scratch.resolve('write-guard-settings.json'));
@@ -392,6 +473,11 @@ async function buildArgs(opts, thinkingArgs) {
 }
 function withThinkingEnv(env, thinking) {
     return Object.keys(thinking).length ? { ...(env ?? {}), ...thinking } : env;
+}
+// The variable as well as the setting: a scoped read-only launch replaces the `--settings` this
+// provider wrote, and the memory under the config folder must stay unread there too.
+function withNoAutoMemory(env, off) {
+    return off ? { ...(env ?? {}), CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' } : env;
 }
 const legacy = {
     id: 'claude',
@@ -439,19 +525,6 @@ const legacy = {
     },
     async buildSpawn(opts, profile) {
         const thinking = claudeThinking(opts.cfg.reasoningEffort, await services.modelReasoning(profile, opts.cfg.model));
-        const args = await buildArgs(opts, thinking.args);
-        if (opts.resumeSession)
-            args.push('--resume', opts.resumeSession);
-        // Hidden flags, print mode only (verified on 2.1.323): the session up to that message, forked so the original stays whole.
-        if (opts.resumeSession && opts.resumeAt)
-            args.push('--resume-session-at', opts.resumeAt, '--fork-session');
-        if (opts.memoryDir)
-            args.push('--add-dir', opts.memoryDir);
-        // The mission's `TMPDIR`, removed with it: part of the workspace, so `acceptEdits` and the
-        // classifier treat a scratch file there like one in the project instead of asking.
-        if (opts.tmpDir)
-            args.push('--add-dir', opts.tmpDir);
-        args.push(...extraDirArgs(opts.extraDirs, platform).args);
         const account = services.account.of(profile);
         // macOS keeps an account's sign-in in the keychain, which the fence lets the CLI read but
         // not update: for a fenced launch it moves into the account's folder first (`account-keychain.js`).
@@ -480,11 +553,39 @@ const legacy = {
             if (opts.resumeSession) adoptSession({ dir, cwd: opts.cfg.cwd, sessionId: opts.resumeSession });
             env = { ...(env ?? {}), CLAUDE_CONFIG_DIR: dir.path };
         }
+        // A read-only mission's environment keeps no grant of its agent: the key the CLI signs in
+        // with comes back through the spec. An ordinary mission already has it underneath.
+        if (!opts.minimalContext)
+            env = withSignInEnv(env, (await services.env(opts)).env);
+        // A minimal-context launch (a tool-free sub-agent) runs on the subscription only, with no tool and no MCP server.
+        const spawnEnv = opts.minimalContext ? {
+            ...env, ANTHROPIC_API_KEY: '', ANTHROPIC_AUTH_TOKEN: '', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
+            ...(opts.maxOutputTokensPerRequest !== undefined ? {
+                CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(opts.maxOutputTokensPerRequest),
+            } : {}),
+        } : withNoAutoMemory(withToolSearchEnv(withThinkingEnv(env, thinking.env)), opts.userContext === false);
+        // After the environment: the endpoint it names decides the toolset of the `timon` server and the connectors.
+        const args = opts.minimalContext
+            ? minimalArgs(opts, await services.scratch.mission(opts))
+            : await buildArgs(opts, thinking.args, { toolset: claudeToolset(spawnEnv), thirdParty: thirdPartyEndpoint(spawnEnv) });
+        if (opts.resumeSession)
+            args.push('--resume', opts.resumeSession);
+        // Hidden flags, print mode only (verified on 2.1.323): the session up to that message, forked so the original stays whole.
+        if (opts.resumeSession && opts.resumeAt)
+            args.push('--resume-session-at', opts.resumeAt, '--fork-session');
+        if (opts.memoryDir)
+            args.push('--add-dir', opts.memoryDir);
+        // The mission's `TMPDIR`, removed with it: part of the workspace, so `acceptEdits` and the
+        // classifier treat a scratch file there like one in the project instead of asking.
+        if (opts.tmpDir)
+            args.push('--add-dir', opts.tmpDir);
+        args.push(...extraDirArgs(opts.extraDirs, platform).args);
         return {
             cmd: profile.cmd,
             args,
             cwd: opts.cfg.cwd,
-            env: withToolSearchEnv(withThinkingEnv(env, thinking.env)),
+            ...(opts.minimalContext && opts.outputSchema ? { structuredOutputTool: STRUCTURED_OUTPUT_TOOL } : {}),
+            env: spawnEnv,
             initialStdin: streamJsonUser(opts.message, opts.images),
         };
     },
@@ -536,6 +637,11 @@ const legacy = {
 
 
 
+        if (type === 'system' && obj.subtype === 'elicitation_complete') {
+            const event = hostRequestCompleteEvent(obj);
+            if (event)
+                return [event];
+        }
         if (type === 'stream_event')
             return partialTextDelta(obj);
         // The CLI's guess at the next prompt (`--prompt-suggestions`). The daemon keeps it off the
@@ -544,6 +650,11 @@ const legacy = {
             return typeof obj.suggestion === 'string' && obj.suggestion.trim()
                 ? [{ type: 'prompt_suggestion', payload: { suggestion: obj.suggestion.trim() } }]
                 : [];
+        if (type === 'system' && obj.subtype === 'task_notification'
+            && obj.status === 'stopped' && obj.reason === 'unfinished_at_resume') {
+            const summary = typeof obj.summary === 'string' && obj.summary ? `${obj.summary} ` : '';
+            return [{ type, payload: { ...obj, summary: summary + RESUME_WARNING } }];
+        }
         // The CLI retries a failed API request itself and says so on each
         // attempt. Read as a `provider_retry`, the turn goes on in the chat
         // instead of looking stalled, and the daemon counts what was spent.
@@ -632,6 +743,9 @@ const legacy = {
   // The binary and the sign-in folder: the manifest's entry, the one place they are written (`manifest.js`).
   declares: { binary: CLAUDE.binary,
     credentialDirs: CLAUDE.credentialDirs, hostedConnectors: true, spans: 'stream-json', localEnv: legacy.localEnv,
+    // The launch cuts the claude.ai connectors on an endpoint that is not Anthropic's (`buildArgs`): the
+    // model there must not be told it has them. Same test as the launch, on what the profile declares.
+    hostedConnectorsFor: (env) => !thirdPartyEndpoint(env),
     accounts: { login: claudeLoginDriver, host: { token: claudeTokenDriver(token, usage) } }, protocols: ['anthropic'], oneShot: { model: 'sonnet' },
     // Async: on macOS the sign-in lives in the keychain.
     authStatus: claudeAuthStatus },

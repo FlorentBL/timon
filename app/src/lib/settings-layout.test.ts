@@ -5,6 +5,7 @@ import {
   buildSettingsLayout,
   formatSettingsParam,
   legacyGroupTarget,
+  parseSettingsAccountView,
   parseSettingsParam,
   placeSetting,
   resolveSettingsTarget,
@@ -54,6 +55,12 @@ test('the Obsidian vault lives under Memory, not Misc', () => {
 test('LLM fallback splits into the quota switch and the breaker', () => {
   assert.deepEqual(placeSetting(ROWS[2]!), { category: 'models', tab: 'fallback' });
   assert.deepEqual(placeSetting(ROWS[3]!), { category: 'models', tab: 'breaker' });
+});
+
+test('the local-LLM settings have their own tab under AI models', () => {
+  assert.deepEqual(placeSetting({ key: 'TIMON_LOCAL_LLM_PRESET', group: 'Local LLM', advanced: false }), { category: 'models', tab: 'local-llm' });
+  const rows = [...ROWS, { key: 'TIMON_LOCAL_LLM_PRESET', group: 'Local LLM', advanced: false }];
+  assert.ok(tabIds(buildSettingsLayout(input({ rows })), 'models').includes('local-llm'));
 });
 
 test('an owner with a functional home files there, any other owner under Plugins', () => {
@@ -257,12 +264,26 @@ test('developer mode tab only for the superadmin, first under Plugins', () => {
   assert.equal(buildSettingsLayout(input({ rows: [], plugins: [] })).some((c) => c.id === 'plugins'), false);
 });
 
-test('installation and security tabs only for the superadmin, first under System', () => {
-  assert.deepEqual(tabIds(buildSettingsLayout(input({ superadmin: true })), 'system'), ['installation', 'security', 'diagnostics']);
-  for (const tab of ['installation', 'security']) {
-    assert.equal(tabIds(buildSettingsLayout(input()), 'system').includes(tab), false, tab);
-    assert.equal(tabIds(buildSettingsLayout(input({ superadmin: false })), 'system').includes(tab), false, tab);
-  }
+test('the installation tab only for the superadmin, first under System', () => {
+  assert.deepEqual(tabIds(buildSettingsLayout(input({ superadmin: true })), 'system'), ['installation', 'diagnostics']);
+  assert.equal(tabIds(buildSettingsLayout(input()), 'system').includes('installation'), false);
+  assert.equal(tabIds(buildSettingsLayout(input({ superadmin: false })), 'system').includes('installation'), false);
+});
+
+test('Security holds the mission fence for the superadmin and the linked plugins for every signed-in account', () => {
+  assert.deepEqual(tabIds(buildSettingsLayout(input({ superadmin: true, signedIn: true })), 'security'), ['isolation', 'account-links']);
+  assert.deepEqual(tabIds(buildSettingsLayout(input({ signedIn: true })), 'security'), ['account-links']);
+  assert.deepEqual(tabIds(buildSettingsLayout(input({ superadmin: true })), 'security'), ['isolation']);
+  // Nothing to show: no Security category at all.
+  assert.equal(buildSettingsLayout(input()).some((c) => c.id === 'security'), false);
+  assert.equal(tabIds(buildSettingsLayout(input({ superadmin: true, signedIn: true })), 'system').includes('security'), false);
+});
+
+test('the former addresses of the fence and of the plugin links land on their Security tabs', () => {
+  assert.deepEqual(parseSettingsParam('system/security'), { category: 'security', tab: 'isolation' });
+  assert.deepEqual(parseSettingsParam('plugin-links'), { category: 'security', tab: 'account-links' });
+  assert.equal(parseSettingsAccountView('plugin-links'), null);
+  assert.equal(parseSettingsAccountView('profile'), 'profile');
 });
 
 test('the deep-link param keeps a scoped plugin id whole', () => {
@@ -312,7 +333,7 @@ test('the Updates pane sits under System, after Installation, for every account'
   const channel: SettingsRowLike = { key: 'TIMON_UPDATE_CHANNEL', group: 'Misc', advanced: false, owner: '@timon/updates' };
   assert.deepEqual(placeSetting(channel), { category: 'system', tab: 'updates' });
   const admin = buildSettingsLayout(input({ superadmin: true, rows: [row, notices], plugins }));
-  assert.deepEqual(tabIds(admin, 'system'), ['installation', 'updates', 'security']);
+  assert.deepEqual(tabIds(admin, 'system'), ['installation', 'updates']);
   const member = buildSettingsLayout(input({ rows: [row, notices], plugins }));
   assert.deepEqual(tabIds(member, 'system'), ['updates']);
   // Both switches are in the pane's menu: no tab of their own under Plugins.
@@ -332,7 +353,7 @@ test('the categories read workspace, agents, this computer, plugins', () => {
   assert.deepEqual([...SETTINGS_CATEGORY_IDS], [
     'interface',
     'models', 'instructions', 'memory', 'missions', 'resources',
-    'network', 'secrets', 'system',
+    'network', 'secrets', 'security', 'system',
     'plugins',
   ]);
 });

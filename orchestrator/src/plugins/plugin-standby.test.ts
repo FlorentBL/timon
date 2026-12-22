@@ -160,6 +160,52 @@ test('the dispatcher holds a task of an inactive plugin, and lets it wait while 
   assert.equal(pluginHold(dbApi.getTask(task(null))!), false, 'not a plugin\'s task: not its business');
 });
 
+test('work a plugin started for an account through a link is held and stopped with the plugin, and comes back with it', () => {
+  resetPluginActivity();
+  settlePluginTree(['relay', 'other'], ['relay', 'other']);
+  const holder = randomUUID();
+  // Owned by the account, not by the plugin: only the link in its source ties it to the plugin.
+  const linkedTask = (plugin: string, status: 'PENDING' | 'IN_PROGRESS' = 'PENDING') => {
+    const id = task(holder, status);
+    dbApi.setTaskSourceMeta(id, { account_link: randomUUID(), plugin });
+    return id;
+  };
+  const queued = linkedTask('relay');
+  const running = linkedTask('relay', 'IN_PROGRESS');
+  const review = randomUUID();
+  dbApi.createTask(review, 'review of the linked work', 'worker', { type: 'review', ownerUserId: holder, parentTaskId: queued });
+  const foreign = linkedTask('other');
+  const own = task(holder);
+  // Started directly through the link (the plugin's channel, the account as owner), and the mission of the running task.
+  const spawned = randomUUID();
+  dbApi.createMission(spawned, 'worker', 'linked work', { channel: 'plugin:relay', meta: { account_link: randomUUID() } }, holder);
+  const ofTask = mission(holder);
+  db.prepare('UPDATE missions SET task_id = ? WHERE id = ?').run(running, ofTask);
+  const unrelated = mission(holder);
+
+  settlePluginTree(['other'], ['relay', 'other']);
+  assert.equal(pluginHold(dbApi.getTask(queued)!), true, 'the dispatcher does not start it');
+  const spy = killSpy();
+  const report = suspendPluginWork('relay', 'disabled', spy.kill);
+  assert.deepEqual(new Set(spy.killed.map((k) => k.id)), new Set([spawned, ofTask]));
+  for (const id of [queued, running, review]) {
+    assert.equal(dbApi.getTask(id)!.status, 'BLOCKED', id);
+    assert.equal(codeOf(id), 'plugin_inactive');
+    assert.equal(dbApi.getTask(id)!.owner_user_id, holder, 'still the account\'s');
+  }
+  assert.ok(report.tasks.includes(review), 'the chain after a linked task is the plugin\'s work too');
+  assert.equal(dbApi.getTask(foreign)!.status, 'PENDING', 'another plugin\'s link is untouched');
+  assert.equal(dbApi.getTask(own)!.status, 'PENDING', 'the account\'s own task is untouched');
+  assert.equal(pluginHold(dbApi.getTask(own)!), false);
+  assert.ok(!spy.killed.some((k) => k.id === unrelated));
+
+  settlePluginTree(['relay', 'other'], ['relay', 'other']);
+  const resumed = resumePluginWork('relay');
+  assert.deepEqual(new Set(resumed.tasks), new Set([queued, running, review]));
+  assert.equal(dbApi.getTask(queued)!.status, 'PENDING');
+  assert.equal(pluginHold(dbApi.getTask(queued)!), false, 'active again: it may start');
+});
+
 test('a plugin approved by hand, then disabled, spawns nothing', () => {
   resetPluginActivity();
   resetPluginPolicyState();

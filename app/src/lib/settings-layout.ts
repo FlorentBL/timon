@@ -1,5 +1,5 @@
 /**
- * Layout of the Settings dialog: 9 categories, each split into horizontal
+ * Layout of the Settings dialog: categories, each split into horizontal
  * tabs. The daemon groups (`Memory — injection`, `Infra`…) are storage
  * buckets, too fine and too mixed to be shown as-is; this table files each
  * row, graft slot and plugin pane into a (category, tab) pair.
@@ -27,6 +27,7 @@ export type SettingsCategoryId =
   | 'network'
   | 'system'
   | 'secrets'
+  | 'security'
   | 'plugins';
 
 export type SettingsNavGroupId = 'workspace' | 'agents' | 'machine' | 'extensions';
@@ -41,14 +42,14 @@ export type SettingsNavGroupId = 'workspace' | 'agents' | 'machine' | 'extension
 export const SETTINGS_NAV_GROUPS: readonly { id: SettingsNavGroupId; titled: boolean; categories: readonly SettingsCategoryId[] }[] = [
   { id: 'workspace', titled: false, categories: ['interface'] },
   { id: 'agents', titled: true, categories: ['models', 'instructions', 'memory', 'missions', 'resources'] },
-  { id: 'machine', titled: true, categories: ['network', 'secrets', 'system'] },
+  { id: 'machine', titled: true, categories: ['network', 'secrets', 'security', 'system'] },
   { id: 'extensions', titled: false, categories: ['plugins'] },
 ];
 
 export const SETTINGS_CATEGORY_IDS: readonly SettingsCategoryId[] = SETTINGS_NAV_GROUPS.flatMap((group) => group.categories);
 
 /** Device-local panes: no row in the settings table. */
-export type NativePaneId = 'language' | 'push' | 'voice' | 'webui' | 'desktop' | 'installation' | 'instructions' | 'preamble' | 'fallback' | 'secrets' | 'connections' | 'devices' | 'developer' | 'isolation' | 'privacy';
+export type NativePaneId = 'language' | 'push' | 'voice' | 'webui' | 'desktop' | 'installation' | 'instructions' | 'preamble' | 'fallback' | 'secrets' | 'connections' | 'devices' | 'developer' | 'isolation' | 'accountLinks' | 'privacy';
 
 type Placement = { category: SettingsCategoryId; tab: string };
 
@@ -82,6 +83,8 @@ export const STATIC_TABS: Readonly<Record<SettingsCategoryId, readonly StaticTab
     { id: 'backends', kind: 'plugin', pluginId: PROVIDERS_PLUGIN },
     { id: 'fallback', kind: 'native', pane: 'fallback' },
     { id: 'breaker', kind: 'rows' },
+    // What an agent in local-LLM mode keeps in its prompt and tools, by memory profile.
+    { id: 'local-llm', kind: 'rows' },
     { id: 'quotas', kind: 'plugin', pluginId: 'quota-monitor' },
   ],
   missions: [
@@ -119,8 +122,6 @@ export const STATIC_TABS: Readonly<Record<SettingsCategoryId, readonly StaticTab
     // The version and its update: every signed-in account sees it, only
     // `settings:write` checks or switches the check (the pane of `@timon/updates`).
     { id: 'updates', kind: 'plugin', pluginId: '@timon/updates' },
-    // The mission fence (GHSA-f58g): superadmin only, like the machine it guards.
-    { id: 'security', kind: 'native', pane: 'isolation' },
     // The safety net (TODO #476): nightly backup retention, and the agent
     // trash whose list the agents plugin grafts below the rows.
     { id: 'backup', kind: 'rows' },
@@ -134,6 +135,15 @@ export const STATIC_TABS: Readonly<Record<SettingsCategoryId, readonly StaticTab
     { id: 'vault', kind: 'native', pane: 'secrets' },
     // Per-account plugin connections: every signed-in user has some to manage.
     { id: 'connections', kind: 'native', pane: 'connections' },
+  ],
+  // Who may reach what: the mission fence, the machine's, then the plugins a
+  // person let act for their own account. A viewer who sees neither has no
+  // Security category at all.
+  security: [
+    // The mission fence (GHSA-f58g): superadmin only, like the machine it guards.
+    { id: 'isolation', kind: 'native', pane: 'isolation' },
+    // Plugins acting for the signed-in account: personal, so every account has it.
+    { id: 'account-links', kind: 'native', pane: 'accountLinks' },
   ],
   plugins: [
     // Developer mode, the door unsigned plugins go through: superadmin only,
@@ -149,6 +159,7 @@ const GROUP_PLACEMENT: Readonly<Record<string, Placement>> = {
   Reaper: { category: 'missions', tab: 'cleanup' },
   Worktrees: { category: 'missions', tab: 'cleanup' },
   'LLM fallback': { category: 'models', tab: 'fallback' },
+  'Local LLM': { category: 'models', tab: 'local-llm' },
   Resources: { category: 'resources', tab: 'schedule' },
   'Memory — injection': { category: 'memory', tab: 'injection' },
   'Global digest': { category: 'memory', tab: 'injection' },
@@ -166,6 +177,7 @@ const GROUP_PLACEMENT: Readonly<Record<string, Placement>> = {
 
 const KEY_PLACEMENT: Readonly<Record<string, Placement>> = {
   TIMON_BRAIN_VAULT: { category: 'memory', tab: 'obsidian' },
+  TIMON_BRAIN_VAULTS: { category: 'memory', tab: 'obsidian' },
   TIMON_VAULT_AGENT_WRITE: { category: 'memory', tab: 'obsidian' },
   TIMON_VAULT_MCP_SERVER: { category: 'memory', tab: 'obsidian' },
   TIMON_PREAPPROVED_MCP_TOOLS: { category: 'missions', tab: 'permissions' },
@@ -218,6 +230,7 @@ const GRAFT_PLACEMENT: Readonly<Record<string, Placement>> = {
   Push: { category: 'interface', tab: 'notifications' },
   // `settings.voice` was declared without a tab to paint it: a graft there never showed.
   Voice: { category: 'interface', tab: 'voice' },
+  Browser: { category: 'network', tab: 'browser' },
 };
 
 /** `LLM fallback` holds two features: the quota switch and the breaker. The
@@ -286,6 +299,8 @@ export type SettingsLayoutInput = {
   secrets?: boolean;
   /** The viewer is the superadmin: the machine's installation is theirs alone. */
   superadmin?: boolean;
+  /** Someone is signed in: their own plugin links are theirs to see. */
+  signedIn?: boolean;
   /** The viewer's level of the Providers screen; `none` drops the tab (and so its search entry). Absent = shown. */
   providers?: ProviderAccess;
 };
@@ -343,6 +358,7 @@ export function buildSettingsLayout(input: SettingsLayoutInput): SettingsCategor
         if (tab.pane === 'desktop' && !input.desktop) continue;
         if (tab.pane === 'secrets' && !input.secrets) continue;
         if ((tab.pane === 'installation' || tab.pane === 'developer' || tab.pane === 'isolation') && !input.superadmin) continue;
+        if (tab.pane === 'accountLinks' && !input.signedIn) continue;
         if (tab.hosts) {
           const plugin = pluginById.get(tab.hosts);
           if (plugin) placedPlugins.add(plugin.id);
@@ -401,11 +417,23 @@ function isCategory(value: string): value is SettingsCategoryId {
 }
 
 /**
+ * Former addresses of a tab that moved, kept so a link saved or pasted before
+ * the move still lands on it: the mission fence was System › Security, the
+ * plugin links an account view at the foot of the column.
+ */
+const MOVED_PARAMS: Readonly<Record<string, SettingsTarget>> = {
+  'system/security': { category: 'security', tab: 'isolation' },
+  'plugin-links': { category: 'security', tab: 'account-links' },
+};
+
+/**
  * `?settings=<category>[/<tab>]`. A plugin tab id carries its own `/`
  * (`@scope/name`), so only the first `/` separates the two.
  */
 export function parseSettingsParam(raw: string | null): SettingsTarget | null {
   if (raw === null) return null;
+  const moved = Object.prototype.hasOwnProperty.call(MOVED_PARAMS, raw) ? MOVED_PARAMS[raw] : undefined;
+  if (moved) return moved;
   const cut = raw.indexOf('/');
   const category = cut === -1 ? raw : raw.slice(0, cut);
   const tab = cut === -1 ? null : raw.slice(cut + 1) || null;
@@ -444,6 +472,7 @@ const LEGACY_SLUGS: Readonly<Record<string, SettingsTarget>> = {
   notifications: { category: 'interface', tab: 'notifications' },
   voice: { category: 'interface', tab: 'voice' },
   webui: { category: 'network', tab: 'webui' },
+  browser: { category: 'network', tab: 'browser' },
   devices: { category: 'network', tab: 'devices' },
   desktop: { category: 'system', tab: 'desktop' },
   missions: { category: 'missions', tab: 'execution' },

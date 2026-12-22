@@ -6,6 +6,10 @@ import { ChatLink } from '@/components/chat/chat-link';
 import { t } from '@/lib/i18n';
 import { chatHref } from '@/lib/chat-island-params';
 
+/** Rows the recent-missions tile shows. The daemon's page is newest start
+ *  first, the tile's own order, so asking for this many gives the same rows. */
+const RECENT_MISSIONS_SHOWN = 12;
+
 type Row = { id?: string; slug?: string; name?: string; title?: string; agent?: string; agent_name?: string; created_at?: number; started_at?: number; mission?: string; task_title?: string };
 
 function Overview({ kind }: { kind: 'projects' | 'missions' }) {
@@ -15,11 +19,11 @@ function Overview({ kind }: { kind: 'projects' | 'missions' }) {
     const abort = new AbortController();
     async function load() {
       try {
-        const response = await fetch(`/api/ui/${kind}`, { cache: 'no-store', signal: abort.signal });
+        const response = await fetch(kind === 'missions' ? `/api/ui/missions?limit=${RECENT_MISSIONS_SHOWN}` : `/api/ui/${kind}`, { cache: 'no-store', signal: abort.signal });
         if (!response.ok) throw new Error();
         const body = await response.json();
         const items = Array.isArray(body[kind]) ? body[kind] as Row[] : [];
-        setRows(kind === 'missions' ? [...items].sort((a, b) => (b.started_at ?? b.created_at ?? 0) - (a.started_at ?? a.created_at ?? 0)).slice(0, 12) : items);
+        setRows(kind === 'missions' ? [...items].sort((a, b) => (b.started_at ?? b.created_at ?? 0) - (a.started_at ?? a.created_at ?? 0)).slice(0, RECENT_MISSIONS_SHOWN) : items);
         setState('ready');
       } catch { if (!abort.signal.aborted) setState('error'); }
     }

@@ -71,6 +71,8 @@
       "portTakenDetail": "Something answers on that address but does not identify itself as this {app} data directory.\n\nSet daemon.listen.port (and app.listen.port) to free ports in {config}, then {reopen}.",
       "silent": "The {app} daemon does not answer.",
       "silentDetail": "Expected at {origin}, supervised by {supervisor}; nothing answered within {seconds} s. It may still be starting (a first launch after an update checks the installation and the providers), or it may have failed: {reopen}, and if it stays silent, read its log.\n\n{logHint} Your data has been preserved.",
+      "dpapiLocked": "Windows is blocking the background service.",
+      "dpapiLockedDetail": "Windows data protection (DPAPI) is locked in your session, so the service cannot start. Sign out of Windows and sign back in: the service then starts by itself, and you can {reopen}. Resetting or reinstalling the service will not help.\n\n{logHint} Your data has been preserved.",
       "logSupervisor": "Check the daemon supervisor configured for this installation.",
       "logFile": "Inspect its log in {path}.",
       "logMissingWindows": "It has not written a log yet: check that the {task} task exists and is enabled in Task Scheduler.",
@@ -136,6 +138,15 @@
       "detail": "A document you opened has unsaved changes. They will be lost if you continue.",
       "leave": "Leave without saving",
       "stay": "Stay"
+    },
+    "pageHealth": {
+      "hangMessage": "This window isn't responding.",
+      "hangDetail": "The page stopped answering. Wait for it, or reload it. Anything you haven't saved in it will be lost.",
+      "goneMessage": "This window stopped working.",
+      "goneDetail": "Its process ended unexpectedly ({reason}). Reload the page to carry on.",
+      "reload": "Reload",
+      "wait": "Keep waiting",
+      "dismiss": "Not now"
     },
     "backup": {
       "partial": "Timon backed up your data before updating them, but not your plugins.",

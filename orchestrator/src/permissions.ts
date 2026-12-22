@@ -49,7 +49,9 @@ import { seriesPlanDefaults } from './series-plan-defaults.js';
 import { defaultSeriesPlanFor } from './series-plan-default.js';
 import { planLanding, planLandingForm } from './plan-landing.js';
 import type { ApprovalScope } from './backends/types.js';
-import { findApproval, rememberApproval, rememberableCoverage, shellCommandOfTool, type ApprovalCall } from './approval-rules.js';
+import {
+  findApproval, rememberApproval, rememberableCoverage, shellCommandOfTool, shellCommandsOfTool, type ApprovalCall,
+} from './approval-rules.js';
 import { agentForbiddenCommand, agentForbiddenReason } from './backends/command-policy.js';
 import { loadConfig } from './agent-config.js';
 import { missionProjectSlug, projectCardTimeoutMs } from './project-card-timeout.js';
@@ -185,6 +187,8 @@ type Pending = {
   choices?: readonly PermissionAnswer['behavior'][];
   /** Cf. `RequestInput.onPaste`. */
   onPaste?: (command: string) => void;
+  /** The call requires a live decision from a signed-in person. */
+  personOnly?: boolean;
   /** The local files the shell command would run, as the card shows them (`script-preview.ts`). */
   script_previews?: ScriptPreview[];
   /** Their fingerprints, read again on approval. Never leaves the daemon. */
@@ -246,7 +250,7 @@ type PendingView = Omit<Pending, 'resolve' | 'onPaste' | 'script_checks' | 'acp'
 
 function viewOf(p: Pending): PendingView {
   const {
-    resolve: _, onPaste: _onPaste, script_checks: _checks, acp: _acp, script_too_large: _large, ...rest
+    resolve: _, onPaste: _onPaste, script_checks: _checks, acp: _acp, script_too_large: _large, personOnly: _personOnly, ...rest
   } = p;
   return rest;
 }
@@ -757,6 +761,8 @@ export type RequestInput = {
    * waits for a reconnecting shim.
    */
   retireAtOnce?: boolean;
+  /** Requires an authenticated person and expires with the original call. */
+  personOnly?: { expiresAt: number };
   /**
    * The call writes into another project's folder (`cross-project-guard.ts`):
    * the card says which, offers no remembered approval and no paste button,
@@ -1048,8 +1054,9 @@ export function requestPermission(input: RequestInput): Promise<PermissionDecisi
   const crossProject = input.crossProject?.length ? input.crossProject : null;
   // A command no agent may run (restarting the daemon…) is never allowed here,
   // by a grant, a remembered rule or a click: only the person can run it.
-  const forbiddenLine = shellCommandOfTool(input.tool_name, input.input);
-  const forbiddenRule = forbiddenLine ? agentForbiddenCommand(forbiddenLine) : null;
+  // Every line the call names: fields that disagree are each checked.
+  const forbiddenRule = shellCommandsOfTool(input.tool_name, input.input)
+    .map((line) => agentForbiddenCommand(line)).find((rule) => rule !== null) ?? null;
 
   // 3 bis. The owner just allowed this exact command on a `terminal_propose`
   //    card of this mission: the shell call that carries it out is that same
@@ -1122,7 +1129,7 @@ export function requestPermission(input: RequestInput): Promise<PermissionDecisi
   // request event itself, a replay included.
   const m = dbApi.getMission(input.mission_id);
   const autonomous = !!m && isAutonomousMission(m);
-  const timeoutMs = cardTimeoutMs(
+  const timeoutMs = input.personOnly ? Math.max(0, input.personOnly.expiresAt - Date.now()) : cardTimeoutMs(
     input.tool_name, autonomous, autonomous ? projectCardTimeoutMs(missionProjectSlug(input.mission_id)) : null,
   );
 
@@ -1139,6 +1146,7 @@ export function requestPermission(input: RequestInput): Promise<PermissionDecisi
       ...(remembers ? { remembers } : {}),
       ...(pasteable ? { shell_command: shellCommand, choices: shellChoices } : {}),
       ...(pasteable && input.onPaste ? { onPaste: input.onPaste } : {}),
+      ...(input.personOnly ? { personOnly: true } : {}),
       ...(scripts ? { script_previews: scripts.previews, script_checks: scripts.checks } : {}),
       ...(remembers && input.acp ? { acp: input.acp } : {}),
       ...(scripts?.tooLarge.length ? { script_too_large: scripts.tooLarge } : {}),
@@ -1162,7 +1170,8 @@ export function requestPermission(input: RequestInput): Promise<PermissionDecisi
       ...(pasteable ? { shell_command: shellCommand, choices: shellChoices } : {}),
       ...(scripts ? { script_previews: scripts.previews } : {}),
       ...(crossProject ? { cross_project: crossProject.map((w) => ({ project: w.project, path: w.path })) } : {}),
-      ...(timeoutMs > 0 ? { expires_at: pending.created_at + timeoutMs } : {}),
+      ...(input.personOnly ? { person_only: true, expires_at: input.personOnly.expiresAt }
+        : timeoutMs > 0 ? { expires_at: pending.created_at + timeoutMs } : {}),
     };
     // Here and nowhere earlier: only a card that really opens gets its message,
     // once — a refused payload or a reconnecting shim never posts it again.
@@ -1209,7 +1218,7 @@ export function requestPermission(input: RequestInput): Promise<PermissionDecisi
       body:
         `Agent ${input.agent} requests permission to use \`${input.tool_name}\`.` +
         (crossProject ? ` It would write into another project: ${[...new Set(crossProject.map((w) => w.project))].join(', ')}.` : '') +
-        (timeoutMs > 0
+        (autonomous && timeoutMs > 0
           // Announced window = the SHORT one, the one already armed. The long
           // one only opens after delivery confirmation, hence after this
           // message body is sent: better to announce less and hold more than
@@ -1217,7 +1226,7 @@ export function requestPermission(input: RequestInput): Promise<PermissionDecisi
           ? ` Autonomous mission: with no answer within ${Math.round(timeoutMs / 60_000)} min, automatic refusal.`
           : ''),
       message: daemonMessage('permission_required', {
-        tool: input.tool_name, agent: input.agent, minutes: timeoutMs > 0 ? Math.round(timeoutMs / 60_000) : 0,
+        tool: input.tool_name, agent: input.agent, minutes: autonomous && timeoutMs > 0 ? Math.round(timeoutMs / 60_000) : 0,
       }),
       missionId: input.mission_id,
       taskId: task?.id ?? null,
@@ -1226,7 +1235,7 @@ export function requestPermission(input: RequestInput): Promise<PermissionDecisi
       // `ask_user`: this card awaits a form (questions + options), a yes/no
       // would answer the wrong thing — it stays deep-link only.
       pushPermissionId: input.tool_name === 'ask_user' ? null : id,
-      onPush: (result) => adaptTimeoutToPush(id, result),
+      ...(input.personOnly ? {} : { onPush: (result: PushFanoutResult) => adaptTimeoutToPush(id, result) }),
     });
 
     // Auto-timeout for autonomous missions: no human will click, we unblock
@@ -1329,7 +1338,7 @@ function autoTimeoutPending(id: string): void {
     `Continue with a safe alternative that does not need it, or if the action is ` +
     `essential, close out cleanly via \`timon task block --reason "..."\` to escalate.`;
   try { p.resolve({ behavior: 'deny', message: msg }); } catch { /* */ }
-  const payload = { id, behavior: 'expired' as const, origin: 'auto_timeout' satisfies DecisionOrigin, ...lateAnswerFlag() };
+  const payload = { id, behavior: 'expired' as const, origin: 'auto_timeout' satisfies DecisionOrigin, ...lateAnswerFlag(p.personOnly) };
   const row = dbApi.insertEvent(p.mission_id, 'permission_expired', payload);
   recordPermissionSpan(p.mission_id, row.id, row.timestamp, payload, 'timeout');
   bus.publish({ kind: 'event', missionId: p.mission_id, type: 'permission_expired', timestamp: row.timestamp, payload });
@@ -1374,7 +1383,7 @@ function detachPending(id: string, waiter: (d: PermissionDecision) => void): voi
   // a shim that reconnects after all get this refusal instead of a new card.
   try { p.resolve({ behavior: 'deny', message }); } catch { /* */ }
   RESOLVED.set(resolvedKey(p.mission_id, p.tool_use_id), { behavior: 'deny', message });
-  const payload = { id, behavior: 'expired' as const, origin: 'client_disconnected' satisfies DecisionOrigin, ...lateAnswerFlag() };
+  const payload = { id, behavior: 'expired' as const, origin: 'client_disconnected' satisfies DecisionOrigin, ...lateAnswerFlag(p.personOnly) };
   const row = dbApi.insertEvent(p.mission_id, 'permission_expired', payload);
   recordPermissionSpan(p.mission_id, row.id, row.timestamp, payload, 'timeout');
   bus.publish({ kind: 'event', missionId: p.mission_id, type: 'permission_expired', timestamp: row.timestamp, payload });
@@ -1404,7 +1413,7 @@ export function expirePendingForMission(missionId: string): void {
     PENDING.delete(id);
     clearTimer(id);
     try { p.resolve({ behavior: 'deny', message: 'mission ended — permission expired' }); } catch { /* */ }
-    const payload = { id, behavior: 'expired' as const, origin: 'mission_end' satisfies DecisionOrigin, ...lateAnswerFlag() };
+    const payload = { id, behavior: 'expired' as const, origin: 'mission_end' satisfies DecisionOrigin, ...lateAnswerFlag(p.personOnly) };
     const row = dbApi.insertEvent(missionId, 'permission_expired', payload);
     recordPermissionSpan(missionId, row.id, row.timestamp, payload, 'timeout');
     bus.publish({ kind: 'event', missionId, type: 'permission_expired', timestamp: row.timestamp, payload });
@@ -1534,7 +1543,8 @@ function withSeriesPlan(p: Pick<Pending, 'input' | 'mission_id' | 'agent'>, fina
    ──────────────────────────────────────────────────────────────────────────── */
 
 /** `late_answerable` of a `permission_expired` payload: the card keeps its buttons in the UI. */
-function lateAnswerFlag(): { late_answerable?: true } {
+function lateAnswerFlag(personOnly?: boolean): { late_answerable?: true } {
+  if (personOnly) return {};
   return settingBool('TIMON_PERMISSION_LATE_ANSWER') ? { late_answerable: true } : {};
 }
 
@@ -1689,6 +1699,7 @@ export function resolvePermission(
 ): boolean {
   const p = PENDING.get(id);
   if (!p) return false;
+  if (p.personOnly && answer.behavior === 'allow' && resolvedBy?.kind !== 'user') return false;
   // `paste` only where the card offered it: elsewhere there is no command to paste.
   if (answer.behavior === 'paste' && !(p.shell_command && p.choices?.includes('paste'))) return false;
   // Nor `allow` on a card that did not offer it (a command no agent may run).

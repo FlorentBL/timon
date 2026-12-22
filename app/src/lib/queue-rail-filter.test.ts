@@ -55,3 +55,16 @@ test('SUG-0033: the choice is kept per browser and cleared on "all"', () => {
   assert.equal(readQueueRailProject(storage), ALL_FILTER);
   assert.equal(readQueueRailProject(null), ALL_FILTER);
 });
+
+test('the rail reads the missions of its in-progress tasks only, once each', async () => {
+  const { queueMissionIds } = await import('./queue-rail-filter');
+  assert.deepEqual(queueMissionIds([
+    { status: 'IN_PROGRESS', mission_id: 'm-sable' },
+    { status: 'PENDING', mission_id: 'm-prune' },
+    { status: 'IN_PROGRESS', mission_id: null },
+    { status: 'IN_PROGRESS', mission_id: 'm-sable' },
+    { status: 'DONE', mission_id: 'm-mousse' },
+    { status: 'IN_PROGRESS', mission_id: 'm-indigo' },
+  ]), ['m-sable', 'm-indigo']);
+  assert.deepEqual(queueMissionIds([]), [], 'no task in progress: nothing to read');
+});

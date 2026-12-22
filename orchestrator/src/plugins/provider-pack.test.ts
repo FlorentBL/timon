@@ -22,8 +22,13 @@ import { createSecret, deleteSecret } from '../secrets/store.js';
 const { mountOfficialProviders } = await import('../../tests/helpers/official-providers.js');
 await mountOfficialProviders();
 
+// The pack plumbing (settings, collisions, disposal) runs on a dialect whose program no plugin is barred from:
+// a pack entry on `claude` or `codex` is judged by the managed path (`codex-pack-managed-profile.test.ts`).
+const { getDialect, registerDialect } = await import('../backends/registry.js');
+registerDialect('pack-test', 'pack-dialect', { ...getDialect('claude')!, id: 'pack-dialect', defaultCmd: 'pack-cli' });
+
 const profile = {
-  id: 'pack-anthropic', dialect: 'claude', label: 'Pack Anthropic',
+  id: 'pack-anthropic', dialect: 'pack-dialect', label: 'Pack Anthropic',
   env: { ANTHROPIC_BASE_URL: 'https://example.test', ANTHROPIC_AUTH_TOKEN: { setting: 'apiKey' } },
 };
 const manifest = {

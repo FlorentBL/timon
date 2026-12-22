@@ -78,6 +78,28 @@ export async function getMission(id: string, apiToken?: string): Promise<Mission
   return (await res.json()) as MissionDetails;
 }
 
+/**
+ * A follow-up turn in an existing mission, as the app's chat sends it
+ * (`POST /api/agents/:id/send`, whose id is the mission's). `gone` = the
+ * mission no longer exists (404): the caller starts a new one. Anything else
+ * that is not a success (409 turn_in_progress, 429 backend_exhausted, 400, 5xx)
+ * throws, so the message is retried and the conversation is not split.
+ */
+export function sendOutcome(status: number): 'sent' | 'gone' {
+  if (status >= 200 && status < 300) return 'sent';
+  if (status === 404) return 'gone';
+  throw new Error(`orchestrator send failed: ${status}`);
+}
+
+export async function sendMissionTurn(id: string, input: string, apiToken?: string): Promise<'sent' | 'gone'> {
+  const res = await relayFetch(localTarget(), `/api/agents/${encodeURIComponent(id)}/send`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...(apiToken ? { Authorization: `Bearer ${apiToken}` } : orchestratorAuthHeaders()) },
+    body: JSON.stringify({ input: input + '\n' }), signal: AbortSignal.timeout(60_000),
+  });
+  return sendOutcome(res.status);
+}
+
 export async function killMission(id: string): Promise<boolean> {
   const res = await relayFetch(localTarget(), `/api/missions/${id}`, {
     method: 'DELETE',

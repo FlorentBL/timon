@@ -131,6 +131,9 @@ export type ElicitationHostRequest = {
         readonly [key: string]: unknown;
     } | null;
     url?: string;
+    /** `url` mode: the server's id for this elicitation, which its later
+     *  completion notification (`HOST_REQUEST_COMPLETE`) names. */
+    elicitationId?: string;
 };
 /** Payload of a `host_request` event, one member per kind. */
 export type HostRequestPayload = ElicitationHostRequest;
@@ -148,6 +151,23 @@ export type HostRequestCancelledPayload = {
     type: typeof HOST_REQUEST_CANCELLED;
     /** The id of the `host_request` given up. */
     requestId: string;
+};
+/**
+ * Normalized event type for the notification that the external step of a `url`
+ * mode elicitation is over (MCP `notifications/elicitation/complete`): the
+ * person went through the page they were sent to. It names the elicitation by
+ * the id the request carried (`elicitationId`), NOT by `requestId`. The daemon
+ * marks the card done; it answers nothing, the person still answers the card.
+ * A daemon that predates this event stores it as a raw event: the card stays
+ * as it was.
+ */
+export const HOST_REQUEST_COMPLETE = 'host_request_complete';
+/** Payload of a `host_request_complete` event. */
+export type HostRequestCompletePayload = {
+    type: typeof HOST_REQUEST_COMPLETE;
+    kind: 'elicitation';
+    /** The MCP server's id for the elicitation that completed. */
+    elicitationId: string;
 };
 /** A value the user entered in an elicitation form: a primitive, or the
  *  choices of a multi-select field. */
@@ -236,6 +256,21 @@ export type BuildSpawnOpts = {
      *  confines it here (ACP `AcpAgentSpec.oneShotEnv`): the daemon's refusal of
      *  every permission request never reaches such an agent. Absent = a mission. */
     oneShot?: boolean;
+    /** `false`: the CLI must load on its own none of the context it would find
+     *  outside what the daemon hands it — the user's and the project's
+     *  instruction files (`CLAUDE.md`, `AGENTS.md` and their imports), its own
+     *  memory, hooks, skills and settings files. Only the launch's system
+     *  prompt, its `--settings`-like arguments and its MCP configuration count.
+     *  Set for a read-only mission, whose brief may carry text nobody vouches
+     *  for: the user's private instructions must not be there to echo back.
+     *  Absent = the CLI's usual loading. */
+    userContext?: boolean;
+    /** Fresh subscription-only launch without project instructions or session history. */
+    minimalContext?: boolean;
+    /** Validated JSON Schema a minimal launch can hand to its CLI. */
+    outputSchema?: Record<string, unknown>;
+    /** Per-model-request output limit for a minimal launch. Only dialects with a native limit use it. */
+    maxOutputTokensPerRequest?: number;
     /** This launch runs inside a fence that refuses Unix sockets: a store the
      *  CLI reaches over one (a keychain behind the D-Bus session bus, an
      *  ssh-agent) is out of its reach, and a provider may point it at another
@@ -254,6 +289,9 @@ export type SpawnResult = {
      *  this to inject the first stream-json user message; Codex passes the
      *  prompt as argv and returns null here. */
     initialStdin: string | null;
+    /** Name of the CLI's response-only tool, enabled by a native schema for this launch.
+     *  It has no external effects. The normalized result carries its value as `structured_output`. */
+    structuredOutputTool?: string;
 };
 /**
  * How the CLI arbitrates tool uses.
@@ -368,13 +406,27 @@ export type SessionStore = (typeof SESSION_STORES)[number];
  * without touching this definition, and the UI iterates over what it gets.
  *
  * `utilization` is a PERCENTAGE in [0, 100], not a 0..1 ratio.
+ *
+ * `group`: the quota group this window measures, for a provider whose account
+ * holds several independent reserves (one per family of models). An opaque id
+ * the provider chooses, shared by every window of the group and by
+ * `AccountUsage.modelGroups`. Absent: the window speaks for the whole account.
  */
 export type UsageWindow = {
     utilization: number;
     resets_at: string;
+    group?: string;
 };
 export type AccountUsage = {
     windows: Record<string, UsageWindow | null>;
+    /**
+     * Which quota group each model belongs to, by model slug (the id a turn is
+     * launched with), for the models the provider could place. A model missing
+     * here has no known group: a limit it hits then blocks the whole backend,
+     * as for a provider with no groups. Optional: a probe that does not set it
+     * behaves exactly as before.
+     */
+    modelGroups?: Record<string, string>;
     /** Billed overage past the subscription, if the provider exposes one. */
     extra: {
         is_enabled: boolean;
@@ -1069,6 +1121,14 @@ export interface Dialect {
      *  the MCPs TIMON declares to it? Determines what the agent has without
      *  configuration — notably semantic search of the vault. */
     readonly hostedConnectors: boolean;
+    /** Does THIS profile get the hosted-account connectors? Read once, when the
+     *  profile is bound, with the variables the profile itself declares (`env`,
+     *  and `envFrom` resolved from the daemon's environment; a vault reference
+     *  is not among them). For a CLI that cuts the connectors on a profile
+     *  pointed at another vendor's endpoint, so the preamble does not announce
+     *  what the model will not have. Absent = `hostedConnectors`, for every
+     *  profile. */
+    hostedConnectorsFor?(env: Readonly<Record<string, string>>): boolean;
     /** Line of the backend block telling the model how THIS CLI exposes Timon's
      *  browser, when the preamble's wording does not match what it sees.
      *  Absent = the preamble is enough. */

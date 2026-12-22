@@ -65,7 +65,7 @@ import { totalmem, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { ensureRoot, ROOT_NAME } from './test-tmp.mjs';
+import { ensureRoot, neutralTmpdir, ROOT_NAME } from './test-tmp.mjs';
 
 const MIN = 60_000;
 const RSS_PRELOAD = join(dirname(fileURLToPath(import.meta.url)), 'test-rss-preload.mjs');
@@ -274,7 +274,8 @@ function main() {
   const idleMs = envInt('TIMON_TEST_IDLE_TIMEOUT_MS', 5 * MIN);
   const rssMb = envInt('TIMON_TEST_MAX_RSS_MB', defaultRssMb());
   const rssDir = mkdtempSync(join(tmpdir(), 'timon-test-rss-'));
-  const realTmp = tmpdir();
+  // A mission's TMPDIR sits in the hidden Timon home: scratch goes elsewhere.
+  const realTmp = neutralTmpdir();
   const cacheDir = runCacheDir(realTmp);
 
   const args = [

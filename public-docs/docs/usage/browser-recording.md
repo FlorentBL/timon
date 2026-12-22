@@ -65,7 +65,7 @@ Once the skill is written, the recorded steps are deleted: the skill is what rem
 
 ## Run the flow
 
-Ask the agent in a chat ("run the browser-invoices skill for March"), or give it a Kanban task. To run it on a schedule, create a routine for that agent in **Triggers → Routines** (see [Triggers](triggers.md)).
+Ask the agent in a chat ("run the browser-invoices skill for March"), or give it a Kanban task. To run it on a schedule, create a routine for that agent from **Triggers → New → At set times, a task for an agent** (see [Triggers](triggers.md)).
 
 The desktop app must be running on the computer that runs the built-in browser, and the browser must be signed in to the site: the skill uses the sessions and saved logins of the browser profile, never a password of its own. A saved login the skill needs is listed at the top of the skill; save it in the browser's Credentials first.
 

@@ -14,8 +14,8 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { ROOT_NAME, STALE_AFTER_MS, ensureRoot, setupScratch, sweepStale } from './test-tmp.mjs';
+import { join, sep } from 'node:path';
+import { MAX_TMP_LENGTH, ROOT_NAME, STALE_AFTER_MS, ensureRoot, neutralTmpdir, setupScratch, sweepStale } from './test-tmp.mjs';
 
 // A pid that cannot be alive: kill(0) on it throws ESRCH, so only mtime decides.
 const DEAD_PID = 2 ** 22 + 1;
@@ -173,4 +173,33 @@ test('setupScratch redirects TMPDIR/TMP/TEMP and cleanup removes the dir', () =>
     }
     rmSync(realTmp, { recursive: true, force: true });
   }
+});
+
+// A mission's TMPDIR is `~/.timon/tmp/missions/<id>`: hidden, and long enough
+// to overflow a Unix socket path. Nine daemon tests failed there for it.
+test('neutralTmpdir keeps an ordinary short temp dir', () => {
+  const fallback = mkdtempSync(join(tmpdir(), 'tt-'));
+  try {
+    assert.equal(neutralTmpdir('/var/tmp', { fallback, platform: 'linux' }), '/var/tmp');
+  } finally {
+    rmSync(fallback, { recursive: true, force: true });
+  }
+});
+
+test('neutralTmpdir leaves a hidden or too long temp dir for the short fallback', () => {
+  const fallback = mkdtempSync(join(tmpdir(), 'tt-'));
+  try {
+    const hidden = join(sep, 'home', 'u', '.timon', 'tmp', 'missions', 'm');
+    assert.equal(neutralTmpdir(hidden, { fallback, platform: 'linux' }), fallback);
+    const long = join(sep, 'x'.repeat(MAX_TMP_LENGTH));
+    assert.equal(neutralTmpdir(long, { fallback, platform: 'linux' }), fallback);
+  } finally {
+    rmSync(fallback, { recursive: true, force: true });
+  }
+});
+
+test('neutralTmpdir keeps the temp dir when the fallback is unusable, and on Windows', () => {
+  const hidden = join(sep, 'home', 'u', '.timon', 'tmp');
+  assert.equal(neutralTmpdir(hidden, { fallback: join(tmpdir(), 'tt-missing-dir'), platform: 'linux' }), hidden);
+  assert.equal(neutralTmpdir('C:\\Users\\u\\.cfg\\Temp', { platform: 'win32' }), 'C:\\Users\\u\\.cfg\\Temp');
 });

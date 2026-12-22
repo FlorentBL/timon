@@ -75,6 +75,7 @@ export const AGENT_CONFIG_PROPERTIES = {
   allowed_tools: { ...STR_LIST, description: 'Tool patterns pre-allowed, e.g. `Bash(timon:*)`; a bare `Bash` pre-allows every shell command, except in auto mode where the claude CLI ignores it (the answer then carries a warning). From a mission a call cannot add one the agent does not already hold (403 with a reason), whatever the account holds: the user adds tools from the Agents page. Removing tools, or sending the list unchanged, passes.' },
   disallowed_tools: { ...STR_LIST, description: 'Tool patterns refused. From a mission, a pattern already refused cannot be lifted.' },
   excluded_mcp_servers: { ...STR_LIST, description: 'MCP servers excluded for this agent.' },
+  no_account_connectors: { type: 'boolean', description: 'true seals every claude.ai account connector for this agent, including ones not discovered yet; false leaves excluded_mcp_servers in charge.' },
   memory_scope: { type: 'string', enum: ['NONE', 'SESSION', 'AGENT', 'GLOBAL'], description: 'Memory scope.' },
   reports_to: { type: ['string', 'null'], description: 'Name of the agent this one reports to (team hierarchy); null clears it.' },
   display_name: {
@@ -130,13 +131,17 @@ export const tools = [
     description:
       'Partially updates an existing agent (CLI `timon agent update`): pass only the fields to change. ' +
       'Without `system_prompt` the prompt stays untouched; with it, the prompt is replaced and the ' +
-      'existing config is kept, merged with your fields. Requires `agents:manage`; a 403 carries a `reason` that names the refused field.',
+      'existing config is kept, merged with your fields. The RUNNING missions of the agent are not interrupted: they pick the change ' +
+      '(model, permission mode, tools, skills, MCP servers…) at their next start, and new missions get it at once; the answer ' +
+      'counts them in `deferred`. `restart_missions: true` restarts them now instead (`restarted`; each resumes its conversation, ' +
+      'a turn in progress is lost). Requires `agents:manage`; a 403 carries a `reason` that names the refused field.',
     inputSchema: {
       type: 'object',
       properties: {
         name: name(),
         system_prompt: { type: 'string', description: 'New full system prompt (markdown). Omit to keep the current one.' },
         ...AGENT_CONFIG_PROPERTIES,
+        restart_missions: { type: 'boolean', description: 'Restart the agent\'s running missions now so they use the change at once (default false: they keep running and pick it up at their next start).' },
       },
       required: ['name'],
     },
@@ -376,11 +381,13 @@ export const tools = [
     name: 'skill_reads',
     title: 'Skill reads of an agent',
     description:
-      'How often the agent\'s missions read each skill with skill_get over the last 30 days, counted on the ' +
-      'missions you may see (CLI `timon skill reads`): `missions` started in the window, and per skill id ' +
-      '`reads` and distinct `missions`. A skill never read is absent: cross with skill_resolve (mode include) ' +
-      'to find a catalogue skill whose description does not make the agent reach for it. Reads made natively ' +
-      '(a backend opening the skill file itself) are not counted.',
+      'How often the agent\'s missions read each skill over the last 30 days, counted on the missions you may ' +
+      'see (CLI `timon skill reads`): `missions` started in the window, `unmeasured_missions` (on a backend ' +
+      'without the Timon MCP, whose silence proves nothing), and per skill id `reads` and distinct `missions`. ' +
+      'A read counts when it goes through skill_get or when a tool call opens the SKILL.md by its absolute ' +
+      'path (Read, cat…). A read neither door sees (a relative path, a remote backend) is not counted, so the ' +
+      'figures are a minimum. A skill never read is absent: cross with skill_resolve (mode include) ' +
+      'to find a catalogue skill whose description does not make the agent reach for it.',
     inputSchema: { type: 'object', properties: { agent: { type: 'string' } }, required: ['agent'] },
   },
   {
@@ -451,6 +458,13 @@ const enc = encodeURIComponent;
 export const handlers = {
   async agent_update(args, { call }) {
     const patch = pickAgentConfig(args);
+    const restart = args.restart_missions === true ? { restart_missions: true } : {};
+    // What the daemon did to the agent's running missions, from its last answer that reached them.
+    const missions = (r) => ({
+      restarted: Number(r?._killed) || 0,
+      deferred: Number(r?._deferred) || 0,
+      ...(Number(r?._restart_pending) ? { relaunch_before_next_message: Number(r._restart_pending) } : {}),
+    });
     // Existence probe, like the CLI: a typo must not create an agent.
     const current = await call('GET', `/api/agents/${enc(args.name)}`);
     if (args.system_prompt !== undefined) {
@@ -464,14 +478,14 @@ export const handlers = {
       }
       const { reasoningEffort, ...rest } = patch;
       Object.assign(merged, rest);
-      await call('POST', '/api/agents', { name: args.name, system_prompt: args.system_prompt, config: merged });
+      const saved = await call('POST', '/api/agents', { name: args.name, system_prompt: args.system_prompt, config: merged, ...restart });
       // Checked against the model by the config PATCH only.
-      if (reasoningEffort !== undefined) await call('PATCH', `/api/agents/${enc(args.name)}/config`, { reasoningEffort });
-      return { name: args.name, updated: Object.keys(patch).concat('system_prompt') };
+      if (reasoningEffort !== undefined) await call('PATCH', `/api/agents/${enc(args.name)}/config`, { reasoningEffort, ...restart });
+      return { name: args.name, updated: Object.keys(patch).concat('system_prompt'), ...missions(saved) };
     }
     if (Object.keys(patch).length === 0) throw new Error('nothing to update: pass system_prompt or at least one config field');
-    await call('PATCH', `/api/agents/${enc(args.name)}/config`, patch);
-    return { name: args.name, updated: Object.keys(patch) };
+    const saved = await call('PATCH', `/api/agents/${enc(args.name)}/config`, { ...patch, ...restart });
+    return { name: args.name, updated: Object.keys(patch), ...missions(saved) };
   },
   async agent_set_look(args, { call }) {
     if (args.look === undefined && args.use_mascot !== true) throw new Error('nothing to change: pass look, or use_mascot: true');

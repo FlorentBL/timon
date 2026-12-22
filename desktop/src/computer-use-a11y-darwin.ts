@@ -7,17 +7,17 @@
  * application element before it is read. Positions are in screen points, which is what the contract
  * wants from a backend (the service converts them to the frame of the last capture).
  */
-import { A11yError, A11Y_ACTIONS, type A11yAction, type A11yActArgs, type A11yBackend, type A11yBounds, type A11yCheck, type A11yRawNode, type A11yRawTree, type A11yTreeArgs } from './computer-use-a11y.js';
+import { A11yError, A11Y_ACTIONS, requireA11yIdentity, type A11yAction, type A11yActArgs, type A11yBackend, type A11yBounds, type A11yCheck, type A11yRawNode, type A11yRawTree, type A11yTargetPath, type A11yTreeArgs } from './computer-use-a11y.js';
 import { MAC_TRUST_SCRIPT, macCommand, type Exec } from './computer-use-input.js';
 import { MAC_PICK_WINDOW_JS } from './computer-use-windows.js';
 
 /**
- * One script for both operations. `argv[0]` is `{ op: 'tree' | 'act', pid, number, path?, action?, value?, maxDepth?, maxNodes? }`.
- * Answers: `{ ok, truncated, nodes }` for a tree, `{ ok: true }` or `{ error, actions? }` for an action.
+ * The one-shot reader and the approval worker share the same tree and action implementations.
  */
-export const MAC_A11Y_SCRIPT = `
+const MAC_A11Y_LIB = `
 ObjC.import('ApplicationServices');
 ObjC.import('CoreGraphics');
+ObjC.import('CoreFoundation');
 ${MAC_PICK_WINDOW_JS}
 const NODE_BUDGET_MS = 6000;
 function attr(el, name) {
@@ -60,7 +60,7 @@ function describe(el, path) {
   const sub = str(el, 'AXSubrole');
   const name = str(el, 'AXTitle') || str(el, 'AXDescription') || str(el, 'AXPlaceholderValue') || (role === 'AXStaticText' ? '' : str(el, 'AXLabel'));
   const textual = ['AXTextField', 'AXTextArea', 'AXComboBox', 'AXSlider', 'AXStaticText', 'AXCheckBox', 'AXRadioButton', 'AXPopUpButton'].indexOf(role) >= 0;
-  const value = textual ? str(el, 'AXValue') : '';
+  const value = textual && sub !== 'AXSecureTextField' ? str(el, 'AXValue') : '';
   const names = actionNames(el);
   const actions = [];
   if (names.indexOf('AXPress') >= 0) actions.push('press');
@@ -104,6 +104,10 @@ function walk(win, path) {
   }
   return el;
 }
+function ownedBy(el, pid) {
+  const owner = Ref();
+  return $.AXUIElementGetPid(el, owner) === 0 && Number(owner[0]) === pid;
+}
 function act(el, action, value) {
   const names = actionNames(el);
   const possible = describe(el, '0').actions;
@@ -122,19 +126,63 @@ function act(el, action, value) {
   else if (action === 'collapse') code = $.AXUIElementSetAttributeValue(el, $('AXExpanded'), no);
   return code === 0 ? JSON.stringify({ ok: true }) : JSON.stringify({ error: 'failed', code: Number(code) });
 }
-function run(argv) {
-  const req = JSON.parse(argv[0]);
+function runRequest(req, approvals) {
+  const strict = req.op === 'prepare' || req.identity !== undefined;
+  const stale = JSON.stringify({ error: 'stale' });
+  if (strict && !approvals) return stale;
+  const held = req.identity !== undefined ? approvals.get(req.identity) : null;
+  if (req.identity !== undefined) {
+    approvals.delete(req.identity);
+    if (!held || held.until <= Date.now()) return stale;
+  }
   const app = $.AXUIElementCreateApplication(req.pid);
   // Electron and Chromium only build their tree when an assistive client says it is there.
   $.AXUIElementSetAttributeValue(app, $('AXManualAccessibility'), $.kCFBooleanTrue);
-  const win = pickWindow(app, req.pid, req.number);
-  if (win === null) return JSON.stringify({ error: 'stale' });
+  const win = pickWindow(app, req.pid, req.number, strict);
+  if (win === null) return stale;
   if (req.op === 'tree') return JSON.stringify(readTree(win, req.maxDepth, req.maxNodes));
   const el = walk(win, req.path);
-  if (el === null) return JSON.stringify({ error: 'stale' });
+  if (el === null) return stale;
+  if (strict && (!ownedBy(win, req.pid) || !ownedBy(el, req.pid))) return stale;
+  if (req.op === 'prepare') {
+    if (!str(el, 'AXRole')) return stale;
+    for (const [id, entry] of approvals) {
+      if (entry.until <= Date.now()) approvals.delete(id);
+    }
+    if (approvals.size >= 64) return stale;
+    const identity = ObjC.unwrap($.NSUUID.UUID.UUIDString);
+    approvals.set(identity, { win, el, until: Date.now() + 45000 });
+    return JSON.stringify({ identity });
+  }
+  // Keep the native references alive across requests: an AXIdentifier or a name can be reused.
+  if (held && (!$.CFEqual(win, held.win) || !$.CFEqual(el, held.el) || !str(held.el, 'AXRole') || held.until <= Date.now())) return stale;
   return act(el, req.action, req.value || '');
 }
 `.trim();
+export const MAC_A11Y_SCRIPT = MAC_A11Y_LIB + '\nfunction run(argv) { return runRequest(JSON.parse(argv[0])); }';
+
+// Keep AX references only for pending confirmations. The one-shot reader fails closed if this worker is unavailable.
+const MAC_A11Y_APPROVAL_WORKER = MAC_A11Y_LIB + String.raw`
+ObjC.import('Foundation');
+function run() {
+  const input = $.NSFileHandle.fileHandleWithStandardInput;
+  const output = $.NSFileHandle.fileHandleWithStandardOutput;
+  const send = (line) => output.writeData($(line + '\n').dataUsingEncoding($.NSUTF8StringEncoding));
+  const approvals = new Map();
+  let pending = '';
+  send('ready');
+  for (;;) {
+    const data = input.availableData;
+    if (Number(data.length) === 0) return;
+    pending += ObjC.unwrap($.NSString.alloc.initWithDataEncoding(data, $.NSUTF8StringEncoding));
+    for (let newline = pending.indexOf('\n'); newline >= 0; newline = pending.indexOf('\n')) {
+      try { send(runRequest(JSON.parse(pending.slice(0, newline)), approvals)); }
+      catch (_) { send('{"error":"failed"}'); }
+      pending = pending.slice(newline + 1);
+    }
+  }
+}
+`;
 
 const ROLES: Readonly<Record<string, string>> = {
   AXButton: 'button', AXTextField: 'textfield', AXSearchField: 'textfield', AXTextArea: 'textarea', AXCheckBox: 'checkbox',
@@ -185,8 +233,14 @@ function splitWindowId(windowId: string): { pid: number; number: number } {
 
 async function runScript(exec: Exec, request: Record<string, unknown>): Promise<Record<string, unknown>> {
   let stdout: string;
-  try { stdout = (await exec(macCommand(MAC_A11Y_SCRIPT, request))).stdout; }
-  catch (error) { throw new A11yError('failed', `The accessibility read failed: ${error instanceof Error ? error.message : String(error)}`); }
+  const command = macCommand(MAC_A11Y_SCRIPT, request);
+  if (request.op === 'prepare' || request.identity !== undefined) {
+    // ASCII keeps a pipe read from splitting the UTF-8 bytes of a single character.
+    const input = JSON.stringify(request).replace(/[^\x00-\x7f]/g, (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0'));
+    command.worker = { args: macCommand(MAC_A11Y_APPROVAL_WORKER).args, input, reply: true };
+  }
+  try { stdout = (await exec(command)).stdout; }
+  catch { throw new A11yError('failed', 'The accessibility service could not be reached.'); }
   try {
     const parsed: unknown = JSON.parse(stdout.trim().split('\n').pop() ?? '');
     if (typeof parsed === 'object' && parsed !== null) return parsed as Record<string, unknown>;
@@ -209,9 +263,16 @@ export function darwinA11yBackend(exec: Exec): A11yBackend {
       const nodes = answer.nodes.map(parseNode).filter((n): n is A11yRawNode => n !== null);
       return { truncated: answer.truncated === true, nodes };
     },
+    async prepareTarget(args: A11yTargetPath): Promise<string> {
+      const { pid, number } = splitWindowId(args.windowId);
+      if (pid !== args.pid) throw new A11yError('target_changed', 'The accessibility window changed.');
+      return requireA11yIdentity((await runScript(exec, { op: 'prepare', pid, number, path: args.path })).identity);
+    },
     async act(args: A11yActArgs): Promise<void> {
       const { pid, number } = splitWindowId(args.windowId);
-      const answer = await runScript(exec, { op: 'act', pid, number, path: args.path, action: args.action, ...(args.value === undefined ? {} : { value: args.value }) });
+      if (args.approval && pid !== args.approval.pid) throw new A11yError('target_changed', 'The accessibility window changed.');
+      const answer = await runScript(exec, { op: 'act', pid, number, path: args.path, action: args.action,
+        ...(args.value === undefined ? {} : { value: args.value }), ...(args.approval ? { identity: args.approval.identity } : {}) });
       if (answer.ok === true) return;
       if (answer.error === 'stale') throw new A11yError('stale', 'That element is gone.');
       if (answer.error === 'unsupported') {

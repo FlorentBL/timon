@@ -54,9 +54,10 @@ const weight = (tool: Tool) => Buffer.byteLength(JSON.stringify({ name: tool.nam
 const catalogues = Object.fromEntries(await Promise.all((Object.keys(SERVERS) as ServerName[]).map(async (server) =>
   [server, { full: await list(server, false), compact: await list(server, true) }] as const))) as Record<ServerName, { full: Tool[]; compact: Tool[] }>;
 
-test(`the four servers' compact catalogues fit agy's budget together (${BUDGET_BYTES} bytes)`, () => {
+test(`the four servers' compact catalogues fit agy's budget together (${BUDGET_BYTES} bytes)`, (t) => {
   const rows = (Object.keys(SERVERS) as ServerName[]).flatMap((server) => catalogues[server].compact.map((tool) => ({ server, tool, bytes: weight(tool) })));
   const total = rows.reduce((sum, row) => sum + row.bytes, 0);
+  t.diagnostic(`Compact MCP catalogue: ${total} bytes (${BUDGET_BYTES - total} free)`);
   const heaviest = [...rows].sort((a, b) => b.bytes - a.bytes).slice(0, 12)
     .map((row) => `  ${row.bytes} B  ${row.server}.${row.tool.name} (description ${Buffer.byteLength(row.tool.description)} B)`).join('\n');
   assert.ok(total <= BUDGET_BYTES, `The compact MCP catalogue weighs ${total} bytes, over the budget of ${BUDGET_BYTES}: past it, `
@@ -113,6 +114,7 @@ test('the timon server stops at a tool\'s own parameters: what an object holds i
   assert.ok(Object.keys(full('agent_set_look').look?.properties ?? {}).length > 0, 'the normal catalogue still describes its fields');
   assert.deepEqual(compact('widgets_propose').columns, { type: 'object' });
   assert.deepEqual(compact('kanban_add').deps, { type: 'array', items: { type: 'string' } }, 'a list still says what it is a list of');
+  assert.deepEqual(compact('kanban_update').base, { type: 'string' });
   for (const tool of catalogues.timon.compact) {
     for (const [key, value] of Object.entries(tool.inputSchema.properties ?? {})) {
       assert.equal(value.properties, undefined, `${tool.name}.${key}: no field of an object parameter is listed`);

@@ -408,13 +408,24 @@ function combineSystemAndUser(systemPrompt, message) {
  * of it changed (another agent's prompt, a role switch), the whole preamble is cheaper to follow
  * than a patchwork.
  *
+ * A replay of a cut turn (`replay`: the thread's last turn ended on an error, which is what Timon's
+ * automatic retry and the chat's Retry follow) sends the message alone. The cut turn's own message
+ * is in the thread with the instructions it carried, and the lines that moved were recalled for the
+ * replay's text ("your previous turn was cut…"), not for the work. They are not lost: still absent
+ * from `sent`, they go out with the next turn. Only a thread that no longer holds the preamble at
+ * all (a compaction, a lost rollout) gets it whole, replay or not: an agent without its rules costs
+ * more than the tokens.
+ *
  * @param {string} systemPrompt
  * @param {string} message
  * @param {Set<string> | null} sent
+ * @param {{ replay?: boolean }} [turn]
  */
-export function resumedTurnInput(systemPrompt, message, sent) {
+export function resumedTurnInput(systemPrompt, message, sent, turn = {}) {
     if (!sent)
         return combineSystemAndUser(systemPrompt, message);
+    if (turn.replay)
+        return message;
     const lines = systemPrompt.split('\n').map((l) => l.trim()).filter(Boolean);
     const added = [...new Set(lines.filter((l) => !sent.has(l)))];
     if (added.length === 0)
@@ -439,7 +450,8 @@ export function createCodexProvider(services, log) {
     const { discover: discoverModels } = createCodexModels(services, CODEX.binary.names[0]);
     /** `codex --version`, once per daemon lifetime; null when unknown. */
     let cliVersion;
-    /** Where each mission's CODEX_HOME is and when its running turn started: the `result` goes looking for the rollout and the pictures there. */
+    /** Where each mission's CODEX_HOME is and when its running turn started: the `result` goes looking for the rollout and the pictures there.
+     *  `failed` is set by that `result`: the next launch of the mission replays a cut turn. */
     const turns = new Map();
     const remember = (missionId, entry) => {
         turns.delete(missionId);
@@ -599,6 +611,8 @@ export function createCodexProvider(services, log) {
            switch out of a conversation of any length: the transport was deciding
            what the context could be. It no longer does. */
         async launch(opts, profile) {
+            // Read before this launch replaces the mission's entry (`remember`).
+            const replay = turns.get(opts.missionId)?.failed === true;
             const { env: base } = await services.env(opts);
             const env = { ...base, ...profile.env };
             let apiKey;
@@ -623,9 +637,22 @@ export function createCodexProvider(services, log) {
             }
             const { scratch, authSource } = await ensureCodexHome(opts, profile, { useAuthFile: !apiKey && !profile.providerConfig, accountAuth });
             const imagePaths = writeTurnImages(scratch, opts.images);
-            remember(opts.missionId, { home: scratch.path, since: Date.now(), authSource });
+            remember(opts.missionId, { home: scratch.path, since: Date.now(), authSource, minimalContext: opts.minimalContext });
             await assertCliVersion(profile.cmd, profile.minCliVersion);
             const args = ['exec', '--json', '--skip-git-repo-check'];
+            if (opts.minimalContext) {
+                args.push('--ephemeral', '--ignore-user-config', '--ignore-rules', '-c', 'project_doc_max_bytes=0',
+                    '-c', 'forced_login_method="chatgpt"', '-c', 'memories.use_memories=false', '-c', 'memories.generate_memories=false',
+                    '--disable', 'multi_agent', '--disable', 'goals', '--disable', 'hooks');
+                if (opts.outputSchema) {
+                    scratch.writeFile('output-schema.json', JSON.stringify(opts.outputSchema));
+                    args.push('--output-schema', scratch.resolve('output-schema.json'));
+                }
+            }
+            // The user's own context is already out: CODEX_HOME (config, global AGENTS.md, memories, rules)
+            // is the mission's. What is left is the project's AGENTS.md, which the CLI reads from the cwd.
+            if (opts.userContext === false && !opts.minimalContext)
+                args.push('-c', 'project_doc_max_bytes=0');
             // exec-level options: they must come before the `resume` subcommand.
             if (opts.readOnlyTools) {
                 // No shell, no write and no file read, whatever the agent's mode: the read-only sandbox
@@ -677,9 +704,10 @@ export function createCodexProvider(services, log) {
                 // appended another ~5k-token copy on every follow-up (#316). Only what changed since
                 // goes out, or the whole of it after a compaction, which can drop that first message:
                 // the rollout says so. A resume that falls back to a fresh thread (rollout lost) is
-                // relaunched with resumeSession null, so it gets the full preamble again.
+                // relaunched with resumeSession null, so it gets the full preamble again. The replay
+                // of a cut turn adds nothing to the instructions (#1367).
                 initialStdin: opts.resumeSession
-                    ? resumedTurnInput(opts.systemPrompt, opts.message, codexSentInstructions(scratch.path, opts.resumeSession))
+                    ? resumedTurnInput(opts.systemPrompt, opts.message, codexSentInstructions(scratch.path, opts.resumeSession), { replay })
                     : combineSystemAndUser(opts.systemPrompt, opts.message),
             };
         },
@@ -813,6 +841,9 @@ export function createCodexProvider(services, log) {
             /** Forgets what is held in memory for the mission. The per-mission folder (config.toml + rollout)
              *  is the daemon's: it outlives a kill, so the thread stays resumable (TIM-0111). */
             dispose(missionId) {
+                const turn = turns.get(missionId);
+                // Disposable launches skip enrichment and remove the home as soon as the process exits.
+                if (turn?.minimalContext) returnSignIn(turn.home, turn.authSource);
                 turns.delete(missionId);
             },
             /** A turn's `result` gains the context snapshot its summed usage cannot give: `context_tokens`
@@ -824,6 +855,7 @@ export function createCodexProvider(services, log) {
                 const turn = turns.get(missionId);
                 if (!turn)
                     return ev;
+                turn.failed = ev.payload?.is_error === true;
                 // The turn is over: a sign-in the CLI refreshed in the mission's copy goes back now,
                 // before another mission or the host spends the refresh token it replaced.
                 returnSignIn(turn.home, turn.authSource);

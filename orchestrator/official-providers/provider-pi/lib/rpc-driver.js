@@ -38,6 +38,13 @@
  * Pi announces a call (`tool_execution_start`) BEFORE the gate decides on it: such a start is not
  * shown until Pi proves the call runs (an update, its end) or the card allowed it (`events.js`).
  *
+ * Tools opened during a run (Timon's `tool_get`): the bridge declares them at once, but Pi copies
+ * its tool list when a run starts, so the model cannot call them before the next one. The bridge
+ * says which (`BRIDGE_TOOLS`, under the nonce); when the run settles, the driver prompts once more
+ * (`continuationPrompt`) inside the same turn, which ends on that run's answer with ONE result.
+ * Once per batch of tools opened, at most `MAX_CONTINUATIONS` times a turn: a model that keeps
+ * opening tools cannot keep the turn going. A run that was stopped or failed is not continued.
+ *
  * @typedef {import('@timon-ai/sdk/provider').ImageAttachment} ImageAttachment
  * @typedef {import('@timon-ai/sdk/provider').NormalizedEvent} NormalizedEvent
  * @typedef {import('@timon-ai/sdk/provider').ProviderRuntime} ProviderRuntime
@@ -73,6 +80,8 @@
  *   cancelled: boolean,
  *   timedOut: boolean,
  *   completed: boolean,
+ *   opened: string[],
+ *   continuations: number,
  *   idleTimer: NodeJS.Timeout | null,
  *   graceTimer: NodeJS.Timeout | null,
  *   resolve: (result: TurnResult) => void,
@@ -89,7 +98,7 @@ import { randomBytes } from 'node:crypto';
 import { resolve } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { PiEventMapper, piToolName } from './events.js';
-import { BRIDGE_COMMAND, BRIDGE_PERMISSION, BRIDGE_REPORT, encodeBridgeConfig } from './timon-bridge.js';
+import { BRIDGE_COMMAND, BRIDGE_PERMISSION, BRIDGE_REPORT, BRIDGE_TOOLS, encodeBridgeConfig } from './timon-bridge.js';
 
 const DEFAULT_REQUEST_TIMEOUT_MS = 120_000;
 /** Silence, not duration: kept under the runner's own hung-turn reaper (45 min). */
@@ -98,6 +107,20 @@ const DEFAULT_CANCEL_GRACE_MS = 10_000;
 /** The longest a card is waited for: past it the call is refused, as on the other protocol backends. */
 const DEFAULT_PERMISSION_WAIT_MS = 40 * 60_000;
 const MAX_ERROR_CHARS = 500;
+/** Runs added to one turn for tools opened during it: enough for a step that opens in two goes, not a loop. */
+export const MAX_CONTINUATIONS = 3;
+/** Tool names read from one notice of the bridge's, and their length: a notice is the bridge's, not a dump. */
+const MAX_OPENED_NAMES = 200;
+const MAX_TOOL_NAME_CHARS = 128;
+
+/**
+ * What the driver prompts with after a run that opened tools: what is now callable, and to go on. The
+ * names are Pi's (`mcp__timon__kanban_add`), the ones the model calls.
+ * @param {readonly string[]} names
+ */
+export function continuationPrompt(names) {
+  return `Tools unlocked: ${names.join(', ')}. Continue.`;
+}
 
 /** Dialog methods: Pi waits for an `extension_ui_response`. */
 const DIALOG_METHODS = new Set(['confirm', 'select', 'input', 'editor']);
@@ -303,7 +326,9 @@ export class RpcSessionDriver {
     /** @type {Promise<TurnResult>} */
     const done = new Promise((r) => { resolve = r; });
     /** @type {Turn} */
-    const turn = { detached, cancelled: false, timedOut: false, completed: false, idleTimer: null, graceTimer: null, resolve, done };
+    const turn = {
+      detached, cancelled: false, timedOut: false, completed: false, opened: [], continuations: 0, idleTimer: null, graceTimer: null, resolve, done,
+    };
     this.mapper.beginTurn();
     this.turn = turn;
     this.armIdle();
@@ -504,6 +529,10 @@ export class RpcSessionDriver {
 
   /** @param {PiRecord} record */
   onExtensionRequest(record) {
+    if (record.method === 'notify' && typeof record.message === 'string' && record.message.startsWith(BRIDGE_TOOLS)) {
+      this.onToolsOpened(record.message.slice(BRIDGE_TOOLS.length));
+      return;
+    }
     if (record.method === 'notify' && typeof record.message === 'string' && record.message.startsWith(BRIDGE_REPORT)) {
       // Any extension can write this: only the bridge, while its command runs, knows the nonce.
       if (!this.reportOpen || !this.bridgeNonce) return;
@@ -520,6 +549,52 @@ export class RpcSessionDriver {
       return;
     }
     this.write({ type: 'extension_ui_response', id, cancelled: true });
+  }
+
+  /* ── Tools opened during a run ───────────────────────────────────────── */
+
+  /**
+   * The bridge's notice that tools were declared during the run: kept for the turn, so that the run's
+   * end prompts once more. Read under the nonce only; a stopped turn is not continued.
+   * @param {string} json `{ nonce, added }`
+   */
+  onToolsOpened(json) {
+    const turn = this.turn;
+    if (!turn || turn.cancelled || !this.bridgeNonce) return;
+    /** @type {PiRecord | null} */
+    let notice = null;
+    try { notice = asRecord(JSON.parse(json)); } catch { /* not a notice */ }
+    if (!notice || notice.nonce !== this.bridgeNonce || !Array.isArray(notice.added)) return;
+    const names = notice.added
+      .filter((name) => typeof name === 'string' && name.length > 0 && name.length <= MAX_TOOL_NAME_CHARS)
+      .slice(0, MAX_OPENED_NAMES);
+    for (const name of names) if (!turn.opened.includes(name)) turn.opened.push(name);
+  }
+
+  /**
+   * At the end of a run that opened tools, the next run, inside the same turn. Returns false when the
+   * turn ends here: nothing opened, the run stopped or failed, or the turn's continuations spent.
+   * @param {Turn} turn
+   * @param {PiRecord} settled Pi's `agent_settled`
+   * @returns {boolean}
+   */
+  continueTurn(turn, settled) {
+    const opened = turn.opened;
+    turn.opened = [];
+    if (!opened.length || settled.aborted === true || turn.cancelled || turn.timedOut || turn.completed) return false;
+    if (this.closed || this.gone || this.stuck || this.mapper.error !== null) return false;
+    if (turn.continuations >= MAX_CONTINUATIONS) return false;
+    turn.continuations += 1;
+    // The run that settled took its dialogs with it, as at the end of a turn.
+    this.retirePermissions();
+    // `followUp`: Pi may still be finishing the run it just settled; an idle Pi takes it as a prompt.
+    this.request({ type: 'prompt', message: continuationPrompt(opened), streamingBehavior: 'followUp' }).then((reply) => {
+      if (reply.success !== true || asRecord(reply.data)?.disposition === 'handled') this.complete(turn, { kind: 'settled', aborted: false });
+    }, () => {
+      // The pipes went (`lose` already ended the turn) or Pi did not answer: the turn ends on the run it had.
+      this.complete(turn, { kind: 'settled', aborted: false });
+    });
+    return true;
   }
 
   /* ── Permissions ─────────────────────────────────────────────────────── */
@@ -613,7 +688,9 @@ export class RpcSessionDriver {
     if (!turn) return;
     this.armIdle();
     this.emit(this.mapper.map(record));
-    if (record.type === 'agent_settled') this.complete(turn, { kind: 'settled', aborted: record.aborted === true });
+    if (record.type === 'agent_settled' && !this.continueTurn(turn, record)) {
+      this.complete(turn, { kind: 'settled', aborted: record.aborted === true });
+    }
   }
 
   /** @param {NormalizedEvent[]} events */

@@ -32,7 +32,20 @@
     "slide": "Dia {n}",
     "untitledSlide": "(zonder titel)",
     "moreSlides": "Alleen de eerste {count} dia's worden getoond.",
-    "sheets": "Bladen"
+    "sheets": "Bladen",
+    "print": "Afdrukken",
+    "printFailed": "Deze pdf kon hier niet worden afgedrukt. Gebruik de afdrukknop van de pdf-viewer.",
+    "openWithApp": "Openen met de systeemapp",
+    "openWithAppFailed": "Het bestand kon niet met zijn app worden geopend.",
+    "openRemote": "Dit bestand staat op een andere machine: download het om het hier te openen.",
+    "find": "Zoeken in het document",
+    "findShortcut": "Zoeken in het document (Ctrl+F)",
+    "findPlaceholder": "Zoeken",
+    "findPrevious": "Vorige overeenkomst",
+    "findNext": "Volgende overeenkomst",
+    "findClose": "Zoeken sluiten",
+    "findCount": "{index} / {total}",
+    "findNone": "Geen resultaten"
   },
   "fileEditor": {
     "view": "Bekijken",

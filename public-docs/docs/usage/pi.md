@@ -33,6 +33,8 @@ Replies stream into the chat, with Pi's reasoning in its own block, and tool cal
 
 **Timon's own tools reach Pi**: the Kanban, questions, missions, memory and the other `timon` tools, plus the MCP servers configured for the agent (local commands and HTTP servers). Your own Pi extensions, skills and settings still apply in missions.
 
+Pi starts with the [core Timon tools](agent-tools.md#using-timon-tools-with-a-small-context-window). When Pi opens more tools, Timon can continue automatically up to three times in one turn. You still get a single result.
+
 ### Permissions
 
 Every tool call Pi makes goes through Timon first, and follows the agent's **permission mode**:
@@ -44,6 +46,28 @@ Every tool call Pi makes goes through Timon first, and follows the agent's **per
 | `bypassPermissions` | Everything | Nothing |
 
 Tools you allowed or disallowed for the agent are respected in every mode, and a few commands are refused in every mode but `bypassPermissions` (`sudo`, shutting the machine down, restarting Timon). Bypass blocks no command: whoever picks it takes the risk. A refused call does not run: the agent is told why. A tool from an MCP server you added does not skip the card by describing itself as read-only.
+
+## A lean agent for a local model
+
+A small model on your own machine reads the whole prompt again on each mission, and that reading is most of the wait: with the usual prompt, a Qwen on a 32 GB Mac took 80 seconds before its first word. Setting `"prompt_mode": "bare"` in an agent's configuration (`PATCH /api/agents/<name>/config`) cuts it to a few seconds:
+
+- the agent is sent its own `system-prompt.md` and three lines that say it runs in Timon, how to open more tools (`tool_list`, `tool_get`) and where the documentation is (`docs_search`, `docs_read`); no preamble, global instructions, identity, role, skills or memory;
+- Timon's own tools are the few it needs (documentation, closing a task, a message, a notification), the others are opened on demand;
+- the built-in browser is left out, and Pi does not add the skills, prompt templates or `AGENTS.md` files it finds on the machine.
+
+The same mode is a switch, **Local LLM mode**, in the LLM tab of the agent editor (a new agent that picks Pi starts with it on). What it keeps on depends on your machine, in **Settings → Local LLM**:
+
+| Memory profile | For | Timon tools opened from the start | Browser | Forms | Pi's own context files | Titles |
+|---|---|---|---|---|---|---|
+| `compact` (default) | 32 GB | none (open them on demand) | off | off | off | off |
+| `balanced` | 64 GB | to-do, agents, documentation, interface | off | on | off | off |
+| `wide` | 128 GB and more | most families, including Kanban, missions, projects, memory, skills | on | on | on | on |
+
+Each lever can be forced whatever the profile says; **Timon tools at start** takes `none`, `few`, `many` or `all`. The profile is read when a mission starts, so a change applies to the next one.
+
+How to declare a local model and size the profile against its context window: [Run a local model](local-llm.md).
+
+Write the few lines the agent needs in its `system-prompt.md`. An agent that needs the browser stays on the usual prompt. Absent or `"full"` keeps it. For one mission only, `timon spawn --preamble minimal` or `none` shortens the preamble without changing the agent.
 
 ## Limitations
 

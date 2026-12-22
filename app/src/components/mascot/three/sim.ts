@@ -278,6 +278,19 @@ export function fpsFor(css: number): number {
   return css < 48 ? 15 : css < 120 ? 24 : 30;
 }
 
+/** Fewest redraws per second of a live head while its window is not focused: a blink (0.16 s) still shows. */
+export const UNFOCUSED_MIN_FPS = 10;
+
+/**
+ * Redraws per second of a live tile drawn at `fps` while the window is visible
+ * but not focused (the person works in another app): half, never under
+ * `UNFOCUSED_MIN_FPS` nor above `fps`. The head keeps every motion, blink and
+ * state; only fewer of its frames are drawn.
+ */
+export function unfocusedFps(fps: number): number {
+  return Math.min(fps, Math.max(UNFOCUSED_MIN_FPS, fps / 2));
+}
+
 /** Supersampling factor: a head is rendered this many times larger, then scaled down, which smooths the fur. */
 export function supersampleFor(css: number): number {
   return css < 48 ? 3 : 2;

@@ -3,17 +3,17 @@
  * command line it is handed (the program must receive what a direct spawn
  * would give it), and the one-time check that it runs here.
  */
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { ChildProcess, SpawnOptions } from 'node:child_process';
+import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
 
 process.env.TIMON_HOME = mkdtempSync(join(tmpdir(), 'timon-job-run-'));
 const {
-  JOB_RUN_EXIT, findJobRun, jobRunArgs, jobRunCandidates, jobRunSetupFailed, jobRunSpawn, quoteWindowsArg, setJobRunForTest,
-  usableJobRun, windowsCommandLine,
+  JOB_RUN_EXIT, MISSION_JOB_PREFIX, findJobRun, forgetMissionJobsForTest, holdMissionJob, jobRunArgs, jobRunCandidates, jobRunSetupFailed,
+  jobRunSpawn, missionJobName, quoteWindowsArg, releaseMissionJob, setJobRunForTest, usableJobRun, watchJobRunLaunch, windowsCommandLine,
 } = await import('./job-run.js');
 
 test('the launcher is looked for in the signed release first, then in the build folder of a checkout', () => {
@@ -113,4 +113,145 @@ test('a probe that does not answer costs at most half of what is left, then the 
   assert.equal(await usableJobRun(started + 400), null);
   const took = Date.now() - started;
   assert.ok(took >= 150 && took < 350, `waited ${took} ms`);
+});
+
+/** A stand-in for a launcher: a real process with real pipes that answers `code` and writes `stderr`. */
+function standIn(code: number, stderr: string): ChildProcess {
+  return spawn(process.execPath, ['-e', `process.stderr.write(${JSON.stringify(stderr)}, () => process.exit(${code}))`], { stdio: ['ignore', 'pipe', 'pipe'] });
+}
+const exited = (proc: ChildProcess) => new Promise<void>((resolve) => { proc.once('close', () => resolve()); });
+
+test('a mission whose launcher refused its job drops the launcher for the next launches (#523)', async (t) => {
+  const warn = t.mock.method(console, 'warn', () => {});
+  t.after(() => setJobRunForTest(null));
+  setJobRunForTest(() => 'C:\\T\\timon-job-run.exe', async () => null);
+  const deadline = () => Date.now() + 5_000;
+  assert.equal(await usableJobRun(deadline()), 'C:\\T\\timon-job-run.exe');
+
+  // A CLI that fails for its own reasons, even with code 125, is not the launcher's refusal.
+  const stranger = standIn(JOB_RUN_EXIT.setup, 'fatal: not the launcher\n');
+  watchJobRunLaunch(stranger);
+  await exited(stranger);
+  assert.equal(await usableJobRun(deadline()), 'C:\\T\\timon-job-run.exe');
+
+  const refused = standIn(JOB_RUN_EXIT.setup, 'timon-job-run: AssignProcessToJobObject failed (error 5)\n');
+  watchJobRunLaunch(refused);
+  await exited(refused);
+  assert.equal(await usableJobRun(deadline()), null);
+  assert.match(String(warn.mock.calls.at(-1)!.arguments[0]), /AssignProcessToJobObject failed \(error 5\)/);
+});
+
+test('a mission CLI that ends cleanly keeps the launcher', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  t.after(() => setJobRunForTest(null));
+  setJobRunForTest(() => 'C:\\T\\timon-job-run.exe', async () => null);
+  const ok = standIn(0, '');
+  watchJobRunLaunch(ok);
+  await exited(ok);
+  assert.equal(await usableJobRun(Date.now() + 5_000), 'C:\\T\\timon-job-run.exe');
+});
+
+test('the CLI of a mission is started through the launcher on Windows, and its stop ends the job', () => {
+  // `agent.ts` is too large to launch from a test: the guard reads the one call that starts a mission's CLI.
+  const agent = readFileSync(new URL('../agent.ts', import.meta.url), 'utf8');
+  const call = /const proc = host\.spawn\(launch\.cmd, launch\.args, \{[\s\S]*?\}\) as ChildProcessWithoutNullStreams;/.exec(agent);
+  assert.ok(call, 'the spawn of a mission CLI');
+  assert.match(call[0], /\.\.\.\(jobRun \? \{ jobRun \} : \{\}\)/);
+  assert.match(agent, /host\.platform === 'win32' \? await usableJobRun\(/);
+  assert.match(agent, /if \(jobRun\) watchJobRunLaunch\(proc\);/);
+});
+
+test('a turn joins the mission\'s job when it is given one: the launcher then leaves the job to its holder', () => {
+  assert.deepEqual(jobRunArgs('C:\\bin\\x.exe', ['a'], false, 'Local\\timon-mission-m-ab'),
+    ['--join', 'Local\\timon-mission-m-ab', '--', 'C:\\bin\\x.exe', 'C:\\bin\\x.exe a']);
+  const calls: string[][] = [];
+  const start = (_file: string, args: readonly string[]) => { calls.push([...args]); return {} as ChildProcess; };
+  jobRunSpawn('C:\\T\\timon-job-run.exe', start, 'Local\\timon-mission-m-ab')('C:\\bin\\x.exe', [], {});
+  assert.deepEqual(calls[0], ['--join', 'Local\\timon-mission-m-ab', '--', 'C:\\bin\\x.exe', 'C:\\bin\\x.exe']);
+  // A refusal to join (the job is gone) is not the machine refusing jobs: the launcher stays in use.
+  assert.equal(jobRunSetupFailed(JOB_RUN_EXIT.noJob, 'timon-job-run: OpenJobObject failed (error 2)\n'), false);
+});
+
+test('a job name is made of the launcher\'s prefix and letters, digits, - and _ only', () => {
+  const name = missionJobName('b52f9c8f-a98f/..\\x y', () => 'beef');
+  assert.ok(name.startsWith(MISSION_JOB_PREFIX));
+  assert.match(name.slice(MISSION_JOB_PREFIX.length), /^[A-Za-z0-9_-]+$/);
+  assert.notEqual(missionJobName('m'), missionJobName('m'));
+});
+
+/** A stand-in for the holder: says it is ready, then lives until its stdin closes, as `timon-job-run --hold` does. */
+const holderStandIn = (calls: string[][] = []) => (_file: string, args: readonly string[], opts: SpawnOptions): ChildProcess => {
+  calls.push([...args]);
+  return spawn(process.execPath, ['-e', 'process.stdout.write("ready\\n"); process.stdin.resume(); process.stdin.on("end", () => process.exit(0));'], { ...opts, windowsHide: undefined });
+};
+const alive = (proc: ChildProcess) => proc.exitCode === null && proc.signalCode === null;
+
+test('the mission\'s job is held once, shared by its turns, and ended with the mission', async (t) => {
+  t.after(forgetMissionJobsForTest);
+  const holders: ChildProcess[] = [];
+  const calls: string[][] = [];
+  const start = holderStandIn(calls);
+  const wrapped = (file: string, args: readonly string[], opts: SpawnOptions) => { const p = start(file, args, opts); holders.push(p); return p; };
+  const first = await holdMissionJob('C:\\T\\timon-job-run.exe', 'mission-1', { start: wrapped, name: 'Local\\timon-mission-mission-1-aa' });
+  const second = await holdMissionJob('C:\\T\\timon-job-run.exe', 'mission-1', { start: wrapped });
+  assert.equal(first, 'Local\\timon-mission-mission-1-aa');
+  assert.equal(second, first);
+  assert.equal(holders.length, 1);
+  assert.deepEqual(calls, [['--hold', first!]]);
+  assert.ok(alive(holders[0]!));
+
+  // Another mission has a job of its own.
+  const other = await holdMissionJob('C:\\T\\timon-job-run.exe', 'mission-2', { start: wrapped });
+  assert.notEqual(other, first);
+  assert.equal(holders.length, 2);
+
+  releaseMissionJob('mission-1');
+  await exited(holders[0]!);
+  assert.ok(!alive(holders[0]!));
+  assert.ok(alive(holders[1]!));
+  releaseMissionJob('mission-2');
+  await exited(holders[1]!);
+  // A mission that never had a job: nothing to do.
+  releaseMissionJob('mission-3');
+});
+
+test('a holder that cannot start leaves the turn to a job of its own, and says so', async (t) => {
+  const warn = t.mock.method(console, 'warn', () => {});
+  t.after(forgetMissionJobsForTest);
+  const refusing = (_file: string, _args: readonly string[], opts: SpawnOptions) =>
+    spawn(process.execPath, ['-e', `process.stderr.write("timon-job-run: CreateJobObject failed (error 5)\\n", () => process.exit(125))`], opts);
+  assert.equal(await holdMissionJob('C:\\T\\timon-job-run.exe', 'mission-x', { start: refusing }), null);
+  assert.match(String(warn.mock.calls[0]!.arguments[0]), /CreateJobObject failed \(error 5\)/);
+  // Not kept: the next turn tries again.
+  const calls: string[][] = [];
+  const name = await holdMissionJob('C:\\T\\timon-job-run.exe', 'mission-x', { start: holderStandIn(calls) });
+  assert.ok(name);
+  releaseMissionJob('mission-x');
+
+  const silent = () => spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: ['pipe', 'pipe', 'pipe'] });
+  assert.equal(await holdMissionJob('C:\\T\\timon-job-run.exe', 'mission-y', { start: silent, readyMs: 150 }), null);
+  assert.match(String(warn.mock.calls.at(-1)!.arguments[0]), /late/);
+});
+
+test('a holder killed from outside is replaced by a new job at the next turn', async (t) => {
+  t.after(forgetMissionJobsForTest);
+  const holders: ChildProcess[] = [];
+  const start = (file: string, args: readonly string[], opts: SpawnOptions) => { const p = holderStandIn()(file, args, opts); holders.push(p); return p; };
+  const first = await holdMissionJob('C:\\T\\timon-job-run.exe', 'mission-z', { start });
+  holders[0]!.kill();
+  await exited(holders[0]!);
+  const second = await holdMissionJob('C:\\T\\timon-job-run.exe', 'mission-z', { start });
+  assert.notEqual(second, first);
+  assert.equal(holders.length, 2);
+  releaseMissionJob('mission-z');
+  await exited(holders[1]!);
+});
+
+test('only a one-process-per-turn mission joins the mission\'s job, and its end releases it', () => {
+  const agent = readFileSync(new URL('../agent.ts', import.meta.url), 'utf8');
+  assert.match(agent, /const jobJoin = jobRun && !backend\.persistentProcess \? await holdMissionJob\(jobRun, missionId\) : null;/);
+  assert.match(agent, /\.\.\.\(jobRun && jobJoin \? \{ jobJoin \} : \{\}\)/);
+  const end = /function endMissionLeftovers\([\s\S]*?\n\}/.exec(agent);
+  assert.ok(end, 'endMissionLeftovers');
+  assert.match(end[0], /releaseMissionJob\(missionId\);\n  if \(!exited\.leftoverMark\) return;/);
 });

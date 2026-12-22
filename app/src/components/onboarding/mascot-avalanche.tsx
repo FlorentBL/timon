@@ -384,7 +384,7 @@ export const MascotAvalanche = forwardRef<MascotAvalancheHandle, { className?: s
     <>
       <canvas ref={canvasRef} aria-hidden className={className} />
       {drawn !== style && (
-        <div key={style} ref={castRef} aria-hidden data-avalanche-cast={style} className="pointer-events-none fixed left-0 top-0 h-0 w-0 overflow-hidden opacity-0">
+        <div key={style} ref={castRef} aria-hidden data-avalanche-cast={style} data-mascot-offscreen="" className="pointer-events-none fixed left-0 top-0 h-0 w-0 overflow-hidden opacity-0">
           {looks.map((look, i) => (
             <div key={i} data-avalanche-look="">
               <AgentMascotHost look={look} size={200} fit shadow={false} />

@@ -82,11 +82,26 @@ let synced = false;
  * halves already mounted in place, so what the slot shows stays true.
  */
 let listed = false;
+/**
+ * The theme the account wears, as the last pass read it (`prefs.theme`), or
+ * `null` before any pass read the prefs. The server reads it once for the
+ * first paint (`ThemeFloor`); a choice made in Settings later only reaches
+ * this tab through a pass, and the floor follows it from here.
+ */
+let chosenTheme: string | null = null;
 const syncListeners = new Set<() => void>();
 
 export function pluginsSynced(): boolean { return synced; }
 
 export function pluginsListed(): boolean { return listed; }
+
+export function chromeTheme(): string | null { return chosenTheme; }
+
+function recordChromeTheme(theme: string): void {
+  if (theme === chosenTheme) return;
+  chosenTheme = theme;
+  for (const listener of syncListeners) listener();
+}
 
 export function subscribePluginSync(listener: () => void): () => void {
   syncListeners.add(listener);
@@ -118,6 +133,7 @@ export function resetClientPluginsForTests(): void {
   loaded.clear();
   synced = false;
   listed = false;
+  chosenTheme = null;
 }
 
 function kindsOf(plugin: PublicPlugin): readonly string[] {
@@ -325,6 +341,9 @@ async function syncClientPluginPass(epoch: number): Promise<void> {
   const plugins = remote ? mountableOnRemote(listed, await localPlugins(localResponse)) : listed;
   const prefs = await readChromePrefs(meResponse);
   if (epoch !== syncEpoch) return;
+  // The same prefs the halves below are chosen with: the floor never wears a
+  // theme the slot does not.
+  recordChromeTheme(prefs.theme);
   // Before any browser half mounts: an engine registers knowing where its
   // plugin says the voice goes, or finds no destination and stays unused.
   recordDictationDeclarations(plugins);

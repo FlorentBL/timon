@@ -12,7 +12,9 @@
  * skipped (archiving, no lesson). `oneShotPrompt`
  * creates no mission, no event and no bus traffic → no risk of a loop.
  *
- * Idempotency: dbApi.missionHasLearnings(missionId) before capture.
+ * Idempotency: dbApi.missionHasLearnings(missionId) before capture, plus an
+ * in-memory set of missions being captured (the check alone leaves a window
+ * for the whole duration of the extraction call).
  */
 import { createHash } from 'node:crypto';
 import type { BusEvent } from './bus.js';
@@ -114,7 +116,7 @@ async function captureMission(missionId: string): Promise<void> {
   if (!mission) return;
   const agent = mission.agent_name;
 
-  const transcript = renderTranscript(dbApi.listEvents(missionId));
+  const transcript = renderTranscript(dbApi.listTranscriptEvents(missionId));
   if (!transcript.trim()) return;
   const capped = transcript.length > TRANSCRIPT_CHAR_CAP
     ? transcript.slice(-TRANSCRIPT_CHAR_CAP)
@@ -155,6 +157,28 @@ async function captureMission(missionId: string): Promise<void> {
   console.log(`[memory-capture] ${missionId.slice(0, 8)} (${agent}): +${n} fact(s) → learnings`);
 }
 
+/** Missions whose extraction is running: a second `mission_complete` must not start another. */
+const capturing = new Set<string>();
+
+/**
+ * A conversation emits `mission_complete` each time its process ends, so a
+ * resumed mission can finish again before the first extraction returns; both
+ * runs would pass the `missionHasLearnings` check and store the facts twice.
+ * Different missions stay concurrent. `capture` is injectable for tests.
+ */
+export async function captureMissionOnce(
+  missionId: string,
+  capture: (id: string) => Promise<void> = captureMission,
+): Promise<void> {
+  if (capturing.has(missionId)) return;
+  capturing.add(missionId);
+  try {
+    await capture(missionId);
+  } finally {
+    capturing.delete(missionId);
+  }
+}
+
 export function startMemoryCapture(): () => void {
   if (!settingBool('TIMON_FACT_CAPTURE_ENABLED')) {
     console.log('[memory-capture] disabled (TIMON_FACT_CAPTURE_ENABLED != 1)');
@@ -163,7 +187,7 @@ export function startMemoryCapture(): () => void {
   const onBusEvent = (ev: BusEvent) => {
     if (ev.kind !== 'mission_complete') return;
     // completed AND failed: pitfalls are often born in failures.
-    captureMission(ev.missionId).catch((err) => {
+    captureMissionOnce(ev.missionId).catch((err) => {
       console.error(`[memory-capture] handler error ${ev.missionId}: ${(err as Error).message}`);
     });
   };

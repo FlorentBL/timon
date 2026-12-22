@@ -205,6 +205,27 @@ test('opencode keeps its cache and state in the profile\'s folder, which the fen
   }
 });
 
+test('Hermes keeps its Python bytecode cache in the profile\'s folder, which the fence lets its missions write', async () => {
+  const { TIMON_HOME } = await import('../paths.js');
+  const { resolveFence, fenceAccess } = await import('../host/isolation.js');
+  const { config } = await import('../config/load.js');
+  const cfg = config();
+  const o = opts();
+  const spawn = await buildUnderSeal('hermes', o);
+  const folder = join(TIMON_HOME, 'provider-cache', 'provider-acp', 'profiles', 'hermes');
+  assert.equal(spawn.env?.PYTHONPYCACHEPREFIX, join(folder, 'pycache'));
+  assert.equal(spawn.env?.XDG_CACHE_HOME, undefined, 'only the bytecode cache moves');
+  assert.equal(spawn.env?.PYTHONDONTWRITEBYTECODE, undefined, 'the cache stays on, in a writable place');
+  const policy = resolveFence(
+    { ...cfg, host: { ...cfg.host, isolation: { ...cfg.host.isolation, filesystem: 'enforce' } } },
+    { timonHome: TIMON_HOME, cwd: o.cfg.cwd, backend: 'hermes', missionId: o.missionId, providerPlugin: 'provider-acp', providerProfile: 'hermes' },
+  );
+  assert.equal(fenceAccess(policy, join(spawn.env?.PYTHONPYCACHEPREFIX ?? '/', 'Users', 'x', 'module.cpython-314.pyc')).write, true, 'writable under the fence');
+  for (const id of ['opencode', 'antigravity'] as const) {
+    assert.equal((await buildUnderSeal(id, opts())).env?.PYTHONPYCACHEPREFIX, undefined, id);
+  }
+});
+
 test('a daemon one-shot on opencode carries the deny config; a mission, and the agents without the lever, do not', async () => {
   const oneShot = await buildUnderSeal('opencode', opts({ oneShot: true }));
   const config = JSON.parse(oneShot.env?.OPENCODE_CONFIG_CONTENT ?? '{}') as { permission?: Record<string, unknown> };
@@ -706,6 +727,73 @@ test('a non-admin cannot pick a `protocol` backend through an override (privileg
    round trip, the sign-in message — the same bench a third party runs (Cursor's template). */
 
 const kit = await import('../../../packages/provider-testing/src/index.js');
+
+test('only Antigravity treats an opening agy provider notice as a failed turn (#498)', async () => {
+  const notice = '\n⚠ NOT_FOUND (code 404): Requested entity was not found.\n';
+  const unavailable = '\r\n⚠ UNAVAILABLE (code 503): Try again.\r\nMore details.';
+  const turns = [
+    { text: notice, status: 404 },
+    { text: `The previous turn returned:${notice}` },
+    { text: '⚠ NOT_FOUND (code 40): example' },
+    { text: '⚠ Warning (code 404): example' },
+    { text: '⚠ Individual quota reached. Resets in 29m12s.' },
+    { text: '⚠️ RESOURCE_EXHAUSTED (code 429): Too many requests.', status: 429 },
+    { text: unavailable, status: 503 },
+    { text: notice, stop: 'cancelled' },
+    { text: notice, stop: 'refusal' },
+    { text: 'Done.' },
+  ];
+  for (const id of IDS) {
+    const sessionId = `${id}-session`;
+    const update = (update: Record<string, unknown>) => ({ method: 'session/update', params: { sessionId, update } });
+    const chunk = (text: string) => update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } });
+    const peer = kit.createAcpReplayPeer([
+      { on: 'initialize', reply: { protocolVersion: 1, agentCapabilities: {}, authMethods: [] } },
+      { on: 'session/new', reply: { sessionId } },
+      ...turns.map(({ text, stop }) => ({
+        on: 'session/prompt',
+        send: [
+          chunk('Checking.'),
+          update({ sessionUpdate: 'tool_call', toolCallId: 'read', title: 'Read README.md', kind: 'read', status: 'completed' }),
+          chunk(text.slice(0, 6)), chunk(text.slice(6)),
+        ],
+        reply: { stopReason: stop ?? 'end_turn', usage: { inputTokens: 12, outputTokens: 3 } },
+      })),
+    ]);
+    const spawn = opts();
+    const seal = openLaunchSeal(spawn.missionId, id, spawn, () => 'issued-token');
+    const events: NormalizedEvent[] = [];
+    const driver = getBackend(id).openSession!({
+      io: peer.io, spawn, host: { emit: (ev) => events.push(ev), requestPermission: async () => ({ allow: false }) },
+    });
+    try {
+      await driver.start();
+      for (const { text, status, stop } of turns) {
+        events.length = 0;
+        await driver.prompt('hello');
+        const results = events.filter((ev) => ev.type === 'result');
+        assert.equal(results.length, 1);
+        const result = results[0]!.payload as Record<string, unknown>;
+        const code = id === 'antigravity' ? status : undefined;
+        const failed = code !== undefined || stop === 'refusal';
+        assert.equal(result.subtype, failed ? 'error' : stop ?? 'success', `${id}: ${text}`);
+        assert.equal(result.is_error, failed);
+        assert.equal(result.api_error_status, code);
+        if (code) assert.match(String(result.error), new RegExp(`code ${code}`));
+        if (stop === 'refusal') assert.equal(result.error, 'agent stopped: refusal');
+        assert.equal(result.result, text);
+        assert.equal(result.stop_reason, stop ?? 'end_turn');
+        assert.equal((result.usage as { input_tokens: number }).input_tokens, 12);
+        assert.equal(said(events), `Checking.${text}`);
+      }
+    } finally {
+      driver.close();
+      peer.close();
+      closeLaunchSeal(seal);
+    }
+  }
+});
+
 for (const id of IDS) {
   kit.defineConformanceTests(test, kit.dialectConformance(
     dialectOf(id),

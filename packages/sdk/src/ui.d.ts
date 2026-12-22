@@ -1458,6 +1458,11 @@ declare module '@timon/ui' {
     attachment_count?: number;
     /** The report the agent closed the task with. */
     done_comment?: string | null;
+    /** Why the task was blocked, as recorded by the daemon or the agent. */
+    blocked_reason?: string | null;
+    blocked_reason_code?: string | null;
+    /** System cause of an interruption (`rate_limit`, `killed`, `timeout`, `crash`); `null` for a block the agent decided. */
+    interrupted_reason?: string | null;
     [field: string]: unknown;
   };
   /** What `submit` sends to the daemon. Client API 14. */

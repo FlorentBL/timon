@@ -107,6 +107,7 @@ import { mayCloseTabs } from '@/lib/island-close';
 import { IslandDropLayer, IslandDropPreview } from './island-drop-layer';
 import { beginIslandDrag, setIslandWindowMoving, useIslandDrag, type IslandDrag } from '@/lib/island-drag';
 import { exclusiveOwner, type ExclusiveCandidate } from '@/lib/island-exclusive';
+import { IslandUnderPopupContext, islandsUnderPopups } from '@/lib/island-cover';
 import { dropLabelKey, planIslandDrop, type IslandDragSource, type IslandDropTarget, type ResolvedContent } from '@/lib/island-drop';
 import {
   arrowDirection,
@@ -154,6 +155,7 @@ const DEFAULT_GAP = 8;
 const NARROW_VIEWPORT = 768;
 /** Where a pinned popup opens (fractions of the workspace): the bottom-right corner. */
 const PINNED_FLOAT_RECT = { x: 0.56, y: 0.16, width: 0.42, height: 0.82 };
+const NONE_UNDER_POPUPS: ReadonlySet<string> = new Set();
 
 /** Variables the page bodies offset themselves with, zeroed inside a painted workspace (§1). */
 const CONFINED_VARS = {
@@ -253,6 +255,15 @@ const IslandRouteFocusedContext = createContext(true);
 export const useIslandRouteFocused = (): boolean => useContext(IslandRouteFocusedContext);
 
 /**
+ * Whether the route's page is on screen: `false` while another tab of its
+ * island, a folded island or the stacked picker hides it (the page stays
+ * mounted). `true` outside a workspace. Two islands side by side are both
+ * visible, focused or not: a page's background reads follow this, not the focus.
+ */
+const IslandRouteVisibleContext = createContext(true);
+export const useIslandRouteVisible = (): boolean => useContext(IslandRouteVisibleContext);
+
+/**
  * The view's tree and a writer for the route tab's params, for the page that
  * keeps something of its own in the view (the chat's page panel, TIM-0140).
  * `setParams` is `null` while the view's own row would not be stored (the page
@@ -275,7 +286,6 @@ export function IslandRoutePrimary({ children }: { children: (primary: boolean) 
  */
 const IslandRouteSizeContext = createContext<{ width: number; height: number } | null>(null);
 export const useIslandRouteSize = (): { width: number; height: number } | null => useContext(IslandRouteSizeContext);
-
 /** Whether two contents of one type are the same live tab (§5): by the `singletonBy` params, else by all of them. */
 export function sameIslandIdentity(singletonBy: string | readonly string[] | undefined, a: IslandParams, b: IslandParams): boolean {
   return sameContentAs(b, singletonBy)({ type: '', params: a });
@@ -643,6 +653,7 @@ export function IslandWorkspaceView({
     // Three layers each: chassis, content above it, resize handles above both.
     return new Map(ordered.map((f, i) => [f.leaf.id, 20 + i * 3]));
   }, [tree.floats, tree.focus]);
+  const underPopups = useMemo(() => layout ? islandsUnderPopups(layout.islands, floatZ) : NONE_UNDER_POPUPS, [layout, floatZ]);
   const focusLeafOf = shownLeaves.find((leaf) => leaf.id === tree.focus) ?? shownLeaves[0]!;
   const shownInStack = focusLeafOf.active;
   const routeLeafId = leaves.find((leaf) => leaf.tabs.some((tab) => tab.content.type === HOST_ROUTE))?.id;
@@ -1172,21 +1183,25 @@ export function IslandWorkspaceView({
               <IslandRouteSizeContext.Provider value={routeSize}>
               <IslandRoutePrimaryContext.Provider value={!painted || isPrimary(tab, routeExclusive)}>
                 <IslandRouteFocusedContext.Provider value={!painted || leaf.id === tree.focus}>
+                <IslandRouteVisibleContext.Provider value={visible}>
                   <IslandRouteTabContext.Provider value={routeTab}>{route}</IslandRouteTabContext.Provider>
+                </IslandRouteVisibleContext.Provider>
                 </IslandRouteFocusedContext.Provider>
               </IslandRoutePrimaryContext.Provider>
               </IslandRouteSizeContext.Provider>
             </IslandPaintedContext.Provider>
           ) : (
-            <IslandTabBody
-              islandId={leaf.id}
-              tab={tab}
-              type={type}
-              focused={leaf.id === tree.focus}
-              active={visible}
-              primary={isPrimary(tab, type?.options.exclusive)}
-              actions={actionsOf(tab.id)}
-            />
+            <IslandUnderPopupContext.Provider value={underPopups.has(leaf.id)}>
+              <IslandTabBody
+                islandId={leaf.id}
+                tab={tab}
+                type={type}
+                focused={leaf.id === tree.focus}
+                active={visible}
+                primary={isPrimary(tab, type?.options.exclusive)}
+                actions={actionsOf(tab.id)}
+              />
+            </IslandUnderPopupContext.Provider>
           )}
           </IslandGlassScopeProvider>
         </div>,

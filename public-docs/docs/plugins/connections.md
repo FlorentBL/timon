@@ -38,6 +38,35 @@ export function apply(ctx) {
 
 The type id is qualified: `acme-gateway:gateway@1`. It disappears when the plugin unloads; the connections users created stay.
 
+## Finish pairing inside your plugin
+
+With **API 33**, signed and built-in plugins can save a connection during pairing, as can unsigned plugins loaded in [developer mode](testing.md#developer-admission). Declare `connections:register` and the sensitive permission `connections:users:write`. Keep `connections:users:read` if you also need to read keys, and `http:outbound` for `ctx.fetch`.
+
+Call the methods from a request made through a **superadmin's browser session on this machine**. Only that account's connections and types currently registered by your plugin are eligible. Jobs, anonymous requests, paired devices, mission tokens and the daemon token cannot write. Finish the call before sending the response.
+
+For the gateway above, once the person has chosen the destination and your plugin has verified the peer, save the connection in the host half.
+
+```js
+const connection = await ctx.connections.createOwn('acme-gateway:gateway@1', {
+  label: 'Office gateway',
+  url: 'https://gateway.example.org/',
+  config: { workspace: 'office' },
+  secrets: { apiKey: peerKey },
+});
+```
+
+The connection is approved and enabled immediately. Settings refreshes automatically. Both `createOwn` and `updateOwn` return a [PluginUserConnection](api-reference/type-aliases/PluginUserConnection.md) with secret names only. Put credentials only in `secrets`. The same address, configuration and vault rules apply as in the form. Ask before setting `allowPrivateNetwork: true`.
+
+- To rotate a key, call `await ctx.connections.updateOwn(connection.id, { secrets: { apiKey: nextKey } })`. Omit a key to keep it or pass `null` to remove an optional one. A supplied `config` replaces the whole configuration. You can also change `label`, `url`, `allowPrivateNetwork` and `enabled`.
+- To disconnect and delete the keys, call `await ctx.connections.removeOwn(connection.id)`.
+- To let the person use the form instead, link to `/settings/connections?type=acme-gateway%3Agateway%401&new=1`. Use `encodeURIComponent` for the qualified type. The link opens the form without submitting it.
+
+### When the other machine calls back
+
+An invitation authenticates a peer to your plugin. It cannot approve a connection in Timon. On the inviting machine, record the issuer's account ID when issuing the invitation. After validating the callback, keep the pending key in [plugin secret storage](secrets.md#your-plugins-own-secrets) and bind the pending operation to that invitation.
+
+On the issuer's next refresh, have the browser send a POST to finish pairing. Pass the original issuer's ID as `ownerUserId` in the second argument of `createOwn`. This optional check rejects a different signed-in account. The session always determines ownership. Consume the pending operation once, keep the resulting connection ID for retries, and clear the temporary key on success or expiry.
+
 ## Use the connection of one account
 
 ```js
@@ -54,7 +83,7 @@ const response = await ctx.fetch(new URL('v1/runs', connection.url), {
 
 ## Approval and network rules
 
-A new connection waits for an administrator, who approves it in the same Settings pane. An operator can let users approve their own with `pluginPolicy.http.connectionApproval: "owner"`. Changing a connection's address, or its *local network* flag, asks again.
+A connection saved by a superadmin is approved on creation. Other accounts wait for an administrator to approve it in the same Settings pane, unless the operator allows self-approval with `pluginPolicy.http.connectionApproval: "owner"`. Changing the origin or the *local network* flag applies the approval policy again.
 
 Timon checks the address before each request and each redirect:
 

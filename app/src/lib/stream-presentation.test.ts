@@ -1,6 +1,23 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createStreamPresentation } from './stream-presentation';
+import { createStreamPresentation, createStreamTextStore } from './stream-presentation';
+
+test('the text store tells its readers of each new text, once, until they leave', () => {
+  const store = createStreamTextStore();
+  const seen: string[] = [];
+  const leave = store.subscribe(() => seen.push(store.get()));
+  assert.equal(store.has(), false);
+  store.set('Indigo');
+  store.set('Indigo');
+  store.set('Indigo and Prune');
+  assert.equal(store.has(), true);
+  store.set('');
+  assert.equal(store.has(), false);
+  leave();
+  store.set('later');
+  assert.deepEqual(seen, ['Indigo', 'Indigo and Prune', '']);
+  assert.equal(store.get(), 'later');
+});
 
 function fixture(reduced = false) {
   let now = 0;

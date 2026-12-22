@@ -9,7 +9,7 @@
  * (xdotool) and client-side shadow (xprop) place the elements of toolkits that only know positions
  * inside their window, as GTK4 does.
  */
-import { A11yError, type A11yActArgs, type A11yBackend, type A11yCheck, type A11yRawTree, type A11yTreeArgs } from './computer-use-a11y.js';
+import { A11yError, requireA11yIdentity, type A11yActArgs, type A11yBackend, type A11yCheck, type A11yRawTree, type A11yTargetPath, type A11yTreeArgs } from './computer-use-a11y.js';
 import type { SystemCommand } from './computer-use-input.js';
 import type { Exec } from './computer-use-windows.js';
 
@@ -21,7 +21,7 @@ export const LINUX_A11Y_HINT =
 
 /** Fixed text: read it, never build it from input. */
 const SCRIPT = String.raw`
-import sys, json, time
+import sys, json, re, time
 from collections import deque
 import gi
 gi.require_version('Atspi', '2.0')
@@ -113,7 +113,7 @@ def describe(acc, path, parent_ifaces):
             'actions': possible(acc, kind, ifaces, states, parent_ifaces)}
     value = None
     try:
-        if kind in ('textfield', 'textarea') and 'Text' in ifaces:
+        if role != 'password text' and kind in ('textfield', 'textarea') and 'Text' in ifaces:
             value = Atspi.Text.get_text(acc, 0, 2000)
         elif kind == 'slider' and 'Value' in ifaces:
             value = str(Atspi.Value.get_current_value(acc))
@@ -209,6 +209,10 @@ def find_window(req, seen):
             names.append(win.get_name() or '')
         seen.append({'app': app.get_name() or '', 'pid': app_pid(app), 'frames': names[:8]})
     exact = [f for f in frames if title and (f[1].get_name() or '') == title]
+    if req.get('op') == 'prepare' or 'identity' in req:
+        # A confirmation cannot use the ordinary title or foreground heuristics.
+        matches = [win for app, win in exact if app_pid(app) == pid]
+        return matches[0] if len(matches) == 1 else None
     if exact:
         for app, win in exact:
             if pid is not None and app_pid(app) == pid:
@@ -242,6 +246,27 @@ def at_path(win, path):
         if acc is None:
             return None
     return acc
+
+# GTK 4 assigns a fresh UUID each time an accessibility context is realized. AT-SPI's
+# AccessibleId can be a reused builder ID, and other toolkits may recycle D-Bus paths.
+GTK4_CONTEXT = re.compile(r'(?:/[A-Za-z0-9_]+)+/a11y/[0-9a-f]{8}_[0-9a-f]{4}_4[0-9a-f]{3}_[89ab][0-9a-f]{3}_[0-9a-f]{12}')
+
+def native_identity(win, acc):
+    try:
+        app = win.get_application()
+        if app.get_toolkit_name() != 'GTK' or not app.get_toolkit_version().startswith('4.'):
+            return None
+        bus = app.app.bus_name
+        if not bus or not bus.startswith(':'):
+            return None
+        for obj in (win, acc):
+            if obj.app.bus_name != bus or not GTK4_CONTEXT.fullmatch(obj.path):
+                return None
+            if has(obj.get_state_set(), Atspi.StateType.DEFUNCT):
+                return None
+        return json.dumps([bus, win.path, acc.path], separators=(',', ':'))
+    except Exception:
+        return None
 
 # What a name or a value keeps: the tree caps text at 200 characters, one more marks the cut.
 CLIP = 201
@@ -360,7 +385,7 @@ def walk(win, max_depth, max_nodes, query=None, deadline_ms=10000, max_visits=10
         out['timedOut'] = True
     return out
 
-def write_text(acc, text, background=False):
+def write_text(acc, text, no_focus=False):
     """EditableText.set_text_contents first; when the toolkit refuses, focus the field and replace
     its text by deleting then inserting."""
     try:
@@ -368,7 +393,7 @@ def write_text(acc, text, background=False):
             return True
     except Exception:
         pass
-    if background:
+    if no_focus:
         # Moving the focus could raise the window over the user's work.
         return False
     try:
@@ -384,6 +409,14 @@ def act(win, req):
     acc = at_path(win, req['path'])
     if acc is None:
         return {'error': 'stale'}
+    confirmed = 'identity' in req
+    if req['op'] == 'prepare' or confirmed:
+        identity = native_identity(win, acc)
+        if req['op'] == 'prepare':
+            return {'identity': identity}
+        if identity is None or identity != req['identity']:
+            return {'error': 'stale'}
+        acc.clear_cache_single()
     action = req['action']
     parent = acc.get_parent()
     states = acc.get_state_set()
@@ -391,7 +424,8 @@ def act(win, req):
     parent_ifaces = interfaces(parent) if parent is not None else set()
     # The same kind as the tree computed: with an empty one an editable text field never offered
     # set_value here although the tree had announced it (CI run 46005658583).
-    kind = kind_of(acc, acc.get_role_name().lower(), ifaces, states)
+    role = acc.get_role_name().lower()
+    kind = kind_of(acc, role, ifaces, states)
     can = possible(acc, kind, ifaces, states, parent_ifaces)
     if action not in can:
         return {'error': 'unsupported', 'actions': can}
@@ -401,7 +435,18 @@ def act(win, req):
     elif action == 'focus':
         ok = Atspi.Component.grab_focus(acc)
     elif action == 'set_value':
-        ok = write_text(acc, req.get('value') or '', bool(req.get('background')))
+        text = req.get('value') or ''
+        ok = write_text(acc, text, bool(req.get('background') or req.get('noKeyboard') or confirmed))
+        if ok and confirmed and role != 'password text' and 'Text' in ifaces:
+            try:
+                # The setter can report success when the field rejected or truncated the text.
+                # Read only this object, and check its role again in case the write protected it.
+                acc.clear_cache_single()
+                ok = bool(role and acc.get_role_name().lower() == role
+                          and Atspi.Text.get_character_count(acc) == len(text)
+                          and Atspi.Text.get_text(acc, 0, len(text)) == text)
+            except Exception:
+                ok = False
     elif action == 'select':
         index = acc.get_index_in_parent()
         if 'Selection' in parent_ifaces:
@@ -475,6 +520,12 @@ export function linuxA11yBackend(exec: Exec): A11yBackend {
     return ref;
   }
 
+  async function approvedWindowRef(windowId: string, pid: number) {
+    const ref = await windowRef(windowId);
+    if (ref.pid !== pid || !ref.title) throw new A11yError('target_changed', 'The accessibility window could not be identified.');
+    return ref;
+  }
+
   /**
    * Where the window sits, for the toolkits that give element positions only relative to it (GTK4):
    * its X11 geometry, and the client-side shadow drawn inside it. Each part is left out when unread;
@@ -538,9 +589,17 @@ export function linuxA11yBackend(exec: Exec): A11yBackend {
       if (!Array.isArray(out.nodes)) throw new A11yError('failed', 'The accessibility reader answered something unreadable.');
       return { truncated: out.truncated === true || out.timedOut === true, nodes: out.nodes as A11yRawTree['nodes'], ...(out.timedOut === true ? { timedOut: true } : {}) };
     },
+    async prepareTarget({ windowId, pid, path }: A11yTargetPath): Promise<string> {
+      const out = await run({ op: 'prepare', ...await approvedWindowRef(windowId, pid), path });
+      return requireA11yIdentity(out.identity);
+    },
     async act(args: A11yActArgs): Promise<void> {
-      const ref = await windowRef(args.windowId);
-      refuse(await run({ op: 'act', ...ref, path: args.path, action: args.action, ...(args.value === undefined ? {} : { value: args.value }), ...(args.background ? { background: true } : {}) }));
+      const ref = args.approval ? await approvedWindowRef(args.windowId, args.approval.pid) : await windowRef(args.windowId);
+      const out = await run({ op: 'act', ...ref, path: args.path, action: args.action,
+        ...(args.value === undefined ? {} : { value: args.value }), ...(args.background ? { background: true } : {}),
+        ...(args.noKeyboard ? { noKeyboard: true } : {}), ...(args.approval ? { identity: args.approval.identity } : {}) });
+      refuse(out);
+      if (out.ok !== true) throw new A11yError('failed', 'The accessibility action failed.');
     },
   };
 }

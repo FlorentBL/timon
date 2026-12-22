@@ -2,6 +2,10 @@ import type { Request, Response, Router } from 'express';
 import { z } from 'zod';
 import { hostname } from 'node:os';
 import { posix } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { isAutonomousMission } from '../../agent.js';
+import { bus, type BusEvent } from '../../bus.js';
+import { requestPermission } from '../../permissions.js';
 import { loadConfig, storedComputerUseAllApps, storedComputerUseApps, storedComputerUseExcludedApps, storedComputerUseMachine, storedComputerUseMode, type ComputerUseApp, type ComputerUseMode } from '../../agent-config.js';
 import { apiError } from '../../api-error.js';
 import { dbApi } from '../../db.js';
@@ -9,11 +13,13 @@ import { scopedDb } from '../../users/scoped-db.js';
 import { isPersonAuth, requireAuth, viewerFromRequest } from '../../users/identity.js';
 import { offerAfterRefusal, proposeComputerUse, refusalOfferMessage, registerComputerUseProposalKind } from './proposals.js';
 import { conversationGrants, forgetGrantsWhenMissionsEnd, withConversationGrants } from './conversation-grants.js';
-import { callNativeComputer, computerErrorBody, isDesktopMissing, NativeComputerError, type ComputerActor } from '../../native-computer-provider.js';
+import { callNativeComputer, computerErrorBody, isDesktopMissing, NativeComputerError, timonPageMessage, type ComputerActor } from '../../native-computer-provider.js';
 import { getDevice } from '../../users/devices.js';
 import { dispatchToHost, getHost, listHosts } from './hosts.js';
 import { registerComputerHostRoutes } from './hosts-routes.js';
 import { appOfResult, readThumbnail, saveThumbnail, withoutThumbData } from './thumbs.js';
+import { config } from '../../config/load.js';
+import { computerActionDecision } from './action-rules.js';
 
 // Logical points of the screenshot's frame: bounded so a bad value never reaches the desktop's input driver.
 const coord = z.number().finite().min(-100_000).max(100_000);
@@ -109,6 +115,10 @@ export const SCHEMAS = {
     displayHeight: z.number().int().min(640).max(7680).optional(),
   }).strict(),
   restart_app: empty,
+  // Timon in front of the window an agent needs: minimised only once a person approved this call on a card
+  // (`confirmMinimize`), put back at the end of the agent's turn or by Stop.
+  minimize_timon: empty,
+  restore_timon: empty,
 } as const;
 export type ComputerCommand = keyof typeof SCHEMAS;
 
@@ -120,6 +130,32 @@ const personCommands = new Set<ComputerCommand>(['status', 'list_windows', 'a11y
 const humanOnly = new Set<ComputerCommand>(['stop', 'resume', 'request_permissions', 'reset_permission', 'repair_permissions', 'cua_install', 'cua_update', 'cua_grant', 'cursor_settings', 'restart_app', 'a11y_probe_app']);
 
 export const COMPUTER_COMMANDS: readonly string[] = Object.freeze(Object.keys(SCHEMAS));
+
+const approvalId = z.string().uuid();
+const guardedEnvelope = z.object({
+  command: z.enum(['click', 'double_click', 'move', 'drag', 'scroll', 'type', 'key', 'a11y_action', 'focus_window', 'open_app']),
+  args: z.record(z.string(), z.unknown()),
+}).strict();
+const confirmedEnvelope = guardedEnvelope.extend({ approval: approvalId });
+const preparedAction = z.object({
+  approval: approvalId,
+  application: z.string().min(1).max(1024),
+  window: z.string().max(4096).optional(),
+  windowId: z.string().regex(/^[A-Za-z0-9:_.-]{1,64}$/).optional(),
+}).strict();
+
+/** These verbs are private to the paired host transport and the local desktop IPC. */
+export function isGuardedComputerCommand(name: string): name is 'prepare_action' | 'confirmed_action' {
+  return name === 'prepare_action' || name === 'confirmed_action';
+}
+
+export function parseGuardedComputerCommand(name: 'prepare_action' | 'confirmed_action', input: unknown) {
+  const envelope = (name === 'prepare_action' ? guardedEnvelope : confirmedEnvelope).safeParse(input);
+  if (!envelope.success) return null;
+  const { command, args } = envelope.data;
+  const parsed = SCHEMAS[command].safeParse(args);
+  return parsed.success ? { ...envelope.data, args: parsed.data } : null;
+}
 
 /**
  * A launch waits for the application (10 s at most) then for its first window (4 s), and a `wait_for`
@@ -230,7 +266,7 @@ function hostLabel(machine: string): string {
  * statuses) come back as they are; the typed text is scrubbed from their message, which ends in logs.
  */
 async function callHost(
-  machine: string, name: string, command: ComputerCommand, args: Record<string, unknown>,
+  machine: string, name: string, command: string, args: Record<string, unknown>,
   ctx: { agent: string; missionId: string },
   scope: { allowedApps: ComputerUseApp[]; mode: ComputerUseMode; allApps?: true; excludedApps?: string[] },
 ): Promise<unknown> {
@@ -247,8 +283,11 @@ async function callHost(
     if (error.body.code === 'computer_remote_not_allowed' && getHost(machine)?.pendingAgents.includes(ctx.agent)) {
       message = `This computer is waiting for its user to allow the agent ${ctx.agent} on ${name}: the request is on their screen. Ask them to allow it in Timon on ${name}, then try again.`;
     }
-    if (typeof args.text === 'string' && args.text) message = message.split(args.text).join('[redacted]');
-    if (typeof args.value === 'string' && args.value) message = message.split(args.value).join('[redacted]');
+    const entered = isGuardedComputerCommand(command) ? parseGuardedComputerCommand(command, args)?.args : args;
+    const fields = entered as Record<string, unknown> | undefined;
+    for (const value of [fields?.text, fields?.value]) {
+      if (typeof value === 'string' && value) message = message.split(value).join('[redacted]');
+    }
     throw new NativeComputerError({ ...error.body, error: message }, error.status);
   }
 }
@@ -267,11 +306,131 @@ export function noScreenMessage(reason: string, here: string, hosts: readonly st
     + 'Ask the user to do both, or use computer_use_propose to raise the request in the conversation. Do not try to install a daemon on another computer.';
 }
 
+/** Read through the caller's viewer, as `watchedMission` is: a token whose account no longer reads the mission raises no card. */
+function assertCanConfirm(req: Pick<Request, 'auth'>, ctx: NonNullable<ReturnType<typeof journalContext>>): void {
+  if (!watchedMission(req, ctx.missionId)) {
+    refuse(apiError('computer_action_confirmation_required', 'This action requires confirmation from a person watching the conversation.'), 403);
+  }
+}
+
+const cardText = (text: string): string => text.replace(/[\p{Cc}\p{Cf}]/gu, ' ').trim().slice(0, 256);
+
+async function confirmAction(req: Pick<Request, 'auth'>, res: Response, ctx: NonNullable<ReturnType<typeof journalContext>>,
+  command: ComputerCommand, args: Record<string, unknown>, target: z.infer<typeof preparedAction>, machine: string): Promise<void> {
+  assertCanConfirm(req, ctx);
+  if (res.destroyed) refuse(apiError('computer_action_confirmation_required', 'This action requires confirmation from a person watching the conversation.'), 403);
+  const waiting = new AbortController();
+  const disconnected = () => waiting.abort();
+  res.once('close', disconnected);
+  const timeoutMs = 30_000;
+  const signal = AbortSignal.any([waiting.signal, AbortSignal.timeout(timeoutMs)]);
+  try {
+    const decision = await requestPermission({
+      mission_id: ctx.missionId, agent: ctx.agent, tool_name: `computer_${command}`,
+      input: {
+        machine: cardText(machine), application: cardText(target.application),
+        ...(target.windowId ? { window: cardText(target.window ?? ''), windowId: target.windowId } : {}),
+        ...reducedArgs(command, args),
+      },
+      tool_use_id: randomUUID(), signal, retireAtOnce: true,
+      personOnly: { expiresAt: Date.now() + timeoutMs },
+    });
+    if (signal.aborted || res.destroyed || decision.behavior !== 'allow' || !watchedMission(req, ctx.missionId)) {
+      refuse(apiError('computer_action_confirmation_required', 'The action was not confirmed in time or was declined.'), 403);
+    }
+  } finally {
+    res.off('close', disconnected);
+  }
+}
+
+/** How long the person has to approve minimising Timon: the call waits for them, then gives up. */
+export const MINIMIZE_CARD_MS = 30_000;
+
+/**
+ * Someone is in front of the conversation to answer: a running mission that no machine launched. Read through the
+ * caller's viewer, like `actorOf`: a token whose account no longer reads the mission learns nothing and raises no card.
+ */
+function watchedMission(req: Pick<Request, 'auth'>, missionId: string): boolean {
+  const mission = scopedDb(viewerFromRequest(req)).getMission(missionId);
+  return !!mission && mission.status === 'running' && !isAutonomousMission(mission);
+}
+
+/**
+ * The refusal of a Timon window in front, worded for who can answer: the person watching the conversation, nobody
+ * (a Kanban task, a routine, a sub-mission), or the person at a shared computer. `open_app` on Timon itself keeps
+ * its own text: there, nothing is in front to move.
+ */
+function withTimonPageAdvice(req: Pick<Request, 'auth'>, error: unknown, ctx: { missionId: string } | null, machine?: string): unknown {
+  if (!(error instanceof NativeComputerError) || error.body.code !== 'computer_timon_page' || !ctx) return error;
+  if (error.body.error.startsWith('Timon itself')) return error;
+  const watched = watchedMission(req, ctx.missionId);
+  return new NativeComputerError(apiError('computer_timon_page', timonPageMessage({ watched, ...(machine ? { machine } : {}) })), error.status);
+}
+
+/**
+ * A fresh decision of a signed-in person, for this call only: a card in the conversation that expires with the
+ * call (30 s), offers no remembered approval and that no agent, device or daemon token can answer. Never asked in
+ * a conversation nobody watches.
+ */
+async function confirmMinimize(req: Pick<Request, 'auth'>, res: Response, ctx: { agent: string; missionId: string }): Promise<void> {
+  if (!watchedMission(req, ctx.missionId)) {
+    refuse(apiError('computer_timon_minimize_unattended', 'Nobody is watching this conversation, so Timon is not minimised and nobody can be asked. '
+      + 'Work in another window by its windowId without bringing it to the front, or give up this step and report that Timon was in front.'), 403);
+  }
+  const waiting = new AbortController();
+  const disconnected = () => waiting.abort();
+  res.once('close', disconnected);
+  const signal = AbortSignal.any([waiting.signal, AbortSignal.timeout(MINIMIZE_CARD_MS)]);
+  try {
+    const decision = await requestPermission({
+      mission_id: ctx.missionId, agent: ctx.agent, tool_name: 'computer_minimize_timon', input: {},
+      tool_use_id: randomUUID(), signal, retireAtOnce: true, personOnly: { expiresAt: Date.now() + MINIMIZE_CARD_MS },
+    });
+    if (signal.aborted || decision.behavior !== 'allow' || !watchedMission(req, ctx.missionId)) {
+      refuse(apiError('computer_timon_minimize_declined', 'The user did not approve minimising Timon in time, or declined it: Timon stays where it is. '
+        + 'Do not ask again in a loop: work in another window by its windowId, or stop this step and say so.'), 403);
+    }
+  } finally {
+    res.off('close', disconnected);
+  }
+}
+
+/** The conversations that minimised Timon on this machine, put back when their turn ends. */
+const minimizedBy = new Map<string, string>();
+let restoreCall: typeof callNativeComputer = callNativeComputer;
+let restoring = false;
+
+/**
+ * At the end of the turn that minimised it (or of its conversation), Timon comes back as it was. Stop puts it
+ * back on the desktop's side. A failure leaves it to the person, who restores it from the taskbar or the Dock.
+ */
+function restoreTimonWhenTurnsEnd(call: typeof callNativeComputer): void {
+  restoreCall = call;
+  if (restoring) return;
+  restoring = true;
+  bus.on('event', (ev: BusEvent) => {
+    if (ev.kind !== 'turn_complete' && ev.kind !== 'mission_complete') return;
+    const agent = minimizedBy.get(ev.missionId);
+    if (agent === undefined) return;
+    minimizedBy.delete(ev.missionId);
+    void restoreCall('restore_timon', {}, 'agent', { agent }).catch(() => { /* the person restores it from the taskbar or the Dock */ });
+  });
+}
+
+/** What the agent reads after Timon was minimised, or after nothing could be. */
+function minimizedNote(result: unknown): Record<string, unknown> {
+  const count = result && typeof result === 'object' && typeof (result as { minimized?: unknown }).minimized === 'number' ? (result as { minimized: number }).minimized : 0;
+  return count > 0
+    ? { minimized: count, note: 'Timon is minimised: try your action again. It comes back when your turn ends or when the user presses Stop. A window showing Timon stays refused to you.' }
+    : { minimized: 0, note: 'Nothing was minimised: Timon may be open in a browser, or already out of the way. If a Timon window is still in front, ask the user to move it themselves.' };
+}
+
 /** `call` is injected in HTTP tests; production never accepts a caller-selected endpoint. */
 export function registerComputerRoutes(app: Router, deps: { call?: typeof callNativeComputer } = {}): void {
   const call = deps.call ?? callNativeComputer;
   registerComputerUseProposalKind();
   forgetGrantsWhenMissionsEnd();
+  restoreTimonWhenTurnsEnd(call);
   registerComputerHostRoutes(app);
   // Before `/:command`, which would read "proposals" as an unknown command.
   app.post('/api/computer/proposals', (req: Request, res: Response) => {
@@ -347,23 +506,65 @@ export function registerComputerRoutes(app: Router, deps: { call?: typeof callNa
       if (!isComputerCommand(command)) refuse(apiError('computer_command_unknown', 'Unknown computer command.'), 400);
       known = command;
       ctx = journalContext(req);
-      const { actor, scope, agent, machine } = actorOf(req, command);
+      let { actor, scope, agent, machine } = actorOf(req, command);
       // `actor` and every other key a caller adds are refused: the schema is strict, the body is only the arguments.
       const parsed = SCHEMAS[command].safeParse(req.body ?? {});
       if (!parsed.success) refuse(apiError('computer_args_invalid', 'Invalid arguments for this computer command.'), 400);
       const args = parsed.data as Record<string, unknown>;
-      if (command === 'wait') {
-        await new Promise((resolve) => setTimeout(resolve, args.ms as number));
-        res.json({ ok: true, result: { waited: args.ms } });
+      if (command === 'minimize_timon') {
+        // Only for an agent's mission (`actorOf` refuses anyone else), and on this machine: the person who approves
+        // is in front of this Timon, not of a shared computer's.
+        if (!ctx) refuse(apiError('computer_mission_token_required', 'A mission-bound token is required to control the computer.'), 403);
+        if (machine) {
+          const name = hostLabel(machine);
+          refuse(apiError('computer_timon_minimize_remote', `Timon cannot be minimised on ${name} from here: ask the person at ${name} to move it out of the way, then try again.`, { machine: name }), 409);
+        }
+        // The action rules apply here too; any decision but deny still ends on the person's own card.
+        if (computerActionDecision(command, args, config().computerUse.actionRules) === 'deny') {
+          refuse(apiError('computer_action_denied', 'The computer-use rules refused this action.'), 403);
+        }
+        await confirmMinimize(req, res, ctx);
+        // Computer use, or the rules, may have changed while the card was open.
+        actorOf(req, command);
+        if (computerActionDecision(command, args, config().computerUse.actionRules) === 'deny') {
+          refuse(apiError('computer_action_denied', 'The computer-use rules refused this action.'), 403);
+        }
+        const done = await call('minimize_timon', {}, 'agent', { ...(scope ?? {}), ...(agent ? { agent } : {}) });
+        const answer = minimizedNote(done);
+        if (answer.minimized !== 0) minimizedBy.set(ctx.missionId, agent ?? ctx.agent);
+        res.json({ ok: true, result: answer });
         return;
       }
-      if (machine && ctx) {
-        machineName = hostLabel(machine);
-        res.json({ ok: true, result: answered(await callHost(machine, machineName, command, args, ctx, scope ?? { allowedApps: [], mode: 'foreground' })) });
-        return;
-      }
+      if (machine && ctx) machineName = hostLabel(machine);
+      const dispatch = (verb: string, body: Record<string, unknown>) => machine && ctx
+        ? callHost(machine, machineName ?? hostLabel(machine), verb, body, ctx, scope ?? { allowedApps: [], mode: 'foreground' })
+        : call(verb, body, actor, { ...(scope ? { ...scope, ...(agent ? { agent } : {}) } : {}), ...commandTimeout(command) });
       try {
-        res.json({ ok: true, result: answered(await call(command, args, actor, { ...(scope ? { ...scope, ...(agent ? { agent } : {}) } : {}), ...commandTimeout(command) })) });
+        const decision = actor === 'agent' ? computerActionDecision(command, args, config().computerUse.actionRules) : 'allow';
+        if (decision === 'deny') refuse(apiError('computer_action_denied', 'The computer-use rules refused this action.'), 403);
+        if (decision === 'confirm') {
+          if (!ctx) refuse(apiError('computer_action_confirmation_required', 'This action requires confirmation from a person watching the conversation.'), 403);
+          assertCanConfirm(req, ctx);
+          const target = preparedAction.safeParse(await dispatch('prepare_action', { command, args }));
+          if (!target.success || (command !== 'open_app' && !target.data.windowId)) {
+            refuse(apiError('computer_action_target_changed', 'The host could not identify a target for this action.'), 409);
+          }
+          await confirmAction(req, res, ctx, command, args, target.data, machineName ?? hostname());
+          // Permission to act may have changed while the card was open.
+          const current = actorOf(req, command);
+          if (current.machine !== machine || computerActionDecision(command, args, config().computerUse.actionRules) === 'deny') {
+            refuse(apiError('computer_action_denied', 'The computer-use rules refused this action.'), 403);
+          }
+          ({ actor, scope, agent, machine } = current);
+          res.json({ ok: true, result: answered(await dispatch('confirmed_action', { command, args, approval: target.data.approval })) });
+          return;
+        }
+        if (command === 'wait') {
+          await new Promise((resolve) => setTimeout(resolve, args.ms as number));
+          res.json({ ok: true, result: { waited: args.ms } });
+          return;
+        }
+        res.json({ ok: true, result: answered(await dispatch(command, args)) });
       } catch (error) {
         // An agent with no desktop to reach is told where it runs, which computers already share, and the two settings that aim it at one.
         if (actor === 'agent' && isDesktopMissing(error)) {
@@ -371,7 +572,7 @@ export function registerComputerRoutes(app: Router, deps: { call?: typeof callNa
           throw new NativeComputerError(apiError('computer_unavailable', noScreenMessage((error as NativeComputerError).body.error, hostname(), known)), 503);
         }
         // An application the person could allow: the card goes in the conversation, the agent is told to wait for it.
-        if (actor === 'agent' && ctx && error instanceof NativeComputerError && error.refusedApp
+        if (!machine && actor === 'agent' && ctx && error instanceof NativeComputerError && error.refusedApp
           && (error.body.code === 'computer_app_not_allowed' || error.body.code === 'computer_background_only' || error.body.code === 'computer_virtual_input_unsupported')) {
           let offer: ReturnType<typeof offerAfterRefusal> = null;
           try { offer = offerAfterRefusal(ctx.missionId, error.refusedApp); } catch { /* the refusal itself still reaches the agent */ }
@@ -379,7 +580,8 @@ export function registerComputerRoutes(app: Router, deps: { call?: typeof callNa
         }
         throw error;
       }
-    } catch (error) {
+    } catch (caught) {
+      const error = withTimonPageAdvice(req, caught, ctx, machineName);
       result = computerErrorBody(error).code;
       res.status(error instanceof NativeComputerError ? error.status : 400).json(computerErrorBody(error));
     } finally {

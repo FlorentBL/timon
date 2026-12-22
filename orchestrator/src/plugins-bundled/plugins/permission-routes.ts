@@ -3,11 +3,13 @@
  *
  *   GET  /api/plugins/-/rights/:id                  → what it declares and where each right stands
  *   POST /api/plugins/-/rights/:id/withdraw         { scope } → withdrawn, the rights again
+ *   POST /api/plugins/-/rights/:id/spawn-approver   { approver? } → whose subscription its missions use, the rights again
  *   POST /api/plugins/-/policy/:id                  { scope } → allowed, without a pending request
  *   GET  /api/plugins/-/permission-requests         → the requests waiting for a decision
  *   POST /api/plugins/-/permission-requests/:id     { decision } → approved or refused
  *
- * `pluginPolicy.spawn.approved` and `pluginPolicy.http.byPlugin` are written by
+ * `pluginPolicy.spawn.approved`, `pluginPolicy.http.byPlugin` and
+ * `pluginPolicy.kanban.projects` are written by
  * `policy-grants.ts` alone, here and from the install sheet. A superadmin
  * SIGNED IN TO THE APP only: not the daemon token, not a mission token even
  * when its launcher is a superadmin, not a plugin's own token, so a plugin never
@@ -26,7 +28,10 @@ import {
   PluginMcpAttachError, answerPermissionRequestCard, currentPluginMcpAttach, grantPluginMcpAttach, withdrawPluginMcpAttachment,
 } from '../../plugins/mcp-attach.js';
 import { answerPluginSpawnCard } from '../../plugins/policy.js';
-import { forgetPluginSpawnApprover, recordPluginSpawnApprover } from '../../plugins/spawn-approver.js';
+import {
+  forgetPluginSpawnApprover, operatorSpawnApprover, recordPluginSpawnApprover, spawnApproverBasis,
+} from '../../plugins/spawn-approver.js';
+import { listProjects } from '../../projects.js';
 import { loaderFromApp } from '../../plugins/runtime.js';
 import { PLUGIN_MCP_SERVER_ID_RE, type PluginManifest } from '../../plugins/manifest.js';
 import { auditRequest } from '../../users/audit-actor.js';
@@ -35,10 +40,15 @@ import { forbidden, isSessionAuth } from '../../users/identity.js';
 const REQUESTS = '/api/plugins/-/permission-requests';
 const POLICY = '/api/plugins/-/policy/:id';
 const RIGHTS = '/api/plugins/-/rights/:id';
+// The slug alphabet of `projects.ts`: what a grant names must be spellable as a project.
+const PROJECT_SLUG_RE = /^[A-Za-z0-9._-]{1,64}$/;
 const scopeSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('missions:spawn') }).strict(),
   z.object({ kind: z.literal('http:outbound'), host: z.string().min(1).max(255) }).strict(),
+  z.object({ kind: z.literal('kanban:read:project'), project: z.string().regex(PROJECT_SLUG_RE) }).strict(),
 ]);
+// Absent: the caller. Present: the id or email of another active superadmin.
+const spawnApproverSchema = z.strictObject({ approver: z.string().trim().min(1).max(320).optional() });
 const decisionSchema = z.object({ decision: z.enum(['approve', 'deny']) }).strict();
 const pluginIdSchema = z.string().regex(/^[a-z0-9-]{3,40}$/);
 const requestIdSchema = z.uuid();
@@ -62,6 +72,11 @@ function requireSuperadminSession(req: Request, res: Response): boolean {
   if (isSessionAuth(req.auth) && req.auth.isSuperadmin) return true;
   forbidden(req, res, { kind: 'operator', reason: 'plugin policy decisions require a signed-in superadmin session' });
   return false;
+}
+
+function scopeTarget(scope: PluginPolicyScope): string {
+  if (scope.kind === 'http:outbound') return `${scope.kind}:${scope.host}`;
+  return scope.kind === 'kanban:read:project' ? `${scope.kind}:${scope.project}` : scope.kind;
 }
 
 function declaredPlugins(req: Request) {
@@ -93,7 +108,7 @@ function grant(req: Request, res: Response, manifest: Parameters<typeof grantPlu
   }
   // Its missions run on this person's subscription from now on (`spawn-approver.ts`).
   if (scope.kind === 'missions:spawn' && req.auth?.user) recordPluginSpawnApprover(manifest.id, req.auth.user.id);
-  auditRequest(req, 'plugins.policy.grant', `${manifest.id}:${scope.kind}${scope.kind === 'http:outbound' ? `:${scope.host}` : ''}`);
+  auditRequest(req, 'plugins.policy.grant', `${manifest.id}:${scopeTarget(scope)}`);
   return true;
 }
 
@@ -142,7 +157,7 @@ export function registerPluginPermissionRoutes(router: Router): void {
         } else {
           withdrawPluginPolicyScope(manifest, scope);
           if (scope.kind === 'missions:spawn') forgetPluginSpawnApprover(manifest.id);
-          auditRequest(req, 'plugins.policy.withdraw', `${manifest.id}:${scope.kind}${scope.kind === 'http:outbound' ? `:${scope.host}` : ''}`);
+          auditRequest(req, 'plugins.policy.withdraw', `${manifest.id}:${scopeTarget(scope)}`);
         }
       } catch (error) {
         if (!(error instanceof PluginPolicyGrantError || error instanceof PluginMcpAttachError)) throw error;
@@ -151,6 +166,33 @@ export function registerPluginPermissionRoutes(router: Router): void {
       res.json({ rights: listPluginPolicyRights(manifest) });
     };
     void withdraw().catch(next);
+  });
+
+  // Names who pays for a plugin that may already start missions, without writing
+  // anything into `spawn.approved`: the only gesture for one allowed by its signature.
+  router.post(`${RIGHTS}/spawn-approver`, (req, res) => {
+    if (!requireSuperadminSession(req, res)) return;
+    const id = pluginIdSchema.safeParse(req.params.id);
+    const body = spawnApproverSchema.safeParse(req.body ?? {});
+    if (!id.success || !body.success) return void res.status(400).json({ error: 'invalid-spawn-approver' });
+    const manifest = declaredPlugins(req).get(id.data);
+    if (!manifest) return void res.status(404).json({ error: 'plugin-not-found' });
+    if (!declaresPluginPolicyScope(manifest, { kind: 'missions:spawn' })) {
+      return void res.status(400).json({ error: 'not-declared', message: 'the plugin does not declare this permission and scope' });
+    }
+    const basis = spawnApproverBasis(manifest.id);
+    if (!basis) {
+      return void res.status(409).json({ error: 'spawn-not-allowed', message: 'the plugin may not start missions: allow it first' });
+    }
+    const who = body.data.approver === undefined ? undefined : operatorSpawnApprover(body.data.approver);
+    if (who && who.kind !== 'named') {
+      return void res.status(400).json({ error: 'unknown-approver', message: 'the approver is not an active superadmin of this instance' });
+    }
+    const userId = who?.kind === 'named' ? who.userId : req.auth?.user?.id;
+    if (!userId) return void res.status(400).json({ error: 'invalid-spawn-approver' });
+    recordPluginSpawnApprover(manifest.id, userId, basis);
+    auditRequest(req, 'plugins.spawn.approver', `${manifest.id}:${userId}`);
+    res.json({ rights: listPluginPolicyRights(manifest) });
   });
 
   router.get(REQUESTS, (req, res) => {
@@ -192,6 +234,10 @@ export function registerPluginPermissionRoutes(router: Router): void {
     if (!id.success || !body.success) return void res.status(400).json({ error: 'invalid-policy-grant' });
     const manifest = declaredPlugins(req).get(id.data);
     if (!manifest) return void res.status(404).json({ error: 'plugin-not-found' });
+    // A grant names a project that exists: a typo would otherwise sit in the file as consent to nothing.
+    if (body.data.kind === 'kanban:read:project' && !listProjects().includes(body.data.project)) {
+      return void res.status(400).json({ error: 'unknown-project', message: 'no such project' });
+    }
     if (grant(req, res, manifest, body.data)) res.json({ status: 'approved', pluginId: id.data, scope: body.data });
   });
 }

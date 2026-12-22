@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { dropsReportsTo, reportsOutsideProject, resolveHierarchy, type HierarchyAgent, type HierarchyWorkspace } from './hierarchy';
+import { dropsReportsTo, parentNodeId, reportsOutsideProject, resolveHierarchy, type HierarchyAgent, type HierarchyWorkspace } from './hierarchy';
 
 const agents: HierarchyAgent[] = [
   { name: 'main', role: 'orchestrator' },
@@ -31,9 +31,56 @@ test('the default hierarchy: project lead, pole lead, lead-less pole, main agent
     shop: { kind: 'workspace', slug: 'clients' },
     'shop.reviewer': { kind: 'agent', id: 'shop' },
     'lab.main': { kind: 'workspace', slug: 'clients' },
-    stray: { kind: 'agent', id: 'main' },
+    // Project `nowhere` has no lead: its agents hang from a node of its own.
+    stray: { kind: 'project', slug: 'nowhere' },
     free: { kind: 'agent', id: 'main' },
   });
+});
+
+test('a project without a lead gets a node its agents hang from, which hangs where a lead would', () => {
+  const team: HierarchyAgent[] = [
+    { name: 'main', role: 'orchestrator' },
+    { name: 'ops.coder', role: 'coder', project: 'Ops' },
+    { name: 'ops.reviewer', role: 'reviewer', project: 'ops' },
+    { name: 'solo', role: 'coder', project: 'lone' },
+    { name: 'blog.lead', role: 'orchestrator', project: 'blog' },
+    { name: 'free' },
+  ];
+  const h = resolveHierarchy(team, [
+    { slug: 'clients', name: 'Clients', lead_agent: null, projects: ['ops'] },
+    { slug: 'perso', name: 'Perso', lead_agent: 'blog.lead', projects: ['lone'] },
+  ], 'main');
+  assert.deepEqual([...h.projectNodes.keys()].sort(), ['lone', 'ops']);
+  assert.deepEqual(h.parentOf.get('ops.coder'), { kind: 'project', slug: 'ops' });
+  assert.deepEqual(h.parentOf.get('ops.reviewer'), { kind: 'project', slug: 'ops' });
+  // Its own pole without a lead: the pole's grouping node. A pole led by an agent: that agent.
+  assert.deepEqual(h.projectNodes.get('ops'), { kind: 'workspace', slug: 'clients' });
+  assert.deepEqual(h.projectNodes.get('lone'), { kind: 'agent', id: 'blog.lead' });
+  // A project with a lead has no node; nor does a project-less agent.
+  assert.equal(h.projectNodes.has('blog'), false);
+  assert.deepEqual(h.parentOf.get('free'), { kind: 'agent', id: 'main' });
+  // In no pole, the node hangs from the main agent; without one, it is a root.
+  const loose = resolveHierarchy([{ name: 'main' }, { name: 'a', project: 'x' }], [], 'main');
+  assert.deepEqual(loose.projectNodes.get('x'), { kind: 'agent', id: 'main' });
+  assert.deepEqual(resolveHierarchy([{ name: 'a', project: 'x' }], [], null).projectNodes.get('x'), null);
+});
+
+test('a project node needs an agent under it: a hand-set manager outside, the main agent or a pole lead leave none', () => {
+  const h = resolveHierarchy([
+    { name: 'main', project: 'x' },
+    { name: 'boss' },
+    { name: 'a', project: 'x', reports_to: 'boss' },
+    { name: 'wl', project: 'y' },
+  ], [{ slug: 'p', name: 'P', lead_agent: 'wl', projects: ['y'] }], 'main');
+  assert.deepEqual(h.parentOf.get('a'), { kind: 'agent', id: 'boss' });
+  assert.equal(h.projectNodes.size, 0);
+});
+
+test('the graph id of a parent: the agent, the pole node, the project node, or nothing at the top', () => {
+  assert.equal(parentNodeId({ kind: 'agent', id: 'lead' }), 'lead');
+  assert.equal(parentNodeId({ kind: 'workspace', slug: 'clients' }), 'workspace:clients');
+  assert.equal(parentNodeId({ kind: 'project', slug: 'ops' }), 'project:ops');
+  assert.equal(parentNodeId(null), null);
 });
 
 test('an explicit reports_to wins; an unknown one falls back to the default', () => {
@@ -42,7 +89,7 @@ test('an explicit reports_to wins; an unknown one falls back to the default', ()
       : a.name === 'stray' ? { ...a, reports_to: 'ghost' }
         : a));
   assert.deepEqual(p['blog.coder'], { kind: 'agent', id: 'shop' });
-  assert.deepEqual(p.stray, { kind: 'agent', id: 'main' });
+  assert.deepEqual(p.stray, { kind: 'project', slug: 'nowhere' });
 });
 
 test('a loop through a default line is cut, every agent stays placed', () => {

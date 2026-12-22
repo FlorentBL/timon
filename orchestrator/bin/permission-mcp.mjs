@@ -349,15 +349,13 @@ const KANBAN_PLAN_TOOL = {
 const COMPACT = {
   request: 'Harness-only. Never call it.',
   question: {
-    d: 'Ask the human 1-4 questions and wait for the answers. Each question has a header (max 12 chars) and 2-4 '
-      + 'options; omit options for a free-text answer. An action option sets actor (agent or user). Not for '
-      + 'planning work: use kanban_plan. Returns {answers}.',
-    p: { message: 'Markdown posted above the form: your report or comparison.' },
+    d: 'Ask user 1-4 questions. Header max 12 chars, 2-4 options or omit for text. Set actor for actions. '
+      + 'Waits for {answers}. Plans use kanban_plan',
+    p: { message: 'Markdown above form' },
   },
   kanban_plan: {
-    d: 'Open the Kanban planner and wait for the human. Call it FIRST before creating tasks or starting a series. '
-      + 'Send the title and the volets only, never backends or models. Returns the commands to run.',
-    p: { message: 'Markdown posted above the form.' },
+    d: 'Call FIRST before tasks/series. Title and volets only, no backends/models. Waits for user, returns commands',
+    p: { message: 'Markdown above form' },
   },
 };
 

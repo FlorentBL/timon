@@ -108,6 +108,7 @@ const ROUTES: Array<['GET' | 'POST', string]> = [
   ['GET', `/api/kanban/landings/${ROW.id}`],
   ['POST', `/api/kanban/landings/${ROW.id}/checks`],
   ['POST', `/api/kanban/landings/${ROW.id}/preview`],
+  ['POST', `/api/kanban/landings/${ROW.id}/reconcile`],
 ];
 
 test('an anonymous request is refused on every route, before anything is read', async () => {
@@ -153,6 +154,10 @@ test('a malformed query, id or body is refused', async () => {
   assert.equal(extra.status, 400);
   assert.equal(((await extra.json()) as { code: string }).code, 'landing_request_invalid');
   assert.equal((await call('POST', `/api/kanban/landings/${ROW.id}/checks`, 'owner', { now: 1 })).status, 400);
+  const badReconcile = await call('POST', `/api/kanban/landings/${ROW.id}/reconcile`, 'owner', { force: true });
+  assert.equal(badReconcile.status, 400);
+  assert.equal(((await badReconcile.json()) as { code: string }).code, 'landing_request_invalid');
+  assert.equal((await call('POST', `/api/kanban/landings/${ROW.id}/reconcile`, 'owner-reader', {})).status, 403);
   assert.equal(forgeCalls, 0);
 });
 

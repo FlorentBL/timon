@@ -142,9 +142,10 @@ class RecordingContext {
   fillStyle: unknown = '';
   get filter() { return 'none'; }
   set filter(value: string) { this.filters.push(value); }
+  clears = 0;
   save() {}
   restore() {}
-  clearRect() {}
+  clearRect() { this.clears++; }
   fillRect() {}
   setTransform() {}
   beginPath() {}
@@ -236,5 +237,97 @@ test('once faded in, the halo is painted at HALO_STRENGTH at most, on a dark pag
     assert.ok(ctx.alphas.every((a) => a >= 0 && a <= HALO_STRENGTH + 1e-9), `an opacity above ${HALO_STRENGTH}`);
     // The bands are stroked at the common opacity itself: the fade is over, so it is HALO_STRENGTH exactly.
     assert.ok(Math.abs(Math.max(...ctx.alphas) - HALO_STRENGTH) < 1e-9);
+  }
+});
+
+test('a ring panned out of view is cleared once and its frames stop; panned back, it is painted and runs again', async () => {
+  const { JSDOM } = await import('jsdom');
+  const dom = new JSDOM('<canvas></canvas>', { url: 'http://localhost/agents', pretendToBeVisual: true });
+  const saved = new Map<string, PropertyDescriptor | undefined>();
+  const install = (key: string, value: unknown) => {
+    if (!saved.has(key)) saved.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+    Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
+  };
+  // Full motion, and a clock the test moves: frames are run by hand.
+  dom.window.matchMedia = ((query: string) => ({
+    matches: false, media: query, addEventListener() {}, removeEventListener() {},
+  })) as unknown as typeof dom.window.matchMedia;
+  install('window', dom.window);
+  install('document', dom.window.document);
+  install('getComputedStyle', dom.window.getComputedStyle.bind(dom.window));
+  let clock = 1000;
+  install('performance', { now: () => clock });
+  const pending = new Map<number, FrameRequestCallback>();
+  let next = 0;
+  install('requestAnimationFrame', (cb: FrameRequestCallback) => { pending.set(++next, cb); return next; });
+  install('cancelAnimationFrame', (id: number) => { pending.delete(id); });
+  /** Runs the frames of `ms` milliseconds at 60 Hz; returns how many ran. */
+  const run = (ms: number): number => {
+    let ran = 0;
+    for (const end = clock + ms; clock < end;) {
+      clock += 1000 / 60;
+      const due = [...pending.values()];
+      pending.clear();
+      for (const cb of due) { cb(clock); ran++; }
+    }
+    return ran;
+  };
+  try {
+    const ctx = new RecordingContext();
+    const canvas = dom.window.document.querySelector('canvas')!;
+    canvas.getContext = (() => ctx) as unknown as typeof canvas.getContext;
+    Object.defineProperty(canvas, 'clientWidth', { value: 800 });
+    Object.defineProperty(canvas, 'clientHeight', { value: 600 });
+    let view = { x: 0, y: 0, k: 1 };
+    const layer = circleRingLayer(canvas, { view: () => view });
+    layer.draw({ x: 400, y: 300, r: 200 });
+    assert.equal(run(1000), 60, 'in view, the frames run');
+    assert.ok(ctx.strokes.length > 0, 'and the halo is painted');
+
+    // Panned far away: one clear (the move), at most one more frame, then nothing.
+    view = { x: 5000, y: 0, k: 1 };
+    layer.moved();
+    run(100);
+    const clears = ctx.clears;
+    const strokes = ctx.strokes.length;
+    assert.equal(run(2000), 0, 'out of view, no frame is asked for');
+    assert.equal(ctx.clears, clears, 'and the empty canvas is not cleared again and again');
+
+    // Back in view: painted at once, and the frames run again.
+    view = { x: 0, y: 0, k: 1 };
+    layer.moved();
+    assert.ok(ctx.strokes.length > strokes, 'painted again at once');
+    assert.equal(run(500), 30);
+
+    // Taken away while out of view: the fade ends there, and coming back paints nothing and runs no frame.
+    view = { x: 5000, y: 0, k: 1 };
+    layer.moved();
+    layer.draw(null);
+    run(1000);
+    assert.equal(layer.shown, null);
+    view = { x: 0, y: 0, k: 1 };
+    const after = ctx.strokes.length;
+    layer.moved();
+    assert.equal(ctx.strokes.length, after, 'a faded ring is not painted back');
+    assert.equal(run(500), 0, 'nor does it run frames');
+
+    // A new ring while the last one was out of view fades in from nothing, with its frames.
+    view = { x: 5000, y: 0, k: 1 };
+    layer.draw({ x: 400, y: 300, r: 200 });
+    run(100);
+    view = { x: 0, y: 0, k: 1 };
+    layer.moved();
+    assert.ok(run(500) > 0);
+    view = { x: 0, y: 0, k: 1 };
+    layer.draw({ x: 400, y: 300, r: 150 });
+    assert.ok(run(500) > 0, 'a ring drawn in view runs its frames');
+    layer.dispose();
+    assert.equal(pending.size, 0);
+  } finally {
+    for (const [key, descriptor] of saved) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else delete (globalThis as Record<string, unknown>)[key];
+    }
+    dom.window.close();
   }
 });

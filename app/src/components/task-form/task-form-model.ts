@@ -23,6 +23,10 @@ export type TaskFormSource = {
   status?: TaskStatus;
   priority: number;
   deps: string;
+  /** Shown in the summary rail; a screen that does not know them shows no row. */
+  created_at?: number | null;
+  updated_at?: number | null;
+  status_changed_at?: number | null;
   scheduled_at?: number | null;
   type?: TaskType;
   backend_override?: string | null;
@@ -45,6 +49,11 @@ export type TaskFormSource = {
   attachment_count?: number;
   /** The report the agent closed the task with. */
   done_comment?: string | null;
+  /** Why the task was blocked, as recorded by the daemon or the agent. */
+  blocked_reason?: string | null;
+  blocked_reason_code?: string | null;
+  /** System cause of an interruption (`rate_limit`, `killed`, `timeout`, `crash`); `null` for a block the agent decided. */
+  interrupted_reason?: string | null;
   mission_id?: string | null;
   /** The card a running task's mission waits on, as the task route reads it (TODO #1200). */
   pending_permission?: PendingPermission | null;
@@ -245,4 +254,12 @@ export function matchesFilter(query: string, ...fields: (string | null | undefin
   const q = fold(query.trim());
   if (!q) return true;
   return fields.some((field) => !!field && fold(field).includes(q));
+}
+
+export const BLOCKED_REASON_CLAMP_LINES = 5;
+export const BLOCKED_REASON_FIT = 320;
+
+/** Fallback when layout heights are zero (SSR or jsdom): over 5 lines or 320 chars needs a toggle. */
+export function isLongBlockedReason(text: string): boolean {
+  return text.split('\n').length > BLOCKED_REASON_CLAMP_LINES || text.length > BLOCKED_REASON_FIT;
 }

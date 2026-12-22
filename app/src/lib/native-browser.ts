@@ -27,6 +27,8 @@ export type NativeBrowserStatus = {
   downloads?: Array<{ id: string; name: string; mimeType: string; size: number; receivedBytes: number; state: string; url: string; createdAt: string }>;
   contextMenu?: { id: string; tabId: string; x: number; y: number; selectionText: string; linkURL: string; isEditable: boolean } | null;
   audioMuted?: boolean;
+  /** Where an agent's pointer last was on the active tab, in page CSS pixels: the page paints no cursor of its own. */
+  agentPointer?: { x: number; y: number } | null;
   /** Every set of tabs of the profile, for its owner only: the daemon drops the list for anyone else. */
   lanes?: NativeBrowserLane[];
   /** Set by a command that opened a site another set of tabs has open (`shared_origin`). */
@@ -40,14 +42,30 @@ export const MAIN_BROWSER_LANE = 'main';
 export const SHARED_ORIGIN_WARNING = 'shared_origin';
 
 /**
- * What the panel may do in a mission's tabs: watch them and lend a hand. Everything else (starting
- * the profile, passwords, recording, downloads) goes to the user's own tabs. The daemon keeps the
- * same list (`ownerLaneCommands`, browser-embedded/native-routes.ts) and refuses the rest.
+ * What the panel may do in a mission's tabs: watch them live (the stream) and lend a hand. Everything
+ * else (starting the profile, passwords, recording, downloads) goes to the user's own tabs. The daemon
+ * keeps the same list (`ownerLaneCommands`, browser-embedded/native-routes.ts) and refuses the rest.
  */
 export const BROWSER_LANE_COMMANDS: ReadonlySet<string> = new Set(['status', 'screenshot', 'presentation', 'claimControl', 'releaseControl',
   'navigate', 'back', 'forward', 'reload', 'resize', 'input', 'newTab', 'activateTab', 'closeTab',
   'dialogRespond', 'permissionRespond', 'contextMenuDismiss', 'clipboardRead', 'clipboardPaste', 'audio',
-  'fileUploadBegin', 'fileUploadChunk', 'fileUploadCommit', 'fileUploadCancel']);
+  'fileUploadBegin', 'fileUploadChunk', 'fileUploadCommit', 'fileUploadCancel',
+  'mediaStart', 'mediaOffer', 'mediaRead', 'mediaStop', 'mediaRenew']);
+
+/** How long the panel waits after the user's last gesture in it before it turns to the agent's tabs. */
+export const LANE_FOLLOW_QUIET_MS = 4000;
+
+/**
+ * The lane the panel turns to on its own: the lane of the mission the chat shows, once the agent
+ * has opened it (it drives the browser), while the panel still shows the user's own tabs. Never a
+ * lane the user turned away from (`declined`): that choice holds until the lane closes (the
+ * mission ended, or its tabs were reclaimed after a pause) or the chat shows another mission.
+ */
+export function laneToFollow(input: { missionLane: string | null; lanes: readonly { id: string }[]; lane: string; declined: string | null }): string | null {
+  const { missionLane, lanes, lane, declined } = input;
+  if (!missionLane || missionLane === MAIN_BROWSER_LANE || lane !== MAIN_BROWSER_LANE || declined === missionLane) return null;
+  return lanes.some((each) => each.id === missionLane) ? missionLane : null;
+}
 
 /** The body of a command sent while watching `lane`: only a lane command names it. */
 export function laneCommandInput(action: string, lane: string, input: Record<string, unknown>): Record<string, unknown> {
@@ -71,6 +89,20 @@ export function sharedLaneSites(lanes: NativeBrowserLane[] | undefined): string[
   });
 }
 export type BrowserShot = { data: string; mimeType: string; width: number; height: number };
+
+/**
+ * The last frame the desktop's detach answers with, which the panel shows while the view is away
+ * (the surface under the view is black). Null from an older desktop, or when no frame came in time.
+ */
+export function detachedFrame(answer: unknown): BrowserShot | null {
+  if (!answer || typeof answer !== 'object' || !('frame' in answer)) return null;
+  const frame = (answer as { frame: unknown }).frame;
+  if (!frame || typeof frame !== 'object') return null;
+  const { data, mimeType, width, height } = frame as Partial<Record<keyof BrowserShot, unknown>>;
+  if (typeof data !== 'string' || !data || (mimeType !== 'image/jpeg' && mimeType !== 'image/png')) return null;
+  if (typeof width !== 'number' || typeof height !== 'number' || !(width > 0) || !(height > 0)) return null;
+  return { data, mimeType, width, height };
+}
 
 /**
  * Integer DIP bounds must remain inside both the CSS surface and the Electron

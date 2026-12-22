@@ -17,6 +17,7 @@ removeHomeOnExit(TMP_HOME);
 const {
   shellWriteTargets, writeTargetsOf, projectWrites, projectRoots, noteToolCalls, noteToolResults,
   projectWritesOf, missionsThatWroteInto, forgetProjectRoots, outsideProjectPaths, projectSeriesIds, fileEditTargets,
+  inputCommands, inputCommand, callWriteTargets,
 } = await import('./cross-project-writes.js');
 const { writeMeta } = await import('./projects.js');
 const { dbApi, missionListQuery } = await import('./db.js');
@@ -66,6 +67,57 @@ test('a file tool names its file, an apply-patch body its own', () => {
     [join(SITE, 'a.ts')]);
   assert.deepEqual(writeTargetsOf('Read', { file_path: `${SITE}/a.ts` }, MOTION, HOME), []);
   assert.deepEqual(writeTargetsOf('Bash', { command: `cd ${SITE} && npm run build` }, MOTION, HOME), [SITE]);
+});
+
+test('agy\'s shapes (#587): its edit_file Target is the replaced text, its shell line a CommandLine', () => {
+  // `Target` + `Replacement`: the text replaced, never a file, even when it reads like a path.
+  assert.deepEqual(writeTargetsOf('edit', { Path: `${MOTION}/a.ts`, Target: '/api/v1/foo', Replacement: '/api/v2/foo' }, MOTION, HOME),
+    [join(MOTION, 'a.ts')]);
+  assert.deepEqual(writeTargetsOf('edit', { Path: `${MOTION}/a.ts`, Target: '../site/x', ReplacementContent: 'y' }, MOTION, HOME),
+    [join(MOTION, 'a.ts')]);
+  assert.deepEqual(writeTargetsOf('edit', { edits: [{ path: 'b.ts', target: '~/x', replacement: 'y' }] }, MOTION, HOME),
+    [join(MOTION, 'b.ts')], 'each edit of a list read alike');
+  // A move's target stays a path.
+  assert.deepEqual(writeTargetsOf('move', { source: 'a.ts', target: `${SITE}/a.ts` }, MOTION, HOME),
+    [join(MOTION, 'a.ts'), join(SITE, 'a.ts')]);
+  assert.deepEqual(writeTargetsOf('Bash', { CommandLine: `cd ${SITE} && npm run build`, WaitMsBeforeAsync: 5000 }, MOTION, HOME), [SITE]);
+});
+
+test('a replacement\'s target is a snippet only beside the file it writes: otherwise a path (fail-closed)', () => {
+  // No other field names the file: the target may be one, and is read so.
+  assert.deepEqual(writeTargetsOf('edit', { Target: `${SITE}/a.ts`, Replacement: 'y' }, MOTION, HOME), [join(SITE, 'a.ts')]);
+  assert.deepEqual(writeTargetsOf('edit', { Path: '  ', Target: `${SITE}/a.ts`, Replacement: 'y' }, MOTION, HOME),
+    [join(SITE, 'a.ts')], 'a blank path names no file');
+  assert.deepEqual(writeTargetsOf('edit', { edits: [{ target: `${SITE}/a.ts`, replacement: 'y' }] }, MOTION, HOME),
+    [join(SITE, 'a.ts')], 'an edit of a list with no file anywhere');
+  // The list's file is named by the call that carries it.
+  assert.deepEqual(writeTargetsOf('edit', { Path: 'a.ts', edits: [{ target: `${SITE}/x`, replacement: 'y' }] }, MOTION, HOME),
+    [join(MOTION, 'a.ts')]);
+  // No replacement: a target is a path, whatever sits beside it.
+  assert.deepEqual(writeTargetsOf('edit', { Path: 'a.ts', Target: `${SITE}/b.ts` }, MOTION, HOME),
+    [join(MOTION, 'a.ts'), join(SITE, 'b.ts')]);
+});
+
+test('one validated reading of a shell call\'s command fields', () => {
+  assert.deepEqual(inputCommands({ command: 'ls', CommandLine: 'pwd' }).map((c) => c.text), ['ls', 'pwd']);
+  assert.deepEqual(inputCommands({ command: '', cmd: 42, CommandLine: 'pwd' }).map((c) => c.text), ['pwd'],
+    'a blank or non-string field never hides the one that holds the command');
+  assert.deepEqual(inputCommands({ cmd: ['ls', '-la'] }), [{ text: 'ls -la', words: true }]);
+  assert.deepEqual(inputCommands({ cmd: [], command: ['ls', 1] }), []);
+  assert.deepEqual(inputCommands({ command: 'ls', CommandLine: ' ls ' }).length, 1, 'the same line twice is one');
+  assert.equal(inputCommand({ CommandLine: 'df -h' })?.text, 'df -h');
+  assert.equal(inputCommand({ command: 'ls', CommandLine: 'rm -rf x' }), null, 'fields that disagree name no single command');
+  assert.equal(inputCommand('ls'), null);
+  // A write guard reads every field: what any of them would write counts.
+  assert.deepEqual(writeTargetsOf('Bash', { command: 0, CommandLine: `cd ${SITE} && npm run build` }, MOTION, HOME), [SITE]);
+  assert.deepEqual(writeTargetsOf('Bash', { command: 'ls', CommandLine: `cd ${SITE} && npm run build` }, MOTION, HOME), [SITE]);
+  const execute = { kind: 'execute', paths: [] };
+  assert.deepEqual(callWriteTargets('df', { command: 'ls', CommandLine: `cd ${SITE} && npm run build` }, MOTION, execute, HOME),
+    { targets: [SITE], unread: false });
+  assert.deepEqual(callWriteTargets(`cd ${SITE} && npm run build`, { command: 7 }, MOTION, execute, HOME),
+    { targets: [SITE], unread: false }, 'no command in the input: the title');
+  assert.deepEqual(callWriteTargets('df', { command: 'ls', CommandLine: 'x'.repeat(70 * 1024) }, MOTION, execute, HOME),
+    { targets: [], unread: true }, 'a line out of bounds: the call cannot be read');
 });
 
 test('only another project\'s folder counts, and a write extra folder is allowed', () => {

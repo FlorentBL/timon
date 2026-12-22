@@ -9,9 +9,11 @@ import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import { waitUntil } from '../../lib/test-wait';
 import {
+  applyElicitationCompletion,
   applyElicitationResolution,
   controlOf,
   initialDraft,
+  parseElicitationCompletion,
   parseElicitationRequest,
   parseElicitationResolution,
   readForm,
@@ -58,6 +60,21 @@ test('a request is read defensively: a forged or incomplete one is no card', () 
   const script = view({ mode: 'url', url: 'javascript:alert(1)' });
   assert.equal(script.url, null);
   assert.equal(script.acceptable, false, 'no usable address: only decline or cancel');
+});
+
+test('the completion of a url card marks it done, and never reopens or touches an answered or form card', () => {
+  const url = view({ mode: 'url', url: 'https://accounts.google.com/consent' });
+  assert.equal(url.completedAt, null);
+  const completion = parseElicitationCompletion({ id: 'el-1', missionId: 'm1', server: 'gmailmcp', completedAt: 42 });
+  assert.deepEqual(completion, { id: 'el-1', completedAt: 42 });
+  assert.equal(applyElicitationCompletion(url, completion!).completedAt, 42);
+  assert.equal(applyElicitationCompletion(url, { id: 'other', completedAt: 42 }).completedAt, null);
+  assert.equal(applyElicitationCompletion(view(), completion!).completedAt, null, 'a form has no external step');
+  const accepted = applyElicitationResolution(url, { id: 'el-1', status: 'accepted' });
+  assert.equal(applyElicitationCompletion(accepted, completion!).completedAt, null);
+  assert.equal(parseElicitationCompletion({ id: 'el-1' }), null);
+  assert.equal(parseElicitationCompletion(null), null);
+  assert.equal(view({ mode: 'url', url: 'https://accounts.google.com/consent', completedAt: 7 }).completedAt, 7, 'a reload rebuilds it from the request');
 });
 
 test('an outcome settles the card once, and a card-less audit line settles nothing', () => {

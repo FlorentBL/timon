@@ -151,7 +151,24 @@ test('a relaxed mission cannot lift a denied tool', async () => {
   await seedAgent(name, { disallowed_tools: ['Bash'] });
   assertPersonOnly(await call('PATCH', `/api/agents/${name}/config`, mission, { disallowed_tools: [] }), /disallowed_tools lifts Bash/);
   assertPersonOnly(await call('PATCH', `/api/agents/${name}/config`, mission, { disallowed_tools: null }), /disallowed_tools lifts Bash/);
+  const saved = await call('POST', '/api/agents', mission, { name, system_prompt: 'updated', config: {} });
+  assert.equal(saved.status, 200, JSON.stringify(saved.json));
   assert.deepEqual(loadConfig(name).disallowed_tools, ['Bash']);
+});
+
+test('editor saves preserve omitted memory scope and denials and honor explicit changes', async () => {
+  const name = fresh();
+  const denied = ['Edit', 'Write', 'NotebookEdit'];
+  await seedAgent(name, { memory_scope: 'AGENT', disallowed_tools: denied });
+  const save = async (config: Record<string, unknown>) => {
+    const result = await call('POST', '/api/agents', person, { name, system_prompt: 'updated', config });
+    assert.equal(result.status, 200, JSON.stringify(result.json));
+    const { memory_scope, disallowed_tools } = loadConfig(name);
+    return { memory_scope, disallowed_tools };
+  };
+  assert.deepEqual(await save({ model: 'sonnet' }), { memory_scope: 'AGENT', disallowed_tools: denied });
+  assert.deepEqual(await save({ disallowed_tools: ['Bash'] }), { memory_scope: 'AGENT', disallowed_tools: ['Bash'] });
+  assert.deepEqual(await save({ memory_scope: 'NONE', disallowed_tools: [] }), { memory_scope: 'NONE', disallowed_tools: [] });
 });
 
 test('removing a tool, or sending the list unchanged, is accepted from a mission', async () => {

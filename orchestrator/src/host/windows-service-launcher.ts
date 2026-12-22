@@ -47,8 +47,12 @@ import { z } from 'zod';
 /** Format of `run/timon-service.json`; a launcher refuses a format it does not know. */
 export const WINDOWS_LAUNCHER_FORMAT = 1;
 
-/** Seconds between two looks at a session witness that does not open yet. */
-export const WITNESS_RETRY_SECONDS = 10;
+/**
+ * Seconds between two looks at a session witness that does not open yet. The
+ * daemon starts at most this long after the logon (10 s cost 8 to 12 s of every
+ * start after a reboot); one look is a short PowerShell, so 2 s stays light.
+ */
+export const WITNESS_RETRY_SECONDS = 2;
 
 /**
  * Copy of `HOME_HELD_EXIT_CODE` (`home-lock.ts`): the daemon found its home
@@ -204,6 +208,23 @@ function writeLine(fd: number, at: Date, text: string): void {
   try { writeSync(fd, `[timon-service] ${at.toISOString()} ${text}\n`); } catch { /* see above */ }
 }
 
+/**
+ * Does this cause say that DPAPI itself is unusable in the session (the master
+ * key is locked: `NTE_BAD_KEY_STATE`, "Key not valid for use in specified
+ * state"), as opposed to a witness sealed under another key? Sealing it again
+ * cannot help then, only a Windows sign-out and sign-in does (#446). Copied in
+ * `desktop/src/service.ts` (`packaging.test.ts` holds the two together). A
+ * .NET message of a localized Windows may not match: the caller then falls back
+ * on the generic guidance, never on a wrong one.
+ */
+export const DPAPI_LOCKED_PATTERN = /Key not valid for use in specified state|NTE_BAD_KEY_STATE|0x8009000B|-2146893813/i;
+export function isDpapiLockedCause(text: string): boolean {
+  return DPAPI_LOCKED_PATTERN.test(text);
+}
+
+/** What to do when DPAPI is locked, shared by the launcher log, `timon service status` and `timon service repair`. */
+export const DPAPI_LOCKED_ADVICE = 'Windows DPAPI is locked in this session: sign out of Windows and sign back in (resetting the service will not help)';
+
 /** One line, bounded: a localized exception message must not flood a log rotated only at start. */
 function oneLine(text: string): string {
   const flat = text.replace(/\s+/g, ' ').trim();
@@ -286,6 +307,7 @@ export async function runLauncher(config: WindowsLauncherConfig, seams: Partial<
       if (!waiting) {
         const why = check.error ? `the check could not run: ${check.error.message}` : oneLine(check.stderr) || `exit ${check.code ?? 'unknown'}`;
         writeLine(fd, deps.now(), `session witness unreadable: ${why}`);
+        if (!check.error && isDpapiLockedCause(check.stderr)) writeLine(fd, deps.now(), DPAPI_LOCKED_ADVICE);
         writeLine(fd, deps.now(), 'waiting for the first logon since boot');
         waiting = true;
       }

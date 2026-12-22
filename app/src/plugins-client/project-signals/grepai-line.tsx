@@ -3,20 +3,20 @@
 /**
  * The code index line of a project (`project.signal`, client half of
  * `@timon/grepai`): whether grepai's watcher keeps the project's index warm,
- * then stop, restart or index. grepai is a tool of its own, not part of
+ * then stop, restart, index or rebuild. grepai is a tool of its own, not part of
  * Timon: this line is registered only while its module runs, and nothing
  * else on the Projects page knows about it.
  */
 
 import { useEffect, useState, type ReactElement } from 'react';
 import { toast } from 'sonner';
-import { Play, ScanSearch, Square, Zap } from 'lucide-react';
+import { Play, RefreshCw, ScanSearch, Square, Zap } from 'lucide-react';
 import { useProjectSignal } from '@/components/project-signal/project-signal';
 import { ProjectSignalAction, ProjectSignalLine } from '@/components/project-signal/signal-line';
 import { apiErrorMessage } from '@/lib/api-error';
 import { t } from '@/lib/i18n';
 import { createProjectStatusStore, postProjectAction } from '@/lib/project-status-store';
-import { indexDetail, indexProblems, indexSignal, indexTone, type Watcher } from './grepai-readings';
+import { gaveUp, indexDetail, indexProblems, indexSignal, indexTone, type Watcher } from './grepai-readings';
 import { lineTone } from './signal';
 
 const GREPAI_POLL_MS = 8_000;
@@ -31,7 +31,7 @@ export const grepaiStatus = createProjectStatusStore<Watcher>({
   pollMs: GREPAI_POLL_MS,
 });
 
-type IndexAction = 'start' | 'stop' | 'init';
+type IndexAction = 'start' | 'stop' | 'init' | 'rebuild';
 
 async function runIndexAction(slug: string, action: IndexAction): Promise<void> {
   const body = await postProjectAction(`/api/ui/grepai/${encodeURIComponent(slug)}/${action}`, (j, status) => apiErrorMessage(j, { status }));
@@ -61,7 +61,8 @@ export function GrepaiSignalLine(): ReactElement | null {
   const problems = indexProblems(watcher, asleep, {
     start: () => (slug ? runIndexAction(slug, 'start') : Promise.resolve()),
     init: () => (slug ? runIndexAction(slug, 'init') : Promise.resolve()),
-    icons: { start: <Play aria-hidden />, init: <Zap aria-hidden /> },
+    rebuild: () => (slug ? runIndexAction(slug, 'rebuild') : Promise.resolve()),
+    icons: { start: <Play aria-hidden />, init: <Zap aria-hidden />, rebuild: <RefreshCw aria-hidden /> },
   });
   const report = signal?.report;
   useEffect(() => { report?.(problems); });
@@ -85,6 +86,11 @@ export function GrepaiSignalLine(): ReactElement | null {
       {watcher.state === 'stopped' && (
         <ProjectSignalAction label={t('agentsGrid.restartGrepaiWatcher')} tone={asleep ? undefined : 'broken'} busy={busy === 'start'} onClick={() => void act('start')}>
           <Play aria-hidden />
+        </ProjectSignalAction>
+      )}
+      {gaveUp(watcher) && (
+        <ProjectSignalAction label={t('agentsGrid.rebuildIndex')} tone={asleep ? undefined : 'broken'} busy={busy === 'rebuild'} onClick={() => void act('rebuild')}>
+          <RefreshCw aria-hidden />
         </ProjectSignalAction>
       )}
       {watcher.state === 'not-indexed' && (

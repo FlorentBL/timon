@@ -151,7 +151,7 @@ export function turnDoneStamp(ev: object): number {
 const PERMISSION_STATE_TYPES: ReadonlySet<string> = new Set([
   'permission_request', 'permission_resolved', 'permission_expired', 'permission_timeout_adapted',
   // An MCP elicitation stops a mission on a person like a card does.
-  'elicitation_request', 'elicitation_resolved',
+  'elicitation_request', 'elicitation_resolved', 'elicitation_completed',
 ]);
 const permissionAliases = new WeakMap<object, object>();
 function permissionAlias(ev: { type: string; missionId: string }): object {
@@ -433,6 +433,13 @@ export function sseHandler(req: Request, res: Response): void {
       writeEvent('standalone_apps_changed', { kind: 'standalone_apps_changed', event: ev.event, appId: ev.appId, pluginId: ev.pluginId, changed: ev.changed });
       return;
     }
+    // Both the owner's list and the admin approval queue may be open.
+    // The browser only needs an invalidation, even for an admin.
+    if (ev.kind === 'plugin_connection') {
+      if (filter || !viewer || (!viewer.isSuperadmin && viewer.id !== ev.ownerUserId)) return;
+      writeEvent('plugin_connections_changed', { kind: 'plugin_connections_changed' });
+      return;
+    }
     // backends_changed: global stream only, like plugins_changed. The
     // catalogue itself stays behind its endpoint — the event only says
     // "read it again", it carries no provider data.
@@ -445,6 +452,14 @@ export function sseHandler(req: Request, res: Response): void {
     if (ev.kind === 'license_changed') {
       if (filter) return;
       writeEvent('license_changed', ev, true);
+      return;
+    }
+    // A link a plugin holds to act for an account moved: global stream only,
+    // to that account and to a superadmin (who sees every plugin's links).
+    // Ids and the change: the subject stays behind the route.
+    if (ev.kind === 'account_link') {
+      if (filter || !viewer || (viewer.id !== ev.userId && !viewer.isSuperadmin)) return;
+      writeEvent('account_links_changed', { kind: 'account_links_changed', event: ev.event, linkId: ev.linkId, pluginId: ev.pluginId });
       return;
     }
     // update_available: global stream only. It carries a public version and

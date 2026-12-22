@@ -8,6 +8,7 @@
     "backend_cannot_use_worktree": "Le backend `{backend}` ne travaille pas dans le dossier de Timon (pas de capacité `worktree`) : une task `{type}` ne peut pas y tourner. Confiez la task à un agent sur un backend local, ou posez un backend local sur la task (backend override) ou sur le rôle du projet.",
     "task_extras_widen": "Les extras de cette task donneraient à l’agent « {agent} », qui la lance, plus que ce qu’il détient : {refusal}. Retirez ces extras de la task, ou accordez-les d’abord à « {agent} », puis relancez la task.",
     "task_agent_outside_project": "L’agent « {agent} », qui lancerait cette task, appartient au projet « {agentProject} », pas au projet de la task « {project} » : la mission n’a pas été lancée. Confiez la task à un agent de « {project} », puis relancez la task.",
+    "task_account_unusable": "{cause, select, reauth {Ce compte doit être reconnecté} missing {Ce compte n’existe plus} other {Ce compte n’est pas disponible pour le propriétaire de cette tâche}}{backend, select, none {} other { ({backend})}}. La mission n’a pas été lancée : la tâche repartira seule dès que ce compte fonctionnera ou qu’une autre connexion pourra la prendre.",
     "task_cwd_unusable": "{cause, select, denied {Accès au dossier de travail refusé ({errno}) : {path}} other {{cause, select, not_a_directory {Le dossier de travail n’est pas un dossier : {path}} other {Dossier de travail introuvable : {path}}}}}. La mission n’a pas été lancée : restaurez ce dossier, ou changez le dossier de travail de l’agent ou de son projet, puis relancez la task.",
     "task_fence_refused": "Mission non lancée : la clôture des missions ({mechanism}) ne laisse pas cette mission {access, select, write {écrire dans} other {lire}} {path}, dont sa CLI a besoin. {kind, select, timon_home {C’est un défaut de Timon, pas de votre configuration : signalez-le. Contournement : passez l’isolation des missions sur Désactivé dans {settingsPath}.} grantable {Pour l’autoriser, ajoutez le dossier aux exceptions en écriture de cet agent dans {settingsPath}.} other {La clôture tient toujours ce dossier hors de portée des missions (identifiants, ou chemin listé dans host.isolation.deny) ; voir {settingsPath}.}} Puis relancez la task.",
     "task_remote_execution_refused": "Mission non lancée : un autre ordinateur ({machine}) a placé cette task, et cet ordinateur ne fait tourner une telle mission que dans une clôture qu’il applique entièrement. {reason, select, windows {Windows n’a pas de clôture des missions.} off {L’isolation des missions est désactivée.} no_fence {Cet ordinateur ne sait pas clôturer une mission.} landlock_abi {Sa clôture n’est que partielle (Linux 6.2 ou plus récent requis).} partial_fence {La clôture d’un noyau sans Landlock n’est pas encore qualifiée.} bypass {Son agent tourne sans garde-fou : donnez-lui un mode de permission gardé.} unix_sockets {Une exception de sockets Unix s’applique à elle.} host_sign_in {Elle utiliserait la connexion de cet ordinateur à son outil d’IA : donnez à l’agent un compte d’abonnement.} home_folder {Son agent travaille dans tout le dossier personnel : donnez-lui un dossier de projet.} other {Cet ordinateur ne sait pas la clôturer entièrement.}} Puis relancez la task.",
@@ -176,6 +177,10 @@
       "title": "Le plugin `{pluginId}` veut donner à l’agent `{agent}` le serveur MCP {server}",
       "body": "L’agent chargerait les outils de {host} à sa prochaine mission. Un superadmin connecté peut examiner la demande."
     },
+    "plugin_account_link_requested": {
+      "title": "Le plugin `{pluginId}` demande à agir pour votre compte",
+      "body": "Examinez ce qu’il ferait et pour combien de temps, puis autorisez-le ou refusez."
+    },
     "plugin_spawn_quota": {
       "title": "Le plugin `{pluginId}` a atteint son quota de lancements",
       "body": "{count} missions en {minutes} min{extra, plural, =0 {} other {, et `{via}` en a demandé # de plus}}. Relevez `pluginPolicy.spawn.max` si c’est attendu."
@@ -206,6 +211,14 @@
     "triggers_check_after_rename": {
       "title": "{count, plural, one {Vérifiez un déclencheur} other {Vérifiez # déclencheurs}} : l’agent {oldName} s’appelle désormais {newName}",
       "body": "Le filtre de ces déclencheurs d’événement reconnaît le nom de l’agent par motif ou par sous-chaîne, et ne le lit plus de la même façon. Ils n’ont pas été modifiés : examinez-les un par un sur la page Déclencheurs.\n{list}"
+    },
+    "secret_expiry_soon": {
+      "title": "{days, plural, one {Le secret {name} expire dans # jour} other {Le secret {name} expire dans # jours}}",
+      "body": "Après le {at, date, long}, plus personne ne reçoit {name}. Ouvrez **Secrets** pour le prolonger, ou remplacez-le si son fournisseur vous en a donné un nouveau."
+    },
+    "secret_expiry_ended": {
+      "title": "Le secret {name} a expiré",
+      "body": "Depuis le {at, date, long}, aucune mission, aucun plugin ni aucun appel fait par Timon ne reçoit {name}. Ouvrez **Secrets** pour le prolonger, ou supprimez-le s’il ne sert plus."
     },
     "main_seat_empty": {
       "title": "Aucun orchestrateur principal",
@@ -382,7 +395,7 @@
     },
     "mcp_server_left_out": {
       "title": "Serveur MCP `{serverId}` laissé de côté",
-      "body": "Timon n’a pas pu démarrer le serveur MCP `{serverId}` pour cette mission ({cause, select, vault {ses variables sont illisibles dans le coffre de secrets} mission_limit {cette mission fait déjà tourner {max} serveurs MCP relayés} daemon_limit {le daemon fait déjà tourner {max} serveurs MCP relayés} restarts {il a redémarré trop souvent} stopped {son pont a été arrêté} other {{detail}}}) : l’agent tourne sans lui. Ses variables n’ont pas été transmises à l’agent."
+      "body": "Timon n’a pas pu démarrer le serveur MCP `{serverId}` pour cette mission ({cause, select, vault {ses variables sont illisibles dans le coffre de secrets} mission_limit {cette mission fait déjà tourner {max} serveurs MCP relayés} daemon_limit {le daemon fait déjà tourner {max} serveurs MCP relayés, sa limite (à relever dans les réglages, « Serveurs MCP relayés »)} restarts {il a redémarré trop souvent} stopped {son pont a été arrêté} other {{detail}}}) : l’agent tourne sans lui. Ses variables n’ont pas été transmises à l’agent."
     }
   }
 }

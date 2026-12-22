@@ -25,9 +25,10 @@ test('fallback pane writes the backend/model pair in order and honours locks', a
     saved.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
     Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
   };
-  for (const key of ['window', 'document', 'navigator', 'HTMLElement', 'Node', 'MutationObserver']) {
+  for (const key of ['window', 'document', 'navigator', 'HTMLElement', 'Node', 'MutationObserver', 'DocumentFragment', 'Element', 'Event', 'CustomEvent', 'getComputedStyle']) {
     install(key, key === 'window' ? dom.window : (dom.window as unknown as Record<string, unknown>)[key]);
   }
+  install('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   install('IS_REACT_ACT_ENVIRONMENT', true);
   const React = await import('react');
   install('React', React);
@@ -69,6 +70,28 @@ test('fallback pane writes the backend/model pair in order and honours locks', a
       assert.match(trigger()!.textContent!, /Codex · default model/);
       assert.equal(document.querySelectorAll('input').length, 0);
       assert.ok(!button(/^Default$/), 'nothing to reset while both keys are defaults');
+    });
+
+    await suite.test('a pool replaces the single fallback, and an entry can be reordered and removed', async () => {
+      const entry = (model: string) => ({ backend: 'codex', model, level: 'flagship' });
+      const poolRow = (value: string): Row => ({ ...rows()[1]!, key: 'TIMON_LLM_POOL', value });
+      current = [...rows(), poolRow(JSON.stringify({ default: [entry('gpt-6.1-sol'), entry('gpt-5.6-terra')] }))];
+      puts.length = 0;
+      await React.act(async () => root.render(null));
+      await render();
+      assert.equal(trigger(), null, 'the single fallback no longer applies');
+      const press = async (label: string) => {
+        const b = document.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`);
+        assert.ok(b, label);
+        await React.act(async () => { b.click(); await new Promise((resolve) => setTimeout(resolve, 0)); });
+      };
+      await press('Move GPT-5.6 Terra up');
+      assert.deepEqual(puts.at(-1), { key: 'TIMON_LLM_POOL', value: JSON.stringify({ default: [entry('gpt-5.6-terra'), entry('gpt-6.1-sol')] }) });
+      await press('Remove GPT-6.1 Sol');
+      assert.deepEqual(puts.at(-1), { key: 'TIMON_LLM_POOL', value: JSON.stringify({ default: [entry('gpt-5.6-terra')] }) });
+      current = rows();
+      await React.act(async () => root.render(null));
+      await render();
     });
 
     await suite.test('"Remove" empties backend then model', async () => {

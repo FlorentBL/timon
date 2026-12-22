@@ -688,6 +688,11 @@ test('the NSIS installer removes the daemon task, and never registers it', () =>
   ]) {
     assert.ok(service.includes(expression) && desktopService.includes(expression), expression);
   }
+  // #446: the pattern that tells a locked DPAPI from a stale witness.
+  const lockedPattern = (text: string) => /DPAPI_LOCKED_PATTERN = (\/[^\n]+\/i);/u.exec(text)?.[1];
+  const launcherSource = readFileSync(join(root, '..', 'orchestrator', 'src', 'host', 'windows-service-launcher.ts'), 'utf8');
+  assert.ok(lockedPattern(launcherSource));
+  assert.equal(lockedPattern(desktopService), lockedPattern(launcherSource));
   // `windowsLauncherUnmarked` reads the marker where the host adapter does (TIM-0087):
   // `env` of the configuration, or the line the batch of revisions 2 to 5 wrote per variable.
   assert.ok(service.includes("return config.env.TIMON_DESKTOP_SERVICE === '1';"));

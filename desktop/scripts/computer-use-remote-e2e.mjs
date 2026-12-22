@@ -129,7 +129,13 @@ async function call(base, method, path, { body, cookie, token } = {}) {
 async function startDaemon(label, home, port) {
   await mkdir(home, { recursive: true });
   // The two plugins this scenario needs: the fleet (off by default) and the computer-use routes (optional).
-  await writeFile(join(home, 'timon.config.json'), JSON.stringify({ modules: { '@timon/machines': true, '@timon/computer-use': true } }));
+  // The action rules allow the two accessibility writes the scenario makes: with no rule, writing into a field
+  // or pressing a control is refused by default, on whichever daemon the call reaches first.
+  const actionRules = [
+    { command: 'a11y_action', action: 'set_value', decision: 'allow' },
+    { command: 'a11y_action', action: 'press', decision: 'allow' },
+  ];
+  await writeFile(join(home, 'timon.config.json'), JSON.stringify({ modules: { '@timon/machines': true, '@timon/computer-use': true }, computerUse: { actionRules } }));
   const logFile = createWriteStream(join(home, 'daemon.log'));
   const child = spawn(process.env.TIMON_E2E_NODE || 'node', [join(root, 'scripts', 'computer-use-remote-daemon.mjs'), orchestrator], {
     cwd: home,

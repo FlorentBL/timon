@@ -31,11 +31,15 @@ public static class TimonMsaa {
   delegate bool EnumProc(IntPtr h, IntPtr l);
   [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, EnumProc proc, IntPtr l);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int max);
-  public static long FindChild(long parent, string cls) {
+  public static long FindChild(long parent, string cls, bool unique) {
     long found = 0;
     EnumChildWindows(new IntPtr(parent), delegate (IntPtr h, IntPtr l) {
       StringBuilder s = new StringBuilder(256); GetClassName(h, s, s.Capacity);
-      if (s.ToString() == cls) { found = h.ToInt64(); return false; }
+      if (s.ToString() == cls) {
+        if (found != 0) { found = 0; return false; }
+        found = h.ToInt64();
+        return unique;
+      }
       return true;
     }, IntPtr.Zero);
     return found;
@@ -65,11 +69,12 @@ public static class TimonMsaa {
   public static object[] Describe(TimonMsaaNode n) {
     object id = n.Id; int role = 0, state = 0, x = 0, y = 0, w = 0, h = 0; string name = "", value = "", def = "";
     try { object r = n.Acc.get_accRole(id); if (r is int) role = (int)r; } catch { }
-    try { state = Convert.ToInt32(n.Acc.get_accState(id)); } catch { }
+    bool stateKnown = false;
+    try { object s = n.Acc.get_accState(id); if (s is int) { state = (int)s; stateKnown = true; } } catch { }
     try { name = Str(n.Acc.get_accName(id)); } catch { }
     // 0x20000000 is PROTECTED, a password field: its value is never read.
     bool protectedField = (state & 0x20000000) != 0;
-    if (!protectedField && (role == 0x2A || role == 0x2E || role == 0x33)) { try { value = Str(n.Acc.get_accValue(id)); } catch { } }
+    if (stateKnown && !protectedField && (role == 0x2A || role == 0x2E || role == 0x33)) { try { value = Str(n.Acc.get_accValue(id)); } catch { } }
     try { n.Acc.accLocation(out x, out y, out w, out h, id); } catch { }
     try { def = Str(n.Acc.get_accDefaultAction(id)); } catch { }
     return new object[] { role, name, value, state, x, y, w, h, def };
@@ -99,6 +104,27 @@ public static class TimonMsaa {
     }
     return n;
   }
+  // An integer child ID can be an index owned by its parent. Only compare controls with their own COM identity.
+  public static bool SameControl(TimonMsaaNode a, TimonMsaaNode b) {
+    if (a.Id != 0 || b.Id != 0) return false;
+    IntPtr first = IntPtr.Zero, second = IntPtr.Zero;
+    try {
+      first = Marshal.GetIUnknownForObject(a.Acc);
+      second = Marshal.GetIUnknownForObject(b.Acc);
+      return first == second;
+    } finally {
+      if (first != IntPtr.Zero) Marshal.Release(first);
+      if (second != IntPtr.Zero) Marshal.Release(second);
+    }
+  }
+  // An unreadable value is distinct from an empty field. Never read a protected field.
+  public static bool ValueMatches(TimonMsaaNode n, string expected) {
+    object id = n.Id;
+    object state = n.Acc.get_accState(id);
+    if (!(state is int) || ((int)state & 0x20000000) != 0) return false;
+    string value = n.Acc.get_accValue(id);
+    return value != null && String.Equals(value, expected, StringComparison.Ordinal);
+  }
   public static void DoDefault(TimonMsaaNode n) { n.Acc.accDoDefaultAction((object)n.Id); }
   public static void SetValue(TimonMsaaNode n, string v) { n.Acc.set_accValue((object)n.Id, v); }
   public static void Select(TimonMsaaNode n, int flags) { n.Acc.accSelect(flags, (object)n.Id); }
@@ -125,18 +151,18 @@ function Get-TimonMsaaActions($role, $state, [string]$def) {
   if (($state -band 0x200000) -ne 0) { [void]$actions.Add('select') }
   ,@($actions)
 }
-function Get-TimonMsaaHwnd($el) {
+function Get-TimonMsaaHwnd($el, [bool]$strict = $false) {
   $A = [System.Windows.Automation.AutomationElement]
   $class = [string](Get-TimonUiaCached $el $A::ClassNameProperty)
   $h = [long](Get-TimonUiaCached $el $A::NativeWindowHandleProperty)
   if ($h -eq 0) { return [long]0 }
   if ($class -eq 'Chrome_RenderWidgetHostHWND') { return $h }
-  if ($class -like 'Chrome_WidgetWin_*') { Initialize-TimonMsaa; return [TimonMsaa]::FindChild($h, 'Chrome_RenderWidgetHostHWND') }
+  if ($class -like 'Chrome_WidgetWin_*') { Initialize-TimonMsaa; return [TimonMsaa]::FindChild($h, 'Chrome_RenderWidgetHostHWND', $strict) }
   return [long]0
 }
 # The MSAA root of a Chromium web area, read again for up to about 0.5 s while it is still empty.
-function Get-TimonMsaaRoot($el) {
-  $hwnd = Get-TimonMsaaHwnd $el
+function Get-TimonMsaaRoot($el, [bool]$strict = $false) {
+  $hwnd = Get-TimonMsaaHwnd $el $strict
   if ($hwnd -eq 0) { return $null }
   Initialize-TimonMsaa
   for ($try = 0; $try -lt 4; $try++) {
@@ -167,9 +193,7 @@ function Add-TimonMsaaNodes($el, [string]$path, [int]$depth, $state) {
   if ($debug) { [Console]::Error.WriteLine('[computer-use] a11y: path MSAA at ' + $path + ', ' + $res.Rows.Count + ' children found') }
   return $true
 }
-function Invoke-TimonMsaaAct($q, $root, $steps) {
-  $node = [TimonMsaa]::Resolve($root, [int[]]@($steps))
-  if ($null -eq $node) { return @{ stale = $true } }
+function Invoke-TimonMsaaAct($q, $node) {
   $d = [TimonMsaa]::Describe($node)
   $possible = Get-TimonMsaaActions $d[0] ([int]$d[3]) ([string]$d[8])
   $unsupported = @{ unsupported = $true; actions = @($possible) }
@@ -190,13 +214,13 @@ function Invoke-TimonMsaaAct($q, $root, $steps) {
           if (([int]$d[3] -band 0x20000000) -ne 0) { $done = $true } else {
             for ($try = 0; $try -lt 7 -and -not $done; $try++) {
               if ($try -gt 0) { Start-Sleep -Milliseconds 100 }
-              $done = ([string][TimonMsaa]::Describe($node)[2] -eq $want)
+              try { $done = [TimonMsaa]::ValueMatches($node, $want) } catch { $done = $false }
             }
           }
         } catch { $done = $false }
         if (-not $done) {
-          # Background mode: no keyboard, no focus. The agent is told to do without.
-          if ($q.background -eq $true) { return @{ failed = $true } }
+          # A background or approved write must not focus the field or send keys.
+          if ($q.noKeyboard -eq $true -or $q.background -eq $true -or $null -ne $q.identity) { return @{ failed = $true } }
           # Last resort: focus the field, select all and type. It uses the keyboard, so the window must
           # already be the foreground one, which is the app the allow list was checked against.
           [TimonMsaa]::Select($node, 1)

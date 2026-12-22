@@ -9,24 +9,26 @@ import express from 'express';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { createRole, deleteRole, isSafeRoleIconSvg, listRoles, getRole, resetRoleDirectives, updateRole } from '../../agent-roles.js';
-import { canonicalAgentName, createEphemeralAgent, deleteAgent, getAgent, restoreAgent, setAgentOrchestrates, teamVisibleAgents, clientTurnState, getTurnState, isAutonomousMission, listAgents, missionTurnActive, loadConfig, patchAgentConfig, renamedTriggerReason, restartAgentSparingCaller, spawnAgent, upsertAgent } from '../../agent.js';
+import { applyAgentChangeToMissions, canonicalAgentName, createEphemeralAgent, deleteAgent, getActivityBadge, getAgent, restoreAgent, setAgentOrchestrates, teamVisibleAgents, clientTurnState, getTurnState, isAutonomousMission, listAgents, missionTurnActive, loadConfig, patchAgentConfig, renamedTriggerReason, spawnAgent, upsertAgent } from '../../agent.js';
 import { config } from '../../config/load.js';
 import { dropTrashedAgentBrowserProfiles, resolveBrowserProfile } from '../../browser-profiles.js';
 import { resolveBrowserProject } from '../../browser-project.js';
 import { dropTrashedAgentMemory } from '../../agent-memory-trash.js';
 import { db, dbApi } from '../../db.js';
-import { forbidden, rejectIfDenied, rejectIfNotDaemonToken, rejectUnlessAny, requestHasPermission, viewerFromRequest } from '../../users/identity.js';
+import { forbidden, isSessionAuth, rejectIfDenied, rejectIfNotDaemonToken, rejectUnlessAny, requestHasPermission, viewerFromRequest } from '../../users/identity.js';
 import { agentAvatarSchema, applyAgentAvatar } from '../../agent-avatar.js';
 import { recordWriteOrigin } from '../../write-origin.js';
 import { GLOBAL_INSTRUCTIONS_FILE } from '../../paths.js';
+import { requestedSourceMeta } from '../../read-only-mission.js';
 import { GLOBAL_INSTRUCTIONS_MAX_CHARS, readGlobalInstructions, writeGlobalInstructions } from '../../global-instructions.js';
 import { agentConfigRefusal, agentWideningDenied, canonicalizePermissionMode, isPrivilegedCaller, overrideAuthority, personOnlyComputerDenied, PRIVILEGED_CONFIG_PERMISSION, promptRewriteRefusal, rejectOverride, screenWideningBypassed, skillWideningDenied } from '../../users/privileged-overrides.js';
 import { recordComputerUseGranted } from '../../computer-use-granted.js';
 import { listSkillAttachments } from '../../skill-attachments.js';
 import { scopedDb } from '../../users/scoped-db.js';
+import { MediaError } from '../../chat-media.js';
 import { agentVisibility, filterVisibleAgents } from '../../users/agent-access.js';
 import { rejectIfAgentDenied, rejectIfAgentPlacementDenied, rejectIfFolderOutOfReach } from '../../users/sharing-gate.js';
-import { AgentNoCwdError, browseAgentFiles, deleteAgentPath, mkdirAgentPath, moveAgentPath, openAgentFileRaw, openExternalFileRaw, readExternalFile, renameAgentPath, writeAgentFile, writeExternalFile } from '../../files.js';
+import { AgentNoCwdError, agentFileForDesktopOpen, browseAgentFiles, deleteAgentPath, mkdirAgentPath, moveAgentPath, openAgentFileRaw, openExternalFileRaw, readExternalFile, renameAgentPath, writeAgentFile, writeExternalFile } from '../../files.js';
 import { sendMedia } from '../../media-send.js';
 import { handleSpawn } from '../../http-helpers.js';
 import { defaultExcludedMcpIds, deleteMcp, getMcp, isGoogleMcpServer, McpManagedServerError, listMcp, mcpOAuthClient, missionTransport, presentMcpServer, redactMcpServer, setMcpOAuth, type McpHttpConfig, type McpStdioConfig, upsertMcp } from '../../mcp.js';
@@ -166,6 +168,14 @@ function displayNameRefusal(value: unknown): ReturnType<typeof apiError> | null 
   if (parsed.success) return null;
   const reason = parsed.error.issues[0]?.message as AgentDisplayNameRefusal;
   return apiError('agent_display_name_refused', agentDisplayNameRefusal(reason), { reason });
+}
+
+/** `no_account_connectors` is a switch: anything but a boolean would be stored and then read as "on" or "off" by accident. */
+const noAccountConnectorsSchema = z.boolean();
+
+function noAccountConnectorsRefusal(value: unknown): ReturnType<typeof apiError> | null {
+  if (noAccountConnectorsSchema.safeParse(value).success) return null;
+  return apiError('agent_no_account_connectors_refused', 'no_account_connectors must be true or false');
 }
 
 const ICON_URL_REFUSAL = 'icon_url must be a picture served by Timon (/api/uploads/…); upload it with PUT /api/agents/:name/avatar';
@@ -397,6 +407,9 @@ function escapeHtml(s: string): string {
 /** Permissions that open the configuration of an agent for reading. */
 const AGENT_READ = ['agents:read', 'agents:manage'] as const;
 
+/** A path relative to the agent's folder; `openAgentFileRaw`'s checks do the rest. */
+const desktopOpenSchema = z.object({ path: z.string().min(1).max(4096) });
+
 /** Who a trash entry says deleted the agent: the agent of a mission, the CLI,
  *  or the person's email. Shown in the trash, never used to grant anything. */
 function deleterLabel(req: express.Request): string | null {
@@ -428,6 +441,15 @@ function reparentRefusal(req: express.Request, target: string, next: string | nu
 /** The mission whose token made this request, or null (a person, the CLI outside a mission). */
 function callerMissionId(req: express.Request): string | null {
   return req.auth?.kind === 'api-token' ? req.auth.missionId ?? null : null;
+}
+
+const RESTART_MISSIONS_REFUSAL = 'restart_missions must be true or false';
+
+/** `restart_missions` of a write: true stops the agent's running missions now, absent or false leaves them be. A non-boolean is refused (null). */
+function restartMissionsOf(body: Record<string, unknown>): boolean | null {
+  const v = body.restart_missions;
+  if (v === undefined) return false;
+  return typeof v === 'boolean' ? v : null;
 }
 
 /**
@@ -627,7 +649,7 @@ export function registerRoutes(app: express.IRouter): void {
       return !agent || visible(agent);
     });
     if (!req.auth || AGENT_READ.some((permission) => requestHasPermission(req, permission))) {
-      const effective = effectiveOrchestration();
+      const effective = effectiveOrchestration(undefined, { roster, main });
       res.json({ agents: agents.map((a) => ({ ...withEffectiveOrchestration(a, effective.get(a.name)), main: a.name === main })), main_seat });
       return;
     }
@@ -857,8 +879,10 @@ export function registerRoutes(app: express.IRouter): void {
         ...dbApi.missionPendingWork(m.id, m.agent_name, m.status),
       };
     };
-    const byAgent = new Map<string, Entry>();
-    const bump = (name: string, candidate: Entry) => {
+    // Rank first. Only the displayed mission needs the extra reads.
+    type Candidate = Omit<Entry, keyof ReturnType<typeof fineOf>> & { details: () => ReturnType<typeof fineOf> };
+    const byAgent = new Map<string, Candidate>();
+    const bump = (name: string, candidate: Candidate) => {
       const cur = byAgent.get(name);
       if (!cur || STATE_RANK[candidate.state] > STATE_RANK[cur.state]) {
         byAgent.set(name, candidate);
@@ -894,7 +918,7 @@ export function registerRoutes(app: express.IRouter): void {
           at: turn?.turnSince ?? m.started_at,
           started_at: m.started_at,
           pending_count: pendingForMission.length,
-          ...fineOf(m, turn),
+          details: () => fineOf(m, turn),
         });
       } else if (
         m.ended_at &&
@@ -908,18 +932,21 @@ export function registerRoutes(app: express.IRouter): void {
           at: m.ended_at,
           started_at: m.started_at,
           pending_count: 0,
-          ...fineOf(m, null),
+          details: () => fineOf(m, null),
         });
       }
     }
 
     // Surface the agent's project too (UI may want to colour-group). Cheap
-    // join: getAgent is a JSON-file read. An agent of a project the caller no
-    // longer sees (removed from it since its mission) is not shown.
+    // join: getActivityBadge reads the config only, not the system prompt
+    // nor the skills that getAgent would load for nothing. An agent of a
+    // project the caller no longer sees (removed from it since its mission)
+    // is not shown.
     const visible = agentVisibility(viewerFromRequest(req));
     const out = [...byAgent.values()]
+      .map(({ details, ...entry }): Entry => ({ ...entry, ...details() }))
       .flatMap((e) => {
-        const a = getAgent(e.name);
+        const a = getActivityBadge(e.name);
         if (visible && a && !visible(a)) return [];
         return [{
           ...e,
@@ -1125,11 +1152,14 @@ export function registerRoutes(app: express.IRouter): void {
       name?: string;
       system_prompt?: string;
       config?: import('../../agent.js').AgentConfig;
+      restart_missions?: boolean;
     };
     if (!body.name || typeof body.name !== 'string' || typeof body.system_prompt !== 'string') {
       res.status(400).json(apiError('agent_fields_required', 'name and system_prompt required'));
       return;
     }
+    const restartMissionsRequested = restartMissionsOf(body as Record<string, unknown>);
+    if (restartMissionsRequested === null) { res.status(400).json(apiError('agent_save_refused', RESTART_MISSIONS_REFUSAL, { detail: RESTART_MISSIONS_REFUSAL })); return; }
     body.name = normalizeAgentName(body.name);
     // An upsert under `foo` next to `Foo` would write a second agent on Linux
     // and overwrite the first one on Windows and macOS.
@@ -1147,6 +1177,10 @@ export function registerRoutes(app: express.IRouter): void {
     }
     if (body.config && 'display_name' in body.config) {
       const refused = displayNameRefusal(body.config.display_name);
+      if (refused) { res.status(400).json(refused); return; }
+    }
+    if (body.config && 'no_account_connectors' in body.config) {
+      const refused = noAccountConnectorsRefusal(body.config.no_account_connectors);
       if (refused) { res.status(400).json(refused); return; }
     }
     // Project sharing: an existing agent is the gate's only under its own
@@ -1244,18 +1278,18 @@ export function registerRoutes(app: express.IRouter): void {
       });
       journalAllAppsChange(body.name, existing, agent.computer_use_all_apps);
       if (screenGranted) recordBypassScreenGrant(req, body.name, existing, agent);
-      // After an explicit Save through the agent editor, kill any
-      // currently-running process for that agent so the next user turn
-      // re-spawns with the updated args (model, permission_mode, skills,
-      // MCP set, …). The session_id is preserved on the mission row, so
-      // --resume restores the conversation context against the new
-      // command line. PATCH /api/agents/:name/config already does this
-      // for partial updates; the POST path used to skip it which is why
-      // changing the model mid-chat didn't take effect.
-      // A mission saving its own agent is spared: it waits for this answer.
-      const { killed, spared } = restartAgentSparingCaller(body.name, callerMissionId(req));
+      // After an explicit Save through the agent editor, the running processes
+      // of the agent must respawn with the updated args (model, permission_mode,
+      // skills, MCP set, …) or changing the model mid-chat would not take
+      // effect. The session_id is kept on the mission row, so --resume restores
+      // the conversation against the new command line. PATCH
+      // /api/agents/:name/config does the same for partial updates.
+      // Running missions are not stopped unless `restart_missions: true`: they
+      // pick the save up at their next start. A mission saving its own agent
+      // is spared either way: it waits for this answer.
+      const { killed, spared, deferred } = applyAgentChangeToMissions(body.name, callerMissionId(req), restartMissionsRequested);
       const notices = agentConfigNotices(body.name, agent);
-      res.json({ ...agent, _killed: killed, _restart_pending: spared, ...(notices.warnings.length ? notices : {}) });
+      res.json({ ...agent, _killed: killed, _restart_pending: spared, _deferred: deferred, ...(notices.warnings.length ? notices : {}) });
     } catch (err) {
       res.status(400).json(apiError('agent_save_refused', (err as Error).message, { detail: (err as Error).message }));
     }
@@ -1290,8 +1324,8 @@ export function registerRoutes(app: express.IRouter): void {
         config: body.config,
       });
       const source = body.source_channel
-        ? { channel: body.source_channel, meta: body.source_meta }
-        : { channel: 'agent', meta: body.source_meta };
+        ? { channel: body.source_channel, meta: requestedSourceMeta(body.source_meta) }
+        : { channel: 'agent', meta: requestedSourceMeta(body.source_meta) };
       const missionId = await spawnAgent(agent.name, body.mission, source, {
         traceId: body.trace_id ?? null,
         ownerUserId: ephemeralOwner(req, body.source_meta),
@@ -1427,14 +1461,16 @@ export function registerRoutes(app: express.IRouter): void {
     if (rejectIfDenied(req, res, 'agents:manage')) return;
     try {
       const body = (req.body ?? {}) as Record<string, unknown>;
+      const restartMissionsRequested = restartMissionsOf(body);
+      if (restartMissionsRequested === null) { res.status(400).json(apiError('agent_update_refused', RESTART_MISSIONS_REFUSAL, { detail: RESTART_MISSIONS_REFUSAL })); return; }
       // Allow-list the patchable fields to keep arbitrary payloads from
       // sneaking unexpected keys into config.json.
       const allowed: (keyof import('../../agent.js').AgentConfig)[] = [
         'backend', 'cwd', 'model', 'permission_mode',
         'allowed_tools', 'disallowed_tools',
-        'skills', 'mcp_servers', 'excluded_mcp_servers', 'project',
+        'skills', 'mcp_servers', 'excluded_mcp_servers', 'no_account_connectors', 'project',
         'emoji', 'color', 'icon_url', 'look', 'avatar', 'display_name',
-        'role', 'directives', 'global_context', 'browser_profile_id', 'computer_use', 'computer_use_apps', 'computer_use_mode', 'computer_use_machine',
+        'role', 'directives', 'global_context', 'prompt_mode', 'browser_profile_id', 'computer_use', 'computer_use_apps', 'computer_use_mode', 'computer_use_machine',
         'computer_use_all_apps', 'computer_use_excluded_apps',
         'team', 'reports_to', 'memory_scope', 'reasoningEffort',
       ];
@@ -1459,6 +1495,10 @@ export function registerRoutes(app: express.IRouter): void {
       }
       if ('memory_scope' in patch && !['NONE', 'SESSION', 'AGENT', 'GLOBAL'].includes(patch.memory_scope as string)) {
         res.status(400).json(apiError('memory_scope_invalid', 'memory_scope must be NONE, SESSION, AGENT or GLOBAL'));
+        return;
+      }
+      if ('prompt_mode' in patch && patch.prompt_mode !== null && patch.prompt_mode !== 'full' && patch.prompt_mode !== 'bare') {
+        res.status(400).json(apiError('prompt_mode_invalid', "prompt_mode must be 'full' or 'bare'"));
         return;
       }
       // Checked against the pair the agent runs on once patched: a level the
@@ -1489,6 +1529,10 @@ export function registerRoutes(app: express.IRouter): void {
       }
       if ('display_name' in patch) {
         const refused = displayNameRefusal(patch.display_name);
+        if (refused) { res.status(400).json(refused); return; }
+      }
+      if ('no_account_connectors' in patch) {
+        const refused = noAccountConnectorsRefusal(patch.no_account_connectors);
         if (refused) { res.status(400).json(refused); return; }
       }
       if ('cwd' in patch) validateCwd(patch.cwd);
@@ -1539,19 +1583,21 @@ export function registerRoutes(app: express.IRouter): void {
       // a respawn with the updated config on the next user turn. The claude
       // session_id survives in the DB, so --resume preserves history.
       const respawnTriggers = [
-        'skills', 'mcp_servers', 'excluded_mcp_servers',
+        'skills', 'mcp_servers', 'excluded_mcp_servers', 'no_account_connectors',
         'allowed_tools', 'disallowed_tools', 'model', 'permission_mode',
-        'role', 'directives', 'browser_profile_id', 'computer_use', 'computer_use_apps', 'computer_use_mode', 'computer_use_machine',
+        'role', 'directives', 'prompt_mode', 'browser_profile_id', 'computer_use', 'computer_use_apps', 'computer_use_mode', 'computer_use_machine',
         'computer_use_all_apps', 'computer_use_excluded_apps', 'memory_scope', 'reasoningEffort',
       ] as const;
       const needsRespawn = respawnTriggers.some((k) => k in patch);
-      // A mission updating its own agent is spared: it waits for this answer,
-      // and picks the change up on its next turn.
-      const { killed, spared } = needsRespawn
-        ? restartAgentSparingCaller(req.params.name, callerMissionId(req))
-        : { killed: 0, spared: 0 };
+      // Running missions keep running (a 20-minute task is not worth a model
+      // swap) and pick the change up at their next start; `restart_missions:
+      // true` stops them now. A mission updating its own agent is spared
+      // either way: it waits for this answer.
+      const { killed, spared, deferred } = needsRespawn
+        ? applyAgentChangeToMissions(req.params.name, callerMissionId(req), restartMissionsRequested)
+        : { killed: 0, spared: 0, deferred: 0 };
       const notices = agentConfigNotices(req.params.name, next);
-      res.json({ ...next, _killed: killed, _restart_pending: spared, ...(notices.warnings.length ? notices : {}) });
+      res.json({ ...next, _killed: killed, _restart_pending: spared, _deferred: deferred, ...(notices.warnings.length ? notices : {}) });
     } catch (err) {
       const msg = (err as Error).message;
       if (msg.startsWith('agent not found')) {
@@ -2014,6 +2060,33 @@ export function registerRoutes(app: express.IRouter): void {
     sendMedia(req, res, () => openAgentFileRaw(req.params.name, rel), false);
   });
 
+  // "Open with the system application" in the viewer. Authenticated like every
+  // route here (the daemon's middleware refuses an anonymous caller), with the
+  // viewer's own permission, and for a signed-in session only: the answer is a
+  // path for the desktop app on the person's screen, never something a mission
+  // token or a paired device asks for. Nothing is launched by the daemon.
+  app.post('/api/agents/:name/files/desktop-open', (req, res) => {
+    if (rejectUnlessAny(req, res, AGENT_READ)) return;
+    if (!isSessionAuth(req.auth)) {
+      res.status(403).json(apiError('session_required', 'opening a file with a system application is asked from a signed-in session'));
+      return;
+    }
+    const parsed = desktopOpenSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json(apiError('invalid_request', 'a relative path is required'));
+      return;
+    }
+    try {
+      res.json({ kind: 'client', ...agentFileForDesktopOpen(req.params.name, parsed.data.path) });
+    } catch (err) {
+      if (err instanceof MediaError) {
+        res.status(err.status).json(apiError('agent_file_refused', err.message, { detail: err.message }));
+        return;
+      }
+      throw err;
+    }
+  });
+
   // A file OUTSIDE the agent's folder, reached from a link the agent posted once
   // the user confirmed it. Its own permission (`files:external`, held by a
   // superadmin through `*`), absent from the mission-token cap so an agent can
@@ -2193,12 +2266,20 @@ export function registerRoutes(app: express.IRouter): void {
         return;
       }
       const redirectUri = oauthRedirectUri(publicApiUrl(), apiPort());
-      const metadata = s.transport.oauth?.metadata ?? await discoverOAuth(s.transport.url);
+      const metadata = await discoverOAuth(s.transport.url, s.transport.oauth?.metadata);
       // A client registered under another redirect URI (the old default, a
       // changed port or public URL) would be refused at the publisher: register again.
       // With its secret read back from the vault: the file no longer holds it.
       const saved = s.transport.oauth?.redirect_uri === redirectUri ? mcpOAuthClient(s) : undefined;
       const client = saved ?? await dynamicRegister(metadata, redirectUri);
+      // Cache the first registration for retries. An existing grant keeps its
+      // client and audience until the new consent actually succeeds.
+      if (!s.transport.oauth) {
+        const { resource: _resource, ...registration } = metadata;
+        if (!setMcpOAuth(id, { metadata: registration, client, redirect_uri: redirectUri }, s.transport.url)) {
+          throw new OAuthFlowError('The MCP server changed. Start authorization again.');
+        }
+      }
       const { verifier, challenge } = pkcePair();
       const state = oauthState(id);
       // Where the user came from, so the post-callback bounce lands on the
@@ -2210,14 +2291,10 @@ export function registerRoutes(app: express.IRouter): void {
       // The Apps page asks to come back to itself; anything else lands on /mcp.
       const returnPath = oauthReturnPath((req.body as { return_path?: unknown } | undefined)?.return_path);
       putPending(state, {
-        mcp_id: id, code_verifier: verifier, redirect_uri: redirectUri,
+        mcp_id: id, mcp_url: s.transport.url, code_verifier: verifier, redirect_uri: redirectUri,
         metadata, client, created_at: Date.now(), return_to: returnTo,
         ...(returnPath ? { return_path: returnPath } : {}),
       });
-      // Persist metadata + client early so a later "Save" in the UI doesn't
-      // wipe them and so subsequent retries skip discovery/registration.
-      setMcpOAuth(id, { metadata, client, redirect_uri: redirectUri,
-        tokens: s.transport.oauth?.tokens });
       const scope = (metadata.scopes_supported || []).join(' ') || undefined;
       const authorize_url = buildAuthorizeUrl(metadata, client, redirectUri, state, challenge, scope);
       res.json({ authorize_url });
@@ -2293,12 +2370,16 @@ export function registerRoutes(app: express.IRouter): void {
       const tokens = await exchangeCode(
         pending.metadata, pending.client, pending.redirect_uri, code, pending.code_verifier,
       );
-      setMcpOAuth(pending.mcp_id, {
-        metadata: pending.metadata,
+      const { resource, ...metadata } = pending.metadata;
+      const saved = setMcpOAuth(pending.mcp_id, {
+        metadata,
         client: pending.client,
         redirect_uri: pending.redirect_uri,
-        tokens,
-      });
+        tokens: { ...tokens, resource },
+      }, pending.mcp_url);
+      if (!saved && pending.mcp_url !== undefined) {
+        throw new OAuthExchangeError('The MCP server changed. Start authorization again.');
+      }
       settleState(state, 'ok');
       sendOAuthCallbackPage(res, 200, { ok: true, mcpId: pending.mcp_id, back,
         message: 'You can close this tab. Returning to Timon…' });

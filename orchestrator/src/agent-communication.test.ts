@@ -18,7 +18,7 @@ await import('../tests/helpers/claude-provider.js');
 process.env.TIMON_RESOURCE_GUARD_ENABLED = '0';
 const { dbApi } = await import('./db.js');
 const { agentDir } = await import('./paths.js');
-const { issueMissionApiToken } = await import('./users/api-tokens.js');
+const { hashApiToken, issueMissionApiToken } = await import('./users/api-tokens.js');
 const { createDaemonAuthMiddleware } = await import('./plugins-bundled/http/auth.js');
 const { registerRoutes: missions } = await import('./plugins-bundled/missions/routes.js');
 const { registerRoutes: agents } = await import('./plugins-bundled/agents/routes.js');
@@ -177,7 +177,8 @@ test('ended, revoked, operator and cyclic requests never launch a child', async 
   const body = { agent_name: 'TIMON.librarian', mission: 'No' };
   const ended = token('_main'); dbApi.finishMission(ended.id, 'completed', 0);
   assert.ok([401, 403].includes((await post('/api/missions/delegate', body, ended.bearer)).status));
-  const revoked = token('_main'); issueMissionApiToken(revoked.id);
+  const revoked = token('_main');
+  dbApi.revokeApiToken(hashApiToken(revoked.bearer));
   assert.equal((await post('/api/missions/delegate', body, revoked.bearer)).status, 401);
   assert.equal((await post('/api/missions/delegate', body, 'operator-test-token')).status, 403);
   const ancestor = token('TIMON.librarian');
@@ -237,7 +238,7 @@ test("adding a tool or a stdio MCP server needs a person: a superadmin's mission
   try {
     setLicenseState({ ...original, status: 'valid' as const, reason: null, plan: 'Renamed label', planId: 'internal', expiresAt: new Date(Date.now() + 60000).toISOString() });
     // The developer-owner mission is superadmin in every other respect…
-    assert.equal(dbApi.getLiveApiToken((await import('./users/api-tokens.js')).hashApiToken(main.bearer))!.isSuperadmin, true);
+    assert.equal(dbApi.getLiveApiToken(hashApiToken(main.bearer))!.isSuperadmin, true);
     // …and still not a person.
     assert.equal((await post('/api/missions/delegate', body)).status, 403);
     const widened = await patch(main.bearer);
@@ -253,7 +254,6 @@ test("adding a tool or a stdio MCP server needs a person: a superadmin's mission
 
 test('verified developer-owner missions inherit full rights; ordinary users and expired licences do not', async () => {
   const { licenseState, setLicenseState } = await import('./license/runtime.js');
-  const { hashApiToken } = await import('./users/api-tokens.js');
   const original = licenseState();
   const dev = { ...original, status: 'valid' as const, reason: null, plan: 'Renamed label', planId: 'internal', expiresAt: new Date(Date.now() + 60000).toISOString() };
   try {

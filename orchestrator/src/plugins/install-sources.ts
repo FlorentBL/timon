@@ -43,11 +43,14 @@ import {
 } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { CONFIG_FILE, config } from '../config/load.js';
+import { getHost } from '../host/index.js';
+import { assertCompositionMutable } from '../license/capabilities.js';
+import { mutationLicenseState } from '../license/runtime.js';
 import { PLUGINS_DIR, TIMON_HOME } from '../paths.js';
 import { resolveBuiltins } from './builtin.js';
 import { resolveCoverFile } from './covers.js';
 import { checkProviderBinaries, ExecGrantError, grantProviderBinaries, providerBinaryRequests, removeAllowEntries, type ProviderBinaryRequest } from './exec-grants.js';
-import { addPlugin, PluginEngineError, type AddResult, type InstallOptions } from './install.js';
+import { addPlugin, isLocalSpec, PluginEngineError, registryPackageName, type AddResult, type InstallOptions } from './install.js';
 import {
   dictationModelsProblem, discoverPlugins, hasHostHalf, installedPackages, isPureTeamPack, readTeamDocument, standaloneIconProblem,
   teamDocumentProblem,
@@ -286,6 +289,8 @@ type StagedSibling = { dir: string; pkg: string; rel: string };
 
 /** Where a package's files are, to read its bundle's children from. */
 type ChildSource = Pick<Staged, 'dir' | 'format' | 'install' | 'siblings'>;
+
+type ConfirmAdd = (preview: Pick<AddResult, 'id' | 'version' | 'signature' | 'updatesUnsigned'> & { manifest: PluginManifest }) => Promise<boolean>;
 
 /** A child as read, with the manifest the preview does not hand out. */
 type ChildRead = { preview: BundleChildPreview; manifest: PluginManifest | null; takenOver: boolean };
@@ -886,42 +891,88 @@ export class PluginInstallSources {
     cpSync(sibling.dir, dest, { recursive: true });
   }
 
-  /**
-   * `timon plugin add <file.zip>`: npm cannot read a zip, so it is extracted
-   * and laid in the plugins folder exactly as the gallery does, then handed
-   * to the same `addPlugin`. `folder` is that copy, for the CLI to remove if
-   * the user declines.
-   */
-  async addZipFile(file: string): Promise<{ result: AddResult; folder: string }> {
-    this.sweep();
-    let stat: ReturnType<typeof statSync>;
-    try { stat = statSync(file); } catch (err) {
-      const denied = unreadable(err);
-      throw denied instanceof PluginSourceError ? denied : new PluginSourceError(404, 'not-found', 'nothing at this path');
+  /** The daemon watches the install tree. Even a temporary install there can
+   * replace a running plugin, and removing it would revoke all its grants. */
+  async addFromCli(spec: string, confirm?: ConfirmAdd): Promise<AddResult | null> {
+    assertCompositionMutable(mutationLicenseState());
+    const install = (source: string) => addPlugin(source, this.pluginsRoot, this.opts.install);
+    const zip = ZIP_RE.test(spec);
+    if (!zip && !confirm) return install(spec);
+    const local = isLocalSpec(spec) ? resolve(spec.replace(/^file:/, '')) : null;
+    // A missing path is left to the archive reader (zip) or to npm, which both say so properly.
+    if (local && !zip && existsSync(local) && statSync(local).isDirectory()) {
+      // Keep the checkout linked so hot reload and relative bundle dependencies work.
+      if (confirm && !await this.confirmFolder(local, confirm)) return null;
+      return install(spec);
     }
-    if (!stat.isFile()) throw new PluginSourceError(400, 'not-a-plugin', 'expected a .zip archive');
-    if (stat.size > this.limits.maxArchiveBytes) throw new PluginSourceError(413, 'too-large', 'archive is larger than the allowed size');
-    let archive: Buffer;
-    try { archive = readFileSync(file); } catch (err) { throw unreadable(err); }
+
+    this.sweep();
     const { root } = this.newSlot();
     try {
       const dir = join(root, 'package');
-      this.extract(archive, dir, 'zip');
+      let file = zip ? resolve(spec) : local;
+      if (!file && ARCHIVE_RE.test(spec) && !spec.includes(':')) file = resolve(this.pluginsRoot, spec);
+      const remote = !file;
+      if (!file) {
+        // Ask npm to fetch just the package, without installing its dependencies or running scripts.
+        const packed = await getHost().execAsync('npm', ['pack', '--ignore-scripts', '--', spec], { cwd: root, timeout: 120_000 });
+        const archives = readdirSync(root).filter((name) => ARCHIVE_RE.test(name));
+        if (packed.code !== 0 || archives.length !== 1) throw new PluginSourceError(400, 'pack', 'npm could not fetch the plugin for confirmation');
+        file = join(root, archives[0]!);
+      }
+      this.extract(this.readCliArchive(file), dir, zip ? 'zip' : 'tgz');
       const json = packageJsonOf(dir);
       const pkg = typeof json?.name === 'string' && json.name ? json.name : null;
       if (!pkg) throw new PluginSourceError(400, 'not-a-plugin', 'package.json has no `name`');
       const version = typeof json?.version === 'string' ? json.version : '0.0.0';
+      if (confirm && !await this.confirmFolder(dir, confirm)) return null;
+      if (!zip) {
+        if (!remote) return await install(spec);
+        // A tag may have moved during the prompt. Keep registry installs on
+        // the reviewed release and retain other downloads as permanent npm sources.
+        const name = registryPackageName(spec);
+        if (name && name === pkg) return await install(`${name}@${version}`);
+        mkdirSync(this.pluginsRoot, { recursive: true });
+        const target = join(this.pluginsRoot, `${safeName(pkg)}-${safeName(version)}.tgz`);
+        cpSync(file, target);
+        return await install(target);
+      }
       const folder = persistFolder(this.pluginsRoot, dir, pkg, version);
       try {
-        return { result: await addPlugin(folder, this.pluginsRoot, this.opts.install ?? {}), folder };
+        return await install(folder);
       } catch (err) {
-        // Refused before npm: the copy would linger in the drop folder as "available".
         if (err instanceof PluginEngineError) rmSync(folder, { recursive: true, force: true });
         throw err;
       }
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  }
+
+  private async confirmFolder(dir: string, confirm: ConfirmAdd): Promise<boolean> {
+    const json = packageJsonOf(dir);
+    const res = readManifest(json);
+    if (!res.ok) throw new PluginSourceError(400, 'manifest', res.message);
+    if (typeof json?.name !== 'string' || !json.name) throw new PluginSourceError(400, 'not-a-plugin', 'package.json has no `name`');
+    const signature = verifyPluginDirectory(dir, this.keys);
+    if (!signature.ok && signature.code === 'tampered') throw new PluginSourceError(400, 'tampered', signature.message);
+    const { manifest } = res;
+    return confirm({
+      id: manifest.id, version: typeof json.version === 'string' ? json.version : '0.0.0', manifest,
+      signature: signature.ok ? { ok: true, keyId: signature.signature.keyId } : signature,
+      updatesUnsigned: signature.ok && signsUnsignedCopy(boundPluginPackage(manifest.id), { pkg: json.name, trust: 'signed' }),
+    });
+  }
+
+  private readCliArchive(file: string): Buffer {
+    let stat: ReturnType<typeof statSync>;
+    try { stat = statSync(file); } catch (err) {
+      const denied = unreadable(err);
+      throw denied instanceof PluginSourceError ? denied : new PluginSourceError(404, 'not-found', 'nothing at this path');
+    }
+    if (!stat.isFile()) throw new PluginSourceError(400, 'not-a-plugin', 'expected a plugin archive');
+    if (stat.size > this.limits.maxArchiveBytes) throw new PluginSourceError(413, 'too-large', 'archive is larger than the allowed size');
+    try { return readFileSync(file); } catch (err) { throw unreadable(err); }
   }
 
   private extract(archive: Buffer, dir: string, format: 'tgz' | 'zip'): void {

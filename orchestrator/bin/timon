@@ -25,9 +25,9 @@
 // reviewer trying to post a long done_comment via file would die without a
 // verdict, and its task would go BLOCKED (incident 07/30, task afe70839).
 import fs from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { homedir, hostname, userInfo } from 'node:os';
+import { constants as osConstants, homedir, hostname, userInfo } from 'node:os';
 import { dirname, join, resolve as resolvePath } from 'node:path';
 import { addAbortSignal } from 'node:stream';
 import { isLocalDaemonUrl, resolveApiUrl, updateApiUrl } from './cli-api.mjs';
@@ -38,6 +38,7 @@ import { installConsoleAscii } from './console-ascii.mjs';
 import { PRESERVED_ON_REWRITE } from './mcp-tools-agents.mjs';
 import { cmdDevice } from './cli-device.mjs';
 import { cmdUpgrade } from './cli-upgrade.mjs';
+import { secretExecLaunch } from './cli-secret-exec.mjs';
 import { cmdAgentExport, cmdAgentExportSkill, cmdAgentImport, cmdTeam } from './cli-agent-transfer.mjs';
 import { backendProfilesReport, cmdBackend, formatBackendProfiles } from './cli-backend.mjs';
 import { PROMPT_CANCELLED, readHiddenLine } from './cli-prompt.mjs';
@@ -465,6 +466,15 @@ function refusalText(text) {
   return text;
 }
 
+function warnOnMissionUnauthorized(status) {
+  // A 401 alone cannot distinguish a stale run from another invalid credential.
+  if (status !== 401 || !process.env.TIMON_MISSION_ID || !API_TOKEN || API_TOKEN !== process.env.TIMON_API_TOKEN?.trim()) return;
+  process.stderr.write(
+    "A background job may still have the previous run's token. Timon revokes it when the mission process exits or is replaced. "
+    + "Check what already finished, then make any remaining calls in the foreground of the active run.\n",
+  );
+}
+
 async function http(method, path, body, timeoutMs) {
   const init = { method, headers: { ...timonHeaders() } };
   if (timeoutMs) init.signal = AbortSignal.timeout(timeoutMs);
@@ -476,6 +486,7 @@ async function http(method, path, body, timeoutMs) {
   const text = await r.text();
   if (!r.ok) {
     process.stderr.write(`timon ${method} ${path} → ${r.status}\n`);
+    warnOnMissionUnauthorized(r.status);
     const line = refusalText(text);
     // The composed line is for a human (or agent) to act on; the raw body
     // stays right after it so a script that parses stderr as JSON keeps working.
@@ -501,6 +512,7 @@ async function httpRaw(method, path, body, timeoutMs) {
   }
   const r = await fetch(API + path, init);
   const text = await r.text();
+  warnOnMissionUnauthorized(r.status);
   let parsed;
   try { parsed = JSON.parse(text); } catch { parsed = text; }
   return { ok: r.ok, status: r.status, body: parsed };
@@ -589,12 +601,15 @@ async function cmdSpawn(argv) {
   const modelOverride = takeFlag(argv, 'model');
   const backendOverride = takeFlag(argv, 'backend');
   const title = takeFlag(argv, 'title');
+  // How much of Timon's preamble the mission reads: full (default), minimal, none. The daemon
+  // checks the value (zod) and who may ask for `none`.
+  const preamble = takeFlag(argv, 'preamble');
   const input = await takeTextInput(argv, 'spawn');
   const agent = argv[0];
   if (!agent || !input) {
     process.stderr.write(
       'usage: timon spawn <agent> <input...|--input-file PATH|--input-stdin> [--idempotency-key <hash>]\n' +
-      '       [--model SLUG] [--backend NAME] [--title "Short name"]\n' +
+      '       [--model SLUG] [--backend NAME] [--title "Short name"] [--preamble full|minimal|none]\n' +
       '       [--extra-skills skill1,skill2] [--extra-mcp mcp1,mcp2]\n' +
       '       [--allow "Bash(timon:*),Read(/tmp/*)"]\n',
     );
@@ -619,6 +634,7 @@ async function cmdSpawn(argv) {
     if (modelOverride) delegated.model = modelOverride;
     if (backendOverride) delegated.backend = backendOverride;
     if (title) delegated.title = title;
+    if (preamble) delegated.preamble = preamble;
     const j = await http('POST', '/api/missions/delegate', delegated);
     process.stdout.write(JSON.stringify(j) + '\n');
     return;
@@ -632,6 +648,7 @@ async function cmdSpawn(argv) {
   if (modelOverride) body.model_override = modelOverride;
   if (backendOverride) body.backend_override = backendOverride;
   if (title) body.title = title;
+  if (preamble) body.preamble = preamble;
   const j = await http('POST', '/api/missions', body);
   process.stdout.write(JSON.stringify(j) + '\n');
 }
@@ -825,6 +842,8 @@ Agents & missions:
              [--extra-mcp mcp1,mcp2]      inject MCP servers for this spawn only
              [--allow "Bash(timon:*)"]     pre-allow tool patterns for this spawn
              [--title "Short name"]        name the mission in the missions list
+             [--preamble full|minimal|none] how much of Timon's preamble it reads (default full;
+                                          none needs the right to set the agent's system prompt)
   timon send <mission_id> <input...>      send a follow-up to a running mission, without stopping its turn
   timon steer <mission_id> <input...> [--json]
                                          redirect the turn running now: the agent changes course
@@ -857,6 +876,9 @@ Agents & missions:
                                     (mascot look; --look null clears it)
            --avatar emoji|image|mascot   (head shown; --avatar null = picture, logo, emoji, initial)
     update only: --timeout SECONDS  limit per daemon request or stdin read (default ${AGENT_UPDATE_TIMEOUT_S})
+           --restart-missions       also restart the agent's RUNNING missions now. Without it they are
+                                    left alone and pick the change (model, permission mode, tools,
+                                    skills, MCP servers…) at their next start; the new missions get it at once
            --display-name "Any Name"     (the name shown on screen, free text; "" or null clears it;
                                           the identifier <name> does not change)
     (--allowed-tools Bash pre-allows every shell command, Bash(git:*) only those starting
@@ -946,7 +968,7 @@ Skills (~/.timon/skills/<id>/SKILL.md):
   timon skill attachments [--scope S] [--target T] [--skill ID]
                                           list attachments (json)
   timon skill resolve <agent>             skills the agent spawns with, mode and origin (json)
-  timon skill reads <agent> [--json]      skill_get reads by the agent's missions over 30 days
+  timon skill reads <agent> [--json]      reads of the agent's skills by its missions over 30 days
                                           (a skill never read is absent: compare with resolve)
 
 MCP servers (~/.timon/mcp/<id>.json):
@@ -962,7 +984,8 @@ Tasks (Kanban backlog):
   timon task create --title TEXT --agent NAME [--type code|review|merge|research|doc|chore] [--project SLUG] [--description D | --description-file PATH] [--priority 1-5]
                    [--base BRANCH] [--todo TODO_ID] [--plan-group NAME] [--landing pr|local]
                    [--model SLUG] [--reasoning-effort LEVEL] [--permission-mode default|acceptEdits|bypassPermissions]
-                   [--fallback-backend NAME|none] [--fallback-model SLUG]
+                   [--fallback-backend NAME|none] [--fallback-model SLUG] [--strict-agent]
+                   [--preamble full|minimal|none]
                    [--deps id1,id2] [--scheduled ISO8601]
                    [--extra-skills s1,s2] [--extra-mcp mcp1,mcp2]
                    [--allow "Bash(timon:*),Read(/tmp/*)"]
@@ -979,10 +1002,12 @@ Tasks (Kanban backlog):
                                                runs a BLOCKED task again now (clears a quota wait), on another
                                                agent or backend if given; its chain is kept
   timon task update <id> [--status ...] [--priority N] [--title ...] [--agent ...] [--type ...]
-                   [--description D | --description-file PATH]
+                   [--description D | --description-file PATH] [--preamble full|minimal|none]
   timon task delete <id> [--chain]           --chain: also the verification chain it heads
 
   timon backends [--json]                      backends and models actually available
+  timon subagent run < request.json            run one tool-free prompt on a CLI subscription
+                                               optional JSON field max_accepted_output_tokens checks reported usage
 
 Series fallback plan (quota exhausted mid-chantier):
   timon series fallback list [--series ID]     rules in effect (default: THIS mission's series)
@@ -1026,7 +1051,12 @@ Pull requests (projects whose jobs land through one, see set-integration):
                                              lands a job kept on its branch: merged into the local target
                                              (fast-forward or merge commit, refused on a conflict or a dirty
                                              checkout of the target), or its pull request opened (title needed;
-                                             a new one when the previous one was closed without a merge)
+                                             a new one when the previous one was closed without a merge); on a job
+                                             whose pull request is open, pushes the commits its branch holds
+                                             beyond the pull request to it (never forced, no title needed)
+  timon pr reconcile <task-id|series-id|job-id>
+                                             adopts an open or merged pull request opened directly on the
+                                             forge for the job's integration branch, target and repository
 
 Projects (agent roles per project):
   timon project list                           lists configured projects
@@ -1061,7 +1091,8 @@ Routines (cron → creates a Kanban task on each due tick):
   timon routine list
   timon routine create --name TEXT --agent NAME --cron EXPR --prompt TEXT [--type ...] [--project SLUG]
                        [--extra-mcp m1,m2] [--extra-skills s1,s2] [--allow t1,t2]   copied onto every task it opens
-  timon routine update <id> [--cron ...] [--enabled true|false] ...
+                       [--strict-agent]          its tasks run on --agent or not at all (no roles.json rerouting)
+  timon routine update <id> [--cron ...] [--enabled true|false] [--strict-agent true|false] ...
   timon routine delete <id>
 
 Workflows (graphs of nodes — agents, conditions, waits — run from a published version):
@@ -1089,7 +1120,7 @@ Triggers (source → filter → actions, run unattended):
   timon trigger create --source event --name TEXT --event EVENT [--filter JSON] --action JSON ...
     EVENT is a built-in kind or a plugin event name: <plugin-id>:<name>@<version>.
                        shortcuts instead of --action: --todo TEXT [--project SLUG] | --notify TITLE
-                       | --task-agent NAME --prompt TEXT
+                       | --task-agent NAME --prompt TEXT [--strict-agent]   (runs on NAME only, never rerouted by roles)
                        | --script BIN [--arg A ...] --cwd DIR [--env SECRET ...] [--timeout SECONDS]
                          [--allow-overlap] [--no-failure-alert]   runs a program, no agent (scripts:run);
                          from an agent's mission it becomes a proposal the user approves
@@ -1182,15 +1213,35 @@ Backends you add yourself (a person's gesture: a mission's token is refused with
 
 Secrets vault (write-only: no command ever prints a stored value):
   timon secret list [--project SLUG] [--agent NAME] [--json]
-  timon secret set <NAME> [--scope global|project:<slug>|agent:<name>]
+  timon secret set <NAME> [--scope everyone|project:<slug>|agent:<name>|plugin:<id>]
+                          [--only-backend <id>] [--expires <date>]
                           [--mode inject|broker] [--note TEXT] --stdin
       the value is ALWAYS piped on stdin, never an argument:
-        printf %s "$TOKEN" | timon secret set GITHUB_TOKEN --scope global --stdin
+        printf %s "$TOKEN" | timon secret set GITHUB_TOKEN --scope everyone --stdin
       no --scope at all = the daemon alone, which no agent ever receives.
-  timon secret grant <NAME> --scope …        opens it to one more scope
-      backend:<id> is a reservation, not an audience: the entry then reaches
-      only that backend's own process, for the missions its other grants admit.
-  timon secret revoke <NAME> --scope …       closes that scope again
+      the old spellings still work: global = everyone, agent:plugin:<id> = plugin:<id>.
+  timon secret grant <NAME> --scope …        opens it to one more recipient
+  timon secret grant <NAME> --only-backend <id> | --expires <date>
+      a condition, not a recipient: the entry then reaches only that backend's
+      own process, for the missions its other recipients admit; or nobody after
+      that date. Setting or lifting a condition is a superadmin's.
+      --expires 2026-12-31 means valid through the end of that day, in this
+      machine's local time; a date-time (2026-12-31T12:00:00Z) is taken as is.
+      --only-backend is refused on a secret used through the broker (mode
+      broker): the broker never serves a reserved secret, nothing could use it.
+  timon secret revoke <NAME> --scope …       closes that recipient again
+  timon secret revoke <NAME> --only-backend <id> | --expires   lifts a condition
+  timon secret effective [--agent NAME] [--project SLUG] [--backend ID] [--plugin ID] [--json]
+      who receives what: the secrets this target gets, which one wins on a name,
+      and the project's secrets that do not reach it, with the reason. No value.
+  timon secret exec NAME [NAME…] -- <command> [args…]
+      inside a mission: runs the command with those secrets in its environment,
+      resolved now. A secret opened after the mission started works; an expired
+      one, or one not open to the mission, is refused and nothing runs. A secret
+      used by Timon on the agent's behalf (broker) is refused: use timon_http_call.
+      The command's exit code is returned. On Windows, npm, npx and other
+      .cmd / .bat commands are found on PATH and run through cmd.exe with each
+      argument quoted, never through a shell string.
   timon secret rm <NAME>
   timon secret rekey                         new master key, staged then promoted
   timon secret import-env [--delete-source]  imports ~/.timon/secrets.env, no grant
@@ -1287,10 +1338,11 @@ Resources (anti-saturation guard for the machine):
 
 Third-party plugins (hot-loaded, no daemon restart):
   timon plugin list [--json]                 installed, version, enabled, refused
-  timon plugin add <spec> [--yes] [--approve-spawn [--approver <email>]]
+  timon plugin add <spec> [--yes] [--approve-spawn] [--approver <email>]
                                              npm install (name, .tgz, .zip or dir); --approve-spawn allows
                                              it to start missions (never implied by --yes), on the
                                              subscription of the only superadmin or of --approver's
+                                             (a signed plugin takes --approver alone)
   timon plugin remove <id>                   npm uninstall (data kept)
   timon plugin enable <id> | disable <id>    toggles in timon.config.json
   timon plugin check <dir> [--json] [--strict] [--deny <word>]…
@@ -1658,7 +1710,7 @@ async function cmdMcp(argv) {
 const AGENT_CONFIG_KEYS = [
   'backend', 'model', 'permission_mode', 'cwd', 'project', 'role',
   'allowed_tools', 'disallowed_tools',
-  'skills', 'mcp_servers', 'excluded_mcp_servers',
+  'skills', 'mcp_servers', 'excluded_mcp_servers', 'no_account_connectors',
   'memory_scope', 'look', 'avatar', 'display_name', 'reasoningEffort',
 ];
 
@@ -1670,6 +1722,7 @@ const AGENT_CONFIG_KEYS = [
  *  JSON field: --look (mascot look object, or null).
  *  --avatar emoji|image|mascot (null clears it).
  *  --display-name TEXT (the name shown on screen; empty or null clears it).
+ *  --no-account-connectors true|false (seal every claude.ai connector, even undiscovered ones).
  *  --reasoning-effort LEVEL (stored as `reasoningEffort`; the daemon checks it
  *  against the model, `null` or `default` clears it). */
 function takeConfigFlags(argv) {
@@ -1721,6 +1774,15 @@ function takeConfigFlags(argv) {
   // Free text, checked by the daemon; an agent cannot be shown as the word `null`.
   const shown = takeFlag(argv, 'display-name');
   if (shown !== undefined) cfg.display_name = shown.trim() === '' || shown === 'null' ? null : shown;
+  // A switch: `--no-account-connectors true` seals every claude.ai connector, `false` lifts it.
+  const noAccount = takeFlag(argv, 'no-account-connectors');
+  if (noAccount !== undefined) {
+    if (noAccount !== 'true' && noAccount !== 'false') {
+      process.stderr.write('timon: --no-account-connectors expects true or false\n');
+      process.exit(64);
+    }
+    cfg.no_account_connectors = noAccount === 'true';
+  }
   const effort = takeFlag(argv, 'reasoning-effort');
   if (effort !== undefined) cfg.reasoningEffort = effort === 'null' || effort === 'default' ? null : effort;
   return cfg;
@@ -1734,9 +1796,9 @@ function splitReasoningEffort(config) {
 }
 
 /** Sets the level after the agent exists; the daemon's refusal is printed as is. */
-async function patchReasoningEffort(name, effort) {
+async function patchReasoningEffort(name, effort, restartMissions = false) {
   if (effort === undefined) return;
-  const r = await httpRaw('PATCH', `/api/agents/${encodeURIComponent(name)}/config`, { reasoningEffort: effort });
+  const r = await httpRaw('PATCH', `/api/agents/${encodeURIComponent(name)}/config`, restartMissions ? { reasoningEffort: effort, restart_missions: true } : { reasoningEffort: effort });
   if (r.ok) return;
   const msg = r.body?.error ?? r.body?.message ?? `HTTP ${r.status}`;
   process.stderr.write(`timon: --reasoning-effort refused: ${msg}${r.body?.code ? ` (${r.body.code})` : ''}\n` +
@@ -1784,6 +1846,20 @@ function printAgentWarnings(j) {
   for (const w of Array.isArray(j?.warnings) ? j.warnings : []) process.stderr.write(`timon: warning: ${w}\n`);
 }
 
+/** Says on stderr what the update did to the agent's running missions: by default nothing is
+ *  interrupted, and the JSON on stdout stays whole for a script reading it. */
+function printMissionNotice(j) {
+  const killed = Number(j?._killed) || 0;
+  const deferred = Number(j?._deferred) || 0;
+  const spared = Number(j?._restart_pending) || 0;
+  const missions = (n) => `${n} running mission${n === 1 ? '' : 's'}`;
+  if (killed > 0) process.stderr.write(`timon: restarted ${missions(killed)} of this agent (--restart-missions); each resumes its conversation\n`);
+  if (spared > 0) process.stderr.write(`timon: ${missions(spared)} (this one) relaunches before its next message\n`);
+  if (deferred > 0) {
+    process.stderr.write(`timon: ${missions(deferred)} of this agent keep running; the change applies at their next start (--restart-missions restarts them now)\n`);
+  }
+}
+
 const AGENT_UPDATE_TIMEOUT_S = 60;
 const AGENT_UPDATE_MAX_TIMEOUT_S = 2_147_483; // Node timers are limited to 2³¹−1 ms.
 
@@ -1791,7 +1867,7 @@ async function cmdAgentUpdate(argv) {
   const name = argv.shift();
   if (!name) {
     process.stderr.write(
-      'usage: timon agent update <name> [--timeout SECONDS] [--prompt-file PATH] [--backend …] [--model …] …\n' +
+      'usage: timon agent update <name> [--timeout SECONDS] [--restart-missions] [--prompt-file PATH] [--backend …] [--model …] …\n' +
       '       (everything optional; supply only the fields to change)\n',
     );
     process.exit(64);
@@ -1818,6 +1894,7 @@ async function cmdAgentUpdate(argv) {
     process.stderr.write(`timon: agent "${name}" not found — use \`timon agent create\`\n`);
     process.exit(1);
   }
+  const restartMissions = takeSwitch(argv, 'restart-missions');
   const { rest: cfgPatch, effort } = splitReasoningEffort(takeConfigFlags(argv));
   const promptFile = takeFlag(argv, 'prompt-file');
   // Read new prompt only if explicitly requested (file or stdin-with-content);
@@ -1857,27 +1934,35 @@ async function cmdAgentUpdate(argv) {
     const j = await request(http, 'POST', '/api/agents', {
       name, system_prompt: newPrompt,
       config: Object.keys(mergedCfg).length ? mergedCfg : undefined,
+      ...(restartMissions ? { restart_missions: true } : {}),
     });
     process.stdout.write(JSON.stringify(j, null, 2) + '\n');
     printAgentWarnings(j);
-    await patchReasoningEffort(name, effort);
+    printMissionNotice(j);
+    await patchReasoningEffort(name, effort, restartMissions);
     return;
   }
 
   if (Object.keys(cfgPatch).length === 0 && effort !== undefined) {
     // Only the level: the PATCH answers with the whole config, errors included.
-    const j = await http('PATCH', `${agentPath}/config`, { reasoningEffort: effort });
+    const j = await http('PATCH', `${agentPath}/config`, restartMissions ? { reasoningEffort: effort, restart_missions: true } : { reasoningEffort: effort });
     process.stdout.write(JSON.stringify(j, null, 2) + '\n');
     printAgentWarnings(j);
+    printMissionNotice(j);
     return;
   }
   if (Object.keys(cfgPatch).length === 0) {
     process.stderr.write('timon: nothing to update — pass --prompt-file/stdin or any --config flag\n');
     process.exit(64);
   }
-  const j = await request(http, 'PATCH', `${agentPath}/config`, effort === undefined ? cfgPatch : { ...cfgPatch, reasoningEffort: effort });
+  const j = await request(http, 'PATCH', `${agentPath}/config`, {
+    ...cfgPatch,
+    ...(effort === undefined ? {} : { reasoningEffort: effort }),
+    ...(restartMissions ? { restart_missions: true } : {}),
+  });
   process.stdout.write(JSON.stringify(j, null, 2) + '\n');
   printAgentWarnings(j);
+  printMissionNotice(j);
 }
 
 async function cmdAgentSetScope(argv) {
@@ -2346,6 +2431,10 @@ function noteDispatchWait(w) {
 }
 
 async function cmdTaskCreate(argv) {
+  // A switch, taken first so a title read from the rest of the line never swallows it.
+  const strictAgent = argv.includes('--strict-agent')
+    ? (argv.splice(argv.indexOf('--strict-agent'), 1), true)
+    : false;
   const title = takeFlag(argv, 'title') || joinRest(argv, 0);
   const agent = takeFlag(argv, 'agent');
   const description = takeDescription(argv, 'task create');
@@ -2363,6 +2452,8 @@ async function cmdTaskCreate(argv) {
   const fallbackBackend = takeFlag(argv, 'fallback-backend');
   const fallbackModel = takeFlag(argv, 'fallback-model');
   const permission = takeFlag(argv, 'permission-mode');
+  // Preamble of the task's mission: full (default), minimal, none. Checked by the daemon.
+  const preamble = takeFlag(argv, 'preamble');
   // Stored on the task and applied at spawn; the daemon checks nothing here, a
   // level the model refuses fails the run, not the creation.
   const reasoningEffort = takeFlag(argv, 'reasoning-effort');
@@ -2395,7 +2486,7 @@ async function cmdTaskCreate(argv) {
       '       [--type code|review|merge|research|doc|chore] [--project SLUG] [--base BRANCH]\n' +
       '       [--pipeline full|code-self|code-group] [--group-id ID] [--plan-group NAME] [--todo ID] [--landing pr|local]\n' +
       '       [--backend NAME] [--model SLUG] [--reasoning-effort LEVEL] [--permission-mode default|acceptEdits|bypassPermissions]\n' +
-      '       [--fallback-backend NAME|none] [--fallback-model SLUG]\n' +
+      '       [--fallback-backend NAME|none] [--fallback-model SLUG] [--strict-agent] [--preamble full|minimal|none]\n' +
       '       [--deps id1,id2] [--scheduled ISO] [--extra-skills s1,s2] [--extra-mcp m1,m2]\n' +
       '       [--allow "Bash(timon:*),Read(/tmp/*)"]\n');
     process.exit(64);
@@ -2431,6 +2522,7 @@ async function cmdTaskCreate(argv) {
     fallback_backend_override: fallbackBackend || undefined,
     fallback_model_override: fallbackModel || undefined,
     permission_mode_override: permission || undefined,
+    preamble: preamble || undefined,
     group_id: groupId || undefined,
     plan_group: planGroup || undefined,
     pipeline: pipeline || undefined,
@@ -2438,6 +2530,7 @@ async function cmdTaskCreate(argv) {
     base: base || undefined,
     todo_id: todo ? Number(todo) : undefined,
     landing: landing || undefined,
+    strict_agent: strictAgent || undefined,
     trace_id: process.env.TIMON_TRACE_ID || undefined,
   };
 
@@ -2650,6 +2743,7 @@ async function cmdTaskUpdate(argv) {
   const fallbackBackend = takeFlag(argv, 'fallback-backend');
   const fallbackModel = takeFlag(argv, 'fallback-model');
   const permission = takeFlag(argv, 'permission-mode');
+  const preamble = takeFlag(argv, 'preamble');
   await assertBackend('task update', backend);
   if (status) fields.status = status;
   if (priority) fields.priority = Number(priority);
@@ -2668,6 +2762,8 @@ async function cmdTaskUpdate(argv) {
   if (fallbackBackend) fields.fallback_backend_override = fallbackBackend;
   if (fallbackModel) fields.fallback_model_override = fallbackModel;
   if (permission) fields.permission_mode_override = permission;
+  // `full` is stored as nothing, so it puts the standard preamble back.
+  if (preamble) fields.preamble = preamble;
   if (type) fields.type = type;
   const j = await http('PUT', `/api/tasks/${id}`, fields);
   process.stdout.write(JSON.stringify(j.task, null, 2) + '\n');
@@ -3001,6 +3097,46 @@ async function cmdPrLand(argv) {
   process.stdout.write(JSON.stringify(j, null, 2) + '\n');
 }
 
+const PR_RECONCILE_USAGE =
+  'usage: timon pr reconcile <task-id|series-id|job-id>\n';
+
+/** Adopts a pull request opened or merged directly on the forge for a job's branch. */
+async function cmdPrReconcile(argv) {
+  const id = argv[0];
+  if (!id || argv.length > 1) {
+    process.stderr.write(PR_RECONCILE_USAGE);
+    process.exit(64);
+  }
+  const failRaw = (path, res) => {
+    const text = typeof res.body === 'string' ? res.body : JSON.stringify(res.body);
+    process.stderr.write(`timon POST ${path} → ${res.status}\n`);
+    const line = refusalText(text);
+    if (line !== text) process.stderr.write(`${line}\n`);
+    process.stderr.write(`${text}\n`);
+    process.exit(2);
+  };
+  const taskPath = `/api/tasks/${encodeURIComponent(id)}/pull-request/reconcile`;
+  const asTask = await httpRaw('POST', taskPath, {});
+  if (asTask.ok) {
+    process.stdout.write(JSON.stringify(asTask.body, null, 2) + '\n');
+    return;
+  }
+  if (asTask.status !== 404 || asTask.body?.code !== 'pr_target_not_found') {
+    failRaw(taskPath, asTask);
+  }
+  const seriesPath = `/api/series/${encodeURIComponent(id)}/pull-request/reconcile`;
+  const asSeries = await httpRaw('POST', seriesPath, {});
+  if (asSeries.ok) {
+    process.stdout.write(JSON.stringify(asSeries.body, null, 2) + '\n');
+    return;
+  }
+  if (asSeries.status !== 404 || asSeries.body?.code !== 'pr_target_not_found') {
+    failRaw(seriesPath, asSeries);
+  }
+  const j = await http('POST', `/api/kanban/landings/${encodeURIComponent(id)}/reconcile`, {});
+  process.stdout.write(JSON.stringify(j, null, 2) + '\n');
+}
+
 /**
  * The integration branch of a sequential job, and the pilot's worktree on it.
  * `timon job branch` is the same command under a name that also fits a
@@ -3036,9 +3172,11 @@ async function cmdPr(argv) {
     case 'open': return cmdPrOpen(rest);
     case 'branch': return cmdJobBranch(rest, PR_BRANCH_USAGE);
     case 'land': return cmdPrLand(rest);
+    case 'reconcile': return cmdPrReconcile(rest);
     default:
       process.stderr.write('usage: timon pr open <task-id|series-id> --title TEXT [--body TEXT | --body-file PATH]\n');
       process.stderr.write('usage: timon pr land <job-id|series-id> [--title TEXT] [--body TEXT | --body-file PATH]\n');
+      process.stderr.write('usage: timon pr reconcile <task-id|series-id|job-id>\n');
       process.stderr.write('usage: timon pr branch <branch> [--series ID]\n');
       process.exit(64);
   }
@@ -3436,6 +3574,19 @@ function routineExtras(argv) {
   return extras;
 }
 
+/**
+ * `--strict-agent` of a routine: bare or `true` → its tasks run on its agent or
+ * not at all, `false` lifts it (update). Absent → undefined, nothing sent.
+ */
+function routineStrictFlag(argv) {
+  const at = argv.indexOf('--strict-agent');
+  if (at === -1) return undefined;
+  const next = argv[at + 1];
+  const value = next === 'false' ? false : true;
+  argv.splice(at, next === 'true' || next === 'false' ? 2 : 1);
+  return value;
+}
+
 async function cmdRoutineList() {
   const j = await http('GET', '/api/routines');
   process.stdout.write(JSON.stringify(j.routines, null, 2) + '\n');
@@ -3449,12 +3600,13 @@ async function cmdRoutineCreate(argv) {
   const taskType = takeFlag(argv, 'type');
   const project = takeFlag(argv, 'project');
   const enabledFlag = takeFlag(argv, 'enabled');
+  const strictAgent = routineStrictFlag(argv);
   const extras = routineExtras(argv);
   if (!name || !agent || !cron || !prompt) {
     process.stderr.write(
       'usage: timon routine create --name TEXT --agent NAME --cron EXPR --prompt TEXT\n' +
       '       [--type code|review|merge|research|doc|chore] [--project SLUG] [--enabled true|false]\n' +
-      '       [--extra-mcp m1,m2] [--extra-skills s1,s2] [--allow t1,t2]\n',
+      '       [--strict-agent] [--extra-mcp m1,m2] [--extra-skills s1,s2] [--allow t1,t2]\n',
     );
     process.exit(64);
   }
@@ -3463,6 +3615,7 @@ async function cmdRoutineCreate(argv) {
     task_type: taskType || undefined,
     project: project || undefined,
     enabled: enabledFlag === undefined ? true : enabledFlag !== 'false',
+    ...(strictAgent === undefined ? {} : { strict_agent: strictAgent }),
     ...extras,
   };
   const j = await http('POST', '/api/routines', body);
@@ -3482,6 +3635,7 @@ async function cmdRoutineUpdate(argv) {
   const taskType = takeFlag(argv, 'type');
   const project = takeFlag(argv, 'project');
   const enabledFlag = takeFlag(argv, 'enabled');
+  const strictAgent = routineStrictFlag(argv);
   if (name) fields.name = name;
   if (agent) fields.agent_name = agent;
   if (cron) fields.cron_expr = cron;
@@ -3489,6 +3643,7 @@ async function cmdRoutineUpdate(argv) {
   if (taskType) fields.task_type = taskType;
   if (project !== undefined) fields.project = project || null;
   if (enabledFlag !== undefined) fields.enabled = enabledFlag !== 'false';
+  if (strictAgent !== undefined) fields.strict_agent = strictAgent;
   Object.assign(fields, routineExtras(argv));
   const j = await http('PUT', `/api/routines/${id}`, fields);
   process.stdout.write(JSON.stringify(j.routine, null, 2) + '\n');
@@ -3555,7 +3710,7 @@ async function cmdTriggerList(argv) {
 async function cmdTriggerCreate(argv) {
   const usage = 'usage: timon trigger create --source schedule|webhook|event --name TEXT ' +
     '[--cron EXPR [--tz ZONE] | --slug NAME --auth SCHEME | --event EVENT] [--filter JSON] ' +
-    '(--action JSON ... | --todo TEXT [--project SLUG] | --notify TITLE | --task-agent NAME --prompt TEXT\n' +
+    '(--action JSON ... | --todo TEXT [--project SLUG] | --notify TITLE | --task-agent NAME --prompt TEXT [--strict-agent]\n' +
     '  | --script BIN [--arg A ...] --cwd DIR [--env SECRET ...] [--timeout SECONDS] [--allow-overlap] [--no-failure-alert])\n' +
     '  EVENT is a built-in kind or <plugin-id>:<name>@<version>.\n';
   const source = takeFlag(argv, 'source');
@@ -3566,9 +3721,14 @@ async function cmdTriggerCreate(argv) {
   const notify = takeFlag(argv, 'notify');
   const taskAgent = takeFlag(argv, 'task-agent');
   const prompt = takeFlag(argv, 'prompt');
+  const strictAgent = takeSwitch(argv, 'strict-agent');
+  if (strictAgent && !(taskAgent && prompt)) {
+    process.stderr.write('--strict-agent goes with --task-agent NAME --prompt TEXT (or set strict_agent in --action JSON)\n');
+    process.exit(64);
+  }
   if (todo) actions.push({ type: 'todo', text: todo, ...(project ? { project } : {}) });
   if (notify) actions.push({ type: 'notify', title: notify });
-  if (taskAgent && prompt) actions.push({ type: 'task', agent: taskAgent, prompt });
+  if (taskAgent && prompt) actions.push({ type: 'task', agent: taskAgent, prompt, ...(strictAgent ? { strict_agent: true } : {}) });
   const script = takeFlag(argv, 'script');
   if (script) {
     // argv, no shell: `--script bash --arg -c --arg '…'` when a shell is wanted.
@@ -5150,7 +5310,16 @@ async function approvePluginSpawn(result, rest, approverSpec) {
     approvers.recordPluginSpawnApprover(result.id, who.userId);
     return { state: 'approved', approver: who.email, text: `${text}, on the subscription of ${who.email}` };
   }
-  if (view.state === 'signed') return { state: 'signed', text: `missions: allowed by its signature, ${quota}` };
+  if (view.state === 'signed') {
+    const text = `missions: allowed by its signature, ${quota}`;
+    // Nothing is written to the file: the choice lasts while the signature stands for the consent.
+    if (!approverSpec) return { state: 'signed', text };
+    const who = approvers?.operatorSpawnApprover(approverSpec);
+    if (!who) return { state: 'signed', text };
+    if (who.kind !== 'named') return { state: 'signed', text: `${text}; ${approverSpec} is not an active superadmin of this instance, approver unchanged` };
+    approvers.recordPluginSpawnApprover(result.id, who.userId, 'signature');
+    return { state: 'signed', approver: who.email, text: `${text}, on the subscription of ${who.email}` };
+  }
   let approve = rest.includes('--approve-spawn');
   if (!approve && !rest.includes('--yes') && process.stdin.isTTY) {
     approve = await confirm(
@@ -5231,32 +5400,52 @@ async function cmdPlugin(argv) {
       const approverSpec = takeFlag(rest, 'approver');
       const spec = rest.find((a) => !a.startsWith('--'));
       if (!spec) {
-        process.stderr.write('usage: timon plugin add <spec> [--yes] [--approve-spawn [--approver <email>]]\n');
+        process.stderr.write('usage: timon plugin add <spec> [--yes] [--approve-spawn] [--approver <email>]\n');
         process.exit(64);
       }
-      // npm cannot install a .zip: it is extracted into the plugins folder
-      // first, as the gallery does, then goes through the same addPlugin.
-      let result;
-      let zipFolder = null;
-      // Refused when its engines.node excludes the DAEMON's Node, not this CLI's.
+      const yes = rest.includes('--yes');
+      if (!yes && !process.stdin.isTTY) {
+        process.stderr.write('no interactive terminal: rerun with --yes\n');
+        process.stdout.write('cancelled\n');
+        return;
+      }
+      const updateLine = (result) => result.updatesUnsigned ? 'update from an unsigned copy: data and settings kept\n' : '';
+      // Even a plugin with no facade permissions runs in the daemon's process.
+      const confirmAdd = async (result) => {
+        const { permissions: perms } = result.manifest;
+        const { SENSITIVE_PLUGIN_PERMISSIONS, dictationEgressLines } = await loadDist('plugins/manifest');
+        const sensitive = perms.filter((p) => SENSITIVE_PLUGIN_PERMISSIONS.includes(p));
+        const voice = dictationEgressLines(result.manifest);
+        const admission = result.signature.ok
+          ? `signature: valid (${result.signature.keyId})`
+          : `signature: ${result.signature.code.toUpperCase()} — ${result.signature.message}`;
+        return confirm(
+          `${result.id}@${result.version}\n`
+          + `requests: ${perms.length ? perms.join(', ') : 'no facade permission'}\n`
+          + (sensitive.length ? `SENSITIVE: ${sensitive.join(', ')} (act on your projects and agents, on missions, triggers or pipelines, validate requests, reach secrets, accounts, plugins or the machine itself, not just read your work)
+` : '')
+          + (voice.length ? `VOICE: ${voice.join('; ')}\n` : '')
+          + `${admission}\n`
+          + updateLine(result)
+          + 'This plugin runs IN the daemon process, with your account\'s rights:\n'
+          + 'it can reach anything you can, permissions notwithstanding.\n'
+          + 'Install and activate? [y/N] ',
+        );
+      };
       const runtime = await daemonNodeRuntime();
-      if (/\.zip$/i.test(spec)) {
-        const { PluginInstallSources, PluginSourceError } = await loadDist('plugins/install-sources');
-        try {
-          ({ result, folder: zipFolder } = await new PluginInstallSources({ install: { runtime } }).addZipFile(resolvePath(spec)));
-        } catch (err) {
-          if (!(err instanceof PluginSourceError) && !(err instanceof mod.PluginEngineError)) throw err;
-          process.stderr.write(`cannot install ${spec}: ${err.message}\n`);
-          process.exit(1);
-        }
-      } else {
-        try {
-          result = await mod.addPlugin(spec, undefined, { runtime });
-        } catch (err) {
-          if (!(err instanceof mod.PluginEngineError)) throw err;
-          process.stderr.write(`cannot install ${spec}: ${err.message}\n`);
-          process.exit(1);
-        }
+      const { PluginInstallSources, PluginSourceError } = await loadDist('plugins/install-sources');
+      const sources = new PluginInstallSources({ install: { runtime } });
+      let result;
+      try {
+        result = await sources.addFromCli(spec, yes ? undefined : confirmAdd);
+      } catch (err) {
+        if (!(err instanceof PluginSourceError) && !(err instanceof mod.PluginEngineError)) throw err;
+        process.stderr.write(`cannot install ${spec}: ${err.message}\n`);
+        process.exit(1);
+      }
+      if (!result) {
+        process.stdout.write('cancelled\n');
+        return;
       }
       // No daemon answered: the CLI's Node is only an estimate, said, not enforced.
       if (result.engineWarning) {
@@ -5268,49 +5457,8 @@ async function cmdPlugin(argv) {
         process.stderr.write(`${result.pkg} installed but NOT loaded (${result.refused})\n${result.message}\n`);
         process.exit(1);
       }
-      // Confirmation comes AFTER installation because the requested
-      // permissions live in the manifest, i.e. inside the package: we
-      // can't show them before having it. Nothing of the package has RUN by
-      // then: `--ignore-scripts` keeps npm from executing its lifecycle
-      // scripts, and only the daemon ever imports its host half. Decline ⇒
-      // we uninstall.
       const perms = result.manifest.permissions;
-      // Permissions that change work, not just read it, are named apart. A daemon
-      // build that predates the list simply shows none.
-      const { SENSITIVE_PLUGIN_PERMISSIONS: sensitiveList = [], dictationEgressLines = () => [] } = await loadDist('plugins/manifest');
-      const sensitive = perms.filter((p) => sensitiveList.includes(p));
-      // A dictation engine hears the user: where the voice goes is said before the yes.
-      const voice = dictationEgressLines(result.manifest);
-      // The signed release of an unsigned copy keeps what that copy held (`keepsPluginData`).
-      const update = result.updatesUnsigned ? 'update from an unsigned copy: data and settings kept\n' : '';
-      // Asked even with zero permissions, and that is the point (secu-5): the
-      // permissions govern the FACADE, not the process. A loaded plugin runs
-      // in the daemon's own Node process, so activating one is running its
-      // code as you — permissions or not (SECURITY.md §9).
-      if (!rest.includes('--yes')) {
-        const admission = result.signature.ok
-          ? `signature: valid (${result.signature.keyId})`
-          : `signature: ${result.signature.code.toUpperCase()} — ${result.signature.message}`;
-        const ok = await confirm(
-          `${result.id}@${result.version}\n`
-          + `requests: ${perms.length ? perms.join(', ') : 'no facade permission'}\n`
-          + (sensitive.length ? `SENSITIVE: ${sensitive.join(', ')} (act on your projects and agents, on missions, triggers or pipelines, validate requests, reach secrets, accounts, plugins or the machine itself, not just read your work)
-` : '')
-          + (voice.length ? `VOICE: ${voice.join('; ')}\n` : '')
-          + `${admission}\n`
-          + update
-          + 'This plugin runs IN the daemon process, with your account\'s rights:\n'
-          + 'it can reach anything you can, permissions notwithstanding.\n'
-          + 'Install and activate? [y/N] ',
-        );
-        if (!ok) {
-          await mod.removePlugin(result.pkg);
-          // The folder extracted from the zip is ours: it would linger as "available".
-          if (zipFolder) fs.rmSync(zipFolder, { recursive: true, force: true });
-          process.stdout.write('cancelled, package uninstalled\n');
-          return;
-        }
-      }
+      const update = updateLine(result);
       const spawnLine = await approvePluginSpawn(result, rest, approverSpec);
       if (json) {
         process.stdout.write(JSON.stringify({ ...result, spawn: spawnLine }, null, 2) + '\n');
@@ -5388,7 +5536,7 @@ async function cmdPlugin(argv) {
         process.stderr.write('usage: timon plugin remove <id>\n');
         process.exit(64);
       }
-      const { pkg, children, agents, automations, webhooks, httpHosts, secretGrants, spawnApprovals, kanbanProjects, connections, connectionsFailed, mcpServers } = await mod.removePlugin(id);
+      const { pkg, children, agents, automations, webhooks, httpHosts, secretGrants, spawnApprovals, kanbanProjects, connections, connectionsFailed, mcpServers, accountLinks, accountLinksFailed } = await mod.removePlugin(id);
       process.stdout.write(`${pkg} uninstalled (data and settings kept)\n`);
       // Not kept, unlike settings: a package republished under the same id must not inherit them.
       if (webhooks?.length) process.stdout.write(`webhook secrets deleted: ${webhooks.join(', ')} (a reinstall needs new ones)\n`);
@@ -5402,9 +5550,15 @@ async function cmdPlugin(argv) {
       // Same reason: an approved connection opens its address to whoever holds the id.
       if (connections?.length) process.stdout.write(`user connections sent back to approval, their keys deleted: ${connections.join(', ')} (after a reinstall: approve them again, their owners re-enter their keys)\n`);
       if (mcpServers?.length) process.stdout.write(`consented MCP servers detached and removed: ${mcpServers.join(', ')}\n`);
+      // Same reason: an account's holder accepted this package acting for them, not whatever comes next under its id.
+      if (accountLinks?.length) process.stdout.write(`account links revoked: ${accountLinks.join(', ')} (after a reinstall: the plugin asks again, the holders accept again)\n`);
       // The package is gone, so this command cannot be run again to finish the job.
       if (connectionsFailed?.length) {
         process.stderr.write(`user connections NOT sent back to approval, they may still be approved: ${connectionsFailed.join('; ')}\nAn administrator should revoke or delete them in Settings > Secrets > Connections before a package is installed under this id.\n`);
+        process.exitCode = 1;
+      }
+      if (accountLinksFailed?.length) {
+        process.stderr.write(`account links NOT revoked, they may still stand: ${accountLinksFailed.join('; ')}\nAn administrator should revoke them before a package is installed under this id.\n`);
         process.exitCode = 1;
       }
       // A bundle takes with it only what it brought (§10.12): saying which
@@ -5574,7 +5728,59 @@ async function secretsList(target) {
 }
 
 function scopeLabel(grant) {
-  return grant.scope_kind === 'global' ? 'global' : `${grant.scope_kind}:${grant.scope_ref}`;
+  return grant.scope_kind === 'everyone' || grant.scope_kind === 'global' ? 'everyone' : `${grant.scope_kind}:${grant.scope_ref}`;
+}
+
+/** The current spelling of a scope typed with a legacy one (`global`, `agent:plugin:<id>`). */
+function canonicalScopeText(scope) {
+  if (scope === undefined) return undefined;
+  const text = String(scope).trim();
+  if (text === 'global') return 'everyone';
+  if (text.startsWith('agent:plugin:')) return `plugin:${text.slice('agent:plugin:'.length)}`;
+  return text;
+}
+
+/** `--expires` takes an ISO date (or a date-time); the daemon wants a millisecond epoch.
+ *  A date alone means "valid through the end of that day", in this machine's local
+ *  time (the same rule as the date field of the app); a date-time keeps its exact instant. */
+function expiryFlagToMs(value, verb) {
+  const day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value).trim());
+  let at;
+  if (day) {
+    const [y, m, d] = [Number(day[1]), Number(day[2]), Number(day[3])];
+    at = new Date(y, m - 1, d, 23, 59, 59, 999).getTime();
+    // `new Date(2027, 1, 31)` rolls over to March 3: a day that does not exist is refused.
+    const back = new Date(at);
+    if (back.getFullYear() !== y || back.getMonth() !== m - 1 || back.getDate() !== d) at = NaN;
+  } else {
+    at = Date.parse(value);
+  }
+  if (!Number.isFinite(at)) {
+    process.stderr.write(`timon secret ${verb}: --expires takes an ISO date, e.g. 2027-01-31 or 2027-01-31T12:00:00Z\n`);
+    process.exit(64);
+  }
+  return at;
+}
+
+/** The conditions a command line asks for, as the API reads them. */
+function conditionFlags(argv, verb) {
+  const out = [];
+  const backend = takeFlag(argv, 'only-backend');
+  if (backend) out.push({ kind: 'backend', ref: backend });
+  const expires = takeFlag(argv, 'expires');
+  if (expires !== undefined) out.push({ kind: 'expires_at', ref: String(expiryFlagToMs(expires, verb)) });
+  return out;
+}
+
+/** `everyone, project:x`, then the conditions: `only on claude`, `expires 2027-01-31`. */
+function secretSummary(secret) {
+  const recipients = (secret.grants || []).map(scopeLabel).join(', ');
+  const parts = [recipients || ((secret.conditions || []).some((c) => c.kind === 'backend') ? '' : 'daemon only')].filter(Boolean);
+  for (const c of secret.conditions || []) {
+    if (c.kind === 'backend') parts.push(`only on ${c.ref}`);
+    if (c.kind === 'expires_at') parts.push(`${secret.expired ? 'expired' : 'expires'} ${new Date(Number(c.ref)).toISOString()}`);
+  }
+  return parts.join(' · ');
 }
 
 /** The rows carrying this name, most specific listing first. */
@@ -5605,9 +5811,8 @@ async function cmdSecretList(argv) {
     return;
   }
   for (const s of secrets) {
-    const scopes = (s.grants || []).map(scopeLabel).join(', ') || 'daemon only';
     process.stdout.write(
-      `${s.name.padEnd(32)} ${s.mode.padEnd(7)} ${s.configured ? 'set    ' : 'not set'} ${scopes}\n`,
+      `${s.name.padEnd(32)} ${s.mode.padEnd(7)} ${s.configured ? 'set    ' : 'not set'} ${secretSummary(s)}\n`,
     );
   }
 }
@@ -5615,6 +5820,7 @@ async function cmdSecretList(argv) {
 async function cmdSecretSet(argv) {
   const name = argv.shift();
   const scope = takeFlag(argv, 'scope');
+  const conditions = conditionFlags(argv, 'set');
   const mode = takeFlag(argv, 'mode');
   const note = takeFlag(argv, 'note');
   const brokerSpec = takeFlag(argv, 'broker-spec');
@@ -5622,7 +5828,7 @@ async function cmdSecretSet(argv) {
   const stdin = stdinIdx >= 0;
   if (stdin) argv.splice(stdinIdx, 1);
   if (!name) {
-    process.stderr.write('usage: timon secret set <NAME> [--scope global|project:<slug>|agent:<name>] [--mode inject|broker] --stdin\n');
+    process.stderr.write('usage: timon secret set <NAME> [--scope everyone|project:<slug>|agent:<name>|plugin:<id>] [--only-backend <id>] [--expires <date>] [--mode inject|broker] --stdin\n');
     process.exit(64);
   }
   // Anything left is a value someone tried to pass on the command line — or a
@@ -5647,9 +5853,10 @@ async function cmdSecretSet(argv) {
     process.stderr.write('timon secret set: empty value\n');
     process.exit(64);
   }
-  const existing = matchScope(await secretsByName(name), scope);
+  const existing = matchScope(await secretsByName(name), canonicalScopeText(scope));
   const payload = {
     value,
+    ...(conditions.length ? { conditions } : {}),
     ...(mode ? { mode } : {}),
     ...(note ? { note } : {}),
     ...(brokerSpec ? { broker_spec: JSON.parse(brokerSpec) } : {}),
@@ -5657,8 +5864,7 @@ async function cmdSecretSet(argv) {
   const j = existing
     ? await http('PUT', `/api/secrets/${encodeURIComponent(existing.id)}`, payload)
     : await http('POST', '/api/secrets', { name, ...payload, grants: scope ? [scope] : [] });
-  const scopes = (j.grants || []).map(scopeLabel).join(', ') || 'daemon only';
-  process.stdout.write(`${existing ? 'replaced' : 'created'} ${j.name} (${j.mode}) — ${scopes}\n`);
+  process.stdout.write(`${existing ? 'replaced' : 'created'} ${j.name} (${j.mode}) — ${secretSummary(j)}\n`);
 }
 
 /** `grant` and `revoke` act on a name; an ambiguous name must be resolved by
@@ -5683,16 +5889,121 @@ async function cmdSecretGrant(argv, revoke) {
   const verb = revoke ? 'revoke' : 'grant';
   const name = argv.shift();
   const scope = takeFlag(argv, 'scope');
-  if (!name || !scope) {
-    process.stderr.write(`usage: timon secret ${verb} <NAME> --scope global|project:<slug>|agent:<name>|backend:<id>\n`);
+  // `revoke --expires` carries no date: it lifts the expiry, whatever it was.
+  const liftsExpiry = revoke && argv.some((a) => a === '--expires' || a.startsWith('--expires='));
+  let conditions = [];
+  if (liftsExpiry) {
+    const i = argv.findIndex((a) => a === '--expires' || a.startsWith('--expires='));
+    const [flag] = argv.splice(i, 1);
+    if (flag === '--expires' && argv[i] && !argv[i].startsWith('--')) argv.splice(i, 1);
+    conditions.push({ kind: 'expires_at', ref: '' });
+    const backend = takeFlag(argv, 'only-backend');
+    if (backend) conditions.push({ kind: 'backend', ref: backend });
+  } else {
+    conditions = conditionFlags(argv, verb);
+  }
+  if (!name || (!scope && conditions.length === 0)) {
+    process.stderr.write(`usage: timon secret ${verb} <NAME> --scope everyone|project:<slug>|agent:<name>|plugin:<id> | --only-backend <id> | --expires${revoke ? '' : ' <ISO date>'}\n`);
     process.exit(64);
   }
   const secret = await resolveSingleSecret(verb, name);
-  const path = `/api/secrets/${encodeURIComponent(secret.id)}/grants`;
-  const j = revoke
-    ? await http('DELETE', `${path}?scope=${encodeURIComponent(scope)}`)
-    : await http('POST', path, { scope });
-  process.stdout.write(`${j.name}: ${(j.grants || []).map(scopeLabel).join(', ') || 'daemon only'}\n`);
+  const base = `/api/secrets/${encodeURIComponent(secret.id)}`;
+  let j = secret;
+  if (scope) {
+    j = revoke
+      ? await http('DELETE', `${base}/grants?scope=${encodeURIComponent(scope)}`)
+      : await http('POST', `${base}/grants`, { scope });
+  }
+  for (const c of conditions) {
+    j = revoke
+      ? await http('DELETE', `${base}/conditions?kind=${encodeURIComponent(c.kind)}${c.ref ? `&ref=${encodeURIComponent(c.ref)}` : ''}`)
+      : await http('POST', `${base}/conditions`, c);
+  }
+  process.stdout.write(`${j.name}: ${secretSummary(j)}\n`);
+}
+
+/** `timon secret effective`: the answer of `GET /api/secrets/effective`, never a value. */
+async function cmdSecretEffective(argv) {
+  const agent = takeFlag(argv, 'agent');
+  const project = takeFlag(argv, 'project');
+  const backend = takeFlag(argv, 'backend');
+  const plugin = takeFlag(argv, 'plugin');
+  const json = argv.includes('--json');
+  const query = Object.entries({ agent, project, backend, plugin })
+    .filter(([, v]) => v)
+    .map(([k, v]) => `${k}=${encodeURIComponent(v)}`);
+  const j = await http('GET', `/api/secrets/effective${query.length ? `?${query.join('&')}` : ''}`);
+  if (json) {
+    process.stdout.write(JSON.stringify(j, null, 2) + '\n');
+    return;
+  }
+  const effective = j.effective || [];
+  if (!effective.length) process.stdout.write('no secret reaches this target\n');
+  for (const e of effective) {
+    const flags = [e.usage === 'broker' ? 'used by Timon' : 'variable', `via ${e.via}`];
+    if (!e.configured) flags.push('no value');
+    if (e.shadowed?.length) flags.push(`overrides ${e.shadowed.map((x) => x.via).join(', ')}`);
+    process.stdout.write(`${e.name.padEnd(32)} ${flags.join(' · ')}\n`);
+  }
+  const REASONS = {
+    backend_condition: 'only on another backend',
+    expired: 'expired',
+    shadowed: 'another value of the same name wins',
+    no_recipient: 'no recipient reaches it',
+  };
+  const missing = j.not_received || [];
+  if (missing.length) process.stdout.write('\nnot received:\n');
+  for (const m of missing) {
+    process.stdout.write(`${m.name.padEnd(32)} ${REASONS[m.reason] || m.reason}${m.backends?.length ? ` (${m.backends.join(', ')})` : ''}\n`);
+  }
+}
+
+/**
+ * `timon secret exec NAME [NAME…] -- <command> [args…]`: runs a command with
+ * secrets added to ITS environment, resolved by the daemon now (rights and
+ * expiry judged at the call), for the mission this process runs in.
+ *
+ * The values come back in one response body, go into the child's environment
+ * and nowhere else: not argv, not a file, not this process's own output. The
+ * child's exit code is ours; a signal becomes 128 + its number, like a shell.
+ */
+async function cmdSecretExec(argv) {
+  const split = argv.indexOf('--');
+  const names = (split === -1 ? argv : argv.slice(0, split)).filter((a) => a !== '');
+  const command = split === -1 ? [] : argv.slice(split + 1);
+  if (!names.length || !command.length) {
+    process.stderr.write('usage: timon secret exec NAME [NAME…] -- <command> [args…]\n');
+    process.exit(64);
+  }
+  if (!process.env.TIMON_MISSION_ID) {
+    process.stderr.write('timon secret exec: it runs inside a mission (TIMON_MISSION_ID is not set); outside one, use the Secrets page.\n');
+    process.exit(64);
+  }
+  const r = await httpRaw('POST', '/api/secrets/exec', { names });
+  if (!r.ok) {
+    const body = r.body && typeof r.body === 'object' ? r.body : {};
+    const denied = Array.isArray(body.denied) && body.denied.length ? body.denied : null;
+    if (denied) {
+      for (const d of denied) process.stderr.write(`timon secret exec: ${d.name}: ${d.message} [${d.code}]\n`);
+    } else {
+      process.stderr.write(`timon secret exec: ${typeof body.error === 'string' ? body.error : `refused (${r.status})`}${typeof body.code === 'string' ? ` [${body.code}]` : ''}\n`);
+    }
+    process.exit(2);
+  }
+  const env = { ...process.env, ...(r.body && typeof r.body === 'object' && r.body.env ? r.body.env : {}) };
+  // Windows: npm, npx and the other .cmd/.bat shims need a lookup and cmd.exe, never a shell string.
+  // Nothing to resolve elsewhere, so the compiled module is loaded on Windows only.
+  const host = process.platform === 'win32' ? await loadDist('host/windows-shell') : null;
+  const launch = secretExecLaunch(command, host, { env });
+  const child = spawn(launch.file, launch.args, { stdio: 'inherit', env, windowsVerbatimArguments: launch.windowsVerbatimArguments });
+  child.on('error', (err) => {
+    process.stderr.write(`timon secret exec: cannot run ${command[0]}: ${err.code === 'ENOENT' ? 'command not found' : err.code || 'failed'}\n`);
+    process.exit(127);
+  });
+  child.on('exit', (code, signal) => {
+    if (signal) process.exit(128 + (osConstants.signals[signal] ?? 0));
+    process.exit(code ?? 1);
+  });
 }
 
 async function cmdSecretRm(argv) {
@@ -5954,6 +6265,10 @@ async function cmdSecret(argv) {
       return cmdSecretGrant(rest, false);
     case 'revoke':
       return cmdSecretGrant(rest, true);
+    case 'effective':
+      return cmdSecretEffective(rest);
+    case 'exec':
+      return cmdSecretExec(rest);
     case 'rm':
     case 'delete':
       return cmdSecretRm(rest);
@@ -5962,7 +6277,7 @@ async function cmdSecret(argv) {
     case 'import-env':
       return cmdSecretImportEnv(rest);
     default:
-      process.stderr.write('usage: timon secret <list|set|grant|revoke|rm|rekey|import-env> …\n');
+      process.stderr.write('usage: timon secret <list|set|grant|revoke|effective|exec|rm|rekey|import-env> …\n');
       process.exit(64);
   }
 }
@@ -6550,6 +6865,18 @@ async function main() {
       case 'spawn':
         await cmdSpawn(rest);
         break;
+      case 'subagent': {
+        if (rest.length !== 1 || rest[0] !== 'run' || process.stdin.isTTY) {
+          process.stderr.write('usage: timon subagent run < request.json\nOptional JSON field max_accepted_output_tokens checks reported output tokens after the call.\n');
+          process.exit(64);
+        }
+        let payload;
+        try { payload = JSON.parse(await readAllStdin()); }
+        catch { process.stderr.write('Invalid JSON subagent request.\n'); process.exit(64); }
+        const result = await http('POST', '/api/subagents', payload);
+        process.stdout.write(JSON.stringify(result, null, 2) + '\n');
+        break;
+      }
       case 'send':
         await cmdSend(rest);
         break;
@@ -6723,7 +7050,8 @@ async function main() {
         });
         break;
       case 'secret':
-        await cmdSecret(rest);
+        // `exec NAME -- <command>`: the `--` is the command's own boundary, not an end of options to drop.
+        await cmdSecret(args[0] === 'exec' ? args : rest);
         break;
       case 'auth':
         await cmdAuth(rest);

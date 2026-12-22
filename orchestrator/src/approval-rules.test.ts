@@ -550,6 +550,31 @@ test('an ACP card offers session and always on its shell calls and its edits, an
     'another file of the project, named in the input',
   );
 
+  // agy's shapes (#587): a shell call is `Bash` with a `CommandLine`, an `edit_file` names the text it replaces `Target`.
+  const agyShell = host({
+    toolCallId: 'tc-agy-1', tool: 'Bash', title: 'df -h', kind: 'execute',
+    input: { CommandLine: 'df -h', WaitMsBeforeAsync: 5000, toolSummary: 'Check disk space' },
+  });
+  const agyCard = await cardOf('tc-agy-1');
+  assert.ok(agyCard);
+  assert.deepEqual(agyCard.scopes, ['session', 'always']);
+  assert.equal(agyCard.remembers, 'df …');
+  await allowWith(agyCard.id, 'session');
+  assert.deepEqual(await agyShell, { allow: true });
+  assert.deepEqual(
+    await host({ toolCallId: 'tc-agy-2', tool: 'Bash', title: 'df -h /', kind: 'execute', input: { CommandLine: 'df -h /' } }),
+    { allow: true },
+    'the next df is answered by the session approval',
+  );
+  assert.deepEqual(
+    approvalCoverage(
+      { tool_name: 'File src/a.ts', input: { Path: join(PROJECT, 'src/a.ts'), Target: '/api/v1/foo', Replacement: '/api/v2/foo' }, acp: { kind: 'edit', paths: [] } },
+      { cwd: PROJECT, projects: [{ slug: 'approvals-shop', root: PROJECT }] },
+    )?.label,
+    `Edit(${join(PROJECT, '**')})`,
+    'the replaced text is no path: the edit stays in the project',
+  );
+
   // Any other kind, or no kind at all, is named after its title: never remembered.
   dbApi.insertApprovalRule({
     id: 'rule-acp', scope: 'always', owner_user_id: owner.id, agent: ACP, mission_id: null,

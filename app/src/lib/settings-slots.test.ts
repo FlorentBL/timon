@@ -14,6 +14,7 @@ const SLOT_NAME = /^[a-z][a-z0-9]*(\.[a-z][a-z0-9]*)*$/;
 test('settingsSlotForGroup is a frozen table, not a slugifier', () => {
   assert.equal(settingsSlotForGroup('Missions'), 'settings.missions');
   assert.equal(settingsSlotForGroup('LLM fallback'), 'settings.llmfallback');
+  assert.equal(settingsSlotForGroup('Local LLM'), 'settings.localllm');
   assert.notEqual(settingsSlotForGroup('LLM fallback'), 'settings.llm-fallback');
   assert.equal(settingsSlotForGroup('Memory — injection'), 'settings.memoryinjection');
   assert.equal(settingsSlotForGroup('Global digest'), 'settings.digest');

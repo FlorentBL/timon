@@ -3,9 +3,10 @@
  * adds to their requests (docs/ADR-GOOGLE-AGENTS-CONNECTOR.md §1, §5).
  *
  *  - One server per account and per service Google granted: id
- *    `google-<service>-<8 hex of the account id>`, named `Gmail (<email>)` —
- *    a name a CLI cannot use as a key, so its tools read
- *    `mcp__google-gmail-1a2b3c4d__<tool>` (codex turns `-` into `_`). A
+ *    `google-<service>-<16 hex of the account id>` (an older server keeps its
+ *    8-hex id), named `Gmail (<email>)` — a name a CLI cannot use as a key, so
+ *    its tools read `mcp__google-gmail-1a2b3c4d5e6f7a8b__<tool>` (codex turns
+ *    `-` into `_`). A
  *    service whose level is `none` (asked or granted) has no server.
  *  - A server reaches an agent only once a person lists it in the agent's
  *    `mcp_servers`; the relay checks it again at every request.
@@ -29,12 +30,23 @@ import {
   type GoogleAccountView,
 } from './accounts.js';
 import { GOOGLE_SERVICES, type GoogleService } from './scopes.js';
+import { toolsHiddenAtLevel, unknownTools } from './tools.js';
 
 const SERVICE_NAMES: Record<GoogleService, string> = { gmail: 'Gmail', calendar: 'Google Calendar', drive: 'Google Drive' };
 
-/** The server id of one account's service: stable, derived from the opaque account id. */
-export function googleServerId(accountId: string, service: GoogleService): string {
-  return `google-${service}-${accountId.slice(0, 8)}`;
+type DeclaredServers = ReturnType<typeof listGoogleMcpServers>;
+
+/**
+ * The server id of one account's service: stable, derived from the whole
+ * opaque account id (16 hex; the first 8 collided at birthday odds for a few
+ * thousand accounts and let one account's server shadow another's). A server
+ * already declared under an older id, with the 8-hex form, keeps it: agents
+ * list it in their `mcp_servers` and past transcripts name it, so no migration
+ * is needed; only a server declared from now on takes the long form.
+ */
+export function googleServerId(accountId: string, service: GoogleService, declared: DeclaredServers = listGoogleMcpServers()): string {
+  const known = declared.find((s) => s.binding.account === accountId && s.binding.service === service);
+  return known?.id ?? `google-${service}-${accountId}`;
 }
 
 /** Whether the server of this service is declared: the account is known and the service usable at its level. */
@@ -50,10 +62,11 @@ function served(view: GoogleAccountView, service: GoogleService): boolean {
  */
 export function syncGoogleMcpServers(): { declared: string[]; removed: string[] } {
   const wanted = new Map<string, { binding: GoogleMcpBinding; name: string; description: string }>();
+  const declaredBefore = listGoogleMcpServers();
   for (const view of listGoogleAccounts()) {
     for (const service of GOOGLE_SERVICES) {
       if (!served(view, service)) continue;
-      wanted.set(googleServerId(view.id, service), {
+      wanted.set(googleServerId(view.id, service, declaredBefore), {
         binding: { account: view.id, service },
         name: `${SERVICE_NAMES[service]} (${view.email})`,
         description: `${SERVICE_NAMES[service]} of ${view.email}, through Google's MCP server. Managed by the Google connector.`,
@@ -62,7 +75,7 @@ export function syncGoogleMcpServers(): { declared: string[]; removed: string[] 
   }
   const declared: string[] = [];
   const removed: string[] = [];
-  for (const { id } of listGoogleMcpServers()) {
+  for (const { id } of declaredBefore) {
     if (wanted.has(id)) continue;
     if (deleteMcp(id)) removed.push(id);
   }
@@ -164,16 +177,14 @@ async function upstream(binding: GoogleMcpBinding, caller: GoogleMcpCaller, reje
   }
   let token: string;
   try {
-    token = await googleAccessToken(binding.account);
-    // Google refused the token this request carried: a fresher one if another
-    // request already renewed it, else a forced refresh.
-    if (rejected !== undefined && `Bearer ${token}` === rejected) {
-      token = await googleAccessToken(binding.account, { force: true });
-      if (`Bearer ${token}` === rejected) {
-        markGoogleReconnectRequired(binding.account, 'unauthorized');
-        return refusal(`The Google account ${view.email} ${RECONNECT}`);
-      }
-    }
+    // Google refused the token this request carried: the account hands back a
+    // fresher one if another request already renewed it, else one refresh
+    // shared by every request refused the same token. Never a verdict here: a
+    // token that comes back unchanged is replayed, and the relay marks the
+    // account only when that replay is refused too (`onUnauthorized`); a real
+    // `invalid_grant` is marked by the refresh itself.
+    const bearer = rejected?.replace(/^Bearer /i, '');
+    token = await googleAccessToken(binding.account, bearer !== undefined ? { rejected: bearer } : {});
   } catch (err) {
     if (err instanceof GoogleAccountError) {
       if (err.code === 'reconnect_required') return refusal(`The Google account ${view.email} ${RECONNECT}`);
@@ -196,9 +207,30 @@ export const googleMcpProvider: GoogleMcpCredentials = {
     return view !== null && served(view, binding.service);
   },
   upstream,
+  hiddenTools(binding, seen = []) {
+    const view = getGoogleAccount(binding.account);
+    // An account no longer stored has no server in a launch: nothing to hide.
+    if (!view) return [];
+    warnUnknownTools(binding.service, seen);
+    return toolsHiddenAtLevel(binding.service, view.effective[binding.service], seen);
+  },
+  variantOf: googleMcpVariant,
 };
+
+const warnedUnknown = new Set<string>();
+
+/** A tool Google added is hidden until `tools.ts` says what it needs: said once per run, so the table gets completed. */
+function warnUnknownTools(service: GoogleService, seen: readonly string[]): void {
+  for (const tool of unknownTools(service, seen)) {
+    const key = `${service}:${tool}`;
+    if (warnedUnknown.has(key)) continue;
+    warnedUnknown.add(key);
+    console.warn(`[google] ${SERVICE_NAMES[service]} serves a tool this version does not know (${tool}): hidden from agents until the connector's tool table lists it`);
+  }
+}
 
 /** Tests: forget the variants chosen so far. */
 export function resetGoogleMcpVariantsForTests(): void {
   pinned.clear();
+  warnedUnknown.clear();
 }

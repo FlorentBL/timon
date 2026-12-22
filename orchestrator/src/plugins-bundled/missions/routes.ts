@@ -10,7 +10,7 @@
  */
 import express, { type Request, type Response } from 'express';
 import { z } from 'zod';
-import { BackendExhaustedError, ContextTooLargeError, TurnInFlightError, clientTurnState, getTurnState, interruptAgent, isAutonomousMission, isRunning, rewindMissionTo, undoMissionRewind, killAgent, listAgents, loadConfig, respawnWithResume, sendToAgent, steerMission, planSwitchContext, setMissionModel, stderrExcerpt, switchMissionBackend, turnPreparing, whileTurnPrepares } from '../../agent.js';
+import { BackendExhaustedError, ContextTooLargeError, TurnInFlightError, clientTurnState, getTurnState, interruptAgent, isAutonomousMission, isRunning, rewindMissionTo, undoMissionRewind, killAgent, listAgents, loadConfig, respawnWithResume, sendToAgent, steerMission, planSwitchContext, setMissionModel, stderrExcerpt, switchMissionBackend, taskWorktreeReclaimed, turnPreparing, whileTurnPrepares } from '../../agent.js';
 import { missionModel } from '../../agent-config.js';
 import { sendAgentMessage, CrossTeamError, UnknownAgentError, UnknownMissionError, InvalidReplyError } from '../../agent-messages.js';
 import { cooldownReason, fallbackFor } from '../../backend-fallback.js';
@@ -18,7 +18,7 @@ import { readAgentDisplayName } from '../../agent-display-name.js';
 import { messageDateTime } from '../../message-dates.js';
 import { asBackendName, defaultBackendName } from '../../backends/index.js';
 import { config } from '../../config/load.js';
-import { db, dbApi, MISSION_ARCHIVED_FILTERS, missionsUnbounded, SPAN_CURSOR_PATTERN, type EventRow, type MissionRow } from '../../db.js';
+import { db, dbApi, MISSION_ARCHIVED_FILTERS, missionsUnbounded, SPAN_CURSOR_PATTERN, type EventRow, type MissionListHead, type MissionListRow, type MissionRow } from '../../db.js';
 import { handleSpawn } from '../../http-helpers.js';
 import { agentCommunicationAllowed } from '../../users/agent-permissions.js';
 import { createDelegationHandler } from '../../mission-delegation.js';
@@ -66,7 +66,7 @@ import { buildTraceView } from '../../trace-view.js';
 import { forbidden, rejectIfDenied, rejectUnlessAny, requireAuth } from '../../users/identity.js';
 import { rejectIfAgentDenied } from '../../users/sharing-gate.js';
 import { RESTRICTED, canonicalPermissionMode, isKnownPermissionMode, overrideAuthority, permissionModeRefusal, rejectOverride } from '../../users/privileged-overrides.js';
-import { missionPermissionState, missionPermissionSwitchable } from '../../mission-permission-mode.js';
+import { missionPermissionReachable, missionPermissionState, missionPermissionSwitchable } from '../../mission-permission-mode.js';
 import { resolvedPermissionModeFor } from '../../backends/catalog.js';
 import type { UserEventOrigin } from '../../user-origin.js';
 import type { MissionTitleOrigin } from '../../mission-title-source.js';
@@ -74,6 +74,8 @@ import type { PromptPresentation } from '../../prompt-presentation.js';
 import { servedIconUrl } from '../../uploads.js';
 import { TitleModelBodySchema, effectiveTitleModel, instanceTitleModel, parseTitleModelChoice, serializeTitleModelChoice, titleBackends, titleChoiceRefusal } from '../../mission-title-model.js';
 import { apiError } from '../../api-error.js';
+import { timonToolAccess } from '../../mcp-tool-access.js';
+import { MAX_TOOLSET_NAMES, McpToolsetBodySchema, readMissionToolset, writeMissionToolset } from '../../mcp-toolset-store.js';
 import { launchErrorStatus, missionLaunchErrorBody } from '../../resources.js';
 import { findReplyTarget, messageTextOf, resolveReplyTo } from '../../reply-to.js';
 import { projectWritesOf } from '../../cross-project-writes.js';
@@ -155,13 +157,13 @@ function extractFromMission(
  * underlying call so "someone else's" and "absent" are the same answer.
  * `:read:all` and superadmin pass, exactly as for `GET /api/missions/:id`.
  */
-function ownedMissionOr404(req: Request, res: Response): { id: string } | null {
+function ownedMissionOr404(req: Request, res: Response): { id: string; agentName: string } | null {
   const m = scopedDb(viewerFromRequest(req)).getMission(req.params.id as string);
   if (!m) {
     res.status(404).json(apiError('mission_not_found', 'mission not found'));
     return null;
   }
-  return { id: m.id };
+  return { id: m.id, agentName: m.agent_name };
 }
 
 /** One line of a mission brief, for a card. Collapses whitespace so a
@@ -241,6 +243,7 @@ const SpansQuerySchema = z.object({
  */
 export const MISSION_LIST_MAX = 1000;
 const MISSION_LIST_CURSOR = /^(\d{1,15}),([A-Za-z0-9._:-]{1,128})$/;
+const MISSION_IDS_MAX = 200;
 const MissionListQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(MISSION_LIST_MAX).default(100),
   task_id: z.string().min(1).max(128).optional(),
@@ -260,7 +263,99 @@ const MissionListQuerySchema = z.object({
    * filters. A pin must head the list however long ago the mission ran.
    */
   pinned: z.enum(['0', '1']).optional().transform((v) => v === '1'),
+  /**
+   * Only the `first` rows of the page the chat rail shows on top (latest
+   * activity first, `missionsShownFirst`), flagged `partial: true` when rows
+   * were held back: what fills a screen comes at once, the whole page in a
+   * second read. An older daemon ignores it and sends the whole page.
+   */
+  first: z.coerce.number().int().min(1).max(MISSION_LIST_MAX).optional(),
+  /**
+   * Comma-separated mission ids: only those missions (within the caller's
+   * scope, archived or not, newest start first), in place of a page. For a
+   * screen that enriches a few known rows (the task queue) without reading
+   * the latest hundreds. An older daemon ignores it and sends the page.
+   */
+  ids: z.string().max(MISSION_IDS_MAX * 129).transform((value) => value.split(',').filter(Boolean))
+    .pipe(z.array(z.string().min(1).max(128)).min(1).max(MISSION_IDS_MAX)).optional(),
+  /**
+   * `agent`: per agent, the sums of the page (`agent_totals`), and in
+   * `missions` only the rows the Agents canvas still draws (running ones and
+   * the page rows they name as parent), instead of every row shaped. The
+   * sums cover the same page as a full read. An older daemon ignores it and
+   * sends the page.
+   */
+  totals: z.enum(['agent']).optional(),
 });
+
+/** Per agent, the sums a full page would give its reader, and its newest row. */
+export type AgentMissionTotals = {
+  events: number;
+  cost: number;
+  tokens_in: number;
+  tokens_out: number;
+  last: { id: string; status: string };
+};
+
+/** The sums of `rows` per agent, in page order (the first row of an agent is its newest). */
+export function agentMissionTotals(rows: readonly {
+  id: string; agent_name: string; status: string;
+  event_count: number | null; total_cost_usd: number | null; tokens_in: number | null; tokens_out: number | null;
+}[]): Record<string, AgentMissionTotals> {
+  // A Map, not a plain object: an agent may be named `__proto__` or
+  // `constructor`, which on `{}` would read the prototype instead of a row.
+  // `Object.fromEntries` then writes every name as an own property.
+  const out = new Map<string, AgentMissionTotals>();
+  for (const m of rows) {
+    let t = out.get(m.agent_name);
+    if (!t) {
+      t = { events: 0, cost: 0, tokens_in: 0, tokens_out: 0, last: { id: m.id, status: m.status } };
+      out.set(m.agent_name, t);
+    }
+    t.events += m.event_count || 0;
+    t.cost += m.total_cost_usd || 0;
+    t.tokens_in += m.tokens_in || 0;
+    t.tokens_out += m.tokens_out || 0;
+  }
+  return Object.fromEntries(out);
+}
+
+/** The rows of a page the Agents canvas draws: running ones, and the page rows they name as parent. */
+export function missionsTheCanvasDraws<R extends { id: string; status: string; parent_mission_id?: string | null }>(
+  rows: readonly R[], alive: (id: string) => boolean,
+): R[] {
+  const running = new Set(rows.filter((m) => m.status === 'running' || alive(m.id)).map((m) => m.id));
+  const parents = new Set(rows.filter((m) => running.has(m.id)).map((m) => m.parent_mission_id).filter((id): id is string => !!id));
+  return rows.filter((m) => running.has(m.id) || parents.has(m.id));
+}
+
+/**
+ * The `first` rows of a page in the chat rail's order: latest activity
+ * (`last_event_at`, else `started_at`) first, ties kept in page order, as the
+ * rail's stable sort keeps them. So the rows of a partial page are the top of
+ * the full one, and completing it only adds rows below.
+ */
+export function missionsShownFirst<R extends { started_at: number; last_event_at: number | null }>(rows: readonly R[], first: number): R[] {
+  return rows
+    .map((row, index) => ({ row, index, at: row.last_event_at ?? row.started_at }))
+    .sort((a, b) => b.at - a.at || a.index - b.index)
+    .slice(0, first)
+    .sort((a, b) => a.index - b.index)
+    .map(({ row }) => row);
+}
+
+/** What `listMissionRowsByIds` reads in one call: past it, `?first=` keeps the full read. */
+const MISSION_ROWS_BY_IDS_MAX = 500;
+
+/**
+ * The whole rows of `heads`, in the order of `heads` (the page's), whatever
+ * order the by-id read returned them in. A row gone between the two reads
+ * (deleted meanwhile) is left out rather than invented.
+ */
+export function missionRowsInOrder<R extends { id: string }>(heads: readonly { id: string }[], rows: readonly R[]): R[] {
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  return heads.map((head) => byId.get(head.id)).filter((row): row is R => row !== undefined);
+}
 
 /** How many pinned missions `?pinned=1` returns past the page: pins are a handful, not a list. */
 export const MISSION_PINNED_MAX = 100;
@@ -445,11 +540,12 @@ export function sendMissionTurn(
   m: MissionRow,
   body: MissionTurnBody,
   inputOrigin: UserEventOrigin | null,
-  shown?: ShownTurn,
+  shown: ShownTurn | undefined,
+  viewer: DbViewer | null,
 ): Promise<{ status: number; body: Record<string, unknown> }> {
   // From the request on: the sender's indicator is up, and expanding a command
   // or re-testing a quota comes before anything the turn state can show.
-  return whileTurnPrepares(m.id, () => deliverMissionTurn(m, body, inputOrigin, shown));
+  return whileTurnPrepares(m.id, () => deliverMissionTurn(m, body, inputOrigin, shown, viewer));
 }
 
 /** What `POST /api/missions` carries when it may continue an open mission. */
@@ -480,12 +576,13 @@ async function spawnOrContinueSession(req: Request, res: Response): Promise<void
   const parsed = ContinueSessionSchema.safeParse(req.body ?? {});
   const agent = parsed.success ? parsed.data.agent_name ?? parsed.data.agent : undefined;
   const openId = parsed.success && agent ? dbApi.openMissionIdForSession(parsed.data.resume_session_id, agent) : null;
-  const open = openId ? scopedDb(viewerFromRequest(req)).getMission(openId) : null;
+  const viewer = viewerFromRequest(req);
+  const open = openId ? scopedDb(viewer).getMission(openId) : null;
   if (!parsed.success || !open) return handleSpawn(req, res);
   const { images, attachments, pasted, voiceContext } = parsed.data;
   const input = parsed.data.mission ?? parsed.data.input ?? '';
   const origin = agentCallerOrigin(req);
-  const outcome = await sendMissionTurn(open, { input, images, attachments, pasted, voiceContext }, origin);
+  const outcome = await sendMissionTurn(open, { input, images, attachments, pasted, voiceContext }, origin, undefined, viewer);
   if (outcome.status >= 300) {
     res.status(outcome.status).json(outcome.body);
     return;
@@ -499,7 +596,8 @@ async function deliverMissionTurn(
   m: MissionRow,
   body: MissionTurnBody,
   inputOrigin: UserEventOrigin | null,
-  shown?: ShownTurn,
+  shown: ShownTurn | undefined,
+  viewer: DbViewer | null,
 ): Promise<{ status: number; body: Record<string, unknown> }> {
   // Resolved first, before a backend is even chosen: a reply to a message this
   // mission does not hold is refused, never sent without its quote.
@@ -554,6 +652,32 @@ async function deliverMissionTurn(
       }
       delivered = true;
       return { status: 200, body: { ok: true, resumed: true, ...skippedAttachmentsField(skipped) } };
+    }
+    if (outcome === 'cwd_unusable') {
+      // Refused before any state changed (#567): the row stays terminal, no
+      // `context_recovery` was written. Only a task worktree this mission's
+      // OWN `cwd_override` named, that Timon itself reclaimed after the task
+      // closed, gets the dedicated notice — recreating it would be wrong. Any
+      // other missing folder (the user's own, or an unrelated closed task on
+      // an agent whose cwd went missing on its own) keeps the generic one.
+      const reclaimed = !!sendCwd && taskWorktreeReclaimed(m.id, sendCwd);
+      // Read through the caller's scope so a task the viewer cannot see falls
+      // back to the generic `cwd_unusable` without revealing its status.
+      const task = reclaimed && m.task_id ? scopedDb(viewer).getTask(m.task_id) : undefined;
+      return {
+        status: 409,
+        body: task
+          ? { ...apiError(
+            'mission_task_closed',
+            'This task is finished and its working copy was cleaned up. Send new work to the orchestrator, or open a new task.',
+            { task_status: task.status },
+          ) }
+          : { ...apiError(
+            'cwd_unusable',
+            'Timon could not start this mission: its working directory is missing or cannot be opened. Restore the folder, or change the folder of the agent or of its project.',
+            { path: sendCwd ?? '' },
+          ) },
+      };
     }
     delivered = true;
     return { status: 200, body: { ok: true, ...skippedAttachmentsField(skipped) } };
@@ -748,12 +872,15 @@ export function registerRoutes(
       archived: req.query.archived,
       ancestors: req.query.ancestors,
       pinned: req.query.pinned,
+      first: req.query.first,
+      ids: req.query.ids,
+      totals: req.query.totals,
     });
     if (!query.success) {
       res.status(400).json({ ...apiError('invalid_query', 'invalid query'), issues: query.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`) });
       return;
     }
-    const { limit, task_id: taskFilter, before, archived, ancestors: withAncestors, pinned: withPinned } = query.data;
+    const { limit, task_id: taskFilter, before, archived, ancestors: withAncestors, pinned: withPinned, first, ids: wantedIds, totals } = query.data;
     const archivedFor = archiveOwner(req) ?? undefined;
     const projectFilter = typeof req.query.project === 'string' ? req.query.project : null;
     const agentFilter = typeof req.query.agent === 'string' ? req.query.agent : null;
@@ -785,16 +912,43 @@ export function registerRoutes(
       : projectFilter
         ? listAgents().filter((a) => a.project === projectFilter).map((a) => a.name)
         : undefined;
-    const fetched = scope.listMissions(limit + 1, agentNames, statusFilter ?? undefined, originFilter, page);
-    const hasMore = fetched.length > limit;
-    const rows = hasMore ? fetched.slice(0, limit) : fetched;
-    const last = rows[rows.length - 1];
-    const nextCursor = hasMore && last ? missionListCursor(last) : null;
+    // A rail asking for its first rows gets them picked on light columns (id,
+    // start, latest activity), then only those read whole: the per-row span
+    // and event aggregates of the other candidates were most of the page's
+    // cost. The agent sums need every row whole, so they keep the full read.
+    const pickFirst = first !== undefined && !wantedIds && totals !== 'agent' && first <= MISSION_ROWS_BY_IDS_MAX;
+    const cut = <R extends MissionListHead>(fetched: readonly R[]) => {
+      const more = !wantedIds && fetched.length > limit;
+      const pageRows = more ? fetched.slice(0, limit) : fetched;
+      const last = pageRows[pageRows.length - 1];
+      const isPartial = first !== undefined && first < pageRows.length;
+      return {
+        hasMore: more,
+        // The cursor and `has_more` describe the whole page, partial or not.
+        nextCursor: more && last ? missionListCursor(last) : null,
+        partial: isPartial,
+        kept: isPartial ? missionsShownFirst(pageRows, first) : [...pageRows],
+      };
+    };
+    const { hasMore, nextCursor, partial, listed } = (() => {
+      if (pickFirst) {
+        const heads = cut(scope.listMissionHeads(limit + 1, agentNames, statusFilter ?? undefined, originFilter, page));
+        return { ...heads, listed: missionRowsInOrder(heads.kept, scope.listMissionRowsByIds(heads.kept.map((m) => m.id))) };
+      }
+      // Named missions replace the page: no other page follows them.
+      const whole = cut(wantedIds
+        ? scope.listMissionRowsByIds(wantedIds)
+        : scope.listMissions(limit + 1, agentNames, statusFilter ?? undefined, originFilter, page));
+      return { ...whole, listed: whole.kept };
+    })();
+    // The sums cover the page; only the rows the canvas draws are shaped.
+    const rows = totals === 'agent' ? missionsTheCanvasDraws(listed, isRunning) : listed;
     // The person's pins the first page does not carry, read with its filters
     // (scope, project, status, origin, archive). A later page adds none: the
-    // first one already did.
+    // first one already did. A partial page returns here the pins it held
+    // back, so the rail heads with all of them from the start.
     const pageIds = new Set(rows.map((m) => m.id));
-    const pinnedRows = withPinned && !before && archivedFor
+    const pinnedRows = withPinned && !before && !wantedIds && archivedFor
       ? scope.listMissions(MISSION_PINNED_MAX, agentNames, statusFilter ?? undefined, originFilter, { ...page, pinnedOnly: true })
         .filter((m) => !pageIds.has(m.id))
       : [];
@@ -929,6 +1083,8 @@ export function registerRoutes(
       missions,
       has_more: hasMore,
       next_cursor: nextCursor,
+      ...(partial ? { partial: true } : {}),
+      ...(totals === 'agent' ? { agent_totals: agentMissionTotals(listed) } : {}),
       ...(withAncestors ? { ancestors: ancestorRows.map(shape) } : {}),
       ...(withPinned ? { pinned_missions: pinnedRows.map(shape) } : {}),
     };
@@ -1429,7 +1585,8 @@ export function registerRoutes(
     }
     // Slash chat command (see handleSpawn) — rewrites the follow-up turn. cwd =
     // mission override (worktree), otherwise the agent cwd.
-    const m = scopedDb(viewerFromRequest(req)).getMission(req.params.id);
+    const viewer = viewerFromRequest(req);
+    const m = scopedDb(viewer).getMission(req.params.id);
     if (!m) {
       // The one answer that lets the chat start over on a new mission: anything
       // else means the conversation still exists (TIM-0167).
@@ -1437,7 +1594,7 @@ export function registerRoutes(
       return;
     }
     const origin = agentCallerOrigin(req);
-    const outcome = await sendMissionTurn(m, body, origin);
+    const outcome = await sendMissionTurn(m, body, origin, undefined, viewer);
     if (outcome.status < 300 && personWrote(req, origin)) dbApi.markMissionUserEngaged(m.id);
     res.status(outcome.status).json(outcome.body);
   });
@@ -1926,11 +2083,104 @@ export function registerRoutes(
       res.status(409).json(apiError('permission_mode_fixed', 'this backend cannot change its permission mode during a mission'));
       return;
     }
+    // Fail closed: an ACP agent keeps its own mode for a level that maps to none it announced.
+    if (!missionPermissionReachable(owned.id, mode)) {
+      res.status(409).json(apiError('permission_mode_not_announced', 'the agent announced no session mode for this permission mode', { mode }));
+      return;
+    }
     const previous = missionPermissionState(owned.id, RESTRICTED)?.mode ?? null;
     dbApi.setMissionPermissionModeOverride(owned.id, mode);
     // Takes effect from the next message: a one-shot CLI reads it at its next
-    // spawn, a persistent one is relaunched on its session by `sendToAgent`.
+    // spawn, a persistent one is relaunched on its session by `sendToAgent`, an
+    // ACP agent switches to the session mode it maps to before its next turn.
     res.json({ ok: true, mode, previous });
+  });
+
+  /*
+   * Which tools of the `timon` MCP server a mission may use (`mcp-tool-access.ts`), read by that server when it
+   * serves its core toolset and opens the rest on demand. Authentication: an anonymous request is refused; a
+   * mission token reads its own mission only, whatever its owner's other missions; a person or the CLI reads a
+   * mission they own (`ownedMissionOr404`). Names only: nothing here is a secret, nothing changes.
+   */
+  app.get('/api/missions/:id/tool-rules', async (req, res) => {
+    const auth = requireAuth(req, res);
+    if (!auth) return;
+    const id = req.params.id as string;
+    if (auth.kind === 'api-token' && auth.missionId && auth.missionId !== id) {
+      res.status(403).json(apiError('mission_scope', 'a mission reads its own tool rules only'));
+      return;
+    }
+    const owned = ownedMissionOr404(req, res);
+    if (!owned) return;
+    const agent = owned.agentName;
+    if (!agent) {
+      res.status(404).json(apiError('mission_not_found', 'mission not found'));
+      return;
+    }
+    try {
+      res.json({ ok: true, ...(await timonToolAccess(owned.id, agent)) });
+    } catch {
+      res.status(500).json(apiError('tool_rules_unreadable', 'the agent\'s tool rules cannot be read'));
+    }
+  });
+
+  /*
+   * The tools the `timon` MCP server lists for a mission served its core toolset, in order (`mcp-toolset-store.ts`):
+   * the server writes it at each `tool_get` that opens a tool and replays it when a new process of the same mission
+   * starts. Authentication: an anonymous request is refused. Reading: a mission token reads its own mission only; a
+   * person or the CLI reads a mission they own. Writing: the mission's own token only, never a person's session nor
+   * the daemon token, so that no other caller can change what a conversation is shown.
+   */
+  app.get('/api/missions/:id/mcp-toolset', (req, res) => {
+    const auth = requireAuth(req, res);
+    if (!auth) return;
+    if (auth.kind === 'api-token' && auth.missionId && auth.missionId !== req.params.id) {
+      res.status(403).json(apiError('mission_scope', 'a mission reads its own toolset only'));
+      return;
+    }
+    const owned = ownedMissionOr404(req, res);
+    if (!owned) return;
+    res.json({ ok: true, names: readMissionToolset(owned.id) });
+  });
+
+  app.put('/api/missions/:id/mcp-toolset', async (req, res) => {
+    const auth = requireAuth(req, res);
+    if (!auth) return;
+    if (auth.kind !== 'api-token' || auth.missionId !== req.params.id) {
+      res.status(403).json(apiError('mission_scope', 'only the mission\'s own token writes its toolset'));
+      return;
+    }
+    const owned = ownedMissionOr404(req, res);
+    if (!owned) return;
+    const parsed = McpToolsetBodySchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      res.status(400).json(apiError('invalid_toolset', `names: up to ${MAX_TOOLSET_NAMES} tool names`));
+      return;
+    }
+    const agent = owned.agentName;
+    if (!agent) {
+      res.status(404).json(apiError('mission_not_found', 'mission not found'));
+      return;
+    }
+    try {
+      const refusal = await writeMissionToolset(owned.id, agent, parsed.data.names);
+      // One literal per code: `api-error-codes.test.ts` checks each against its translated message.
+      if (refusal?.code === 'duplicate_tool') {
+        res.status(400).json(apiError('duplicate_tool', refusal.message));
+        return;
+      }
+      if (refusal?.code === 'unknown_tool') {
+        res.status(400).json(apiError('unknown_tool', refusal.message, { names: refusal.names }));
+        return;
+      }
+      if (refusal?.code === 'tool_denied') {
+        res.status(400).json(apiError('tool_denied', refusal.message, { names: refusal.names }));
+        return;
+      }
+      res.json({ ok: true, names: parsed.data.names });
+    } catch {
+      res.status(500).json(apiError('tool_rules_unreadable', 'the agent\'s tool rules cannot be read'));
+    }
   });
 
   /** What a switch onto `backend` would do to the context, without doing it.
@@ -2420,7 +2670,7 @@ export function registerRoutes(
         return;
       }
     }
-    const answeredBy = viewerFromRequest(req)?.id;
+    const answeredBy = isPersonAuth(req.auth) ? req.auth.user?.id : undefined;
     const ok = resolvePermission(
       req.params.id, decision, parseDecisionOrigin(body.origin),
       answeredBy ? { kind: 'user', id: answeredBy } : undefined,

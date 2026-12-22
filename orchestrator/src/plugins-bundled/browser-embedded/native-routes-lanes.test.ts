@@ -11,10 +11,10 @@ import { dbApi } from '../../db.js';
 import { bus } from '../../bus.js';
 import { apiError } from '../../api-error.js';
 import { config, resetConfig, setConfig } from '../../config/load.js';
-import { invalidateSettingsCache } from '../../settings.js';
+import { invalidateSettingsCache, setSetting } from '../../settings.js';
 import { createBrowserProfile, type BrowserProfile } from '../../browser-profiles.js';
 import { upsertBrowserCredential } from '../../browser-credentials.js';
-import { NativeBrowserError, type callNativeBrowser } from '../../native-browser-provider.js';
+import { browserResultUnknown, NativeBrowserError, type callNativeBrowser } from '../../native-browser-provider.js';
 import { browserLaneMode, missionLaneId, type BrowserLaneMode } from '../../native-browser-lanes.js';
 import { resolveMasterKey } from '../../secrets/key.js';
 import { issueMissionApiToken } from '../../users/api-tokens.js';
@@ -41,8 +41,11 @@ const newLane = (): FakeLane => {
   return { tabs: new Map([[id, 'about:blank']]), active: id };
 };
 const originOf = (url: string): string | null => { try { return new URL(url).origin; } catch { return null; } };
-const fakeDesktop: typeof callNativeBrowser = async (profileId, command) => {
+let intercept: typeof callNativeBrowser | undefined;
+let observeWait: ((signal: AbortSignal) => Promise<unknown>) | undefined;
+const fakeDesktop: typeof callNativeBrowser = async (profileId, command, options) => {
   calls.push({ id: profileId, command });
+  if (intercept) await intercept(profileId, command, options);
   if (desktopDown) throw new NativeBrowserError(apiError('browser_desktop_unavailable', 'The desktop browser is unavailable.'), 503);
   const action = String(command.action);
   const laneId = command.laneId === undefined ? 'main' : String(command.laneId);
@@ -85,6 +88,7 @@ const fakeDesktop: typeof callNativeBrowser = async (profileId, command) => {
   const ownTab = (value: unknown): string => (typeof value === 'string' && lane.tabs.has(value)
     ? value : refuse('The tab does not belong to this browser lane.', 404));
   switch (action) {
+    case 'wait': return observeWait ? observeWait(options!.signal!) : { ready: command.condition };
     case 'status': return status(laneId);
     case 'navigate': {
       const url = String(command.url);
@@ -121,7 +125,7 @@ app.use(createDaemonAuthMiddleware({ required: true, token: 'lanes-test-daemon' 
 app.use(express.json());
 const routes = registerNativeBrowserRoutes(app, {
   laneMode: () => mode,
-  capabilities: async () => ({ available: true }),
+  capabilities: async () => ({ available: true, chrome: { available: false, reason: 'none', message: 'Unavailable' } }),
   detectChrome: () => ({ found: false, reason: 'none' }),
   call: fakeDesktop,
 });
@@ -132,13 +136,15 @@ test.after(() => { stopWatching(); server.close(); });
 const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/native-browser`;
 
 type Auth = 'user' | 'root' | 'daemon' | 'anonymous' | { token: string };
-async function post(path: string, body: object, auth: Auth) {
+async function post(path: string, body: object, auth: Auth, clickId?: string, deadline?: string, signal?: AbortSignal) {
   const headers: Record<string, string> = { 'content-type': 'application/json' };
+  if (clickId) headers['x-timon-click'] = clickId;
+  if (deadline) headers['x-timon-deadline-ms'] = deadline;
   if (auth === 'user') headers.cookie = `${SESSION_COOKIE}=${cookie}`;
   if (auth === 'root') headers.cookie = `${SESSION_COOKIE}=${rootCookie}`;
   if (auth === 'daemon') headers.authorization = 'Bearer lanes-test-daemon';
   if (typeof auth === 'object') headers.authorization = `Bearer ${auth.token}`;
-  const res = await fetch(`${base}/${path}`, { method: 'POST', headers, body: JSON.stringify(body) });
+  const res = await fetch(`${base}/${path}`, { method: 'POST', headers, body: JSON.stringify(body), signal });
   return { status: res.status, json: await res.json() as { result?: any; error?: string; code?: string } };
 }
 function missionOn(profile: BrowserProfile): { id: string; auth: { token: string }; lane: string } {
@@ -148,6 +154,153 @@ function missionOn(profile: BrowserProfile): { id: string; auth: { token: string
   return { id, auth: { token: issueMissionApiToken(id) }, lane: missionLaneId(id) };
 }
 const tabsOf = (result: { tabs?: { id: string; url: string }[] }) => (result.tabs ?? []).map((tab) => tab.url);
+
+test('one deadline covers lane setup and the queue, mission completion aborts shared and private gestures', async t => {
+  const click = { action: 'input', event: { type: 'click' }, deadlineMs: Number.MAX_SAFE_INTEGER };
+  t.after(() => { intercept = undefined; mode = 'per-mission'; });
+  for (const laneMode of ['per-mission', 'shared'] as const) {
+    mode = laneMode;
+    const a = missionOn(createBrowserProfile({ name: 'Cancel ' + mode, owner_user_id: alice.id }));
+    const deadlines: (number | undefined)[] = [];
+    const started = Promise.withResolvers<void>();
+    let presses = 0;
+    let aborted = false;
+    intercept = async (_, command, options) => {
+      if (command.action === 'laneClose') return;
+      deadlines.push(options?.deadlineMs);
+      assert.equal(command.deadlineMs, undefined);
+      if (command.action === 'input') {
+        presses++;
+        started.resolve();
+        await once(options!.signal!, 'abort');
+        aborted = true;
+      }
+    };
+    const send = (deadline: string) => post('mission/command', click, a.auth, undefined, deadline);
+    assert.equal((await send('invalid')).status, 400);
+    assert.equal((await send(String(Date.now() - 10))).status, 504);
+    assert.equal(deadlines.length, 0);
+    const deadline = Date.now() + 10_000;
+    const active = send(String(deadline));
+    await started.promise;
+    assert.deepEqual(deadlines, mode === 'shared' ? [deadline] : [deadline, deadline, deadline]);
+    const queued = send(String(Date.now() + 50));
+    assert.equal((await queued).json.code, 'browser_command_timeout');
+    await routes.endMission(a.id);
+    assert.equal((await active).json.code, 'browser_result_unknown');
+    assert.equal(aborted, true);
+    assert.equal(presses, 1);
+  }
+});
+
+test('a lost publish reply blocks both click paths until a successful observation on this mission', async t => {
+  const profile = createBrowserProfile({ name: 'Publish', owner_user_id: alice.id });
+  const a = missionOn(profile);
+  const b = missionOn(profile);
+  const first = Promise.withResolvers<void>();
+  const reply = Promise.withResolvers<void>();
+  let published = 0;
+  intercept = async (_, command) => {
+    if (command.action === 'snapshot' && command.laneId === a.lane) refuse('Snapshot failed', 409);
+    if (command.action === 'input' || command.action === 'target') {
+      published++;
+      first.resolve();
+      await reply.promise;
+      throw new NativeBrowserError(browserResultUnknown(), 409);
+    }
+  };
+  t.after(() => { reply.resolve(); intercept = undefined; });
+  const click = { action: 'target', operation: 'click', uid: '42' };
+  const publish = post('mission/command', click, a.auth);
+  await first.promise;
+  const duplicate = post(profile.id + '/command', { action: 'input', event: { type: 'click' } }, a.auth);
+  reply.resolve();
+  for (const res of await Promise.all([publish, duplicate])) assert.equal(res.json.code, 'browser_result_unknown');
+  assert.equal((await post('mission/command', { action: 'snapshot' }, b.auth)).status, 200);
+  assert.equal((await post('mission/command', { action: 'snapshot' }, a.auth)).status, 409);
+  assert.equal((await post('mission/command', click, a.auth)).json.code, 'browser_result_unknown');
+  assert.equal(published, 1);
+  assert.equal((await post('mission/command', { action: 'screenshot' }, a.auth)).status, 200);
+  assert.equal((await post('mission/command', { action: 'evaluate' }, a.auth)).status, 200);
+});
+
+for (const [name, gesture] of [
+  ['key', { action: 'input', event: { type: 'key', key: 'Enter' } }],
+  ['fill', { action: 'target', operation: 'fill', uid: '42', value: 'Ada' }],
+] as const) {
+  test(`a lost ${name} reply expires like a click: unknown outcome, then a barrier until an observation`, async t => {
+    const profile = createBrowserProfile({ name: `Lost ${name}`, owner_user_id: alice.id });
+    const a = missionOn(profile);
+    let sent = 0;
+    let lost = true;
+    intercept = async (_, command) => {
+      if (command.action === 'input' || command.action === 'target') {
+        sent++;
+        if (lost) throw new NativeBrowserError(browserResultUnknown(), 409);
+      }
+    };
+    t.after(() => { intercept = undefined; });
+    assert.equal((await post('mission/command', gesture, a.auth)).json.code, 'browser_result_unknown');
+    // The same gesture, another gesture and a read that is not an observation are all refused.
+    assert.equal((await post('mission/command', gesture, a.auth)).json.code, 'browser_result_unknown');
+    assert.equal((await post('mission/command', { action: 'input', event: { type: 'key', key: 'Tab' } }, a.auth)).json.code, 'browser_result_unknown');
+    assert.equal(sent, 1, 'nothing reaches the desktop behind the barrier');
+    lost = false;
+    assert.equal((await post('mission/command', { action: 'screenshot' }, a.auth)).status, 200);
+    assert.equal((await post('mission/command', gesture, a.auth)).status, 200, 'within the deadline and observed, a gesture answers');
+    assert.equal(sent, 2);
+  });
+}
+
+test('click timing requires opt-in and a valid header, never a body field', async (t) => {
+  const previous = process.env.TIMON_BROWSER_CLICK_TIMING;
+  t.after(() => {
+    if (previous === undefined) delete process.env.TIMON_BROWSER_CLICK_TIMING;
+    else process.env.TIMON_BROWSER_CLICK_TIMING = previous;
+  });
+  const logs: string[] = [];
+  t.mock.method(console, 'error', (line: string) => logs.push(line));
+  const a = missionOn(createBrowserProfile({ name: 'Timing', owner_user_id: alice.id }));
+  const clickId = randomUUID();
+  const body = { action: 'input', event: { type: 'text', text: 'secret' }, clickTimingId: randomUUID() };
+  delete process.env.TIMON_BROWSER_CLICK_TIMING;
+  await post('mission/command', body, a.auth, clickId);
+  assert.equal(calls.at(-1)?.command.clickTimingId, undefined);
+  process.env.TIMON_BROWSER_CLICK_TIMING = '1';
+  await post('mission/command', body, a.auth, 'secret');
+  assert.equal(calls.at(-1)?.command.clickTimingId, undefined);
+  assert.equal(logs.length, 0);
+  await post('mission/command', body, a.auth, clickId);
+  assert.equal(calls.at(-1)?.command.clickTimingId, clickId);
+  assert.doesNotMatch(logs.join(''), /secret/);
+  assert.equal(JSON.parse(logs[0]!).clickId, clickId);
+});
+
+test('only agent commands receive the current pointer setting and callers cannot override it', async (t) => {
+  const profile = createBrowserProfile({ name: 'Pointer', owner_user_id: alice.id });
+  const mission = missionOn(profile);
+  const key = 'TIMON_BROWSER_POINTER_MODE';
+  for (const name of [key, 'TIMON_BROWSER_NATURAL_POINTER']) {
+    const previous = process.env[name];
+    delete process.env[name];
+    t.after(() => {
+      if (previous !== undefined) process.env[name] = previous;
+      invalidateSettingsCache();
+    });
+  }
+  t.after(() => { setSetting(key, null); });
+  const input = { action: 'input', event: { type: 'click', x: 8, y: 8, natural: true }, pointerMode: 'forged' };
+  for (const mode of ['instant', 'natural', 'fast']) {
+    assert.ok(setSetting(key, mode).ok);
+    for (const body of [input, { action: 'target', operation: 'hover', uid: '42', pointerMode: 'forged' }]) {
+      assert.equal((await post('mission/command', body, mission.auth)).status, 200);
+      assert.equal(calls.at(-1)?.command.pointerMode, mode);
+    }
+  }
+  assert.equal((await post(profile.id + '/command', { ...input, clientId: 'human-client' }, 'user')).status, 200);
+  assert.equal(calls.at(-1)?.command.pointerMode, undefined);
+  assert.equal(calls.at(-1)?.command.commandActor, 'human');
+});
 
 test('the lane limit setting is handed to the desktop when a lane opens', async () => {
   const profile = createBrowserProfile({ name: 'Lanes limit', owner_user_id: alice.id });
@@ -265,6 +418,43 @@ test('the profile\'s owner lists the lanes with their agent and watches one; a m
   await routes.endMission(a.id);
 });
 
+test('the owner\'s panel learns the lane of the mission it shows and streams it; nobody else learns it, nor streams it', async (t) => {
+  t.after(() => { mode = 'per-mission'; });
+  const profile = createBrowserProfile({ name: 'Lanes follow', owner_user_id: alice.id });
+  const a = missionOn(profile);
+  const resolve = async (auth: 'user' | 'root' | { token: string }) => {
+    const headers: Record<string, string> = auth === 'user' ? { cookie: `${SESSION_COOKIE}=${cookie}` }
+      : auth === 'root' ? { cookie: `${SESSION_COOKIE}=${rootCookie}` } : { authorization: `Bearer ${auth.token}` };
+    const res = await fetch(`${base}/resolve?agent=lanes-agent&mission=${a.id}`, { headers });
+    return { status: res.status, json: await res.json() as { profile?: { id: string } | null; lane?: string; missionForeign?: boolean } };
+  };
+  const own = await resolve('user');
+  assert.equal(own.status, 200);
+  assert.equal(own.json.profile?.id, profile.id);
+  assert.equal(own.json.lane, a.lane, 'the daemon derives the lane, as it does for the token');
+  const foreign = await resolve('root');
+  assert.equal(foreign.json.missionForeign, true);
+  assert.equal(foreign.json.lane, undefined, 'another person never learns the lane of someone else\'s mission');
+  assert.equal((await resolve(a.auth)).json.lane, undefined, 'nor does a mission');
+  mode = 'shared';
+  assert.equal((await resolve('user')).json.lane, undefined, 'shared lanes: the mission drives the user\'s own tabs');
+  mode = 'per-mission';
+
+  await post('mission/command', { action: 'start' }, a.auth);
+  const before = calls.length;
+  const streamed = await post(`${profile.id}/command`, { action: 'mediaStart', laneId: a.lane, clientId: 'owner-stream-client' }, 'user');
+  assert.equal(streamed.status, 200);
+  const sent = calls.slice(before).find((c) => c.command.action === 'mediaStart')?.command;
+  assert.equal(sent?.laneId, a.lane, 'the stream shows the watched lane');
+  assert.match(String(sent?.mediaActor), /^user:/, 'and belongs to the person watching it');
+  const refused = await post(`${profile.id}/command`, { action: 'mediaStart', laneId: a.lane, clientId: 'root-stream-client' }, 'root');
+  assert.equal(refused.status, 403);
+  assert.equal(refused.json.code, 'browser_lane_owner_only');
+  const agent = await post('mission/command', { action: 'mediaStart' }, a.auth);
+  assert.equal(agent.status, 403, 'a mission never streams a lane, its own included');
+  await routes.endMission(a.id);
+});
+
 test('another person, a forged or unknown lane, and an operation of the main lane are refused before the desktop', async () => {
   const profile = createBrowserProfile({ name: 'Lanes refusals', owner_user_id: alice.id });
   const a = missionOn(profile);
@@ -378,6 +568,85 @@ test('the same site in two lanes is a warning in the answer, never a refusal; th
   assert.equal(refused.status, 409);
   assert.match(refused.json.error ?? '', /at most 4 lanes/);
   for (const m of [a, b, c, d]) await routes.endMission(m.id);
+});
+
+test('only the token scopes snapshots, waits and target input, even on a shared lane', async () => {
+  const profile = createBrowserProfile({ name: 'Accessible targets', owner_user_id: alice.id });
+  const a = missionOn(profile);
+  const b = missionOn(profile);
+  const read = { action: 'snapshot', role: 'button', snapshotOwner: b.lane, laneId: b.lane, expression: 'ignored' };
+  const click = { action: 'target', operation: 'click', uid: '42', snapshotOwner: a.lane };
+  const wait = { action: 'wait', condition: 'visible', uid: '42', snapshotOwner: b.lane, laneId: b.lane, expression: 'ignored' };
+  for (const body of [read, click, wait]) {
+    assert.equal((await post('mission/command', body, 'anonymous')).status, 401);
+  }
+  assert.equal((await post('mission/command', read, a.auth)).status, 200);
+  assert.deepEqual(calls.at(-1)?.command, { action: 'snapshot', role: 'button', commandActor: 'agent', laneId: a.lane, snapshotOwner: a.lane });
+  assert.equal((await post('mission/command', { ...read, since: 'old' }, a.auth)).status, 200);
+  assert.equal(calls.at(-1)?.command.since, 'old');
+  assert.equal((await post('mission/command', wait, a.auth)).status, 200);
+  assert.deepEqual(calls.at(-1)?.command, { action: 'wait', condition: 'visible', uid: '42', timeout: 10000,
+    commandActor: 'agent', laneId: a.lane, snapshotOwner: a.lane });
+  assert.equal((await post(profile.id + '/command', { ...wait, clientId: 'some-person' }, 'user')).status, 403);
+  const before = calls.length;
+  for (const body of [{ ...read, limit: 251 }, { ...read, name: 'x'.repeat(161) }, { ...click, uid: '1x' },
+    { ...read, since: 'x'.repeat(129) }, { ...wait, condition: 'other' }, { ...wait, selector: 'button' },
+    { ...wait, uid: undefined }, { ...wait, timeout: 60001 }, { ...wait, condition: 'url' },
+    { action: 'wait', condition: 'stable', stableMs: 1 }, { action: 'wait', condition: 'text', text: '' },
+    { ...click, operation: 'drag' }, { ...click, operation: 'fill', value: 'x'.repeat(32769) }]) {
+    assert.equal((await post('mission/command', body, a.auth)).status, 400);
+  }
+  assert.equal(calls.length, before);
+  mode = 'shared';
+  try {
+    assert.equal((await post('mission/command', wait, a.auth)).status, 200);
+    assert.equal(calls.at(-1)?.command.snapshotOwner, a.lane);
+    assert.equal(calls.at(-1)?.command.laneId, undefined);
+    assert.equal((await post('mission/command', read, a.auth)).status, 200);
+    assert.equal(calls.at(-1)?.command.snapshotOwner, a.lane);
+    assert.equal((await post('mission/command', click, b.auth)).status, 200);
+    assert.equal(calls.at(-1)?.command.snapshotOwner, b.lane);
+    assert.equal(calls.at(-1)?.command.laneId, undefined);
+  } finally { mode = 'per-mission'; }
+});
+
+test('a shared wait releases on disconnect or mission end without blocking gestures or cancelling a peer', { timeout: 5000 }, async () => {
+  mode = 'shared';
+  const profile = createBrowserProfile({ name: 'Shared waits', owner_user_id: alice.id });
+  const a = missionOn(profile);
+  const b = missionOn(profile);
+  const first = Promise.withResolvers<void>();
+  const second = Promise.withResolvers<void>();
+  const signals: AbortSignal[] = [];
+  observeWait = async signal => {
+    signals.push(signal);
+    (signals.length === 1 ? first : second).resolve();
+    await once(signal, 'abort');
+    throw new NativeBrowserError('Browser wait cancelled.', 409);
+  };
+  const controller = new AbortController();
+  try {
+    await post('mission/command', { action: 'start' }, a.auth);
+    const body = { action: 'wait', condition: 'url', url: '/done' };
+    const pending = post('mission/command', body, a.auth);
+    await first.promise;
+    const peer = post('mission/command', body, b.auth, undefined, undefined, controller.signal);
+    await second.promise;
+    assert.equal((await post('mission/command', { action: 'navigate', url: 'https://example.test/' }, a.auth)).status, 200);
+    await routes.endMission(a.id);
+    assert.equal((await pending).status, 409);
+    assert.ok(signals[0]!.aborted);
+    assert.ok(!signals[1]!.aborted);
+    const disconnected = once(signals[1]!, 'abort');
+    controller.abort();
+    await assert.rejects(peer, { name: 'AbortError' });
+    await disconnected;
+  } finally {
+    observeWait = undefined;
+    mode = 'per-mission';
+    await routes.endMission(a.id);
+    await routes.endMission(b.id);
+  }
 });
 
 test('shared mode keeps every mission on the main lane and closes nothing at mission end', async () => {

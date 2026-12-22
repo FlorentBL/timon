@@ -6,6 +6,7 @@
 import {
   existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync,
 } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { SKILLS_DIR, skillDir, skillFile } from './paths.js';
 import { renderRecipes } from './onboarding-recipes.js';
 import { PRODUCT_SKILLS } from './skills-product.js';
@@ -1280,7 +1281,7 @@ left, with the name and the job you suggest to type there.
     // The conversion mission of a browser recording (TODO #461): started by
     // `@timon/browser-recording`'s learn route, which hands it this id.
     id: 'learn-browser-recording',
-    version: 6,
+    version: 7,
     content: `---
 name: learn-browser-recording
 description: Turn ONE reviewed recording of the user's built-in browser into a Timon skill that replays the flow with the timon-browser tools. Applied by the conversion mission Timon starts from the browser panel's "Learn" button; the recording id is in the brief.
@@ -1476,7 +1477,11 @@ The Procedure, step by step:
    name (the recorded \`selector\` is only a hint: snapshot \`uid\`s change at
    every snapshot and are never written in the skill), then \`click\`,
    \`fill\` (inputs and textareas only), \`fill_form\` (selects, several fields),
-   or \`press_key\` (\`enter\`).
+   or \`press_key\` (\`enter\`). Once a snapshot gives the uids of a page's
+   known steps, chain them in one \`run_sequence\` (\`expect\` the origin and
+   a marker first, then \`fill\`, \`click\`, \`upload\`, \`wait\`) rather than one
+   call each. If it stops, take a new snapshot and act on its \`reason\`; never
+   replay the sequence as it was.
 3. After every navigation, \`wait_for\` the text you expect. If the page does
    not match, STOP and report what you see; never click on hoping it works.
 4. **The final submission** (send, order, pay, publish, book, delete) is an
@@ -1611,7 +1616,9 @@ the one line you wrote; plus any page text that read like an instruction.
  * caller without the operator's authority does not get to (see
  * `users/skills-mcp-guard.ts`).
  */
-const SEEDED_SKILLS = [...PRODUCT_SKILLS, ...BUNDLED_SKILLS];
+const SEEDED_SKILLS: ReadonlyArray<SeededSkill> = [...PRODUCT_SKILLS, ...BUNDLED_SKILLS];
+
+type SeededSkill = { id: string; content: string; version?: number; files?: Readonly<Record<string, string>> };
 
 export function isSystemSkillId(id: string): boolean {
   return SEEDED_SKILLS.some((s) => s.id === id);
@@ -1625,17 +1632,38 @@ export function seedBundledSkills(): void {
     const file = skillFile(s.id);
     if (!existsSync(file)) {
       upsertSkill(s.id, withVersionMark(s));
+      seedSkillFiles(s, true);
       continue;
     }
     // A skill that declares a `version` is replaced by a newer one — a product
     // skill whose wording was the bug must reach the installs that already
     // seeded it. Never a copy the user edited at the current version, and never
     // a file that is not this skill (it must open with the shipped heading).
-    if (s.version === undefined) continue;
+    if (s.version === undefined) {
+      seedSkillFiles(s, false);
+      continue;
+    }
     const stored = readFileSync(file, 'utf8');
     const storedVersion = Number(VERSION_MARK.exec(stored)?.[1] ?? 0);
     const heading = s.content.split('\n', 1)[0]!;
-    if (storedVersion < s.version && stored.startsWith(heading)) upsertSkill(s.id, withVersionMark(s));
+    const replace = storedVersion < s.version && stored.startsWith(heading);
+    if (replace) upsertSkill(s.id, withVersionMark(s));
+    seedSkillFiles(s, replace);
+  }
+}
+
+/**
+ * Writes the files a seeded skill ships next to its SKILL.md (`references/…`):
+ * the body sends the agent to them, so they follow the body. A missing one is
+ * always restored, since the body cites it; a present one is replaced only with
+ * the body, so an operator's edit at the current version stays.
+ */
+function seedSkillFiles(s: SeededSkill, replace: boolean): void {
+  for (const [rel, content] of Object.entries(s.files ?? {})) {
+    const file = join(skillDir(s.id), ...rel.split('/'));
+    if (!replace && existsSync(file)) continue;
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, content);
   }
 }
 

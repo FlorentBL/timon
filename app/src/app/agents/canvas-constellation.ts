@@ -65,6 +65,8 @@ export type Node = {
   hubOf?: string | null;
   /** Set on the grouping node of a pole that has no lead agent. */
   pole?: { slug: string; name: string } | null;
+  /** Set on the grouping node of a project that has no lead agent: its agents hang from it. */
+  projectGroup?: { slug: string; name: string } | null;
   /** Agents hidden under this node while it is folded (0 when open). */
   hiddenBelow?: number;
   /** Place the layout computed, before any offset the user dragged in. */
@@ -397,7 +399,7 @@ export function constellationRenderer({ gLinks, gFlows, gNodes, bindNodes, updat
     const ent = nd
       .enter()
       .append('g')
-      .attr('class', (d) => 'node ' + (d.isMain ? 'main' : d.pole ? 'sub pole' : 'sub'))
+      .attr('class', (d) => 'node ' + (d.isMain ? 'main' : d.pole || d.projectGroup ? 'sub pole' : 'sub'))
       .attr('data-id', (d) => d.id)
       .style('cursor', 'pointer');
     bindNodes(ent);
@@ -534,7 +536,7 @@ export function constellationRenderer({ gLinks, gFlows, gNodes, bindNodes, updat
     nd.exit().remove();
     // Nodes already on screen follow a reload too (a pole renamed, an
     // agent that became a pole lead or stopped being one).
-    nd.attr('class', (d) => 'node ' + (d.isMain ? 'main' : d.pole ? 'sub pole' : 'sub'));
+    nd.attr('class', (d) => 'node ' + (d.isMain ? 'main' : d.pole || d.projectGroup ? 'sub pole' : 'sub'));
     nd.select<SVGCircleElement>('circle.node-core')
       .attr('stroke', (d) => d.agentColor || d.projectColor || (d.isMain || d.pole ? 'hsl(var(--primary))' : '#2a2a2a'))
       .attr('stroke-width', (d) => ((d.agentColor || d.projectColor) ? 2 : (d.isMain ? 1.4 : 1)));

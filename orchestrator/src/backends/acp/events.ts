@@ -173,12 +173,22 @@ function rawOutputText(raw: unknown): string | null {
   }
 }
 
-/** Display name of a call. `execute` with a `command` is a shell call: the
- *  chat and `humanize-tool` know it as `Bash`. Anything else keeps the agent's
- *  own words. */
+/** Input fields an ACP agent names its command line with, lower-cased: `command`, agy's `CommandLine`, `cmd`. */
+const COMMAND_FIELDS = new Set(['command', 'commandline', 'cmd']);
+
+/** Whether the input names a command line, whatever the field's case. */
+function namesCommand(input: AcpRecord | null): boolean {
+  if (!input) return false;
+  return Object.entries(input).some(([key, value]) => COMMAND_FIELDS.has(key.toLowerCase())
+    && (typeof value === 'string' ? value.trim() !== '' : Array.isArray(value) && value.length > 0 && value.every((p) => typeof p === 'string')));
+}
+
+/** Display name of a call. `execute` with a command line is a shell call: the
+ *  chat, the permission layer and `humanize-tool` know it as `Bash`, and read
+ *  the command from the input, never from the title (display text). Anything
+ *  else keeps the agent's own words. */
 export function toolName(t: { kind: string | null; title: string | null; rawInput: unknown }): string {
-  const input = asRecord(t.rawInput);
-  if (t.kind === 'execute' && typeof input?.command === 'string') return 'Bash';
+  if (t.kind === 'execute' && namesCommand(asRecord(t.rawInput))) return 'Bash';
   return t.title || t.kind || 'tool';
 }
 

@@ -13,6 +13,8 @@ export function scopedDb(viewer: DbViewer | null) {
   return {
     listMissions: (limit?: number, agents?: string[], status?: string, origin?: MissionOriginFilter, page?: MissionListPage) =>
       dbApi.listMissions(limit, agents, status, viewer, origin, page),
+    listMissionHeads: (limit?: number, agents?: string[], status?: string, origin?: MissionOriginFilter, page?: MissionListPage) =>
+      dbApi.listMissionHeads(limit, agents, status, viewer, origin, page),
     listActiveMissions: (endedSince: number) => dbApi.listActiveMissions(endedSince, viewer),
     listLatestMissionCandidates: (agent: string, window?: number, archivedFor?: string) =>
       dbApi.listLatestMissionCandidates(agent, viewer, window, archivedFor),
@@ -47,6 +49,7 @@ export function scopedDb(viewer: DbViewer | null) {
     dismissAllNotifications: (type?: NotificationType) => dbApi.dismissAllNotifications(type, viewer),
     countActiveNotifications: () => dbApi.countActiveNotifications(viewer),
     countActiveByType: () => dbApi.countActiveByType(viewer),
+    countActiveNotificationsSummary: () => dbApi.countActiveNotificationsSummary(viewer),
 
     listProjectTodo: (opts: Omit<Parameters<typeof dbApi.listProjectTodo>[0] & object, 'viewer'> = {}) =>
       dbApi.listProjectTodo({ ...opts, viewer }),

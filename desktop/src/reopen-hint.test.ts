@@ -17,6 +17,10 @@ test('the hint speaks the dialog\'s language', () => {
 
 test('no startup message promises a tray that may be missing', () => {
   const main = readFileSync(join(process.cwd(), 'src', 'main.ts'), 'utf8');
-  assert.doesNotMatch(main, /from the tray/);
-  assert.equal(main.match(/reopenHint\(locale, tray !== null/g)?.length, 3);
+  assert.doesNotMatch(main, /from the tray|notification area|startup\.reopenTray/i);
+  const hints = main.match(/\breopenHint\s*\([^)]*\)/g);
+  assert.ok(hints, 'startup dialogs must use reopenHint');
+  for (const hint of hints) {
+    assert.match(hint, /^reopenHint\s*\(\s*locale\s*,\s*tray\s*!==\s*null\s*,/);
+  }
 });

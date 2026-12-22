@@ -5,7 +5,8 @@
  * Licence and Sign out. It used to be an avatar menu in the nav; the nav keeps
  * navigation, and everything about "me" lives with the other preferences.
  *
- * Profile and Licence open in the dialog's own pane, like a category.
+ * Profile and Licence open in the dialog's own pane, like a category. The
+ * plugins acting for the account are a tab of Security, not an entry here.
  */
 import { useState, type ReactElement } from 'react';
 import { useRouter } from 'next/navigation';

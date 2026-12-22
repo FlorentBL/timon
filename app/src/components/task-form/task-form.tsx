@@ -29,7 +29,7 @@ import { BrandMark } from '@/components/brand-mark';
 import { ModelPickerPopover, pickLabel, type ModelPick, type ModelPickerTriggerProps } from '@/components/model-picker';
 import { taskModelPick, taskOverrides } from '@/lib/task-model-pick';
 import { runByTitle } from '@/lib/task-runner';
-import { pendingPermissionLine } from '@/lib/kanban-card';
+import { formatSpan, formatStamp, pendingPermissionLine, statusSince } from '@/lib/kanban-card';
 import { useTaskPendingPermission } from '@/lib/pending-permission-events';
 import { MarkMergedSection } from '@/components/mark-merged-section';
 import { canMarkMerged } from '@/lib/mark-merged';
@@ -45,7 +45,7 @@ import {
   TASK_FORM_TABS, TASK_TYPES, type FormProblem, type FormState, type TaskFormTab, type TaskStatus,
 } from './task-form-model';
 import {
-  AgentPicker, AttachmentsField, ChoiceSelect, type ChoiceOption, ChipToggles, DepsList, DescriptionField, Field,
+  AgentPicker, AttachmentsField, BlockedReasonField, ChoiceSelect, type ChoiceOption, ChipToggles, DepsList, DescriptionField, Field,
   FIELD_PAPER_CLASS, INPUT_CLASS, PAPER_CLASS, StatusLabel, type DepCandidate,
 } from './task-form-parts';
 
@@ -93,6 +93,10 @@ function TaskForm({ host }: { host: TaskFormValue }): ReactElement {
   const titleInput = useRef<HTMLInputElement>(null);
   const tabButtons = useRef<Partial<Record<TaskFormTab, HTMLButtonElement | null>>>({});
 
+  // The host hands a new agent array on each refresh of the page behind the
+  // form: the reads follow the agents' names, not the array.
+  const hostAgentNames = host.agents.map((a) => a.name).join('\n');
+  const firstHostAgent = host.agents[0]?.name;
   useEffect(() => {
     let cancelled = false;
     const read = <T,>(url: string, fallback: T) => fetch(url, { cache: 'no-store' })
@@ -101,7 +105,8 @@ function TaskForm({ host }: { host: TaskFormValue }): ReactElement {
       read<{ agents?: TaskFormAgent[] }>('/api/ui/agents', { agents: [] }),
       read<{ skills?: SkillSummary[] }>('/api/ui/skills', { skills: [] }),
       read<{ servers?: McpSummary[] }>('/api/ui/mcp', { servers: [] }),
-      read<{ tasks?: DepCandidate[] }>('/api/ui/tasks', { tasks: [] }),
+      // Id, title and status only: the board's enrichment is not read here.
+      read<{ tasks?: DepCandidate[] }>('/api/ui/tasks?view=deps', { tasks: [] }),
     ]).then(([ar, sr, mr, tr]) => {
       if (cancelled) return;
       const list = ar.agents ?? [];
@@ -110,10 +115,10 @@ function TaskForm({ host }: { host: TaskFormValue }): ReactElement {
       setMcps(mr.servers ?? []);
       setExistingTasks((tr.tasks ?? []).map((x) => ({ id: x.id, title: x.title, status: x.status })));
       // The agent list may land after the first paint, with no agent chosen yet.
-      setForm((f) => (f.agent_name ? f : { ...f, agent_name: host.defaultAgent ?? host.agents[0]?.name ?? list[0]?.name ?? '' }));
+      setForm((f) => (f.agent_name ? f : { ...f, agent_name: host.defaultAgent ?? firstHostAgent ?? list[0]?.name ?? '' }));
     });
     return () => { cancelled = true; };
-  }, [host.agents, host.defaultAgent]);
+  }, [hostAgentNames, firstHostAgent, host.defaultAgent]);
 
   // An edited task's files, its own and those inherited from the chain's root.
   const taskId = isEdit ? task.id : null;
@@ -307,6 +312,22 @@ function TaskForm({ host }: { host: TaskFormValue }): ReactElement {
             <p data-task-todo="" className="line-clamp-3 rounded-lg bg-muted/40 px-2.5 py-1.5 text-xs text-muted-foreground">{todoText}</p>
           )}
           <SummaryRow label={t('taskForm.summary.status')}><StatusLabel status={isEdit ? task.status ?? null : null} /></SummaryRow>
+          {isEdit && task.created_at ? (
+            <SummaryRow label={t('taskForm.summary.created')}>
+              <span data-task-created="" className="whitespace-nowrap tabular-nums">{formatStamp(task.created_at)}</span>
+            </SummaryRow>
+          ) : null}
+          {isEdit && statusSince(task) !== null ? (
+            <>
+              <SummaryRow label={t('taskForm.summary.changed')}>
+                <span data-task-changed="" className="whitespace-nowrap tabular-nums">{formatStamp(statusSince(task)!)}</span>
+              </SummaryRow>
+              {/* Its own row: the date and the duration never share a line that wraps. */}
+              <SummaryRow label={t('taskForm.summary.duration')}>
+                <span data-task-duration="" className="whitespace-nowrap tabular-nums">{formatSpan(live.now - statusSince(task)!)}</span>
+              </SummaryRow>
+            </>
+          ) : null}
           {/* What the running mission waits on, live: the board's line, the same words. */}
           {waiting && (
             <p
@@ -548,6 +569,9 @@ function TaskForm({ host }: { host: TaskFormValue }): ReactElement {
               <WorktreeDetachSection taskId={task.id} path={task.worktree_path} branch={task.branch_name} onDetached={host.finish} />
             )}
             <DescriptionField id={ids.description} value={form.description} onChange={(v) => update('description', v)} onToggleTask={toggleTask} taskBoxesDisabled={saving} />
+            {isEdit && (task.blocked_reason || task.interrupted_reason) && (
+              <BlockedReasonField reason={task.blocked_reason} reasonCode={task.blocked_reason_code} interruptedReason={task.interrupted_reason} />
+            )}
             {isEdit && task.done_comment && (
               <Field label={t('taskForm.report')}>
                 <p data-task-report="" className={cn('whitespace-pre-wrap rounded-lg px-3.5 py-2.5 text-[13px] text-foreground/90', PAPER_CLASS)}>{task.done_comment}</p>
@@ -613,7 +637,7 @@ function TaskForm({ host }: { host: TaskFormValue }): ReactElement {
             >
               <ChipToggles
                 label={t('taskForm.mcpServers')}
-                options={mcps.map((m) => m.name || m.id)}
+                options={mcps}
                 values={form.extra_mcp_servers}
                 onToggle={(v) => toggleInList('extra_mcp_servers', v)}
                 empty={t('taskForm.noMcpServers')}

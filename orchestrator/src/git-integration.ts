@@ -42,6 +42,25 @@ export function usesIntegrationBranch(mode: string | null | undefined): boolean 
   return mode === 'branch' || mode === 'pr';
 }
 
+const integrationBusy = new Set<string>();
+
+/**
+ * Serializes network/state-transition work on `(repo, branch)` across `pr_open`,
+ * `pr_reconcile`, and `integration-poller` so two callers never push, open, or
+ * conclude the same integration branch concurrently.
+ */
+export function claimIntegrationBusy(repo: string, branch: string): (() => void) | null {
+  const key = `${repo}\0${branch}`;
+  if (integrationBusy.has(key)) return null;
+  integrationBusy.add(key);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    integrationBusy.delete(key);
+  };
+}
+
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 /** A run of 7+ hex characters holding a digit: a commit or task id once shortened. */
 const HEX_ID = /(?:^|[^0-9a-z])(?=[0-9a-f]*[0-9])[0-9a-f]{7,}(?:$|[^0-9a-z])/i;
@@ -108,6 +127,14 @@ export function localBaseRef(target: string): string {
 /** The local target a `base_ref` names, or null for a remote's. */
 export function localTargetOf(baseRef: string | null | undefined): string | null {
   return baseRef?.startsWith(LOCAL_BASE_REF_PREFIX) ? baseRef.slice(LOCAL_BASE_REF_PREFIX.length) || null : null;
+}
+
+/** A frozen ref with several slashes can name a remote or a target with a
+ * slash. Only Git's remote list disambiguates it, so check again at dispatch. */
+export function integrationTargetRefusal(branch: string, ref: string, target?: string): string | null {
+  const slash = ref.indexOf('/');
+  const known = target ?? localTargetOf(ref) ?? (slash === ref.lastIndexOf('/') ? ref.slice(slash + 1) : null);
+  return branch === ref || branch === known ? `"${branch}" is the integration target. Name a topic branch instead.` : null;
 }
 
 /** `origin/main`, or `main` for a local target: how a person reads the base. */
@@ -209,6 +236,8 @@ export async function ensureIntegrationBranch(
     return { ok: false, code: 'invalid_base_ref', reason: `"${opts.baseRef}" is not a valid remote ref` };
   }
   const localTarget = localTargetOf(opts.baseRef);
+  const conflict = integrationTargetRefusal(opts.branch, opts.baseRef);
+  if (conflict) return { ok: false, code: 'invalid_branch', reason: conflict };
   if (localTarget !== null) return ensureLocalBranch(repo, opts.branch, localTarget, opts.mustExist === true);
   if (opts.mustExist && !(await localBranchSha(repo, opts.branch))) {
     return { ok: false, code: 'branch_missing', reason: `${opts.branch} does not exist in the repository` };
@@ -235,6 +264,8 @@ export async function ensureIntegrationBranch(
     };
   }
   const { remote, target } = split;
+  const targetConflict = integrationTargetRefusal(opts.branch, opts.baseRef, target);
+  if (targetConflict) return { ok: false, code: 'invalid_branch', reason: targetConflict };
 
   const existing = await localBranchSha(repo, opts.branch);
   if (existing) return { ok: true, created: false, sha: existing, remote, target };

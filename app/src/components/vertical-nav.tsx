@@ -54,6 +54,7 @@ import { SettingsNavLink } from '@/components/settings-nav-link';
 import { NavFooter } from '@/components/nav-footer';
 import { WidgetZone } from '@/components/widget-host/widget-zone';
 import { t } from '@/lib/i18n';
+import { NativeViewCover } from '@/lib/native-view-cover';
 
 // No entry list left in this file since U.10: every row of the rail — the
 // main group, the divider, the secondary group — is a `nav.item` registered
@@ -328,6 +329,8 @@ export function VerticalNav({
           mobileOpen ? 'translate-x-0' : 'translate-x-full',
         )}
       >
+        {/* Always mounted: it covers the native browser view only while it slides in (TIM-0130). */}
+        {mobileOpen && isMobile && <NativeViewCover />}
         <div className="flex shrink-0 items-center justify-between px-3 py-2">
           <div className="flex items-center gap-1.5">
             <BrandLogo className="h-5" alt={instance.displayName} />

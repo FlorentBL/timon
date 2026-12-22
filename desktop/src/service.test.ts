@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import {
   controlDesktopService, daemonLogHint, desktopServiceRunner, forgetMissingWindowsService, forgetServiceStopped, hasDesktopService,
   MACOS_SERVICE_LABEL, packagedUnit, readSessionWitnessArgs,
-  repairSessionWitness, restartDesktopService, sealSessionWitnessArgs, serviceStoppedByUser, serviceStoppedMarkerFile, startDesktopService,
+  isDpapiLockedCause, repairSessionWitness, restartDesktopService, sealSessionWitnessArgs, serviceStoppedByUser, serviceStoppedMarkerFile, startDesktopService,
   startStoppedServiceFailureMessage, stopServiceCopy, stopServiceFailureMessage,
   WINDOWS_SERVICE_REVISION, WINDOWS_TASK, windowsLauncher, windowsRepairDeclinedFile, windowsRestartRunner, windowsTaskNeverRan,
   windowsRestartSeams, windowsServiceRevisionFile, windowsSessionWitnessFile, windowsTaskState, windowsTaskRunning, endWindowsLauncher, serviceHeldOutFile, serviceHeldOutSince,
@@ -438,6 +438,27 @@ test('TIM-0107: a missing witness is sealed again, a seal that fails is reported
   }, 'win32'), 'failed');
 });
 
+test('#446: a locked DPAPI is told apart from a stale witness, from either stderr', async () => {
+  const locked = 'CryptographicException: Key not valid for use in specified state.';
+  const failing = (read: string, seal: string) => async (args: string[]) => {
+    const sealing = args[args.length - 1]!.includes('ConvertFrom-SecureString');
+    throw Object.assign(new Error(`exit 1: ${sealing ? seal : read}`), { code: 1, stderr: sealing ? seal : read });
+  };
+  assert.equal(await repairSessionWitness(windowsHome(), failing(locked, locked), 'win32'), 'locked');
+  assert.equal(await repairSessionWitness(windowsHome(), failing('', locked), 'win32'), 'locked', 'the seal alone says it');
+  assert.equal(await repairSessionWitness(windowsHome(), failing(locked, 'Access denied'), 'win32'), 'locked', 'the read alone says it');
+  assert.equal(await repairSessionWitness(windowsHome(), failing('Padding is invalid', 'Access denied'), 'win32'), 'failed', 'another cause keeps the generic verdict');
+  assert.equal(await repairSessionWitness(windowsHome(), failing(locked, locked), 'linux'), 'skipped');
+  assert.equal(isDpapiLockedCause('Exception from HRESULT: 0x8009000B'), true);
+  assert.equal(isDpapiLockedCause('Padding is invalid'), false);
+});
+
+test('#446: the read of the witness reports why it failed on stderr, without echoing the blob', () => {
+  const script = readSessionWitnessArgs('C:\\w')[5]!;
+  assert.match(script, /catch \{ \[Console\]::Error\.WriteLine\(\(\$_\.Exception\.GetType\(\)\.Name \+ ': ' \+ \$_\.Exception\.Message\)/);
+  assert.doesNotMatch(script, /WriteLine\(\$(s|b|f)\b/, 'only the exception is written');
+});
+
 test('the witness commands run without profile, prompt or execution policy surprises', () => {
   for (const args of [readSessionWitnessArgs("C:\\Users\\o'brien\\.timon\\run\\w"), sealSessionWitnessArgs("C:\\Users\\o'brien\\.timon\\run\\w")]) {
     assert.deepEqual(args.slice(0, 5), ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command']);
@@ -451,9 +472,9 @@ test('TIM-0108: the boot task is confirmed gone only when both lookups agree, an
   // A task schtasks sees settles both verdicts: PowerShell (1.4 to 1.8 s per launch) is not started.
   let asked = 0;
   assert.deepEqual(await windowsTaskState(says(''), async () => { asked++; return { stdout: 'absent\r\n' }; }),
-    { schtasks: true, lookup: 'not asked', exists: true, confirmedAbsent: false });
+    { schtasks: true, lookup: 'not asked', lookupBy: null, exists: true, confirmedAbsent: false });
   assert.equal(asked, 0);
-  assert.deepEqual(await windowsTaskState(fail, says('absent')), { schtasks: false, lookup: 'absent', exists: false, confirmedAbsent: true });
+  assert.deepEqual(await windowsTaskState(fail, says('absent')), { schtasks: false, lookup: 'absent', lookupBy: 'ScheduledTasks', exists: false, confirmedAbsent: true });
   assert.equal((await windowsTaskState(fail, says('present'))).exists, true, 'schtasks failing on its own does not condemn a task the module sees');
   const unknown = await windowsTaskState(fail, fail);
   assert.deepEqual([unknown.exists, unknown.confirmedAbsent], [false, false], 'nothing to wait on, but nothing deleted either');
@@ -464,27 +485,87 @@ test('the startup reads the boot task\'s presence and shape at once, and a task 
   const xml = '<Task><Triggers><BootTrigger/></Triggers><Principals><Principal><LogonType>S4U</LogonType></Principal></Principals>'
     + '<Actions><Exec><Command>node.exe</Command></Exec></Actions></Task>';
   const order: string[] = [];
-  let answerLookup!: () => void;
-  const lookupHeld = new Promise<void>((resolve) => { answerLookup = resolve; });
-  // schtasks /Query failing on its own (a localised console) leaves the verdict to the slow PowerShell lookup.
-  const reading = readWindowsTask(
+  // schtasks /Query failing on its own (a localised console without column
+  // resources): its /XML form, asked once for the shape, settles presence too.
+  const { state, shape } = await readWindowsTask(
     async (args) => {
       order.push(args.includes('/XML') ? 'shape' : 'query');
-      if (!args.includes('/XML')) throw new Error('localised console');
+      if (!args.includes('/XML')) throw schtasksFailure('ERROR: Cannot load column resources.');
       return { stdout: xml };
     },
-    async () => { order.push('lookup'); await lookupHeld; return { stdout: 'present\r\n' }; },
+    async () => { order.push('lookup'); return { stdout: 'absent\r\n' }; },
+    async () => { order.push('helpmsg'); return { stdout: NOT_FOUND_EN }; },
   );
-  // The shape is asked without waiting for the PowerShell lookup.
-  await new Promise((resolve) => setImmediate(resolve));
-  assert.ok(order.includes('shape') && order.includes('lookup'), `asked so far: ${order.join(', ')}`);
-  answerLookup();
-  const { state, shape } = await reading;
-  assert.deepEqual(state, { schtasks: false, lookup: 'present', exists: true, confirmedAbsent: false });
+  assert.deepEqual(state, { schtasks: false, lookup: 'present', lookupBy: 'schtasks', exists: true, confirmedAbsent: false });
   assert.deepEqual(shape?.triggers, ['Boot']);
+  assert.deepEqual(order.sort(), ['query', 'shape'], 'one /XML query for both, and no PowerShell');
+  // An unsure /XML (access denied): PowerShell is asked, while the shape needs no wait on it.
+  let answerLookup!: () => void;
+  const lookupHeld = new Promise<void>((resolve) => { answerLookup = resolve; });
+  let lookupAsked = false;
+  const reading = readWindowsTask(
+    async () => { throw schtasksFailure('ERROR: Access is denied.'); },
+    async () => { lookupAsked = true; await lookupHeld; return { stdout: 'present\r\n' }; },
+    async () => ({ stdout: NOT_FOUND_EN }),
+  );
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.ok(lookupAsked);
+  answerLookup();
+  assert.deepEqual((await reading).state, { schtasks: false, lookup: 'present', lookupBy: 'ScheduledTasks', exists: true, confirmedAbsent: false });
   const fail = async () => { throw new Error('boom'); };
-  const gone = await readWindowsTask(fail, async () => ({ stdout: 'absent\r\n' }));
-  assert.deepEqual(gone, { state: { schtasks: false, lookup: 'absent', exists: false, confirmedAbsent: true }, shape: null });
+  const gone = await readWindowsTask(fail, async () => ({ stdout: 'absent\r\n' }), fail);
+  assert.deepEqual(gone, { state: { schtasks: false, lookup: 'absent', lookupBy: 'ScheduledTasks', exists: false, confirmedAbsent: true }, shape: null });
+});
+
+/** How `execFile` rejects for a program that exited (a code) or was killed on its timeout (no code). */
+function schtasksFailure(stderr: string, code: number | null = 1): Error {
+  return Object.assign(new Error(`Command failed: schtasks\n${stderr}`), { code, killed: code === null, stderr: `${stderr}\r\n` });
+}
+const NOT_FOUND_EN = '\r\nThe system cannot find the file specified.\r\n\r\n';
+
+test('a boot task schtasks /XML reports missing, in any language, is gone without starting PowerShell', async () => {
+  let lookups = 0;
+  const lookup = async () => { lookups++; return { stdout: 'present\r\n' }; };
+  const missing = (message: string) => async () => { throw schtasksFailure(message); };
+  const helpmsg = (text: string) => async (args: string[]) => {
+    assert.deepEqual(args, ['helpmsg', '2']);
+    return { stdout: `\r\n${text}\r\n\r\n` };
+  };
+  // Service not installed, or a task under another name: same "not found", English, French, German.
+  for (const [message, text] of [
+    ['ERROR: The system cannot find the file specified.', 'The system cannot find the file specified.'],
+    ['Erreur : Le fichier spécifié est introuvable.', 'Le fichier spécifié est introuvable.'], // french-ok: what a French Windows prints
+    ['FEHLER: Das System kann die angegebene Datei nicht finden.', 'Das System kann die angegebene Datei nicht finden.'],
+  ] as const) {
+    assert.deepEqual(await windowsTaskState(missing(message), lookup, helpmsg(text)),
+      { schtasks: false, lookup: 'absent', lookupBy: 'schtasks', exists: false, confirmedAbsent: true }, message);
+  }
+  assert.equal(lookups, 0);
+});
+
+test('a schtasks failure that is not "not found" still waits for PowerShell, which keeps its say', async () => {
+  const says = (word: string) => async () => ({ stdout: `${word}\r\n` });
+  const notFound = async () => ({ stdout: NOT_FOUND_EN });
+  const cases: Array<[string, () => Promise<{ stdout: string }>, (args: string[]) => Promise<{ stdout: string }>]> = [
+    // A user who may not read a task an administrator registered.
+    ['access denied', async () => { throw schtasksFailure('ERROR: Access is denied.'); }, notFound],
+    // Killed on its timeout: whatever it printed is no verdict.
+    ['timeout', async () => { throw schtasksFailure('ERROR: The system cannot find the file specified.', null); }, notFound],
+    // schtasks missing or not started at all.
+    ['no schtasks', async () => { throw Object.assign(new Error('spawn schtasks ENOENT'), { code: 'ENOENT' }); }, notFound],
+    // The language of schtasks and of net differ: unsure, not "gone".
+    ['languages differ', async () => { throw schtasksFailure('ERROR: The system cannot find the file specified.'); },
+      async () => ({ stdout: 'Le fichier spécifié est introuvable.' })], // french-ok: what a French Windows prints
+    // net fails or prints nothing usable.
+    ['net fails', async () => { throw schtasksFailure('ERROR: The system cannot find the file specified.'); }, async () => { throw new Error('boom'); }],
+    ['net says too little', async () => { throw schtasksFailure('ERROR: The system cannot find the file specified.'); }, async () => ({ stdout: 'e\r\n' })],
+  ];
+  for (const [name, query, helpmsg] of cases) {
+    assert.deepEqual(await windowsTaskState(query, says('present'), helpmsg),
+      { schtasks: false, lookup: 'present', lookupBy: 'ScheduledTasks', exists: true, confirmedAbsent: false }, `${name}: PowerShell sees the task`);
+    const unsure = await windowsTaskState(query, async () => { throw new Error('no PowerShell'); }, helpmsg);
+    assert.deepEqual([unsure.lookup, unsure.exists, unsure.confirmedAbsent], ['unknown', false, false], `${name}: nothing deleted`);
+  }
 });
 
 test('TIM-0108: forgetting a deleted task drops its revision and the "not now", and only when a revision was there', () => {

@@ -1,67 +1,45 @@
 'use client';
 
+/**
+ * The routine editor: a schedule that hands a task to an agent through the
+ * Kanban (`/api/routines`). The Triggers page lists routines with every other
+ * automation and opens this dialog for them; it reads like the trigger
+ * editor — a name, When, Then — with the fields only a routine has (task type,
+ * project, MCP servers).
+ */
+
 import { useAgentLabels } from '@/lib/agent-label';
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
-import { cn } from '@/lib/utils';
-import { RoleBadge } from '@/components/role-badge';
-import { resolveRole } from '@/lib/roles';
 import { t } from '@/lib/i18n';
-import { formatDate, formatTime } from '@/lib/intl';
-import { confirmAction } from '@/components/confirm-dialog/confirm-dialog-context';
-import { apiErrorMessage, responseErrorMessage } from '@/lib/api-error';
+import { responseErrorMessage } from '@/lib/api-error';
 import { ChipToggles } from '@/components/task-form/task-form-parts';
 import { parseJsonList } from '@/components/task-form/task-form-model';
-import { sharedGet } from '@/lib/shared-read';
+import type { RoutineRow } from '../triggers/automations';
+import { strictTypeMatters } from '../triggers/model';
+import { TriggerModal, TriggerModalTitle } from '../triggers/modal';
+import { PICKER_INPUT, SchedulePicker, type ScheduleValue } from '../triggers/schedule-picker';
+import { cn } from '@/lib/utils';
 
-type Routine = {
-  id: string;
-  name: string;
-  agent_name: string;
-  prompt: string;
-  task_type: string;
-  cron_expr: string;
-  enabled: number;
-  project: string | null;
-  /** JSON list of the MCP server ids copied onto every task it opens; null = none. */
-  extra_mcp_servers?: string | null;
-  last_run_at: number | null;
-  next_run_at: number | null;
-  created_at: number;
-  updated_at: number;
-};
-
-type Agent = { name: string; project?: string | null };
+type Agent = { name: string; project?: string | null; role?: string | null };
 type McpSummary = { id: string };
 
 const TASK_TYPES = ['code', 'review', 'merge', 'research', 'doc', 'chore'] as const;
+const LABEL = 'mb-1 block text-[12px] text-muted-foreground';
+const BLOCK = 'rounded-xl bg-muted/50 px-3.5 py-3';
+const BLOCK_TITLE = 'mb-2.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground';
 
-// Cron presets — a simplified picker for the common cases. For truly custom
-// stuff (5-field cron), the user types it directly.
-export const CRON_PRESETS: { labelKey: string; expr: string }[] = [
-  { labelKey: 'routinesPage.presets.every5',  expr: '*/5 * * * *' },
-  { labelKey: 'routinesPage.presets.hourly',  expr: '0 * * * *' },
-  { labelKey: 'routinesPage.presets.daily9',  expr: '0 9 * * *' },
-  { labelKey: 'routinesPage.presets.daily2',  expr: '0 2 * * *' },
-  { labelKey: 'routinesPage.presets.monday9', expr: '0 9 * * 1' },
-  { labelKey: 'routinesPage.presets.monthly', expr: '0 9 1 * *' },
-];
-
-export function fmtDate(ms: number | null) {
-  if (!ms) return '—';
-  return `${formatDate(ms, { month: 'short', day: 'numeric' })} ${formatTime(ms)}`;
-}
-
-function RoutineDialog({
+export function RoutineDialog({
   agents,
   routine,
   onSaved,
   onClose,
 }: {
   agents: Agent[];
-  routine?: Routine | null;
-  onSaved: () => void;
+  routine?: RoutineRow | null;
+  /** The routine's id, once the daemon kept it. */
+  onSaved: (id: string | null) => void;
   onClose: () => void;
 }) {
   const labelOf = useAgentLabels();
@@ -70,12 +48,19 @@ function RoutineDialog({
   const [agent, setAgent] = useState(routine?.agent_name ?? agents[0]?.name ?? '');
   const [prompt, setPrompt] = useState(routine?.prompt ?? '');
   const [taskType, setTaskType] = useState(routine?.task_type ?? 'chore');
-  const [cron, setCron] = useState(routine?.cron_expr ?? '0 9 * * *');
+  const [schedule, setSchedule] = useState<ScheduleValue>({ cron: routine?.cron_expr ?? '0 9 * * *', problem: null });
   const [project, setProject] = useState(routine?.project ?? '');
   const [enabled, setEnabled] = useState(routine ? routine.enabled === 1 : true);
+  const [strictAgent, setStrictAgent] = useState(routine?.strict_agent === 1);
   const [mcpServers, setMcpServers] = useState<string[]>(() => parseJsonList(routine?.extra_mcp_servers));
   const [mcps, setMcps] = useState<McpSummary[]>([]);
   const [saving, setSaving] = useState(false);
+  const [serverError, setServerError] = useState<string | null>(null);
+
+  // The agent list arrives after the dialog may have opened: a new routine takes the first agent then.
+  useEffect(() => {
+    if (!agent && agents[0]) setAgent(agents[0].name);
+  }, [agent, agents]);
 
   useEffect(() => {
     let cancelled = false;
@@ -86,27 +71,35 @@ function RoutineDialog({
     return () => { cancelled = true; };
   }, []);
 
+  // Kept on an agent the type does not route (strict, orchestrator or no typed
+  // role), the tasks run whatever their type: the menu goes, its value stays
+  // and is saved as it was, and comes back with the switch off.
+  const agentRow = agents.find((a) => a.name === agent);
+  const showType = !strictAgent || strictTypeMatters(agentRow ? agentRow.role ?? null : undefined);
+
   function toggleMcp(id: string) {
     setMcpServers((list) => (list.includes(id) ? list.filter((v) => v !== id) : [...list, id]));
   }
 
   async function submit(e: { preventDefault(): void }) {
     e.preventDefault();
-    if (!name.trim() || !agent || !prompt.trim() || !cron.trim()) return;
+    if (!name.trim() || !agent || !prompt.trim() || !schedule.cron) return;
     setSaving(true);
+    setServerError(null);
     try {
       const body = {
         name: name.trim(),
         agent_name: agent,
         prompt: prompt.trim(),
         task_type: taskType,
-        cron_expr: cron.trim(),
+        cron_expr: schedule.cron,
         project: project.trim() || null,
         enabled,
+        strict_agent: strictAgent,
         extra_mcp_servers: mcpServers,
       };
       const res = await fetch(
-        isEdit ? `/api/ui/routines/${routine!.id}` : '/api/ui/routines',
+        isEdit ? `/api/ui/routines/${encodeURIComponent(routine!.id)}` : '/api/ui/routines',
         {
           method: isEdit ? 'PUT' : 'POST',
           headers: { 'content-type': 'application/json' },
@@ -116,270 +109,126 @@ function RoutineDialog({
       if (!res.ok) {
         throw new Error(await responseErrorMessage(res, t('routinesPage.failed', { status: res.status })));
       }
+      const saved = await res.json().catch(() => null) as { id?: string; routine?: { id?: string } } | null;
       toast.success(t(isEdit ? 'routinesPage.updated' : 'routinesPage.created'));
-      onSaved();
+      onSaved(routine?.id ?? saved?.routine?.id ?? saved?.id ?? null);
       onClose();
     } catch (err) {
-      toast.error((err as Error).message);
+      // Shown beside Save, like the trigger editor: a refusal (a strict agent
+      // that cannot run these tasks) names what to change in this form.
+      setServerError((err as Error).message);
     } finally {
       setSaving(false);
     }
   }
 
   return (
-    <div className="timon-window-layer fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm">
-      <form
-        onSubmit={submit}
-        className="w-full max-w-md rounded-xl border border-border bg-popover p-5 shadow-elev-3"
-      >
-        <div className="mb-4 flex items-center justify-between">
-          <span className="text-sm font-semibold">{t(isEdit ? 'routinesPage.edit' : 'routinesPage.new')}</span>
+    <TriggerModal onClose={onClose}>
+      <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col" data-routine-dialog="">
+        <div className="mb-3 flex items-center justify-between">
+          <TriggerModalTitle>{t(isEdit ? 'routinesPage.edit' : 'routinesPage.new')}</TriggerModalTitle>
           <button type="button" onClick={onClose} aria-label={t('routinesPage.close')} className="text-muted-foreground hover:text-foreground">✕</button>
         </div>
 
-        <div className="space-y-3">
+        <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-auto pr-1">
           <div>
-            <label className="mb-1 block text-[11px] text-muted-foreground">{t('routinesPage.name')}</label>
+            <label htmlFor="routine-name" className={LABEL}>{t('routinesPage.name')}</label>
             <input
+              id="routine-name"
               autoFocus required value={name}
               onChange={(e) => setName(e.target.value)}
-              className="w-full rounded-md border border-border bg-background px-3 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-primary [@media_(pointer:coarse)]:text-[16px]"
+              className={cn(PICKER_INPUT, 'w-full')}
               placeholder={t('routinesPage.namePlaceholder')}
             />
           </div>
 
-          <div>
-            <label className="mb-1 block text-[11px] text-muted-foreground">{t('routinesPage.prompt')}</label>
-            <textarea
-              required value={prompt}
-              onChange={(e) => setPrompt(e.target.value)}
-              rows={3}
-              className="w-full rounded-md border border-border bg-background px-3 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-primary [@media_(pointer:coarse)]:text-[16px]"
-              placeholder={t('routinesPage.promptPlaceholder')}
-            />
-          </div>
+          <section className={BLOCK} aria-label={t('triggersView.sheet.when')}>
+            <div className={BLOCK_TITLE}>{t('triggersView.sheet.when')}</div>
+            <SchedulePicker cron={schedule.cron ?? routine?.cron_expr ?? '0 9 * * *'} onChange={setSchedule} idPrefix="routine" />
+          </section>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="mb-1 block text-[11px] text-muted-foreground">{t('routinesPage.agent')}</label>
-              <select
-                required value={agent}
-                onChange={(e) => setAgent(e.target.value)}
-                className="w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-primary [@media_(pointer:coarse)]:text-[16px]"
-              >
-                {agents.map((a) => (
-                  <option key={a.name} value={a.name}>{labelOf(a.name)}</option>
-                ))}
-              </select>
+          <section className={BLOCK} aria-label={t('triggersView.sheet.then')}>
+            <div className={BLOCK_TITLE}>{t('triggersView.sheet.then')}</div>
+            <div className={cn('grid gap-2.5', showType && 'sm:grid-cols-[minmax(0,1fr)_10rem]')}>
+              <div>
+                <label htmlFor="routine-agent" className={LABEL}>{t('routinesPage.agent')}</label>
+                <select id="routine-agent" required value={agent} onChange={(e) => setAgent(e.target.value)} className={cn(PICKER_INPUT, 'w-full')}>
+                  {agents.map((a) => <option key={a.name} value={a.name}>{labelOf(a.name)}</option>)}
+                </select>
+              </div>
+              {showType && (
+                <div>
+                  <label htmlFor="routine-type" className={LABEL}>{t('routinesPage.taskType')}</label>
+                  <select id="routine-type" value={taskType} onChange={(e) => setTaskType(e.target.value)} className={cn(PICKER_INPUT, 'w-full')}>
+                    {TASK_TYPES.map((type) => <option key={type} value={type}>{type}</option>)}
+                  </select>
+                </div>
+              )}
             </div>
-            <div>
-              <label className="mb-1 block text-[11px] text-muted-foreground">{t('routinesPage.taskType')}</label>
-              <select
-                value={taskType}
-                onChange={(e) => setTaskType(e.target.value)}
-                className="w-full rounded-md border border-border bg-background px-2 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-primary [@media_(pointer:coarse)]:text-[16px]"
-              >
-                {TASK_TYPES.map((type) => <option key={type} value={type}>{type}</option>)}
-              </select>
-            </div>
-          </div>
-
-          <div>
-            <label className="mb-1 block text-[11px] text-muted-foreground">{t('routinesPage.cron')}</label>
-            <input
-              required value={cron}
-              onChange={(e) => setCron(e.target.value)}
-              // code-font: a cron expression
-              className="w-full rounded-md border border-border bg-background px-3 py-1.5 font-mono text-sm focus:outline-none focus:ring-1 focus:ring-primary [@media_(pointer:coarse)]:text-[16px]"
-              placeholder="0 9 * * *"
-            />
-            <div className="mt-1.5 flex flex-wrap gap-1">
-              {CRON_PRESETS.map((p) => (
-                <button
-                  key={p.expr}
-                  type="button"
-                  onClick={() => setCron(p.expr)}
-                  className="rounded-md border border-border bg-muted/30 px-2 py-0.5 text-[10.5px] text-muted-foreground hover:text-foreground"
-                >
-                  {t(p.labelKey)}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="mb-1 block text-[11px] text-muted-foreground">{t('routinesPage.project')}</label>
-              <input
-                value={project}
-                onChange={(e) => setProject(e.target.value)}
-                className="w-full rounded-md border border-border bg-background px-3 py-1.5 text-xs focus:outline-none focus:ring-1 focus:ring-primary [@media_(pointer:coarse)]:text-[16px]"
-                // i18n-exempt: sample project slug
-                placeholder="timon"
+            <label className="mt-2.5 flex items-start gap-2 text-[13px]">
+              <input type="checkbox" className="mt-0.5" checked={strictAgent} onChange={(e) => setStrictAgent(e.target.checked)} data-routine-strict="" />
+              <span>
+                {t('routinesPage.strictAgent')}
+                <span className="mt-0.5 block text-[11.5px] leading-relaxed text-muted-foreground">{t('routinesPage.strictAgentHint')}</span>
+              </span>
+            </label>
+            <div className="mt-2.5">
+              <label htmlFor="routine-prompt" className={LABEL}>{t('routinesPage.prompt')}</label>
+              <textarea
+                id="routine-prompt"
+                required value={prompt}
+                onChange={(e) => setPrompt(e.target.value)}
+                rows={3}
+                className={cn(PICKER_INPUT, 'h-auto w-full py-2')}
+                placeholder={t('routinesPage.promptPlaceholder')}
               />
             </div>
-            <div className="flex items-end">
-              <label className="flex items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={enabled}
-                  onChange={(e) => setEnabled(e.target.checked)}
-                />
-                {t('routinesPage.enabled')}
-              </label>
-            </div>
-          </div>
+            <details className="mt-2 text-[12.5px]">
+              <summary className="cursor-pointer text-muted-foreground hover:text-foreground">{t('triggersView.routine.more')}</summary>
+              <div className="mt-2.5 flex flex-col gap-2.5">
+                <div>
+                  <label htmlFor="routine-project" className={LABEL}>{t('routinesPage.project')}</label>
+                  <input
+                    id="routine-project"
+                    value={project}
+                    onChange={(e) => setProject(e.target.value)}
+                    className={cn(PICKER_INPUT, 'w-full')}
+                    // i18n-exempt: sample project slug
+                    placeholder="timon"
+                  />
+                </div>
+                <div>
+                  <span className={LABEL}>{t('routinesPage.mcpServers')}</span>
+                  <ChipToggles
+                    label={t('routinesPage.mcpServers')}
+                    options={mcps.map((m) => m.id)}
+                    values={mcpServers}
+                    onToggle={toggleMcp}
+                    empty={t('routinesPage.noMcpServers')}
+                    noMatch={t('routinesPage.noMcpServers')}
+                    filter=""
+                  />
+                  <p className="m-0 mt-1 text-[11.5px] text-muted-foreground">{t('routinesPage.mcpServersHint')}</p>
+                </div>
+              </div>
+            </details>
+          </section>
 
-          <div>
-            <span className="mb-1 block text-[11px] text-muted-foreground">{t('routinesPage.mcpServers')}</span>
-            <ChipToggles
-              label={t('routinesPage.mcpServers')}
-              options={mcps.map((m) => m.id)}
-              values={mcpServers}
-              onToggle={toggleMcp}
-              empty={t('routinesPage.noMcpServers')}
-              noMatch={t('routinesPage.noMcpServers')}
-              filter=""
-            />
-            <p className="mt-1 text-[11px] text-muted-foreground">{t('routinesPage.mcpServersHint')}</p>
-          </div>
+          <label className="flex items-center gap-2 px-1 text-[13px]">
+            <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
+            {t('routinesPage.enabled')}
+          </label>
         </div>
+
+        {serverError && <p role="alert" className="mt-3 text-[12px] text-destructive" data-routine-error="">{serverError}</p>}
 
         <div className="mt-4 flex justify-end gap-2">
           <Button type="button" variant="ghost" size="sm" onClick={onClose}>{t('routinesPage.cancel')}</Button>
-          <Button type="submit" size="sm" disabled={saving}>
+          <Button type="submit" size="sm" disabled={saving || !schedule.cron} data-routine-save="">
             {t(saving ? (isEdit ? 'routinesPage.saving' : 'routinesPage.creating') : (isEdit ? 'routinesPage.save' : 'routinesPage.create'))}
           </Button>
         </div>
       </form>
-    </div>
-  );
-}
-
-export function RoutinesClient() {
-  const labelOf = useAgentLabels();
-  const [routines, setRoutines] = useState<Routine[]>([]);
-  const [agents, setAgents] = useState<Agent[]>([]);
-  const [showNew, setShowNew] = useState(false);
-  const [edit, setEdit] = useState<Routine | null>(null);
-
-  const fetchData = useCallback(async () => {
-    try {
-      const [rr, ar] = await Promise.all([
-        fetch('/api/ui/routines', { cache: 'no-store' }).then((r) => r.ok ? r.json() : { routines: [] }),
-        sharedGet('/api/ui/agents').then((r) => r.ok ? r.json() : { agents: [] }),
-      ]);
-      setRoutines(rr.routines || []);
-      setAgents(ar.agents || []);
-    } catch { /* keep last */ }
-  }, []);
-
-  useEffect(() => {
-    fetchData();
-    const id = setInterval(fetchData, 10_000);
-    return () => clearInterval(id);
-  }, [fetchData]);
-
-  async function toggle(r: Routine) {
-    const res = await fetch(`/api/ui/routines/${r.id}`, {
-      method: 'PUT', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ enabled: r.enabled === 0 }),
-    });
-    if (res.ok) fetchData(); else toast.error(t('routinesPage.toggleFailed'));
-  }
-
-  async function del(id: string) {
-    if (!(await confirmAction({ title: t('routinesPage.deleteConfirm'), confirmLabel: t('confirmDialog.delete'), destructive: true }))) return;
-    const r = await fetch(`/api/ui/routines/${id}`, { method: 'DELETE' });
-    if (r.ok) { toast.success(t('routinesPage.deleted')); fetchData(); }
-    else toast.error(t('routinesPage.deleteFailed'));
-  }
-
-  async function convert(routine: Routine) {
-    if (!(await confirmAction({ title: t('workflows.convertConfirm'), confirmLabel: t('confirmDialog.convert') }))) return;
-    const response = await fetch(`/api/ui/workflows/import/routine/${routine.id}`, { method: 'POST' });
-    const value = await response.json();
-    if (!response.ok) { toast.error(apiErrorMessage(value, t('routinesPage.conversionFailed'))); return; }
-    toast.success(t('routinesPage.workflowCreated'));
-    fetchData();
-    location.assign(`/workflows/${value.workflow.slug}`);
-  }
-
-  return (
-    <>
-      {showNew && <RoutineDialog agents={agents} onSaved={fetchData} onClose={() => setShowNew(false)} />}
-      {edit && <RoutineDialog agents={agents} routine={edit} onSaved={fetchData} onClose={() => setEdit(null)} />}
-
-      <div className="mt-4 flex items-center gap-2">
-        <Button size="sm" onClick={() => setShowNew(true)} className="h-7 px-3 text-[12px]">{t('routinesPage.newButton')}</Button>
-        <span className="text-[11.5px] text-muted-foreground">{t('routinesPage.count', { count: routines.length })}</span>
-      </div>
-
-      <div className="mt-3 space-y-2">
-        {routines.length === 0 && (
-          <div className="rounded-lg border border-dashed border-border p-6 text-center text-[12px] text-muted-foreground/70">
-            {t('routinesPage.empty')}
-          </div>
-        )}
-        {routines.map((r) => (
-          <article
-            key={r.id}
-            className={cn(
-              'group flex flex-wrap items-center gap-3 rounded-lg border border-border bg-card px-4 py-3',
-              r.enabled === 0 && 'opacity-60',
-            )}
-          >
-            <button
-              type="button"
-              onClick={() => convert(r)}
-              className="rounded border border-border bg-muted/30 px-2 py-1 text-[10.5px] text-muted-foreground opacity-0 transition-opacity hover:border-primary hover:text-primary group-hover:opacity-100"
-            >
-              {t('workflows.convertToWorkflow')}
-            </button>
-            <button
-              type="button"
-              onClick={() => toggle(r)}
-              className={cn(
-                'h-2 w-2 flex-none rounded-full',
-                r.enabled === 1
-                  ? 'bg-[hsl(var(--success))] shadow-[0_0_0_3px_hsl(var(--success)/0.18)]'
-                  : 'bg-muted-foreground/40',
-              )}
-              title={t(r.enabled ? 'routinesPage.disable' : 'routinesPage.enable')}
-            />
-            <div className="min-w-0 flex-1 cursor-pointer" onClick={() => setEdit(r)}>
-              <div className="text-[13px] font-medium leading-snug">{r.name}</div>
-              <div className="text-[11.5px] text-muted-foreground/80 line-clamp-1 mt-0.5">{r.prompt}</div>
-            </div>
-            {/* code-font: a cron expression */}
-            <span className="rounded border border-border bg-muted/40 px-1.5 py-0.5 font-mono text-[10.5px] text-muted-foreground">
-              {r.cron_expr}
-            </span>
-            {resolveRole(r.task_type) ? (
-              <RoleBadge role={r.task_type} size="sm" uppercase={false} />
-            ) : (
-              <span className="rounded border border-border bg-muted/40 px-1.5 py-0.5 text-[10.5px] text-muted-foreground">
-                {r.task_type}
-              </span>
-            )}
-            <span className="rounded border border-border bg-muted/40 px-1.5 py-0.5 text-[10.5px] text-muted-foreground">
-              → {labelOf(r.agent_name)}
-            </span>
-            <div className="hidden md:flex flex-col items-end text-[10.5px] text-muted-foreground/70 tabular-nums leading-tight">
-              <span>{t('routinesPage.next', { date: fmtDate(r.next_run_at) })}</span>
-              <span>{t('routinesPage.last', { date: fmtDate(r.last_run_at) })}</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => del(r.id)}
-              className="rounded border border-border bg-muted/30 px-2 py-1 text-[10.5px] text-muted-foreground opacity-0 transition-opacity hover:border-destructive hover:text-destructive group-hover:opacity-100"
-            >
-              {t('routinesPage.delete')}
-            </button>
-          </article>
-        ))}
-      </div>
-
-    </>
+    </TriggerModal>
   );
 }

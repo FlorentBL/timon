@@ -7,8 +7,10 @@
  * Unmounting stops the plugin's own code, not the work it queued: a mission it
  * spawned keeps running, a task it opened waits for the dispatcher, a routine
  * keeps ticking. So, at the pass that finds the plugin inactive:
- *  - its tasks waiting or running are BLOCKED with the code `plugin_inactive`;
- *  - its running missions are stopped and their tokens revoked;
+ *  - its tasks waiting or running are BLOCKED with the code `plugin_inactive`,
+ *    the ones it opened for an account through an account link included;
+ *  - its running missions are stopped and their tokens revoked, the ones it
+ *    started through a link and the ones running a task held above included;
  *  - its enabled routines and triggers are PAUSED, not deleted, and each one is
  *    written down with the moment it was paused (`plugin-standby-store.ts`).
  *
@@ -22,7 +24,7 @@ import { nextRunFromCron } from '../routines.js';
 import { getTriggerRow, listTriggerRows, parseTrigger, pauseTriggerRow, resumeTriggerRow } from '../triggers/store.js';
 import { nextScheduleAt } from '../triggers/engine.js';
 import { pluginOwnerOf } from './automation-scope.js';
-import { heldByInactivePlugin, pluginInactiveRefusal, readStandbyNote, writeStandbyNote } from './plugin-standby-store.js';
+import { heldByInactivePlugin, pluginInactiveRefusal, pluginOfTask, readStandbyNote, writeStandbyNote } from './plugin-standby-store.js';
 
 /** Why the plugin stopped being active, for the stopped missions' trace. */
 export type PluginInactiveCause = 'disabled' | 'unlicensed' | 'removed' | 'unavailable';
@@ -38,7 +40,6 @@ export type PluginStandbyReport = {
 export type PluginMissionKill = (missionId: string, origin: { source: string; detail?: string | null }) => 'killed' | 'closed' | 'not_found';
 
 function blockPluginTasks(pluginId: string): string[] {
-  const owner = pluginOwnerOf(pluginId);
   const refusal = pluginInactiveRefusal(pluginId);
   const blocked: string[] = [];
   // Running ones first, before their mission is stopped: the end of the
@@ -46,7 +47,8 @@ function blockPluginTasks(pluginId: string): string[] {
   // reading a failure and queuing a retry.
   for (const status of ['IN_PROGRESS', 'PENDING'] as const) {
     for (const task of dbApi.listTasks(status)) {
-      if (task.owner_user_id !== owner) continue;
+      // Its own tasks, and the ones it opened for an account through a link.
+      if (pluginOfTask(task) !== pluginId) continue;
       dbApi.updateTaskStatus(task.id, 'BLOCKED', { blockedReason: refusal.text, blockedReasonCode: refusal.code });
       blocked.push(task.id);
     }
@@ -54,9 +56,15 @@ function blockPluginTasks(pluginId: string): string[] {
   return blocked;
 }
 
-/** Its job missions (owner `plugin:<id>`, by lineage too) and the ones it spawned for a request (channel `plugin:<id>`). */
-function isPluginMission(mission: MissionRow, owner: string): boolean {
+/**
+ * Its job missions (owner `plugin:<id>`, by lineage too), the ones it spawned
+ * for a request or through an account link (channel `plugin:<id>`), and the
+ * ones running a task it just held: a task opened through a link belongs to
+ * the account, and so does its mission.
+ */
+function isPluginMission(mission: MissionRow, owner: string, heldTasks: ReadonlySet<string>): boolean {
   if (mission.source_channel === owner) return true;
+  if (mission.task_id && heldTasks.has(mission.task_id)) return true;
   return (mission.owner_user_id ?? dbApi.missionOwnerId(mission.id)) === owner;
 }
 
@@ -67,11 +75,11 @@ const CAUSE_DETAIL: Record<PluginInactiveCause, string> = {
   unavailable: 'the plugin is no longer mounted',
 };
 
-function stopPluginMissions(pluginId: string, cause: PluginInactiveCause, kill: PluginMissionKill): string[] {
+function stopPluginMissions(pluginId: string, cause: PluginInactiveCause, kill: PluginMissionKill, heldTasks: ReadonlySet<string>): string[] {
   const owner = pluginOwnerOf(pluginId);
   const stopped: string[] = [];
   for (const mission of dbApi.listRunningMissions()) {
-    if (!isPluginMission(mission, owner)) continue;
+    if (!isPluginMission(mission, owner, heldTasks)) continue;
     // Revoked first: the process may take a moment to exit, and must not act
     // through Timon's API meanwhile.
     dbApi.revokeApiTokensForMission(mission.id);
@@ -108,7 +116,7 @@ function pauseAutomations(pluginId: string): { routines: string[]; triggers: str
  */
 export function suspendPluginWork(pluginId: string, cause: PluginInactiveCause, kill: PluginMissionKill): PluginStandbyReport {
   const tasks = blockPluginTasks(pluginId);
-  const missions = stopPluginMissions(pluginId, cause, kill);
+  const missions = stopPluginMissions(pluginId, cause, kill, new Set(tasks));
   const { routines, triggers } = pauseAutomations(pluginId);
   if (tasks.length + missions.length + routines.length + triggers.length > 0) {
     console.warn(`[plugins] ${pluginId} inactive (${cause}): ${missions.length} mission(s) stopped, ${tasks.length} task(s) on hold, `

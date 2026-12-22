@@ -14,7 +14,7 @@
  *    project; a project's lead is refused, it carries its
  *    own project, and so is the main agent, which belongs to none.
  */
-import { dropsReportsTo, workspaceNodeId, type Hierarchy, type HierarchyAgent } from './hierarchy';
+import { dropsReportsTo, projectNodeId, workspaceNodeId, type Hierarchy, type HierarchyAgent } from './hierarchy';
 
 export type DropPole = { slug: string; name: string };
 
@@ -25,10 +25,10 @@ export type DropPlan =
   | { kind: 'none'; reason: 'same' | 'unchanged' | 'pole-source' | 'not-a-project' | 'not-the-lead' | 'leads-project' | 'main' | 'unknown' };
 
 const POLE_PREFIX = workspaceNodeId('');
-const PROJECT_PREFIX = 'project:';
+const PROJECT_PREFIX = projectNodeId('');
 
 /** Drop target standing for a project itself rather than for one of its agents. */
-export const projectDropId = (project: string) => `${PROJECT_PREFIX}${project}`;
+export const projectDropId = projectNodeId;
 
 export function planDrop(
   source: string,
@@ -38,7 +38,8 @@ export function planDrop(
   hierarchy: Hierarchy,
 ): DropPlan {
   if (source === target) return { kind: 'none', reason: 'same' };
-  if (source.startsWith(POLE_PREFIX)) return { kind: 'none', reason: 'pole-source' };
+  // A grouping node (pole, or project without a lead) is no agent: it moves nothing.
+  if (source.startsWith(POLE_PREFIX) || source.startsWith(PROJECT_PREFIX)) return { kind: 'none', reason: 'pole-source' };
   const agent = agents.find((a) => a.name === source);
   if (!agent) return { kind: 'none', reason: 'unknown' };
 

@@ -30,6 +30,7 @@
 import { dbApi } from './db.js';
 import { asBackendName, getBackend, type BackendName } from './backends/index.js';
 import type { AccountUsage } from './backends/types.js';
+import { quotaGroupOf } from './backends/quota-groups.js';
 import { getBackendUsage } from './usage.js';
 import { messageTime } from './message-dates.js';
 
@@ -77,12 +78,18 @@ function overageAvailable(extra: AccountUsage['extra']): boolean {
  * nothing: the provider may serve the next turn from that credit, and only a
  * spawn can tell. Calling it dry kept an account that had just bought credit
  * sidelined until its window reopened.
+ *
+ * `group` names a quota group to judge alone: a window of another group is then
+ * ignored, so one dry group never dries the account's other reserves. A window
+ * with NO group speaks for the whole account and still counts. Without a group,
+ * the verdict is the account-wide one, exactly as before groups existed.
  */
-export function usageVerdict(usage: AccountUsage, now = Date.now()): UsageVerdict | null {
+export function usageVerdict(usage: AccountUsage, now = Date.now(), group?: string | null): UsageVerdict | null {
   let known = false;
   let dry: { resetsAt: number; window: string } | null = null;
   for (const [window, w] of Object.entries(usage.windows)) {
     if (!w) continue;
+    if (group && w.group && w.group !== group) continue;
     known = true;
     const resetsAt = Date.parse(w.resets_at);
     if (w.utilization < 100 || !Number.isFinite(resetsAt) || resetsAt <= now) continue;
@@ -92,9 +99,9 @@ export function usageVerdict(usage: AccountUsage, now = Date.now()): UsageVerdic
   return known ? { state: 'open' } : null;
 }
 
-type Probe = (backend: BackendName) => Promise<UsageVerdict | null>;
+type Probe = (backend: BackendName, group: string | null) => Promise<UsageVerdict | null>;
 
-async function probeUsage(backend: BackendName): Promise<UsageVerdict | null> {
+async function probeUsage(backend: BackendName, group: string | null): Promise<UsageVerdict | null> {
   let timer: NodeJS.Timeout | undefined;
   const timeout = new Promise<null>((resolve) => {
     timer = setTimeout(() => resolve(null), PROBE_TIMEOUT_MS);
@@ -103,7 +110,7 @@ async function probeUsage(backend: BackendName): Promise<UsageVerdict | null> {
   try {
     const report = await Promise.race([getBackendUsage(backend), timeout]);
     if (!report || !report.supported || !report.connected) return null;
-    return usageVerdict(report.usage);
+    return usageVerdict(report.usage, undefined, group);
   } catch {
     return null;
   } finally {
@@ -113,12 +120,15 @@ async function probeUsage(backend: BackendName): Promise<UsageVerdict | null> {
 
 let probe: Probe = probeUsage;
 
-function probeOnce(name: BackendName): Promise<UsageVerdict | null> {
-  const running = inflight.get(name);
+/** One in-flight probe per (backend, group), so a spawn and the sweep asking for
+ *  the same reserve share one request instead of hitting the provider twice. */
+function probeOnce(name: BackendName, group: string | null): Promise<UsageVerdict | null> {
+  const key = group ? `${name}\u0000${group}` : name;
+  const running = inflight.get(key);
   if (running) return running;
   lastProbe.set(name, Date.now());
-  const pending = probe(name).catch(() => null).finally(() => inflight.delete(name));
-  inflight.set(name, pending);
+  const pending = probe(name, group).catch(() => null).finally(() => inflight.delete(key));
+  inflight.set(key, pending);
   return pending;
 }
 
@@ -134,6 +144,11 @@ export function setUsageProbeForTest(fn: Probe | null): void {
  * True when `backend` must NOT be spawned right now — the only question a
  * spawn path may ask about a sidelined backend.
  *
+ * `model`, when known, narrows the question to that model's quota group: a dry
+ * group refuses only that group, the account's other reserves keep serving. A
+ * model with no known group falls back to the account-wide verdict, exactly as
+ * before groups existed.
+ *
  * `claimTrial`: the caller is the spawn itself (`spawnTurn`, a message to a
  * live session) and takes the trial slot when it goes ahead without a probe
  * answer. An upstream router (dispatcher, wake) passes false: it only decides
@@ -142,9 +157,12 @@ export function setUsageProbeForTest(fn: Probe | null): void {
 export async function backendStillDry(
   backend: string | null | undefined,
   opts: { claimTrial: boolean },
+  model?: string | null,
 ): Promise<boolean> {
   const name = asBackendName(backend);
   if (!name) return false;
+  const group = quotaGroupOf(name, model);
+  if (group) return groupStillDry(name, group, opts);
   const row = dbApi.getBackendCooldown(name);
   if (!row) return false;
   const now = Date.now();
@@ -155,7 +173,7 @@ export async function backendStillDry(
   if (now - Math.max(row.noted_at, lastTrial.get(name) ?? 0) < RECHECK_INTERVAL_MS) return true;
 
   if (row.kind === 'rate_limit') {
-    const verdict = await probeOnce(name);
+    const verdict = await probeOnce(name, null);
     // The registry may have moved while the probe ran: a turn that succeeded
     // cleared it, or a fresh failure re-recorded it. Its newest state wins.
     const current = dbApi.getBackendCooldown(name);
@@ -182,6 +200,54 @@ export async function backendStillDry(
     if (Date.now() - (lastTrial.get(name) ?? 0) < RECHECK_INTERVAL_MS) return true;
     lastTrial.set(name, Date.now());
     console.log(`[fallback] backend ${name}: sidelined as ${row.kind}, nothing to ask — this spawn is the test`);
+  }
+  return false;
+}
+
+/** The group twin of `backendStillDry`: a quota exclusion on ONE reserve of an
+ *  account. Only the dry group is refused; the whole-account exclusions stay on
+ *  the backend row, which `backendStillDry` still reads for a model with no group. */
+async function groupStillDry(
+  name: BackendName,
+  group: string,
+  opts: { claimTrial: boolean },
+): Promise<boolean> {
+  const key = `${name}\u0000${group}`;
+  const row = dbApi.getBackendGroupCooldown(name, group);
+  if (!row) return false;
+  const now = Date.now();
+  if (row.until <= now) {
+    dbApi.clearBackendGroupCooldown(name, group);
+    return false;
+  }
+  if (now - Math.max(row.noted_at, lastTrial.get(key) ?? 0) < RECHECK_INTERVAL_MS) return true;
+
+  const verdict = await probeOnce(name, group);
+  // The registry may have moved while the probe ran: a turn that succeeded
+  // cleared it, or a fresh failure re-recorded it. Its newest state wins.
+  const current = dbApi.getBackendGroupCooldown(name, group);
+  if (!current) return false;
+  if (current.noted_at !== row.noted_at) return current.until > Date.now();
+  if (verdict?.state === 'open') {
+    dbApi.clearBackendGroupCooldown(name, group);
+    console.log(`[fallback] backend ${name} group ${group}: usage probe shows its quota open — exclusion lifted`);
+    return false;
+  }
+  if (verdict?.state === 'dry') {
+    // Kept for display: the provider's reset time replaces the estimate.
+    dbApi.setBackendGroupCooldown(name, group, verdict.resetsAt, verdict.window, true);
+    console.warn(
+      `[fallback] backend ${name} group ${group}: usage probe confirms ${verdict.window} full ` +
+      `— sidelined until ${messageTime(verdict.resetsAt)}`,
+    );
+    return true;
+  }
+
+  if (opts.claimTrial) {
+    // Spawns that waited on the same probe all reach here: the first one takes the trial.
+    if (Date.now() - (lastTrial.get(key) ?? 0) < RECHECK_INTERVAL_MS) return true;
+    lastTrial.set(key, Date.now());
+    console.log(`[fallback] backend ${name} group ${group}: sidelined, nothing to ask — this spawn is the test`);
   }
   return false;
 }

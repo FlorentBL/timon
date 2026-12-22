@@ -35,6 +35,7 @@ import { pluginActivity } from './plugins/plugin-activity.js';
 import { PLUGIN_OWNER_PREFIX } from './users/api-tokens.js';
 import { accountBlock, accountHolds, AccountInactiveError } from './users/account-access.js';
 import { projectWorkRefusal } from './users/project-work.js';
+import { strictAgentRefusal } from './dispatcher.js';
 import type { BackupArchive } from './plugins/sdk-contract/backup.js';
 export type { BackupArchive } from './plugins/sdk-contract/backup.js';
 export { backupArchiveName, backupsDir, BackupSpaceError, listBackupArchives,
@@ -52,7 +53,17 @@ export type CreateRoutineInput = {
   project?: string | null;
   /** The account creating it; its tasks and missions run on its behalf. */
   ownerUserId?: string | null;
+  /** Its tasks run on `agent_name` or not at all (`tasks.strict_agent`). Default false. */
+  strict_agent?: boolean;
 } & RoutineExtras;
+
+/**
+ * Why the tasks of a strict routine would be blocked at dispatch, or null.
+ * Judged on the task the tick opens: no project of its own, so the agent's.
+ */
+export function routineStrictRefusal(r: { agent_name: string; task_type?: TaskType }): string | null {
+  return strictAgentRefusal({ agent_name: r.agent_name, type: r.task_type ?? 'chore', project: null, creator_mission_id: null });
+}
 
 /** A stored extras list, read as none when it is missing or malformed. */
 function storedList(raw: string | null): string[] {
@@ -112,6 +123,7 @@ export function createRoutine(input: CreateRoutineInput): RoutineRow {
     extra_skills: input.extra_skills ?? null,
     extra_mcp_servers: input.extra_mcp_servers ?? null,
     extra_allowed_tools: input.extra_allowed_tools ?? null,
+    strict_agent: input.strict_agent === true,
     last_run_at: null,
     next_run_at: nextAt,
   });
@@ -148,6 +160,7 @@ export function updateRoutine(
     extra_skills: fields.extra_skills,
     extra_mcp_servers: fields.extra_mcp_servers,
     extra_allowed_tools: fields.extra_allowed_tools,
+    strict_agent: fields.strict_agent,
     next_run_at: nextAt,
   });
   return dbApi.getRoutine(id)!;
@@ -568,6 +581,12 @@ export async function tickRoutines(): Promise<void> {
       // the right its save was checked against; otherwise this occurrence is
       // skipped, and the next one asks again.
       assertRoutineOwnerMayRun(r.owner_user_id, r.agent_name);
+      // Checked on save, judged again here: the agent may have been deleted
+      // or given another role since. The refusal is this occurrence's failed
+      // delivery (Triggers page), not one more BLOCKED task at every tick.
+      const strict = r.strict_agent === 1;
+      const refusal = strict ? routineStrictRefusal(r) : null;
+      if (refusal) throw new Error(refusal);
       const taskId = randomUUID();
       dbApi.createTask(taskId, r.name, r.agent_name, {
         description: r.prompt,
@@ -576,6 +595,7 @@ export async function tickRoutines(): Promise<void> {
         // The routine's creator: the task, and the mission it starts, run on
         // that account's behalf.
         ownerUserId: r.owner_user_id,
+        strictAgent: strict,
         ...routineTaskExtras(r),
       });
       dbApi.setTaskRoutine(taskId, r.id);

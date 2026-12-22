@@ -189,6 +189,40 @@ test('a Kanban task mission reads its task\'s attachments, never another task\'s
   assert.ok(![...chat.policy.ro, ...chat.policy.rw].some((p) => p.startsWith(`${uploads}${sep}`)));
 });
 
+test('a Kanban task mission reads the attachments of the idea its task carries, never another idea\'s', async () => {
+  const { db, dbApi } = await import('./db.js');
+  const { saveTodoAttachment } = await import('./attachments.js');
+  const png = { name: 'mockup.png', data: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0]).toString('base64') };
+  for (const id of [701, 702]) saveTodoAttachment(id, png);
+  const ideas = join(REAL_HOME, 'uploads', 'todos');
+  const own = join(ideas, '701');
+  const other = join(ideas, '702');
+  const reached = (policy: FencePolicy, dir: string): boolean =>
+    [...policy.ro, ...policy.rw].some((p) => p === dir || p.startsWith(`${dir}${sep}`));
+
+  dbApi.createTask('idea-task', 'implements an idea', 'fence.witness', { type: 'chore' });
+  dbApi.setTaskTodoId('idea-task', 701);
+  const run = await launch('fence.witness', { channel: 'dispatcher', meta: { task_id: 'idea-task' } });
+  assert.ok(run.policy.ro.includes(own), 'the idea\'s attachments folder, read-only');
+  assert.ok(!run.policy.rw.some((p) => p === ideas || p.startsWith(`${ideas}${sep}`)), 'never writable');
+  assert.ok(!run.policy.ro.includes(ideas), 'not the folder listing every idea');
+  assert.ok(!reached(run.policy, other), 'another idea stays closed');
+  assert.ok(![...run.policy.ro, ...run.policy.rw].includes(REAL_HOME), 'never the Timon home itself');
+
+  // An iteration carries no idea of its own: its verification root's opens, and only that one.
+  dbApi.createTask('idea-iter', 'implements an idea [iter:2]', 'fence.witness', { type: 'chore' });
+  db.prepare('UPDATE tasks SET verification_root_id = ? WHERE id = ?').run('idea-task', 'idea-iter');
+  const iteration = await launch('fence.witness', { channel: 'dispatcher', meta: { task_id: 'idea-iter' } });
+  assert.ok(iteration.policy.ro.includes(own), 'the root\'s idea');
+  assert.ok(!reached(iteration.policy, other));
+
+  // A task without an idea, and a chat mission, reach no idea's files.
+  dbApi.createTask('no-idea', 'plain chore', 'fence.witness', { type: 'chore' });
+  const plain = await launch('fence.witness', { channel: 'dispatcher', meta: { task_id: 'no-idea' } });
+  const chat = await launch();
+  for (const policy of [plain.policy, chat.policy]) assert.ok(!reached(policy, ideas));
+});
+
 test('a relaunched pilot is granted the series it has taken over', async () => {
   const { dbApi } = await import('./db.js');
   const original = 'old-pilot';

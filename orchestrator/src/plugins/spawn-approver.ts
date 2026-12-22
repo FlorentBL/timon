@@ -19,9 +19,16 @@
  * someone else never inherits it. Compared with the file rather than the live
  * copy because a CLI approval only reaches the live policy at the next restart:
  * its approver must be there when it does.
+ *
+ * A plugin allowed by its signature alone (`autoApproveSigned`) never enters
+ * that list, yet on an instance with several superadmins nobody could be named
+ * for it. Its approver is recorded with the `signature` basis instead
+ * (`POST /api/plugins/-/rights/:id/spawn-approver`, `timon plugin add
+ * --approver`) and counts only while the signature stands for the consent.
  */
 import { CONFIG_FILE, config, loadConfig } from '../config/load.js';
 import { db, dbApi, type UserRow } from '../db.js';
+import { mountedPluginStanding, pluginSpawnGrant } from './policy.js';
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS plugin_spawn_approvers (
@@ -30,22 +37,42 @@ CREATE TABLE IF NOT EXISTS plugin_spawn_approvers (
   approved_at INTEGER NOT NULL
 );
 `);
+// What the record stands on: an `approval` (the id in `spawn.approved`) or the
+// `signature` of a plugin that `autoApproveSigned` lets start missions, which
+// never enters the list. Additive, so an older build still reads the table.
+if (!(db.prepare('PRAGMA table_info(plugin_spawn_approvers)').all() as { name: string }[]).some((c) => c.name === 'basis')) {
+  db.exec(`ALTER TABLE plugin_spawn_approvers ADD COLUMN basis TEXT NOT NULL DEFAULT 'approval'`);
+}
 
-export function recordPluginSpawnApprover(pluginId: string, userId: string): void {
-  db.prepare(`INSERT INTO plugin_spawn_approvers (plugin_id, user_id, approved_at) VALUES (?, ?, ?)
-    ON CONFLICT(plugin_id) DO UPDATE SET user_id = excluded.user_id, approved_at = excluded.approved_at`)
-    .run(pluginId, userId, Date.now());
+export type SpawnApproverBasis = 'approval' | 'signature';
+
+export function recordPluginSpawnApprover(pluginId: string, userId: string, basis: SpawnApproverBasis = 'approval'): void {
+  db.prepare(`INSERT INTO plugin_spawn_approvers (plugin_id, user_id, approved_at, basis) VALUES (?, ?, ?, ?)
+    ON CONFLICT(plugin_id) DO UPDATE SET user_id = excluded.user_id, approved_at = excluded.approved_at, basis = excluded.basis`)
+    .run(pluginId, userId, Date.now(), basis);
 }
 
 export function forgetPluginSpawnApprover(pluginId: string): void {
   db.prepare('DELETE FROM plugin_spawn_approvers WHERE plugin_id = ?').run(pluginId);
 }
 
-/** Drops every record whose id is no longer approved. */
-export function forgetPluginSpawnApproversNotIn(approved: readonly string[]): void {
-  const rows = db.prepare('SELECT plugin_id FROM plugin_spawn_approvers').all() as { plugin_id: string }[];
-  for (const { plugin_id: id } of rows) {
-    if (!approved.includes(id)) forgetPluginSpawnApprover(id);
+/**
+ * Drops every record whose basis is gone: an `approval` whose id is no longer
+ * approved, and a `signature` once `autoApproveSigned` is off in the file or
+ * the package mounted now no longer carries a signature (or never declared the
+ * permission). A package not mounted yet keeps its record: the sweep runs
+ * before the plugins load, and a CLI choice made at install waits for them.
+ */
+export function forgetPluginSpawnApproversNotIn(approved: readonly string[], autoApproveSigned = true): void {
+  const rows = db.prepare('SELECT plugin_id, basis FROM plugin_spawn_approvers').all() as { plugin_id: string; basis: string }[];
+  for (const { plugin_id: id, basis } of rows) {
+    if (basis === 'signature') {
+      const standing = mountedPluginStanding(id);
+      const vouched = standing !== undefined && standing.trust !== 'unsigned' && standing.declaresSpawn;
+      if (!autoApproveSigned || (standing !== undefined && !vouched)) forgetPluginSpawnApprover(id);
+    } else if (!approved.includes(id)) {
+      forgetPluginSpawnApprover(id);
+    }
   }
 }
 
@@ -89,17 +116,42 @@ export function backfillPluginSpawnApprovers(approved: readonly string[]): void 
  */
 export function sweepPluginSpawnApprovers(file: string = CONFIG_FILE): void {
   let approved: readonly string[];
-  try { approved = loadConfig(file, { readonly: true }).pluginPolicy.spawn.approved; } catch { return; }
-  forgetPluginSpawnApproversNotIn(approved);
+  let autoApproveSigned: boolean;
+  try {
+    const { spawn } = loadConfig(file, { readonly: true }).pluginPolicy;
+    approved = spawn.approved;
+    autoApproveSigned = spawn.autoApproveSigned;
+  } catch { return; }
+  forgetPluginSpawnApproversNotIn(approved, autoApproveSigned);
   backfillPluginSpawnApprovers(approved);
 }
 
-/** The user who allowed this plugin to start missions, while that approval stands. */
+/**
+ * The user who allowed this plugin to start missions, while that approval
+ * stands: an `approval` record while the id is approved, a `signature` record
+ * while the signature stands for the consent (`pluginSpawnGrant`). A record
+ * whose basis is gone names nobody, even before the sweep removes it.
+ */
 export function pluginSpawnApprover(pluginId: string): string | null {
-  if (!config().pluginPolicy.spawn.approved.includes(pluginId)) return null;
-  const row = db.prepare('SELECT user_id FROM plugin_spawn_approvers WHERE plugin_id = ?')
-    .get(pluginId) as { user_id: string } | undefined;
-  return row?.user_id ?? null;
+  const row = db.prepare('SELECT user_id, basis FROM plugin_spawn_approvers WHERE plugin_id = ?')
+    .get(pluginId) as { user_id: string; basis: string } | undefined;
+  if (!row) return null;
+  const standing = row.basis === 'signature'
+    ? pluginSpawnGrant(pluginId) === 'signed'
+    : config().pluginPolicy.spawn.approved.includes(pluginId);
+  return standing ? row.user_id : null;
+}
+
+/**
+ * What a new record for this plugin stands on, or `null` when it may not start
+ * missions at all (refused, or not allowed yet): the file's approval first, the
+ * signature otherwise, so a later withdrawal of the approval leaves a signed
+ * plugin with nobody named rather than with a stale record.
+ */
+export function spawnApproverBasis(pluginId: string): SpawnApproverBasis | null {
+  const grant = pluginSpawnGrant(pluginId);
+  if (grant === 'denied' || grant === 'none') return null;
+  return config().pluginPolicy.spawn.approved.includes(pluginId) ? 'approval' : 'signature';
 }
 
 /**

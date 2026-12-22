@@ -5,7 +5,7 @@
  */
 import type { Request } from 'express';
 import { listAgents } from './agent.js';
-import { explainRefusal, mayDelegate, resolveOrchestrates, type EffectiveOrchestrates } from './agent-orchestration.js';
+import { displayResolver, explainRefusal, mayDelegate, type EffectiveOrchestrates } from './agent-orchestration.js';
 import { dbApi } from './db.js';
 import { mainAgentName } from './main-agent.js';
 import { auditRequest } from './users/audit-actor.js';
@@ -58,13 +58,17 @@ export function delegationRefusal(req: Request, target: string, claimedMission?:
 }
 
 /** Effective lists of every agent, from one roster read (list + detail routes). */
-export function effectiveOrchestration(names?: readonly string[]): Map<string, EffectiveOrchestrates> {
-  const roster = listAgents();
-  const main = mainAgentName();
+export function effectiveOrchestration(
+  names?: readonly string[],
+  snapshot?: { roster: ReturnType<typeof listAgents>; main: string | null },
+): Map<string, EffectiveOrchestrates> {
+  const roster = snapshot ? snapshot.roster : listAgents();
+  const main = snapshot ? snapshot.main : mainAgentName();
   const out = new Map<string, EffectiveOrchestrates>();
+  const lookup = displayResolver(roster, main);
   for (const a of roster) {
     if (names && !names.includes(a.name)) continue;
-    const effective = resolveOrchestrates(a.name, roster, main);
+    const effective = lookup(a.name);
     if (effective) out.set(a.name, effective);
   }
   return out;

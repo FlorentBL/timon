@@ -7,6 +7,7 @@ import { reportDirectoryPick, useDirectoryPicker } from '@/components/directory-
 import { cn } from '@/lib/utils';
 import { t } from '@/lib/i18n';
 import { settingCopy } from '@/lib/settings-copy';
+import { SegmentedChoice } from './row-controls';
 
 export type Setting = {
   key: string;
@@ -24,6 +25,7 @@ export type Setting = {
   owner?: string | null;
   /** `directory`: a folder path, pickable with the OS dialog on desktop. */
   input?: 'directory' | null;
+  options?: string[];
   /** Inclusive bounds of a numeric setting; the daemon refuses a value outside them. */
   min?: number | null;
   max?: number | null;
@@ -60,6 +62,7 @@ export function SettingsRow({
   const description = settingCopy(setting.key, 'description', setting.description);
   const unit = settingCopy(setting.key, 'unit', setting.unit);
   const locked = setting.source === 'env' || setting.source === 'config';
+  const choices = setting.options?.map(id => ({ id, label: settingCopy(setting.key, `options.${id}`, id) }));
   const current = draft !== undefined ? draft : String(setting.value);
   const dirty = draft !== undefined && draft !== String(setting.value);
   const rangeError = dirty ? settingRangeError(setting, current) : null;
@@ -108,15 +111,24 @@ export function SettingsRow({
             {t('settingsPage.defaultValue', {
               value: String(setting.default) === ''
                 ? t('settingsPage.empty')
-                : unit ? `${String(setting.default)} ${unit}` : String(setting.default),
+                : unit ? `${String(setting.default)} ${unit}` : choices?.find(choice => choice.id === setting.default)?.label ?? String(setting.default),
             })}
           </p>
         )}
       </div>
 
       <div className="flex shrink-0 flex-col items-end gap-1 self-start">
-        <div className="flex items-center gap-2">
-          {setting.type === 'bool' ? (
+        <div className={cn('flex gap-2', choices?.length ? 'flex-col items-end' : 'items-center')}>
+          {choices?.length ? (
+            <SegmentedChoice
+              name={setting.key}
+              label={label}
+              options={choices}
+              value={String(setting.value)}
+              disabled={locked || saving}
+              onChoose={(id) => void onSave(setting.key, id)}
+            />
+          ) : setting.type === 'bool' ? (
             // The same switch as the panes around it (Appearance, Developer
             // mode): one control for on/off across the whole dialog.
             <Switch

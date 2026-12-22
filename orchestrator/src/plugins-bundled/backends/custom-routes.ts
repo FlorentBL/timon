@@ -25,7 +25,7 @@
  */
 import { registerManagedBackendRoutes } from './manage-routes.js';
 import { refuseBackendChange } from './change-gate.js';
-import { backendKeyGrant, ownerNote, reserveBackendKey, secretNameFor } from './backend-keys.js';
+import { backendKeyCondition, ownerNote, reserveBackendKey, secretNameFor } from './backend-keys.js';
 import { activeProfiles, installedProfiles } from '../../backends/registry.js';
 import { modelPreferences } from '../../backends/model-preferences.js';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -531,7 +531,7 @@ export function registerCustomBackendRoutes(router: Router): void {
         // of other missions, a plugin, the broker — ever receives it. An entry
         // with no grant would never reach a mission (SECRETS-VAULT.md §5.2), a
         // `global` one would reach them all.
-        secretId = createSecret({ name: secretName, value: input.key, note: ownerNote(id), grants: [backendKeyGrant(id)] }).id;
+        secretId = createSecret({ name: secretName, value: input.key, note: ownerNote(id), conditions: [backendKeyCondition(id)] }).id;
       } catch (err) {
         const code = err instanceof SecretStoreError ? err.code : 'unknown';
         const status = code === 'unavailable' ? 503 : code === 'duplicate' ? 409 : 400;
@@ -664,7 +664,7 @@ export function registerCustomBackendRoutes(router: Router): void {
           const owned = dbApi.getSecret(existing.id);
           if (owned) reserveBackendKey(id, owned);
         } else {
-          createSecret({ name: secretNameFor(id), value: input.key, note: ownerNote(id), grants: [backendKeyGrant(id)] });
+          createSecret({ name: secretNameFor(id), value: input.key, note: ownerNote(id), conditions: [backendKeyCondition(id)] });
         }
       } catch (err) {
         const code = err instanceof SecretStoreError ? err.code : 'unknown';

@@ -14,6 +14,7 @@
 export const SETTINGS_GROUP_TO_SLOT: Readonly<Record<string, string>> = Object.freeze({
   Missions: 'settings.missions',
   'LLM fallback': 'settings.llmfallback',
+  'Local LLM': 'settings.localllm',
   Resources: 'settings.resources',
   Reaper: 'settings.reaper',
   Worktrees: 'settings.worktrees',
@@ -34,6 +35,9 @@ export const SETTINGS_GROUP_TO_SLOT: Readonly<Record<string, string>> = Object.f
   Backup: 'settings.backup',
   'Agent trash': 'settings.agenttrash',
   Push: 'settings.notifications',
+  // Not a daemon group either: the rows of Access & network › Browser come
+  // from their owner plugins, and this is where a client half adds its own.
+  Browser: 'settings.browser',
 });
 
 const SETTINGS_SLOT_TO_GROUP: Readonly<Record<string, string>> = Object.freeze(

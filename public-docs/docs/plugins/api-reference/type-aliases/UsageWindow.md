@@ -13,7 +13,18 @@ without touching this definition, and the UI iterates over what it gets.
 
 `utilization` is a PERCENTAGE in [0, 100], not a 0..1 ratio.
 
+`group`: the quota group this window measures, for a provider whose account
+holds several independent reserves (one per family of models). An opaque id
+the provider chooses, shared by every window of the group and by
+`AccountUsage.modelGroups`. Absent: the window speaks for the whole account.
+
 ## Properties
+
+### group?
+
+> `optional` **group?**: `string`
+
+***
 
 ### resets\_at
 

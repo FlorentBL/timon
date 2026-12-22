@@ -1,5 +1,5 @@
 import { backendCollisionReason, parsePackBackend, toProfile } from '../backends/local-profiles.js';
-import { registerPackProfile } from '../backends/registry.js';
+import { registerPackProfile, unsupportedProfileDiagnostic } from '../backends/registry.js';
 import { openPluginKvValue } from '../secrets/plugins.js';
 import type { PluginHost } from './context.js';
 import type { PluginManifest } from './manifest.js';
@@ -44,6 +44,7 @@ export function mountProviderPack(manifest: PluginManifest, kv: PluginHost['kv']
     };
     try {
       disposers.push(registerPackProfile(manifest.id, toProfile(file), refs.length ? {
+        envKeys: refs.map((ref) => ref.envKey),
         probe: () => read().issue,
         resolve: () => {
           const result = read();
@@ -51,7 +52,8 @@ export function mountProviderPack(manifest: PluginManifest, kv: PluginHost['kv']
           return result.env;
         },
       } : undefined));
-      profiles.push({ index, id: file.id, issue: null });
+      // An entry that would run `claude` or `codex` and cannot is registered but held inactive: say why in the plugin's status.
+      profiles.push({ index, id: file.id, issue: unsupportedProfileDiagnostic(file.id) });
     } catch {
       profiles.push({ index, id: file.id, issue: backendCollisionReason(file.id) });
     }

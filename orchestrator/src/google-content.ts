@@ -9,7 +9,8 @@
  *
  *  - Recognised by the tool's NAME: the CLI calls a tool of an MCP server
  *    `mcp__<key>__<tool>`, and the connector's servers are keyed
- *    `google-<service>-<first 8 hex of the account id>` (codex turns `-` into
+ *    `google-<service>-<16 hex of the account id>`, or its first 8 for a server
+ *    declared before the id was widened (codex turns `-` into
  *    `_`). The name survives the server's deletion, so a result is still
  *    attributable after a disconnect.
  *  - Marked when the event is stored: every `tool_result` block answering such
@@ -22,7 +23,7 @@
  *    from it instead of reading every event of every mission. Metadata only.
  *
  * The core names no account store: the connector module registers how an
- * 8-hex prefix resolves to an account id (`registerGoogleAccountResolver`);
+ * prefix (8 or 16 hex) resolves to an account id (`registerGoogleAccountResolver`);
  * without it the prefix itself is recorded, which the purge still matches.
  * It also registers which accounts are connected (`registerGoogleAccountList`),
  * which the retention sweep reads; the sweep itself runs in the core, the
@@ -68,7 +69,7 @@ export function googleContentMark(account: string, at: number = Date.now(), serv
   return { source: 'google', account, service, expires_at: at + googleRetentionMs() };
 }
 
-const TOOL_NAME = /(?:^|__)google[-_](gmail|calendar|drive)[-_]([0-9a-f]{8})(?:__|$)/;
+const TOOL_NAME = /(?:^|__)google[-_](gmail|calendar|drive)[-_]([0-9a-f]{16}|[0-9a-f]{8})(?:__|$)/;
 
 /** The service and account prefix a tool name points at, or null when it is not a Google server's. */
 export function googleToolOf(name: unknown): { service: GoogleContentService; prefix: string } | null {

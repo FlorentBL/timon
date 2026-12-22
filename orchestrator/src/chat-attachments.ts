@@ -29,6 +29,7 @@ import { mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { TIMON_HOME } from './paths.js';
+import { drain } from './sliced-work.js';
 import { composePrompt, type PromptPart, type PromptPresentation } from './prompt-presentation.js';
 import { replyAttachment, replyPart, type ReplyTarget } from './reply-to.js';
 
@@ -190,6 +191,15 @@ export function purgeChatAttachments(
   ttlMs: number,
   now: number = Date.now(),
 ): PurgeOutcome {
+  return drain(purgeChatAttachmentsSteps(lifetimeOf, ttlMs, now));
+}
+
+/** `purgeChatAttachments` one folder per step: a folder's decision and its removal stay in the same step. */
+export function* purgeChatAttachmentsSteps(
+  lifetimeOf: (missionId: string) => MissionLifetime | null,
+  ttlMs: number,
+  now: number = Date.now(),
+): Generator<void, PurgeOutcome> {
   const root = chatAttachmentsRoot();
   const out: PurgeOutcome = { removed: [], keptLive: 0, keptRecent: 0 };
   let entries: string[];
@@ -199,6 +209,7 @@ export function purgeChatAttachments(
     return out; // nothing was ever attached
   }
   for (const entry of entries) {
+    yield;
     const dir = join(root, entry);
     const life = lifetimeOf(entry);
     if (life?.live) { out.keptLive += 1; continue; }

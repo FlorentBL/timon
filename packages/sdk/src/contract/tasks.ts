@@ -99,6 +99,14 @@ export type PluginTaskInput = {
   fallbackModel?: string | null;
   /** Git branch a `code` task's worktree starts from. */
   base?: string | null;
+  /**
+   * The task runs on `agent` or not at all: never handed to the role's holder,
+   * no agent created for it, and its review, merge, doc and iterations only go
+   * to agents the project already has. Always on for a task a job creates; set
+   * it to get the same from an account's call. Fixed at creation. Not on a
+   * mirror task.
+   */
+  strictAgent?: boolean;
   /** `full` (default), `code-self` or `code-group`. */
   pipeline?: string | null;
   extraSkills?: string[];
@@ -172,8 +180,10 @@ export type PluginTaskDoneInput = {
  *    webhook delivery or an event handler, takes the approval and the quota
  *    of `missions.spawn` (`pluginPolicy.spawn`) — the operator is asked on an
  *    action card.
+ *  - `remote_execution_refused` (API 33): a task an account link places for
+ *    another machine, where this machine cannot fence remote work strictly.
  */
-export type PluginTaskErrorCode = 'invalid' | 'not_found' | 'conflict' | 'forbidden';
+export type PluginTaskErrorCode = 'invalid' | 'not_found' | 'conflict' | 'forbidden' | 'remote_execution_refused';
 
 export type PluginTaskEventKind =
   | 'task_created'

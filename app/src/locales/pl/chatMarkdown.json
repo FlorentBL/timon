@@ -32,7 +32,20 @@
     "slide": "Slajd {n}",
     "untitledSlide": "(bez tytułu)",
     "moreSlides": "Pokazano tylko pierwsze slajdy: {count}.",
-    "sheets": "Arkusze"
+    "sheets": "Arkusze",
+    "print": "Drukuj",
+    "printFailed": "Nie udało się wydrukować tego pliku PDF stąd. Użyj przycisku drukowania przeglądarki PDF.",
+    "openWithApp": "Otwórz w aplikacji systemowej",
+    "openWithAppFailed": "Nie udało się otworzyć pliku w jego aplikacji.",
+    "openRemote": "Ten plik jest na innym komputerze: pobierz go, aby otworzyć go tutaj.",
+    "find": "Szukaj w dokumencie",
+    "findShortcut": "Szukaj w dokumencie (Ctrl+F)",
+    "findPlaceholder": "Szukaj",
+    "findPrevious": "Poprzedni wynik",
+    "findNext": "Następny wynik",
+    "findClose": "Zamknij wyszukiwanie",
+    "findCount": "{index} / {total}",
+    "findNone": "Brak wyników"
   },
   "fileEditor": {
     "view": "Podgląd",

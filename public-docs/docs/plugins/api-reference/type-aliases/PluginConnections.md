@@ -25,6 +25,32 @@ Integration contracts and facades, available from apiVersion 3.
 
 ***
 
+### createOwn()
+
+> **createOwn**(`type`, `input`): `Promise`\<[`PluginUserConnection`](PluginUserConnection.md)\>
+
+Create an approved, enabled connection of a type this plugin registered.
+API 33, sensitive `connections:users:write`. Built-in and signed plugins
+can use all three writes, as can unsigned plugins loaded in developer mode.
+Each write requires a superadmin's browser session and affects only that account.
+The returned connection lists secret names only.
+
+#### Parameters
+
+##### type
+
+`string`
+
+##### input
+
+[`PluginUserConnectionInput`](PluginUserConnectionInput.md)
+
+#### Returns
+
+`Promise`\<[`PluginUserConnection`](PluginUserConnection.md)\>
+
+***
+
 ### forUser()
 
 > **forUser**(`ownerUserId`): `Promise`\<[`PluginUserConnection`](PluginUserConnection.md)[]\>
@@ -132,6 +158,24 @@ secrets), with no messaging transport. `connections:register`, apiVersion 7.
 
 ***
 
+### removeOwn()
+
+> **removeOwn**(`id`): `Promise`\<`void`\>
+
+Delete the connection and its vault keys, under the same rules as `updateOwn`.
+
+#### Parameters
+
+##### id
+
+`string`
+
+#### Returns
+
+`Promise`\<`void`\>
+
+***
+
 ### update()
 
 > **update**(`id`, `patch`): `Promise`\<[`PluginMessagingConnection`](PluginMessagingConnection.md)\>
@@ -149,6 +193,28 @@ secrets), with no messaging transport. `connections:register`, apiVersion 7.
 #### Returns
 
 `Promise`\<[`PluginMessagingConnection`](PluginMessagingConnection.md)\>
+
+***
+
+### updateOwn()
+
+> **updateOwn**(`id`, `patch`): `Promise`\<[`PluginUserConnection`](PluginUserConnection.md)\>
+
+Edit one of this account's connections of a currently registered type of this plugin.
+
+#### Parameters
+
+##### id
+
+`string`
+
+##### patch
+
+[`PluginUserConnectionPatch`](PluginUserConnectionPatch.md)
+
+#### Returns
+
+`Promise`\<[`PluginUserConnection`](PluginUserConnection.md)\>
 
 ***
 

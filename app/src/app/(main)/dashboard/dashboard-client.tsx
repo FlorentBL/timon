@@ -2,6 +2,8 @@
 
 import { glyphOf } from '@/components/agent-avatar';
 import { useAgentLabels } from '@/lib/agent-label';
+import { startSecondaryPoll } from '@/lib/secondary-poll';
+import { useIslandRouteVisible } from '@/components/islands/island-workspace';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Area,
@@ -61,18 +63,20 @@ export function DashboardClient() {
   }), [locale]);
   const [stats, setStats] = useState<Stats | null>(null);
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (signal: AbortSignal) => {
     try {
-      const r = await fetch('/api/ui/stats', { cache: 'no-store' });
-      if (r.ok) setStats(await r.json());
+      const r = await fetch('/api/ui/stats', { cache: 'no-store', signal });
+      if (!r.ok) return;
+      const next = (await r.json()) as Stats;
+      // Dropped while it was in flight (window hidden, page left): not shown.
+      if (!signal.aborted) setStats(next);
     } catch { /* keep state */ }
   }, []);
 
-  useEffect(() => {
-    refresh();
-    const id = setInterval(refresh, 5000);
-    return () => clearInterval(id);
-  }, [refresh]);
+  // One read at a time, so an older answer never lands over a newer one. None
+  // while another tab of the island hides the page; one at once on its return.
+  const shown = useIslandRouteVisible();
+  useEffect(() => (shown ? startSecondaryPoll(refresh, 5000) : undefined), [refresh, shown]);
 
   if (!stats) {
     return (

@@ -172,7 +172,7 @@ export function parseCursorSettingsPatch(args: Record<string, unknown>): { patch
 
 // ── The cursor ──────────────────────────────────────────────────────────────
 
-/** The window an action aims at; `x`/`y` are pixels of that window's screenshot, as for `click`. */
+/** A window target for move_cursor. Windows takes screen coordinates, macOS and Linux take capture pixels. */
 export interface WindowAim { pid: number; windowId: number; x: number; y: number }
 
 export class AgentCursor {
@@ -202,15 +202,16 @@ export class AgentCursor {
   }
 
   /**
-   * Glides the overlay to a point of a window. `scope: 'window'` is fixed: it only moves the overlay
-   * (and hovers by a route that leaves the real pointer alone where one exists). Never throws when
-   * the cursor is off; a refusal of the driver is dropped, the real action decides success.
+   * Glides the overlay to a point of a window. The scope is left out on purpose: `window` is the driver's
+   * default, it only moves the overlay (and hovers by a route that leaves the real pointer alone where one
+   * exists), and `desktop` is never asked for. Sending `scope: 'window'` next to a target is refused with
+   * `invalid_action_target` by Cua Driver 0.73.7 on Linux, which left the agent without a cursor.
+   * Never throws when the cursor is off; a refusal of the driver is dropped, the real action decides success.
    */
   async moveTo(aim: WindowAim): Promise<void> {
     if (!this.shown) return;
     try {
       await this.session.call('move_cursor', {
-        scope: 'window',
         target: { kind: 'window', pid: aim.pid, window_id: aim.windowId },
         x: aim.x,
         y: aim.y,

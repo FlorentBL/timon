@@ -29,7 +29,7 @@ Open **Settings → AI models → Providers**, choose **Add a provider**, then *
 | **Base URL** | For Anthropic, the address the provider documents for `ANTHROPIC_BASE_URL`, without `/v1`. For OpenAI Responses, the address ending in `/v1`. |
 | **API key** | Stored in the secrets vault, never in a file, and never shown again. Leave it empty for a local server that asks for none. |
 
-On an Anthropic endpoint other than Anthropic's own API, Timon turns the Claude CLI's tool search off (`ENABLE_TOOL_SEARCH=false`): every tool, the browser's included, is declared in full from the first request, because a compatible endpoint does not expand the tool references that tool search relies on.
+On third-party Anthropic-compatible endpoints, Timon turns off Claude Code's Tool Search by default (`ENABLE_TOOL_SEARCH=false`) because these endpoints may leave tool references unresolved. The `timon` server then starts with [core tools](agent-tools.md#using-timon-tools-with-a-small-context-window). The agent can load more with `tool_list` and `tool_get`.
 
 **Test** makes one call to the provider's model listing and tells you which of these is true:
 

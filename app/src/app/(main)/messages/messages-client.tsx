@@ -1,6 +1,9 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { startSecondaryPoll } from '@/lib/secondary-poll';
+import { useIslandRouteVisible } from '@/components/islands/island-workspace';
+import { firstBatchLeftRowsOut, LIST_FIRST_BATCH } from '@/lib/list-first-batch';
 import Link from 'next/link';
 import { ArrowLeft, ArrowRight, ChevronDown, ChevronRight, Copy, Search, X } from 'lucide-react';
 import {
@@ -295,6 +298,9 @@ function MessageBody({ payload, compact, className }: { payload: string; compact
   );
 }
 
+/** The latest messages an inbox lists (the route's own cap). */
+const INBOX_PAGE = 200;
+
 export function MessagesClient({ initialAgent }: { initialAgent?: string }) {
   const { agents, identityOf } = useAgentIdentities();
   const [agent, setAgent] = useState<string>(initialAgent || '*');
@@ -308,28 +314,64 @@ export function MessagesClient({ initialAgent }: { initialAgent?: string }) {
   // usually sits in the other agent's inbox). `null` = looked up, not found.
   const [parent, setParent] = useState<{ id: string; msg: Message | null } | null>(null);
 
-  const fetchMessages = useCallback(async () => {
+  // The list holds only its first rows, or none yet, the rest on its way:
+  // the count and the empty list say so instead of "none".
+  const [filling, setFilling] = useState(true);
+  /** The inbox shown now: a read for another one (left a moment ago) is not shown. */
+  const shownInbox = useRef({ agent, status });
+  shownInbox.current = { agent, status };
+  /** Bumped by every read: only the latest one started may land. */
+  const readSeq = useRef(0);
+  /** The inbox last shown whole: read again, it comes whole at once. */
+  const wholeFor = useRef<string | null>(null);
+
+  const fetchMessages = useCallback(async (signal?: AbortSignal) => {
     if (!agent) return;
+    const key = `${agent}\n${status}`;
+    const ticket = ++readSeq.current;
+    const current = () => !signal?.aborted && ticket === readSeq.current
+      && shownInbox.current.agent === agent && shownInbox.current.status === status;
+    const read = async (limit: number) => {
+      const qs = new URLSearchParams({ to: agent, limit: String(limit) });
+      if (status !== 'all') qs.set('status', status);
+      const r = await fetch(`/api/ui/messages?${qs.toString()}`, { cache: 'no-store', signal });
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      return (await r.json()) as { messages?: Message[]; has_more?: unknown };
+    };
     setLoading(true);
     try {
-      const qs = new URLSearchParams({ to: agent, limit: '200' });
-      if (status !== 'all') qs.set('status', status);
-      const r = await fetch(`/api/ui/messages?${qs.toString()}`, { cache: 'no-store' });
-      if (!r.ok) throw new Error(`HTTP ${r.status}`);
-      const j = (await r.json()) as { messages?: Message[] };
-      setMessages(j.messages ?? []);
+      // The first read of an inbox asks for what fills a screen, then for
+      // the whole page, which replaces it; a later one for the whole page.
+      const short = wholeFor.current !== key;
+      const first = await read(short ? LIST_FIRST_BATCH : INBOX_PAGE);
+      if (!current()) return;
+      const rows = first.messages ?? [];
+      const partial = short && firstBatchLeftRowsOut(first, rows.length, LIST_FIRST_BATCH);
+      setMessages(rows);
+      setFilling(partial);
+      if (!partial) {
+        wholeFor.current = key;
+        return;
+      }
+      const whole = await read(INBOX_PAGE);
+      if (!current()) return;
+      setMessages(whole.messages ?? []);
+      setFilling(false);
+      wholeFor.current = key;
     } catch (err) {
+      // A read dropped or overtaken says nothing: the one that replaced it will.
+      if (!current()) return;
+      setFilling(false);
       toast.error((err as Error).message);
     } finally {
-      setLoading(false);
+      if (ticket === readSeq.current) setLoading(false);
     }
   }, [agent, status]);
 
-  useEffect(() => {
-    fetchMessages();
-    const id = setInterval(fetchMessages, 3000);
-    return () => clearInterval(id);
-  }, [fetchMessages]);
+  // One read at a time, none behind Settings, a hidden window or another tab
+  // of the island; one at once when the page shows again.
+  const shown = useIslandRouteVisible();
+  useEffect(() => (shown ? startSecondaryPoll(fetchMessages, 3000) : undefined), [fetchMessages, shown]);
 
   const pick = useCallback(async (id: string) => {
     try {
@@ -391,7 +433,7 @@ export function MessagesClient({ initialAgent }: { initialAgent?: string }) {
     return () => { off = true; };
   }, [selected?.in_reply_to, byId, selected]);
 
-  const emptyText = agent ? t('inboxPage.empty') : t('inboxPage.noAgent');
+  const emptyText = !agent ? t('inboxPage.noAgent') : filling ? t('inboxPage.loading') : t('inboxPage.empty');
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-background">
@@ -417,8 +459,8 @@ export function MessagesClient({ initialAgent }: { initialAgent?: string }) {
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="pending">{t('inboxPage.statusPending', { count: counts.pending })}</SelectItem>
-              <SelectItem value="picked">{t('inboxPage.statusPicked', { count: counts.picked })}</SelectItem>
+              <SelectItem value="pending">{t('inboxPage.statusPending', { count: filling ? '…' : counts.pending })}</SelectItem>
+              <SelectItem value="picked">{t('inboxPage.statusPicked', { count: filling ? '…' : counts.picked })}</SelectItem>
               <SelectItem value="all">{t('inboxPage.statusAll')}</SelectItem>
             </SelectContent>
           </Select>
@@ -457,7 +499,7 @@ export function MessagesClient({ initialAgent }: { initialAgent?: string }) {
             </button>
           )}
         </div>
-        <Button size="sm" variant="outline" onClick={fetchMessages} disabled={loading}>
+        <Button size="sm" variant="outline" onClick={() => { void fetchMessages(); }} disabled={loading}>
           {loading ? '…' : t('inboxPage.refresh')}
         </Button>
       </div>
@@ -469,7 +511,7 @@ export function MessagesClient({ initialAgent }: { initialAgent?: string }) {
           selected && 'hidden md:flex',
         )}>
           <div className="px-4 py-1.5 text-[11px] text-muted-foreground">
-            {t('inboxPage.count', { count: visible.length })}
+            {filling ? t('inboxPage.loading') : t('inboxPage.count', { count: visible.length })}
           </div>
           <div className="min-h-0 flex-1 overflow-auto">
             {visible.length === 0 ? (

@@ -16,7 +16,7 @@ row that fits.
 | You have | You write | Where |
 | --- | --- | --- |
 | An endpoint that speaks the Anthropic API or OpenAI Responses, for your own installation | Nothing: a form or a JSON file | [Add a provider](../usage/add-a-provider.md) |
-| The same endpoint, to share with other users | A declarative pack: JSON, no code | [Share a declarative pack](#share-a-declarative-pack) |
+| An OpenAI Responses endpoint, to share with other users | A declarative pack: JSON, no code | [Share a declarative pack](#share-a-declarative-pack) |
 | An agent that is in the official ACP registry | Nothing: install it from Settings | [Agents from the ACP registry](#agents-from-the-acp-registry) |
 | An OpenAI Responses endpoint whose token must be refreshed, or looked up per user | A profile with a few lines of code | [Add code for dynamic credentials](#add-code-for-dynamic-credentials) |
 | An agent that speaks ACP and is not in the registry | One row of data on the daemon's ACP engine | [Write it with the SDK's provider kit](#write-it-with-the-sdks-provider-kit) |
@@ -91,12 +91,12 @@ with values supported by your provider:
       "id": "acme-responses",
       "dialect": "codex",
       "label": "Acme Responses",
-      "env": { "ACME_API_KEY": { "setting": "apiKey" } },
+      "env": { "BACKEND_ACME_API_KEY": { "setting": "apiKey" } },
       "providerConfig": {
         "id": "acme",
         "name": "Acme",
         "baseUrl": "https://responses.example.test/v1",
-        "envKey": "ACME_API_KEY",
+        "envKey": "BACKEND_ACME_API_KEY",
         "wireApi": "responses"
       },
       "defaultModel": "example-model",
@@ -112,10 +112,26 @@ the key in its plugin settings. No JavaScript is loaded, even if an `index.js`
 file exists. API 2 is the original backend-facade floor; declarative packs need
 a Timon release supporting `timon.backends` (introduced on 18 September 2026).
 
-For an Anthropic-compatible endpoint, use `dialect: "claude"` with
-`ANTHROPIC_BASE_URL` as a literal URL and `ANTHROPIC_AUTH_TOKEN` as the setting
-reference; omit `providerConfig`. The [cookbook](examples.md#provider-pack)
-contains both complete profiles in one pack.
+A pack profile on `codex` is held to a narrow shape, because Timon starts the
+installed Codex CLI for it and a pack has no code to vouch for anything else:
+
+- `providerConfig` with `"wireApi": "responses"`, and an `https` or `http` URL;
+- `env` holds exactly one entry, a `{ "setting": … }` reference named like
+  `providerConfig.envKey`, which must start with `BACKEND_` or `OPENAI_`. A
+  literal value or a vault reference next to it is refused;
+- no `cmd`, and the user's ChatGPT sign-in is never used for it.
+
+An entry that does not fit stays inactive, and the reason appears in the
+plugin status and in the provider list, with the field it concerns. Its
+missions run as a third-party profile: they do not get the Timon MCP tools
+(kanban, memory and the like).
+
+A pack cannot offer an Anthropic-compatible endpoint: a profile on the `claude`
+provider would start Claude Code, which Timon never launches for a plugin, so it
+stays inactive, with its reason. Add that endpoint for your own installation from
+Settings, under Providers, or from a local backend file
+([Add a provider](../usage/add-a-provider.md)). The
+[cookbook](examples.md#provider-pack) has a complete Responses pack.
 
 For a real provider to start from, the cookbook also has a
 [ready-to-install OpenRouter pack](examples.md#provider-openrouter): a fixed
@@ -131,8 +147,8 @@ availability is checked when the catalogue is consulted. Saving, replacing or
 clearing it takes effect without reloading the plugin. A manifest secret
 default is not used. Keep actual keys out of the package.
 
-Alternatively, `{ "secret": "ACME_API_KEY" }` references a vault entry, subject
-to the mission's normal secret grants. See [Secrets](secrets.md). TypeScript
+Outside the Codex path above, `{ "secret": "ACME_API_KEY" }` references a vault
+entry, subject to the mission's normal secret grants. See [Secrets](secrets.md). TypeScript
 authors can import `SettingRef`, `SecretRef` and `LocalBackendFile` from the SDK.
 A setting reference is valid only in a plugin pack, not a standalone local file.
 
@@ -844,6 +860,19 @@ return [{ type: HOST_REQUEST_CANCELLED, payload: { type: HOST_REQUEST_CANCELLED,
 Without that event, the request stays open in the conversation until its delay
 runs out.
 
+A `url` mode request sends the person to a web page. When the server carries an
+`elicitation_id` for it, pass it on as `elicitationId` in the request, and when
+the server later reports that step done (MCP `notifications/elicitation/complete`),
+emit a `host_request_complete` event (`HOST_REQUEST_COMPLETE`) with that id. The
+card then says the step is done; it still waits for the person to accept it.
+
+```js
+// in parseLine, for the CLI's own "elicitation complete" frame
+return [{ type: HOST_REQUEST_COMPLETE, payload: {
+  type: HOST_REQUEST_COMPLETE, kind: 'elicitation', elicitationId,
+} }];
+```
+
 
 ## Write it with the SDK's provider kit
 
@@ -953,6 +982,7 @@ strategies (`session`, `permission`, `limits`, `mcp`, `usage`, `models`, `reason
 | `passthroughEnv` — non-secret variables the CLI needs (its home or config folder) | copied into the process; a name that reads like a credential is refused |
 | `modelCache` — `{ slugs(), levels(), models?() }`, synchronous readers of the models the CLI lists for the signed-in account. `models()` (optional, API 20; a Timon that does not know it calls `slugs()` only) returns `{ slug, label?, rank?, contextWindow?, isDefault? }` entries: that list then decides which models exist, their order (lowest `rank` first), the default (`isDefault`, else the lowest rank), the label and the context window, and the profile only adds its own metadata by slug. Without `models()`, `slugs()` only appends the slugs the profile does not name | the model catalogue (the profile's own list serves when they return `null`, or `models()` an empty list). The user's own changes still win: models they added by hand, their order, their default and the models they removed |
 | `protocols` — `'anthropic'`, `'openai-responses'` | the *Add a provider* form: an endpoint that speaks that protocol is reached through your CLI (only for a provider shipped with Timon) |
+| `hostedConnectors`, `hostedConnectorsFor(env)` | the *Account connectors* line of the model's instructions: `hostedConnectorsFor` refines the flat flag for one profile (the same function, same meaning, as on a `Dialect`) |
 | `oneShot`, `authStatus` | the daemon's own tasks (the first active provider that declares `oneShot` is also the default backend), the sign-in status |
 | `spans` — `'stream-json'` or a function | the trace |
 | `accounts` — how the CLI signs in | several subscription accounts, signed in from the browser |
@@ -1251,6 +1281,19 @@ The four rules the helpers make easy, and the bench checks:
   none; `accountUsage()` fills it for you. The names of `windows` are yours
   (`five_hour`, `weekly`…); the interface shows what it gets.
 
+**Quota groups (optional).** An account whose models share several independent
+reserves (one per model family) can say so with two optional fields: a `group`
+id on a window (the same id on every window of that reserve), and a
+`modelGroups` map on the returned `AccountUsage` (model slug → group id), for the
+models the probe could place. The core reads nothing else — no group labels, no
+provider names. When a turn's model has a known group, a limit reached (measured
+or announced in text) blocks that group only: the account's other models keep
+serving, the pre-launch check re-reads only that group's windows, and the
+exclusion lifts per group at its reset. An unknown group (model absent from
+`modelGroups`, the probe down or silent, the agent's default model) keeps the
+whole-backend behaviour. Access refusals, a balance refusal (402) and the
+circuit breaker stay global. A provider without groups changes nothing.
+
 The probe receives the profile: return `null` when it does not apply, for example
 a third-party endpoint behind the same CLI, which has no such quota. When nobody
 is signed in, reject with `new usage.UsageNotSignedInError('…')` rather than a
@@ -1303,6 +1346,7 @@ The required `Dialect` members are:
 | `permissionModel` | `mcp-bridge`, `sandbox` or `none`, matching the CLI's actual tool controls. |
 | `rateLimitReporting` | `structured`, `textual` or `none`, matching observable limit signals. |
 | `hostedConnectors` | Whether the CLI supplies hosted account connectors. |
+| `hostedConnectorsFor(env)` | Optional. The answer for one profile, from the variables it declares itself (`env`, and `envFrom` read from the daemon's environment; a vault reference is left out). For a CLI that cuts its connectors on a profile pointed at another vendor's endpoint, so the model is not told it has them. Absent = `hostedConnectors`, for every profile. |
 | `buildSpawn(opts, profile)` | Async function returning `cmd`, `args`, `initialStdin` and optional `env`/`cwd`. Use the resolved profile environment. |
 | `writeUserInput(proc, text, images?)` | Write another turn to persistent stdin; a one-shot implementation does nothing. |
 | `parseLine(line)` | Return normalized events; unusable lines produce `[]`, never an exception. |
@@ -1594,6 +1638,13 @@ applies to any provider; the sections after it are what each CLI taught.
   back to an API key it finds in its environment, make sure `launch` does not
   hand it one the user did not choose: Timon runs on subscriptions, not on an API
   billed per token.
+- **A read-only mission brings no context of its own.** When `spawn.userContext`
+  is `false` (a read-only mission, whose brief may come from someone the user
+  does not vouch for), make your CLI load none of the instructions, memory,
+  hooks, skills or settings files it finds by itself, the user's or the
+  project's: only the system prompt and the configuration you hand it count.
+  Claude Code gets `--setting-sources=` and its auto memory off, Codex
+  `project_doc_max_bytes=0` on top of its per-mission home.
 - **On Windows, an npm-installed CLI is a `.cmd` shim.** Resolve and start it
   through `ctx.provider.binary`, never with a hand-written `spawn`. The bench's
   fake CLI writes a shim on Windows so you can test this.

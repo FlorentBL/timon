@@ -2,6 +2,7 @@
 /**
  * The `PluginContext` type — everything a plugin can do through the daemon.
  */
+import type { PluginAccountLinkEventKind, PluginAccountLinkEventMap, PluginAccountLinks } from './account-links.js';
 import type { PluginAccountUser, PluginBackendAccount } from './accounts.js';
 import type { PluginAgentDoc, PluginAgentEventKind, PluginAgentEventMap, PluginAgent, PluginAgentAvatar, PluginAgentDeleteOptions, PluginAgentExport, PluginTeam, PluginTeamInput, PluginAgentInput, PluginAgentPatch } from './agents.js';
 import type { PluginAutomationEventKind, PluginAutomationEventMap, PluginOwnPipeline, PluginPipeline, PluginPipelineInput, PluginPipelineRun, PluginPipelineRunStatus, PluginRoutine, PluginRoutineInput, PluginRoutinePatch, PluginOwnTrigger, PluginTriggerCreated, PluginTriggerInfo, PluginTriggerInput, PluginTriggerTestOptions, PluginTriggerTestResult, PluginWorkflow, PluginWorkflowDetail, PluginWorkflowRun, PluginWorkflowRunStatus } from './automation.js';
@@ -121,6 +122,27 @@ export type PluginContext = {
      * signed plugins only. A daemon older than 31 has no `projectMembership`.
      */
     projectMembership: PluginProjectMembershipSource;
+    /**
+     * API 33 — act for ONE local account that accepted it, without that person
+     * being signed in: `accounts:act-for` (sensitive), signed plugins only.
+     * Errors of the link carry a `code` (`PluginAccountLinkErrorCode`).
+     *
+     * `request` asks; the link stays `pending` and acts on nothing until the
+     * account's holder accepts it in Timon's own screens, signed in from a
+     * browser session of this machine. Nobody accepts for someone else, an
+     * administrator included, and the plugin never accepts. A link lasts 1 to
+     * 90 days from its acceptance and names the actions it allows
+     * (`PluginAccountLinkAction`); the holder, an administrator or the plugin
+     * (`revoke`) ends it, and removing the plugin revokes them all.
+     *
+     * `actFor(linkId)` returns those actions. The caller lends them nothing: a
+     * public route, a job or an event handler acts with the account's rights and
+     * on the account's own rows, never more. A request made by another person, a
+     * mission's token or the daemon token is `forbidden`. It is no session: the
+     * plugin's own code still sees its usual `user()` and `caller()`, and every
+     * write carries `origin: { kind: 'plugin', id }` and is audited.
+     */
+    accountLinks: PluginAccountLinks;
     /**
      * The plugin's own SQLite database (API 15). Requires `storage:sql`. Named
      * `sql`, never `db`: no member of the surface may read as the daemon's database.
@@ -803,6 +825,12 @@ export type PluginContext = {
          * only for the accounts granted to this plugin. They run as the plugin itself.
          */
         on<K extends PluginGoogleEventKind>(kind: K, handler: (ev: PluginGoogleEventMap[K]) => void | Promise<void>): () => void;
+        /**
+         * API 33: `account_link_accepted|declined|revoked|suspended|resumed` also
+         * need `accounts:act-for`; only for this plugin's own links. They run as
+         * the plugin itself.
+         */
+        on<K extends PluginAccountLinkEventKind>(kind: K, handler: (ev: PluginAccountLinkEventMap[K]) => void | Promise<void>): () => void;
         on(kind: PluginEventKind, handler: (ev: unknown) => void): () => void;
     };
     /** Durable, ordered, optionally signed outgoing calls. */

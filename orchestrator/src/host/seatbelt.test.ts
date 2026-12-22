@@ -106,6 +106,35 @@ test('the version folder of the mission\'s ACP registry agent is executable, its
   }
 });
 
+test('a Codex installed by the standalone script is executable where ~/.codex is refused, its sign-in files stay so', { skip: MACOS_FIXTURES }, () => {
+  const pkg = `${HOME}/.codex/packages/standalone`;
+  const release = `${pkg}/releases/0.177.3-aarch64-apple-darwin`;
+  const launcher = `${HOME}/.local/bin/codex`;
+  const policy = policyFor({}, {
+    // A Codex-dialect profile of the person's (a compatible endpoint): `~/.codex` is not its own.
+    backend: 'my-local-codex',
+    launchProgram: launcher,
+    realpath: (path: string) => (path === launcher ? `${release}/bin/codex` : path),
+  });
+  const text = renderSeatbeltProfile(policy).text;
+  const lines = text.split('\n');
+  // The package's allows come after the refusal of `~/.codex`: the last matching rule wins.
+  const denied = lines.indexOf(`(deny process-exec* (subpath "${HOME}/.codex"))`);
+  const allowed = lines.indexOf(`(allow process-exec* (subpath "${pkg}"))`);
+  assert.ok(denied >= 0 && allowed > denied, text);
+  assert.ok(lines.indexOf(`(allow file-read-data (subpath "${pkg}"))`) > lines.indexOf(`(deny file-read-data file-write* (subpath "${HOME}/.codex"))`));
+  const rules = rulesOf(text);
+  for (const path of [`${release}/bin/codex`, `${release}/bin/codex-exec-server`, `${release}/codex-resources/x`]) {
+    assert.deepEqual(evaluate(rules, path), { read: true, write: false, exec: true }, path);
+  }
+  for (const path of [`${HOME}/.codex/auth.json`, `${HOME}/.codex/config.toml`, `${HOME}/.codex/sessions/x.jsonl`, `${HOME}/.codex/packages/other/bin/x`]) {
+    assert.deepEqual(evaluate(rules, path), { read: false, write: false, exec: false }, path);
+  }
+  for (const path of [`${release}/bin/codex`, `${HOME}/.codex/auth.json`, ...PROBED_PATHS]) {
+    assert.deepEqual(evaluate(rules, path), fenceAccess(policy, path), path);
+  }
+});
+
 test('the private files of the Timon home are refused, its own folders reopened', { skip: MACOS_FIXTURES }, () => {
   const rules = rulesOf(renderSeatbeltProfile(policyFor()).text);
   for (const path of [`${TH}/daemon-token`, `${TH}/secret-key`, `${TH}/timon.db`, `${TH}/timon.config.json`]) {

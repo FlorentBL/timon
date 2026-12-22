@@ -1,25 +1,21 @@
 /**
  * Cua Driver as the engine of the computer-use service: what Timon's commands become as Cua tool calls,
- * and what Cua's answers become as Timon's shapes (windows, accessibility trees, captures).
+ * and what Cua's answers become as Timon's windows and captures.
  *
  * Nothing here decides who may act: the service judges applications, the stop bar, the locked screen and
  * the journal before it calls anything in this file. Nothing here imports Electron or touches a socket;
  * the session is a port, so tests run with a scripted one.
  *
- * Addressing. A Timon window id is Cua's integer `window_id` as text. An element id is
- * `<windowId>#<row>`, the row being the `[N]` of the last read of that window by this session: the Cua
- * token `<snapshot_id>:<row>` is rebuilt from the snapshot id the engine keeps for the window, so a
- * window read again by someone else makes the old ids refuse (`a11y_element_stale`) instead of acting on
- * the wrong element. Pixels are the pixels of the last Cua capture of the window (`get_window_state`),
- * which is exactly the space Cua's `x`/`y` use: no conversion.
+ * A window id is Cua's integer `window_id` as text. Pointer coordinates use the pixels of the last
+ * Cua capture of that window. Accessibility element IDs come from Timon's OS readers.
  */
 import { ComputerCommandError } from './computer-use-protocol.js';
 import { CuaError, type CuaToolResult } from './computer-use-cua.js';
-import type { A11yAction, A11yBounds, A11yNode, A11yRawNode, A11yRole, A11yTree } from './computer-use-a11y.js';
-import { A11Y_ROLES } from './computer-use-a11y.js';
-import { selectMarks, type ScreenMark } from './computer-use-marks.js';
+import type { A11yBounds } from './computer-use-a11y.js';
+import type { ScreenMark } from './computer-use-marks.js';
 import type { DrawnMark } from './computer-use-marks-draw.js';
 import type { AppIdentity, WindowBounds, WindowEntry } from './computer-use-windows.js';
+import { parseKeys } from './computer-use-input.js';
 
 /** What the engine needs of a Cua session: `CuaSession` satisfies it, tests script it. */
 export interface CuaSessionPort {
@@ -145,112 +141,6 @@ export function cuaCommandError(error: unknown, fallback: string, lockedMessage:
   return new ComputerCommandError(`${fallback}${degradedReason ? ` (${degradedReason})` : ''}`, 502, code);
 }
 
-// ── Accessibility trees ─────────────────────────────────────────────────────
-
-const ROLE_SET: ReadonlySet<string> = new Set(A11Y_ROLES);
-/** AX roles whose name differs from the lower-cased one Timon uses. */
-const ROLE_ALIASES: Record<string, A11yRole> = {
-  textfield: 'textfield', textarea: 'textarea', checkbox: 'checkbox', radiobutton: 'radio', popupbutton: 'combobox', combobox: 'combobox',
-  menubaritem: 'menuitem', menuitem: 'menuitem', tabgroup: 'tablist', statictext: 'text', outline: 'list', scrollarea: 'group',
-};
-
-export function cuaRole(role: string): A11yRole {
-  const lower = role.replace(/^AX/, '').toLowerCase();
-  return ROLE_ALIASES[lower] ?? (ROLE_SET.has(lower) ? lower as A11yRole : 'other');
-}
-
-const ACTION_NAMES: Record<string, string> = {
-  AXPress: 'press', AXShowMenu: 'show_menu', AXPick: 'select', AXConfirm: 'press', AXOpen: 'press', AXIncrement: 'press', AXDecrement: 'press', AXScrollToVisible: 'scroll_into_view',
-};
-
-/** Cua's AX action names, as Timon's `a11y_action` knows them. Anything Cua lists that Timon has no name for is dropped. */
-function timonActions(actions: unknown, settable: boolean): string[] {
-  const out = new Set<string>();
-  for (const a of Array.isArray(actions) ? actions : []) {
-    const mapped = ACTION_NAMES[String(a)];
-    if (mapped) out.add(mapped);
-  }
-  if (settable) out.add('set_value');
-  return [...out];
-}
-
-/** The roles whose value `set_value` writes. */
-const SETTABLE_ROLES: ReadonlySet<A11yRole> = new Set(['textfield', 'textarea', 'combobox', 'slider', 'checkbox']);
-
-const TEXT_CAP = 200;
-const cap = (s: string): string => (s.length > TEXT_CAP ? `${s.slice(0, TEXT_CAP)}…` : s);
-
-export interface CuaRead {
-  snapshotId: string;
-  tree: A11yTree;
-  /** Raw rows, kept for the next read to answer "unchanged" without sending them again. */
-  truncated: boolean;
-}
-
-/** The structured `elements` of a `get_window_state` answer as Timon's tree. Bounds are screen points. */
-export function cuaTree(window: Pick<CuaWindow, 'id' | 'title' | 'app'>, data: Record<string, unknown>): CuaRead | null {
-  const snapshotId = text(data.snapshot_id);
-  if (!snapshotId) return null;
-  const rows = Array.isArray(data.elements) ? data.elements : [];
-  const nodes: A11yNode[] = [];
-  const idOf = (index: number): string => `${window.id}#${index}`;
-  for (const item of rows) {
-    const e = record(item);
-    const index = num(e?.element_index);
-    if (!e || index === undefined) continue;
-    const f = record(e.frame);
-    const bounds: A11yBounds | undefined = f && [f.x, f.y, f.w, f.h].every((n) => typeof n === 'number')
-      ? { x: f.x as number, y: f.y as number, width: f.w as number, height: f.h as number } : undefined;
-    const parent = num(e.parent_index);
-    const value = text(e.value);
-    const role = cuaRole(text(e.role));
-    nodes.push({
-      id: idOf(index),
-      parent: parent === undefined ? null : idOf(parent),
-      depth: num(e.depth) ?? 0,
-      role,
-      name: cap(text(e.label) || text(e.title)),
-      ...(value ? { value: cap(value) } : {}),
-      enabled: e.enabled !== false,
-      ...(e.focused === true ? { focused: true } : {}),
-      ...(bounds ? { bounds } : {}),
-      actions: timonActions(e.actions, SETTABLE_ROLES.has(role)),
-    });
-  }
-  const truncated = data.truncated === true;
-  return { snapshotId, truncated, tree: { window: { id: window.id, title: text(data.window_title) || window.title, app: window.app }, truncated, nodes } };
-}
-
-/** A numbered element: the mark, and the row of the Cua read it came from (its token is `<snapshot_id>:<row>`). */
-export interface CuaMark extends ScreenMark { row: number }
-
-/**
- * The elements of a read to number. Cua's tree is flat with parent indices, so the hierarchical paths the
- * selection clips by are rebuilt from them; the mark's id goes back to the `<windowId>#<row>` form `a11y_action`
- * takes. `area` is the window's rectangle in screen points, the space of the elements' frames.
- */
-export function cuaMarkSelection(windowId: string, tree: A11yTree, area: A11yBounds, max: number): CuaMark[] {
-  const parentOf = new Map<string, string | null>();
-  for (const n of tree.nodes) parentOf.set(n.id, n.parent);
-  const rowOf = (id: string): string => id.slice(id.indexOf('#') + 1);
-  const paths = new Map<string, string>();
-  const pathOf = (id: string, depth = 0): string => {
-    const known = paths.get(id);
-    if (known !== undefined) return known;
-    const parent = parentOf.get(id);
-    const path = parent && depth < 200 && parentOf.has(parent) ? `${pathOf(parent, depth + 1)}.${rowOf(id)}` : rowOf(id);
-    paths.set(id, path);
-    return path;
-  };
-  const raw: A11yRawNode[] = tree.nodes.map((n) => ({
-    path: pathOf(n.id), role: n.role, name: n.name, enabled: n.enabled, actions: n.actions, ...(n.bounds ? { bounds: n.bounds } : {}),
-  }));
-  return selectMarks(raw, { windowId, area, max }).map((mark) => {
-    const row = Number(mark.id.slice(mark.id.lastIndexOf('.') + 1).replace(/^.*#/, ''));
-    return { ...mark, id: `${windowId}#${row}`, row };
-  });
-}
-
 /** Marks in the pixels of a capture of the window: its rectangle (points) scaled to the picture's size. */
 export function cuaMarkPixels(marks: readonly ScreenMark[], window: A11yBounds, picture: { width: number; height: number }): DrawnMark[] {
   const kx = picture.width / window.width;
@@ -261,62 +151,20 @@ export function cuaMarkPixels(marks: readonly ScreenMark[], window: A11yBounds, 
   }));
 }
 
-/**
- * The actionable element of a read that holds a point of the window's own pixels (the smallest one when they
- * nest), as its row. `tree` is the read in those pixels already. Used on Linux, where the driver's own pixel
- * mapping is off on windows with client-side decorations: the element's token does not depend on it.
- */
-export function cuaElementAt(tree: A11yTree, x: number, y: number): number | null {
-  let best: { row: number; area: number } | null = null;
-  for (const n of tree.nodes) {
-    const b = n.bounds;
-    if (!b || !n.enabled || b.width <= 0 || b.height <= 0) continue;
-    if (!n.actions.some((a) => a !== 'set_value' && a !== 'scroll_into_view')) continue;
-    if (x < b.x || y < b.y || x >= b.x + b.width || y >= b.y + b.height) continue;
-    const row = cuaRow(n.id.slice(n.id.indexOf('#') + 1));
-    if (row === null) continue;
-    const area = b.width * b.height;
-    if (!best || area < best.area) best = { row, area };
-  }
-  return best ? best.row : null;
-}
-
-/** `<windowId>#<row>` → the row, or null for an id that is not this engine's. */
-export function cuaRow(path: string): number | null {
-  return /^\d{1,6}$/.test(path) ? Number(path) : null;
-}
-
-export const cuaToken = (snapshotId: string, row: number): string => `${snapshotId}:${row}`;
-
-/** Timon's `a11y_action` as the Cua call that does it, or null when Cua has no equivalent. */
-export function cuaElementCall(action: A11yAction, token: string, value: string | undefined): { tool: string; args: Record<string, unknown> } | null {
-  switch (action) {
-    case 'press': return { tool: 'click', args: { element_token: token } };
-    case 'show_menu': return { tool: 'click', args: { element_token: token, action: 'show_menu' } };
-    case 'select': return { tool: 'click', args: { element_token: token, action: 'pick' } };
-    case 'set_value': return { tool: 'set_value', args: { element_token: token, value: value ?? '' } };
-    case 'expand': case 'collapse': return { tool: 'click', args: { element_token: token, action: 'press' } };
-    case 'focus': case 'scroll_into_view': return null;
-  }
-}
-
 // ── Keys ────────────────────────────────────────────────────────────────────
 
-const MODIFIERS: Record<string, string> = { cmd: 'cmd', command: 'cmd', super: 'cmd', meta: 'cmd', win: 'cmd', ctrl: 'ctrl', control: 'ctrl', shift: 'shift', alt: 'option', option: 'option', opt: 'option', fn: 'fn' };
-const KEY_NAMES: Record<string, string> = { enter: 'return', backspace: 'delete', esc: 'escape', pgup: 'pageup', pgdn: 'pagedown', pageup: 'pageup', pagedown: 'pagedown' };
+const MODIFIERS = { meta: 'cmd', alt: 'option', ctrl: 'ctrl', shift: 'shift' } as const;
+const KEY_NAMES: Readonly<Record<string, string>> = { enter: 'return', backspace: 'delete' };
 
 /** `cmd+shift+a` → one `press_key` call's arguments: the modifiers, and the key that ends the chord. */
 export function cuaKey(keys: string): { key: string; modifiers: string[] } | null {
-  const parts = keys.split('+').map((p) => p.trim().toLowerCase()).filter(Boolean);
-  const last = parts.pop();
-  if (!last) return null;
-  const modifiers: string[] = [];
-  for (const p of parts) {
-    const m = MODIFIERS[p];
-    if (!m) return null;
-    modifiers.push(m);
+  try {
+    const { key, modifiers } = parseKeys(keys);
+    return { key: KEY_NAMES[key] ?? key, modifiers: modifiers.map((modifier) => MODIFIERS[modifier]) };
+  } catch (error) {
+    if (error instanceof ComputerCommandError) return null;
+    throw error;
   }
-  return { key: KEY_NAMES[last] ?? last, modifiers };
 }
 
 /** Wheel notches from Timon's pixel deltas: Cua scrolls by notch, the sign names the direction. */
@@ -333,6 +181,9 @@ export interface CuaCapture { data: Buffer; mimeType: string; width: number; hei
 
 export function cuaCapture(result: CuaToolResult): CuaCapture | null {
   const data = result.data;
+  if (data?.screenshot_composited === true) {
+    throw new ComputerCommandError('An isolated capture of that window is unavailable.', 503, 'computer_capture_isolation_unavailable');
+  }
   const b64 = typeof data?.screenshot_png_b64 === 'string' ? data.screenshot_png_b64 : result.images[0]?.data;
   const width = num(data?.screenshot_width);
   const height = num(data?.screenshot_height);
@@ -371,5 +222,36 @@ export function cuaFindApp(data: Record<string, unknown> | null, spec: string): 
  */
 export function cuaLaunchArgs(found: CuaAppEntry, platform: NodeJS.Platform): Record<string, string> {
   if (platform === 'linux') return found.path ? { launch_path: found.path } : { name: found.name };
+  const aumid = cuaPackagedAumid(found, platform);
+  if (aumid) return { aumid };
   return found.bundle ? { bundle_id: found.bundle } : { name: found.path ?? found.name };
+}
+
+const APPS_FOLDER = /^shell:appsfolder\\+([^\\!]+![^\\!]+)$/i;
+
+/**
+ * The application user model id (`<PackageFamilyName>!<AppId>`) of a Windows Store application, or null for any
+ * other one. Cua's `list_apps` gives a packaged app's family name alone as its `bundle_id`, which `launch_app`
+ * takes for a file name: Explorer then opens a folder of that name and no application starts. The full id is
+ * in its `launch_path`, `shell:appsFolder\<id>`, and Cua activates it through the activation manager when it is
+ * sent as `aumid`, which also returns the real process.
+ */
+export function cuaPackagedAumid(found: CuaAppEntry, platform: NodeJS.Platform): string | null {
+  if (platform !== 'win32') return null;
+  const fromPath = found.path ? APPS_FOLDER.exec(found.path.trim())?.[1] : undefined;
+  if (fromPath) return fromPath;
+  return found.bundle && /^[^\\!]+![^\\!]+$/.test(found.bundle) ? found.bundle : null;
+}
+
+/**
+ * The windows `launch_app` answered with, in `list_windows`'s shape. Cua on Windows leaves out the process and the
+ * application of each window there: they are the launched process's.
+ */
+export function cuaLaunchedWindows(launched: Record<string, unknown> | null, pid: number | undefined, app: string): CuaWindow[] {
+  const list = Array.isArray(launched?.windows) ? launched.windows : [];
+  return parseCuaWindows({ windows: list.map((item) => {
+    const w = record(item);
+    if (!w) return item;
+    return { ...w, ...(num(w.pid) === undefined && pid ? { pid } : {}), ...(!text(w.app_name) ? { app_name: app } : {}) };
+  }) });
 }

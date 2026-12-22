@@ -53,10 +53,19 @@ test('an explicit ?agent= is taken as is, with no request at all', async () => {
 
 test('a mission-only link opens the mission owner, not a default agent', async () => {
   const { calls, impl } = fakeFetch({
-    '/api/ui/missions/m1': { status: 200, body: { agent_name: 'timon.coder' } },
+    '/api/ui/missions/m1?view=status': { status: 200, body: { agent_name: 'timon.coder' } },
   });
   assert.equal(await resolveChatAgent(new URLSearchParams('mission=m1'), impl), 'timon.coder');
-  assert.deepEqual(calls, ['/api/ui/missions/m1']);
+  assert.deepEqual(calls, ['/api/ui/missions/m1?view=status']);
+});
+
+test('the owner lookup encodes the id and never requests the journal on a refusal', async () => {
+  const { calls, impl } = fakeFetch({
+    '/api/ui/missions/a%20b%3Fx?view=status': { status: 403, body: { error: 'forbidden' } },
+    '/api/ui/agents': { status: 200, body: installWithRenamedMain },
+  });
+  assert.equal(await resolveChatAgent(new URLSearchParams({ mission: 'a b?x' }), impl), 'Nova');
+  assert.deepEqual(calls, ['/api/ui/missions/a%20b%3Fx?view=status', '/api/ui/agents']);
 });
 
 test('an unknown mission falls back to the main agent', async () => {

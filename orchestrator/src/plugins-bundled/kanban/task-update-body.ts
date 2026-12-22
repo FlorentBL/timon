@@ -14,6 +14,7 @@
  * `TASK_UPDATE_FIELDS`.
  */
 import { z } from 'zod';
+import { PreambleModeSchema } from '../../preamble-mode.js';
 
 /** Free text a client may send as `null`: the route reads `null` as "unchanged". */
 const text = z.string().nullable();
@@ -26,6 +27,7 @@ export const TASK_UPDATE_FIELDS = {
   title: text,
   description: text,
   agent_name: z.string().min(1).max(255).nullable(),
+  base: z.string().max(255),
   /** `TODO` is the deprecated input alias of `PENDING` (`normalizeTaskStatusInput`). */
   status: z.enum(['PENDING', 'IN_PROGRESS', 'DONE', 'BLOCKED', 'TODO']),
   priority: z.number().int(),
@@ -45,6 +47,8 @@ export const TASK_UPDATE_FIELDS = {
   fallback_backend_override: override,
   fallback_model_override: override,
   permission_mode_override: override,
+  /** `null` puts the full preamble back. `none` is judged by `taskOverrideDenied` (`preamble-mode.ts`). */
+  preamble: PreambleModeSchema.nullable(),
   /** Explicit erasure, winning over override values in the same body. */
   clear_fallback: z.boolean(),
   clear_permission_mode: z.boolean(),

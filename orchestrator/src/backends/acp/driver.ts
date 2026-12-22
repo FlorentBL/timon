@@ -68,6 +68,16 @@ export type AcpDriverOptions = {
    * an order of preference: the first id the session announces is selected.
    */
   sessionMode?: string | readonly string[] | null;
+  /**
+   * The same mapping as `sessionMode`, read again before every turn: a
+   * permission mode changed mid-mission selects its agent mode before the next
+   * prompt, in the same session and the same process. Absent = the mode chosen
+   * at start holds for the whole session.
+   */
+  sessionModeNow?: () => string | readonly string[] | null;
+  /** Told what the session's own modes stand at: once it opens, then after
+   *  each switch `sessionModeNow` asked for. */
+  onSessionModes?: (state: AcpSessionModeState) => void;
   /** Session to reopen, or null for a fresh one. */
   resumeSession: string | null;
   /** MCP servers of the session, resolved lazily: building them reads the
@@ -165,6 +175,11 @@ export function announcedMcp(init: AcpRecord): AcpAgentMcp {
   return { http: mcp?.http === true };
 }
 
+/** Whether the agent announced `sessionCapabilities.close` at `initialize`: only then is `session/close` sent. */
+export function announcesSessionClose(init: AcpRecord): boolean {
+  return asRecord(asRecord(init.agentCapabilities)?.sessionCapabilities)?.close != null;
+}
+
 function authHint(init: AcpRecord): string {
   const methods = Array.isArray(init.authMethods) ? init.authMethods : [];
   const names: string[] = [];
@@ -241,6 +256,18 @@ export function announcedModes(result: AcpRecord): AnnouncedModes | null {
   if (ids.length === 0) return null;
   return { current, ids: [...new Set(ids)], setMode, configId };
 }
+
+/** Where the session's own modes stand, as `AcpDriverOptions.onSessionModes` reports it. */
+export type AcpSessionModeState = {
+  /** The ids the agent announced; empty = it announced none, and no level reaches it. */
+  readonly announced: readonly string[];
+  /** The mode the session runs, as far as it is known. */
+  readonly current: string | null;
+  /** The ids the mission's permission mode asked for, in order of preference; empty = none. */
+  readonly requested: readonly string[];
+  /** The session runs the mode `requested` selects (true when nothing was asked). */
+  readonly applied: boolean;
+};
 
 /** The ids `AcpDriverOptions.sessionMode` names, in order of preference; blanks dropped. */
 function sessionModeCandidates(mode: string | readonly string[] | null | undefined): string[] {
@@ -350,6 +377,15 @@ export class AcpSessionDriver implements SessionDriver {
    *  `session/set_config_option` reply): the way to select a model, and the
    *  thinking levels of the one running. */
   private options: AcpRecord = {};
+  /** The modes the session announced when it opened, `current` kept up to date
+   *  by each switch; null = none, and nothing is ever selected. */
+  private modes: AnnouncedModes | null = null;
+  /** The ids last asked for (`sessionModeCandidates`, joined): a turn selects a
+   *  mode only when the mission's level maps to other ids since. */
+  private modesAsked = '';
+  /** A turn is selecting its session mode before its prompt: it counts as running. */
+  private switchingMode = false;
+  private cancelBeforePrompt = false;
   private replaying = false;
   private systemSent = false;
   private turn: Turn | null = null;
@@ -415,7 +451,13 @@ export class AcpSessionDriver implements SessionDriver {
       this.options = result;
       // Read before the model: a `set_config_option` reply replaces the options,
       // and with them the `modes` the session opened with.
-      const mode = await this.applySessionMode(sessionId, announcedModes(result));
+      const announced = announcedModes(result);
+      const asked = sessionModeCandidates(this.opts.sessionMode);
+      const selected = announced ? await this.applySessionMode(sessionId, announced, asked) : null;
+      const mode = selected?.current ?? null;
+      this.modes = announced && selected ? { ...announced, current: selected.current } : null;
+      this.modesAsked = asked.join('\n');
+      this.reportModes(asked, selected?.applied ?? asked.length === 0);
       const model = await this.applyModel(sessionId);
       const effort = await this.applyEffort(sessionId);
 
@@ -527,23 +569,25 @@ export class AcpSessionDriver implements SessionDriver {
    * announce is never replaced by another one, and a refusal leaves the agent's
    * own mode (it still asks through the card). A list of ids selects the first
    * one the session announces, in the provider's order. Returns the mode the
-   * session runs, as far as it is known; null when the agent announced none.
+   * session runs, as far as it is known, and whether it is the one `wanted`
+   * selects (true when nothing is wanted).
    */
-  private async applySessionMode(sessionId: string, announced: AnnouncedModes | null): Promise<string | null> {
-    if (!announced) return null;
-    const wanted = sessionModeCandidates(this.opts.sessionMode);
-    if (wanted.length === 0) return announced.current;
+  private async applySessionMode(
+    sessionId: string, announced: AnnouncedModes, wanted: readonly string[],
+  ): Promise<{ current: string | null; applied: boolean }> {
+    const kept = (applied: boolean) => ({ current: announced.current, applied });
+    if (wanted.length === 0) return kept(true);
     const want = wanted.find((id) => announced.ids.includes(id)) ?? null;
     if (want === null) {
       console.warn(`[acp] ${this.opts.profileId}: session mode ${wanted.join(' | ')} not announced by the agent, kept ${announced.current ?? 'its own'}`);
-      return announced.current;
+      return kept(false);
     }
-    if (want === announced.current) return announced.current;
+    if (want === announced.current) return kept(true);
     let reason: string | null = null;
     if (announced.setMode) {
       try {
         await this.transport.setMode(sessionId, want);
-        return want;
+        return { current: want, applied: true };
       } catch (err) {
         if (!(err instanceof AcpRpcError)) throw err;
         reason = clip(err.message);
@@ -552,14 +596,55 @@ export class AcpSessionDriver implements SessionDriver {
     if (announced.configId !== null) {
       try {
         this.keepOptions(await this.transport.setConfigOption(sessionId, announced.configId, want));
-        return want;
+        return { current: want, applied: true };
       } catch (err) {
         if (!(err instanceof AcpRpcError)) throw err;
         reason = clip(err.message);
       }
     }
     console.warn(`[acp] ${this.opts.profileId}: session mode ${want} not applied (${reason ?? 'refused'})`);
-    return announced.current;
+    return kept(false);
+  }
+
+  /**
+   * Before a turn: the mission's permission mode may have changed since the
+   * last one (the composer's selector). Its agent mode is selected now, in the
+   * same session, never during a turn. Fail-closed: a mode the agent did not
+   * announce or refused leaves the one it runs, and the report says so. A
+   * source that cannot be read changes nothing.
+   *
+   * Returns the ids to select before this turn, or null when the level maps to
+   * the ones already asked for. Synchronous: a turn with nothing to switch
+   * starts at once, as `prompt` always did.
+   */
+  private sessionModeChange(): string[] | null {
+    const source = this.opts.sessionModeNow;
+    if (!source || !this.modes) return null;
+    let asked: string[];
+    try {
+      asked = sessionModeCandidates(source());
+    } catch {
+      return null;
+    }
+    return asked.join('\n') === this.modesAsked ? null : asked;
+  }
+
+  private async followSessionMode(sessionId: string, asked: readonly string[]): Promise<void> {
+    if (!this.modes) return;
+    this.modesAsked = asked.join('\n');
+    const selected = await this.applySessionMode(sessionId, this.modes, asked);
+    this.modes = { ...this.modes, current: selected.current };
+    this.reportModes(asked, selected.applied);
+  }
+
+  private reportModes(requested: readonly string[], applied: boolean): void {
+    const report = this.opts.onSessionModes;
+    if (!report) return;
+    try {
+      report({ announced: this.modes?.ids ?? [], current: this.modes?.current ?? null, requested: [...requested], applied: this.modes !== null && applied });
+    } catch {
+      // A listener that fails must not take the session down.
+    }
   }
 
   /** After the model: a level belongs to the model that declares it, and the
@@ -587,7 +672,37 @@ export class AcpSessionDriver implements SessionDriver {
     if (this.stuck) throw new Error('the agent did not stop the cancelled turn: start a new session');
     if (this.turn) throw new Error('a turn is already running');
 
+    if (this.switchingMode) throw new Error('a turn is already running');
+
     const sessionId = this.sessionId;
+    let modeChange = this.sessionModeChange();
+    if (modeChange) {
+      this.switchingMode = true;
+      this.cancelBeforePrompt = false;
+      try {
+        // The level can change again while the agent answers a switch: the
+        // source is read once more after each one, so the prompt only goes
+        // out under the latest level, never under one already left. A refused
+        // mode counts as asked, so only a new change from the user loops.
+        while (modeChange) {
+          await this.followSessionMode(sessionId, modeChange);
+          if (this.closed || this.cancelBeforePrompt) break;
+          modeChange = this.sessionModeChange();
+        }
+      } catch (err) {
+        // Not a refusal (those are reported): the agent died or stopped answering.
+        throw new Error(describe(err));
+      } finally {
+        this.switchingMode = false;
+      }
+      if (this.closed) throw new Error('the session is closed');
+      if (this.cancelBeforePrompt) {
+        this.cancelBeforePrompt = false;
+        this.mapper.beginTurn();
+        this.emit(this.mapper.finishTurn({ stopReason: 'cancelled' }));
+        return { stopReason: 'cancelled' };
+      }
+    }
     const blocks = this.buildPrompt(text, images);
     this.mapper.beginTurn();
     let force!: () => void;
@@ -662,6 +777,8 @@ export class AcpSessionDriver implements SessionDriver {
 
   async cancel(): Promise<void> {
     const turn = this.turn;
+    // Still selecting its session mode: the prompt is never sent.
+    if (!turn && this.switchingMode) this.cancelBeforePrompt = true;
     if (!turn || this.sessionId === null || turn.cancelled) return;
     this.stop(turn);
   }
@@ -699,7 +816,7 @@ export class AcpSessionDriver implements SessionDriver {
   }
 
   async setModel(model: string): Promise<boolean> {
-    if (this.turn || this.sessionId === null || this.closed) return false;
+    if (this.turn || this.switchingMode || this.sessionId === null || this.closed) return false;
     try {
       return (await this.selectModel(this.sessionId, model)) === null;
     } catch {

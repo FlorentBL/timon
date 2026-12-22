@@ -1,0 +1,34 @@
+{
+  "missionSharing": {
+    "menu": "Share…",
+    "loading": "Loading…",
+    "loadFailed": "Could not load the sharing. Try again in a moment.",
+    "shareFailed": "Could not share this conversation. Try again in a moment.",
+    "unshareFailed": "Could not withdraw the share. Try again in a moment.",
+    "leave": "Stop following",
+    "leaveNamed": "Stop following {title}",
+    "leaveFailed": "Could not remove this conversation from your list. Try again in a moment.",
+    "unknownAccount": "Unknown account",
+    "access": {
+      "read": "Read-only"
+    },
+    "dialog": {
+      "title": "Share this conversation",
+      "sharedWith": "Shared with",
+      "nobody": "Nobody yet",
+      "add": "Add someone",
+      "noCandidates": "No other account can read this conversation.",
+      "share": "Share",
+      "withdraw": "Stop sharing with {name}",
+      "done": "Done"
+    },
+    "readOnly": {
+      "label": "Read-only",
+      "sharedBy": "shared by {name}"
+    },
+    "sharedWithMe": {
+      "none": "Nothing shared with you yet.",
+      "by": "from {name}"
+    }
+  }
+}

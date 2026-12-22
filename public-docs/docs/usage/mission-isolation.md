@@ -15,7 +15,7 @@ A mission is a coding CLI that Timon starts on your computer, under your own ope
 | Linux with neither Landlock nor unprivileged user namespaces | No | Timon refuses missions, even in Automatic mode (see below). |
 | Windows | No | A mission can read Timon's private files. |
 
-Most current Linux distributions ship a kernel with Landlock turned on. `timon doctor` and **Settings › System › Security** say which case applies to your computer, and why when missions are not fenced.
+Most current Linux distributions ship a kernel with Landlock turned on. `timon doctor` and **Settings › Security** say which case applies to your computer, and why when missions are not fenced.
 
 On Linux, the fence is applied by a small launcher that ships with Timon and runs on any 64-bit x86 or ARM processor. If `timon doctor` or the Security tab says the fence launcher **is not compatible with this processor**, your Timon version shipped a launcher built for newer processors (some packages needed AVX2): the package is not damaged, and reinstalling the same version changes nothing. Update Timon. Until then, missions follow the mode: **Automatic** starts them unfenced, **Required** refuses them.
 
@@ -24,7 +24,7 @@ On Linux, the fence is applied by a small launcher that ships with Timon and run
 Inside the fence, a mission:
 
 - cannot read or change Timon's private files: tokens and keys, the database, the configuration file, licences, browser profiles, the accounts of other backends, and the folders of other agents and missions. It keeps what it needs: its working folder and its repository, its own agent's memory, the skills, and its own temporary folder. In the desktop app, it can also read and run the files of the Timon version that is running, which start Timon's tools in the mission, but never change them. A mission on an agent installed from the ACP registry can read and run that agent's installed version, and no other agent's, but never change it;
-- cannot read your SSH and GPG keys, your AWS and Google Cloud credentials, or the sign-in of the other coding CLIs: only the backend it runs on is visible to it;
+- cannot read your SSH and GPG keys, your AWS and Google Cloud credentials, or the sign-in of the other coding CLIs: only the backend it runs on is visible to it. A CLI installed inside one of those folders, like Codex installed by OpenAI's script under `~/.codex/packages`, still starts: the mission can read and run the installed program, never change it, and the sign-in next to it stays out of reach;
 - can read the rest of your home folder, but not write it, except a few folders you add yourself (see [Exceptions](#exceptions)). A mission therefore cannot change your shell profile, your git settings or the programs your account runs at sign-in;
 - cannot open Unix sockets: Docker, `ssh-agent` (so no `git push` over SSH from a mission), the desktop session bus and the display server are out of its reach, because each of them would run what the mission asks for outside the fence. On Linux the session bus is also the way to the system keychain, so a CLI that keeps its sign-in only there finds none in a mission: Antigravity is signed in with a command that saves its sign-in in its own folder instead ([Antigravity](antigravity.md#set-it-up)). Hermes reaches its own background process through one, so it does not answer in a fenced mission ([Hermes](hermes.md#limitations)). An exception opens them for one agent or project;
 - keeps the network: the internet, your local network and Timon's own interface, where it acts with the permissions of the account that started it.
@@ -77,7 +77,7 @@ Timon never starts such a mission without that guarantee. It refuses it, and the
 
 It is also refused when the mission would run on this computer's own sign-in of its AI CLI, or when its agent's working folder is your whole home folder: give the account a subscription account, and its agent a project folder. A refused Kanban task is blocked with the same reason.
 
-Still open to a confined mission, as to any program on your computer: the network (the internet, your local network, and Timon's interface, where it acts with its account's permissions), the shared temporary folders (`/tmp`), and the system files every account of the computer may read. The extra folders and exceptions a person allowed to change them has given its agent or project still apply: review them before you let other accounts use that agent. **Settings › System › Security**, row **Other accounts' missions**, and `timon doctor`, line `other accounts`, say what this computer gives them, and list these limits.
+Still open to a confined mission, as to any program on your computer: the network (the internet, your local network, and Timon's interface, where it acts with its account's permissions), the shared temporary folders (`/tmp`), and the system files every account of the computer may read. The extra folders and exceptions a person allowed to change them has given its agent or project still apply: review them before you let other accounts use that agent. **Settings › Security**, row **Other accounts' missions**, and `timon doctor`, line `other accounts`, say what this computer gives them, and list these limits.
 
 Superadmins, and the jobs of a plugin, are not confined: their missions get the fence above. An installation with one account is unchanged, since its account is a superadmin. To trust every account like a superadmin, set `host.isolation.accounts` to `trusted` in `timon.config.json` (see the [configuration reference](../installation/config-reference.md)); there is no switch for it in the app, and a mission can neither read nor change that file. Account permissions then no longer hold against their missions.
 
@@ -101,7 +101,7 @@ Timon never runs it without that guarantee, and never falls back to an unfenced 
 | A Unix socket exception applies to it, for every mission, its agent, its project or its AI tool | Remove the exception, or use another agent. |
 | It would use this computer's own sign-in of its AI tool, or its agent works in your whole home folder | Give the agent a [subscription account](subscription-accounts.md) and a project folder. |
 
-macOS and Linux 6.2 or later with Landlock qualify, with the limits listed for [missions of other accounts](#missions-of-other-accounts). **Settings › System › Security**, row **Missions from other computers**, and `timon doctor`, line `remote execution`, say whether this computer accepts them, and why not. Plugins read the same answer, so the computers that would send work can tell before they send it.
+macOS and Linux 6.2 or later with Landlock qualify, with the limits listed for [missions of other accounts](#missions-of-other-accounts). **Settings › Security**, row **Missions from other computers**, and `timon doctor`, line `remote execution`, say whether this computer accepts them, and why not. Plugins read the same answer, so the computers that would send work can tell before they send it.
 
 To run such missions without that guarantee anyway, set `host.isolation.remoteExecution` to `unisolated` in `timon.config.json` (see the [configuration reference](../installation/config-reference.md)). The app and `timon doctor` then show **unisolated execution**: those missions run like your own, with the fence of the **Mode** above. There is no switch for it in the app, no request can set it, and a mission can neither read nor change that file. Windows stays refused even then.
 
@@ -117,7 +117,7 @@ The fence protects Timon and your computer from a mission. It does not make what
 
 ## Choosing the mode
 
-**Settings › System › Security** (superadmin only) shows whether the protection is active, and sets the **Mode**:
+**Settings › Security** (superadmin only) shows whether the protection is active, and sets the **Mode**:
 
 - **Automatic**, the default: missions are fenced where this computer can do it. Elsewhere they start anyway, and the tab and `timon doctor` warn that they are not fenced. One exception: a Linux kernel with neither Landlock nor unprivileged user namespaces offers no fence at all, and Timon refuses missions there until the kernel allows one of them, or until you choose **Off**.
 - **Required**: Timon refuses to start a mission it cannot fence. The chat says why, and a Kanban task is blocked with the same reason.
@@ -159,7 +159,7 @@ When the fence keeps a mission from a path its command-line tool needs, the chat
 - **Before the mission starts.** Timon checks every path inside its data folder that it hands the tool (its settings, its instructions, its own folders). If the fence would refuse one, the mission is not started, rather than failing the same way turn after turn. A Kanban task is blocked with the same sentence, for you to retry once it is solved.
 - **When a turn fails.** If the tool's error names a path the fence refuses while your account could reach it, the notice names it too, as does the last error of a Kanban task. A backend set aside after such failures says the fence was the cause, instead of an unknown one.
 - **During a turn that goes on.** A command of the agent that meets the fence in the middle of a turn gets the same notice, even when the agent carries on with something else. A mission shows at most five of them, so that a tool walking through your home does not bury the conversation.
-- **When the tool names no path.** Some tools stop on "Operation not permitted" without saying which file (Codex: `os error 1`). Timon cannot check such a refusal against the fence, so the notice quotes the tool, says the fence may be the cause, and points to the agent's extra folders and to **Settings → System → Security**. It is shown once per mission.
+- **When the tool names no path.** Some tools stop on "Operation not permitted" without saying which file (Codex: `os error 1`). Timon cannot check such a refusal against the fence, so the notice quotes the tool, says the fence may be the cause, and points to the agent's extra folders and to **Settings → Security**. It is shown once per mission.
 
 What to do depends on the path:
 

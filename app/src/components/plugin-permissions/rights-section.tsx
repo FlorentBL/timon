@@ -6,9 +6,11 @@ import { useMe } from '@/hooks/use-me';
 import { actingUser } from '@/lib/auth';
 import { t } from '@/lib/i18n';
 import {
-  fetchPluginRights, grantPluginRight, pluginPermissionLabel, withdrawPluginRight, type PluginRight, type PluginRightWithdrawal,
+  fetchPluginRights, pluginPermissionLabel, claimPluginSpawnPayer, withdrawPluginRight, type PluginRight, type PluginRightWithdrawal,
 } from '@/lib/plugin-permission-requests';
 import { spawnWindowMinutes } from '@/lib/plugin-spawn';
+import { useAccountLinks } from '@/lib/use-account-links';
+import { PluginAccountLinksRight } from './account-links-list';
 import { PluginPermissionDialog, type PluginPermissionReviewTarget } from './permission-dialog';
 
 type PluginIdentity = Extract<PluginPermissionReviewTarget, { plugin: unknown }>['plugin'];
@@ -49,6 +51,8 @@ function Rights({ plugin, myEmail }: { plugin: PluginIdentity; myEmail: string }
   const heading = useRef<HTMLHeadingElement>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
   const pluginId = plugin.id;
+  const accountLinks = useAccountLinks({ all: true, pluginId });
+  const hasAccountLinks = (accountLinks.links?.length ?? 0) > 0 || accountLinks.error !== null;
 
   useEffect(() => {
     const abort = new AbortController();
@@ -89,12 +93,12 @@ function Rights({ plugin, myEmail }: { plugin: PluginIdentity; myEmail: string }
     }
   }
 
-  // Allowing it again records the caller as the one whose subscription it uses.
+  // Records the caller as the one whose subscription it uses, signed plugin included.
   async function takeOver() {
     setSaving('missions:spawn:payer');
     setWithdrawError(null);
     try {
-      await grantPluginRight(pluginId, { kind: 'missions:spawn' });
+      await claimPluginSpawnPayer(pluginId);
     } catch (error) {
       setWithdrawError(error instanceof Error ? error.message : t('pluginPermissions.decisionError'));
     } finally {
@@ -103,7 +107,7 @@ function Rights({ plugin, myEmail }: { plugin: PluginIdentity; myEmail: string }
     }
   }
 
-  if (!rights.length && !loadError && !withdrawError) return null;
+  if (!rights.length && !hasAccountLinks && !loadError && !withdrawError) return null;
   return (
     <section className="space-y-2" aria-label={t('pluginPermissions.section')}>
       <h3 ref={heading} tabIndex={-1} className="m-0 text-[11px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">
@@ -111,23 +115,31 @@ function Rights({ plugin, myEmail }: { plugin: PluginIdentity; myEmail: string }
       </h3>
       {loadError && <p role="status" className="text-sm text-muted-foreground">{loadError}</p>}
       {withdrawError && <p role="alert" className="text-sm text-destructive">{withdrawError}</p>}
-      {rights.length > 0 && (
+      {(rights.length > 0 || hasAccountLinks) && (
         <ul className="m-0 flex list-none flex-col rounded-lg bg-card p-1.5" aria-busy={saving !== null}>
           {rights.map(({ scope, state, name, requestId, attachmentId, withdraw: canWithdraw, max, windowMs, payer }) => {
             const detail = scope.kind === 'http:outbound' ? scope.host : scope.kind === 'mcp:attach' ? name ?? scope.server : null;
             const agent = scope.kind === 'mcp:attach' ? scope.agent : undefined;
-            const label = detail ?? pluginPermissionLabel(scope);
+            // One row per project already allowed, then the row that opens the picker for one more.
+            const project = scope.kind === 'kanban:read:project' ? scope.project : undefined;
+            const label = project !== undefined ? t('pluginPermissions.kanbanProject', { project })
+              : detail ?? pluginPermissionLabel(scope);
             const actionLabel = agent ? t('pluginPermissions.mcpTarget', { server: label, agent }) : label;
             const key = scope.kind === 'http:outbound' ? scope.host
-              : scope.kind === 'mcp:attach' ? `${scope.kind}:${scope.server}:${agent ?? ''}` : scope.kind;
-            const status = t(STATUS_KEYS[state]);
+              : scope.kind === 'mcp:attach' ? `${scope.kind}:${scope.server}:${agent ?? ''}`
+                : project !== undefined ? `${scope.kind}:${project}` : scope.kind;
+            const status = scope.kind === 'kanban:read:project'
+              ? t(project !== undefined ? 'pluginPermissions.kanbanGranted' : 'pluginPermissions.kanbanAdd')
+              : t(STATUS_KEYS[state]);
             // What starting missions spends: said while the answer is still open or granted, not once refused by policy.
             const quota = scope.kind === 'missions:spawn' && max !== undefined && windowMs !== undefined && state !== 'denied'
               ? `${t('pluginsPage.spawn.lead')} ${t('pluginsPage.spawn.quota', { max, minutes: spawnWindowMinutes({ windowMs }) })}`
               : null;
             const withdrawal = scope.kind === 'mcp:attach'
               ? (state === 'attached' && agent && attachmentId ? { ...scope, agent, attachmentId } : null)
-              : (canWithdraw ? scope : null);
+              : scope.kind === 'kanban:read:project'
+                ? (canWithdraw && scope.project !== undefined ? { kind: scope.kind, project: scope.project } : null)
+                : (canWithdraw ? scope : null);
             let target: PluginPermissionReviewTarget | null = null;
             if (state === 'pending' && requestId) target = { requestId };
             else if (scope.kind !== 'mcp:attach' && (state === 'not-granted' || state === 'refused')) target = { plugin, scope };
@@ -183,6 +195,7 @@ function Rights({ plugin, myEmail }: { plugin: PluginIdentity; myEmail: string }
               </li>
             );
           })}
+          <PluginAccountLinksRight plugin={plugin} state={accountLinks} />
         </ul>
       )}
       <PluginPermissionDialog

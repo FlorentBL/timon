@@ -14,17 +14,13 @@ export const TRIGGERS_ROUTE = '/triggers';
 /** The page's former address, kept so links and bookmarks still land. */
 export const LEGACY_ROUTINES_ROUTE = '/routines';
 
-export const TRIGGER_TABS = ['routines', 'webhooks', 'events'] as const;
-export type TriggerTab = (typeof TRIGGER_TABS)[number];
-
 export const TRIGGER_SOURCES = ['schedule', 'webhook', 'event'] as const;
 export type TriggerSource = (typeof TRIGGER_SOURCES)[number];
 
-export const TAB_SOURCE: Record<TriggerTab, TriggerSource> = {
-  routines: 'schedule',
-  webhooks: 'webhook',
-  events: 'event',
-};
+/** The page, filtered on one source (`?filter=`): where `/routines` lands. */
+export function sourceHref(source: TriggerSource): string {
+  return `${TRIGGERS_ROUTE}?filter=${source}`;
+}
 
 export const AUTH_SCHEMES = ['github', 'gitlab', 'standard', 'generic', 'none'] as const;
 export type AuthScheme = (typeof AUTH_SCHEMES)[number];
@@ -45,6 +41,23 @@ export type BusinessEventInfo = {
 };
 
 export const TASK_TYPES = ['code', 'review', 'merge', 'research', 'doc', 'chore'] as const;
+
+/** Roles the daemon matches against a task's type (`CONVENTION_ROLES` in
+ *  `orchestrator/src/agent-seed.ts`, `researcher` folded into `research`). */
+const TYPED_ROLES = new Set(['coder', 'reviewer', 'merger', 'research', 'researcher', 'ops']);
+
+/**
+ * Whether the task type still decides anything once the tasks are kept on
+ * `role`'s holder (strict agent). The daemon refuses a strict agent holding
+ * a typed role another type maps to (a coder on a `chore`), so the type stays
+ * a choice there; for an orchestrator, an agent without a role or with a role
+ * of its own, it is only a label. An unknown agent keeps the type.
+ */
+export function strictTypeMatters(role: string | null | undefined): boolean {
+  if (role === undefined) return true;
+  return role !== null && TYPED_ROLES.has(role.toLowerCase());
+}
+
 export const URGENCIES = ['critical', 'bug', 'minor', 'idea'] as const;
 export const ACTION_TYPES = ['todo', 'task', 'notify', 'workflow', 'webhook', 'script'] as const;
 export type ActionType = (typeof ACTION_TYPES)[number];
@@ -72,7 +85,7 @@ export type Filter = FilterLeaf | { all: Filter[] } | { any: Filter[] } | { not:
 export type TodoAction = { type: 'todo'; text: string; notes?: string; project?: string; urgency?: string };
 export type TaskAction = {
   type: 'task'; agent: string; prompt: string; title?: string; task_type?: string;
-  project?: string | null; priority?: number; raw?: boolean; silent_return?: boolean;
+  project?: string | null; priority?: number; raw?: boolean; silent_return?: boolean; strict_agent?: boolean;
 };
 export type NotifyAction = { type: 'notify'; title: string; body?: string; level?: 'report' | 'alert'; urgent?: boolean };
 /** Offered only while the Workflows module runs; it starts the workflow at an entry node. */
@@ -153,31 +166,6 @@ export function isScriptRun(value: unknown): value is ScriptRun {
   return typeof value === 'object' && value !== null && !Array.isArray(value) && (value as { type?: unknown }).type === 'script';
 }
 
-// ── tabs ─────────────────────────────────────────────────────────────────────
-
-export function isTriggerTab(value: unknown): value is TriggerTab {
-  return typeof value === 'string' && (TRIGGER_TABS as readonly string[]).includes(value);
-}
-
-/** The tab a `?tab=` asks for, if it is shown; the first shown one otherwise. */
-export function tabFromSearch(search: string, available: readonly TriggerTab[]): TriggerTab | null {
-  const asked = new URLSearchParams(search).get('tab');
-  if (isTriggerTab(asked) && available.includes(asked)) return asked;
-  return available[0] ?? null;
-}
-
-export function tabHref(tab: TriggerTab): string {
-  return `${TRIGGERS_ROUTE}?tab=${tab}`;
-}
-
-/** Which tabs make sense: routines need either module, the others `triggers`. */
-export function availableTabs(modules: { routines: boolean; triggers: boolean }): TriggerTab[] {
-  const tabs: TriggerTab[] = [];
-  if (modules.routines || modules.triggers) tabs.push('routines');
-  if (modules.triggers) tabs.push('webhooks', 'events');
-  return tabs;
-}
-
 /** Full address of a webhook, on the origin the page is served from. */
 export function hookUrl(trigger: Pick<TriggerPublic, 'url'>, origin: string): string | null {
   return trigger.url ? new URL(trigger.url, origin).href : null;
@@ -205,6 +193,8 @@ export type ActionDraft = {
   raw?: boolean;
   /** The task's work return never goes up to the orchestrator. */
   silentReturn: boolean;
+  /** The task runs on `agent` or not at all: never reassigned by role. */
+  strictAgent: boolean;
   // notify
   notifyTitle: string; body: string; level: 'report' | 'alert'; urgent: boolean;
   // workflow
@@ -237,7 +227,7 @@ export type TriggerDraft = {
 export function emptyAction(type: ActionType, agent = ''): ActionDraft {
   return {
     type, text: '', notes: '', project: '', urgency: '',
-    agent, prompt: '', title: '', taskType: 'chore', priority: '', silentReturn: false,
+    agent, prompt: '', title: '', taskType: 'chore', priority: '', silentReturn: false, strictAgent: false,
     notifyTitle: '', body: '', level: 'report', urgent: false,
     workflow: '', node: '', url: '',
     command: '', scriptArgs: '', cwd: '', scriptEnv: '', timeoutS: '', allowOverlap: false, notifyOnFailure: true,
@@ -308,6 +298,7 @@ function actionToDraft(action: TriggerAction): ActionDraft {
         taskType: action.task_type ?? 'chore', project: action.project ?? '',
         priority: action.priority === undefined ? '' : String(action.priority), raw: action.raw,
         silentReturn: action.silent_return ?? false,
+        strictAgent: action.strict_agent ?? false,
       };
     case 'notify':
       return { ...draft, notifyTitle: action.title, body: action.body ?? '', level: action.level ?? 'report', urgent: action.urgent ?? false };
@@ -412,6 +403,8 @@ function draftAction(action: ActionDraft, index: number): TriggerAction | DraftP
         type: 'task', agent: action.agent, prompt: action.prompt.trim(), title: opt(action.title),
         task_type: action.taskType || undefined, project: opt(action.project), priority, raw: action.raw,
         silent_return: action.silentReturn || undefined,
+        // Off is left out, as silent_return: an action saved before reads the same.
+        strict_agent: action.strictAgent || undefined,
       });
     }
     case 'notify':

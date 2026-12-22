@@ -58,6 +58,7 @@ const CASES: Array<[string, Record<string, unknown>, string, Record<string, unkn
   ['mission_reindex', {}, 'POST /api/missions/search/reindex'],
   ['trace_backfill', { days: 2 }, 'POST /api/trace/backfill', { days: 2 }],
   ['kanban_get', { id: 't' }, 'GET /api/tasks/t'],
+  ['kanban_update', { id: 't', base: 'feat/topic', status: 'PENDING' }, 'PUT /api/tasks/t', { base: 'feat/topic', status: 'PENDING' }],
   ['kanban_attach_series', { id: 't' }, 'POST /api/tasks/t/attach-series', { series: 'current' }],
   ['kanban_attach_series', { id: 't', series_id: 's1' }, 'POST /api/tasks/t/attach-series', { series: 's1' }],
   ['kanban_retry', { id: 't', agent_name: 'a', backend_override: 'b', model_override: 'm' }, 'POST /api/tasks/t/retry', { agent_name: 'a', backend_override: 'b', model_override: 'm' }],
@@ -146,6 +147,25 @@ test('setup: the main agent\'s tools and `timon setup` take the same routes, and
     assert.equal((await cli(base, ['setup', 'team', '--coder', 'Ada'])).code, 64);
     assert.equal((await cli(base, ['setup', 'tim', '--name', 'Iris'])).code, 64);
     assert.equal((await cli(base, ['setup', 'nope'])).code, 64);
+  });
+});
+
+test('strict_agent: kanban_add and `timon task create --strict-agent` send the same body field, and absent means absent', async () => {
+  await withDaemon(async (base, seen) => {
+    await session(base, [{ method: 'tools/call', params: { name: 'kanban_add', arguments: { title: 't', agent_name: 'a.b', strict_agent: true } } }]);
+    assert.equal(seen.find((x) => x.url === '/api/tasks')?.body.strict_agent, true);
+    seen.length = 0;
+    await session(base, [{ method: 'tools/call', params: { name: 'kanban_add', arguments: { title: 't', agent_name: 'a.b' } } }]);
+    assert.equal('strict_agent' in (seen.find((x) => x.url === '/api/tasks')?.body ?? {}), false);
+    seen.length = 0;
+    // Before the title, and between two flags: the switch never ends up in the title.
+    const run = await cli(base, ['task', 'create', '--strict-agent', '--title', 'T', '--agent', 'a.b']);
+    assert.equal(run.code, 0, run.out);
+    assert.equal(seen.find((x) => x.url === '/api/tasks')?.body.strict_agent, true);
+    assert.equal(seen.find((x) => x.url === '/api/tasks')?.body.title, 'T');
+    seen.length = 0;
+    assert.equal((await cli(base, ['task', 'create', '--title', 'T', '--agent', 'a.b'])).code, 0);
+    assert.equal('strict_agent' in (seen.find((x) => x.url === '/api/tasks')?.body ?? {}), false);
   });
 });
 
@@ -346,6 +366,49 @@ test('pr land: the CLI takes the route of the MCP tool, with the same body', asy
     assert.equal(seen.length, 0);
   });
 });
+
+test('pr reconcile: the CLI takes the routes of the MCP tool, task then series then landing, and stops on a refusal', async () => {
+  await withDaemon(async (base, seen) => {
+    const posted = () => seen.filter((x) => x.method === 'POST' && x.url.endsWith('/reconcile')).map((x) => [x.url, x.body]);
+    await session(base, [{ method: 'tools/call', params: { name: 'pr_reconcile', arguments: { id: 't1' } } }], true);
+    const viaMcp = posted();
+    assert.deepEqual(viaMcp, [['/api/tasks/t1/pull-request/reconcile', {}]]);
+    seen.length = 0;
+    assert.equal((await cli(base, ['pr', 'reconcile', 't1'])).code, 0);
+    assert.deepEqual(posted(), viaMcp);
+    seen.length = 0;
+    assert.equal((await cli(base, ['pr', 'reconcile'])).code, 64);
+    assert.equal((await cli(base, ['pr', 'reconcile', 'a', 'b'])).code, 64);
+    assert.equal(seen.length, 0);
+  });
+  const notFound = { status: 404, body: { error: 'no task', code: 'pr_target_not_found' } };
+  await withDaemon(async (base, seen) => {
+    const urls = () => seen.filter((x) => x.method === 'POST').map((x) => x.url);
+    await session(base, [{ method: 'tools/call', params: { name: 'pr_reconcile', arguments: { id: 'j1' } } }], true);
+    assert.deepEqual(urls(), [
+      '/api/tasks/j1/pull-request/reconcile',
+      '/api/series/j1/pull-request/reconcile',
+      '/api/kanban/landings/j1/reconcile',
+    ]);
+    seen.length = 0;
+    assert.equal((await cli(base, ['pr', 'reconcile', 'j1'])).code, 2);
+    assert.deepEqual(urls(), [
+      '/api/tasks/j1/pull-request/reconcile',
+      '/api/series/j1/pull-request/reconcile',
+      '/api/kanban/landings/j1/reconcile',
+    ]);
+  }, notFound);
+  const refused = { status: 409, body: { error: 'no pull request found', code: 'pr_not_opened' } };
+  await withDaemon(async (base, seen) => {
+    const urls = () => seen.filter((x) => x.method === 'POST').map((x) => x.url);
+    await session(base, [{ method: 'tools/call', params: { name: 'pr_reconcile', arguments: { id: 't1' } } }], true);
+    assert.deepEqual(urls(), ['/api/tasks/t1/pull-request/reconcile']);
+    seen.length = 0;
+    assert.equal((await cli(base, ['pr', 'reconcile', 't1'])).code, 2);
+    assert.deepEqual(urls(), ['/api/tasks/t1/pull-request/reconcile']);
+  }, refused);
+});
+
 
 test('pr branch: the CLI takes the route of the MCP tool, THIS series by default', async () => {
   await withDaemon(async (base, seen) => {
@@ -659,6 +722,31 @@ test('routine extras: the MCP tools and `timon routine` send the same lists, and
     seen.length = 0;
     assert.equal((await cli(base, ['routine', 'update', '7', '--extra-mcp', ''])).code, 0);
     assert.deepEqual(seen.find((x) => x.url === '/api/routines/7')?.body, { extra_mcp_servers: [] }, 'an empty value clears');
+  });
+});
+
+test('routine strict_agent: the MCP tools and `timon routine` send the same field, and absent means absent', async () => {
+  await withDaemon(async (base, seen) => {
+    const create = { name: 'n', agent_name: 'a', cron: '0 * * * *', prompt: 'p' };
+    await session(base, [{ method: 'tools/call', params: { name: 'routine_create', arguments: { ...create, strict_agent: true } } }], true);
+    const viaMcp = seen.find((x) => x.method === 'POST' && x.url === '/api/routines');
+    assert.equal(viaMcp?.body.strict_agent, true);
+    seen.length = 0;
+    assert.equal((await cli(base, ['routine', 'create', '--name', 'n', '--agent', 'a', '--cron', '0 * * * *', '--prompt', 'p', '--strict-agent'])).code, 0);
+    assert.deepEqual(seen.find((x) => x.method === 'POST' && x.url === '/api/routines')?.body, viaMcp?.body);
+    seen.length = 0;
+    assert.equal((await cli(base, ['routine', 'create', '--name', 'n', '--agent', 'a', '--cron', '0 * * * *', '--prompt', 'p'])).code, 0);
+    assert.equal('strict_agent' in (seen.find((x) => x.url === '/api/routines')?.body ?? {}), false);
+
+    seen.length = 0;
+    await session(base, [{ method: 'tools/call', params: { name: 'routine_update', arguments: { id: '7', strict_agent: false } } }], true);
+    assert.deepEqual(seen.find((x) => x.method === 'PUT' && x.url === '/api/routines/7')?.body, { strict_agent: false });
+    seen.length = 0;
+    assert.equal((await cli(base, ['routine', 'update', '7', '--strict-agent', 'false'])).code, 0);
+    assert.deepEqual(seen.find((x) => x.method === 'PUT' && x.url === '/api/routines/7')?.body, { strict_agent: false });
+    seen.length = 0;
+    assert.equal((await cli(base, ['routine', 'update', '7', '--strict-agent', '--cron', '1 * * * *'])).code, 0);
+    assert.deepEqual(seen.find((x) => x.method === 'PUT' && x.url === '/api/routines/7')?.body, { strict_agent: true, cron_expr: '1 * * * *' });
   });
 });
 

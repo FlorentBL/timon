@@ -72,6 +72,8 @@ function parseNativeProvider(text: string): NativeProvider | null {
  * `native-browser-protocol.ts`). Any other code is not trusted to name a translation.
  */
 function providerRefusal(code: unknown): ApiErrorBody | null {
+  if (code === 'browser_result_unknown') return browserResultUnknown();
+  if (code === 'browser_command_timeout') return browserCommandTimeout();
   if (code === 'browser_signin_needs_screen') {
     return apiError('browser_signin_needs_screen', 'Signing in with Chrome opens a Chrome window, and this browser runs on a machine with no screen. Sign in to the site directly in the built-in browser.');
   }
@@ -85,9 +87,18 @@ function providerRefusal(code: unknown): ApiErrorBody | null {
  */
 export const NATIVE_BROWSER_COMMAND_TIMEOUT_MS = 45_000;
 
-/** A desktop that answers too slowly is busy, not gone: the agent may retry once, unlike a closed desktop. */
 export function browserCommandTimeout(): ApiErrorBody {
-  return apiError('browser_command_timeout', 'The browser command took too long: the page may be busy. Take a snapshot, then retry once.');
+  return apiError('browser_command_timeout', 'The browser command took too long or was cancelled. Check the page before continuing.');
+}
+
+export function browserResultUnknown(): ApiErrorBody {
+  return apiError('browser_result_unknown', 'The action may have taken effect. Take a new snapshot or screenshot and verify the outcome before continuing. Never repeat an unconfirmed action.');
+}
+
+export function isBrowserGesture(command: Record<string, unknown>): boolean {
+  // A key and a field fill change the page like a click: past the send, only an observation tells the outcome.
+  return (command.action === 'target' && (command.operation === 'click' || command.operation === 'drag' || command.operation === 'fill'))
+    || (command.action === 'input' && ['click', 'key'].includes(String((command.event as { type?: unknown } | undefined)?.type)));
 }
 
 function isTimeout(error: unknown): boolean {
@@ -98,19 +109,31 @@ function isTimeout(error: unknown): boolean {
 export async function callNativeBrowser(
   profileId: string,
   command: Record<string, unknown>,
-  options: { home?: string; timeoutMs?: number } = {},
+  options: { home?: string; timeoutMs?: number; deadlineMs?: number; signal?: AbortSignal } = {},
 ): Promise<unknown> {
   const provider = readNativeProvider(options.home);
   if (!provider) throw new NativeBrowserError(apiError('browser_desktop_unavailable', 'Open Timon desktop on the host machine to use this browser.'), 503);
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(profileId)) throw new NativeBrowserError(apiError('browser_profile_invalid', 'Invalid browser profile.'));
+  const gesture = isBrowserGesture(command);
+  const limit = options.timeoutMs ?? NATIVE_BROWSER_COMMAND_TIMEOUT_MS;
+  const deadlineMs = Math.min(Date.now() + limit, options.deadlineMs ?? Infinity);
+  const remaining = deadlineMs - Date.now();
+  // A wait presses nothing: its cancellation is a plain refusal, never a timeout to report.
+  const waitCancelled = () => new NativeBrowserError('Browser wait cancelled.', 409);
+  if (command.action === 'wait' && options.signal?.aborted) throw waitCancelled();
+  if (remaining <= 0 || options.signal?.aborted) throw new NativeBrowserError(browserCommandTimeout(), 504);
+  // Give the engine time to report whether a press was sent. This grace is transport only.
+  const timeout = AbortSignal.timeout(remaining + (options.deadlineMs === undefined ? 0 : 500));
+  const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
   try {
     const response = await fetch(`${provider.origin}/command`, {
       method: 'POST', headers: { authorization: `Bearer ${provider.token}`, 'content-type': 'application/json' },
-      body: JSON.stringify({ ...command, profileId }), signal: AbortSignal.timeout(options.timeoutMs ?? NATIVE_BROWSER_COMMAND_TIMEOUT_MS),
+      body: JSON.stringify({ ...command, profileId, deadlineMs: gesture || options.deadlineMs !== undefined ? deadlineMs : undefined }), signal,
       redirect: 'error',
     });
     const result = await response.json() as Record<string, unknown>;
     if (!response.ok) {
+      if (gesture && response.status >= 500 && result.code !== 'browser_command_timeout') throw new NativeBrowserError(browserResultUnknown(), 409);
       // The desktop answers in English prose: it stays the technical detail, unless it names a refusal the webview translates.
       const detail = typeof result.error === 'string' ? result.error : `HTTP ${response.status}`;
       throw new NativeBrowserError(providerRefusal(result.code) ?? apiError('browser_command_failed', `Browser command failed: ${detail}`, { detail }), response.status);
@@ -118,6 +141,9 @@ export async function callNativeBrowser(
     return result;
   } catch (error) {
     if (error instanceof NativeBrowserError) throw error;
+    // A disconnected socket says nothing about delivery of the press.
+    if (gesture) throw new NativeBrowserError(browserResultUnknown(), 409);
+    if (command.action === 'wait' && options.signal?.aborted) throw waitCancelled();
     // Told apart from a closed desktop: that refusal tells the agent to give up the browser.
     if (isTimeout(error)) throw new NativeBrowserError(browserCommandTimeout(), 504);
     throw new NativeBrowserError(apiError('browser_desktop_unavailable', 'The desktop browser is unavailable. Reopen Timon on its host machine.'), 503);

@@ -9,6 +9,7 @@ await import('../../tests/helpers/paid-license.js');
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
+import { randomUUID } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import express from 'express';
 import { dbApi } from '../db.js';
@@ -186,6 +187,34 @@ test('open_app goes through the same path: validated, both lists intersected, th
   await until(() => results.some((r) => r.id === 'c5'), 'result c5');
   const logged = dbApi.listComputerJournal('bot').find((e) => e.command === 'open_app')!;
   assert.deepEqual(logged.args, { app: 'Tool.app', path: true });
+});
+
+test('both confirmation phases use the current host policy and keep the private desktop verbs', async () => {
+  const machine = { name: 'VPS', computer_share: 1, computer_policy: JSON.stringify([{ agent: 'bot', apps: [{ app: 'Notes', mode: 'foreground' }] }]) };
+  const approval = randomUUID();
+  const seen: Array<{ command: string; args: unknown; apps: unknown }> = [];
+  const desktop = async (command: string, args: Record<string, unknown>, _actor: string, options?: { allowedApps?: unknown }) => {
+    seen.push({ command, args, apps: options?.allowedApps });
+    if (command === 'confirmed_action') {
+      throw new NativeComputerError(apiError('computer_action_target_changed', 'The target changed.'), 409);
+    }
+    return { approval, application: 'Notes', window: 'Draft', windowId: '4:2' };
+  };
+  const action = { command: 'key', args: { keys: 'Space' } };
+  const prepare = cmd('prepare', { command: 'prepare_action', args: action });
+  assert.equal((await executeHostCommand(machine, prepare, desktop)).ok, true);
+  const confirm = cmd('confirm', { command: 'confirmed_action', args: { ...action, approval } });
+  const revoked = await executeHostCommand({ ...machine, computer_policy: '[]' }, confirm, desktop);
+  assert.equal(revoked.ok === false && revoked.code, 'computer_remote_not_allowed');
+  const changed = await executeHostCommand(machine, confirm, desktop);
+  assert.equal(changed.ok === false && changed.code, 'computer_action_target_changed');
+  const forged = await executeHostCommand(machine, { ...confirm, args: { command: 'resume', args: {}, approval } }, desktop);
+  assert.equal(forged.ok === false && forged.code, 'computer_args_invalid');
+  const apps = [{ app: 'Notes', mode: 'foreground' }];
+  assert.deepEqual(seen, [
+    { command: 'prepare_action', args: action, apps },
+    { command: 'confirmed_action', args: { ...action, approval }, apps },
+  ]);
 });
 
 test('wait_for on a shared computer: validated, judged by the desktop against the intersected list, with the time a wait needs', async () => {

@@ -1,121 +1,127 @@
 /**
- * Triggers page (TODO #216): the three tabs, the `?tab=` they keep, the
- * loopback notice of the webhooks, and `/routines` landing on the Routines tab.
+ * Triggers page (TODO #216, redrawn): routines and triggers in one list,
+ * grouped by what starts them with "needs a look" first, the filter, view and
+ * sheet kept in the address, the former `?tab=` links still landing, and
+ * `/routines` landing on the scheduled ones.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { triggerRow, triggersDom } from './triggers-test-dom';
 
-type Mod = { id: string; tier: string; active: boolean; reason: null; missing: string[] };
-const mod = (id: string, active: boolean): Mod => ({ id, tier: 'std', active, reason: null, missing: [] });
+const routine = {
+  id: 'rt-backup', name: 'Nightly backup', agent_name: 'ops', prompt: 'Back up the home', task_type: 'other',
+  cron_expr: '30 3 * * *', enabled: 1, project: null, last_run_at: null, next_run_at: null, created_at: 1, updated_at: 1,
+};
+const triggers = [
+  // The routine's own trigger row: listed once, as the routine.
+  triggerRow({ id: 'rt-backup', name: 'Nightly backup', source: 'schedule', created_by: 'routine', config: { cron: '30 3 * * *' } }),
+  triggerRow({ id: 'tr-hook', name: 'Contact form', slug: 'contact', source: 'webhook', config: { auth: 'generic' }, has_secret: true, url: '/api/triggers/hooks/contact', actions: [{ type: 'todo', text: 'Contact: {email}' }] }),
+  triggerRow({ id: 'tr-stripe', name: 'Failed payments', slug: 'stripe', source: 'webhook', config: { auth: 'standard' }, has_secret: true, url: '/api/triggers/hooks/stripe' }),
+  triggerRow({ id: 'tr-event', name: 'Blocked task alert', source: 'event', config: { event: 'task_blocked' } }),
+  triggerRow({ id: 'tr-plugin', name: 'Bridge messages', source: 'event', config: { event: 'webhook-bridge:message.received@1' }, unavailable: 'event_not_registered' }),
+  triggerRow({ id: 'tr-plugin-off', name: 'Bridge, switched off', enabled: false, source: 'event', config: { event: 'webhook-bridge:message.received@1' }, unavailable: 'event_not_registered' }),
+];
 
-test('Triggers page: tabs, deep link, loopback notice and the /routines redirect', async (suite) => {
-  const { JSDOM } = await import('jsdom');
-  const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost/triggers?tab=events', pretendToBeVisual: true });
-  const saved = new Map<string, PropertyDescriptor | undefined>();
-  const install = (key: string, value: unknown) => {
-    saved.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
-    Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
-  };
-  for (const key of ['window', 'document', 'navigator', 'HTMLElement', 'Node', 'MutationObserver', 'MouseEvent', 'KeyboardEvent', 'FocusEvent', 'getComputedStyle', 'requestAnimationFrame', 'cancelAnimationFrame']) {
-    const value = (dom.window as unknown as Record<string, unknown>)[key];
-    install(key, key === 'window' ? dom.window : typeof value === 'function' && /^[a-z]/.test(key) ? value.bind(dom.window) : value);
-  }
-  install('IS_REACT_ACT_ENVIRONMENT', true);
-  const React = await import('react');
-  install('React', React);
-  const { createRoot } = await import('react-dom/client');
-  const { fetchCapabilities, resetCapabilitiesCacheForTests } = await import('./capabilities');
-  const { TriggersPage } = await import('../plugins-client/triggers/triggers-page');
-  const { RoutinesRedirect } = await import('../plugins-client/triggers/redirect');
-  const { AppRouterContext } = await import('next/dist/shared/lib/app-router-context.shared-runtime');
-
-  const originalFetch = globalThis.fetch;
-  let modules: Mod[] = [mod('@timon/triggers', true), mod('@timon/routines', true)];
-  const fetched: string[] = [];
-  globalThis.fetch = async (input) => {
-    const url = String(input);
-    fetched.push(url);
-    if (url === '/api/ui/capabilities') {
-      return Response.json({ edition: 'expert', profile: 'host', capabilities: [], modules, ui: { hidden: [], home: '/' }, kernel: true, developer: { unsignedPlugins: false } });
-    }
-    if (url.startsWith('/api/ui/triggers?source=')) return Response.json({ triggers: [] });
-    if (url === '/api/ui/routines') return Response.json({ routines: [] });
-    if (url === '/api/ui/agents') return Response.json({ agents: [] });
-    throw new Error(`unexpected fetch ${url}`);
-  };
-
-  const root = createRoot(document.getElementById('root')!);
-  const settle = async () => { await React.act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); }); };
-  const render = async (element: React.ReactElement) => {
-    await React.act(async () => root.render(element));
-    await settle();
-    await settle();
-  };
-  const tabs = () => Array.from(document.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
-  const activeTab = () => tabs().find((tab) => tab.getAttribute('aria-selected') === 'true')?.textContent ?? null;
-  const pick = async (label: string) => {
-    const tab = tabs().find((el) => el.textContent === label);
-    assert.ok(tab, `tab ${label}`);
-    // Radix selects a tab on mouse down, not on click.
-    await React.act(async () => { tab.dispatchEvent(new dom.window.MouseEvent('mousedown', { bubbles: true, button: 0 })); });
-    await settle();
-  };
+test('Triggers page: one list, filters, sheet and the old addresses', async (suite) => {
+  const page = await triggersDom({
+    url: '/triggers?tab=events',
+    routines: () => [routine],
+    triggers: () => triggers,
+    deliveries: (id) => (id === 'tr-stripe' ? [{ id: 1, at: Date.now() - 60_000, status: 'rejected', reason: 'bad signature', delivery_key: null, excerpt: null, result: null }] : []),
+  });
+  const names = () => Array.from(document.querySelectorAll<HTMLElement>('[data-automation-name]')).map((el) => el.dataset.automationName);
+  const groups = () => Array.from(document.querySelectorAll<HTMLElement>('[data-triggers-group]')).map((el) => el.dataset.triggersGroup);
+  const filter = (value: string) => document.querySelector(`[data-triggers-filter="${value}"]`);
 
   try {
-    await suite.test('a deep link opens its tab, among the three', async () => {
-      resetCapabilitiesCacheForTests();
-      await render(React.createElement(TriggersPage));
-      assert.deepEqual(tabs().map((tab) => tab.textContent), ['Routines', 'Webhooks', 'Events']);
-      assert.equal(activeTab(), 'Events');
-      assert.ok(fetched.includes('/api/ui/triggers?source=event'));
-      assert.ok(!document.querySelector('[role="note"]'), 'the loopback notice belongs to the webhooks');
+    await suite.test('a former ?tab= link lands on its source', async () => {
+      await page.renderPage();
+      assert.deepEqual(names(), ['Bridge messages', 'Blocked task alert', 'Bridge, switched off']);
+      assert.equal(filter('event')?.getAttribute('aria-current'), 'page');
+      assert.ok(page.calls.some((call) => call.url === '/api/ui/triggers'), 'every source in one request');
     });
 
-    await suite.test('switching tab keeps it in the address and shows the loopback notice for webhooks', async () => {
-      await pick('Webhooks');
-      assert.equal(activeTab(), 'Webhooks');
-      assert.equal(window.location.search, '?tab=webhooks');
-      assert.ok(fetched.includes('/api/ui/triggers?source=webhook'));
-      assert.match(document.querySelector('[role="note"]')?.textContent ?? '', /loopback/);
-      assert.match(document.querySelector('[role="note"]')?.textContent ?? '', /tunnel or a reverse proxy/);
+    await suite.test('every automation once, what needs a look first, and the filter in the address', async () => {
+      await page.click(filter('all'));
+      assert.equal(window.location.search, '', '?tab= gives way to the filter');
+      assert.deepEqual(groups(), ['attention', 'schedule', 'webhook', 'event']);
+      assert.equal(names().filter((name) => name === 'Nightly backup').length, 1, 'a routine is listed once');
+      const attention = document.querySelector('[data-triggers-group="attention"]')!;
+      assert.match(attention.textContent ?? '', /Failed payments.*call refused/);
+      assert.match(attention.textContent ?? '', /Bridge messages.*cannot fire/);
+      assert.doesNotMatch(attention.textContent ?? '', /switched off/, 'a switched-off trigger that cannot fire asks nothing');
+      assert.match(page.row('Nightly backup')?.textContent ?? '', /Every day at 3:30/);
 
-      await pick('Routines');
-      assert.equal(window.location.search, '?tab=routines');
-      assert.ok(fetched.includes('/api/ui/routines'), 'the routines keep their own list');
-      assert.ok(fetched.includes('/api/ui/triggers?source=schedule'));
+      await page.click(filter('webhook'));
+      assert.equal(window.location.search, '?filter=webhook');
+      assert.deepEqual(names(), ['Failed payments', 'Contact form']);
+      await page.click(filter('action:todo'));
+      assert.deepEqual(names(), ['Contact form']);
+      await page.click(filter('all'));
     });
 
-    await suite.test('without the triggers module only the Routines tab remains', async () => {
-      await React.act(async () => root.render(React.createElement('div')));
-      modules = [mod('@timon/triggers', false), mod('@timon/routines', true)];
-      resetCapabilitiesCacheForTests();
-      // The catch-all paints a plugin page once capabilities are known.
-      await fetchCapabilities(true);
-      window.history.replaceState(null, '', '/triggers?tab=webhooks');
-      fetched.length = 0;
-      await render(React.createElement(TriggersPage));
-      assert.deepEqual(tabs().map((tab) => tab.textContent), ['Routines']);
-      assert.equal(activeTab(), 'Routines', 'an unknown or hidden tab falls back to the first one');
-      assert.equal(fetched.some((url) => url.startsWith('/api/ui/triggers')), false);
+    await suite.test('the search narrows on the name and the sentence', async () => {
+      await page.fill('input[type="search"]', 'backup');
+      assert.deepEqual(names(), ['Nightly backup']);
+      await page.fill('input[type="search"]', 'nothing like it');
+      assert.match(document.body.textContent ?? '', /Nothing matches/);
+      await page.fill('input[type="search"]', '');
     });
 
-    await suite.test('/routines lands on the Routines tab of /triggers', async () => {
-      const replaced: string[] = [];
-      const router = {
-        bfcacheId: 'test', back() {}, forward() {}, refresh() {}, prefetch() {},
-        push(href: string) { replaced.push(`push:${href}`); },
-        replace(href: string) { replaced.push(href); },
-      };
-      await render(React.createElement(AppRouterContext.Provider, { value: router }, React.createElement(RoutinesRedirect)));
-      assert.deepEqual(replaced, ['/triggers?tab=routines']);
+    await suite.test('a sheet says when, if and then, and keeps its id in the address', async () => {
+      await page.open('Contact form');
+      assert.equal(new URLSearchParams(window.location.search).get('id'), 'tr-hook');
+      const sheet = page.sheet()!;
+      assert.match(sheet.querySelector('[data-trigger-url]')?.textContent ?? '', /^http:\/\/localhost\/api\/triggers\/hooks\/contact$/);
+      assert.match(sheet.querySelector('[role="note"]')?.textContent ?? '', /listens on this machine only.*tunnel or a reverse proxy/);
+      assert.match(sheet.textContent ?? '', /Contact: \{email\}/);
+
+      await page.open('Bridge messages');
+      assert.match(sheet.ownerDocument.querySelector('[data-automation-attention="unavailable"]')?.textContent ?? '',
+        /switched off or uninstalled\. The trigger starts working again by itself when the plugin is back\./);
+      assert.ok(!page.sheet()?.querySelector('[role="note"]'), 'the loopback note belongs to webhooks');
+    });
+
+    await suite.test('a link with ?id= opens the sheet, and the agenda view is kept too', async () => {
+      await page.renderPage('/triggers?id=rt-backup');
+      assert.equal(page.sheet()?.dataset.automationSheet, 'rt-backup');
+      await page.click(document.querySelector('[data-triggers-view="agenda"]'));
+      assert.equal(new URLSearchParams(window.location.search).get('view'), 'agenda');
+      await page.click(page.button(/^All triggers$/));
+      assert.match(document.body.textContent ?? '', /Upcoming runs/);
+      assert.match(document.body.textContent ?? '', /Nightly backup/);
     });
   } finally {
-    await React.act(async () => root.unmount());
-    globalThis.fetch = originalFetch;
-    for (const [key, descriptor] of saved) {
-      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-      else delete (globalThis as Record<string, unknown>)[key];
-    }
-    dom.window.close();
+    await page.close();
+  }
+});
+
+test('without the triggers module, only the routines are read', async () => {
+  const page = await triggersDom({ modules: { routines: true, triggers: false }, routines: () => [routine] });
+  try {
+    await page.renderPage('/triggers?filter=webhook');
+    assert.equal(page.calls.some((call) => call.url.startsWith('/api/ui/triggers')), false);
+    await page.click(document.querySelector('[data-triggers-filter="all"]'));
+    assert.ok(page.row('Nightly backup'));
+  } finally {
+    await page.close();
+  }
+});
+
+test('/routines lands on the scheduled triggers', async () => {
+  const page = await triggersDom({});
+  try {
+    const { RoutinesRedirect } = await import('../plugins-client/triggers/redirect');
+    const { AppRouterContext } = await import('next/dist/shared/lib/app-router-context.shared-runtime');
+    const replaced: string[] = [];
+    const router = {
+      bfcacheId: 'test', back() {}, forward() {}, refresh() {}, prefetch() {},
+      push(href: string) { replaced.push(`push:${href}`); },
+      replace(href: string) { replaced.push(href); },
+    };
+    await page.render(page.React.createElement(AppRouterContext.Provider, { value: router }, page.React.createElement(RoutinesRedirect)));
+    assert.deepEqual(replaced, ['/triggers?filter=schedule']);
+  } finally {
+    await page.close();
   }
 });

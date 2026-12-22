@@ -7,6 +7,31 @@
 
 ## Properties
 
+### accountLinks
+
+> **accountLinks**: [`PluginAccountLinks`](PluginAccountLinks.md)
+
+API 33 — act for ONE local account that accepted it, without that person
+being signed in: `accounts:act-for` (sensitive), signed plugins only.
+Errors of the link carry a `code` (`PluginAccountLinkErrorCode`).
+
+`request` asks; the link stays `pending` and acts on nothing until the
+account's holder accepts it in Timon's own screens, signed in from a
+browser session of this machine. Nobody accepts for someone else, an
+administrator included, and the plugin never accepts. A link lasts 1 to
+90 days from its acceptance and names the actions it allows
+(`PluginAccountLinkAction`); the holder, an administrator or the plugin
+(`revoke`) ends it, and removing the plugin revokes them all.
+
+`actFor(linkId)` returns those actions. The caller lends them nothing: a
+public route, a job or an event handler acts with the account's rights and
+on the account's own rows, never more. A request made by another person, a
+mission's token or the daemon token is `forbidden`. It is no session: the
+plugin's own code still sees its usual `user()` and `caller()`, and every
+write carries `origin: { kind: 'plugin', id }` and is audited.
+
+***
+
 ### accountProvider
 
 > **accountProvider**: [`PluginAccountProvider`](PluginAccountProvider.md)
@@ -1120,6 +1145,34 @@ only for the accounts granted to this plugin. They run as the plugin itself.
 ###### K
 
 `K` *extends* [`PluginGoogleEventKind`](PluginGoogleEventKind.md)
+
+###### Parameters
+
+###### kind
+
+`K`
+
+###### handler
+
+(`ev`) => `void` \| `Promise`\<`void`\>
+
+###### Returns
+
+() => `void`
+
+##### Call Signature
+
+> **on**\<`K`\>(`kind`, `handler`): () => `void`
+
+API 33: `account_link_accepted|declined|revoked|suspended|resumed` also
+need `accounts:act-for`; only for this plugin's own links. They run as
+the plugin itself.
+
+###### Type Parameters
+
+###### K
+
+`K` *extends* [`PluginAccountLinkEventKind`](PluginAccountLinkEventKind.md)
 
 ###### Parameters
 

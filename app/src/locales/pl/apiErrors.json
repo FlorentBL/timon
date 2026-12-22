@@ -1,5 +1,14 @@
 {
   "apiErrors": {
+    "account_link_not_found": "To powiązanie wtyczki nie istnieje lub nie należy do ciebie.",
+    "account_link_already_accepted": "Ta prośba została już zaakceptowana.",
+    "account_link_ended": "Ta prośba została wycofana lub już na nią odpowiedziano.",
+    "account_link_expired": "Ta prośba wygasła: wtyczka musi poprosić ponownie.",
+    "account_link_account_inactive": "Twoje konto nie może teraz pozwolić wtyczce działać tu w swoim imieniu.",
+    "account_link_quota_exceeded": "Ta wtyczka ma już tyle powiązań, ile może.",
+    "account_link_invalid": "Powiązanie wtyczki jest nieprawidłowe.",
+    "account_link_refused": "Timon odmówił zmiany tego powiązania wtyczki.",
+    "account_link_failed": "Nie udało się zmienić powiązania wtyczki. Spróbuj ponownie.",
     "unknown": "Coś poszło nie tak.",
     "http_status": "HTTP {status}",
     "module_unavailable": "Ta funkcja nie jest dostępna w tej instalacji: obsługujący ją moduł jest wyłączony lub niezainstalowany.",

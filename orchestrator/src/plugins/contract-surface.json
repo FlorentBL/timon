@@ -1,6 +1,35 @@
 {
-  "apiVersion": 32,
+  "apiVersion": 35,
   "members": {
+    "accountLinks": {
+      "type": "object",
+      "since": 33
+    },
+    "accountLinks.actFor": {
+      "type": "function",
+      "arity": 1,
+      "since": 33
+    },
+    "accountLinks.get": {
+      "type": "function",
+      "arity": 1,
+      "since": 33
+    },
+    "accountLinks.list": {
+      "type": "function",
+      "arity": 0,
+      "since": 33
+    },
+    "accountLinks.request": {
+      "type": "function",
+      "arity": 1,
+      "since": 33
+    },
+    "accountLinks.revoke": {
+      "type": "function",
+      "arity": 1,
+      "since": 33
+    },
     "accountProvider": {
       "type": "object",
       "since": 15
@@ -366,6 +395,11 @@
       "arity": 1,
       "since": 3
     },
+    "connections.createOwn": {
+      "type": "function",
+      "arity": 2,
+      "since": 33
+    },
     "connections.forUser": {
       "type": "function",
       "arity": 1,
@@ -396,10 +430,20 @@
       "arity": 1,
       "since": 7
     },
+    "connections.removeOwn": {
+      "type": "function",
+      "arity": 1,
+      "since": 33
+    },
     "connections.update": {
       "type": "function",
       "arity": 2,
       "since": 3
+    },
+    "connections.updateOwn": {
+      "type": "function",
+      "arity": 2,
+      "since": 33
     },
     "connections.userSecret": {
       "type": "function",
@@ -2329,6 +2373,7 @@
         "permissionModel": "\"mcp-bridge\" | \"sandbox\" | \"protocol\" | \"none\"",
         "rateLimitReporting": "\"none\" | \"structured\" | \"textual\"",
         "hostedConnectors": "boolean",
+        "hostedConnectorsFor?": "((env: Readonly<Record<string, string>>) => boolean) | undefined",
         "browserToolsHint?": "string | undefined",
         "permissionsHint?": "string | undefined",
         "capabilities?": "Partial<BackendCapabilities> | undefined",
@@ -2396,6 +2441,10 @@
         "promptSuggestions?": "boolean | undefined",
         "agentCommand?": "boolean | undefined",
         "oneShot?": "boolean | undefined",
+        "userContext?": "boolean | undefined",
+        "minimalContext?": "boolean | undefined",
+        "outputSchema?": "Record<string, unknown> | undefined",
+        "maxOutputTokensPerRequest?": "number | undefined",
         "unixSocketsDenied?": "boolean | undefined"
       }
     },
@@ -2407,7 +2456,8 @@
         "args": "string[]",
         "env?": "Record<string, string> | undefined",
         "cwd?": "string | undefined",
-        "initialStdin": "string | null"
+        "initialStdin": "string | null",
+        "structuredOutputTool?": "string | undefined"
       }
     },
     "ProfileRuntime": {
@@ -2564,6 +2614,7 @@
         "permissionModel": "\"mcp-bridge\" | \"sandbox\" | \"protocol\" | \"none\"",
         "rateLimitReporting": "\"none\" | \"structured\" | \"textual\"",
         "hostedConnectors": "boolean",
+        "hostedConnectorsFor?": "((env: Readonly<Record<string, string>>) => boolean) | undefined",
         "browserToolsHint?": "string | undefined",
         "permissionsHint?": "string | undefined",
         "accountUsage?": "((profile: ProfileRuntime, options?: UsageProbeOptions) => Promise<AccountUsage | null>) | undefined",
@@ -3316,6 +3367,11 @@
       "type": "string",
       "value": "host_request_cancelled",
       "since": 27
+    },
+    "provider.HOST_REQUEST_COMPLETE": {
+      "type": "string",
+      "value": "host_request_complete",
+      "since": 33
     }
   },
   "kitTypes": {
@@ -3363,6 +3419,7 @@
         "disallowed_tools?": "string[] | undefined",
         "mcp_servers?": "string[] | undefined",
         "excluded_mcp_servers?": "string[] | undefined",
+        "no_account_connectors?": "boolean | undefined",
         "project?": "string | undefined",
         "browser_profile_id?": "string | null | undefined"
       }
@@ -3550,6 +3607,7 @@
       "signature": "AccountUsage",
       "members": {
         "windows": "Record<string, UsageWindow | null>",
+        "modelGroups?": "Record<string, string> | undefined",
         "extra": "{ is_enabled: boolean; utilization: number; used_credits: number; monthly_limit: number; currency?: string; disabled_reason?: string | null; } | null"
       }
     },
@@ -3558,7 +3616,8 @@
       "signature": "UsageWindow",
       "members": {
         "utilization": "number",
-        "resets_at": "string"
+        "resets_at": "string",
+        "group?": "string | undefined"
       }
     },
     "SpanOp": {
@@ -3803,7 +3862,8 @@
       "signature": "ProviderMcpOptions",
       "members": {
         "permissionPrompt?": "boolean | undefined",
-        "compactCatalog?": "boolean | undefined"
+        "compactCatalog?": "boolean | undefined",
+        "toolset?": "\"full\" | \"core\" | undefined"
       }
     },
     "ProviderEnvPlan": {
@@ -3837,6 +3897,7 @@
         "capabilities?": "Partial<BackendCapabilities> | undefined",
         "localEnv?": "LocalEnvPolicy | undefined",
         "hostedConnectors?": "boolean | undefined",
+        "hostedConnectorsFor?": "((env: Readonly<Record<string, string>>) => boolean) | undefined",
         "browserToolsHint?": "string | undefined",
         "permissionsHint?": "string | undefined",
         "unverified?": "readonly ProviderUnverified[] | undefined"

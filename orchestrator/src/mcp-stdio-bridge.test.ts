@@ -18,12 +18,13 @@ import { join } from 'node:path';
 import express from 'express';
 import { bus } from './bus.js';
 import { dbApi } from './db.js';
-import { isBridgedStdioMcp, mcpStdioBridgeLaunch, resolveLaunchServers, stdioRelayTarget, upsertMcp } from './mcp.js';
+import { isBridgedStdioMcp, listMcp, mcpStdioBridgeLaunch, resolveLaunchServers, stdioRelayTarget, upsertMcp } from './mcp.js';
 import { createMcpRelayMiddleware } from './mcp-relay-server.js';
 import { MCP_RELAY_HEADER, mcpRelayLaunchTarget } from './mcp-relay.js';
 import { serializeCodexMcpToml, serializeGrokMcpToml, serializeMcpJson } from './backends/mcp-serialize.js';
-import { StdioBridgeManager, MAX_BRIDGES_PER_MISSION, type StdioBridgeSpec } from './mcp-stdio-bridge.js';
-import { leftOutMessage, startStdioBridge, startStdioBridgeLifecycle, stdioBridges } from './mcp-stdio-bridges.js';
+import { StdioBridgeManager, MAX_BRIDGES, MAX_BRIDGES_PER_MISSION, type StdioBridgeSpec } from './mcp-stdio-bridge.js';
+import { invalidateSettingsCache } from './settings.js';
+import { bridgeCap, leftOutMessage, startStdioBridge, startStdioBridgeLifecycle, stdioBridges } from './mcp-stdio-bridges.js';
 import { decodeDaemonMessage } from './daemon-message.js';
 import { resolveMasterKey } from './secrets/key.js';
 
@@ -244,6 +245,69 @@ test('caps: no more than the per-mission limit of bridges', async () => {
   assert.ok('reason' in refused && /already runs/.test(refused.reason));
   manager.stopAll();
   assert.equal(manager.size, 0);
+});
+
+test('the daemon-wide cap is the one given, past it the reason names the limit and the setting', async () => {
+  let cap = 2;
+  const manager = new StdioBridgeManager({
+    spawn: () => spawn(process.execPath, [SERVER], { env: childEnv, stdio: ['pipe', 'pipe', 'pipe'] }),
+    stop: (child) => child.kill('SIGTERM'),
+    maxBridges: () => cap,
+  });
+  const spec = () => ({ command: process.execPath, args: [SERVER], env: {}, cwd: CWD });
+  assert.ok('bridge' in await manager.ensure('m-a', 's1', 'fp', spec));
+  assert.ok('bridge' in await manager.ensure('m-b', 's1', 'fp', spec));
+  const refused = await manager.ensure('m-c', 's1', 'fp', spec);
+  assert.ok('reason' in refused);
+  assert.match(refused.reason, /^the daemon already runs 2 bridged MCP servers \(limit 2\).*TIMON_MCP_BRIDGE_MAX/);
+  assert.equal(leftOutMessage('s1', refused.reason).params.cause, 'daemon_limit');
+  assert.equal(manager.size, 2);
+  cap = 3;
+  assert.ok('bridge' in await manager.ensure('m-c', 's1', 'fp', spec), 'a raised limit applies at once');
+  manager.stopAll();
+});
+
+test('at the cap, the bridges of ended missions are given back before a new one is refused', async () => {
+  const ended = new Set<string>();
+  const manager = new StdioBridgeManager({
+    spawn: () => spawn(process.execPath, [SERVER], { env: childEnv, stdio: ['pipe', 'pipe', 'pipe'] }),
+    stop: (child) => child.kill('SIGTERM'),
+    maxBridges: () => 2,
+    missionOver: (id) => ended.has(id),
+  });
+  const spec = () => ({ command: process.execPath, args: [SERVER], env: {}, cwd: CWD });
+  assert.ok('bridge' in await manager.ensure('m-old', 's1', 'fp', spec));
+  assert.ok('bridge' in await manager.ensure('m-old', 's2', 'fp', spec));
+  assert.ok('reason' in await manager.ensure('m-new', 's1', 'fp', spec), 'both missions still run: refused');
+  ended.add('m-old');
+  assert.ok('bridge' in await manager.ensure('m-new', 's1', 'fp', spec));
+  assert.equal(manager.size, 1, 'the ended mission\'s two servers are gone, the new one runs');
+  assert.equal(manager.get('m-old', 's1'), undefined);
+  manager.stopAll();
+});
+
+test('the daemon\'s automatic cap follows the parallel tasks, and the setting wins', () => {
+  const key = 'TIMON_MCP_BRIDGE_MAX';
+  const parallel = 'TIMON_MAX_PARALLEL';
+  const saved = [process.env[key], process.env[parallel]];
+  try {
+    delete process.env[key];
+    process.env[parallel] = '30';
+    invalidateSettingsCache();
+    const declared = listMcp().filter((s) => isBridgedStdioMcp(s.id)).length;
+    assert.equal(bridgeCap(), 30 * Math.min(MAX_BRIDGES_PER_MISSION, Math.max(2, declared)), 'tasks × the servers a mission is sized for');
+    process.env[parallel] = '4';
+    invalidateSettingsCache();
+    assert.equal(bridgeCap(), MAX_BRIDGES, 'never under the historical cap');
+    process.env[key] = '7';
+    invalidateSettingsCache();
+    assert.equal(bridgeCap(), 7);
+  } finally {
+    for (const [name, value] of [[key, saved[0]], [parallel, saved[1]]] as const) {
+      if (value === undefined) delete process.env[name]; else process.env[name] = value;
+    }
+    invalidateSettingsCache();
+  }
 });
 
 test('a command that does not exist does not start, and says so', async () => {

@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * Settings › System › Security: the mission fence (`host.isolation`).
+ * Settings › Security › Mission isolation: the mission fence (`host.isolation`).
  * Superadmin only, on the tab (`settings-layout.ts`) and on the daemon route.
  *
  * One card of rows. The first says what a mission launched now gets, from

@@ -34,6 +34,14 @@ import * as chromeTools from './mcp-tools-chrome.mjs';
 
 const ORCH = process.env.TIMON_ORCH_URL || 'http://localhost:3000';
 
+/** One wording for the three tools that take `preamble` (`src/preamble-mode.ts` is the contract). */
+const PREAMBLE_DESCRIPTION =
+  'How much of Timon\'s own preamble the mission reads. "full" (default, absent = full): everything. ' +
+  '"minimal": a short safety core (permissions, no endless process, temporary files, native edits, act by ' +
+  'default and never ask where nobody answers); the user\'s instructions, the role, the agent\'s prompt, ' +
+  'skills and memory are untouched. "none": no Timon preamble at all, only for a caller that may already set ' +
+  'the agent\'s system prompt (agents:manage): a 403 otherwise. An unknown value is a 400.';
+
 function resolveApiToken() {
   const env = process.env.TIMON_API_TOKEN;
   if (typeof env === 'string' && env.trim().length > 0) return env.trim();
@@ -81,8 +89,8 @@ async function docsPages() {
  * call with a credential of the mission it acts for.
  */
 function httpCaller(base, identityHeaders) {
-  return async function call(method, path, body) {
-    const init = { method, headers: { 'content-type': 'application/json', ...identityHeaders } };
+  return async function call(method, path, body, signal) {
+    const init = { method, signal, headers: { 'content-type': 'application/json', ...identityHeaders } };
     if (body !== undefined) init.body = JSON.stringify(body);
     const r = await fetch(`${base}${path}`, init);
     const text = await r.text();
@@ -104,7 +112,7 @@ function httpCaller(base, identityHeaders) {
   };
 }
 
-async function call(method, path, body) {
+async function call(method, path, body, signal) {
   const headers = {};
   // Propagate agent identity from the env injected by agent.ts when spawning
   // the Claude child. Required for /api/messages (message origin).
@@ -112,7 +120,7 @@ async function call(method, path, body) {
   if (process.env.TIMON_AGENT) headers['X-TIMON-Agent'] = process.env.TIMON_AGENT;
   const token = stdioApiToken();
   if (token) headers['Authorization'] = `Bearer ${token}`;
-  return httpCaller(ORCH, headers)(method, path, body);
+  return httpCaller(ORCH, headers)(method, path, body, signal);
 }
 
 /**
@@ -244,6 +252,11 @@ const TOOLS = [
             'Override permission_mode (e.g. "bypassPermissions" for full autonomy). ' +
             'Leave unset → the project role decides.',
         },
+        preamble: {
+          type: 'string',
+          enum: ['full', 'minimal', 'none'],
+          description: PREAMBLE_DESCRIPTION,
+        },
         pipeline: {
           type: 'string',
           enum: ['full', 'code-self', 'code-group'],
@@ -284,9 +297,9 @@ const TOOLS = [
             'Branch the `code` task starts from, and the branch its `merge` advances ' +
             '(the review, merge and doc tasks chained after it inherit it). A `merge` ' +
             'created by hand with no `base` takes the one of the tasks in its `deps`. ' +
-            'Leave unset on a `code` task and the worktree inherits whatever branch the ' +
-            'shared repo happens to be on — possibly another agent\'s. Set it (usually ' +
-            '"main") whenever several tasks run on the same repo.',
+            'For pull requests use a topic branch like "feat/export" or omit it to derive one from the title. ' +
+            'The target and timon/ branches cannot be integration branches. For local merges, ' +
+            'set the base explicitly to avoid taking the shared checkout\'s current branch.',
         },
         landing: {
           type: 'string',
@@ -305,6 +318,15 @@ const TOOLS = [
             'Leave unset → the slug is derived from the assigned agent, historical ' +
             'behavior. Set it when the agent isn\'t attached to any project: without a ' +
             'slug, no review/merge role resolves and auto-chaining never starts.',
+        },
+        strict_agent: {
+          type: 'boolean',
+          description:
+            'true → the task runs on `agent_name` or not at all: never handed to the role\'s ' +
+            'holder, no agent created for it, a quota fallback only where one was declared on ' +
+            'the task or its series. Its review, merge, doc and iterations keep the rule and ' +
+            'only go to agents the project already has. Fixed at creation. Leave unset → the ' +
+            'usual rerouting applies.',
         },
         todo_id: {
           type: 'integer',
@@ -332,6 +354,7 @@ const TOOLS = [
       type: 'object',
       properties: {
         id: { type: 'string', description: 'ID of the task to edit.' },
+        base: { type: 'string', description: 'Replace the base of a pending or blocked task without a worktree or merge commit. Set status to PENDING to retry.' },
         title: { type: 'string' },
         description: { type: 'string' },
         agent_name: { type: 'string' },
@@ -368,6 +391,11 @@ const TOOLS = [
         extra_allowed_tools: { type: 'array', items: { type: 'string' } },
         model_override: { type: ['string', 'null'], description: 'Model matching the backend; null = clear it (the project role decides). Omit to keep it.' },
         permission_mode_override: { type: ['string', 'null'] },
+        preamble: {
+          type: ['string', 'null'],
+          enum: ['full', 'minimal', 'none', null],
+          description: `${PREAMBLE_DESCRIPTION} null or "full" puts the standard preamble back.`,
+        },
         todo_id: {
           type: ['integer', 'null'],
           description: 'Attach the TO DO idea this task implements (closes itself when the last chain carrying it is merged), or null to detach it.',
@@ -818,7 +846,7 @@ const TOOLS = [
           description: 'Type of work (default: chore), same meaning as in `kanban_add`.',
         },
         priority: { type: 'number', minimum: 1, maximum: 5, description: '1 (someday) to 5 (urgent), default 3.' },
-        base: { type: 'string', description: 'Branch the `code` task starts from (usually "main").' },
+        base: { type: 'string', description: 'Starting branch. For pull requests name a topic branch or omit it to derive one from the title.' },
         pipeline: {
           type: 'string',
           enum: ['full', 'code-self', 'code-group'],
@@ -944,7 +972,8 @@ const TOOLS = [
           type: 'array',
           description:
             '1 to 5 of: {type: "todo", text, notes?, project?, urgency?} | {type: "task", agent, prompt, ' +
-            'title?, task_type?, project?, priority?, silent_return? (true = its work return never reaches the orchestrator)} | {type: "notify", title, body?, level?: "report"|"alert", urgent?} | ' +
+            'title?, task_type?, project?, priority?, silent_return? (true = its work return never reaches the orchestrator), ' +
+            'strict_agent? (true = runs on `agent` or not at all, never rerouted to a role\'s holder)} |{type: "notify", title, body?, level?: "report"|"alert", urgent?} | ' +
             '{type: "workflow", workflow, node} (starts a published workflow at an entry node; needs workflows:run, ' +
             'which agent tokens do not hold) | {type: "webhook", url} (POSTs the payload, signed, to an https URL; ' +
             'needs http:outbound, which agent tokens do not hold) | {type: "script", command, args?, cwd, env?, timeout_s?, ' +
@@ -1219,7 +1248,7 @@ const TOOLS = [
       'Prefer THIS over the native Task/Agent tool: the sub-agent\'s stream stays ' +
       'in its own mission instead of being duplicated into your context, which ' +
       'avoids ~exponential token growth. Returns { mission_id }; ' +
-      'follow it with mission_wait / mission_status. The optional model, backend, extra_* and idempotency_key ' +
+      'follow it with mission_wait / mission_status. The optional model, backend, extra_*, idempotency_key and preamble ' +
       'are CLI `timon spawn` flags. From a mission they are checked like the overrides of a Kanban task: ' +
       'a refusal names the value refused (e.g. tools beyond the target agent\'s own, a level above yours).',
     inputSchema: {
@@ -1234,6 +1263,7 @@ const TOOLS = [
         extra_allowed_tools: { type: 'array', items: { type: 'string' }, description: 'Tool patterns pre-allowed for this mission, e.g. `Bash(timon:*)`. From a mission, only tools the agent already holds: adding one takes the user.' },
         idempotency_key: { type: 'string', description: 'Replays the same mission_id if the key repeats within a few minutes.' },
         title: { type: 'string', description: 'Short display name of the mission in the missions list (≤ 200 characters). Absent: the mission is listed by its brief.' },
+        preamble: { type: 'string', enum: ['full', 'minimal', 'none'], description: PREAMBLE_DESCRIPTION },
       },
       required: ['agent_name', 'mission'],
     },
@@ -1435,6 +1465,22 @@ const TOOLS = [
     },
   },
   {
+    name: 'secret_list',
+    title: 'List your secrets',
+    description:
+      'Lists the secrets YOUR mission receives and, for YOUR project only, those it does not — `GET /api/secrets/effective`. ' +
+      'Use it instead of `env` to know what you have. Never a value: names, how each is used, where it comes from, when it expires. ' +
+      'Returns { secrets: [{ name, usage, via, expires_at }], not_received: [{ name, reason, … }], next }. ' +
+      '`usage` variable: it is in your environment (at your launch; a secret opened later is reachable now with ' +
+      '`timon secret exec NAME -- <command>`). `usage` broker: Timon uses it for you, call the service with `timon_http_call` ' +
+      '(identity = the name) — it never enters a process. ' +
+      'A name in `not_received` exists for your project but is not open to you (reason: no_recipient, expired, ' +
+      'backend_condition, shadowed): ask the human to open it to you or to the project. ' +
+      'A name you need that is in neither list: ask the user for it with `secret_request`, or deposit a generated one with ' +
+      '`secret_create`. Secrets of other projects never appear.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
     name: 'secret_request',
     title: 'Ask the user for a secret',
     description:
@@ -1526,9 +1572,10 @@ function kanbanListRow(task) {
 }
 
 /** Context of the agent running inside this process (the stdio server). */
-function stdioContext() {
+function stdioContext(signal) {
   return {
     call,
+    signal,
     env: {
       missionId: process.env.TIMON_MISSION_ID || undefined,
       agent: process.env.TIMON_AGENT || undefined,
@@ -1565,6 +1612,7 @@ async function runTool(rawName, args, ctx) {
       if (args.fallback_backend_override !== undefined) body.fallback_backend_override = args.fallback_backend_override;
       if (args.fallback_model_override !== undefined) body.fallback_model_override = args.fallback_model_override;
       if (args.permission_mode_override !== undefined) body.permission_mode_override = args.permission_mode_override;
+      if (args.preamble !== undefined) body.preamble = args.preamble;
       for (const key of ['extra_skills', 'extra_mcp_servers', 'extra_allowed_tools']) {
         if (args[key] !== undefined) body[key] = args[key];
       }
@@ -1575,6 +1623,7 @@ async function runTool(rawName, args, ctx) {
       if (args.landing !== undefined) body.landing = args.landing;
       if (args.project !== undefined) body.project = args.project;
       if (args.todo_id !== undefined) body.todo_id = args.todo_id;
+      if (args.strict_agent !== undefined) body.strict_agent = args.strict_agent;
       if (env.traceId) body.trace_id = env.traceId;
       const r = await call('POST', '/api/tasks', body);
       // A task another agent will run, or a schedule far out: said, not refused.
@@ -1877,6 +1926,23 @@ async function runTool(rawName, args, ctx) {
       }
       return await call('POST', '/api/secrets/provision', body);
     }
+    case 'secret_list': {
+      if (!env.missionId) throw new Error('secret_list only works inside a mission (TIMON_MISSION_ID is not set)');
+      // The daemon answers for the mission the token names; there is no target to pass. Ids stay on the daemon's side.
+      const r = await call('GET', '/api/secrets/effective');
+      const via = (x) => (x.usage === 'broker' ? 'broker' : 'variable');
+      return {
+        secrets: (r.effective ?? []).map((e) => ({ name: e.name, usage: via(e), via: e.via, expires_at: e.expires_at ?? null })),
+        not_received: (r.not_received ?? []).map((n) => ({
+          name: n.name,
+          usage: via(n),
+          reason: n.reason,
+          ...(n.backends?.length ? { backends: n.backends } : {}),
+          expires_at: n.expires_at ?? null,
+        })),
+        next: 'Ask the human to open a not_received name (to you or to the project); request a missing one with secret_request; use a broker one through timon_http_call; a variable opened after your launch is reachable now with `timon secret exec NAME -- <command>`.',
+      };
+    }
     case 'secret_request': {
       if (!env.missionId) throw new Error('secret_request only works inside a mission (TIMON_MISSION_ID is not set)');
       // The mission is the token's, not a claim of ours. The answer never holds a value: there is none to hold.
@@ -1903,7 +1969,7 @@ async function runTool(rawName, args, ctx) {
         agent_name: args.agent_name,
         mission: args.mission,
       };
-      const optional = ['model', 'backend', 'extra_skills', 'extra_mcp_servers', 'extra_allowed_tools', 'idempotency_key', 'title'];
+      const optional = ['model', 'backend', 'extra_skills', 'extra_mcp_servers', 'extra_allowed_tools', 'idempotency_key', 'title', 'preamble'];
       // A mission token never holds `missions:spawn` (TIM-0074): from a mission
       // every spawn goes through delegation, overrides included — that route
       // checks them against the caller's own level.
@@ -1917,7 +1983,7 @@ async function runTool(rawName, args, ctx) {
       const overrides = {};
       if (args.model !== undefined) overrides.model_override = args.model;
       if (args.backend !== undefined) overrides.backend_override = args.backend;
-      for (const key of ['extra_skills', 'extra_mcp_servers', 'extra_allowed_tools', 'idempotency_key', 'title']) {
+      for (const key of ['extra_skills', 'extra_mcp_servers', 'extra_allowed_tools', 'idempotency_key', 'title', 'preamble']) {
         if (args[key] !== undefined) overrides[key] = args[key];
       }
       if (Object.keys(overrides).length > 0) {

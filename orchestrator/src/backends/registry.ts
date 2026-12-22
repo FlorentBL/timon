@@ -52,7 +52,7 @@ import { localEnvNames, localEnvReason } from './local-env.js';
 import { accountConfigDir, accountInstance, listBackendAccounts, onBackendAccountsChanged, type BackendAccountRow } from './accounts.js';
 import { getHostSignIn, hostSignInDir, hostSignInId } from './host-sign-in.js';
 import { ACCOUNT_ID_RE, baseBackendId, isAccountInstanceId } from './instance-id.js';
-import { managedDialectReason, managedProfileProblems, unsupportedProfileReason } from './managed-profile.js';
+import { managedDialectReason, managedProfileProblems, packManagedProblems, unsupportedPackProfileReason, unsupportedProfileReason } from './managed-profile.js';
 import { execDeniedReason } from '../plugins/policy.js';
 
 /**
@@ -425,9 +425,26 @@ export function backendRunsReadOnlyTools(id: string | null | undefined): boolean
     && BUILTIN_DECLARATIONS[dialectId]?.readOnlyTools === true;
 }
 
+export function backendRunsMinimalPrompt(id: string): boolean {
+  const entry = activeProfiles().find((candidate) => candidate.profile.id === id);
+  if (!entry || !takesAccounts(entry)) return false;
+  const { profile, dialect } = entry;
+  return baseBackendId(profile.id) === profile.dialect && isOfficialDialect(profile.dialect, dialect)
+    && BUILTIN_DECLARATIONS[profile.dialect]?.minimalContext === true && backendRunsReadOnlyTools(id);
+}
+
 /** Whether the backend `id` runs on a dialect the product answers for (core or official). */
 export function isProductBackend(id: string): boolean {
   return backendTrust(id) !== 'third-party';
+}
+
+/**
+ * The vault names the product's OWN CLI reads as its sign-in, for a read-only mission to keep.
+ * Exact id only: an account instance (`codex@work`) runs on its own sign-in, and a profile
+ * another plugin or the user defines is no built-in, whatever dialect it names.
+ */
+export function builtinSignInKeys(id: string): readonly string[] {
+  return Object.hasOwn(BUILTIN_DECLARATIONS, id) ? BUILTIN_DECLARATIONS[id]?.signInKeys ?? [] : [];
 }
 
 /**
@@ -570,6 +587,11 @@ export function inactiveProfiles(): { id: string; reason: string }[] {
   return [...inactive];
 }
 
+/** Why a plugin's profile can never launch (`unsupported`), known at registration; null when nothing is wrong. */
+export function unsupportedProfileDiagnostic(id: string): string | null {
+  return unsupportedProfiles.get(id) ?? null;
+}
+
 /* ── Mutations (plugins fournisseurs, §10.15) ─────────────────────────────── */
 
 /** Who brought what, for the conflict message and for the removal. */
@@ -642,6 +664,21 @@ function pluginProfileVerdict(profile: RegisteredProfile, strict: boolean): Plug
   if (strict) throw new Error(reason);
   console.warn(`[backends] ${reason} (refused at registration for plugins declaring apiVersion 28 or later)`);
   return { unsupported: reason };
+}
+
+/**
+ * The same verdict for a signed pack's entry, which has no code to refuse at load: one that qualifies
+ * rides the managed Responses path, one that would run `claude` or `codex` and does not is held
+ * inactive with its reason (shown in the picker and the doctor) instead of failing at every mission.
+ * `settingEnvKeys` are the variables the pack's resolver returns, bound from its secret settings.
+ */
+function packProfileVerdict(profile: BackendProfile, settingEnvKeys: readonly string[]): PluginProfileVerdict {
+  if (profile.cmd !== undefined) return {};
+  const program = deniedProgramOf(profile.dialect);
+  if (!program) return {};
+  const problems = packManagedProblems(profile, settingEnvKeys);
+  if (problems.length === 0) return { managedEnvKey: profile.providerConfig!.envKey };
+  return { unsupported: unsupportedPackProfileReason(profile.id, profile.dialect, program, problems) };
 }
 
 /**
@@ -990,9 +1027,9 @@ export function registerFileProfile(owner: string, profile: BackendProfile): () 
  */
 export function registerPackProfile(
   owner: string, profile: BackendProfile,
-  settings?: { resolve: EnvResolver; probe: () => string | null },
+  settings?: { resolve: EnvResolver; probe: () => string | null; envKeys: readonly string[] },
 ): () => void {
-  const dispose = addProfile(owner, profile, settings?.resolve, true, false);
+  const dispose = addProfile(owner, profile, settings?.resolve, true, false, false, packProfileVerdict(profile, settings?.envKeys ?? []));
   if (settings) settingProbes.set(profile.id, settings.probe);
   return dispose;
 }

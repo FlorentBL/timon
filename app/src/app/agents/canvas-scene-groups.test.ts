@@ -76,3 +76,28 @@ test('a workspace is empty when no agent stands in it, whatever its projects', (
   assert.deepEqual([...emptyWorkspaces(crowded)], ['lab']);
   assert.deepEqual([...emptyWorkspaces({ ...crowded, nodes: [], links: [] })].sort(), ['atlas', 'folded', 'lab', 'solo']);
 });
+
+test('a project without a lead stands in its workspace through its own node, whoever hangs from it', () => {
+  const withNode: AgentsCanvasScene = {
+    ...scene,
+    nodes: [
+      ...scene.nodes,
+      node('project:ops', 'ops', { kind: 'project' }),
+      node('ops.coder', 'ops'),
+    ],
+    links: [...scene.links, { source: 'atlas-lead', target: 'project:ops' }, { source: 'project:ops', target: 'ops.coder' }],
+    projects: [...scene.projects, { key: 'ops', label: 'Ops', icon: null, color: null, workspace: 'atlas', target: 'project:ops' }],
+  };
+  const workspaceOf = sceneWorkspaceResolver(withNode);
+  assert.equal(workspaceOf('project:ops'), 'atlas');
+  assert.equal(workspaceOf('ops.coder'), 'atlas');
+  // The node is a grouping, not somebody: alone in a workspace it leaves it empty.
+  const lonely: AgentsCanvasScene = {
+    ...withNode,
+    nodes: [node('project:far', 'far', { kind: 'project' })],
+    links: [],
+    workspaces: [{ key: 'lab', label: 'Lab', color: null, target: 'workspace:lab' }],
+    projects: [{ key: 'far', label: 'Far', icon: null, color: null, workspace: 'lab', target: 'project:far' }],
+  };
+  assert.deepEqual([...emptyWorkspaces(lonely)], ['lab']);
+});

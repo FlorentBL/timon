@@ -207,6 +207,13 @@
     "none": "Nic nie oczekuje",
     "inline": "Trwające delegowane misje: {count}"
   },
+  "subagentRuns": {
+    "group": "Podagenci",
+    "label": "Podagent",
+    "title": "{model} w {backend}",
+    "more": "Pozostali podagenci: {count}",
+    "status": { "running": "W toku", "done": "Gotowe", "failed": "Błąd", "refused": "Odrzucono", "outputLimit": "Limit wyjścia", "quota": "Osiągnięto limit", "timeout": "Przekroczono czas", "cancelled": "Anulowano" }
+  },
   "missionEgress": {
     "loading": "Odczytywanie dziennika sieci…",
     "refresh": "Odśwież",

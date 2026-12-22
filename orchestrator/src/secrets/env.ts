@@ -17,7 +17,7 @@ import { dbApi } from '../db.js';
 import { config } from '../config/load.js';
 import { isSealed, open, SecretBoxError } from './box.js';
 import { requireMasterKey, SecretKeyError } from './key.js';
-import { resolveSecretsFor, type SecretTarget } from './resolve.js';
+import { expiredFor, isValidSecretName, resolveSecretsFor, type SecretTarget } from './resolve.js';
 import { masterKeyWitness } from './store.js';
 import { vaultEnabled } from './availability.js';
 
@@ -132,6 +132,11 @@ export type InjectedSecret = { id: string; name: string };
 export type InjectedSecrets = {
   env: Record<string, string>;
   injected: InjectedSecret[];
+  /**
+   * Secrets this mission would have received but for their expiry, only set
+   * when there are some. Spawn journals them as `denied` / `expired`.
+   */
+  expired?: InjectedSecret[];
 };
 
 /**
@@ -149,7 +154,7 @@ export type InjectedSecrets = {
  *
  * Every failure is per-secret and non-fatal, and only NAMES are ever logged.
  */
-export function injectedSecretsFor(target: SecretTarget): InjectedSecrets {
+export function injectedSecretsFor(target: SecretTarget, names?: readonly string[]): InjectedSecrets {
   // Vault module off: no read, no master key, no journal. Same answer as an
   // unreadable vault (§4.4) on purpose — one degraded path, not two. The system
   // whitelist is NOT widened in exchange: switching a module off must never hand
@@ -159,13 +164,23 @@ export function injectedSecretsFor(target: SecretTarget): InjectedSecrets {
   let rows: ReturnType<typeof dbApi.listSecrets>;
   try {
     rows = dbApi.listSecrets();
+    // A provider checking its sign-in must never decrypt unrelated grants.
+    if (names) rows = rows.filter((row) => names.includes(row.name));
   } catch (err) {
     console.warn(`[secrets] vault unreadable, no secret injected (${(err as Error).message})`);
     return { env: {}, injected: [] };
   }
 
-  const resolved = resolveSecretsFor({ agent: target.agent, project: target.project, secrets: rows });
-  if (resolved.length === 0) return { env: {}, injected: [] };
+  const now = Date.now();
+  const resolved = resolveSecretsFor({ agent: target.agent, project: target.project, now, secrets: rows });
+  // A name another row still serves is not lapsed for this mission: only a name
+  // that went missing because of its date is worth a refusal line.
+  const served = new Set(resolved.map((secret) => secret.name));
+  const expired = expiredFor({ agent: target.agent, project: target.project, now, mode: 'inject', secrets: rows })
+    .filter((secret) => isValidSecretName(secret.name) && !served.has(secret.name))
+    .map((secret) => ({ id: secret.id, name: secret.name }));
+  const lapsed = expired.length > 0 ? { expired } : {};
+  if (resolved.length === 0) return { env: {}, injected: [], ...lapsed };
 
   const byId = new Map(rows.map((row) => [row.id, row]));
   const env: Record<string, string> = {};
@@ -208,7 +223,7 @@ export function injectedSecretsFor(target: SecretTarget): InjectedSecrets {
       console.warn(`[secrets] ${row.name} not injected (${code})`);
     }
   }
-  return { env, injected };
+  return { env, injected, ...lapsed };
 }
 
 export function secretsEnvFor(target: SecretTarget): Record<string, string> {
@@ -228,19 +243,34 @@ export function journalInjectedSecrets(opts: {
   missionId: string;
   agent: string;
   injected: readonly InjectedSecret[];
+  /** Secrets refused for their expiry: a `denied` line each, detail `expired`. */
+  expired?: readonly InjectedSecret[];
 }): void {
-  if (opts.injected.length === 0) return;
+  const expired = opts.expired ?? [];
+  if (opts.injected.length === 0 && expired.length === 0) return;
   const at = Date.now();
   try {
-    dbApi.recordSecretAccessMany(opts.injected.map((secret) => ({
-      secret_id: secret.id,
-      name: secret.name,
-      mission_id: opts.missionId,
-      agent: opts.agent,
-      kind: 'inject',
-      outcome: 'ok',
-      at,
-    })));
+    dbApi.recordSecretAccessMany([
+      ...opts.injected.map((secret) => ({
+        secret_id: secret.id,
+        name: secret.name,
+        mission_id: opts.missionId,
+        agent: opts.agent,
+        kind: 'inject' as const,
+        outcome: 'ok' as const,
+        at,
+      })),
+      ...expired.map((secret) => ({
+        secret_id: secret.id,
+        name: secret.name,
+        mission_id: opts.missionId,
+        agent: opts.agent,
+        kind: 'inject' as const,
+        outcome: 'denied' as const,
+        detail: 'expired',
+        at,
+      })),
+    ]);
   } catch (err) {
     console.warn(`[secrets] inject journal failed (${(err as Error).message})`);
   }

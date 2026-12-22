@@ -9,7 +9,7 @@ import { z } from 'zod';
 import { saveBackgroundImage, readBackgroundImage, deleteBackgroundImage } from '../../uploads.js';
 import { config } from '../../config/load.js';
 import { db, dbApi } from '../../db.js';
-import { exportTimon } from '../../export.js';
+import { exportInChild } from '../../export.js';
 import { isBetaBuild } from '../../license/build-policy.js';
 import { licenseState } from '../../license/runtime.js';
 import { TIMON_HOME } from '../../paths.js';
@@ -150,6 +150,7 @@ export function registerRoutes(app: Router): void {
         advanced: r.def.advanced ?? false,
         owner: r.def.owner ?? null,
         input: r.def.input ?? null,
+        options: r.def.options,
         min: r.def.min ?? null,
         max: r.def.max ?? null,
         value: r.value,
@@ -176,6 +177,12 @@ export function registerRoutes(app: Router): void {
 
   app.put('/api/settings/:key', (req, res) => {
     if (rejectIfDenied(req, res, 'settings:write')) return;
+    const options = resolve(req.params.key)?.def.options;
+    if (options && !z.object({ value: z.string().nullable() }).safeParse(req.body).success) {
+      const detail = `${req.params.key} must be one of ${options.join(', ')} or null`;
+      res.status(400).json(apiError('setting_invalid', detail, { detail }));
+      return;
+    }
     const raw = req.body?.value;
     const value = raw === null || raw === undefined ? null : String(raw);
     const out = setSetting(req.params.key, value);
@@ -206,17 +213,14 @@ export function registerRoutes(app: Router): void {
       res.status(400).json(apiError('export_out_outside_home', 'out must be a path under TIMON_HOME'));
       return;
     }
-    try {
-      const result = exportTimon({
-        out,
-        withArchive,
-        profile: config().profile,
-        vacuumInto: (dest) => { db.exec(`VACUUM INTO '${dest.replace(/'/g, "''")}'`); },
-      });
-      res.json({ ok: true, ...result });
-    } catch (e) {
-      res.status(500).json(apiError('export_failed', (e as Error).message, { detail: (e as Error).message }));
-    }
+    // In a child process: the copy and the compression of a large install took
+    // the daemon's thread for as long as they lasted, and nothing else answered.
+    exportInChild({ out, withArchive, profile: config().profile }).then(
+      (result) => { res.json({ ok: true, ...result }); },
+      (e: unknown) => {
+        res.status(500).json(apiError('export_failed', (e as Error).message, { detail: (e as Error).message }));
+      },
+    );
   });
 
   /**

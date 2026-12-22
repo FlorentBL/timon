@@ -644,6 +644,23 @@ export const CHAT_FENCE_GRANT_SLOT = 'chat.fence';
 export const CHAT_ELICITATION_SLOT = 'chat.elicitation';
 
 /**
+ * Slot of what stands where the composer would be in a conversation shared
+ * with the person read-only: the thread is theirs to read, not to write in.
+ * A boot slot like `chat.elicitation`. The occupant reads `useReadOnlyChat()`
+ * (who shared it, and the way out); the daemon refuses every write whatever
+ * is drawn here.
+ */
+export const CHAT_READ_ONLY_SLOT = 'chat.read-only';
+
+/**
+ * Slot of the dialog an owner shares one of their conversations from (the
+ * "Share…" entry of a conversation's menu). A boot slot: the menu mounts it
+ * long after the plugins loaded. The occupant reads `useMissionShare()`; the
+ * routes check that the caller owns the conversation.
+ */
+export const MISSION_SHARE_SLOT = 'mission.share';
+
+/**
  * Slot of a Kanban item's tile (TODO #837): one TO DO idea or one task, in a
  * board column (`card`) or a TO DO widget's list (`row`). One slot for both
  * natures — the occupant reads `useKanbanCard()`, a union on `kind`. A boot
@@ -946,6 +963,8 @@ function declareBootSlots(): void {
   declareSlot(CHAT_SECRET_REQUEST_SLOT, 'single');
   declareSlot(CHAT_FENCE_GRANT_SLOT, 'single');
   declareSlot(CHAT_ELICITATION_SLOT, 'single');
+  declareSlot(CHAT_READ_ONLY_SLOT, 'single');
+  declareSlot(MISSION_SHARE_SLOT, 'single');
   // Deprecated, never painted: declared so that its former occupants still load.
   declareSlot(UPDATES_BANNER_SLOT, 'single');
   declareSlot(NOTICES_SLOT, 'list');
