@@ -279,9 +279,10 @@ accepted types and limits are those of a task (15 MB per file, 20 files and
   one with `project_todo_attachments_remove`. A conversation can open them too:
   listing an idea copies its files into the mission's own attachments folder and
   answers the paths of the copies. A mission reaches the ideas of its own
-  project. A mission with no project, or one running a series, also reaches the
-  other ideas you can see, if your account holds `kanban:read`. A mission holds
-  at most 100 MB of these copies; they are removed with the mission's
+  project. A mission with no project, or a conversation running a series, also
+  reaches the other ideas you can see, if your account holds `kanban:read`; a
+  mission that runs a task, or one it delegated or forked, never gets that
+  exception by running a series. A mission holds at most 100 MB of these copies; they are removed with the mission's
   attachments, so a file you delete from the idea stays readable by a mission
   that already listed it until then. Under
   [mission isolation](mission-isolation.md), the mission that runs a task
