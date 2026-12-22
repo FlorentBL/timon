@@ -104,8 +104,10 @@ priority, dependencies, start and status. The arrow keys move between tabs,
 Escape closes the form.
 
 To remove a task's own fallback, choose **Series or global setting** in the
-fallback picker. To remove its permission override, choose **Inherited from
-agent**. Save the form to restore those inherited settings. If **Never switch
+fallback picker. To remove its permission override, choose **Project role or
+agent**: the task then runs in its project role's mode, or in the agent's when
+the role sets none ([Which permission mode wins](agents.md#which-permission-mode-wins)).
+Save the form to restore those inherited settings. If **Never switch
 on its own** was selected, uncheck it to restore inheritance.
 
 Creating, changing, deleting a task, and promoting a TO DO idea into one, need
