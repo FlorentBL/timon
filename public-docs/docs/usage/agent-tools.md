@@ -58,7 +58,7 @@ Whatever the `timon` command does in a terminal, a tool of the same name does fo
 | --- | --- |
 | Create, update, read or close Kanban tasks | `kanban_add`, `kanban_update`, `kanban_list`, `kanban_get`, `kanban_delete`, `kanban_mark_as_done`, `kanban_mark_as_failed` |
 | Park an idea without starting work | `project_todo_add`, `project_todo_list`, `project_todo_update`, `project_todo_promote`, `project_todo_delete` |
-| Read or attach the files of an idea | `project_todo_attachments_list`, `project_todo_attachments_add`, `project_todo_attachments_remove` |
+| Read or attach the files of an idea (a mission gets copies it can open, [Files of an idea](kanban.md#files-of-an-idea)) | `project_todo_attachments_list`, `project_todo_attachments_add`, `project_todo_attachments_remove` |
 | Hand work to another agent (`agent_list` also returns each agent's picture as `icon_url`) | `mission_spawn`, `agent_list`, `agent_send_message`, `agent_recv_messages`, `agent_pick_message`, `agent_reply` |
 | Get a verdict or another short answer from a disposable model call | `subagent_run` |
 | Create, change, rename or delete an agent, set its memory scope, list the available backends and models | `agent_create`, `agent_update`, `agent_rename`, `agent_set_scope`, `agent_set_avatar`, `agent_set_look`, `agent_delete`, `backends_list` |
