@@ -103,34 +103,39 @@ export function ModelPoolSettings({ setting, busy, onSave }: {
                 />
                 {/* Narrow: the name keeps its line, the controls go under it. */}
                 <span className="min-w-0 flex-1 basis-[calc(100%-2rem)] sm:basis-0">
-                  <span className="block truncate text-[12.5px] font-medium">{name}</span>
+                  {/* The badge belongs to the name: beside the controls, it would shift them on its row only. */}
+                  <span className="flex items-center gap-2">
+                    <span className="truncate text-[12.5px] font-medium">{name}</span>
+                    <AccountStateBadge backend={backend} />
+                  </span>
                   <span className="block truncate text-[11px] text-muted-foreground">
                     {backend ? backendLabel(catalog, entry.backend) : t('modelPool.gone')}
                   </span>
                 </span>
-                <AccountStateBadge backend={backend} />
-                <Select
-                  value={entry.level}
-                  disabled={frozen}
-                  onValueChange={(v) => write(entries.map((e, i) => (i === index ? { ...e, level: v as PoolLevel } : e)))}
-                >
-                  <SelectTrigger className="h-7 w-28 shrink-0 text-[11.5px]" aria-label={t('modelPool.levelOf', { model: name })}>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {POOL_LEVELS.map((l) => <SelectItem key={l} value={l}>{t(`modelPool.levels.${l}`)}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-                <span className="flex shrink-0">
-                  <IconAction label={t('modelPool.up', { model: name })} disabled={frozen || index === 0} onClick={() => move(index, -1)}>
-                    <ArrowUp className="size-3.5" aria-hidden />
-                  </IconAction>
-                  <IconAction label={t('modelPool.down', { model: name })} disabled={frozen || index === entries.length - 1} onClick={() => move(index, 1)}>
-                    <ArrowDown className="size-3.5" aria-hidden />
-                  </IconAction>
-                  <IconAction label={t('modelPool.remove', { model: name })} disabled={frozen} onClick={() => write(entries.filter((_, i) => i !== index))}>
-                    <X className="size-3.5" aria-hidden />
-                  </IconAction>
+                <span className="flex shrink-0 items-center gap-2 pl-6 sm:pl-0">
+                  <Select
+                    value={entry.level}
+                    disabled={frozen}
+                    onValueChange={(v) => write(entries.map((e, i) => (i === index ? { ...e, level: v as PoolLevel } : e)))}
+                  >
+                    <SelectTrigger className="h-7 w-28 shrink-0 text-[11.5px]" aria-label={t('modelPool.levelOf', { model: name })}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {POOL_LEVELS.map((l) => <SelectItem key={l} value={l}>{t(`modelPool.levels.${l}`)}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                  <span className="flex shrink-0">
+                    <IconAction label={t('modelPool.up', { model: name })} disabled={frozen || index === 0} onClick={() => move(index, -1)}>
+                      <ArrowUp className="size-3.5" aria-hidden />
+                    </IconAction>
+                    <IconAction label={t('modelPool.down', { model: name })} disabled={frozen || index === entries.length - 1} onClick={() => move(index, 1)}>
+                      <ArrowDown className="size-3.5" aria-hidden />
+                    </IconAction>
+                    <IconAction label={t('modelPool.remove', { model: name })} disabled={frozen} onClick={() => write(entries.filter((_, i) => i !== index))}>
+                      <X className="size-3.5" aria-hidden />
+                    </IconAction>
+                  </span>
                 </span>
               </li>
             );
