@@ -38,6 +38,8 @@ export type CatalogModel = {
   contextWindowDeclared?: boolean;
   presetLabel?: string;
   presetRank?: number;
+  /** What the provider says the model is worth. Many declare nothing. */
+  tier?: 'flagship' | 'mid' | 'small';
 
   /** Supported reasoning levels (e.g. ["low", "medium", "high", "xhigh"]).
    *  Absent = no reasoning choice for this model. */

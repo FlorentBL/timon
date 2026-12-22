@@ -1501,6 +1501,34 @@
       "TIMON_ELICITATION_TIMEOUT_MS": "mcp confirmation confirm elicitation server gmail calendar drive cancel expire timeout"
     }
   },
+  "modelPool": {
+    "title": "Model pool",
+    "description": "When the planned model is unavailable (quota, sign-in, refused model), Timon takes one from this list: same level first, then the most quota left. It never uses anything outside the list.",
+    "scope": "Kind of work",
+    "empty": "No model yet. Add the accounts and models Timon may use.",
+    "inherits": "Uses the list for all work. Add a model to give this kind of work its own.",
+    "gone": "No longer available",
+    "add": "Add a model",
+    "up": "Move {model} up",
+    "down": "Move {model} down",
+    "remove": "Remove {model}",
+    "levelOf": "Level of {model}",
+    "levels": {
+      "flagship": "Large",
+      "mid": "Medium",
+      "small": "Small"
+    },
+    "scopes": {
+      "default": "All work",
+      "orchestrator": "Orchestrators and chats",
+      "code": "Code",
+      "review": "Review",
+      "merge": "Merge",
+      "doc": "Documentation",
+      "chore": "Chores",
+      "research": "Research"
+    }
+  },
   "fallbackSettings": {
     "preferred": "Preferred provider",
     "preferredDescription": "New agents, missions and chats that name no provider run on this one, as long as it is signed in. Automatic: the first signed-in provider.",
