@@ -12,9 +12,7 @@ import { z } from 'zod';
 import { apiError } from '../../../api-error.js';
 import { settingBool, settingStr } from '../../../settings.js';
 import { forbidden, isPersonAuth, rejectIfDenied, requireAuth } from '../../../users/identity.js';
-import {
-  DEFAULT_INSTRUCTIONS, GPT_LIVE_SETTING, GPT_LIVE_SOURCE_SETTING, SessionBody,
-} from '../routes.js';
+import { GPT_LIVE_SETTING, GPT_LIVE_SOURCE_SETTING, SessionBody, voicePrompt } from '../routes.js';
 import { MIN_CODEX_VERSION, type CodexVoice } from './calls.js';
 import { callNotFound, failed, VoiceError } from './errors.js';
 
@@ -72,8 +70,7 @@ export function registerCodexRoutes(router: Router, voice: CodexVoice): void {
     if (settingStr(GPT_LIVE_SOURCE_SETTING) !== 'codex') { res.status(409).json(apiError('gpt_live_codex_not_selected', 'the voice conversation is set to use an API key')); return; }
     const { sdp, instructions, history = [] } = parsed.data;
     try {
-      const prompt = instructions ? `${DEFAULT_INSTRUCTIONS}\n\n${instructions}` : DEFAULT_INSTRUCTIONS;
-      res.status(201).json(await voice.start(userId, { sdp, prompt, history }));
+      res.status(201).json(await voice.start(userId, { sdp, prompt: voicePrompt(instructions), history }));
     } catch (error) {
       refuse(res, error);
     }

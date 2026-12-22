@@ -22,6 +22,8 @@ export const GPT_LIVE_SECRET = 'OPENAI_GPT_LIVE_API_KEY';
 export const GPT_LIVE_SETTING = 'TIMON_GPT_LIVE_ENABLED';
 /** `api_key` (the vault key, billed by OpenAI) or `codex` (`codex/routes.ts`). */
 export const GPT_LIVE_SOURCE_SETTING = 'TIMON_GPT_LIVE_SOURCE';
+/** `calm`, `normal` or `fast`: how quickly the voice talks. */
+export const GPT_LIVE_PACE_SETTING = 'TIMON_GPT_LIVE_PACE';
 export const GPT_LIVE_MODEL = 'gpt-live-1';
 const OPENAI_LIVE_URL = 'https://api.openai.com/v1/live/sessions';
 /** Event type of a spoken turn in a mission's history. Its own type, not a
@@ -33,7 +35,7 @@ export const VOICE_TRANSCRIPT_EVENT = 'voice_transcript';
  *  the three delegation labels are kept verbatim because the model is trained
  *  on them. The mission's agent holds the task rules; this prompt only decides
  *  what GPT-Live may answer alone and what it must hand over. */
-export const DEFAULT_INSTRUCTIONS = `You are the voice of Timon, a personal assistant. Speak warmly and naturally, clearly and concisely, at an unhurried pace.
+export const DEFAULT_INSTRUCTIONS = `You are the voice of Timon, a personal assistant. Speak warmly and naturally, clearly and concisely.
 The real work is done by a backend agent that runs in the user's current conversation, with the user's files, projects and memory.
 Answer in the language the user speaks.
 
@@ -69,6 +71,29 @@ Never say you are looking, checking or doing something unless you delegate it in
 While the backend works, say briefly that you are on it; do not fill the silence with speculation.
 When its result arrives, say the essentials naturally. Code, lists and long details stay in the chat: say they are there rather than reading them aloud.
 The backend also answers requests the user typed in the chat, or that came from elsewhere. Those results can reach you without you asking: say their essentials the same way.`;
+
+export type VoicePace = 'calm' | 'normal' | 'fast';
+
+/** Neither voice session has a speed parameter, so the pace is asked for in
+ *  words. It names the backend's answers too: a model reading a long result
+ *  drifts back to a narrator's pace otherwise. */
+export const PACE_INSTRUCTIONS: Record<VoicePace, string> = {
+  calm: 'Speaking pace: calm. Speak slowly and evenly, with short pauses between ideas.',
+  normal: 'Speaking pace: natural and lively. Talk like someone alert in an everyday conversation, without drawn-out words or long pauses, and without rushing.',
+  fast: 'Speaking pace: fast. Talk noticeably quicker than in everyday conversation, with very short pauses, and keep every word clear.',
+};
+const PACE_HOLDS = 'Hold this pace for everything you say, all the way through, including when you read out or sum up the backend agent\'s answers.';
+
+export function voicePace(): VoicePace {
+  const value = settingStr(GPT_LIVE_PACE_SETTING);
+  return value === 'calm' || value === 'fast' ? value : 'normal';
+}
+
+/** The whole prompt a call opens with, whichever source carries it. */
+export function voicePrompt(extra?: string): string {
+  const base = `${DEFAULT_INSTRUCTIONS}\n\n${PACE_INSTRUCTIONS[voicePace()]} ${PACE_HOLDS}`;
+  return extra ? `${base}\n\n${extra}` : base;
+}
 
 /** OpenAI's ceiling for `session.input` is 128 messages and 8,192 tokens.
  *  ~3 characters a token (French) under the token cap keeps a margin. */
@@ -146,10 +171,11 @@ export function readGptLiveKey(): string | null {
   }
 }
 
-function status(): { enabled: boolean; source: 'api_key' | 'codex'; hasKey: boolean; secretName: string; model: string } {
+function status(): { enabled: boolean; source: 'api_key' | 'codex'; pace: VoicePace; hasKey: boolean; secretName: string; model: string } {
   return {
     enabled: settingBool(GPT_LIVE_SETTING),
     source: settingStr(GPT_LIVE_SOURCE_SETTING) === 'codex' ? 'codex' : 'api_key',
+    pace: voicePace(),
     hasKey: readGptLiveKey() !== null,
     secretName: GPT_LIVE_SECRET,
     model: GPT_LIVE_MODEL,
@@ -176,9 +202,7 @@ export function registerRoutes(router: Router, deps: { fetch?: LiveFetch } = {})
     const key = readGptLiveKey();
     if (!key) { res.status(409).json(apiError('gpt_live_no_key', `no ${GPT_LIVE_SECRET} in the secrets vault`, { secret: GPT_LIVE_SECRET })); return; }
 
-    const instructions = parsed.data.instructions
-      ? `${DEFAULT_INSTRUCTIONS}\n\n${parsed.data.instructions}`
-      : DEFAULT_INSTRUCTIONS;
+    const instructions = voicePrompt(parsed.data.instructions);
     const history = toLiveInput(parsed.data.history ?? []);
     let upstream: globalThis.Response;
     try {

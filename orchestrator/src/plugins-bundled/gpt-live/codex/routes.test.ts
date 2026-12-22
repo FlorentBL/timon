@@ -5,7 +5,7 @@
 import { createTestAccount, grantTestPermissions } from '../../../../tests/helpers/accounts.js';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -128,9 +128,12 @@ test('a call needs the module on and the Codex source chosen', async () => {
 });
 
 test('the owner drives the call; another user, superadmin included, finds none', async () => {
+  assert.deepEqual(setSetting('TIMON_GPT_LIVE_PACE', 'fast'), { ok: true });
   const started = await call('POST', '/api/gpt-live/codex/calls', { cookie: ada.cookie, body: { sdp: 'v=0 offer' } });
   assert.equal(started.status, 201);
   assert.equal(started.json?.sdp, 'v=0 answer to v=0 offer');
+  const opening = readFileSync(join(dir, 'log.jsonl'), 'utf8').split('\n').find((line) => line.includes('"thread/realtime/start"'));
+  assert.match(opening ?? '', /Speaking pace: fast/);
   const url = `/api/gpt-live/codex/calls/${started.json?.callId as string}`;
 
   for (const [method, path, body] of [

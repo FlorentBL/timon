@@ -137,6 +137,27 @@ test('the voice prompt carries the three delegation labels OpenAI trains on', ()
   assert.ok(DEFAULT_INSTRUCTIONS.includes('Do not guess the result while waiting.'));
 });
 
+test('the pace setting words the prompt the next call opens with, answers read out included', async () => {
+  const sentPrompt = async (): Promise<string> => {
+    const res = await call('POST', '/api/gpt-live/session', { cookie: admin, body: { sdp: 'v=0 offer', instructions: 'Speak French.' } });
+    assert.equal(res.status, 201);
+    return (sent.at(-1)!.body.session as { instructions: string }).instructions;
+  };
+  assert.doesNotMatch(DEFAULT_INSTRUCTIONS, /unhurried|pace/);
+  assert.equal((await call('GET', '/api/gpt-live/status', { cookie: admin })).json?.pace, 'normal');
+  for (const [pace, words] of [['normal', 'natural and lively'], ['calm', 'pace: calm'], ['fast', 'pace: fast']] as const) {
+    assert.deepEqual(setSetting('TIMON_GPT_LIVE_PACE', pace), { ok: true });
+    const prompt = await sentPrompt();
+    assert.ok(prompt.startsWith(DEFAULT_INSTRUCTIONS));
+    assert.ok(prompt.includes(words), pace);
+    assert.equal(prompt.match(/Speaking pace:/g)?.length, 1);
+    assert.match(prompt, /including when you read out or sum up the backend agent's answers/);
+    assert.ok(prompt.endsWith('Speak French.'));
+  }
+  assert.equal(setSetting('TIMON_GPT_LIVE_PACE', 'warp').ok, false);
+  assert.deepEqual(setSetting('TIMON_GPT_LIVE_PACE', 'normal'), { ok: true });
+});
+
 test('the voice prompt forbids claiming work it did not delegate, and expects unrequested results', () => {
   assert.match(DEFAULT_INSTRUCTIONS, /Never say you are looking, checking or doing something unless you delegate it/);
   assert.match(DEFAULT_INSTRUCTIONS, /results can reach you without you asking/);
