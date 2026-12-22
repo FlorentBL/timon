@@ -24,7 +24,9 @@ import { applyBuildPolicy } from '../license/build-policy.js';
 import { bootLicenseState } from '../license/refresh.js';
 import { licenseFeaturesRefusal, missingLicenseFeatures, requestsRoot, whiteLabelRefusal } from './loader.js';
 import { getHost } from '../host/index.js';
-import { PLUGINS_DIR } from '../paths.js';
+import { PLUGINS_DIR, TIMON_HOME } from '../paths.js';
+import { marketplaceCacheDir } from './marketplace/store.js';
+import { UpdateStore } from './marketplace/update-store.js';
 import { discoverPlugins, engineRefusal, hasHostHalf, installedPackages, isPureTeamPack } from './loader.js';
 import { readManifest, type PluginManifest, type PluginPermission } from './manifest.js';
 import { PLUGIN_PUBLIC_KEYS, unsignedPluginsAllowed, type PluginPublicKey } from './pubkey.js';
@@ -871,6 +873,8 @@ export type RemoveResult = {
   accountLinksFailed: string[];
   /** Ids whose access to people's Google accounts was withdrawn. */
   googleGrants: string[];
+  /** Ids whose automatic updates were on, now off. */
+  autoUpdates: string[];
 };
 
 /** Ids of the children a removal of this bundle takes with it: those it brought (`installedBy`). */
@@ -971,6 +975,10 @@ async function removePluginAdmitted(
     if (dropGooglePluginGrantsOf(id) > 0) googleGrants.push(id);
     dropGooglePluginConsentsOf(id);
   };
+  const autoUpdates: string[] = [];
+  const forgetUpdates = (id: string) => {
+    if (new UpdateStore(marketplaceCacheDir(TIMON_HOME)).forget(id)) autoUpdates.push(id);
+  };
   // A user copy of a built-in: the built-in keeps the id, serves what was granted
   // to it, and no other package can load under it. Nothing to withdraw.
   const heldByBuiltin = (id: string) => builtinNamed(id, opts.builtins ?? resolveBuiltins()) !== null;
@@ -984,6 +992,7 @@ async function removePluginAdmitted(
     forgetGoogle(id);
     await closePluginSecretCards(id);
     await forgetPolicy(id);
+    forgetUpdates(id);
   };
   for (const id of bundleChildIds(manifest, configFile)) {
     const childPkg = packageOfId(id, root);
@@ -1000,7 +1009,7 @@ async function removePluginAdmitted(
   if (ownId) await withdraw(ownId);
   return {
     pkg, children, webhooks, httpHosts, secretGrants, spawnApprovals, kanbanProjects, connections, connectionsFailed, mcpServers,
-    accountLinks, accountLinksFailed, googleGrants,
+    accountLinks, accountLinksFailed, googleGrants, autoUpdates,
     agents: ownId ? agentsCreatedBy(pluginAgentOrigin(ownId)) : [],
     automations: ownId ? disablePluginAutomations(ownId) : { routines: [], triggers: [], pipelines: [] },
   };

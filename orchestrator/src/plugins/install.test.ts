@@ -39,6 +39,9 @@ const { daemonUserConnectionHost, withdrawPluginUserConnections } = await import
 const { DestinationRefusedError } = await import('./net-guard.js');
 const { addGooglePluginGrant, getGooglePluginGrant, listGooglePluginGrants } = await import('../plugins-bundled/google-connector/plugin-grants.js');
 const { createGooglePluginConsent, getGooglePluginConsent } = await import('../plugins-bundled/google-connector/plugin-consents.js');
+const { UpdateStore } = await import('./marketplace/update-store.js');
+const { marketplaceCacheDir } = await import('./marketplace/store.js');
+const { TIMON_HOME } = await import('../paths.js');
 
 const EXAMPLES = join(dirname(fileURLToPath(import.meta.url)), '../../../examples');
 
@@ -1000,6 +1003,22 @@ test('remove withdraws the plugin\'s access to Google accounts and its waiting r
   assert.equal(getGooglePluginGrant('account-a', 'example-widget'), null);
   assert.equal(getGooglePluginConsent(request.id), null);
   assert.deepEqual(listGooglePluginGrants('account-a').map((g) => g.plugin), ['someone-else']);
+  cleanup(f);
+});
+
+test('remove switches the plugin\'s automatic updates off, under a daemon that holds them', async () => {
+  const f = fixture();
+  await addPlugin(join(EXAMPLES, 'plugin-bundle'), f.root, { npm: f.npm, config: f.config });
+  // The daemon's own instance, alive across the removal.
+  const daemon = new UpdateStore(marketplaceCacheDir(TIMON_HOME));
+  daemon.setAuto('example-widget', true);
+  daemon.setAuto('someone-else', true);
+
+  const removed = await removePlugin('example-bundle', f.root, { npm: f.npm, config: f.config });
+
+  assert.deepEqual(removed.autoUpdates, ['example-widget']);
+  daemon.announce(['example-widget@9.9.9']);
+  assert.deepEqual(daemon.autoPlugins(), ['someone-else'], 'the daemon does not write the switch back');
   cleanup(f);
 });
 
