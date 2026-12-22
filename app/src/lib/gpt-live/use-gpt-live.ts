@@ -44,14 +44,15 @@ export type LiveDelegation = {
   consumed: VoiceTurn[];
 };
 
-/** Turns on screen right now: the open ones and the held user turns. */
+/** Turns on screen right now. The user's sentence is not one of them while
+ *  they say it: its bubble appears whole, once it is over. */
 export type LiveTurns = { visible: VoiceTurn[]; speaking: boolean };
 
 const NO_TURNS: LiveTurns = { visible: [], speaking: false };
 
 function liveTurns(state: VoiceTranscript, now = Date.now()): LiveTurns {
-  const open = [state.open.user, state.open.voice].filter((turn): turn is VoiceTurn => !!turn);
-  return { visible: [...state.held, ...open], speaking: isSpeaking(state, now) };
+  const voice = state.open.voice && !state.open.voice.hidden ? [state.open.voice] : [];
+  return { visible: [...state.held, ...voice], speaking: isSpeaking(state, now) };
 }
 
 function newTurnId(): string {
@@ -304,6 +305,8 @@ export function useGptLive(opts: {
     gate.current = createDelegationGate();
     unknownTypes.current.clear();
     delegatedUntil.current = null;
+    // Through Codex both may talk at once: the turns are cut differently.
+    transcript.current = emptyTranscript(source.current === 'codex');
     try {
       const pc = new RTCPeerConnection();
       peer.current = pc;

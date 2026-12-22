@@ -10,6 +10,7 @@ const fragment = (speaker: 'input' | 'output', text: string, start_ms: number, e
   item: { id: `item_${start_ms}`, type: `${speaker}_transcript`, text },
 });
 
+// i18n-exempt: recorded speech, replayed by the tests
 export const REQUEST = 'Bonjour, est-ce que tu peux lister les fichiers du projet , s\'il te plaît';
 
 export const OPENING = [
@@ -45,6 +46,7 @@ export const REQUESTED = [
 /** What still arrives for the request once it is handed over, then the voice
  *  filling the silence while the agent works. */
 export const WAITING = [
+  // i18n-exempt: recorded speech, replayed by the tests
   fragment('input', ' , s\'il te plaît', 6000, 6600),
   { type: 'turn.done', turn: { id: 'turn_u', role: 'user', start_ms: 3000, end_ms: 6600, transcript: REQUEST } },
   fragment('output', ' D\'accord, je regarde…', 7000, 8200),

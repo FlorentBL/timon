@@ -14,6 +14,9 @@
  * know their fate — a delegated turn becomes the mission's user message, and
  * journaling it too would show it twice. A held turn is journaled once
  * GPT-Live has answered it itself (its own turn closes without a delegation).
+ *
+ * A session opened through Codex (`blocks`) cuts differently: see
+ * `appendToBlock`.
  */
 
 /** GPT-Live accepts at most 500 tokens per append. ~3 characters a token in
@@ -60,12 +63,20 @@ export type VoiceTurn = {
   /** GPT-Live reading out an answer the agent already wrote in the thread:
    *  the chat shows the written one only. */
   relay?: boolean;
+  /** Said by the voice over the user's sentence: not on screen, so that it
+   *  cannot appear above what it answers. */
+  hidden?: boolean;
 };
 
 export type VoiceTranscript = {
+  /** A session where both may talk at once: see `appendToBlock`. */
+  blocks: boolean;
   open: { user: VoiceTurn | null; voice: VoiceTurn | null };
-  /** Closed user turns whose fate is not known yet. */
+  /** Closed turns waiting to be journaled: user turns whose fate is not known
+   *  yet and, with `blocks`, what the voice said over them. */
   held: VoiceTurn[];
+  /** With `blocks`: voice turns ended while the user's sentence goes on. */
+  aside: VoiceTurn[];
   /** Journaled turns since the last delegation: the agent never heard them. */
   recent: VoiceTurn[];
   /** Request of the previous delegation, reused when GPT-Live delegates
@@ -74,6 +85,8 @@ export type VoiceTranscript = {
   /** An agent answer was handed to GPT-Live and the user has not spoken
    *  since: whatever it says now is that answer read aloud. */
   relaying: boolean;
+  /** Audio time at which the user was last heard, with `blocks`. */
+  heardUntil: number | null;
 };
 
 export type Fragment = { delta: string; startMs?: number | null; endMs?: number | null };
@@ -81,12 +94,20 @@ export type Fragment = { delta: string; startMs?: number | null; endMs?: number 
 /** What a transition produced: turns to write into the mission, in order. */
 export type Step = { state: VoiceTranscript; journal: VoiceTurn[] };
 
-export function emptyTranscript(): VoiceTranscript {
-  return { open: { user: null, voice: null }, held: [], recent: [], lastRequest: '', relaying: false };
+export function emptyTranscript(blocks = false): VoiceTranscript {
+  return {
+    blocks, open: { user: null, voice: null }, held: [], aside: [], recent: [], lastRequest: '',
+    relaying: false, heardUntil: null,
+  };
 }
 
 export function turnText(turn: VoiceTurn): string {
   return turn.text.replace(/\s+/g, ' ').trim();
+}
+
+/** Letters and digits only, to compare two transcriptions of the same words. */
+function letters(text: string): string {
+  return text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 }
 
 function other(speaker: VoiceSpeaker): VoiceSpeaker {
@@ -97,20 +118,132 @@ function remember(recent: VoiceTurn[], turns: VoiceTurn[]): VoiceTurn[] {
   return [...recent, ...turns].slice(-MAX_CONTEXT_TURNS);
 }
 
-/** A user turn waits for its fate; a voice turn settles every held one. */
+function shown(turn: VoiceTurn): VoiceTurn {
+  if (!turn.hidden) return turn;
+  const { hidden: _hidden, ...rest } = turn;
+  return rest;
+}
+
+/** Writes everything settled so far, with `last` after it. */
+function settle(state: VoiceTranscript, last: VoiceTurn[] = []): Step {
+  const journal = [...state.held, ...state.aside, ...last].map(shown);
+  return { state: { ...state, held: [], aside: [], recent: remember(state.recent, journal) }, journal };
+}
+
+/** Nothing to write: no text, or a full stop alone said over the user. */
+function empty(turn: VoiceTurn): boolean {
+  return !turnText(turn) || (!!turn.hidden && !letters(turn.text));
+}
+
+/** A user turn waits for its fate; a voice turn settles every held one,
+ *  unless it was said over a sentence that still goes on. */
 function close(state: VoiceTranscript, speaker: VoiceSpeaker): Step {
   const turn = state.open[speaker];
   if (!turn) return { state, journal: [] };
-  const open = { ...state.open, [speaker]: null };
-  if (!turnText(turn)) return { state: { ...state, open }, journal: [] };
-  if (speaker === 'user') return { state: { ...state, open, held: [...state.held, turn] }, journal: [] };
-  const journal = [...state.held, turn];
-  return { state: { ...state, open, held: [], recent: remember(state.recent, journal) }, journal };
+  const closed = { ...state, open: { ...state.open, [speaker]: null } };
+  if (empty(turn)) return { state: closed, journal: [] };
+  if (speaker === 'user') return { state: { ...closed, held: [...closed.held, turn] }, journal: [] };
+  if (closed.open.user && turn.hidden) return { state: { ...closed, aside: [...closed.aside, turn] }, journal: [] };
+  return settle(closed, [turn]);
 }
 
 function chain(first: Step, next: (state: VoiceTranscript) => Step): Step {
   const second = next(first.state);
   return { state: second.state, journal: [...first.journal, ...second.journal] };
+}
+
+function grow(turn: VoiceTurn, fragment: Fragment, now: number): VoiceTurn {
+  return { ...turn, text: turn.text + fragment.delta, endMs: fragment.endMs ?? turn.endMs, lastAt: now };
+}
+
+function startTurn(state: VoiceTranscript, speaker: VoiceSpeaker, fragment: Fragment, now: number, newId: () => string): VoiceTurn {
+  return {
+    id: newId(),
+    speaker,
+    text: fragment.delta,
+    startMs: fragment.startMs ?? null,
+    endMs: fragment.endMs ?? null,
+    lastAt: now,
+    ...(speaker === 'voice' && state.relaying ? { relay: true } : {}),
+  };
+}
+
+function withTurn(state: VoiceTranscript, speaker: VoiceSpeaker, turn: VoiceTurn): VoiceTranscript {
+  return { ...state, open: { ...state.open, [speaker]: turn } };
+}
+
+/** Under this many letters, what the voice says over the user is an
+ *  acknowledgement ("okay, I see"), not an answer. */
+const ACK_MAX_LETTERS = 24;
+/** A short answer is an answer once nobody has said anything for this long. */
+export const REPLY_SILENCE_MS = 4000;
+/** Audio silence before the voice answering a sentence that just ended. */
+const REPLY_PAUSE_MS = 500;
+
+/** The voice answered: the user's sentence is over, and goes before it. */
+function publish(state: VoiceTranscript): VoiceTranscript {
+  const block = state.open.user;
+  if (!block) return state;
+  const voice = state.open.voice;
+  return {
+    ...state,
+    open: { user: null, voice: voice ? shown(voice) : null },
+    held: [...state.held, block, ...state.aside.map(shown)],
+    aside: [],
+  };
+}
+
+function voiceTurnIsOver(state: VoiceTranscript, speaker: VoiceSpeaker, at: number | null, now: number): boolean {
+  const voice = state.open.voice;
+  if (!voice) return false;
+  if (speaker === 'voice' && now - voice.lastAt > VOICE_GAP_MS) return true;
+  if (at === null || voice.endMs === null) return false;
+  const paused = at - voice.endMs;
+  if (speaker === 'user') return paused > TURN_GAP_MS;
+  if (paused > TURN_GAP_MS && (state.heardUntil ?? -1) > voice.endMs) return true;
+  // What it was saying when the user cut in is not its answer to them.
+  const block = state.open.user;
+  return !!block && !voice.hidden && paused > REPLY_PAUSE_MS && block.endMs !== null && block.endMs <= at;
+}
+
+/**
+ * A Codex session: both may talk at once, and the user pauses at will. So
+ * everything the user says is one turn, a block, until the voice really
+ * answers, hands it over, or the call ends; the other one speaking ends
+ * nothing by itself. Turns follow the audio times, not the arrival ones.
+ */
+function appendToBlock(state: VoiceTranscript, speaker: VoiceSpeaker, fragment: Fragment, now: number, newId: () => string): Step {
+  const at = fragment.startMs ?? null;
+  let step: Step = voiceTurnIsOver(state, speaker, at, now) ? close(state, 'voice') : { state, journal: [] };
+
+  if (speaker === 'user') {
+    const block = step.state.open.user;
+    const said = { ...step.state, relaying: false, heardUntil: fragment.endMs ?? step.state.heardUntil };
+    if (block) return { state: withTurn(said, 'user', grow(block, fragment, now)), journal: step.journal };
+    // Words transcribed after the answer began, but said before it: they
+    // complete the sentence already on screen.
+    const last = [...said.held].reverse().find((turn) => turn.speaker === 'user');
+    const reply = said.open.voice?.startMs ?? null;
+    if (last && at !== null && last.endMs !== null && at - last.endMs <= TURN_GAP_MS && reply !== null && at < reply) {
+      const held = said.held.map((turn) => (turn === last ? grow(turn, fragment, now) : turn));
+      return { state: { ...said, held }, journal: step.journal };
+    }
+    // A new sentence: what was answered before it is not part of it.
+    step = chain({ state: said, journal: step.journal }, (s) => settle(s));
+    return { state: withTurn(step.state, 'user', startTurn(step.state, 'user', fragment, now, newId)), journal: step.journal };
+  }
+
+  const current = step.state.open.voice;
+  const block = step.state.open.user;
+  const turn = current
+    ? grow(current, fragment, now)
+    : {
+        ...startTurn(step.state, 'voice', fragment, now, newId),
+        ...(block && (at ?? 0) >= (block.startMs ?? 0) ? { hidden: true } : {}),
+      };
+  const next = withTurn(step.state, 'voice', turn);
+  const answers = turn.hidden && !turn.relay && letters(turn.text).length > ACK_MAX_LETTERS;
+  return { state: answers ? publish(next) : next, journal: step.journal };
 }
 
 /** One transcript fragment. `newId` names the turn it opens, if it opens one. */
@@ -121,29 +254,15 @@ export function appendFragment(
   now: number,
   newId: () => string,
 ): Step {
+  if (state.blocks) return appendToBlock(state, speaker, fragment, now, newId);
   let step = close(state, other(speaker));
   const current = step.state.open[speaker];
   if (current && now - current.lastAt > gap(speaker)) step = chain(step, (s) => close(s, speaker));
   // The user taking the floor ends the reading: GPT-Live's next words answer them.
   if (speaker === 'user' && step.state.relaying) step = { ...step, state: { ...step.state, relaying: false } };
   const open = step.state.open[speaker];
-  const turn: VoiceTurn = open
-    ? {
-        ...open,
-        text: open.text + fragment.delta,
-        endMs: fragment.endMs ?? open.endMs,
-        lastAt: now,
-      }
-    : {
-        id: newId(),
-        speaker,
-        text: fragment.delta,
-        startMs: fragment.startMs ?? null,
-        endMs: fragment.endMs ?? null,
-        lastAt: now,
-        ...(speaker === 'voice' && step.state.relaying ? { relay: true } : {}),
-      };
-  return { state: { ...step.state, open: { ...step.state.open, [speaker]: turn } }, journal: step.journal };
+  const turn = open ? grow(open, fragment, now) : startTurn(step.state, speaker, fragment, now, newId);
+  return { state: withTurn(step.state, speaker, turn), journal: step.journal };
 }
 
 /** An agent answer was just handed to GPT-Live. What it was saying before
@@ -153,10 +272,21 @@ export function startRelay(state: VoiceTranscript): Step {
   return { state: { ...step.state, relaying: true }, journal: step.journal };
 }
 
-/** Clock tick: closes the turns that went silent. */
+/** A short answer only shows as one once it is followed by silence. Both then
+ *  go on screen, and are journaled as any answered turn. */
+function publishAnswered(state: VoiceTranscript, now: number): VoiceTranscript {
+  const block = state.open.user;
+  if (!block) return state;
+  const reply = state.open.voice?.hidden ? state.open.voice : state.aside.at(-1);
+  if (!reply || reply.relay || reply.lastAt < block.lastAt || now - reply.lastAt <= REPLY_SILENCE_MS) return state;
+  return publish(state);
+}
+
+/** Clock tick: closes the turns that went silent. A block is not closed by
+ *  its own silence: the user may just be looking for their words. */
 export function closeIdle(state: VoiceTranscript, now: number): Step {
-  let step: Step = { state, journal: [] };
-  for (const speaker of ['user', 'voice'] as const) {
+  let step: Step = { state: state.blocks ? publishAnswered(state, now) : state, journal: [] };
+  for (const speaker of state.blocks ? ['voice'] as const : ['user', 'voice'] as const) {
     const turn = step.state.open[speaker];
     if (turn && now - turn.lastAt > gap(speaker)) step = chain(step, (s) => close(s, speaker));
   }
@@ -167,9 +297,10 @@ export function closeIdle(state: VoiceTranscript, now: number): Step {
 export function flushAll(state: VoiceTranscript): Step {
   const pending = [
     ...state.held,
-    ...[state.open.user, state.open.voice].filter((t): t is VoiceTurn => !!t && !!turnText(t)),
-  ].sort((a, b) => (a.startMs ?? a.lastAt) - (b.startMs ?? b.lastAt));
-  return { state: emptyTranscript(), journal: pending };
+    ...state.aside,
+    ...[state.open.user, state.open.voice].filter((t): t is VoiceTurn => !!t && !empty(t)),
+  ].map(shown).sort((a, b) => (a.startMs ?? a.lastAt) - (b.startMs ?? b.lastAt));
+  return { state: emptyTranscript(state.blocks), journal: pending };
 }
 
 /** Plain-text recap of the turns the agent never heard, newest kept first. */
@@ -197,15 +328,43 @@ export type Delegation = {
   consumed: VoiceTurn[];
 };
 
-/** `announced`: the request as the delegation itself carried it. It is what the
- *  voice understood, whole, so it wins over the fragments heard here. */
+/** Punctuation left at the head of a sentence cut in two. */
+const ORPHAN_PUNCTUATION = /^[\s,.;:!?…]+/;
+
+function words(text: string): Array<{ word: string; end: number }> {
+  return [...text.matchAll(/[\p{L}\p{N}]+/gu)].map((match) => ({ word: match[0].toLowerCase(), end: match.index + match[0].length }));
+}
+
+/** `announced` after `heard`, the words that end one and start the other said once. */
+function stitch(heard: string, announced: string): string {
+  const head = words(heard);
+  const tail = words(announced);
+  let shared = Math.min(head.length, tail.length);
+  while (shared > 0 && !tail.slice(0, shared).every((part, i) => part.word === head[head.length - shared + i]!.word)) shared -= 1;
+  return shared > 0 ? `${heard}${announced.slice(tail[shared - 1]!.end)}` : `${heard} ${announced}`;
+}
+
+/**
+ * The delegation carries the request as the voice service cut it, which wins
+ * over the fragments heard here, unless it is only the end of them: a sentence
+ * the service split (it then starts on its punctuation) is put back together.
+ */
+function wholeRequest(heard: string, announced: string): string {
+  const head = letters(heard);
+  const tail = letters(announced);
+  if (!tail) return heard;
+  if (head.includes(tail)) return heard;
+  if (!head || !ORPHAN_PUNCTUATION.test(announced)) return announced;
+  return stitch(heard, announced);
+}
+
 export function takeDelegation(state: VoiceTranscript, announced = ''): Delegation {
   const closed = close(state, 'user').state;
-  const consumed = closed.held;
+  const consumed = closed.held.filter((turn) => turn.speaker === 'user');
   const heard = consumed.map(turnText).join(' ').trim();
-  const request = announced.trim() || heard || state.lastRequest;
+  const request = wholeRequest(heard, announced.trim()).replace(ORPHAN_PUNCTUATION, '') || state.lastRequest;
   return {
-    state: { ...closed, held: [], recent: [], lastRequest: request },
+    state: { ...closed, held: closed.held.filter((turn) => turn.speaker === 'voice'), recent: [], lastRequest: request },
     request,
     context: voiceContext(closed.recent),
     consumed,

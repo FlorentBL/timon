@@ -5,10 +5,10 @@ import '../i18n-test-locales';
 import { waitUntil } from '../test-wait';
 import type { VoiceTurn } from './bridge';
 import { OPENING, READING, REQUEST, REQUESTED, WAITING } from './codex-events.fixture';
-import type { LiveDelegation, LiveHistoryMessage } from './use-gpt-live';
+import type { GptLiveSource, LiveDelegation, LiveHistoryMessage } from './use-gpt-live';
 
 /** The hook against a Codex call: fake WebRTC, fake daemon, no sound. */
-async function mount(t: TestContext, history: LiveHistoryMessage[] = []) {
+async function mount(t: TestContext, history: LiveHistoryMessage[] = [], source: GptLiveSource = 'codex') {
   const { JSDOM } = await import('jsdom');
   const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost/' });
   const install = (key: string, value: unknown) => {
@@ -44,6 +44,7 @@ async function mount(t: TestContext, history: LiveHistoryMessage[] = []) {
   install('fetch', async (url: string, init: RequestInit = {}) => {
     requests.push({ method: init.method ?? 'GET', url, body: typeof init.body === 'string' ? JSON.parse(init.body) : undefined });
     if (url === '/api/ui/gpt-live/codex/calls') return Response.json({ callId: 'call-1', sdp: 'answer' }, { status: 201 });
+    if (url === '/api/ui/gpt-live/session') return Response.json({ sdp: 'answer' });
     if (url.includes('/events?')) return new Promise<Response>((resolve) => { answerPoll = resolve; });
     return new Response(null, { status: 204 });
   });
@@ -58,7 +59,7 @@ async function mount(t: TestContext, history: LiveHistoryMessage[] = []) {
   const live: { current: ReturnType<typeof useGptLive> | null } = { current: null };
   function Probe() {
     live.current = useGptLive({
-      source: 'codex',
+      source,
       history: () => history,
       onDelegation: (d) => delegations.push(d),
       onJournal: (turns) => journal.push(...turns),
@@ -109,7 +110,10 @@ test('a real Codex exchange: one request, answered once through the daemon', asy
   assert.match(opened.instructions, /stay silent until the user speaks/);
   assert.deepEqual(opened.history.map((message) => message.role), ['user', 'assistant']);
 
-  await voice.say(...OPENING, ...REQUESTED);
+  await voice.say(...OPENING, ...REQUESTED.slice(0, -1));
+  // While the user talks, nothing of their sentence is on screen.
+  assert.ok(voice.live().turns.visible.every((turn) => turn.speaker === 'voice'));
+  await voice.say(REQUESTED.at(-1)!);
   assert.equal(voice.live().state, 'live');
   assert.equal(voice.delegations.length, 1);
   assert.equal(voice.delegations[0]?.request, REQUEST);
@@ -151,6 +155,31 @@ test('a Codex delegation only the daemon announces still reaches the agent', asy
   assert.equal(voice.delegations[0]?.request, REQUEST);
   await voice.say(REQUESTED.at(-1)!);
   assert.equal(voice.delegations.length, 1);
+});
+
+test('a sentence with long pauses stays one bubble, and survives a hang-up', async (t) => {
+  const voice = await mount(t);
+  await voice.act(() => voice.live().start());
+  const said = (text: string, start_ms: number, end_ms: number) => ({
+    type: 'input_transcript.added', start_ms, end_ms, item: { id: `item_${start_ms}`, text },
+  });
+  await voice.say({ type: 'session.started' }, said('one', 79_000, 82_400));
+  // Past the silence that ends a turn elsewhere, clock ticks included.
+  await voice.wait(1_600);
+  await voice.say(said(' two', 83_800, 86_200), said(' three', 88_600, 91_000));
+  assert.deepEqual(voice.live().turns.visible, []);
+  assert.deepEqual(voice.journal, []);
+  await voice.act(() => voice.live().stop());
+  assert.deepEqual(lines(voice.journal), [['user', 'one two three', false]]);
+});
+
+test('with an API key too, the bubble of the user appears only once their turn ends', async (t) => {
+  const voice = await mount(t, [], 'api_key');
+  await voice.act(() => voice.live().start());
+  await voice.say({ type: 'session.started' }, { type: 'session.input_transcript.delta', delta: 'hello' });
+  assert.deepEqual(voice.live().turns.visible, []);
+  await voice.say({ type: 'session.output_transcript.delta', delta: 'hi' });
+  assert.deepEqual(voice.live().turns.visible.map((turn) => turn.speaker), ['user', 'voice']);
 });
 
 test('a Codex call the daemon ends says why', async (t) => {
