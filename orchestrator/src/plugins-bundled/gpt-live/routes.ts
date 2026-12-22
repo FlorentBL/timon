@@ -12,7 +12,7 @@ import { bus } from '../../bus.js';
 import { dbApi } from '../../db.js';
 import { vaultEnabled } from '../../secrets/availability.js';
 import { readSecretValue } from '../../secrets/store.js';
-import { settingBool } from '../../settings.js';
+import { settingBool, settingStr } from '../../settings.js';
 import { rejectIfDenied, requireAuth, viewerFromRequest } from '../../users/identity.js';
 import { scopedDb } from '../../users/scoped-db.js';
 import { apiError } from '../../api-error.js';
@@ -20,6 +20,8 @@ import { apiError } from '../../api-error.js';
 /** Vault entry the key is read from. Fixed: the settings UI writes it there. */
 export const GPT_LIVE_SECRET = 'OPENAI_GPT_LIVE_API_KEY';
 export const GPT_LIVE_SETTING = 'TIMON_GPT_LIVE_ENABLED';
+/** `api_key` (the vault key, billed by OpenAI) or `codex` (`codex/routes.ts`). */
+export const GPT_LIVE_SOURCE_SETTING = 'TIMON_GPT_LIVE_SOURCE';
 export const GPT_LIVE_MODEL = 'gpt-live-1';
 const OPENAI_LIVE_URL = 'https://api.openai.com/v1/live/sessions';
 /** Event type of a spoken turn in a mission's history. Its own type, not a
@@ -78,7 +80,7 @@ const HistoryMessage = z.object({
   text: z.string().trim().min(1).max(4_000),
 });
 
-const SessionBody = z.object({
+export const SessionBody = z.object({
   sdp: z.string().min(1).max(64_000),
   /** Optional extra context from the chat (agent name, language). */
   instructions: z.string().max(4_000).optional(),
@@ -144,9 +146,10 @@ export function readGptLiveKey(): string | null {
   }
 }
 
-function status(): { enabled: boolean; hasKey: boolean; secretName: string; model: string } {
+function status(): { enabled: boolean; source: 'api_key' | 'codex'; hasKey: boolean; secretName: string; model: string } {
   return {
     enabled: settingBool(GPT_LIVE_SETTING),
+    source: settingStr(GPT_LIVE_SOURCE_SETTING) === 'codex' ? 'codex' : 'api_key',
     hasKey: readGptLiveKey() !== null,
     secretName: GPT_LIVE_SECRET,
     model: GPT_LIVE_MODEL,

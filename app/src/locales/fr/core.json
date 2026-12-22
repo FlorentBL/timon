@@ -1497,6 +1497,7 @@
       "TIMON_ALLOW_HTTP": "non sécurisé http https tls",
       "TIMON_LOG_SYSTEM_PROMPT": "débogage prompt journal verbeux",
       "TIMON_GPT_LIVE_ENABLED": "voix conversation openai temps réel",
+      "TIMON_GPT_LIVE_SOURCE": "voix conversation source codex chatgpt abonnement clé api",
       "TIMON_PERMISSION_FORM_TIMEOUT_MS": "formulaire question expiration délai minuteur compte à rebours autonome",
       "TIMON_ELICITATION_TIMEOUT_MS": "mcp confirmation confirmer élicitation serveur gmail agenda drive annuler expiration délai"
     }

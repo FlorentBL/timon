@@ -1694,6 +1694,7 @@
       "TIMON_ALLOW_HTTP": "niebezpieczne zwykły http https tls",
       "TIMON_LOG_SYSTEM_PROMPT": "debugowanie prompt log szczegółowy",
       "TIMON_GPT_LIVE_ENABLED": "głos rozmowa openai realtime",
+      "TIMON_GPT_LIVE_SOURCE": "głos rozmowa źródło codex chatgpt subskrypcja",
       "TIMON_PERMISSION_FORM_TIMEOUT_MS": "formularz pytanie wygaśnięcie limit czasu odliczanie autonomiczny"
     }
   },

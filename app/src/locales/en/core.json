@@ -1497,6 +1497,7 @@
       "TIMON_ALLOW_HTTP": "insecure plain http https tls",
       "TIMON_LOG_SYSTEM_PROMPT": "debug prompt log verbose",
       "TIMON_GPT_LIVE_ENABLED": "voice conversation openai realtime",
+      "TIMON_GPT_LIVE_SOURCE": "voice conversation source codex chatgpt subscription api key",
       "TIMON_PERMISSION_FORM_TIMEOUT_MS": "form question expire expiry timeout countdown autonomous",
       "TIMON_ELICITATION_TIMEOUT_MS": "mcp confirmation confirm elicitation server gmail calendar drive cancel expire timeout"
     }

@@ -1694,6 +1694,7 @@
       "TIMON_ALLOW_HTTP": "non sicuro http semplice https tls insecure plain",
       "TIMON_LOG_SYSTEM_PROMPT": "debug prompt log dettagliato verbose",
       "TIMON_GPT_LIVE_ENABLED": "voce conversazione openai realtime voice conversation",
+      "TIMON_GPT_LIVE_SOURCE": "voce conversazione origine codex chatgpt abbonamento",
       "TIMON_PERMISSION_FORM_TIMEOUT_MS": "modulo domanda scadenza timeout conto alla rovescia autonomo form question expire expiry countdown autonomous"
     }
   },

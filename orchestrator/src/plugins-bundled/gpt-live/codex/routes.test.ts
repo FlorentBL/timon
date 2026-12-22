@@ -1,0 +1,150 @@
+/**
+ * `/api/gpt-live/codex/*`: only a signed-in person holding `missions:spawn`,
+ * and only the owner of a call drives it. Temporary home, a fake app-server.
+ */
+import { createTestAccount, grantTestPermissions } from '../../../../tests/helpers/accounts.js';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import express from 'express';
+
+process.env.TIMON_HOME = mkdtempSync(join(tmpdir(), 'timon-voice-routes-'));
+await import('../../../../tests/helpers/paid-license.js');
+process.env.TIMON_RESOURCE_GUARD_ENABLED = '0';
+
+const { createDaemonAuthMiddleware } = await import('../../http/auth.js');
+const { registerRoutes: registerUserRoutes } = await import('../../users/routes.js');
+const { registerCodexRoutes } = await import('./routes.js');
+const { createCodexVoice } = await import('./calls.js');
+const { codexAuthFile } = await import('./home.js');
+const { setSetting } = await import('../../../settings.js');
+const { SESSION_COOKIE } = await import('../../../users/session.js');
+const { dbApi } = await import('../../../db.js');
+const { hashPassword } = await import('../../../users/password.js');
+
+const TOKEN = 'witness-daemon-token';
+const FAKE = fileURLToPath(new URL('./__fixtures__/fake-app-server.mjs', import.meta.url));
+
+const dir = mkdtempSync(join(tmpdir(), 'voice-routes-'));
+// The CLI's own sign-in, as the product resolves it: never the real `~/.codex`.
+process.env.CODEX_AUTH_DIR = dir;
+writeFileSync(join(dir, 'auth.json'), JSON.stringify({ tokens: { access_token: 'x' } }));
+let spawned = 0;
+const voice = createCodexVoice({
+  launcher: {
+    version: async () => 'codex-cli 0.179.0',
+    spawn: (_args, options) => {
+      spawned += 1;
+      return spawn(process.execPath, [FAKE, 'ok', join(dir, 'log.jsonl')], { ...options, stdio: ['pipe', 'pipe', 'pipe'] });
+    },
+  },
+  authFile: codexAuthFile,
+  homeRoot: join(dir, 'runs'),
+  limits: { pollWaitMs: 50 },
+});
+
+const app = express();
+app.use(createDaemonAuthMiddleware({ token: TOKEN, required: true }));
+app.use(express.json());
+registerUserRoutes(app, { setupPolicy: 'free' });
+registerCodexRoutes(app, voice);
+
+const server = app.listen(0, '127.0.0.1');
+await once(server, 'listening');
+const { port } = server.address() as AddressInfo;
+test.after(async () => { server.close(); await voice.dispose(); });
+
+async function call(method: string, path: string, opts: { body?: unknown; cookie?: string; bearer?: string } = {}) {
+  const headers: Record<string, string> = {};
+  if (opts.body !== undefined) headers['content-type'] = 'application/json';
+  if (opts.cookie) headers.cookie = `${SESSION_COOKIE}=${encodeURIComponent(opts.cookie)}`;
+  if (opts.bearer) headers.authorization = `Bearer ${opts.bearer}`;
+  const res = await fetch(`http://127.0.0.1:${port}${path}`, {
+    method, headers, ...(opts.body === undefined ? {} : { body: JSON.stringify(opts.body) }),
+  });
+  const text = await res.text();
+  return { status: res.status, json: text ? JSON.parse(text) as Record<string, unknown> : null, res };
+}
+
+function sessionCookie(res: Response): string {
+  const line = res.headers.getSetCookie().find((l) => l.startsWith(`${SESSION_COOKIE}=`));
+  assert.ok(line);
+  return decodeURIComponent(line.split(';')[0]!.slice(SESSION_COOKIE.length + 1));
+}
+
+async function account(email: string, isSuperadmin: boolean): Promise<{ id: string; cookie: string }> {
+  const user = createTestAccount(dbApi, { email, name: email, passwordHash: await hashPassword('a-long-secret'), isSuperadmin });
+  const login = await call('POST', '/api/auth/login', { body: { email, password: 'a-long-secret' } });
+  assert.equal(login.status, 200);
+  return { id: user.id, cookie: sessionCookie(login.res) };
+}
+
+const setup = await call('POST', '/api/auth/setup', {
+  body: { email: 'admin@example.com', name: 'Admin', password: 'admin-secret' },
+});
+assert.equal(setup.status, 201);
+const admin = sessionCookie(setup.res);
+const ada = await account('ada@example.com', false);
+const mute = await account('mute@example.com', false);
+grantTestPermissions(dbApi, ada.id, ['missions:spawn']);
+grantTestPermissions(dbApi, mute.id, ['missions:spawn', '-missions:spawn']);
+
+const ID = '00000000-0000-4000-8000-000000000000';
+const ROUTES: Array<[string, string, unknown?]> = [
+  ['GET', '/api/gpt-live/codex/status'],
+  ['POST', '/api/gpt-live/codex/calls', { sdp: 'v=0 offer' }],
+  ['GET', `/api/gpt-live/codex/calls/${ID}/events`],
+  ['POST', `/api/gpt-live/codex/calls/${ID}/speech`, { text: 'x', kind: 'answer' }],
+  ['DELETE', `/api/gpt-live/codex/calls/${ID}`],
+];
+
+test('an anonymous caller, the daemon token and a user without the right are refused everywhere', async () => {
+  for (const [method, path, body] of ROUTES) {
+    assert.equal((await call(method, path, { body })).status, 401, `${method} ${path}`);
+    assert.equal((await call(method, path, { body, bearer: TOKEN })).status, 403, `${method} ${path}`);
+    assert.equal((await call(method, path, { body, cookie: mute.cookie })).status, 403, `${method} ${path}`);
+  }
+  assert.equal(spawned, 0);
+});
+
+test('a call needs the module on and the Codex source chosen', async () => {
+  const body = { sdp: 'v=0 offer' };
+  const off = await call('POST', '/api/gpt-live/codex/calls', { cookie: admin, body });
+  assert.equal(off.json?.code, 'gpt_live_disabled');
+  assert.deepEqual(setSetting('TIMON_GPT_LIVE_ENABLED', '1'), { ok: true });
+  const keyed = await call('POST', '/api/gpt-live/codex/calls', { cookie: admin, body });
+  assert.equal(keyed.json?.code, 'gpt_live_codex_not_selected');
+  assert.deepEqual(setSetting('TIMON_GPT_LIVE_SOURCE', 'codex'), { ok: true });
+  assert.equal((await call('POST', '/api/gpt-live/codex/calls', { cookie: admin, body: {} })).status, 400);
+  assert.equal(spawned, 0);
+  const status = await call('GET', '/api/gpt-live/codex/status', { cookie: admin });
+  assert.deepEqual(status.json, { state: 'ready', version: '0.179.0', required: '0.179.0' });
+});
+
+test('the owner drives the call; another user, superadmin included, finds none', async () => {
+  const started = await call('POST', '/api/gpt-live/codex/calls', { cookie: ada.cookie, body: { sdp: 'v=0 offer' } });
+  assert.equal(started.status, 201);
+  assert.equal(started.json?.sdp, 'v=0 answer to v=0 offer');
+  const url = `/api/gpt-live/codex/calls/${started.json?.callId as string}`;
+
+  for (const [method, path, body] of [
+    ['GET', `${url}/events`], ['POST', `${url}/speech`, { text: 'x', kind: 'answer' }], ['DELETE', url],
+  ] as Array<[string, string, unknown?]>) {
+    const res = await call(method, path, { cookie: admin, body });
+    assert.equal(res.status, 404, `${method} ${path}`);
+    assert.equal(res.json?.code, 'gpt_live_codex_call_not_found');
+  }
+
+  assert.deepEqual((await call('GET', `${url}/events?after=0`, { cookie: ada.cookie })).json, { events: [], ended: null });
+  assert.equal((await call('GET', `${url}/events?after=-1`, { cookie: ada.cookie })).status, 400);
+  assert.equal((await call('POST', `${url}/speech`, { cookie: ada.cookie, body: { text: 'Done.', kind: 'shout' } })).status, 400);
+  assert.equal((await call('POST', `${url}/speech`, { cookie: ada.cookie, body: { text: 'Done.', kind: 'answer' } })).status, 204);
+  assert.equal((await call('DELETE', url, { cookie: ada.cookie })).status, 204);
+  await voice.settled();
+});

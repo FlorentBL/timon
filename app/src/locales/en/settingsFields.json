@@ -677,7 +677,11 @@
     },
     "TIMON_GPT_LIVE_ENABLED": {
       "label": "GPT-Live conversation mode",
-      "description": "Adds a live voice conversation button to the chat composer. Uses the OPENAI_GPT_LIVE_API_KEY secret, billed per minute by OpenAI."
+      "description": "Adds a live voice conversation button to the chat composer. Carried by the source chosen below."
+    },
+    "TIMON_GPT_LIVE_SOURCE": {
+      "label": "Voice conversation source",
+      "description": "API key: the OPENAI_GPT_LIVE_API_KEY secret, billed per minute by OpenAI. Codex (experimental): the ChatGPT sign-in of the Codex CLI, on your subscription."
     }
   }
 }

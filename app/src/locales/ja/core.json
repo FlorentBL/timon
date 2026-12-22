@@ -1694,6 +1694,7 @@
       "TIMON_ALLOW_HTTP": "安全でない 平文 http https tls insecure",
       "TIMON_LOG_SYSTEM_PROMPT": "デバッグ プロンプト ログ 詳細 debug log verbose",
       "TIMON_GPT_LIVE_ENABLED": "音声 会話 openai リアルタイム voice realtime",
+      "TIMON_GPT_LIVE_SOURCE": "音声 会話 接続元 codex chatgpt サブスクリプション",
       "TIMON_PERMISSION_FORM_TIMEOUT_MS": "フォーム 質問 期限 有効期限 タイムアウト カウントダウン 自律 timeout form"
     }
   },

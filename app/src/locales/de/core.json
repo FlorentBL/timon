@@ -1694,6 +1694,7 @@
       "TIMON_ALLOW_HTTP": "unsicher reines http https tls",
       "TIMON_LOG_SYSTEM_PROMPT": "debug prompt log ausführlich",
       "TIMON_GPT_LIVE_ENABLED": "sprache unterhaltung openai realtime",
+      "TIMON_GPT_LIVE_SOURCE": "sprache unterhaltung quelle codex chatgpt abo",
       "TIMON_PERMISSION_FORM_TIMEOUT_MS": "formular frage ablauf timeout countdown autonom"
     }
   },

@@ -1724,6 +1724,7 @@
       "TIMON_ALLOW_HTTP": "不安全 明文 http https tls",
       "TIMON_LOG_SYSTEM_PROMPT": "调试 提示词 日志 详细",
       "TIMON_GPT_LIVE_ENABLED": "语音 对话 openai 实时",
+      "TIMON_GPT_LIVE_SOURCE": "语音 对话 来源 codex chatgpt 订阅",
       "TIMON_PERMISSION_FORM_TIMEOUT_MS": "表单 问题 到期 过期 超时 倒计时 自主"
     }
   },

@@ -11,11 +11,20 @@
  * secrets vault, never sent to the browser) and trades the browser's WebRTC
  * offer for OpenAI's answer. Audio then flows browser ↔ OpenAI directly.
  *
- * Off by default (`TIMON_GPT_LIVE_ENABLED`): it is the only feature billed per
- * minute on an API key rather than on a CLI subscription.
+ * Off by default (`TIMON_GPT_LIVE_ENABLED`): with an API key it is billed per
+ * minute rather than on a CLI subscription.
+ *
+ * Experimental second source (`TIMON_GPT_LIVE_SOURCE=codex`, `codex/`): the
+ * same session opened by the Codex CLI on the caller's ChatGPT sign-in. The
+ * daemon then holds one `codex app-server` process for the length of the call.
  */
 import type { Context } from '@deepseek-ai/cordis';
+import { join } from 'node:path';
 import type { ModuleManifest } from '../../kernel/registry.js';
+import { TIMON_HOME } from '../../paths.js';
+import { createCodexVoice, hostCodexLauncher } from './codex/calls.js';
+import { codexAuthFile } from './codex/home.js';
+import { registerCodexRoutes } from './codex/routes.js';
 import { registerRoutes } from './routes.js';
 
 export const manifest: ModuleManifest = {
@@ -28,5 +37,14 @@ export const name = manifest.name;
 export const inject = manifest.inject;
 
 export function apply(ctx: Context): void {
-  registerRoutes(ctx.http.router());
+  const router = ctx.http.router();
+  registerRoutes(router);
+  const voice = createCodexVoice({
+    launcher: hostCodexLauncher(),
+    authFile: codexAuthFile,
+    homeRoot: join(TIMON_HOME, 'voice-runs'),
+  });
+  registerCodexRoutes(router, voice);
+  // Module turned off or daemon stopping: no call keeps its process.
+  ctx.effect(() => () => voice.dispose());
 }

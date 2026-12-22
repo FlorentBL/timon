@@ -729,7 +729,11 @@ export const SETTINGS: SettingDef[] = [
     description: "Empty = the local TTS service (container) is used." },
   { key: 'TIMON_GPT_LIVE_ENABLED', type: 'bool', default: false, group: 'Voice', owner: '@timon/gpt-live',
     label: 'GPT-Live conversation mode',
-    description: "Adds a live voice conversation button to the chat composer. Uses the OPENAI_GPT_LIVE_API_KEY secret, billed per minute by OpenAI." },
+    description: "Adds a live voice conversation button to the chat composer. Carried by the source chosen below." },
+  { key: 'TIMON_GPT_LIVE_SOURCE', type: 'string', default: 'api_key', group: 'Voice', owner: '@timon/gpt-live',
+    options: ['api_key', 'codex'],
+    label: 'Voice conversation source',
+    description: "api_key: the OPENAI_GPT_LIVE_API_KEY secret, billed per minute by OpenAI. codex (experimental): the ChatGPT sign-in of the Codex CLI, on your subscription." },
 ];
 
 const BY_KEY = new Map(SETTINGS.map((d) => [d.key, d]));

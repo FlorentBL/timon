@@ -1694,6 +1694,7 @@
       "TIMON_ALLOW_HTTP": "안전하지 않음 일반 http https tls insecure",
       "TIMON_LOG_SYSTEM_PROMPT": "디버그 프롬프트 로그 상세 debug log verbose",
       "TIMON_GPT_LIVE_ENABLED": "음성 대화 openai 실시간 voice realtime",
+      "TIMON_GPT_LIVE_SOURCE": "음성 대화 연결 codex chatgpt 구독",
       "TIMON_PERMISSION_FORM_TIMEOUT_MS": "양식 질문 만료 제한 시간 카운트다운 자율 timeout form"
     }
   },

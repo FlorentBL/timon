@@ -1694,6 +1694,7 @@
       "TIMON_ALLOW_HTTP": "onveilig gewone http https tls",
       "TIMON_LOG_SYSTEM_PROMPT": "debug prompt log uitgebreid",
       "TIMON_GPT_LIVE_ENABLED": "spraak gesprek openai realtime",
+      "TIMON_GPT_LIVE_SOURCE": "spraak gesprek bron codex chatgpt abonnement",
       "TIMON_PERMISSION_FORM_TIMEOUT_MS": "formulier vraag verlopen time-out aftellen autonoom"
     }
   },
