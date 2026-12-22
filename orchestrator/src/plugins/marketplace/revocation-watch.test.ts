@@ -184,7 +184,8 @@ test('start() fetches at once then on its interval; the first marketplace plugin
     source: async () => { fetched += 1; return listBody(3); },
     hasMarketplacePlugins: () => marketplace,
     apply: async () => {},
-    intervalMs: 25,
+    // Wide enough that a loaded machine cannot slip a tick into the first two short waits.
+    intervalMs: 250,
     now: () => FIXTURE_NOW,
     log: () => {},
   });
@@ -196,10 +197,10 @@ test('start() fetches at once then on its interval; the first marketplace plugin
   watch.observe([]);
   await new Promise((resolve) => setTimeout(resolve, 5));
   assert.equal(fetched, 1, 'fetched as soon as a marketplace plugin is there');
-  await new Promise((resolve) => setTimeout(resolve, 70));
+  await new Promise((resolve) => setTimeout(resolve, 400));
   watch.stop();
   assert.ok(fetched >= 2, 'and again on the interval');
   const settled = fetched;
-  await new Promise((resolve) => setTimeout(resolve, 60));
+  await new Promise((resolve) => setTimeout(resolve, 300));
   assert.equal(fetched, settled, 'stop() ends the schedule');
 });
