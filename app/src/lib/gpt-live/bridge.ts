@@ -19,6 +19,8 @@
  * `appendToBlock`.
  */
 
+import { closesNoise, isNoiseOnly, withoutNoises } from './noises';
+
 /** GPT-Live accepts at most 500 tokens per append. ~3 characters a token in
  *  French keeps a margin; the full answer stays in the chat anyway. */
 export const MAX_SPOKEN_CHARS = 1400;
@@ -90,6 +92,8 @@ export type VoiceTranscript = {
   relaying: boolean;
   /** Audio time at which the user was last heard, with `blocks`. */
   heardUntil: number | null;
+  /** A sound transcribed on its own, kept in case the next words close it. */
+  noise: string;
 };
 
 export type Fragment = { delta: string; startMs?: number | null; endMs?: number | null };
@@ -100,15 +104,16 @@ export type Step = { state: VoiceTranscript; journal: VoiceTurn[] };
 export function emptyTranscript(blocks = false): VoiceTranscript {
   return {
     blocks, open: { user: null, voice: null }, held: [], aside: [], recent: [], lastRequest: '',
-    relaying: false, heardUntil: null,
+    relaying: false, heardUntil: null, noise: '',
   };
 }
 
 /** Punctuation left at the head of a sentence cut in two. */
 const ORPHAN_PUNCTUATION = /^[\s,.;:!?…]+/;
 
+/** The words of a turn, as shown, written and sent. */
 export function turnText(turn: VoiceTurn): string {
-  return turn.text.replace(/\s+/g, ' ').replace(ORPHAN_PUNCTUATION, '').trim();
+  return withoutNoises(turn.text).replace(/\s+/g, ' ').replace(ORPHAN_PUNCTUATION, '').trim();
 }
 
 /** Letters and digits only, to compare two transcriptions of the same words. */
@@ -132,13 +137,13 @@ function shown(turn: VoiceTurn): VoiceTurn {
 
 /** Writes everything settled so far, with `last` after it. */
 function settle(state: VoiceTranscript, last: VoiceTurn[] = []): Step {
-  const journal = [...state.held, ...state.aside, ...last].map(shown);
+  const journal = [...state.held, ...state.aside, ...last].filter((turn) => !!turnText(turn)).map(shown);
   return { state: { ...state, held: [], aside: [], recent: remember(state.recent, journal) }, journal };
 }
 
 /** Nothing to write: no text, or a full stop alone said over the user. */
 function empty(turn: VoiceTurn): boolean {
-  return !turnText(turn) || (!!turn.hidden && !letters(turn.text));
+  return !turnText(turn) || (!!turn.hidden && !letters(turnText(turn)));
 }
 
 /** A user turn waits for its fate; a voice turn settles every held one,
@@ -251,7 +256,7 @@ function appendToBlock(state: VoiceTranscript, speaker: VoiceSpeaker, fragment: 
   // Words alone do not make an answer while the user is still talking: it must
   // also run on after they stopped.
   const outlasts = !block || turn.endMs === null || block.endMs === null || turn.endMs - block.endMs > TURN_GAP_MS;
-  const answers = turn.hidden && !turn.relay && outlasts && letters(turn.text).length > ACK_MAX_LETTERS;
+  const answers = turn.hidden && !turn.relay && outlasts && letters(turnText(turn)).length > ACK_MAX_LETTERS;
   return { state: answers ? publish(next) : next, journal: step.journal };
 }
 
@@ -263,14 +268,25 @@ export function appendFragment(
   now: number,
   newId: () => string,
 ): Step {
-  if (state.blocks) return appendToBlock(state, speaker, fragment, now, newId);
-  let step = close(state, other(speaker));
+  let from = state;
+  let said = fragment;
+  if (speaker === 'user') {
+    // "[sniff" then "]Ok": the two halves are one annotation.
+    if (closesNoise(from.noise, said.delta)) said = { ...said, delta: from.noise + said.delta };
+    if (from.noise) from = { ...from, noise: '' };
+    // A sound opens no turn; inside one, it goes when the turn is read.
+    if (!from.open.user && isNoiseOnly(said.delta)) {
+      return { state: { ...from, noise: /\]\s*$/.test(said.delta) ? '' : said.delta }, journal: [] };
+    }
+  }
+  if (from.blocks) return appendToBlock(from, speaker, said, now, newId);
+  let step = close(from, other(speaker));
   const current = step.state.open[speaker];
   if (current && now - current.lastAt > gap(speaker)) step = chain(step, (s) => close(s, speaker));
   // The user taking the floor ends the reading: GPT-Live's next words answer them.
   if (speaker === 'user' && step.state.relaying) step = { ...step, state: { ...step.state, relaying: false } };
   const open = step.state.open[speaker];
-  const turn = open ? grow(open, fragment, now) : startTurn(step.state, speaker, fragment, now, newId);
+  const turn = open ? grow(open, said, now) : startTurn(step.state, speaker, said, now, newId);
   return { state: withTurn(step.state, speaker, turn), journal: step.journal };
 }
 
@@ -308,7 +324,7 @@ export function flushAll(state: VoiceTranscript): Step {
     ...state.held,
     ...state.aside,
     ...[state.open.user, state.open.voice].filter((t): t is VoiceTurn => !!t && !empty(t)),
-  ].map(shown).sort((a, b) => (a.startMs ?? a.lastAt) - (b.startMs ?? b.lastAt));
+  ].filter((turn) => !!turnText(turn)).map(shown).sort((a, b) => (a.startMs ?? a.lastAt) - (b.startMs ?? b.lastAt));
   return { state: emptyTranscript(state.blocks), journal: pending };
 }
 
@@ -390,8 +406,8 @@ function wholeRequest(heard: string, announced: string): { request: string; asHe
 export function takeDelegation(state: VoiceTranscript, announced = ''): Delegation {
   const closed = close(state, 'user').state;
   const consumed = closed.held.filter((turn) => turn.speaker === 'user');
-  const heard = consumed.map(turnText).join(' ').trim();
-  const whole = wholeRequest(heard, announced.trim());
+  const heard = consumed.map(turnText).filter(Boolean).join(' ');
+  const whole = wholeRequest(heard, withoutNoises(announced).trim());
   const request = whole.request.replace(ORPHAN_PUNCTUATION, '') || state.lastRequest;
   const from = consumed[0]?.startMs ?? null;
   const over: VoiceTurn[] = [];
@@ -438,7 +454,7 @@ export function journalAnchored(state: VoiceTranscript): Step {
 
 /** Whether words transcribed late are already part of the request sent. */
 export function alreadyAsked(state: VoiceTranscript, delta: string): boolean {
-  return letters(state.lastRequest).includes(letters(delta));
+  return letters(state.lastRequest).includes(letters(withoutNoises(delta)));
 }
 
 /** Agent bubbles are HTML; GPT-Live wants plain prose, without code blocks it

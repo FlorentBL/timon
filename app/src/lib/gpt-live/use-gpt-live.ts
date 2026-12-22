@@ -12,6 +12,7 @@ import {
 import { openCallDevice, sendPlaybackReport, type CallDevice, type CallNavigator } from './call-device';
 import { endCodexCall, sayInCodexCall, startCodexCall, watchCodexCall } from './codex-call';
 import { createDelegationGate, readChannelEvent } from './events';
+import { isNoiseOnly } from './noises';
 
 export type GptLiveState = 'idle' | 'connecting' | 'live' | 'closing';
 
@@ -265,7 +266,8 @@ export function useGptLive(opts: {
           // Words the request does not carry keep a bubble of their own.
           if (delegatedUntil.current !== null && event.startMs !== null && event.startMs < delegatedUntil.current
             && alreadyAsked(transcript.current, event.delta)) return;
-          gate.current.heard();
+          // A sniff is not the user taking the floor.
+          if (!isNoiseOnly(event.delta)) gate.current.heard();
         } else {
           device.current?.voiceSpoke();
         }

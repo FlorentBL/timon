@@ -21,8 +21,9 @@ export function withLiveTurns<M extends { id: string; content: string }>(
   let next = messages;
   for (const turn of turns) {
     // Read-aloud agent answer: the written bubble above already says it.
-    if (turn.relay || !turnText(turn)) continue;
-    const content = render(turn.text);
+    const words = turnText(turn);
+    if (turn.relay || !words) continue;
+    const content = render(words);
     const at = next.findIndex((message) => message.id === turn.id);
     if (at >= 0) {
       if (next[at]!.content !== content) next = next.map((message, i) => (i === at ? { ...message, content } : message));
