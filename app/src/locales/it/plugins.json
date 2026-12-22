@@ -290,6 +290,10 @@
         "label": "Fabbrica di video",
         "description": "Genera video da un’immagine fissa e un prompt."
       },
+      "@timon/marketplace": {
+        "label": "Catalogo dei plugin",
+        "description": "Sfoglia il catalogo online dei plugin su timon-ai.com, firmato da Timon, e lo conserva per l'uso offline. Disattivato, nulla contatta il sito e la galleria elenca solo i plugin installati."
+      },
       "@timon/telemetry": {
         "label": "Statistiche d’uso",
         "description": "Invia statistiche d’uso anonime al team di Timon: quali funzioni si usano, come vanno i turni, dove si ferma la configurazione. Mai i tuoi contenuti, nomi o percorsi. Si può disattivare nelle impostazioni Privacy."
@@ -448,7 +452,8 @@
         "refused": "Questo programma non può mai essere eseguito da un plugin.",
         "not-provider": "Questo plugin non è un provider.",
         "not-grantable": "Un segreto selezionato non può essere concesso da questa scheda.",
-        "conflict": "Il vault ha rifiutato la concessione: un segreto con questo nome è già concesso lì. Risolvilo nella pagina Segreti."
+        "conflict": "Il vault ha rifiutato la concessione: un segreto con questo nome è già concesso lì. Risolvilo nella pagina Segreti.",
+        "unreviewed-acknowledgement-required": "Nessuno ha revisionato questo plugin e chiede permessi sensibili: accettali prima nella scheda di installazione."
       },
       "pickFolderRemote": "Scegli una cartella di plugin sulla macchina connessa…",
       "pickArchiveRemote": "Scegli un archivio di plugin sulla macchina connessa…",
@@ -519,6 +524,20 @@
         "research": "Ricerca",
         "doc": "Documentazione",
         "chore": "Attività varie"
+      }
+    },
+    "catalog": {
+      "disclaimerTitle": {
+        "community": "Non verificato"
+      },
+      "disclaimer": {
+        "community": "Timon ha controllato questo plugin automaticamente e lo ha firmato, ma nessuno in Timon ha letto il suo codice. Una volta installato, viene eseguito in Timon con i diritti del tuo account. Installa solo plugin di autori di cui ti fidi."
+      },
+      "unverifiedChild": "Un plugin incluso in questo bundle non è verificato: controllato automaticamente e firmato da Timon, ma non revisionato da una persona.",
+      "unreviewedRisk": {
+        "title": "Permessi sensibili che nessuno ha revisionato",
+        "body": "Nessuno in Timon ha letto questo codice, eppure chiede permessi che agiscono sul tuo lavoro, non si limitano a leggerlo:",
+        "accept": "Ho letto questi permessi e li concedo a un plugin che nessuno ha revisionato"
       }
     }
   },

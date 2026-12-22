@@ -45,7 +45,8 @@ export const PLATFORM_MODULE_SOURCES: Record<string, string> = {
     + 'useProviderPage=u.useProviderPage,ProviderSection=u.ProviderSection,ProviderSettingRow=u.ProviderSettingRow,useProviderRow=u.useProviderRow,ProviderRow=u.ProviderRow,'
     + 'useNotices=u.useNotices,useNotice=u.useNotice,useUpdateDialog=u.useUpdateDialog,onAccountChange=u.onAccountChange,'
     + 'useAgentsView=u.useAgentsView,useAgentsCanvasStyle=u.useAgentsCanvasStyle,useAgentsActionMenu=u.useAgentsActionMenu,useAgentNodeCard=u.useAgentNodeCard,MenuActionItem=u.MenuActionItem,useAgentsWorkspaceSelector=u.useAgentsWorkspaceSelector,useAgentsWorkspaceMenu=u.useAgentsWorkspaceMenu,'
-    + 'useStandaloneApp=u.useStandaloneApp;',
+    + 'useStandaloneApp=u.useStandaloneApp,'
+    + 'useMarketplaceCard=u.useMarketplaceCard,useMarketplacePage=u.useMarketplacePage;',
   'api.js': 'export const api=globalThis.__TIMON_PLATFORM__.api;',
   'theme.js': 'export const theme=globalThis.__TIMON_PLATFORM__.theme;',
   'navigate.js': 'export const navigate=globalThis.__TIMON_PLATFORM__.navigate;',

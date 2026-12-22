@@ -300,6 +300,10 @@
         "label": "Timon 更新",
         "description": "当你所用的更新渠道发布较新版本时，显示横幅，提供发行说明和适用于当前系统的安装程序。此插件只读取 timon-ai.com 上经过签名的列表，不会发送你的任何信息，可在设置中关闭。"
       },
+      "@timon/marketplace": {
+        "label": "插件目录",
+        "description": "浏览 timon-ai.com 上由 Timon 签名的在线插件目录，并保存以便离线使用。关闭后不会连接该网站，图库只列出已安装的插件。"
+      },
       "@timon/telemetry": {
         "label": "使用统计",
         "description": "向 Timon 团队发送匿名使用统计，包括使用了哪些功能、对话轮次的运行情况以及设置中断在哪一步。绝不发送你的内容、名称或路径。可在隐私设置中关闭。"
@@ -458,7 +462,8 @@
         "refused": "插件一律不得运行此程序。",
         "not-provider": "此插件不是提供商插件。",
         "not-grantable": "此处无法为勾选的某项机密授权。",
-        "conflict": "保管库拒绝了授权：已有同名机密获得授权。请在“机密”页面解决冲突。"
+        "conflict": "保管库拒绝了授权：已有同名机密获得授权。请在“机密”页面解决冲突。",
+        "unreviewed-acknowledgement-required": "此插件未经人工审阅且请求敏感权限：请先在安装界面中接受这些权限。"
       },
       "pickFolderRemote": "在所连接的设备上选择插件文件夹…",
       "pickArchiveRemote": "在所连接的设备上选择插件压缩包…",
@@ -529,6 +534,20 @@
         "research": "调研",
         "doc": "文档",
         "chore": "杂务"
+      }
+    },
+    "catalog": {
+      "disclaimerTitle": {
+        "community": "未验证"
+      },
+      "disclaimer": {
+        "community": "Timon 已自动检查并签名此插件，但 Timon 没有任何人审阅过它的代码。安装后，插件会以你的账户权限在 Timon 中运行。请仅安装来自可信作者的插件。"
+      },
+      "unverifiedChild": "此插件包带来的某个插件未经验证：已由 Timon 自动检查并签名，但没有人审阅过。",
+      "unreviewedRisk": {
+        "title": "无人审阅的敏感权限",
+        "body": "Timon 没有任何人审阅过这段代码，但它请求的权限会改动你的工作，而不只是读取：",
+        "accept": "我已阅读这些权限，并同意授予这个无人审阅的插件"
       }
     }
   },

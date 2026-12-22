@@ -29,6 +29,10 @@ import { Picto } from '@/components/picto';
 import { Switch } from '@/components/ui/switch';
 import { TeamAvatars } from '@/components/team-avatars';
 import { t } from '@/lib/i18n';
+import { blockedTone } from '@/lib/plugin-gallery';
+import type { CatalogState } from '@/lib/marketplace';
+import type { CatalogTrust } from '@/lib/plugin-install';
+import { CatalogTrustBadge } from '@/components/plugin-install-catalog';
 import { usePackInstallations, useTeamAgents } from '@/lib/team-packs';
 import { cn } from '@/lib/utils';
 
@@ -87,6 +91,11 @@ export type PluginCardData = {
    */
   blockedReason: string | null;
   /**
+   * Timon revoked it (`skipped:revoked`): the refusal reads in red, not the
+   * amber of an incident — the package is not broken, it must not run.
+   */
+  revoked?: boolean;
+  /**
    * Switch taken away by what the plugin IS, not by a failure: a `core` module.
    * Distinct from `blockedReason`, which is an incident and shouts in amber —
    * "the kernel is always on" is not an alert.
@@ -104,6 +113,16 @@ export type PluginCardData = {
    * (`lib/plugin-host/remote-plugins.ts`).
    */
   awaitingApproval?: boolean;
+  /**
+   * A plugin of the catalog: how far Timon vouches for its publisher
+   * (Official, Verified, Community). Absent for the local gallery, where the
+   * signature badge says it.
+   */
+  trust?: CatalogTrust;
+  /** A newer version on the catalog that this Timon can run. */
+  update?: { version: string } | null;
+  /** A plugin of the catalog: where it stands here (`lib/marketplace.ts`). */
+  catalogState?: CatalogState;
 };
 
 export type PluginCardProps = {
@@ -115,9 +134,16 @@ export type PluginCardProps = {
   busyId?: string | null;
   /** Opens its sheet: the gallery was reached through a link that names it (`/plugins?plugin=<id>`). */
   openSheet?: boolean;
+  /**
+   * Opens the plugin somewhere else than the detail sheet: a catalog card
+   * leads to the plugin's page. Given, no sheet is mounted.
+   */
+  onOpen?: () => void;
+  /** An icon button in the switch's place (a catalog card's Install), named by its own label. */
+  action?: React.ReactNode;
 };
 
-export function PluginCard({ plugin, catalog, onToggle, busyId, openSheet = false }: PluginCardProps): React.ReactElement {
+export function PluginCard({ plugin, catalog, onToggle, busyId, openSheet = false, onOpen, action }: PluginCardProps): React.ReactElement {
   const [open, setOpen] = useState(openSheet);
   useEffect(() => { if (openSheet) setOpen(true); }, [openSheet]);
   const blocked = plugin.blockedReason !== null;
@@ -139,10 +165,10 @@ export function PluginCard({ plugin, catalog, onToggle, busyId, openSheet = fals
       <article className="relative flex flex-col overflow-hidden rounded-lg border border-transparent bg-card transition-colors hover:border-border">
         <button
           type="button"
-          onClick={() => setOpen(true)}
-          aria-haspopup="dialog"
-          aria-expanded={open}
-          aria-label={t('pluginsPage.openDetails', { name: plugin.label })}
+          onClick={() => (onOpen ? onOpen() : setOpen(true))}
+          aria-haspopup={onOpen ? undefined : 'dialog'}
+          aria-expanded={onOpen ? undefined : open}
+          aria-label={t(onOpen ? 'pluginsPage.discover.openPage' : 'pluginsPage.openDetails', { name: plugin.label })}
           className="flex flex-1 cursor-pointer flex-col text-left"
         >
           {/* `w-full`: Chromium 130 (Electron 33, the packaged app) does not stretch
@@ -178,7 +204,21 @@ export function PluginCard({ plugin, catalog, onToggle, busyId, openSheet = fals
             )}
             <div className="mt-auto flex flex-wrap gap-1.5">
               {plugin.kinds.map((kind) => <PluginKindBadge key={kind} kind={kind} />)}
-              {plugin.builtin ? (
+              {plugin.trust && <CatalogTrustBadge trust={plugin.trust} />}
+              {plugin.update && (
+                <span
+                  className="rounded-md bg-sky-500/[0.12] px-2 py-0.5 text-[11px] font-medium text-sky-800 dark:text-sky-300"
+                  data-update={plugin.update.version}
+                >
+                  {t('pluginsPage.discover.updateBadge', { version: plugin.update.version })}
+                </span>
+              )}
+              {plugin.catalogState === 'installed' && (
+                <span className="rounded-md bg-foreground/[0.06] px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                  {t('pluginsPage.discover.installed')}
+                </span>
+              )}
+              {plugin.trust ? null : plugin.builtin ? (
                 <span
                   className="rounded-md bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary"
                   title={t('pluginsPage.builtinHint')}
@@ -208,13 +248,14 @@ export function PluginCard({ plugin, catalog, onToggle, busyId, openSheet = fals
             </div>
             <VoiceDestinationLines lines={plugin.voice ?? []} compact />
             {blocked && (
-              <p className="m-0 rounded bg-amber-500/10 px-2 py-1 text-[11px] text-amber-700 dark:text-amber-400">
+              <p className={cn('m-0 rounded px-2 py-1 text-[11px]', blockedTone(plugin))}>
                 {plugin.blockedReason}
               </p>
             )}
           </div>
         </button>
-        {onToggle && plugin.enabled !== null && (
+        {action && <div className="absolute right-3 top-[calc(5rem+10px)]">{action}</div>}
+        {!action && onToggle && plugin.enabled !== null && (
           <div className="absolute right-3.5 top-[calc(5rem+14px)]">
             <Switch
               checked={plugin.enabled}
@@ -225,14 +266,16 @@ export function PluginCard({ plugin, catalog, onToggle, busyId, openSheet = fals
           </div>
         )}
       </article>
-      <PluginDetailDialog
-        plugin={plugin}
-        catalog={catalog}
-        open={open}
-        onOpenChange={setOpen}
-        onToggle={onToggle}
-        busyId={busyId}
-      />
+      {!onOpen && (
+        <PluginDetailDialog
+          plugin={plugin}
+          catalog={catalog}
+          open={open}
+          onOpenChange={setOpen}
+          onToggle={onToggle}
+          busyId={busyId}
+        />
+      )}
     </>
   );
 }

@@ -82,7 +82,8 @@ export function telemetryDestination(
 
 export type TrackPayload = {
   type: 'track';
-  payload: { name: string; profileId: string; properties: Record<string, unknown> };
+  /** No `profileId` for an anonymous event (`ANONYMOUS_EVENTS`): OpenPanel then ties it to nothing of ours. */
+  payload: { name: string; profileId?: string; properties: Record<string, unknown> };
 };
 
 /**

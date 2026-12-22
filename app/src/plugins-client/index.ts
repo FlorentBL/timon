@@ -33,6 +33,7 @@ import { coreBackendsClient } from './backends';
 import { providerClaudeClient } from './provider-claude';
 import { providerAcpClient } from './provider-acp';
 import { corePluginsClient } from './plugins';
+import { marketplaceClient } from './marketplace';
 import { workflowsClient } from './workflows';
 import { notificationsClient } from './notifications';
 import { notificationSoundsClient } from './notification-sounds';
@@ -78,6 +79,7 @@ export const BUNDLED_CLIENT_PLUGINS: readonly BundledClientPlugin[] = [
   providerClaudeClient,
   providerAcpClient,
   corePluginsClient,
+  marketplaceClient,
   workflowsClient,
   notificationsClient,
   notificationSoundsClient,

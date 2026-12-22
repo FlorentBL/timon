@@ -104,6 +104,7 @@ import { GitStackProjectPicker, useGitStackProject } from '@/plugins-client/kanb
 import { useTodoOpener } from '@/plugins-client/kanban/todo-opener';
 import { useProjectSettings } from '@/components/project-settings-slot';
 import { useProjectSignal } from '@/components/project-signal/project-signal';
+import { useMarketplaceCard, useMarketplacePage } from '@/components/marketplace/marketplace-context';
 import { ProjectSignalAction, ProjectSignalLine } from '@/components/project-signal/signal-line';
 import { useWidgetAttention, useWidgetCount, useWidgetInFront, useWidgetMenu } from '@/components/widget-host/widget-self';
 import { onAccountSwitch } from '@/lib/account-change';
@@ -248,6 +249,10 @@ export const UI_KIT = {
   // A project's state line (client API 24, `project.signal`): the project, card or panel,
   // whether it sleeps, and `report` for the problems it sees; the line and its gestures.
   useProjectSignal, ProjectSignalLine, ProjectSignalAction,
+  // The plugin catalog (client API 35): a card of the Discover tab and of a publisher's page
+  // (`marketplace.card`), and a plugin's page (`marketplace.page`, `marketplace.plugin.section`).
+  // The occupant paints; the reads and the Install, Update and Revert gestures stay the host's.
+  useMarketplaceCard, useMarketplacePage,
   // What a widget hands its tab in a stack (client API 19): a count, a dot while something waits
   // for the person, its header actions moved to the widget's menu, and whether it is in view.
   useWidgetCount, useWidgetAttention, useWidgetMenu, useWidgetInFront,

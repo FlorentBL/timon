@@ -290,6 +290,10 @@
         "label": "Fábrica de vídeos",
         "description": "Gera vídeos a partir de uma imagem e de um prompt."
       },
+      "@timon/marketplace": {
+        "label": "Catálogo de plugins",
+        "description": "Navega pelo catálogo online de plugins em timon-ai.com, assinado pela Timon, e o guarda para uso offline. Desligado, nada contata o site e a galeria lista apenas os plugins instalados."
+      },
       "@timon/telemetry": {
         "label": "Estatísticas de uso",
         "description": "Envia estatísticas de uso anônimas à equipe do Timon: quais recursos são usados, como os turnos transcorrem, onde a configuração para. Nunca seu conteúdo, nomes ou caminhos. Pode ser desativado nas configurações de Privacidade."
@@ -448,7 +452,8 @@
         "refused": "Este programa nunca pode ser executado por um plugin.",
         "not-provider": "Este plugin não é um provedor.",
         "not-grantable": "Um segredo marcado não pode ser concedido a partir desta ficha.",
-        "conflict": "O cofre recusou a concessão: um segredo com este nome já foi concedido ali. Resolva na página Segredos."
+        "conflict": "O cofre recusou a concessão: um segredo com este nome já foi concedido ali. Resolva na página Segredos.",
+        "unreviewed-acknowledgement-required": "Ninguém revisou este plugin e ele pede permissões sensíveis: aceite-as primeiro na tela de instalação."
       },
       "pickFolderRemote": "Escolher uma pasta de plugin na máquina conectada…",
       "pickArchiveRemote": "Escolher um arquivo de plugin na máquina conectada…",
@@ -519,6 +524,20 @@
         "research": "Pesquisa",
         "doc": "Documentação",
         "chore": "Tarefas diversas"
+      }
+    },
+    "catalog": {
+      "disclaimerTitle": {
+        "community": "Não verificado"
+      },
+      "disclaimer": {
+        "community": "O Timon verificou este plugin automaticamente e o assinou, mas ninguém no Timon revisou o código. Depois de instalado, ele roda dentro do Timon com os direitos da sua conta. Instale apenas plugins de autores em quem você confia."
+      },
+      "unverifiedChild": "Um plugin trazido por este pacote não é verificado: checado automaticamente e assinado pelo Timon, mas não revisado por uma pessoa.",
+      "unreviewedRisk": {
+        "title": "Permissões sensíveis que ninguém revisou",
+        "body": "Ninguém no Timon revisou este código e, mesmo assim, ele pede permissões que agem sobre o seu trabalho, não apenas o leem:",
+        "accept": "Li estas permissões e as concedo a um plugin que ninguém revisou"
       }
     }
   },

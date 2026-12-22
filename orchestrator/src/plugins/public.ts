@@ -14,6 +14,7 @@ import { bundledIconUrl } from './bundled-icons.js';
 import { BUNDLED_AUTHOR, bundledIdentity } from './bundled-identity.js';
 import type { PluginState, PluginStatus } from './loader.js';
 import type { PluginDictationEngineDecl, PluginKind, PluginMascotDecl, PluginSetting } from './manifest.js';
+import type { PluginUpdateBadge } from './marketplace/update-source.js';
 
 export type PluginClientInfo = {
   url: string;
@@ -131,6 +132,12 @@ export type PluginPublic = {
    * refuse at save is never offered. `null` for any other plugin.
    */
   mascot: PluginMascotDecl | null;
+  /**
+   * A newer version of this plugin on the catalog, which this daemon can run
+   * (`@timon/marketplace`, CDC F-UPD-1). Absent when there is none, for a
+   * bundled module, and while the marketplace module is off.
+   */
+  update?: PluginUpdateBadge;
 };
 
 export function toPublicPlugin(

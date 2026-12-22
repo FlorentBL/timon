@@ -2933,6 +2933,8 @@
     "enable": "Activar {name}",
     "disable": "Desactivar {name}",
     "notInLicence": "No incluido en tu licencia",
+    "revoked": "Revocado por Timon: ya no se ejecuta y sus datos se conservan.",
+    "revokedReason": "Revocado por Timon ({reason}): ya no se ejecuta y sus datos se conservan.",
     "coreLocked": "Módulo del núcleo: el daemon no funciona sin él.",
     "themeLocked": "Contiene todos los tokens de color: desactivarlo dejaría la aplicación sin paleta. Cambia el tema en Apariencia.",
     "layoutLocked": "Dibuja toda la interfaz: desactivarlo dejaría la aplicación en blanco. Cambia el diseño en Apariencia.",

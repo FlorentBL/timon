@@ -2933,6 +2933,8 @@
     "enable": "Włącz {name}",
     "disable": "Wyłącz {name}",
     "notInLicence": "Nie obejmuje tego twoja licencja",
+    "revoked": "Wycofana przez Timon: już się nie uruchamia, a jej dane są zachowane.",
+    "revokedReason": "Wycofana przez Timon ({reason}): już się nie uruchamia, a jej dane są zachowane.",
     "coreLocked": "Moduł rdzenia — demon bez niego nie działa.",
     "themeLocked": "Zawiera wszystkie tokeny kolorów — wyłączenie go zostawiłoby aplikację bez palety. Zmień motyw w sekcji Wygląd.",
     "layoutLocked": "Rysuje cały interfejs — wyłączenie go zostawiłoby pustą aplikację. Zmień układ w sekcji Wygląd.",
