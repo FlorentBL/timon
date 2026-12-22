@@ -13,11 +13,14 @@
  *   one). Otherwise the state still shows, by the eyes, still. A sleeping
  *   agent — most of them, most of the time — keeps its closed eyes without
  *   running the motion engine: the cost follows the agents at work.
+ * - Off screen it keeps the last state it showed and follows the store again
+ *   on the way back: an agent holds dozens of rows of a long list, and each of
+ *   its tool calls redrew all of them.
  * - `live={false}`: the bare look, still, and no subscription at all — for
  *   menus, pickers and very long lists.
  */
 
-import { useRef, type ReactElement } from 'react';
+import { memo, useRef, type ReactElement } from 'react';
 import { cn } from '@/lib/utils';
 import type { AgentLook } from './agent-look';
 import { AgentMascotHost } from './agent-mascot';
@@ -48,17 +51,21 @@ export type LiveAgentMascotProps = {
   state?: MascotState;
 };
 
-export function LiveAgentMascot({
+export const LiveAgentMascot = memo(function LiveAgentMascot({
   name, look, base, size, live = true, fit = true, shadow = false, label = null, className, state: given,
 }: LiveAgentMascotProps): ReactElement {
   const ref = useRef<HTMLSpanElement>(null);
-  const stored = useAgentLiveState(live && given === undefined ? name : null);
-  const state = live ? given ?? stored : null;
   const animate = useMascotAnimation();
-  const onScreen = useOnScreen(ref, live && animate);
+  const follows = live && given === undefined;
+  const onScreen = useOnScreen(ref, live && (animate || follows));
+  const stored = useAgentLiveState(follows && onScreen ? name : null);
+  const shown = useRef<{ name: string; state: MascotState } | null>(null);
+  if (stored !== null) shown.current = { name, state: stored };
+  const kept = shown.current?.name === name ? shown.current.state : null;
+  const state = live ? given ?? stored ?? kept : null;
   return (
     <span ref={ref} className={cn('inline-grid place-items-center', className)} data-mascot-state={state ?? undefined}>
       <AgentMascotHost look={look} base={base} size={size} live={live && animate && onScreen && state !== RESTING} state={state} fit={fit} shadow={shadow} label={label} />
     </span>
   );
-}
+});

@@ -283,12 +283,16 @@ export function ProductAgentMascot(): ReactElement | null {
 
 function AgentMascotFromValue({ value: v, part = null }: { value: AgentMascotValue; part?: MascotDrawnPart | null }): ReactElement {
   const threeD = useMascot3D();
+  // One element for one request: a list that renders again does not redraw the stand-in of each of its heads.
+  const flat = useMemo(
+    () => <AgentMascot {...v.look} color={v.fur} size={v.size} state={v.state} shadow={v.shadow} blink={false} />,
+    [v],
+  );
   // The eyes' screen alone is a flat glyph on black: the 2D drawing frames it
   // tight. An accessory's cell shows the 3D head wearing it, the camera
   // stepping back so that the tool fits.
   if (threeD && part !== 'screen') {
     // The 2D drawing of the same character stands in while three.js and the models load.
-    const flat = <AgentMascot {...v.look} color={v.fur} size={v.size} state={v.state} shadow={v.shadow} blink={false} />;
     return (
       <AgentMascot3D
         fallback={flat}

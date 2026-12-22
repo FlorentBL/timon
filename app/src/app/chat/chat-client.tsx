@@ -330,7 +330,7 @@ import { sseOn, streamClientQuery } from '@/lib/sse-stream';
 import { RAIL_FALLBACK_POLL_MS, RAIL_FRAMES, RAIL_REFRESH_DEBOUNCE_MS, railFrameMatters } from '@/lib/mission-rail-refresh';
 import { fetchLatestMission } from '@/lib/latest-mission';
 import { applyMissionTitleChange, parseMissionTitleChange } from '@/lib/mission-title';
-import { nextHeaderScrollState } from '@/lib/header-scroll';
+import { isThreadEnd, nextHeaderScrollState, threadUpTravel } from '@/lib/header-scroll';
 import { projectSlugOf } from '@/lib/project-slug';
 import {
   askAnswersOf,
@@ -2467,17 +2467,23 @@ export function ChatClient({
       // A measurement, not a decision: it is taken even during the windows
       // the header logic below ignores. A programmatic autoscroll lands at
       // the bottom, which is exactly what this must then record.
-      stickToBottom.current = el.scrollHeight - top - el.clientHeight <= FOLLOW_SLACK;
-      // Programmatic autoscroll window: we touch nothing (the agent just
-      // scrolled, it's not the user).
-      if (now < programmaticUntil.current) return;
-      // CSS transition window: we let the DOM settle before listening
-      // again. This is the fix that removes the flicker for good.
-      if (now < headerTransitionUntil.current) return;
+      const fromEnd = el.scrollHeight - top - el.clientHeight;
+      stickToBottom.current = fromEnd <= FOLLOW_SLACK;
+      // Programmatic autoscroll window: no decision (the agent just scrolled,
+      // it's not the user). CSS transition window: we let the DOM settle
+      // before listening again, the fix that removes the flicker for good.
+      // Only the end is recorded there: the next gesture is measured from it.
+      if (now < programmaticUntil.current || now < headerTransitionUntil.current) {
+        if (isThreadEnd(fromEnd)) {
+          lastScrollTop.current = top;
+          upTravel.current = 0;
+        }
+        return;
+      }
       const delta = top - lastScrollTop.current;
       lastScrollTop.current = top;
       // Cumulative per direction: any reversal starts back from zero.
-      upTravel.current = delta < 0 ? upTravel.current - delta : 0;
+      upTravel.current = threadUpTravel(upTravel.current, delta, fromEnd);
       const pulledUp = upTravel.current >= REVEAL_TRAVEL;
       setHeaderCollapsed((prev) => {
         if (prev && (top <= EXPAND_AT || pulledUp)) {
@@ -2869,7 +2875,7 @@ export function ChatClient({
   }, [agent.mcp_servers, agent.excluded_mcp_servers, allMcp]);
 
   // patchAgentConfig is rebuilt each render around the agent on screen: the
-  // hook follows it, so a frozen one cannot save to the previous agent.
+  // hook calls the latest one, so a click never saves to the previous agent.
   const toggleNoAccountConnectors = useNoAccountConnectorsToggle(patchAgentConfig);
 
   useEffect(() => {

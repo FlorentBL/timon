@@ -125,6 +125,7 @@ test('narrow chat: each column is an island panel with its own tabs and cards', 
     assert.deepEqual(seen.gutters, [0, 0], 'the thread reserves nothing');
     assert.ok(panel('left'), 'a column collapsed on the wide screen is still a panel here');
     assert.equal(panel('right')?.getAttribute('aria-hidden'), 'true', 'mounted closed');
+    assert.equal(panel('right')!.style.contentVisibility, 'hidden', 'and skipped by the browser: its rows cost the page nothing');
     assert.equal(panel('right')?.querySelectorAll('[role="tab"]').length, 2, 'its real tabs, second column folded in');
     assert.deepEqual(cardsIn(panel('right')), ['plugin:fixture:a']);
     assert.deepEqual(cardsIn(panel('left')), ['plugin:fixture:m']);
@@ -133,6 +134,7 @@ test('narrow chat: each column is an island panel with its own tabs and cards', 
     await React.act(async () => { seen.open('right'); });
     assert.equal(panel('right')?.getAttribute('aria-hidden'), null);
     assert.equal(panel('right')?.getAttribute('data-open'), 'true');
+    assert.ok(!panel('right')!.style.contentVisibility, 'laid out in the commit that opens it');
     assert.equal(panel('left')?.getAttribute('aria-hidden'), 'true', 'one panel at a time');
 
     // Its tabs are live: the second tab shows its own card.
@@ -145,6 +147,8 @@ test('narrow chat: each column is an island panel with its own tabs and cards', 
       document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     });
     assert.equal(panel('right')?.getAttribute('aria-hidden'), 'true', 'Escape closes it');
+    assert.ok(!panel('right')!.style.contentVisibility, 'still painted while it slides out');
+    await until(() => panel('right')!.style.contentVisibility === 'hidden', 'the closed panel to be skipped again');
 
     // A swipe towards the panel's edge closes it; a vertical move or a mouse
     // drag (text selection) does not.
