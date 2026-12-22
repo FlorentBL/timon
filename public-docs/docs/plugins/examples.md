@@ -467,6 +467,7 @@ From `examples/plugin-team/package.json`, line 1:
   "timon": {
     "id": "example-team",
     "apiVersion": 21,
+    "categories": ["agents"],
     "kind": "team",
     "label": "Writing team",
     "description": "An editor, a writer and a proofreader who turn a brief into a finished article.",
@@ -541,6 +542,7 @@ From `examples/plugin-provider-pack/package.json`, line 1:
   "timon": {
     "id": "provider-pack-example",
     "apiVersion": 2,
+    "categories": ["ai"],
     "kind": "provider",
     "label": "Example provider pack",
     "description": "A declarative provider on the Codex provider's OpenAI Responses path.",
@@ -611,6 +613,7 @@ From `examples/plugin-provider-openrouter/package.json`, line 1:
   "timon": {
     "id": "provider-openrouter-example",
     "apiVersion": 2,
+    "categories": ["ai"],
     "kind": "provider",
     "label": "OpenRouter",
     "description": "OpenRouter through its OpenAI Responses endpoint, with its live model list.",
@@ -1526,7 +1529,7 @@ Permissions: none. Read the [related guide](mascot-pack.md).
 
 `timon plugin add ./examples/plugin-mascot-pack` installs this package on the target instance.
 
-From `examples/plugin-mascot-pack/package.json`, line 21 (excerpt):
+From `examples/plugin-mascot-pack/package.json`, line 22 (excerpt):
 
 ```json
 "mascot": {

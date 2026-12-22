@@ -9,6 +9,7 @@
   "timon": {
     "id": "example-provider-section",
     "apiVersion": 16,
+    "categories": ["ai"],
     "kind": "provider",
     "label": "Acme Gateway",
     "description": "A provider pack whose page in Settings gets a section of its own: the gateway's address, its models, and a link to its console.",
