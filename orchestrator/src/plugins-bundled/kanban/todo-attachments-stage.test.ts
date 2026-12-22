@@ -125,6 +125,35 @@ test('a mission without a project, or piloting a series, reaches any visible ide
   assert.equal((await stage(beta, asMission(pilot))).status, 200);
 });
 
+test('a task mission, or one it delegated or forked, never counts as a series pilot', async () => {
+  const beta = idea('beta');
+  const conversation = mission('alpha.coder');
+  // As the dispatcher launches it (task named in the source), then as it links it on the row.
+  const launching = randomUUID();
+  dbApi.createMission(launching, 'alpha.coder', 'witness', { channel: 'cron', meta: { task_id: randomUUID() } }, OWNER);
+  const linked = mission('alpha.coder');
+  dbApi.setMissionLineage(linked, { taskId: randomUUID(), parentMissionId: conversation });
+  const delegated = mission('alpha.coder');
+  dbApi.setMissionLineage(delegated, { parentMissionId: linked });
+  const forked = mission('alpha.coder');
+  dbApi.setForkedFrom(forked, linked);
+
+  for (const [n, m] of [launching, linked, delegated, forked].entries()) {
+    dbApi.createTask(`from-task-${n}`, 'job', 'alpha.coder', { creatorMissionId: m });
+    const refused = await stage(beta, asMission(m));
+    assert.equal(refused.status, 403);
+    assert.equal(refused.body.code, 'todo_other_project');
+    assert.ok(!existsSync(stagedDir(m, beta)));
+    assert.equal((await stage(idea('alpha'), asMission(m))).status, 200, 'its own project stays open');
+  }
+
+  // A mission the pilot delegated is not a task's: the exception holds down its lineage.
+  const child = mission('alpha.coder');
+  dbApi.setMissionLineage(child, { parentMissionId: conversation });
+  dbApi.createTask('from-child', 'job', 'alpha.coder', { creatorMissionId: child });
+  assert.equal((await stage(beta, asMission(child))).status, 200);
+});
+
 test('the copy lands in the mission\'s own folder, once, and leaves with the mission\'s attachments', async () => {
   const todo = idea('alpha', OWNER, ['../../evil.png', 'trace.log']);
   const m = mission('alpha.coder');

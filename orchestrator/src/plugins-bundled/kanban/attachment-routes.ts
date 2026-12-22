@@ -16,6 +16,7 @@ import { rejectIfDenied, rejectUnlessAny, requestHasPermission, requireAuth, vie
 import { scopedDb } from '../../users/scoped-db.js';
 import { dbApi, type ProjectTodoRow, type TaskRow } from '../../db.js';
 import { missionProjectOf } from '../../users/mission-shares.js';
+import { missionComesFromTask } from '../../mission-tasks.js';
 import {
   AttachmentError, AttachmentIdSchema, AttachmentUploadSchema, attachmentHeaders, attachmentStream,
   deleteTaskAttachment, deleteTodoAttachment, getTaskAttachment, getTodoAttachment, listTodoAttachments,
@@ -60,8 +61,10 @@ function visibleTodo(req: Request, res: Response, access: 'read' | 'write'): Pro
   return todo;
 }
 
-/** The mission runs a series of its own: it plans beyond one project. */
+/** A conversation that runs a series of its own: it plans beyond one project. A task mission
+ *  never counts, though creating one task is enough to open a series. */
 function pilotsSeries(missionId: string): boolean {
+  if (missionComesFromTask(missionId)) return false;
   const seriesId = dbApi.seriesIdForMission(missionId);
   return seriesId !== null && (dbApi.seriesPilotMission(seriesId) ?? seriesId) === missionId;
 }
@@ -69,8 +72,8 @@ function pilotsSeries(missionId: string): boolean {
 /**
  * The mission the request's own token is bound to, when it may stage this
  * idea's files: an idea of the project it works for; any idea its account sees
- * when it pilots a series or has no project, if that account holds
- * `kanban:read` itself. Answers every refusal. The `X-TIMON-Mission` header is
+ * when it is a conversation piloting a series or has no project, if that account
+ * holds `kanban:read` itself. Answers every refusal. The `X-TIMON-Mission` header is
  * what the caller says, not what it is: only the token counts.
  */
 function stagingMission(req: Request, res: Response, todo: ProjectTodoRow): string | null {
