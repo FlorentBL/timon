@@ -31,6 +31,7 @@ export type BundledIdentity = {
 const SETTINGS_GRAFT_DECLARES: Record<string, SlotMode> = {
   'settings.missions': 'list',
   'settings.llmfallback': 'list',
+  'settings.localllm': 'list',
   'settings.resources': 'list',
   'settings.reaper': 'list',
   'settings.worktrees': 'list',

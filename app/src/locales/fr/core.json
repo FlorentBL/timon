@@ -1374,6 +1374,7 @@
         "backends": "Fournisseurs",
         "fallback": "Bascule auto",
         "breaker": "Disjoncteur",
+        "local-llm": "LLM local",
         "quotas": "Quotas"
       },
       "missions": {
@@ -1439,6 +1440,7 @@
         "backends": "claude codex fournisseur llm api modèle défaut ordre abonnement compte connexion connecter reconnecter plusieurs chatgpt forfait code appareil ajouter catalogue registre acp endpoint compatible openai anthropic url clé secret coffre programme binaire cli chemin version mise à jour installer autoriser autorisation sécurité jeton activer désactiver réflexion fenêtre de contexte",
         "fallback": "secours repli quota bascule épuisé délai dernier recours",
         "breaker": "disjoncteur tours stériles",
+        "local-llm": "llm local petit modèle qwen ollama pi prompt outils mémoire profil contexte allégé",
         "quotas": "usage limites crédits abonnement forfait réinitialisation"
       },
       "instructions": {
