@@ -61,6 +61,7 @@
     "attachment_invalid": "Ongeldige bijlage.",
     "attachment_not_found": "Bijlage niet gevonden.",
     "attachment_write_failed": "Het bestand kon niet worden opgeslagen. Probeer het opnieuw.",
+    "todo_other_project": "Dit idee hoort bij een ander project. Dit gesprek kan alleen de bestanden van ideeën uit het eigen project openen.",
     "sha_invalid": "De commit-id moet 7 tot 40 hexadecimale tekens hebben.",
     "task_not_mergeable": "Alleen een code- of mergetaak kan als gemerged worden gemarkeerd.",
     "task_delete_failed": "De taak kon niet worden verwijderd. Probeer het opnieuw.",
