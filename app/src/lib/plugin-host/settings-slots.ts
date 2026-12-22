@@ -14,6 +14,7 @@
 export const SETTINGS_GROUP_TO_SLOT: Readonly<Record<string, string>> = Object.freeze({
   Missions: 'settings.missions',
   'LLM fallback': 'settings.llmfallback',
+  'Local LLM': 'settings.localllm',
   Resources: 'settings.resources',
   Reaper: 'settings.reaper',
   Worktrees: 'settings.worktrees',

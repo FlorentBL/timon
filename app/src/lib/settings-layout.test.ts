@@ -57,6 +57,12 @@ test('LLM fallback splits into the quota switch and the breaker', () => {
   assert.deepEqual(placeSetting(ROWS[3]!), { category: 'models', tab: 'breaker' });
 });
 
+test('the local-LLM settings have their own tab under AI models', () => {
+  assert.deepEqual(placeSetting({ key: 'TIMON_LOCAL_LLM_PRESET', group: 'Local LLM', advanced: false }), { category: 'models', tab: 'local-llm' });
+  const rows = [...ROWS, { key: 'TIMON_LOCAL_LLM_PRESET', group: 'Local LLM', advanced: false }];
+  assert.ok(tabIds(buildSettingsLayout(input({ rows })), 'models').includes('local-llm'));
+});
+
 test('an owner with a functional home files there, any other owner under Plugins', () => {
   assert.deepEqual(placeSetting(ROWS[7]!), { category: 'network', tab: 'browser' });
   assert.deepEqual(placeSetting(ROWS[8]!), { category: 'plugins', tab: '@timon/video-factory' });

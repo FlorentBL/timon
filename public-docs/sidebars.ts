@@ -72,6 +72,7 @@ const sidebars: SidebarsConfig = {
         "usage/hermes",
         "usage/hermes-gateway",
         "usage/pi",
+        "usage/local-llm",
         "usage/qwen-code",
         "usage/kimi-code",
         "usage/mistral-vibe",

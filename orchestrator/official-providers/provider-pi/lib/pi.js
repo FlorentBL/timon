@@ -235,6 +235,14 @@ export function createPiProvider(services, log, timings = {}) {
       const args = oneShot
         ? ['--mode', 'rpc', ...PI_ONE_SHOT_ARGS]
         : ['--mode', 'rpc', '--session-id', piSessionId(spawn.resumeSession)];
+      // A bare agent (`prompt_mode: 'bare'`) is a small local model's. Pi would add the skills it finds on the
+      // machine and the project's AGENTS.md / CLAUDE.md to the prompt, thousands of tokens that model re-reads.
+      const bare = !oneShot && /** @type {{ prompt_mode?: unknown }} */ (spawn.cfg).prompt_mode === 'bare';
+      // The local-LLM settings can give Pi's own context back (`local_llm.piContext`, a machine with the memory for it).
+      const levers = /** @type {{ local_llm?: { piContext?: boolean } }} */ (spawn.cfg).local_llm;
+      if (bare && levers?.piContext !== true) {
+        args.push('--no-skills', '--no-prompt-templates', '--no-context-files');
+      }
       if (spawn.cfg.model) args.push('--model', spawn.cfg.model);
       const thinking = piThinkingLevel(spawn.cfg.reasoningEffort);
       if (thinking) args.push('--thinking', thinking);
@@ -242,7 +250,10 @@ export function createPiProvider(services, log, timings = {}) {
         const scratch = await services.scratch.mission(spawn);
         // A one-shot's prompt REPLACES Pi's own ("an expert coding assistant… reading files,
         // executing commands"), which describes tools it does not have; a mission's is appended to it.
-        args.push(oneShot ? '--system-prompt' : '--append-system-prompt', scratch.writeFile('system-prompt.md', spawn.systemPrompt));
+        // A bare agent's prompt replaces Pi's too: its default one is 2.9 KB of guidance on a coding harness and a
+        // pointer to Pi's own documentation, which the model re-reads at every cold start.
+        const replaces = oneShot || bare;
+        args.push(replaces ? '--system-prompt' : '--append-system-prompt', scratch.writeFile('system-prompt.md', spawn.systemPrompt));
       }
       bridges.delete(spawn.missionId);
       if (!oneShot) {

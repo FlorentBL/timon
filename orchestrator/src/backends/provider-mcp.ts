@@ -18,6 +18,7 @@ import { TIMON_HOME } from '../paths.js';
 import { config } from '../config/load.js';
 import { settingBool, settingStr } from '../settings.js';
 import { nodeRuntime, type NodeRuntime } from '../host/node-runtime.js';
+import { localLlmLevers } from '../local-llm.js';
 import { ASK_MCP_FORMS_ONLY_ENV, ASK_MCP_SERVER, CLAUDE_PERMISSION_PROMPT_TOOL, claudeAskToolNames } from '../ask-mcp.js';
 import { CHROME_DEVTOOLS_MCP_KEY, chromeDevtoolsMcpEntry } from '../browser-mcp.js';
 import { getMcp, grepaiMcpEntry, resolveLaunchServers, listMcp, isDiscoveredMcp, isBridgedStdioMcp, isGoogleMcpServer } from '../mcp.js';
@@ -108,9 +109,15 @@ function withCompactCatalog(server: ProviderMcpServer): ProviderMcpServer {
  */
 export const MCP_TOOLSET_ENV = 'TIMON_MCP_TOOLSET';
 
-function withCoreToolset(server: ProviderMcpServer, profile: 'task' | 'chat'): ProviderMcpServer {
+/** Read by the same server for the `local` profile: the families of tools listed from the start, comma separated. */
+export const MCP_LOCAL_FAMILIES_ENV = 'TIMON_MCP_LOCAL_FAMILIES';
+
+function withCoreToolset(server: ProviderMcpServer, profile: 'task' | 'chat' | 'local', families: readonly string[]): ProviderMcpServer {
   return server.type === 'stdio' && server.role === 'timon'
-    ? { ...server, env: { ...server.env, [MCP_TOOLSET_ENV]: profile } }
+    ? {
+      ...server,
+      env: { ...server.env, [MCP_TOOLSET_ENV]: profile, ...(profile === 'local' && families.length > 0 ? { [MCP_LOCAL_FAMILIES_ENV]: families.join(',') } : {}) },
+    }
     : server;
 }
 
@@ -135,6 +142,11 @@ export async function providerMcpPlan(input: {
   };
 
   const servers: ProviderMcpServer[] = [];
+  // A bare agent (`prompt_mode: 'bare'`) is a small local model's: the browsers' tool schemas alone are thousands
+  // of tokens of prefill, and the agents that need a browser run on a full prompt. `ProviderAgentConfig`, the SDK's
+  // published contract, does not carry the field, hence the local type.
+  const bareAgent = (cfg as { prompt_mode?: unknown }).prompt_mode === 'bare';
+  const local = bareAgent ? localLlmLevers() : null;
   // Timon's own servers, unless the backend declares `timonMcp: false`.
   if (spawn.timonMcp !== false) {
     // The Node the daemon itself runs on when packaged (Electron's binary as Node): a CLI
@@ -148,7 +160,9 @@ export async function providerMcpPlan(input: {
       role: 'timon', type: 'stdio', name: 'timon', command: node.command, args: [TIMON_MCP_PATH],
       env: { ...identityEnv, TIMON_HOME, ...node.env },
     });
-    servers.push({
+    // The forms (`question`, `kanban_plan`, 8 KB of schemas) are a bare agent's to open or do without, except when
+    // the CLI routes its permission prompts through this server.
+    if (!local || local.forms || permissionPrompt) servers.push({
       role: 'forms', type: 'stdio', name: ASK_MCP_SERVER, command: node.command, args: [PERMISSION_MCP_PATH],
       // `request` is listed only for a CLI that routes permission prompts to it:
       // otherwise nothing calls it, and it is kept out of the model's tool list.
@@ -161,12 +175,12 @@ export async function providerMcpPlan(input: {
   if (grepai) servers.push({ role: 'grepai', type: 'stdio', name: 'grepai', command: grepai.command, args: grepai.args, env: {} });
   // The agent's own Chrome window (`bin/chrome-mcp.mjs`): in every mission, wherever it started, once a Chrome profile is
   // paired with this daemon. Switched on or off in Chrome itself; a mission that must read no file gets no browser either.
-  const chromeInjected = spawn.timonMcp !== false && !spawn.readOnlyTools && anyProfilePaired();
+  const chromeInjected = spawn.timonMcp !== false && !spawn.readOnlyTools && (!local || local.browser) && anyProfilePaired();
   if (chromeInjected) {
     const node = input.node ?? nodeRuntime(config());
     servers.push({ role: 'chrome', type: 'stdio', name: CHROME_AGENT_MCP_KEY, command: node.command, args: [CHROME_MCP_PATH], env: { ...identityEnv, ...node.env } });
   }
-  const browser = chromeDevtoolsMcpEntry(cfg);
+  const browser = local && !local.browser ? null : chromeDevtoolsMcpEntry(cfg);
   if (browser) {
     servers.push({
       role: 'browser', type: 'stdio', name: CHROME_DEVTOOLS_MCP_KEY, command: browser.command, args: browser.args,
@@ -217,8 +231,9 @@ export async function providerMcpPlan(input: {
 
   let planned: ProviderMcpServer[] = input.options?.compactCatalog === true ? servers.map(withCompactCatalog) : servers;
   if (input.options?.toolset === 'core') {
-    const profile = missionRunsTask(spawn.missionId) ? 'task' : 'chat';
-    planned = planned.map((server) => withCoreToolset(server, profile));
+    // A bare agent is a local model's: the smallest list, the rest opened by `tool_get`.
+    const profile = bareAgent ? 'local' : missionRunsTask(spawn.missionId) ? 'task' : 'chat';
+    planned = planned.map((server) => withCoreToolset(server, profile, local?.families ?? []));
   }
 
   return Object.freeze({

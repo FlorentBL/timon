@@ -24,6 +24,7 @@
     "fence_coverage_failed": "Le contrôle de couverture de la clôture a échoué : voir le journal du daemon.",
     "cwd_unusable": "Timon n'a pas pu lancer cette mission : son dossier de travail {path} est introuvable ou ne peut pas être ouvert. Restaurez le dossier, ou changez celui de l'agent ou de son projet.",
     "mission_task_closed": "Cette tâche est terminée ({task_status}) et sa copie de travail a été nettoyée. Envoyez un nouveau travail à l'orchestrateur, ou ouvrez une nouvelle tâche.",
+    "prompt_mode_invalid": "Le mode de prompt doit être full ou bare.",
     "unknown": "Une erreur est survenue.",
     "http_status": "HTTP {status}",
     "module_unavailable": "Cette fonctionnalité n'est pas disponible sur cette installation : le module qui la sert est désactivé ou absent.",

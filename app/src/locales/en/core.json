@@ -1374,6 +1374,7 @@
         "backends": "Providers",
         "fallback": "Auto switch",
         "breaker": "Circuit breaker",
+        "local-llm": "Local LLM",
         "quotas": "Quotas"
       },
       "missions": {
@@ -1439,6 +1440,7 @@
         "backends": "claude codex provider llm api model default order subscription account sign in login connect reconnect several chatgpt plan device code add catalog registry acp endpoint compatible openai anthropic url key secret vault program binary cli path version update install authorize security token enable disable thinking context window",
         "fallback": "fallback backup quota switch exhausted cooldown last resort",
         "breaker": "circuit breaker sterile turns sideline",
+        "local-llm": "local llm small model qwen ollama pi prompt tools memory preset context lean",
         "quotas": "usage limits credits subscription plan reset"
       },
       "instructions": {

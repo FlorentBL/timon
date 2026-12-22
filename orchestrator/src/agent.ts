@@ -1,3 +1,4 @@
+import { localLlmLevers, withLocalLlmLevers } from './local-llm.js';
 import { daemonMessage } from './daemon-message.js';
 import type { DispatchHold } from './dispatch-wait.js';
 import { assertAccountMayAct } from './users/account-access.js';
@@ -1371,6 +1372,16 @@ function timonPreamble(memoryOn: boolean, ctx: PreambleContext): string {
     + timonPreambleTail(ctx);
 }
 
+/**
+ * What a bare agent still knows of Timon: where it runs, how to find a tool, where the documentation is. Three
+ * lines, because a model that is not told what `tool_list` is never calls it, and the rest of the catalogue stays shut.
+ */
+export const BARE_TIMON_NOTE = [
+  'You run inside Timon, a platform that runs agents on the user\'s own machine.',
+  'Your Timon tools are few: call `tool_list` to see the rest and `tool_get` to open the ones you need.',
+  'For anything about Timon itself, call `docs_search`, then `docs_read`, before guessing.',
+].join('\n') + '\n';
+
 /** Build the full prompt sent to `--append-system-prompt`: TIMON preamble
  *  + agent prompt + any SKILL.md files the agent is configured to use.
  *  Skills are folded in as imperative blocks so the model treats them as
@@ -1867,6 +1878,16 @@ export function buildPromptSegments(
     segments.push({ id, text: glue + body, body, ...extra });
     glue = '';
   };
+  // A bare agent is sent its own prompt file as it is: no preamble, instructions, identity, role, skills or
+  // memory. Made for local models, where every thousand tokens of preamble is minutes of prefill.
+  if (cfg.prompt_mode === 'bare') {
+    if (localLlmLevers().note) {
+      push('preamble', BARE_TIMON_NOTE, { body: BARE_TIMON_NOTE });
+      glue = '\n';
+    }
+    push('system-prompt', base);
+    return segments;
+  }
   // A backend that brings its own identity (`timonPreamble: false`) is sent the
   // agent's own prompt only: Timon's folders and tools mean nothing to it. A launch
   // that asked for `none` is sent the same, preamble and backend block both.
@@ -3101,7 +3122,8 @@ async function spawnTurn(args: {
     images,
     resumeSession,
     ...(resumeSession && args.resumeAt ? { resumeAt: args.resumeAt } : {}),
-    cfg,
+    // A local agent's launch carries the levers of the local-LLM settings: a provider plugin reads them there.
+    cfg: withLocalLlmLevers(cfg),
     missionId,
     memoryDir,
     // A mission that reads no file is handed no folder either (its CLI still gets the `TMPDIR`).
@@ -6238,6 +6260,8 @@ export type AgentSummary = {
   orchestrates: string[] | '*' | null;
   /** Injects the cross-project digest (hot projects + goals) at spawn. */
   global_context: boolean;
+  /** `bare` = the agent runs in local-LLM mode (`local-llm.ts`); `full` is the product's prompt. */
+  prompt_mode: 'full' | 'bare';
   emoji: string | null;
   color: string | null;
   icon_url: string | null;
@@ -6334,6 +6358,7 @@ export function getAgent(name: string): AgentDetails | null {
     orchestrator: cfg.orchestrator === true || cfg.role === 'orchestrator',
     orchestrates: cfg.orchestrates ?? null,
     global_context: cfg.global_context === true,
+    prompt_mode: cfg.prompt_mode === 'bare' ? 'bare' : 'full',
     emoji: cfg.emoji ?? null,
     color: cfg.color ?? null,
     icon_url: servedIconUrl(cfg.icon_url),
@@ -7423,6 +7448,7 @@ export function listAgents(): AgentSummary[] {
       orchestrator: cfg.orchestrator === true || cfg.role === 'orchestrator',
       orchestrates: cfg.orchestrates ?? null,
       global_context: cfg.global_context === true,
+      prompt_mode: cfg.prompt_mode === 'bare' ? 'bare' : 'full',
       emoji: cfg.emoji ?? null,
       color: cfg.color ?? null,
       icon_url: servedIconUrl(cfg.icon_url),

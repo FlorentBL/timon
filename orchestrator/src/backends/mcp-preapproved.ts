@@ -56,6 +56,11 @@ export const PRE_APPROVED_MCP_TOOLS: readonly string[] = Object.freeze([
   'mcp__timon__trigger_list',
   'mcp__timon__docs_search',
   'mcp__timon__docs_read',
+  // The two discovery tools of the lean toolset: they only name and describe Timon's
+  // other tools, honouring the agent's red list. A card in front of them stalled a
+  // local-model agent on its very first step; each tool they open keeps its own gate.
+  'mcp__timon__tool_list',
+  'mcp__timon__tool_get',
   // Closing the mission's OWN task: the daemon resolves the task from the token's
   // mission binding only (`plugins-bundled/kanban/own-task.ts`), never from what the
   // caller names, so these tools close nothing else. The dispatcher already grants

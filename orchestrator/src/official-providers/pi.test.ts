@@ -152,6 +152,16 @@ test('the system prompt goes out by file, never on the command line (Windows cap
   assert.equal(argAfter(none.args, '--append-system-prompt'), null);
 });
 
+test('a bare agent runs Pi without the machine\'s skills, prompt templates and context files; a full one does not', async () => {
+  const bare = await provider.launch(opts({}, { prompt_mode: 'bare' } as never), PROFILE);
+  for (const flag of ['--no-skills', '--no-prompt-templates', '--no-context-files']) assert.ok(bare.args.includes(flag), flag);
+  assert.ok(argAfter(bare.args, '--system-prompt'), 'its prompt replaces Pi\'s own');
+  assert.equal(argAfter(bare.args, '--append-system-prompt'), null);
+  const full = await provider.launch(opts({}), PROFILE);
+  assert.equal(argAfter(full.args, '--system-prompt'), null);
+  for (const flag of ['--no-skills', '--no-prompt-templates', '--no-context-files']) assert.ok(!full.args.includes(flag), `${flag} stays off by default`);
+});
+
 test('model and thinking level travel as Pi documents them; an unknown level is left out', async () => {
   const sp = await provider.launch(opts({}, { model: 'anthropic/claude-sonnet-5', reasoningEffort: 'high' }), PROFILE);
   assert.equal(argAfter(sp.args, '--model'), 'anthropic/claude-sonnet-5');
