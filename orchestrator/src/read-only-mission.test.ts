@@ -809,6 +809,22 @@ test('a mission another machine causes never holds GitHub issue operations', asy
   assert.match(run.error?.message ?? '', /another machine causes cannot run GitHub issue operations/);
 });
 
+test('a spawn request that writes a scoped mark itself gets a plain read-only mission, whatever channel it claims', async () => {
+  const { handleSpawn } = await import('./http-helpers.js');
+  let answer: { mission_id?: string } = {};
+  const res = { status: () => res, json: (body: { mission_id?: string }) => { answer = body; return res; } };
+  const req = {
+    headers: {}, header: () => undefined, get: () => undefined, auth: { kind: 'daemon-token', user: null, isSuperadmin: true },
+    body: { agent: 'claude.reader', mission: 'ping', source_channel: 'plugin:acme-support', source_meta: SCOPED.meta },
+  };
+  const run = await recording('', () => handleSpawn(req as never, res as never));
+  assert.equal(run.error, undefined);
+  assert.ok(run.spawned && answer.mission_id, JSON.stringify(answer));
+  assert.equal(readOnlySource(dbApi.getMission(answer.mission_id)?.source_meta), true, 'read-only, no exception');
+  assert.equal(valueOf(run.args, '--permission-mode'), 'plan');
+  assert.equal((valueOf(run.args, '--allowedTools') ?? '').includes('read_only_github'), false);
+});
+
 test('a plugin\'s free metadata cannot carry a read-only exception without the readOnly option', async () => {
   const { Context } = await import('@deepseek-ai/cordis');
   const { daemonHost } = await import('./plugins/context.js');
