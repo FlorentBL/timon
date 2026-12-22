@@ -54,9 +54,10 @@ const weight = (tool: Tool) => Buffer.byteLength(JSON.stringify({ name: tool.nam
 const catalogues = Object.fromEntries(await Promise.all((Object.keys(SERVERS) as ServerName[]).map(async (server) =>
   [server, { full: await list(server, false), compact: await list(server, true) }] as const))) as Record<ServerName, { full: Tool[]; compact: Tool[] }>;
 
-test(`the four servers' compact catalogues fit agy's budget together (${BUDGET_BYTES} bytes)`, () => {
+test(`the four servers' compact catalogues fit agy's budget together (${BUDGET_BYTES} bytes)`, (t) => {
   const rows = (Object.keys(SERVERS) as ServerName[]).flatMap((server) => catalogues[server].compact.map((tool) => ({ server, tool, bytes: weight(tool) })));
   const total = rows.reduce((sum, row) => sum + row.bytes, 0);
+  t.diagnostic(`Compact MCP catalogue: ${total} bytes (${BUDGET_BYTES - total} free)`);
   const heaviest = [...rows].sort((a, b) => b.bytes - a.bytes).slice(0, 12)
     .map((row) => `  ${row.bytes} B  ${row.server}.${row.tool.name} (description ${Buffer.byteLength(row.tool.description)} B)`).join('\n');
   assert.ok(total <= BUDGET_BYTES, `The compact MCP catalogue weighs ${total} bytes, over the budget of ${BUDGET_BYTES}: past it, `

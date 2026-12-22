@@ -68,8 +68,8 @@ export function issueMissionApiToken(missionId: string): string {
 }
 
 /**
- * Called before a launch whose process gets no `TIMON_API_TOKEN`: a third party's
- * CLI, or a read-only mission. Keeping earlier tokens alive is for background jobs
+ * Called before a launch without `TIMON_API_TOKEN`: a third party's CLI, a remote
+ * session or a read-only mission. Keeping earlier tokens alive is for background jobs
  * of a launch that had a token. A launch the mission is not trusted with must not
  * leave them usable: a job that outlived its turn holds one in its environment,
  * where a third party's process running as the same account can read it. Those

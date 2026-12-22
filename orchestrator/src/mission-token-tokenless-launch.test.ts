@@ -1,6 +1,6 @@
 /**
- * SECURITY — a launch whose process gets no `TIMON_API_TOKEN` (a third party's
- * CLI, a read-only mission) revokes the tokens earlier launches of the mission
+ * SECURITY — a launch without `TIMON_API_TOKEN` (a third party's CLI, a remote
+ * session, a read-only mission) revokes the tokens earlier launches of the mission
  * handed out, while a launch that gets one keeps them (#501): a background job a
  * previous turn left running still holds its token, and only a launch the
  * mission trusts with a token of its own may leave it alive.
@@ -19,7 +19,7 @@ import { randomUUID } from 'node:crypto';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import type { AddressInfo } from 'node:net';
 import express from 'express';
-import type { Dialect, SessionDriver } from './backends/types.js';
+import type { Dialect, RemoteDialect, SessionDriver } from './backends/types.js';
 
 process.env.TIMON_RESOURCE_GUARD_ENABLED = '0';
 const { mountOfficialProviders, stubCodexSignIn } = await import('../tests/helpers/official-providers.js');
@@ -149,6 +149,37 @@ test('a launch on a third party\'s backend revokes the token an earlier launch h
   assert.equal(await status(), 401, 'an anonymous request is still refused');
   assert.equal(missionOfEgressToken(egress), id, 'the egress credential survives');
   await killAgent(id, { source: 'test' });
+});
+
+test('opening a remote session revokes earlier tokens and keeps egress and new credentials', async (t) => {
+  const { memoryDialect } = await import('../tests/helpers/example-dialects.js');
+  const id = fixture();
+  const earlier = await launchWithToken(id);
+  const egress = issueMissionEgressToken(id);
+  assert.equal(await status(earlier), 200);
+
+  let current: string | undefined;
+  const remote: RemoteDialect = {
+    ...memoryDialect,
+    openSession(args) {
+      // Probe the revocation boundary on the host. A remote driver receives no Timon token.
+      assert.ok(!('TIMON_API_TOKEN' in args.env));
+      assert.equal(args.spawn.missionId, id);
+      current = issueMissionApiToken(id);
+      return memoryDialect.openSession(args);
+    },
+  };
+  disposers.push(registerDialect(OWNER, remote.id, remote), registerProfile(OWNER, {
+    id: 'tokenless-remote', dialect: remote.id, label: 'Remote', models: [], defaultModel: null,
+  }));
+  t.after(() => { killAgent(id, { source: 'test' }); });
+  await switchMissionBackend(id, { backend: 'tokenless-remote', contextMode: 'transcript' });
+
+  assert.ok(current, 'the remote session opened');
+  assert.equal(await status(earlier), 401);
+  assert.equal(await status(current), 200);
+  assert.equal(await status(), 401);
+  assert.equal(missionOfEgressToken(egress), id);
 });
 
 test('#501: a launch that gets a token leaves the earlier one valid until the mission ends', async () => {
