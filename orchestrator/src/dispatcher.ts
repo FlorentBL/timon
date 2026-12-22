@@ -2245,7 +2245,7 @@ const accountAlerts = new Map<string, number>();
  *  requeue budget is spent and `requeueBackendBlockedTasks` starts the task again
  *  once the account is back or another connection can take it. */
 function blockOnUnusableAccount(task: TaskRow, backend: string | null, err: BackendAccountError): void {
-  const message = daemonMessage('task_account_unusable', { cause: err.code, backend: backend ?? 'none', error: err.message });
+  const message = daemonMessage('task_account_unusable', { cause: err.code, backend: backend ?? 'none' });
   const outcome = dbApi.setTaskInterrupted(
     task.id,
     'backend_unavailable',
