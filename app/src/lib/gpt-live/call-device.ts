@@ -6,6 +6,8 @@
  * carries numbers and fixed words only, never anything said.
  */
 
+import { sphereMeter, type SphereReport } from '../voice-sphere-meter';
+
 export type PlaybackVerdict = 'nothing_received' | 'received_not_played' | 'played';
 
 /** Android names its call routes with these words; any other label stays private. */
@@ -39,6 +41,8 @@ export type PlaybackReport = {
   inputs: AudioRoute[];
   sink: 'default' | 'chosen';
   visibility: 'visible' | 'hidden';
+  /** How the sphere ran on this device; null when it never drew. */
+  sphere: SphereReport | null;
 };
 
 export type VoiceElement = {
@@ -109,10 +113,13 @@ export function openCallDevice(opts: {
   send: (report: PlaybackReport) => void;
   visible?: () => boolean;
   now?: () => number;
+  sphere?: { begin(): void; read(): SphereReport | null };
 }) {
   const { element, navigator: device, source } = opts;
   const visible = opts.visible ?? (() => true);
   const now = opts.now ?? Date.now;
+  const sphere = opts.sphere ?? sphereMeter;
+  sphere.begin();
   const openedAt = now();
 
   let closed = false;
@@ -169,6 +176,7 @@ export function openCallDevice(opts: {
     inputs,
     sink: element.sinkId ? 'chosen' : 'default',
     visibility: visible() ? 'visible' : 'hidden',
+    sphere: sphere.read(),
   });
 
   const setBlocked = (value: boolean) => {

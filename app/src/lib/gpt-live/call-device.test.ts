@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 
+import { createSphereMeter } from '../voice-sphere-meter';
 import { inboundAudio, openCallDevice, routeName, type CallNavigator, type PlaybackReport, type StatsReport } from './call-device';
 
 /** A player that answers as told: refuses, stays paused, or lets time run. */
@@ -164,4 +165,26 @@ test('only the audio received counts, and only known route names are told', () =
     ['Headset earpiece', 'Wired headset', 'USB audio', 'Default - Built-in', 'My AirPods'].map(routeName),
     ['earpiece', 'wired', 'usb', 'default', 'other'],
   );
+});
+
+test('the report says how the sphere ran during this call, not the one before', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const meter = createSphereMeter();
+  const draw = (elapsedMs: number) => meter.image({ elapsedMs, allowedMs: 17, rung: 2, frameMs: 1000 / 60 });
+  draw(900);
+  const reports: PlaybackReport[] = [];
+  const call = () => openCallDevice({
+    element: player(), navigator: {}, source: 'codex', onBlocked: () => {}, send: (report) => reports.push(report), sphere: meter,
+  });
+  const first = call();
+  first.voiceSpoke();
+  first.close();
+  assert.equal(reports[0]?.sphere, null, 'nothing drawn yet');
+
+  const second = call();
+  second.voiceSpoke();
+  draw(0);
+  for (const ms of [20, 20, 40]) draw(ms);
+  second.close();
+  assert.deepEqual([reports[1]?.sphere?.images, reports[1]?.sphere?.worstMs, reports[1]?.sphere?.rung], [4, 40, 2]);
 });

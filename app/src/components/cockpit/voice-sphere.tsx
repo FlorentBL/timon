@@ -11,6 +11,7 @@ import {
   type Heard,
 } from '@/lib/voice-sphere-motion';
 import { derivePalettes, isLightSurface, type VoiceSpherePalettes, type VoiceSphereState } from '@/lib/voice-sphere-palette';
+import { sphereMeter } from '@/lib/voice-sphere-meter';
 import { createPace, type Image } from '@/lib/voice-sphere-pace';
 import { PIXEL_RATIOS } from '@/lib/voice-sphere-quality';
 import { createSphereScene, type SphereScene } from '@/lib/voice-sphere-scene';
@@ -57,6 +58,17 @@ function createEar(): (analyser: AnalyserNode | null) => Heard | null {
  *  above: a slow phone is not made to stutter down the whole ladder again, and
  *  one bad moment is not held against it for ever. */
 let lastRung = 0;
+
+/** Tells the meter what blocks the page meanwhile, where the browser knows. */
+function watchLongTasks(): () => void {
+  if (typeof PerformanceObserver === 'undefined' || !PerformanceObserver.supportedEntryTypes?.includes('longtask')) return () => {};
+  const observer = new PerformanceObserver((list) => {
+    for (const task of list.getEntries()) sphereMeter.longTask(task.duration);
+  });
+  observer.observe({ type: 'longtask' });
+  sphereMeter.watching();
+  return () => observer.disconnect();
+}
 
 /** The star of a voice conversation: it lives on the sound it is given.
  *
@@ -114,11 +126,13 @@ export default function VoiceSphere({ state, analyser }: Props) {
     };
 
     const draw = (image: Image) => {
+      const startedAt = performance.now();
       const current = stateRef.current;
       if (image.lowered) {
         lastRung = pace.rung;
         fit();
       }
+      sphereMeter.image({ ...image, rung: pace.rung, frameMs: pace.frameMs });
       if (analyserRef.current !== lastListened) {
         // Another voice, another loudness: the last one is no reference.
         lastListened = analyserRef.current;
@@ -134,6 +148,7 @@ export default function VoiceSphere({ state, analyser }: Props) {
       scene.draw(motion, palettes[current], image.elapsedMs);
       stale = false;
       setDrawn(true);
+      sphereMeter.drawn(performance.now() - startedAt);
     };
 
     const tick = (now: number) => {
@@ -189,6 +204,7 @@ export default function VoiceSphere({ state, analyser }: Props) {
     fit();
     scene.prepare();
     sync();
+    const unwatch = watchLongTasks();
     sizes.observe(host);
     sight.observe(host);
     window.addEventListener('timon:theme-painted', onThemePainted);
@@ -198,6 +214,7 @@ export default function VoiceSphere({ state, analyser }: Props) {
 
     return () => {
       stop();
+      unwatch();
       sizes.disconnect();
       sight.disconnect();
       window.removeEventListener('timon:theme-painted', onThemePainted);
