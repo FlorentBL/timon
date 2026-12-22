@@ -70,7 +70,7 @@ export function registerCodexRoutes(router: Router, voice: CodexVoice): void {
     if (settingStr(GPT_LIVE_SOURCE_SETTING) !== 'codex') { res.status(409).json(apiError('gpt_live_codex_not_selected', 'the voice conversation is set to use an API key')); return; }
     const { sdp, instructions, history = [] } = parsed.data;
     try {
-      res.status(201).json(await voice.start(userId, { sdp, prompt: voicePrompt(instructions), history }));
+      res.status(201).json(await voice.start(userId, { sdp, prompt: voicePrompt('codex', instructions), history }));
     } catch (error) {
       refuse(res, error);
     }

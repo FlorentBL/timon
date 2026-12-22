@@ -158,6 +158,17 @@ test('the pace setting words the prompt the next call opens with, answers read o
   assert.deepEqual(setSetting('TIMON_GPT_LIVE_PACE', 'normal'), { ok: true });
 });
 
+test('the voice presents itself as the voice of the mission\'s agent, and says what it is when asked', async () => {
+  assert.match(DEFAULT_INSTRUCTIONS, /voice of Timon for the agent of the user's current mission/);
+  assert.match(DEFAULT_INSTRUCTIONS, /Never call yourself ChatGPT/);
+  assert.match(DEFAULT_INSTRUCTIONS, /Do not offer to do the work yourself/);
+  assert.match(DEFAULT_INSTRUCTIONS, /What they do not say, you do not know/);
+  const res = await call('POST', '/api/gpt-live/session', { cookie: admin, body: { sdp: 'v=0 offer' } });
+  assert.equal(res.status, 201);
+  const prompt = (sent.at(-1)!.body.session as { instructions: string }).instructions;
+  assert.match(prompt, /you are a voice provided by OpenAI\./);
+});
+
 test('the voice prompt forbids claiming work it did not delegate, and expects unrequested results', () => {
   assert.match(DEFAULT_INSTRUCTIONS, /Never say you are looking, checking or doing something unless you delegate it/);
   assert.match(DEFAULT_INSTRUCTIONS, /results can reach you without you asking/);

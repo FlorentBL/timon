@@ -134,6 +134,7 @@ test('the owner drives the call; another user, superadmin included, finds none',
   assert.equal(started.json?.sdp, 'v=0 answer to v=0 offer');
   const opening = readFileSync(join(dir, 'log.jsonl'), 'utf8').split('\n').find((line) => line.includes('"thread/realtime/start"'));
   assert.match(opening ?? '', /Speaking pace: fast/);
+  assert.match(opening ?? '', /a voice provided by OpenAI through Codex/);
   const url = `/api/gpt-live/codex/calls/${started.json?.callId as string}`;
 
   for (const [method, path, body] of [

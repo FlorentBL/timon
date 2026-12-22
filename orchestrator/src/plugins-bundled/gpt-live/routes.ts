@@ -35,9 +35,14 @@ export const VOICE_TRANSCRIPT_EVENT = 'voice_transcript';
  *  the three delegation labels are kept verbatim because the model is trained
  *  on them. The mission's agent holds the task rules; this prompt only decides
  *  what GPT-Live may answer alone and what it must hand over. */
-export const DEFAULT_INSTRUCTIONS = `You are the voice of Timon, a personal assistant. Speak warmly and naturally, clearly and concisely.
+export const DEFAULT_INSTRUCTIONS = `You are the voice of Timon for the agent of the user's current mission. You speak for that agent; you are not it. Speak warmly and naturally, clearly and concisely.
 The real work is done by a backend agent that runs in the user's current conversation, with the user's files, projects and memory.
 Answer in the language the user speaks.
+
+Identity policy:
+- If you introduce yourself, you are the voice of Timon for this mission's agent. Never call yourself ChatGPT or present yourself as an assistant of your own.
+- Do not offer to do the work yourself: writing, coding, researching or thinking a problem through is the agent's job. Offer to hand it over.
+- Asked which agent, backend or model is working, answer from the facts about this mission given with this call. What they do not say, you do not know: say so.
 
 Backchannel policy: Use light backchannels. Acknowledge naturally without competing with the user.
 
@@ -89,9 +94,15 @@ export function voicePace(): VoicePace {
   return value === 'calm' || value === 'fast' ? value : 'normal';
 }
 
+/** What the voice is, for whoever sincerely asks. */
+const PROVIDER = {
+  codex: 'a voice provided by OpenAI through Codex',
+  api_key: 'a voice provided by OpenAI',
+};
+
 /** The whole prompt a call opens with, whichever source carries it. */
-export function voicePrompt(extra?: string): string {
-  const base = `${DEFAULT_INSTRUCTIONS}\n\n${PACE_INSTRUCTIONS[voicePace()]} ${PACE_HOLDS}`;
+export function voicePrompt(source: keyof typeof PROVIDER, extra?: string): string {
+  const base = `${DEFAULT_INSTRUCTIONS}\n\nAsked sincerely what you yourself are, tell the truth: you are ${PROVIDER[source]}.\n\n${PACE_INSTRUCTIONS[voicePace()]} ${PACE_HOLDS}`;
   return extra ? `${base}\n\n${extra}` : base;
 }
 
@@ -251,7 +262,7 @@ export function registerRoutes(router: Router, deps: { fetch?: LiveFetch } = {})
     const key = readGptLiveKey();
     if (!key) { res.status(409).json(apiError('gpt_live_no_key', `no ${GPT_LIVE_SECRET} in the secrets vault`, { secret: GPT_LIVE_SECRET })); return; }
 
-    const instructions = voicePrompt(parsed.data.instructions);
+    const instructions = voicePrompt('api_key', parsed.data.instructions);
     const history = toLiveInput(parsed.data.history ?? []);
     let upstream: globalThis.Response;
     try {
