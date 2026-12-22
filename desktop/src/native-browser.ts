@@ -42,6 +42,7 @@ import { clickHoldMs, glideParams, playPointerPath, pointerMode, pointerPath, ty
 import { beginBrowserCdp, noteBrowserQueueExit, timeBrowserCommand } from './native-browser-click-timing.js';
 import { BrowserGesture } from './native-browser-gesture.js';
 import { BrowserLaneQueue } from './native-browser-lane-queue.js';
+import { LaneDriving } from './native-browser-driving.js';
 import { CHROME_SHIM_SOURCE } from './native-browser-chrome-shim.js';
 import { BrowserAccessibility } from './native-browser-accessibility.js';
 import { BrowserWaits } from './native-browser-wait.js';
@@ -314,6 +315,8 @@ const ANNOTATION_HIGHLIGHT = { color: { r: 59, g: 130, b: 246, a: 0.12 }, outlin
 export class NativeBrowserEngine {
   private readonly profiles = new Map<string, ProfileSession>();
   private readonly queues = new Map<string, BrowserLaneQueue>();
+  /** Who drives each lane; it goes with the lane. */
+  private readonly driving = new WeakMap<Lane, LaneDriving>();
   private readonly tickets = new BrowserPresentationTickets();
   private readonly configuredSessions = new WeakSet<Session>();
   private readonly presentations = new Map<string, Presentation>();
@@ -972,8 +975,13 @@ export class NativeBrowserEngine {
     const run = async () => {
       noteBrowserQueueExit();
       const current = this.laneOf(this.profiles.get(profileId), laneId);
-      try { return await gesture.run(() => this.execute(profileId, laneId, body, gesture, signal)); }
-      finally { if (current && !current.stopping) current.lastActivity = Date.now(); }
+      const driving = current && this.drivingOf(current);
+      const epoch = driving?.humanEpoch ?? 0;
+      try {
+        const result = await gesture.run(() => this.execute(profileId, laneId, body, gesture, signal));
+        if (body.commandActor !== 'human' && (action === 'snapshot' || action === 'screenshot')) driving?.observed(epoch);
+        return result;
+      } finally { if (current && !current.stopping) current.lastActivity = Date.now(); }
     };
     // Responding to a modal must never wait behind the gesture/evaluation it suspended.
     if (IMMEDIATE_COMMANDS.has(action) || action === 'laneClose') return run();
@@ -981,7 +989,10 @@ export class NativeBrowserEngine {
     const queue = this.queues.get(key) ?? new BrowserLaneQueue();
     this.queues.set(key, queue);
     // The user's commands go ahead of an agent's waiting ones: the page is theirs first.
-    const turn = queue.enter(() => (body.commandActor === 'human' ? 1 : 0));
+    const turn = queue.enter(() => {
+      const current = this.laneOf(this.profiles.get(profileId), laneId);
+      return current ? this.drivingOf(current).rank(body) : 0;
+    });
     return (async () => {
       try {
         // A cancelled waiter leaves at once; the running command keeps the lane to itself.
@@ -1005,6 +1016,13 @@ export class NativeBrowserEngine {
       throw new BrowserCommandError('This browser command requires the main lane.', 403);
     }
     this.assertDialogAllows(lane, body.action);
+    if (lane) this.drivingOf(lane).assertAllows(body);
+  }
+
+  private drivingOf(lane: Lane): LaneDriving {
+    let driving = this.driving.get(lane);
+    if (!driving) this.driving.set(lane, driving = new LaneDriving());
+    return driving;
   }
 
   private status(profileId: string, laneId = MAIN_BROWSER_LANE): Record<string, unknown> {
@@ -1028,6 +1046,7 @@ export class NativeBrowserEngine {
       contextMenu: lane?.contextMenu ?? null,
       audioMuted: lane?.audioMuted ?? true,
       agentPointer: lane?.agentPointer && lane.agentPointer.tabId === lane.activeTabId ? { x: lane.agentPointer.x, y: lane.agentPointer.y } : null,
+      humanEpoch: lane ? this.drivingOf(lane).humanEpoch : 0,
       recording: this.recordingStatus(main),
       annotation: this.annotationStatus(main),
       // Every lane of the profile, for its owner's panel: the daemon drops the list for anyone else.
@@ -1118,8 +1137,14 @@ export class NativeBrowserEngine {
     }
     const profile = this.requireProfile(profileId);
     if (!lane) throw new BrowserCommandError('The requested browser lane is not open.', 404);
+    // A person acts on the tab they see: an agent may have switched it under them.
+    if (body.action === 'input' && body.commandActor === 'human' && body.tabId !== undefined && body.tabId !== lane.activeTabId) {
+      throw new BrowserCommandError('The active tab changed before this input arrived. Check the tab shown, then try again.',
+        409, 'browser_tab_changed');
+    }
     const tab = this.active(lane);
     const contents = tab.view.webContents;
+    this.drivingOf(lane).note(body);
     let warning: string | undefined;
     switch (body.action) {
       case 'audio': {

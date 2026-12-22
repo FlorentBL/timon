@@ -9,6 +9,7 @@ import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import * as protocol from './native-browser-protocol.js';
 import * as gesture from './native-browser-gesture.js';
+import * as driving from './native-browser-driving.js';
 import * as credentials from './native-browser-credentials.js';
 
 const nodeRequire = createRequire(import.meta.url);
@@ -30,6 +31,10 @@ class FakeContents extends EventEmitter {
   setWindowOpenHandler() {}
   async loadURL(url: string) { this.url = url; this.emit('did-navigate', {}, url); }
   close() { this.destroyed = true; this.emit('destroyed'); }
+  async capturePage() {
+    const image = { isEmpty: () => false, getSize: () => ({ width: 1366, height: 768 }), resize: () => image, toJPEG: () => Buffer.from('frame') };
+    return image;
+  }
 }
 
 class FakeView {
@@ -78,6 +83,7 @@ async function fixture() {
     require: (name: string) => name === 'electron' ? { ipcMain, session, BrowserWindow: FakeWindow, WebContentsView: FakeView }
       : name === './native-browser-protocol.js' ? protocol
         : name === './native-browser-gesture.js' ? gesture
+        : name === './native-browser-driving.js' ? driving
         : name === './native-browser-credentials.js' ? credentials : nodeRequire(name),
   });
   const Engine = exports.NativeBrowserEngine;
@@ -319,20 +325,159 @@ test('the user’s commands go ahead of an agent’s waiting ones, never the run
     const order: string[] = [];
     engine.cdp = async (_, method, params) => {
       if (method === 'Page.navigate') {
-        order.push(String(params?.url));
-        if (params?.url === 'https://running.example.test/') { entered.resolve(); await gate.promise; }
+        order.push(new URL(String(params?.url)).hostname.split('.')[0]!);
+        if (order.length === 1) { entered.resolve(); await gate.promise; }
       }
+      if (method === 'Input.dispatchMouseEvent') order.push(`user-${String(params?.x)}`);
       return {};
     };
-    const go = (path: string, commandActor?: string) => command('navigate', undefined,
-      { url: `https://${path}.example.test/`, ...(commandActor ? { commandActor } : {}) });
+    const go = (path: string) => command('navigate', undefined, { url: `https://${path}.example.test/` });
+    // Hover moves: they are the user's, and leave the agent's waiting commands allowed.
+    const hover = (x: number) => command('input', undefined,
+      { event: { type: 'move', x, y: 1, buttons: 0, button: 'none' }, commandActor: 'human' });
     const running = go('running');
     await entered.promise;
-    const queued = [go('agent-1'), go('agent-2'), go('user-1', 'human'), go('user-2', 'human')];
+    const queued = [go('agent-1'), go('agent-2'), hover(1), hover(2)];
     gate.resolve();
     await Promise.all([running, ...queued]);
-    assert.deepEqual(order.map((url) => new URL(url).hostname.split('.')[0]),
-      ['running', 'user-1', 'user-2', 'agent-1', 'agent-2']);
+    assert.deepEqual(order, ['running', 'user-1', 'user-2', 'agent-1', 'agent-2']);
+  } finally { await close(); }
+});
+
+/** A page whose input events are listed, with the profile and one mission lane (`a`) open. */
+async function drivenLanes() {
+  const lanes = await fixture();
+  await lanes.command('start');
+  await lanes.command('laneOpen', 'a');
+  await lanes.command('laneOpen', 'b');
+  const sent: string[] = [];
+  lanes.engine.cdp = async (tab, method, params) => {
+    if (method === 'Page.navigate') await tab.view.webContents.loadURL(String(params?.url));
+    if (method.startsWith('Input.')) sent.push(String(params?.type ?? method));
+    return {};
+  };
+  const input = (laneId: string, event: Record<string, unknown>, actor: 'human' | 'agent', extra: Record<string, unknown> = {}) =>
+    lanes.command('input', laneId, { event: { x: 10, y: 10, ...event }, commandActor: actor, ...extra });
+  return { ...lanes, sent, input };
+}
+const userDriving = hasCode('browser_user_driving');
+
+test('while the user drives a lane an agent only reads it, then must look again before changing it', { timeout: 5000 }, async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  const { command, input, sent, close } = await drivenLanes();
+  try {
+    await input('a', { type: 'click' }, 'human');
+    sent.length = 0;
+    await assert.rejects(input('a', { type: 'click' }, 'agent'), userDriving);
+    await assert.rejects(command('navigate', 'a', { url: 'https://agent.example.test/', commandActor: 'agent' }), userDriving);
+    await assert.rejects(command('evaluate', 'a', { expression: '1' }), userDriving, 'no actor is an agent');
+    assert.deepEqual(sent, []);
+    assert.equal((await command('status', 'a', { commandActor: 'agent' })).running, true);
+    await command('screenshot', 'a', { commandActor: 'agent' });
+    await assert.rejects(input('a', { type: 'click' }, 'agent'), userDriving, 'looking does not take the lane back');
+
+    // Never the other lane: it keeps working, and it never received the user's click.
+    await input('b', { type: 'click' }, 'agent');
+    sent.length = 0;
+
+    t.mock.timers.tick(driving.HUMAN_HOLD_MS);
+    await input('a', { type: 'click' }, 'agent');
+
+    await input('a', { type: 'key', key: 'Enter' }, 'human');
+    t.mock.timers.tick(driving.HUMAN_HOLD_MS);
+    await assert.rejects(input('a', { type: 'click' }, 'agent'), userDriving, 'what it saw is stale, however long ago');
+    await command('screenshot', 'a', { commandActor: 'human' });
+    await assert.rejects(input('a', { type: 'click' }, 'agent'), userDriving, 'the panel’s capture is not the agent’s');
+    await command('screenshot', 'a', { commandActor: 'agent' });
+    await input('a', { type: 'click' }, 'agent');
+  } finally { await close(); }
+});
+
+test('a pointer only passing over the page does not take the lane from the agent', { timeout: 5000 }, async () => {
+  const { input, close } = await drivenLanes();
+  try {
+    await input('a', { type: 'move', buttons: 0, button: 'none' }, 'human');
+    await input('a', { type: 'click' }, 'agent');
+  } finally { await close(); }
+});
+
+test('a button the user holds keeps the lane until released, within a bound', { timeout: 5000 }, async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  const { command, input, close } = await drivenLanes();
+  try {
+    await input('a', { type: 'down' }, 'human');
+    t.mock.timers.tick(driving.HUMAN_HOLD_MS * 2);
+    await command('screenshot', 'a', { commandActor: 'agent' });
+    await assert.rejects(input('a', { type: 'click' }, 'agent'), userDriving);
+    await input('a', { type: 'up' }, 'human');
+    t.mock.timers.tick(driving.HUMAN_HOLD_MS);
+    await command('screenshot', 'a', { commandActor: 'agent' });
+    await input('a', { type: 'click' }, 'agent');
+
+    // A release that never arrives.
+    await input('a', { type: 'down' }, 'human');
+    t.mock.timers.tick(driving.HUMAN_PRESS_MAX_MS);
+    await command('screenshot', 'a', { commandActor: 'agent' });
+    await input('a', { type: 'click' }, 'agent');
+  } finally { await close(); }
+});
+
+test('an agent’s release of its own button goes before the user’s waiting input and is never refused', { timeout: 5000 }, async () => {
+  const { engine, command, input, sent, close } = await drivenLanes();
+  try {
+    await input('a', { type: 'down' }, 'agent');
+    const gate = Promise.withResolvers<void>();
+    const entered = Promise.withResolvers<void>();
+    const send = engine.cdp;
+    engine.cdp = async (tab, method, params) => {
+      if (method === 'Page.navigate') { entered.resolve(); await gate.promise; }
+      return send(tab, method, params);
+    };
+    const running = command('navigate', 'a', { url: 'https://slow.example.test/', commandActor: 'agent' });
+    await entered.promise;
+    sent.length = 0;
+    const click = input('a', { type: 'wheel' }, 'human');
+    const release = input('a', { type: 'up' }, 'agent');
+    gate.resolve();
+    await Promise.all([running, release, click]);
+    assert.deepEqual(sent, ['mouseReleased', 'mouseWheel']);
+
+    // Held again, then the user takes the lane: the release still passes.
+    await command('screenshot', 'a', { commandActor: 'agent' });
+    await assert.rejects(input('a', { type: 'down' }, 'agent'), userDriving);
+  } finally { await close(); }
+});
+
+test('agent commands already waiting are refused once the user’s input has gone ahead', { timeout: 5000 }, async () => {
+  const { engine, command, input, sent, close } = await drivenLanes();
+  try {
+    const gate = Promise.withResolvers<void>();
+    const entered = Promise.withResolvers<void>();
+    const send = engine.cdp;
+    engine.cdp = async (tab, method, params) => {
+      if (method === 'Page.navigate') { entered.resolve(); await gate.promise; }
+      return send(tab, method, params);
+    };
+    const running = command('navigate', 'a', { url: 'https://slow.example.test/', commandActor: 'agent' });
+    await entered.promise;
+    const waiting = assert.rejects(input('a', { type: 'click' }, 'agent'), userDriving);
+    const click = input('a', { type: 'wheel' }, 'human');
+    gate.resolve();
+    await Promise.all([running, click, waiting]);
+    assert.deepEqual(sent, ['mouseWheel']);
+  } finally { await close(); }
+});
+
+test('the user’s input aimed at a tab no longer active is refused and touches nothing', { timeout: 5000 }, async () => {
+  const { command, input, sent, close } = await drivenLanes();
+  try {
+    const seen = (await command('status', 'a')).activeTabId;
+    await command('newTab', 'a', { commandActor: 'agent' });
+    sent.length = 0;
+    await assert.rejects(input('a', { type: 'click' }, 'human', { tabId: seen }), hasCode('browser_tab_changed'));
+    assert.deepEqual(sent, []);
+    await input('a', { type: 'click' }, 'agent');
+    await input('a', { type: 'click' }, 'human', { tabId: (await command('status', 'a')).activeTabId });
   } finally { await close(); }
 });
 
