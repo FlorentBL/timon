@@ -115,6 +115,23 @@ After saving, Timon checks that the remote answers. An unreachable remote is sti
 
 Adding, changing or removing a remote needs the **Create, update and delete projects** permission: a remote decides where the code goes.
 
+### When a push over HTTPS cannot sign in
+
+Timon runs Git in the background, where nobody can type a password: Git takes the credentials from your credential helper, or the push fails with *Git could not get credentials for this HTTPS remote*. The same goes for **Fetch**. To fix it:
+
+1. In a terminal, under the account Timon runs as, set a helper up. With GitHub, on any system:
+
+   ```bash
+   gh auth login
+   gh auth setup-git
+   ```
+
+   On macOS, Git also reads the keychain without any setup, once a password or token for the server is saved in it. On Windows, Git Credential Manager comes with Git; push once from a terminal to sign in, since Timon never opens its sign-in window.
+2. Check that the helper answers: `git ls-remote https://github.com/owner/repo.git` on a private repository must list its branches without asking for anything.
+3. Push again from Timon.
+
+Set the helper in your own Git configuration (`git config --global`), as `gh auth setup-git` does. Timon's own pushes and fetches ignore a helper written in a repository's `.git/config`, because agents can write that file. If no helper suits you, change the remote's URL to SSH in **Remotes…**.
+
 ## Pull requests
 
 In a project set to land through pull requests ([Land a job through a pull request](pull-requests.md)), **Pull requests** lists the pull requests open on the project's repository, yours and contributors' ones alike. In an agent's chat it shows the agent's project; elsewhere, pick the project once: **Pull requests** and **Jobs** share the choice. Filter the list by author when several people contribute.

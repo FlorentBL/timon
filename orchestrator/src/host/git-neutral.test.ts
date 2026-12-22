@@ -290,6 +290,18 @@ test('neutralGitCall fixes hooks, fsmonitor, pager, and diff drivers', () => {
   assert.ok(!('refused' in status) && !status.args.includes('--no-ext-diff'));
 });
 
+test('git never waits for a password nobody can type, unless the environment says otherwise', () => {
+  const env = (base: NodeJS.ProcessEnv, platform: NodeJS.Platform = 'linux') => {
+    const call = neutralGitCall(['push'], [], base, { platform });
+    assert.ok(!('refused' in call));
+    return call.env;
+  };
+  assert.deepEqual(env({}), { GIT_TERMINAL_PROMPT: '0', GCM_INTERACTIVE: 'never' });
+  assert.deepEqual(env({ GIT_TERMINAL_PROMPT: '1' }), { GIT_TERMINAL_PROMPT: '1', GCM_INTERACTIVE: 'never' });
+  // Windows reads a variable whatever its case: no second spelling is added.
+  assert.deepEqual(env({ gcm_interactive: 'auto' }, 'win32'), { gcm_interactive: 'auto', GIT_TERMINAL_PROMPT: '0' });
+});
+
 test('the PATH git gets loses every folder a mission can write', () => {
   const sep = process.platform === 'win32' ? ';' : delimiter;
   const kept = join(HOME, 'plugins', 'x', 'bin');

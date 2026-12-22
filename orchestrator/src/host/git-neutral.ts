@@ -279,6 +279,14 @@ export function fixedGitConfig(): string[] {
   ];
 }
 
+/** The daemon has no terminal and nobody in front of it: git and Git Credential
+ *  Manager fail at once, in clear words, rather than ask for a password. The
+ *  helpers and `core.askPass` still answer. Whoever set one of them keeps it. */
+const PROMPT_FREE_ENV: Readonly<Record<string, string>> = Object.freeze({
+  GIT_TERMINAL_PROMPT: '0',
+  GCM_INTERACTIVE: 'never',
+});
+
 function fixedGitArgs(): string[] {
   return ['--no-pager', ...fixedGitConfig().flatMap((pair) => ['-c', pair])];
 }
@@ -752,8 +760,10 @@ export function neutralGitCall(
   for (const key of Object.keys(env)) {
     if ((options.platform ?? process.platform) === 'win32' ? key.toUpperCase() === 'GIT_ALLOW_PROTOCOL' : key === 'GIT_ALLOW_PROTOCOL') delete env[key];
   }
-  for (const [key, value] of Object.entries(scanned.env)) {
-    if (env[key] === undefined) env[key] = value;
+  const windows = (options.platform ?? process.platform) === 'win32';
+  const isSet = (name: string) => Object.keys(env).some((key) => env[key] !== undefined && (windows ? key.toUpperCase() : key) === name);
+  for (const [key, value] of Object.entries({ ...PROMPT_FREE_ENV, ...scanned.env })) {
+    if (!isSet(key)) env[key] = value;
   }
   return { args: ['--no-pager', ...config, ...out], env };
 }
