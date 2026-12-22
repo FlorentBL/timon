@@ -115,6 +115,7 @@ function boot(input: { platform: NodeJS.Platform; releasePending: boolean }) {
     APP_ICON_PATH: 'icon',
     showAboutWindow: (page: { locale: string; notices: string | null }) => { shown.push(page); },
     releasePending: input.releasePending,
+    startupFrame: null,
     releaseCheckWindow: { show: () => check.push('show'), focus: () => check.push('focus') },
     currentUiZoom: 1.2,
     stepUiZoom,

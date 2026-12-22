@@ -48,6 +48,7 @@ import {
 import { queueAppImageRelaunch } from './appimage-restart.js';
 import { LEAVE as UNLOAD_LEAVE, unloadPrompt } from './unload-prompt.js';
 import { daemonEnvOverrides, loadDesktopConfig, originOf, packagedFirstRun, resolveTimonHome, type DesktopConfig } from './config.js';
+import { liftConnectionLimit } from './connection-limit.js';
 import { confirmForeign, isTimon, probeHealth, unidentified, waitForHealth, type HealthResult } from './health.js';
 import {
   daemonEntryOf,
@@ -2410,6 +2411,8 @@ const configuredAtLaunch = existsSync(join(desktopHome, 'timon.config.json'));
 // Also inherited by app.relaunch: never create or select another instance.
 process.env.TIMON_HOME = desktopHome;
 app.setPath('userData', shellUserData(desktopHome));
+// Here, at the top level: the switch counts only if set before any session exists.
+liftConnectionLimit(app.commandLine, originOf(loadDesktopConfig(desktopHome, { packaged: app.isPackaged }).app.listen));
 layoutKeeper = new WindowLayoutKeeper(readWindowLayout(desktopHome), {
   snapshot: () => liveWindows().map(savedWindow),
   write: (layout) => writeWindowLayout(desktopHome, layout),
