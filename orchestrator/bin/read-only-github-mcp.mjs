@@ -5,9 +5,9 @@
  */
 import { execFile } from 'node:child_process';
 import { isAbsolute } from 'node:path';
-import { createInterface } from 'node:readline';
 import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
+import { serveTools } from './read-only-mcp-stdio.mjs';
 
 const number = z.number().int().positive();
 const text = (max) => z.string().min(1).max(max).refine((value) => value.trim() !== '' && !value.includes('\0'));
@@ -109,20 +109,5 @@ export function githubIssueTools(raw, run = runGh, env = process.env) {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const server = githubIssueTools(JSON.parse(process.env.TIMON_READ_ONLY_GITHUB ?? 'null'));
-  const lines = createInterface({ input: process.stdin, crlfDelay: Infinity });
-  for await (const line of lines) {
-    let message;
-    try { message = JSON.parse(line); } catch { continue; }
-    if (!message || message.id === undefined) continue;
-    const { id, method, params } = message;
-    const result = method === 'initialize' ? {
-      protocolVersion: params?.protocolVersion ?? '2024-11-05',
-      capabilities: { tools: {} }, serverInfo: { name: 'read_only_github', version: '1' },
-    } : method === 'tools/list' ? { tools: server.list() }
-      : method === 'tools/call' ? await server.call(params?.name, params?.arguments)
-      : method === 'ping' ? {} : undefined;
-    const response = result === undefined ? { error: { code: -32601, message: 'Method not found' } } : { result };
-    process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', id, ...response })}\n`);
-  }
+  await serveTools('read_only_github', githubIssueTools(JSON.parse(process.env.TIMON_READ_ONLY_GITHUB ?? 'null')));
 }
