@@ -8,7 +8,8 @@
  */
 import { normalizeAgentNameParam } from '../../agent-name-param.js';
 import type { Router } from 'express';
-import { RevealUnavailableError, revealAgentPath } from '../../files.js';
+import { RevealUnavailableError, revealAgentPath, revealExternalPath } from '../../files.js';
+import { rejectIfDenied } from '../../users/identity.js';
 import {
   hostHasGui,
   isKnownCwd,
@@ -24,10 +25,15 @@ export function registerRoutes(app: Router): void {
   app.post('/api/agents/:name/files/reveal', async (req, res) => {
     // `client: 'desktop'` is the Electron app saying it can show the path on
     // the user's desktop itself when this daemon has no session to do it in.
-    const body = (req.body ?? {}) as { path?: unknown; client?: unknown };
+    const body = (req.body ?? {}) as { path?: unknown; client?: unknown; external?: unknown };
     const rel = typeof body.path === 'string' ? body.path : '';
+    // A file outside the folder, named by its absolute path: the same
+    // permission as reading it from a link of the chat.
+    const external = body.external === true;
+    if (external && rejectIfDenied(req, res, 'files:external')) return;
+    const opts = { clientCanOpen: body.client === 'desktop' };
     try {
-      res.json(await revealAgentPath(req.params.name, rel, { clientCanOpen: body.client === 'desktop' }));
+      res.json(external ? await revealExternalPath(rel, opts) : await revealAgentPath(req.params.name, rel, opts));
     } catch (err) {
       if (err instanceof RevealUnavailableError) {
         res.status(409).json({ error: err.message, code: err.code });

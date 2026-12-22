@@ -9,7 +9,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
-import { writeFileSync } from 'node:fs';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import express from 'express';
 
@@ -222,6 +223,24 @@ test.describe('terminal-native routes', { concurrency: false }, () => {
         const res = await post({ path, client: 'desktop' });
         assert.equal(res.status, 400, path);
       }
+    });
+
+    test('a file outside the folder needs the external flag, and stays closed to anonymous callers', async (t) => {
+      t.after(setGui(serviceGui([])));
+      const outside = mkdtempSync(join(tmpdir(), 'timon-reveal-external-'));
+      const file = join(outside, 'note.txt');
+      writeFileSync(file, 'x');
+      assert.equal((await post({ path: file, client: 'desktop' })).status, 400);
+      const res = await post({ path: file, client: 'desktop', external: true });
+      assert.equal(res.status, 200);
+      assert.equal((await res.json() as { kind: string }).kind, 'client');
+      assert.equal((await post({ path: 'note.txt', external: true, client: 'desktop' })).status, 400);
+      const anonymous = await fetch(`${origin}/api/agents/term-witness/files/reveal`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ path: file, external: true, client: 'desktop' }),
+      });
+      assert.equal(anonymous.status, 401);
     });
 
     test('anonymous callers are refused', async (t) => {
