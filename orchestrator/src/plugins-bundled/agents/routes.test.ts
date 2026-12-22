@@ -101,6 +101,17 @@ const eveLogin = await call('POST', '/api/auth/login', {
 const eveCookie = sessionCookie(eveLogin.res)!;
 assert.ok(eveCookie);
 
+// Reads agents, without `files:external`: a route asking the read right for an
+// outside file would let this one through.
+const rita = postTestAccount(dbApi, { email: 'rita@example.com', name: 'Rita', password: 'rita-secret' });
+assert.equal(rita.status, 201);
+grantTestPermissions(dbApi, rita.json.user!.id, ['agents:read']);
+const ritaLogin = await call('POST', '/api/auth/login', {
+  body: { email: 'rita@example.com', password: 'rita-secret' },
+});
+const ritaCookie = sessionCookie(ritaLogin.res)!;
+assert.ok(ritaCookie);
+
 test('employee is 403 on POST/PATCH/DELETE /api/agents*', async () => {
   const create = await call('POST', '/api/agents', {
     cookie: adaCookie,
@@ -502,6 +513,11 @@ test('a download hands over any file as an opaque attachment, under the same acc
   // Outside it: `files:external`, downloads included.
   assert.equal((await get('external/raw', external)).status, 401);
   assert.equal((await get('external/raw', external, eveCookie)).status, 403);
+  // The right to read the agent opens the folder, not what is outside it.
+  const own = await get('raw', 'path=page.html&download=1', ritaCookie);
+  assert.equal(own.status, 200);
+  await own.arrayBuffer();
+  assert.equal((await get('external/raw', external, ritaCookie)).status, 403);
   const away = await get('external/raw', external, adminCookie);
   assert.equal(away.status, 200);
   assert.equal(await away.text(), '<script>1</script>');
@@ -523,6 +539,9 @@ test('editor-target answers an absolute path to a session, and asks files:extern
   assert.match((inside.json as { absolutePath: string }).absolutePath, /notes\.txt$/);
   const away = await target({ path: note, external: true }, { cookie: adminCookie });
   assert.equal(away.status, 200, JSON.stringify(away.json));
+  const own = await target({ path: 'notes.txt' }, { cookie: ritaCookie });
+  assert.equal(own.status, 200, JSON.stringify(own.json));
+  assert.equal((await target({ path: note, external: true }, { cookie: ritaCookie })).status, 403);
 
   // Without the flag an outside path never leaves the folder.
   assert.notEqual((await target({ path: note }, { cookie: adminCookie })).status, 200);
