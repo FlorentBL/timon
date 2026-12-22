@@ -10,7 +10,10 @@ declare global {
       selectPluginSource?: (kind: 'folder' | 'archive') => Promise<string | null>;
       /** Native picker for a backend CLI binary (TODO #413); absent from an older desktop. */
       selectExecutable?: (defaultPath?: string) => Promise<string | null>;
-      revealPath?: (request: { agentId: string; path: string }) => Promise<unknown>;
+      /** `external`: a file outside the folder, named by its absolute path (ignored by an older desktop, which then refuses the path). */
+      revealPath?: (request: { agentId: string; path: string; external?: boolean }) => Promise<unknown>;
+      /** Opens a file link of the chat in VS Code; absent from an older desktop. */
+      openInEditor?: (request: { agentId: string; path: string; external?: boolean }) => Promise<unknown>;
       /** Opens a previewed file with the system application (`lib/file-preview/open-file`); absent from an older desktop. */
       openFile?: (request: { agentId: string; path: string }) => Promise<unknown>;
       /** Absent from a desktop older than 0.1.5. */

@@ -17,7 +17,7 @@ export type RevealOutcome =
   | { status: 'failed'; message: string | null };
 
 type RevealBridge = {
-  revealPath?: (request: { agentId: string; path: string }) => Promise<unknown>;
+  revealPath?: (request: { agentId: string; path: string; external?: boolean }) => Promise<unknown>;
 } | null;
 
 type RevealReply = {
@@ -38,11 +38,14 @@ export async function revealOnDesktop(opts: {
   path: string;
   bridge: RevealBridge;
   fetchFn?: typeof fetch;
+  /** A file outside the folder, named by its absolute path: the daemon asks for `files:external`. */
+  external?: boolean;
 }): Promise<RevealOutcome> {
   const { bridge, agentId, path } = opts;
+  const target = opts.external ? { path, external: true } : { path };
   if (typeof bridge?.revealPath === 'function') {
     try {
-      return outcomeOf(await bridge.revealPath({ agentId, path }));
+      return outcomeOf(await bridge.revealPath({ agentId, ...target }));
     } catch (err) {
       return { status: 'failed', message: err instanceof Error ? err.message : String(err) };
     }
@@ -54,7 +57,7 @@ export async function revealOnDesktop(opts: {
     res = await fetchFn('/api/ui/agents/' + encodeURIComponent(agentId) + '/files/reveal', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ path }),
+      body: JSON.stringify(target),
     });
     // A host with no desktop module answers a non-JSON 404.
     reply = await res.json().catch(() => ({})) as RevealReply;

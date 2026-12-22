@@ -11,8 +11,8 @@ export const dynamic = 'force-dynamic';
 export async function POST(req: Request, props: { params: Promise<{ name: string }> }): Promise<Response> {
  const params = await props.params;
  const body = await req.json().catch(() => ({}));
- const { path: rawPath, client } = body as { path?: unknown; client?: unknown };
+ const { path: rawPath, client, external } = body as { path?: unknown; client?: unknown; external?: unknown };
  const path = typeof rawPath === 'string' ? rawPath : '';
  return proxyJson('POST', `/api/agents/${encodeURIComponent(params.name)}/files/reveal`,
-   client === 'desktop' ? { path, client } : { path });
+   { path, ...(client === 'desktop' ? { client } : {}), ...(external === true ? { external } : {}) });
 }

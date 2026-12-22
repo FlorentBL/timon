@@ -7586,7 +7586,8 @@ export function ChatClient({
           font-style: italic;
         }
       `}</style>
-      <FileLinkLayer container={scrollRef} agentId={agentId} cwd={agent.cwd} />
+      <FileLinkLayer container={scrollRef} agentId={agentId} cwd={agent.cwd}
+        toolCalls={() => messagesRef.current.flatMap((m) => m.tools ?? [])} />
       <UserImageDialog src={enlargedImage} onClose={() => setEnlargedImage(null)} />
   </ChatEditProvider></ComposerReplyProvider>);
   if (chrome) return <BubbleFaceContext.Provider value={bubbleFace}><WithoutChatChrome>{body}</WithoutChatChrome></BubbleFaceContext.Provider>;
