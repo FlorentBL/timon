@@ -90,6 +90,12 @@ export class UpdateStore {
     }
   }
 
+  /** Read before every access: an uninstall, the CLI's included, edits the file under the daemon. */
+  private refresh(): State {
+    this.state = this.read();
+    return this.state;
+  }
+
   private save(): void {
     mkdirSync(this.dir, { recursive: true });
     const file = join(this.dir, UPDATES_FILE);
@@ -105,14 +111,15 @@ export class UpdateStore {
   // -- auto-update ----------------------------------------------------------
 
   autoEnabled(id: string): boolean {
-    return this.state.auto[id] === true;
+    return this.refresh().auto[id] === true;
   }
 
   autoPlugins(): string[] {
-    return Object.keys(this.state.auto);
+    return Object.keys(this.refresh().auto);
   }
 
   setAuto(id: string, enabled: boolean): void {
+    this.refresh();
     if (enabled) this.state.auto[id] = true;
     else delete this.state.auto[id];
     this.save();
@@ -122,7 +129,7 @@ export class UpdateStore {
 
   /** The keys never announced yet, which are now remembered as announced. */
   announce(keys: readonly string[]): string[] {
-    const known = new Set(this.state.notified);
+    const known = new Set(this.refresh().notified);
     const fresh = [...new Set(keys)].filter((key) => !known.has(key));
     if (fresh.length === 0) return [];
     this.state.notified = [...this.state.notified, ...fresh].slice(-NOTIFIED_MAX);
@@ -133,10 +140,11 @@ export class UpdateStore {
   // -- the version a rollback left -----------------------------------------
 
   held(id: string): string | null {
-    return this.state.held[id] ?? null;
+    return this.refresh().held[id] ?? null;
   }
 
   hold(id: string, version: string | null): void {
+    this.refresh();
     if (version) this.state.held[id] = version;
     else delete this.state.held[id];
     this.save();
@@ -145,7 +153,7 @@ export class UpdateStore {
   // -- the release kept for a rollback --------------------------------------
 
   kept(id: string): KeptRelease | null {
-    const release = this.state.kept[id];
+    const release = this.refresh().kept[id];
     if (!release) return null;
     const file = this.archivePath(id, release.version);
     return existsSync(file) ? { ...release, file } : null;
@@ -162,7 +170,7 @@ export class UpdateStore {
     const target = this.archivePath(id, release.version);
     mkdirSync(dirname(target), { recursive: true });
     copyFileSync(source, target);
-    const previous = this.state.pending[id];
+    const previous = this.refresh().pending[id];
     if (previous && previous.version !== release.version && previous.version !== this.state.kept[id]?.version) {
       rmSync(this.archivePath(id, previous.version), { force: true });
     }
@@ -178,7 +186,7 @@ export class UpdateStore {
    * version, nothing changed yet; on any other, the snapshot is dropped.
    */
   settle(id: string, installed: { pkg: string; version: string } | null): void {
-    const pending = this.state.pending[id];
+    const pending = this.refresh().pending[id];
     if (!pending) return;
     if (installed && installed.pkg === pending.pkg && installed.version === pending.version) return;
     delete this.state.pending[id];
@@ -193,7 +201,28 @@ export class UpdateStore {
   }
 
   pendingFor(id: string): { version: string; to: string } | null {
-    const pending = this.state.pending[id];
+    const pending = this.refresh().pending[id];
     return pending ? { version: pending.version, to: pending.to } : null;
+  }
+
+  // -- uninstall ------------------------------------------------------------
+
+  /**
+   * Drops everything kept for a plugin that was removed. Automatic updates were
+   * a person's yes for that install: a later one starts manual. `true` when
+   * they were on.
+   */
+  forget(id: string): boolean {
+    if (!PluginIdSchema.safeParse(id).success) return false;
+    const state = this.refresh();
+    const auto = state.auto[id] === true;
+    if (!auto && !state.held[id] && !state.kept[id] && !state.pending[id]) return false;
+    delete state.auto[id];
+    delete state.held[id];
+    delete state.kept[id];
+    delete state.pending[id];
+    this.save();
+    rmSync(join(this.dir, ROLLBACK_DIRNAME, id), { recursive: true, force: true });
+    return auto;
   }
 }

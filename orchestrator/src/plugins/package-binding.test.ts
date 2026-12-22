@@ -214,6 +214,9 @@ test('another package under the id of one deleted by hand inherits nothing, from
     }).id;
     const link = linkOf(id);
     const strangerLink = linkOf(other);
+    const { addGooglePluginGrant, getGooglePluginGrant } = await import('../plugins-bundled/google-connector/plugin-grants.js');
+    addGooglePluginGrant(`account-${id}`, id, ['scope-a'], owner);
+    addGooglePluginGrant(`account-${id}`, other, ['scope-a'], owner);
 
     const first = await daemonLoader(root);
     install(root, packageSource('@acme/first', id));
@@ -264,6 +267,8 @@ test('another package under the id of one deleted by hand inherits nothing, from
     assert.equal(dbApi.getRoutine(routine.id)!.enabled, 0, 'nobody answers for its routines any more');
     assert.equal(getAccountLinkRow(link)?.end_reason, 'plugin_removed', 'its holder answered the previous package, not this one');
     assert.equal(getAccountLinkRow(strangerLink)?.state, 'pending');
+    assert.equal(getGooglePluginGrant(`account-${id}`, id), null, 'a person let the previous package into their Google account');
+    assert.notEqual(getGooglePluginGrant(`account-${id}`, other), null);
 
     const file = JSON.parse(readFileSync(CONFIG_FILE, 'utf8')) as { pluginPolicy: { spawn: { approved: string[] }; kanban: { projects: Record<string, string[]> }; http: { byPlugin: Record<string, string[]> } } };
     assert.deepEqual(file.pluginPolicy.spawn.approved, [other], 'gone from the file too, or the next restart hands them back');

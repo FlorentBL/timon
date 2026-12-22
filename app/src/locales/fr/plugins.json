@@ -570,6 +570,18 @@
       "uploadArchive": "Envoyer une archive depuis cet ordinateur…",
       "hintRemote": "Un dossier de plugin ou son archive .tgz ou .zip sur la machine à laquelle cette fenêtre est connectée, ou une archive envoyée depuis cet ordinateur. Vous verrez sa fiche avant que quoi que ce soit ne soit installé."
     },
+    "uninstall": {
+      "action": "Désinstaller",
+      "title": "Désinstaller {name} ?",
+      "kept": "Ses données et ses réglages sont gardés : vous les retrouvez si vous réinstallez ce plugin.",
+      "withdrawn": "Il perd ses accès à vos secrets, sites, comptes et missions, et ses secrets de webhook et clés de connexion sont supprimés.",
+      "left": "Les agents qu'il a créés restent. Ses routines et déclencheurs sont désactivés.",
+      "children": "{count, plural, one {Ce plugin est désinstallé avec lui : {names}.} other {Ces plugins sont désinstallés avec lui : {names}.}}",
+      "done": "{name} a été désinstallé.",
+      "stillAllowed": "Certains accès n'ont pas pu être retirés et peuvent rester en place pour {names}. Vérifiez ses connexions et liens de compte avant de le réinstaller.",
+      "unauthenticated": "Votre session a expiré. Reconnectez-vous.",
+      "forbidden": "Seul le superadministrateur, connecté à l'application, peut désinstaller un plugin."
+    },
     "spawn": {
       "title": "Lancer des missions",
       "lead": "Chaque mission qu’il lance consomme les abonnements IA de cette machine.",

@@ -121,17 +121,18 @@ const confirmSchema = z.object({
 }).strict();
 const tokenSchema = z.string().regex(/^[a-f0-9]{48}$/);
 
-export function requireAppSuperadmin(req: Request, res: Response): boolean {
+const INSTALL_GATE = {
+  reason: 'only a superadmin signed in to the app may install a plugin from the gallery',
+  hint: 'from a terminal, use `timon plugin add <folder|archive>`',
+};
+
+export function requireAppSuperadmin(req: Request, res: Response, refusal = INSTALL_GATE): boolean {
   if (!req.auth) {
     res.status(401).json({ error: 'unauthorized' });
     return false;
   }
   if (!isPersonAuth(req.auth) || !req.auth.isSuperadmin) {
-    forbidden(req, res, {
-      kind: 'operator',
-      reason: 'only a superadmin signed in to the app may install a plugin from the gallery',
-      hint: 'from a terminal, use `timon plugin add <folder|archive>`',
-    });
+    forbidden(req, res, { kind: 'operator', ...refusal });
     return false;
   }
   return true;

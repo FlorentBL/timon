@@ -238,6 +238,8 @@ export class MarketplaceUpdates {
         appliedKeys.add(updateKey(update));
       } else if (outcome === 'consent') {
         report.waiting.push(update.id);
+      } else if (outcome === 'removed') {
+        appliedKeys.add(updateKey(update));
       } else {
         report.failed.push(update.id);
       }
@@ -312,12 +314,14 @@ export class MarketplaceUpdates {
     });
   }
 
-  private async applyAutomatically(update: AvailableUpdate): Promise<'applied' | 'consent' | 'failed'> {
+  private async applyAutomatically(update: AvailableUpdate): Promise<'applied' | 'consent' | 'failed' | 'removed'> {
     try {
       return await this.exclusive(update.id, async () => {
         const plugin = this.deps.installed().find((entry) => entry.id === update.id);
         if (!plugin) return 'failed';
         const { archive, diff } = await this.fetchAndJudge(plugin, update);
+        // Uninstalled while its archive was on the way: installing it would bring it back.
+        if (!this.deps.store.autoEnabled(update.id)) return 'removed';
         // Decision 13: never without consent when the version asks for more.
         if (update.addedPermissions.length > 0 || diff.requiresConsent) return 'consent';
         const path = this.deps.installPath();
