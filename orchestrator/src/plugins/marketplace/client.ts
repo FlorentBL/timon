@@ -129,23 +129,25 @@ const Link = z.string().max(2048).refine((value) => {
 
 const Words = (max: number, length: number) => z.array(Line(length)).max(max).default([]);
 
+// The length limits are at least the producer's (the site's `PluginCardSchema`):
+// a shorter one here refuses the whole page of a plugin the site accepted.
 export const PluginPageSchema = z.object({
   id: PluginId,
   publisher: z.object({
     handle: Handle,
-    displayName: Line(80),
+    displayName: Line(100),
     verified: z.boolean().default(false),
   }),
   trust: z.enum(TRUST_LEVELS),
-  label: Line(80),
-  description: z.string().max(2000).default(''),
+  label: Line(100),
+  description: z.string().max(2000).nullable().default('').transform((value) => value ?? ''),
   icon: Link,
   categories: Words(20, 40),
   keywords: Words(30, 40),
   homepage: Link,
   repository: Link,
   support: Link,
-  license: Line(64).nullable().default(null),
+  license: Line(100).nullable().default(null),
   latest: z.object({ stable: Version.nullable(), beta: Version.nullable() }),
   permissions: z.array(z.string().min(1).max(128)).max(64).default([]),
   installs: Count.nullable().default(null),
@@ -182,7 +184,7 @@ export type ReadmePage = z.infer<typeof ReadmePageSchema>;
 
 export const PublisherPageSchema = z.object({
   handle: Handle,
-  displayName: Line(80),
+  displayName: Line(100),
   kind: Line(32).nullable().default(null),
   bio: z.string().max(2000).nullable().default(null),
   website: Link,
