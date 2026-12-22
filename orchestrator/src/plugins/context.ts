@@ -1561,7 +1561,10 @@ export function createPluginContext(
         // says how often, and whether the operator ever agreed (audit #5). A
         // spawn burns the machine's AI subscription, so it is the one façade
         // where an unbounded loop costs real money.
-        await assertReadOnlySpawn(mission.agent, mission);
+        const readOnly = await assertReadOnlySpawn(mission.agent, mission);
+        // The mission writes to agents for the plugin: same permission and same caller's right as
+        // `ctx.messages.send`. Each send checks the account again (`read-only-messages.ts`).
+        if (typeof readOnly === 'object' && readOnly.agentMessages) mayCommunicate('messages:send', 'messages:send');
         assertMayLaunchOn(mission.agent, currentPluginViewer(id));
         assertSpawnOverrides(mission.agent, mission, currentPluginViewer(id));
         const remote = await assertRemoteSpawn(mission);
@@ -1577,6 +1580,7 @@ export function createPluginContext(
         try {
           return await host.missions.spawn({
             ...rest,
+            readOnly,
             ...(images ? { images } : {}),
             ...(remote ? { remote } : {}),
             channel: `plugin:${id}`,
@@ -2348,9 +2352,10 @@ export function daemonHost(ctx: Context): PluginHost {
         // Checked by the facade (`assertRemoteSpawn`); `spawnAgent` drops any mark `meta` carries.
         // A plugin called by a remote mission starts remote work: the parent is filed after the launch.
         const remoteOrigin = input.remote ?? (input.parentMissionId ? dbApi.missionRemoteOrigin(input.parentMissionId) : null);
-        // Remote work may only read and notify: it never holds the operator's GitHub account to write issues.
+        // Remote work may only read and notify: it never holds the operator's GitHub account to write
+        // issues, nor writes to the operator's agents through an exception meant for local text.
         if (remoteOrigin && typeof input.readOnly === 'object') {
-          throw new PluginMissionError('invalid', 'a mission another machine causes takes no GitHub issue operations');
+          throw new PluginMissionError('invalid', 'a mission another machine causes takes no GitHub issue operations and no agent messages');
         }
         const missionId = await spawnAgent(input.agent, input.mission, { channel: input.channel, meta }, {
           ownerUserId: input.ownerUserId,

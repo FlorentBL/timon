@@ -15,7 +15,9 @@ import {
   LastSuperadminError,
 } from './users/errors.js';
 import { isDeveloperAccount } from './users/agent-permissions.js';
-import { EGRESS_PROXY_TOKEN_SCOPE, intersectMissionTokenPermissions, REMOTE_MCP_USER_TOKEN_SCOPE } from './users/permissions.js';
+import {
+  EGRESS_PROXY_TOKEN_SCOPE, intersectMissionTokenPermissions, REMOTE_MCP_USER_TOKEN_SCOPE, SINGLE_DOOR_TOKEN_SCOPES,
+} from './users/permissions.js';
 import {
   capRemoteMissionPermissions, readStoredRemoteOrigin, remoteOriginOfSourceMeta, type RemoteOrigin,
 } from './remote-origin.js';
@@ -9935,6 +9937,11 @@ export const dbApi = {
     });
     return row;
   },
+  /** Plain messages a mission has sent, whatever became of them: what caps a read-only mission over its whole life. */
+  countMessagesSentBy(missionId: string): number {
+    return (db.prepare(`SELECT COUNT(*) AS n FROM agent_messages WHERE from_mission = ? AND kind = 'msg'`)
+      .get(missionId) as { n: number }).n;
+  },
   getMessage(id: string, viewer?: DbViewer | null): AgentMessageRow | undefined {
     return messageRowVisible(
       db.prepare(`SELECT * FROM agent_messages WHERE id = ?`).get(id) as AgentMessageRow | undefined,
@@ -12455,9 +12462,9 @@ export const dbApi = {
   getLiveApiToken(tokenHash: string, now: number = Date.now()): LiveApiToken | undefined {
     const token = this.getApiTokenByHash(tokenHash);
     if (!token) return undefined;
-    // An egress proxy credential is no API identity: resolved, a mission-bound
-    // row with no user would inherit its owner's grants below (TODO #590).
-    if (token.scope === EGRESS_PROXY_TOKEN_SCOPE) return undefined;
+    // An egress proxy or read-only message credential is no API identity: resolved,
+    // a mission-bound row with no user would inherit its owner's grants below (TODO #590).
+    if (SINGLE_DOOR_TOKEN_SCOPES.includes(token.scope)) return undefined;
     if (token.expires_at != null && token.expires_at <= now) return undefined;
     if (token.mission_id) {
       const mission = getMissionStmt.get(token.mission_id) as { status: string } | undefined;
