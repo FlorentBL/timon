@@ -27,6 +27,12 @@ export function parsePrimaryHsl(raw: string | null | undefined): Hsl | null {
   return { h, s, l };
 }
 
+/** Whether the page behind the orb is light, from the `--background` token.
+ *  Unreadable means dark, the default theme. */
+export function isLightSurface(rawBackground: string | null | undefined): boolean {
+  return (parsePrimaryHsl(rawBackground)?.l ?? 0) > 50;
+}
+
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 /** `THREE.Color.setStyle` splits `hsl()` on commas, so the output keeps them. */
@@ -57,9 +63,10 @@ export function derivePalettes(rawPrimary: string | null | undefined): VoiceSphe
       glow: hsl(h + 6, s + 10, l + 14),
     },
     speaking: {
-      a: hsl(h + 16, s + 15, l + 12),
-      b: hsl(h + 6, s + 10, l + 4),
-      glow: hsl(h + 18, s, l + 26),
+      a: hsl(h + 14, s + 18, l + 6),
+      b: hsl(h + 8, s + 14, l + 3),
+      // Kept saturated: a paler glow turns the talking orb white.
+      glow: hsl(h + 18, s + 18, l + 14),
     },
     thinking: {
       a: hsl(h - 12, s, l - 34),
