@@ -365,6 +365,16 @@ Click the button again, or the cross next to the status, to end the conversation
 
 OpenAI bills voice time on your key (about $0.05 per minute at the time of writing). The mission itself keeps running on its usual backend.
 
+### With your ChatGPT subscription (experimental)
+
+The conversation can also run without an API key, on the voice session of the Codex CLI. This is experimental and may stop working when Codex changes.
+
+1. Install the [Codex CLI](https://developers.openai.com/codex/cli) (0.179.0 or later) on the computer that runs Timon, and sign in to it with ChatGPT.
+2. Under **Connection**, choose **Codex (ChatGPT subscription)**. The line below says whether Codex is ready, or what it lacks.
+3. Turn on **Enable conversation mode**.
+
+Timon uses the Codex account your Codex missions would use. The voice session cannot read your project files and does no work of its own: your requests go to the mission, whatever its backend. It counts within the limits of your ChatGPT plan. One conversation runs per person, for 30 minutes at most, and it ends when you close the page. You need to be signed in with an account allowed to start missions.
+
 ## Remote access
 
 For a server or a VPS, [Remote access to the web interface](../installation/remote-access.md) compares the methods (Tailscale, SSH tunnel, reverse proxy, Cloudflare Tunnel) and lists the ports and firewall rules.
