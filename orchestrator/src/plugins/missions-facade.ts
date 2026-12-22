@@ -208,6 +208,13 @@ export function assertMayLaunchOn(agent: string, viewer: DbViewer | null): void 
   }
 }
 
+/** `newConversation` (API 36): checked, so a truthy string never decides which conversation a mission reads. */
+export function parseNewConversation(input: unknown): boolean {
+  if (input === undefined) return false;
+  if (typeof input !== 'boolean') throw new PluginMissionError('invalid', '`newConversation` must be a boolean');
+  return input;
+}
+
 /**
  * In a request, `ctx.missions.spawn` needs `missions:spawn` on the caller's
  * account, as `POST /api/missions` does: the manifest says the plugin MAY spawn,

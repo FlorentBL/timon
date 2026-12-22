@@ -515,6 +515,38 @@ test('the plugin host starts a read-only mission on a fresh conversation', async
   }
 });
 
+test('two `newConversation` missions of a plugin\'s job share no session, and the default still resumes the latest one', async () => {
+  const { Context } = await import('@deepseek-ai/cordis');
+  const { daemonHost } = await import('./plugins/context.js');
+  const root = new Context();
+  const owner = 'plugin:acme-answers';
+  const start = async (newConversation?: boolean) => {
+    let missionId = '';
+    const run = await recording('', async () => {
+      missionId = await daemonHost(root).missions.spawn({
+        agent: KEEPER, mission: 'answer', channel: owner, ownerUserId: owner, ...(newConversation === undefined ? {} : { newConversation }),
+      });
+    });
+    assert.equal(run.error, undefined);
+    assert.ok(run.spawned);
+    return { missionId, resumed: valueOf(run.args, '--resume'), args: run.args };
+  };
+  try {
+    const first = await start(true);
+    assert.equal(first.resumed, undefined);
+    dbApi.setMissionSession(first.missionId, 'session-of-the-first-request');
+    const second = await start(true);
+    assert.equal(second.resumed, undefined, 'the second request reads nothing of the first');
+    assert.equal(second.args.includes('session-of-the-first-request'), false);
+    assert.equal(isReadOnlySource(dbApi.getMission(second.missionId)?.source_meta), false, 'an ordinary mission, not a read-only one');
+    assert.notEqual(valueOf(second.args, '--permission-mode'), 'plan');
+    dbApi.setMissionSession(second.missionId, 'session-of-the-second-request');
+    for (const asked of [undefined, false]) assert.equal((await start(asked)).resumed, 'session-of-the-second-request');
+  } finally {
+    await root.fiber.dispose();
+  }
+});
+
 test('a read-only mission is told nothing the agent learned or the user wrote about it, and handed no memory or extra folder', async () => {
   const ordinary = await launch(KEEPER, { channel: 'plugin:acme-support' }, { explicitResume: null });
   assert.equal(ordinary.error, undefined);

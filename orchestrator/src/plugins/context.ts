@@ -156,7 +156,7 @@ import {
   agentsFor, type AgentCallerScope, type PluginAgent, type PluginAgentAvatar, type PluginAgentDeleteOptions, type PluginAgentInput, type PluginAgentPatch, type PluginTeam, type PluginTeamInput, type ScopedAgents,
 } from './agents-facade.js';
 import {
-  assertMayLaunchOn, assertMaySpawn, assertReadOnlySpawn, assertRemoteSpawn, assertSpawnOverrides, missionControlFor, parseSpawnImages,
+  assertMayLaunchOn, assertMaySpawn, assertReadOnlySpawn, assertRemoteSpawn, assertSpawnOverrides, missionControlFor, parseNewConversation, parseSpawnImages,
   PluginMissionError, type MissionControlCallerScope, type PluginMissionForkInput,
   type PluginMissionSearchFilter, type PluginStopScope, type PluginTraceOptions, type ScopedMissionControl,
 } from './missions-facade.js';
@@ -1557,6 +1557,7 @@ export function createPluginContext(
         assertMaySpawn(id, currentPluginViewer(id));
         const { images: rawImages, ...mission } = input;
         const images = parseSpawnImages(rawImages);
+        const newConversation = parseNewConversation(mission.newConversation);
         // Declaring `missions:spawn` says the plugin MAY spawn; the policy
         // says how often, and whether the operator ever agreed (audit #5). A
         // spawn burns the machine's AI subscription, so it is the one façade
@@ -1584,6 +1585,7 @@ export function createPluginContext(
           return await host.missions.spawn({
             ...rest,
             readOnly,
+            newConversation,
             ...(images ? { images } : {}),
             ...(remote ? { remote } : {}),
             channel: `plugin:${id}`,
@@ -2363,9 +2365,11 @@ export function daemonHost(ctx: Context): PluginHost {
         const missionId = await spawnAgent(input.agent, input.mission, { channel: input.channel, meta }, {
           ownerUserId: input.ownerUserId,
           remoteOrigin,
-          // A fresh conversation: off a request, every job of the plugin shares the owner `plugin:<id>`.
+          // A fresh conversation: off a request, every job of the plugin shares the owner `plugin:<id>`,
+          // so by default a spawn resumes the latest one the agent had for it.
+          ...(input.readOnly || input.newConversation ? { explicitResume: null } : {}),
           // Either form of `readOnly`: a scoped one is no less read-only.
-          ...(input.readOnly ? { permissionModeOverride: 'plan', explicitResume: null } : {}),
+          ...(input.readOnly ? { permissionModeOverride: 'plan' } : {}),
           modelOverride: input.model ?? null,
           backendOverride: input.backend ?? null,
           extraSkills: input.extraSkills,
