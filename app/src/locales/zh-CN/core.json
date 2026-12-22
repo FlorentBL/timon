@@ -1725,6 +1725,7 @@
       "TIMON_LOG_SYSTEM_PROMPT": "调试 提示词 日志 详细",
       "TIMON_GPT_LIVE_ENABLED": "语音 对话 openai 实时",
       "TIMON_GPT_LIVE_SOURCE": "语音 对话 来源 codex chatgpt 订阅",
+      "TIMON_GPT_LIVE_PACE": "语音 对话 语速 速度 慢 快",
       "TIMON_PERMISSION_FORM_TIMEOUT_MS": "表单 问题 到期 过期 超时 倒计时 自主"
     }
   },
@@ -3751,6 +3752,10 @@
     "source": "连接方式",
     "sourceApiKey": "OpenAI API 密钥",
     "sourceCodex": "Codex（ChatGPT 订阅）",
+    "pace": "语速",
+    "paceCalm": "舒缓",
+    "paceNormal": "正常",
+    "paceFast": "较快",
     "enableDescriptionCodex": "在聊天的麦克风旁添加对话按钮。实验性功能：使用 Codex 中的 ChatGPT 登录，受订阅额度限制。",
     "codexChecking": "正在检查 Codex…",
     "codexUnavailable": "无法读取 Codex 的状态。",

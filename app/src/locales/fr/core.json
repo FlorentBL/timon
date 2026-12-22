@@ -1498,6 +1498,7 @@
       "TIMON_LOG_SYSTEM_PROMPT": "débogage prompt journal verbeux",
       "TIMON_GPT_LIVE_ENABLED": "voix conversation openai temps réel",
       "TIMON_GPT_LIVE_SOURCE": "voix conversation source codex chatgpt abonnement clé api",
+      "TIMON_GPT_LIVE_PACE": "voix conversation débit vitesse parole lent rapide",
       "TIMON_PERMISSION_FORM_TIMEOUT_MS": "formulaire question expiration délai minuteur compte à rebours autonome",
       "TIMON_ELICITATION_TIMEOUT_MS": "mcp confirmation confirmer élicitation serveur gmail agenda drive annuler expiration délai"
     }
@@ -3791,6 +3792,10 @@
     "source": "Connexion",
     "sourceApiKey": "Clé API OpenAI",
     "sourceCodex": "Codex (abonnement ChatGPT)",
+    "pace": "Débit de la voix",
+    "paceCalm": "Calme",
+    "paceNormal": "Normal",
+    "paceFast": "Rapide",
     "enableDescriptionCodex": "Ajoute un bouton conversation à côté du micro dans le chat. Expérimental : passe par votre connexion ChatGPT dans Codex, dans les limites de votre abonnement.",
     "codexChecking": "Vérification de Codex…",
     "codexUnavailable": "L’état de Codex n’a pas pu être lu.",

@@ -11,6 +11,8 @@ export type GptLiveStatus = {
   model: string;
   /** Absent from an older daemon: the API key is then the only source. */
   source?: GptLiveSource;
+  /** How quickly the voice is asked to talk. */
+  pace?: 'calm' | 'normal' | 'fast';
 };
 
 /** `GET /api/ui/gpt-live/codex/status`: whether Codex can open a session for this person. */

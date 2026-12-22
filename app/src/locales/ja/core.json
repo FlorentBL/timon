@@ -1695,6 +1695,7 @@
       "TIMON_LOG_SYSTEM_PROMPT": "デバッグ プロンプト ログ 詳細 debug log verbose",
       "TIMON_GPT_LIVE_ENABLED": "音声 会話 openai リアルタイム voice realtime",
       "TIMON_GPT_LIVE_SOURCE": "音声 会話 接続元 codex chatgpt サブスクリプション",
+      "TIMON_GPT_LIVE_PACE": "音声 会話 話す速さ 速度 ゆっくり 速い",
       "TIMON_PERMISSION_FORM_TIMEOUT_MS": "フォーム 質問 期限 有効期限 タイムアウト カウントダウン 自律 timeout form"
     }
   },
@@ -3684,6 +3685,10 @@
     "source": "接続方法",
     "sourceApiKey": "OpenAI API キー",
     "sourceCodex": "Codex（ChatGPT サブスクリプション）",
+    "pace": "話す速さ",
+    "paceCalm": "ゆっくり",
+    "paceNormal": "標準",
+    "paceFast": "速い",
     "enableDescriptionCodex": "チャットのマイクの横に会話ボタンを追加します。試験的な機能です。Codex の ChatGPT サインインを使い、ご利用プランの上限内で動作します。",
     "codexChecking": "Codex を確認しています…",
     "codexUnavailable": "Codex の状態を読み取れませんでした。",

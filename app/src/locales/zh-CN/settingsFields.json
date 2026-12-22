@@ -620,6 +620,10 @@
     "TIMON_GPT_LIVE_SOURCE": {
       "label": "语音对话来源",
       "description": "API 密钥：OPENAI_GPT_LIVE_API_KEY 密钥，由 OpenAI 按分钟计费。Codex（实验性）：Codex CLI 的 ChatGPT 登录，使用你的订阅。"
+    },
+    "TIMON_GPT_LIVE_PACE": {
+      "label": "语速",
+      "description": "实时对话中语音的说话速度。通话开始时向语音模型提出要求，因此从下一次通话起生效。"
     }
   }
 }

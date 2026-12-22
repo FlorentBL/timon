@@ -363,6 +363,8 @@ While the conversation runs:
 
 Click the button again, or the cross next to the status, to end the conversation. The microphone is released as soon as it ends.
 
+**Speaking pace** sets how quickly the voice talks: **Calm**, **Normal** (natural and lively, the default) or **Fast**, for its own remarks as well as when it reads the agent's answers. The voice model is asked for that pace when a call opens, so a change applies from the next call, and it follows it more or less closely. It works with both connections below.
+
 OpenAI bills voice time on your key (about $0.05 per minute at the time of writing). The mission itself keeps running on its usual backend.
 
 ### With your ChatGPT subscription (experimental)

@@ -682,6 +682,10 @@
     "TIMON_GPT_LIVE_SOURCE": {
       "label": "Voice conversation source",
       "description": "API key: the OPENAI_GPT_LIVE_API_KEY secret, billed per minute by OpenAI. Codex (experimental): the ChatGPT sign-in of the Codex CLI, on your subscription."
+    },
+    "TIMON_GPT_LIVE_PACE": {
+      "label": "Voice speaking pace",
+      "description": "How quickly the voice talks in a live conversation. It is asked of the voice model when a call opens, so it applies from the next call."
     }
   }
 }

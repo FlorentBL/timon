@@ -1695,6 +1695,7 @@
       "TIMON_LOG_SYSTEM_PROMPT": "debug prompt log uitgebreid",
       "TIMON_GPT_LIVE_ENABLED": "spraak gesprek openai realtime",
       "TIMON_GPT_LIVE_SOURCE": "spraak gesprek bron codex chatgpt abonnement",
+      "TIMON_GPT_LIVE_PACE": "spraak gesprek spreektempo snelheid langzaam snel",
       "TIMON_PERMISSION_FORM_TIMEOUT_MS": "formulier vraag verlopen time-out aftellen autonoom"
     }
   },
@@ -3684,6 +3685,10 @@
     "source": "Verbinding",
     "sourceApiKey": "OpenAI API-sleutel",
     "sourceCodex": "Codex (ChatGPT-abonnement)",
+    "pace": "Spreektempo",
+    "paceCalm": "Rustig",
+    "paceNormal": "Normaal",
+    "paceFast": "Snel",
     "enableDescriptionCodex": "Voegt in de chat een gespreksknop naast de microfoon toe. Experimenteel: werkt met je ChatGPT-aanmelding in Codex, binnen de limieten van je abonnement.",
     "codexChecking": "Codex controleren…",
     "codexUnavailable": "De status van Codex kon niet worden gelezen.",

@@ -11,6 +11,7 @@ import { notifyGptLiveChanged, useGptLiveStatus, type CodexVoiceStatus } from '@
 
 const SETTING_KEY = 'TIMON_GPT_LIVE_ENABLED';
 const SOURCE_KEY = 'TIMON_GPT_LIVE_SOURCE';
+const PACE_KEY = 'TIMON_GPT_LIVE_PACE';
 
 type PublicSecretRow = { id: string; name: string };
 
@@ -168,6 +169,20 @@ export function GptLiveSettings(): ReactElement | null {
         </div>
         {source === 'codex' && <CodexState />}
         {source === 'codex' && error && <p role="alert" className="text-[12px] text-destructive">{error}</p>}
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border p-4">
+        <p className="text-[13px] font-medium leading-snug">{t('gptLiveSettings.pace')}</p>
+        <Select value={status.pace ?? 'normal'} disabled={busy} onValueChange={(value) => { void saveSetting(PACE_KEY, value); }}>
+          <SelectTrigger className="h-7 w-72 max-w-full text-[12px]" aria-label={t('gptLiveSettings.pace')}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="calm">{t('gptLiveSettings.paceCalm')}</SelectItem>
+            <SelectItem value="normal">{t('gptLiveSettings.paceNormal')}</SelectItem>
+            <SelectItem value="fast">{t('gptLiveSettings.paceFast')}</SelectItem>
+          </SelectContent>
+        </Select>
       </div>
 
       {source === 'api_key' && <div className="rounded-lg border border-border p-4">

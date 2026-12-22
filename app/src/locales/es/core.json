@@ -1695,6 +1695,7 @@
       "TIMON_LOG_SYSTEM_PROMPT": "depuración prompt registro detallado",
       "TIMON_GPT_LIVE_ENABLED": "voz conversación openai realtime",
       "TIMON_GPT_LIVE_SOURCE": "voz conversación origen codex chatgpt suscripción",
+      "TIMON_GPT_LIVE_PACE": "voz conversación ritmo velocidad lento rápido",
       "TIMON_PERMISSION_FORM_TIMEOUT_MS": "formulario pregunta caducar caducidad tiempo de espera cuenta atrás autónomo"
     }
   },
@@ -3684,6 +3685,10 @@
     "source": "Conexión",
     "sourceApiKey": "Clave API de OpenAI",
     "sourceCodex": "Codex (suscripción a ChatGPT)",
+    "pace": "Ritmo de la voz",
+    "paceCalm": "Pausado",
+    "paceNormal": "Normal",
+    "paceFast": "Rápido",
     "enableDescriptionCodex": "Añade un botón de conversación junto al micrófono en el chat. Experimental: usa tu sesión de ChatGPT en Codex, dentro de los límites de tu plan.",
     "codexChecking": "Comprobando Codex…",
     "codexUnavailable": "No se ha podido leer el estado de Codex.",

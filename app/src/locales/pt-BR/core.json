@@ -1695,6 +1695,7 @@
       "TIMON_LOG_SYSTEM_PROMPT": "depuração prompt log detalhado debug verbose",
       "TIMON_GPT_LIVE_ENABLED": "voz conversa openai tempo real voice conversation realtime",
       "TIMON_GPT_LIVE_SOURCE": "voz conversa origem codex chatgpt assinatura",
+      "TIMON_GPT_LIVE_PACE": "voz conversa ritmo velocidade lento rápido",
       "TIMON_PERMISSION_FORM_TIMEOUT_MS": "formulário pergunta expirar expiração tempo limite contagem regressiva autônomo form question expire expiry timeout countdown autonomous"
     }
   },
@@ -3684,6 +3685,10 @@
     "source": "Conexão",
     "sourceApiKey": "Chave de API da OpenAI",
     "sourceCodex": "Codex (assinatura do ChatGPT)",
+    "pace": "Ritmo da voz",
+    "paceCalm": "Calmo",
+    "paceNormal": "Normal",
+    "paceFast": "Rápido",
     "enableDescriptionCodex": "Adiciona um botão de conversa ao lado do microfone no chat. Experimental: usa seu login do ChatGPT no Codex, dentro dos limites do seu plano.",
     "codexChecking": "Verificando o Codex…",
     "codexUnavailable": "Não foi possível ler o estado do Codex.",

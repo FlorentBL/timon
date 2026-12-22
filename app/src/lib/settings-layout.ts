@@ -196,6 +196,7 @@ const KEY_PLACEMENT: Readonly<Record<string, Placement>> = {
   // Painted by the Voice pane itself (GptLiveSettings), next to its key.
   TIMON_GPT_LIVE_ENABLED: { category: 'interface', tab: 'voice' },
   TIMON_GPT_LIVE_SOURCE: { category: 'interface', tab: 'voice' },
+  TIMON_GPT_LIVE_PACE: { category: 'interface', tab: 'voice' },
   // Owned by routines / agents (hidden with them) but filed with the safety
   // net rather than under Plugins, where an owner would send them.
   TIMON_BACKUP_KEEP: { category: 'system', tab: 'backup' },

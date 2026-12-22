@@ -1695,6 +1695,7 @@
       "TIMON_LOG_SYSTEM_PROMPT": "디버그 프롬프트 로그 상세 debug log verbose",
       "TIMON_GPT_LIVE_ENABLED": "음성 대화 openai 실시간 voice realtime",
       "TIMON_GPT_LIVE_SOURCE": "음성 대화 연결 codex chatgpt 구독",
+      "TIMON_GPT_LIVE_PACE": "음성 대화 말하기 속도 느리게 빠르게",
       "TIMON_PERMISSION_FORM_TIMEOUT_MS": "양식 질문 만료 제한 시간 카운트다운 자율 timeout form"
     }
   },
@@ -3684,6 +3685,10 @@
     "source": "연결 방식",
     "sourceApiKey": "OpenAI API 키",
     "sourceCodex": "Codex (ChatGPT 구독)",
+    "pace": "말하기 속도",
+    "paceCalm": "차분하게",
+    "paceNormal": "보통",
+    "paceFast": "빠르게",
     "enableDescriptionCodex": "채팅의 마이크 옆에 대화 버튼을 추가합니다. 실험 기능: Codex의 ChatGPT 로그인을 사용하며 요금제 한도 내에서 작동합니다.",
     "codexChecking": "Codex 확인 중…",
     "codexUnavailable": "Codex 상태를 읽을 수 없습니다.",

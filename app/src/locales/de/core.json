@@ -1695,6 +1695,7 @@
       "TIMON_LOG_SYSTEM_PROMPT": "debug prompt log ausführlich",
       "TIMON_GPT_LIVE_ENABLED": "sprache unterhaltung openai realtime",
       "TIMON_GPT_LIVE_SOURCE": "sprache unterhaltung quelle codex chatgpt abo",
+      "TIMON_GPT_LIVE_PACE": "sprache unterhaltung sprechtempo geschwindigkeit langsam schnell",
       "TIMON_PERMISSION_FORM_TIMEOUT_MS": "formular frage ablauf timeout countdown autonom"
     }
   },
@@ -3684,6 +3685,10 @@
     "source": "Verbindung",
     "sourceApiKey": "OpenAI-API-Schlüssel",
     "sourceCodex": "Codex (ChatGPT-Abo)",
+    "pace": "Sprechtempo",
+    "paceCalm": "Ruhig",
+    "paceNormal": "Normal",
+    "paceFast": "Schnell",
     "enableDescriptionCodex": "Fügt im Chat neben dem Mikrofon eine Schaltfläche für Gespräche hinzu. Experimentell: läuft über Ihre ChatGPT-Anmeldung in Codex, im Rahmen der Limits Ihres Abos.",
     "codexChecking": "Codex wird geprüft…",
     "codexUnavailable": "Der Status von Codex konnte nicht gelesen werden.",
