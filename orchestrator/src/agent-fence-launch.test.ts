@@ -224,6 +224,19 @@ test('a Kanban task mission reads the attachments of the idea its task carries, 
   for (const policy of [plain.policy, chat.policy]) assert.ok(!reached(policy, ideas));
 });
 
+test('a conversation opens the files of an idea staged after its launch, not the idea\'s own folder', async () => {
+  const { saveTodoAttachment, stageTodoAttachments } = await import('./attachments.js');
+  const png = { name: 'mockup.png', data: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0]).toString('base64') };
+  saveTodoAttachment(703, png);
+  const chat = await launch();
+  const [copy] = stageTodoAttachments(703, chat.missionId);
+  assert.ok(copy);
+  const opened = chat.policy.ro.filter((p) => copy.path.startsWith(`${p}${sep}`));
+  assert.equal(opened.length, 1, 'the folder the launch already opened holds the copy');
+  assert.equal(opened[0], join(REAL_HOME, 'uploads', 'chat', chat.missionId));
+  assert.ok(![...chat.policy.ro, ...chat.policy.rw].some((p) => p.startsWith(join(REAL_HOME, 'uploads', 'todos'))));
+});
+
 test('a relaunched pilot is granted the series it has taken over', async () => {
   const { dbApi } = await import('./db.js');
   const original = 'old-pilot';
