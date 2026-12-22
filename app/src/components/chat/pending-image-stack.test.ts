@@ -15,7 +15,7 @@ async function makeEnv() {
   };
   for (const key of [
     'window', 'self', 'document', 'navigator', 'HTMLElement', 'Element', 'Node', 'Event', 'KeyboardEvent',
-    'MutationObserver', 'getComputedStyle', 'requestAnimationFrame', 'cancelAnimationFrame', 'SVGElement',
+    'NodeFilter', 'HTMLInputElement', 'CustomEvent', 'MouseEvent', 'MutationObserver', 'getComputedStyle', 'requestAnimationFrame', 'cancelAnimationFrame', 'SVGElement',
   ] as const) install(key, key === 'self' ? dom.window : (dom.window as unknown as Record<string, unknown>)[key]);
   install('IS_REACT_ACT_ENVIRONMENT', true);
   const React = await import('react');
@@ -29,7 +29,8 @@ async function makeEnv() {
     });
   };
   const act = (fn: () => void) => React.act(async () => { fn(); });
-  return { dom, render, act };
+  const wait = (ms: number) => React.act(async () => { await new Promise((resolve) => setTimeout(resolve, ms)); });
+  return { dom, render, act, wait };
 }
 
 const images = (count: number): PendingImage[] => Array.from({ length: count }, (_, i) => ({
@@ -105,4 +106,132 @@ test('removing from the unfolded stack calls back with that image, and the row r
   // Growing again starts folded.
   await render(images(6), onRemove);
   assert.equal(toggle()!.getAttribute('aria-expanded'), 'false');
+});
+
+const dialog = () => document.querySelector<HTMLElement>('[role="dialog"]');
+const inDialog = <T extends Element>(selector: string) => dialog()!.querySelector<T & HTMLElement>(selector)!;
+const enlarge = () => Array.from(document.querySelectorAll<HTMLButtonElement>('#root [aria-haspopup="dialog"]'));
+const named = (count: number): PendingImage[] => images(count).map((image, i) => ({ ...image, name: `photo-${i}.jpg` }));
+const key = async (dom: Awaited<typeof env>['dom'], act: Awaited<typeof env>['act'], value: string) => {
+  await act(() => {
+    dialog()!.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: value, bubbles: true, cancelable: true }));
+  });
+};
+
+test('a thumbnail opens its image enlarged, with its file name; the cross only removes', async () => {
+  const { render, act } = await env;
+  await render([]);
+  const removed: string[] = [];
+  await render(named(2), (image) => removed.push(image.id));
+  assert.equal(enlarge()[1]!.getAttribute('aria-label'), 'Enlarge · photo-1.jpg');
+
+  await act(() => document.querySelector<HTMLButtonElement>('#root [aria-label="Remove attachment"]')!.click());
+  assert.deepEqual(removed, ['img-0']);
+  assert.equal(dialog(), null);
+
+  // A native button: Enter and Space click it too.
+  assert.equal(enlarge()[1]!.tagName, 'BUTTON');
+  await act(() => enlarge()[1]!.click());
+  assert.equal(inDialog<HTMLImageElement>('img').getAttribute('src'), 'blob:http://localhost/1');
+  assert.match(dialog()!.textContent ?? '', /photo-1\.jpg/);
+});
+
+test('closing the enlarged view gives the focus back to its thumbnail', async () => {
+  const { render, act, dom, wait } = await env;
+  await render([]);
+  await render(named(2));
+  const thumbnail = enlarge()[1]!;
+  await act(() => thumbnail.focus());
+  await act(() => thumbnail.click());
+  assert.ok(dialog()!.contains(document.activeElement));
+  await act(() => { document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
+  // Radix's FocusScope restores the focus in a timeout.
+  await wait(50);
+  assert.equal(dialog(), null);
+  assert.equal(document.activeElement, thumbnail);
+});
+
+test('zooming waits for the image to have a size', async () => {
+  const { render, act, dom } = await env;
+  await render([]);
+  await render(named(1));
+  await act(() => enlarge()[0]!.click());
+  await key(dom, act, '+');
+  assert.equal(inDialog<HTMLImageElement>('img').style.width, '');
+});
+
+test('the enlarged image zooms in, out and back to fit, by button and by key', async () => {
+  const { render, act, dom } = await env;
+  await render([]);
+  await render(named(1));
+  await act(() => enlarge()[0]!.click());
+  const image = inDialog<HTMLImageElement>('img');
+  // jsdom lays nothing out: the fitted size is given.
+  Object.defineProperty(image, 'offsetWidth', { value: 400, configurable: true });
+  Object.defineProperty(image, 'offsetHeight', { value: 200, configurable: true });
+  const button = (label: string) => inDialog<HTMLButtonElement>(`button[aria-label="${label}"]`);
+  assert.equal(button('Zoom out').getAttribute('aria-disabled'), 'true');
+
+  await act(() => button('Zoom in').click());
+  assert.equal(image.style.width, '600px');
+  assert.equal(image.style.height, '300px');
+  await key(dom, act, '+');
+  assert.equal(image.style.width, '900px');
+  await key(dom, act, '-');
+  assert.equal(image.style.width, '600px');
+  await act(() => button('Fit to window').click());
+  assert.equal(image.style.width, '');
+  await key(dom, act, '+');
+  await key(dom, act, '0');
+  assert.equal(image.style.width, '');
+});
+
+test('a zoomed image is dragged with the mouse', async () => {
+  const { render, act, dom } = await env;
+  await render([]);
+  await render(named(1));
+  await act(() => enlarge()[0]!.click());
+  const image = inDialog<HTMLImageElement>('img');
+  Object.defineProperty(image, 'offsetWidth', { value: 400, configurable: true });
+  await act(() => inDialog<HTMLButtonElement>('button[aria-label="Zoom in"]').click());
+  const view = image.parentElement!;
+  view.scrollLeft = 100;
+  view.scrollTop = 100;
+  const pointer = (type: string, x: number, y: number) => act(() => {
+    view.dispatchEvent(new dom.window.MouseEvent(type, { bubbles: true, button: 0, clientX: x, clientY: y }));
+  });
+  await pointer('pointerdown', 50, 50);
+  await pointer('pointermove', 30, 70);
+  assert.deepEqual([view.scrollLeft, view.scrollTop], [120, 80]);
+  await pointer('pointerup', 30, 70);
+  await pointer('pointermove', 0, 0);
+  assert.deepEqual([view.scrollLeft, view.scrollTop], [120, 80]);
+});
+
+test('in a folded stack the first click unfolds; the enlarged view keeps it unfolded', async () => {
+  const { render, act, dom } = await env;
+  await render([]);
+  await render(named(5));
+  await act(() => toggle()!.click());
+  assert.equal(dialog(), null);
+  await act(() => enlarge()[2]!.click());
+  await act(() => { inDialog<HTMLImageElement>('img').dispatchEvent(new dom.window.Event('pointerdown', { bubbles: true })); });
+  await act(() => { document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); });
+  assert.equal(dialog(), null, 'Escape closes the view');
+  assert.equal(enlarge().length, 5, 'and only the view');
+});
+
+test('an image removed or sent while enlarged closes the view for good', async () => {
+  const { render, act } = await env;
+  await render([]);
+  const list = named(2);
+  await render(list);
+  await act(() => enlarge()[0]!.click());
+  await render(list.slice(1));
+  assert.equal(dialog(), null);
+  await render(list);
+  assert.equal(dialog(), null);
+  await act(() => enlarge()[0]!.click());
+  await render([]);
+  assert.equal(dialog(), null);
 });

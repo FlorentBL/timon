@@ -303,6 +303,7 @@ Paste an image into the message box, drop files on it, or use the paperclip. Ima
 - **Images are resized before sending**: longest side 2048 px, as JPEG, or PNG when the image has transparency. Models do not look at more detail than that. An image still larger than 8 MB afterwards is refused.
 - **One message carries at most 18 MB** of images, files and long pastes together. An attachment that would go past it is not added, and a message says how many were left out: send them in a second message.
 - **More than three images fold into a stack** that shows their number. Click it to see them all and remove one; click it again, click elsewhere or press Escape to fold it back.
+- **Check an image before sending it**: click its thumbnail (or select it with the keyboard and press Enter) to see it large, with its file name when the browser gives one; the **×** removes it without opening it. Zoom in, zoom out or fit it back with the buttons above the image, or with the <kbd>+</kbd>, <kbd>-</kbd> and <kbd>0</kbd> keys. When it is larger than the window, drag it with the mouse, swipe it on a touch screen, or scroll it. The images of the messages you sent open and zoom the same way.
 
 ## Images and videos in the chat
 
