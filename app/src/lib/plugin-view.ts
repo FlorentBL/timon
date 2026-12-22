@@ -1,0 +1,180 @@
+/**
+ * The "plugin on screen" of the Plugins area: what the catalog says of a plugin
+ * and what this machine has of it, in one shape every screen reads. Built on
+ * the two card mappings (`toCardData`, `catalogCardData`), so a refusal or a
+ * title reads the same here as on a card.
+ */
+import type { PluginCardData } from '@/components/plugin-card';
+import { BRAND_KEYS } from '@/components/brand-mark';
+import { catalogCardData, type CatalogEntry, type CatalogTrust } from './marketplace';
+import { toCardData, type PluginPublic } from './plugin-gallery';
+import { categoryOf, PLUGIN_CATEGORIES, type PluginCategory } from './plugin-categories';
+import type { PluginSort, TrustFilter } from './plugins-routes';
+import { compareText } from './intl';
+
+/** `blocked`: installed and refused by the daemon. `refused`: the catalog's entry is not installable. */
+export type PluginState = 'available' | 'active' | 'disabled' | 'blocked' | 'refused';
+
+export type PluginView = {
+  id: string;
+  name: string;
+  description: string | null;
+  category: PluginCategory;
+  publisher: string | null;
+  /** The catalog's handle; `null` for a plugin the catalog does not list. */
+  publisherHandle: string | null;
+  trust: CatalogTrust | null;
+  state: PluginState;
+  /** Installed version, else the one the catalog offers. */
+  version: string | null;
+  /** The newer version waiting to be applied. */
+  update: string | null;
+  /** Why it is not running or not offered, in the reader's language. */
+  refusal: string | null;
+  revoked: boolean;
+  /** A module of the product: listed with the modules, not in the categories. */
+  bundled: boolean;
+  installs: number | null;
+  keywords: string[];
+  /** Logo key of a provider, drawn instead of the category's picto. */
+  brand: string | null;
+  iconUrl: string | null;
+  installed: PluginPublic | null;
+  entry: CatalogEntry | null;
+  card: PluginCardData;
+};
+
+/** Fields a newer daemon adds: read when present, never required. */
+type EntryExtras = { categories?: string[]; keywords?: string[]; installs?: number | null; displayName?: string };
+type PluginExtras = { categories?: string[] };
+
+/** Ids name the product where the logo is filed under its maker. */
+const BRAND_ALIASES: Record<string, string> = {
+  codex: 'openai', copilot: 'github', zai: 'zhipu', glm: 'zhipu', kimi: 'moonshot',
+};
+
+/** A provider's logo, read from its id; `null` keeps the category's picto. */
+export function brandOf(id: string, kinds: readonly string[]): string | null {
+  if (!kinds.includes('provider')) return null;
+  const words = id.replace(/^@[^/]+\//, '').split(/[-_.]/).map((word) => BRAND_ALIASES[word] ?? word);
+  return words.find((word) => BRAND_KEYS.includes(word)) ?? null;
+}
+
+function installedView(plugin: PluginPublic, entry: CatalogEntry | null): PluginView {
+  const card = toCardData(plugin);
+  const extras = plugin as PluginPublic & PluginExtras;
+  const listed = entry as (CatalogEntry & EntryExtras) | null;
+  const ours = plugin.source === 'bundled' || plugin.builtin === true || plugin.id.startsWith('@timon/');
+  return {
+    id: plugin.id,
+    name: card.label,
+    description: card.description ?? entry?.description ?? null,
+    category: categoryOf(extras.categories ?? listed?.categories, plugin.kind),
+    publisher: listed?.displayName ?? entry?.publisher ?? plugin.author,
+    publisherHandle: entry?.publisher ?? null,
+    trust: entry?.trust ?? (ours ? 'official' : null),
+    state: card.blockedReason !== null ? 'blocked' : card.enabled ? 'active' : 'disabled',
+    version: card.version,
+    update: plugin.source === 'bundled' ? null : plugin.update?.version ?? null,
+    refusal: card.blockedReason,
+    revoked: card.revoked === true,
+    bundled: plugin.source === 'bundled',
+    installs: listed?.installs ?? null,
+    keywords: listed?.keywords ?? [],
+    brand: brandOf(plugin.id, plugin.kind),
+    iconUrl: card.iconUrl ?? null,
+    installed: plugin,
+    entry,
+    card,
+  };
+}
+
+function availableView(entry: CatalogEntry): PluginView {
+  const card = catalogCardData(entry, null, null);
+  const listed = entry as CatalogEntry & EntryExtras;
+  return {
+    id: entry.id,
+    name: card.label,
+    description: entry.description,
+    category: categoryOf(listed.categories),
+    publisher: listed.displayName ?? entry.publisher,
+    publisherHandle: entry.publisher,
+    trust: entry.trust,
+    state: entry.refusal ? 'refused' : 'available',
+    version: entry.version,
+    update: null,
+    refusal: card.blockedReason,
+    revoked: card.revoked === true,
+    bundled: false,
+    installs: listed.installs ?? null,
+    keywords: listed.keywords ?? [],
+    brand: brandOf(entry.id, []),
+    iconUrl: null,
+    installed: null,
+    entry,
+    card,
+  };
+}
+
+/** Installed plugins and modules, then what the catalog offers that is not here. One entry per id. */
+export function pluginViews(installed: readonly PluginPublic[], catalog: readonly CatalogEntry[]): PluginView[] {
+  const listed = new Map(catalog.map((entry) => [entry.id, entry]));
+  const here = new Set(installed.map((plugin) => plugin.id));
+  return [
+    ...installed.map((plugin) => installedView(plugin, plugin.source === 'bundled' ? null : listed.get(plugin.id) ?? null)),
+    ...catalog.filter((entry) => !here.has(entry.id)).map(availableView),
+  ];
+}
+
+/** What the categories, the search and Discover show: everything but the product's own modules. */
+export function directoryViews(views: readonly PluginView[]): PluginView[] {
+  return views.filter((view) => !view.bundled);
+}
+
+export function moduleViews(views: readonly PluginView[]): PluginView[] {
+  return views.filter((view) => view.bundled);
+}
+
+/** The categories that hold something, in the table's order. */
+export function categoryCounts(views: readonly PluginView[]): Array<{ category: PluginCategory; count: number }> {
+  return PLUGIN_CATEGORIES
+    .map((category) => ({ category, count: views.filter((view) => !view.bundled && view.category === category).length }))
+    .filter(({ count }) => count > 0);
+}
+
+export function matchesView(view: PluginView, query: string): boolean {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return true;
+  return [view.name, view.id, view.description, view.publisher, ...view.keywords]
+    .some((text) => text?.toLowerCase().includes(needle));
+}
+
+export function filterViews(views: readonly PluginView[], filter: { q?: string; trust?: TrustFilter; only?: 'all' | 'available' }): PluginView[] {
+  return views.filter((view) =>
+    matchesView(view, filter.q ?? '')
+    && (!filter.trust || filter.trust === 'all' || view.trust === filter.trust)
+    && (filter.only !== 'available' || view.installed === null));
+}
+
+/** `relevance`: a name that matches first, then the most installed. */
+export function sortViews(views: readonly PluginView[], sort: PluginSort, query = ''): PluginView[] {
+  const needle = query.trim().toLowerCase();
+  const byName = (a: PluginView, b: PluginView): number => compareText(a.name, b.name);
+  const byInstalls = (a: PluginView, b: PluginView): number => (b.installs ?? 0) - (a.installs ?? 0) || byName(a, b);
+  if (sort === 'name') return [...views].sort(byName);
+  if (sort === 'installs' || !needle) return [...views].sort(byInstalls);
+  const rank = (view: PluginView): number => (view.name.toLowerCase().includes(needle) ? 0 : 1);
+  return [...views].sort((a, b) => rank(a) - rank(b) || byInstalls(a, b));
+}
+
+export type InstalledGroup = 'attention' | 'updates' | 'active' | 'disabled';
+
+/** The Installed screen's groups: each plugin in one, by what it asks of the reader first. */
+export function groupInstalled(views: readonly PluginView[]): Array<{ group: InstalledGroup; views: PluginView[] }> {
+  const groupOf = (view: PluginView): InstalledGroup =>
+    view.state === 'blocked' ? 'attention' : view.update ? 'updates' : view.state === 'disabled' ? 'disabled' : 'active';
+  const mine = sortViews(views.filter((view) => view.installed !== null && !view.bundled), 'name');
+  return (['attention', 'updates', 'active', 'disabled'] as const)
+    .map((group) => ({ group, views: mine.filter((view) => groupOf(view) === group) }))
+    .filter((entry) => entry.views.length > 0);
+}
