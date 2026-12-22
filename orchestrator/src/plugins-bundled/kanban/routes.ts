@@ -36,7 +36,7 @@ import { concludeMerged, type Notify } from '../../integration-poller.js';
 import { applyTodoClosure } from '../../todo-closure.js';
 import { checkScheduledAtPlausibility, validateScheduledAt } from '../../task-guards.js';
 import { delegatingAgent, delegationRefusal } from '../../delegation-guard.js';
-import { chainCapHold } from '../../verification-loop.js';
+import { CAP_WAY_OUT, chainCapHold } from '../../verification-loop.js';
 import { agentRequeueDelayMs, agentRequeueRefusal, isCorrection } from '../../crash-loop.js';
 import { loadConfig } from '../../agent-config.js';
 import { readSkillsAllowedTools } from '../../skills.js';
@@ -481,7 +481,7 @@ function rejectCappedRequeue(req: express.Request, res: express.Response, task: 
   auditRequest(req, 'task.requeue_refused', task.id);
   const reason = hold.rootId === task.id
     ? hold.reason
-    : `Chain root ${hold.rootId} reached the review cap. A person must move that root off BLOCKED before retrying this task.`;
+    : `Chain root ${hold.rootId} reached the review cap: no round of this chain can be queued. ${CAP_WAY_OUT}`;
   res.status(409).json(apiError('verification_cap_held', `task refused: ${reason}`));
   return true;
 }

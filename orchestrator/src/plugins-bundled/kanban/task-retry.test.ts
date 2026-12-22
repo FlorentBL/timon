@@ -101,10 +101,32 @@ test('retry and requeue refuse a capped root without changing its report or revi
     assert.equal(res.status, 409);
     const body = await res.json() as { code: string; error: string };
     assert.equal(body.code, 'verification_cap_held');
-    assert.match(body.error, /new repair task/i);
+    assert.match(body.error, /mark the chain's first task as merged with the merge commit/);
+    assert.match(body.error, /create a new coding task/);
   }
   assert.deepEqual(dbApi.getTask(id), root);
   assert.deepEqual(dbApi.listTasksByVerificationRoot(id), history);
+
+  // The card says the same, and never sends the reader to a refused gesture (#602).
+  assert.match(root?.blocked_reason ?? '', /mark the chain's first task as merged with the merge commit/);
+  assert.doesNotMatch(root?.blocked_reason ?? '', /unblock manually/i);
+
+  // A round of the chain is refused with the same way out.
+  const round = await fetch(`${base}/api/tasks/${codeId}`, {
+    method: 'PUT', headers: { 'content-type': 'application/json', 'x-test-as': 'writer' },
+    body: JSON.stringify({ status: 'PENDING' }),
+  });
+  assert.equal(round.status, 409);
+  assert.match((await round.json() as { error: string }).error, /mark the chain's first task as merged/);
+
+  // The advertised way out is accepted as it stands.
+  const merged = await fetch(`${base}/api/tasks/${id}/mark-merged`, {
+    method: 'POST', headers: { 'content-type': 'application/json', 'x-test-as': 'writer' },
+    body: JSON.stringify({ sha: 'a'.repeat(40) }),
+  });
+  assert.equal(merged.status, 200, await merged.clone().text());
+  assert.equal(dbApi.getTask(id)?.status, 'DONE');
+  assert.equal(dbApi.getTask(id)?.merged_commit_sha, 'a'.repeat(40));
 });
 
 test('retry: an initial code task blocked by quota can still run', async () => {
