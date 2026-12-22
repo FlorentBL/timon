@@ -240,6 +240,26 @@ export function ownConnections(name: string, ownerUserId: string | null | undefi
   return out;
 }
 
+/**
+ * Why a launch on `name` would be refused before it starts, or null. Asked BEFORE
+ * a mission row exists: an account that must sign in again used to leave one
+ * empty conversation per attempt. With an unknown owner (`undefined`), only what
+ * does not depend on them is judged.
+ */
+export function launchObstacle(name: string | null | undefined, ownerUserId: string | null | undefined): BackendAccountError | null {
+  if (!name) return null;
+  const { accountId } = splitBackendInstance(name);
+  if (ownerUserId === undefined && !accountId) return null;
+  try {
+    resolveLaunchBackend(name, ownerUserId);
+    return null;
+  } catch (err) {
+    if (!(err instanceof BackendAccountError)) return null;
+    if (ownerUserId === undefined && (err.code === 'forbidden' || err.code === 'unassigned')) return null;
+    return err;
+  }
+}
+
 /** Same resolution, for a comparison only: the name it would run on, or the
  *  name itself when the launch would be refused. */
 export function launchBackendName(name: string, ownerUserId: string | null | undefined): string {

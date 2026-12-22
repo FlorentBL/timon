@@ -68,6 +68,8 @@ test('equivalence never offers an account its own backend', () => {
 test('a task stored on the bare backend does not fall back when its owner\'s account is dry', () => {
   const bea = createTestAccount(dbApi, { email: 'bea@example.com', name: 'Bea', passwordHash: 'x' });
   const beaAccount = accounts.createBackendAccount({ backend: 'codex', name: 'Bea', ownerUserId: bea.id });
+  // A fallback nobody lets her run on would be refused at launch: she holds one.
+  accounts.createBackendAccount({ backend: 'claude', name: 'Bea', ownerUserId: bea.id });
   const beaId = `codex@${beaAccount.id}`;
   dbApi.setBackendCooldown(beaId, Date.now() + 3_600_000, 'five_hour', true, 'rate_limit');
   const scope = { seriesId: null, scope: 'code' as const, fromModel: null, ownerUserId: bea.id };
