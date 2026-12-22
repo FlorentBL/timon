@@ -12,7 +12,8 @@
       "missionsSend": "내 미션에 메시지 보내기",
       "missionsKill": "내 미션 중지",
       "missionsSpawn": "내 이름으로 미션 시작",
-      "kanbanAdd": "내 이름으로 작업 만들기"
+      "kanbanAdd": "내 이름으로 작업 만들기",
+      "messagesSend": "내 에이전트에게 메시지 남기기"
     },
     "status": {
       "pending": "{date}까지 답변 대기 중",
@@ -51,6 +52,7 @@
       "remote": "다른 컴퓨터에서: {machine}",
       "status": "상태",
       "actions": "할 수 있는 일",
+      "agents": "에이전트",
       "duration": "기간",
       "days": "답변 후 {days, plural, other {#일}}",
       "daysUntil": "{days, plural, other {#일}}, {date}까지",

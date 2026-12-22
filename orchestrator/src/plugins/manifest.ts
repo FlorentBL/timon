@@ -252,8 +252,16 @@ import { classifyAddress } from './net-guard.js';
  * built-in, signed and developer-mode plugins can manage connections of their
  * own types during pairing in a superadmin's browser session
  * (`connections:users:write`).
+ *
+ * 35 — `readOnly: { agentMessages: { to, max, accountLink? } }`: a read-only
+ * mission may leave a few messages in the inbox of the agents its plugin lists,
+ * through one structured tool. Needs `messages:send`, already in the contract.
+ * Off a request, the messages belong to the account that accepted the link
+ * named in `accountLink`: `ctx.accountLinks` gains the action `messages.send`
+ * and its list of `agents`. A daemon before it refuses both. 34 is taken by
+ * waves not on `main` yet.
  */
-export const PLUGIN_API_VERSION = 33;
+export const PLUGIN_API_VERSION = 35;
 
 /** First contract that knows `license.features` and `ctx.license.entitled`. */
 export const LICENSE_FEATURES_API_VERSION = 32;

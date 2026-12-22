@@ -12,7 +12,8 @@
       "missionsSend": "向你的任务会话发送消息",
       "missionsKill": "停止你的任务会话",
       "missionsSpawn": "以你的名义启动任务会话",
-      "kanbanAdd": "以你的名义创建任务"
+      "kanbanAdd": "以你的名义创建任务",
+      "messagesSend": "给你的智能体留言"
     },
     "status": {
       "pending": "等待答复，截至 {date}",
@@ -51,6 +52,7 @@
       "remote": "来自另一台机器：{machine}",
       "status": "状态",
       "actions": "它可以",
+      "agents": "智能体",
       "duration": "时长",
       "days": "自你答复起 {days, plural, other {# 天}}",
       "daysUntil": "{days, plural, other {# 天}}，至 {date}",

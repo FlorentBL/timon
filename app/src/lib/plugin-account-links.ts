@@ -16,7 +16,7 @@ const LINKS = '/api/ui/plugins/-/account-links';
 
 /** The closed list of what a link may carry (`PluginAccountLinkAction`). */
 export const ACCOUNT_LINK_ACTIONS = [
-  'questions.resolve', 'missions.send', 'missions.kill', 'missions.spawn', 'kanban.add',
+  'questions.resolve', 'missions.send', 'missions.kill', 'missions.spawn', 'kanban.add', 'messages.send',
 ] as const;
 export type AccountLinkAction = (typeof ACCOUNT_LINK_ACTIONS)[number];
 
@@ -38,6 +38,8 @@ export type AccountLink = {
   userId: string;
   subject: string;
   actions: AccountLinkAction[];
+  /** The agents `messages.send` may write to; absent from a daemon older than API 35. */
+  agents?: string[];
   status: AccountLinkStatus;
   days: number;
   /** Written by the plugin: untrusted text. */
@@ -65,6 +67,12 @@ function isLimits(value: unknown): value is AccountLinkLimits {
   return isCount(spawnsPerHour) && isCount(sendsPerHour) && isCount(runningMissions);
 }
 
+/** Nobody is asked to let a plugin write to agents without being shown which. */
+function hasItsAgents({ actions, agents }: Partial<AccountLink>): boolean {
+  if (agents !== undefined && !(Array.isArray(agents) && agents.every(isText))) return false;
+  return !actions?.includes('messages.send') || (agents?.length ?? 0) > 0;
+}
+
 export function isAccountLink(value: unknown): value is AccountLink {
   if (!value || typeof value !== 'object') return false;
   const link = value as Partial<AccountLink>;
@@ -72,6 +80,7 @@ export function isAccountLink(value: unknown): value is AccountLink {
     && isText(link.pluginId) && isText(link.userId) && isText(link.subject) && isText(link.requestedBy)
     && Array.isArray(link.actions) && link.actions.length > 0
     && link.actions.every((action) => (ACCOUNT_LINK_ACTIONS as readonly unknown[]).includes(action))
+    && hasItsAgents(link)
     && (STATUSES as readonly unknown[]).includes(link.status)
     && isCount(link.days) && isTime(link.requestedAt) && isTime(link.expiresAt)
     && (link.reason === null || typeof link.reason === 'string')
@@ -155,6 +164,7 @@ export function accountLinkActionLabel(action: AccountLinkAction): string {
     case 'missions.kill': return t('accountLinks.actions.missionsKill');
     case 'missions.spawn': return t('accountLinks.actions.missionsSpawn');
     case 'kanban.add': return t('accountLinks.actions.kanbanAdd');
+    case 'messages.send': return t('accountLinks.actions.messagesSend');
   }
 }
 

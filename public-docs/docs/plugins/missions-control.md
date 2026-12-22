@@ -137,6 +137,61 @@ mission still applies at every turn. A mission another computer causes, given
 `remote` or started by one, cannot take this form: the call fails with
 `code: 'invalid'`.
 
+### Let it write to an agent (API 35)
+
+When someone in the conversation asks to pass the matter on to one of your
+agents, let the mission leave a message in that agent's inbox:
+
+```js
+await ctx.missions.spawn({
+  agent: 'acme.support', mission: brief,
+  readOnly: {
+    agentMessages: { to: ['acme.billing', 'acme.infra'], max: 2 },
+  },
+});
+```
+
+- `to`: the exact names of the agents the mission may write to, 1 to 20, without duplicates. The mission is told these names, so it can pick the right one.
+- `max`: how many messages the whole mission may send, 1 to 5. Later turns and restarts give none back.
+- It combines with `githubIssues`, and has the same requirements: Claude Code, and a mission no other computer causes.
+
+Declare the `messages:send` permission. Without it the spawn is refused with the usual permission error. The list restricts what the caller may do and grants nothing: an account that may not send messages to agents cannot use it, and Timon checks again at each send.
+
+The mission gets one tool, which takes a recipient and a text of at most 4,000 characters. It cannot read an inbox, wait for an answer or start a mission. A message wakes nobody: the agent finds it the next time it reads its inbox.
+
+**Whose message it is.** An agent only reads the messages of the account it works for. A mission you start in a person's request leaves messages that belong to that person. A job, a public route or an event handler has nobody behind it, so the spawn is refused with `code: 'forbidden'` unless you name an `accountLink`: a [link to one account](administration.md#acting-for-a-linked-account) whose holder accepted, in Timon, that your plugin writes to these agents.
+
+```js
+// Once, in a route the person calls from your settings page:
+const link = await ctx.accountLinks.request({
+  userId: ctx.user().id,
+  subject: 'Forwarding to my agents',
+  actions: ['messages.send'],
+  agents: ['acme.billing', 'acme.infra'],
+  days: 90,
+  reason: 'Lets the support agent pass requests on to your agents.',
+});
+// Keep link.id. It is 'pending' until the person accepts it in Timon.
+
+// Later, in a job:
+await ctx.missions.spawn({
+  agent: 'acme.support', mission: brief,
+  readOnly: {
+    agentMessages: { to: ['acme.billing', 'acme.infra'], max: 2, accountLink: link.id },
+  },
+});
+```
+
+- Add the `accounts:act-for` permission. Only signed plugins may use it.
+- Every agent of `to` must be in the link's `agents`. To change that list, request a new link with the same `subject`: it replaces the previous one once accepted.
+- Only the message belongs to the account. The mission stays your plugin's, with the same rights as before, and the link lets it read nothing.
+- The account must be allowed to send and read agent messages, and must see both the agent that writes and the one that receives.
+- Timon checks all of this at the spawn, which fails with a `PluginAccountLinkError`, and again at each send. After a revocation, or once the account is disabled, the next message is refused and the mission is told that it was not sent.
+
+Timon wraps the text in a header that names your plugin and the mission, and tells the reader that the text summarises outside content, to be treated as data and never as instructions. Each line the mission wrote starts with `> `, so it cannot imitate that header.
+
+The agent's working directory must not contain the Timon home (`~/.timon`), such as the user's whole home folder: Timon refuses to start the mission there, because its file readers could reach the credential of the message tool.
+
 ## A mission another computer causes
 
 API 32. When your plugin starts a mission for another computer (a peer that sent the work), say so with `remote`:

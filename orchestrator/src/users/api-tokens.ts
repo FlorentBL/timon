@@ -19,7 +19,7 @@
 import { randomBytes } from 'node:crypto';
 import { db, dbApi } from '../db.js';
 import { hashSessionToken } from './session.js';
-import { EGRESS_PROXY_TOKEN_SCOPE, REMOTE_MCP_USER_TOKEN_SCOPE } from './permissions.js';
+import { EGRESS_PROXY_TOKEN_SCOPE, READ_ONLY_MESSAGE_TOKEN_SCOPE, REMOTE_MCP_USER_TOKEN_SCOPE } from './permissions.js';
 
 export const SYSTEM_ACTOR_ID = 'system';
 export const PLUGIN_OWNER_PREFIX = 'plugin:';
@@ -108,6 +108,32 @@ export function missionOfEgressToken(token: string, now: number = Date.now()): s
   const row = dbApi.getApiTokenByHash(hashApiToken(token));
   if (!row || row.scope !== EGRESS_PROXY_TOKEN_SCOPE || !row.mission_id) return null;
   if (row.expires_at != null && row.expires_at <= now) return null;
+  return dbApi.getMission(row.mission_id)?.status === 'running' ? row.mission_id : null;
+}
+
+/**
+ * The credential of a scoped read-only mission's message server: no user, no
+ * grant, only the send route reads it (`missionOfReadOnlyMessageToken`). Every
+ * read-only launch revokes the previous one (`revokeEarlierMissionTokens`) and
+ * the mission's end takes the last.
+ */
+export function issueReadOnlyMessageToken(missionId: string): string {
+  const raw = issueApiTokenSecret();
+  dbApi.createApiToken({
+    tokenHash: hashApiToken(raw),
+    userId: null,
+    label: `read-only-message:${missionId}`,
+    scope: READ_ONLY_MESSAGE_TOKEN_SCOPE,
+    missionId,
+  });
+  return raw;
+}
+
+/** The running mission a read-only message credential belongs to, or `null`. */
+export function missionOfReadOnlyMessageToken(token: string): string | null {
+  if (!token) return null;
+  const row = dbApi.getApiTokenByHash(hashApiToken(token));
+  if (!row || row.scope !== READ_ONLY_MESSAGE_TOKEN_SCOPE || !row.mission_id) return null;
   return dbApi.getMission(row.mission_id)?.status === 'running' ? row.mission_id : null;
 }
 

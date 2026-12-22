@@ -12,7 +12,8 @@
       "missionsSend": "あなたのミッションにメッセージを送る",
       "missionsKill": "あなたのミッションを停止する",
       "missionsSpawn": "あなたの名前でミッションを開始する",
-      "kanbanAdd": "あなたの名前でタスクを作成する"
+      "kanbanAdd": "あなたの名前でタスクを作成する",
+      "messagesSend": "あなたのエージェントにメッセージを残す"
     },
     "status": {
       "pending": "{date} まで回答待ち",
@@ -51,6 +52,7 @@
       "remote": "別のマシンから：{machine}",
       "status": "状態",
       "actions": "できること",
+      "agents": "エージェント",
       "duration": "期間",
       "days": "回答から {days, plural, other {# 日間}}",
       "daysUntil": "{days, plural, other {# 日間}}、{date} まで",

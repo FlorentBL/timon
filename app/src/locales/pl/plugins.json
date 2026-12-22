@@ -12,7 +12,8 @@
       "missionsSend": "Wysyłać wiadomości do twoich misji",
       "missionsKill": "Zatrzymywać twoje misje",
       "missionsSpawn": "Uruchamiać misje w twoim imieniu",
-      "kanbanAdd": "Tworzyć zadania w twoim imieniu"
+      "kanbanAdd": "Tworzyć zadania w twoim imieniu",
+      "messagesSend": "Zostawiać wiadomości twoim agentom"
     },
     "status": {
       "pending": "Czeka na odpowiedź do {date}",
@@ -51,6 +52,7 @@
       "remote": "Z innego komputera: {machine}",
       "status": "Stan",
       "actions": "Mogłaby",
+      "agents": "Agenci",
       "duration": "Czas trwania",
       "days": "{days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}} od twojej odpowiedzi",
       "daysUntil": "{days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}}, do {date}",

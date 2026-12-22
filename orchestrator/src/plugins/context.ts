@@ -39,7 +39,7 @@
  * makes the contract testable without spawning an agent and later allows a
  * plugin to run outside the daemon process without rewriting its surface.
  */
-import { createAccountLinksFacade } from './account-links-facade.js';
+import { assertMessagesHaveReader, createAccountLinksFacade } from './account-links-facade.js';
 import { isPluginAccountLinkEventKind, PLUGIN_ACCOUNT_LINK_EVENT_KINDS, subscribePluginAccountLinkEvent } from './account-link-events.js';
 import type { PluginAccountLinkEventKind, PluginAccountLinkEventMap } from './sdk-contract/account-links.js';
 import { createAccountProviderFacade } from './account-provider-facade.js';
@@ -1067,6 +1067,11 @@ export function createPluginContext(
     }
     return who;
   };
+  const linkingPlugin = {
+    pluginId: id,
+    trusted: spec.builtin === true || spec.publisher?.trust === 'signed' || spec.publisher?.trust === 'builtin',
+    assert,
+  };
   const agentDocs = (write: boolean): ScopedAgentDocs => {
     const permission: PluginPermission = write ? 'agents:docs:write' : 'agents:docs:read';
     const who = caller(permission, write ? ['agents:manage'] : ['agents:read', 'agents:manage']);
@@ -1416,12 +1421,7 @@ export function createPluginContext(
       trusted: spec.builtin === true || spec.publisher?.trust === 'signed' || spec.publisher?.trust === 'builtin',
       onUnload: (fn) => { ctx.effect(() => fn); },
     }),
-    accountLinks: createAccountLinksFacade({
-      pluginId: id,
-      trusted: spec.builtin === true || spec.publisher?.trust === 'signed' || spec.publisher?.trust === 'builtin',
-      assert,
-      host,
-    }),
+    accountLinks: createAccountLinksFacade({ ...linkingPlugin, host }),
     sql: {
       // Checked at the call, like `storage.kv`: the facade itself is always there.
       prepare(sql: string) {
@@ -1561,7 +1561,13 @@ export function createPluginContext(
         // says how often, and whether the operator ever agreed (audit #5). A
         // spawn burns the machine's AI subscription, so it is the one façade
         // where an unbounded loop costs real money.
-        await assertReadOnlySpawn(mission.agent, mission);
+        const readOnly = await assertReadOnlySpawn(mission.agent, mission);
+        // The mission writes to agents for the plugin: same permission and same caller's right as
+        // `ctx.messages.send`. Each send checks the account again (`read-only-messages.ts`).
+        if (typeof readOnly === 'object' && readOnly.agentMessages) {
+          mayCommunicate('messages:send', 'messages:send');
+          assertMessagesHaveReader(linkingPlugin, mission.agent, readOnly.agentMessages);
+        }
         assertMayLaunchOn(mission.agent, currentPluginViewer(id));
         assertSpawnOverrides(mission.agent, mission, currentPluginViewer(id));
         const remote = await assertRemoteSpawn(mission);
@@ -1577,6 +1583,7 @@ export function createPluginContext(
         try {
           return await host.missions.spawn({
             ...rest,
+            readOnly,
             ...(images ? { images } : {}),
             ...(remote ? { remote } : {}),
             channel: `plugin:${id}`,
@@ -2348,9 +2355,10 @@ export function daemonHost(ctx: Context): PluginHost {
         // Checked by the facade (`assertRemoteSpawn`); `spawnAgent` drops any mark `meta` carries.
         // A plugin called by a remote mission starts remote work: the parent is filed after the launch.
         const remoteOrigin = input.remote ?? (input.parentMissionId ? dbApi.missionRemoteOrigin(input.parentMissionId) : null);
-        // Remote work may only read and notify: it never holds the operator's GitHub account to write issues.
+        // Remote work may only read and notify: it never holds the operator's GitHub account to write
+        // issues, nor writes to the operator's agents through an exception meant for local text.
         if (remoteOrigin && typeof input.readOnly === 'object') {
-          throw new PluginMissionError('invalid', 'a mission another machine causes takes no GitHub issue operations');
+          throw new PluginMissionError('invalid', 'a mission another machine causes takes no GitHub issue operations and no agent messages');
         }
         const missionId = await spawnAgent(input.agent, input.mission, { channel: input.channel, meta }, {
           ownerUserId: input.ownerUserId,
