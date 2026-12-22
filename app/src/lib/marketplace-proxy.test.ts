@@ -110,6 +110,30 @@ test('a path off the list, or an id outside the grammar, never leaves the app', 
   });
 });
 
+test('images: the plugin\'s own paths only, bytes and sandbox headers relayed, never an address', async () => {
+  const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+  await withRoutes(async (call, calls) => {
+    const route = await import('../app/api/ui/marketplace/[[...path]]/route');
+    const icon = await call(() => route.GET(get('?rev=0123456789abcdef&url=https://evil.example'), params(['plugins', 'acme-notes', 'icon'])), 's');
+    await call(() => route.GET(get('?rev=../x'), params(['plugins', 'acme-notes', 'screenshots', '2'])), 's');
+    assert.deepEqual(calls.map((c) => `${new URL(c.url).pathname}${new URL(c.url).search}`), [
+      '/api/marketplace/plugins/acme-notes/icon?rev=0123456789abcdef',
+      '/api/marketplace/plugins/acme-notes/screenshots/2',
+    ]);
+    assert.equal(new Headers(calls[0]?.init?.headers).get('authorization'), null);
+    assert.deepEqual(new Uint8Array(await icon.arrayBuffer()), bytes);
+    assert.equal(icon.headers.get('content-type'), 'image/svg+xml');
+    assert.equal(icon.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(icon.headers.get('content-security-policy'), "default-src 'none'; sandbox");
+
+    const off = [['plugins', 'acme-notes', 'screenshots', '10'], ['plugins', 'acme-notes', 'screenshots'], ['plugins', 'Acme', 'icon']];
+    for (const path of off) assert.equal((await call(() => route.GET(get(), params(path)), 's')).status, 404, path.join('/'));
+    assert.equal(calls.length, 2);
+  }, () => new Response(bytes, {
+    headers: { 'content-type': 'image/svg+xml', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox" },
+  }));
+});
+
 test('a malformed body is refused here; an anonymous request gets the daemon refusal as it is', async () => {
   await withRoutes(async (call, calls) => {
     const route = await import('../app/api/ui/marketplace/[[...path]]/route');

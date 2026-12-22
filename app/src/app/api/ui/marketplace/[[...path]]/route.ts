@@ -6,8 +6,8 @@
  * signed-in person, and its writes a superadmin signed in to the app; the
  * daemon token never travels here. The module off, the daemon answers 404.
  */
-import { proxyJson } from '@/lib/ui/proxy';
-import { marketplaceBody, marketplaceReadPath, marketplaceWritePath } from '@/lib/ui/marketplace-proxy';
+import { proxyBinary, proxyJson } from '@/lib/ui/proxy';
+import { marketplaceBody, marketplaceMediaPath, marketplaceReadPath, marketplaceWritePath } from '@/lib/ui/marketplace-proxy';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -18,7 +18,10 @@ const notFound = (): Response => Response.json({ error: 'not found' }, { status:
 
 export async function GET(request: Request, props: Params): Promise<Response> {
   const { path = [] } = await props.params;
-  const target = marketplaceReadPath(path, new URL(request.url));
+  const url = new URL(request.url);
+  const image = marketplaceMediaPath(path, url);
+  if (image) return proxyBinary(image, { securityHeaders: true });
+  const target = marketplaceReadPath(path, url);
   return target ? proxyJson('GET', target) : notFound();
 }
 

@@ -4,9 +4,10 @@
  *
  * Every read goes through the daemon (`/api/ui/marketplace/*`), which holds
  * the signed index and a cache of the pages: the browser never contacts the
- * site, and nothing it shows is loaded from an address of the site. That is
- * why a catalog card has no picture: the icon a page names is a remote URL,
- * and the README's images are dropped by the sanitizer (`readmeHtml`).
+ * site, and nothing it shows is loaded from an address of the site. An icon or
+ * a screenshot is a path of the daemon, which fetches and checks it
+ * (`catalogMediaProxyUrl`); the addresses a page names are never loaded, and
+ * the README's images are dropped by the sanitizer (`readmeHtml`).
  *
  * The shapes below mirror the daemon's routes
  * (`orchestrator/src/plugins-bundled/marketplace/{routes,service,updates}.ts`).
@@ -15,6 +16,7 @@
  */
 import type { PluginCardData } from '@/components/plugin-card';
 import type { PluginPublic } from '@/lib/plugin-gallery';
+import type { PluginCategory } from '@/lib/plugin-categories';
 import { catalogRequirementText, type CatalogRequirement, type CatalogTrust, type PluginPreview } from '@/lib/plugin-install';
 import { apiErrorMessage } from '@/lib/api-error';
 import { sanitizeMarkdownHtml } from '@/lib/markdown';
@@ -34,6 +36,9 @@ export type CatalogRefusal = {
   requires: CatalogRequirement | null;
 };
 
+/** Where a word of the search was found, and the word as the plugin writes it (a category's slug). */
+export type CatalogMatch = { field: 'name' | 'description' | 'keyword' | 'category' | 'publisher'; word: string };
+
 /** One plugin of `GET /api/marketplace/plugins`: what the signed index says, plus its cached page's words. */
 export type CatalogEntry = {
   id: string;
@@ -50,6 +55,16 @@ export type CatalogEntry = {
   publishedAt: string;
   label: string | null;
   description: string | null;
+  /** The rest comes from the cached page too: empty or `null` while it is unread. */
+  categories: PluginCategory[];
+  keywords: string[];
+  installs: number | null;
+  publisherName: string | null;
+  /** Daemon paths (`/api/marketplace/plugins/…`): load them through `catalogMediaProxyUrl`. */
+  icon: string | null;
+  screenshots: string[];
+  /** One per word searched; empty without a search. */
+  matches: CatalogMatch[];
 };
 
 export type CatalogIndexMeta = {
@@ -59,7 +74,13 @@ export type CatalogIndexMeta = {
   source: 'cache' | 'network' | null;
 };
 
-export type CatalogListing = { items: CatalogEntry[]; total: number; index: CatalogIndexMeta };
+export type CatalogListing = {
+  items: CatalogEntry[];
+  total: number;
+  /** Every category with how many plugins of the channel it holds, search and filter aside. */
+  categories: Array<{ id: PluginCategory; count: number }>;
+  index: CatalogIndexMeta;
+};
 
 export type MarketplaceStatus = {
   online: boolean;
@@ -98,7 +119,18 @@ export type IndexedPlugin = {
   versions: Array<{ version: string; channel: CatalogChannel; apiVersion: number; permissions: string[]; size: number; publishedAt: string; yanked: { at: string; reason: string } | null }>;
 };
 
-export type CatalogPluginAnswer = PageAnswer<CatalogPluginPage> & { indexed: IndexedPlugin | null };
+/** The images of a plugin's page as daemon paths. */
+export type CatalogMediaPaths = { icon: string | null; screenshots: string[] };
+
+export type CatalogPluginAnswer = PageAnswer<CatalogPluginPage> & { indexed: IndexedPlugin | null; media: CatalogMediaPaths };
+
+/**
+ * A daemon image path as the browser loads it. Anything else reads as no
+ * image: the browser never loads an address the daemon did not hand out.
+ */
+export function catalogMediaProxyUrl(path: string | null): string | null {
+  return path?.startsWith('/api/marketplace/plugins/') ? `${BASE}${path.slice('/api/marketplace'.length)}` : null;
+}
 
 export type CatalogVersion = {
   version: string;
@@ -190,9 +222,10 @@ export function fetchCatalogStatus(): Promise<MarketplaceStatus> {
   return call('GET', '');
 }
 
-export function fetchCatalog(query: { q?: string; channel?: CatalogChannel } = {}): Promise<CatalogListing> {
+export function fetchCatalog(query: { q?: string; category?: PluginCategory; channel?: CatalogChannel } = {}): Promise<CatalogListing> {
   const params = new URLSearchParams();
   if (query.q?.trim()) params.set('q', query.q.trim().slice(0, 100));
+  if (query.category) params.set('category', query.category);
   if (query.channel) params.set('channel', query.channel);
   const text = params.toString();
   return call('GET', `/plugins${text ? `?${text}` : ''}`);

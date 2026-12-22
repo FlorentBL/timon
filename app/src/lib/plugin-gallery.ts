@@ -38,6 +38,7 @@ import { parseApiError } from '@/lib/api-error';
 import { compareText } from '@/lib/intl';
 import { moduleOffCause } from '@/lib/module-off-reason';
 import { PRODUCT_LAYOUT_PLUGIN, PRODUCT_THEME_PLUGIN } from '@/lib/plugin-host/loader';
+import type { PluginCategory } from '@/lib/plugin-categories';
 
 export type PluginPublic = {
   id: string;
@@ -57,6 +58,10 @@ export type PluginPublic = {
   kind: string[];
   label: string | null;
   description: string | null;
+  /** Where the gallery files it, never empty. Absent from older daemons. */
+  categories?: PluginCategory[];
+  /** What the manifest asks for; empty for a bundled module. Absent from older daemons. */
+  permissions?: string[];
   author: string | null;
   /** `null` for bundled (the catalogue is the trust). Third-party: Ed25519 admission. */
   signed: boolean | null;
