@@ -373,9 +373,11 @@ In the `full` pipeline, Timon creates at most one automatic review per coding ro
 
 If the third review still requests changes, Timon blocks the first coding task.
 Retrying it or moving it back to **Pending** is refused because the first round
-already has a review. To continue, create a new coding task with the latest
-review feedback and point dependent tasks at the new task. The original chain
-keeps its reports and reviews.
+already has a review. If the work is good, merge its branch yourself, open that
+first task and use **Mark as merged** with the merge commit: the task is done and
+the tasks that depend on it start. Otherwise, create a new coding task with the
+latest review feedback and point dependent tasks at the new task. The original
+chain keeps its reports and reviews.
 
 A project can also land its jobs through a pull request instead of a local merge: see [Land a job through a pull request](pull-requests.md).
 
