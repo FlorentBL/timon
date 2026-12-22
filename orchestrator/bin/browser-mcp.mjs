@@ -19,11 +19,19 @@ const GESTURE_BUDGET_MS = 45_000;
 const COMMAND_TIMEOUT_NOTE = 'The browser command took too long or was cancelled. Check the page before continuing.';
 const active = new Map();
 const requests = new AsyncLocalStorage();
+/** Why the page must be observed again before anything changes it; a new object each time it is set. */
 let observationRequired;
+const observationError = ({ code, message }) => Object.assign(new Error(message), { code });
 function unknownResult() {
-  observationRequired = Symbol();
-  return Object.assign(new Error('The action may have taken effect. Use take_snapshot or take_screenshot to verify the outcome before continuing. Never repeat an unconfirmed action.'),
-    { code: 'browser_result_unknown' });
+  observationRequired = { code: 'browser_result_unknown', message: 'The action may have taken effect. Use take_snapshot or take_screenshot to verify the outcome before continuing. Never repeat an unconfirmed action.' };
+  return observationError(observationRequired);
+}
+const USER_DRIVING_NOTE = 'The user is driving this tab, or used it since you last looked. Use take_snapshot or take_screenshot and continue from what you see; never repeat your last action blindly. If it is refused again, wait a few seconds.';
+function userDriving() {
+  const refusal = { code: 'browser_user_driving', message: USER_DRIVING_NOTE };
+  // An unconfirmed gesture stays the stronger warning.
+  observationRequired ??= refusal;
+  return observationError(refusal);
 }
 const FILE_CHUNK_BYTES = 128 * 1024;
 const MAX_FILE_BYTES = 100 * 1024 * 1024;
@@ -148,7 +156,7 @@ async function command(action, extra = {}, timing) {
   if (remaining <= 0 || signal.aborted) throw new Error(COMMAND_TIMEOUT_NOTE);
   const gesture = extra.operation === 'click' || extra.operation === 'drag' || extra.operation === 'fill'
     || extra.event?.type === 'click' || extra.event?.type === 'key';
-  if (observationRequired && !['start', 'status', 'snapshot', 'screenshot', 'dialogRespond'].includes(action)) throw unknownResult();
+  if (observationRequired && !['start', 'status', 'snapshot', 'screenshot', 'dialogRespond'].includes(action)) throw observationError(observationRequired);
   const observation = observationRequired;
   const started = timing && performance.now();
   let answered = false;
@@ -164,6 +172,7 @@ async function command(action, extra = {}, timing) {
     const body = await response.json();
     answered = response.ok ? Object.hasOwn(body, 'result') : response.status < 500 || body.code === 'browser_command_timeout';
     if (body.code === 'browser_result_unknown') throw unknownResult();
+    if (body.code === 'browser_user_driving') throw userDriving();
     if (gesture && !answered) throw unknownResult();
     if (!response.ok) {
       throw Object.assign(new Error(body.error || `Browser request failed (${response.status}).`), typeof body.code === 'string' ? { code: body.code } : {});
@@ -374,8 +383,8 @@ lines.on('line', async line => {
     ok = true;
   } catch(error) {
     if (silentOnCancel?.aborted) return;
-    const structuredContent = error.code === 'browser_result_unknown'
-      ? { code: error.code, outcome: 'unknown', requiresObservation: true, message: error.message } : undefined;
+    const outcome = { browser_result_unknown: 'unknown', browser_user_driving: 'refused' }[error.code];
+    const structuredContent = outcome ? { code: error.code, outcome, requiresObservation: true, message: error.message } : undefined;
     send({jsonrpc:'2.0',id:msg.id,result:{isError:true,structuredContent,
       content:[{type:'text',text:structuredContent ? JSON.stringify(structuredContent) : error.message}]}});
   }

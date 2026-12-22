@@ -407,6 +407,30 @@ test('a fill whose reply is lost reports an unknown outcome and blocks the next 
 });
 
 
+test('a command refused because the user drives blocks changes until a fresh observation', async t => {
+  let driving = true;
+  const { requests, client } = await harness(t, body => (driving && body.action === 'target'
+    ? { status: 409, code: 'browser_user_driving', error: 'The user is driving this tab.' }
+    : { result: { ok: true } }));
+  const rpc = client('mock');
+  const call = (name: string, args: Record<string, unknown> = {}) => rpc('tools/call', { name, arguments: args });
+  const { result } = await call('fill', { uid: '3', value: 'Ada' });
+  assert.equal(result.isError, true);
+  assert.deepEqual(result.structuredContent, JSON.parse(result.content[0].text));
+  assert.equal(result.structuredContent.code, 'browser_user_driving');
+  assert.equal(result.structuredContent.outcome, 'refused');
+  assert.equal(result.structuredContent.requiresObservation, true);
+  assert.match(result.structuredContent.message, /user is driving/);
+  driving = false;
+  const before = requests.length;
+  for (const reply of [await call('fill', { uid: '3', value: 'Ada' }), await call('navigate_page', { url: 'https://x.example/' })]) {
+    assert.equal(reply.result.structuredContent.code, 'browser_user_driving');
+  }
+  assert.deepEqual(requests.slice(before).map(({ body }) => body.action), ['start', 'start'], 'nothing but the start reaches the daemon');
+  await call('take_screenshot');
+  assert.equal((await call('fill', { uid: '3', value: 'Ada' })).result.isError, undefined);
+});
+
 /**
  * A fake post editor behind the daemon route: a title and a body field, an attach button that opens a
  * file chooser, an attachment marker, and a publish button (uid 15, or at 400,300) that counts publications.
@@ -574,6 +598,19 @@ test('an uncertain click stops the sequence, and the next sequence is refused un
   editor.page.stale = false;
   const after = await rpc('tools/call', { name: 'run_sequence', arguments: { steps: [{ op: 'fill', uid: '11', value: 'checked' }] } });
   assert.equal(sequenceOf(after).completed, 1);
+});
+
+test('a sequence stops where the user takes the tab, sending none of the later steps', async (t) => {
+  const editor = fakeEditor((body) => (body.action === 'target' && body.uid === '12'
+    ? { status: 409, code: 'browser_user_driving', error: 'The user is driving this tab.' } : undefined));
+  const { requests, client } = await harness(t, editor.respond);
+  const rpc = client('mission-editor');
+  const ran = sequenceOf(await rpc('tools/call', { name: 'run_sequence', arguments: { steps: [
+    { op: 'fill', uid: '11', value: 'Title' }, { op: 'fill', uid: '12', value: 'Body' }, { op: 'click', uid: '15' },
+  ] } }));
+  assert.deepEqual([ran.stopped?.reason, ran.stopped?.step, ran.completed], ['user_driving', 2, 1]);
+  assert.equal(requests.filter(({ body }) => body.uid === '15').length, 0);
+  assert.equal(editor.page.published, 0);
 });
 
 test('a sequence stops on its own deadline and on cancellation, leaving the later steps unsent', async (t) => {
