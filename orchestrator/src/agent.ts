@@ -142,7 +142,7 @@ import { applyMissionMcpServers } from './mission-mcp-servers.js';
 import { conversionBackendRefusal, conversionMissionById, conversionToolCardRefusal, isConversionSource } from './users/conversion-mission.js';
 import {
   isReadOnlySource, readOnlySource, READ_ONLY_PERMISSION_MODE, READ_ONLY_WEB_TOOLS, readOnlyBackendRefusal,
-  scopedReadOnlySpawn, scopedReadOnlyLaunch, READ_ONLY_COMMAND_PROMPT, type ReadOnlyMission,
+  scopedReadOnlySpawn, scopedReadOnlyLaunch, scopedReadOnlyPrompt, type ReadOnlyMission,
 } from './read-only-mission.js';
 import { metaCarriesRemoteOrigin, sourceMetaWithRemoteOrigin, type RemoteOrigin } from './remote-origin.js';
 import { remoteRunsConfined } from './remote-execution.js';
@@ -2605,7 +2605,7 @@ async function spawnMissionProcess(
   const untrusted = trust === 'third-party';
   const readOnly = isReadOnlySource(dbApi.getMission(missionId)?.source_meta);
   const spec: SpawnResult = await buildSealedSpawn(backend, spawnOpts, seal,
-    readOnlyCommands && ((built) => scopedReadOnlySpawn(built, readOnlyCommands, missionId, seal)));
+    readOnlyCommands && ((built) => scopedReadOnlySpawn(built, readOnlyCommands, missionId, seal, cfg.cwd)));
 
   // child_process.spawn (not node-pty): the CLI must not detect a TTY on
   // stdin or it falls into interactive mode. Piped stdio gives us the
@@ -3084,7 +3084,7 @@ async function spawnTurn(args: {
   // Checked at every turn, like the backend: remote work only reads and notifies, so it never gets
   // the server that writes issues with the operator's GitHub account.
   if (readOnlyCommands && dbApi.missionRemoteOrigin(missionId)) {
-    throw new Error('a mission another machine causes cannot run GitHub issue operations');
+    throw new Error('a mission another machine causes cannot run GitHub issue operations or send agent messages');
   }
   // A pre-allow the CLI will drop must not fail in silence: an autonomous
   // mission would only show it as a denied card in the daemon log.
@@ -3117,7 +3117,7 @@ async function spawnTurn(args: {
 
   const spawnOpts: BuildSpawnOpts = {
     agentName,
-    systemPrompt: readOnlyCommands ? `${systemPrompt}\n\n${READ_ONLY_COMMAND_PROMPT}` : systemPrompt,
+    systemPrompt: readOnlyCommands ? `${systemPrompt}\n\n${scopedReadOnlyPrompt(readOnlyCommands)}` : systemPrompt,
     message,
     images,
     resumeSession,

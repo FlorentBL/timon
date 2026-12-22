@@ -119,9 +119,10 @@ export type PluginTraceOptions = {
   payload?: boolean;
 };
 
-/** API 32 — a read-only mission's explicit exception for GitHub CLI issue operations. */
+/** A read-only mission's explicit exceptions: at least one. */
 export type PluginReadOnlyMissionOptions = {
-  githubIssues: {
+  /** API 32 — GitHub CLI issue operations on one repository, as one account. */
+  githubIssues?: {
     /** A GitHub.com repository in owner/name form. The model cannot change it. */
     repository: string;
     operations: readonly ('list' | 'view' | 'create' | 'comment')[];
@@ -129,6 +130,20 @@ export type PluginReadOnlyMissionOptions = {
     configDir: string;
     /** Only this GitHub account may run the commands. */
     login: string;
+  };
+  /**
+   * API 35 — one tool that leaves a message in the inbox of a listed agent.
+   * Needs the `messages:send` permission in the manifest, and in a request the
+   * caller's own right to write to agents: the list restricts that right, it
+   * grants none. The message is a `msg`: it wakes nobody and has no answer the
+   * mission could read. Timon wraps the text in a header that names your
+   * plugin and the mission and marks it as untrusted data.
+   */
+  agentMessages?: {
+    /** Exact names of the agents the mission may write to: 1 to 20, no duplicate. */
+    to: readonly string[];
+    /** Messages the whole mission may send, resumes included: 1 to 5. */
+    max: number;
   };
 };
 
@@ -148,9 +163,10 @@ export type PluginMissionSpawnOverrides = {
    * unguarded, a remote agent, a third-party dialect) is refused with
    * `override_denied`, never run writable instead. Not combinable with
    * `extraMcp` or `allow` (`invalid`). Meant for a mission that reads text
-   * nobody vouches for. From API 32, the object form exposes only the listed
-   * GitHub issue operations as structured tools. Other commands and file
-   * writes remain unavailable. A backend without support for this exception
+   * nobody vouches for. The object form exposes only the exceptions it names,
+   * as structured tools: the listed GitHub issue operations (API 32), a
+   * message to one of the listed agents (API 35). Other commands and file
+   * writes remain unavailable. A backend without support for these exceptions
    * refuses the spawn, and so does a mission another machine causes
    * (`invalid`).
    */

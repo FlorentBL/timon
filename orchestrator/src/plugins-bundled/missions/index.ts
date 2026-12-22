@@ -14,6 +14,8 @@ import type { Context } from '@deepseek-ai/cordis';
 import type { ModuleManifest } from '../../kernel/registry.js';
 import { registerRoutes } from './routes.js';
 import { registerSubagentRoutes } from './subagent-routes.js';
+import { handleReadOnlyMessage } from '../../read-only-messages.js';
+import { READ_ONLY_MESSAGE_PATH } from '../../read-only-mission.js';
 import { startPermissionExpiry } from '../../permissions.js';
 import { startElicitationExpiry } from '../../elicitations.js';
 import { startStdioBridgeLifecycle } from '../../mcp-stdio-bridges.js';
@@ -132,6 +134,8 @@ export function apply(ctx: Context): void {
   registerMissionShareRoutes(ctx.http.router());
   registerRoutes(ctx.http.router());
   registerSubagentRoutes(ctx.http.router());
+  // Authenticated by the credential of the mission's message server, before any other (`http/auth.ts`).
+  ctx.http.router().post(READ_ONLY_MESSAGE_PATH, handleReadOnlyMessage);
   registerEgressRoutes(ctx.http.router());
   registerFenceGrantRoutes(ctx.http.router());
 
