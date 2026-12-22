@@ -7,23 +7,25 @@
  * the Kanban permission (`kanban:write` to change, `kanban:read` or
  * `kanban:write` to read), then 404 when the card is not the viewer's — the
  * same answer as for a card that does not exist, so an id reveals nothing.
+ * Staging an idea's files also asks for a mission's own token.
  */
 import type { Request, Response, Router } from 'express';
 import { z } from 'zod';
 import { auditRequest } from '../../users/audit-actor.js';
-import { rejectIfDenied, rejectUnlessAny, requireAuth, viewerFromRequest } from '../../users/identity.js';
+import { rejectIfDenied, rejectUnlessAny, requestHasPermission, requireAuth, viewerFromRequest } from '../../users/identity.js';
 import { scopedDb } from '../../users/scoped-db.js';
-import type { ProjectTodoRow, TaskRow } from '../../db.js';
+import { dbApi, type ProjectTodoRow, type TaskRow } from '../../db.js';
+import { missionProjectOf } from '../../users/mission-shares.js';
 import {
   AttachmentError, AttachmentIdSchema, AttachmentUploadSchema, attachmentHeaders, attachmentStream,
   deleteTaskAttachment, deleteTodoAttachment, getTaskAttachment, getTodoAttachment, listTodoAttachments,
-  publicTaskAttachment, publicTodoAttachment, saveTaskAttachment, saveTodoAttachment, taskAttachmentsWithInherited,
-  TaskIdSchema, TodoIdParamSchema, type StoredAttachment,
+  publicTaskAttachment, publicTodoAttachment, saveTaskAttachment, saveTodoAttachment, stageTodoAttachments,
+  taskAttachmentsWithInherited, TaskIdSchema, TodoIdParamSchema, type StoredAttachment,
 } from '../../attachments.js';
 import { apiError } from '../../api-error.js';
 // The notebook's tile shows the count: tell the client the idea moved.
 import { publishTodoChanged } from './todo-api.js';
-import { rejectCrossProject } from './project-fence.js';
+import { agentProject, rejectCrossProject } from './project-fence.js';
 import { rejectProjectRole, rejectTaskProjectRole } from './project-role.js';
 
 const READ_PERMISSIONS = ['kanban:read', 'kanban:write'] as const;
@@ -56,6 +58,34 @@ function visibleTodo(req: Request, res: Response, access: 'read' | 'write'): Pro
   if (!todo) { res.status(404).json(apiError('todo_not_found', 'project-todo item not found')); return null; }
   if (access === 'write' && rejectProjectRole(req, res, todo.project, 'edit')) return null;
   return todo;
+}
+
+/** The mission runs a series of its own: it plans beyond one project. */
+function pilotsSeries(missionId: string): boolean {
+  const seriesId = dbApi.seriesIdForMission(missionId);
+  return seriesId !== null && (dbApi.seriesPilotMission(seriesId) ?? seriesId) === missionId;
+}
+
+/**
+ * The mission the request's own token is bound to, when it may stage this
+ * idea's files: an idea of the project it works for; any idea its account sees
+ * when it pilots a series or has no project, if that account holds
+ * `kanban:read` itself. Answers every refusal. The `X-TIMON-Mission` header is
+ * what the caller says, not what it is: only the token counts.
+ */
+function stagingMission(req: Request, res: Response, todo: ProjectTodoRow): string | null {
+  const missionId = req.auth?.kind === 'api-token' ? req.auth.missionId : null;
+  const mission = missionId ? scopedDb(viewerFromRequest(req)).getMission(missionId) : undefined;
+  if (!mission) {
+    res.status(403).json(apiError('mission_token_required', 'Only a mission may stage the files of an idea.'));
+    return null;
+  }
+  const project = missionProjectOf(mission) ?? agentProject(mission.agent_name);
+  if (project && todo.project === project) return mission.id;
+  if ((!project || pilotsSeries(mission.id)) && requestHasPermission(req, 'kanban:read')) return mission.id;
+  auditRequest(req, 'authz.denied', `todo:${todo.id}:stage`);
+  res.status(403).json(apiError('todo_other_project', 'This mission may only open the files of ideas of its own project.'));
+  return null;
 }
 
 function attachmentParams(req: Request, res: Response): string | null {
@@ -146,6 +176,27 @@ export function registerAttachmentRoutes(app: Router): void {
       auditRequest(req, 'todo.attachment_add', `${id} ${saved.id}`);
       publishTodoChanged(todo);
       res.status(201).json({ attachment: publicTodoAttachment(saved) });
+    } catch (err) {
+      refuse(res, err);
+    }
+  });
+
+  // A POST, not an option of the GET: it writes into the mission's own folder.
+  app.post('/api/project-todo/:id/attachments/stage', (req, res) => {
+    const todo = visibleTodo(req, res, 'read');
+    if (!todo) return;
+    const missionId = stagingMission(req, res, todo);
+    if (!missionId) return;
+    try {
+      const staged = new Map(stageTodoAttachments(todo.id, missionId).map((a) => [a.id, a.path]));
+      auditRequest(req, 'todo.attachment_stage', `${todo.id} mission:${missionId} files:${staged.size}`);
+      // The one route that answers a path: it is a copy the calling mission alone is meant to read.
+      res.json({
+        attachments: listTodoAttachments(todo.id).map((a) => {
+          const path = staged.get(a.id);
+          return path ? { ...publicTodoAttachment(a), path } : publicTodoAttachment(a);
+        }),
+      });
     } catch (err) {
       refuse(res, err);
     }
