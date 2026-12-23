@@ -3,7 +3,7 @@ title: Find and install plugins
 sidebar_position: 7
 ---
 
-Timon has an online catalog of plugins, published on timon-ai.com and signed by Timon. You browse it from **Plugins → Discover**, install a plugin after reading what it asks for, update it when a new version is out, and put the previous version back if the update does not suit you. Everything in the catalog is free.
+Timon has an online catalog of plugins, published on timon-ai.com and signed by Timon. You browse it from **Plugins → Discover**, install a plugin after reading what it asks for, update it when a new version is out, and put the previous version back if the update does not suit you. Plugins of the catalog are free, except those of [Timon Pro](#timon-pro), marked **Pro**.
 
 The catalog is the **Plugin catalog** plugin (`@timon/marketplace`), on by default. Turn it off in **Settings → Plugins** and the **Plugins** page lists your installed plugins only; Timon then no longer contacts the catalog, except to keep [revocations](#revoked-plugins) applied to plugins you already installed from it.
 
@@ -54,6 +54,19 @@ Below, up to four tabs, each with its own address:
 - **Versions**: the release notes, the installed version marked, and **Revert to** the version an update replaced.
 
 The publisher's name leads to their page: the plugins they publish in the catalog, their website, and a link to their page on timon-ai.com.
+
+## Timon Pro
+
+**Timon Pro**, in the side column of **Plugins** and at the foot of **Discover**, presents the plugins that need a paid licence, what Free and Pro each give, and what happens when a licence ends. Today it holds one plugin, [Multi-user](multi-user.md). The page is shipped with Timon, so you can read it even when the catalog cannot be reached.
+
+A Pro plugin's page is complete without a licence: what it adds, what it asks for, its screenshots and versions when the catalog has them. Only the download waits:
+
+- without a licence, **Upgrade to Timon Pro** opens the plans on timon-ai.com in your browser, and **I have a licence** opens **Settings › License**, where you enter your key. Accounts that cannot manage the licence see the presentation without that button;
+- with an active licence, the page offers **Install**, or says **Coming soon** while the catalog does not offer the plugin yet.
+
+When the download is refused, Timon says why and what to do: activate your licence, renew it, or look at the plans. If Timon is offline and cannot refresh your licence, it says so: your licence is not rejected, try again once the connection is back. Updating a Pro plugin follows the same rule as installing it; **Revert to** downloads nothing. The command line follows the same rules.
+
+If a licence ends, Multi-user stops and the team's accounts are suspended, never deleted: see [Without it](multi-user.md#without-it).
 
 ## Uninstall a plugin
 
@@ -121,7 +134,7 @@ The terminal shows the same facts as the consent sheet and asks before installin
 
 ## What the catalog learns
 
-Browsing the catalog sends no account and no identifier of yours: Timon downloads the signed list of plugins and the pages you open. If you share [usage statistics](privacy.md), Timon also counts each install and uninstall of a catalog plugin, by its name and version only, without the random identifier of your installation. Turn statistics off and nothing is counted.
+Browsing the catalog sends no account and no identifier of yours: Timon downloads the signed list of plugins and the pages you open. Downloading a Timon Pro plugin is the exception: your licence goes with that one request, so the catalog can check it. A catalog set by your organisation with `TIMON_MARKETPLACE_URL` never receives it. If you share [usage statistics](privacy.md), Timon also counts each install and uninstall of a catalog plugin, by its name and version only, without the random identifier of your installation. Turn statistics off and nothing is counted.
 
 ## For plugin authors
 

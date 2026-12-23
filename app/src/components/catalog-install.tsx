@@ -27,6 +27,7 @@ import {
   discardPreviewGroup,
   isStalePreview,
   stageFromCatalog,
+  PluginInstallError,
   stagedCatalogChildren,
   type ChildExecConsent,
   type ChildVaultConsent,
@@ -34,11 +35,31 @@ import {
   type VaultConsent,
 } from '@/lib/plugin-install';
 import { t } from '@/lib/i18n';
-import { addedByUpdate, prepareUpdate } from '@/lib/marketplace';
+import { addedByUpdate, CatalogReadError, prepareUpdate } from '@/lib/marketplace';
+import { proGesture } from '@/lib/plugin-pro';
 import { useReturnFocus } from '@/lib/return-focus';
 import { openTeamAssistantOnFirstEnable } from '@/lib/team-packs';
 
 export type CatalogInstallOptions = { version?: string; channel?: 'stable' | 'beta' };
+
+/** The toast of a plugin that was not staged; a licence refusal carries what to do about it. */
+function refusalToast(error: unknown): void {
+  const description = error instanceof Error ? error.message : String(error);
+  const code = error instanceof PluginInstallError || error instanceof CatalogReadError ? error.code : null;
+  const gesture = proGesture(code);
+  toast.error(t('pluginsPage.install.previewFailed'), {
+    description,
+    ...(gesture ? {
+      action: {
+        label: t(`pluginsPro.gesture.${gesture.kind}`),
+        onClick: () => {
+          if (gesture.external) window.open(gesture.href, '_blank', 'noopener,noreferrer');
+          else window.location.assign(gesture.href);
+        },
+      },
+    } : {}),
+  });
+}
 
 export function useCatalogInstall({ onInstalled }: { onInstalled?: () => Promise<void> | void } = {}): {
   /** Stages `id` and opens the sheet; a refusal (revoked, incompatible, off…) is a toast. */
@@ -71,7 +92,7 @@ export function useCatalogInstall({ onInstalled }: { onInstalled?: () => Promise
       setPreview(next.preview);
       setOpen(true);
     } catch (err) {
-      toast.error(t('pluginsPage.install.previewFailed'), { description: err instanceof Error ? err.message : String(err) });
+      refusalToast(err);
     } finally {
       setStaging(null);
     }

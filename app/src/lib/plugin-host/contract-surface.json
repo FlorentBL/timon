@@ -884,6 +884,10 @@
       "usePluginCover": {
         "type": "export",
         "since": 37
+      },
+      "usePluginPro": {
+        "type": "export",
+        "since": 37
       }
     },
     "api.js": {

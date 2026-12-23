@@ -2523,6 +2523,8 @@ declare module '@timon/ui' {
       /** Timon revoked it: `refusal` reads in red, it must not run. */
       revoked: boolean;
       installs: number | null;
+      /** Part of Timon Pro; absent from older hosts. */
+      pro?: boolean;
     };
     /** The tile of this plugin, `plugins.tile` included: a React node, to place as given. */
     tile: unknown;
@@ -2626,6 +2628,30 @@ declare module '@timon/ui' {
   export type PluginTypesValue = { types: PluginTypeChip[] };
   /** The chips of `plugins.types` (client API 37); `null` outside the slot. */
   export function usePluginTypes(): PluginTypesValue | null;
+  /** One action of `plugins.pro` (client API 37). */
+  export type PluginProAction = {
+    /** `plans` opens the site's offers, `activate` the licence screen, `offer` the Timon Pro page. */
+    id: 'plans' | 'activate' | 'offer';
+    label: string;
+    href: string;
+    /** Opens in the browser, outside Timon. */
+    external: boolean;
+    /** To call when the link is followed. */
+    select: () => void;
+  };
+  /** The call to Timon Pro of `plugins.pro` (client API 37). */
+  export type PluginProValue = {
+    /** `hero` heads the offer, `band` is the call on Discover, `gate` stands on a Pro plugin's page. */
+    variant: 'hero' | 'band' | 'gate';
+    title: string;
+    text: string;
+    /** Said once a licence is in force, `null` otherwise. */
+    status: string | null;
+    /** Already chosen by the licence and the viewer's rights. */
+    actions: PluginProAction[];
+  };
+  /** The value of `plugins.pro` (client API 37); `null` outside the slot. */
+  export function usePluginPro(): PluginProValue | null;
   /** The tile of `plugins.tile` (client API 37); `null` outside the slot. */
   export function usePluginTile(): PluginTileValue | null;
   /** The row of `plugins.row` (client API 37); `null` outside the slot. */

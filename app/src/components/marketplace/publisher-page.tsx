@@ -58,7 +58,7 @@ const LINK = 'inline-flex items-center gap-1 rounded text-[13px] font-medium tex
 /** Their plugins as the `marketplace.card` occupant draws them. */
 function Cards({ views }: { views: PluginView[] }): ReactElement {
   const router = useRouter();
-  const { canInstall, install, staging } = usePluginsArea();
+  const { canInstall, proLocked, install, staging } = usePluginsArea();
   const cards = views.flatMap((view): MarketplaceCardValue[] => {
     const entry = view.entry;
     if (!entry) return [];
@@ -73,7 +73,7 @@ function Cards({ views }: { views: PluginView[] }): ReactElement {
       href: catalogPluginHref(entry.id),
       publisherHref: publisherHref(entry.publisher),
       open: () => router.push(catalogPluginHref(entry.id)),
-      install: canInstall && state === 'available' ? () => install(entry.id) : null,
+      install: canInstall && state === 'available' && !(view.pro && proLocked) ? () => install(entry.id) : null,
       installing: staging === entry.id,
     }];
   });

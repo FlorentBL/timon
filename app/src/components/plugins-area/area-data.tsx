@@ -56,6 +56,8 @@ export type PluginsArea = {
   canInstall: boolean;
   /** The licence fixes the composition: no switch, no install. */
   fixed: boolean;
+  /** No licence in force: a Pro plugin is shown, not installed. */
+  proLocked?: boolean;
   busy: string | null;
   /** The last refusal of a toggle. */
   failure: string | null;
@@ -258,6 +260,7 @@ export function PluginsAreaData({ children }: { children: ReactNode }): ReactEle
     retryCatalog: () => setAttempt((n) => n + 1),
     canInstall,
     fixed,
+    proLocked: licence !== null && licence.status !== 'valid',
     busy,
     failure,
     toggle: fixed ? undefined : (id, enabled) => { void ask(id, enabled); },

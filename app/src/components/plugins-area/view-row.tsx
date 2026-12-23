@@ -4,8 +4,11 @@
  * A `PluginView` drawn with the shared pieces: its tile, its row and the one
  * action each screen gives it.
  */
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import type { ReactElement, ReactNode } from 'react';
+import { Lock } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { t } from '@/lib/i18n';
 import { catalogMediaProxyUrl } from '@/lib/marketplace';
@@ -80,6 +83,7 @@ export function ViewRow({ view, meta = [], dense = false, bare, lines, highlight
               refusal: view.refusal,
               revoked: view.revoked,
               installs: view.installs,
+              pro: view.pro,
             },
             tile: <ViewTile view={view} size={dense ? 'sm' : 'md'} />,
             meta: [...meta, ...viewStates(view)],
@@ -139,8 +143,19 @@ export function standing(view: PluginView): { key: string; tone: string } | null
 
 /** The action of a row among the catalog's: Install, Update, or where it already stands. */
 export function DirectoryAction({ view }: { view: PluginView }): ReactElement | null {
-  const { canInstall } = usePluginsArea();
+  const { canInstall, proLocked } = usePluginsArea();
   const stands = view.update && canInstall ? null : standing(view);
   if (stands) return <span className={`whitespace-nowrap text-[13px] ${stands.tone}`}>{t(stands.key)}</span>;
+  // Without a licence a Pro plugin is looked at, not installed: its page says what opens it.
+  if (view.pro && proLocked && !view.installed) {
+    return (
+      <Button asChild size="sm" variant="secondary">
+        <Link href={pluginHref(view.id)} aria-label={t('pluginsPro.discoverNamed', { name: view.name })}>
+          <Lock aria-hidden />
+          {t('pluginsPro.discover')}
+        </Link>
+      </Button>
+    );
+  }
   return <InstallAction view={view} />;
 }

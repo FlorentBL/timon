@@ -14,7 +14,7 @@ import { fetchCatalogVersions } from '@/lib/marketplace';
 import { GALLERY_PROVENANCES, GALLERY_TYPES, kindLabel, matchesFilter, type GalleryType, type PluginProvenance } from '@/lib/plugin-gallery';
 import { attentionReason, releaseNoteLine, type PendingUpdate, type UpdateOutcome } from '@/lib/plugin-installed';
 import { fold, groupInstalled, matchesName, type InstalledGroup, type PluginView } from '@/lib/plugin-view';
-import { CONNECTORS_CONNECTED, installedHref, listHref, pluginHref, PLUGINS_HOME } from '@/lib/plugins-routes';
+import { CONNECTORS_CONNECTED, installedHref, listHref, pluginHref, PLUGINS_HOME, PLUGINS_PRO } from '@/lib/plugins-routes';
 import { SourceNotice } from '../also-in';
 import { usePluginsArea } from '../area-data';
 import { CARD_COLUMNS } from '../card-shell';
@@ -92,8 +92,10 @@ function RowAction({ view, group, updating }: { view: PluginView; group: Install
   const router = useRouter();
   const { canInstall } = usePluginsArea();
   if (group === 'attention') {
+    // A Pro plugin refused for want of the licence leads to the offer.
+    const href = view.pro && view.installed?.reason === 'skipped:unlicensed' ? PLUGINS_PRO : pluginHref(view.id);
     return (
-      <Button type="button" size="sm" variant="secondary" aria-label={t('pluginsInstalled.viewNamed', { name: view.name })} onClick={() => router.push(pluginHref(view.id))}>
+      <Button type="button" size="sm" variant="secondary" aria-label={t('pluginsInstalled.viewNamed', { name: view.name })} onClick={() => router.push(href)}>
         {t('pluginsInstalled.view')}
       </Button>
     );

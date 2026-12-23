@@ -14,6 +14,7 @@ import { communityViews, featuredPlugins, popularViews } from '@/lib/plugin-disc
 import { listHref } from '@/lib/plugins-routes';
 import { usePluginsArea } from '../area-data';
 import { CatalogNotice } from '../catalog-notice';
+import { proActions, ProBanner } from '../pro-banner';
 import { AreaNotices, Screen } from '../screen-parts';
 import { DiscoverBento } from './discover-bento';
 import { Section, Shelf } from './discover-parts';
@@ -54,6 +55,17 @@ export function DiscoverScreen(): ReactElement {
       <CatalogNotice />
       <AreaNotices />
       <DiscoverBento />
+      <div className="mt-3.5">
+        <ProBanner
+          value={{
+            variant: 'band',
+            title: t('pluginsPro.name'),
+            text: t('pluginsPro.band'),
+            status: null,
+            actions: proActions(['offer'], { canActivate: false }),
+          }}
+        />
+      </div>
       {popular.length > 0 && (
         <Section title={t('pluginsDiscover.popular')} all={listHref(null, { sort: 'installs' })}>
           <Shelf views={popular} />
