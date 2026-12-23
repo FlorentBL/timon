@@ -152,7 +152,7 @@
   "skillMission": {
     "unavailable": "미션에서 사용할 수 없음",
     "unavailableHint": "미션은 ~/.claude를 불러오지 않습니다. 에이전트에 연결하려면 이 스킬을 {brand}(으)로 가져오세요.",
-    "notAttachable": "미션에서 사용할 수 없음: 연결하려면 스킬 페이지에서 {brand}(으)로 가져오세요",
+    "notAttachable": "미션에서 사용할 수 없음: 연결하려면 플러그인 → 스킬에서 {brand}(으)로 가져오세요",
     "import": "{brand}(으)로 가져오기",
     "importTitle": "/{id}을(를) {brand}(으)로 가져오기",
     "importHint": "스킬 폴더를 {path}에 복사합니다. 복사본은 에이전트에 연결할 수 있는 {brand} 스킬이 되며, 원본은 그대로 남습니다.",

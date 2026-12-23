@@ -152,7 +152,7 @@
   "skillMission": {
     "unavailable": "Niedostępna w misjach",
     "unavailableHint": "Misje nie wczytują ~/.claude. Zaimportuj tę umiejętność do {brand}, aby dołączyć ją do agenta.",
-    "notAttachable": "Niedostępna w misjach: zaimportuj ją do {brand} ze strony Umiejętności, aby ją dołączyć",
+    "notAttachable": "Niedostępna w misjach: zaimportuj ją do {brand} z Wtyczki → Umiejętności, aby ją dołączyć",
     "import": "Importuj do {brand}",
     "importTitle": "Importuj /{id} do {brand}",
     "importHint": "Kopiuje folder umiejętności do {path}. Kopia jest umiejętnością {brand}, którą możesz dołączyć do agenta; oryginał zostaje na miejscu.",

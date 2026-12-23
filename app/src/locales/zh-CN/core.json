@@ -161,7 +161,7 @@
   "skillMission": {
     "unavailable": "在任务会话中不可用",
     "unavailableHint": "任务会话不会加载 ~/.claude。请先将此技能导入 {brand}，再分配给智能体。",
-    "notAttachable": "在任务会话中不可用：请先从「技能」页面将其导入 {brand}，再进行分配",
+    "notAttachable": "在任务会话中不可用：请先从「插件」→「技能」将其导入 {brand}，再进行分配",
     "import": "导入 {brand}",
     "importTitle": "将 /{id} 导入 {brand}",
     "importHint": "将技能文件夹复制到 {path}。副本会成为可分配给智能体的 {brand} 技能，原文件夹保留不动。",

@@ -152,7 +152,7 @@
   "skillMission": {
     "unavailable": "ミッションでは利用不可",
     "unavailableHint": "ミッションは ~/.claude を読み込みません。エージェントに割り当てるには、このスキルを {brand} にインポートしてください。",
-    "notAttachable": "ミッションでは利用できません。割り当てるには「スキル」ページから {brand} にインポートしてください",
+    "notAttachable": "ミッションでは利用できません。割り当てるには「プラグイン」→「スキル」から {brand} にインポートしてください",
     "import": "{brand} にインポート",
     "importTitle": "/{id} を {brand} にインポート",
     "importHint": "スキルのフォルダーを {path} にコピーします。コピーはエージェントに割り当てられる {brand} スキルになり、元のスキルはそのまま残ります。",
