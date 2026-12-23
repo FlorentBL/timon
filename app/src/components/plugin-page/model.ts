@@ -17,6 +17,8 @@ export type PageModel = {
   category: PluginCategory;
   brand: string | null;
   iconUrl: string | null;
+  /** The picture the catalog gives the plugin, drawn on its tile. */
+  imageUrl: string | null;
   publisher: string | null;
   publisherHref: string | null;
   trust: CatalogTrust | null;
@@ -78,6 +80,7 @@ export function pageModel(
     category: view?.category ?? categoryOf(entry?.categories),
     brand: view?.brand ?? brandOf(id, []),
     iconUrl: view?.iconUrl ?? null,
+    imageUrl: catalogMediaProxyUrl(entry?.icon ?? view?.entry?.icon ?? null),
     // A package that names no author is at least named.
     publisher: plugin?.publisher.displayName ?? view?.publisher ?? (installed?.source === 'third-party' ? installed.pkg : null),
     publisherHref: page?.publisherHref ?? (view?.publisherHandle ? `/plugins/publishers/${encodeURIComponent(view.publisherHandle)}` : null),
