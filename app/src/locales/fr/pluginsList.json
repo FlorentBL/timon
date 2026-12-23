@@ -1,7 +1,7 @@
 {
   "pluginsList": {
     "all": "Tous les plugins",
-    "results": "{count, plural, one {# résultat} other {# résultats}} pour « {query} »",
+    "results": "{count, plural, one {# résultat} other {# résultats}} pour «\u00a0{query}\u00a0»",
     "within": "Dans {category}.",
     "everywhere": "Chercher partout",
     "matches": "Correspond à « {words} »",

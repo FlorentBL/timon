@@ -1,7 +1,7 @@
 'use client';
 
 /** One entry of the Plugins sidebar: a row of the island, a pill of the narrow band. */
-import type { ReactElement, ReactNode } from 'react';
+import { useEffect, useRef, type ReactElement, type ReactNode } from 'react';
 import Link from 'next/link';
 import { cn } from '@/lib/utils';
 
@@ -18,8 +18,14 @@ export function SidebarLink({ href, current, icon, count, hot = false, children 
   hot?: boolean;
   children: ReactNode;
 }): ReactElement {
+  const ref = useRef<HTMLAnchorElement>(null);
+  // The narrow band scrolls sideways: the page one is on must not start out of sight.
+  useEffect(() => {
+    if (current) ref.current?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }, [current]);
   return (
     <Link
+      ref={ref}
       href={href}
       aria-current={current ? 'page' : undefined}
       className={cn(SIDEBAR_ENTRY, current && 'bg-muted font-medium text-foreground hover:bg-muted [&>svg]:text-primary')}
