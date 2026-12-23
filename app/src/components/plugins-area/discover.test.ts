@@ -104,6 +104,8 @@ test('Discover: the sections with content, and only the suggestions that find so
   assert.match(html, />Your AI subscriptions</);
   assert.match(html, />Most installed</);
   assert.match(html, />From the community</);
+  const notes = html.slice(html.indexOf('data-plugin-row="notes"'), html.indexOf('data-plugin-row="forge"'));
+  assert.match(notes, /data-plugin-install="install"/, 'a row of the shelf carries its action');
   assert.match(html, />Read my mail</);
   assert.doesNotMatch(html, />Dictate</, 'nothing dictates here');
   const unknown = paint(DiscoverScreen, area([], [entry('quiet', { installs: null })]));

@@ -3,6 +3,7 @@
 /** The pieces only Discover draws: what is put forward, the providers' grid and a shelf. */
 import { useState, type ReactElement, type ReactNode } from 'react';
 import Link from 'next/link';
+import { ChevronRight } from 'lucide-react';
 import { t } from '@/lib/i18n';
 import { screenshotOf } from '@/lib/plugin-discover';
 import type { PluginView } from '@/lib/plugin-view';
@@ -17,8 +18,9 @@ export function Section({ title, all, children }: { title: string; all?: string;
       <header className="mb-3 flex items-baseline gap-3">
         <h2 className="m-0 text-[18px] font-semibold">{title}</h2>
         {all && (
-          <Link href={all} className="ml-auto rounded text-[13px] font-medium text-primary underline-offset-4 hover:underline">
+          <Link href={all} className="ml-auto inline-flex items-center gap-0.5 self-center rounded text-[13px] font-medium text-primary underline-offset-4 hover:underline">
             {t('pluginsDiscover.all')}
+            <ChevronRight aria-hidden className="size-3.5" />
           </Link>
         )}
       </header>
