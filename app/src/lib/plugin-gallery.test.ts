@@ -129,7 +129,7 @@ test('the product modules form their own half of the gallery', () => {
   assert.deepEqual(thirdParty.map((p) => p.id), ['acme']);
   const card = toCardData(bundled({}));
   assert.equal(card.label, 'Vault');
-  assert.match(card.description ?? '', /cockpit/);
+  assert.match(card.description ?? '', /Obsidian/);
   assert.equal(card.author, 'Timon');
   assert.deepEqual(card.kinds, ['widget']);
   assert.equal(card.version, null);

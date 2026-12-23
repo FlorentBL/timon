@@ -168,7 +168,7 @@ test('a row still says what the old card said with a badge or a quiet line', () 
   const [view] = pluginViews([unsigned], []);
   const views = [{ ...view!, card: { ...view!.card, awaitingApproval: true, note: 'Runs without Git' } }];
   const html = paint(InstalledScreen, area(false, { installed: [unsigned], views }), '/plugins/installed');
-  assert.match(html, />Unverified</);
+  assert.match(html, />Unsigned: Timon cannot check who wrote it\.</);
   assert.match(html, />To approve on this computer</);
   assert.match(html, />Runs without Git</);
 });
