@@ -101,6 +101,39 @@ export function paintMatches(ranges: readonly Range[], current: number): void {
   else api.registry.delete(FIND_CURRENT_HIGHLIGHT);
 }
 
+/**
+ * Paints under names several searches may share at once (one per open chat):
+ * each painter adds and takes away its own ranges only.
+ */
+export function createPainter(name: string, currentName: string): { paint(ranges: readonly Range[], current: Range | null): void; clear(): void } {
+  let mine: Array<[string, Range]> = [];
+  const clear = () => {
+    const api = highlightApi();
+    for (const [key, range] of mine) {
+      const highlight = api?.registry.get(key) as unknown as Set<Range> | undefined;
+      highlight?.delete(range);
+      if (highlight && highlight.size === 0) api?.registry.delete(key);
+    }
+    mine = [];
+  };
+  return {
+    clear,
+    paint(ranges, current) {
+      clear();
+      const api = highlightApi();
+      if (!api) return;
+      for (const range of ranges) {
+        const key = range === current ? currentName : name;
+        let highlight = api.registry.get(key);
+        if (!highlight) { highlight = new api.Highlight(); api.registry.set(key, highlight); }
+        // Set-like too; the typings leave that out as well.
+        (highlight as unknown as Set<Range>).add(range);
+        mine.push([key, range]);
+      }
+    },
+  };
+}
+
 export function clearMatches(): void {
   const api = highlightApi();
   api?.registry.delete(FIND_HIGHLIGHT);
@@ -110,6 +143,8 @@ export function clearMatches(): void {
 /** Brings a match into view inside its scrolling area. */
 export function revealMatch(range: Range): void {
   const el = range.startContainer.parentElement;
+  // A reply folded away (`<details>`) is opened on the way.
+  for (let d = el?.closest('details'); d; d = d.parentElement?.closest('details')) d.open = true;
   if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'center', inline: 'nearest' });
 }
 

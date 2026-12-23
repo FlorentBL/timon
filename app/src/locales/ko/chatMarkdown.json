@@ -47,6 +47,14 @@
     "findCount": "{index} / {total}",
     "findNone": "결과 없음"
   },
+  "chatFind": {
+    "label": "대화에서 찾기",
+    "partialCount": "{index} / {total}+",
+    "loading": "이전 메시지를 읽는 중입니다. 개수는 아직 확정되지 않았습니다.",
+    "incomplete": "이전 메시지를 읽지 못했습니다. 이 개수는 일부만 반영합니다.",
+    "retry": "다시 시도",
+    "streaming": "작성 중인 답변은 아직 검색에 포함되지 않습니다."
+  },
   "fileEditor": {
     "view": "보기",
     "edit": "편집",

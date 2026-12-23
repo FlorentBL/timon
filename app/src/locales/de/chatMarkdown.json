@@ -47,6 +47,14 @@
     "findCount": "{index} / {total}",
     "findNone": "Keine Treffer"
   },
+  "chatFind": {
+    "label": "Im Gespräch suchen",
+    "partialCount": "{index} / {total}+",
+    "loading": "Ältere Nachrichten werden gelesen: Die Anzahl ist noch nicht endgültig.",
+    "incomplete": "Ältere Nachrichten konnten nicht gelesen werden: Diese Anzahl ist unvollständig.",
+    "retry": "Erneut versuchen",
+    "streaming": "Die Antwort, die gerade geschrieben wird, wird noch nicht durchsucht."
+  },
   "fileEditor": {
     "view": "Ansicht",
     "edit": "Bearbeiten",

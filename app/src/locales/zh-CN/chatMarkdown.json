@@ -47,6 +47,14 @@
     "findCount": "{index} / {total}",
     "findNone": "无结果"
   },
+  "chatFind": {
+    "label": "在对话中查找",
+    "partialCount": "{index} / {total}+",
+    "loading": "正在读取更早的消息：计数尚未确定。",
+    "incomplete": "无法读取更早的消息：此计数不完整。",
+    "retry": "重试",
+    "streaming": "正在撰写的回复尚未纳入搜索。"
+  },
   "fileEditor": {
     "view": "查看",
     "edit": "编辑",

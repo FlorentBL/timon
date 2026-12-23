@@ -255,7 +255,7 @@ export function FilePreviewBody({
   }
 
   return (
-    <div ref={attachBox} tabIndex={-1} aria-label={name} className="absolute inset-0 flex flex-col bg-popover outline-none">
+    <div ref={attachBox} data-file-preview tabIndex={-1} aria-label={name} className="absolute inset-0 flex flex-col bg-popover outline-none">
       {body}
       {position && onNavigate && (
         <>

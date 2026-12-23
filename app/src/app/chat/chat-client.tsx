@@ -85,7 +85,9 @@ import {
 } from '@/lib/backends';
 import { interpretUsageResponse, usageShouldKeepPolling } from '@/lib/account-usage';
 import { useProjectMeta } from '@/hooks/use-project-meta';
-import { copyButtonHtml, currentHighlighterVersion, highlightCode } from '@/lib/markdown';
+import { copyButtonHtml, currentHighlighterVersion, highlightCode, mdToSafeHtml } from '@/lib/markdown';
+import { ChatFind, useChatFindKeys, type OlderRead } from '@/components/chat/chat-find';
+import { CHAT_FIND_TEXT } from '@/lib/chat-find';
 import { agentTextHtml, createObjectHtmlCache, useAgentTextHtml, useHighlighterVersion } from '@/components/chat/bubble-html';
 import { hljsLanguageFor } from '@/lib/file-icons';
 import { humanizeTool } from '@/lib/humanize-tool';
@@ -2435,8 +2437,12 @@ export function ChatClient({
    * Starts true: a freshly opened conversation opens at its end.
    */
   const stickToBottom = useRef(true);
+  /** A match of the search is on screen: the thread follows nothing until the
+   *  search closes, or the person goes back to the end or sends a message. */
+  const findHolds = useRef(false);
   /** Re-arms autoscroll and covers the smooth jump so it never toggles the mobile header. */
   const jumpToLatest = useCallback(() => {
+    findHolds.current = false;
     stickToBottom.current = true;
     programmaticUntil.current = performance.now() + 600;
   }, []);
@@ -3597,7 +3603,7 @@ export function ChatClient({
       // not overrule it. Unconditional until now: going up to re-read an
       // answer threw you back down the moment the agent said anything, which
       // during a long turn is every few seconds.
-      if (!stickToBottom.current) return;
+      if (!stickToBottom.current || findHolds.current) return;
       if (scrollRef.current) {
         // Push the 'ignore scroll events' window 250 ms into the future.
         // Streaming an agent reply triggers this effect on every chunk;
@@ -3620,7 +3626,7 @@ export function ChatClient({
     const root = scrollRef.current;
     if (!root || typeof ResizeObserver === 'undefined') return;
     const follow = new ResizeObserver(() => {
-      if (!stickToBottom.current) return;
+      if (!stickToBottom.current || findHolds.current) return;
       programmaticUntil.current = performance.now() + 250;
       root.scrollTop = root.scrollHeight;
     });
@@ -3637,7 +3643,7 @@ export function ChatClient({
       if (!root) return;
       const adjustment = scrollOnBlockResize({
         interacting,
-        stickToBottom: stickToBottom.current,
+        stickToBottom: stickToBottom.current && !findHolds.current,
         blockTop: block.getBoundingClientRect().top,
         viewportTop: root.getBoundingClientRect().top,
         delta,
@@ -3704,12 +3710,14 @@ export function ChatClient({
    * Reads the pages before the loaded history (`before=`), builds their
    * messages apart from the conversation on screen, and puts them above it.
    * Several pages when the first ones hold too little to show (tool results
-   * only), up to `OLDER_PAGES_MAX`. False when nothing was added.
+   * only), up to `OLDER_PAGES_MAX`. `mount: false` (the search of the
+   * conversation) keeps the mounted window as it is.
    */
-  const loadOlderHistory = useCallback(async (): Promise<boolean> => {
+  const loadOlderHistory = useCallback(async ({ mount = true }: { mount?: boolean } = {}): Promise<OlderRead> => {
     const missionId = activeMissionId.current;
     const start = historyCursor.current;
-    if (!missionId || loadingOlder.current || !start.hasMore || start.oldestId === null) return false;
+    if (loadingOlder.current) return 'busy';
+    if (!missionId || !start.hasMore || start.oldestId === null) return 'failed';
     loadingOlder.current = true;
     setLoadingOlderHistory(true);
     try {
@@ -3723,7 +3731,7 @@ export function ChatClient({
         if (!r.ok) break;
         const text = await r.text();
         const body: unknown = JSON.parse(text);
-        if (activeMissionId.current !== missionId) return false;
+        if (activeMissionId.current !== missionId) return 'busy';
         cacheBytes.current += text.length;
         const pageEvents = parseHistoryEvents((body as { events?: unknown } | null)?.events);
         events.unshift(...pageEvents);
@@ -3732,18 +3740,26 @@ export function ChatClient({
         ({ messages: older, seen } = buildOlderMessages([...events, ...resolutions]));
         if (older.length >= THREAD_WINDOW_STEP) break;
       }
-      if (cursor === start) return false;
+      if (cursor === start) return 'failed';
       for (const key of seen) seenEvents.current.add(key);
       historyCursor.current = cursor;
       setHasOlderHistory(cursor.hasMore);
-      if (!older.length) return false;
-      const el = scrollRef.current;
-      if (el) olderRestore.current = el.scrollHeight - el.scrollTop;
+      if (!older.length) return 'progressed';
+      if (mount) {
+        const el = scrollRef.current;
+        if (el) olderRestore.current = el.scrollHeight - el.scrollTop;
+      } else {
+        // A window that held the whole thread has no anchor yet: without one,
+        // it would slide off the messages being read as older ones land.
+        const shown = messagesRef.current;
+        const first = shown[threadWindowStart(shown, null)]?.id ?? null;
+        setThreadAnchor((anchor) => anchor ?? first);
+      }
       setMessages((current) => mergeOlderMessages(older, current));
-      setThreadAnchor(older[Math.max(0, older.length - THREAD_WINDOW_STEP)]!.id);
-      return true;
+      if (mount) setThreadAnchor(older[Math.max(0, older.length - THREAD_WINDOW_STEP)]!.id);
+      return 'progressed';
     } catch {
-      return false;
+      return 'failed';
     } finally {
       loadingOlder.current = false;
       setLoadingOlderHistory(false);
@@ -3771,7 +3787,7 @@ export function ChatClient({
   // does not render for it.
   const followStream = useCallback(() => {
     const el = scrollRef.current;
-    if (!el) return;
+    if (!el || findHolds.current) return;
     const distanceToBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
     // Wide margin: a streaming frame just added a few lines, we still
     // consider the user "at the bottom".
@@ -5414,6 +5430,7 @@ export function ChatClient({
     }
 
     // Speaking is asking to come back to the end, wherever one was reading.
+    findHolds.current = false;
     stickToBottom.current = true;
 
     if (!keepDraft) {
@@ -6263,6 +6280,37 @@ export function ChatClient({
    *  turn whose in-flight calls aren't in the last bubble. */
   const inlineRunning = !setup && appearance.toolCalls === 'stacked' && liveBubbleId !== null;
 
+  // Find in the conversation (Ctrl/Cmd+F, F3). A grid cell never answers keys
+  // typed with nothing focused: every cell would.
+  const chatShell = useRef<HTMLDivElement>(null);
+  const find = useChatFindKeys({ root: chatShell, focused: chatFocused && !compact, enabled: Boolean(currentMissionId) });
+  const closeFind = find.close;
+  const endFind = useCallback(() => {
+    findHolds.current = false;
+    closeFind();
+    scrollRef.current?.focus({ preventScroll: true });
+  }, [closeFind]);
+  useEffect(() => { findHolds.current = false; closeFind(); }, [currentMissionId, closeFind]);
+  const findMessages = useMemo(
+    () => (find.request ? messages.filter((m) => (m.role === 'user' || m.role === 'agent')
+      && !(setup && m.id === firstUserId) && !(readOnly && isOwnerOnlyCard(m))) : []),
+    [find.request, messages, setup, firstUserId, readOnly],
+  );
+  const findHtml = useCallback(
+    (m: Msg) => m.content + (m.text ?? []).map((block) => mdToSafeHtml(block, { copyLinks: true })).join(''),
+    [],
+  );
+  const readOlderForFind = useCallback(() => loadOlderHistory({ mount: false }), [loadOlderHistory]);
+  const revealFound = useCallback((id: string) => {
+    const thread = messagesRef.current;
+    const at = thread.findIndex((m) => m.id === id);
+    setThreadAnchor((anchor) => anchorRevealing(thread, threadWindowStart(thread, anchor), at) ?? anchor);
+  }, []);
+  const holdForFind = useCallback(() => {
+    findHolds.current = true;
+    stickToBottom.current = false;
+  }, []);
+
   // The mission rail shows the SAME full project list whatever mission is open.
   // Project of the tooling panels. Same derivation as in the mission sheet,
   // where each block redid it for itself: the agent's project, otherwise the
@@ -6789,7 +6837,8 @@ export function ChatClient({
         } as CSSProperties}
         // Read by the widget card's CSS (globals.css): a chat in a widget
         // takes its margins from the card, bordered or not.
-        data-chat-shell="">
+        data-chat-shell=""
+        ref={chatShell}>
           {/* Glass, widgets scope: the reading column is one frosted card,
               the thread's own box at every width (globals.css). */}
           {!compact && !dense && (
@@ -6824,7 +6873,32 @@ export function ChatClient({
               </h2>
             </div>
           )}
-          <div ref={scrollRef} className={cn(
+          {find.request && (
+            <div className={cn(
+              'relative z-20 shrink-0 pt-1',
+              !dense && 'mx-auto w-[calc(100%-var(--chat-pad)*2)]',
+              !dense && !larg && 'max-w-[calc(var(--chat-col,780px)+48px)]',
+            )}>
+              <ChatFind
+                key={currentMissionId}
+                request={find.request}
+                messages={findMessages}
+                htmlOf={findHtml}
+                scroller={scrollRef}
+                ready={settledOpening === opening}
+                hasOlder={hasOlderHistory}
+                loadOlder={readOlderForFind}
+                streaming={streaming}
+                reveal={revealFound}
+                onJump={holdForFind}
+                onClose={endFind}
+                className="rounded-lg"
+              />
+            </div>
+          )}
+          {/* Focusable, so that a click in the thread gives this chat the search keys. */}
+          <div ref={scrollRef} tabIndex={-1} className={cn(
+            'outline-none',
             // The bar appears under the pointer and nowhere else. Hidden
             // outright, it read cleanly but left no way to jump to a precise
             // point of a long thread — the wheel only ever moves relative to
@@ -7898,6 +7972,7 @@ function MessageBody({
     <div
       // A reply's quote scrolls back to the bubble it names.
       data-event-id={msg.eventId}
+      data-msg-id={msg.id}
       className={cn(
         // `chat-msg`: skipped by the browser while far off screen (globals.css).
         'chat-msg grid w-full min-w-0 items-start gap-3',
@@ -8049,6 +8124,7 @@ function MessageBody({
           {msg.reply && <ReplyQuote reply={msg.reply} />}
           {html && (
             <div
+              {...{ [CHAT_FIND_TEXT]: '' }}
               data-chat-quote-source={sender?.label ?? (msg.role === 'agent' ? (msg.voice === 'voice' ? 'GPT-Live' : agentShown) : undefined)}
               dangerouslySetInnerHTML={{ __html: html }}
             />

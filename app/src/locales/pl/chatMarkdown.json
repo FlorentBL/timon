@@ -47,6 +47,14 @@
     "findCount": "{index} / {total}",
     "findNone": "Brak wyników"
   },
+  "chatFind": {
+    "label": "Szukaj w rozmowie",
+    "partialCount": "{index} / {total}+",
+    "loading": "Wczytywanie starszych wiadomości: liczba nie jest jeszcze ostateczna.",
+    "incomplete": "Nie udało się wczytać starszych wiadomości: ta liczba jest częściowa.",
+    "retry": "Spróbuj ponownie",
+    "streaming": "Pisana właśnie odpowiedź nie jest jeszcze przeszukiwana."
+  },
   "fileEditor": {
     "view": "Podgląd",
     "edit": "Edytuj",

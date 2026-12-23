@@ -61,6 +61,14 @@
     "findCount": "{index} / {total}",
     "findNone": "No results"
   },
+  "chatFind": {
+    "label": "Find in the conversation",
+    "partialCount": "{index} / {total}+",
+    "loading": "Reading older messages: the count is not final yet.",
+    "incomplete": "Older messages could not be read: this count is partial.",
+    "retry": "Try again",
+    "streaming": "The reply being written is not searched yet."
+  },
   "fileEditor": {
     "view": "View",
     "edit": "Edit",

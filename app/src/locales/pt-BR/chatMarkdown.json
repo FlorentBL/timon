@@ -47,6 +47,14 @@
     "findCount": "{index} / {total}",
     "findNone": "Nenhum resultado"
   },
+  "chatFind": {
+    "label": "Buscar na conversa",
+    "partialCount": "{index} / {total}+",
+    "loading": "Lendo mensagens anteriores: a contagem ainda não é definitiva.",
+    "incomplete": "Não foi possível ler as mensagens anteriores: esta contagem é parcial.",
+    "retry": "Tentar novamente",
+    "streaming": "A resposta que está sendo escrita ainda não entra na busca."
+  },
   "fileEditor": {
     "view": "Ver",
     "edit": "Editar",

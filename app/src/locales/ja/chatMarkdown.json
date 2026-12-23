@@ -47,6 +47,14 @@
     "findCount": "{index} / {total}",
     "findNone": "一致なし"
   },
+  "chatFind": {
+    "label": "会話内を検索",
+    "partialCount": "{index} / {total}+",
+    "loading": "以前のメッセージを読み込んでいます。件数はまだ確定していません。",
+    "incomplete": "以前のメッセージを読み込めませんでした。この件数は一部のみです。",
+    "retry": "再試行",
+    "streaming": "書き込み中の返信はまだ検索対象に含まれていません。"
+  },
   "fileEditor": {
     "view": "表示",
     "edit": "編集",
