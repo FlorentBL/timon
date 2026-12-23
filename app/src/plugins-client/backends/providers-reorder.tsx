@@ -113,7 +113,7 @@ export function ProvidersReorder({ onChanged }: { onChanged?: () => void }): Rea
       <p className="m-0 max-w-3xl text-xs leading-relaxed text-muted-foreground">{t('backendsSettings.reorderHint')}</p>
       <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={(event) => void reorder(event)}>
         <SortableContext items={backends.map((backend) => backend.id)} strategy={verticalListSortingStrategy}>
-          <ul className="m-0 flex list-none flex-col gap-0.5 rounded-xl bg-muted p-1" aria-label={t('providerList.reorder.title')}>
+          <ul className="m-0 flex list-none flex-col gap-0.5 rounded-xl bg-panel p-1" aria-label={t('providerList.reorder.title')}>
             {backends.map((backend) => <SortableRow key={backend.id} backend={backend} busy={busy} />)}
           </ul>
         </SortableContext>

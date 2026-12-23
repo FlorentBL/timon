@@ -58,7 +58,7 @@ function statusLine(address: RemoteAccessAddress): string {
 
 function Reachable({ address, url }: { address: RemoteAccessAddress; url: string }): ReactElement {
   return (
-    <div className="rounded-xl bg-muted px-4 py-4">
+    <div className="rounded-xl bg-panel px-4 py-4">
       <div className="flex min-w-0 items-center gap-2">
         <input
           readOnly
@@ -66,7 +66,7 @@ function Reachable({ address, url }: { address: RemoteAccessAddress; url: string
           aria-label={t('remoteAccess.addressLabel')}
           onFocus={(event) => event.currentTarget.select()}
           // code-font: an address to copy
-          className="h-11 min-w-0 flex-1 truncate rounded-lg bg-background px-3 font-mono text-[15px] outline-none focus-visible:ring-2 focus-visible:ring-ring [@media_(pointer:coarse)]:text-[16px]"
+          className="h-11 min-w-0 flex-1 truncate rounded-lg bg-field-page px-3 font-mono text-[15px] outline-none focus-visible:ring-2 focus-visible:ring-ring [@media_(pointer:coarse)]:text-[16px]"
         />
         <Button type="button" className="h-11 gap-1.5 px-4" onClick={() => void copy(url)}>
           <Copy aria-hidden className="size-4" />
@@ -82,7 +82,7 @@ function Reachable({ address, url }: { address: RemoteAccessAddress; url: string
 function NotReachable({ address, onPublished }: { address: RemoteAccessAddress; onPublished: () => void }): ReactElement {
   const [publishing, setPublishing] = useState(false);
   return (
-    <div className="rounded-xl bg-muted p-1">
+    <div className="rounded-xl bg-panel p-1">
       <ProviderSettingRow
         title={t('remoteAccess.notReachable.title')}
         status={t('remoteAccess.notReachable.status')}

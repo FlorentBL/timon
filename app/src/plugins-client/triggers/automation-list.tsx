@@ -132,7 +132,7 @@ export function FilterSelect({ items, filter, onFilter }: { items: readonly Auto
       value={filterToSearch(filter) ?? 'all'}
       onChange={(e) => onFilter(filterFromSearch(`?filter=${encodeURIComponent(e.target.value)}`))}
       data-triggers-filter-select=""
-      className="h-9 w-full rounded-lg bg-muted px-3 text-[13px] outline-none [@media_(pointer:coarse)]:text-[16px] focus-visible:ring-1 focus-visible:ring-ring"
+      className="h-9 w-full rounded-lg bg-field px-3 text-[13px] outline-none [@media_(pointer:coarse)]:text-[16px] focus-visible:ring-1 focus-visible:ring-ring"
     >
       {top.map(option)}
       <optgroup label={t('triggersView.filters.when')}>{sources.map(option)}</optgroup>

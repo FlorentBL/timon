@@ -209,7 +209,7 @@ export function Body({ content, note, editableText, target, onSaved, fill = fals
           aria-label={t('agentInjections.editor')}
           spellCheck={false}
           // code-font: raw source of a prompt file, edited as text
-          className="min-h-64 w-full resize-y rounded-md border border-border bg-background p-2 font-mono text-[12px] leading-snug outline-none focus:border-primary/60 [@media_(pointer:coarse)]:text-[16px]"
+          className="min-h-64 w-full resize-y rounded-md border border-border bg-field-page p-2 font-mono text-[12px] leading-snug outline-none focus:border-primary/60 [@media_(pointer:coarse)]:text-[16px]"
         />
         {error && <p role="alert" className="text-[11px] text-destructive">{error}</p>}
         <div className="flex gap-2">
@@ -304,7 +304,7 @@ export function BlockDetail({ agent, block, onSaved, reads = null }: { agent: st
             // Only a catalogue line is read on demand: an imported body is always there.
             const readState = reads && it.skill_mode === 'include' ? skillReadState(reads, it.label) : null;
             return (
-            <li key={it.id} className="flex flex-col gap-1.5 rounded-lg border border-border bg-card/40 p-2.5">
+            <li key={it.id} className="flex flex-col gap-1.5 rounded-lg border border-border bg-panel-card/40 p-2.5">
               <div className="flex flex-wrap items-center gap-1.5">
                 <span className="text-xs font-medium">{it.label}</span>
                 {it.skill_mode && <Badge>{t(`agentInjections.skillMode.${it.skill_mode}`)}</Badge>}

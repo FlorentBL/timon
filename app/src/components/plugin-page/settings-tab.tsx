@@ -86,7 +86,7 @@ export function SettingsTab({ view, canUninstall, onRemoved }: {
       {isTeam && <PluginTeamInstallations pluginId={view.id} label={view.name} canInstall={view.card.enabled === true} />}
       {offersApp && <StandaloneInstallSection pluginId={view.id} view={standalone.view} onOpen={() => setAppOpen(true)} />}
       {!hasRows && !webhooks && !isTeam && !hasApp && (
-        <div className="rounded-xl bg-muted p-1">
+        <div className="rounded-xl bg-panel p-1">
           <ProviderSettingRow title={t('pluginsPlugin.settings.nothing')} status={t('pluginsPlugin.settings.nothingHint')} />
         </div>
       )}

@@ -80,7 +80,7 @@ export function NotifCard({
 
   const kindLabel = isUrgent ? t('notifications.urgent') : t(`notifications.kind.${n.type}`);
   const cardContent = (
-    <div className="nr-card group relative rounded-xl bg-card/80 px-3 py-2.5 shadow-sm backdrop-blur transition-colors hover:bg-muted/60">
+    <div className="nr-card group relative rounded-xl bg-panel-card/80 px-3 py-2.5 shadow-sm backdrop-blur transition-colors hover:bg-muted/60">
       {/* Who and when, after the kind: the line the hover actions cover. */}
       <div className="flex min-w-0 items-center gap-2">
         <NotificationKindBadge n={n} urgent={isUrgent} label={kindLabel} />
