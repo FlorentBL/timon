@@ -264,7 +264,7 @@ function editOutside(scope: WriteScope, input: ModeVerdictInput): string[] | nul
 /** Whether a person's remembered "Always allow" covers the call: the card's path then applies it. */
 function rememberedApproval(input: ModeVerdictInput): boolean {
   try {
-    const acp = input.call ? { acp: { kind: input.call.kind, paths: input.call.paths } } : {};
+    const acp = input.call ? { acp: input.call } : {};
     return findApproval(input.missionId, { tool_name: input.toolName, input: input.input, ...acp }) !== null;
   } catch (err) {
     console.warn(`[permissions] approval rules of ${input.missionId.slice(0, 8)} unreadable: ${(err as Error).message}`);
@@ -340,7 +340,7 @@ export function agentRulesVerdict(input: AgentRulesInput): AgentRulesVerdict {
     return { decision: 'none' };
   }
   const match = agentRuleMatch(rules, {
-    tool_name: input.toolName, input: input.input, acp: { kind: input.call.kind, paths: input.call.paths },
+    tool_name: input.toolName, input: input.input, acp: input.call,
   });
   if (!match) return { decision: 'none' };
   if (match.decision === 'deny') {
@@ -374,7 +374,7 @@ export function preApprovedToolVerdict(input: ModeVerdictInput): { decision: 'al
   if (!mode || !GRANTING_MODES.has(mode)) return { decision: 'none' };
   const allowed = [...PRE_APPROVED_MCP_TOOLS, ...configuredPreApprovedMcpTools(settingStr('TIMON_PREAPPROVED_MCP_TOOLS'))];
   const match = agentRuleMatch({ allowed, disallowed: [] }, {
-    tool_name: input.toolName, input: input.input, acp: { kind: input.call.kind, paths: input.call.paths },
+    tool_name: input.toolName, input: input.input, acp: input.call,
   });
   return match?.decision === 'allow' ? { decision: 'allow', mode, rule: PRE_APPROVED_RULE } : { decision: 'none' };
 }

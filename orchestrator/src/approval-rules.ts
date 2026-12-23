@@ -25,9 +25,15 @@
  * Allow given to a script rewritten between the card and the click
  * (`script-preview.ts`); it no longer binds a remembered approval.
  *
- * An ACP agent names a call after its kind or its title: only its shell calls
- * (kind `execute`, read as `Bash`) and its edits (kind `edit`, with the files
- * they name) are remembered. A call named otherwise could be anything.
+ * An ACP agent names a call after its kind or its title, so only what can be
+ * told otherwise is remembered:
+ *  - its shell calls (kind `execute`, read as `Bash`);
+ *  - its edits (kind `edit`) and reads (kind `read`), by the files they name;
+ *    an edit only inside the project, a read as the folder of the project when
+ *    every file is in it, else as the exact files;
+ *  - an MCP tool, when the driver matched it to a server of the session
+ *    (`backends/acp/mcp-identity.ts`).
+ * Anything else could be anything.
  *
  * What this never widens:
  *  - the classifier: an op it refuses never reaches the permission tool, so no
@@ -56,8 +62,8 @@ import { dbApi, type ApprovalRuleRow } from './db.js';
 export type ApprovalCall = {
   readonly tool_name: string;
   readonly input: unknown;
-  /** Set for an ACP agent's request: the call's kind and the files it names. */
-  readonly acp?: { readonly kind: string | null; readonly paths: readonly string[] };
+  /** Set for an ACP agent's request: the call's kind, the files it names and the MCP tool its driver identified. */
+  readonly acp?: { readonly kind: string | null; readonly paths: readonly string[]; readonly mcpTool?: string };
 };
 
 /** One thing a rule remembers. */
@@ -291,9 +297,76 @@ function folderCoverage(motifs: readonly ApprovalMotif[], legacy: ApprovalCovera
   return { motifs: unique, label: unique.map((m) => `${m.tool_name}(${m.command})`).join(', '), legacy };
 }
 
-/** An ACP call: its shell command, or the files of its edit, or nothing Timon can remember. */
+function mcpCoverage(tool: string, legacy: ApprovalCoverage['legacy']): ApprovalCoverage {
+  const key = widenedKey('tool', tool);
+  return { motifs: [{ tool_name: tool, command: null, key, matches: [key] }], label: tool, legacy };
+}
+
+/** What a read's input may hold, lower-cased, besides its paths: none of these names a file or changes one. */
+const READ_PATH_FIELDS = new Set(['path', 'file_path', 'filepath', 'absolutepath']);
+const READ_OTHER_FIELDS = new Set([
+  'startline', 'endline', 'offset', 'limit', 'encoding', 'toolsummary', 'toolaction', 'isskillfile', 'isartifact',
+]);
+
+/**
+ * The files an ACP read names, in its input and besides it. Null when one
+ * cannot be read as a file, or the input holds a field this does not know: it
+ * could name another file, run a command or write.
+ */
+function readPaths(call: ApprovalCall): string[] | null {
+  const raw: unknown[] = [...(call.acp?.paths ?? [])];
+  const input = call.input ?? {};
+  if (!isRecord(input)) return null;
+  for (const [field, value] of Object.entries(input)) {
+    const name = field.toLowerCase();
+    if (READ_PATH_FIELDS.has(name)) raw.push(value);
+    else if (!READ_OTHER_FIELDS.has(name)) return null;
+  }
+  const paths: string[] = [];
+  for (const value of raw) {
+    const path = typeof value === 'string' ? value.trim() : '';
+    // `~` is expanded by the agent, not here, and a URI is no path: neither can be placed.
+    // portability: a URI's scheme separator, not a path
+    if (!path || path.length > MAX_COMMAND_CHARS || path.startsWith('~') || path.includes('\0') || path.includes('://')) return null;
+    paths.push(path);
+  }
+  return paths.length ? [...new Set(paths)] : null;
+}
+
+/**
+ * The folder of the project when every file of the read is in it, else the
+ * exact files, resolved: a link pointed elsewhere later is another file.
+ * `Read` rules never cover a write, nor the reverse.
+ */
+function acpReadCoverage(call: ApprovalCall, ground: ApprovalGround): ApprovalCoverage | null {
+  const paths = readPaths(call);
+  if (!paths || !ground.cwd) return null;
+  const cwd = ground.cwd;
+  const files = paths.map((p) => {
+    const path = realOrResolved(resolve(cwd, p));
+    return { path, folder: folderMotif('Read', p, ground) };
+  });
+  const folders = files.flatMap((f) => (f.folder ? [f.folder] : []));
+  if (folders.length === files.length) return folderCoverage(folders, null);
+  const motifs = files.map(({ path, folder }) => ({
+    ...exactMotif('Read', path), matches: [path, ...(folder?.matches ?? [])],
+  }));
+  return folderCoverage(motifs, null);
+}
+
+/** An ACP call: its shell command, its files or its MCP tool, or nothing Timon can remember. */
 function acpCoverage(call: ApprovalCall, ground: ApprovalGround | null): ApprovalCoverage | null {
   const tool = call.tool_name.trim();
+  const mcp = call.acp?.mcpTool;
+  if (mcp) {
+    const kind = call.acp?.kind ?? null;
+    // The driver never identifies another kind: checked again, a rule is at stake.
+    return (kind === null || kind === 'other') && mcp.startsWith('mcp__') ? mcpCoverage(mcp, null) : null;
+  }
+  if (call.acp?.kind === 'read') {
+    // A read titled like an MCP call contradicts itself.
+    return ground && !/^(?:Run mcp_|mcp_|MCP Tool\b)/.test(tool) ? acpReadCoverage(call, ground) : null;
+  }
   if (call.acp?.kind === 'execute' && tool === 'Bash') {
     const command = shellCommand(call.input);
     return command ? shellCoverage(command) : null;
@@ -340,13 +413,8 @@ export function approvalCoverage(call: ApprovalCall, ground: ApprovalGround | nu
       : { motifs: [exactMotif(tool, path)], label: `${tool}(${path})`, legacy };
   }
   if (tool.startsWith('mcp__')) {
-    const key = widenedKey('tool', tool);
     const legacyKey = exactInput(call.input);
-    return {
-      motifs: [{ tool_name: tool, command: null, key, matches: [key] }],
-      label: tool,
-      legacy: legacyKey ? { tool_name: tool, key: legacyKey } : null,
-    };
+    return mcpCoverage(tool, legacyKey ? { tool_name: tool, key: legacyKey } : null);
   }
   const command = URL_TOOLS.has(tool) ? fetchDomain(call.input) : exactInput(call.input);
   return command ? { motifs: [exactMotif(tool, command)], label: `${tool}(${command})`, legacy: { tool_name: tool, key: command } } : null;
@@ -382,12 +450,14 @@ function missionGround(missionId: string): ApprovalGround | null {
   }
 }
 
-/** Whether the agent's red list names one of these tools, alone or with a pattern.
- *  An unreadable config counts as a refusal: fail closed. */
+/** Whether the agent's red list names one of these tools, alone or with a pattern,
+ *  or an MCP tool's whole server. An unreadable config counts as a refusal: fail closed. */
 function deniedByAgent(agent: string, toolNames: readonly string[]): boolean {
   try {
     const denied = loadConfig(agent).disallowed_tools ?? [];
-    return toolNames.some((tool) => denied.some((entry) => entry === tool || entry.startsWith(`${tool}(`)));
+    const mcpRules = parsedRules(denied).filter((rule) => rule.raw.startsWith('mcp__'));
+    return toolNames.some((tool) => denied.some((entry) => entry === tool || entry.startsWith(`${tool}(`))
+      || (tool.startsWith('mcp__') && mcpRules.some((rule) => mcpRuleCovers(rule.raw, tool))));
   } catch {
     return true;
   }
@@ -639,7 +709,10 @@ export function agentRuleMatch(rules: AgentToolRules, call: ApprovalCall): Agent
     }
     return { decision: 'allow', rule: used.join(', ') };
   }
-  const refusal = denied.find((r) => toolRuleCovers(r, call));
+  // The tool the driver identified is refused under its canonical name too, whatever the title says.
+  const identified = call.acp.mcpTool;
+  const refusal = denied.find((r) => toolRuleCovers(r, call)
+    || (identified !== undefined && r.raw.startsWith('mcp__') && mcpRuleCovers(r.raw, identified)));
   if (refusal) return { decision: 'deny', rule: refusal.raw };
   // A grant opens an MCP tool only: an edit stays for the mode and the guards on folders.
   const grant = allowed.find((r) => r.raw.startsWith('mcp__') && toolRuleCovers(r, call));

@@ -737,8 +737,9 @@ export type RequestInput = {
   timonScopes?: boolean;
   /**
    * The request comes from an ACP agent, which names a call after its kind or
-   * its title: only its shell calls (kind `execute`) and its edits (kind
-   * `edit`, with the files it names) can be remembered.
+   * its title: only its shell calls (kind `execute`), its edits and reads (by
+   * the files they name) and the MCP tools its driver identified can be
+   * remembered.
    */
   acp?: ApprovalCall['acp'];
   /**
@@ -1167,6 +1168,8 @@ export function requestPermission(input: RequestInput): Promise<PermissionDecisi
       tool_use_id: input.tool_use_id,
       ...(scopes ? { scopes } : {}),
       ...(remembers ? { approval_motif: remembers } : {}),
+      // A late answer must judge an ACP call as one: its tool name is a title.
+      ...(input.acp ? { acp: input.acp } : {}),
       ...(pasteable ? { shell_command: shellCommand, choices: shellChoices } : {}),
       ...(scripts ? { script_previews: scripts.previews } : {}),
       ...(crossProject ? { cross_project: crossProject.map((w) => ({ project: w.project, path: w.path })) } : {}),
@@ -1592,6 +1595,17 @@ export function isLateAnswerable(missionId: string, id: string): boolean {
   return settingBool('TIMON_PERMISSION_LATE_ANSWER') && !PENDING.has(id) && dbApi.findUnsettledPermission(missionId, id) !== null;
 }
 
+/** `acp` as a stored `permission_request` kept it; undefined for a card of no ACP call. */
+function acpOfStoredRequest(raw: unknown): ApprovalCall['acp'] | undefined {
+  if (typeof raw !== 'object' || raw === null) return undefined;
+  const { kind, paths, mcpTool } = raw as { kind?: unknown; paths?: unknown; mcpTool?: unknown };
+  return {
+    kind: typeof kind === 'string' ? kind : null,
+    paths: Array.isArray(paths) ? paths.filter((p): p is string => typeof p === 'string') : [],
+    ...(typeof mcpTool === 'string' ? { mcpTool } : {}),
+  };
+}
+
 /**
  * Answers a card that is no longer pending. Claims the card first, synchronously
  * (the `permission_late_answered` event), so a second answer — a double click, two
@@ -1627,11 +1641,13 @@ export async function answerLatePermission(
   // and it goes through, instead of a second card for the same decision. Never for a
   // command that runs local files — what they hold now is not what the person saw.
   let remembered = false;
-  const coverage = rememberableCoverage(missionId, { tool_name: p.tool_name, input: p.input });
+  const acp = acpOfStoredRequest(found.acp);
+  const call: ApprovalCall = { tool_name: p.tool_name, input: p.input, ...(acp ? { acp } : {}) };
+  const coverage = rememberableCoverage(missionId, call);
   if (final.behavior === 'allow' && p.tool_name !== 'ask_user' && coverage?.scopes.includes('session')) {
     const files = missionScriptPreviews({ mission_id: missionId, tool_name: p.tool_name, input: p.input });
     if (files === null) {
-      try { remembered = rememberApproval(missionId, { tool_name: p.tool_name, input: p.input }, 'session') !== null; } catch (err) {
+      try { remembered = rememberApproval(missionId, call, 'session') !== null; } catch (err) {
         console.warn(`[permissions] late approval not remembered (${missionId.slice(0, 8)}): ${(err as Error).message}`);
       }
     }

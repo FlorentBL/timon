@@ -431,7 +431,7 @@ If the file changes between the moment the card shows it and your **Allow**, the
 
 ### Allow for this session, always allow
 
-On a Claude Code mission, and on the shell commands and file edits of Antigravity and the other agents Timon drives over ACP, a permission card offers two wider answers next to **Allow**:
+On a Claude Code mission, and on the shell commands, file edits, file reads and MCP tools of Antigravity and the other agents Timon drives over ACP, a permission card offers two wider answers next to **Allow**:
 
 - **Allow for this session** — requests it covers are allowed without a card until the mission ends. A mission that stops and is reopened later asks again.
 - **Always allow** — requests it covers are allowed without a card in every mission of this agent that you run.
@@ -443,6 +443,12 @@ What an approval covers:
 - an MCP tool: the tool, whatever its arguments;
 - `WebFetch`: the same domain — approving `docs.example.com` does not approve another site;
 - any other tool: the exact same call, with the same arguments.
+
+An agent Timon drives over ACP names its calls freely, so Timon offers the wider answers only when it can tell what the call is:
+
+- a file read: the folder of the mission's project when every file it names is in it, else exactly those files. A file edit outside the project is not remembered;
+- an MCP tool: only when the request names a server Timon gave that session, in one way only. With both `timon` and `timon_ask`, a call titled `mcp_timon_ask_…` could be either and is not remembered. A server you added to the agent's own configuration (`agy`'s `mcp_config.json`, for example) is unknown to Timon: do not give it a name that starts like one of Timon's followed by `_` (`timon_something`), or its calls could be taken for that server's. A call that names a command line (`command`, `cmd`, `commandline`, `script`) is not remembered either, even for a real MCP tool with such a parameter, nor is one the agent also presents as a shell call, an edit or one of its own tools, or whose server name holds `__` and lets the name read two ways;
+- a web fetch and anything else keep **Allow** and **Deny** only.
 
 The **Always allow** button shows what it covers (`npm test …`); hover it to read it in full. When Timon cannot tell which file, address or command a request reaches, the card offers **Allow** alone. Approvals you gave before this rule keep covering the exact request they were given for.
 
