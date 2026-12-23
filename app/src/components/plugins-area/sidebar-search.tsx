@@ -83,7 +83,7 @@ export function SidebarSearch(): ReactElement {
         placeholder={t(everywhere ? 'pluginsArea.sidebar.searchEverywhere' : 'pluginsArea.sidebar.search')}
         aria-label={t(everywhere ? 'pluginsArea.sidebar.searchEverywhereLabel' : `pluginsArea.sidebar.searchLabels.${space}`)}
         aria-keyshortcuts="/"
-        className="h-[38px] w-full rounded-[11px] border border-transparent bg-muted pl-9 pr-9 text-[13.5px] outline-none placeholder:text-muted-foreground focus:border-ring/60 [@media_(pointer:coarse)]:text-[16px] [&::-webkit-search-cancel-button]:hidden"
+        className="h-[38px] w-full rounded-[11px] border border-transparent bg-field pl-9 pr-9 text-[13.5px] outline-none placeholder:text-muted-foreground focus:border-ring/60 [@media_(pointer:coarse)]:text-[16px] [&::-webkit-search-cancel-button]:hidden"
       />
       {text && (
         <button

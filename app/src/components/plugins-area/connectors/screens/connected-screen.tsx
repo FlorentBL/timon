@@ -12,7 +12,9 @@ export function ConnectorsConnectedScreen(): ReactElement {
   return (
     <Screen testId="connectors-connected">
       <ScreenHead title={t('pluginsArea.connectors.connected')} subtitle={t('pluginsArea.connectors.connectedSubtitle')} />
-      <McpClient connectedOnly openNew={params.get('new') === '1'} openId={params.get('edit')} />
+      <div className="mt-7">
+        <McpClient connectedOnly openNew={params.get('new') === '1'} openId={params.get('edit')} />
+      </div>
     </Screen>
   );
 }

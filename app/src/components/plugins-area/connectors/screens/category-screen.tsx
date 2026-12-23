@@ -14,7 +14,9 @@ export function ConnectorsCategoryScreen(): ReactElement {
   return (
     <Screen testId="connectors-category">
       <ScreenHead title={category ? t(`apps.category.${category}`) : t('nav.connectors')} />
-      <McpClient category={category} />
+      <div className="mt-7">
+        <McpClient category={category} />
+      </div>
     </Screen>
   );
 }

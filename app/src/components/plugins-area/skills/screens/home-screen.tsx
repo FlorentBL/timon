@@ -18,7 +18,9 @@ export function SkillsHomeScreen(): ReactElement {
           {t('pluginsArea.skills.editFiles')}
         </Link>
       </p>
-      <SkillsClient openNew={params.get('new') === '1'} />
+      <div className="mt-7">
+        <SkillsClient openNew={params.get('new') === '1'} />
+      </div>
     </Screen>
   );
 }

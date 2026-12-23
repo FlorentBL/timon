@@ -158,9 +158,10 @@ export function ProductItemPage(): ReactElement | null {
           ))}
         </div>
       )}
-      <div className={cn('mt-6 grid gap-8', page.aside && 'min-[901px]:grid-cols-[minmax(0,1fr)_260px]')}>
-        <div role={tabs.length > 1 ? 'tabpanel' : undefined} className="min-w-0">{page.body}</div>
-        {page.aside && <aside className="flex min-w-0 flex-col gap-5">{page.aside}</aside>}
+      {/* With nothing to read beside them, the facts stand under the text rather than alone on the right. */}
+      <div className={cn('mt-6 grid gap-8', page.body && page.aside && 'min-[901px]:grid-cols-[minmax(0,1fr)_260px]')}>
+        {page.body && <div role={tabs.length > 1 ? 'tabpanel' : undefined} className="min-w-0">{page.body}</div>}
+        {page.aside && <aside className={cn('flex min-w-0 flex-col gap-5', !page.body && 'max-w-md')}>{page.aside}</aside>}
       </div>
     </div>
   );

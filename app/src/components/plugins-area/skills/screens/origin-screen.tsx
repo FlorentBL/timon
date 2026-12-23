@@ -16,10 +16,12 @@ export function SkillsOriginScreen(): ReactElement {
   return (
     <Screen testId="skills-origin">
       <ScreenHead title={origin ? originLabel(origin) : t('nav.skills')} />
-      <SkillsClient
-        openNew={params.get('new') === '1'}
-        only={origin ? (skill) => skillOrigin(skill) === origin : undefined}
-      />
+      <div className="mt-7">
+        <SkillsClient
+          openNew={params.get('new') === '1'}
+          only={origin ? (skill) => skillOrigin(skill) === origin : undefined}
+        />
+      </div>
     </Screen>
   );
 }

@@ -12,7 +12,9 @@ export function SkillsImportScreen(): ReactElement {
   return (
     <Screen testId="skills-import">
       <ScreenHead title={t('pluginsArea.skills.import')} subtitle={t('pluginsArea.skills.importSubtitle', { brand: BRAND.displayName })} />
-      <SkillsClient only={(skill) => isImportableSource(skill.source)} />
+      <div className="mt-7">
+        <SkillsClient only={(skill) => isImportableSource(skill.source)} />
+      </div>
     </Screen>
   );
 }

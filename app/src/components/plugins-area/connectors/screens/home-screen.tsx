@@ -16,7 +16,9 @@ export function ConnectorsHomeScreen(): ReactElement {
   return (
     <Screen testId="connectors-home">
       <ScreenHead title={t('nav.connectors')} subtitle={t('pluginsArea.connectors.subtitle')} />
-      <McpClient openNew={params.get('new') === '1'} openId={params.get('edit')} />
+      <div className="mt-7">
+        <McpClient openNew={params.get('new') === '1'} openId={params.get('edit')} />
+      </div>
     </Screen>
   );
 }
