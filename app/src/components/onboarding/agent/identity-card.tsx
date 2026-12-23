@@ -92,7 +92,7 @@ export function IdentityCard(props: IdentityCardProps): ReactElement {
             disabled={disabled}
             placeholder={t('onboarding.agent.namePlaceholder')}
             onChange={(e) => props.onName(e.target.value)}
-            className="h-12 w-full rounded-[13px] bg-muted px-11 text-center text-xl font-bold tracking-[-0.01em] outline-none ring-1 ring-inset ring-border transition-shadow placeholder:font-semibold placeholder:text-muted-foreground hover:bg-accent focus:ring-[1.5px] focus:ring-foreground/55"
+            className="h-12 w-full rounded-[13px] bg-field px-11 text-center text-xl font-bold tracking-[-0.01em] outline-none ring-1 ring-inset ring-border transition-shadow placeholder:font-semibold placeholder:text-muted-foreground hover:bg-accent [.light_&]:hover:bg-field focus:ring-[1.5px] focus:ring-foreground/55"
           />
           <button
             type="button"
