@@ -152,7 +152,7 @@
   "skillMission": {
     "unavailable": "Indisponível em missões",
     "unavailableHint": "As missões não carregam ~/.claude. Importe esta skill para o {brand} para vinculá-la a um agente.",
-    "notAttachable": "Indisponível em missões: importe-a para o {brand} pela página Skills para vinculá-la",
+    "notAttachable": "Indisponível em missões: importe-a para o {brand} em Plugins → Skills para vinculá-la",
     "import": "Importar para o {brand}",
     "importTitle": "Importar /{id} para o {brand}",
     "importHint": "Copia a pasta da skill para {path}. A cópia é uma skill do {brand} que você pode vincular a um agente; o original permanece onde está.",

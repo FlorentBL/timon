@@ -152,7 +152,7 @@
   "skillMission": {
     "unavailable": "In Missionen nicht verfügbar",
     "unavailableHint": "Missionen laden ~/.claude nicht. Importiere diesen Skill in {brand}, um ihn einem Agenten zuzuordnen.",
-    "notAttachable": "In Missionen nicht verfügbar: Importiere ihn auf der Skills-Seite in {brand}, um ihn zuzuordnen",
+    "notAttachable": "In Missionen nicht verfügbar: Importiere ihn unter Plugins → Skills in {brand}, um ihn zuzuordnen",
     "import": "In {brand} importieren",
     "importTitle": "/{id} in {brand} importieren",
     "importHint": "Kopiert den Ordner des Skills nach {path}. Die Kopie ist ein {brand}-Skill, den du einem Agenten zuordnen kannst; das Original bleibt, wo es ist.",

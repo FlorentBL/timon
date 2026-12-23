@@ -152,7 +152,7 @@
   "skillMission": {
     "unavailable": "Niet beschikbaar in missies",
     "unavailableHint": "Missies laden ~/.claude niet. Importeer deze skill in {brand} om hem aan een agent te koppelen.",
-    "notAttachable": "Niet beschikbaar in missies: importeer hem in {brand} via de pagina Skills om hem te koppelen",
+    "notAttachable": "Niet beschikbaar in missies: importeer hem in {brand} via Plug-ins → Skills om hem te koppelen",
     "import": "Importeren in {brand}",
     "importTitle": "/{id} importeren in {brand}",
     "importHint": "Kopieert de map van de skill naar {path}. De kopie is een {brand}-skill die je aan een agent kunt koppelen; het origineel blijft waar het is.",

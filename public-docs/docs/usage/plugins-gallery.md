@@ -5,7 +5,32 @@ sidebar_position: 6
 
 Open **Plugins** to see and manage extensions. Account administration is a plugin too: with **Multi-user** installed and on, its **Team** page appears in the menu to invite other people to your Timon, sort them into groups, give them permissions and read the activity log.
 
-The side column of the page leads to:
+## Plugins, connectors and skills
+
+The **Plugins** menu entry opens one area with three spaces, chosen with the switch at the top of its side column:
+
+- **Plugins**, the extensions of Timon, described on this page;
+- **Connectors**, the services your agents can act in and your MCP servers, see [Official connectors](connectors.md);
+- **Skills**, the instructions you give your agents, see [Skills](agents.md#skills).
+
+You see only the spaces your account may open. **Search everywhere**, under the switch, searches all three: each shows its count, and the results of the two others follow those on screen under **Also in**.
+
+Each view has its own address, so you can bookmark it or share it:
+
+| View | Address |
+| --- | --- |
+| Discover, Installed, Timon modules | `/plugins`, `/plugins/installed`, `/plugins/modules` |
+| Plugin search, a category, a plugin, a publisher | `/plugins/search?q=…`, `/plugins/category/<category>`, `/plugins/catalog/<id>`, `/plugins/publishers/<handle>` |
+| Connectors: home, Connected, a category, search, a connector or server | `/plugins/connectors`, then `/connected`, `/category/<category>`, `/search?q=…`, `/item/<id>` |
+| Add or edit an MCP server | `/plugins/connectors?new=1`, `/plugins/connectors?edit=<id>` |
+| Skills: home, an origin, Import, search, a skill | `/plugins/skills`, then `/origin/<you\|shipped\|plugin>`, `/import`, `/search?q=…`, `/item/<id>` |
+| Create a skill | `/plugins/skills?new=1` |
+
+Addresses from earlier versions still work: `/capabilities` (with `?tab=skills` or `?tab=mcp`), `/skills` and `/mcp` take you to the matching space, keeping their parameters. `/mcp` also stays the address [other AI tools connect to](connect-ai-tools.md): only a browser opening it is sent to **Connectors**.
+
+## The Plugins space
+
+The side column of the space leads to:
 
 - **Discover**, Timon's online catalog, see [Find and install plugins](find-and-install-plugins.md);
 - **Installed**, what you added to this computer, grouped into what needs a look, what has an update, what is on and what is off;

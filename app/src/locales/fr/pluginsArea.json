@@ -71,7 +71,8 @@
         "you": "Votre skill {brand}",
         "global": "Skill global de Claude",
         "project": "Skill de projet",
-        "plugin": "Avec le plugin {plugin}"
+        "plugin": "Avec le plugin {plugin}",
+        "shipped": "Livré avec {brand}"
       },
       "give": "Donner à un agent",
       "giveNamed": "Donner {name} à un agent",
