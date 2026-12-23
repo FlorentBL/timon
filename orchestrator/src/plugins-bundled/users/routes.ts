@@ -172,10 +172,12 @@ function notifySuperadmins(title: string, body: string, message: DaemonMessage):
  * screen (`users/provider-access.ts`): which of it the app paints at all.
  * `settings:write` hides "Check now" and the automatic-check switch of
  * Settings › System › Updates from a member who would only get a 403.
+ * `mcp:manage` hides the Connectors space's gestures (connect, add, edit,
+ * remove) from a member who may only read the servers.
  */
 export const ME_CAN_PERMISSIONS = [
   'projects:manage', 'agents:manage', 'agents:privileged-config', 'providers:manage', 'providers:accounts',
-  'settings:write', 'forge:publish',
+  'settings:write', 'forge:publish', 'mcp:manage',
 ] as const;
 export type MeCan = Record<(typeof ME_CAN_PERMISSIONS)[number], boolean>;
 /**

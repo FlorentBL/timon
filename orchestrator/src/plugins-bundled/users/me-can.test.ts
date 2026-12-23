@@ -85,8 +85,8 @@ assert.ok(adaCookie);
 
 // TODO #560: the UI greys the Git buttons on `can`, so it must say no to an
 // account without the grant, and follow the grant both ways.
-const NONE = { 'projects:manage': false, 'agents:manage': false, 'agents:privileged-config': false, 'providers:manage': false, 'providers:accounts': false, 'settings:write': false, 'forge:publish': false };
-const ALL = { 'projects:manage': true, 'agents:manage': true, 'agents:privileged-config': true, 'providers:manage': true, 'providers:accounts': true, 'settings:write': true, 'forge:publish': true };
+const NONE = { 'projects:manage': false, 'agents:manage': false, 'agents:privileged-config': false, 'providers:manage': false, 'providers:accounts': false, 'settings:write': false, 'forge:publish': false, 'mcp:manage': false };
+const ALL = { 'projects:manage': true, 'agents:manage': true, 'agents:privileged-config': true, 'providers:manage': true, 'providers:accounts': true, 'settings:write': true, 'forge:publish': true, 'mcp:manage': true };
 const canOf = async (opts: { cookie?: string; bearer?: string }) =>
   ((await call('GET', '/api/auth/me', opts)).json as { can: Record<string, boolean> }).can;
 
@@ -202,6 +202,18 @@ test('GET /api/auth/me says whether the caller holds forge:publish, which projec
   } finally {
     grantTestPermissions(dbApi, adaId, []);
   }
+});
+
+// The Connectors space paints its gestures on it (POST and DELETE /api/mcp…).
+test('GET /api/auth/me says whether the caller holds mcp:manage', async () => {
+  assert.equal((await canOf({}))['mcp:manage'], false);
+  grantTestPermissions(dbApi, adaId, ['mcp:manage']);
+  try {
+    assert.deepEqual(await canOf({ cookie: adaCookie }), { ...NONE, 'mcp:manage': true });
+  } finally {
+    grantTestPermissions(dbApi, adaId, []);
+  }
+  assert.deepEqual(await canOf({ cookie: adaCookie }), NONE);
 });
 
 // The route (`forge-proposal-routes.ts`) and `can` read the same rule,
