@@ -69,3 +69,19 @@ test('a plugin skill present in two cache folders is listed twice, the second on
   assert.equal(rows.length, 2);
   assert.equal(rows.filter((e) => !e.shadowed).length, 1, 'exactly one copy wins the id');
 });
+
+test('a skill without a frontmatter description is described by its whole first paragraph', () => {
+  const write = (id: string, content: string): void => {
+    mkdirSync(join(claudeHome, 'skills', id), { recursive: true });
+    writeFileSync(join(claudeHome, 'skills', id, 'SKILL.md'), content);
+  };
+  write('wrapped', '# Wrapped\n\nPublishes a branch once the person\r\nhas said it may go.\r\n\r\nA second paragraph.\n');
+  write('long', `# Long\n\n${'word '.repeat(300)}\n`);
+  write('bare', '# Bare\n\n## Only headings\n');
+  const description = (id: string): string | undefined => listAllSkills().find((e) => e.id === id)?.description;
+
+  assert.equal(description('wrapped'), 'Publishes a branch once the person has said it may go.');
+  assert.equal(description('long')?.length, 500);
+  assert.ok(description('long')?.endsWith('…'));
+  assert.equal(description('bare'), '');
+});

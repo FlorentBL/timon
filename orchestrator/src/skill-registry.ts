@@ -133,11 +133,20 @@ function deriveTitle(content: string, fm: ParsedFrontmatter, fallback: string): 
   return h ? h[1]!.trim() : fallback;
 }
 
-/** First non-empty line of the body, truncated — fallback description. */
+const DESCRIPTION_MAX = 500;
+
+/**
+ * The frontmatter description, else the first paragraph of the body, whole: a
+ * hard-wrapped line is not where the sentence ends.
+ */
 function deriveDescription(body: string, fm: ParsedFrontmatter): string {
   if (fm.description) return fm.description;
-  const firstPara = body.replace(/^#.*$/m, '').trim().split('\n').find((l) => l.trim());
-  return firstPara ? firstPara.trim().slice(0, 200) : '';
+  const lines = body.split('\n').map((line) => line.trim());
+  const start = lines.findIndex((line) => line !== '' && !line.startsWith('#'));
+  if (start < 0) return '';
+  const end = lines.findIndex((line, i) => i > start && (line === '' || line.startsWith('#')));
+  const text = lines.slice(start, end < 0 ? undefined : end).join(' ');
+  return text.length > DESCRIPTION_MAX ? `${text.slice(0, DESCRIPTION_MAX - 1)}…` : text;
 }
 
 /**
@@ -149,7 +158,7 @@ export function describeSkill(content: string): string {
   const { fm, body } = parseFrontmatter(content);
   const folded = fm.description === '>' || fm.description === '|' || fm.description === '>-' || fm.description === '|-';
   const text = deriveDescription(body, folded ? {} : fm).replace(/\s+/g, ' ').trim();
-  return text.length > 500 ? `${text.slice(0, 499)}…` : text;
+  return text.length > DESCRIPTION_MAX ? `${text.slice(0, DESCRIPTION_MAX - 1)}…` : text;
 }
 
 /* ───────────────────────── scanners ───────────────────────── */
