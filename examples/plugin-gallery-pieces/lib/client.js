@@ -16,16 +16,25 @@ const t = createTranslator({
  * No component receives props: each reads its value with its hook.
  */
 
-/** `plugins.tile`: a square tile, a provider's logo or the plugin's initial. */
+/** `plugins.tile`: a square tile, the catalog's picture, else a provider's logo or the plugin's initial. */
 function SquareTile() {
   const tile = usePluginTile()
+  const [broken, setBroken] = React.useState(null)
   if (!tile) return null
   const size = tile.size === 'lg' ? 'h-20 w-20 text-2xl' : tile.size === 'sm' ? 'h-9 w-9 text-sm' : 'h-11 w-11'
+  const image = tile.imageUrl && tile.imageUrl !== broken
+    ? React.createElement('img', {
+        src: tile.imageUrl,
+        alt: '',
+        className: 'h-full w-full object-cover',
+        onError: () => setBroken(tile.imageUrl),
+      })
+    : null
   return React.createElement('span', {
     'aria-hidden': true,
     'data-square-tile': tile.id,
-    className: `grid shrink-0 place-items-center rounded-md bg-muted font-semibold ${size}`,
-  }, tile.brand ? React.createElement(BrandMark, { brand: tile.brand, className: 'h-5 w-5' }) : tile.name.slice(0, 1).toUpperCase())
+    className: `grid shrink-0 place-items-center overflow-hidden rounded-md bg-muted font-semibold ${size}`,
+  }, image ?? (tile.brand ? React.createElement(BrandMark, { brand: tile.brand, className: 'h-5 w-5' }) : tile.name.slice(0, 1).toUpperCase()))
 }
 
 /**

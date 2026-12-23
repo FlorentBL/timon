@@ -35,6 +35,9 @@
       "installs": "{count, plural, one {# install} other {# installs}}",
       "notLoaded": "Not loaded",
       "disabled": "Turned off",
+      "revoked": "Revoked",
+      "withdrawn": "Withdrawn",
+      "incompatible": "Incompatible",
       "noMatch": "No plugin matches these filters",
       "clearFilters": "Remove the filters"
     }

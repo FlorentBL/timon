@@ -1,8 +1,21 @@
 {
   "pluginsDiscover": {
     "title": "Que voulez-vous ajouter à Timon ?",
-    "search": "Un fournisseur, un outil, un thème…",
+    "search": "Un outil, un service, une envie…",
+    "featured": "À la une",
+    "subscriptions": "Vos abonnements d'IA",
+    "active": "Actif",
     "popular": "Les plus installés",
-    "all": "Tout voir"
+    "community": "Par la communauté",
+    "all": "Tout voir",
+    "empty": "Le catalogue est vide",
+    "want": {
+      "mail": "Lire mes mails",
+      "post": "Publier un post",
+      "phone": "Répondre au téléphone",
+      "dictate": "Dicter",
+      "quota": "Suivre mes quotas",
+      "theme": "Un thème clair"
+    }
   }
 }
