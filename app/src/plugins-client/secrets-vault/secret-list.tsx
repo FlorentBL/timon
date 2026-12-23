@@ -8,6 +8,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AlertCircle, Ban, ChevronRight, FileUp, Folder, Lock, Plus, Puzzle, Search, Users } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { WorkspaceLogo } from '@/components/workspace-logo';
 import { t } from '@/lib/i18n';
 import { machineScopedStorage } from '@/lib/machines/machine-storage';
 import {
@@ -143,12 +144,12 @@ export function SecretFolders({
           className="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] text-muted-foreground hover:bg-muted/60 hover:text-foreground"
         >
           <ChevronRight className={`h-3.5 w-3.5 shrink-0 transition-transform ${open ? 'rotate-90' : ''}`} aria-hidden />
-          <span
+          {g.workspace?.logo ? <WorkspaceLogo src={g.workspace.logo} className="h-4 w-4" /> : <span
             aria-hidden
             className="h-2 w-2 shrink-0 rounded-full bg-muted-foreground/50"
             // The workspace's own colour, as on the Projects page.
             style={g.workspace?.color ? { backgroundColor: g.workspace.color } : undefined}
-          />
+          />}
           <span className="min-w-0 flex-1 truncate">{name}</span>
           <span className="text-[12px] tabular-nums">{g.count}</span>
         </button>

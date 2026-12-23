@@ -31,6 +31,7 @@ import { autoColor, isIconUrl } from '@/lib/project-visual';
 import { cn } from '@/lib/utils';
 import type { PoleRecord } from '@/app/agents/agents-client';
 import { WorkspaceMenuSlot } from '@/app/agents/workspace-menu';
+import { WorkspaceLogo } from '@/components/workspace-logo';
 import type { ProjectSection, SectionMember } from './project-sections';
 import type { Agent, Project } from './types';
 
@@ -106,6 +107,7 @@ function MiniProjectFace({ project }: { project: Project }) {
 /** The workspace's colour dot; the box of "To sort" for the projects no workspace holds. */
 export function WorkspaceDot({ workspace }: { workspace: PoleRecord | null }) {
   if (!workspace) return <Archive aria-hidden className="size-4 shrink-0 text-muted-foreground" />;
+  if (workspace.logo) return <WorkspaceLogo src={workspace.logo} className="size-4" />;
   return (
     <span
       aria-hidden

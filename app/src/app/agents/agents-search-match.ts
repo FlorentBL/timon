@@ -31,9 +31,9 @@ export type AgentSearchSource = {
 };
 
 export type AgentSearchProject = { slug: string; name?: string; color?: string | null; icon?: string | null };
-export type AgentSearchWorkspace = { slug: string; name: string; color: string | null; lead_agent: string | null; projects: string[] };
+export type AgentSearchWorkspace = { slug: string; name: string; color: string | null; lead_agent: string | null; projects: string[]; logo?: string | null };
 
-export type AgentSearchChip = { key: string; label: string; color: string | null };
+export type AgentSearchChip = { key: string; label: string; color: string | null; logo?: string };
 
 export type AgentSearchEntry = {
   /** The identifier: what the canvas keys the node by. */
@@ -100,7 +100,7 @@ export function agentSearchEntries(input: {
       name: agent.name,
       label: agentLabel(agent),
       project: key && agent.project ? { key, label: project?.name || agent.project, color: project?.color ?? null } : null,
-      workspace: workspace ? { key: workspace.slug, label: workspace.name, color: workspace.color } : null,
+      workspace: workspace ? { key: workspace.slug, label: workspace.name, color: workspace.color, ...(workspace.logo ? { logo: workspace.logo } : {}) } : null,
       state: states.get(agent.name) ?? 'idle',
       agent,
       projectMeta: project ? { color: project.color ?? null, icon: project.icon ?? null } : null,

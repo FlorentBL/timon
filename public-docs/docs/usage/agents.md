@@ -52,7 +52,13 @@ Select **?**, above the magnifier over **+** (on a phone, **Help** in the menu o
 
 The **Projects** view shows one section per workspace (see [Projects grouped by workspace](projects.md#projects-grouped-by-workspace)).
 
-If you can manage projects, use **Create workspace** in the page's **+** menu to add one. The **…** menu of a section's header lets you edit the workspace (its name, colour and lead) or delete it after confirmation. Deleting a workspace keeps its projects and agents available: its projects move to **To sort**.
+If you can manage projects, use **Create workspace** in the page's **+** menu to add one. The **…** menu of a section's header lets you edit the workspace (its name, colour, [logo](#give-a-workspace-a-logo) and lead) or delete it after confirmation. Deleting a workspace keeps its projects and agents available: its projects move to **To sort**.
+
+### Give a workspace a logo
+
+A logo sets a workspace apart at a glance, whatever its lead agent looks like. In the workspace's form, select **Choose an image** under **Logo**, pick a PNG or WebP picture, frame it, then save; **Clear the logo** and save to remove it. A transparent background stays transparent. **Change logo**, in a workspace's right-click menu on the canvas and in the **⋯** menu of its card on a phone, opens that setting alone. You need permission to manage projects.
+
+The logo then stands for the workspace: on the canvas (on the workspace's own node, or as a badge on its lead agent's), in the organization chart, on the wheel's cards, in the **Projects** view, in the agent search and the agent's card, in a project's panel, in the multi-chat's list and in the secrets' folders. The colour keeps its own setting and still tints the workspace. Without a logo, nothing changes.
 
 ## An agent's right-click menu
 
@@ -80,7 +86,7 @@ The card in the middle is the workspace in force: the canvas frames it, and the 
 - select a card to bring it to the middle;
 - with the keyboard, move to the wheel with **Tab**, then use the **Left** and **Right** arrows; **Home** returns to the first card.
 
-If you can manage projects, the pencil at the bottom right of a card, beside its counters, opens the workspace (name, colour, lead, deletion after confirmation), and the **+** card creates a workspace.
+If you can manage projects, the pencil at the bottom right of a card, beside its counters, opens the workspace (name, colour, logo, lead, deletion after confirmation), and the **+** card creates a workspace.
 
 The round arrow above the wheel, in the accent colour, lowers the cards until only their tops show at the bottom of the canvas, like tabs, with the workspace in force in the middle; select the arrow again to raise them; the canvas fades out behind the tops only. Lowered, the cards still turn and can still be selected; raise them to reach a card's pencil. On a touch screen, swipe down on the wheel to lower it and up to raise it; a sideways swipe turns it as before. Timon remembers whether the wheel is lowered in this browser. On a phone the wheel opens in a drawer instead (see [On a phone](#on-a-phone)). On a narrow page the wheel moves above the arrangement buttons. If your system asks for reduced motion, the wheel moves card by card, without gliding.
 

@@ -22,7 +22,7 @@ export type RailAgent = {
 };
 
 export type RailProject = { slug: string; name?: string; color?: string };
-export type RailPole = { slug: string; name: string; projects: string[] };
+export type RailPole = { slug: string; name: string; projects: string[]; logo?: string | null };
 export type RailTeam = { id: string; name: string; color: string | null };
 
 export type RailGroup<A extends RailAgent = RailAgent> = {
@@ -40,7 +40,7 @@ export type RailGroup<A extends RailAgent = RailAgent> = {
 export type RailSection<A extends RailAgent = RailAgent> = {
   key: string;
   /** Null: the trailing section of groups outside every pole. */
-  pole: { slug: string; name: string } | null;
+  pole: { slug: string; name: string; logo?: string } | null;
   groups: RailGroup<A>[];
 };
 
@@ -99,7 +99,7 @@ export function buildRail<A extends RailAgent>(
 
   const sections: RailSection<A>[] = poles
     .filter((pole) => inPole.has(pole.slug))
-    .map((pole) => ({ key: `pole:${pole.slug}`, pole: { slug: pole.slug, name: pole.name }, groups: inPole.get(pole.slug)!.sort(byLabel) }))
+    .map((pole) => ({ key: `pole:${pole.slug}`, pole: { slug: pole.slug, name: pole.name, ...(pole.logo ? { logo: pole.logo } : {}) }, groups: inPole.get(pole.slug)!.sort(byLabel) }))
     .sort((a, b) => compareText(a.pole!.name, b.pole!.name));
   const rank = { project: 0, team: 1, none: 2 } as const;
   outside.sort((a, b) => rank[a.kind] - rank[b.kind] || byLabel(a, b));

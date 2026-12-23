@@ -14,6 +14,7 @@ import { ChevronRight, ChevronsDownUp, ChevronsUpDown, Columns2, CornerDownLeft,
 import { t } from '@/lib/i18n';
 import { STATE_VISUALS } from '@/lib/agent-state';
 import { AgentHead, agentIdentity, showsMascot } from '@/components/agent-avatar';
+import { WorkspaceLogo } from '@/components/workspace-logo';
 import { cn } from '@/lib/utils';
 import {
   RAIL_PREFS_KEY,
@@ -393,6 +394,7 @@ export function AgentSideRail({
           <section key={section.key} aria-label={section.pole?.name ?? (hasPoles ? t('multichat.rail.otherPole') : undefined)}>
             {hasPoles && (
               <h3 className="px-3 pb-1 pt-3 text-[9.5px] font-semibold uppercase tracking-[0.12em] text-muted-foreground/70">
+                {section.pole?.logo && <WorkspaceLogo src={section.pole.logo} className="mr-1.5 inline-block size-3.5 align-middle" />}
                 {section.pole?.name ?? t('multichat.rail.otherPole')}
               </h3>
             )}

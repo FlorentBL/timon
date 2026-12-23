@@ -20,6 +20,7 @@ import { AgentAvatar, agentIdentity, pseudoIdentity, useAgentIdentities, type Ag
 import { defaultLookFor } from '@/components/mascot/agent-look';
 import { usePrefersReducedMotion } from '@/components/mascot/agent-mascot';
 import { useProjectMeta } from '@/hooks/use-project-meta';
+import { WorkspaceLogo } from '@/components/workspace-logo';
 import { WORKSPACE_SELECTOR_SHAPE_ATTR, useAgentsWorkspaceSelector, type AgentsWorkspaceChoice, type AgentsWorkspaceSelector } from '@/lib/agents-workspace-selector';
 import { t } from '@/lib/i18n';
 import { machineLocalStorage } from '@/lib/machines/machine-storage';
@@ -514,7 +515,9 @@ const WheelCardFace = memo(function WheelCardFace({ card, slot, centred, reachab
     >
       <span aria-hidden className="absolute inset-x-0 top-0 h-[92px]" style={{ background: haloOf(card) }} />
       <span aria-hidden className="relative mt-4 flex h-[34px] items-center justify-center -space-x-2.5">
-        {faces.length > 0
+        {choice.logo
+          ? <WorkspaceLogo src={choice.logo} className="size-[34px]" />
+          : faces.length > 0
           ? faces.map((name) => <AgentAvatar key={name} identity={faceOf(name)} size="md" live={false} roleBadge={false} />)
           : <span className="grid size-[34px] place-items-center rounded-full bg-foreground/[0.08] text-muted-foreground"><Emblem className="size-4" /></span>}
       </span>

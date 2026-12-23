@@ -1896,6 +1896,7 @@
     "newPole": "新しいワークスペース",
     "editPoleNamed": "ワークスペース {name} を編集",
     "poleName": "名前",
+    "poleLogo": "ロゴ",
     "poleColor": "色",
     "poleNoColor": "色なし",
     "poleLead": "リードエージェント",

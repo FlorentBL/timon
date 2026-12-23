@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo } from 'react';
-import { Focus, Layers, Palette, Pencil } from 'lucide-react';
+import { Focus, ImagePlus, Layers, Palette, Pencil } from 'lucide-react';
 import { DropdownMenuGroup, DropdownMenuItem } from '@/components/ui/dropdown-menu';
 import { MenuActionItemInRadixMenu } from '@/components/ui/menu-action-item';
 import { AGENTS_WORKSPACE_MENU_SLOT, AgentsWorkspaceMenuContext, type AgentsWorkspaceMenu } from '@/lib/agents-workspace-menu';
@@ -13,22 +13,26 @@ import type { PoleRecord } from './agents-client';
 export type WorkspaceMenuHost = {
   /** The canvas shows this workspace alone. */
   focused: boolean;
-  /** The account may rename and recolour a workspace. */
+  /** The account may rename and recolour a workspace, and change its logo. */
   canManage: boolean;
   onRename: () => void;
   onColor: () => void;
+  onLogo: () => void;
   /** Shows this workspace alone, or every workspace again when it already is. */
   onFocus: () => void;
 };
 
 /** The entries of a workspace's own menu on the canvas, the plugins' after the product's. */
-export function WorkspaceMenuItems({ pole, focused, canManage, onRename, onColor, onFocus }: WorkspaceMenuHost & { pole: PoleRecord }) {
+export function WorkspaceMenuItems({ pole, focused, canManage, onRename, onColor, onLogo, onFocus }: WorkspaceMenuHost & { pole: PoleRecord }) {
   return (
     <>
       {canManage && (
         <>
           <DropdownMenuItem onSelect={onColor}>
             <Palette aria-hidden />{t('agentsViews.changeColor')}
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={onLogo}>
+            <ImagePlus aria-hidden />{t('agentsViews.changeLogo')}
           </DropdownMenuItem>
           <DropdownMenuItem onSelect={onRename}>
             <Pencil aria-hidden />{t('agentsViews.rename')}

@@ -108,7 +108,7 @@ export function SecretsClient({ footer, compact = false }: { footer?: React.Reac
       const names = new Map(backends.map((b) => [b.value, b.label]));
       setEnv({
         projects: jp.projects ?? [],
-        workspaces: (jw.workspaces ?? []).map((w) => ({ slug: w.slug, name: w.name, color: w.color ?? null })),
+        workspaces: (jw.workspaces ?? []).map((w) => ({ slug: w.slug, name: w.name, color: w.color ?? null, logo: w.logo ?? null })),
         agents: (ja.agents ?? []).map((a) => ({ name: a.name, project: a.project ?? null })),
         // Bundled modules are product code: they never ask the vault by grant.
         plugins: (jg.plugins ?? [])

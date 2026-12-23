@@ -1896,6 +1896,7 @@
     "newPole": "새 워크스페이스",
     "editPoleNamed": "워크스페이스 {name} 편집",
     "poleName": "이름",
+    "poleLogo": "로고",
     "poleColor": "색상",
     "poleNoColor": "색상 없음",
     "poleLead": "리드 에이전트",

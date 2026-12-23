@@ -1926,6 +1926,7 @@
     "newPole": "新建工作区",
     "editPoleNamed": "编辑工作区 {name}",
     "poleName": "名称",
+    "poleLogo": "徽标",
     "poleColor": "颜色",
     "poleNoColor": "无颜色",
     "poleLead": "负责人智能体",

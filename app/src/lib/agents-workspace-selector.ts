@@ -31,6 +31,8 @@ export type AgentsWorkspaceChoice = {
   name: string;
   /** `#rrggbb`, or `null`: the theme's accent. */
   color: string | null;
+  /** The workspace's own picture; absent when it has none. */
+  logo?: string | null;
   projects: number;
   agents: number;
   /** Names of the choice's agents, its lead first. */
@@ -75,7 +77,7 @@ export function useAgentsWorkspaceSelector(): AgentsWorkspaceSelector | null {
 }
 
 type ChoiceAgent = { name: string; project?: string | null };
-type ChoiceWorkspace = { slug: string; name: string; color: string | null };
+type ChoiceWorkspace = { slug: string; name: string; color: string | null; logo?: string | null };
 
 /**
  * The choices of the selector, counted the way the canvas dims: a workspace
@@ -168,6 +170,7 @@ export function workspaceChoices(input: {
     const list = members.get(workspace.slug)!;
     choices.push({
       key: workspace.slug, kind: 'workspace', name: workspace.name, color: workspace.color,
+      ...(workspace.logo ? { logo: workspace.logo } : {}),
       projects: projectCount.get(workspace.slug) ?? 0, agents: list.length, members: list,
       faces: facesOf(list, leadsBySlot.get(workspace.slug) ?? []),
     });

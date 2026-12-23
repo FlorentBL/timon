@@ -13,6 +13,7 @@ import { agentLabel } from '@/lib/agent-label';
 import type { FoldInfo, PoleRecord } from './agents-client';
 import { DropdownMenuItem, DropdownMenuLabel } from '@/components/ui/dropdown-menu';
 import { AgentMenuActions, AgentPointerMenu } from '@/components/agent-editor/agent-menu';
+import { WorkspaceLogo } from '@/components/workspace-logo';
 import { WorkspaceMenuItems, type WorkspaceMenuHost } from './workspace-menu';
 
 export type MenuTarget = { id: string; x: number; y: number };
@@ -101,7 +102,10 @@ export function NodeMenu({ target, agents, poles, hierarchy, mainAgent, fold, pi
   return (
     <AgentPointerMenu x={target.x} y={target.y} label={label} onClose={onClose}>
       <DropdownMenuLabel className="px-2 pb-1 pt-1.5 text-[11px] font-medium text-muted-foreground">
-        <span className="block truncate">{label}</span>
+        <span className="flex items-center gap-1.5">
+          {namesWorkspace && pole.logo && <WorkspaceLogo src={pole.logo} className="size-4" />}
+          <span className="block min-w-0 truncate">{label}</span>
+        </span>
         {/* The identifier, under the name the user gave: it is what a message or a task addresses. */}
         {agent && !namesWorkspace && label !== agent.name && (
           <span data-menu-agent-identifier className="block truncate text-[10.5px] font-normal text-muted-foreground/80">{agent.name}</span>

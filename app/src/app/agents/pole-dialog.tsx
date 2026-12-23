@@ -1,10 +1,13 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { Layers } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogFooter, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { LogoCropDialog } from '@/components/logo-crop-dialog';
+import { WorkspaceLogo } from '@/components/workspace-logo';
 import { t } from '@/lib/i18n';
 import { createPole, deletePole, updatePole } from './hierarchy-actions';
 import type { PoleRecord } from './agents-client';
@@ -15,35 +18,82 @@ import { useAgentLabels } from '@/lib/agent-label';
  *  then follows the theme's accent. */
 const DEFAULT_COLOR = '#5b8def';
 
-/** Create a pole, or edit one (name, colour, lead agent, deletion). */
+/** Upload, replace or remove a workspace's logo. The picture is framed and
+ *  stored like a project's; the workspace keeps it once the form is saved. */
+function WorkspaceLogoField({ value, disabled, onChange }: { value: string | null; disabled: boolean; onChange: (logo: string | null) => void }) {
+  const [source, setSource] = useState<File | null>(null);
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <div className="flex flex-col gap-1.5 text-[12px] font-medium">
+      {t('agentsPage.poleLogo')}
+      <div className="flex flex-wrap items-center gap-2">
+        {value
+          ? <WorkspaceLogo src={value} className="size-10" />
+          : <span aria-hidden className="grid size-10 shrink-0 place-items-center rounded-full bg-muted text-muted-foreground"><Layers className="size-4" /></span>}
+        <Button type="button" variant="outline" size="sm" disabled={disabled} onClick={() => input.current?.click()}>
+          {t('projectsPage.chooseImage')}
+        </Button>
+        {value && <Button type="button" variant="ghost" size="sm" disabled={disabled} onClick={() => onChange(null)}>
+          {t('projectsPage.clearLogo')}
+        </Button>}
+      </div>
+      <input
+        ref={input}
+        type="file"
+        accept="image/png,image/webp"
+        className="hidden"
+        onChange={(e) => {
+          setSource(e.target.files?.[0] ?? null);
+          // Without a reset, picking the same file again fires nothing.
+          e.target.value = '';
+        }}
+      />
+      <LogoCropDialog
+        source={source}
+        endpoint="/api/uploads/projects"
+        onCancel={() => setSource(null)}
+        onUploaded={(url) => { setSource(null); onChange(url); }}
+      />
+    </div>
+  );
+}
+
+/** Create a pole, or edit one (name, colour, logo, lead agent, deletion). */
 export function PoleDialog({ pole, agents, mode, onClose, onSaved }: {
   /** The pole to edit; absent = create a new one. */
   pole?: PoleRecord | null;
   agents: readonly string[];
-  mode?: 'create-workspace' | 'rename-workspace' | 'color-workspace';
+  mode?: 'create-workspace' | 'rename-workspace' | 'color-workspace' | 'logo-workspace';
   onClose: () => void;
   onSaved: () => void;
 }) {
   const [name, setName] = useState(pole?.name ?? '');
   const [color, setColor] = useState<string | null>(pole?.color ?? null);
+  const [logo, setLogo] = useState<string | null>(pole?.logo ?? null);
   const [lead, setLead] = useState(pole?.lead_agent ?? '');
   const labelOf = useAgentLabels();
   const [busy, setBusy] = useState(false);
   const rename = mode === 'rename-workspace';
   const recolor = mode === 'color-workspace';
+  const relogo = mode === 'logo-workspace';
+  /** A dialog for one setting of an existing workspace: it asks for no name. */
+  const nameless = recolor || relogo;
   const title = rename ? 'agentsViews.renameWorkspace'
     : recolor ? 'agentsViews.colorWorkspace'
+    : relogo ? 'agentsViews.logoWorkspace'
     : mode ? 'agentsViews.createWorkspace'
     : pole ? 'agentsPage.editPoleNamed' : 'agentsPage.newPole';
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     const trimmed = name.trim();
-    if ((!trimmed && !recolor) || busy) return;
+    if ((!trimmed && !nameless) || busy) return;
     setBusy(true);
-    const input = { name: trimmed, color, lead_agent: lead || null };
+    // Sent only when it changed: saving a name never touches the picture.
+    const picture = logo === (pole?.logo ?? null) ? {} : { logo };
+    const input = { name: trimmed, color, lead_agent: lead || null, ...picture };
     const error = pole
-      ? await updatePole(pole.slug, rename ? { name: trimmed } : recolor ? { color } : input)
+      ? await updatePole(pole.slug, rename ? { name: trimmed } : recolor ? { color } : relogo ? picture : input)
       : await createPole(input);
     setBusy(false);
     if (error) {
@@ -83,11 +133,11 @@ export function PoleDialog({ pole, agents, mode, onClose, onSaved }: {
       <DialogContent className="grid-cols-[minmax(0,1fr)]">
         <DialogTitle className="[overflow-wrap:anywhere]">{t(title, { name: pole?.name ?? '' })}</DialogTitle>
         <form onSubmit={submit} className="flex flex-col gap-4">
-          {!recolor && <label className="flex flex-col gap-1.5 text-[12px] font-medium">
+          {!nameless && <label className="flex flex-col gap-1.5 text-[12px] font-medium">
             {t('agentsPage.poleName')}
             <Input autoFocus required maxLength={60} value={name} onChange={(e) => setName(e.target.value)} />
           </label>}
-          {!rename && <div className="flex flex-col gap-1.5 text-[12px] font-medium">
+          {!rename && !relogo && <div className="flex flex-col gap-1.5 text-[12px] font-medium">
             {t('agentsPage.poleColor')}
             <div className="flex items-center gap-3">
               <input
@@ -105,7 +155,8 @@ export function PoleDialog({ pole, agents, mode, onClose, onSaved }: {
               </label>
             </div>
           </div>}
-          {!rename && !recolor && <label className="flex flex-col gap-1.5 text-[12px] font-medium">
+          {!rename && !recolor && <WorkspaceLogoField value={logo} disabled={busy} onChange={setLogo} />}
+          {!rename && !nameless && <label className="flex flex-col gap-1.5 text-[12px] font-medium">
             {t('agentsPage.poleLead')}
             <select
               value={lead}
@@ -127,7 +178,7 @@ export function PoleDialog({ pole, agents, mode, onClose, onSaved }: {
             ) : <span />}
             <div className="flex flex-wrap justify-end gap-2 sm:ml-auto">
               <Button type="button" variant="outline" disabled={busy} onClick={onClose}>{t('agentsPage.cancel')}</Button>
-              <Button type="submit" disabled={busy || (!recolor && !name.trim())}>
+              <Button type="submit" disabled={busy || (!nameless && !name.trim())}>
                 {t(pole ? 'agentsPage.poleSave' : mode ? 'agentsViews.createWorkspace' : 'agentsPage.poleCreate')}
               </Button>
             </div>
