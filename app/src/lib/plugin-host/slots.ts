@@ -650,6 +650,8 @@ export const PLUGINS_TILE_SLOT = 'plugins.tile';
 export const PLUGINS_ROW_SLOT = 'plugins.row';
 export const PLUGINS_INSTALL_SLOT = 'plugins.install';
 export const PLUGINS_EMPTY_SLOT = 'plugins.empty';
+/** The banner at the head of a plugin's, connector's or skill's page, read with `usePluginCover`. */
+export const PLUGINS_COVER_SLOT = 'plugins.cover';
 
 /**
  * Slot of the bento at the head of Discover (client API 37): the cards are
@@ -1031,6 +1033,7 @@ function declareBootSlots(): void {
   declareSlot(PLUGINS_INSTALL_SLOT, 'single');
   declareSlot(PLUGINS_EMPTY_SLOT, 'single');
   declareSlot(PLUGINS_BENTO_SLOT, 'single');
+  declareSlot(PLUGINS_COVER_SLOT, 'single');
   declareSlot(PLUGINS_WORLDS_SLOT, 'single');
   declareSlot(PLUGINS_TYPES_SLOT, 'single');
   declareSlot(ITEMS_TILE_SLOT, 'single');

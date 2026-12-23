@@ -1,7 +1,7 @@
 import React from 'react'
 import {
   BrandMark, Button, createTranslator, useItemPage, useItemRow, useItemTile,
-  usePluginBento, usePluginEmptyState, usePluginInstallButton, usePluginRow, usePluginTile,
+  usePluginBento, usePluginCover, usePluginEmptyState, usePluginInstallButton, usePluginRow, usePluginTile,
   usePluginTypes, usePluginWorlds, useSkillHolders, useSkillRecipients,
 } from '@timon/ui'
 
@@ -28,7 +28,7 @@ const t = createTranslator({
 })
 
 /**
- * The ten `single` slots of the Plugins area and of the skill screens, each
+ * The eleven `single` slots of the Plugins area and of the skill screens, each
  * declared at boot with Timon's own piece as its default occupant (`fallback`).
  * Registering one replaces it on every screen that paints it; removing the
  * plugin gives it back. No component receives props: each reads its value with
@@ -146,12 +146,30 @@ function CardItemRow() {
     row.action)
 }
 
+/**
+ * `plugins.cover`: the banner of a plugin's, connector's or skill's page.
+ * Decorative. `background` is ready for a `style`: the host builds it from
+ * validated colours only.
+ */
+function FlatCover() {
+  const cover = usePluginCover()
+  if (!cover) return null
+  return React.createElement('div', {
+    'aria-hidden': true,
+    'data-flat-cover': cover.id,
+    className: 'h-24 w-full overflow-hidden rounded-md',
+    style: { background: cover.background },
+  }, cover.imageUrl && React.createElement('img', { src: cover.imageUrl, alt: '', className: 'h-full w-full object-cover' }))
+}
+
 /** `items.page`: the page of one connector or skill, in a single column. */
 function PlainItemPage() {
   const page = useItemPage()
   if (!page) return null
   return React.createElement('div', { 'data-plain-item': page.item.id, className: 'flex flex-col items-start gap-4' },
     React.createElement(Button, { type: 'button', size: 'sm', variant: 'ghost', onClick: page.back.run }, page.back.label),
+    // The banner the host drew, itself a slot (`plugins.cover`).
+    React.createElement('div', { className: 'w-full' }, page.cover),
     page.tile,
     React.createElement('h1', { className: 'm-0 text-xl font-semibold' }, page.item.name),
     page.item.description && React.createElement('p', { className: 'm-0 text-sm' }, page.item.description),
@@ -317,6 +335,7 @@ function AddRecipient({ recipients }) {
 export function apply(ctx) {
   const disposers = [
     ctx.slots.register({ slot: 'plugins.tile' }, SquareTile),
+    ctx.slots.register({ slot: 'plugins.cover' }, FlatCover),
     ctx.slots.register({ slot: 'plugins.row' }, CardRow),
     ctx.slots.register({ slot: 'plugins.install' }, GetButton),
     ctx.slots.register({ slot: 'plugins.empty' }, QuietEmpty),

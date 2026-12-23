@@ -360,7 +360,27 @@ const PRESENTATION = {
   homepage: 'https://acme.test/timon',
   repository: 'https://github.com/acme/timon-crm-sync',
   support: 'help@acme.test',
+  palette: ['#24292F', '#f38020'],
 };
+
+test('an invalid palette is ignored at every contract, never a refusal', () => {
+  const invalid = [
+    ['#24292F'],
+    ['#111111', '#222222', '#333333', '#444444', '#555555'],
+    ['#24292F', 'rebeccapurple'],
+    ['#24292F', '#abc'],
+    ['#24292F', '#000000;background:url(https://evil.test)'],
+    '#24292F',
+    42,
+  ];
+  for (const apiVersion of [PRESENTATION_API_VERSION - 1, PRESENTATION_API_VERSION]) {
+    for (const palette of invalid) {
+      const res = readManifest(pkg({ apiVersion, palette }));
+      assert.ok(res.ok, `${apiVersion} ${JSON.stringify(palette)}: ${res.ok ? '' : res.message}`);
+      assert.equal(res.manifest.palette, undefined, JSON.stringify(palette));
+    }
+  }
+});
 
 test('a manifest written before the presentation fields reads the same', () => {
   const res = readManifest(pkg({ apiVersion: 1, label: 'Acme', description: 'Sync.', author: 'Acme' }));
@@ -1019,7 +1039,7 @@ test('the three marketplace slots open in wave 37', () => {
 
 test('the four shared pieces of the Plugins area open in wave 37', () => {
   // Their hooks (`usePluginRow`…) are missing from a host 36: an occupant must declare 37.
-  for (const slot of ['plugins.tile', 'plugins.row', 'plugins.install', 'plugins.empty', 'plugins.bento', 'items.tile', 'items.row', 'items.page']) {
+  for (const slot of ['plugins.tile', 'plugins.cover', 'plugins.row', 'plugins.install', 'plugins.empty', 'plugins.bento', 'items.tile', 'items.row', 'items.page']) {
     const message = refusal(pkg({ apiVersion: 36, client: { slots: [slot] } }));
     assert.ok(message.includes(`names \`${slot}\`, which needs \`apiVersion: 37\``), message);
     const res = readManifest(pkg({ apiVersion: 37, client: { slots: [slot] } }));

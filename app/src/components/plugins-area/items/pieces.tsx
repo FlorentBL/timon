@@ -14,6 +14,7 @@ import { t } from '@/lib/i18n';
 import { ITEMS_PAGE_SLOT, ITEMS_ROW_SLOT, ITEMS_TILE_SLOT } from '@/lib/plugin-host/slots';
 import { cn } from '@/lib/utils';
 import { CardShell, KindTag } from '../card-shell';
+import { HeadingBar, TileOnCover } from '../cover-heading';
 import { Piece } from '../pieces';
 import { ProviderWords } from '../provided-by';
 import { Marked, RowShell } from '../row-shell';
@@ -197,9 +198,10 @@ export function ProductItemPage(): ReactElement | null {
         <ArrowLeft className="h-4 w-4" aria-hidden />
         {page.back.label}
       </button>
-      <header className="mt-4 flex flex-wrap items-center gap-4">
-        {page.tile}
-        <div className="min-w-0 flex-1">
+      <div className="mt-3">{page.cover}</div>
+      <HeadingBar>
+        <TileOnCover>{page.tile}</TileOnCover>
+        <div className="min-w-0 flex-1 basis-[200px] pt-11">
           <h1 className="m-0 break-words text-[26px] font-semibold leading-tight -tracking-[0.018em] max-[680px]:text-[22px]">{item.name}</h1>
           {(item.author || item.usedBy.length > 0) && (
             <p className="m-0 mt-1 flex flex-wrap gap-x-3 text-[13px] text-muted-foreground">
@@ -208,8 +210,8 @@ export function ProductItemPage(): ReactElement | null {
             </p>
           )}
         </div>
-        {page.action && <div className="flex items-center gap-2 max-[680px]:w-full">{page.action}</div>}
-      </header>
+        {page.action && <div className="flex items-center gap-2 pt-11 max-[680px]:w-full max-[680px]:pt-0">{page.action}</div>}
+      </HeadingBar>
       {item.description && <p className="m-0 mt-4 max-w-[70ch] break-words text-[15px]">{item.description}</p>}
       {item.note && <p className="m-0 mt-3 rounded-lg bg-warning/10 px-3 py-2 text-[13px] text-warning">{item.note}</p>}
       {tabs.length > 1 && (

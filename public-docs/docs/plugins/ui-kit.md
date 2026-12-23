@@ -54,6 +54,7 @@ Timon serves these modules to the browser; nothing installs them. To type-check 
 | `usePluginRow` | The `plugins.row` occupant's host: `plugin`, `tile`, `meta`, `dense`, `href`, `open`, `action` (API 37; see [Slots](slots.md#special-surfaces)) |
 | `usePluginInstallButton` | The `plugins.install` occupant's host: `id`, `name`, `step`, `run` (or `null`), `size` (API 37; see [Slots](slots.md#special-surfaces)) |
 | `usePluginEmptyState` | The `plugins.empty` occupant's host: `title`, `text`, `action` (API 37; see [Slots](slots.md#special-surfaces)) |
+| `usePluginCover` | The `plugins.cover` occupant's host: `kind`, `id`, `name`, `imageUrl`, `background`, `ink`, `mark` (API 37; see [Slots](slots.md#special-surfaces)) |
 | `usePluginBento` | The `plugins.bento` occupant's host: `cards`, each with its words, `href`, `status`, `action`, `art` and place (API 37; see [Slots](slots.md#special-surfaces)) |
 | `usePluginWorlds` | The `plugins.worlds` occupant's host: `worlds`, each with `name`, `text`, `count`, `href`, `current` (API 37; see [Slots](slots.md#special-surfaces)) |
 | `usePluginTypes` | The `plugins.types` occupant's host: `types`, each with `label`, `count`, `href`, `current` (API 37; see [Slots](slots.md#special-surfaces)) |
@@ -61,7 +62,7 @@ Timon serves these modules to the browser; nothing installs them. To type-check 
 | `useSkillRecipients` | The `skills.recipients` occupant's host: `open`, `toggle`, `count`, `groups`, `scopes`, `locked`, `add`, `change`, `remove` (API 37; see [Slots](slots.md#special-surfaces)) |
 | `useItemTile` | The `items.tile` occupant's host: `kind`, `id`, `name`, `logo`, `hue`, `size` (API 37; see [Slots](slots.md#special-surfaces)) |
 | `useItemRow` | The `items.row` occupant's host: `item`, `tile`, `meta`, `highlight`, `href`, `open`, `action` (API 37; see [Slots](slots.md#special-surfaces)) |
-| `useItemPage` | The `items.page` occupant's host: `item`, `tile`, `back`, `action`, `tabs`, `tab`, `selectTab`, `body`, `aside` (API 37; see [Slots](slots.md#special-surfaces)) |
+| `useItemPage` | The `items.page` occupant's host: `item`, `cover`, `tile`, `back`, `action`, `tabs`, `tab`, `selectTab`, `body`, `aside` (API 37; see [Slots](slots.md#special-surfaces)) |
 | `useMcpTab` | The Connectors space around an `mcp.featured` section: `{ query, category, connectedOnly }`, what the view shows (API 15; see [Slots](slots.md#special-surfaces)) |
 | `usePageToc` | The `page.toc` occupant's host: `entries` (`id`, `label`, `level`, `count`), `active`, `go(id)` (API 15; see [Slots](slots.md#special-surfaces)) |
 | `useAgentMascot` | The `agent.mascot` occupant's host: `look` (`shape`, `color`, `eyes`, `acc`), `size`, `live`, `state`, `fit`, `shadow`, `label`, `reducedMotion` (API 15; see [Slots](slots.md#special-surfaces)) |

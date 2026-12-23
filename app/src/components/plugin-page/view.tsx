@@ -12,7 +12,9 @@ import { useContext, useEffect, useState, type ReactElement, type ReactNode } fr
 import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { ArrowLeft, CloudOff, ExternalLink, Loader2, TriangleAlert } from 'lucide-react';
+import { BRAND_COLORS, BrandMark } from '@/components/brand-mark';
 import { VoiceDestinationLines } from '@/components/dictation/voice-destination-lines';
+import { Picto } from '@/components/picto';
 import type { MarketplacePageValue } from '@/components/marketplace/marketplace-context';
 import { CatalogPermissionLines, CatalogTrustBadge } from '@/components/plugin-install-catalog';
 import { PluginKindBadge } from '@/components/plugin-kind-badge';
@@ -20,7 +22,9 @@ import { PluginTeamMembers } from '@/components/plugin-team-installations';
 import { useOptionalPluginsArea, type PluginsArea } from '@/components/plugins-area/area-data';
 import { AreaBackButton } from '@/components/plugins-area/area-nav';
 import { PluginBrings } from '@/components/plugins-area/brings';
-import { PluginTile, RowList } from '@/components/plugins-area/pieces';
+import { PluginCover, type CoverSource } from '@/components/plugins-area/cover';
+import { HeadingBar, TileOnCover } from '@/components/plugins-area/cover-heading';
+import { CATEGORY_ICONS, PluginTile, RowList } from '@/components/plugins-area/pieces';
 import { replaceAddress } from '@/components/plugins-area/screen-parts';
 import { DirectoryAction, EnableSwitch, ViewRow } from '@/components/plugins-area/view-row';
 import { Button } from '@/components/ui/button';
@@ -28,6 +32,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { formatBytes, formatDate } from '@/lib/intl';
 import { t } from '@/lib/i18n';
 import { refusalText } from '@/lib/marketplace';
+import { CATEGORY_HUES } from '@/lib/plugin-categories';
 import { blockedTone, containedEntries } from '@/lib/plugin-gallery';
 import { renderSlotEntries, useSlotEntries } from '@/lib/plugin-host/render';
 import { MARKETPLACE_SECTION_SLOT } from '@/lib/plugin-host/slots';
@@ -174,23 +179,56 @@ function Actions({ model, page, view, area }: {
   );
 }
 
+/** The mark of the banner's watermark: what the tile shows, on its own. */
+function coverMark(model: PageModel): ReactElement {
+  if (model.brand) return <BrandMark brand={model.brand} className="size-full" />;
+  // A file of the daemon (`/api/ui/…`), which next/image would only proxy again.
+  // eslint-disable-next-line @next/next/no-img-element
+  if (model.imageUrl) return <img src={model.imageUrl} alt="" className="size-full rounded-[26%] object-cover" />;
+  if (model.iconUrl) return <Picto icon={model.iconUrl} className="size-full" />;
+  const Icon = CATEGORY_ICONS[model.category];
+  return <Icon className="size-full" strokeWidth={1.1} />;
+}
+
+function coverSource(model: PageModel, view: PluginView | null): CoverSource {
+  return {
+    kind: 'plugin',
+    id: model.id,
+    name: model.name,
+    imageUrl: model.coverUrl,
+    palette: model.palette,
+    logo: model.brand ? BRAND_COLORS[model.brand] : undefined,
+    // A module of the product wears a one-ink glyph, not a logo: its category speaks.
+    svgs: view?.bundled ? [] : [model.imageUrl, model.iconUrl],
+    hue: CATEGORY_HUES[model.category],
+    mark: coverMark(model),
+  };
+}
+
 function Header({ model, page, view, area }: Parameters<typeof Actions>[0]): ReactElement {
   return (
-    <header className="flex flex-wrap items-center gap-5">
-      <PluginTile value={{ id: model.id, name: model.name, category: model.category, brand: model.brand, iconUrl: model.iconUrl, imageUrl: model.imageUrl, size: 'lg' }} />
-      {/* The basis sends the actions to the next line before the name has to fold. */}
-      <div className="min-w-0 flex-1 basis-[200px]">
-        <h1 className="m-0 text-[30px] font-semibold leading-tight -tracking-[0.018em] max-[680px]:text-[24px]">{model.name}</h1>
-        <p className="m-0 mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13.5px] text-muted-foreground">
-          {model.publisher && (model.publisherHref
-            ? <Link href={model.publisherHref} className="text-foreground underline-offset-4 hover:underline">{t('pluginsPage.catalog.publisher', { publisher: model.publisher })}</Link>
-            : <span>{t('pluginsPage.catalog.publisher', { publisher: model.publisher })}</span>)}
-          {model.trust && <CatalogTrustBadge trust={model.trust} plain />}
-          {model.installs !== null && <span className="tabular-nums">{t('pluginsArea.pieces.installs', { count: model.installs })}</span>}
-        </p>
-      </div>
-      <Actions model={model} page={page} view={view} area={area} />
-    </header>
+    <div>
+      <PluginCover source={coverSource(model, view)} />
+      <HeadingBar>
+        <TileOnCover>
+          <PluginTile value={{ id: model.id, name: model.name, category: model.category, brand: model.brand, iconUrl: model.iconUrl, imageUrl: model.imageUrl, size: 'lg' }} />
+        </TileOnCover>
+        {/* The basis sends the actions to the next line before the name has to fold. */}
+        <div className="min-w-0 flex-1 basis-[200px] pt-11">
+          <h1 className="m-0 text-[30px] font-semibold leading-tight -tracking-[0.018em] max-[680px]:text-[24px]">{model.name}</h1>
+          <p className="m-0 mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13.5px] text-muted-foreground">
+            {model.publisher && (model.publisherHref
+              ? <Link href={model.publisherHref} className="text-foreground underline-offset-4 hover:underline">{t('pluginsPage.catalog.publisher', { publisher: model.publisher })}</Link>
+              : <span>{t('pluginsPage.catalog.publisher', { publisher: model.publisher })}</span>)}
+            {model.trust && <CatalogTrustBadge trust={model.trust} plain />}
+            {model.installs !== null && <span className="tabular-nums">{t('pluginsArea.pieces.installs', { count: model.installs })}</span>}
+          </p>
+        </div>
+        <div className="pt-11 max-[680px]:w-full max-[680px]:pt-0">
+          <Actions model={model} page={page} view={view} area={area} />
+        </div>
+      </HeadingBar>
+    </div>
   );
 }
 

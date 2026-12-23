@@ -76,6 +76,8 @@ export type PluginPublic = {
   builtin?: boolean;
   screenshots: string[];
   cover: string | null;
+  /** The colours of the page's banner, as the manifest declares them. Absent from older daemons. */
+  palette?: string[] | null;
   /** Picto: served URL for a package, `data:` URL for a bundled module. Absent from older daemons. */
   icon?: string | null;
   slots: string[];
@@ -385,6 +387,15 @@ export function countByProvenance(plugins: PluginPublic[], filter: Omit<GalleryF
  * not installed stays in the list as `plugin: null` — hiding it would make a
  * half-installed pack look complete.
  */
+const revisionOf = (url: string): string | null => new URL(url, 'http://timon.invalid').searchParams.get('rev');
+
+/** The stills of a page whose banner already shows the cover: the same file has the same revision. */
+export function withoutCover(stills: readonly string[], cover: string | null): string[] {
+  if (!cover) return [...stills];
+  const held = revisionOf(cover);
+  return stills.filter((url) => url !== cover && (held === null || revisionOf(url) !== held));
+}
+
 /** Cover first, then extra stills, de-duplicated — the dialog carousel. */
 export function mediaSlides(plugin: { coverUrl: string | null; screenshots: readonly string[] }): string[] {
   const out: string[] = [];

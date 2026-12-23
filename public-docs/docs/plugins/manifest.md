@@ -11,7 +11,7 @@ The `timon` field in `package.json` declares the plugin contract. The npm packag
 | `apiVersion` | Required positive integer; minimum supported API contract |
 | `kind` | One kind or a nonempty list; inferred from slots when absent |
 | `label`, `description`, `author` | Optional nonempty display strings |
-| `cover` | Optional package-relative image path, not a remote URL |
+| `cover` | Optional package-relative image path, not a remote URL: the banner at the head of the plugin's page, 1600 × 400 recommended ([The page's banner](#the-pages-banner)) |
 | `icon` | Optional package-relative SVG: the picto of the gallery card, painted as a mask in the theme's text colour (only its shape counts; a 24×24 line drawing reads best). Not a remote URL |
 | `screenshots` | Additional package-relative images; default `[]` |
 | `title`, `summary`, `categories`, `keywords`, `homepage`, `repository`, `support` | Optional presentation of the plugin's page and of the catalogue's cards. Need `apiVersion: 37` to be checked ([below](#presentation)) |
@@ -50,6 +50,7 @@ Besides `label`, `description`, `author`, `cover`, `icon` and `screenshots`, a m
 | `homepage` | The plugin's website, an `https://` address |
 | `repository` | The plugin's source repository, an `https://` address. Not npm's `{ "type", "url" }` object, which stays at the root of `package.json` |
 | `support` | Where a user asks for help: an `https://` address or an e-mail address |
+| `palette` | Two to four colours of the [page's banner](#the-pages-banner), each `#rrggbb`. Unlike the other fields, an invalid list is ignored rather than refused |
 
 ```json
 "timon": {
@@ -62,7 +63,8 @@ Besides `label`, `description`, `author`, `cover`, `icon` and `screenshots`, a m
   "keywords": ["crm", "contacts"],
   "homepage": "https://acme.example/timon",
   "repository": "https://github.com/acme/timon-crm-sync",
-  "support": "help@acme.example"
+  "support": "help@acme.example",
+  "palette": ["#1b3a8c", "#6d5dfc"]
 }
 ```
 
@@ -71,6 +73,17 @@ From `apiVersion: 37`, an invalid presentation field refuses the manifest, namin
 ### Categories
 
 Timon files plugins under `ai`, `communication`, `development`, `publishing`, `agents`, `voice`, `monitoring` and `appearance`. Any other slug is accepted and filed under `other`. A plugin that names no category is filed from its kind: `provider` under `ai`, `theme` under `appearance`, `dictation` under `voice`, and everything else under `other`. Naming a category needs no newer `apiVersion`: an older Timon ignores it.
+
+### The page's banner
+
+The page of a plugin opens on a banner, with the plugin's tile resting on its lower edge. Timon takes the first of these that exists:
+
+1. your `cover`, shown full width. It is not repeated among the screenshots. Make it 1600 × 400 (4:1) and keep what matters in the middle: the banner has a fixed height, so a narrow window crops the sides and a wide one the top and bottom. The image is never stretched. If it cannot be loaded, the banner falls back to the colours below;
+2. a gradient of your `palette`, two to four `#rrggbb` colours, the first one as the ground;
+3. a gradient of your logo's own colours: the colours written in the SVG of your picture or of your `icon` (a provider Timon knows has its brand's colours). A black, white or grey logo gives a black and grey banner;
+4. a gradient in the hue of your category.
+
+Declare a `palette` when your logo does not say your brand: an `icon` drawn in plain black only for its shape, for instance, gives a grey banner.
 
 ### How the catalog shows your plugin
 

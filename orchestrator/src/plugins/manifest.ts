@@ -294,6 +294,9 @@ import { classifyAddress } from './net-guard.js';
  * And the two pieces several skill screens share: `skills.recipients` and
  * `skills.holders`, read through `useSkillRecipients` and `useSkillHolders`
  * (docs/SDK-COMPAT.md §186).
+ * And the banner at the head of the pages of the Plugins area, `plugins.cover`,
+ * read through `usePluginCover`, with the `palette` it can be painted with and
+ * the `cover` of the items' page value (`ItemPageValue.cover`).
  */
 export const PLUGIN_API_VERSION = 37;
 
@@ -392,6 +395,7 @@ export const SLOT_API_VERSIONS: Readonly<Record<string, number>> = Object.freeze
   'plugins.install': 37,
   'plugins.empty': 37,
   'plugins.bento': 37,
+  'plugins.cover': 37,
   'plugins.worlds': 37,
   'plugins.types': 37,
   'items.tile': 37,
@@ -918,6 +922,11 @@ export const PRESENTATION_FIELDS = {
   /** Where a user asks for help: an `https://` page or an e-mail address. */
   support: z.string().trim().max(320).refine((value) => isHttpsUrl(value) || EMAIL_RE.test(value),
     'expected an `https://` address or an e-mail address'),
+  /**
+   * Colours of the banner at the head of the plugin's page. Strict `#rrggbb`
+   * only, never a CSS string: the app writes them into a style.
+   */
+  palette: z.array(z.string().regex(/^#[0-9a-fA-F]{6}$/, 'expected a `#rrggbb` colour')).min(2).max(4),
 } as const;
 export type PluginPresentationField = keyof typeof PRESENTATION_FIELDS;
 
@@ -1238,6 +1247,8 @@ export const PluginManifestSchema = z.object({
   homepage: PRESENTATION_FIELDS.homepage.optional(),
   repository: PRESENTATION_FIELDS.repository.optional(),
   support: PRESENTATION_FIELDS.support.optional(),
+  // A banner colour is never worth refusing a plugin for: an invalid one is ignored.
+  palette: PRESENTATION_FIELDS.palette.optional().catch(undefined),
   permissions: z.array(z.enum(PLUGIN_PERMISSIONS)).default([]),
   client: PluginClientSchema.optional(),
   /**

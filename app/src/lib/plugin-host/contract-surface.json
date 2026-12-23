@@ -880,6 +880,10 @@
       "usePluginWorlds": {
         "type": "export",
         "since": 37
+      },
+      "usePluginCover": {
+        "type": "export",
+        "since": 37
       }
     },
     "api.js": {

@@ -193,6 +193,14 @@ API 15 — folder of the package holding the migrations of `ctx.sql` (`NNN-name.
 
 ***
 
+### palette?
+
+> `optional` **palette?**: `string`[]
+
+API 37 — two to four `#rrggbb` colours of the banner on the plugin's page; an invalid list is ignored.
+
+***
+
 ### permissions
 
 > **permissions**: [`PluginPermission`](PluginPermission.md)[]

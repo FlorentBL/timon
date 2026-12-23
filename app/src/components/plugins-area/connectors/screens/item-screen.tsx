@@ -17,6 +17,7 @@ import { GOOGLE_CONNECTOR_ROUTE } from '@/plugins-client/google-connector/model'
 import { appCardApp } from '@/plugins-client/mcp-apps/connectors-section';
 import { SourceNotice } from '../../also-in';
 import { useAreaNav } from '../../area-nav';
+import { PluginCover } from '../../cover';
 import { ItemDetails } from '../../items/details';
 import { ItemPage, ItemTile } from '../../items/pieces';
 import { PluginEmptyState } from '../../pieces';
@@ -28,7 +29,7 @@ import { assignServer, fetchAgents, fetchServer, type ServerDetail } from '../ap
 import { CopyField } from '../copy-field';
 import { assignable, displayCommand, displayUrl, holdersKnown, type AgentRef } from '../model';
 import { OutcomeBanner } from '../outcome-banner';
-import { ConnectorState, RepairAction, connectorTile, isEditable, repairFor } from '../parts';
+import { ConnectorState, RepairAction, connectorCover, connectorTile, isEditable, repairFor } from '../parts';
 import { CONNECTORS_CHANGED, originLabel, type ConnectorEntry } from '../source';
 
 type Tab = 'overview' | 'agents' | 'tools';
@@ -336,6 +337,7 @@ export function ConnectorItemScreen(): ReactElement {
       <ItemPage
         value={{
           item: entry.item,
+          cover: <PluginCover source={connectorCover(entry)} />,
           tile: <ItemTile value={connectorTile(entry, 'lg')} />,
           back: { label: t('pluginsArea.types.mcp'), run: back },
           action: <Gestures entry={entry} />,

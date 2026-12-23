@@ -43,6 +43,8 @@ const PAGE = {
   label: 'Kanban statistics',
   latest: { stable: '1.4.1', beta: '2.0.0-beta.1' },
   icon: 'https://catalog.example.com/media/icon.svg',
+  cover: 'https://catalog.example.com/media/shot.png',
+  palette: ['#112233', '#445566'],
   screenshots: ['https://evil.example.org/shot.png', 'https://catalog.example.com/media/shot.png'],
 };
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
@@ -92,6 +94,7 @@ const ROUTES = [
   '/api/marketplace/plugins/kanban-stats/versions',
   '/api/marketplace/plugins/kanban-stats/readme',
   '/api/marketplace/plugins/kanban-stats/icon',
+  '/api/marketplace/plugins/kanban-stats/cover',
   '/api/marketplace/plugins/kanban-stats/screenshots/1',
   '/api/marketplace/publishers/acme-tools',
 ];
@@ -171,8 +174,13 @@ test('a signed-in member reads the catalog, a plugin page and its signed entry',
 test('images: served by the daemon, sandboxed, from the catalog\'s origin only', async () => {
   const cookie = await login('member@example.com', 'member-secret');
   const page = await get('/api/marketplace/plugins/kanban-stats', { cookie });
-  const media = page.body.media as { icon: string; screenshots: string[] };
+  const media = page.body.media as { icon: string; cover: string; screenshots: string[] };
   assert.match(media.icon, /^\/api\/marketplace\/plugins\/kanban-stats\/icon\?rev=[a-f0-9]{16}$/);
+  assert.match(media.cover, /^\/api\/marketplace\/plugins\/kanban-stats\/cover\?rev=[a-f0-9]{16}$/);
+  assert.deepEqual((page.body.page as { palette?: string[] }).palette, ['#112233', '#445566']);
+  const cover = await fetch(base + media.cover, { headers: { cookie } });
+  assert.equal(cover.headers.get('content-type'), 'image/png');
+  assert.equal((await get('/api/marketplace/plugins/unknown-plugin/cover', { cookie })).status, 404);
   assert.equal(media.screenshots.length, 1, 'the screenshot of another origin has no path');
   assert.match(media.screenshots[0] ?? '', /\/screenshots\/1\?rev=/);
 

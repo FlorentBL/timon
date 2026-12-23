@@ -60,7 +60,7 @@ export function marketplaceMediaPath(path: readonly string[], url: URL): string 
   if (head !== 'plugins' || id === undefined || !PLUGIN_ID.test(id) || rest.length > 0) return null;
   const rev = url.searchParams.get('rev');
   const query = rev !== null && REV.test(rev) ? `?rev=${rev}` : '';
-  if (kind === 'icon' && index === undefined) return `${DAEMON}/plugins/${id}/icon${query}`;
+  if ((kind === 'icon' || kind === 'cover') && index === undefined) return `${DAEMON}/plugins/${id}/${kind}${query}`;
   if (kind === 'screenshots' && index !== undefined && SCREENSHOT.test(index)) return `${DAEMON}/plugins/${id}/screenshots/${index}${query}`;
   return null;
 }

@@ -165,6 +165,9 @@ export const PluginPageSchema = z.object({
   /** Not in the site's contract yet: read when it comes. A bad link is left out, never a refused page. */
   screenshots: z.array(Link).default([]).catch([])
     .transform((links) => links.filter((link): link is string => link !== null).slice(0, MAX_SCREENSHOTS)),
+  /** The banner of the page and its colours, as a manifest declares them. Not in the site's contract yet either. */
+  cover: Link,
+  palette: z.array(z.string().regex(/^#[0-9a-fA-F]{6}$/)).min(2).max(4).optional().catch(undefined),
   categories: Words(20, 40),
   keywords: Words(30, 40),
   homepage: Link,

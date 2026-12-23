@@ -32,6 +32,8 @@ export type AppView = {
   auth: { type: 'oauth' } | { type: 'none' } | { type: 'key'; help_url: string; label: Localized };
   links: { website: string; privacy: string; terms: string };
   icon: { monogram: string; color: string; logo?: AppCardLogo & { source: string } };
+  /** The colours of the page's banner, where the mark's own do not say the brand. */
+  palette?: string[];
   state: {
     connected: boolean;
     blocked: boolean;

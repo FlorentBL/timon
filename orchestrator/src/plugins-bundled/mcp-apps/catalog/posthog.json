@@ -53,6 +53,7 @@
       "source": "https://simpleicons.org/?q=posthog"
     }
   },
+  "palette": ["#F54E00", "#1D4AFF", "#F9BD2B"],
   "reviewed": {
     "on": "2026-11-04",
     "probe": "oauth: 401 then metadata and dynamic client registration accepted"

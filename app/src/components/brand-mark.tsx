@@ -59,6 +59,28 @@ export const BRAND_HUES: Record<string, number> = {
   zhipu: 250, qwen: 295, ollama: 80, opencode: 60, pi: 150, llmtr: 20,
 };
 
+/** The brands' own colours, for the banner of a provider's page. A logo in black stays black. */
+export const BRAND_COLORS: Record<string, readonly string[]> = {
+  anthropic: ['#D97757', '#191919'],
+  claude: ['#D97757', '#C15F3C'],
+  openai: ['#000000'],
+  xai: ['#000000'],
+  grok: ['#000000'],
+  ollama: ['#000000'],
+  moonshot: ['#16191E', '#1783FF'],
+  deepseek: ['#4D6BFE'],
+  mistral: ['#FA500F', '#FFAF00', '#E10500'],
+  qwen: ['#615CED'],
+  gemini: ['#4285F4', '#9B72CB', '#D96570'],
+  zhipu: ['#3859FF'],
+  meta: ['#0866FF', '#0082FB'],
+  github: ['#24292F', '#5E6369'],
+  opencode: ['#131010', '#656363'],
+  nous: ['#000000'],
+  pi: ['#000000'],
+  llmtr: ['#0F172A', '#DC2626'],
+};
+
 /** An image served by OUR upload route, or the SVG logo a provider declared
  *  (C9): a `data:` URL rendered by `<img>`, where no script runs (the daemon
  *  already refused it if it carried one). Anything else (emoji) is drawn as

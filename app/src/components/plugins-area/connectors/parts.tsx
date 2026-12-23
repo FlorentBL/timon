@@ -7,12 +7,13 @@
  */
 import type { ReactElement } from 'react';
 import Link from 'next/link';
-import { Check, Pencil, Trash2 } from 'lucide-react';
+import { Check, Pencil, Plug, Trash2 } from 'lucide-react';
 import { AppCardHost } from '@/components/app-card/app-card';
 import { Button } from '@/components/ui/button';
 import { t } from '@/lib/i18n';
 import { GOOGLE_CONNECTOR_ROUTE } from '@/plugins-client/google-connector/model';
 import { CARD_GRID } from '@/plugins-client/mcp-apps/connectors-section';
+import type { CoverSource } from '../cover';
 import type { ItemTileValue } from '../items/context';
 import { ItemTile } from '../items/pieces';
 import { ProviderWords } from '../provided-by';
@@ -25,6 +26,36 @@ const CONNECTOR_HUE = 220;
 
 export function connectorTile(entry: ConnectorEntry, size: ItemTileValue['size']): ItemTileValue {
   return { kind: 'connector', id: entry.item.id, name: entry.item.name, logo: entry.logo, hue: CONNECTOR_HUE, size };
+}
+
+/** The publisher's mark in one ink, for the watermark; else what the tile would show. */
+function connectorMark(entry: ConnectorEntry): ReactElement {
+  if (entry.logo?.mark) {
+    return (
+      <svg viewBox={entry.logo.mark.viewBox} className="size-full" focusable="false">
+        {entry.logo.mark.paths.map((path, index) => <path key={index} d={path.d} fill="currentColor" />)}
+      </svg>
+    );
+  }
+  if (entry.logo) return <span className="text-[120px] font-bold leading-none max-[760px]:text-[84px]">{entry.logo.monogram}</span>;
+  return <Plug className="size-full" strokeWidth={1.1} />;
+}
+
+/** The banner of a connector's page: the catalogue's palette, else its mark's colours. */
+export function connectorCover(entry: ConnectorEntry): CoverSource {
+  const logo = entry.logo
+    ? [...(entry.logo.mark?.paths ?? []).flatMap((path) => (path.fill ? [path.fill] : [])), entry.logo.color]
+    : [];
+  return {
+    kind: 'connector',
+    id: entry.item.id,
+    name: entry.item.name,
+    imageUrl: null,
+    palette: entry.view?.palette,
+    logo,
+    hue: CONNECTOR_HUE,
+    mark: connectorMark(entry),
+  };
 }
 
 export function repairFor(entry: ConnectorEntry): ConnectorRepair {
