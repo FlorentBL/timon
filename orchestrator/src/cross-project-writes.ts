@@ -195,6 +195,20 @@ const READ_ONLY_PROGRAMS = new Set([
   'sleep', 'whoami', 'id', 'uname', 'hostname', 'ps', 'nl', 'column', 'od', 'xxd', 'hexdump', 'md5sum', 'sha1sum',
   'sha256sum', 'shasum', 'timon', 'get-content', 'get-childitem', 'select-string', 'test-path', 'get-item',
 ]);
+/** Shells whose `-c` script reads as a line of its own: codex runs every command as `/bin/bash -lc '…'`. */
+const SCRIPT_SHELLS = new Set(['sh', 'bash', 'zsh']);
+
+/**
+ * The script of `bash [-l] -c|-lc '<script>'`, null for any other shell call.
+ * With words after the script, `"$1"` may name what it writes, which cannot be
+ * read from here: the call stays one that writes where it runs.
+ */
+function wrappedScript(program: string, args: readonly string[]): string | null {
+  if (!SCRIPT_SHELLS.has(program)) return null;
+  const [flag, script, ...rest] = args[0] === '-l' ? args.slice(1) : args;
+  return (flag === '-c' || flag === '-lc') && script !== undefined && !rest.length ? script : null;
+}
+
 /** Commands that only prefix another one. */
 const PREFIXES = new Set(['sudo', 'env', 'time', 'nice', 'nohup', 'command', 'builtin', 'exec', 'xargs', 'timeout']);
 /** Git subcommands that change neither the working tree nor the history. */
@@ -255,6 +269,12 @@ export function shellWriteTargets(command: string, baseDir: string, home: string
     if (!words.length) continue;
     const program = programOf(words[0]!);
     const args = words.slice(1);
+    // A shell of its own: what it writes is its script's, and its `cd` stays inside it.
+    const script = wrappedScript(program, args);
+    if (script !== null) {
+      targets.push(...shellWriteTargets(script, dir, home));
+      continue;
+    }
     if (program === 'cd' || program === 'pushd' || program === 'set-location' || program === 'chdir') {
       const next = args.find((a) => !a.startsWith('-'));
       const path = next === undefined ? home : at(dir, next);

@@ -47,6 +47,22 @@ test('reading another repository writes nothing', () => {
   assert.deepEqual(shellWriteTargets(`ls ${SITE} 2>/dev/null; echo done >&2`, MOTION, HOME), []);
 });
 
+test('a shell\'s -c script is read like a line of its own: codex wraps every command in one (#625)', () => {
+  for (const command of [
+    `/bin/bash -lc 'ls ${SITE}'`, `bash -c "cat ${SITE}/a.css | grep title"`, `/usr/bin/zsh -l -c 'git -C ${SITE} status'`,
+    `sh -c 'cd ${SITE} && ls' 2>&1`, `timeout 10 /bin/sh -c 'ls ${SITE}'`,
+  ]) assert.deepEqual(writeTargetsOf('bash', { command }, MOTION, HOME), [], command);
+  assert.deepEqual(shellWriteTargets(`/bin/bash -lc 'echo x > ${SITE}/a.txt'`, MOTION, HOME), [join(SITE, 'a.txt')]);
+  assert.deepEqual(shellWriteTargets(`/bin/bash -lc "cd ${SITE} && git commit -am 'fit'"`, MOTION, HOME), [SITE]);
+  // Its `cd` stays inside it, and its own redirection stays the outer shell's.
+  assert.deepEqual(shellWriteTargets(`bash -c 'cd ${SITE}' && git commit -am x`, MOTION, HOME), [MOTION]);
+  assert.deepEqual(shellWriteTargets(`bash -lc 'ls' > ${SITE}/list`, MOTION, HOME), [join(SITE, 'list')]);
+  // What cannot be read stays a command that writes where it runs.
+  for (const command of [
+    `bash -c 'cat > "$1"' _ ${SITE}/a.txt`, 'bash -lc "$CMD"', 'bash deploy.sh', 'bash -o posix -c ls',
+  ]) assert.deepEqual(shellWriteTargets(command, MOTION, HOME), [MOTION], command);
+});
+
 test('redirections, in-place edits and the operands of writing commands are writes', () => {
   assert.deepEqual(shellWriteTargets(`echo x > ${SITE}/a.txt`, MOTION, HOME), [join(SITE, 'a.txt')]);
   assert.deepEqual(shellWriteTargets(`printf x >> "${SITE}/b c.txt"`, MOTION, HOME), [join(SITE, 'b c.txt')]);

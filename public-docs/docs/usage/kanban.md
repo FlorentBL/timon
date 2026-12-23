@@ -104,8 +104,10 @@ priority, dependencies, start and status. The arrow keys move between tabs,
 Escape closes the form.
 
 To remove a task's own fallback, choose **Series or global setting** in the
-fallback picker. To remove its permission override, choose **Inherited from
-agent**. Save the form to restore those inherited settings. If **Never switch
+fallback picker. To remove its permission override, choose **Project role or
+agent**: the task then runs in its project role's mode, or in the agent's when
+the role sets none ([Which permission mode wins](agents.md#which-permission-mode-wins)).
+Save the form to restore those inherited settings. If **Never switch
 on its own** was selected, uncheck it to restore inheritance.
 
 Creating, changing, deleting a task, and promoting a TO DO idea into one, need
@@ -274,11 +276,18 @@ accepted types and limits are those of a task (15 MB per file, 20 files and
 - **Agents** list them with `project_todo_attachments_list`, which gives each
   file's path on this machine to open, attach one with
   `project_todo_attachments_add` (the path of a file on this machine) and remove
-  one with `project_todo_attachments_remove`. Under
+  one with `project_todo_attachments_remove`. A conversation can open them too:
+  listing an idea copies its files into the mission's own attachments folder and
+  answers the paths of the copies. A mission reaches the ideas of its own
+  project. A mission with no project, or a conversation running a series, also
+  reaches the other ideas you can see, if your account holds `kanban:read`; a
+  mission that runs a task, or one it delegated or forked, never gets that
+  exception by running a series. A mission holds at most 100 MB of these copies; they are removed with the mission's
+  attachments, so a file you delete from the idea stays readable by a mission
+  that already listed it until then. Under
   [mission isolation](mission-isolation.md), the mission that runs a task
-  carrying the idea (its automatic reviews and repair iterations included)
-  reads the idea's files, read-only, and no other idea's. Any other mission
-  cannot open them: promote the idea, or give the files in the conversation.
+  carrying the idea (its automatic reviews and repair iterations included) also
+  reads the idea's own folder, read-only.
 - **Promoting the idea** gives the task its own copy of the files: its agent is
   told where they are, like for any task attachment, and the task keeps them
   if the idea is deleted later.
@@ -373,9 +382,11 @@ In the `full` pipeline, Timon creates at most one automatic review per coding ro
 
 If the third review still requests changes, Timon blocks the first coding task.
 Retrying it or moving it back to **Pending** is refused because the first round
-already has a review. To continue, create a new coding task with the latest
-review feedback and point dependent tasks at the new task. The original chain
-keeps its reports and reviews.
+already has a review. If the work is good, merge its branch yourself, open that
+first task and use **Mark as merged** with the merge commit: the task is done and
+the tasks that depend on it start. Otherwise, create a new coding task with the
+latest review feedback and point dependent tasks at the new task. The original
+chain keeps its reports and reviews.
 
 A project can also land its jobs through a pull request instead of a local merge: see [Land a job through a pull request](pull-requests.md).
 

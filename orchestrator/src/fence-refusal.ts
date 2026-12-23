@@ -204,6 +204,13 @@ export function fencePreflight(
 
 /** Words a CLI or its runtime prints on a refused file operation. */
 const REFUSAL_WORDS = /operation not permitted|permission denied|\bEPERM\b|\bEACCES\b|os error (?:1|13)\b/i;
+/**
+ * A refused directory listing (`ls`, Node's `scandir`): a read, whatever else
+ * the command does. The policy can call such a folder readable while the kernel
+ * refuses to list it: Landlock grants the children of a folder that holds a
+ * refused one, never the folder itself.
+ */
+const LISTING_REFUSAL = /cannot (?:open|read) directory|\bscandir\b/i;
 /** An absolute POSIX path in a line of output: the fence exists on Linux and macOS only. */
 const POSIX_PATH = /(?:^|[\s'"`(=:,[{<])(\/[^\s'"`,;)\]}>]+)/g;
 
@@ -258,6 +265,7 @@ export function fenceRefusalInOutput(
   const allowed = options.osAllows ?? osAllows;
   for (const line of output.split('\n')) {
     if (!REFUSAL_WORDS.test(line)) continue;
+    const readOnly = options.readOnly || LISTING_REFUSAL.test(line);
     for (const match of line.matchAll(POSIX_PATH)) {
       const raw = match[1] ?? '';
       const path = raw.replace(/[.:]+$/, '');
@@ -266,7 +274,7 @@ export function fenceRefusalInOutput(
       if (!isRefusedPath(line, start, start + path.length)) continue;
       const access = accessOf(policy, path, options.realpath);
       if (!access.read && allowed(path, 'read')) return { path: resolve(path), access: 'read' };
-      if (!options.readOnly && access.read && !access.write && allowed(path, 'write')) return { path: resolve(path), access: 'write' };
+      if (!readOnly && access.read && !access.write && allowed(path, 'write')) return { path: resolve(path), access: 'write' };
     }
   }
   return null;

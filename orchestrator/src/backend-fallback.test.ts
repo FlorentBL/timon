@@ -13,7 +13,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -28,6 +28,12 @@ process.env.TIMON_FALLBACK_COOLDOWN_MS = '3600000';
 // and passed only on a shell that happened to carry the real key: neither a
 // mission nor CI does. A dummy value is enough, nothing is ever called.
 process.env.OLLAMA_API_KEY ??= 'test-key';
+// The expected models come from the frozen profile lists. A Timon mission exports
+// its own CODEX_HOME, whose `models_cache.json` the Codex provider would read
+// instead: point it at an empty folder.
+const CODEX_HOME = mkdtempSync(join(tmpdir(), 'timon-fallback-codex-'));
+process.env.CODEX_HOME = CODEX_HOME;
+process.on('exit', () => rmSync(CODEX_HOME, { recursive: true, force: true }));
 
 const { dbApi } = await import('./db.js');
 const { mountOfficialProviders, stubCliBinaries } = await import('../tests/helpers/official-providers.js');

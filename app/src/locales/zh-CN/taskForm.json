@@ -52,7 +52,7 @@
     "worktreeBlocked": "此后端在 Timon 目录之外运行。分配给它的编码或合并任务将被阻塞。",
     "fallback": {"short": "备用模型", "label": "配额用尽时的备用模型", "inherit": "沿用系列计划或全局设置", "inheritHint": "优先使用系列计划，否则使用 Timon 的设置", "never": "从不自动切换"},
     "permission": "权限",
-    "permissionModes": {"default": "继承智能体设置", "acceptEdits": "允许编辑（acceptEdits）", "plan": "规划模式（plan）", "bypassPermissions": "跳过权限检查（bypassPermissions）"},
+    "permissionModes": {"default": "沿用项目角色或智能体设置", "acceptEdits": "允许编辑（acceptEdits）", "plan": "规划模式（plan）", "bypassPermissions": "跳过权限检查（bypassPermissions）"},
     "pipeline": {"label": "执行流程", "full": "完整流程：编码 → 审查 → 合并", "code-self": "仅编码，由编码智能体合并自己的分支", "code-group": "仅编码，整组统一合并", "fixed": "创建任务时设定。"},
     "deps": {"filter": "筛选任务…", "count": "已选 {selected} 项 · 共 {count} 个候选任务", "none": "没有可选任务。", "noMatch": "没有匹配的任务。"},
     "status": {"PENDING": "待执行", "IN_PROGRESS": "进行中", "DONE": "已完成", "BLOCKED": "受阻", "new": "新建"},

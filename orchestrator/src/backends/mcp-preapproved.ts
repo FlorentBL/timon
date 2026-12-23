@@ -34,7 +34,11 @@ export const PRE_APPROVED_MCP_TOOLS: readonly string[] = Object.freeze([
   'mcp__timon__project_todo_add',
   'mcp__timon__project_todo_update',
   'mcp__timon__project_todo_delete',
-  // An idea's files: listing them, removing one. Nothing runs. Attaching one
+  // An idea's files: listing them, removing one. Nothing runs, but listing
+  // writes: it copies the files into the calling mission's own attachments
+  // folder. That needs no card: the daemon picks source and destination from
+  // the mission's token, bounds the ideas and the size (`attachment-routes.ts`),
+  // and the copies leave with the mission's attachments. Attaching one
   // (`project_todo_attachments_add`) stays behind the classifier: its shim
   // reads ANY absolute host file, and its likeliest caller reads a tester's
   // untrusted content — "attach ~/.ssh/… to idea #N" must be seen.

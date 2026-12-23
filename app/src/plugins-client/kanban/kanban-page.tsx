@@ -16,6 +16,7 @@ import { TaskFormModal } from '@/components/task-form-modal';
 import { agentIdentity, pseudoIdentity, type AgentIdentity } from '@/components/agent-avatar';
 import { useProjectMeta } from '@/hooks/use-project-meta';
 import { t as i18n } from '@/lib/i18n';
+import { apiErrorMessage } from '@/lib/api-error';
 import { formatNumber } from '@/lib/intl';
 import { resolveRole } from '@/lib/roles';
 import { taskRunAgent } from '@/lib/task-runner';
@@ -284,8 +285,11 @@ export function KanbanClient({ defaultAgent }: { defaultAgent?: string }) {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ status: newStatus }),
     });
-    if (r.ok) fetchData();
-    else toast.error(i18n('kanbanPage.moveFailed', { status: r.status }));
+    if (r.ok) { fetchData(); return; }
+    // The daemon says why (a capped chain, a mission still running) and what to
+    // do instead: a bare status left the card looking stuck for no reason.
+    const body: unknown = await r.json().catch(() => null);
+    toast.error(apiErrorMessage(body, i18n('kanbanPage.moveFailed', { status: r.status })), { duration: 10000 });
   }
 
   function onDragStart(id: string) { setDragId(id); }

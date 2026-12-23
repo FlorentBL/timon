@@ -1,5 +1,5 @@
 /** Shared client contract. The daemon authorizes the selected profile on every call. */
-import { apiErrorMessage } from '@/lib/api-error';
+import { apiErrorMessage, parseApiError } from '@/lib/api-error';
 import { t } from '@/lib/i18n';
 
 /** Whose sign-ins a profile holds, as the daemon names it: a superadmin lists every account's profiles. */
@@ -134,7 +134,8 @@ export async function nativeBrowserRequest<T>(path: string, body?: unknown, sign
     ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
   });
   const value = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(apiErrorMessage(value, { status: response.status }));
+  // The code goes with the message: some refusals are handled, not shown.
+  if (!response.ok) throw Object.assign(new Error(apiErrorMessage(value, { status: response.status })), { code: parseApiError(value)?.code ?? null });
   return value as T;
 }
 

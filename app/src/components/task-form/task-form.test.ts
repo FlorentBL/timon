@@ -595,7 +595,7 @@ test('an edited task can inherit its fallback and permission again from the popu
     assert.equal(document.querySelectorAll('[data-model-chip]')[1]?.textContent, 'Series or global setting');
     await m.click(m.$('button[aria-label^="Permission:"]'));
     await m.until(() => !!m.$('[data-choice="default"]'), 'the inherited permission option');
-    assert.equal(m.$('[data-choice="default"]')?.textContent, 'Inherited from agent');
+    assert.equal(m.$('[data-choice="default"]')?.textContent, 'Project role or agent');
     await m.click(m.$('[data-choice="default"]'));
     await m.click(m.button('Save'));
     await m.until(() => m.calls.some((c) => c.method === 'PUT'), 'the reset request');
