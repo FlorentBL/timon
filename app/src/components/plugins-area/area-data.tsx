@@ -18,8 +18,8 @@ import { LOCAL_MACHINE_ID } from '@/lib/machines/machine-id';
 import { activeMachineId } from '@/lib/machines/machine-storage';
 import {
   CatalogReadError,
-  fetchCatalog,
   fetchCatalogStatus,
+  fetchWholeCatalog,
   MARKETPLACE_MODULE,
   type CatalogEntry,
   type MarketplaceStatus,
@@ -133,7 +133,7 @@ export function PluginsAreaData({ children }: { children: ReactNode }): ReactEle
     }
     let cancelled = false;
     setCatalog((current) => ({ ...current, loading: true }));
-    void Promise.all([fetchCatalogStatus(), fetchCatalog()]).then(
+    void Promise.all([fetchCatalogStatus(), fetchWholeCatalog()]).then(
       ([status, listing]) => {
         if (!cancelled) setCatalog({ items: listing.items, status, error: null, loading: false });
       },
@@ -144,6 +144,13 @@ export function PluginsAreaData({ children }: { children: ReactNode }): ReactEle
     );
     return () => { cancelled = true; };
   }, [catalogOn, attempt]);
+
+  // A newer index, or pages read in the background since the list was: names,
+  // descriptions and categories may have arrived.
+  useEffect(() => {
+    if (!catalogOn) return undefined;
+    return sseOn('marketplace_changed', () => setAttempt((n) => n + 1));
+  }, [catalogOn]);
 
   const reload = useCallback(async () => { await Promise.all([load({ strict: true }), syncClientPlugins()]); }, [load]);
   const { start, startUpdate, staging, dialog } = useCatalogInstall({ onInstalled: reload });

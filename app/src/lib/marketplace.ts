@@ -233,6 +233,24 @@ export function fetchCatalog(query: { q?: string; category?: PluginCategory; cha
   return call('GET', `/plugins${text ? `?${text}` : ''}`);
 }
 
+/** The daemon's largest page of the list (`LIST_LIMIT_MAX`). */
+const LIST_PAGE = 100;
+
+/**
+ * Every plugin of the catalog: the screens search, count and sort it here, so
+ * a first page alone would hide the rest without saying so.
+ */
+export async function fetchWholeCatalog(): Promise<CatalogListing> {
+  const first = await fetchCatalog();
+  const items = [...first.items];
+  while (items.length < first.total) {
+    const next: CatalogListing = await call('GET', `/plugins?limit=${LIST_PAGE}&offset=${items.length}`);
+    if (next.items.length === 0) break;
+    items.push(...next.items);
+  }
+  return { ...first, items };
+}
+
 export function fetchCatalogPlugin(id: string): Promise<CatalogPluginAnswer> {
   return call('GET', `/plugins/${encodeURIComponent(id)}`);
 }

@@ -10,6 +10,8 @@ import { catalogCardData, type CatalogEntry, type CatalogTrust } from './marketp
 import { toCardData, type PluginPublic } from './plugin-gallery';
 import { categoryOf, PLUGIN_CATEGORIES, type PluginCategory } from './plugin-categories';
 import type { PluginSort, TrustFilter } from './plugins-routes';
+import { matchFields, searchTerms, type SearchHit } from './plugin-search';
+import { t } from './i18n';
 import { compareText } from './intl';
 
 /** `blocked`: installed and refused by the daemon. `refused`: the catalog's entry is not installable. */
@@ -140,11 +142,30 @@ export function categoryCounts(views: readonly PluginView[]): Array<{ category: 
     .filter(({ count }) => count > 0);
 }
 
+/** How a plugin answers a search; `null` when one of the words is nowhere in it. */
+export function searchView(view: PluginView, terms: readonly string[]): SearchHit | null {
+  return matchFields(terms, {
+    name: [view.name],
+    description: view.description ? [view.description] : [],
+    keyword: [...view.keywords, view.id],
+    category: [view.category, t(`pluginsArea.categories.${view.category}.name`)],
+    publisher: [view.publisher, view.publisherHandle].filter((text): text is string => Boolean(text)),
+  });
+}
+
 export function matchesView(view: PluginView, query: string): boolean {
-  const needle = query.trim().toLowerCase();
+  return searchView(view, searchTerms(query)) !== null;
+}
+
+/** The filter of the Installed screen: the name or the id, whatever the accents. */
+export function matchesName(view: PluginView, query: string): boolean {
+  const needle = fold(query);
   if (!needle) return true;
-  return [view.name, view.id, view.description, view.publisher, ...view.keywords]
-    .some((text) => text?.toLowerCase().includes(needle));
+  return fold(view.name).includes(needle) || fold(view.id).includes(needle);
+}
+
+export function fold(text: string): string {
+  return text.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase().trim();
 }
 
 export function filterViews(views: readonly PluginView[], filter: { q?: string; trust?: TrustFilter; only?: 'all' | 'available' }): PluginView[] {
@@ -154,23 +175,28 @@ export function filterViews(views: readonly PluginView[], filter: { q?: string; 
     && (filter.only !== 'available' || view.installed === null));
 }
 
-/** `relevance`: a name that matches first, then the most installed. */
+/** `relevance`: the best answer to the search first, then the most installed. */
 export function sortViews(views: readonly PluginView[], sort: PluginSort, query = ''): PluginView[] {
-  const needle = query.trim().toLowerCase();
+  const terms = searchTerms(query);
   const byName = (a: PluginView, b: PluginView): number => compareText(a.name, b.name);
   const byInstalls = (a: PluginView, b: PluginView): number => (b.installs ?? 0) - (a.installs ?? 0) || byName(a, b);
   if (sort === 'name') return [...views].sort(byName);
-  if (sort === 'installs' || !needle) return [...views].sort(byInstalls);
-  const rank = (view: PluginView): number => (view.name.toLowerCase().includes(needle) ? 0 : 1);
-  return [...views].sort((a, b) => rank(a) - rank(b) || byInstalls(a, b));
+  if (sort === 'installs' || terms.length === 0) return [...views].sort(byInstalls);
+  const scores = new Map(views.map((view) => [view, searchView(view, terms)?.score ?? 0]));
+  return [...views].sort((a, b) => scores.get(b)! - scores.get(a)! || byInstalls(a, b));
 }
 
 export type InstalledGroup = 'attention' | 'updates' | 'active' | 'disabled';
 
-/** The Installed screen's groups: each plugin in one, by what it asks of the reader first. */
+/**
+ * The Installed screen's groups: each plugin in one, by what it asks of the
+ * reader first. To check: refused by the daemon (not loaded, revoked), or a
+ * package nobody signed.
+ */
 export function groupInstalled(views: readonly PluginView[]): Array<{ group: InstalledGroup; views: PluginView[] }> {
+  const unsigned = (view: PluginView): boolean => view.card.signed === false && view.card.builtin !== true;
   const groupOf = (view: PluginView): InstalledGroup =>
-    view.state === 'blocked' ? 'attention' : view.update ? 'updates' : view.state === 'disabled' ? 'disabled' : 'active';
+    view.state === 'blocked' || unsigned(view) ? 'attention' : view.update ? 'updates' : view.state === 'disabled' ? 'disabled' : 'active';
   const mine = sortViews(views.filter((view) => view.installed !== null && !view.bundled), 'name');
   return (['attention', 'updates', 'active', 'disabled'] as const)
     .map((group) => ({ group, views: mine.filter((view) => groupOf(view) === group) }))

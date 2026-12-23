@@ -50,7 +50,7 @@ Timon serves these modules to the browser; nothing installs them. To type-check 
 | `useAppCard` | The `apps.card` occupant's host: `app`, `status`, `consentUrl`, `vaultOff`, `connect`, `disconnect` (API 15; see [Slots](slots.md#special-surfaces)) |
 | `useMarketplaceCard` | The `marketplace.card` occupant's host: `entry`, `card`, `state`, `installedVersion`, `href`, `publisherHref`, `open`, `install` (or `null`), `installing` (API 35; see [Slots](slots.md#special-surfaces)) |
 | `useMarketplacePage` | The plugin page a `marketplace.page` or `marketplace.plugin.section` occupant is painted for: `plugin`, `entry`, `readme`, `versions`, `state`, `update`, `rollback`, `canManage`, `busy`, `install`, `updateNow`, `revert`, `back` (API 35; see [Slots](slots.md#special-surfaces)) |
-| `usePluginTile` | The `plugins.tile` occupant's host: `id`, `name`, `category`, `brand`, `iconUrl`, `size` (API 35; see [Slots](slots.md#special-surfaces)) |
+| `usePluginTile` | The `plugins.tile` occupant's host: `id`, `name`, `category`, `brand`, `iconUrl`, `imageUrl`, `size` (API 35; see [Slots](slots.md#special-surfaces)) |
 | `usePluginRow` | The `plugins.row` occupant's host: `plugin`, `tile`, `meta`, `dense`, `href`, `open`, `action` (API 35; see [Slots](slots.md#special-surfaces)) |
 | `usePluginInstallButton` | The `plugins.install` occupant's host: `id`, `name`, `step`, `run` (or `null`), `size` (API 35; see [Slots](slots.md#special-surfaces)) |
 | `usePluginEmptyState` | The `plugins.empty` occupant's host: `title`, `text`, `action` (API 35; see [Slots](slots.md#special-surfaces)) |

@@ -2489,6 +2489,12 @@ declare module '@timon/ui' {
     brand: string | null;
     /** The plugin's own picto (an address Timon serves, or a `data:` URL); `null` when it has none. */
     iconUrl: string | null;
+    /**
+     * The catalog's picture of the plugin (an address Timon serves), in full
+     * colour: draw it first, and fall back to the rest when it is `null` or
+     * fails to load.
+     */
+    imageUrl: string | null;
     size: 'sm' | 'md' | 'lg';
   };
   /** The row a `plugins.row` occupant draws (client API 35). */
@@ -2516,6 +2522,12 @@ declare module '@timon/ui' {
     meta: string[];
     /** A compact row: the modules of Timon. */
     dense: boolean;
+    /** A short row, in a shelf of Discover: no trust badge beside the name. */
+    bare?: boolean;
+    /** How many lines the description may take; one when absent. */
+    lines?: 1 | 2;
+    /** The words searched, to mark where they stand; absent outside a search. */
+    highlight?: string[];
     /** The plugin's page in the app. */
     href: string;
     open(): void;
@@ -2536,7 +2548,8 @@ declare module '@timon/ui' {
   export type PluginEmptyStateValue = {
     title: string;
     text: string | null;
-    action: { label: string; run(): void } | null;
+    /** `primary`: the way out the screen recommends. */
+    action: { label: string; run(): void; primary?: boolean } | null;
   };
   /** The tile of `plugins.tile` (client API 35); `null` outside the slot. */
   export function usePluginTile(): PluginTileValue | null;

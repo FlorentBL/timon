@@ -15,7 +15,21 @@ The side column of the page leads to:
 
 With the **Plugin catalog** plugin off, there is no **Discover**, the categories list your installed plugins only, and nothing contacts the catalog. On a narrow window the column becomes a band at the top. Press `/` to start a search; each view has its own address, which **Back** returns to where you left it.
 
-A row shows the plugin's name, description and version, with its switch. A disabled plugin stays listed so it can be enabled again. **Official** marks a plugin made by the Timon team; **Unverified** marks a package without a signature Timon approved. Click a row for [the plugin's page](find-and-install-plugins.md#a-plugins-page): its **Settings**, **Permissions** and **Versions** tabs, and **Uninstall**.
+A row shows the plugin's name, description and version, with one action. A disabled plugin stays listed so it can be enabled again. **Official** marks a plugin made by the Timon team; **Unverified** marks a package without a signature Timon approved. Click a row for [the plugin's page](find-and-install-plugins.md#a-plugins-page): its **Settings**, **Permissions** and **Versions** tabs, and **Uninstall**.
+
+### Installed
+
+**Installed** lists your plugins in four groups; an empty group is not shown.
+
+- **To check**: what Timon did not load (no signature, altered files, revoked, refused for another reason) and packages nobody signed, each with the reason. **View** opens its page.
+- **To update**: the installed and the new version, with the first line of what changed. **Update** shows what the version asks for before installing it. **Update all** applies, one after the other, only the updates that ask for nothing new. The others stay listed with **Needs your approval**: give it one by one. An update that fails says why on its row and does not stop the following ones.
+- **On** and **Off**, each with its switch.
+
+The **Filter** field searches the names. When no installed plugin matches, you can search the catalog for the same words.
+
+### Timon modules
+
+**Timon modules** groups the parts of Timon by use: **Work**, **Chat and widgets**, **Connections**, **Browser and machine** and **Foundation**. A module Timon needs says **Always on**. A module that does not run says why: your licence does not include it, this machine lacks something it needs, or another module must be turned on first.
 
 ## Enable or disable
 

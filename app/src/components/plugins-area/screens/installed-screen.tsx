@@ -1,16 +1,23 @@
 'use client';
 
-/** What this machine has installed, grouped by what it asks of the reader. */
-import type { ReactElement } from 'react';
+/**
+ * What this machine has installed, grouped by what it asks of the reader: to
+ * check, to update, on, off. The modules of the product have their own screen.
+ */
+import { useEffect, useState, type ReactElement } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { X } from 'lucide-react';
+import { Loader2, X } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { t } from '@/lib/i18n';
+import { fetchCatalogVersions } from '@/lib/marketplace';
 import { GALLERY_PROVENANCES, GALLERY_TYPES, kindLabel, matchesFilter, type GalleryType, type PluginProvenance } from '@/lib/plugin-gallery';
-import { groupInstalled, matchesView } from '@/lib/plugin-view';
-import { installedHref, PLUGINS_HOME } from '@/lib/plugins-routes';
+import { attentionReason, releaseNoteLine, type PendingUpdate, type UpdateOutcome } from '@/lib/plugin-installed';
+import { groupInstalled, matchesName, type InstalledGroup, type PluginView } from '@/lib/plugin-view';
+import { installedHref, listHref, pluginHref, PLUGINS_HOME } from '@/lib/plugins-routes';
 import { usePluginsArea } from '../area-data';
 import { PluginEmptyState, RowList } from '../pieces';
 import { AreaNotices, FilterField, Loading, replaceAddress, Screen, ScreenHead } from '../screen-parts';
+import { outcomeKey, startUpdateAll, useUpdateAll } from '../update-all';
 import { EnableSwitch, InstallAction, ViewRow } from '../view-row';
 
 /** The provenance and type the old gallery kept in its address (`?p=`, `?t=`). */
@@ -37,17 +44,89 @@ function FilterChip({ label, onRemove }: { label: string; onRemove: () => void }
   );
 }
 
+/** The first line of the notes of each version waiting, read from the catalog's cached page. */
+function useReleaseNotes(views: readonly PluginView[], catalogOn: boolean): Readonly<Record<string, string>> {
+  const [notes, setNotes] = useState<Record<string, string>>({});
+  const wanted = catalogOn
+    ? views.filter((view) => view.update && view.entry).map((view) => outcomeKey(view.id, view.update!)).join(' ')
+    : '';
+
+  useEffect(() => {
+    let cancelled = false;
+    for (const key of wanted.split(' ').filter(Boolean)) {
+      const at = key.lastIndexOf('@');
+      const id = key.slice(0, at);
+      const version = key.slice(at + 1);
+      // No notes, or no answer: the row keeps the plugin's description.
+      void fetchCatalogVersions(id).then((answer) => {
+        const line = releaseNoteLine(answer.page.versions.find((entry) => entry.version === version)?.releaseNotes);
+        if (line && !cancelled) setNotes((current) => ({ ...current, [key]: line }));
+      }, () => {});
+    }
+    return () => { cancelled = true; };
+  }, [wanted]);
+
+  return notes;
+}
+
+/** The row as this group words it: the reason in place of the description, or what the version brings. */
+function rowView(view: PluginView, group: InstalledGroup, note: string | undefined, outcome: UpdateOutcome | undefined): PluginView {
+  if (group === 'attention') {
+    // The reason says it: no second "Unverified" line under it.
+    return { ...view, description: null, refusal: attentionReason(view), card: { ...view.card, signed: null } };
+  }
+  if (group === 'updates') {
+    return { ...view, description: note ?? view.description, refusal: outcome?.kind === 'failed' ? outcome.message : null };
+  }
+  return view;
+}
+
+function RowAction({ view, group, updating }: { view: PluginView; group: InstalledGroup; updating: boolean }): ReactElement | null {
+  const router = useRouter();
+  const { canInstall } = usePluginsArea();
+  if (group === 'attention') {
+    return (
+      <Button type="button" size="sm" variant="secondary" aria-label={t('pluginsInstalled.viewNamed', { name: view.name })} onClick={() => router.push(pluginHref(view.id))}>
+        {t('pluginsInstalled.view')}
+      </Button>
+    );
+  }
+  if (updating) {
+    return (
+      <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[13px] text-muted-foreground" role="status">
+        <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+        {t('pluginsInstalled.updating')}
+      </span>
+    );
+  }
+  // Only a superadmin updates: everyone else keeps the switch.
+  if (group === 'updates' && canInstall) return <InstallAction view={view} />;
+  return <EnableSwitch view={view} />;
+}
+
 export function InstalledScreen(): ReactElement {
   const router = useRouter();
   const params = useSearchParams();
-  const { installed, views, catalogOn } = usePluginsArea();
+  const { installed, views, catalogOn, canInstall, staging, reload } = usePluginsArea();
+  const batch = useUpdateAll();
   const q = params.get('q') ?? '';
   const legacy = legacyFilters(params);
   const write = (next: { q?: string; p?: string; t?: string }): void => replaceAddress(installedHref({ q, ...legacy, ...next }));
 
   const mine = views.filter((view) => view.installed !== null && !view.bundled);
-  const shown = mine.filter((view) => matchesView(view, q) && matchesFilter(view.installed!, { provenance: legacy.p, type: legacy.t, query: '' }));
+  const shown = mine.filter((view) => matchesName(view, q) && matchesFilter(view.installed!, { provenance: legacy.p, type: legacy.t, query: '' }));
   const groups = groupInstalled(shown);
+  const notes = useReleaseNotes(shown, catalogOn);
+  const noneByName = mine.length > 0 && q.trim() !== '' && !mine.some((view) => matchesName(view, q));
+
+  const outcomeOf = (view: PluginView): UpdateOutcome | undefined => (view.update ? batch.outcomes[outcomeKey(view.id, view.update)] : undefined);
+  const needsAgreement = (view: PluginView): boolean => view.installed?.update?.consent === 'required' || outcomeOf(view)?.kind === 'consent';
+  // Every update waiting, not only those a filter shows: "all" means all.
+  const pending: PendingUpdate[] = groupInstalled(mine)
+    .filter((entry) => entry.group === 'updates')
+    .flatMap((entry) => entry.views)
+    .map((view) => ({ id: view.id, version: view.update!, consent: view.installed?.update?.consent ?? 'unknown' }));
+  const canUpdateAll = canInstall && pending.length > 1 && pending.some((item) => item.consent !== 'required');
 
   return (
     <Screen testId="plugins-installed">
@@ -70,7 +149,16 @@ export function InstalledScreen(): ReactElement {
           action={catalogOn ? { label: t('pluginsInstalled.discover'), run: () => router.push(PLUGINS_HOME) } : null}
         />
       )}
-      {mine.length > 0 && shown.length === 0 && (
+      {noneByName && (
+        <PluginEmptyState
+          title={t('pluginsInstalled.noName')}
+          text={catalogOn ? t('pluginsInstalled.noNameText') : null}
+          action={catalogOn
+            ? { label: t('pluginsInstalled.searchCatalog', { query: q.trim() }), run: () => router.push(listHref(null, { q: q.trim() })) }
+            : { label: t('pluginsArea.pieces.clearFilters'), run: () => replaceAddress(installedHref()) }}
+        />
+      )}
+      {!noneByName && mine.length > 0 && shown.length === 0 && (
         <PluginEmptyState
           title={t('pluginsArea.pieces.noMatch')}
           action={{ label: t('pluginsArea.pieces.clearFilters'), run: () => replaceAddress(installedHref()) }}
@@ -78,17 +166,35 @@ export function InstalledScreen(): ReactElement {
       )}
       {groups.map(({ group, views: rows }) => (
         <section key={group} className="mt-7" data-group={group}>
-          <h2 className="m-0 mb-1 flex min-h-[34px] items-center text-[14.5px] font-semibold">{t(`pluginsInstalled.group.${group}`)}</h2>
+          <header className="mb-1 flex min-h-[34px] flex-wrap items-center gap-2.5">
+            <h2 className="m-0 text-[14.5px] font-semibold">
+              {t(`pluginsInstalled.group.${group}`)} <span className="font-normal tabular-nums text-muted-foreground">{rows.length}</span>
+            </h2>
+            {group === 'updates' && canUpdateAll && (
+              <Button
+                type="button"
+                size="sm"
+                variant="secondary"
+                className="ml-auto"
+                disabled={batch.running || staging !== null}
+                onClick={() => { void startUpdateAll(pending, reload); }}
+              >
+                {batch.running && <Loader2 className="animate-spin" aria-hidden />}
+                {t(batch.running ? 'pluginsInstalled.updating' : 'pluginsInstalled.updateAll')}
+              </Button>
+            )}
+          </header>
           <RowList>
             {rows.map((view) => (
               <ViewRow
                 key={view.id}
-                view={view}
+                view={rowView(view, group, view.update ? notes[outcomeKey(view.id, view.update)] : undefined, outcomeOf(view))}
                 meta={[
                   view.update ? t('pluginsInstalled.versions', { from: view.version ?? '', to: view.update }) : view.version ?? '',
                   t(`pluginsArea.categories.${view.category}.name`),
+                  group === 'updates' && needsAgreement(view) ? t('pluginsInstalled.needsAgreement') : '',
                 ].filter(Boolean)}
-                action={view.update ? <InstallAction view={view} /> : <EnableSwitch view={view} />}
+                action={<RowAction view={view} group={group} updating={batch.waiting.has(view.id)} />}
               />
             ))}
           </RowList>
