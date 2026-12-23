@@ -14,7 +14,7 @@
  * be tested without a DOM.
  */
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { toast } from 'sonner';
 import { t } from '@/lib/i18n';
@@ -54,7 +54,9 @@ type Agent = { name: string; project?: string | null };
 type Plugin = { id: string; label: string | null };
 
 /** `footer` ends the folders column. `compact` (Settings, a narrow column) shows
- *  one column at a time: folders and items, or the sheet of one value. */
+ *  one column at a time: folders and items, or the sheet of one value. It sits
+ *  over another page, so it keeps what is open to itself: the address, and the
+ *  page behind, never change. */
 export function SecretsClient({ footer, compact = false }: { footer?: React.ReactNode; compact?: boolean } = {}): React.ReactElement {
   const [secrets, setSecrets] = useState<SecretSummary[]>([]);
   const [env, setEnv] = useState<VaultEnv>(EMPTY_ENV);
@@ -68,11 +70,12 @@ export function SecretsClient({ footer, compact = false }: { footer?: React.Reac
   const [condition, setCondition] = useState<{ name: string; kind?: ConditionRequest['kind']; rowId?: string } | null>(null);
   const router = useRouter();
   const searchParams = useSearchParams();
-  const selected = searchParams?.get('secret') ?? null;
+  const [openHere, setOpenHere] = useState<{ id?: string; name?: string } | null>(null);
+  const selected = compact ? openHere?.name ?? null : searchParams?.get('secret') ?? null;
   // A plugin consent card lands here (`?grant=<NAME>&plugin=<id>`, TODO #597).
   const grantRequest = useMemo(
-    () => (searchParams ? pluginGrantRequest(searchParams) : null),
-    [searchParams],
+    () => (searchParams && !compact ? pluginGrantRequest(searchParams) : null),
+    [searchParams, compact],
   );
 
   const load = useCallback(async () => {
@@ -131,7 +134,7 @@ export function SecretsClient({ footer, compact = false }: { footer?: React.Reac
   const [query, setQuery] = useState('');
   const rowById = (id: string | null): SecretSummary | null => secrets.find((s) => s.id === id) ?? null;
   // `?id=<row>` opens one value; `?secret=<NAME>` (links from chats and sheets) opens its shared value, else its first.
-  const selectedId = searchParams?.get('id') ?? null;
+  const selectedId = compact ? openHere?.id ?? null : searchParams?.get('id') ?? null;
   const item: VaultItem | null =
     (selectedId ? items.find((i) => i.row.id === selectedId) : null) ??
     (selected ? items.find((i) => i.row.name === selected && i.row === i.group.general) ?? items.find((i) => i.row.name === selected) : null) ??
@@ -149,9 +152,20 @@ export function SecretsClient({ footer, compact = false }: { footer?: React.Reac
             : folder === 'plugins' ? t('secretsPage.vault.folder.plugins')
               : t('secretsPage.vault.who.project', { name: folder.slice('project:'.length) });
 
-  const openItem = (i: VaultItem): void => router.push(`/secrets?id=${encodeURIComponent(i.row.id)}`);
-  const openName = (name: string): void => router.push(`/secrets?secret=${encodeURIComponent(name)}`);
-  const back = (): void => router.push('/secrets');
+  const openItem = (i: VaultItem): void => {
+    if (compact) setOpenHere({ id: i.row.id });
+    else router.push(`/secrets?id=${encodeURIComponent(i.row.id)}`);
+  };
+  const openName = (name: string): void => {
+    if (compact) setOpenHere({ name });
+    else router.push(`/secrets?secret=${encodeURIComponent(name)}`);
+  };
+  const back = (): void => {
+    if (compact) setOpenHere(null);
+    else router.push('/secrets');
+  };
+  const root = useRef<HTMLDivElement>(null);
+  useListPlace(root, compact ? item?.row.id ?? null : null);
 
   const conditionRequest = useMemo<ConditionRequest | null>(() => {
     const target = condition ? groups.find((g) => g.name === condition.name) : undefined;
@@ -163,14 +177,15 @@ export function SecretsClient({ footer, compact = false }: { footer?: React.Reac
   const hideWide = compact ? 'hidden' : 'hidden lg:block';
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div ref={root} className="flex h-full min-h-0 flex-col">
       {/* Folders, items, the sheet of one value: a password manager's three columns. Narrow, the sheet replaces the rest. */}
       {/* Stacked, the rows keep their own height: a short list leaves no gap above it. */}
       <div className={`grid min-h-0 flex-1 content-start gap-3 ${compact ? '' : 'lg:content-normal lg:grid-cols-[13rem_minmax(0,1fr)_minmax(22rem,26rem)]'}`}>
-        <div className={`min-w-0 ${item ? hideWide : ''}`}>
+        {/* Settings names the page itself, and has no folder column. */}
+        <div className={compact ? 'hidden' : `min-w-0 ${item ? hideWide : ''}`}>
           <h1 className="m-0 mb-4 px-2.5 text-[18px] font-semibold">{t('secretsPage.title')}</h1>
           {/* Narrow, the folders are the select at the top of the list. */}
-          <div className={compact ? 'hidden' : 'hidden lg:block'}>
+          <div className="hidden lg:block">
             <SecretFolders items={items} groups={folderTree} folder={folder} onFolder={setFolder} />
           </div>
           {footer ? <div className="mt-8 px-2.5" data-secrets-footer>{footer}</div> : null}
@@ -199,6 +214,7 @@ export function SecretsClient({ footer, compact = false }: { footer?: React.Reac
               env={env}
               run={run}
               onClose={back}
+              backLabel={compact ? folderTitle : undefined}
               onReplace={(row) => setReplacing({ id: row.id, name: row.name, label: valueTitle(row) })}
               onReveal={(row) => setRevealing({ id: row.id, name: row.name })}
               onEditAccess={(row) => setEditingId(row.id)}
@@ -256,4 +272,39 @@ export function SecretsClient({ footer, compact = false }: { footer?: React.Reac
       />
     </div>
   );
+}
+
+/**
+ * One column at a time, the list and the sheet share the scroll of the frame
+ * around them: a sheet opens at its top, and closing it gives the list back
+ * where it was, with the focus on the row that was open.
+ */
+function useListPlace(root: React.RefObject<HTMLDivElement | null>, openId: string | null): void {
+  const place = useRef<{ scroller: HTMLElement | null; top: number; row: HTMLElement | null } | null>(null);
+  // Read while the list is still on screen: once the sheet replaces it, the scroll is already clamped.
+  useEffect(() => {
+    const el = root.current;
+    if (!el) return;
+    const onClick = (e: MouseEvent): void => {
+      const row = (e.target as HTMLElement).closest<HTMLElement>('[data-secret-item]');
+      if (!row) return;
+      let scroller = el.parentElement;
+      while (scroller && !/auto|scroll/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+      place.current = { scroller, top: scroller?.scrollTop ?? 0, row };
+    };
+    el.addEventListener('click', onClick, true);
+    return () => el.removeEventListener('click', onClick, true);
+  }, [root]);
+  useLayoutEffect(() => {
+    const at = place.current;
+    if (!at) return;
+    if (openId) {
+      if (at.scroller) at.scroller.scrollTop = 0;
+      root.current?.querySelector<HTMLElement>('[data-secret-back]')?.focus({ preventScroll: true });
+      return;
+    }
+    place.current = null;
+    if (at.scroller) at.scroller.scrollTop = at.top;
+    at.row?.focus({ preventScroll: true });
+  }, [root, openId]);
 }
