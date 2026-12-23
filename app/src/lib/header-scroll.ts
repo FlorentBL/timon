@@ -46,6 +46,22 @@ export function nextHeaderScrollState(
   return next;
 }
 
+/** The thread sits at its end, a fraction of a pixel of rounding aside. */
+export function isThreadEnd(fromEnd: number): boolean {
+  return fromEnd <= 1;
+}
+
+/**
+ * Distance the reader has pulled a chat thread up in a row. A move up that
+ * still ends at the thread's end is not a pull: the thread got shorter (an
+ * answer replacing its streamed text, a block folding) and the browser clamped
+ * the position. Counted as one, it brought the bar back while nobody touched
+ * the screen, and the autoscroll that followed hid it again.
+ */
+export function threadUpTravel(travel: number, delta: number, fromEnd: number): number {
+  return delta < 0 && !isThreadEnd(fromEnd) ? travel - delta : 0;
+}
+
 /** Timing of the phone header's slide: one curve for the bar and what follows it. */
 export const TOPBAR_SLIDE: KeyframeAnimationOptions = { duration: 220, easing: 'cubic-bezier(0.2, 0, 0, 1)' };
 
