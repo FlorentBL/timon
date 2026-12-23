@@ -845,6 +845,10 @@
         "type": "export",
         "since": 35
       },
+      "usePluginBento": {
+        "type": "export",
+        "since": 35
+      },
       "usePluginEmptyState": {
         "type": "export",
         "since": 35

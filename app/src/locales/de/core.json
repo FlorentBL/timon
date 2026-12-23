@@ -1,9 +1,7 @@
 {
   "apps": {
-    "title": "Offizielle Konnektoren",
-    "subtitle": "Die MCP-Server der Dienste, mit denen deine Agenten arbeiten, mit einem Klick verbunden.",
     "loadFailed": "Die Konnektoren konnten nicht geladen werden. Prüfe, ob Timon läuft, und lade die Seite neu.",
-    "footer": "Jeder Konnektor ist ein entfernter MCP-Server, den sein Anbieter betreibt und der empfängt, was deine Agenten ihm senden. Ein verbundener Konnektor steht noch keinem Agenten zur Verfügung: Füge ihn bei den MCP-Servern des Agenten hinzu. Agenten auf einem Backend, das nur lokale MCP-Server lädt, überspringen entfernte Konnektoren.",
+    "footer": "Jeder Konnektor ist ein entfernter MCP-Server seines Anbieters, der empfängt, was deine Agents ihm senden. Nur die Agents, die du auswählst, erhalten ihn. Agents auf einem Backend, das nur lokale MCP-Server lädt, überspringen entfernte Konnektoren.",
     "category": {
       "code": "Code",
       "data": "Daten",
@@ -20,16 +18,9 @@
       "finishSignIn": "Anmeldung abschließen",
       "disconnect": "Trennen"
     },
-    "card": {
-      "open": "{name} öffnen"
-    },
     "details": {
       "status": {
-        "available": "Nicht verbunden",
-        "connecting": "Wird verbunden…",
-        "consent": "Wartet auf deine Anmeldung",
-        "connected": "Verbunden",
-        "blocked": "Ein MCP-Server mit gleichem Namen existiert"
+        "available": "Nicht verbunden"
       },
       "examples": "Was du fragen kannst",
       "keyKept": "Der Schlüssel liegt im Geheimnistresor von Timon und wird nur an diesen Konnektor gesendet.",
@@ -37,24 +28,19 @@
       "getKey": "Schlüssel holen",
       "consentPending": "Melde dich auf der geöffneten Seite an und komm dann hierher zurück.",
       "openConsent": "Anmeldeseite erneut öffnen",
-      "attachHint": "Als MCP-Server {id} verbunden: Füge ihn einem Agenten bei dessen MCP-Servern hinzu.",
-      "blockedHint": "Ein MCP-Server namens {id} wurde von Hand hinzugefügt. Benenne ihn unter Deine MCP-Server um oder lösche ihn, um diesen Konnektor zu nutzen.",
       "remoteOnly": "Agenten auf einem Backend, das nur lokale MCP-Server lädt, erhalten diesen Konnektor nicht.",
       "website": "Website",
       "privacy": "Datenschutzerklärung",
       "terms": "Nutzungsbedingungen",
-      "endpoint": "MCP-Endpunkt:",
       "connection": "Verbindung",
       "info": "Informationen",
       "developer": "Entwickler",
       "category": "Kategorie",
       "signInWith": "Melde dich im Browser mit deinem {name}-Konto an.",
-      "noAccount": "Kein Konto nötig.",
-      "read": "Lesen"
+      "noAccount": "Kein Konto nötig."
     },
     "confirm": {
-      "disconnect": "{name} trennen?",
-      "disconnectDetail": "Sein MCP-Server wird entfernt, samt Schlüssel, falls vorhanden. Agenten, die ihn nutzten, verlieren seine Tools beim nächsten Start."
+      "disconnect": "{name} trennen?"
     },
     "toast": {
       "connected": "{name} verbunden",
@@ -4513,9 +4499,6 @@
       "allInstallers": "Alle Installationsprogramme",
       "progress": "Downloadfortschritt"
     }
-  },
-  "mcpTab": {
-    "yourServers": "Deine MCP-Server"
   },
   "agencyOffer": {"label": "Partner", "title": "Partnerprogramm", "status": {"none": "Noch nicht beworben", "sent": "Bewerbung gesendet", "sentOn": "Bewerbung gesendet am {date}", "pending": "Bewerbung wartet auf den Versand", "withdrawing": "Rückzug wartet auf den Versand", "invalid": "Bewerbung abgelehnt: prüfe sie und bewirb dich erneut", "refused": "Bewerbung nicht gesendet: bewirb dich erneut"}, "apply": "Bewerben", "update": "Bewerbung aktualisieren", "withdraw": "Bewerbung zurückziehen", "more": "Mehr", "loadFailed": "Die Bewerbung für das Partnerprogramm konnte nicht gelesen werden.", "failed": "Die Anfrage konnte nicht gespeichert werden. Versuche es noch einmal.", "withdrawn": "Bewerbung zurückgezogen.", "recorded": "Bewerbung gespeichert."},
   "agencyApplication": {"title": "Für das Partnerprogramm bewerben", "description": "Erzähl uns von deiner Agentur. Das Timon-Team antwortet per E-Mail.", "agencyName": "Name der Agentur", "firstName": "Vorname", "lastName": "Nachname", "email": "E-Mail-Adresse", "phone": "Telefon", "country": "Land", "countryPlaceholder": "Land wählen", "message": "Nachricht", "optional": "Optional", "consent": "Ich bin einverstanden, dass Timon diese Angaben zur Bearbeitung meiner Bewerbung verwendet.", "privacyLink": "Datenschutzerklärung", "submit": "Bewerbung senden", "sending": "Wird gesendet…", "cancel": "Abbrechen", "failed": "Die Bewerbung konnte nicht gespeichert werden. Versuche es noch einmal.", "rejected": "Die Bewerbung wurde abgelehnt. Prüfe die Felder und versuche es noch einmal.", "error": {"required": "Pflichtfeld.", "tooLong": "Höchstens {max} Zeichen.", "singleLine": "Nur eine Zeile.", "email": "Gib eine gültige E-Mail-Adresse ein.", "phone": "Nur Ziffern, Leerzeichen und + ( ) . -", "country": "Wähle ein Land.", "consent": "Setze das Häkchen, um dich zu bewerben."}}

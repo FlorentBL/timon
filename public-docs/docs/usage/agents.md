@@ -400,7 +400,7 @@ Until you change it, the list is inherited — the agents that report to it, or 
 
 Skills are `SKILL.md` instruction packages attached to an agent; [Skills](#skills) below explains how they reach it. MCP servers expose tools. Attach the ones the agent actually needs; a backend's hosted account connectors and Timon's configured MCP servers are different sources of tools.
 
-On the MCP servers page, a server Claude Code loads by itself is read-only and badged **claude.ai** when it is a connector of your claude.ai account, or **claude (local config)** when it comes from Claude Code's own configuration on the machine (`~/.claude.json`, a project's `.mcp.json`, a plugin). Turn either off per agent from the chat sidebar.
+Under **Plugins → Connectors → Connected**, a server Claude Code loads by itself is read-only and marked **From your claude.ai account** when it is a connector of your claude.ai account, or **From your local Claude setup** when it comes from Claude Code's own configuration on the machine (`~/.claude.json`, a project's `.mcp.json`, a plugin). Turn either off per agent from the chat sidebar.
 
 To cut every claude.ai connector at once, turn on **Block all account connectors** on the MCP servers card of the chat sidebar. Unlike turning connectors off one by one, it also covers a connector Timon has not discovered yet. While it is on, the connector buttons of that card stay off. The same setting is `no_account_connectors` in `agent_update` and `timon agent update --no-account-connectors true`.
 
@@ -408,7 +408,7 @@ From the first turn of a Kanban task, Timon blocks known claude.ai connectors un
 
 Two advanced settings control access and approval separately.
 
-- **Notes connector kept for task agents** (**Settings → Memory → Obsidian**) names one connector, by its id on the MCP servers page, that every task agent and the librarian keep. It is meant for the connector that serves your notes.
+- **Notes connector kept for task agents** (**Settings → Memory → Obsidian**) names one connector, by the identifier its page in **Plugins → Connectors** shows, that every task agent and the librarian keep. It is meant for the connector that serves your notes.
 - **MCP tools allowed without asking** (**Settings → Missions → Permissions**) lists tool names (`mcp__server__tool`, comma-separated) that any agent may call without a permission card. List read tools only: a tool that writes should stay behind a decision.
 
 Every agent also gets Timon's own tools without any setup — the Kanban, missions, and the forms it uses to ask you a question or to plan work. [Tools Timon gives agents](agent-tools.md) lists them.

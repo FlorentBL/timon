@@ -108,6 +108,7 @@ import { useMarketplaceCard, useMarketplacePage } from '@/components/marketplace
 import {
   usePluginEmptyState, usePluginInstallButton, usePluginRow, usePluginTile,
 } from '@/components/plugins-area/pieces-context';
+import { usePluginBento } from '@/components/plugins-area/bento-context';
 import { useItemPage, useItemRow, useItemTile } from '@/components/plugins-area/items/context';
 import { ProjectSignalAction, ProjectSignalLine } from '@/components/project-signal/signal-line';
 import { useWidgetAttention, useWidgetCount, useWidgetInFront, useWidgetMenu } from '@/components/widget-host/widget-self';
@@ -260,6 +261,8 @@ export const UI_KIT = {
   // The pieces the screens of the Plugins area share (client API 35): `plugins.tile`,
   // `plugins.row`, `plugins.install` and `plugins.empty`.
   usePluginTile, usePluginRow, usePluginInstallButton, usePluginEmptyState,
+  // The bento at the head of Discover (client API 35): `plugins.bento`.
+  usePluginBento,
   // The card connectors and skills share (client API 35): `items.tile`, `items.row` and `items.page`.
   useItemTile, useItemRow, useItemPage,
   // What a widget hands its tab in a stack (client API 19): a count, a dot while something waits

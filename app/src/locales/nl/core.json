@@ -1,9 +1,7 @@
 {
   "apps": {
-    "title": "Officiële connectors",
-    "subtitle": "De MCP-servers van de diensten waarmee je agents werken, met één klik gekoppeld.",
     "loadFailed": "De connectors konden niet worden geladen. Controleer of Timon draait en herlaad de pagina.",
-    "footer": "Elke connector is een externe MCP-server die door de uitgever wordt gehost en ontvangt wat je agents ernaar sturen. Een gekoppelde connector is nog aan geen agent gegeven: voeg hem toe via de MCP-servers van de agent. Agents op een backend die alleen lokale MCP-servers laadt, slaan externe connectors over.",
+    "footer": "Elke connector is een externe MCP-server van de uitgever, die ontvangt wat je agents ernaar sturen. Alleen de agents die je kiest, krijgen hem. Agents op een backend die alleen lokale MCP-servers laadt, slaan externe connectors over.",
     "category": {
       "code": "Code",
       "data": "Data",
@@ -20,16 +18,9 @@
       "finishSignIn": "Aanmelding afronden",
       "disconnect": "Ontkoppelen"
     },
-    "card": {
-      "open": "{name} openen"
-    },
     "details": {
       "status": {
-        "available": "Niet gekoppeld",
-        "connecting": "Koppelen…",
-        "consent": "Wacht op je aanmelding",
-        "connected": "Gekoppeld",
-        "blocked": "Er bestaat een MCP-server met dezelfde naam"
+        "available": "Niet gekoppeld"
       },
       "examples": "Wat je kunt vragen",
       "keyKept": "De sleutel staat in de geheimenkluis van Timon en wordt alleen naar deze connector gestuurd.",
@@ -37,24 +28,19 @@
       "getKey": "Sleutel aanvragen",
       "consentPending": "Meld je aan op de pagina die is geopend en kom dan hier terug.",
       "openConsent": "Aanmeldpagina opnieuw openen",
-      "attachHint": "Gekoppeld als MCP-server {id}: voeg hem aan een agent toe via diens MCP-servers.",
-      "blockedHint": "Een MCP-server met de naam {id} is handmatig toegevoegd. Hernoem of verwijder hem bij Je MCP-servers om deze connector te gebruiken.",
       "remoteOnly": "Agents op een backend die alleen lokale MCP-servers laadt, krijgen deze connector niet.",
       "website": "Website",
       "privacy": "Privacybeleid",
       "terms": "Gebruiksvoorwaarden",
-      "endpoint": "MCP-endpoint:",
       "connection": "Verbinding",
       "info": "Informatie",
       "developer": "Ontwikkelaar",
       "category": "Categorie",
       "signInWith": "Meld je in de browser aan met je {name}-account.",
-      "noAccount": "Geen account nodig.",
-      "read": "Lezen"
+      "noAccount": "Geen account nodig."
     },
     "confirm": {
-      "disconnect": "{name} ontkoppelen?",
-      "disconnectDetail": "De MCP-server wordt verwijderd, met zijn sleutel als die er is. Agents die hem gebruikten, verliezen zijn tools bij hun volgende start."
+      "disconnect": "{name} ontkoppelen?"
     },
     "toast": {
       "connected": "{name} gekoppeld",
@@ -4513,9 +4499,6 @@
       "allInstallers": "Alle installatieprogramma’s",
       "progress": "Voortgang van de download"
     }
-  },
-  "mcpTab": {
-    "yourServers": "Je MCP-servers"
   },
   "agencyOffer": {"label": "Partners", "title": "Partnerprogramma", "status": {"none": "Nog niet aangemeld", "sent": "Aanmelding verstuurd", "sentOn": "Aanmelding verstuurd op {date}", "pending": "Aanmelding wacht op verzending", "withdrawing": "Intrekking wacht op verzending", "invalid": "Aanmelding geweigerd: controleer ze en meld je opnieuw aan", "refused": "Aanmelding niet verstuurd: meld je opnieuw aan"}, "apply": "Aanmelden", "update": "Aanmelding bijwerken", "withdraw": "Aanmelding intrekken", "more": "Meer", "loadFailed": "De aanmelding voor het partnerprogramma kon niet worden gelezen.", "failed": "De aanvraag kon niet worden geregistreerd. Probeer het opnieuw.", "withdrawn": "Aanmelding ingetrokken.", "recorded": "Aanmelding geregistreerd."},
   "agencyApplication": {"title": "Aanmelden voor het partnerprogramma", "description": "Vertel ons over je bureau. Het Timon-team antwoordt per e-mail.", "agencyName": "Naam van het bureau", "firstName": "Voornaam", "lastName": "Achternaam", "email": "E-mailadres", "phone": "Telefoon", "country": "Land", "countryPlaceholder": "Kies een land", "message": "Bericht", "optional": "Optioneel", "consent": "Ik ga ermee akkoord dat Timon deze gegevens gebruikt om mijn aanmelding te behandelen.", "privacyLink": "Privacybeleid", "submit": "Aanmelding versturen", "sending": "Versturen…", "cancel": "Annuleren", "failed": "De aanmelding kon niet worden geregistreerd. Probeer het opnieuw.", "rejected": "De aanmelding is geweigerd. Controleer de velden en probeer het opnieuw.", "error": {"required": "Verplicht.", "tooLong": "Maximaal {max} tekens.", "singleLine": "Slechts één regel.", "email": "Vul een geldig e-mailadres in.", "phone": "Alleen cijfers, spaties en + ( ) . -", "country": "Kies een land.", "consent": "Vink het vakje aan om je aan te melden."}}

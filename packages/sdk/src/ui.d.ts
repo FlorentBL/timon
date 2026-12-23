@@ -2557,6 +2557,38 @@ declare module '@timon/ui' {
     /** `primary`: the way out the screen recommends. */
     action: { label: string; run(): void; primary?: boolean } | null;
   };
+  /** One card of the bento at the head of Discover, `plugins.bento` (client API 35). */
+  export type PluginBentoCard = {
+    /** `connectors`, `category:development`, or the id of a plugin put forward. */
+    id: string;
+    kind: 'featured' | 'connectors' | 'subscriptions' | 'skills' | 'voice' | 'category';
+    title: string;
+    text: string | null;
+    /** `accent`: painted solid. `white`: a panel. `tint`: a wash of `hue`. */
+    tone: 'accent' | 'white' | 'tint';
+    /** Degrees of OKLCH. */
+    hue: number;
+    /** Where the card leads; `null` for a plugin that is not there yet. */
+    href: string | null;
+    /** The words of the card's one link; `null` when the title is that link. */
+    linkLabel: string | null;
+    /** A plugin put forward: where it stands here. `null` for any other card, and while the catalog is read. */
+    status: 'installed' | 'available' | 'soon' | null;
+    /** What stands in the way of using it, in the reader's language. */
+    note: string | null;
+    /** The Install button Timon drew, or `null`. */
+    action: ReactNode;
+    /** What Timon draws under the words. Decorative. */
+    art: ReactNode;
+    /** Timon's own place for the card in twelve columns, on a wide and on a medium screen. */
+    columns: number;
+    mediumColumns: number;
+    rows: 1 | 2;
+  };
+  /** The cards of `plugins.bento`, in reading order (client API 35). */
+  export type PluginBentoValue = { cards: PluginBentoCard[] };
+  /** The bento of `plugins.bento` (client API 35); `null` outside the slot. */
+  export function usePluginBento(): PluginBentoValue | null;
   /** The tile of `plugins.tile` (client API 35); `null` outside the slot. */
   export function usePluginTile(): PluginTileValue | null;
   /** The row of `plugins.row` (client API 35); `null` outside the slot. */

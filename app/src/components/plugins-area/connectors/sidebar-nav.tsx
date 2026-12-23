@@ -12,6 +12,7 @@ import {
 import { SidebarLink } from '../sidebar-link';
 import { useAreaSources } from '../sources';
 import { SpaceNav } from '../space-nav';
+import { useMayManageConnectors } from './access';
 
 const CATEGORY_ICONS: Record<AppCardCategory, LucideIcon> = {
   code: CodeXml,
@@ -23,6 +24,7 @@ const CATEGORY_ICONS: Record<AppCardCategory, LucideIcon> = {
 
 export function ConnectorsNav(): ReactElement {
   const location = connectorsLocation(usePathname());
+  const mayManage = useMayManageConnectors();
   const { items } = useAreaSources().connectors;
   const waiting = items.filter((entry) => entry.item.state === 'attention').length;
   // A connector's page lights the category it sits in.
@@ -60,7 +62,7 @@ export function ConnectorsNav(): ReactElement {
           </SidebarLink>
         );
       })}
-      footer={(
+      footer={mayManage && (
         <SidebarLink href={`${CONNECTORS_HOME}?new=1`} current={false} icon={<Plus className="h-4 w-4" aria-hidden />}>
           {t('pluginsArea.connectors.add')}
         </SidebarLink>

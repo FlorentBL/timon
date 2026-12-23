@@ -1,9 +1,7 @@
 {
   "apps": {
-    "title": "Oficjalne konektory",
-    "subtitle": "Serwery MCP usług, z którymi pracują twoi agenci, połączone jednym kliknięciem.",
     "loadFailed": "Nie udało się wczytać konektorów. Sprawdź, czy Timon działa, i odśwież stronę.",
-    "footer": "Każdy konektor to zdalny serwer MCP hostowany przez jego wydawcę, który otrzymuje to, co wysyłają mu twoi agenci. Połączenie konektora nie udostępnia go jeszcze agentowi: dodaj go w serwerach MCP agenta. Agenci na backendzie, który wczytuje tylko lokalne serwery MCP, pomijają zdalne konektory.",
+    "footer": "Każde złącze to zdalny serwer MCP prowadzony przez wydawcę, który otrzymuje to, co wysyłają mu agenci. Dostają go tylko wybrani przez Ciebie agenci. Agenci na backendzie, który ładuje tylko lokalne serwery MCP, pomijają zdalne złącza.",
     "category": {
       "code": "Kod",
       "data": "Dane",
@@ -20,16 +18,9 @@
       "finishSignIn": "Dokończ logowanie",
       "disconnect": "Rozłącz"
     },
-    "card": {
-      "open": "Otwórz {name}"
-    },
     "details": {
       "status": {
-        "available": "Niepołączono",
-        "connecting": "Łączenie…",
-        "consent": "Czeka na twoje logowanie",
-        "connected": "Połączono",
-        "blocked": "Istnieje serwer MCP o tej samej nazwie"
+        "available": "Niepołączono"
       },
       "examples": "O co możesz poprosić",
       "keyKept": "Klucz jest przechowywany w sejfie sekretów Timon i wysyłany tylko do tego konektora.",
@@ -37,24 +28,19 @@
       "getKey": "Uzyskaj klucz",
       "consentPending": "Zaloguj się na otwartej stronie, a potem wróć tutaj.",
       "openConsent": "Otwórz ponownie stronę logowania",
-      "attachHint": "Połączono jako serwer MCP {id}: dodaj go agentowi w jego serwerach MCP.",
-      "blockedHint": "Serwer MCP o nazwie {id} został dodany ręcznie. Zmień jego nazwę lub usuń go w sekcji Twoje serwery MCP, aby użyć tego konektora.",
       "remoteOnly": "Agenci na backendzie, który wczytuje tylko lokalne serwery MCP, nie otrzymują tego konektora.",
       "website": "Strona internetowa",
       "privacy": "Polityka prywatności",
       "terms": "Warunki korzystania",
-      "endpoint": "Punkt końcowy MCP:",
       "connection": "Połączenie",
       "info": "Informacje",
       "developer": "Twórca",
       "category": "Kategoria",
       "signInWith": "Zaloguj się w przeglądarce na swoje konto {name}.",
-      "noAccount": "Konto nie jest potrzebne.",
-      "read": "Czytaj"
+      "noAccount": "Konto nie jest potrzebne."
     },
     "confirm": {
-      "disconnect": "Rozłączyć {name}?",
-      "disconnectDetail": "Jej serwer MCP zostanie usunięty, wraz z kluczem, jeśli go ma. Agenci, którzy go używali, stracą jego narzędzia przy następnym uruchomieniu."
+      "disconnect": "Rozłączyć {name}?"
     },
     "toast": {
       "connected": "Połączono {name}",
@@ -4513,9 +4499,6 @@
       "allInstallers": "Wszystkie instalatory",
       "progress": "Postęp pobierania"
     }
-  },
-  "mcpTab": {
-    "yourServers": "Twoje serwery MCP"
   },
   "agencyOffer": {"label": "Partnerzy", "title": "Program partnerski", "status": {"none": "Brak zgłoszenia", "sent": "Zgłoszenie wysłane", "sentOn": "Zgłoszenie wysłane {date}", "pending": "Zgłoszenie czeka na wysłanie", "withdrawing": "Wycofanie czeka na wysłanie", "invalid": "Zgłoszenie odrzucone: sprawdź je i zgłoś się ponownie", "refused": "Zgłoszenie niewysłane: zgłoś się ponownie"}, "apply": "Zgłoś się", "update": "Zaktualizuj zgłoszenie", "withdraw": "Wycofaj zgłoszenie", "more": "Więcej", "loadFailed": "Nie udało się odczytać zgłoszenia do programu partnerskiego.", "failed": "Nie udało się zapisać prośby. Spróbuj ponownie.", "withdrawn": "Zgłoszenie wycofane.", "recorded": "Zgłoszenie zapisane."},
   "agencyApplication": {"title": "Zgłoś się do programu partnerskiego", "description": "Opowiedz nam o swojej agencji. Zespół Timona odpowie e-mailem.", "agencyName": "Nazwa agencji", "firstName": "Imię", "lastName": "Nazwisko", "email": "Adres e-mail", "phone": "Telefon", "country": "Kraj", "countryPlaceholder": "Wybierz kraj", "message": "Wiadomość", "optional": "Opcjonalnie", "consent": "Zgadzam się, aby Timon wykorzystał te informacje do rozpatrzenia mojego zgłoszenia.", "privacyLink": "Polityka prywatności", "submit": "Wyślij zgłoszenie", "sending": "Wysyłanie…", "cancel": "Anuluj", "failed": "Nie udało się zapisać zgłoszenia. Spróbuj ponownie.", "rejected": "Zgłoszenie zostało odrzucone. Sprawdź pola i spróbuj ponownie.", "error": {"required": "Pole wymagane.", "tooLong": "Maksymalnie {max} znaków.", "singleLine": "Tylko jeden wiersz.", "email": "Wpisz prawidłowy adres e-mail.", "phone": "Tylko cyfry, spacje i + ( ) . -", "country": "Wybierz kraj.", "consent": "Zaznacz pole, aby się zgłosić."}}

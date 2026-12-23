@@ -223,8 +223,9 @@ export function skillsLocation(pathname: string): SkillsLocation {
 
 /**
  * Where an address of the former Capabilities page leads, every parameter kept
- * (an OAuth return comes back with `oauth`, `id` and `error`). `/mcp` is also
- * the remote MCP endpoint: only a browser's navigation reaches its page.
+ * (an OAuth return comes back with `oauth`, `id` and `error`, and lands on
+ * that connector's page). `/mcp` is also the remote MCP endpoint: only a
+ * browser's navigation reaches its page.
  */
 export function legacyAreaTarget(page: 'capabilities' | 'mcp' | 'skills', params: URLSearchParams): string {
   const rest = new URLSearchParams(params);
@@ -233,6 +234,13 @@ export function legacyAreaTarget(page: 'capabilities' | 'mcp' | 'skills', params
   const space = page === 'skills' ? 'skills'
     : page === 'mcp' || tab === 'mcp' || (!tab && rest.has('oauth')) ? 'connectors'
     : 'skills';
+  let path: string = SPACE_HOMES[space];
+  // A sign-in lands on the page of the connector it was for.
+  const signedIn = space === 'connectors' && rest.has('oauth') ? rest.get('id') : null;
+  if (signedIn) {
+    path = connectorHref(signedIn);
+    rest.delete('id');
+  }
   const text = rest.toString();
-  return text ? `${SPACE_HOMES[space]}?${text}` : SPACE_HOMES[space];
+  return text ? `${path}?${text}` : path;
 }

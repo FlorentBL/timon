@@ -2,26 +2,20 @@
 
 /** A connector as a row of the common card, and what connectors and skills are drawn with. */
 import type { ReactElement } from 'react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Check } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { t } from '@/lib/i18n';
 import { openSkillIsland } from '@/lib/skill-island-content';
 import type { SkillOrigin } from '@/lib/plugins-routes';
 import { PluginBoundary } from '@/lib/plugin-host/plugin-boundary';
+import { ConnectorRowAction, connectorTile } from '../connectors/parts';
 import type { ConnectorEntry } from '../connectors/source';
 import type { SkillEntry } from '../skills/source';
 import { RowList } from '../pieces';
 import type { ItemTileValue } from './context';
 import { ItemRow, ItemTile } from './pieces';
 
-export const CONNECTOR_HUE = 220;
 export const ORIGIN_HUES: Record<SkillOrigin, number> = { you: 250, shipped: 285, plugin: 70 };
-
-export function connectorTile(entry: ConnectorEntry, size: ItemTileValue['size']): ItemTileValue {
-  return { kind: 'connector', id: entry.item.id, name: entry.item.name, logo: entry.logo, hue: CONNECTOR_HUE, size };
-}
 
 export function skillTile(entry: SkillEntry, size: ItemTileValue['size']): ItemTileValue {
   return { kind: 'skill', id: entry.item.id, name: entry.item.name, logo: null, hue: ORIGIN_HUES[entry.origin], size };
@@ -31,22 +25,6 @@ export function skillTile(entry: SkillEntry, size: ItemTileValue['size']): ItemT
 export function openSkill(entry: SkillEntry): void {
   const { id, shadowed, source, format } = entry.skill;
   openSkillIsland(id, 'preview', shadowed ? { source, format } : undefined);
-}
-
-function ConnectorStanding({ entry }: { entry: ConnectorEntry }): ReactElement {
-  if (entry.item.state === 'connected') {
-    return (
-      <span className="inline-flex items-center gap-1 whitespace-nowrap text-[13px] text-muted-foreground">
-        <Check className="h-3.5 w-3.5 text-success" aria-hidden />
-        {t('apps.status.connected')}
-      </span>
-    );
-  }
-  return (
-    <Button asChild size="sm" variant="secondary">
-      <Link href={entry.href}>{t(entry.item.state === 'attention' ? 'apps.action.finishSignIn' : 'apps.action.connect')}</Link>
-    </Button>
-  );
 }
 
 export function ConnectorRows({ entries, highlight }: { entries: readonly ConnectorEntry[]; highlight?: string[] }): ReactElement {
@@ -60,11 +38,14 @@ export function ConnectorRows({ entries, highlight }: { entries: readonly Connec
               value={{
                 item: entry.item,
                 tile: <ItemTile value={connectorTile(entry, 'md')} />,
-                meta: entry.item.author ? [entry.item.author] : [],
+                meta: [
+                  ...(entry.item.author ? [entry.item.author] : []),
+                  ...(entry.server?.tools_count ? [t('mcpPage.toolCount', { count: entry.server.tools_count })] : []),
+                ],
                 highlight,
                 href: entry.href,
                 open: () => router.push(entry.href),
-                action: <ConnectorStanding entry={entry} />,
+                action: <ConnectorRowAction entry={entry} />,
               }}
             />
           </PluginBoundary>

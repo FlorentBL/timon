@@ -54,6 +54,7 @@ Timon serves these modules to the browser; nothing installs them. To type-check 
 | `usePluginRow` | The `plugins.row` occupant's host: `plugin`, `tile`, `meta`, `dense`, `href`, `open`, `action` (API 35; see [Slots](slots.md#special-surfaces)) |
 | `usePluginInstallButton` | The `plugins.install` occupant's host: `id`, `name`, `step`, `run` (or `null`), `size` (API 35; see [Slots](slots.md#special-surfaces)) |
 | `usePluginEmptyState` | The `plugins.empty` occupant's host: `title`, `text`, `action` (API 35; see [Slots](slots.md#special-surfaces)) |
+| `usePluginBento` | The `plugins.bento` occupant's host: `cards`, each with its words, `href`, `status`, `action`, `art` and place (API 35; see [Slots](slots.md#special-surfaces)) |
 | `useItemTile` | The `items.tile` occupant's host: `kind`, `id`, `name`, `logo`, `hue`, `size` (API 35; see [Slots](slots.md#special-surfaces)) |
 | `useItemRow` | The `items.row` occupant's host: `item`, `tile`, `meta`, `highlight`, `href`, `open`, `action` (API 35; see [Slots](slots.md#special-surfaces)) |
 | `useItemPage` | The `items.page` occupant's host: `item`, `tile`, `back`, `action`, `tabs`, `tab`, `selectTab`, `body`, `aside` (API 35; see [Slots](slots.md#special-surfaces)) |

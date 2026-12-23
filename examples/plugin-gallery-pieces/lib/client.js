@@ -1,7 +1,7 @@
 import React from 'react'
 import {
   BrandMark, Button, createTranslator, useItemPage, useItemRow, useItemTile,
-  usePluginEmptyState, usePluginInstallButton, usePluginRow, usePluginTile,
+  usePluginBento, usePluginEmptyState, usePluginInstallButton, usePluginRow, usePluginTile,
 } from '@timon/ui'
 
 // A plugin ships its own strings: the product's keys are not part of the contract.
@@ -11,7 +11,7 @@ const t = createTranslator({
 })
 
 /**
- * The seven `single` slots of the Plugins area, each declared at boot with
+ * The eight `single` slots of the Plugins area, each declared at boot with
  * Timon's own piece as its default occupant (`fallback`). Registering one
  * replaces it on every screen of the area; removing the plugin gives it back.
  * No component receives props: each reads its value with its hook.
@@ -150,12 +150,31 @@ function PlainItemPage() {
     page.aside)
 }
 
+/**
+ * `plugins.bento`: the head of Discover as a plain list. The cards are already
+ * chosen; a card with no `href` is a plugin that is not there yet.
+ */
+function PlainBento() {
+  const bento = usePluginBento()
+  if (!bento) return null
+  return React.createElement('ul', { 'data-plain-bento': true, className: 'm-0 mt-4 flex list-none flex-col gap-2 p-0' },
+    bento.cards.map((card) => React.createElement('li', {
+      key: card.id,
+      className: 'flex min-w-0 items-center gap-3 rounded-xl bg-card px-3 py-2',
+    },
+      React.createElement(card.href ? 'a' : 'div', { href: card.href ?? undefined, className: 'flex min-w-0 flex-1 flex-col' },
+        React.createElement('span', { className: 'truncate text-sm font-medium' }, card.title),
+        React.createElement('span', { className: 'truncate text-xs text-muted-foreground' }, card.note ?? card.text)),
+      card.action)))
+}
+
 export function apply(ctx) {
   const disposers = [
     ctx.slots.register({ slot: 'plugins.tile' }, SquareTile),
     ctx.slots.register({ slot: 'plugins.row' }, CardRow),
     ctx.slots.register({ slot: 'plugins.install' }, GetButton),
     ctx.slots.register({ slot: 'plugins.empty' }, QuietEmpty),
+    ctx.slots.register({ slot: 'plugins.bento' }, PlainBento),
     ctx.slots.register({ slot: 'items.tile' }, SquareItemTile),
     ctx.slots.register({ slot: 'items.row' }, CardItemRow),
     ctx.slots.register({ slot: 'items.page' }, PlainItemPage),

@@ -9,7 +9,7 @@ import { createContext, useContext, useEffect, useState, type ReactElement, type
 import { usePathname, useSearchParams } from 'next/navigation';
 import { offeredSpaces, type AreaSpace } from '@/lib/area-spaces';
 import { useCapabilities } from '@/lib/capabilities';
-import { spaceOfPath } from '@/lib/plugins-routes';
+import { PLUGINS_HOME, spaceOfPath } from '@/lib/plugins-routes';
 import { onSkillsChanged } from '@/lib/skill-island-content';
 import { CONNECTORS_CHANGED, loadConnectors, type ConnectorEntry } from './connectors/source';
 import { loadSkills, type SkillEntry } from './skills/source';
@@ -49,7 +49,9 @@ export function AreaSourcesData({ children }: { children: ReactNode }): ReactEle
   useEffect(() => onSkillsChanged(() => setSkillChanges((n) => n + 1)), []);
 
   const wanted = (other: AreaSpace): boolean => space === other || (searching && offered.includes(other));
-  const connectors = useSource(loadConnectors, wanted('connectors'), `${pathname}:${connectorChanges}`);
+  // Discover draws the connectors' marks on their card.
+  const marks = pathname === PLUGINS_HOME && offered.includes('connectors');
+  const connectors = useSource(loadConnectors, wanted('connectors') || marks, `${pathname}:${connectorChanges}`);
   const skills = useSource(loadSkills, wanted('skills'), `${pathname}:${skillChanges}`);
 
   return <AreaSourcesProvider value={{ offered, connectors, skills }}>{children}</AreaSourcesProvider>;

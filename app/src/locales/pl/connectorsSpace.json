@@ -1,0 +1,102 @@
+{
+  "connectorsSpace": {
+    "state": {
+      "unchecked": "Jeszcze niesprawdzony",
+      "available": "Niepołączony",
+      "signin": "Wymaga logowania",
+      "expired": "Zaloguj się ponownie",
+      "failed": "Nie odpowiada",
+      "held": "Potrzebny sejf",
+      "signinNote": "Nie zalogowano się jeszcze, więc agenci nie mogą z niego korzystać.",
+      "expiredNote": "Logowanie wygasło lub zostało odrzucone. Zaloguj się ponownie, aby przywrócić dostęp.",
+      "failedNote": "Nie odpowiedział przy ostatniej próbie Timona.",
+      "claudeSignIn": "Zaloguj się z poziomu Claude: Timon nie może zrobić tego za Ciebie."
+    },
+    "origin": {
+      "catalog": "Oficjalne złącze",
+      "manual": "Dodane na tym komputerze",
+      "plugin": "Dodane przez wtyczkę",
+      "google": "Złącze Google",
+      "claude_ai": "Z Twojego konta claude.ai",
+      "claude_cli": "Z lokalnej konfiguracji Claude",
+      "agent": "Dodane przez agenta {agent}"
+    },
+    "remove": {
+      "unknown": "Agenci, którzy go używają, stracą jego narzędzia przy następnym uruchomieniu.",
+      "nobody": "Żaden agent go nie używa.",
+      "losers": "Ci agenci stracą jego narzędzia przy następnym uruchomieniu: {agents}.",
+      "disconnect": "Timon usunie jego serwer, razem z kluczem, jeśli go ma."
+    },
+    "agents": {
+      "who": "Kto może z niego korzystać?",
+      "loadFailed": "Timon nie mógł wczytać agentów. Możesz wybrać ich później.",
+      "none": "Nie masz jeszcze agenta, któremu można go dać.",
+      "later": "Możesz to później zmienić na stronie złącza.",
+      "failed": "Nie udało się zaktualizować części agentów: {error}",
+      "count": "{count, plural, one {# agent} few {# agentów} many {# agentów} other {# agenta}}"
+    },
+    "connect": {
+      "title": "Połącz {name}",
+      "oauth": "{publisher} otworzy stronę logowania. Timon nigdy nie widzi Twojego hasła.",
+      "continue": "Przejdź do {publisher}"
+    },
+    "repair": {
+      "secrets": "Otwórz Sekrety",
+      "google": "Ustawienia Google",
+      "signin": "Zaloguj się",
+      "reconnect": "Połącz ponownie",
+      "plugin": "Otwórz wtyczkę",
+      "key": "Zmień klucz",
+      "edit": "Sprawdź ustawienia",
+      "named": "{action}: {name}"
+    },
+    "edit": "Edytuj",
+    "editNamed": "Edytuj {name}",
+    "deleteNamed": "Usuń {name}",
+    "card": {
+      "connectNamed": "Połącz {name}",
+      "reconnectNamed": "Połącz ponownie {name}"
+    },
+    "home": {
+      "title": "Twoi agenci pracują w Twoich narzędziach",
+      "manage": "Zarządzaj",
+      "nothing": "Nic jeszcze nie jest połączone. Wybierz usługę poniżej albo dodaj własny serwer MCP.",
+      "nothingReadOnly": "Nic jeszcze nie jest połączone. Poproś administratora o połączenie usługi."
+    },
+    "bento": {
+      "label": "Do czego służą złącza",
+      "see": "Zobacz {name}",
+      "askTitle": "Poproś, a sprawdzi",
+      "askText": "Gdy połączysz usługę, agenci czytają ją i działają w niej, kiedy o to poprosisz."
+    },
+    "connected": {
+      "empty": "Nic jeszcze nie jest połączone"
+    },
+    "outcome": {
+      "done": "{name} jest połączone. Wybierz w karcie Agenci, kto może z niego korzystać.",
+      "failed": "Nie udało się zalogować do {name}: {error}"
+    },
+    "page": {
+      "overview": "Przegląd",
+      "agents": "Agenci",
+      "tools": "Narzędzia",
+      "usedBy": "Korzystają",
+      "usedByNobody": "Jeszcze żaden agent",
+      "lastSeen": "Ostatnie połączenie",
+      "endpoint": "Punkt końcowy MCP",
+      "google": "Tym serwerem zarządzasz w złączu Google.",
+      "env": "Zmienne środowiskowe: {names}. Ich wartości pozostają ukryte.",
+      "headers": "Nagłówki: {names}. Ich wartości pozostają ukryte.",
+      "shadows": "Ten serwer używa identyfikatora oficjalnego złącza {name}. Usuń go, aby połączyć tamto.",
+      "agentsClaude": "Claude włącza go agentom działającym na Claude. Możesz go wyłączyć dla każdego agenta na pasku bocznym czatu.",
+      "agentsFirst": "Najpierw go połącz, potem wybierz, kto może z niego korzystać.",
+      "agentsUnknown": "Twoje konto nie widzi, którzy agenci go używają.",
+      "agentsReadOnly": "Tylko osoba zarządzająca agentami może to zmienić.",
+      "agentsNextStart": "Zmiany działają od następnego uruchomienia agenta."
+    },
+    "copy": "Kopiuj",
+    "copyNamed": "Kopiuj: {name}",
+    "copied": "Skopiowano",
+    "copyFailed": "Nie udało się skopiować"
+  }
+}

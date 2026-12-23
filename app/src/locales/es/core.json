@@ -1,9 +1,7 @@
 {
   "apps": {
-    "title": "Conectores oficiales",
-    "subtitle": "Los servidores MCP de los servicios con los que trabajan tus agentes, conectados con un clic.",
     "loadFailed": "No se pudieron cargar los conectores. Comprueba que Timon esté en ejecución y recarga la página.",
-    "footer": "Cada conector es un servidor MCP remoto alojado por su editor, que recibe lo que le envían tus agentes. Conectarlo todavía no se lo da a un agente: añádelo desde los servidores MCP del agente. Los agentes con un backend que solo carga servidores MCP locales omiten los conectores remotos.",
+    "footer": "Cada conector es un servidor MCP remoto alojado por su editor, que recibe lo que tus agentes le envían. Solo lo reciben los agentes que elijas. Los agentes de un backend que solo carga servidores MCP locales omiten los conectores remotos.",
     "category": {
       "code": "Código",
       "data": "Datos",
@@ -20,16 +18,9 @@
       "finishSignIn": "Terminar el inicio de sesión",
       "disconnect": "Desconectar"
     },
-    "card": {
-      "open": "Abrir {name}"
-    },
     "details": {
       "status": {
-        "available": "No conectado",
-        "connecting": "Conectando…",
-        "consent": "Esperando tu inicio de sesión",
-        "connected": "Conectado",
-        "blocked": "Ya existe un servidor MCP con el mismo nombre"
+        "available": "No conectado"
       },
       "examples": "Qué puedes pedir",
       "keyKept": "La clave se guarda en el almacén de secretos de Timon y solo se envía a este conector.",
@@ -37,24 +28,19 @@
       "getKey": "Obtener una clave",
       "consentPending": "Inicia sesión en la página que se abrió y vuelve aquí.",
       "openConsent": "Abrir de nuevo la página de inicio de sesión",
-      "attachHint": "Conectado como servidor MCP {id}: añádelo a un agente desde sus servidores MCP.",
-      "blockedHint": "Se añadió a mano un servidor MCP llamado {id}. Renómbralo o elimínalo en Tus servidores MCP para usar este conector.",
       "remoteOnly": "Los agentes con un backend que solo carga servidores MCP locales no reciben este conector.",
       "website": "Sitio web",
       "privacy": "Política de privacidad",
       "terms": "Términos de uso",
-      "endpoint": "Endpoint MCP:",
       "connection": "Conexión",
       "info": "Información",
       "developer": "Desarrollador",
       "category": "Categoría",
       "signInWith": "Inicia sesión con tu cuenta de {name} en el navegador.",
-      "noAccount": "No se necesita cuenta.",
-      "read": "Leer"
+      "noAccount": "No se necesita cuenta."
     },
     "confirm": {
-      "disconnect": "¿Desconectar {name}?",
-      "disconnectDetail": "Se elimina su servidor MCP, junto con su clave si la tiene. Los agentes que lo usaban pierden sus herramientas en su próximo inicio."
+      "disconnect": "¿Desconectar {name}?"
     },
     "toast": {
       "connected": "{name} conectado",
@@ -4513,9 +4499,6 @@
       "allInstallers": "Todos los instaladores",
       "progress": "Progreso de la descarga"
     }
-  },
-  "mcpTab": {
-    "yourServers": "Tus servidores MCP"
   },
   "agencyOffer": {"label": "Partners", "title": "Programa de partners", "status": {"none": "Aún sin solicitud", "sent": "Solicitud enviada", "sentOn": "Solicitud enviada el {date}", "pending": "Solicitud pendiente de envío", "withdrawing": "Retirada pendiente de envío", "invalid": "Solicitud rechazada: revísala y vuelve a enviarla", "refused": "Solicitud no enviada: vuelve a enviarla"}, "apply": "Solicitar", "update": "Actualizar la solicitud", "withdraw": "Retirar la solicitud", "more": "Más", "loadFailed": "No se ha podido leer la solicitud al programa de partners.", "failed": "No se ha podido registrar la solicitud. Vuelve a intentarlo.", "withdrawn": "Solicitud retirada.", "recorded": "Solicitud registrada."},
   "agencyApplication": {"title": "Solicitar el programa de partners", "description": "Cuéntanos sobre tu agencia. El equipo de Timon te responde por correo.", "agencyName": "Nombre de la agencia", "firstName": "Nombre", "lastName": "Apellidos", "email": "Dirección de correo", "phone": "Teléfono", "country": "País", "countryPlaceholder": "Elige un país", "message": "Mensaje", "optional": "Opcional", "consent": "Acepto que Timon use esta información para tramitar mi solicitud.", "privacyLink": "Política de privacidad", "submit": "Enviar la solicitud", "sending": "Enviando…", "cancel": "Cancelar", "failed": "No se ha podido registrar la solicitud. Vuelve a intentarlo.", "rejected": "La solicitud ha sido rechazada. Revisa los campos y vuelve a intentarlo.", "error": {"required": "Obligatorio.", "tooLong": "{max} caracteres como máximo.", "singleLine": "Una sola línea.", "email": "Introduce una dirección de correo válida.", "phone": "Solo cifras, espacios y + ( ) . -", "country": "Elige un país.", "consent": "Marca la casilla para enviar la solicitud."}}

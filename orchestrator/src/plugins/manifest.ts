@@ -278,6 +278,8 @@ import { classifyAddress } from './net-guard.js';
  * `plugins.row`, `plugins.install` and `plugins.empty`, read through
  * `usePluginTile`, `usePluginRow`, `usePluginInstallButton` and
  * `usePluginEmptyState` (docs/SDK-COMPAT.md §183).
+ * And the bento at the head of Discover, `plugins.bento`, read through
+ * `usePluginBento`.
  * And the card connectors and skills share: `items.tile`, `items.row` and
  * `items.page`, read through `useItemTile`, `useItemRow` and `useItemPage`
  * (docs/SDK-COMPAT.md §184).
@@ -378,6 +380,7 @@ export const SLOT_API_VERSIONS: Readonly<Record<string, number>> = Object.freeze
   'plugins.row': 35,
   'plugins.install': 35,
   'plugins.empty': 35,
+  'plugins.bento': 35,
   'items.tile': 35,
   'items.row': 35,
   'items.page': 35,

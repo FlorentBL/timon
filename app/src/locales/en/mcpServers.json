@@ -1,22 +1,11 @@
 {
   "mcpPage": {
     "toolCount": "{count, plural, one {# tool} other {# tools}}",
-    "emptyBefore": "No MCP servers yet. Click",
-    "emptyAfter": "to add one. Local servers run as stdio processes on this machine; remote servers connect to an HTTP endpoint.",
-    "popupBlocked": "Pop-up blocked. Open this address yourself: {url}",
     "invalidId": "Invalid id: use lowercase letters, digits, dots, underscores and dashes only.",
     "commandRequired": "A command is required for a stdio server.",
     "urlRequired": "A URL is required for an HTTP server.",
     "saved": "{id} saved",
-    "toolsLoading": "Loading tools…",
     "toolsEmpty": "No tools known yet. Attach this MCP server to an agent and run a mission: its tools appear from the first start.",
-    "status": {
-      "connected": "connected",
-      "needsAuth": "needs sign-in",
-      "failed": "failed",
-      "pending": "pending",
-      "unknown": "unknown"
-    },
     "heldBack": {
       "vaultOff": "Needs the secrets vault",
       "vaultOffHint": "This server carries a key or an OAuth sign-in: agents only get it while the secrets vault is on."
