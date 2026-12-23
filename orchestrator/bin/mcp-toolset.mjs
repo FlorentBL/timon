@@ -81,7 +81,7 @@ export const FAMILIES = Object.freeze([
   { id: 'project', d: 'projects and workspaces', prefixes: ['project_'], names: ['workspace_list'] },
   { id: 'memory', d: 'memory rules and search', prefixes: ['memory_'] },
   { id: 'skill', d: 'skills and their attachments', prefixes: ['skill_'] },
-  { id: 'mcp', d: 'MCP servers declared to Timon', prefixes: ['mcp_server_'] },
+  { id: 'mcp', d: 'MCP servers declared to Timon', prefixes: ['mcp_server_'], names: ['mcp_account_connectors'] },
   { id: 'automation', d: 'triggers, routines, pipelines, workflows', prefixes: ['trigger_', 'routine_', 'pipeline_', 'workflow_'] },
   { id: 'ui', d: 'chat cards, pages, widgets, islands, side menu', prefixes: ['ui_', 'islands_', 'widgets_', 'nav_', 'chat_'], names: ['computer_use_propose', 'terminal_propose'] },
   { id: 'browser', d: 'browser recordings, annotations, lent Chrome tabs', prefixes: ['browser_', 'chrome_'] },

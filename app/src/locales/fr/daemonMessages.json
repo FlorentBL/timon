@@ -236,6 +236,14 @@
       "title": "Le secret {name} a expiré",
       "body": "Depuis le {at, date, long}, aucune mission, aucun plugin ni aucun appel fait par Timon ne reçoit {name}. Ouvrez **Secrets** pour le prolonger, ou supprimez-le s’il ne sert plus."
     },
+    "account_connectors_blocked": {
+      "title": "Les connecteurs claude.ai sont maintenant bloqués",
+      "body": "Timon bloque désormais les connecteurs de votre compte claude.ai ({count} trouvés) pour tous les agents. Pour les leur rendre, ouvrez Plugins → Connecteurs et activez « Autoriser » en bas de la page. En attendant, les agents, tâches et routines qui en demandaient un tournent sans lui."
+    },
+    "account_connectors_blocked_notes": {
+      "title": "Les connecteurs claude.ai sont maintenant bloqués",
+      "body": "Timon bloque désormais les connecteurs de votre compte claude.ai ({count} trouvés) pour tous les agents. Pour les leur rendre, ouvrez Plugins → Connecteurs et activez « Autoriser » en bas de la page. En attendant, les agents, tâches et routines qui en demandaient un tournent sans lui. Votre connecteur de notes ({name}) en fait partie : les agents de tâche et le bibliothécaire ne l’ont plus."
+    },
     "main_seat_empty": {
       "title": "Aucun orchestrateur principal",
       "body": "Aucun agent n’occupe le siège d’orchestrateur principal : les récapitulatifs et les notifications n’ont pas de destinataire. {candidates, select, none {Aucun orchestrateur sans projet n’existe. Créez-en un dans **Agents** : s’il est le seul, il prend le siège de lui-même.} other {Orchestrateurs éligibles : {candidates}. Dans **Agents**, ouvrez celui à qui vous parlez et choisissez **Définir comme orchestrateur principal**, ou lancez `timon agent set-main <name>`.}}"

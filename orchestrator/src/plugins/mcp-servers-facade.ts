@@ -33,10 +33,11 @@
  */
 import { z } from 'zod';
 import {
-  PLUGIN_ROUTE_PATH_MAX, deleteMcp, getMcp, isGoogleMcpServer, listMcp, McpManagedServerError, missionTransport,
+  PLUGIN_ROUTE_PATH_MAX, deleteMcp, getMcp, isGoogleMcpServer, listVisibleMcp, McpManagedServerError, missionTransport,
   pluginRoutePathRefusal, redactMcpServer, upsertMcp, upsertPluginRouteMcp, type McpHttpConfig, type McpServer,
   type McpStdioConfig, type McpStoredServer,
 } from '../mcp.js';
+import { isHiddenAccountConnector } from '../account-connectors.js';
 import { MCP_PLUGIN_ROUTE_API_VERSION, PLUGIN_API_VERSION } from './manifest.js';
 import { mcpDeclarationRefusal } from '../users/skills-mcp-guard.js';
 import { pluginAgentOrigin } from './agent-origin.js';
@@ -172,7 +173,7 @@ export function mcpServersFor(scope: McpServerCallerScope): ScopedMcpServers {
 
   return {
     async list() {
-      return listMcp().filter(visible).map((s) => {
+      return listVisibleMcp().filter(visible).map((s) => {
         const { created_by: _stamp, ...rest } = s;
         return { ...rest, mine: mine(s), createdBy: createdBy(s) };
       });
@@ -180,7 +181,7 @@ export function mcpServersFor(scope: McpServerCallerScope): ScopedMcpServers {
 
     async get(id) {
       const server = stored(parse(IdSchema, id));
-      return server && visible(server) ? publicServer(server) : undefined;
+      return server && !isHiddenAccountConnector(server) && visible(server) ? publicServer(server) : undefined;
     },
 
     async put(id, input) {
