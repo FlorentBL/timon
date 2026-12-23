@@ -8,9 +8,9 @@ import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { usePluginsArea } from './area-data';
 
-export function Screen({ children, testId }: { children: ReactNode; testId: string }): ReactElement {
+export function Screen({ children, testId, className }: { children: ReactNode; testId: string; className?: string }): ReactElement {
   return (
-    <div className="mx-auto w-full max-w-[1080px] px-8 pb-16 pt-[30px] max-[680px]:px-4 max-[680px]:pt-5" data-testid={testId}>
+    <div className={cn('mx-auto w-full max-w-[1080px] px-8 pb-16 pt-[30px] max-[680px]:px-4 max-[680px]:pt-5', className)} data-testid={testId}>
       {children}
     </div>
   );

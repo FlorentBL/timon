@@ -3,7 +3,9 @@
 import dynamic from 'next/dynamic';
 import { Blocks } from 'lucide-react';
 import { offeredSpaces } from '@/lib/area-spaces';
-import { PLUGINS_EMPTY_SLOT, PLUGINS_INSTALL_SLOT, PLUGINS_ROW_SLOT, PLUGINS_TILE_SLOT } from '@/lib/plugin-host/slots';
+import {
+  PLUGINS_BENTO_SLOT, PLUGINS_EMPTY_SLOT, PLUGINS_INSTALL_SLOT, PLUGINS_ROW_SLOT, PLUGINS_TILE_SLOT,
+} from '@/lib/plugin-host/slots';
 import { registerNavItem } from './nav';
 import type { BundledClientPlugin } from './types';
 
@@ -12,6 +14,8 @@ const ProductPluginTile = dynamic(() => import('@/components/plugins-area/pieces
 const ProductPluginRow = dynamic(() => import('@/components/plugins-area/pieces').then((m) => m.ProductPluginRow), { ssr: false });
 const ProductPluginInstallButton = dynamic(() => import('@/components/plugins-area/pieces').then((m) => m.ProductPluginInstallButton), { ssr: false });
 const ProductPluginEmptyState = dynamic(() => import('@/components/plugins-area/pieces').then((m) => m.ProductPluginEmptyState), { ssr: false });
+
+const ProductPluginBento = dynamic(() => import('@/components/plugins-area/bento').then((m) => m.ProductPluginBento), { ssr: false });
 
 /** The Plugins area lists what `@timon/plugins` serves on `/api/plugins`. */
 export const corePluginsClient: BundledClientPlugin = {
@@ -28,5 +32,6 @@ export const corePluginsClient: BundledClientPlugin = {
     ctx.register({ slot: PLUGINS_ROW_SLOT, fallback: true }, ProductPluginRow);
     ctx.register({ slot: PLUGINS_INSTALL_SLOT, fallback: true }, ProductPluginInstallButton);
     ctx.register({ slot: PLUGINS_EMPTY_SLOT, fallback: true }, ProductPluginEmptyState);
+    ctx.register({ slot: PLUGINS_BENTO_SLOT, fallback: true }, ProductPluginBento);
   },
 };

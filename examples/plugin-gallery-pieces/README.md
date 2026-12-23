@@ -9,6 +9,7 @@ once:
 | `plugins.row` | `usePluginRow()` | one plugin of a list, with its single action |
 | `plugins.install` | `usePluginInstallButton()` | Install or Update, with its steps |
 | `plugins.empty` | `usePluginEmptyState()` | a list with nothing to show |
+| `plugins.bento` | `usePluginBento()` | the cards at the head of Discover |
 | `items.tile` | `useItemTile()` | the tile of a connector or a skill |
 | `items.row` | `useItemRow()` | one connector or skill of a list |
 | `items.page` | `useItemPage()` | the page of one connector or skill |

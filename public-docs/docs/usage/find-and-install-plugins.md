@@ -11,14 +11,16 @@ The catalog is the **Plugin catalog** plugin (`@timon/marketplace`), on by defau
 
 Open **Plugins**: it starts on **Discover**. The switch at the top of the side column leads to **Connectors** (see [Official connectors](connectors.md)) and **Skills** (see [Agents](agents.md)), and the field under it searches all three: each shows its count, and the results of the two others follow those on screen under **Also in**. You see only the spaces your account may open. The side column lists the categories that hold something, with how many plugins each has; on a narrow window it becomes a band at the top. Press `/` to start a search.
 
-**Discover** has a large search box with a few suggestions under it, offered only when they find something, then these sections, each shown only when it has something to show:
+**Discover** opens on a search box and a mosaic of large cards:
 
-- the plugins put forward: the official ones that have a screenshot first, then the most installed;
-- **Your AI subscriptions**: the AI providers, and where each stands;
+- two plugins put forward, the ones the catalog designates, else **Timon Mail** and **Growth Studio**. Each says where it stands: **Open** once installed, **Install** or **Learn more** when the catalog lists it, **Coming soon** when it does neither;
+- **Connect your tools**, **Your AI subscriptions**, **Teach them your trade** and **Talk instead of typing**, which lead to the connectors, the AI providers, the skills and the voice plugins. A card shows only when your account may open where it leads and there is something there;
+- up to four categories, with how many plugins each holds.
+
+The cards are there even when the catalog is empty or cannot be read. Under them, two lists show only when the catalog has something to fill them:
+
 - **Most installed**: the plugins you do not have yet, ranked by installs;
 - **From the community**: Community plugins.
-
-When the catalog holds no plugin, **Discover** lists what you have installed, by category.
 
 A category, a search or a publisher's page lists one row per plugin, with its trust level, its publisher and one action: **Install**, **Update**, or where it stands (**Installed**, **Turned off**, **Not loaded**, **Revoked**, **Withdrawn** or **Incompatible**). A search covers both the catalog and your installed plugins; the modules of Timon are not part of it. The words you typed are marked, and a row says what matched when it does not show the word. Filter by trust level or keep only what is **Not installed**, and sort by relevance, installs or name. Each view has its own address, so you can share it or go back to it. The search runs on your computer: nothing you type is sent to the catalog.
 
