@@ -1,5 +1,19 @@
 {
   "connectorsSpace": {
+    "account": {
+      "title": "Z Twojego konta claude.ai",
+      "found": "{count, plural, one {Znaleziono # łącznik} few {Znaleziono # łączniki} many {Znaleziono # łączników} other {Znaleziono # łącznika}}",
+      "allowed": "Twoi agenci Claude mogą z nich korzystać.",
+      "blocked": "Zablokowane: żaden agent nie może z nich korzystać.",
+      "showList": "Pokaż listę",
+      "hideList": "Ukryj listę",
+      "remove": "Usuń z Timon",
+      "removedToast": "Usunięto z Timon. Aby je przywrócić: strona dostawcy Claude.",
+      "allow": "Zezwalaj",
+      "allowLabel": "Zezwalaj na łączniki claude.ai",
+      "notes": "Twój łącznik notatek ({name}) jest jednym z nich: agenci zadań i bibliotekarz go nie mają.",
+      "locked": "Ustawione przez środowisko lub plik konfiguracji."
+    },
     "state": {
       "unchecked": "Jeszcze niesprawdzony",
       "available": "Niepołączony",

@@ -1,5 +1,19 @@
 {
   "connectorsSpace": {
+    "account": {
+      "title": "De votre compte claude.ai",
+      "found": "{count, plural, one {# connecteur trouvé} other {# connecteurs trouvés}}",
+      "allowed": "Vos agents Claude peuvent s’en servir.",
+      "blocked": "Bloqués : aucun agent ne peut s’en servir.",
+      "showList": "Voir la liste",
+      "hideList": "Masquer la liste",
+      "remove": "Retirer de Timon",
+      "removedToast": "Retirés de Timon. Pour les remettre : la page du fournisseur Claude.",
+      "allow": "Autoriser",
+      "allowLabel": "Autoriser les connecteurs claude.ai",
+      "notes": "Votre connecteur de notes ({name}) en fait partie : les agents de tâche et le bibliothécaire ne l’ont pas.",
+      "locked": "Imposé par l’environnement ou le fichier de configuration."
+    },
     "state": {
       "unchecked": "Pas encore vérifié",
       "available": "Non connecté",

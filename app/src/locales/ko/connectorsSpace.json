@@ -1,5 +1,19 @@
 {
   "connectorsSpace": {
+    "account": {
+      "title": "claude.ai 계정에서 가져옴",
+      "found": "{count, plural, other {커넥터 #개를 찾았습니다}}",
+      "allowed": "Claude 에이전트가 사용할 수 있습니다.",
+      "blocked": "차단됨: 어떤 에이전트도 사용할 수 없습니다.",
+      "showList": "목록 보기",
+      "hideList": "목록 숨기기",
+      "remove": "Timon에서 제거",
+      "removedToast": "Timon에서 제거했습니다. 되돌리려면 Claude 제공업체 페이지를 여세요.",
+      "allow": "허용",
+      "allowLabel": "claude.ai 커넥터 허용",
+      "notes": "노트 커넥터({name})도 여기에 포함됩니다: 태스크 에이전트와 사서는 사용할 수 없습니다.",
+      "locked": "환경 변수 또는 설정 파일에서 지정되었습니다."
+    },
     "state": {
       "unchecked": "아직 확인 안 됨",
       "available": "연결 안 됨",

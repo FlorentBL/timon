@@ -1,5 +1,19 @@
 {
   "connectorsSpace": {
+    "account": {
+      "title": "Uit uw claude.ai-account",
+      "found": "{count, plural, one {# connector gevonden} other {# connectoren gevonden}}",
+      "allowed": "Uw Claude-agenten kunnen ze gebruiken.",
+      "blocked": "Geblokkeerd: geen enkele agent kan ze gebruiken.",
+      "showList": "Lijst tonen",
+      "hideList": "Lijst verbergen",
+      "remove": "Uit Timon verwijderen",
+      "removedToast": "Uit Timon verwijderd. Terugzetten kan op de pagina van de provider Claude.",
+      "allow": "Toestaan",
+      "allowLabel": "De claude.ai-connectoren toestaan",
+      "notes": "Uw notitieconnector ({name}) hoort erbij: taakagenten en de bibliothecaris hebben hem niet.",
+      "locked": "Vastgelegd door de omgeving of het configuratiebestand."
+    },
     "state": {
       "unchecked": "Nog niet gecontroleerd",
       "available": "Niet verbonden",

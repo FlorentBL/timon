@@ -1,5 +1,19 @@
 {
   "connectorsSpace": {
+    "account": {
+      "title": "From your claude.ai account",
+      "found": "{count, plural, one {# connector found} other {# connectors found}}",
+      "allowed": "Your Claude agents can use them.",
+      "blocked": "Blocked: no agent can use them.",
+      "showList": "Show the list",
+      "hideList": "Hide the list",
+      "remove": "Remove from Timon",
+      "removedToast": "Removed from Timon. To bring them back: the Claude provider’s page.",
+      "allow": "Allow",
+      "allowLabel": "Allow the claude.ai connectors",
+      "notes": "Your notes connector ({name}) is one of them: task agents and the librarian do not have it.",
+      "locked": "Set by the environment or the configuration file."
+    },
     "state": {
       "unchecked": "Not checked yet",
       "available": "Not connected",
