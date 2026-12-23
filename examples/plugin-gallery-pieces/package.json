@@ -15,10 +15,10 @@
     "kind": "behavior",
     "categories": ["appearance"],
     "label": "Square plugin tiles",
-    "description": "Redraws the pieces of the Plugins area: square tiles, rows as cards, its own Install button and empty state.",
+    "description": "Redraws the pieces of the Plugins area: square tiles, rows as cards, its own Install button, empty state and item page.",
     "permissions": [],
     "client": {
-      "slots": ["plugins.tile", "plugins.row", "plugins.install", "plugins.empty"],
+      "slots": ["plugins.tile", "plugins.row", "plugins.install", "plugins.empty", "items.tile", "items.row", "items.page"],
       "external": ["react", "@timon/ui"],
       "mode": "esm"
     },

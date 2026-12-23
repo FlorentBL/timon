@@ -1019,7 +1019,7 @@ test('the three marketplace slots open in wave 35', () => {
 
 test('the four shared pieces of the Plugins area open in wave 35', () => {
   // Their hooks (`usePluginRow`…) are missing from a host 33: an occupant must declare 35.
-  for (const slot of ['plugins.tile', 'plugins.row', 'plugins.install', 'plugins.empty']) {
+  for (const slot of ['plugins.tile', 'plugins.row', 'plugins.install', 'plugins.empty', 'items.tile', 'items.row', 'items.page']) {
     const message = refusal(pkg({ apiVersion: 34, client: { slots: [slot] } }));
     assert.ok(message.includes(`names \`${slot}\`, which needs \`apiVersion: 35\``), message);
     const res = readManifest(pkg({ apiVersion: 35, client: { slots: [slot] } }));
