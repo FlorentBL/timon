@@ -291,6 +291,9 @@ import { classifyAddress } from './net-guard.js';
  * And the two pieces several skill screens share: `skills.recipients` and
  * `skills.holders`, read through `useSkillRecipients` and `useSkillHolders`
  * (docs/SDK-COMPAT.md §186).
+ * And the banner at the head of the pages of the Plugins area, `plugins.cover`,
+ * read through `usePluginCover`, with the `palette` it can be painted with and
+ * the `cover` of the items' page value (`ItemPageValue.cover`).
  */
 export const PLUGIN_API_VERSION = 37;
 
@@ -389,6 +392,7 @@ export const SLOT_API_VERSIONS: Readonly<Record<string, number>> = Object.freeze
   'plugins.install': 37,
   'plugins.empty': 37,
   'plugins.bento': 37,
+  'plugins.cover': 37,
   'items.tile': 37,
   'items.row': 37,
   'items.page': 37,
