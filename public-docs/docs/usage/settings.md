@@ -383,7 +383,7 @@ Click the button again, or the cross next to the status, to end the conversation
 
 The voice speaks for the agent of the mission: it does not do the work itself. Ask it who is working and it names the agent, its backend and its model as they were when the conversation opened.
 
-On a phone, the screen stays on during a conversation where the browser allows it; a locked screen or another app in front can end the call, and Timon says so when you come back. The agent's answer to a spoken request reaches the voice even if the phone has frozen the page, and a call left in the background without a sign ends after 10 minutes. Timon also announces the call to the system, with a hang-up button where the phone shows one; whether that keeps it audible with the screen locked depends on the phone and browser.
+On a phone, the screen stays on during a conversation where the browser allows it. Do not lock it: with the screen locked, the voice may stop reaching the phone, which is what happened when we tried on Android. It can be heard again once the phone is unlocked, and the agent's written answers are in the chat. A call left in the background without a sign ends after 10 minutes, and Timon says so when you come back to a call that ended. Timon also announces the call to the system, with a hang-up button where the phone shows one.
 
 If the voice arrives but the device does not play it, **Tap to hear the voice** appears above the composer.
 
