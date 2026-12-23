@@ -15,7 +15,7 @@ The side column of the page leads to:
 
 With the **Plugin catalog** plugin off, there is no **Discover**, the categories list your installed plugins only, and nothing contacts the catalog. On a narrow window the column becomes a band at the top. Press `/` to start a search; each view has its own address, which **Back** returns to where you left it.
 
-A row shows the plugin's name, description and version, with its switch. A disabled plugin stays listed so it can be enabled again. **Official** marks a plugin made by the Timon team; **Unverified** marks a package without a signature Timon approved. Click a row for the plugin's page, and **Settings and details** there for its settings, rights and declared surfaces.
+A row shows the plugin's name, description and version, with its switch. A disabled plugin stays listed so it can be enabled again. **Official** marks a plugin made by the Timon team; **Unverified** marks a package without a signature Timon approved. Click a row for [the plugin's page](find-and-install-plugins.md#a-plugins-page): its **Settings**, **Permissions** and **Versions** tabs, and **Uninstall**.
 
 ## Enable or disable
 
@@ -23,7 +23,7 @@ The **Provider** kind identifies a plugin that brings an AI provider. Its instal
 
 If the provider describes how its program identifies itself, Timon checks that answer when you confirm the authorization. A different program at the same path is refused, with what it printed; nothing is authorized or installed. Install the provider's own program, then try again. Opening the sheet alone runs no program.
 
-The **Island** kind, shown in a plugin's details, identifies a plugin that
+The **Island** kind, shown under **Details** on a plugin's page, identifies a plugin that
 supplies workspace content. Their content opens in a tab or split beside the
 current page; see [Island content](../plugins/island.md).
 
@@ -63,11 +63,11 @@ With the **Plugin catalog** plugin on, **Plugins** opens on **Discover**: the pl
 
 ## Install a page as an app
 
-A page plugin can offer to become an app of your computer: a window of its own, with its own name and icon in the Start menu, the applications menu or the Dock. Its sheet then shows an **App** row; **Install** opens a dialog where you choose the app's name and logo, drawn by an agent or imported, with a preview at every size. Once it is installed, **Manage** on the same row opens it, updates its name or logo, repairs its launcher or uninstalls it. The desktop app is needed to install one; a browser can only open an installed app in a tab. See [Install a plugin as an app](standalone-apps.md).
+A page plugin can offer to become an app of your computer: a window of its own, with its own name and icon in the Start menu, the applications menu or the Dock. The **Settings** tab of its page then shows an **App** row; **Install** opens a dialog where you choose the app's name and logo, drawn by an agent or imported, with a preview at every size. Once it is installed, **Manage** on the same row opens it, updates its name or logo, repairs its launcher or uninstalls it. The desktop app is needed to install one; a browser can only open an installed app in a tab. See [Install a plugin as an app](standalone-apps.md).
 
 ## Review a plugin permission request
 
-A signed-in superadmin can open the installed plugin's details in **Plugins** and choose **Allow** on a pending row under **Rights**. The notification of a refused mission opens those details. For mission spawning and MCP attachment requests, **Allow** is also available on the notification. The dialog shows the plugin name and ID, its signature status, the scope, and the reason. An outbound HTTP request identifies the host or wildcard. An MCP attachment request identifies the agent and the exact server URL. When the plugin supplies a reason, the dialog labels it as text written by the plugin.
+A signed-in superadmin can open the installed plugin's page in **Plugins**, go to its **Permissions** tab and choose **Allow** on a pending row under **Rights**. The notification of a refused mission opens that tab. For mission spawning and MCP attachment requests, **Allow** is also available on the notification. The dialog shows the plugin name and ID, its signature status, the scope, and the reason. An outbound HTTP request identifies the host or wildcard. An MCP attachment request identifies the agent and the exact server URL. When the plugin supplies a reason, the dialog labels it as text written by the plugin.
 
 Choose **Allow** in the dialog to save the permission and apply it immediately. Retry the original operation after approval. **Refuse** closes the request without changing the configuration. The refusal lasts until Timon restarts or the plugin is removed or replaced. **Cancel** leaves the request pending. See [Plugin permissions](../plugins/permissions.md#operator-policy) for the limits that still apply.
 
@@ -79,10 +79,10 @@ A signed plugin can ask to act for your account: answer your missions' questions
 
 **Settings → Security → Linked plugins** lists your links, one row per link, with its state and when it ends; a request still waiting for your answer comes first, and its count shows next to **Security** in the column. Choose a row for the detail, or the unlink button to revoke it at once. A link is suspended while its plugin is turned off, and resumes when it is turned back on; removing the plugin ends all its links.
 
-A superadmin sees, in the plugin's sheet under **Rights**, an **Acts for accounts** row counting its links. **Show** lists them for every account, with a revoke button on each and **Revoke all**.
+A superadmin sees, on the **Permissions** tab of the plugin's page under **Rights**, an **Acts for accounts** row counting its links. **Show** lists them for every account, with a revoke button on each and **Revoke all**.
 ## Team packs
 
-A team pack brings a whole team of agents. A pack is listed in the category its manifest names, such as **Agents and teams**; a pack's **Settings and details** name its agents and the projects it is installed in. Turning one on for the first time opens its assistant on the **Agents** page: see [Add a team](import-agents.md#add-a-team).
+A team pack brings a whole team of agents. A pack is listed in the category its manifest names, such as **Agents and teams**; a pack's page names its agents, and its **Settings** tab the projects it is installed in. Turning one on for the first time opens its assistant on the **Agents** page: see [Add a team](import-agents.md#add-a-team).
 
 ## Built-in plugins
 
@@ -104,7 +104,7 @@ Timon refuses an archive larger than 25 MB, one that unpacks to more than 200 MB
 
 Timon reads the package without running any of it and opens its sheet: name, version, author, kind, the permissions it asks for, where it plugs in, and its signature status — **Verified signature**, **Unsigned** (with whether it would load on this installation, see [Developer mode](#developer-mode-load-unsigned-plugins)) or **Altered package**. An altered package, or one whose manifest Timon cannot use, cannot be installed.
 
-A plugin that starts missions has a **Start missions** block on its sheet: each mission uses this machine's AI subscriptions, within a limit every plugin shares (5 missions per hour by default). A plugin signed by its publisher is already allowed. For an unsigned one, tick **Allow it to start missions** to allow it with the install; left unticked, its first mission is refused and a notification asks you, with **Allow** on it. Once installed, the plugin's own sheet lists it under **Rights**, on a **Start missions** row with **Allow** or **Withdraw**, and that notification opens the sheet ([Review a plugin permission request](#review-a-plugin-permission-request)). See [Allowing an unsigned plugin to start missions](../plugins/permissions.md#allowing-an-unsigned-plugin-to-start-missions).
+A plugin that starts missions has a **Start missions** block on its sheet: each mission uses this machine's AI subscriptions, within a limit every plugin shares (5 missions per hour by default). A plugin signed by its publisher is already allowed. For an unsigned one, tick **Allow it to start missions** to allow it with the install; left unticked, its first mission is refused and a notification asks you, with **Allow** on it. Once installed, the **Permissions** tab of the plugin's page lists it under **Rights**, on a **Start missions** row with **Allow** or **Withdraw**, and that notification opens the tab ([Review a plugin permission request](#review-a-plugin-permission-request)). See [Allowing an unsigned plugin to start missions](../plugins/permissions.md#allowing-an-unsigned-plugin-to-start-missions).
 
 Nothing is installed until you click **Install** on that sheet. Read the disclaimer above the button: third-party plugins are not made, reviewed or guaranteed by Timon, and Timon is not responsible for what they do. Once installed, a plugin runs inside Timon with the rights of your account, so only install plugins from authors you trust.
 

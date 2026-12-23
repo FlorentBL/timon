@@ -29,14 +29,22 @@ Timon keeps a copy of the catalog on this computer. Offline, or when the catalog
 
 ## A plugin's page
 
-Click a row to open the plugin's page:
+Click a row to open the plugin's page. Every plugin has one, whether it comes from the catalog, is installed, or both.
 
-- its README, shown on your computer. Timon removes scripts, styles and images from it, loads nothing from elsewhere, and opens its links in your browser;
-- the permissions it asks for, in plain words;
-- its details: version, size, licence, links to its website, source code and support, and its versions;
-- **Install**, **Update to** a newer version, or **Revert to** the version an update replaced.
+At the top: its name, its publisher, its trust level, how many times it was installed when the catalog says it, one main action (**Install**, **Update to** a newer version, or **Open** for a plugin with a page of its own) and, once installed, its switch. A warning says when nobody at Timon reviewed the code, when a signature is missing, when the plugin was revoked or needs a newer Timon, and when the page is a copy kept from before the catalog became unreachable.
+
+Below, up to four tabs, each with its own address:
+
+- **Overview**: screenshots, the README shown on your computer (Timon removes scripts, styles and images from it, loads nothing from elsewhere, and opens its links in your browser), and **Where it appears**, a small drawing of Timon with the places the plugin shows in. That part is drawn from what the installed package declares, so it shows once the plugin is installed. Then what a bundle brings, the agents of a team pack and other plugins of the same category;
+- **Settings**, for an installed plugin: one line per setting with its value and **Change**, its webhooks, where a team pack is set up, **Install as an app**, and **Uninstall** at the bottom;
+- **Permissions**: what it asks for in plain words, the sensitive permissions first and the hosts it contacts named. A superadmin also allows or withdraws its rights there;
+- **Versions**: the release notes, the installed version marked, and **Revert to** the version an update replaced.
 
 The publisher's name leads to their page: the plugins they publish in the catalog, their website, and a link to their page on timon-ai.com.
+
+## Uninstall a plugin
+
+A superadmin signed in to the app finds **Uninstall** at the bottom of the plugin's **Settings** tab. Timon first lists what goes with it, what is withdrawn and what is kept, and removes nothing until you confirm. A Timon module, or a plugin shipped with Timon, can only be turned off.
 
 ## Install a plugin
 
@@ -51,7 +59,7 @@ When you click **Install**, Timon downloads the plugin and checks that it is exa
 
 A Community plugin is marked **Unverified** on the sheet: Timon checked it automatically and signed it, but nobody at Timon reviewed it. When it asks for a sensitive permission — one that acts on your work rather than only reading it — the sheet lists those permissions apart, and **Install** stays off until you tick the box accepting them. The same goes for a Community plugin a bundle brings. Official and Verified plugins only carry their badge.
 
-Nothing is installed until you confirm. Programs the plugin launches and secrets it names are granted afterwards, from **Settings and details** on its page.
+Nothing is installed until you confirm. Programs the plugin launches and secrets it names are granted afterwards, from the **Permissions** tab of its page.
 
 A version that needs a newer Timon than yours is not offered: the page says **Requires a Timon newer than** your version. Update Timon first.
 
@@ -67,7 +75,7 @@ Updates are **manual**: nothing is installed until you confirm it, on the consen
 
 ## Go back to the previous version
 
-Timon keeps the version an update replaced, one per plugin. To put it back, open the plugin's page and click **Revert to**, or run `timon plugin rollback <id>`. The plugin comes back with its data and settings. A version you went back from is never installed again by itself: it waits until you update by hand.
+Timon keeps the version an update replaced, one per plugin. To put it back, open the **Versions** tab of the plugin's page and click **Revert to**, or run `timon plugin rollback <id>`. The plugin comes back with its data and settings. A version you went back from is never installed again by itself: it waits until you update by hand.
 
 ## Revoked plugins
 
