@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import * as React from 'react';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { SearchParamsContext } from 'next/dist/shared/lib/hooks-client-context.shared-runtime';
 import {
   MARKETPLACE_CARD_SLOT,
   MARKETPLACE_PAGE_SLOT,
@@ -152,12 +153,14 @@ test('the product page: README, permissions in plain words, Install, and the sec
 test('the page states: update with its consent, revert, revoked, offline copy, not yours to manage', () => {
   resetSlotsForTests();
   setLocale('en');
-  const update = renderToStaticMarkup(createElement(MarketplacePageHost, {
-    value: pageValue({ state: 'update', installedVersion: '1.1.0', update: { version: '1.2.0', consent: 'required' }, rollback: '1.0.0' }),
-  }));
+  const kept = pageValue({ state: 'update', installedVersion: '1.1.0', update: { version: '1.2.0', consent: 'required' }, rollback: '1.0.0' });
+  const update = renderToStaticMarkup(createElement(MarketplacePageHost, { value: kept }));
   assert.match(update, /Update to 1\.2\.0/);
   assert.match(update, /Asks for new permissions/);
-  assert.match(update, /Revert to 1\.0\.0/);
+  // The way back to the kept version lives with the versions.
+  const versions = renderToStaticMarkup(createElement(SearchParamsContext.Provider, { value: new URLSearchParams('tab=versions') },
+    createElement(MarketplacePageHost, { value: kept })));
+  assert.match(versions, /Revert to 1\.0\.0/);
 
   const revoked = renderToStaticMarkup(createElement(MarketplacePageHost, { value: pageValue({ entry: REVOKED, state: 'refused' }) }));
   assert.match(revoked, /data-code="revoked"/);

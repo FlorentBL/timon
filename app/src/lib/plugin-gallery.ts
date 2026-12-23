@@ -62,6 +62,11 @@ export type PluginPublic = {
   categories?: PluginCategory[];
   /** What the manifest asks for; empty for a bundled module. Absent from older daemons. */
   permissions?: string[];
+  /** Of `permissions`, the sensitive ones; the hosts it contacts. Absent from older daemons. */
+  sensitivePermissions?: string[];
+  httpHosts?: string[];
+  /** Names of the incoming webhooks it declares. */
+  webhooks?: string[];
   author: string | null;
   /** `null` for bundled (the catalogue is the trust). Third-party: Ed25519 admission. */
   signed: boolean | null;
