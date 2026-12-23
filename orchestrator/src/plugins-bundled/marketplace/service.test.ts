@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { FIXTURE_NOW, fixtureEnvelope, fixtureText, siteTestKey } from '../../../tests/helpers/marketplace-documents.js';
+import { decodePayload, FIXTURE_NOW, fixtureEnvelope, fixtureText, siteTestKey, throwawaySigner } from '../../../tests/helpers/marketplace-documents.js';
 
 const { MarketplaceDocumentStore } = await import('../../plugins/marketplace/store.js');
 const { CatalogError, MarketplaceClient } = await import('../../plugins/marketplace/client.js');
@@ -39,14 +39,14 @@ type Harness = {
   respond: (responder: (url: string) => Response) => void;
 };
 
-function harness(dir = mkdtempSync(join(tmpdir(), 'timon-marketplace-service-'))): Harness {
+function harness(dir = mkdtempSync(join(tmpdir(), 'timon-marketplace-service-')), keys = [siteTestKey()]): Harness {
   const clock = { now: FIXTURE_NOW };
   let online = true;
   let responder: (url: string) => Response = () => new Response('', { status: 503 });
   const calls: string[] = [];
   const changes: number[] = [];
   const filled: number[] = [];
-  const store = new MarketplaceDocumentStore({ dir, keys: () => [siteTestKey()], now: () => clock.now });
+  const store = new MarketplaceDocumentStore({ dir, keys: () => keys, now: () => clock.now });
   store.load();
   const client = new MarketplaceClient({
     baseUrl: () => 'https://catalog.example.com',
@@ -110,6 +110,25 @@ test('an index whose signature does not verify is ignored, the one held stays', 
   assert.equal(h.service.status().lastRefresh?.error, 'invalid_response');
   assert.equal(h.service.list().total, 3, 'the last valid index is still the catalog');
   assert.deepEqual(h.changes, [42]);
+});
+
+test('the signed index may select plugins; an unreadable value is dropped, the entry kept', async () => {
+  const signer = throwawaySigner();
+  const fixture = decodePayload(fixtureEnvelope('catalog-index.json')) as { plugins: Record<string, unknown>[] };
+  const served = async (values: unknown[]) => {
+    const h = harness(undefined, [signer.key]);
+    h.respond(() => new Response(signer.sign({
+      ...fixture,
+      plugins: fixture.plugins.map((plugin, i) => (values[i] === undefined ? plugin : { ...plugin, featured: values[i] })),
+    })));
+    assert.equal(await h.service.refresh(), 'updated');
+    return h.service.list().items.map((item) => ('featured' in item ? item.featured : 'none'));
+  };
+
+  assert.deepEqual(await served([true, 2, false]), [true, 2, false]);
+  assert.deepEqual(await served([]), ['none', 'none', 'none'], 'an index without the field stays valid');
+  assert.deepEqual(await served(['yes', -1, 1.5]), ['none', 'none', 'none']);
+  assert.deepEqual(await served([100000, null, { rank: 1 }]), ['none', 'none', 'none']);
 });
 
 test('an unsigned or malformed index never becomes a catalog', async () => {

@@ -44,6 +44,8 @@ export type CatalogEntry = {
   publisher: string;
   trust: IndexPlugin['trust'];
   latest: IndexPlugin['latest'];
+  /** The signed index's selection; absent when it names none. */
+  featured?: boolean | number;
   /** The version offered on the channel asked for. */
   version: string;
   channel: MarketplaceChannel;
@@ -279,6 +281,7 @@ export class MarketplaceService {
         publisher: plugin.publisher,
         trust: plugin.trust,
         latest: plugin.latest,
+        ...(plugin.featured !== undefined ? { featured: plugin.featured } : {}),
         version: version.version,
         channel: version.channel,
         apiVersion: version.apiVersion,

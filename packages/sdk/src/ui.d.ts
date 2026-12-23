@@ -2359,6 +2359,8 @@ declare module '@timon/ui' {
     publisher: string;
     trust: MarketplaceTrust;
     latest: { stable: string | null; beta: string | null };
+    /** The catalog's own selection: `true`, or a rank, the lowest first. Absent when it names none. */
+    featured?: boolean | number;
     /** The version offered on the channel read. */
     version: string;
     channel: 'stable' | 'beta';

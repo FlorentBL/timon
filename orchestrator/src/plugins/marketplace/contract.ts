@@ -142,6 +142,11 @@ export const IndexPluginSchema = z.object({
   publisher: z.string().regex(PUBLISHER_HANDLE, 'is not a publisher handle'),
   trust: z.enum(TRUST_LEVELS),
   latest: z.object({ stable: Version.nullable(), beta: Version.nullable() }),
+  /**
+   * The catalog's own selection: `true`, or a rank, the lowest first. A value
+   * that reads as neither is dropped, never a reason to refuse the entry.
+   */
+  featured: z.union([z.boolean(), z.number().int().min(0).max(1000)]).optional().catch(undefined),
   /** Newest first. Revoked versions are absent: they live in the revocation list. */
   versions: z.array(IndexVersionSchema).min(1),
 }).superRefine((plugin, ctx) => {
