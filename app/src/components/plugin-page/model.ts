@@ -7,7 +7,7 @@ import type { MarketplacePageValue } from '@/components/marketplace/marketplace-
 import type { CatalogMediaPaths, CatalogTrust } from '@/lib/marketplace';
 import { catalogMediaProxyUrl } from '@/lib/marketplace';
 import { categoryOf, type PluginCategory } from '@/lib/plugin-categories';
-import { mediaSlides, type PluginPublic } from '@/lib/plugin-gallery';
+import { mediaSlides, withoutCover, type PluginPublic } from '@/lib/plugin-gallery';
 import { brandOf, type PluginView } from '@/lib/plugin-view';
 
 export type PageModel = {
@@ -19,6 +19,9 @@ export type PageModel = {
   iconUrl: string | null;
   /** The picture the catalog gives the plugin, drawn on its tile. */
   imageUrl: string | null;
+  /** The declared picture of the page's banner, and else its declared colours. */
+  coverUrl: string | null;
+  palette: string[] | null;
   publisher: string | null;
   publisherHref: string | null;
   trust: CatalogTrust | null;
@@ -70,8 +73,14 @@ export function pageModel(
   const update = version === null ? null
     : { version, asksMore: page?.update?.consent === 'required' || installed?.update?.consent === 'required' || addedPermissions.length > 0 };
 
-  const installedStills = card ? mediaSlides(card) : [];
-  const catalogStills = (media?.screenshots ?? []).map(catalogMediaProxyUrl).filter((url): url is string => url !== null);
+  // The banner shows the cover: it is not said again as the first still. Each source
+  // revises its own files, so a still is compared with the cover of the same source.
+  const catalogCover = catalogMediaProxyUrl(media?.cover ?? null);
+  const installedStills = card ? withoutCover(mediaSlides({ coverUrl: null, screenshots: card.screenshots }), card.coverUrl) : [];
+  const catalogStills = withoutCover(
+    (media?.screenshots ?? []).map(catalogMediaProxyUrl).filter((url): url is string => url !== null),
+    catalogCover,
+  );
 
   return {
     id,
@@ -81,6 +90,8 @@ export function pageModel(
     brand: view?.brand ?? brandOf(id, []),
     iconUrl: view?.iconUrl ?? null,
     imageUrl: catalogMediaProxyUrl(entry?.icon ?? view?.entry?.icon ?? null),
+    coverUrl: card?.coverUrl ?? catalogCover,
+    palette: installed?.palette ?? plugin?.palette ?? null,
     // A package that names no author is at least named.
     publisher: plugin?.publisher.displayName ?? view?.publisher ?? (installed?.source === 'third-party' ? installed.pkg : null),
     publisherHref: page?.publisherHref ?? (view?.publisherHandle ? `/plugins/publishers/${encodeURIComponent(view.publisherHandle)}` : null),

@@ -81,6 +81,24 @@ test('the header: one Open action for a running page plugin, its switch, and the
   assert.doesNotMatch(html, /data-testid="page-install"|data-testid="page-update"/);
 });
 
+test('the banner: the declared cover once, never again as the first still', () => {
+  const next = plugin('acme-mail', {
+    ...MAIL, cover: '/plugins/acme-mail/cover?rev=c0', screenshots: ['/plugins/acme-mail/still/0?rev=c0', '/plugins/acme-mail/still/1?rev=s1'],
+  });
+  const html = paint('acme-mail', '', { installed: [next], views: pluginViews([next], []) });
+  assert.match(html, /data-plugin-cover="acme-mail"[^>]*>.*<img src="\/api\/ui\/plugin-covers\/acme-mail\?rev=c0"/s);
+  assert.equal(html.match(/<img src="\/api\/ui\/plugin-covers\//g)?.length, 1);
+  assert.doesNotMatch(html, /plugin-stills\/acme-mail\/0/);
+  assert.match(html, /plugin-stills\/acme-mail\/1/);
+});
+
+test('the banner: a declared palette paints it, a mark standing in for the picture', () => {
+  const next = plugin('acme-mail', { ...MAIL, palette: ['#24292F', '#f38020'] });
+  const html = paint('acme-mail', '', { installed: [next], views: pluginViews([next], []) });
+  assert.match(html, /data-plugin-cover="acme-mail" data-kind="plugin"[^>]*style="background:radial-gradient\([^"]*#f38020/);
+  assert.match(html, /data-cover-mark/);
+});
+
 test('an update is the one action, and says when it asks for more', () => {
   const next = plugin('acme-mail', { ...MAIL, update: { version: '1.1.0', channel: 'stable', consent: 'required' } });
   const views = pluginViews([next], []);

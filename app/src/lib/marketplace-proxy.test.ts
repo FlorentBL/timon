@@ -116,9 +116,11 @@ test('images: the plugin\'s own paths only, bytes and sandbox headers relayed, n
     const route = await import('../app/api/ui/marketplace/[[...path]]/route');
     const icon = await call(() => route.GET(get('?rev=0123456789abcdef&url=https://evil.example'), params(['plugins', 'acme-notes', 'icon'])), 's');
     await call(() => route.GET(get('?rev=../x'), params(['plugins', 'acme-notes', 'screenshots', '2'])), 's');
+    await call(() => route.GET(get('?rev=fedcba9876543210'), params(['plugins', 'acme-notes', 'cover'])), 's');
     assert.deepEqual(calls.map((c) => `${new URL(c.url).pathname}${new URL(c.url).search}`), [
       '/api/marketplace/plugins/acme-notes/icon?rev=0123456789abcdef',
       '/api/marketplace/plugins/acme-notes/screenshots/2',
+      '/api/marketplace/plugins/acme-notes/cover?rev=fedcba9876543210',
     ]);
     assert.equal(new Headers(calls[0]?.init?.headers).get('authorization'), null);
     assert.deepEqual(new Uint8Array(await icon.arrayBuffer()), bytes);
@@ -126,9 +128,9 @@ test('images: the plugin\'s own paths only, bytes and sandbox headers relayed, n
     assert.equal(icon.headers.get('x-content-type-options'), 'nosniff');
     assert.equal(icon.headers.get('content-security-policy'), "default-src 'none'; sandbox");
 
-    const off = [['plugins', 'acme-notes', 'screenshots', '10'], ['plugins', 'acme-notes', 'screenshots'], ['plugins', 'Acme', 'icon']];
+    const off = [['plugins', 'acme-notes', 'screenshots', '10'], ['plugins', 'acme-notes', 'screenshots'], ['plugins', 'Acme', 'icon'], ['plugins', 'acme-notes', 'cover', '1']];
     for (const path of off) assert.equal((await call(() => route.GET(get(), params(path)), 's')).status, 404, path.join('/'));
-    assert.equal(calls.length, 2);
+    assert.equal(calls.length, 3);
   }, () => new Response(bytes, {
     headers: { 'content-type': 'image/svg+xml', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; sandbox" },
   }));

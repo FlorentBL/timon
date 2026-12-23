@@ -77,6 +77,8 @@ export type ItemPageValue = {
   item: AreaItem;
   /** The large tile, `items.tile` included. */
   tile: ReactNode;
+  /** The banner above the header, `plugins.cover` included. */
+  cover: ReactNode;
   back: { label: string; run: () => void };
   /** The item's gesture (connect, give to an agent, open); `null` when there is none. */
   action: ReactNode;

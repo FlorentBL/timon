@@ -104,6 +104,10 @@ export type CatalogPluginPage = {
   description: string;
   /** A remote address: never loaded by the app. */
   icon: string | null;
+  /** A remote address too: the app loads `media.cover`. */
+  cover?: string | null;
+  /** The colours of the page's banner. */
+  palette?: string[];
   categories: string[];
   keywords: string[];
   homepage: string | null;
@@ -125,7 +129,7 @@ export type IndexedPlugin = {
 };
 
 /** The images of a plugin's page as daemon paths. */
-export type CatalogMediaPaths = { icon: string | null; screenshots: string[] };
+export type CatalogMediaPaths = { icon: string | null; cover?: string | null; screenshots: string[] };
 
 export type CatalogPluginAnswer = PageAnswer<CatalogPluginPage> & { indexed: IndexedPlugin | null; media: CatalogMediaPaths };
 

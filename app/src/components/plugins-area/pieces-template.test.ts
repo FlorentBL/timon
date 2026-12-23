@@ -15,6 +15,7 @@ import { setLocale } from '@/lib/i18n';
 import { register, resetSlotsForTests } from '@/lib/plugin-host/slots';
 import { PluginBento } from './bento';
 import type { PluginBentoCard } from './bento-context';
+import { PluginCover } from './cover';
 import type { ItemTileValue } from './items/context';
 import { ItemPage, ItemRow, ItemTile } from './items/pieces';
 import { PluginEmptyState, PluginInstallButton, PluginRow, PluginTile } from './pieces';
@@ -81,8 +82,12 @@ test('the examples/plugin-gallery-pieces template paints the pieces with the SDK
       value: { item, tile: null, meta: [], href: '/plugins/skills/item/release-notes', open: () => {}, action: null },
     })), /data-card-item="release-notes"/);
     assert.match(renderToStaticMarkup(createElement(ItemPage, {
-      value: { item, tile: null, back: { label: 'Skills', run: () => {} }, action: null, tabs: [], tab: '', selectTab: () => {}, body: null, aside: null },
+      value: { item, cover: null, tile: null, back: { label: 'Skills', run: () => {} }, action: null, tabs: [], tab: '', selectTab: () => {}, body: null, aside: null },
     })), /data-plain-item="release-notes"/);
+    const cover = () => renderToStaticMarkup(createElement(PluginCover, {
+      source: { kind: 'plugin', id: 'acme-notes', name: 'Acme Notes', imageUrl: null, palette: ['#24292F', '#f38020'], hue: 200, mark: null },
+    }));
+    assert.match(cover(), /data-flat-cover="acme-notes"[^>]*style="background:radial-gradient/);
     const holders = () => renderToStaticMarkup(createElement(HolderList, {
       skill: { id: 'release-notes', tools: ['WebFetch'] },
       access: {
@@ -107,6 +112,7 @@ test('the examples/plugin-gallery-pieces template paints the pieces with the SDK
     assert.doesNotMatch(recipients(), /data-plain-recipients/);
     assert.match(recipients(), /aria-label="Who receives this skill"/);
     assert.doesNotMatch(tile(), /data-square-tile/);
+    assert.match(cover(), /data-plugin-cover="acme-notes"/);
     assert.match(button(), /data-plugin-install="install"/);
     assert.match(bento(), /data-bento="connectors"/);
     // Disposed, the common card leaves its slots to the product again.

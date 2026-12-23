@@ -2663,6 +2663,8 @@ declare module '@timon/ui' {
     item: AreaItem;
     /** The large tile, `items.tile` included: a React node. */
     tile: unknown;
+    /** The banner above the header, `plugins.cover` included: a React node, to place as given. */
+    cover: unknown;
     back: { label: string; run(): void };
     /** The item's gesture (connect, give to an agent, open): a React node; `null` when there is none. */
     action: unknown;
@@ -2680,6 +2682,23 @@ declare module '@timon/ui' {
   export function useItemRow(): ItemRowValue | null;
   /** The page of `items.page` (client API 37); `null` outside the slot. */
   export function useItemPage(): ItemPageValue | null;
+
+  /** The banner a `plugins.cover` occupant draws at the head of a page (client API 37). */
+  export type PluginCoverValue = {
+    kind: 'plugin' | 'connector' | 'skill';
+    id: string;
+    name: string;
+    /** The plugin's declared `cover`, an address Timon serves; `null` without one. Draw it without stretching it, and keep the background when it fails to load. */
+    imageUrl: string | null;
+    /** A CSS `background`: the colours of the plugin, its logo or its category. */
+    background: string;
+    /** The colour that reads on `background`. */
+    ink: '#000000' | '#ffffff';
+    /** The logo as a React node filling its box in `currentColor`: the watermark. */
+    mark: unknown;
+  };
+  /** The banner of `plugins.cover` (client API 37); `null` outside the slot. */
+  export function usePluginCover(): PluginCoverValue | null;
 
   /** How wide an attachment of a skill reaches, widest first. */
   export type SkillAttachmentScope = 'global' | 'project' | 'role' | 'agent';

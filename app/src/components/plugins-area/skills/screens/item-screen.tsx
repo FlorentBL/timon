@@ -6,7 +6,7 @@
  */
 import { useState, type ReactElement, type ReactNode } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { AppWindow, Copy, Pencil, Trash2 } from 'lucide-react';
+import { AppWindow, Copy, Pencil, ScrollText, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { deleteSkill } from '@/components/skills/delete-skill';
 import { useIsOperator, useSkillAccess } from '@/components/skills/use-skill-access';
@@ -21,8 +21,9 @@ import { openSkillIsland } from '@/lib/skill-island-content';
 import { canEditSkill, type Skill } from '@/lib/skill-sources';
 import { SourceNotice } from '../../also-in';
 import { useAreaNav } from '../../area-nav';
+import { PluginCover } from '../../cover';
 import { ItemDetails } from '../../items/details';
-import { openSkill, skillTile } from '../../items/entry-rows';
+import { ORIGIN_HUES, openSkill, skillTile } from '../../items/entry-rows';
 import { ItemPage, ItemTile } from '../../items/pieces';
 import { PluginEmptyState } from '../../pieces';
 import { Loading, Screen } from '../../screen-parts';
@@ -166,6 +167,11 @@ function SkillSheet({ entry }: { entry: SkillEntry }): ReactElement {
       <ItemPage
         value={{
           item: { ...item, usedBy },
+          cover: (
+            <PluginCover
+              source={{ kind: 'skill', id: skill.id, name: item.name, imageUrl: null, hue: ORIGIN_HUES[entry.origin], mark: <ScrollText className="size-full" strokeWidth={1.1} /> }}
+            />
+          ),
           tile: <ItemTile value={skillTile(entry, 'lg')} />,
           back: { label: t('nav.skills'), run: back },
           action,

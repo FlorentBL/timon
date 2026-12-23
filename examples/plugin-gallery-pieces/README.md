@@ -6,6 +6,7 @@ every screen at once:
 | Slot | Hook | What it draws |
 |---|---|---|
 | `plugins.tile` | `usePluginTile()` | a plugin's tile, in three sizes |
+| `plugins.cover` | `usePluginCover()` | the banner of a plugin's, connector's or skill's page |
 | `plugins.row` | `usePluginRow()` | one plugin of a list, with its single action |
 | `plugins.install` | `usePluginInstallButton()` | Install or Update, with its steps |
 | `plugins.empty` | `usePluginEmptyState()` | a list with nothing to show |
