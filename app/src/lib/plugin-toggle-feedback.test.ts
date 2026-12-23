@@ -17,7 +17,7 @@ import en from '../locales/en/core.json';
 import fr from '../locales/fr/core.json';
 
 const page = readFileSync(
-  join(dirname(fileURLToPath(import.meta.url)), '..', 'app', '(main)', 'plugins', 'plugins-client.tsx'),
+  join(dirname(fileURLToPath(import.meta.url)), '..', 'components', 'plugins-area', 'area-data.tsx'),
   'utf8',
 );
 

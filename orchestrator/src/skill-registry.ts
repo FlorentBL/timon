@@ -33,7 +33,8 @@ import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep, win32 } from 'node:path';
 import { z } from 'zod';
 import { TIMON_HOME, SKILLS_DIR, skillFile } from './paths.js';
-import { SkillExistsError, readToolsValue, writeSkillFile } from './skills.js';
+import { pluginOfOrigin } from './plugins/agent-origin.js';
+import { SKILL_CREATOR_MARK, SkillExistsError, readToolsValue, skillCreator, writeSkillFile } from './skills.js';
 
 export type SkillSource = 'timon' | 'claude-user' | 'project' | 'plugin';
 export type SkillFormat = 'timon' | 'claude-skill' | 'claude-cmd';
@@ -56,6 +57,8 @@ export type SkillEntry = {
   model?: string;
   /** A skill of higher precedence carries the same id → shadowed. */
   shadowed?: boolean;
+  /** Id of the Timon plugin that created this Timon skill (`ctx.skills`). */
+  provided_by?: string;
   size: number;
   updated_at: number;
 };
@@ -130,11 +133,20 @@ function deriveTitle(content: string, fm: ParsedFrontmatter, fallback: string): 
   return h ? h[1]!.trim() : fallback;
 }
 
-/** First non-empty line of the body, truncated — fallback description. */
+const DESCRIPTION_MAX = 500;
+
+/**
+ * The frontmatter description, else the first paragraph of the body, whole: a
+ * hard-wrapped line is not where the sentence ends.
+ */
 function deriveDescription(body: string, fm: ParsedFrontmatter): string {
   if (fm.description) return fm.description;
-  const firstPara = body.replace(/^#.*$/m, '').trim().split('\n').find((l) => l.trim());
-  return firstPara ? firstPara.trim().slice(0, 200) : '';
+  const lines = body.split('\n').map((line) => line.trim());
+  const start = lines.findIndex((line) => line !== '' && !line.startsWith('#'));
+  if (start < 0) return '';
+  const end = lines.findIndex((line, i) => i > start && (line === '' || line.startsWith('#')));
+  const text = lines.slice(start, end < 0 ? undefined : end).join(' ');
+  return text.length > DESCRIPTION_MAX ? `${text.slice(0, DESCRIPTION_MAX - 1)}…` : text;
 }
 
 /**
@@ -146,7 +158,7 @@ export function describeSkill(content: string): string {
   const { fm, body } = parseFrontmatter(content);
   const folded = fm.description === '>' || fm.description === '|' || fm.description === '>-' || fm.description === '|-';
   const text = deriveDescription(body, folded ? {} : fm).replace(/\s+/g, ' ').trim();
-  return text.length > 500 ? `${text.slice(0, 499)}…` : text;
+  return text.length > DESCRIPTION_MAX ? `${text.slice(0, DESCRIPTION_MAX - 1)}…` : text;
 }
 
 /* ───────────────────────── scanners ───────────────────────── */
@@ -396,6 +408,7 @@ function scanTimon(): SkillEntry[] {
     const content = safeRead(file);
     if (content == null) continue;
     const { fm, body } = parseFrontmatter(content);
+    const plugin = pluginOfOrigin(skillCreator(id));
     out.push({
       id,
       title: deriveTitle(content, fm, id),
@@ -403,6 +416,7 @@ function scanTimon(): SkillEntry[] {
       source: 'timon', format: 'timon', scope: 'global',
       path: file, editable: true,
       allowed_tools: fm.allowed_tools,
+      ...(plugin ? { provided_by: plugin } : {}),
       size: st.size, updated_at: st.mtimeMs,
     });
   }
@@ -649,6 +663,8 @@ export function planSkillImport(entry: SkillEntry): SkillImportPlan {
         if (rel !== 'SKILL.md' && !sameFile(abs, entry.path)) plan.skipped.push(rel);
         continue;
       }
+      // A copied folder never says which plugin created the import.
+      if (rel.toLowerCase() === SKILL_CREATOR_MARK) { plan.skipped.push(rel); continue; }
       let st: import('node:fs').Stats;
       try { st = lstatSync(abs); } catch { plan.skipped.push(rel); continue; }
       if (st.isDirectory()) {

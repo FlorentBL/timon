@@ -21,6 +21,7 @@ import { ErrorToAgentDialog } from '@/components/error-to-agent-dialog';
 import { installErrorReport, type ErrorOperation, type ErrorReport } from '@/lib/error-to-agent';
 import { PluginInstallDialog } from '@/components/plugin-install-dialog';
 import { PluginKindBadge } from '@/components/plugin-kind-badge';
+import { useReturnFocus } from '@/lib/return-focus';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu,
@@ -76,6 +77,8 @@ export function PluginInstallPanel({ onInstalled }: { onInstalled: () => Promise
   const [picker, setPicker] = useState<NativePicker | null>(null);
   const [errorReport, setErrorReport] = useState<ErrorReport | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const menuButton = useRef<HTMLButtonElement>(null);
+  const returnFocus = useReturnFocus();
   const daemonPicker = useDirectoryPicker();
   // How the sheet on screen was obtained, to read it again when the daemon finds it stale.
   const lastStage = useRef<(() => Promise<PluginPreview>) | null>(null);
@@ -116,6 +119,8 @@ export function PluginInstallPanel({ onInstalled }: { onInstalled: () => Promise
 
   const pickNative = async (kind: 'folder' | 'archive'): Promise<void> => {
     if (!picker) return;
+    // The menu item is gone by the time the sheet closes: its button is the way back.
+    returnFocus.remember(menuButton.current);
     let path: string | null;
     try { path = await picker(kind); } catch {
       toast.error(t('pluginsPage.install.pickerFailed'));
@@ -125,6 +130,7 @@ export function PluginInstallPanel({ onInstalled }: { onInstalled: () => Promise
   };
 
   const pickOnDaemon = async (kind: 'folder' | 'archive'): Promise<void> => {
+    returnFocus.remember(menuButton.current);
     const pick = kind === 'folder' ? await daemonPicker.pick('') : await daemonPicker.pickFile('', ARCHIVE_ENDINGS);
     if (pick.status === 'chosen') await show(kind, () => stagePath(pick.path), { operation: 'stage', inputs: { path: pick.path } });
     else reportDirectoryPick(pick);
@@ -133,6 +139,7 @@ export function PluginInstallPanel({ onInstalled }: { onInstalled: () => Promise
   const onFile = async (event: React.ChangeEvent<HTMLInputElement>): Promise<void> => {
     const file = event.target.files?.[0];
     event.target.value = '';
+    returnFocus.remember(menuButton.current);
     if (file) await show('upload', () => stageUpload(file), { operation: 'upload', inputs: { file: file.name } });
   };
 
@@ -199,7 +206,7 @@ export function PluginInstallPanel({ onInstalled }: { onInstalled: () => Promise
             // Non-modal: its items end up opening the review dialog (TIM-0035).
             <DropdownMenu modal={false}>
               <DropdownMenuTrigger asChild>
-                <Button size="sm" disabled={staging !== null} className="gap-1.5">
+                <Button ref={menuButton} size="sm" disabled={staging !== null} className="gap-1.5">
                   <PackagePlus className="h-4 w-4" aria-hidden />
                   {staging ? t('pluginsPage.install.reading') : t('pluginsPage.install.button')}
                   <ChevronDown className="h-3.5 w-3.5 opacity-70" aria-hidden />
@@ -220,7 +227,7 @@ export function PluginInstallPanel({ onInstalled }: { onInstalled: () => Promise
           : (
             <DropdownMenu modal={false}>
               <DropdownMenuTrigger asChild>
-                <Button size="sm" disabled={staging !== null} className="gap-1.5">
+                <Button ref={menuButton} size="sm" disabled={staging !== null} className="gap-1.5">
                   <PackagePlus className="h-4 w-4" aria-hidden />
                   {staging ? t('pluginsPage.install.reading') : t('pluginsPage.install.button')}
                   <ChevronDown className="h-3.5 w-3.5 opacity-70" aria-hidden />
@@ -258,7 +265,10 @@ export function PluginInstallPanel({ onInstalled }: { onInstalled: () => Promise
                 <button
                   type="button"
                   disabled={staging !== null}
-                  onClick={() => void show(`detected:${candidate.name}`, () => stageDetected(candidate.name), { operation: 'stage', inputs: { name: candidate.name } })}
+                  onClick={(event) => {
+                    returnFocus.remember(event.currentTarget);
+                    void show(`detected:${candidate.name}`, () => stageDetected(candidate.name), { operation: 'stage', inputs: { name: candidate.name } });
+                  }}
                   className="flex w-full items-center gap-3 rounded-md bg-muted/30 px-3 py-2 text-left transition-colors hover:bg-muted/60 disabled:opacity-60"
                   aria-label={t('pluginsPage.openDetails', { name: candidate.label ?? candidate.pkg })}
                 >
@@ -294,6 +304,7 @@ export function PluginInstallPanel({ onInstalled }: { onInstalled: () => Promise
         busy={installing}
         notice={notice}
         onOpenChange={close}
+        onCloseAutoFocus={returnFocus.restore}
         onInstall={(target, authorizeExec, vault, execChildren, vaultChildren, approveSpawn) => void install(target, authorizeExec, vault, execChildren, vaultChildren, approveSpawn)}
       />
 

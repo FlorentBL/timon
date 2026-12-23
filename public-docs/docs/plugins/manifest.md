@@ -14,6 +14,7 @@ The `timon` field in `package.json` declares the plugin contract. The npm packag
 | `cover` | Optional package-relative image path, not a remote URL |
 | `icon` | Optional package-relative SVG: the picto of the gallery card, painted as a mask in the theme's text colour (only its shape counts; a 24×24 line drawing reads best). Not a remote URL |
 | `screenshots` | Additional package-relative images; default `[]` |
+| `title`, `summary`, `categories`, `keywords`, `homepage`, `repository`, `support` | Optional presentation of the plugin's page and of the catalogue's cards. Need `apiVersion: 37` to be checked ([below](#presentation)) |
 | `permissions` | Requested capabilities; default `[]` |
 | `client.slots` | Admitted UI surfaces; default `[]` |
 | `client.external` | External module declarations; default `[]` |
@@ -24,7 +25,7 @@ The `timon` field in `package.json` declares the plugin contract. The npm packag
 | `modifies` | Informational list of affected surfaces; default `[]` |
 | `contains` | Child manifest IDs for bundles only |
 | `team.manifest` | Package-relative path of the `timon-agent-import` document of a [team pack](team.md); required for `kind: team`, refused otherwise. Needs `apiVersion: 21` |
-| `settings` | Declarative fields: `key`, `type`, `label`, optional `default`. On the plugin's sheet they are folded under one **Settings** line with their count; once opened, the first sentence of each `label` is its title and the rest shows below it as secondary text, so keep the first sentence short |
+| `settings` | Declarative fields: `key`, `type`, `label`, optional `default`. On the **Settings** tab of the plugin's page, each field is one row: the first sentence of its `label` is the title, the rest shows below it as secondary text, then the value and one action to change it, so keep the first sentence short |
 | `webhooks` | Incoming webhooks: `name` (lowercase slug) and `auth`, the sender's signature format — `standard` (default), `github`, `gitea`, `forgejo`, `gitlab`, `stripe`, `slack`, `shopify`, `linear`, `discord` or `meta`. Any value other than `standard` needs `apiVersion: 8`. Needs `webhooks:receive` ([Receiving webhooks](webhooks.md)) |
 | `listens` | Business events of other plugins this plugin listens to with `ctx.businessEvents.on`, each by full name `<plugin id>:<name>@<version>`. At most 50, no duplicates. Needs `events:listen` and `apiVersion: 22` ([Listening to another plugin's events](integrations.md#listening-to-another-plugins-events)) |
 | `migrations` | Package-relative folder of the migrations of the plugin's own database: `001-name.sql`, `002-name.sql`… Needs `storage:sql` and `apiVersion: 15` ([below](#database-and-migrations)) |
@@ -35,6 +36,51 @@ The `timon` field in `package.json` declares the plugin contract. The npm packag
 Slot names have lowercase alphanumeric dot-separated segments beginning with a letter. Routes start with `/`, use lowercase alphanumeric or hyphenated segments and contain no query or traversal. Covers and screenshots are confined to the package and accept PNG, WebP, JPG, JPEG or SVG paths.
 
 Unknown manifest keys are ignored. Known fields with invalid values, incompatible kinds/slots or an API version newer than the daemon are refused. Use the real templates' **ESM** mode for browser plugins; an accepted schema option alone does not demonstrate an alternate runtime integration.
+
+## Presentation
+
+Besides `label`, `description`, `author`, `cover`, `icon` and `screenshots`, a manifest can describe the plugin for its page and for the marketplace's cards and search (API 37). Every field is optional; the price of a plugin is never part of its manifest.
+
+| Field | Contract |
+| --- | --- |
+| `title` | Long title of the plugin's page, one line of at most 100 characters. `label` stays the short name of cards |
+| `summary` | One sentence for cards and search results, at most 200 characters |
+| `categories` | One to three lowercase slugs, from the [categories Timon knows](#categories) |
+| `keywords` | One to ten search words, at most 32 characters each, no duplicates |
+| `homepage` | The plugin's website, an `https://` address |
+| `repository` | The plugin's source repository, an `https://` address. Not npm's `{ "type", "url" }` object, which stays at the root of `package.json` |
+| `support` | Where a user asks for help: an `https://` address or an e-mail address |
+
+```json
+"timon": {
+  "id": "acme-crm-sync",
+  "apiVersion": 37,
+  "label": "Acme CRM",
+  "title": "Acme CRM sync: your contacts in every agent",
+  "summary": "Keeps the Acme CRM contacts your agents read up to date.",
+  "categories": ["communication"],
+  "keywords": ["crm", "contacts"],
+  "homepage": "https://acme.example/timon",
+  "repository": "https://github.com/acme/timon-crm-sync",
+  "support": "help@acme.example"
+}
+```
+
+From `apiVersion: 37`, an invalid presentation field refuses the manifest, naming the field. A manifest that declares less loads on older versions of Timon, which ignore these fields; on a Timon that implements contract 37 or later, an invalid one is dropped rather than refused, and a valid one is read. `PluginPresentation` in `@timon-ai/sdk` lists every presentation field.
+
+### Categories
+
+Timon files plugins under `ai`, `communication`, `development`, `publishing`, `agents`, `voice`, `monitoring` and `appearance`. Any other slug is accepted and filed under `other`. A plugin that names no category is filed from its kind: `provider` under `ai`, `theme` under `appearance`, `dictation` under `voice`, and everything else under `other`. Naming a category needs no newer `apiVersion`: an older Timon ignores it.
+
+### How the catalog shows your plugin
+
+In Timon's catalog (**Plugins → Discover**, see [Find and install plugins](../usage/find-and-install-plugins.md)):
+
+- the **card** shows your `label`, a short description, your publisher name and a trust badge. The badge (Official, Verified, Community) is given by the catalog's review, never by the manifest;
+- the **plugin's page** shows your package's `README.md`, the permissions your manifest asks for in plain words, its licence, its versions, and links to your `homepage`, `repository` and `support`;
+- `keywords` and `categories` help people find it by search.
+
+Timon renders the README on the user's computer and the user's browser loads nothing from elsewhere: it drops images, styles and scripts, and opens links in the browser. Write a README that reads well as text and links, and say in it what the plugin does with each permission it asks for. A version whose plugin API is newer than the user's Timon, or whose `engines.node` excludes the Node.js Timon runs plugins on, is not offered to them.
 
 ## Database and migrations
 

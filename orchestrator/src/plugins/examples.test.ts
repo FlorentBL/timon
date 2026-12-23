@@ -438,6 +438,27 @@ test('plugin-pull-request-dialog: a browser-only replacement of `kanban.pull.dia
   });
 });
 
+test('plugin-marketplace-card: a browser-only replacement of `marketplace.card` loads at API 37', async () => {
+  await withExample('plugin-marketplace-card', '@timon-ai/plugin-marketplace-card', async (url) => {
+    const gallery = await (await fetch(url('/api/plugins/example-marketplace-card'))).json() as {
+      state: string; kind: string[]; client: { slots: string[] } | null;
+    };
+    assert.equal(gallery.state, 'active');
+    assert.deepEqual(gallery.kind, ['behavior']);
+    assert.deepEqual(gallery.client?.slots, ['marketplace.card', 'marketplace.plugin.section']);
+  });
+});
+
+test('plugin-gallery-pieces: a browser-only replacement of the Plugins area pieces loads at API 37', async () => {
+  await withExample('plugin-gallery-pieces', '@timon-ai/plugin-gallery-pieces', async (url) => {
+    const gallery = await (await fetch(url('/api/plugins/example-gallery-pieces'))).json() as {
+      state: string; client: { slots: string[] } | null;
+    };
+    assert.equal(gallery.state, 'active');
+    assert.deepEqual(gallery.client?.slots, ['plugins.tile', 'plugins.row', 'plugins.install', 'plugins.empty', 'plugins.bento', 'items.tile', 'items.row', 'items.page', 'skills.holders', 'skills.recipients']);
+  });
+});
+
 test('plugin-mascot-pack: its declared parts load at API 15 and become valid in a look', async () => {
   const { parseAgentLook } = await import('../agent-look.js');
   const { mascotPartsOf } = await import('./mascot-packs.js');

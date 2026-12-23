@@ -21,6 +21,19 @@ function validId(id: string): void {
   if (!ID_RE.test(id) || id === '.' || id === '..') throw new Error(`invalid skill id: ${id}`);
 }
 
+/** Beside `SKILL.md`: who created the skill. The skill loader reads that file only. */
+export const SKILL_CREATOR_MARK = '.created-by';
+
+/** The `created_by` origin marked beside a Timon skill (`plugin:<id>`), or `null`. */
+export function skillCreator(id: string): string | null {
+  try {
+    const mark = join(skillDir(id), SKILL_CREATOR_MARK);
+    return existsSync(mark) ? readFileSync(mark, 'utf8').trim() || null : null;
+  } catch {
+    return null;
+  }
+}
+
 function parseTitle(content: string, fallback: string): string {
   const m = content.match(/^#\s+(.+)$/m);
   return m ? m[1]!.trim() : fallback;

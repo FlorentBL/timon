@@ -14,6 +14,7 @@
   "timon": {
     "id": "theme-timon",
     "apiVersion": 1,
+    "categories": ["appearance"],
     "kind": "theme",
     "label": "Timon",
     "description": "The Timon brand palette, dark and light: the website's violet-tinted night, beige-leaning whites, peach and copper accents.",

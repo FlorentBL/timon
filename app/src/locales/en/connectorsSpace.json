@@ -1,0 +1,102 @@
+{
+  "connectorsSpace": {
+    "state": {
+      "unchecked": "Not checked yet",
+      "available": "Not connected",
+      "signin": "Sign-in needed",
+      "expired": "Sign in again",
+      "failed": "Not responding",
+      "held": "Needs the vault",
+      "signinNote": "You haven't signed in yet, so agents can't use it.",
+      "expiredNote": "The sign-in ran out or was refused. Sign in again to restore access.",
+      "failedNote": "It didn't answer the last time Timon tried.",
+      "claudeSignIn": "Sign in to it from Claude: Timon can't do it for you."
+    },
+    "origin": {
+      "catalog": "Official connector",
+      "manual": "Added on this machine",
+      "plugin": "Brought by a plugin",
+      "google": "Google connector",
+      "claude_ai": "From your claude.ai account",
+      "claude_cli": "From your local Claude setup",
+      "agent": "Added by the agent {agent}"
+    },
+    "remove": {
+      "unknown": "Agents that use it lose its tools at their next start.",
+      "nobody": "No agent uses it.",
+      "losers": "These agents lose its tools at their next start: {agents}.",
+      "disconnect": "Timon removes its server, with its key if it has one."
+    },
+    "agents": {
+      "who": "Who can use it?",
+      "loadFailed": "Timon couldn't load your agents. You can choose them later.",
+      "none": "You have no agent to give it to yet.",
+      "later": "You can change this later on the connector's page.",
+      "failed": "Couldn't update some agents: {error}",
+      "count": "{count, plural, one {# agent} other {# agents}}"
+    },
+    "connect": {
+      "title": "Connect {name}",
+      "oauth": "{publisher} opens a sign-in page. Timon never sees your password.",
+      "continue": "Continue to {publisher}"
+    },
+    "repair": {
+      "secrets": "Open Secrets",
+      "google": "Google settings",
+      "signin": "Sign in",
+      "reconnect": "Reconnect",
+      "plugin": "Open the plugin",
+      "key": "Replace the key",
+      "edit": "Check settings",
+      "named": "{action}: {name}"
+    },
+    "edit": "Edit",
+    "editNamed": "Edit {name}",
+    "deleteNamed": "Delete {name}",
+    "card": {
+      "connectNamed": "Connect {name}",
+      "reconnectNamed": "Reconnect {name}"
+    },
+    "home": {
+      "title": "Your agents work inside your tools",
+      "manage": "Manage",
+      "nothing": "Nothing connected yet. Pick a service below, or add your own MCP server.",
+      "nothingReadOnly": "Nothing connected yet. Ask an administrator to connect a service."
+    },
+    "bento": {
+      "label": "What connectors are for",
+      "see": "See {name}",
+      "askTitle": "Ask, and it goes and looks",
+      "askText": "Once you connect a service, your agents read it and act in it when you ask."
+    },
+    "connected": {
+      "empty": "Nothing connected yet"
+    },
+    "outcome": {
+      "done": "{name} is connected. Choose who can use it in the Agents tab.",
+      "failed": "Couldn't sign in to {name}: {error}"
+    },
+    "page": {
+      "overview": "Overview",
+      "agents": "Agents",
+      "tools": "Tools",
+      "usedBy": "Used by",
+      "usedByNobody": "No agent yet",
+      "lastSeen": "Last reached",
+      "endpoint": "MCP endpoint",
+      "google": "You manage this server from the Google connector.",
+      "env": "Environment variables: {names}. Their values stay hidden.",
+      "headers": "Headers: {names}. Their values stay hidden.",
+      "shadows": "This server uses the ID of the official {name} connector. Delete it to connect that one.",
+      "agentsClaude": "Claude turns it on for the agents that run on Claude. You can turn it off for each agent in its chat sidebar.",
+      "agentsFirst": "Connect it first, then choose who can use it.",
+      "agentsUnknown": "Your account can't see which agents use it.",
+      "agentsReadOnly": "Only someone who manages agents can change this.",
+      "agentsNextStart": "Changes apply the next time an agent starts."
+    },
+    "copy": "Copy",
+    "copyNamed": "Copy: {name}",
+    "copied": "Copied",
+    "copyFailed": "Couldn't copy"
+  }
+}

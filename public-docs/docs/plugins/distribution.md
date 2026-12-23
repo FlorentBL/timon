@@ -74,6 +74,7 @@ It reads the folder without running any of its code, and prints one line per fin
 | An `engines.node` range Timon cannot read | warning |
 | No signature at all | warning |
 | No `files` allow-list; `.env`, databases, logs, keys, `tests/`, `fixtures/`, `state/` or `*.test.*` among the files that ship; a `main` or `exports` entry that does not ship | error |
+| A shipped file whose path or link leads outside the plugin folder: the check never reads it | error |
 | Absolute paths of a machine (`/home/…`, `/Users/…`, `C:\Users\…`), `AGENTS.md` or `CLAUDE.md`, personal email addresses, `secrets.get('LITERAL')`, each `--deny` word | error |
 | `localhost:<port>`, a hard-coded time zone or locale, development hooks, a bundled React, no README, an `http.hosts` domain or a provider program the README does not name, `http:outbound` without `http.hosts` (unless the plugin declares connection types, whose addresses an administrator approves one by one) | warning |
 

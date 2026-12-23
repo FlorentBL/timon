@@ -34,6 +34,7 @@ import {
   Palette,
 } from 'lucide-react';
 import { hiddenOf, setHidden } from '@/lib/nav-hidden';
+import { mergedNavRow } from '@/lib/nav-merged';
 import { navLayoutOf, withNavLayout } from '@/lib/nav-order';
 import { NavItems } from '@/components/nav-items';
 import { useWorkspaceLayout } from '@/components/workspace-layout-provider';
@@ -124,7 +125,7 @@ export function VerticalNav({
   // Without a view key (an agent the server could not read), the read never
   // starts on the first paint: the server's seed of the row still speaks.
   const navSeed = useLayoutSeed(navScope);
-  const navPrefs = readPrefs ?? (peekStoredLayout(navScope) ?? navSeed ?? null);
+  const navPrefs = mergedNavRow(readPrefs ?? (peekStoredLayout(navScope) ?? navSeed ?? null));
   const pinned = navPinnedOf(navPrefs);
   const [hovered, setHovered] = useState(false);
   const railRef = useRef<HTMLElement>(null);
@@ -203,16 +204,16 @@ export function VerticalNav({
   }, [mobileOpen]);
 
   // The row also holds the hidden pages: a write keeps every field it does not change.
-  function togglePin() { updateNav((prev) => ({ ...(prev && typeof prev === 'object' ? prev : {}), pinned: !pinned })); }
+  function togglePin() { updateNav((prev) => ({ ...mergedNavRow(prev), pinned: !pinned })); }
   const hidden = hiddenOf(navPrefs);
   const [editing, setEditing] = useState(false);
   const onToggleHidden = (href: string) => {
     const hide = !hidden.includes(href);
-    updateNav((prev) => setHidden(prev, href, hide));
+    updateNav((prev) => setHidden(mergedNavRow(prev), href, hide));
   };
   const stored = navLayoutOf(navPrefs);
   // The whole menu is stored, so a later change of the registered pages cannot reshuffle it.
-  const onLayoutChange = (layout: { order: string[]; footer: string[] }) => updateNav((prev) => withNavLayout(prev, layout));
+  const onLayoutChange = (layout: { order: string[]; footer: string[] }) => updateNav((prev) => withNavLayout(mergedNavRow(prev), layout));
   const [dragging, setDragging] = useState(false);
   const items = { hidden, editing, onToggleHidden };
   const editButton = (labelled: boolean) => (

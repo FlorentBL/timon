@@ -102,7 +102,7 @@ export function PluginWebhooksPane({ pluginId }: { pluginId: string }): ReactEle
           const canPaste = row.secretSources.includes('provided');
           const publicKey = row.secretKind === 'public-key';
           return (
-            <div key={row.name} className="flex flex-col gap-2 rounded-lg bg-muted/20 p-3">
+            <div key={row.name} className="flex flex-col gap-2 rounded-lg bg-panel/20 p-3">
               <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
                 <span className="text-[12px] font-medium">{row.name}</span>
                 <span className="text-[11px] text-muted-foreground">{row.label}</span>

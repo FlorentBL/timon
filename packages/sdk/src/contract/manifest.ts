@@ -13,7 +13,7 @@ import type { PluginPermission } from './permissions.js';
  * `apiVersion` is `<=` its own. The minor of `@timon-ai/sdk`'s version is this
  * number.
  */
-export const PLUGIN_API_VERSION = 36;
+export const PLUGIN_API_VERSION = 37;
 
 /**
  * What a plugin is; spelled out from `PLUGIN_KINDS`. Not exported by the SDK:
@@ -213,6 +213,20 @@ export type PluginManifest = {
   cover?: string | undefined;
   icon?: string | undefined;
   screenshots: string[];
+  /** API 37 — long title of the plugin's page, one line of at most 100 characters; `label` stays the short name of cards. */
+  title?: string | undefined;
+  /** API 37 — one sentence for the marketplace's cards and search results, at most 200 characters. */
+  summary?: string | undefined;
+  /** API 37 — one to three lowercase slugs (`productivity`); the marketplace owns the list and files an unknown one under its default. */
+  categories?: string[] | undefined;
+  /** API 37 — one to ten search words, at most 32 characters each. */
+  keywords?: string[] | undefined;
+  /** API 37 — the plugin's website, an `https://` address. */
+  homepage?: string | undefined;
+  /** API 37 — the plugin's source repository, an `https://` address (not npm's `{ type, url }` object). */
+  repository?: string | undefined;
+  /** API 37 — where a user asks for help: an `https://` address or an e-mail address. */
+  support?: string | undefined;
   permissions: PluginPermission[];
   client?: {
     slots: string[];
@@ -258,3 +272,13 @@ export type PluginManifest = {
     features?: string[] | undefined;
   };
 };
+
+/**
+ * API 37 — what the marketplace and a plugin's page show about it, read from its
+ * manifest: names, texts, pictures and links. Files (`cover`, `icon`,
+ * `screenshots`) are paths inside the package, never URLs. The price is never
+ * part of it.
+ */
+export type PluginPresentation = Pick<PluginManifest,
+  'label' | 'title' | 'summary' | 'description' | 'author' | 'cover' | 'icon' | 'screenshots'
+  | 'categories' | 'keywords' | 'homepage' | 'repository' | 'support'>;

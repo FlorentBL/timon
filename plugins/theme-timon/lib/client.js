@@ -14,8 +14,10 @@ import React from 'react'
  * 10.5%, cards 13.5%, menus 18.5%, hover 22%, borders 25.5% (the site's
  * `#16131a`, 8.8%, sits between the frame and the islands). Peach champagne
  * `#F9BB91` as the primary, warm ivory text.
- * Light: a beige canvas instead of neutral grey, a copper apricot primary
- * (the peach cannot carry text on light), obsidian text.
+ * Light: a beige canvas and frame instead of neutral grey, white cards,
+ * menus, dialogs and fields on them (hovering a white row turns it light
+ * beige), a copper apricot primary (the peach cannot carry text on light),
+ * obsidian text.
  *
  * The app paints a copy of TOKENS and GLOW in its floor before hydration, so
  * the page never shows the product palette first and this theme's arrival
@@ -76,13 +78,22 @@ const TOKENS = `
 
 :root.light {
     --surface-0: 33 32% 93.2%;
-    --surface-1: 35 38% 97.6%;
+    --surface-1: 0 0% 100%;
     --surface-2: 33 30% 91.4%;
-    --surface-3: 35 40% 98.8%;
+    --surface-3: 0 0% 100%;
     --surface-4: 32 30% 88.4%;
     --surface-sunken: 33 30% 91.4%;
     --chrome: 32 24% 87.8%;
     --surface-chip: var(--surface-2);
+
+    /* Light only, absent from dark and from the product theme, where the
+     * components keep their own tint: fields and panels turn white, and a
+     * large window that holds panels takes the page's beige. */
+    --field: 0 0% 100%;
+    --field-alpha: 1;
+    --panel: 0 0% 100%;
+    --panel-alpha: 1;
+    --sheet: var(--surface-0);
 
     --shadow-1: 0 1px 2px hsl(15 30% 20% / 0.08);
     --shadow-2: 0 6px 18px -6px hsl(15 30% 20% / 0.14), 0 2px 6px -2px hsl(15 30% 20% / 0.08);
@@ -94,7 +105,7 @@ const TOKENS = `
     --card-foreground: 345 12% 13%;
     --popover: var(--surface-3);
     --popover-foreground: 345 12% 13%;
-    --primary: 21 48% 47.8%;
+    --primary: 21 48% 44%;
     --primary-foreground: 30 60% 97.5%;
     --secondary: var(--surface-4);
     --secondary-foreground: 345 12% 13%;
@@ -103,7 +114,7 @@ const TOKENS = `
     --accent: var(--primary);
     --accent-foreground: 30 60% 97.5%;
     --border: 30 24% 81.5%;
-    --input: 30 24% 81.5%;
+    --input: 30 18% 72%;
     --ring: var(--primary);
 
     --salmon: var(--primary);

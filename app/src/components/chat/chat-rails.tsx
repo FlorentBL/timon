@@ -1518,7 +1518,7 @@ function TabButton({
           : cn(
             'h-5 rounded-md px-2 text-[11px] font-medium transition-colors',
             active
-              ? 'bg-background text-foreground shadow-sm'
+              ? 'bg-field-page text-foreground shadow-sm'
               : 'bg-background/30 hover:bg-background/60',
             target && 'bg-background/50',
             hovered && 'bg-primary/15 text-foreground',

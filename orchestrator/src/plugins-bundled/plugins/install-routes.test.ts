@@ -1811,6 +1811,17 @@ test('spawn: the ticked box allows it in the same gesture; an unticked one write
   assert.equal(recordedApprover(left.id), null);
 });
 
+test('spawn: the daemon token may confirm a catalog preview, never tick the box (403), nothing installed', async () => {
+  const { dir, id } = spawner(true);
+  const preview = sources.stageCatalog(tgzOf(dir));
+  const calls = npmCalls.length;
+  const res = await call('POST', '/confirm', { token: preview.token, confirm: true, approveSpawn: true }, 'daemon');
+  assert.equal(res.status, 403, res.text);
+  assert.equal(npmCalls.length, calls);
+  assert.ok(!spawnSection().approved?.includes(id));
+  await call('DELETE', `/staged/${preview.token}`, undefined, 'daemon');
+});
+
 test('spawn: a box the manifest gives no ground for is a 400, nothing installed', async () => {
   const preview = await call('POST', '/stage', { source: 'path', path: pluginFolder() });
   const calls = npmCalls.length;

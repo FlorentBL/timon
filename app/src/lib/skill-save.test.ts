@@ -101,7 +101,7 @@ test('the new-skill form shows the id error and does not POST an empty id', asyn
   const React = await import('react');
   install('React', React);
   const { createRoot } = await import('react-dom/client');
-  const { SkillsClient } = await import('../app/(main)/skills/skills-client');
+  const { NewSkillDialog } = await import('../components/skills/new-skill-dialog');
   const requests: string[] = [];
   ctx.mock.method(globalThis, 'fetch', async (_url: string, init?: RequestInit) => {
     requests.push(init?.method ?? 'GET');
@@ -109,13 +109,14 @@ test('the new-skill form shows the id error and does not POST an empty id', asyn
   });
   const root = createRoot(document.getElementById('root')!);
   try {
-    await React.act(async () => root.render(React.createElement(SkillsClient)));
+    await React.act(async () => root.render(React.createElement(NewSkillDialog, {
+      open: true, onOpenChange: () => {}, taken: () => false, onCreated: () => {},
+    })));
     const button = (label: string) => Array.from(document.querySelectorAll('button')).find((node) => node.textContent?.trim() === label)!;
-    await React.act(async () => button('New Timon skill').click());
     await React.act(async () => button('Create').click());
     assert.equal(document.querySelectorAll('[aria-invalid="true"]').length, 1);
     assert.equal(document.querySelectorAll('[role="alert"]').length, 1);
-    assert.deepEqual(requests, ['GET']);
+    assert.deepEqual(requests, []);
   } finally {
     await React.act(async () => root.unmount());
     // Radix restores focus asynchronously when its portal unmounts.

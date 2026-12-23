@@ -614,6 +614,70 @@ export const CONFIRM_DIALOG_SLOT = 'confirm.dialog';
 export const APP_CARD_SLOT = 'apps.card';
 
 /**
+ * Slot of a card of the plugin catalog (client API 37, CDC F-APP-7): every
+ * card of the gallery's Discover tab and of a publisher's page paints its
+ * occupant, each with its own plugin, read through `useMarketplaceCard()`.
+ * The product's occupant is the gallery's own `PluginCard`. A boot slot like
+ * `apps.card`: a replacement registers when the plugins load, before the
+ * gallery is open, and the product's card comes back when it leaves.
+ */
+export const MARKETPLACE_CARD_SLOT = 'marketplace.card';
+
+/**
+ * Slot of a plugin's page in the app (client API 37): what the catalog says
+ * of it, its README, its permissions and the Install, Update or Revert
+ * gesture, read through `useMarketplacePage()`. A boot slot like
+ * `apps.card`: the product's page is the fallback.
+ */
+export const MARKETPLACE_PAGE_SLOT = 'marketplace.page';
+
+/**
+ * Blocks a plugin adds to a plugin's page (client API 37), in the column
+ * beside its README: each reads the page through `useMarketplacePage()`. A list
+ * declared at boot, painted by the product's page; nothing shows while none
+ * registers.
+ */
+export const MARKETPLACE_SECTION_SLOT = 'marketplace.plugin.section';
+
+/**
+ * Slots of the pieces the screens of the Plugins area share (client API 37):
+ * the tile of a plugin, its row in a list, the Install button with its steps
+ * and the empty state. Each occupant reads its value through the hook of the
+ * same name (`usePluginTile`…). Boot slots like `apps.card`: the product's
+ * piece is the fallback.
+ */
+export const PLUGINS_TILE_SLOT = 'plugins.tile';
+export const PLUGINS_ROW_SLOT = 'plugins.row';
+export const PLUGINS_INSTALL_SLOT = 'plugins.install';
+export const PLUGINS_EMPTY_SLOT = 'plugins.empty';
+
+/**
+ * Slot of the bento at the head of Discover (client API 37): the cards are
+ * chosen by the host, the occupant reads them with `usePluginBento` and lays
+ * them out. A boot slot like the pieces above.
+ */
+export const PLUGINS_BENTO_SLOT = 'plugins.bento';
+
+/**
+ * Slots of the card connectors and skills share (client API 37): its tile, its
+ * row in a list and its page. Each occupant reads its value through the hook of
+ * the same name (`useItemTile`…). Boot slots like `apps.card`: the product's
+ * piece is the fallback.
+ */
+export const ITEMS_TILE_SLOT = 'items.tile';
+export const ITEMS_ROW_SLOT = 'items.row';
+export const ITEMS_PAGE_SLOT = 'items.page';
+
+/**
+ * Slots of the two pieces several skill screens share (client API 37): who
+ * receives a skill, and the agents it can be given to. Each occupant reads its
+ * value through the hook of the same name (`useSkillRecipients`…). Boot slots
+ * like `apps.card`: the product's piece is the fallback.
+ */
+export const SKILLS_RECIPIENTS_SLOT = 'skills.recipients';
+export const SKILLS_HOLDERS_SLOT = 'skills.holders';
+
+/**
  * Slot of the secret requests of a conversation (`secret_request`): the card
  * with the masked field an agent's request opens. A boot slot like
  * `chat.document`: a replacement registers when the plugins load, before any
@@ -768,8 +832,8 @@ export const PROJECT_SIGNAL_SLOT = 'project.signal';
 export const PROJECT_EDIT_DIALOG_SLOT = 'project.edit.dialog';
 
 /**
- * Slot of the table of contents of a long list page (the Skills and MCP tabs
- * of Capabilities): the sticky column on the left that jumps to a section.
+ * Slot of the table of contents of a long list page (the Skills and Connectors
+ * spaces of Plugins): the sticky column on the left that jumps to a section.
  * Every page that has one paints its occupant, which reads `usePageToc()`. A
  * boot slot like `apps.card`: a replacement registers when the plugins load,
  * before the page is open, and the product's table comes back when it leaves.
@@ -950,6 +1014,19 @@ function declareBootSlots(): void {
   declareSlot(DIRECTORY_PICKER_SLOT, 'single');
   declareSlot(CONFIRM_DIALOG_SLOT, 'single');
   declareSlot(APP_CARD_SLOT, 'single');
+  declareSlot(MARKETPLACE_CARD_SLOT, 'single');
+  declareSlot(MARKETPLACE_PAGE_SLOT, 'single');
+  declareSlot(MARKETPLACE_SECTION_SLOT, 'list');
+  declareSlot(PLUGINS_TILE_SLOT, 'single');
+  declareSlot(PLUGINS_ROW_SLOT, 'single');
+  declareSlot(PLUGINS_INSTALL_SLOT, 'single');
+  declareSlot(PLUGINS_EMPTY_SLOT, 'single');
+  declareSlot(PLUGINS_BENTO_SLOT, 'single');
+  declareSlot(ITEMS_TILE_SLOT, 'single');
+  declareSlot(ITEMS_ROW_SLOT, 'single');
+  declareSlot(ITEMS_PAGE_SLOT, 'single');
+  declareSlot(SKILLS_RECIPIENTS_SLOT, 'single');
+  declareSlot(SKILLS_HOLDERS_SLOT, 'single');
   declareSlot(KANBAN_CARD_SLOT, 'single');
   declareSlot(TODO_FORM_SLOT, 'single');
   declareSlot(TODO_LANDING_SLOT, 'single');

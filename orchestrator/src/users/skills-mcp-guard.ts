@@ -155,7 +155,7 @@ export function skillWriteRefusal(
   if (isAgentToken(req) && target.content !== undefined && declaresAllowedTools(target.content)) {
     const refusal = bypassedRefusal(req, 'allowed-tools (or allowed_tools) in a skill pre-authorises tools for the agents it is attached to: '
       + 'an agent\'s token cannot write one, whatever its account holds, unless its mission runs in bypassPermissions. Leave the key out, '
-      + 'or ask a person to add it from the Skills page of the app', `skill ${target.path}`);
+      + 'or ask a person to add it from Plugins → Skills in the app', `skill ${target.path}`);
     if (refusal) return refusal;
   }
   // Before the operator's exemption: a conversion mission stays bounded whoever launched it.
@@ -208,7 +208,7 @@ export function nonOperatorSkillRefusal(
     return `${id} is a link or cannot be verified as a plain skill folder: only the operator writes or removes it`;
   }
   if (isSystemSkillId(id)) {
-    return `${id} is a product skill: only the operator changes or removes it, from the Skills page`;
+    return `${id} is a product skill: only the operator changes or removes it, from Plugins → Skills`;
   }
   if (target.content !== undefined && declaresAllowedTools(target.content) && !relaxed) {
     return 'allowed-tools (or allowed_tools) in a skill pre-authorises tools: that needs agents:privileged-config';
@@ -330,7 +330,7 @@ function hostCommandRefusal(req: Request, target: McpWriteTarget): string | null
   const kind = transport && typeof transport === 'object' ? String(transport.type) : 'non-http';
   return bypassedRefusal(req, `a ${kind} MCP server runs a command on the host, outside the permission classifier: `
     + 'an agent\'s token cannot declare or change one, whatever its account holds, unless its mission runs in bypassPermissions. '
-    + 'A person declares it from the MCP servers page of the app. An http server (a url) is accepted from a mission', `mcp:${target.id}`);
+    + 'A person declares it from Plugins → Connectors in the app. An http server (a url) is accepted from a mission', `mcp:${target.id}`);
 }
 
 /**
@@ -345,7 +345,7 @@ export async function mcpWriteRefusal(req: Request, target: McpWriteTarget): Pro
   const verb = target.transport === undefined ? 'remove' : 'declare or change';
   if (!requestHasPermission(req, 'mcp:manage')) {
     return `the account that launched this mission does not hold mcp:manage: it cannot ${verb} MCP servers. `
-      + 'Ask them to do it from the MCP servers page of the app, then attach the server with agent_update mcp_servers';
+      + 'Ask them to do it from Plugins → Connectors in the app, then attach the server with agent_update mcp_servers';
   }
   const mission = dbApi.getMission(auth.missionId!);
   return mcpDeclarationRefusal(target, {
@@ -385,10 +385,10 @@ export async function mcpDeclarationRefusal(
   }
   if (id.startsWith(EXTERNAL_STUB_PREFIX) || existing?.transport.type === 'external' || existing?.source === 'claude_ai' || existing?.source === 'claude_cli') {
     return `${id} is an account connector discovered by the harness: ${who} cannot ${verb} it. `
-      + 'Manage connectors from the MCP servers page of the app';
+      + 'Manage connectors from Plugins → Connectors in the app';
   }
 
-  const need = caller.need ?? `that needs ${PRIVILEGED_CONFIG_PERMISSION}, or do it from the MCP servers page of the app`;
+  const need = caller.need ?? `that needs ${PRIVILEGED_CONFIG_PERMISSION}, or do it from Plugins → Connectors in the app`;
   if (target.transport !== undefined) {
     const transport = target.transport as { type?: unknown; url?: unknown } | null;
     if (!transport || typeof transport !== 'object') return 'transport must be an object';
@@ -450,6 +450,6 @@ export function rejectMissionMcpOAuth(req: Request, res: Response, target: strin
   return rejectOverride(
     req, res, 'mcp.write_denied', target,
     'a mission cannot start an OAuth authorisation: it is a sign-in the account owner completes in the browser '
-    + 'from the MCP servers page of the app',
+    + 'from Plugins → Connectors in the app',
   );
 }

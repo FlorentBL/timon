@@ -86,6 +86,7 @@ import { RoleSvg } from '@/components/role-svg';
 import { useCapabilities } from '@/lib/capabilities';
 import { builtinMcpServers } from './builtin-mcp';
 import { sharedGet } from '@/lib/shared-read';
+import { installedHref } from '@/lib/plugins-routes';
 import { latestAnswers } from '@/lib/latest-answers';
 
 type AgentSummary = {
@@ -1160,7 +1161,7 @@ export function AgentEditor({ agent, isNew, onClose, onDirtyChange, initialTab }
             {fromPack && (
               <p className="m-0 mt-1 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
                 <Link
-                  href={`/plugins?t=team&q=${encodeURIComponent(fromPack.id)}`}
+                  href={installedHref({ q: fromPack.id, t: 'team' })}
                   className="inline-flex items-center gap-1 rounded-md bg-primary/10 px-2 py-0.5 font-medium text-primary hover:bg-primary/15"
                 >
                   <Package className="size-3" aria-hidden />
@@ -1208,7 +1209,7 @@ export function AgentEditor({ agent, isNew, onClose, onDirtyChange, initialTab }
                 className={cn(
                   'shrink-0 whitespace-nowrap rounded-md px-3.5 py-1.5 text-[11.5px] font-semibold uppercase tracking-[0.1em] transition-all',
                   tab === step
-                    ? 'bg-background text-foreground shadow'
+                    ? 'bg-field-page text-foreground shadow'
                     : 'text-muted-foreground hover:text-foreground',
                 )}
               >
@@ -1703,9 +1704,9 @@ export function AgentEditor({ agent, isNew, onClose, onDirtyChange, initialTab }
               {skills.length === 0 ? (
                 <p className="text-[11.5px] text-muted-foreground/70">
                   {t('editPage.skillsEmpty')}{' '}
-                  <Link href="/skills" className="text-primary">
+                  <Link href="/plugins/skills" className="text-primary">
                     {/* i18n-exempt: route path */}
-                    /skills
+                    /plugins/skills
                   </Link>
                   .
                 </p>
@@ -1832,18 +1833,18 @@ export function AgentEditor({ agent, isNew, onClose, onDirtyChange, initialTab }
               </div>
               <p className="text-[12px] text-muted-foreground">
                 {t('editPage.mcpIntro')}{' '}
-                <Link href="/mcp" className="text-primary">
+                <Link href="/plugins/connectors" className="text-primary">
                   {/* i18n-exempt: route path */}
-                  /mcp
+                  /plugins/connectors
                 </Link>
                 .
               </p>
               {mcpServers.length === 0 ? (
                 <p className="text-[11.5px] text-muted-foreground/70">
                   {t('editPage.mcpEmpty')}{' '}
-                  <Link href="/mcp" className="text-primary">
+                  <Link href="/plugins/connectors" className="text-primary">
                     {/* i18n-exempt: route path */}
-                    /mcp
+                    /plugins/connectors
                   </Link>
                   .
                 </p>
@@ -2081,7 +2082,7 @@ function SkillModeList({ checked, modes, weights, readsOnDemand, excluded, onCha
                     onClick={() => onChange(id, m)}
                     className={cn(
                       'rounded-full px-2.5 py-0.5 text-[11px] transition-colors disabled:cursor-default',
-                      mode === m ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground disabled:opacity-60 disabled:hover:text-muted-foreground',
+                      mode === m ? 'bg-field-page text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground disabled:opacity-60 disabled:hover:text-muted-foreground',
                     )}
                   >
                     {t(m === 'include' ? 'editPage.skillModeInclude' : 'editPage.skillModeImport')}

@@ -119,7 +119,7 @@ export function ComputerUseApps({
                     data-computer-app-mode-option={option.value}
                     title={t(option.hint)}
                     onClick={() => setMode(app, option.value)}
-                    className={`rounded px-2 py-0.5 text-[11.5px] ${mode === option.value ? 'bg-background font-medium shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
+                    className={`rounded px-2 py-0.5 text-[11.5px] ${mode === option.value ? 'bg-field-page font-medium shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}
                   >
                     {t(option.label)}
                   </button>

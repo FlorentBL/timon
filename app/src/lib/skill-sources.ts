@@ -1,5 +1,6 @@
 import { BRAND } from '@/lib/brand';
 import { t } from '@/lib/i18n';
+import { SHIPPED_SKILL_IDS } from '@/lib/shipped-skills';
 
 /** What `/api/skills` lists (`orchestrator/src/skill-registry.ts` `SkillEntry`). */
 export type SkillSource = 'timon' | 'claude-user' | 'project' | 'plugin';
@@ -15,11 +16,30 @@ export type Skill = {
   path: string;
   editable: boolean;
   shadowed?: boolean;
+  /** Id of the Timon plugin that created this Timon skill. */
+  provided_by?: string;
+  /** `allowed-tools` of the front matter: pre-authorised on the agents that hold it. */
+  allowed_tools?: string[];
   size: number;
   updated_at: number;
 };
 
 export type SkillDetail = Skill & { content: string };
+
+/**
+ * Whether the app offers to edit or delete a skill. A plugin's skill is read
+ * only, and a skill shipped with the product is too but for the operator
+ * (`operator`: a superadmin session), whom the daemon alone lets write it.
+ */
+export function canEditSkill(skill: Pick<Skill, 'source' | 'id' | 'editable'>, operator: boolean): boolean {
+  if (!skill.editable || skill.source === 'plugin') return false;
+  return operator || !(skill.source === 'timon' && SHIPPED_SKILL_IDS.has(skill.id));
+}
+
+/** The body of a skill's file, without its front matter (`FRONTMATTER_RE` of the daemon). */
+export function skillBody(content: string): string {
+  return content.replace(/^---\s*\n[\s\S]*?\n---\s*\n?/, '');
+}
 
 /** The colours of a source's badge, the same on the cards and in the island. */
 export const SKILL_SOURCE_CLASS: Record<SkillSource, string> = {

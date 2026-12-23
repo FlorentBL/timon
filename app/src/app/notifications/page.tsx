@@ -134,7 +134,7 @@ export default function NotificationsPage() {
                   const card = (
                     <div
                       className={cn(
-                        'rounded-xl bg-card/80 px-4 py-3 transition-colors hover:bg-muted/50',
+                        'rounded-xl bg-panel-card/80 px-4 py-3 transition-colors hover:bg-muted/50',
                         n.dismissed_at && 'opacity-60',
                       )}
                     >

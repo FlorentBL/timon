@@ -30,6 +30,7 @@
   "timon": {
     "id": "agent-import",
     "apiVersion": 23,
+    "categories": ["agents"],
     "kind": ["behavior"],
     "label": "Agent import",
     "description": "Bring your agents from Hermes, Grok Bot, another agent tool or another Timon: preview what will be created, then import.",
