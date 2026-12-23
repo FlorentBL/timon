@@ -127,15 +127,12 @@ const THREAD = {
 
 /**
  * A stand-in for the browser's WebRTC, enough for a GPT-Live session to open:
- * `sent` collects what the page puts on the event channel, `receive` plays an
- * event from OpenAI.
+ * `receive` plays an event from OpenAI.
  */
 function fakeWebRtc() {
-  const sent: Record<string, unknown>[] = [];
   let onMessage: ((event: { data: string }) => void) | null = null;
   const channel = {
     readyState: 'open',
-    send: (raw: string) => { sent.push(JSON.parse(raw) as Record<string, unknown>); },
     close() {},
     addEventListener(type: string, listener: (event: { data: string }) => void) { if (type === 'message') onMessage = listener; },
   };
@@ -153,7 +150,6 @@ function fakeWebRtc() {
   }
   const stream = { getAudioTracks: () => [], getTracks: () => [] };
   return {
-    sent,
     globals: {
       RTCPeerConnection: FakePeer,
       MediaStream: class {},
@@ -163,6 +159,10 @@ function fakeWebRtc() {
     receive(event: Record<string, unknown>) { onMessage?.({ data: JSON.stringify(event) }); },
   };
 }
+
+const transcribed = (speaker: 'input' | 'output', text: string, start_ms: number) => ({
+  type: `${speaker}_transcript.added`, start_ms, end_ms: start_ms + 200, item: { id: `${speaker}_${start_ms}`, text },
+});
 
 /**
  * `agentRead` holds the agent's details back: the chat stays not ready to send until it resolves.
@@ -250,8 +250,10 @@ async function chatDom(opts: {
     }
     if (url.startsWith('/api/ui/missions/m1?') && rewound && opts.afterRewind) return opts.afterRewind();
     if (url.startsWith('/api/ui/missions/m1?')) return Response.json(opts.thread ?? THREAD);
-    if (url.startsWith('/api/ui/gpt-live/status') && opts.live) return Response.json({ enabled: true, hasKey: true, secretName: 'openai', model: 'gpt-live' });
-    if (url.startsWith('/api/ui/gpt-live/session')) return Response.json({ sdp: 'answer' });
+    if (url.startsWith('/api/ui/gpt-live/status') && opts.live) return Response.json({ enabled: true });
+    if (url === '/api/ui/gpt-live/codex/calls') return Response.json({ callId: 'call-1', sdp: 'answer' }, { status: 201 });
+    // The long poll of a call: nothing ever happens on the daemon side.
+    if (url.startsWith('/api/ui/gpt-live/codex/calls/call-1/events')) return new Promise<Response>(() => {});
     if (url.startsWith('/api/ui/auth/me')) return Response.json({ user: { id: 'u-alex', email: 'alex@example.com', name: 'Alex', status: 'active', is_superadmin: false, created_at: 1, last_login_at: null, avatar_url: null } });
     if (url.startsWith('/api/ui/agents/')) await opts.agentRead;
     if (url.startsWith('/api/ui/skills')) return Response.json({ skills: [{ id: 'indigo-notes', title: 'Indigo notes', source: 'timon' }] });
@@ -431,7 +433,8 @@ test('a voice call renders the page once for new words of the voice, never for w
     await chat.settle();
     const { waitUntil } = await import('./test-wait');
     const shows = (text: string) => waitUntil(chat.React.act, () => (document.body.textContent ?? '').includes(text), `"${text}"`);
-    const hear = (speaker: 'input' | 'output', delta: string) => chat.React.act(async () => { live.receive({ type: `session.${speaker}_transcript.delta`, delta }); });
+    let at = 0;
+    const hear = (speaker: 'input' | 'output', text: string) => chat.React.act(async () => { live.receive(transcribed(speaker, text, at += 200)); });
     const renders = (name: string) => chat.commits.reduce((n, commit) => n + (commit.get(name)?.count ?? 0), 0);
     await chat.React.act(async () => { live.receive({ type: 'session.started' }); });
 
@@ -442,10 +445,12 @@ test('a voice call renders the page once for new words of the voice, never for w
     await chat.settle();
     assert.equal(renders('ChatClient'), 0, 'the page did not render for a sentence it does not show yet');
 
-    await hear('output', 'Sable');
+    // An answer long enough, well after the sentence: both go on screen.
+    at += 2_000;
+    let shown = 'Sable and Cannelle go well together';
+    await hear('output', shown);
     await shows('Indigo and Mousse sleep');
     await chat.settle();
-    let shown = 'Sable';
     for (const word of [' walks', ' in', ' the', ' garden']) {
       shown += word;
       chat.commits.length = 0;
@@ -561,13 +566,13 @@ test('a voice request handed over before the chat is ready is answered at once, 
     await chat.settle();
     await chat.React.act(async () => {
       live.receive({ type: 'session.started' });
-      live.receive({ type: 'session.input_transcript.delta', delta: 'Ask Indigo about the garden' });
-      live.receive({ type: 'session.delegation.created', delegation: { id: 'd1' } });
+      live.receive(transcribed('input', 'Ask Indigo about the garden', 0));
+      live.receive({ type: 'delegation.created', offset_ms: 400, item: { id: 'd1', target: 'client', content: [{ type: 'input_text', text: 'Ask Indigo about the garden' }] } });
     });
     await chat.settle();
-    const replies = () => live.sent.filter((event) => event.type === 'session.commentary.append' && event.delegation_id === 'd1');
+    const replies = () => chat.posts.map((body) => JSON.parse(body) as { delegationId?: string; text?: string }).filter((body) => body.delegationId === 'd1');
     assert.equal(replies().length, 1, 'GPT-Live hears at once that the chat cannot send yet');
-    assert.equal(replies()[0]!.content, 'You can send once the conversation is loaded');
+    assert.equal(replies()[0]!.text, 'You can send once the conversation is loaded');
     assert.equal(chat.posts.some((body) => body.includes('Ask Indigo')), false, 'the request did not reach the mission');
 
     release();

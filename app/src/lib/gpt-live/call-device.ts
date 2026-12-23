@@ -15,7 +15,6 @@ export type AudioRoute = 'default' | 'speakerphone' | 'earpiece' | 'wired' | 'bl
 
 export type PlaybackReport = {
   when: 'anomaly' | 'end';
-  source: 'api_key' | 'codex';
   verdict: PlaybackVerdict;
   /** Why the player refused to start, if it did. */
   refusal: 'NotAllowedError' | 'NotSupportedError' | 'other' | null;
@@ -140,7 +139,6 @@ function refusalName(error: unknown): PlaybackReport['refusal'] {
 export function openCallDevice(opts: {
   element: VoiceElement;
   navigator: CallNavigator;
-  source: PlaybackReport['source'];
   /** The "tap to hear" action must be shown, or no longer. */
   onBlocked: (blocked: boolean) => void;
   send: (report: PlaybackReport) => void;
@@ -150,7 +148,7 @@ export function openCallDevice(opts: {
   /** Declares the call to the system, under this title. */
   system?: { title: string; hangUp: () => void };
 }) {
-  const { element, navigator: device, source } = opts;
+  const { element, navigator: device } = opts;
   const visible = opts.visible ?? (() => true);
   const now = opts.now ?? Date.now;
   const sphere = opts.sphere ?? sphereMeter;
@@ -253,7 +251,6 @@ export function openCallDevice(opts: {
 
   const report = (when: PlaybackReport['when']): PlaybackReport => ({
     when,
-    source,
     verdict: !heard() ? 'nothing_received' : playing() ? 'played' : 'received_not_played',
     refusal,
     attached,

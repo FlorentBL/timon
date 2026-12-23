@@ -615,11 +615,7 @@
     },
     "TIMON_GPT_LIVE_ENABLED": {
       "label": "GPT-Live 实时对话模式",
-      "description": "在聊天输入区添加实时语音对话按钮。通过下方选择的来源进行。"
-    },
-    "TIMON_GPT_LIVE_SOURCE": {
-      "label": "语音对话来源",
-      "description": "API 密钥：OPENAI_GPT_LIVE_API_KEY 密钥，由 OpenAI 按分钟计费。Codex（实验性）：Codex CLI 的 ChatGPT 登录，使用你的订阅。"
+      "description": "在聊天输入区添加实时语音对话按钮。实验性功能：使用 Codex CLI 的 ChatGPT 登录，计入您的订阅。"
     },
     "TIMON_GPT_LIVE_PACE": {
       "label": "语速",

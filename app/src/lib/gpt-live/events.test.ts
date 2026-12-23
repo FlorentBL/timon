@@ -5,20 +5,14 @@ import { createDelegationGate, readChannelEvent } from './events';
 
 const read = (event: Record<string, unknown>) => readChannelEvent(JSON.stringify(event));
 
-test('the API key dialect: session events, a delta, a delegation that is only an id', () => {
+test('the session opening and closing, with its prefix', () => {
   assert.deepEqual(read({ type: 'session.started' }), { kind: 'started' });
   assert.deepEqual(read({ type: 'session.closed' }), { kind: 'closed' });
-  assert.deepEqual(read({ type: 'session.input_transcript.delta', delta: 'hi', start_ms: 10.4, end_ms: -1 }),
-    { kind: 'transcript', speaker: 'user', delta: 'hi', startMs: 10, endMs: null });
-  assert.deepEqual(read({ type: 'session.output_transcript.delta', delta: 'yes' }),
-    { kind: 'transcript', speaker: 'voice', delta: 'yes', startMs: null, endMs: null });
-  assert.deepEqual(read({ type: 'session.delegation.created', delegation: { id: 'd1', target: 'client' } }),
-    { kind: 'delegation', id: 'd1', target: 'client', request: '', offsetMs: null });
 });
 
-test('the Codex dialect: items added, a delegation that carries the request', () => {
-  assert.deepEqual(read({ type: 'input_transcript.added', start_ms: 3200, end_ms: 3400, item: { id: 'i1', type: 'input_transcript', text: ', est' } }),
-    { kind: 'transcript', speaker: 'user', delta: ', est', startMs: 3200, endMs: 3400 });
+test('items added, a delegation that carries the request', () => {
+  assert.deepEqual(read({ type: 'input_transcript.added', start_ms: 3200.4, end_ms: -1, item: { id: 'i1', type: 'input_transcript', text: ', est' } }),
+    { kind: 'transcript', speaker: 'user', delta: ', est', startMs: 3200, endMs: null });
   assert.deepEqual(read({ type: 'output_transcript.added', item: { id: 'i2', type: 'output_transcript', text: ' Salut !' } }),
     { kind: 'transcript', speaker: 'voice', delta: ' Salut !', startMs: null, endMs: null });
   assert.deepEqual(read({
@@ -43,7 +37,7 @@ test('an unknown event reports its type and nothing it carries', () => {
 });
 
 test('what is not an event is ignored, and an error keeps its message', () => {
-  for (const data of ['nonsense', '12', '{}', JSON.stringify({ type: 'session.input_transcript.delta' }), JSON.stringify({ type: 'input_transcript.added', item: {} })]) {
+  for (const data of ['nonsense', '12', '{}', JSON.stringify({ type: 'output_transcript.added' }), JSON.stringify({ type: 'input_transcript.added', item: {} })]) {
     assert.deepEqual(readChannelEvent(data), { kind: 'ignored' });
   }
   assert.deepEqual(read({ type: 'error', error: { message: 'no' } }), { kind: 'error', message: 'no' });

@@ -7,9 +7,9 @@ import {
   turnText, type Step, type VoiceSpeaker, type VoiceTurn,
 } from './bridge';
 
-/** A Codex session driven on its audio clock, which also serves as the local one. */
+/** A call driven on its audio clock, which also serves as the local one. */
 function session() {
-  let step: Step = { state: emptyTranscript(true), journal: [] };
+  let step: Step = { state: emptyTranscript(), journal: [] };
   let seq = 0;
   const journal: VoiceTurn[] = [];
   const take = (next: Step) => { step = next; journal.push(...next.journal); };

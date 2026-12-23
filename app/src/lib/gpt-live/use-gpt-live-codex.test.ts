@@ -7,7 +7,7 @@ import { waitUntil } from '../test-wait';
 import { turnText, type VoiceSpeaker, type VoiceTurn } from './bridge';
 import { OPENING, READING, REQUEST, REQUESTED, WAITING } from './codex-events.fixture';
 import { voiceBubble, withJournaled, withLiveTurns, withoutDelegated } from './thread';
-import type { GptLiveSource, LiveDelegation, LiveHistoryMessage } from './use-gpt-live';
+import type { LiveDelegation, LiveHistoryMessage } from './use-gpt-live';
 
 type Bubble = { id: string; role: 'user' | 'agent'; voice?: VoiceSpeaker; content: string };
 type ThreadEvent =
@@ -21,8 +21,9 @@ function replay(thread: Bubble[], event: ThreadEvent): Bubble[] {
   return withJournaled(thread, event.id, event.text, () => voiceBubble(event.id, event.speaker, event.text));
 }
 
-/** The hook against a Codex call: fake WebRTC, fake daemon, no sound. */
-async function mount(t: TestContext, history: LiveHistoryMessage[] = [], source: GptLiveSource = 'codex') {
+/** The hook against a call: fake WebRTC, fake daemon, no sound. `refusal` is
+ *  the daemon's answer to a call it does not open. */
+async function mount(t: TestContext, history: LiveHistoryMessage[] = [], refusal?: { status: number; body: unknown }) {
   const { JSDOM } = await import('jsdom');
   const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost/' });
   const install = (key: string, value: unknown) => {
@@ -62,8 +63,9 @@ async function mount(t: TestContext, history: LiveHistoryMessage[] = [], source:
   let answerPoll: ((response: Response) => void) | null = null;
   install('fetch', async (url: string, init: RequestInit = {}) => {
     requests.push({ method: init.method ?? 'GET', url, body: typeof init.body === 'string' ? JSON.parse(init.body) : undefined });
-    if (url === '/api/ui/gpt-live/codex/calls') return Response.json({ callId: 'call-1', sdp: 'answer' }, { status: 201 });
-    if (url === '/api/ui/gpt-live/session') return Response.json({ sdp: 'answer' });
+    if (url === '/api/ui/gpt-live/codex/calls') {
+      return refusal ? Response.json(refusal.body, { status: refusal.status }) : Response.json({ callId: 'call-1', sdp: 'answer' }, { status: 201 });
+    }
     if (url.includes('/events?')) return new Promise<Response>((resolve) => { answerPoll = resolve; });
     return new Response(null, { status: 204 });
   });
@@ -87,7 +89,6 @@ async function mount(t: TestContext, history: LiveHistoryMessage[] = [], source:
   function Probe() {
     renders += 1;
     const session = useGptLive({
-      source,
       history: () => history,
       facts: () => ({ agent: 'Tim', backend: 'Claude' }),
       onDelegation: async (d) => {
@@ -262,13 +263,12 @@ test('a sentence with long pauses stays one bubble, and survives a hang-up', asy
   assert.deepEqual(lines(voice.journal), [['user', 'one two three', false]]);
 });
 
-test('with an API key too, the bubble of the user appears only once their turn ends', async (t) => {
-  const voice = await mount(t, [], 'api_key');
+test('without a Codex that can open it, a call says what is missing and leaves nothing running', async (t) => {
+  const voice = await mount(t, [], { status: 409, body: { error: 'the Codex CLI is not installed', code: 'gpt_live_codex_cli_missing' } });
   await voice.act(() => voice.live().start());
-  await voice.say({ type: 'session.started' }, { type: 'session.input_transcript.delta', delta: 'hello' });
-  assert.deepEqual(voice.live().turns.visible, []);
-  await voice.say({ type: 'session.output_transcript.delta', delta: 'hi' });
-  assert.deepEqual(voice.live().turns.visible.map((turn) => turn.speaker), ['user', 'voice']);
+  assert.equal(voice.live().state, 'idle');
+  assert.equal(voice.live().error, 'The Codex CLI is not installed on this computer.');
+  assert.equal(voice.requests.length, 1);
 });
 
 test('a Codex call the daemon ends says why', async (t) => {
@@ -343,61 +343,52 @@ test('a question the voice answered is not glued onto the next request', async (
   assert.deepEqual(voice.reloaded(), expected);
 });
 
-const delta = (speaker: 'input' | 'output', text: string) => ({ type: `session.${speaker}_transcript.delta`, delta: text });
-
 test('words the screen does not show render nothing', async (t) => {
-  for (const source of ['api_key', 'codex'] as const) {
-    await t.test(source, async (tt) => {
-      const voice = await mount(tt, [], source);
-      const said = (i: number) => (source === 'codex' ? heard(i * 100, i * 100 + 90, ` word${i}`) : delta('input', ` word${i}`));
-      await voice.act(() => voice.live().start());
-      await voice.say({ type: 'session.started' }, said(1));
-      assert.equal(await voice.rendersOf(() => voice.say(...[2, 3, 4, 5].map(said))), 0);
-      await voice.act(() => voice.live().stop());
-      if (source === 'api_key') await voice.say({ type: 'session.closed' });
-      assert.deepEqual(lines(voice.journal), [['user', 'word1 word2 word3 word4 word5', false]]);
-    });
-  }
+  const voice = await mount(t);
+  const said = (i: number) => heard(i * 100, i * 100 + 90, ` word${i}`);
+  await voice.act(() => voice.live().start());
+  await voice.say({ type: 'session.started' }, said(1));
+  assert.equal(await voice.rendersOf(() => voice.say(...[2, 3, 4, 5].map(said))), 0);
+  await voice.act(() => voice.live().stop());
+  assert.deepEqual(lines(voice.journal), [['user', 'word1 word2 word3 word4 word5', false]]);
 });
 
 test('an answer read aloud renders nothing while it is read', async (t) => {
-  const voice = await mount(t, [], 'api_key');
+  const voice = await mount(t);
   await voice.act(() => voice.live().start());
   await voice.say({ type: 'session.started' });
   await voice.act(() => voice.live().reply('d1', 'Two files.', true));
-  await voice.say(delta('output', 'Two'));
-  assert.equal(await voice.rendersOf(() => voice.say(delta('output', ' files'), delta('output', '.'))), 0);
+  await voice.say(spoke(0, 100, 'Two'));
+  assert.equal(await voice.rendersOf(() => voice.say(spoke(100, 200, ' files'), spoke(200, 300, '.'))), 0);
   assert.deepEqual(voice.screen(), []);
 });
 
 test('words of the voice render once a frame, however many fragments bring them', async (t) => {
-  const voice = await mount(t, [], 'api_key');
+  const voice = await mount(t);
   await voice.act(() => voice.live().start());
   await voice.say({ type: 'session.started' });
-  assert.equal(await voice.rendersOf(() => voice.burst(delta('output', 'One'))), 1, 'a new bubble does not wait');
+  assert.equal(await voice.rendersOf(() => voice.burst(spoke(0, 100, 'One'))), 1, 'a new bubble does not wait');
   assert.deepEqual(voice.screen(), ['voice: One']);
-  assert.equal(await voice.rendersOf(() => voice.burst(delta('output', ' two'), delta('output', ' three'), delta('output', ' four'))), 0);
+  assert.equal(await voice.rendersOf(() => voice.burst(spoke(100, 200, ' two'), spoke(200, 300, ' three'), spoke(300, 400, ' four'))), 0);
   assert.equal(await voice.rendersOf(voice.paint), 1);
   assert.deepEqual(voice.screen(), ['voice: One two three four']);
   assert.equal(await voice.rendersOf(voice.paint), 0);
 });
 
 test('words waiting for their frame show at once when the turn ends, is handed over or the call stops', async (t) => {
-  const waiting = [delta('output', 'One'), delta('output', ' two')];
-  const ends: Array<[string, GptLiveSource, (voice: Awaited<ReturnType<typeof mount>>) => Promise<void>]> = [
-    ['the user takes the floor', 'api_key', (voice) => voice.burst(delta('input', 'Wait'))],
-    ['a delegation', 'api_key', (voice) => voice.burst({ type: 'session.delegation.created', delegation: { id: 'd1' } })],
-    ['an answer handed to the voice', 'api_key', (voice) => voice.act(() => voice.live().inform('Done.'))],
-    ['a hang-up', 'api_key', (voice) => voice.act(() => voice.live().stop())],
-    ['a hang-up through Codex', 'codex', (voice) => voice.act(() => voice.live().stop())],
-    ['a call closed from outside', 'api_key', (voice) => voice.burst({ type: 'session.closed' })],
+  const ends: Array<[string, (voice: Awaited<ReturnType<typeof mount>>) => Promise<void>]> = [
+    ['the user takes the floor', (voice) => voice.burst(heard(2_000, 2_100, 'Wait'))],
+    ['a delegation', (voice) => voice.burst(handOver(300, 'Run the tests'))],
+    ['an answer handed to the voice', (voice) => voice.act(() => voice.live().inform('Done.'))],
+    ['a hang-up', (voice) => voice.act(() => voice.live().stop())],
+    ['a call closed from outside', async (voice) => { await voice.burst({ type: 'session.closed' }); await voice.wait(1_600); }],
   ];
-  for (const [name, source, end] of ends) {
+  for (const [name, end] of ends) {
     await t.test(name, async (tt) => {
-      const voice = await mount(tt, [], source);
+      const voice = await mount(tt);
       await voice.act(() => voice.live().start());
       await voice.say({ type: 'session.started' });
-      await voice.burst(...(source === 'codex' ? [spoke(0, 100, 'One'), spoke(100, 200, ' two')] : waiting));
+      await voice.burst(spoke(0, 100, 'One'), spoke(100, 200, ' two'));
       assert.deepEqual(voice.screen(), ['voice: One']);
       await end(voice);
       assert.equal(voice.screen()[0], 'voice: One two');

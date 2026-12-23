@@ -364,10 +364,12 @@ The vault disc and its calendar, mission history and statistics, chat empty stat
 
 For dictation in the chat and the cockpit's voice mode, see [Voice dictation](voice-dictation.md).
 
-**Settings → Interface → Voice dictation** can turn on a live voice conversation with your missions, powered by OpenAI GPT-Live. It is off by default.
+**Settings → Interface → Voice dictation** can turn on a live voice conversation with your missions, powered by OpenAI GPT-Live. It is off by default. It runs on your ChatGPT subscription, through the voice session of the Codex CLI. This is experimental and may stop working when Codex changes.
 
-1. Paste an OpenAI API key with access to GPT-Live and choose **Save to the vault**. The key is stored in the secrets vault as `OPENAI_GPT_LIVE_API_KEY`. Only Timon reads it, no agent receives it, and it is never shown again.
-2. Turn on **Enable conversation mode**.
+1. Install the [Codex CLI](https://developers.openai.com/codex/cli) (0.179.0 or later) on the computer that runs Timon, and sign in to it with ChatGPT.
+2. Turn on **Enable conversation mode**. The line below says whether Codex is ready, or what it lacks.
+
+Timon uses the Codex account your Codex missions would use. The voice session cannot read your project files and does no work of its own: your requests go to the mission, whatever its backend. It counts within the limits of your ChatGPT plan. One conversation runs per person, for 30 minutes at most, and it ends when you close the page. You need to be signed in with an account allowed to start missions.
 
 A conversation button then appears next to the mic in the chat composer. Click it and speak: GPT-Live handles the voice, with natural turn-taking and interruptions. It answers small talk and general questions itself, and hands everything that touches your projects, files, code, notes or memory, every action, and every fact worth checking to the mission. The mission's own agent does that work with its usual model, tools and project, writes its answer in the chat, and GPT-Live says it aloud. Long answers and code are cut short in speech, but they stay complete in the chat.
 
@@ -381,7 +383,7 @@ Click the button again, or the cross next to the status, to end the conversation
 
 The voice speaks for the agent of the mission: it does not do the work itself. Ask it who is working and it names the agent, its backend and its model as they were when the conversation opened.
 
-On a phone, the screen stays on during a conversation where the browser allows it; a locked screen or another app in front can end the call, and Timon says so when you come back. With the Codex connection, the agent's answer to a spoken request reaches the voice even if the phone has frozen the page, and a call left in the background without a sign ends after 10 minutes. Timon also announces the call to the system, with a hang-up button where the phone shows one; whether that keeps it audible with the screen locked depends on the phone and browser.
+On a phone, the screen stays on during a conversation where the browser allows it; a locked screen or another app in front can end the call, and Timon says so when you come back. The agent's answer to a spoken request reaches the voice even if the phone has frozen the page, and a call left in the background without a sign ends after 10 minutes. Timon also announces the call to the system, with a hang-up button where the phone shows one; whether that keeps it audible with the screen locked depends on the phone and browser.
 
 If the voice arrives but the device does not play it, **Tap to hear the voice** appears above the composer.
 
@@ -391,19 +393,7 @@ While the microphone is open, a phone can treat the conversation as a phone call
 
 Timon writes in its log (`[gpt-live] playback:`) what the player did, how smoothly the sun was drawn, and what kept arriving while the page was off screen, with no word of the conversation.
 
-**Speaking pace** sets how quickly the voice talks: **Calm**, **Normal** (natural and lively, the default) or **Fast**, for its own remarks as well as when it reads the agent's answers. The voice model is asked for that pace when a call opens, so a change applies from the next call, and it follows it more or less closely. It works with both connections below.
-
-OpenAI bills voice time on your key (about $0.05 per minute at the time of writing). The mission itself keeps running on its usual backend.
-
-### With your ChatGPT subscription (experimental)
-
-The conversation can also run without an API key, on the voice session of the Codex CLI. This is experimental and may stop working when Codex changes.
-
-1. Install the [Codex CLI](https://developers.openai.com/codex/cli) (0.179.0 or later) on the computer that runs Timon, and sign in to it with ChatGPT.
-2. Under **Connection**, choose **Codex (ChatGPT subscription)**. The line below says whether Codex is ready, or what it lacks.
-3. Turn on **Enable conversation mode**.
-
-Timon uses the Codex account your Codex missions would use. The voice session cannot read your project files and does no work of its own: your requests go to the mission, whatever its backend. It counts within the limits of your ChatGPT plan. One conversation runs per person, for 30 minutes at most, and it ends when you close the page. You need to be signed in with an account allowed to start missions.
+**Speaking pace** sets how quickly the voice talks: **Calm**, **Normal** (natural and lively, the default) or **Fast**, for its own remarks as well as when it reads the agent's answers. The voice model is asked for that pace when a call opens, so a change applies from the next call, and it follows it more or less closely.
 
 ## Remote access
 

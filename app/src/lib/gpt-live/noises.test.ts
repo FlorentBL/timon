@@ -5,9 +5,9 @@ import { test } from 'node:test';
 import { appendFragment, emptyTranscript, flushAll, takeDelegation, turnText, type Step, type VoiceTurn } from './bridge';
 import { isNoiseOnly, withoutNoises } from './noises';
 
-/** A call of either source driven on its audio clock. */
-function session(blocks: boolean) {
-  let step: Step = { state: emptyTranscript(blocks), journal: [] };
+/** A call driven on its audio clock. */
+function session() {
+  let step: Step = { state: emptyTranscript(), journal: [] };
   let seq = 0;
   const journal: VoiceTurn[] = [];
   const take = (next: Step) => { step = next; journal.push(...next.journal); };
@@ -52,24 +52,20 @@ test('known sounds go, whole or cut; other brackets stay', () => {
   assert.equal(isNoiseOnly('...'), false);
 });
 
-for (const blocks of [true, false]) {
-  const source = blocks ? 'Codex' : 'API key';
+test('an annotation cut in two shows nowhere', () => {
+  const call = session().say('[sniff', 76_000, 76_400).say(']Ok, c\'est pas mal. Et du coup, la sphère…', 77_400, 80_200);
+  const delegation = call.delegate(']Ok, c\'est pas mal. Et du coup, la sphère…');
+  assert.equal(delegation.request, 'Ok, c\'est pas mal. Et du coup, la sphère…');
+  assert.equal(delegation.context, '');
+  assert.deepEqual(call.lines(), []);
+});
 
-  test(`${source}: an annotation cut in two shows nowhere`, () => {
-    const call = session(blocks).say('[sniff', 76_000, 76_400).say(']Ok, c\'est pas mal. Et du coup, la sphère…', 77_400, 80_200);
-    const delegation = call.delegate(']Ok, c\'est pas mal. Et du coup, la sphère…');
-    assert.equal(delegation.request, 'Ok, c\'est pas mal. Et du coup, la sphère…');
-    assert.equal(delegation.context, '');
-    assert.deepEqual(call.lines(), []);
-  });
-
-  test(`${source}: a turn holding only a sound does not exist`, () => {
-    const call = session(blocks).say('[sigh', 1_000, 1_400).voice(' Je t\'écoute.', 2_000, 2_600).say(' [cough]', 9_000, 9_300);
-    assert.deepEqual(call.lines(), [['voice', 'Je t\'écoute.']]);
-  });
-}
+test('a turn holding only a sound does not exist', () => {
+  const call = session().say('[sigh', 1_000, 1_400).voice(' Je t\'écoute.', 2_000, 2_600).say(' [cough]', 9_000, 9_300);
+  assert.deepEqual(call.lines(), [['voice', 'Je t\'écoute.']]);
+});
 
 test('a sound inside a sentence, or after it, leaves its words alone', () => {
-  const call = session(true).say('Lance [sn', 0, 500).say('iff] les tests', 500, 900).say(' [sigh', 1_000, 1_300);
+  const call = session().say('Lance [sn', 0, 500).say('iff] les tests', 500, 900).say(' [sigh', 1_000, 1_300);
   assert.equal(call.delegate().request, 'Lance les tests');
 });

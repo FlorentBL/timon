@@ -4,19 +4,15 @@
  * is cut down to what GPT-Live accepts.
  *
  * GPT-Live streams two transcripts — the user's words and what it actually
- * says — as bare fragments with no turn boundary (OpenAI, "Transcript
- * deltas"). A turn closes here when the other speaker takes the floor, or
- * after a silence: `TURN_GAP_MS` for the user, `VOICE_GAP_MS` for GPT-Live.
+ * says — as fragments stamped on the audio timeline. Both may talk at once, and
+ * the user pauses at will: see `appendFragment` for where a turn ends.
  *
- * In client delegation, `session.delegation.created` carries no task text,
- * only an id: the request is rebuilt from the user's turns heard since the
- * previous delegation. Those turns are therefore HELD, not journaled, until we
- * know their fate — a delegated turn becomes the mission's user message, and
- * journaling it too would show it twice. A held turn is journaled once
- * GPT-Live has answered it itself (its own turn closes without a delegation).
- *
- * A session opened through Codex (`blocks`) cuts differently: see
- * `appendToBlock`.
+ * A delegation often carries only the end of what was asked: the request is
+ * rebuilt with the user's words heard since the previous delegation. Those
+ * words are therefore HELD, not journaled, until we know their fate — a
+ * delegated turn becomes the mission's user message, and journaling it too
+ * would show it twice. A held turn is journaled once GPT-Live has answered it
+ * itself.
  */
 
 import { closesNoise, isNoiseOnly, withoutNoises } from './noises';
@@ -25,18 +21,14 @@ import { closesNoise, isNoiseOnly, withoutNoises } from './noises';
  *  French keeps a margin; the full answer stays in the chat anyway. */
 export const MAX_SPOKEN_CHARS = 1400;
 
-/** Silence after which a user turn is over. */
+/** A pause in the audio short enough to be the same sentence. */
 export const TURN_GAP_MS = 1200;
 
 /** Silence after which GPT-Live's own turn is over. Its transcript arrives at
  *  the pace of the audio, and the synthesis pauses well past `TURN_GAP_MS` on
  *  an identifier read out character by character: one answer then split into
- *  two bubbles. The user speaking still closes it at once. */
+ *  two bubbles. */
 export const VOICE_GAP_MS = 6000;
-
-function gap(speaker: VoiceSpeaker): number {
-  return speaker === 'voice' ? VOICE_GAP_MS : TURN_GAP_MS;
-}
 
 /** GPT-Live is audibly talking: its turn is open AND a fragment came recently.
  *  An open voice turn alone is not enough, it outlives the speech by
@@ -74,13 +66,11 @@ export type VoiceTurn = {
 };
 
 export type VoiceTranscript = {
-  /** A session where both may talk at once: see `appendToBlock`. */
-  blocks: boolean;
   open: { user: VoiceTurn | null; voice: VoiceTurn | null };
   /** Closed turns waiting to be journaled: user turns whose fate is not known
-   *  yet and, with `blocks`, what the voice said over them. */
+   *  yet and what the voice said over them. */
   held: VoiceTurn[];
-  /** With `blocks`: voice turns ended while the user's sentence goes on. */
+  /** Voice turns ended while the user's sentence goes on. */
   aside: VoiceTurn[];
   /** Journaled turns since the last delegation: the agent never heard them. */
   recent: VoiceTurn[];
@@ -90,7 +80,7 @@ export type VoiceTranscript = {
   /** An agent answer was handed to GPT-Live and the user has not spoken
    *  since: whatever it says now is that answer read aloud. */
   relaying: boolean;
-  /** Audio time at which the user was last heard, with `blocks`. */
+  /** Audio time at which the user was last heard. */
   heardUntil: number | null;
   /** A sound transcribed on its own, kept in case the next words close it. */
   noise: string;
@@ -101,9 +91,9 @@ export type Fragment = { delta: string; startMs?: number | null; endMs?: number 
 /** What a transition produced: turns to write into the mission, in order. */
 export type Step = { state: VoiceTranscript; journal: VoiceTurn[] };
 
-export function emptyTranscript(blocks = false): VoiceTranscript {
+export function emptyTranscript(): VoiceTranscript {
   return {
-    blocks, open: { user: null, voice: null }, held: [], aside: [], recent: [], lastRequest: '',
+    open: { user: null, voice: null }, held: [], aside: [], recent: [], lastRequest: '',
     relaying: false, heardUntil: null, noise: '',
   };
 }
@@ -119,10 +109,6 @@ export function turnText(turn: VoiceTurn): string {
 /** Letters and digits only, to compare two transcriptions of the same words. */
 function letters(text: string): string {
   return text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
-}
-
-function other(speaker: VoiceSpeaker): VoiceSpeaker {
-  return speaker === 'user' ? 'voice' : 'user';
 }
 
 function remember(recent: VoiceTurn[], turns: VoiceTurn[]): VoiceTurn[] {
@@ -219,10 +205,10 @@ function voiceTurnIsOver(state: VoiceTranscript, speaker: VoiceSpeaker, at: numb
 }
 
 /**
- * A Codex session: both may talk at once, and the user pauses at will. So
- * everything the user says is one turn, a block, until the voice really
- * answers, hands it over, or the call ends; the other one speaking ends
- * nothing by itself. Turns follow the audio times, not the arrival ones.
+ * Both may talk at once, and the user pauses at will. So everything the user
+ * says is one turn, a block, until the voice really answers, hands it over, or
+ * the call ends; the other one speaking ends nothing by itself. Turns follow the
+ * audio times, not the arrival ones.
  */
 function appendToBlock(state: VoiceTranscript, speaker: VoiceSpeaker, fragment: Fragment, now: number, newId: () => string): Step {
   const at = fragment.startMs ?? null;
@@ -279,15 +265,7 @@ export function appendFragment(
       return { state: { ...from, noise: /\]\s*$/.test(said.delta) ? '' : said.delta }, journal: [] };
     }
   }
-  if (from.blocks) return appendToBlock(from, speaker, said, now, newId);
-  let step = close(from, other(speaker));
-  const current = step.state.open[speaker];
-  if (current && now - current.lastAt > gap(speaker)) step = chain(step, (s) => close(s, speaker));
-  // The user taking the floor ends the reading: GPT-Live's next words answer them.
-  if (speaker === 'user' && step.state.relaying) step = { ...step, state: { ...step.state, relaying: false } };
-  const open = step.state.open[speaker];
-  const turn = open ? grow(open, said, now) : startTurn(step.state, speaker, said, now, newId);
-  return { state: withTurn(step.state, speaker, turn), journal: step.journal };
+  return appendToBlock(from, speaker, said, now, newId);
 }
 
 /** An agent answer was just handed to GPT-Live. What it was saying before
@@ -307,15 +285,12 @@ function publishAnswered(state: VoiceTranscript, now: number): VoiceTranscript {
   return publish(state);
 }
 
-/** Clock tick: closes the turns that went silent. A block is not closed by
+/** Clock tick: closes the voice turn that went silent. A block is not closed by
  *  its own silence: the user may just be looking for their words. */
 export function closeIdle(state: VoiceTranscript, now: number): Step {
-  let step: Step = { state: state.blocks ? publishAnswered(state, now) : state, journal: [] };
-  for (const speaker of state.blocks ? ['voice'] as const : ['user', 'voice'] as const) {
-    const turn = step.state.open[speaker];
-    if (turn && now - turn.lastAt > gap(speaker)) step = chain(step, (s) => close(s, speaker));
-  }
-  return step;
+  const answered = publishAnswered(state, now);
+  const voice = answered.open.voice;
+  return voice && now - voice.lastAt > VOICE_GAP_MS ? close(answered, 'voice') : { state: answered, journal: [] };
 }
 
 /** End of session: everything still pending is part of the conversation. */
@@ -325,7 +300,7 @@ export function flushAll(state: VoiceTranscript): Step {
     ...state.aside,
     ...[state.open.user, state.open.voice].filter((t): t is VoiceTurn => !!t && !empty(t)),
   ].filter((turn) => !!turnText(turn)).map(shown).sort((a, b) => (a.startMs ?? a.lastAt) - (b.startMs ?? b.lastAt));
-  return { state: emptyTranscript(state.blocks), journal: pending };
+  return { state: emptyTranscript(), journal: pending };
 }
 
 /** Plain-text recap of the turns the agent never heard, newest kept first. */

@@ -6136,7 +6136,6 @@ export function ChatClient({
     onTurns: (visible) => setMessages((m) => withLiveTurns(m, visible, voiceBubbleHtml,
       (bubble) => ({ ...bubble, t: fmtTimeAt(Date.now()) }))),
     history: liveHistory,
-    source: gptLiveStatus?.source,
     // Only an explicit model is stated, and the backend's own name rather than
     // the account's label.
     facts: () => ({
@@ -6186,8 +6185,8 @@ export function ChatClient({
     void gptLiveStart();
   }, [gptLiveState, gptLiveStop, gptLiveStart]);
 
-  // Through Codex no key is needed: what it lacks, the click says.
-  const composerGptLive = gptLiveStatus?.enabled && (gptLiveStatus.source === 'codex' || gptLiveStatus.hasKey)
+  // What a call lacks on this computer, the click says.
+  const composerGptLive = gptLiveStatus?.enabled
     ? { state: gptLiveState, toggle: toggleGptLive }
     : null;
 

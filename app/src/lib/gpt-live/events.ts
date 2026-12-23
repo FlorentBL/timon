@@ -2,12 +2,10 @@
  * Pure reading of the `oai-events` data channel, and which announcement of a
  * delegation counts.
  *
- * A session opened with an API key and one opened by the Codex CLI talk two
- * dialects. The first sends `session.*` events with a `delta`, and a delegation
- * that is only an id. The second drops the prefix, sends each fragment as an
- * `*.added` item, and a delegation that carries the request. It also repeats
- * the same words as `turn.*` events, which are left aside: one source of words
- * only. A name nobody knows is reported as such, type only: its content may be
+ * Each fragment of speech comes as an `*.added` item, and a delegation carries
+ * the request. The same words are repeated as `turn.*` events, which are left
+ * aside: one source of words only. Some names carry a `session.` prefix, others
+ * do not. A name nobody knows is reported as such, type only: its content may be
  * what was said.
  */
 import type { VoiceSpeaker } from './bridge';
@@ -16,7 +14,7 @@ export type ChannelEvent =
   | { kind: 'started' }
   | { kind: 'transcript'; speaker: VoiceSpeaker; delta: string; startMs: number | null; endMs: number | null }
   /** `target` is `null` when the event names none. `request` is empty when the
-   *  event only names the delegation; `offsetMs` places it on the timeline the
+   *  event carries no words; `offsetMs` places it on the timeline the
    *  transcripts are stamped with. */
   | { kind: 'delegation'; id: string; target: string | null; request: string; offsetMs: number | null }
   | { kind: 'closed' }
@@ -26,11 +24,9 @@ export type ChannelEvent =
 
 type Raw = {
   type?: unknown;
-  delta?: unknown;
   start_ms?: unknown;
   end_ms?: unknown;
   offset_ms?: unknown;
-  delegation?: { id?: unknown; target?: unknown };
   item?: { id?: unknown; text?: unknown; target?: unknown; content?: unknown };
   error?: { message?: unknown };
 };
@@ -78,11 +74,9 @@ export function readChannelEvent(data: string): ChannelEvent {
       return { kind: 'started' };
     case 'closed':
       return { kind: 'closed' };
-    case 'input_transcript.delta':
     case 'input_transcript.added':
-    case 'output_transcript.delta':
     case 'output_transcript.added': {
-      const delta = name.endsWith('.added') ? text(raw.item?.text) : text(raw.delta);
+      const delta = text(raw.item?.text);
       if (!delta) return { kind: 'ignored' };
       return {
         kind: 'transcript',
@@ -93,12 +87,12 @@ export function readChannelEvent(data: string): ChannelEvent {
       };
     }
     case 'delegation.created': {
-      const id = text(raw.delegation?.id) ?? text(raw.item?.id);
+      const id = text(raw.item?.id);
       if (!id) return unknown;
       return {
         kind: 'delegation',
         id,
-        target: text(raw.delegation?.target) ?? text(raw.item?.target),
+        target: text(raw.item?.target),
         request: contentText(raw.item?.content),
         offsetMs: timeline(raw.offset_ms),
       };

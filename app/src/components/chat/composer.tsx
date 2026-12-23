@@ -393,9 +393,7 @@ function ChatComposer() {
     ? i18n('gptLive.start')
     : gptLive.state === 'connecting'
       ? i18n('gptLive.connecting')
-      : gptLive.state === 'closing'
-        ? i18n('gptLive.closing')
-        : `${i18n('gptLive.live')} · ${i18n('gptLive.stop')}`;
+      : `${i18n('gptLive.live')} · ${i18n('gptLive.stop')}`;
 
   return (
     <div data-composer-dock="" data-send-ready={canSend ? 'true' : 'false'} className={cn(
@@ -743,9 +741,8 @@ function ChatComposer() {
           <button
             type="button"
             onClick={gptLive.toggle}
-            disabled={gptLive.state === 'closing'}
             className={cn(
-              'relative grid size-8 place-items-center rounded-full transition-colors disabled:opacity-60',
+              'relative grid size-8 place-items-center rounded-full transition-colors',
               liveOn
                 ? 'bg-primary/15 text-primary'
                 : 'text-muted-foreground hover:bg-foreground/[0.07] hover:text-foreground',
@@ -754,7 +751,7 @@ function ChatComposer() {
             aria-label={gptLiveLabel}
             aria-pressed={liveOn}
           >
-            {gptLive.state === 'connecting' || gptLive.state === 'closing'
+            {gptLive.state === 'connecting'
               ? <Loader2 className="size-4 animate-spin" />
               : <AudioLines className={cn('size-4', gptLive.state === 'live' && 'motion-safe:animate-pulse')} />}
           </button>

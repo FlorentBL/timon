@@ -38,7 +38,7 @@ function open(t: TestContext, element = player(), navigator: CallNavigator = {},
   const reports: PlaybackReport[] = [];
   const blocked: boolean[] = [];
   const device = openCallDevice({
-    element, navigator, source: 'codex',
+    element, navigator,
     onBlocked: (value) => blocked.push(value),
     send: (report) => reports.push(report),
     visible: () => visible.now,
@@ -174,7 +174,7 @@ function timed(t: TestContext, navigator: CallNavigator = {}, system?: { title: 
   const reports: PlaybackReport[] = [];
   const clock = { at: 0 };
   const device = openCallDevice({
-    element, navigator, source: 'codex', system,
+    element, navigator, system,
     onBlocked: () => {}, send: (report) => reports.push(report), now: () => clock.at,
   });
   const look = async (seconds: number, bytes: number) => {
@@ -258,7 +258,7 @@ test('the report says how the sphere ran during this call, not the one before', 
   draw(900);
   const reports: PlaybackReport[] = [];
   const call = () => openCallDevice({
-    element: player(), navigator: {}, source: 'codex', onBlocked: () => {}, send: (report) => reports.push(report), sphere: meter,
+    element: player(), navigator: {}, onBlocked: () => {}, send: (report) => reports.push(report), sphere: meter,
   });
   const first = call();
   first.voiceSpoke();
