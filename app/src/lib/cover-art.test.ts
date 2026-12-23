@@ -60,7 +60,7 @@ test('a light ground takes a dark mark', () => {
 });
 
 test('without colours the hue of the category is kept close', () => {
-  for (const seed of ['a', 'mail', 'growth-studio', 'zzz']) {
+  for (const seed of ['a', 'mail', 'kanban-stats', 'zzz']) {
     const hues = [...coverPaint({ seed, hue: 250 }).background.matchAll(/oklch\([\d.]+ [\d.]+ (\d+)\)/g)].map((m) => Number(m[1]));
     assert.ok(hues.length > 0);
     for (const hue of hues) assert.ok(Math.abs(hue - 250) <= 40, `${seed}: ${hue}`);
