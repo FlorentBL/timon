@@ -17,7 +17,6 @@ const ORIGIN_ICONS: Record<SkillOrigin, LucideIcon> = {
   you: UserRound,
   shipped: Package,
   plugin: Blocks,
-  imported: Download,
 };
 
 export function SkillsNav(): ReactElement {

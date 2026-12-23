@@ -1,8 +1,8 @@
 /** The facts beside an item's page: what it is and where it comes from. */
-import type { ReactElement } from 'react';
+import type { ReactElement, ReactNode } from 'react';
 import { t } from '@/lib/i18n';
 
-export function ItemDetails({ facts }: { facts: readonly { label: string; value: string }[] }): ReactElement {
+export function ItemDetails({ facts }: { facts: readonly { label: string; value: ReactNode }[] }): ReactElement {
   return (
     <section className="rounded-2xl bg-card px-4 py-3.5">
       <h2 className="m-0 text-[13px] font-semibold">{t('pluginsArea.items.details')}</h2>

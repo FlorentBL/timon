@@ -53,22 +53,79 @@
       "signIn": "Sign-in needed"
     },
     "skills": {
+      "heroTitle": "Teach your agents your craft",
       "subtitle": "Your way of doing things, written once and given to the agents you choose.",
       "editFiles": "Attach a skill to an agent in Edit Agent Config",
       "create": "Create a skill",
       "import": "Import",
-      "importSubtitle": "Skills of other tools on this computer. Open one to copy it into {brand}.",
-      "open": "Open",
-      "openNamed": "Open {name}",
+      "importSubtitle": "Skills of other tools on this computer. Copy one into {brand} to give it to your agents.",
       "none": "No skills yet. Create one with “Create a skill”: it is stored at {path}.",
       "noneHere": "No skill here yet.",
       "originLabel": "Origin",
       "origin": {
         "you": "Yours",
         "shipped": "Shipped with {brand}",
-        "plugin": "Brought by a plugin",
-        "imported": "Imported"
-      }
+        "plugin": "Brought by a plugin"
+      },
+      "by": {
+        "you": "Your {brand} skill",
+        "global": "Global Claude skill",
+        "project": "Project skill",
+        "plugin": "From the {plugin} plugin"
+      },
+      "give": "Give to an agent",
+      "giveNamed": "Give {name} to an agent",
+      "giveTo": "Give {name} to {agent}",
+      "agents": "Agents",
+      "agentsNamed": "Choose the agents that use {name}",
+      "importNamed": "Import {name} into {brand}",
+      "whoCanUse": "Who can use it?",
+      "save": "Save",
+      "cancel": "Cancel",
+      "saved": "Saved. It takes effect the next time the agents start.",
+      "noAgent": "No agent yet.",
+      "filterAgents": "Filter agents",
+      "holdersForbidden": "Your account cannot see which agents have this skill.",
+      "via": {
+        "excluded": "Excluded for this agent",
+        "global": "Given to every agent",
+        "project": "Through its project",
+        "role": "Through its role"
+      },
+      "toolsAsked": "This skill asks for these tools: {tools}. An agent that has it can use them without asking.",
+      "toolsAdded": "Will also be able to use {tools} without asking",
+      "toolsLacking": "Does not have {tools} yet",
+      "toolsTitle": "Tools it asks for",
+      "toolsText": "An agent that has this skill can use them without asking.",
+      "featured": "Featured",
+      "showOnce": "Show it once",
+      "showOnceText": "Explain how you do something to an agent. It writes it down, you reread it, and every agent you choose follows it.",
+      "withAgent": "Create with an agent",
+      "writeIt": "Write it yourself",
+      "exampleYou": "When a quote goes unanswered, we wait five days and keep the reminder light.",
+      "exampleAgent": "Written down in “Follow up on a quote”.",
+      "askText": "I want to teach you how we do something, so you can write it down as a skill. Here is how it goes:",
+      "noMainAgent": "There is no main agent to talk to. Write the skill yourself.",
+      "shelf": {
+        "plugin": "Brought by your plugins",
+        "pluginText": "A plugin teaches your agents how to use it, as soon as it is installed.",
+        "global": "Bring the skills you have",
+        "globalText": "Skills of other tools on this computer. Copy one into {brand} to give it to your agents.",
+        "shipped": "Shipped with {brand}",
+        "shippedText": "Ready to give to your agents."
+      },
+      "shippedHint": "{brand} writes these into its skills folder. Only an administrator changes them.",
+      "maskedHint": "Another skill has the same ID and takes its place.",
+      "edit": "Edit the skill",
+      "openWindow": "Open in a window",
+      "overview": "Overview",
+      "whatItReads": "What the agent reads",
+      "emptyFile": "This skill has no instructions yet.",
+      "commandType": "Command",
+      "updated": "Updated",
+      "access": "Access",
+      "editable": "Editable",
+      "file": "File"
     },
     "search": {
       "connectors": "{count, plural, one {# connector} other {# connectors}} for “{query}”",
@@ -90,7 +147,9 @@
       "identifier": "Identifier",
       "manage": "Settings",
       "noConnector": "This connector is not here",
-      "noSkill": "This skill is not here"
+      "noSkill": "This skill is not here",
+      "agentCount": "{count, plural, one {# agent} other {# agents}}",
+      "noDescription": "No description yet."
     }
   }
 }

@@ -1,6 +1,6 @@
 'use client';
 
-/** A connector and a skill as rows of the common card: the lists of the spaces and of the search. */
+/** A connector as a row of the common card, and what connectors and skills are drawn with. */
 import type { ReactElement } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -17,7 +17,7 @@ import type { ItemTileValue } from './context';
 import { ItemRow, ItemTile } from './pieces';
 
 export const CONNECTOR_HUE = 220;
-export const ORIGIN_HUES: Record<SkillOrigin, number> = { you: 250, shipped: 285, plugin: 70, imported: 200 };
+export const ORIGIN_HUES: Record<SkillOrigin, number> = { you: 250, shipped: 285, plugin: 70 };
 
 export function connectorTile(entry: ConnectorEntry, size: ItemTileValue['size']): ItemTileValue {
   return { kind: 'connector', id: entry.item.id, name: entry.item.name, logo: entry.logo, hue: CONNECTOR_HUE, size };
