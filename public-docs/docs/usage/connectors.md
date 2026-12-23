@@ -25,7 +25,7 @@ Connecting creates an MCP server named `app-<name>`, for example `app-linear`: i
 
 ## Connected: what works and what needs you
 
-**Connected** lists every declared server: the official connectors, the servers you or an agent added, those a plugin brought, and those Claude loads by itself. Each line says where the server stands, and when it needs you, offers the one step that repairs it: sign in again, replace the key, check the settings, open the plugin or open the vault. A connector a plugin declared, or one attached on its request, says **Provided by** and the plugin's name, which leads to the plugin's page.
+**Connected** lists every declared server: the official connectors, the servers you or an agent added, those a plugin brought, and those Claude loads from its local configuration on this machine (the [connectors of your claude.ai account](#connectors-of-your-claudeai-account) have their own line, at the bottom of the page). Each line says where the server stands, and when it needs you, offers the one step that repairs it: sign in again, replace the key, check the settings, open the plugin or open the vault. A connector a plugin declared, or one attached on its request, says **Provided by** and the plugin's name, which leads to the plugin's page.
 
 ## Give a connector to an agent
 
@@ -34,6 +34,31 @@ Besides the question asked when connecting, the **Agents** tab of a connector's 
 Agents running on a backend that only loads local MCP servers do not receive connectors, since every connector is a remote server.
 
 If Linear showed **Connected** but your agent saw no tools and reported `-32001`, try a new conversation after updating Timon. Existing sign-ins work with the corrected authorization header. If the error persists, check its `error.data.reason`. For `oauth_refresh_failed` or `oauth_refresh_unavailable`, sign in again. For `upstream_unauthorized`, check the account or key with the publisher.
+
+## Connectors of your claude.ai account
+
+If you sign Claude in with a claude.ai account, the connectors you set up on claude.ai (Gmail, Asana, Box…) come with it. **Timon blocks them by default**: no agent loads them, in a chat, a task or a routine, whatever its own settings, and a connector you add on claude.ai later is blocked too. They are not listed among your connectors and do not count as connected.
+
+When Timon has found some, one line at the bottom of **Plugins → Connectors** says how many and where they stand. **Show the list** names them, **Allow** switches them on or off, and **Remove from Timon** takes them out. The same setting is on the page of the Claude provider, under **Settings → AI models → Providers → Anthropic**.
+
+| State | Agents | In Timon |
+|---|---|---|
+| Blocked (default) | None loads them. | One line at the bottom of the connectors page. |
+| Allowed | Claude agents can use them, and each agent's own choices apply again. | The same line. |
+| Removed | None loads them. | They show nowhere: not on the connectors page, in search, in an agent's settings or in the lists of MCP servers (`timon mcp list`, `mcp_server_list`). |
+
+Nothing is deleted on claude.ai, and each agent's own choices are kept: allowing the connectors again restores them. Once they are removed, bring them back from the Anthropic provider page.
+
+Changing this takes an account allowed to manage MCP servers. An agent can read the setting (`mcp_account_connectors`) but not change it. From a terminal:
+
+```bash
+timon mcp account-connectors            # show the current state
+timon mcp account-connectors allowed    # or blocked, removed
+```
+
+`TIMON_ACCOUNT_CONNECTORS`, set in the environment or the configuration file, decides instead, and the screens can no longer change it.
+
+If Timon had already found such connectors when they became blocked, a notification says so once. It also names your notes connector if it is one of them.
 
 ## Disconnect a connector
 
