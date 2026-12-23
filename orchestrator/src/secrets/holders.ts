@@ -90,7 +90,7 @@ export type Holder = {
 
 export const HOLDERS: readonly Holder[] = [
   { id: 'vault', label: 'Secrets', owner: 'vault', rotates: true, manage: '/secrets', source: { kind: 'secrets', mcp: false } },
-  { id: 'mcp', label: 'MCP server variables, headers and arguments', owner: 'mcp', rotates: true, manage: '/mcp', source: { kind: 'secrets', mcp: true }, view: true },
+  { id: 'mcp', label: 'MCP server variables, headers and arguments', owner: 'mcp', rotates: true, manage: '/plugins/connectors', source: { kind: 'secrets', mcp: true }, view: true },
   { id: 'plugin-settings', label: 'Plugin and provider settings', owner: 'plugin', rotates: true, manage: '/plugins', source: { kind: 'plugin-kv', prefix: PLUGIN_SETTING_KV_PREFIX, narrow: 'not-browser' } },
   { id: 'plugin-connections', label: 'Plugin connections', owner: 'plugin', rotates: true, manage: '/plugins', source: { kind: 'plugin-kv', prefix: PLUGIN_CONNECTION_KV_PREFIX } },
   { id: 'plugin-own', label: 'Plugins’ own secrets', owner: 'plugin', rotates: true, manage: '/plugins', source: { kind: 'plugin-kv', prefix: PLUGIN_OWN_SECRET_KV_PREFIX } },
@@ -98,7 +98,7 @@ export const HOLDERS: readonly Holder[] = [
   { id: 'machines', label: 'Machine tokens', owner: 'machine', rotates: true, manage: '/machines', source: { kind: 'column', column: { table: 'machines', key: 'id', column: 'token_enc', identity: machineTokenIdentity } } },
   { id: 'trigger-incoming', label: 'Trigger webhook secrets', owner: 'trigger', rotates: true, manage: '/triggers', source: { kind: 'column', column: { table: 'triggers', key: 'id', column: 'secret', identity: triggerSecretIdentity } } },
   { id: 'trigger-outgoing', label: 'Trigger signing secrets', owner: 'trigger', rotates: true, manage: '/triggers', source: { kind: 'column', column: { table: 'triggers', key: 'id', column: 'outbound_secret', identity: triggerOutboundSecretIdentity } } },
-  { id: 'mcp-oauth-pending', label: 'MCP sign-ins in progress', owner: 'mcp', rotates: true, manage: '/mcp', source: { kind: 'column', column: { table: 'mcp_oauth_pending', key: 'state_hash', column: 'flow', identity: mcpOAuthPendingIdentity } } },
+  { id: 'mcp-oauth-pending', label: 'MCP sign-ins in progress', owner: 'mcp', rotates: true, manage: '/plugins/connectors', source: { kind: 'column', column: { table: 'mcp_oauth_pending', key: 'state_hash', column: 'flow', identity: mcpOAuthPendingIdentity } } },
   // The desktop app's own passwords live in the system keychain, under a key
   // the vault does not hold: listed so nobody believes a rotation covers them.
   { id: 'browser-native', label: 'Browser passwords kept by the system keychain', owner: 'browser', rotates: false, manage: null, source: { kind: 'external' } },
