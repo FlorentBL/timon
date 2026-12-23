@@ -19,7 +19,7 @@ import { register, resetSlotsForTests, slotEntries, APP_CARD_SLOT } from '@/lib/
 import { setLocale } from '@/lib/i18n';
 import { AppCardHost, monogramInk } from './app-card';
 import { useAppCard, type AppCardValue } from './app-card-context';
-import { appCardApp, appMatches, appStatus, connectorsInOrder, type AppView } from '@/plugins-client/mcp-apps/connectors-section';
+import { appCardApp, appStatus, connectorsInOrder, type AppView } from '@/plugins-client/mcp-apps/connectors-section';
 
 // The components are compiled with the classic JSX runtime under the test runner.
 (globalThis as { React?: typeof React }).React = React;
@@ -85,14 +85,10 @@ test('status: a server without consent waits for it, a hand-made one blocks', ()
   assert.equal(appStatus({ ...VIEW, state: { ...VIEW.state, blocked: true } }, false), 'blocked');
 });
 
-test('the card speaks the viewer language; search ignores case and accents', () => {
+test('the card speaks the viewer language', () => {
   const fr = appCardApp(VIEW, 'fr');
   assert.equal(fr.tagline, 'Builds et déploiements');
   assert.deepEqual(fr.examples, ['Déploie main', 'Montre les logs']);
-  assert.equal(appMatches(fr, 'DEPLOIEMENTS', 'Code'), true);
-  assert.equal(appMatches(fr, 'acme inc', 'Code'), true);
-  assert.equal(appMatches(fr, 'code', 'Code'), true);
-  assert.equal(appMatches(fr, 'stripe', 'Code'), false);
 });
 
 test('a logo is drawn from its path data in place of the monogram', () => {

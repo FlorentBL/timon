@@ -1,0 +1,102 @@
+{
+  "connectorsSpace": {
+    "state": {
+      "unchecked": "Pas encore vérifié",
+      "available": "Non connecté",
+      "signin": "Connexion requise",
+      "expired": "À reconnecter",
+      "failed": "Ne répond pas",
+      "held": "Coffre nécessaire",
+      "signinNote": "Vous ne vous êtes pas encore connecté : les agents ne peuvent pas s’en servir.",
+      "expiredNote": "La connexion a expiré ou a été refusée. Reconnectez-le pour rétablir l’accès.",
+      "failedNote": "Il n’a pas répondu au dernier essai de Timon.",
+      "claudeSignIn": "Connectez-le depuis Claude : Timon ne peut pas le faire à votre place."
+    },
+    "origin": {
+      "catalog": "Connecteur officiel",
+      "manual": "Ajouté sur cette machine",
+      "plugin": "Apporté par un plugin",
+      "google": "Connecteur Google",
+      "claude_ai": "De votre compte claude.ai",
+      "claude_cli": "De votre configuration Claude locale",
+      "agent": "Ajouté par l’agent {agent}"
+    },
+    "remove": {
+      "unknown": "Les agents qui l’utilisent perdent ses outils à leur prochain démarrage.",
+      "nobody": "Aucun agent ne l’utilise.",
+      "losers": "Ces agents perdent ses outils à leur prochain démarrage : {agents}.",
+      "disconnect": "Timon supprime son serveur, avec sa clé s’il en a une."
+    },
+    "agents": {
+      "who": "Qui pourra s’en servir ?",
+      "loadFailed": "Impossible de charger vos agents. Vous pourrez les choisir plus tard.",
+      "none": "Vous n’avez pas encore d’agent à qui le donner.",
+      "later": "Vous pourrez changer ce choix sur la page du connecteur.",
+      "failed": "Impossible de mettre à jour certains agents : {error}",
+      "count": "{count, plural, one {# agent} other {# agents}}"
+    },
+    "connect": {
+      "title": "Connecter {name}",
+      "oauth": "{publisher} ouvre une page de connexion. Timon ne voit jamais votre mot de passe.",
+      "continue": "Continuer chez {publisher}"
+    },
+    "repair": {
+      "secrets": "Ouvrir Secrets",
+      "google": "Réglages Google",
+      "signin": "Se connecter",
+      "reconnect": "Reconnecter",
+      "plugin": "Ouvrir le plugin",
+      "key": "Remplacer la clé",
+      "edit": "Vérifier les réglages",
+      "named": "{action} : {name}"
+    },
+    "edit": "Modifier",
+    "editNamed": "Modifier {name}",
+    "deleteNamed": "Supprimer {name}",
+    "card": {
+      "connectNamed": "Connecter {name}",
+      "reconnectNamed": "Reconnecter {name}"
+    },
+    "home": {
+      "title": "Vos agents travaillent dans vos outils",
+      "manage": "Gérer",
+      "nothing": "Rien n’est encore connecté. Choisissez un service ci-dessous, ou ajoutez votre propre serveur MCP.",
+      "nothingReadOnly": "Rien n’est encore connecté. Demandez à un administrateur de connecter un service."
+    },
+    "bento": {
+      "label": "À quoi servent les connecteurs",
+      "see": "Voir {name}",
+      "askTitle": "Demandez, il va chercher",
+      "askText": "Une fois un service connecté, vos agents le lisent et y agissent quand vous le demandez."
+    },
+    "connected": {
+      "empty": "Rien n’est encore connecté"
+    },
+    "outcome": {
+      "done": "{name} est connecté. Choisissez qui peut s’en servir dans l’onglet Agents.",
+      "failed": "Impossible de se connecter à {name} : {error}"
+    },
+    "page": {
+      "overview": "Présentation",
+      "agents": "Agents",
+      "tools": "Outils",
+      "usedBy": "Qui s’en sert",
+      "usedByNobody": "Aucun agent pour l’instant",
+      "lastSeen": "Joint la dernière fois",
+      "endpoint": "Point d’accès MCP",
+      "google": "Ce serveur se règle depuis le connecteur Google.",
+      "env": "Variables d’environnement : {names}. Leurs valeurs restent masquées.",
+      "headers": "En-têtes : {names}. Leurs valeurs restent masquées.",
+      "shadows": "Ce serveur porte l’identifiant du connecteur officiel {name}. Supprimez-le pour connecter celui-ci.",
+      "agentsClaude": "Claude l’active pour les agents qui tournent sur Claude. Vous pouvez le couper pour chaque agent dans la barre latérale de son chat.",
+      "agentsFirst": "Connectez-le d’abord, puis choisissez qui peut s’en servir.",
+      "agentsUnknown": "Votre compte ne voit pas quels agents l’utilisent.",
+      "agentsReadOnly": "Seule une personne qui gère les agents peut changer ce choix.",
+      "agentsNextStart": "Les changements s’appliquent au prochain démarrage d’un agent."
+    },
+    "copy": "Copier",
+    "copyNamed": "Copier : {name}",
+    "copied": "Copié",
+    "copyFailed": "Impossible de copier"
+  }
+}
