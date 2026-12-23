@@ -154,7 +154,7 @@ export function searchText(listing, text) {
   }
   for (const item of items) {
     const label = item.label ? `  ${item.label}` : '';
-    out += `${item.id}  ${item.version}${item.channel === 'beta' ? ' (beta)' : ''}  ${TRUST[item.trust] ?? item.trust}, by ${item.publisher}${label}\n`;
+    out += `${item.id}  ${item.version}${item.channel === 'beta' ? ' (beta)' : ''}  ${TRUST[item.trust] ?? item.trust}, by ${item.publisher}${item.access === 'pro' ? ', Timon Pro' : ''}${label}\n`;
     if (item.description) out += `    ${item.description.split('\n')[0]}\n`;
     if (item.refusal) out += `    not offered here: ${item.refusal.message}\n`;
   }
@@ -171,6 +171,7 @@ export function infoText(answer) {
   const publisher = page.publisher ?? {};
   let out = `${page.label ?? page.id} (${page.id})\n`;
   out += `by ${publisher.displayName ?? publisher.handle} (${publisher.handle}${publisher.verified ? ', verified' : ''}) · ${TRUST[page.trust] ?? page.trust}\n`;
+  if ((indexed?.access ?? page.access) === 'pro') out += 'Timon Pro: downloaded with an active licence (`timon license activate <key>`).\n';
   if (page.description) out += `\n${page.description.trim()}\n\n`;
   const latest = page.latest ?? {};
   const offered = [latest.stable ? `${latest.stable} (stable)` : null, latest.beta ? `${latest.beta} (beta)` : null].filter(Boolean);

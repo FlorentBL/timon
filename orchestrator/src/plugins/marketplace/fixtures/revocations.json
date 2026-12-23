@@ -3,7 +3,7 @@
   "signature": {
     "alg": "ed25519",
     "keyId": "timon-marketplace-test",
-    "sig": "QCKsUcKBu7DNOWoCc9oXUbX2ZfP/LkNiVnZZUg/cAzgFk5Rd9sXZ4z1vyDm7/bPTTiFtNvRTstsemERGKobgAw=="
+    "sig": "4z+ESQOmGjb/FmA0Vnhrbgg7klsqqvklm0JW4mYPkTF9mjLeZkVeQyCOCEs8YH5D/46YL5rJDae9GAqI9Lb1Cw=="
   },
   "seq": 7,
   "expires": "2026-12-18T00:00:00Z"

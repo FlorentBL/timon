@@ -157,6 +157,8 @@ export type AvailableUpdate = {
   to: IndexVersion;
   /** Permissions the index says the new version adds; the archive may add more (`indexAddsPermissions`). */
   addedPermissions: string[];
+  /** A Pro plugin: its archive is downloaded with the licence (`pro-download.ts`). */
+  pro?: true;
 };
 
 export type UpdateCheck = {
@@ -208,7 +210,11 @@ export function findUpdates(installed: readonly InstalledPlugin[], index: Catalo
     if (!listed || !isMarketplaceVersion(plugin.version)) continue;
     const { offer, blocked } = pickUpdate(listed, plugin.version, options);
     if (offer) {
-      out.available.push({ id: plugin.id, pkg: plugin.pkg, from: plugin.version, to: offer, addedPermissions: indexAddsPermissions(plugin.manifest, offer) });
+      out.available.push({
+        id: plugin.id, pkg: plugin.pkg, from: plugin.version, to: offer,
+        addedPermissions: indexAddsPermissions(plugin.manifest, offer),
+        ...(listed.access === 'pro' ? { pro: true as const } : {}),
+      });
     }
     if (blocked) out.incompatible.push({ id: plugin.id, from: plugin.version, version: blocked.version, needs: blocked.needs });
   }

@@ -15,6 +15,7 @@ import { dirname, join, relative } from 'node:path';
 import type { NpmRunner } from '../../plugins/install.js';
 import type { CatalogIndexPayload, IndexVersion } from '../../plugins/marketplace/contract.js';
 import type { InstalledPlugin } from '../../plugins/marketplace/updates.js';
+import type { ProRefusalCode } from '../../plugins/marketplace/pro-download.js';
 import type { UpdateWave } from './updates.js';
 
 const { addPlugin } = await import('../../plugins/install.js');
@@ -24,6 +25,7 @@ const { buildTarGz, extractTarGz } = await import('../../plugins/tar-reader.js')
 const { UpdateStore } = await import('../../plugins/marketplace/update-store.js');
 const { pluginDataDir } = await import('../../paths.js');
 const { MarketplaceUpdates, UpdateError } = await import('./updates.js');
+const { ProDownloadError } = await import('../../plugins/marketplace/pro-download.js');
 
 const WORK = mkdtempSync(join(tmpdir(), 'timon-marketplace-updates-'));
 let serial = 0;
@@ -75,7 +77,9 @@ type Harness = {
   waves: UpdateWave[];
   /** Archives the stub serves, by `id@version`. */
   served: Map<string, Buffer>;
-  plugins: Array<{ id: string; versions: IndexVersion[] }>;
+  plugins: Array<{ id: string; versions: IndexVersion[]; access?: 'pro' }>;
+  /** What the Pro download answers instead of the archive. */
+  proRefusal: { code: ProRefusalCode | null };
   installedVersion(id: string): string | null;
 };
 
@@ -111,8 +115,9 @@ function harness(): Harness {
   };
   const index = (): CatalogIndexPayload => ({
     schema: 1, kind: 'catalog-index', seq: 1, generatedAt: '2026-12-01T00:00:00Z', expiresAt: '2026-12-02T00:00:00Z',
-    plugins: plugins.map((plugin) => ({ id: plugin.id, publisher: 'acme-tools', trust: 'verified', latest: { stable: null, beta: null }, versions: plugin.versions })),
+    plugins: plugins.map((plugin) => ({ id: plugin.id, publisher: 'acme-tools', trust: 'verified', access: plugin.access, latest: { stable: null, beta: null }, versions: plugin.versions })),
   });
+  const proRefusal: Harness['proRefusal'] = { code: null };
   const service = new MarketplaceUpdates({
     store: new UpdateStore(join(home, 'marketplace')),
     index,
@@ -120,7 +125,8 @@ function harness(): Harness {
     channel: () => 'stable',
     apiVersion: 29,
     node: '22.11.0',
-    fetchArchive: async (version) => {
+    fetchArchive: async (version, access) => {
+      if (access === 'pro' && proRefusal.code) throw new ProDownloadError(proRefusal.code);
       const owner = plugins.find((plugin) => plugin.versions.includes(version));
       const bytes = owner ? served.get(`${owner.id}@${version.version}`) : undefined;
       if (!bytes) throw new Error('not served');
@@ -133,7 +139,7 @@ function harness(): Harness {
     log: () => undefined,
   });
   return {
-    root, config, service, sources, waves, served, plugins,
+    root, config, service, sources, waves, served, plugins, proRefusal,
     installedVersion: (id) => installed().find((plugin) => plugin.id === id)?.version ?? null,
   };
 }
@@ -274,4 +280,19 @@ test('an archive under another npm name is not an update of the plugin', async (
   const report = await h.service.check();
   assert.deepEqual(report.failed, ['acme-notes']);
   assert.equal(h.installedVersion('acme-notes'), '1.0.0');
+});
+
+test('a Pro update goes through the licence: refused without it, installed with it', async () => {
+  const h = harness();
+  await install(h, 'acme-pro', '1.0.0');
+  publish(h, 'acme-pro', '1.1.0');
+  h.plugins.find((plugin) => plugin.id === 'acme-pro')!.access = 'pro';
+  h.proRefusal.code = 'license_inactive';
+  await assert.rejects(h.service.prepare('acme-pro'), (error: unknown) => error instanceof UpdateError && error.code === 'license_inactive');
+  h.service.setAuto('acme-pro', true);
+  assert.deepEqual((await h.service.check()).failed, ['acme-pro']);
+  assert.equal(h.installedVersion('acme-pro'), '1.0.0');
+
+  h.proRefusal.code = null;
+  assert.equal((await h.service.prepare('acme-pro')).preview.version, '1.1.0');
 });

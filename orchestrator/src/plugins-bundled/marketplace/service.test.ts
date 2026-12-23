@@ -88,9 +88,11 @@ test('refresh: the signed index is verified, listed, and announced once', async 
   const stable = h.service.list();
   assert.deepEqual(stable.items.map((item) => [item.id, item.version, item.compatible]), [
     ['kanban-stats', '1.4.1', true],
+    ['multi-user', '1.0.0', true],
     ['pomodoro-widget', '0.3.0', true],
     ['weather', '1.1.0', true],
   ]);
+  assert.deepEqual(stable.items.map((item) => item.access ?? 'free'), ['free', 'pro', 'free', 'free'], 'the list says which plugin is Pro');
   assert.equal(stable.index.seq, 42);
   const beta = h.service.list({ channel: 'beta' }).items.find((item) => item.id === 'kanban-stats');
   assert.equal(beta?.version, '2.0.0-beta.1');
@@ -108,7 +110,7 @@ test('an index whose signature does not verify is ignored, the one held stays', 
   h.respond(() => Response.json(forged));
   assert.equal(await h.service.refresh(), 'failed');
   assert.equal(h.service.status().lastRefresh?.error, 'invalid_response');
-  assert.equal(h.service.list().total, 3, 'the last valid index is still the catalog');
+  assert.equal(h.service.list().total, 4, 'the last valid index is still the catalog');
   assert.deepEqual(h.changes, [42]);
 });
 
@@ -125,10 +127,10 @@ test('the signed index may select plugins; an unreadable value is dropped, the e
     return h.service.list().items.map((item) => ('featured' in item ? item.featured : 'none'));
   };
 
-  assert.deepEqual(await served([true, 2, false]), [true, 2, false]);
-  assert.deepEqual(await served([]), ['none', 'none', 'none'], 'an index without the field stays valid');
-  assert.deepEqual(await served(['yes', -1, 1.5]), ['none', 'none', 'none']);
-  assert.deepEqual(await served([100000, null, { rank: 1 }]), ['none', 'none', 'none']);
+  assert.deepEqual(await served([true, 2, false]), [true, 2, false, 'none']);
+  assert.deepEqual(await served([]), ['none', 'none', 'none', 'none'], 'an index without the field stays valid');
+  assert.deepEqual(await served(['yes', -1, 1.5]), ['none', 'none', 'none', 'none']);
+  assert.deepEqual(await served([100000, null, { rank: 1 }]), ['none', 'none', 'none', 'none']);
 });
 
 test('an unsigned or malformed index never becomes a catalog', async () => {
@@ -152,7 +154,7 @@ test('offline: nothing is requested, the cached state answers', async () => {
   h.setOnline(false);
   h.clock.now = new Date(FIXTURE_NOW.getTime() + PAGE_TTL_MS + 1);
   assert.equal(await h.service.refresh(), 'offline');
-  assert.equal(h.service.list().total, 3, 'the cached index is read back');
+  assert.equal(h.service.list().total, 4, 'the cached index is read back');
   assert.equal(h.service.list().index.source, 'cache');
   const page = await h.service.plugin('kanban-stats');
   assert.equal(page.stale, true);
@@ -169,7 +171,7 @@ test('network failure: the last known index and pages stay', async () => {
   h.respond(() => { throw new TypeError('fetch failed'); });
   assert.equal(await h.service.refresh(), 'failed');
   assert.equal(h.service.status().lastRefresh?.error, 'network');
-  assert.equal(h.service.list().total, 3);
+  assert.equal(h.service.list().total, 4);
   h.clock.now = new Date(FIXTURE_NOW.getTime() + PAGE_TTL_MS + 1);
   const page = await h.service.plugin('kanban-stats');
   assert.equal(page.stale, true);
@@ -188,7 +190,7 @@ test('pages: fresh from the cache, searched locally, dropped on a 404', async ()
   assert.deepEqual(h.service.list({ q: 'BURN' }).items.map((item) => item.id), ['kanban-stats'], 'keywords of a cached page match');
   assert.deepEqual(h.service.list({ q: 'jdoe' }).items.map((item) => item.id), ['pomodoro-widget'], 'the publisher matches');
   assert.equal(h.service.list({ q: 'Kanban' }).items[0]?.label, 'Kanban statistics');
-  assert.deepEqual(h.service.list({ limit: 1, offset: 1 }).items.map((item) => item.id), ['pomodoro-widget']);
+  assert.deepEqual(h.service.list({ limit: 1, offset: 2 }).items.map((item) => item.id), ['pomodoro-widget']);
 
   h.clock.now = new Date(FIXTURE_NOW.getTime() + PAGE_TTL_MS + 1);
   h.respond(() => new Response('', { status: 404 }));
@@ -201,7 +203,7 @@ function pageResponder(url: string): Response {
   const match = url.match(/\/api\/v1\/plugins\/([a-z0-9-]+)$/);
   if (match?.[1] === 'weather') return new Response('', { status: 404 });
   if (match) {
-    const latest = match[1] === 'kanban-stats' ? PAGE.latest : { stable: '0.3.0', beta: null };
+    const latest = match[1] === 'kanban-stats' ? PAGE.latest : { stable: match[1] === 'multi-user' ? '1.0.0' : '0.3.0', beta: null };
     return Response.json({ ...PAGE, id: match[1], label: `Label of ${match[1]}`, latest });
   }
   return indexResponder(url);
@@ -213,10 +215,10 @@ test('a fill reads the pages the list lacks, once, and announces them', async ()
   await h.service.refresh();
   h.calls.length = 0;
   const [first, second] = [h.service.fillPages(), h.service.fillPages()];
-  assert.equal(await first, 2);
-  assert.equal(await second, 2, 'a fill in progress is shared');
-  assert.equal(h.calls.length, 3, 'one request per plugin');
-  assert.deepEqual(h.service.list().items.map((item) => item.label), ['Label of kanban-stats', 'Label of pomodoro-widget', null]);
+  assert.equal(await first, 3);
+  assert.equal(await second, 3, 'a fill in progress is shared');
+  assert.equal(h.calls.length, 4, 'one request per plugin');
+  assert.deepEqual(h.service.list().items.map((item) => item.label), ['Label of kanban-stats', 'Label of multi-user', 'Label of pomodoro-widget', null]);
   assert.deepEqual(h.filled, [42]);
 
   h.calls.length = 0;
@@ -225,7 +227,7 @@ test('a fill reads the pages the list lacks, once, and announces them', async ()
 
   h.calls.length = 0;
   h.clock.now = new Date(FIXTURE_NOW.getTime() + FILL_MAX_AGE_MS);
-  assert.equal(await h.service.fillPages(), 2, 'a page a day old is read again');
+  assert.equal(await h.service.fillPages(), 3, 'a page a day old is read again');
 });
 
 test('a fill requests nothing offline, without an index, or once stopped', async () => {

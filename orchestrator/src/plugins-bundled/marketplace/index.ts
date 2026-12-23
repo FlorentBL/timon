@@ -29,8 +29,9 @@ import { PLUGIN_API_VERSION } from '../../plugins/manifest.js';
 import { currentNodeRuntime } from '../../plugins/node-engine.js';
 import { fetchCatalogArchive } from '../../plugins/marketplace/archive.js';
 import { MarketplaceClient } from '../../plugins/marketplace/client.js';
-import type { MarketplaceChannel } from '../../plugins/marketplace/contract.js';
+import type { IndexVersion, MarketplaceChannel } from '../../plugins/marketplace/contract.js';
 import { CatalogInstaller } from '../../plugins/marketplace/install.js';
+import { fetchProArchive, installedLicence } from '../../plugins/marketplace/pro-download.js';
 import { CatalogMediaCache } from '../../plugins/marketplace/media.js';
 import { MarketplacePageCache } from '../../plugins/marketplace/pages.js';
 import { sharedMarketplaceStore } from '../../plugins/marketplace/shared.js';
@@ -77,13 +78,23 @@ export function catalogOnline(): boolean {
   return !settingBool(OFFLINE_SETTING);
 }
 
+/** A Pro archive, asked for with the licence of this daemon (`pro-download.ts`). */
+function proArchive(client: MarketplaceClient, entry: IndexVersion): Promise<Buffer> {
+  return fetchProArchive(entry, { allowed: catalogOnline, catalog: () => client.origin(), licence: installedLicence() });
+}
+
+function catalogClient(): MarketplaceClient {
+  return new MarketplaceClient({ baseUrl: () => settingStr(URL_SETTING), allowed: catalogOnline });
+}
+
 export function createService(): { service: MarketplaceService; installer: CatalogInstaller } {
-  const client = new MarketplaceClient({ baseUrl: () => settingStr(URL_SETTING), allowed: catalogOnline });
+  const client = catalogClient();
   const store = sharedMarketplaceStore();
   const installer = new CatalogInstaller({
     index: () => store.index(),
     revocations: store,
     download: (url, max) => client.archive(url, max),
+    downloadPro: (entry) => proArchive(client, entry),
     online: catalogOnline,
     apiVersion: PLUGIN_API_VERSION,
     timonVersion: timonVersion(),
@@ -131,6 +142,7 @@ function raiseNotification(notification: UpdatesNotification): void {
 
 export function createUpdates(app: AppStore): MarketplaceUpdates {
   const store = sharedMarketplaceStore();
+  const client = catalogClient();
   return new MarketplaceUpdates({
     store: new UpdateStore(marketplaceCacheDir(TIMON_HOME)),
     index: () => store.index(),
@@ -139,7 +151,7 @@ export function createUpdates(app: AppStore): MarketplaceUpdates {
     apiVersion: PLUGIN_API_VERSION,
     node: currentNodeRuntime().node,
     isRevoked: (subject) => store.isRevoked(subject),
-    fetchArchive: (entry) => fetchCatalogArchive(entry, { allowed: catalogOnline }),
+    fetchArchive: (entry, access) => (access === 'pro' ? proArchive(client, entry) : fetchCatalogArchive(entry, { allowed: catalogOnline })),
     installPath: () => pluginInstallSourcesOf(app),
     pluginsRoot: PLUGINS_DIR,
     addPlugin: (spec) => addPlugin(spec, PLUGINS_DIR),

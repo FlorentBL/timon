@@ -42,6 +42,7 @@ const ONE_LINE = /^[^\u0000-\u001f\u007f]+$/;
 export const CHANNELS = ['stable', 'beta'] as const;
 export type MarketplaceChannel = (typeof CHANNELS)[number];
 export const TRUST_LEVELS = ['official', 'verified', 'community'] as const;
+export const PLUGIN_ACCESS = ['free', 'pro'] as const;
 export const REVOCATION_REASONS = ['malware', 'security', 'policy', 'legal', 'key-compromise', 'other'] as const;
 export type RevocationReason = (typeof REVOCATION_REASONS)[number];
 
@@ -147,6 +148,12 @@ export const IndexPluginSchema = z.object({
    * that reads as neither is dropped, never a reason to refuse the entry.
    */
   featured: z.union([z.boolean(), z.number().int().min(0).max(1000)]).optional().catch(undefined),
+  /**
+   * `pro`: the archive is delivered to an active licence only; the page stays
+   * public. Absent, and any value this daemon does not know, reads as free:
+   * no licence token leaves, and the site still refuses what it restricts.
+   */
+  access: z.enum(PLUGIN_ACCESS).optional().catch(undefined),
   /** Newest first. Revoked versions are absent: they live in the revocation list. */
   versions: z.array(IndexVersionSchema).min(1),
 }).superRefine((plugin, ctx) => {

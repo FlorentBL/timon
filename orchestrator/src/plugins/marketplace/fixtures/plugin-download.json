@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "comment": "GET and HEAD /dl/:id/:version.tgz (PRD-MARKETPLACE 2.4). The daemon tests its download against these answers.",
+  "request": {
+    "header": "Authorization",
+    "scheme": "Bearer",
+    "credential": "The licence token the daemon holds (PRD-S0 5.5), as is. Never in the URL. Never forwarded to the redirect target."
+  },
+  "free": {
+    "authorization": "none required",
+    "responses": [200, 302]
+  },
+  "pro": {
+    "served": {
+      "status": [200, 302],
+      "headers": { "cache-control": "private, no-store", "vary": "Authorization", "referrer-policy": "no-referrer" },
+      "signedUrlSeconds": 30
+    },
+    "refused": [
+      { "case": "no Authorization header", "status": 401, "error": "license_required" },
+      { "case": "not a Bearer token, forged, signed by another key, or expired", "status": 401, "error": "license_invalid" },
+      { "case": "licence revoked, expired, suspended or unknown; installation released; seats over the limit", "status": 403, "error": "license_inactive" },
+      { "case": "the plan of the licence does not include the plugin", "status": 403, "error": "not_entitled" },
+      { "case": "the licence server has no signing key", "status": 503, "error": "not_configured" }
+    ]
+  }
+}

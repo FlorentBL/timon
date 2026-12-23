@@ -32,8 +32,10 @@ import { createHash } from 'node:crypto';
 import { SENSITIVE_PLUGIN_PERMISSIONS } from '../manifest.js';
 import { nodeRangeSatisfied } from '../node-engine.js';
 import { PluginSourceError, type PluginInstallSources, type PluginPreview } from '../install-sources.js';
+import { ArchiveError } from './archive.js';
 import { CatalogError } from './client.js';
 import type { CatalogIndexPayload, IndexPlugin, IndexVersion, MarketplaceChannel } from './contract.js';
+import { ProDownloadError, type ProRefusalCode } from './pro-download.js';
 import { subjectOfIndexVersion, type RevocationSubject, type RevocationVerdict } from './revocation.js';
 
 /** Children of one bundle resolved from the catalog: each is a download. */
@@ -51,12 +53,18 @@ export type CatalogInstallErrorCode =
   | 'download-failed'
   | 'size-mismatch'
   | 'sha256-mismatch'
-  | 'catalog-mismatch';
+  | 'catalog-mismatch'
+  /** A Pro plugin the licence does not (or not yet) open: the codes of the site, plus `license_unreachable`. */
+  | ProRefusalCode;
 
-/** Why a catalog install stops. The message names versions and ids, never an address. */
+/**
+ * Why a catalog install stops. The message names versions and ids, never an
+ * address. A licence refusal is a 403, never a 401: a 401 says the session
+ * ended, and the app signs the person out on it.
+ */
 export class CatalogInstallError extends Error {
   constructor(
-    readonly status: 404 | 409 | 413 | 422 | 502 | 503,
+    readonly status: 403 | 404 | 409 | 413 | 422 | 502 | 503,
     readonly code: CatalogInstallErrorCode,
     message: string,
     /** For the interface's own sentence: what the version requires. */
@@ -181,6 +189,8 @@ export type CatalogInstallerDeps = {
   revocations: OfferContext['revocations'];
   /** `MarketplaceClient.archive`: the bytes at `url`, `max` at most. */
   download: (url: string, max: number) => Promise<Buffer>;
+  /** The archive of a Pro version (`fetchProArchive`); absent, no Pro plugin is downloaded. */
+  downloadPro?: (entry: IndexVersion) => Promise<Buffer>;
   /** The module's switch and `TIMON_OFFLINE`, read at every call. */
   online: () => boolean;
   apiVersion: number;
@@ -266,7 +276,7 @@ export class CatalogInstaller {
     if (refusal) throw new CatalogInstallError(422, refusal.code, refusal.message, refusal.requires);
     if (entry.size > this.deps.maxArchiveBytes) throw new CatalogInstallError(413, 'too-large', `${id}@${entry.version} is larger than an archive Timon installs`);
 
-    const bytes = await this.download(entry);
+    const bytes = plugin.access === 'pro' ? await this.downloadPro(entry) : await this.download(entry);
     if (bytes.length !== entry.size) throw new CatalogInstallError(422, 'size-mismatch', `the archive of ${id}@${entry.version} is not the size the catalog announced`);
     const digest = sha256(bytes);
     // The bytes were only in memory: refused here, nothing of them remains.
@@ -335,6 +345,25 @@ export class CatalogInstaller {
       }
       // The cause names an address (a CDN's carries a signed query): the log keeps the code only.
       console.warn(`[marketplace] archive download failed (${error instanceof CatalogError ? error.code : 'error'})`);
+      throw new CatalogInstallError(502, 'download-failed', 'the plugin archive could not be downloaded');
+    }
+  }
+
+  private async downloadPro(entry: IndexVersion): Promise<Buffer> {
+    try {
+      if (!this.deps.downloadPro) throw new ProDownloadError('license_required');
+      return await this.deps.downloadPro(entry);
+    } catch (error) {
+      if (error instanceof ProDownloadError) {
+        const status = error.code === 'not_configured' || error.code === 'license_unreachable' ? 503 : 403;
+        throw new CatalogInstallError(status, error.code, error.message);
+      }
+      if (error instanceof ArchiveError) {
+        if (error.code === 'offline') throw new CatalogInstallError(503, 'catalog-off', 'the plugin catalog is off');
+        if (error.code === 'size_mismatch' || error.code === 'too_large') throw new CatalogInstallError(422, 'size-mismatch', 'the archive does not have the size the catalog announced');
+        if (error.code === 'sha_mismatch') throw new CatalogInstallError(422, 'sha256-mismatch', 'the archive is not the one the catalog signed');
+      }
+      console.warn(`[marketplace] archive download failed (${error instanceof ArchiveError ? error.code : 'error'})`);
       throw new CatalogInstallError(502, 'download-failed', 'the plugin archive could not be downloaded');
     }
   }

@@ -34,7 +34,8 @@ export type ArchiveErrorCode =
 
 /** The message never quotes the URL: a CDN's carries a signed query string. */
 export class ArchiveError extends Error {
-  constructor(readonly code: ArchiveErrorCode, message: string) {
+  /** The `error` code of a catalog refusal (401, 403, 503), when its body named one. */
+  constructor(readonly code: ArchiveErrorCode, message: string, readonly refusal?: { status: number; code: string }) {
     super(message);
     this.name = 'ArchiveError';
   }
@@ -45,7 +46,27 @@ export type ArchiveFetchOptions = {
   allowed: () => boolean;
   fetch?: FetchLike;
   timeoutMs?: number;
+  /**
+   * `Authorization` of the FIRST request only, the one to `entry.url`. A
+   * redirect leads to storage, or anywhere else: it is followed without it.
+   */
+  authorization?: string;
 };
+
+const REFUSAL_STATUSES = new Set([401, 403, 503]);
+const REFUSAL_BODY_BYTES = 4096;
+
+/** The `{ error }` a catalog answers a refused download with; nothing else of the body is kept. */
+async function readRefusal(res: Response): Promise<{ status: number; code: string } | undefined> {
+  if (!REFUSAL_STATUSES.has(res.status)) return undefined;
+  try {
+    const body: unknown = JSON.parse((await readBounded(res, REFUSAL_BODY_BYTES)).toString('utf8'));
+    const code = (body as { error?: unknown } | null)?.error;
+    return typeof code === 'string' && /^[a-z_]{1,40}$/.test(code) ? { status: res.status, code } : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 function acceptedTarget(url: URL): boolean {
   if (url.username || url.password || url.hostname === '') return false;
@@ -99,7 +120,11 @@ export async function fetchCatalogArchive(entry: Pick<IndexVersion, 'url' | 'siz
     for (let hop = 0; hop <= MAX_REDIRECTS && bytes === null; hop += 1) {
       const res = await fetchImpl(target.href, {
         method: 'GET',
-        headers: { 'user-agent': CATALOG_USER_AGENT, accept: 'application/octet-stream' },
+        headers: {
+          'user-agent': CATALOG_USER_AGENT,
+          accept: 'application/octet-stream',
+          ...(hop === 0 && options.authorization ? { authorization: options.authorization } : {}),
+        },
         credentials: 'omit',
         cache: 'no-store',
         redirect: 'manual',
@@ -118,8 +143,9 @@ export async function fetchCatalogArchive(entry: Pick<IndexVersion, 'url' | 'siz
         continue;
       }
       if (!res.ok) {
+        const refusal = await readRefusal(res);
         await res.body?.cancel().catch(() => undefined);
-        throw new ArchiveError('http_status', `the archive request answered HTTP ${res.status}`);
+        throw new ArchiveError('http_status', `the archive request answered HTTP ${res.status}`, refusal);
       }
       bytes = await readBounded(res, entry.size);
     }
