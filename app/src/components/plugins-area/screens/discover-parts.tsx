@@ -104,11 +104,11 @@ export function ProviderGrid({ views }: { views: PluginView[] }): ReactElement {
           <li key={view.id} data-provider={view.id} className="min-w-0">
             <Link
               href={pluginHref(view.id)}
-              className="flex min-w-0 items-center gap-2.5 rounded-[14px] bg-card p-[9px] hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="flex h-full min-w-0 items-center gap-2.5 rounded-[14px] bg-card p-[9px]hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <ViewTile view={view} size="sm" />
               <span className="min-w-0">
-                <span className="block truncate text-[13.5px] font-medium">{view.name}</span>
+                <span className="line-clamp-2 break-words text-[13.5px] font-medium leading-tight">{view.name}</span>
                 <span className={cn('block text-xs', state.tone)}>{state.label}</span>
               </span>
             </Link>
