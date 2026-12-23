@@ -89,7 +89,7 @@
     "copyFailed": "Impossibile copiare il percorso.",
     "copyPath": "Copia il percorso",
     "delete": "Elimina la skill",
-    "deleteConfirm": "Eliminare /{id}?\n{path}",
+    "deleteConfirm": "Eliminare «{name}»?",
     "deleted": "/{id} eliminata",
     "deleteFailed": "Impossibile eliminare la skill.",
     "command": "comando",

@@ -89,7 +89,7 @@
     "copyFailed": "Het pad kon niet worden gekopieerd.",
     "copyPath": "Pad kopiëren",
     "delete": "Skill verwijderen",
-    "deleteConfirm": "/{id} verwijderen?\n{path}",
+    "deleteConfirm": "“{name}” verwijderen?",
     "deleted": "/{id} verwijderd",
     "deleteFailed": "De skill kon niet worden verwijderd.",
     "command": "opdracht",

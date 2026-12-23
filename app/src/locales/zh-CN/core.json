@@ -98,7 +98,7 @@
     "copyFailed": "无法复制路径。",
     "copyPath": "复制路径",
     "delete": "删除技能",
-    "deleteConfirm": "要删除 /{id} 吗？\n{path}",
+    "deleteConfirm": "要删除“{name}”吗？",
     "deleted": "已删除 /{id}",
     "deleteFailed": "无法删除技能。",
     "command": "命令",

@@ -89,7 +89,7 @@
     "copyFailed": "Nie udało się skopiować ścieżki.",
     "copyPath": "Kopiuj ścieżkę",
     "delete": "Usuń umiejętność",
-    "deleteConfirm": "Usunąć /{id}?\n{path}",
+    "deleteConfirm": "Usunąć „{name}”?",
     "deleted": "Usunięto /{id}",
     "deleteFailed": "Nie udało się usunąć umiejętności.",
     "command": "polecenie",

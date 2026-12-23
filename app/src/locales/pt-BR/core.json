@@ -89,7 +89,7 @@
     "copyFailed": "Não foi possível copiar o caminho.",
     "copyPath": "Copiar o caminho",
     "delete": "Excluir a skill",
-    "deleteConfirm": "Excluir /{id}?\n{path}",
+    "deleteConfirm": "Excluir “{name}”?",
     "deleted": "/{id} excluída",
     "deleteFailed": "Não foi possível excluir a skill.",
     "command": "comando",

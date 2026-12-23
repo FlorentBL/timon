@@ -315,7 +315,9 @@ test('deleting names the agents that lose the skill, and only a yes deletes', as
   t.after(() => answerConfirmsForTests(null));
   await w.show('item', '/plugins/skills/item/follow-up');
   await w.click(w.named('Delete the skill'));
-  assert.equal(asked[0]?.description, 'Agents that will lose it (2): Ada, Nora.');
+  // The title names the skill; the file it lives in is said underneath.
+  assert.equal(asked[0]?.title, 'Delete “Follow up”?');
+  assert.match(asked[0]?.description ?? '', /^Agents that will lose it \(2\): Ada, Nora\.\nStored at .*follow-up/);
   assert.deepEqual(w.writes(), []);
   answer = true;
   await w.click(w.named('Delete the skill'));
