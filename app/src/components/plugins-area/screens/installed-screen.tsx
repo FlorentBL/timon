@@ -167,7 +167,7 @@ export function InstalledScreen(): ReactElement {
       )}
       {groups.map(({ group, views: rows }) => (
         <section key={group} className="mt-7" data-group={group}>
-          <header className="mb-1 flex min-h-[34px] flex-wrap items-center gap-2.5">
+          <header className="mb-2 flex min-h-[34px] flex-wrap items-center gap-2.5">
             <h2 className="m-0 text-[14.5px] font-semibold">
               {t(`pluginsInstalled.group.${group}`)} <span className="font-normal tabular-nums text-muted-foreground">{rows.length}</span>
             </h2>
