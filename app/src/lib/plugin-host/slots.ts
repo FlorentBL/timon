@@ -659,6 +659,15 @@ export const PLUGINS_EMPTY_SLOT = 'plugins.empty';
 export const PLUGINS_BENTO_SLOT = 'plugins.bento';
 
 /**
+ * Slots of the two pieces at the head of the area (client API 37): the two
+ * worlds (plugins with their MCP connectors, and skills), read with
+ * `usePluginWorlds`, and the type chips under them, read with
+ * `usePluginTypes`. Boot slots like the pieces above.
+ */
+export const PLUGINS_WORLDS_SLOT = 'plugins.worlds';
+export const PLUGINS_TYPES_SLOT = 'plugins.types';
+
+/**
  * Slots of the card connectors and skills share (client API 37): its tile, its
  * row in a list and its page. Each occupant reads its value through the hook of
  * the same name (`useItemTile`…). Boot slots like `apps.card`: the product's
@@ -1022,6 +1031,8 @@ function declareBootSlots(): void {
   declareSlot(PLUGINS_INSTALL_SLOT, 'single');
   declareSlot(PLUGINS_EMPTY_SLOT, 'single');
   declareSlot(PLUGINS_BENTO_SLOT, 'single');
+  declareSlot(PLUGINS_WORLDS_SLOT, 'single');
+  declareSlot(PLUGINS_TYPES_SLOT, 'single');
   declareSlot(ITEMS_TILE_SLOT, 'single');
   declareSlot(ITEMS_ROW_SLOT, 'single');
   declareSlot(ITEMS_PAGE_SLOT, 'single');

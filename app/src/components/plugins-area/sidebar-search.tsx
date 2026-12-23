@@ -9,8 +9,10 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Search, X } from 'lucide-react';
 import { t } from '@/lib/i18n';
 import {
-  connectorsLocation, listHref, pluginsLocation, readFilters, SPACE_HOMES, skillsLocation, spaceOfPath, spaceSearchHref,
+  browseHref, browseState, connectorsLocation, CONNECTORS_HOME, listHref, PLUGINS_HOME, pluginsLocation, readFilters,
+  SKILLS_HOME, skillsLocation, spaceOfPath, spaceSearchHref,
 } from '@/lib/plugins-routes';
+import { useWorldRights } from './browse';
 import { replaceAddress } from './screen-parts';
 import { useAreaSources } from './sources';
 
@@ -23,13 +25,18 @@ export function SidebarSearch(): ReactElement {
   const params = useSearchParams();
   const pathname = usePathname();
   const { offered } = useAreaSources();
+  const rights = useWorldRights();
   const space = spaceOfPath(pathname);
-  const location = pluginsLocation(pathname);
-  const category = space === 'plugins' && location.view === 'category' ? location.category : null;
-  const listed = space === 'plugins'
-    ? location.view === 'search' || location.view === 'category'
-    : (space === 'connectors' ? connectorsLocation(pathname) : skillsLocation(pathname)).view === 'search';
+  const skills = space === 'skills';
+  // The views whose list the words narrow where it stands.
+  const view = space === 'connectors' ? connectorsLocation(pathname).view
+    : skills ? skillsLocation(pathname).view
+      : pluginsLocation(pathname).view;
+  const listed = view === 'search' || (space === 'plugins' && view === 'category');
+  // Words typed from a type or a domain stay within it; from anywhere else they search everything.
+  const scoped = listed || (space === 'connectors' && view === 'category');
   const current = listed ? params.get('q') ?? '' : '';
+  const state = browseState(pathname, params);
   // With one space only, "everywhere" would promise what is not there.
   const everywhere = offered.length > 1;
   const [text, setText] = useState(current);
@@ -54,15 +61,26 @@ export function SidebarSearch(): ReactElement {
     return () => document.removeEventListener('keydown', onKey);
   }, []);
 
+  /** Where these words are listed, within the type and the domain on screen. */
+  const hrefOf = (value: string): string => {
+    if (skills) return spaceSearchHref('skills', value);
+    const type = rights.plugins ? (scoped ? state.type : null) : 'mcp';
+    const domain = scoped ? state.domain : null;
+    // The connectors' list keeps its own addresses: only the plugins' one holds the other filters.
+    if (type === 'mcp') return browseHref({ type, domain, q: value });
+    return listHref(domain, { ...(listed ? readFilters(params) : {}), type, q: value });
+  };
+
   const search = (value: string): void => {
     setText(value);
-    const href = space === 'plugins'
-      ? listHref(category, { ...(listed ? readFilters(params) : {}), q: value })
-      : spaceSearchHref(space, value);
+    const href = hrefOf(value);
     if (listed) {
-      // Emptied outside a category, there is nothing left to list: another page.
-      if (!category && !value) router.replace(SPACE_HOMES[space]);
-      else replaceAddress(href);
+      // Emptied with neither a domain nor a type, there is nothing left to list: the home.
+      const home = skills ? SKILLS_HOME : !rights.plugins || state.type === 'mcp' ? CONNECTORS_HOME : PLUGINS_HOME;
+      const nothing = !value && (skills || (!state.domain && (!state.type || state.type === 'mcp')));
+      if (nothing) router.replace(home);
+      else if (new URL(href, 'http://area').pathname === pathname) replaceAddress(href);
+      else router.replace(href);
       return;
     }
     if (!value) return;

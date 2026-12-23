@@ -18,11 +18,15 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { t } from '@/lib/i18n';
 import { searchTerms } from '@/lib/plugin-search';
-import { filterViews, searchView, sortViews, type PluginView } from '@/lib/plugin-view';
+import { filterViews, searchView, type PluginView } from '@/lib/plugin-view';
 import { SORTS, TRUST_FILTERS, type ListFilters, type PluginSort } from '@/lib/plugins-routes';
 import { cn } from '@/lib/utils';
 import { usePluginsArea } from '../area-data';
 import { askAgentFor } from '../ask-agent';
+import { connectorBrowseEntry, pluginEntry, sortEntries } from '../browse';
+import { CARD_COLUMNS } from '../card-shell';
+import type { ConnectorEntry } from '../connectors/source';
+import { ConnectorEntryRow } from '../items/entry-rows';
 import { PluginEmptyState, RowList } from '../pieces';
 import { Loading } from '../screen-parts';
 import { DirectoryAction, rowMeta, ViewRow } from '../view-row';
@@ -43,6 +47,12 @@ function Chip({ on, onClick, children, role }: { on: boolean; onClick: () => voi
       {children}
     </button>
   );
+}
+
+const NO_CONNECTORS: readonly ConnectorEntry[] = [];
+
+function ResultList({ layout, children }: { layout?: 'card'; children: ReactNode }): ReactElement {
+  return layout === 'card' ? <ul className={CARD_COLUMNS}>{children}</ul> : <RowList>{children}</RowList>;
 }
 
 /** Whether the catalog has answered: until then, "nobody made it" cannot be said. */
@@ -71,9 +81,11 @@ export function useAskAgent(wanted: string): { label: string; run: () => void; p
   return { label: t('pluginsList.ask.action'), run, primary: true };
 }
 
-export function PluginResults({ found, filters, write, showCategory, wanted, nothing }: {
+export function PluginResults({ found, connectors = NO_CONNECTORS, filters, write, showCategory, wanted, nothing, layout, reading = false, connectorsOnly = false }: {
   /** The screen's plugins that answer the search, before the chips. */
   found: PluginView[];
+  /** The MCP connectors that answer it too, listed with them. */
+  connectors?: readonly ConnectorEntry[];
   filters: ListFilters;
   write: (next: Partial<ListFilters>) => void;
   showCategory: boolean;
@@ -81,6 +93,12 @@ export function PluginResults({ found, filters, write, showCategory, wanted, not
   wanted: string;
   /** Said instead of the invitation to ask an agent. */
   nothing?: string;
+  /** `card`: a grid of cards, each saying its type. A list of lines by default. */
+  layout?: 'card';
+  /** The connectors are still being read. */
+  reading?: boolean;
+  /** This list holds no plugin for this viewer: nothing to wait for there. */
+  connectorsOnly?: boolean;
 }): ReactElement {
   const { catalogOn } = usePluginsArea();
   const { pending, known } = useCatalogRead();
@@ -89,14 +107,20 @@ export function PluginResults({ found, filters, write, showCategory, wanted, not
   const only = catalogOn ? filters.only : 'all';
   const trust = catalogOn ? filters.trust : 'all';
   const narrowed = filterViews(found, { only });
+  const offered = connectors.filter((entry) => only !== 'available' || entry.health === 'available');
   // "Relevance" means nothing without a search, "most installed" nothing without a count.
   const counted = found.some((view) => view.installs !== null);
   const sorts = SORTS.filter((sort) => (sort !== 'relevance' || terms.length > 0) && (sort !== 'installs' || counted));
   const sort: PluginSort = sorts.includes(filters.sort) ? filters.sort : sorts[0]!;
-  const shown = sortViews(filterViews(narrowed, { trust }), sort, filters.q);
+  // A connector has no publisher signature: the trust filter is about plugins only.
+  const shown = sortEntries([
+    ...filterViews(narrowed, { trust }).map(pluginEntry),
+    ...(trust === 'all' ? offered.map(connectorBrowseEntry) : []),
+  ], sort, filters.q);
+  const trustShown = catalogOn && found.length > 0;
 
-  if (found.length === 0) {
-    if (pending) return <Loading />;
+  if (found.length === 0 && connectors.length === 0) {
+    if ((pending && !connectorsOnly) || reading) return <Loading />;
     if (nothing) return <PluginEmptyState title={nothing} />;
     return (
       <PluginEmptyState
@@ -110,20 +134,22 @@ export function PluginResults({ found, filters, write, showCategory, wanted, not
   return (
     <>
       <div className="mb-3 mt-5 flex flex-wrap items-center gap-1.5">
+        {trustShown && (
+          <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label={t('pluginsPage.discover.trustLabel')}>
+            {TRUST_FILTERS.map((value) => {
+              const count = filterViews(narrowed, { trust: value }).length + (value === 'all' ? offered.length : 0);
+              if (count === 0 && value !== 'all' && value !== trust) return null;
+              return (
+                <Chip key={value} role="radio" on={trust === value} onClick={() => write({ trust: value })}>
+                  {value === 'all' ? t('pluginsList.anyTrust') : t(`pluginsPage.catalog.trust.${value}`)}
+                  <span className="tabular-nums opacity-65">{count}</span>
+                </Chip>
+              );
+            })}
+          </div>
+        )}
         {catalogOn && (
           <>
-            <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label={t('pluginsPage.discover.trustLabel')}>
-              {TRUST_FILTERS.map((value) => {
-                const count = filterViews(narrowed, { trust: value }).length;
-                if (count === 0 && value !== 'all' && value !== trust) return null;
-                return (
-                  <Chip key={value} role="radio" on={trust === value} onClick={() => write({ trust: value })}>
-                    {value === 'all' ? t('pluginsPage.typesAll') : t(`pluginsPage.catalog.trust.${value}`)}
-                    <span className="tabular-nums opacity-65">{count}</span>
-                  </Chip>
-                );
-              })}
-            </div>
             <span className="flex-1" />
             <Chip on={only === 'available'} onClick={() => write({ only: only === 'available' ? 'all' : 'available' })}>
               {t('pluginsList.notInstalled')}
@@ -148,22 +174,32 @@ export function PluginResults({ found, filters, write, showCategory, wanted, not
           action={{ label: t('pluginsArea.pieces.clearFilters'), run: () => write({ trust: 'all', only: 'all' }) }}
         />
       )}
-      <RowList>
-        {shown.map((view) => {
+      <ResultList layout={layout}>
+        {shown.map((entry) => {
+          const highlight = terms.length > 0 ? terms : undefined;
+          if (entry.kind === 'connector') {
+            return (
+              <li key={entry.key} className="min-w-0">
+                <ConnectorEntryRow entry={entry.connector} highlight={highlight} layout={layout} />
+              </li>
+            );
+          }
+          const { view } = entry;
           const hidden = terms.length > 0 ? searchView(view, terms)?.hidden ?? [] : [];
           const meta = rowMeta(view, { category: showCategory });
           return (
             <ViewRow
-              key={view.id}
+              key={entry.key}
               view={view}
               lines={2}
-              highlight={terms.length > 0 ? terms : undefined}
+              layout={layout}
+              highlight={highlight}
               meta={hidden.length > 0 ? [...meta, t('pluginsList.matches', { words: hidden.join(', ') })] : meta}
               action={<DirectoryAction view={view} />}
             />
           );
         })}
-      </RowList>
+      </ResultList>
     </>
   );
 }

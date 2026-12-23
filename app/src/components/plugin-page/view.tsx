@@ -32,7 +32,7 @@ import { blockedTone, containedEntries } from '@/lib/plugin-gallery';
 import { renderSlotEntries, useSlotEntries } from '@/lib/plugin-host/render';
 import { MARKETPLACE_SECTION_SLOT } from '@/lib/plugin-host/slots';
 import { directoryViews, sortViews, type PluginView } from '@/lib/plugin-view';
-import { listHref } from '@/lib/plugins-routes';
+import { categoryHref } from '@/lib/plugins-routes';
 import { useTeamAgents } from '@/lib/team-packs';
 import { cn } from '@/lib/utils';
 import { PluginMediaContext, PluginViewContext } from './context';
@@ -265,7 +265,7 @@ function Aside({ model, page, view, tab, onTab }: {
         {plugin?.license && <Fact label={t('pluginsPage.discover.license')}>{plugin.license}</Fact>}
         {!view?.bundled && (
           <Fact label={t('pluginsPlugin.category')}>
-            <Link href={listHref(model.category)} className="text-primary underline-offset-4 hover:underline">{t(`pluginsArea.categories.${model.category}.name`)}</Link>
+            <Link href={categoryHref(model.category)} className="text-primary underline-offset-4 hover:underline">{t(`pluginsArea.categories.${model.category}.name`)}</Link>
           </Fact>
         )}
         <Fact label={t('pluginsPlugin.identifier')}><Identifiers values={[model.id]} /></Fact>

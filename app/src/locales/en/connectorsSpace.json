@@ -72,7 +72,6 @@
       "reconnectNamed": "Reconnect {name}"
     },
     "home": {
-      "title": "Your agents work inside your tools",
       "manage": "Manage",
       "nothing": "Nothing connected yet. Pick a service below, or add your own MCP server.",
       "nothingReadOnly": "Nothing connected yet. Ask an administrator to connect a service."

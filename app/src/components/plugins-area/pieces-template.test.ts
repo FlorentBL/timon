@@ -15,6 +15,7 @@ import { setLocale } from '@/lib/i18n';
 import { register, resetSlotsForTests } from '@/lib/plugin-host/slots';
 import { PluginBento } from './bento';
 import type { PluginBentoCard } from './bento-context';
+import { PluginTypes, PluginWorlds } from './head';
 import type { ItemTileValue } from './items/context';
 import { ItemPage, ItemRow, ItemTile } from './items/pieces';
 import { PluginEmptyState, PluginInstallButton, PluginRow, PluginTile } from './pieces';
@@ -74,6 +75,10 @@ test('the examples/plugin-gallery-pieces template paints the pieces with the SDK
     assert.match(renderToStaticMarkup(createElement(PluginEmptyState, { title: 'Nothing' })), /data-quiet-empty/);
     const bento = () => renderToStaticMarkup(createElement(PluginBento, { value: { cards: [BENTO_CARD] } }));
     assert.match(bento(), /data-plain-bento[\s\S]*href="\/plugins\/connectors"/);
+    const head = () => renderToStaticMarkup(createElement('div', null,
+      createElement(PluginWorlds, { value: { worlds: [{ id: 'skills', name: 'Skills', text: '', count: 4, href: '/plugins/skills', current: true }] } }),
+      createElement(PluginTypes, { value: { types: [{ id: 'mcp', label: 'MCP connectors', count: 2, href: '/plugins/connectors', current: false }] } })));
+    assert.match(head(), /data-plain-worlds[\s\S]*Skills \(4\)[\s\S]*data-plain-types[\s\S]*MCP connectors \(2\)/);
     const itemTile = () => renderToStaticMarkup(createElement(ItemTile, { value: ITEM_TILE }));
     const item = { kind: 'skill' as const, id: 'release-notes', name: 'Release notes', description: null, author: null, state: 'ready' as const, note: null, usedBy: [] };
     assert.match(itemTile(), /data-square-item="release-notes"/);
@@ -109,6 +114,8 @@ test('the examples/plugin-gallery-pieces template paints the pieces with the SDK
     assert.doesNotMatch(tile(), /data-square-tile/);
     assert.match(button(), /data-plugin-install="install"/);
     assert.match(bento(), /data-bento="connectors"/);
+    assert.doesNotMatch(head(), /data-plain-(worlds|types)/);
+    assert.match(head(), /data-world="skills"[\s\S]*data-type="mcp"/);
     // Disposed, the common card leaves its slots to the product again.
     assert.doesNotMatch(itemTile(), /data-square-item/);
     assert.match(itemTile(), /data-item-tile="release-notes"/);

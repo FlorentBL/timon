@@ -224,9 +224,12 @@ test('an account without mcp:manage sees the connectors and no gesture that chan
   const m = await mount('/plugins/connectors', state);
   try {
     const { ConnectorsHomeScreen } = await import('./screens/home-screen');
-    const { ConnectorsNav } = await import('./sidebar-nav');
+    const { PluginsNav } = await import('../plugins-nav');
+    const { PluginsAreaProvider } = await import('../area-data');
     const React = await import('react');
-    await m.render(() => React.createElement(React.Fragment, null, React.createElement(ConnectorsNav), React.createElement(ConnectorsHomeScreen)));
+    const area = { installed: [], views: [], catalogOn: true } as never;
+    await m.render(() => React.createElement(PluginsAreaProvider, { value: area },
+      React.createElement(PluginsNav), React.createElement(ConnectorsHomeScreen)));
     await m.until(() => /Mine/.test(m.text()), 'the list');
     assert.doesNotMatch(m.text(), /Add an MCP server/);
     for (const label of ['Reconnect', 'Check settings', 'Connect', 'Edit', 'Delete']) assert.equal(m.button(label), undefined, label);

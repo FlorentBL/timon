@@ -1,11 +1,11 @@
 /**
- * The one search over the three spaces: counts on the switch, the two other
- * spaces under the results, and a source that fails or drags saying so without
- * holding the others back.
+ * The one search of the area: the counts of the two worlds, plugins and MCP
+ * connectors in one list then what the skills answer, each type and each right,
+ * and a source that fails or drags saying so without holding the others back.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import React, { createElement } from 'react';
+import React, { createElement, type ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime';
 import { PathnameContext, SearchParamsContext } from 'next/dist/shared/lib/hooks-client-context.shared-runtime';
@@ -13,12 +13,13 @@ import { installedPlugin } from '@/components/marketplace/marketplace-fixture';
 import { setLocale } from '@/lib/i18n';
 import { resetSlotsForTests } from '@/lib/plugin-host/slots';
 import { pluginViews } from '@/lib/plugin-view';
-import { AlsoIn } from './also-in';
 import { PluginsAreaProvider, type PluginsArea } from './area-data';
 import { connectorEntries, loadConnectors } from './connectors/source';
+import { AreaHead } from './head';
+import { PluginsSidebar } from './sidebar';
+import { ListScreen } from './screens/list-screen';
 import { skillEntries } from './skills/source';
 import { AreaSourcesProvider, type AreaSources } from './sources';
-import { SpaceSwitch } from './space-switch';
 import type { Source } from './use-source';
 
 // The components are compiled with the classic JSX runtime under the test runner.
@@ -48,64 +49,114 @@ const installed = [installedPlugin('acme-notes', '1.0.0')];
 const AREA = {
   installed,
   views: pluginViews(installed, []),
-  catalogOn: false,
-  catalog: { items: [], status: null, error: null, loading: false },
+  catalogOn: true,
+  catalog: { items: [], status: null, error: 'unreachable', loading: false },
   canInstall: false,
   fixed: false,
   busy: null,
   failure: null,
+  staging: null,
   reload: async () => {},
   retryCatalog: () => {},
 } as unknown as PluginsArea;
 
-function paint(value: AreaSources, space: 'plugins' | 'connectors', query = 'q=notes'): string {
+type Painted = { pathname?: string; query?: string; area?: PluginsArea };
+
+function paint(Component: () => ReactElement | null, value: AreaSources, options: Painted = {}): string {
+  const { pathname = '/plugins/search', query = 'q=notes', area = AREA } = options;
   resetSlotsForTests();
   setLocale('en');
   const router = { push: () => {}, replace: () => {}, back: () => {}, forward: () => {}, refresh: () => {}, prefetch: () => {} } as never;
   return renderToStaticMarkup(
     createElement(AppRouterContext.Provider, { value: router },
-      createElement(PathnameContext.Provider, { value: '/plugins/search' },
+      createElement(PathnameContext.Provider, { value: pathname },
         createElement(SearchParamsContext.Provider, { value: new URLSearchParams(query) },
-          createElement(PluginsAreaProvider, { value: AREA },
-            createElement(AreaSourcesProvider, { value },
-              createElement('div', null, createElement(SpaceSwitch, { space }), createElement(AlsoIn, { space }))))))),
+          createElement(PluginsAreaProvider, { value: area },
+            createElement(AreaSourcesProvider, { value }, createElement(Component)))))),
   );
 }
 
-test('the switch counts the three, each link leading to its own results', () => {
-  const html = paint(sources(), 'plugins');
-  assert.match(html, /href="\/plugins\/search\?q=notes"/);
-  assert.match(html, /href="\/plugins\/connectors\/search\?q=notes"/);
-  assert.match(html, /href="\/plugins\/skills\/search\?q=notes"/);
-  assert.equal(html.match(/tabular-nums[^>]*>1</g)?.length, 3);
-  assert.match(html, /data-also-in="connectors"/);
+const world = (html: string, id: string): string | null => html.match(new RegExp(`<a[^>]*data-world="${id}"[^>]*>.*?</a>`))?.[0] ?? null;
+const chips = (html: string): string[] => [...html.matchAll(/data-type="([a-z]+)"/g)].map((match) => match[1]!);
+
+test('the two worlds count what answers the words, each leading to its own results', () => {
+  const html = paint(AreaHead, sources());
+  assert.match(world(html, 'plugins')!, /href="\/plugins\/search\?q=notes"/);
+  assert.match(world(html, 'plugins')!, /aria-current="page"/);
+  assert.match(world(html, 'plugins')!, />2<\/span>/, 'one plugin and one connector');
+  assert.match(world(html, 'skills')!, /href="\/plugins\/skills\/search\?q=notes"/);
+  assert.match(world(html, 'skills')!, />1<\/span>/);
+});
+
+test('the types: each counted, MCP always written, a chip keeping the words', () => {
+  const html = paint(AreaHead, sources());
+  assert.deepEqual(chips(html), ['all', 'app', 'mcp', 'ai', 'look']);
+  assert.match(html, /data-type="mcp"[^>]*href="\/plugins\/connectors\/search\?q=notes"[^>]*>.*?MCP connectors/);
+  assert.match(html, /href="\/plugins\/search\?q=notes&amp;type=ai"/);
+});
+
+test('neither on a plugin\'s page', () => {
+  assert.equal(paint(AreaHead, sources(), { pathname: '/plugins/catalog/acme-notes', query: '' }), '');
+});
+
+test('one list for plugins and connectors, then what the skills answer', () => {
+  const html = paint(ListScreen, sources());
+  assert.match(html, /data-plugin-row="acme-notes"/);
   assert.match(html, /data-item-row="notes-server"/);
+  assert.match(html, />MCP connector</);
+  assert.doesNotMatch(html, /data-item-row="mail"/);
   assert.match(html, /data-also-in="skills"/);
-  assert.match(html, /data-item-row="notes-writer"/);
-  assert.doesNotMatch(html, /data-also-in="plugins"/);
+  assert.doesNotMatch(html, /data-also-in="(plugins|connectors)"/);
 });
 
-test('a source that fails says so, the others answer', () => {
-  const html = paint(sources({ connectors: source([], { status: 'failed' }) }), 'plugins');
-  assert.match(html, /data-source-failed="connectors"/);
-  assert.match(html, />Try again</);
-  assert.match(html, /data-item-row="notes-writer"/);
-  assert.doesNotMatch(html, /data-source-failed="skills"/);
+test('a type narrows the one list', () => {
+  const mcp = paint(ListScreen, sources(), { query: 'type=mcp' });
+  assert.match(mcp, /data-item-row="mail"/);
+  assert.doesNotMatch(mcp, /data-plugin-row/);
+  const app = paint(ListScreen, sources(), { query: 'type=app' });
+  assert.match(app, /data-plugin-row="acme-notes"/);
+  assert.doesNotMatch(app, /data-item-row/);
 });
 
-test('a slow source says it is slow, one with nothing to show stays quiet', () => {
-  const slow = paint(sources({ skills: source([], { status: 'loading', slow: true }) }), 'connectors');
-  assert.match(slow, /data-source-slow="skills"/);
-  assert.match(slow, /data-also-in="plugins"/);
-  assert.doesNotMatch(paint(sources({ skills: source([]) }), 'plugins'), /data-also-in="skills"/);
-  assert.equal(paint(sources(), 'plugins', '').match(/data-also-in/g), null);
+test('a source that fails says so, the other answers', () => {
+  const noConnectors = paint(ListScreen, sources({ connectors: source([], { status: 'failed' }) }));
+  assert.match(noConnectors, /data-source-failed="connectors"/);
+  assert.match(noConnectors, />Try again</);
+  assert.match(noConnectors, /data-plugin-row="acme-notes"/);
+  const noPlugins = paint(ListScreen, sources(), { area: { ...AREA, installed: null, installedFailed: true, views: [] } as PluginsArea });
+  assert.match(noPlugins, /data-item-row="notes-server"/);
 });
 
-test('a single space has a title, no switch', () => {
-  const html = paint(sources({ offered: ['plugins'] }), 'plugins');
-  assert.doesNotMatch(html, /aria-current/);
-  assert.match(html, />Plugins<\/h2>/);
-  assert.doesNotMatch(html, /data-also-in/);
+test('a slow source says it is slow', () => {
+  const html = paint(ListScreen, sources({ skills: source([], { status: 'loading', slow: true }) }));
+  assert.match(html, /data-source-slow="skills"/);
+});
+
+test('an account limited to skills sees no plugin nor connector', () => {
+  const value = sources({ offered: ['skills'] });
+  const head = paint(AreaHead, value, { pathname: '/plugins/skills', query: '' });
+  assert.equal(head, '', 'one world only: no tabs');
+});
+
+test('an account limited to connectors sees no plugin, no type to choose, no modules', () => {
+  const value = sources({ offered: ['connectors', 'skills'] });
+  const at = { pathname: '/plugins/connectors', query: '' };
+  const head = paint(AreaHead, value, at);
+  assert.match(world(head, 'plugins')!, /href="\/plugins\/connectors"/);
+  assert.match(world(head, 'plugins')!, />2<\/span>/, 'the connectors alone');
+  assert.deepEqual(chips(head), []);
+  const sidebar = paint(PluginsSidebar, value, at);
+  assert.match(sidebar, /href="\/plugins\/connectors\/connected"/);
+  assert.doesNotMatch(sidebar, /href="\/plugins\/(installed|modules)"/);
+  const list = paint(ListScreen, value, { pathname: '/plugins/connectors/search', query: 'q=notes' });
+  assert.match(list, /data-item-row="notes-server"/);
+  assert.doesNotMatch(list, /data-plugin-row/);
+});
+
+test('an account without the connectors sees none, and no MCP chip', () => {
+  const value = sources({ offered: ['plugins', 'skills'] });
+  assert.deepEqual(chips(paint(AreaHead, value)), ['all', 'app', 'ai', 'look']);
+  assert.doesNotMatch(paint(ListScreen, value), /data-item-row="notes-server"/);
 });
 
 test('one of the two connector reads failing keeps what the other said', async (t) => {

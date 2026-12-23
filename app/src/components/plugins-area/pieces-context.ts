@@ -8,6 +8,7 @@
  */
 import { createContext, useContext, type ReactNode } from 'react';
 import type { CatalogTrust } from '@/lib/marketplace';
+import type { BrowseType } from '@/lib/plugin-browse';
 import type { PluginCategory } from '@/lib/plugin-categories';
 import type { PluginState } from '@/lib/plugin-view';
 
@@ -57,6 +58,10 @@ export type PluginRowValue = {
   open: () => void;
   /** The row's one action (a switch, Install, Update…), drawn by the host; `null` when there is none. */
   action: ReactNode;
+  /** `card`: the plugin stands in a grid of cards. Absent: a line of a list. */
+  layout?: 'row' | 'card';
+  /** What type of thing this is, in the reader's language, for a list that mixes types. */
+  kindTag?: { type: BrowseType; label: string };
 };
 
 export type PluginInstallButtonValue = {

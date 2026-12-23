@@ -109,6 +109,7 @@ import {
   usePluginEmptyState, usePluginInstallButton, usePluginRow, usePluginTile,
 } from '@/components/plugins-area/pieces-context';
 import { usePluginBento } from '@/components/plugins-area/bento-context';
+import { usePluginTypes, usePluginWorlds } from '@/components/plugins-area/head-context';
 import { useItemPage, useItemRow, useItemTile } from '@/components/plugins-area/items/context';
 import { useSkillHolders, useSkillRecipients } from '@/components/skills/slots-context';
 import { ProjectSignalAction, ProjectSignalLine } from '@/components/project-signal/signal-line';
@@ -264,6 +265,8 @@ export const UI_KIT = {
   usePluginTile, usePluginRow, usePluginInstallButton, usePluginEmptyState,
   // The bento at the head of Discover (client API 37): `plugins.bento`.
   usePluginBento,
+  // The head of the Plugins area (client API 37): `plugins.worlds` and `plugins.types`.
+  usePluginWorlds, usePluginTypes,
   // The card connectors and skills share (client API 37): `items.tile`, `items.row` and `items.page`.
   useItemTile, useItemRow, useItemPage,
   // The pieces several skill screens share (client API 37): `skills.recipients` and `skills.holders`.

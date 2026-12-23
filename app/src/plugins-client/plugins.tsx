@@ -5,6 +5,7 @@ import { Blocks } from 'lucide-react';
 import { offeredSpaces } from '@/lib/area-spaces';
 import {
   PLUGINS_BENTO_SLOT, PLUGINS_EMPTY_SLOT, PLUGINS_INSTALL_SLOT, PLUGINS_ROW_SLOT, PLUGINS_TILE_SLOT,
+  PLUGINS_TYPES_SLOT, PLUGINS_WORLDS_SLOT,
 } from '@/lib/plugin-host/slots';
 import { registerNavItem } from './nav';
 import type { BundledClientPlugin } from './types';
@@ -16,6 +17,9 @@ const ProductPluginInstallButton = dynamic(() => import('@/components/plugins-ar
 const ProductPluginEmptyState = dynamic(() => import('@/components/plugins-area/pieces').then((m) => m.ProductPluginEmptyState), { ssr: false });
 
 const ProductPluginBento = dynamic(() => import('@/components/plugins-area/bento').then((m) => m.ProductPluginBento), { ssr: false });
+
+const ProductPluginWorlds = dynamic(() => import('@/components/plugins-area/head').then((m) => m.ProductPluginWorlds), { ssr: false });
+const ProductPluginTypes = dynamic(() => import('@/components/plugins-area/head').then((m) => m.ProductPluginTypes), { ssr: false });
 
 /** The Plugins area lists what `@timon/plugins` serves on `/api/plugins`. */
 export const corePluginsClient: BundledClientPlugin = {
@@ -33,5 +37,7 @@ export const corePluginsClient: BundledClientPlugin = {
     ctx.register({ slot: PLUGINS_INSTALL_SLOT, fallback: true }, ProductPluginInstallButton);
     ctx.register({ slot: PLUGINS_EMPTY_SLOT, fallback: true }, ProductPluginEmptyState);
     ctx.register({ slot: PLUGINS_BENTO_SLOT, fallback: true }, ProductPluginBento);
+    ctx.register({ slot: PLUGINS_WORLDS_SLOT, fallback: true }, ProductPluginWorlds);
+    ctx.register({ slot: PLUGINS_TYPES_SLOT, fallback: true }, ProductPluginTypes);
   },
 };

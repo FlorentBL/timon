@@ -47,7 +47,7 @@ export function pathLabel(pathname: string): string {
     const location = connectorsLocation(pathname);
     if (location.view === 'connected') return t('pluginsArea.connectors.connected');
     if (location.view === 'category') return t(`apps.category.${location.category}`);
-    return location.view === 'search' ? t('pluginsArea.sidebar.results') : t('nav.connectors');
+    return location.view === 'search' ? t('pluginsArea.sidebar.results') : t('pluginsArea.types.mcp');
   }
   const location = skillsLocation(pathname);
   if (location.view === 'import') return t('pluginsArea.skills.import');

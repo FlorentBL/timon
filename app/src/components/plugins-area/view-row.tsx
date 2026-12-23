@@ -9,6 +9,7 @@ import type { ReactElement, ReactNode } from 'react';
 import { Switch } from '@/components/ui/switch';
 import { t } from '@/lib/i18n';
 import { catalogMediaProxyUrl } from '@/lib/marketplace';
+import { pluginType } from '@/lib/plugin-browse';
 import { PluginBoundary } from '@/lib/plugin-host/plugin-boundary';
 import { isUnsigned, type PluginView } from '@/lib/plugin-view';
 import { pluginHref } from '@/lib/plugins-routes';
@@ -47,7 +48,7 @@ export function viewStates(view: PluginView): string[] {
   ].filter((line): line is string => Boolean(line));
 }
 
-export function ViewRow({ view, meta = [], dense = false, bare, lines, highlight, action = null }: {
+export function ViewRow({ view, meta = [], dense = false, bare, lines, highlight, action = null, layout }: {
   view: PluginView;
   meta?: string[];
   dense?: boolean;
@@ -55,11 +56,14 @@ export function ViewRow({ view, meta = [], dense = false, bare, lines, highlight
   lines?: 1 | 2;
   highlight?: string[];
   action?: ReactNode;
+  /** `card`: in a grid of cards, which say their type. */
+  layout?: 'card';
 }): ReactElement {
   const router = useRouter();
   const href = pluginHref(view.id);
+  const type = layout === 'card' ? pluginType(view) : null;
   return (
-    <li data-plugin-id={view.id}>
+    <li data-plugin-id={view.id} className={layout === 'card' ? 'min-w-0' : undefined}>
       <PluginBoundary pluginId={view.id}>
         <PluginRow
           value={{
@@ -86,6 +90,8 @@ export function ViewRow({ view, meta = [], dense = false, bare, lines, highlight
             href,
             open: () => router.push(href),
             action,
+            layout,
+            kindTag: type ? { type, label: t(`pluginsArea.types.one.${type}`) } : undefined,
           }}
         />
       </PluginBoundary>

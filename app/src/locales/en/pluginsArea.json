@@ -9,7 +9,7 @@
       "clear": "Clear the search",
       "discover": "Discover",
       "installed": "Installed",
-      "categories": "Categories",
+      "categories": "What for",
       "modules": "Timon modules",
       "installFile": "Install a file",
       "results": "Results"
@@ -23,6 +23,10 @@
       "voice": { "name": "Voice", "text": "Dictate and listen." },
       "monitoring": { "name": "Monitoring", "text": "Watch what runs and what it costs." },
       "appearance": { "name": "Appearance", "text": "Themes and the look of the app." },
+      "productivity": { "name": "Productivity", "text": "Documents, tasks and the tools of the day." },
+      "data": { "name": "Data", "text": "Databases, figures and what you measure." },
+      "design": { "name": "Design", "text": "Mock-ups, images and the tools of designers." },
+      "payments": { "name": "Payments", "text": "Billing, subscriptions and money." },
       "other": { "name": "Others", "text": "Everything that fits nowhere else." }
     },
     "pieces": {
@@ -44,9 +48,22 @@
       "noMatch": "No plugin matches these filters",
       "clearFilters": "Remove the filters"
     },
-    "spaces": { "label": "Plugins, connectors and skills" },
+    "worlds": {
+      "label": "Plugins, connectors and skills",
+      "plugins": { "name": "Plugins and connectors", "text": "What Timon can do: apps, services, models, themes" },
+      "skills": { "name": "Skills", "text": "What your agents know how to do: your methods, written once" }
+    },
+    "types": {
+      "label": "Type",
+      "all": "All",
+      "app": "Applications",
+      "mcp": "MCP connectors",
+      "ai": "AI providers",
+      "look": "Appearance",
+      "one": { "app": "Application", "mcp": "MCP connector", "ai": "AI provider", "look": "Appearance" }
+    },
     "connectors": {
-      "subtitle": "The services your agents can act in. Connect one, then choose the agents that get it.",
+      "subtitle": "Your agents act in Notion, GitHub or Stripe with your account. MCP is the standard that links these services to AI.",
       "connected": "Connected",
       "connectedSubtitle": "What you can give to your agents today.",
       "add": "Add an MCP server",
@@ -132,9 +149,7 @@
       "file": "File"
     },
     "search": {
-      "connectors": "{count, plural, one {# connector} other {# connectors}} for “{query}”",
       "skills": "{count, plural, one {# skill} other {# skills}} for “{query}”",
-      "noConnector": "No connector with that name",
       "noSkill": "No skill with that name",
       "alsoIn": "Also in {space}",
       "seeAll": "See all {count}",

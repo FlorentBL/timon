@@ -18,6 +18,7 @@ import { Button } from '@/components/ui/button';
 import { t } from '@/lib/i18n';
 import { CATEGORY_HUES, type PluginCategory } from '@/lib/plugin-categories';
 import { SlotSingle, useSlotEntries } from '@/lib/plugin-host/render';
+import { CardShell, KindTag } from './card-shell';
 import { Marked, RowShell } from './row-shell';
 import {
   PLUGINS_EMPTY_SLOT,
@@ -109,6 +110,40 @@ export function ProductPluginRow(): ReactElement | null {
   const row = usePluginRow();
   if (!row) return null;
   const { plugin, dense, highlight } = row;
+  const notice = plugin.refusal && (
+    <p className={cn('m-0 mt-0.5 line-clamp-2 text-[12.5px] max-[680px]:line-clamp-4', plugin.revoked ? 'text-destructive' : 'text-warning')}>
+      {plugin.refusal}
+    </p>
+  );
+  if (row.layout === 'card') {
+    // The publisher stands under the name, not again among the other words.
+    const words = row.meta.filter((line) => line !== plugin.publisher);
+    return (
+      <CardShell
+        data-plugin-row={plugin.id}
+        data-state={plugin.state}
+        tile={row.tile}
+        name={plugin.name}
+        href={row.href}
+        badge={plugin.trust && <CatalogTrustBadge trust={plugin.trust} plain />}
+        subtitle={plugin.publisher && <Marked text={plugin.publisher} words={highlight} />}
+        description={plugin.description}
+        highlight={highlight}
+        extra={(
+          <>
+            {words.length > 0 && (
+              <p className="m-0 mt-1.5 flex flex-wrap gap-x-2.5 text-[12px] tabular-nums text-muted-foreground">
+                {words.map((line) => <span key={line}><Marked text={line} words={highlight} /></span>)}
+              </p>
+            )}
+            {notice}
+          </>
+        )}
+        footer={row.kindTag && <KindTag tag={row.kindTag} />}
+        action={row.action}
+      />
+    );
+  }
   return (
     <RowShell
       data-plugin-row={plugin.id}
@@ -126,11 +161,7 @@ export function ProductPluginRow(): ReactElement | null {
           {row.meta.map((line) => <span key={line}><Marked text={line} words={highlight} /></span>)}
         </p>
       )}
-      notice={plugin.refusal && (
-        <p className={cn('m-0 mt-0.5 line-clamp-2 text-[12.5px] max-[680px]:line-clamp-4', plugin.revoked ? 'text-destructive' : 'text-warning')}>
-          {plugin.refusal}
-        </p>
-      )}
+      notice={notice}
       action={row.action}
     />
   );

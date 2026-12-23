@@ -2,7 +2,7 @@ import React from 'react'
 import {
   BrandMark, Button, createTranslator, useItemPage, useItemRow, useItemTile,
   usePluginBento, usePluginEmptyState, usePluginInstallButton, usePluginRow, usePluginTile,
-  useSkillHolders, useSkillRecipients,
+  usePluginTypes, usePluginWorlds, useSkillHolders, useSkillRecipients,
 } from '@timon/ui'
 
 // A plugin ships its own strings: the product's keys are not part of the contract.
@@ -77,7 +77,8 @@ function CardRow() {
     },
       React.createElement('span', { className: 'truncate text-sm font-medium' }, plugin.name),
       React.createElement('span', { className: 'truncate text-xs text-muted-foreground' },
-        plugin.refusal ?? row.meta.join(' · '))),
+        // A list that mixes types says which one this is: MCP stays written.
+        plugin.refusal ?? [row.kindTag?.label, ...row.meta].filter(Boolean).join(' · '))),
     row.action)
 }
 
@@ -141,7 +142,7 @@ function CardItemRow() {
     },
       React.createElement('span', { className: 'truncate text-sm font-medium' }, item.name),
       React.createElement('span', { className: 'truncate text-xs text-muted-foreground' },
-        item.note ?? [...row.meta, ...item.usedBy.map((agent) => agent.name)].join(' · '))),
+        item.note ?? [row.kindTag?.label, ...row.meta, ...item.usedBy.map((agent) => agent.name)].filter(Boolean).join(' · '))),
     row.action)
 }
 
@@ -166,6 +167,30 @@ function PlainItemPage() {
       }, tab.label))),
     page.body,
     page.aside)
+}
+
+/** Links side by side, the current one underlined: the two worlds and the types read the same way. */
+function plainLinks(attribute, entries) {
+  return React.createElement('nav', { [attribute]: true, className: 'mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm' },
+    entries.map((entry) => React.createElement('a', {
+      key: entry.id,
+      href: entry.href,
+      'aria-current': entry.current ? 'page' : undefined,
+      className: entry.current ? 'font-semibold underline underline-offset-4' : 'text-muted-foreground',
+    }, entry.count === null ? entry.label : `${entry.label} (${entry.count})`)))
+}
+
+/** `plugins.worlds`: plugins with their MCP connectors, or skills. */
+function PlainWorlds() {
+  const value = usePluginWorlds()
+  if (!value) return null
+  return plainLinks('data-plain-worlds', value.worlds.map((world) => ({ ...world, label: world.name })))
+}
+
+/** `plugins.types`: the types as filters. Their words already say MCP where it is. */
+function PlainTypes() {
+  const value = usePluginTypes()
+  return value ? plainLinks('data-plain-types', value.types) : null
 }
 
 /**
@@ -296,6 +321,8 @@ export function apply(ctx) {
     ctx.slots.register({ slot: 'plugins.install' }, GetButton),
     ctx.slots.register({ slot: 'plugins.empty' }, QuietEmpty),
     ctx.slots.register({ slot: 'plugins.bento' }, PlainBento),
+    ctx.slots.register({ slot: 'plugins.worlds' }, PlainWorlds),
+    ctx.slots.register({ slot: 'plugins.types' }, PlainTypes),
     ctx.slots.register({ slot: 'items.tile' }, SquareItemTile),
     ctx.slots.register({ slot: 'items.row' }, CardItemRow),
     ctx.slots.register({ slot: 'items.page' }, PlainItemPage),

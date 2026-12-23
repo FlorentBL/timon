@@ -872,6 +872,14 @@
       "useSkillRecipients": {
         "type": "export",
         "since": 37
+      },
+      "usePluginTypes": {
+        "type": "export",
+        "since": 37
+      },
+      "usePluginWorlds": {
+        "type": "export",
+        "since": 37
       }
     },
     "api.js": {
