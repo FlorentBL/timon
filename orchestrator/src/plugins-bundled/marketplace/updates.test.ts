@@ -206,10 +206,11 @@ test('an automatic update is applied when it adds nothing, and blocked when it a
 test('a manual update is staged on the gallery path; its confirmation lands it with a way back', async () => {
   const h = harness();
   await install(h, 'acme-notes', '1.0.0');
-  publish(h, 'acme-notes', '1.2.0', { permissions: ['notify'] }, { permissions: ['notify'] });
+  publish(h, 'acme-notes', '1.2.0', { permissions: ['notify', 'http:public'] }, { permissions: ['notify', 'http:public'] });
   const prepared = await h.service.prepare('acme-notes');
   assert.equal(prepared.diff.requiresConsent, true);
-  assert.deepEqual(prepared.diff.added.permissions, ['notify']);
+  assert.deepEqual(prepared.diff.added.permissions, ['http:public', 'notify']);
+  assert.deepEqual(prepared.standing, { publisher: 'acme-tools', trust: 'verified', sensitive: ['http:public'] }, 'what the consent sheet says of who publishes it');
   assert.equal(prepared.preview.version, '1.2.0');
   assert.deepEqual(prepared.preview.installed, { version: '1.0.0' });
   assert.equal(h.installedVersion('acme-notes'), '1.0.0', 'nothing changes before the confirmation');
