@@ -11,6 +11,8 @@
  * (`SENSITIVE_PLUGIN_PERMISSIONS`), the browser keeps no list of its own.
  */
 
+import { t } from './i18n';
+
 /** Permissions said apart from their family: what they open is not what the family does. */
 const OWN_LINE: Readonly<Record<string, string>> = {
   'http:outbound': 'httpOutbound',
@@ -48,6 +50,14 @@ export function permissionLineKey(permission: string): string | null {
   if (own) return `pluginsPage.catalog.permission.${own}`;
   const family = FAMILIES[permission.split(':')[0] ?? ''];
   return family ? `pluginsPage.catalog.permission.${family}` : null;
+}
+
+/**
+ * The same sentences as running text, for a notice that names permissions.
+ * Semicolons: several sentences hold commas of their own.
+ */
+export function permissionWords(permissions: readonly string[]): string {
+  return plainPermissionLines(permissions).map((line) => (line.key ? t(line.key) : line.permissions.join(', '))).join('; ');
 }
 
 /** One line per sentence, sensitive lines first, otherwise in the order the plugin lists them. */

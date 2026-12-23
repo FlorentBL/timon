@@ -77,17 +77,24 @@ export function CatalogPermissionLines({ permissions, sensitive }: { permissions
   );
 }
 
+/** Who publishes it and how far Timon vouches for them: an install and an update say it the same way. */
+export function CatalogPublisher({ publisher, trust, beta = false }: { publisher: string; trust: CatalogTrust; beta?: boolean }): React.ReactElement {
+  return (
+    <div className="space-y-1.5 rounded-md bg-muted/40 px-3 py-2.5" data-testid="catalog-publisher">
+      <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
+        <span className="font-medium">{t('pluginsPage.catalog.publisher', { publisher })}</span>
+        <CatalogTrustBadge trust={trust} />
+        {beta && <Badge variant="outline" className="font-medium shadow-none">{t('pluginsPage.catalog.beta')}</Badge>}
+      </div>
+      <p className="m-0 text-[12px] leading-relaxed text-muted-foreground">{t(`pluginsPage.catalog.trustHint.${trust}`)}</p>
+    </div>
+  );
+}
+
 export function PluginInstallCatalog({ catalog, bundled }: { catalog: CatalogFacts; bundled: readonly CatalogChild[] }): React.ReactElement {
   return (
     <div className="space-y-4" data-testid="catalog-consent">
-      <div className="space-y-1.5 rounded-md bg-muted/40 px-3 py-2.5">
-        <div className="flex flex-wrap items-center gap-1.5 text-[12px]">
-          <span className="font-medium">{t('pluginsPage.catalog.publisher', { publisher: catalog.publisher })}</span>
-          <CatalogTrustBadge trust={catalog.trust} />
-          {catalog.channel === 'beta' && <Badge variant="outline" className="font-medium shadow-none">{t('pluginsPage.catalog.beta')}</Badge>}
-        </div>
-        <p className="m-0 text-[12px] leading-relaxed text-muted-foreground">{t(`pluginsPage.catalog.trustHint.${catalog.trust}`)}</p>
-      </div>
+      <CatalogPublisher publisher={catalog.publisher} trust={catalog.trust} beta={catalog.channel === 'beta'} />
 
       <div className="space-y-1.5">
         <p className="m-0 text-[12px] font-medium">{t('pluginsPage.catalog.checksTitle')}</p>

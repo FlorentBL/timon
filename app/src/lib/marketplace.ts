@@ -17,10 +17,11 @@
 import type { PluginCardData } from '@/components/plugin-card';
 import type { PluginPublic } from '@/lib/plugin-gallery';
 import type { PluginCategory } from '@/lib/plugin-categories';
-import { catalogRequirementText, type CatalogRequirement, type CatalogTrust, type PluginPreview } from '@/lib/plugin-install';
+import { catalogRequirementText, type CatalogRequirement, type CatalogStanding, type CatalogTrust, type PluginPreview } from '@/lib/plugin-install';
 import { apiErrorMessage } from '@/lib/api-error';
 import { sanitizeMarkdownHtml } from '@/lib/markdown';
 import { t } from '@/lib/i18n';
+import { permissionWords } from '@/lib/plugin-permissions';
 
 export const MARKETPLACE_MODULE = '@timon/marketplace';
 
@@ -279,6 +280,8 @@ export type PreparedUpdate = {
   to: string;
   diff: { added: Surface; removed: Surface; requiresConsent: boolean };
   preview: PluginPreview;
+  /** Absent from older daemons. */
+  standing?: CatalogStanding;
 };
 
 /**
@@ -289,10 +292,11 @@ export function prepareUpdate(id: string): Promise<PreparedUpdate> {
   return call('POST', `/updates/${encodeURIComponent(id)}/prepare`, {});
 }
 
-/** What an update adds, one name per line, for the consent sheet's notice. */
+/** What an update adds, for the consent sheet's notice: permissions in plain words, the rest by name. */
 export function addedByUpdate(diff: PreparedUpdate['diff']): string[] {
   const { added } = diff;
-  return [...added.permissions, ...added.hosts, ...added.binaries, ...added.secrets, ...added.slots, ...added.publicRoutes, ...added.webhooks];
+  const permissions = added.permissions.length > 0 ? [permissionWords(added.permissions)] : [];
+  return [...permissions, ...added.hosts, ...added.binaries, ...added.secrets, ...added.slots, ...added.publicRoutes, ...added.webhooks];
 }
 
 /** Puts the previous version back; the daemon recomposes on the spot. */

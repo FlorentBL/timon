@@ -35,6 +35,7 @@ import {
 } from '@/lib/plugin-install';
 import { t } from '@/lib/i18n';
 import { addedByUpdate, prepareUpdate } from '@/lib/marketplace';
+import { useReturnFocus } from '@/lib/return-focus';
 import { openTeamAssistantOnFirstEnable } from '@/lib/team-packs';
 
 export type CatalogInstallOptions = { version?: string; channel?: 'stable' | 'beta' };
@@ -57,9 +58,11 @@ export function useCatalogInstall({ onInstalled }: { onInstalled?: () => Promise
   const [installing, setInstalling] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const last = useRef<{ stage: () => Promise<PluginPreview> } | null>(null);
+  const returnFocus = useReturnFocus();
 
   /** Runs `stage`, opens the sheet on its preview with `notice` above it. */
   const open_ = useCallback(async (id: string, stage: () => Promise<{ preview: PluginPreview; notice: string | null }>): Promise<void> => {
+    returnFocus.remember();
     setStaging(id);
     try {
       const next = await stage();
@@ -72,7 +75,7 @@ export function useCatalogInstall({ onInstalled }: { onInstalled?: () => Promise
     } finally {
       setStaging(null);
     }
-  }, []);
+  }, [returnFocus]);
 
   const start = useCallback(
     (id: string, opts: CatalogInstallOptions = {}): Promise<void> => open_(id, async () => ({ preview: await stageFromCatalog(id, opts), notice: null })),
@@ -83,9 +86,9 @@ export function useCatalogInstall({ onInstalled }: { onInstalled?: () => Promise
     const prepared = await prepareUpdate(id);
     const added = addedByUpdate(prepared.diff);
     return {
-      preview: prepared.preview,
+      preview: { ...prepared.preview, standing: prepared.standing },
       notice: added.length > 0
-        ? t('pluginsPage.discover.updateAdds', { from: prepared.from, to: prepared.to, list: added.join(', ') })
+        ? t('pluginsPage.discover.updateAdds', { from: prepared.from, to: prepared.to, list: added.join('; ') })
         : t('pluginsPage.discover.updateAddsNothing', { from: prepared.from, to: prepared.to }),
     };
   }), [open_]);
@@ -132,6 +135,8 @@ export function useCatalogInstall({ onInstalled }: { onInstalled?: () => Promise
         if (!outcome.ok) toast.warning(t('pluginsPage.install.doneRefused', { name: child.preview.label ?? child.id, reason: outcome.refused ?? '' }));
       }
       const outcome = await confirmInstall(target.token, authorizeExec, vault, execChildren, vaultChildren, approveSpawn, acknowledgeUnreviewed);
+      // Landed, so its Install or Update button is leaving the screen.
+      if (outcome.ok) returnFocus.forget();
       setOpen(false);
       setPreview(null);
       setNotice(null);
@@ -165,6 +170,7 @@ export function useCatalogInstall({ onInstalled }: { onInstalled?: () => Promise
       busy={installing}
       notice={notice}
       onOpenChange={close}
+      onCloseAutoFocus={returnFocus.restore}
       onInstall={(target, authorizeExec, vault, execChildren, vaultChildren, approveSpawn, acknowledgeUnreviewed) => void install(target, authorizeExec, vault, execChildren, vaultChildren, approveSpawn, acknowledgeUnreviewed)}
     />
   );

@@ -84,7 +84,7 @@ Timon compares the plugins you installed from the catalog with the catalog about
 - Only a version Timon can run is offered. One that needs a newer Timon, or a Node.js version Timon does not run plugins on, is not. A version withdrawn by its publisher or revoked by Timon is not offered either.
 - The **Plugin update channel** setting of the **Plugin catalog** plugin chooses between released versions only (`stable`, the default) and pre-releases as well (`beta`).
 
-Updates are **manual**: nothing is installed until you confirm it, on the consent sheet. An update that asks for more than you agreed to — a new permission, a new network host, a new program, a new secret, or taking over the whole screen — says so first. An update keeps the plugin's data, settings and grants, and applies without restarting Timon.
+Updates are **manual**: nothing is installed until you confirm it, on the consent sheet. The sheet names the publisher and their trust level (Official, Verified or Community), as at install, and lists what the plugin may do in plain words. An update that asks for more than you agreed to — a new permission, a new network host, a new program, a new secret, or taking over the whole screen — says so first. An update keeps the plugin's data, settings and grants, and applies without restarting Timon.
 
 ## Go back to the previous version
 
