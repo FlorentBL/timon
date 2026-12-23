@@ -2681,6 +2681,93 @@ declare module '@timon/ui' {
   /** The page of `items.page` (client API 35); `null` outside the slot. */
   export function useItemPage(): ItemPageValue | null;
 
+  /** How wide an attachment of a skill reaches, widest first. */
+  export type SkillAttachmentScope = 'global' | 'project' | 'role' | 'agent';
+  /** What an attachment does: a catalogue line, the skill pasted whole, or an exclusion. */
+  export type SkillAttachmentKind = 'include' | 'import' | 'exclude';
+  export type SkillRecipient = {
+    /** The attachment's id, what `change` and `remove` take. */
+    id: number;
+    /** What it reaches, in words. */
+    label: string;
+    /** The project, role or agent it names; `''` at global scope. */
+    target: string;
+    kind: SkillAttachmentKind;
+  };
+  export type SkillRecipientGroup = {
+    scope: SkillAttachmentScope;
+    /** Whether this account may change or remove the rows of the scope. */
+    writable: boolean;
+    kinds: SkillAttachmentKind[];
+    rows: SkillRecipient[];
+  };
+  /** One scope an attachment can be added at. */
+  export type SkillRecipientScope = {
+    scope: SkillAttachmentScope;
+    writable: boolean;
+    kinds: SkillAttachmentKind[];
+    /** The targets still free at this scope; empty at global scope, which has none to name. */
+    targets: { id: string; label: string }[];
+    /** Global scope already holds the skill: nothing left to add there. */
+    taken: boolean;
+  };
+  /** Who receives a skill, what a `skills.recipients` occupant draws (client API 35). */
+  export type SkillRecipientsValue = {
+    /** The skill's id. */
+    skill: string;
+    /** Targets and rights are read only while open: every `writable` is `false` before that. */
+    open: boolean;
+    toggle(): void;
+    /** How many attachments the skill has; `null` until they are read. */
+    count: number | null;
+    /** The last read of the attachments failed. */
+    failed: boolean;
+    /** Widest scope first, a scope without attachments left out. */
+    groups: SkillRecipientGroup[];
+    /** Every scope, widest first. */
+    scopes: SkillRecipientScope[];
+    /** Why controls are greyed, already worded; `null` when no right is known missing. */
+    locked: string | null;
+    busy: boolean;
+    /** Why the last `add` was refused, already worded. */
+    error: string | null;
+    /** Resolves `true` once the attachment is written. */
+    add(scope: SkillAttachmentScope, target: string, kind: SkillAttachmentKind): Promise<boolean>;
+    change(id: number, kind: SkillAttachmentKind): void;
+    remove(id: number): void;
+  };
+  export type SkillHolder = {
+    /** The agent's name, its id. */
+    name: string;
+    /** The name people read. */
+    label: string;
+    role: string | null;
+    project: string | null;
+    /** A mission of this agent is given the skill today. */
+    held: boolean;
+    /** Why it has the skill, or not, when its own control does not say it; already worded. */
+    note: string | null;
+    /** The tools giving the skill would add to it. */
+    adds: string[];
+    /** The tools it would gain, said of a line that does not have the skill. */
+    lacks: string[];
+    /** The line's control (a box, a switch): a React node Timon drew. */
+    control: unknown;
+    /** The id of the control, for the `htmlFor` of the agent's name. */
+    controlId: string;
+  };
+  /** The agents a skill can be given to, what a `skills.holders` occupant draws (client API 35). */
+  export type SkillHoldersValue = {
+    /** The skill's id. */
+    skill: string;
+    /** Every agent this account may see, in reading order. */
+    agents: SkillHolder[];
+  };
+  /** The attachments of `skills.recipients` (client API 35); `null` outside the slot. */
+  export function useSkillRecipients(): SkillRecipientsValue | null;
+  /** The agents of `skills.holders` (client API 35); `null` outside the slot. */
+  export function useSkillHolders(): SkillHoldersValue | null;
+
   /**
    * What a widget hands its tab when it is one tab of a stack (client API 19).
    * Register it with `widget.liveCount` so it stays mounted, hidden, behind

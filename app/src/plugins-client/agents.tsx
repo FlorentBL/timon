@@ -16,7 +16,7 @@ import { TOPBAR_CENTER_ZONE } from '@/components/widget-host/widget-catalog';
 import { WorkingAgentsWidget } from './working-agents/working-agents-widget';
 import {
   AGENT_FOLDERS_SLOT, AGENT_LOOK_STYLER_SLOT, AGENT_MASCOT_SLOT, AGENTS_CANVAS_STYLE_SLOT, AGENTS_VIEW_SLOT,
-  ITEMS_PAGE_SLOT, ITEMS_ROW_SLOT, ITEMS_TILE_SLOT, PROJECT_SETTINGS_SLOT,
+  ITEMS_PAGE_SLOT, ITEMS_ROW_SLOT, ITEMS_TILE_SLOT, PROJECT_SETTINGS_SLOT, SKILLS_HOLDERS_SLOT, SKILLS_RECIPIENTS_SLOT,
 } from '@/lib/plugin-host/slots';
 import { AGENTS_ACTION_MENU_SLOT } from '@/lib/agents-actions';
 import { ProductAgentsActionMenu } from './agents-action-menu';
@@ -52,7 +52,10 @@ const ProductAgentFolders = dynamic(() => import('@/components/agent-folders/age
 const ProductItemTile = dynamic(() => import('@/components/plugins-area/items/pieces').then((m) => m.ProductItemTile), { ssr: false });
 const ProductItemRow = dynamic(() => import('@/components/plugins-area/items/pieces').then((m) => m.ProductItemRow), { ssr: false });
 const ProductItemPage = dynamic(() => import('@/components/plugins-area/items/pieces').then((m) => m.ProductItemPage), { ssr: false });
-const ProjectAgentFoldersSetting = dynamic(() => import('@/components/agent-folders/project-agent-folders-setting').then((m) => m.ProjectAgentFoldersSetting), { ssr: false });
+// The pieces several skill screens share.
+const ProductSkillRecipients = dynamic(() => import('@/components/skills/skill-recipients').then((m) => m.ProductSkillRecipients), { ssr: false });
+const ProductHolderList = dynamic(() => import('@/components/skills/holder-list').then((m) => m.ProductHolderList), { ssr: false });
+const ProjectAgentFoldersSetting =dynamic(() => import('@/components/agent-folders/project-agent-folders-setting').then((m) => m.ProjectAgentFoldersSetting), { ssr: false });
 const AgentTrashPanel = dynamic(() => import('./agent-trash/agent-trash-panel').then((m) => m.AgentTrashPanel), { ssr: false });
 
 export const coreAgentsClient: BundledClientPlugin = {
@@ -77,6 +80,11 @@ export const coreAgentsClient: BundledClientPlugin = {
     ctx.register({ slot: ITEMS_TILE_SLOT, fallback: true }, ProductItemTile);
     ctx.register({ slot: ITEMS_ROW_SLOT, fallback: true }, ProductItemRow);
     ctx.register({ slot: ITEMS_PAGE_SLOT, fallback: true }, ProductItemPage);
+    // Default occupants of `skills.recipients` and `skills.holders` (boot
+    // slots): who receives a skill, and the agents it can be given to, on every
+    // screen that shows them.
+    ctx.register({ slot: SKILLS_RECIPIENTS_SLOT, fallback: true }, ProductSkillRecipients);
+    ctx.register({ slot: SKILLS_HOLDERS_SLOT, fallback: true }, ProductHolderList);
     // The extra folders of the project's agents, in the project's settings: a
     // row that counts them and opens their list (TODO #505).
     ctx.register({ slot: PROJECT_SETTINGS_SLOT, key: 'agent-folders', order: 30 }, ProjectAgentFoldersSetting);

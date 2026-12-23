@@ -2,19 +2,37 @@ import React from 'react'
 import {
   BrandMark, Button, createTranslator, useItemPage, useItemRow, useItemTile,
   usePluginBento, usePluginEmptyState, usePluginInstallButton, usePluginRow, usePluginTile,
+  useSkillHolders, useSkillRecipients,
 } from '@timon/ui'
 
 // A plugin ships its own strings: the product's keys are not part of the contract.
 const t = createTranslator({
-  en: { install: 'Get', reading: 'Checking…', update: 'Update', installed: 'Installed', named: 'Get {name}' },
-  fr: { install: 'Obtenir', reading: 'Vérification…', update: 'Mettre à jour', installed: 'Installé', named: 'Obtenir {name}' },
+  en: {
+    install: 'Get', reading: 'Checking…', update: 'Update', installed: 'Installed', named: 'Get {name}',
+    noAgent: 'No agent yet.', adds: 'Adds: {tools}', lacks: 'Would add: {tools}',
+    recipients: 'Who receives this skill', loading: 'Loading…', failed: 'Unable to load.', nobody: 'Nobody yet.',
+    everyAgent: 'Every agent', global: 'Every agent', project: 'Project', role: 'Agent role', agent: 'Agent',
+    include: 'Listed', import: 'Pasted whole', exclude: 'Excluded',
+    scope: 'Scope', target: 'Target', mode: 'Mode', modeOf: 'Mode for {name}', remove: 'Remove {name}',
+    pick: 'Choose…', attach: 'Attach',
+  },
+  fr: {
+    install: 'Obtenir', reading: 'Vérification…', update: 'Mettre à jour', installed: 'Installé', named: 'Obtenir {name}',
+    noAgent: 'Aucun agent pour l’instant.', adds: 'Ajoute : {tools}', lacks: 'Ajouterait : {tools}',
+    recipients: 'Qui reçoit ce skill', loading: 'Chargement…', failed: 'Chargement impossible.', nobody: 'Personne pour l’instant.',
+    everyAgent: 'Tous les agents', global: 'Tous les agents', project: 'Projet', role: 'Rôle d’agent', agent: 'Agent',
+    include: 'Au catalogue', import: 'Collé en entier', exclude: 'Exclu',
+    scope: 'Portée', target: 'Cible', mode: 'Mode', modeOf: 'Mode de {name}', remove: 'Retirer {name}',
+    pick: 'Choisir…', attach: 'Rattacher',
+  },
 })
 
 /**
- * The eight `single` slots of the Plugins area, each declared at boot with
- * Timon's own piece as its default occupant (`fallback`). Registering one
- * replaces it on every screen of the area; removing the plugin gives it back.
- * No component receives props: each reads its value with its hook.
+ * The ten `single` slots of the Plugins area and of the skill screens, each
+ * declared at boot with Timon's own piece as its default occupant (`fallback`).
+ * Registering one replaces it on every screen that paints it; removing the
+ * plugin gives it back. No component receives props: each reads its value with
+ * its hook.
  */
 
 /** `plugins.tile`: a square tile, the catalog's picture, else a provider's logo or the plugin's initial. */
@@ -168,6 +186,109 @@ function PlainBento() {
       card.action)))
 }
 
+/**
+ * `skills.holders`: the agents a skill can be given to. `control` is the box or
+ * the switch Timon drew, with its rights: place it as given and label it.
+ */
+function PlainHolders() {
+  const holders = useSkillHolders()
+  if (!holders) return null
+  if (holders.agents.length === 0) return React.createElement('p', { className: 'm-0 text-sm text-muted-foreground' }, t('noAgent'))
+  return React.createElement('ul', { 'data-plain-holders': holders.skill, className: 'm-0 flex list-none flex-col gap-2 p-0' },
+    holders.agents.map((agent) => React.createElement('li', {
+      key: agent.name,
+      className: 'flex min-w-0 items-center gap-3 rounded-xl bg-card px-3 py-2',
+    },
+      agent.control,
+      React.createElement('label', { htmlFor: agent.controlId, className: 'flex min-w-0 flex-1 flex-col' },
+        React.createElement('span', { className: 'truncate text-sm font-medium' }, agent.label),
+        agent.note && React.createElement('span', { className: 'truncate text-xs text-muted-foreground' }, agent.note),
+        agent.adds.length > 0 && React.createElement('span', { className: 'break-words text-xs text-warning' }, t('adds', { tools: agent.adds.join(', ') })),
+        agent.lacks.length > 0 && React.createElement('span', { className: 'break-words text-xs text-muted-foreground' }, t('lacks', { tools: agent.lacks.join(', ') }))))))
+}
+
+const FIELD = 'h-8 rounded-md border border-input bg-field-page px-2 text-sm'
+
+const nameOf = (row) => row.target === '' ? t('everyAgent') : row.label
+
+function options(values) {
+  return values.map((value) => React.createElement('option', { key: value, value }, t(value)))
+}
+
+/**
+ * `skills.recipients`: who receives a skill. The rights are Timon's: grey what
+ * `writable` refuses, show `locked`, and write through `add`, `change` and
+ * `remove` only.
+ */
+function PlainRecipients() {
+  const recipients = useSkillRecipients()
+  if (!recipients) return null
+  const { count, groups, busy } = recipients
+  return React.createElement('section', { 'data-plain-recipients': recipients.skill, className: 'flex shrink-0 flex-col gap-2 px-3 pb-2 text-sm' },
+    React.createElement(Button, { type: 'button', size: 'sm', variant: 'ghost', 'aria-expanded': recipients.open, onClick: recipients.toggle },
+      count === null ? t('recipients') : `${t('recipients')} (${count})`),
+    recipients.open && React.createElement('div', { className: 'flex max-h-72 flex-col gap-2 overflow-y-auto' },
+      recipients.locked && React.createElement('p', { className: 'm-0 text-warning' }, recipients.locked),
+      recipients.failed && React.createElement('p', { className: 'm-0 text-destructive' }, t('failed')),
+      count === null && !recipients.failed && React.createElement('p', { className: 'm-0 text-muted-foreground' }, t('loading')),
+      count !== null && groups.length === 0 && React.createElement('p', { className: 'm-0 text-muted-foreground' }, t('nobody')),
+      groups.map((group) => React.createElement('div', { key: group.scope, className: 'flex flex-col gap-1' },
+        React.createElement('span', { className: 'text-xs font-medium text-muted-foreground' }, t(group.scope)),
+        group.rows.map((row) => React.createElement('div', { key: row.id, className: 'flex items-center gap-2' },
+          React.createElement('span', { className: 'min-w-0 flex-1 truncate' }, nameOf(row)),
+          React.createElement('select', {
+            'aria-label': t('modeOf', { name: nameOf(row) }),
+            className: FIELD,
+            value: row.kind,
+            disabled: busy || !group.writable,
+            onChange: (event) => recipients.change(row.id, event.target.value),
+          }, options(group.kinds)),
+          React.createElement(Button, {
+            type: 'button', size: 'sm', variant: 'ghost',
+            disabled: busy || !group.writable,
+            onClick: () => recipients.remove(row.id),
+          }, t('remove', { name: nameOf(row) })))))),
+      React.createElement(AddRecipient, { recipients })))
+}
+
+function AddRecipient({ recipients }) {
+  const [scope, setScope] = React.useState('agent')
+  const [target, setTarget] = React.useState('')
+  const [kind, setKind] = React.useState('include')
+  const picked = recipients.scopes.find((entry) => entry.scope === scope)
+  const ready = picked.writable && !recipients.busy && picked.kinds.includes(kind)
+    && (scope === 'global' ? !picked.taken : picked.targets.some((entry) => entry.id === target))
+  return React.createElement('div', { className: 'flex flex-wrap items-center gap-2' },
+    React.createElement('select', {
+      'aria-label': t('scope'),
+      className: FIELD,
+      value: scope,
+      onChange: (event) => { setScope(event.target.value); setTarget(''); setKind('include') },
+    }, recipients.scopes.map((entry) => React.createElement('option', { key: entry.scope, value: entry.scope, disabled: !entry.writable }, t(entry.scope)))),
+    scope !== 'global' && React.createElement('select', {
+      'aria-label': t('target'),
+      className: FIELD,
+      value: target,
+      disabled: !picked.writable,
+      onChange: (event) => setTarget(event.target.value),
+    },
+      React.createElement('option', { value: '' }, t('pick')),
+      picked.targets.map((entry) => React.createElement('option', { key: entry.id, value: entry.id }, entry.label))),
+    React.createElement('select', {
+      'aria-label': t('mode'),
+      className: FIELD,
+      value: kind,
+      disabled: !picked.writable,
+      onChange: (event) => setKind(event.target.value),
+    }, options(picked.kinds)),
+    React.createElement(Button, {
+      type: 'button', size: 'sm', variant: 'secondary',
+      disabled: !ready,
+      onClick: () => { void recipients.add(scope, target, kind).then((written) => { if (written) setTarget('') }) },
+    }, t('attach')),
+    recipients.error && React.createElement('p', { role: 'alert', className: 'm-0 text-destructive' }, recipients.error))
+}
+
 export function apply(ctx) {
   const disposers = [
     ctx.slots.register({ slot: 'plugins.tile' }, SquareTile),
@@ -178,6 +299,8 @@ export function apply(ctx) {
     ctx.slots.register({ slot: 'items.tile' }, SquareItemTile),
     ctx.slots.register({ slot: 'items.row' }, CardItemRow),
     ctx.slots.register({ slot: 'items.page' }, PlainItemPage),
+    ctx.slots.register({ slot: 'skills.holders' }, PlainHolders),
+    ctx.slots.register({ slot: 'skills.recipients' }, PlainRecipients),
   ]
   return () => { for (const dispose of disposers) dispose() }
 }
