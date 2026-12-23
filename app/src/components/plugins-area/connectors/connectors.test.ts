@@ -129,7 +129,7 @@ async function mount(path: string, state: World) {
 
   const root = createRoot(document.getElementById('root')!);
   const moves: string[] = [];
-  const router = { push: (href: string) => { moves.push(href); }, replace: (href: string) => { moves.push(href); }, back: () => {}, forward: () => {}, refresh: () => {}, prefetch: () => {} };
+  const router = { bfcacheId: 'test', push: (href: string) => { moves.push(href); }, replace: (href: string) => { moves.push(href); }, back: () => {}, forward: () => {}, refresh: () => {}, prefetch: () => {} };
   const source = <T,>(items: T[]) => ({ items, partial: false, status: 'ready' as const, slow: false, retry: () => {} });
   const url = new URL(`http://localhost${path}`);
   const render = async (screen: () => ReactElement | null) => {
@@ -216,6 +216,7 @@ test('an account without mcp:manage sees the connectors and no gesture that chan
   try {
     const { ConnectorsHomeScreen } = await import('./screens/home-screen');
     const { ConnectorsNav } = await import('./sidebar-nav');
+    const React = await import('react');
     await m.render(() => React.createElement(React.Fragment, null, React.createElement(ConnectorsNav), React.createElement(ConnectorsHomeScreen)));
     await m.until(() => /Mine/.test(m.text()), 'the list');
     assert.doesNotMatch(m.text(), /Add an MCP server/);
@@ -229,6 +230,7 @@ test('an account without mcp:manage sees the connectors and no gesture that chan
 test('a section a plugin adds to mcp.featured is still painted', async () => {
   const { declareSlot, register, resetSlotsForTests } = await import('@/lib/plugin-host/slots');
   const { MCP_FEATURED_SLOT, useMcpTab } = await import('@/lib/mcp-tab-context');
+  const React = await import('react');
   resetSlotsForTests();
   declareSlot(MCP_FEATURED_SLOT, 'list');
   const Third = () => {
