@@ -221,7 +221,7 @@ test('an account without mcp:manage sees the connectors and no gesture that chan
     await m.until(() => /Mine/.test(m.text()), 'the list');
     assert.doesNotMatch(m.text(), /Add an MCP server/);
     for (const label of ['Reconnect', 'Check settings', 'Connect', 'Edit', 'Delete']) assert.equal(m.button(label), undefined, label);
-    assert.equal(document.querySelector('[aria-label="Delete Mine"]'), null);
+    assert.ok(!document.querySelector('[aria-label="Delete Mine"]'));
   } finally {
     await m.unmount();
   }
