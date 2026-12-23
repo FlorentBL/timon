@@ -171,7 +171,15 @@ test('the consent card opens a dialog that grants the plugin by name, once confi
     assert.equal(goBack.textContent, 'All secrets', 'the way back names the list');
     await click(goBack);
     await until(() => document.querySelector('[data-secret-advanced]') === null, 'the list to come back');
-    assert.deepEqual([pushed.length, replaced.length], [pushes, replaces], 'Settings never navigates');
+    assert.deepEqual([pushed.length, replaced.length], [pushes, replaces], 'opening and closing a sheet never navigates');
+
+    // The full page is in no menu: Settings opens it on request, on the same secret from a sheet.
+    await click(document.querySelector('[data-secrets-expand]')!);
+    assert.equal(pushed.at(-1), '/secrets');
+    await click(items().find((i) => i.textContent?.includes('API_KEY'))!);
+    await until(() => document.querySelector('[data-secret-panel] [data-secrets-expand]') !== null, 'the sheet to offer the full page');
+    await click(document.querySelector('[data-secret-panel] [data-secrets-expand]')!);
+    assert.equal(pushed.at(-1), '/secrets?id=sec-broker');
   } finally {
     await React.act(async () => { root.unmount(); });
     await React.act(async () => { await new Promise((resolve) => setTimeout(resolve, 30)); });

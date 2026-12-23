@@ -55,8 +55,8 @@ type Plugin = { id: string; label: string | null };
 
 /** `footer` ends the folders column. `compact` (Settings, a narrow column) shows
  *  one column at a time: folders and items, or the sheet of one value. It sits
- *  over another page, so it keeps what is open to itself: the address, and the
- *  page behind, never change. */
+ *  over another page, so it keeps what is open to itself: the page behind only
+ *  gives way to the full page when asked to (`ExpandButton`). */
 export function SecretsClient({ footer, compact = false }: { footer?: React.ReactNode; compact?: boolean } = {}): React.ReactElement {
   const [secrets, setSecrets] = useState<SecretSummary[]>([]);
   const [env, setEnv] = useState<VaultEnv>(EMPTY_ENV);
@@ -205,6 +205,7 @@ export function SecretsClient({ footer, compact = false }: { footer?: React.Reac
             sentence={sentence}
             picker={<FolderSelect items={items} groups={folderTree} folder={folder} onFolder={setFolder} />}
             pickerOnly={compact}
+            onExpand={compact ? () => router.push('/secrets') : undefined}
           />
         </div>
         <aside className={`min-h-0 min-w-0 overflow-auto rounded-2xl bg-card px-5 py-5 ${item ? '' : compact ? 'hidden' : 'hidden lg:block'}`} data-secret-panel>
@@ -215,6 +216,7 @@ export function SecretsClient({ footer, compact = false }: { footer?: React.Reac
               run={run}
               onClose={back}
               backLabel={compact ? folderTitle : undefined}
+              onExpand={compact ? () => router.push(`/secrets?id=${encodeURIComponent(item.row.id)}`) : undefined}
               onReplace={(row) => setReplacing({ id: row.id, name: row.name, label: valueTitle(row) })}
               onReveal={(row) => setRevealing({ id: row.id, name: row.name })}
               onEditAccess={(row) => setEditingId(row.id)}

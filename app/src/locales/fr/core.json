@@ -2782,6 +2782,7 @@
       "addApart": "+ Une autre valeur pour un projet, un agent ou un plugin",
       "delete": "Supprimer ce secret",
       "close": "Fermer",
+      "expand": "Ouvrir en grand",
       "search": "Rechercher",
       "pick": "Choisissez un secret pour voir qui peut l’utiliser."
     },

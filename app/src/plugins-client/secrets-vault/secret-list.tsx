@@ -6,7 +6,7 @@
  * is the theme's tokens only; `primary` marks what asks for an action.
  */
 import { useEffect, useRef, useState } from 'react';
-import { AlertCircle, Ban, ChevronRight, FileUp, Folder, Lock, Plus, Puzzle, Search, Users } from 'lucide-react';
+import { AlertCircle, Ban, ChevronRight, FileUp, Folder, Lock, Maximize2, Plus, Puzzle, Search, Users } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { t } from '@/lib/i18n';
 import { machineScopedStorage } from '@/lib/machines/machine-storage';
@@ -216,6 +216,23 @@ export function FolderSelect({
   );
 }
 
+/** Settings → the Secrets page, which no menu lists: the list and the sheet both carry it. */
+export function ExpandButton({ onClick }: { onClick: () => void }): React.ReactElement {
+  return (
+    <Button
+      size="sm"
+      variant="ghost"
+      className="h-9 w-9 shrink-0 rounded-lg p-0 text-muted-foreground hover:text-foreground"
+      title={t('secretsPage.vault.expand')}
+      aria-label={t('secretsPage.vault.expand')}
+      onClick={onClick}
+      data-secrets-expand
+    >
+      <Maximize2 className="h-4 w-4" />
+    </Button>
+  );
+}
+
 export function SecretItems({
   items,
   title,
@@ -230,6 +247,7 @@ export function SecretItems({
   sentence,
   picker,
   pickerOnly = false,
+  onExpand,
 }: {
   items: VaultItem[];
   title: string;
@@ -248,6 +266,8 @@ export function SecretItems({
   picker?: React.ReactNode;
   /** No folder column at any width (Settings): the select always shows. */
   pickerOnly?: boolean;
+  /** Opens the full page, from where the list shows in a smaller frame (Settings). */
+  onExpand?: () => void;
 }): React.ReactElement {
   const search = useRef<HTMLInputElement>(null);
   // `/` puts the cursor in the search box.
@@ -294,6 +314,7 @@ export function SecretItems({
         >
           <FileUp className="h-4 w-4" />
         </Button>
+        {onExpand ? <ExpandButton onClick={onExpand} /> : null}
         <Button size="sm" className="h-9 shrink-0 gap-1.5 rounded-lg px-3.5" onClick={onNew}>
           <Plus className="h-3.5 w-3.5" />
           {t('secretsPage.new')}
