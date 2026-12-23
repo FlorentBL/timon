@@ -5,7 +5,7 @@ sidebar_position: 2.6
 
 The **official connectors** are the MCP servers of services your agents can work with, such as GitHub, Linear, Notion, Sentry, Stripe or Supabase. Each one is hosted by the service's own publisher. Connecting it takes one click and a sign-in on the publisher's site: you never copy an address or edit a configuration file.
 
-Open **Plugins**, then **Connectors** at the top of the side column. The page opens on a few examples of what connectors are for, then **Connected**, the servers your agents can already be given, then the official connectors grouped by category (Code, Data, Design, Productivity, Payments). The side column lists those categories and a **Connected** view, and **Search everywhere** finds connectors and your own servers, along with plugins and skills.
+Open **Plugins**, then the **MCP connectors** type under the tabs. MCP is the standard that links these services to AI. The page opens on a few examples of what connectors are for, then **Connected**, the servers your agents can already be given, then the official connectors grouped by category (Code, Data, Design, Productivity, Payments). Connectors also appear with plugins in the lists, in the search and under their subject in the side column, and the ones you connected are listed under **Installed**.
 
 Click a connector to open its page. **Overview** shows examples of requests, how it connects, what it does, and links to the publisher's website, privacy policy and terms of use. **Agents** says who can use it. **Tools** lists the tool names Timon read the last time an agent started with the server, and says so when it has none yet.
 
@@ -43,7 +43,7 @@ If you added an MCP server called `app-<name>` by hand, the matching connector s
 
 ## Add a server that is not in the list
 
-**Add an MCP server**, at the bottom of the side column, opens the MCP server form. There you can add any MCP server: a remote address with its own headers, or a program that runs on your machine. A server you added this way is edited or deleted from its line in **Connected** or from its page; deleting it asks first and names the agents that will lose it.
+**Add an MCP server**, at the top of the page and at the bottom of the side column, opens the MCP server form. There you can add any MCP server: a remote address with its own headers, or a program that runs on your machine. A server you added this way is edited or deleted from its line in **Connected** or from its page; deleting it asks first and names the agents that will lose it.
 
 The headers of a remote server, an API key for example, are kept in the secrets vault and are not written into the agents' configuration: the agent talks to Timon, which adds the headers when it relays each call to the server. Once saved, a header value shows as `***` in the form: leave it as is to keep the value, or type a new one to replace it. This needs the secrets vault. If it is switched off, the server's line reads **Needs the vault** and agents do not get the server until you switch the vault back on; the headers you typed are kept and move into the vault as soon as you switch it back on.
 

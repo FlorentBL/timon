@@ -1214,7 +1214,7 @@ export function apply(ctx) {
 
 Source: `examples/plugin-gallery-pieces`. Manifest ID: `example-gallery-pieces`. Minimum API: **37**.
 
-API 37. Single slots replace the pieces every view of the Plugins page shares, all at once: plugins.tile, plugins.row, plugins.install, plugins.empty and plugins.bento for plugins (the tile, the list row, the Install button, the empty state, the cards at the head of Discover), items.tile, items.row and items.page for the card connectors and skills share, and skills.holders and skills.recipients for the agents of a skill. Each component reads its value with its hook (usePluginTile, usePluginRow, usePluginInstallButton, usePluginEmptyState, usePluginBento, useItemTile, useItemRow, useItemPage, useSkillHolders, useSkillRecipients) and places the nodes Timon drew, the tile and the single action, as given. open() shows the page and run() opens Timon's consent sheet: the pieces never call the daemon, and the rights stay with Timon. Remove the plugin and Timon's own pieces come back.
+API 37. Single slots replace the pieces every view of the Plugins page shares, all at once: plugins.tile, plugins.row, plugins.install, plugins.empty, plugins.bento, plugins.worlds and plugins.types for plugins (the tile, the list row, the Install button, the empty state, the cards at the head of Discover, the two worlds and the type filters), items.tile, items.row and items.page for the card connectors and skills share, and skills.holders and skills.recipients for the agents of a skill. Each component reads its value with its hook (usePluginTile, usePluginRow, usePluginInstallButton, usePluginEmptyState, usePluginBento, usePluginWorlds, usePluginTypes, useItemTile, useItemRow, useItemPage, useSkillHolders, useSkillRecipients) and places the nodes Timon drew, the tile and the single action, as given. open() shows the page and run() opens Timon's consent sheet: the pieces never call the daemon, and the rights stay with Timon. Remove the plugin and Timon's own pieces come back.
 
 Permissions: none. Read the [related guide](slots.md).
 
@@ -1239,7 +1239,8 @@ function CardRow() {
     },
       React.createElement('span', { className: 'truncate text-sm font-medium' }, plugin.name),
       React.createElement('span', { className: 'truncate text-xs text-muted-foreground' },
-        plugin.refusal ?? row.meta.join(' · '))),
+        // A list that mixes types says which one this is: MCP stays written.
+        plugin.refusal ?? [row.kindTag?.label, ...row.meta].filter(Boolean).join(' · '))),
     row.action)
 }
 
