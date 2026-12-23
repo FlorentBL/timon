@@ -2579,9 +2579,9 @@ declare module '@timon/ui' {
     /** What stands in the way of using it, in the reader's language. */
     note: string | null;
     /** The Install button Timon drew, or `null`. */
-    action: ReactNode;
+    action: unknown;
     /** What Timon draws under the words. Decorative. */
-    art: ReactNode;
+    art: unknown;
     /** Timon's own place for the card in twelve columns, on a wide and on a medium screen. */
     columns: number;
     mediumColumns: number;
