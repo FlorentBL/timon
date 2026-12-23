@@ -17,6 +17,17 @@ At least one action, each once.
 
 ***
 
+### agents?
+
+> `optional` **agents?**: readonly `string`[]
+
+API 35 — with `messages.send`, and only then: the exact names of the agents
+the link may write to, 1 to 20, without duplicates, each one the account
+can see. The holder is shown this list; changing it takes a new request.
+Not combinable with `remote`.
+
+***
+
 ### days
 
 > **days**: `number`

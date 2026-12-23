@@ -255,9 +255,15 @@ test('only an agent that can hand work to others reads the parallel-split sectio
   assert.match(of('inj-boss'), /still no model names from you/);
   // What every agent needs to reach the planner stays in the table they all read.
   assert.match(of('inj-coder'), /`kanban_plan` \(MCP `timon_ask`\) \*\*first\*\*/);
-  assert.ok(of('inj-coder').length < 15_000, 'the standard preamble stays short');
   // The browser order: structure, then local batches, then pixels or scripts.
   assert.match(of('inj-coder'), /Prefer `take_snapshot` \(`since`\), then `run_sequence` for known steps, then screenshots or scripts/);
+});
+
+test('the standard preamble stays below 15,000 characters', (t) => {
+  seed('inj-budget', { project: 'inj-proj-c' });
+  const preamble = buildInjections('inj-budget').blocks.find((b) => b.id === 'preamble')!.content;
+  t.diagnostic(`Standard preamble: ${preamble.length} characters`);
+  assert.ok(preamble.length < 15_000, 'the standard preamble stays short');
 });
 
 test('the global instructions reach every agent right after the backend block, editable as the file', async () => {

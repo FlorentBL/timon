@@ -649,6 +649,10 @@ If the provider rejects a request because the selected model is unknown or the r
 
 Timon records backend cooldowns and consults the fallback plan before dispatching more work. A recorded cooldown is never taken at its word: before each new mission or message, Timon checks the backend again, against the account's real usage when it can read it (the same figures as the LLM Quota widget), otherwise with a single attempt every two minutes. A backend whose quota has reopened is used again at once. Timon never falls back onto a backend whose CLI is not installed on the machine. Task-specific choices take precedence; a series can define different fallbacks for its coordinator and task types. An explicit refusal to fall back remains a refusal.
 
+Instead of a single fallback, you can give Timon a **model pool**: the list of accounts and models it may use when the planned one is unavailable ([Settings → AI models → Auto switch](settings.md#model-pool)). It chooses again at each launch, so work returns to its planned model once that one is back.
+
+A task whose account is signed out or was deleted moves to the pool, or to a fallback you declared. With neither, it waits, you get one notification, and it starts on its own once the account works again. No empty conversation is created.
+
 A chat conversation whose backend rejects a turn for quota switches itself onto its fallback and continues the same conversation, with its history; your next message goes there too. If no fallback is available, the chat stays paused until the quota reopens.
 
 An agent that runs on another machine, such as one on a Hermes gateway, is never moved automatically: a local backend answering under its name would be a different agent, without its tools or memory. A failed run of such an agent stays in the thread with the reason the gateway gave (an expired login on its side, for instance), and the agent stays where it is. A fallback you declared yourself, on a task or for a series, still applies.

@@ -19,6 +19,7 @@ import { forbidden, isSessionAuth, rejectIfDenied, rejectIfNotDaemonToken, rejec
 import { agentAvatarSchema, applyAgentAvatar } from '../../agent-avatar.js';
 import { recordWriteOrigin } from '../../write-origin.js';
 import { GLOBAL_INSTRUCTIONS_FILE } from '../../paths.js';
+import { requestedSourceMeta } from '../../read-only-mission.js';
 import { GLOBAL_INSTRUCTIONS_MAX_CHARS, readGlobalInstructions, writeGlobalInstructions } from '../../global-instructions.js';
 import { agentConfigRefusal, agentWideningDenied, canonicalizePermissionMode, isPrivilegedCaller, overrideAuthority, personOnlyComputerDenied, PRIVILEGED_CONFIG_PERMISSION, promptRewriteRefusal, rejectOverride, screenWideningBypassed, skillWideningDenied } from '../../users/privileged-overrides.js';
 import { recordComputerUseGranted } from '../../computer-use-granted.js';
@@ -1323,8 +1324,8 @@ export function registerRoutes(app: express.IRouter): void {
         config: body.config,
       });
       const source = body.source_channel
-        ? { channel: body.source_channel, meta: body.source_meta }
-        : { channel: 'agent', meta: body.source_meta };
+        ? { channel: body.source_channel, meta: requestedSourceMeta(body.source_meta) }
+        : { channel: 'agent', meta: requestedSourceMeta(body.source_meta) };
       const missionId = await spawnAgent(agent.name, body.mission, source, {
         traceId: body.trace_id ?? null,
         ownerUserId: ephemeralOwner(req, body.source_meta),

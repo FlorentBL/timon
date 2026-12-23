@@ -12,7 +12,8 @@
       "missionsSend": "Nachrichten an deine Missionen senden",
       "missionsKill": "Deine Missionen stoppen",
       "missionsSpawn": "Missionen in deinem Namen starten",
-      "kanbanAdd": "Aufgaben in deinem Namen anlegen"
+      "kanbanAdd": "Aufgaben in deinem Namen anlegen",
+      "messagesSend": "Nachrichten für deine Agenten hinterlassen"
     },
     "status": {
       "pending": "Wartet bis {date} auf eine Antwort",
@@ -51,6 +52,7 @@
       "remote": "Von einem anderen Rechner: {machine}",
       "status": "Status",
       "actions": "Es könnte",
+      "agents": "Agenten",
       "duration": "Dauer",
       "days": "{days, plural, one {# Tag} other {# Tage}} ab deiner Antwort",
       "daysUntil": "{days, plural, one {# Tag} other {# Tage}}, bis {date}",

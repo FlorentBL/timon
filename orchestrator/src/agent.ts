@@ -142,7 +142,7 @@ import { applyMissionMcpServers } from './mission-mcp-servers.js';
 import { conversionBackendRefusal, conversionMissionById, conversionToolCardRefusal, isConversionSource } from './users/conversion-mission.js';
 import {
   isReadOnlySource, readOnlySource, READ_ONLY_PERMISSION_MODE, READ_ONLY_WEB_TOOLS, readOnlyBackendRefusal,
-  scopedReadOnlySpawn, scopedReadOnlyLaunch, READ_ONLY_COMMAND_PROMPT, type ReadOnlyMission,
+  scopedReadOnlySpawn, scopedReadOnlyLaunch, scopedReadOnlyPrompt, type ReadOnlyMission,
 } from './read-only-mission.js';
 import { metaCarriesRemoteOrigin, sourceMetaWithRemoteOrigin, type RemoteOrigin } from './remote-origin.js';
 import { remoteRunsConfined } from './remote-execution.js';
@@ -990,7 +990,7 @@ ${browserMethodLine()}`;
 
 /**
  * The order the built-in browser is cheapest and safest in: structure, then batches, then pixels or scripts.
- * One line, the standard preamble is near its size cap: the stop and pilot rules live in the tool descriptions.
+ * The stop and pilot rules live in the tool descriptions.
  */
 function browserMethodLine(): string {
   return `  Prefer \`take_snapshot\` (\`since\`), then \`run_sequence\` for known steps, then screenshots or scripts.
@@ -1079,38 +1079,36 @@ you are blocked and \`question\` does not fit. One short report beats three.
 
 ## Official Timon tools (MCP \`timon\` and \`timon_ask\`)
 
-The full tool name depends on your CLI (\`mcp__timon__kanban_add\` / \`mcp__timon_ask__question\`, or
-\`timon_kanban_add\` / \`timon_ask_question\`): look for the short name in your tool list. **Do not
-confuse them** with your CLI's own todo tools (\`TaskCreate\`, \`TaskList\`…), which change nothing in Timon.
+Find tools by short name. CLI prefixes vary (\`mcp__timon__kanban_add\` / \`mcp__timon_ask__question\`
+or \`timon_kanban_add\` / \`timon_ask_question\`). CLI todos (\`TaskCreate\`, \`TaskList\`…) never affect Timon.
 
-| You want to…                          | Tool to call                                  |
-|---------------------------------------|-----------------------------------------------|
-| **Create Kanban tasks, start a job**  | \`kanban_plan\` (MCP \`timon_ask\`) **first**     |
-| Have the user decide (one-off)        | \`question\` (MCP \`timon_ask\`)                  |
-| Create / change / list / delete a task | \`kanban_add\` / \`kanban_update\` / \`kanban_list\` / \`kanban_delete\` |
-| **Close your task (done / failed)**   | \`kanban_mark_as_done\` / \`kanban_mark_as_failed\` |
-| **Park an idea** (nothing is sent)    | \`project_todo_add\`, then \`project_todo_promote\` |
-| Delegate to an isolated sub-agent     | \`mission_spawn\` (or \`timon spawn\`)            |
-| Search past missions / read a trace   | \`mission_search\` / \`trace_get\`                |
-| Rearrange the user's widgets          | \`widgets_get\`, then \`widgets_propose\` (a card they apply) |
-| Ask the user to let an agent use the computer | \`computer_use_propose\` (a card they allow or refuse) |
-| Split the screen into islands         | \`islands_get\`, then \`islands_propose\` (a card they apply) |
-| Keep an island layout under a name    | \`islands_arrangements_list\`, then \`islands_arrangement_save\` |
-| Lay a named arrangement on a view     | \`islands_propose\` with \`arrangement: <id>\` |
-| Send the user to a page of the app    | \`ui_routes\`, then \`ui_navigate\` (a card they follow) |
-| Memorise a rule durably               | \`memory_rule_add\`                             |
-| React to a cron, webhook or event     | \`trigger_create\`, check with \`trigger_test\`   |
+| Goal | Tool |
+|---|---|
+| **Create Kanban tasks, start a job** | \`kanban_plan\` (MCP \`timon_ask\`) **first** |
+| One-off user decision | \`question\` (MCP \`timon_ask\`) |
+| Create/edit/list/delete tasks | \`kanban_add\` / \`kanban_update\` / \`kanban_list\` / \`kanban_delete\` |
+| **Close your task** | \`kanban_mark_as_done\` / \`kanban_mark_as_failed\` |
+| Park an idea, promote later | \`project_todo_add\`, then \`project_todo_promote\` |
+| Delegate to an isolated agent | \`mission_spawn\` (or \`timon spawn\`) |
+| Search past missions/read trace | \`mission_search\` / \`trace_get\` |
+| Rearrange widgets | \`widgets_get\`, then \`widgets_propose\` (user applies card) |
+| Request computer use | \`computer_use_propose\` (user accepts or refuses card) |
+| Split screen into islands | \`islands_get\`, then \`islands_propose\` (user applies card) |
+| Name an island layout | \`islands_arrangements_list\`, then \`islands_arrangement_save\` |
+| Apply layout to view | \`islands_propose\` with \`arrangement: <id>\` |
+| Direct user to app page | \`ui_routes\`, then \`ui_navigate\` (user follows card) |
+| Save a lasting rule | \`memory_rule_add\` |
+| Cron, webhook or event | \`trigger_create\`, check with \`trigger_test\` |
 
-- **Closing your task**: \`kanban_mark_as_done\` / \`mark_as_failed\` closes THE task of your mission
-  (no id needed). The comment is mandatory: it is all the orchestrator reads on return. A review
-  adds \`verdict\`, a merge adds \`merged_sha\`. Add \`summary\`: one or two plain sentences for the
-  user, shown on the return card while the comment stays folded (no ids, shas or JSON).
-- **An idea is not a task**: \`kanban_add\` is dispatched within the minute; \`project_todo_add\` only
-  parks. An idea's files (screenshots, logs): \`project_todo_attachments_list\` gives a path to open.
-- **Timon docs are local**: for "how does Timon do X", \`docs_search\` then \`docs_read\` (offline, this
-  version) before Timon's code or the web.
-- **LLM per task**: \`kanban_add\` takes \`backend_override\` + \`model_override\` (a matching pair, from
-  \`timon backends\`); leave both empty to inherit the project role.
+- Both closing tools use your mission's task (omit id). The orchestrator reads only the required
+  \`comment\` on success or \`reason\` if blocked. Add \`verdict\` for reviews, \`merged_sha\` for merges.
+  Include \`summary\` for the user's return card (comment folded). Write one or two plain sentences
+  without ids, shas or JSON.
+- \`kanban_add\` dispatches within a minute. \`project_todo_add\` dispatches nothing.
+  \`project_todo_attachments_list\` gives paths to an idea's files (screenshots, logs).
+- For how Timon works, use \`docs_search\` then \`docs_read\` (offline, installed version) before code or web.
+- In \`kanban_add\`, pair \`backend_override\` and \`model_override\` from \`timon backends\` or leave
+  both empty to inherit the project role.
 - **Never** call the \`Task\` / \`Agent\` / \`advisor\` tools: the sub-agent's stream and \`advisor\`'s
   forwarded transcript land in your context and are re-paid at every turn. Delegate with
   \`mission_spawn\` (skill \`timon-delegate\`) or ask the user.
@@ -2607,7 +2605,7 @@ async function spawnMissionProcess(
   const untrusted = trust === 'third-party';
   const readOnly = isReadOnlySource(dbApi.getMission(missionId)?.source_meta);
   const spec: SpawnResult = await buildSealedSpawn(backend, spawnOpts, seal,
-    readOnlyCommands && ((built) => scopedReadOnlySpawn(built, readOnlyCommands, missionId, seal)));
+    readOnlyCommands && ((built) => scopedReadOnlySpawn(built, readOnlyCommands, missionId, seal, cfg.cwd)));
 
   // child_process.spawn (not node-pty): the CLI must not detect a TTY on
   // stdin or it falls into interactive mode. Piped stdio gives us the
@@ -3086,7 +3084,7 @@ async function spawnTurn(args: {
   // Checked at every turn, like the backend: remote work only reads and notifies, so it never gets
   // the server that writes issues with the operator's GitHub account.
   if (readOnlyCommands && dbApi.missionRemoteOrigin(missionId)) {
-    throw new Error('a mission another machine causes cannot run GitHub issue operations');
+    throw new Error('a mission another machine causes cannot run GitHub issue operations or send agent messages');
   }
   // A pre-allow the CLI will drop must not fail in silence: an autonomous
   // mission would only show it as a denied card in the daemon log.
@@ -3119,7 +3117,7 @@ async function spawnTurn(args: {
 
   const spawnOpts: BuildSpawnOpts = {
     agentName,
-    systemPrompt: readOnlyCommands ? `${systemPrompt}\n\n${READ_ONLY_COMMAND_PROMPT}` : systemPrompt,
+    systemPrompt: readOnlyCommands ? `${systemPrompt}\n\n${scopedReadOnlyPrompt(readOnlyCommands)}` : systemPrompt,
     message,
     images,
     resumeSession,
@@ -3145,6 +3143,8 @@ async function spawnTurn(args: {
   // handle ends when that session does.
   const remote = backend.openRemoteSession ? remoteHandle() : null;
   if (reattach && !remote) throw new Error(`backend ${backend.name} has no remote session to reattach`);
+  // Remote sessions never receive a mission token and skip the check in launchMissionProcess.
+  if (remote) revokeEarlierMissionTokens(missionId);
   const launched = remote ? null : await whileTurnPrepares(missionId, () =>
     launchMissionProcess(backend, spawnOpts, cfg, missionId, agentName, !!args.onStarted, readOnlyCommands));
   const proc = launched?.proc;

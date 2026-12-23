@@ -1503,6 +1503,34 @@
       "TIMON_ELICITATION_TIMEOUT_MS": "mcp confirmation confirmer élicitation serveur gmail agenda drive annuler expiration délai"
     }
   },
+  "modelPool": {
+    "title": "Réserve de modèles",
+    "description": "Quand le modèle prévu est indisponible (quota, connexion, modèle refusé), Timon en prend un dans cette liste : même niveau d’abord, puis le plus de quota restant. Il n’utilise jamais rien hors de la liste.",
+    "scope": "Type de travail",
+    "empty": "Aucun modèle. Ajoutez les comptes et les modèles que Timon peut utiliser.",
+    "inherits": "Utilise la liste commune. Ajoutez un modèle pour donner sa propre liste à ce type de travail.",
+    "gone": "N’est plus disponible",
+    "add": "Ajouter un modèle",
+    "up": "Monter {model}",
+    "down": "Descendre {model}",
+    "remove": "Retirer {model}",
+    "levelOf": "Niveau de {model}",
+    "levels": {
+      "flagship": "Grand",
+      "mid": "Moyen",
+      "small": "Petit"
+    },
+    "scopes": {
+      "default": "Tout le travail",
+      "orchestrator": "Orchestrateurs et chats",
+      "code": "Code",
+      "review": "Relecture",
+      "merge": "Fusion",
+      "doc": "Documentation",
+      "chore": "Tâches courantes",
+      "research": "Recherche"
+    }
+  },
   "fallbackSettings": {
     "preferred": "Fournisseur préféré",
     "preferredDescription": "Les nouveaux agents, missions et chats qui ne nomment aucun fournisseur tournent sur celui-ci, tant qu’il est connecté. Automatique : le premier fournisseur connecté.",

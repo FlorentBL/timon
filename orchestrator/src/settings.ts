@@ -25,6 +25,7 @@
  */
 import { dbApi } from './db.js';
 import { config } from './config/load.js';
+import { poolSettingError } from './backend-pool-config.js';
 import { memoryPresetSettings, resourceMemoryInfo } from './resource-memory-presets.js';
 import { BROWSER_HOST_SETTING } from './host/browser-host-service.js';
 import {
@@ -74,6 +75,8 @@ export type SettingDef = {
    * table is skipped as unreadable, so the next source down applies.
    */
   options?: readonly string[];
+  /** Why a string value is refused on write, or null. For a structured value. */
+  check?: (raw: string) => string | null;
 };
 
 export type SettingSource = 'env' | 'config' | 'db' | 'default';
@@ -233,6 +236,10 @@ export const SETTINGS: SettingDef[] = [
   { key: 'TIMON_PREFERRED_BACKEND', type: 'string', default: '', group: 'LLM fallback',
     label: 'Preferred provider',
     description: "Provider a new agent, mission or chat runs on when nothing else names one, as long as it is active and signed in. Empty (default) = the first active provider that is signed in." },
+  { key: 'TIMON_LLM_POOL', type: 'string', default: '', group: 'LLM fallback',
+    label: 'Model pool',
+    description: "Connections and models Timon may move work to when the planned one is unavailable, as JSON lists per kind of work. At each launch it takes a usable one of the same level with the most quota left, and never leaves the list. Empty (default) = the single fallback below.",
+    check: poolSettingError },
   { key: 'TIMON_FALLBACK_BACKEND', type: 'string', default: '', group: 'LLM fallback',
     label: 'Fallback backend (last resort)',
     description: "Fallback used LAST, when neither the task, nor the series, nor the model-equivalence matrix proposed a workable target. Must be the id of a provider that is installed and active (claude, codex, a provider plugin…). Empty (default) = stop at equivalence: nothing assumes a given provider exists." },
@@ -909,6 +916,8 @@ export function setSetting(key: string, raw: string | null): { ok: true } | { ok
   }
   const range = outOfRange(def, parsed);
   if (range) return { ok: false, error: range };
+  const refused = def.check?.(raw);
+  if (refused) return { ok: false, error: refused };
   dbApi.setSetting(key, raw);
   invalidateSettingsCache();
   return { ok: true };

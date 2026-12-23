@@ -23,6 +23,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { BrandMark } from '@/components/brand-mark';
 import { LlmMenu } from '@/components/chat/llm-menu';
 import { SettingsRow, type Setting } from '@/components/settings/settings-row';
+import { KEY_POOL, ModelPoolSettings } from '@/components/model-pool-settings';
 import { AccountStateBadge } from '@/components/account-state-badge';
 import { backendLabel, useBackendCatalog, type BackendName } from '@/lib/backends';
 import { NativeSettingsContext } from '@/lib/plugin-host/settings-graft';
@@ -80,6 +81,7 @@ export function FallbackSettings(): ReactElement {
   const enabled = byKey.get(KEY_ENABLED);
   const backendRow = byKey.get(KEY_BACKEND);
   const modelRow = byKey.get(KEY_MODEL);
+  const poolRow = byKey.get(KEY_POOL);
   const cooldown = byKey.get(KEY_COOLDOWN);
   const exhausted = byKey.get(KEY_EXHAUSTED);
 
@@ -88,6 +90,9 @@ export function FallbackSettings(): ReactElement {
   const locked = [backendRow, modelRow].some((row) => row?.source === 'env' || row?.source === 'config');
   const lockedBy = [backendRow, modelRow].find((row) => row?.source === 'env' || row?.source === 'config')?.source ?? null;
   const overridden = !!(backendRow?.overridden || modelRow?.overridden);
+  // The pool replaces the single fallback, which stays editable only where one
+  // was set before and still applies.
+  const showPair = !poolRow || (!String(poolRow.value ?? '') && !!backend);
 
   // Sequential on purpose: a failure on the first key leaves the old pair
   // whole instead of a new backend next to the previous provider's model.
@@ -139,7 +144,13 @@ export function FallbackSettings(): ReactElement {
           />
         )}
 
-        <div className="py-4">
+        {poolRow && (
+          <div className="py-4">
+            <ModelPoolSettings setting={poolRow} busy={saving === KEY_POOL} onSave={save} />
+          </div>
+        )}
+
+        {showPair && <div className="py-4">
           <FallbackModelRow
             backend={backend}
             model={model}
@@ -151,7 +162,7 @@ export function FallbackSettings(): ReactElement {
             onClear={() => void savePair('', '')}
             onReset={() => void savePair(null, null)}
           />
-        </div>
+        </div>}
 
         {includeAdvanced && cooldown && (
           <SettingsRow

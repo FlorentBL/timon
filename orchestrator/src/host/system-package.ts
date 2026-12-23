@@ -4,7 +4,8 @@
  * OS command of that flow lives here.
  *
  *  - Linux `.deb`: `apt-get install -y <file>` (or `dpkg -i` without apt), as
- *    root. Not root: through `sudo`, which asks its password in the terminal
+ *    root. Unmet dependencies trigger one refresh of apt's package lists.
+ *    Not root: through `sudo`, which asks its password in the terminal
  *    of `timon upgrade`; the daemon, with nobody to answer, tries `sudo -n`
  *    and, when sudo wants a password, hands back the command to run instead.
  *  - macOS `.pkg`: `installer -pkg <file> -target /`, with the same sudo rule.
@@ -126,7 +127,7 @@ export function packageInstallPlan(input: PlanInput): PackageInstallPlan {
   return { kind: 'manual', reason: `A ${format} package cannot be installed on ${platform}.`, display: null };
 }
 
-export type CommandResult = { code: number | null; stderr: string };
+export type CommandResult = { code: number | null; stderr: string; stdout?: string };
 
 export type InstallDeps = {
   /** Runs to completion. `interactive`: the terminal is handed to the command (sudo's prompt, apt's progress). */
@@ -135,21 +136,41 @@ export type InstallDeps = {
   launchDetached: (command: SystemCommand) => Promise<void>;
 };
 
-/** stderr is kept for the verdict only, bounded: apt can be talkative. */
-const STDERR_MAX = 16 * 1024;
+function aptArgs({ file, args }: SystemCommand): string[] | undefined {
+  if (file === APT_GET) return args;
+  const tool = args[0] === '-n' ? 1 : 0;
+  if (file === SUDO && args[tool] === APT_GET) return args.slice(tool + 1);
+}
+
+const APT_DEPENDENCY_ERROR = /\b(?:unmet dependencies|unsatisfied dependencies|not installable|Depends:.*not going to be installed)\b/i;
+const OUTPUT_MAX = 16 * 1024;
 
 export function runSystemCommand(command: SystemCommand, interactive: boolean): Promise<CommandResult> {
   return new Promise((resolve) => {
+    // apt can put the dependency list on stdout and only a generic error on
+    // stderr. Keep both tails even when showing progress in the terminal.
+    const apt = aptArgs(command) !== undefined;
+    const terminal = interactive ? 'inherit' : 'ignore';
+    let stdout = '';
     let stderr = '';
     const child = spawn(command.file, command.args, {
-      stdio: interactive ? 'inherit' : ['ignore', 'ignore', 'pipe'],
+      stdio: [terminal, apt ? 'pipe' : terminal, interactive && !apt ? 'inherit' : 'pipe'],
+      env: apt ? { ...process.env, LC_ALL: 'C' } : process.env,
       windowsHide: true,
     });
+    if (interactive) {
+      child.stdout?.pipe(process.stdout, { end: false });
+      child.stderr?.pipe(process.stderr, { end: false });
+    }
+    child.stdout?.setEncoding('utf8').on('data', (chunk: string) => {
+      stdout = (stdout + chunk).slice(-OUTPUT_MAX);
+    });
     child.stderr?.setEncoding('utf8').on('data', (chunk: string) => {
-      if (stderr.length < STDERR_MAX) stderr += chunk;
+      if (apt) stderr = (stderr + chunk).slice(-OUTPUT_MAX);
+      else if (stderr.length < OUTPUT_MAX) stderr += chunk;
     });
     child.once('error', (error) => resolve({ code: null, stderr: error.message }));
-    child.once('close', (code) => resolve({ code, stderr }));
+    child.once('close', (code) => resolve(apt ? { code, stderr, stdout } : { code, stderr }));
   });
 }
 
@@ -191,6 +212,24 @@ export async function installPackage(plan: PackageInstallPlan, interactive: bool
   if (result.code === 0) return { status: 'installed' };
   if (plan.elevated && !interactive && SUDO_NEEDS_PASSWORD.test(result.stderr)) {
     return { status: 'needs_privileges', command: plan.display };
+  }
+  const args = aptArgs(plan.command);
+  if (result.code !== null && args?.[0] === 'install' && APT_DEPENDENCY_ERROR.test(`${result.stdout ?? ''}\n${result.stderr}`)) {
+    // A fresh image may have no package lists. Reuse sudo's credentials
+    // without prompting again, and keep the first diagnostic if recovery fails.
+    const runApt = (argv: string[]) => deps.run(plan.elevated
+      ? { file: SUDO, args: ['-n', APT_GET, ...argv] }
+      : { file: APT_GET, args: argv }, interactive);
+    const refresh = await runApt(['update']);
+    if (refresh.code === 0) {
+      const retry = await runApt(args);
+      if (retry.code === 0) return { status: 'installed' };
+      if (plan.elevated && SUDO_NEEDS_PASSWORD.test(retry.stderr)) {
+        return { status: 'needs_privileges', command: plan.display };
+      }
+    } else if (plan.elevated && SUDO_NEEDS_PASSWORD.test(refresh.stderr)) {
+      return { status: 'needs_privileges', command: `sudo apt-get update && ${plan.display}` };
+    }
   }
   const detail = lastLine(result.stderr);
   return {

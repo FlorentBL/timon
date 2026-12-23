@@ -21,9 +21,13 @@ import type { PluginTask, PluginTaskInput } from './tasks.js';
  * - `missions.send` / `missions.kill` — talk to, or stop, one of the
  *   account's own missions;
  * - `missions.spawn` — start a mission owned by the account;
- * - `kanban.add` — open a task owned by the account.
+ * - `kanban.add` — open a task owned by the account;
+ * - `messages.send` (API 35) — let a read-only mission leave messages, owned
+ *   by the account, in the inbox of the link's `agents` and of no other. It
+ *   has no method in `PluginAccountActions`: only a spawn names it
+ *   (`readOnly: { agentMessages: { accountLink } }`).
  */
-export type PluginAccountLinkAction = 'questions.resolve' | 'missions.send' | 'missions.kill' | 'missions.spawn' | 'kanban.add';
+export type PluginAccountLinkAction = 'questions.resolve' | 'missions.send' | 'missions.kill' | 'missions.spawn' | 'kanban.add' | 'messages.send';
 /** `ctx.accountLinks.request` input: what the holder is asked to accept. */
 export type PluginAccountLinkRequest = {
     /** The local account the link would act for. */
@@ -37,6 +41,13 @@ export type PluginAccountLinkRequest = {
     subject: string;
     /** At least one action, each once. */
     actions: readonly PluginAccountLinkAction[];
+    /**
+     * API 35 — with `messages.send`, and only then: the exact names of the agents
+     * the link may write to, 1 to 20, without duplicates, each one the account
+     * can see. The holder is shown this list; changing it takes a new request.
+     * Not combinable with `remote`.
+     */
+    agents?: readonly string[];
     /** Lifetime in whole days, 1 to 90, counted from the acceptance. */
     days: number;
     /**
@@ -58,7 +69,7 @@ export type PluginAccountLinkRequest = {
 /**
  * What one link may do per sliding hour, and at once. Timon's ceilings are
  * the defaults: 20 starts (`missions.spawn` and `kanban.add` together), 60
- * messages (`missions.send`), 3 live missions it started. A request may only
+ * messages (`missions.send` and `messages.send` together), 3 live missions it started. A request may only
  * lower them; a higher value is `invalid`. Past a ceiling, an action is
  * refused with `quota_exceeded` and has no effect.
  */
@@ -105,6 +116,8 @@ export type PluginAccountLink = {
     userId: string;
     subject: string;
     actions: PluginAccountLinkAction[];
+    /** API 35 — the agents `messages.send` may write to; empty without that action. */
+    agents: string[];
     status: PluginAccountLinkStatus;
     /** Lifetime asked, in days, counted from the acceptance. */
     days: number;
@@ -137,8 +150,9 @@ export type PluginAccountLink = {
  * plugin is inactive. `account_inactive`: the account cannot act here now
  * (disabled, suspended by the licence, or no longer allowed to use this
  * plugin): the link reads `suspended` meanwhile. `action_not_granted`: the
- * link does not carry this action. `account_right_missing`: the account
- * itself lacks the right (`missions:spawn`, `kanban:write`), or has no
+ * link does not carry this action, or not for this agent.
+ * `account_right_missing`: the account itself lacks the right
+ * (`missions:spawn`, `kanban:write`, writing to agents), or has no
  * subscription to run the agent on (a link never borrows someone else's).
  * `quota_exceeded`: too many requests wait for an answer, a ceiling of the
  * link is reached, or the plugin's own spawn quota is; nothing happened.

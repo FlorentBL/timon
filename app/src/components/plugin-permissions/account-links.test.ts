@@ -109,6 +109,17 @@ test('a request card opens the core\'s dialog, where its holder allows it', asyn
   assert.equal(dialog('data-account-link-dialog'), null, 'the dialog closes once answered');
 });
 
+test('a request to leave messages names every agent it could write to', async (context) => {
+  const { React, root, settle } = await browser(context, () => undefined);
+  const { AccountLinkDialog } = await import('./account-link-dialog');
+  const link: AccountLink = { ...base, remote: null, actions: ['messages.send'], agents: ['acme.billing', 'acme.support'] };
+  await React.act(async () => root.render(React.createElement(AccountLinkDialog, { target: { link }, onClose() {} })));
+  await settle();
+  const review = dialog('data-account-link-dialog')!;
+  assert.match(review.textContent!, /It could.*Leave messages for your agents.*Agents.*acme\.billing.*acme\.support/);
+  assert.ok(buttonNamed(review, 'Allow'));
+});
+
 test('a request that is not the reader\'s, or no longer waiting, offers no answer', async (context) => {
   const { React, root, settle } = await browser(context, (url) => (url === LINKS ? Response.json({ links: [active] }) : undefined));
   const { AccountLinkDialog } = await import('./account-link-dialog');

@@ -224,6 +224,15 @@ export function AccountLinkFacts({ link, plugin, holder, showStatus }: Loaded & 
           </ul>
         </dd>
       </Fact>
+      {link.agents && link.agents.length > 0 && (
+        <Fact label={t('accountLinks.facts.agents')}>
+          <dd className="m-0 mt-0.5">
+            <ul className="m-0 list-none space-y-0.5 p-0">
+              {link.agents.map((agent) => <li key={agent} className="break-all" dir="auto">{agent}</li>)}
+            </ul>
+          </dd>
+        </Fact>
+      )}
       <Fact label={t('accountLinks.facts.duration')}>
         <dd className="m-0 mt-0.5">
           {link.status === 'pending'

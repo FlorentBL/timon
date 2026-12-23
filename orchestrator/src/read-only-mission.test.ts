@@ -96,7 +96,7 @@ type Launched = {
 };
 
 /** Runs `start` with a recording host: the launch's arguments, environment, system prompt file and stdin. */
-async function recording(missionId: string, start: () => Promise<unknown>, feed?: (child: FakeChild) => Promise<void>): Promise<Launched> {
+async function recording(missionId: string, start: () => Promise<unknown>, feed?: (child: FakeChild, seen: Launched) => Promise<void>): Promise<Launched> {
   const host = getHost();
   const original = host.spawn;
   const originalBin = host.bin;
@@ -113,7 +113,7 @@ async function recording(missionId: string, start: () => Promise<unknown>, feed?
   host.bin = (name) => name === 'gh' ? join(BIN, process.platform === 'win32' ? 'gh.exe' : 'gh') : originalBin(name);
   try {
     await start();
-    if (feed) await feed(child);
+    if (feed) await feed(child, seen);
     return seen;
   } catch (error) {
     return { ...seen, error: error as Error };
@@ -781,7 +781,151 @@ test('a read-only mission with GitHub issue operations keeps every confinement a
   assert.equal(Object.keys(next.env).some((key) => key.toUpperCase() === 'TIMON_API_TOKEN'), false);
 });
 
-test('a mission another machine causes never holds GitHub issue operations', async () => {
+const MESSAGE_SCOPE = { agentMessages: { to: ['codex.reader', 'grok.reader'], max: 2 } };
+const LINKED_SCOPE = { agentMessages: { ...MESSAGE_SCOPE.agentMessages, accountLink: '6b1c4a51-1f0e-4f43-9d3b-2f1a7a0c9e11' } };
+type ServerList = { mcpServers: Record<string, { command: string; args: string[]; env: Record<string, string> }> };
+const serversOf = (args: string[]): ServerList['mcpServers'] => (JSON.parse(readFileSync(valueOf(args, '--mcp-config')!, 'utf8')) as ServerList).mcpServers;
+type MessageServer = { url: string; token: string; to: string[]; max: number };
+const messageServerOf = (args: string[]): MessageServer => JSON.parse(serversOf(args).read_only_messages!.env.TIMON_READ_ONLY_MESSAGES!) as MessageServer;
+
+test('a mark is read with one exception, both, or none: a malformed one stays read-only', () => {
+  const read = (mark: unknown) => readOnlySource(JSON.stringify({ [READ_ONLY_META_KEY]: mark }));
+  assert.deepEqual(read(GITHUB_SCOPE), GITHUB_SCOPE, 'a mark written before `agentMessages`');
+  assert.deepEqual(read(MESSAGE_SCOPE), MESSAGE_SCOPE);
+  assert.deepEqual(read({ ...GITHUB_SCOPE, ...MESSAGE_SCOPE }), { ...GITHUB_SCOPE, ...MESSAGE_SCOPE });
+  assert.deepEqual(read(LINKED_SCOPE), LINKED_SCOPE);
+  const { to, max } = MESSAGE_SCOPE.agentMessages;
+  for (const agentMessages of [
+    null, {}, { to }, { max }, { to: [], max }, { to: 'codex.reader', max }, { to: ['../x'], max }, { to: ['a.b', 'a.b'], max }, { to: ['a.b', 'A.B'], max },
+    { to: Array.from({ length: 21 }, (_, i) => `a.n${i}`), max }, { to, max: 0 }, { to, max: 6 }, { to, max: 1.5 }, { to, max: '2' }, { to, max, kind: 'request' },
+    { to, max, accountLink: 'x' }, { to, max, accountLink: null }, { to, max, ownerUserId: randomUUID() },
+  ]) {
+    assert.equal(read({ agentMessages }), true, JSON.stringify(agentMessages));
+    assert.equal(read({ ...GITHUB_SCOPE, agentMessages }), true, 'a malformed part takes the other with it');
+  }
+  assert.equal(read({}), true);
+});
+
+test('a read-only mission that may write to agents gets that one tool, at each turn with a credential of its own', async () => {
+  const { missionOfReadOnlyMessageToken } = await import('./users/api-tokens.js');
+  const source = { channel: 'plugin:acme-support', meta: readOnlySourceMeta({ job: 'j3' }, MESSAGE_SCOPE) };
+  const tokens: string[] = [];
+  // While the turn runs: the credential goes with the process.
+  const confined = async (_child: FakeChild, run: Launched): Promise<void> => {
+    assert.ok(run.spawned);
+    assert.equal(valueOf(run.args, '--permission-mode'), 'dontAsk');
+    assert.deepEqual(run.args.filter((arg) => arg.startsWith('--tools')), ['--tools=Read,Glob,Grep']);
+    assert.ok(run.args.includes('--restricted') && run.args.includes('--strict-mcp-config'));
+    assert.equal(run.args.includes('--permission-prompt-tool'), false);
+    assert.deepEqual(listArg(run.args, '--allowedTools'), ['mcp__read_only_messages__send_message']);
+    assert.deepEqual(Object.keys(serversOf(run.args)), ['read_only_messages'], 'neither Timon\'s server nor GitHub\'s');
+    const server = messageServerOf(run.args);
+    assert.deepEqual([server.to, server.max], [MESSAGE_SCOPE.agentMessages.to, MESSAGE_SCOPE.agentMessages.max]);
+    assert.ok(server.url.endsWith('/api/read-only/messages'), server.url);
+    assert.equal(missionOfReadOnlyMessageToken(server.token), run.missionId);
+    // Only the server's own process knows it: not the model's prompt, its CLI's arguments or environment.
+    assert.equal(JSON.stringify([run.args, run.env, run.prompt, run.stdin]).includes(server.token), false);
+    assert.equal(Object.keys(run.env).some((key) => key.toUpperCase() === 'TIMON_API_TOKEN'), false);
+    assert.match(run.prompt, /codex\.reader, grok\.reader/);
+    assert.equal(run.prompt.includes('gh issue'), false);
+    for (const earlier of tokens) assert.equal(missionOfReadOnlyMessageToken(earlier), null, 'an earlier turn\'s credential is gone');
+    tokens.push(server.token);
+  };
+
+  const missionId = randomUUID();
+  const first = await recording(missionId, () => spawnAgent(KEEPER, 'ping', source, { missionId, permissionModeOverride: 'bypassPermissions' }), confined);
+  assert.equal(first.error, undefined);
+  dbApi.setMissionSession(missionId, 'its-message-session');
+  const next = await recording(missionId, () => respawnWithResume(missionId, 'and then?'), confined);
+  assert.equal(next.error, undefined);
+  assert.equal(valueOf(next.args, '--resume'), 'its-message-session');
+  assert.equal(new Set(tokens).size, 2);
+});
+
+test('the message server starts, and knows nothing of the account link', async () => {
+  const { agentMessageTools } = await import('../bin/read-only-message-mcp.mjs');
+  const run = await launch(KEEPER, { ...READ_ONLY, meta: readOnlySourceMeta({}, LINKED_SCOPE) });
+  assert.equal(run.error, undefined);
+  assert.deepEqual(agentMessageTools(messageServerOf(run.args)).list().map((tool: { name: string }) => tool.name), ['send_message']);
+  assert.equal(JSON.stringify([run.args, run.env, run.prompt, serversOf(run.args)]).includes(LINKED_SCOPE.agentMessages.accountLink), false);
+});
+
+test('both exceptions open together, and neither opens without being asked for', async () => {
+  const both = await launch(KEEPER, { ...READ_ONLY, meta: readOnlySourceMeta({}, { ...GITHUB_SCOPE, ...MESSAGE_SCOPE }) });
+  assert.equal(both.error, undefined);
+  assert.deepEqual(Object.keys(serversOf(both.args)), ['read_only_github', 'read_only_messages']);
+  assert.deepEqual(listArg(both.args, '--allowedTools'), [
+    ...GITHUB_SCOPE.githubIssues.operations.map((op) => `mcp__read_only_github__issue_${op}`), 'mcp__read_only_messages__send_message',
+  ]);
+  for (const source of [READ_ONLY, SCOPED, { ...SCOPED, channel: 'ui', meta: readOnlySourceMeta({}, MESSAGE_SCOPE) }]) {
+    const run = await launch(KEEPER, source);
+    assert.equal(run.error, undefined);
+    assert.equal(JSON.stringify([run.args, run.prompt]).includes('read_only_messages'), false, source.channel);
+  }
+});
+
+test('a mission that may write to agents never runs where it could read its credential', async () => {
+  const home = process.env.TIMON_HOME!;
+  upsertAgent({ name: 'claude.at-home', system_prompt: 'reader.', config: { backend: 'claude', cwd: home, skills: [], memory_scope: 'NONE' } });
+  const run = await launch('claude.at-home', { ...READ_ONLY, meta: readOnlySourceMeta({}, MESSAGE_SCOPE) });
+  assert.equal(run.spawned, false);
+  assert.match(run.error?.message ?? '', /cannot work in a folder that contains the Timon home/);
+});
+
+test('a plugin must declare `messages:send`, and its caller hold the right, to let a mission write to agents', async () => {
+  const { Context } = await import('@deepseek-ai/cordis');
+  const { readManifest, PLUGIN_API_VERSION } = await import('./plugins/manifest.js');
+  const { createPluginContext, daemonHost } = await import('./plugins/context.js');
+  const { runPluginRequest } = await import('./plugins/als.js');
+  const { TimonConfigSchema } = await import('./config/schema.js');
+  const { setConfig, resetConfig } = await import('./config/load.js');
+  const { resetPluginPolicyState } = await import('./plugins/policy.js');
+  setConfig(TimonConfigSchema.parse({ pluginPolicy: { spawn: { approved: ['ro-messages'], max: 50 } } }));
+  resetPluginPolicyState();
+  const root = new Context();
+  let inner!: InstanceType<typeof Context>;
+  await root.plugin({ name: 'plugin-holder', apply(ctx: InstanceType<typeof Context>) { inner = ctx; } });
+  const seen: Array<Record<string, unknown>> = [];
+  const base = daemonHost(root);
+  const pluginWith = (permissions: string[]) => {
+    const res = readManifest({ timon: { id: 'ro-messages', apiVersion: PLUGIN_API_VERSION, permissions } });
+    if (!res.ok) throw new Error('manifest refused');
+    return createPluginContext(inner, { manifest: res.manifest, version: '1.0.0' }, {
+      ...base, missions: { ...base.missions, spawn: async (input) => { seen.push(input as unknown as Record<string, unknown>); return 'm-ro'; } },
+    });
+  };
+  const request = { agent: 'claude.reader', mission: 'read', readOnly: MESSAGE_SCOPE };
+  try {
+    await assert.rejects(pluginWith(['missions:spawn']).missions.spawn(request), /messages:send/);
+    await assert.rejects(pluginWith(['missions:spawn', 'messages:read']).missions.spawn({ ...request, readOnly: { ...GITHUB_SCOPE, ...MESSAGE_SCOPE } }), /messages:send/);
+    const plugin = pluginWith(['missions:spawn', 'messages:send']);
+    const asked = (permissions: string[]) => runPluginRequest(
+      { viewer: { id: PERSON, isSuperadmin: false, permissions }, user: undefined, ownerUserId: PERSON },
+      () => plugin.missions.spawn(request),
+    );
+    await assert.rejects(asked(['*', '-agents:communicate']), { name: 'PluginCallerError' });
+    assert.equal(seen.length, 0, 'a refused spawn never reaches the host');
+    // A job has no account to hold the messages, and naming one takes a link: `accounts:act-for`.
+    await assert.rejects(plugin.missions.spawn(request), { name: 'PluginMissionError', code: 'forbidden' });
+    await assert.rejects(plugin.missions.spawn({
+      ...request, readOnly: { agentMessages: { ...MESSAGE_SCOPE.agentMessages, accountLink: randomUUID() } },
+    }), /accounts:act-for/);
+    assert.equal(seen.length, 0);
+
+    assert.equal(await asked(['*']), 'm-ro');
+    assert.deepEqual(seen[0]?.readOnly, MESSAGE_SCOPE);
+    // A copy: the plugin cannot add an exception to what was checked.
+    const launched = seen[0]?.readOnly as typeof MESSAGE_SCOPE;
+    assert.notEqual(launched, MESSAGE_SCOPE);
+    assert.notEqual(launched.agentMessages.to, MESSAGE_SCOPE.agentMessages.to);
+  } finally {
+    await root.fiber.dispose();
+    resetConfig();
+    resetPluginPolicyState();
+  }
+});
+
+test('a mission another machine causes never holds a read-only exception', async () => {
   const { Context } = await import('@deepseek-ai/cordis');
   const { daemonHost } = await import('./plugins/context.js');
   const { PluginMissionError } = await import('./plugins/missions-facade.js');
@@ -792,9 +936,11 @@ test('a mission another machine causes never holds GitHub issue operations', asy
   assert.deepEqual(dbApi.missionRemoteOrigin(parent), peer);
   const root = new Context();
   try {
-    for (const placement of [{ remote: peer }, { parentMissionId: parent }]) {
+    for (const placement of [
+      { remote: peer, readOnly: GITHUB_SCOPE }, { parentMissionId: parent, readOnly: GITHUB_SCOPE }, { parentMissionId: parent, readOnly: MESSAGE_SCOPE },
+    ]) {
       const run = await recording('', () => daemonHost(root).missions.spawn({
-        agent: KEEPER, mission: 'read', channel: 'plugin:acme-support', readOnly: GITHUB_SCOPE, ...placement,
+        agent: KEEPER, mission: 'read', channel: 'plugin:acme-support', ...placement,
       }));
       assert.ok(run.error instanceof PluginMissionError, String(run.error));
       assert.equal(run.error.code, 'invalid');
@@ -807,6 +953,22 @@ test('a mission another machine causes never holds GitHub issue operations', asy
   const run = await launch(KEEPER, SCOPED, { remoteOrigin: peer });
   assert.equal(run.spawned, false);
   assert.match(run.error?.message ?? '', /another machine causes cannot run GitHub issue operations/);
+});
+
+test('a spawn request that writes a scoped mark itself gets a plain read-only mission, whatever channel it claims', async () => {
+  const { handleSpawn } = await import('./http-helpers.js');
+  let answer: { mission_id?: string } = {};
+  const res = { status: () => res, json: (body: { mission_id?: string }) => { answer = body; return res; } };
+  const req = {
+    headers: {}, header: () => undefined, get: () => undefined, auth: { kind: 'daemon-token', user: null, isSuperadmin: true },
+    body: { agent: 'claude.reader', mission: 'ping', source_channel: 'plugin:acme-support', source_meta: SCOPED.meta },
+  };
+  const run = await recording('', () => handleSpawn(req as never, res as never));
+  assert.equal(run.error, undefined);
+  assert.ok(run.spawned && answer.mission_id, JSON.stringify(answer));
+  assert.equal(readOnlySource(dbApi.getMission(answer.mission_id)?.source_meta), true, 'read-only, no exception');
+  assert.equal(valueOf(run.args, '--permission-mode'), 'plan');
+  assert.equal((valueOf(run.args, '--allowedTools') ?? '').includes('read_only_github'), false);
 });
 
 test('a plugin\'s free metadata cannot carry a read-only exception without the readOnly option', async () => {
