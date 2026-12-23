@@ -45,7 +45,7 @@ function Chip({ on, onClick, children, role }: { on: boolean; onClick: () => voi
   );
 }
 
-/** Whether the catalog has answered: until then, « nobody made it » cannot be said. */
+/** Whether the catalog has answered: until then, "nobody made it" cannot be said. */
 export function useCatalogRead(): { pending: boolean; known: boolean } {
   const { installed, catalogOn, catalog } = usePluginsArea();
   const answered = catalog.status !== null || catalog.error !== null;
@@ -89,7 +89,7 @@ export function PluginResults({ found, filters, write, showCategory, wanted, not
   const only = catalogOn ? filters.only : 'all';
   const trust = catalogOn ? filters.trust : 'all';
   const narrowed = filterViews(found, { only });
-  // « Relevance » means nothing without a search, « most installed » nothing without a count.
+  // "Relevance" means nothing without a search, "most installed" nothing without a count.
   const counted = found.some((view) => view.installs !== null);
   const sorts = SORTS.filter((sort) => (sort !== 'relevance' || terms.length > 0) && (sort !== 'installs' || counted));
   const sort: PluginSort = sorts.includes(filters.sort) ? filters.sort : sorts[0]!;

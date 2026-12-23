@@ -73,10 +73,10 @@ function paint(Component: () => ReactElement, value: PluginsArea, pathname = '/p
 
 test('the search folds accents, drops the small words and the plural, and needs every word', () => {
   assert.deepEqual(searchTerms('Lire mes mails'), ['lire', 'mail']);
-  assert.deepEqual(searchTerms('Thèmes'), ['theme']);
+  assert.deepEqual(searchTerms('Thèmes'), ['theme']); // french-ok: accent folding needs an accented word
   assert.deepEqual(searchTerms('de'), ['de'], 'small words alone are still looked for');
-  assert.deepEqual(highlightParts('Une Dictée locale', ['dictee']), [
-    { text: 'Une ', mark: false }, { text: 'Dictée', mark: true }, { text: ' locale', mark: false },
+  assert.deepEqual(highlightParts('Une Dictée locale', ['dictee']), [ // french-ok: accented text to mark
+    { text: 'Une ', mark: false }, { text: 'Dictée', mark: true }, { text: ' locale', mark: false }, // french-ok: the same text, cut
   ]);
   const views = pluginViews([installedPlugin('mail', '1.0.0')], CATALOG);
   assert.equal(views.filter((view) => view.id === 'mail').length, 1, 'installed and listed: once');

@@ -25,7 +25,7 @@ export function fold(text: string): string {
   return text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 }
 
-/** Words that say what is wanted around it, not what: « read my mail » looks for read and mail. */
+/** Words that say what is wanted around it, not what: "read my mail" looks for read and mail. */
 const STOP_WORDS = new Set([
   'a', 'an', 'the', 'my', 'of', 'to', 'for', 'and', 'with', 'on', 'in',
   'mes', 'mon', 'ma', 'les', 'des', 'une', 'un', 'le', 'la', 'de', 'du', 'en', 'que', 'qui', 'quand', 'pour', 'avec', 'sur', 'et', // french-ok: French stop words

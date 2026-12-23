@@ -1,5 +1,5 @@
 /**
- * « Ask an agent for it », when a search finds nothing: a new conversation
+ * "Ask an agent for it", when a search finds nothing: a new conversation
  * with the main agent, its box already written. Nothing is sent: the reader
  * reads it, changes it and sends it, or not.
  */
