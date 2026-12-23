@@ -35,8 +35,8 @@ export const PRICING_URL = `https://${BRAND.domain}/pricing`;
 
 /** What the person or the operator reads, gesture included: the CLI prints it as it is. */
 const MESSAGES: Record<ProRefusalCode, string> = {
-  license_required: `this plugin is part of Timon Pro and is downloaded with an active licence: activate yours in Profile > Licence or with \`timon license activate <key>\`; plans at ${PRICING_URL}`,
-  license_invalid: 'the plugin catalog did not accept this licence: activate it again with your key, in Profile > Licence or with `timon license activate <key>`',
+  license_required: `this plugin is part of Timon Pro and is downloaded with an active licence: activate yours in Settings > License or with \`timon license activate <key>\`; plans at ${PRICING_URL}`,
+  license_invalid: 'the plugin catalog did not accept this licence: activate it again with your key, in Settings > License or with `timon license activate <key>`',
   license_inactive: `this licence is no longer active: renew it, then try again; plans at ${PRICING_URL}`,
   not_entitled: `your plan does not include this plugin; see the plans at ${PRICING_URL}`,
   not_configured: 'the plugin catalog cannot deliver Pro plugins at the moment: try again later',
