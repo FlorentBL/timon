@@ -14,6 +14,7 @@ import { t } from '@/lib/i18n';
 import { ITEMS_PAGE_SLOT, ITEMS_ROW_SLOT, ITEMS_TILE_SLOT } from '@/lib/plugin-host/slots';
 import { cn } from '@/lib/utils';
 import { Piece } from '../pieces';
+import { ProviderWords } from '../provided-by';
 import { Marked, RowShell } from '../row-shell';
 import {
   ItemPageProvider,
@@ -123,7 +124,7 @@ function ProductItemCard({ row }: { row: ItemRowValue }): ReactElement {
           >
             <Marked text={item.name} words={highlight} />
           </Link>
-          {author && <p className="m-0 truncate text-[12.5px] text-muted-foreground">{author}</p>}
+          {author && <p className="m-0 truncate text-[12.5px] text-muted-foreground"><ProviderWords item={item} line={author} /></p>}
         </div>
       </div>
       <div className="min-w-0 flex-1">
@@ -164,7 +165,11 @@ export function ProductItemRow(): ReactElement | null {
       highlight={highlight}
       meta={(row.meta.length > 0 || users) && (
         <p className="m-0 mt-0.5 flex flex-wrap gap-x-3 text-[12.5px] tabular-nums text-muted-foreground">
-          {row.meta.map((line) => <span key={line}><Marked text={line} words={highlight} /></span>)}
+          {row.meta.map((line) => (
+            <span key={line}>
+              <ProviderWords item={item} line={line}><Marked text={line} words={highlight} /></ProviderWords>
+            </span>
+          ))}
           {users && <span data-item-users>{users}</span>}
         </p>
       )}
@@ -202,7 +207,7 @@ export function ProductItemPage(): ReactElement | null {
           <h1 className="m-0 break-words text-[26px] font-semibold leading-tight -tracking-[0.018em] max-[680px]:text-[22px]">{item.name}</h1>
           {(item.author || item.usedBy.length > 0) && (
             <p className="m-0 mt-1 flex flex-wrap gap-x-3 text-[13px] text-muted-foreground">
-              {item.author && <span>{item.author}</span>}
+              {item.author && <span><ProviderWords item={item} line={item.author} shown /></span>}
               {item.usedBy.length > 0 && <span>{item.usedBy.map((agent) => agent.name).join(', ')}</span>}
             </p>
           )}

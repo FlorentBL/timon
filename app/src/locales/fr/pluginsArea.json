@@ -149,7 +149,17 @@
       "noConnector": "Ce connecteur n'est pas là",
       "noSkill": "Ce skill n'est pas là",
       "agentCount": "{count, plural, one {# agent} other {# agents}}",
-      "noDescription": "Pas encore de description."
+      "noDescription": "Pas encore de description.",
+      "providedBy": "Fourni par {plugin}",
+      "brings": "Ce qu'il apporte à vos agents"
+    },
+    "losses": {
+      "held": "{name} ({agents})",
+      "connectors": "{count, plural, one {Vos agents perdent ce connecteur : {names}.} other {Vos agents perdent ces connecteurs : {names}.}}",
+      "skills": "{count, plural, one {Son skill reste, et les agents le gardent : {names}.} other {Ses skills restent, et les agents les gardent : {names}.}}",
+      "notRestored": "Le réactiver ne rend pas les connecteurs ajoutés à sa demande.",
+      "disableTitle": "Désactiver {name} ?",
+      "disable": "Désactiver"
     }
   }
 }

@@ -30,6 +30,8 @@ import { awaitingLocalApproval } from '@/lib/plugin-host/remote-plugins';
 import { pluginViews, type PluginView } from '@/lib/plugin-view';
 import { sseOn } from '@/lib/sse-stream';
 import { openTeamAssistantOnFirstEnable } from '@/lib/team-packs';
+import { DisableDialog } from './disable-dialog';
+import { readPluginLosses, type PluginLosses } from './plugin-losses';
 
 export type CatalogData = {
   items: CatalogEntry[];
@@ -226,6 +228,21 @@ export function PluginsAreaData({ children }: { children: ReactNode }): ReactEle
     }
   };
 
+  // A plugin whose connectors agents would lose is asked about first.
+  const [losing, setLosing] = useState<{ id: string; losses: PluginLosses } | null>(null);
+  const ask = async (id: string, enabled: boolean): Promise<void> => {
+    if (!enabled) {
+      setBusy(id);
+      const losses = await readPluginLosses([id]);
+      if (losses.connectors.length > 0) {
+        setBusy(null);
+        setLosing({ id, losses });
+        return;
+      }
+    }
+    await toggle(id, enabled);
+  };
+
   const views = useMemo(() => pluginViews(installed ?? [], catalog.items).map((view) => (
     awaiting.has(view.id) ? { ...view, card: { ...view.card, awaitingApproval: true } } : view
   )), [installed, catalog.items, awaiting]);
@@ -243,7 +260,7 @@ export function PluginsAreaData({ children }: { children: ReactNode }): ReactEle
     fixed,
     busy,
     failure,
-    toggle: fixed ? undefined : (id, enabled) => { void toggle(id, enabled); },
+    toggle: fixed ? undefined : (id, enabled) => { void ask(id, enabled); },
     install: (id) => { void start(id); },
     update: (id) => { void startUpdate(id); },
     staging,
@@ -254,6 +271,14 @@ export function PluginsAreaData({ children }: { children: ReactNode }): ReactEle
     <AreaContext.Provider value={value}>
       {children}
       {dialog}
+      {losing && (
+        <DisableDialog
+          name={views.find((view) => view.id === losing.id)?.name ?? losing.id}
+          losses={losing.losses}
+          onCancel={() => setLosing(null)}
+          onConfirm={() => { setLosing(null); void toggle(losing.id, false); }}
+        />
+      )}
     </AreaContext.Provider>
   );
 }

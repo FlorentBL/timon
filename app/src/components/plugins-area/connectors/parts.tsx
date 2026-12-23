@@ -15,6 +15,7 @@ import { GOOGLE_CONNECTOR_ROUTE } from '@/plugins-client/google-connector/model'
 import { CARD_GRID } from '@/plugins-client/mcp-apps/connectors-section';
 import type { ItemTileValue } from '../items/context';
 import { ItemTile } from '../items/pieces';
+import { ProviderWords } from '../provided-by';
 import { useConnectorActions, useOptionalConnectorActions } from './actions-context';
 import { repairOf, type ConnectorRepair } from './model';
 import type { ConnectorEntry } from './source';
@@ -30,9 +31,9 @@ export function repairFor(entry: ConnectorEntry): ConnectorRepair {
   return repairOf(entry.health, entry.origin, entry.view?.auth.type ?? null, entry.server?.transport_type);
 }
 
-/** A server a person added, or one of their missions: its form is here. */
+/** A server a person, a mission or a plugin declared by address or command: its form is here. */
 export function isEditable(entry: ConnectorEntry): boolean {
-  return entry.origin === 'manual' && entry.server !== null;
+  return entry.server !== null && (entry.origin === 'manual' || (entry.origin === 'plugin' && entry.server.transport_type !== 'plugin'));
 }
 
 export function ConnectorState({ entry }: { entry: ConnectorEntry }): ReactElement {
@@ -130,7 +131,9 @@ function ServerCard({ entry }: { entry: ConnectorEntry }): ReactElement {
           >
             {entry.item.name}
           </Link>
-          <div className="truncate text-[12.5px] text-muted-foreground">{entry.item.author}</div>
+          {entry.item.author && (
+            <div className="truncate text-[12.5px] text-muted-foreground"><ProviderWords item={entry.item} line={entry.item.author} /></div>
+          )}
         </div>
       </div>
       <p className="m-0 line-clamp-2 flex-1 text-[13.5px] text-muted-foreground">{entry.item.description}</p>
