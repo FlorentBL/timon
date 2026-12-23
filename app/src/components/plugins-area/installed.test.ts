@@ -107,7 +107,7 @@ test('an unsigned package the daemon runs is to check, with its reason', () => {
 });
 
 test('the filter reads names, and a name nobody has offers the catalog', () => {
-  const [view] = pluginViews([{ ...installedPlugin('agenda', '1.0.0'), label: 'Éphéméride' }], []);
+  const [view] = pluginViews([{ ...installedPlugin('agenda', '1.0.0'), label: 'Éphéméride' }], []); // french-ok: accent folding needs an accented name
   assert.equal(matchesName(view!, 'ephe'), true);
   assert.equal(matchesName(view!, 'weather'), false);
   const installed = [installedPlugin('acme-notes', '1.0.0')];
