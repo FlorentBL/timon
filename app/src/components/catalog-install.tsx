@@ -36,11 +36,17 @@ import {
 } from '@/lib/plugin-install';
 import { t } from '@/lib/i18n';
 import { addedByUpdate, CatalogReadError, prepareUpdate } from '@/lib/marketplace';
-import { proGesture } from '@/lib/plugin-pro';
+import { proGesture, shippedWords } from '@/lib/plugin-pro';
 import { useReturnFocus } from '@/lib/return-focus';
 import { openTeamAssistantOnFirstEnable } from '@/lib/team-packs';
 
 export type CatalogInstallOptions = { version?: string; channel?: 'stable' | 'beta' };
+
+/** The sheet of a plugin Timon presents names it as every other screen does. */
+function worded(preview: PluginPreview): PluginPreview {
+  const shipped = preview.id ? shippedWords(preview.id) : null;
+  return shipped ? { ...preview, label: shipped.name, description: shipped.description } : preview;
+}
 
 /** The toast of a plugin that was not staged; a licence refusal carries what to do about it. */
 function refusalToast(error: unknown): void {
@@ -89,7 +95,7 @@ export function useCatalogInstall({ onInstalled }: { onInstalled?: () => Promise
       const next = await stage();
       last.current = { stage: async () => (await stage()).preview };
       setNotice(next.notice);
-      setPreview(next.preview);
+      setPreview(worded(next.preview));
       setOpen(true);
     } catch (err) {
       refusalToast(err);
@@ -126,7 +132,7 @@ export function useCatalogInstall({ onInstalled }: { onInstalled?: () => Promise
     discardPreviewGroup(stale);
     try {
       if (!last.current) throw new Error(message);
-      setPreview(await last.current.stage());
+      setPreview(worded(await last.current.stage()));
       setNotice(t('pluginsPage.install.refreshed', { reason: message }));
     } catch (err) {
       setOpen(false);

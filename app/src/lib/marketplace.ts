@@ -22,6 +22,7 @@ import { apiErrorMessage } from '@/lib/api-error';
 import { sanitizeMarkdownHtml } from '@/lib/markdown';
 import { t } from '@/lib/i18n';
 import { permissionWords } from '@/lib/plugin-permissions';
+import { shippedWords } from '@/lib/plugin-pro';
 
 export const MARKETPLACE_MODULE = '@timon/marketplace';
 
@@ -350,11 +351,12 @@ export function catalogCardData(
   update: { version: string } | null,
 ): PluginCardData {
   const state = catalogState(entry, installed, update);
+  const shipped = shippedWords(entry.id);
   return {
     id: entry.id,
     pkg: entry.id,
-    label: entry.label ?? entry.id,
-    description: entry.description,
+    label: shipped?.name ?? entry.label ?? entry.id,
+    description: shipped?.description ?? entry.description,
     author: entry.publisher,
     signed: null,
     coverUrl: null,

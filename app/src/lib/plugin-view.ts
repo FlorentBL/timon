@@ -41,6 +41,8 @@ export type PluginView = {
   pro: boolean;
   installs: number | null;
   keywords: string[];
+  /** The catalog's or the package's name when `name` is Timon's own: the search finds both. */
+  aliases: string[];
   /** Logo key of a provider, drawn instead of the category's picto. */
   brand: string | null;
   iconUrl: string | null;
@@ -57,6 +59,10 @@ export function brandOf(id: string, kinds: readonly string[]): string | null {
   if (!kinds.includes('provider')) return null;
   const words = id.replace(/^@[^/]+\//, '').split(/[-_.]/).map((word) => BRAND_ALIASES[word] ?? word);
   return words.find((word) => BRAND_KEYS.includes(word)) ?? null;
+}
+
+function otherNames(shown: string, names: ReadonlyArray<string | null | undefined>): string[] {
+  return [...new Set(names.filter((name): name is string => Boolean(name) && name !== shown))];
 }
 
 function installedView(plugin: PluginPublic, entry: CatalogEntry | null): PluginView {
@@ -80,6 +86,7 @@ function installedView(plugin: PluginPublic, entry: CatalogEntry | null): Plugin
     pro: !ours && isProPlugin(plugin.id, entry),
     installs: listed?.installs ?? null,
     keywords: listed?.keywords ?? [],
+    aliases: otherNames(card.label, [entry?.label, plugin.label]),
     brand: brandOf(plugin.id, plugin.kind),
     iconUrl: card.iconUrl ?? null,
     installed: plugin,
@@ -94,7 +101,7 @@ function availableView(entry: CatalogEntry): PluginView {
   return {
     id: entry.id,
     name: card.label,
-    description: entry.description,
+    description: card.description,
     category: categoryOf(listed.categories),
     publisher: listed.publisherName ?? entry.publisher,
     publisherHandle: entry.publisher,
@@ -108,6 +115,7 @@ function availableView(entry: CatalogEntry): PluginView {
     pro: isProPlugin(entry.id, entry),
     installs: listed.installs ?? null,
     keywords: listed.keywords ?? [],
+    aliases: otherNames(card.label, [entry.label]),
     brand: brandOf(entry.id, []),
     iconUrl: null,
     installed: null,
@@ -145,7 +153,7 @@ export function categoryCounts(views: readonly PluginView[]): Array<{ category: 
 /** How a plugin answers a search; `null` when one of the words is nowhere in it. */
 export function searchView(view: PluginView, terms: readonly string[]): SearchHit | null {
   return matchFields(terms, {
-    name: [view.name],
+    name: [view.name, ...view.aliases],
     description: view.description ? [view.description] : [],
     keyword: [...view.keywords, view.id],
     category: [view.category, t(`pluginsArea.categories.${view.category}.name`)],
@@ -161,7 +169,7 @@ export function matchesView(view: PluginView, query: string): boolean {
 export function matchesName(view: PluginView, query: string): boolean {
   const needle = fold(query);
   if (!needle) return true;
-  return fold(view.name).includes(needle) || fold(view.id).includes(needle);
+  return [view.name, ...view.aliases, view.id].some((name) => fold(name).includes(needle));
 }
 
 export function fold(text: string): string {

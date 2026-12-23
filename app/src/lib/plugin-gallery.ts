@@ -39,6 +39,7 @@ import { compareText } from '@/lib/intl';
 import { moduleOffCause } from '@/lib/module-off-reason';
 import { PRODUCT_LAYOUT_PLUGIN, PRODUCT_THEME_PLUGIN } from '@/lib/plugin-host/loader';
 import type { PluginCategory } from '@/lib/plugin-categories';
+import { shippedWords } from '@/lib/plugin-pro';
 
 export type PluginPublic = {
   id: string;
@@ -169,11 +170,12 @@ export function toCardData(plugin: PluginPublic): PluginCardData {
   const bundled = plugin.source === 'bundled';
   const active = plugin.state === 'active';
   const unlicensed = bundled && !active && plugin.tier !== 'core' && moduleOffCause(plugin.reason) === 'licence';
+  const shipped = shippedWords(plugin.id);
   return {
     id: plugin.id,
     pkg: plugin.pkg,
-    label: pluginGalleryLabel(plugin),
-    description: bundled || plugin.builtin ? bundledCopy(plugin, 'description') : plugin.description,
+    label: shipped?.name ?? pluginGalleryLabel(plugin),
+    description: shipped?.description ?? (bundled || plugin.builtin ? bundledCopy(plugin, 'description') : plugin.description),
     author: plugin.author,
     signed: plugin.signed,
     builtin: plugin.builtin === true,
