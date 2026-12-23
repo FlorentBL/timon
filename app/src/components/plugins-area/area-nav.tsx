@@ -5,6 +5,7 @@ import { createContext, useContext, type ReactElement } from 'react';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft } from 'lucide-react';
 import { t } from '@/lib/i18n';
+import { connectorDomainKey } from '@/lib/plugin-browse';
 import {
   connectorsLocation, PLUGINS_HOME, pluginsLocation, skillsLocation, spaceOfPath, type PluginsLocation,
 } from '@/lib/plugins-routes';
@@ -47,7 +48,7 @@ export function pathLabel(pathname: string): string {
   if (space === 'connectors') {
     const location = connectorsLocation(pathname);
     if (location.view === 'connected') return t('pluginsArea.connectors.connected');
-    if (location.view === 'category') return t(`apps.category.${location.category}`);
+    if (location.view === 'category') return t(connectorDomainKey(location.category));
     return location.view === 'search' ? t('pluginsArea.sidebar.results') : t('pluginsArea.types.mcp');
   }
   const location = skillsLocation(pathname);

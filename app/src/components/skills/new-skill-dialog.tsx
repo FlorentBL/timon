@@ -17,9 +17,11 @@ import { prepareSkillWrite } from '@/lib/skill-save';
 
 export const NEW_SKILL_PATH = '~/.timon/skills/<id>/SKILL.md';
 
-export function NewSkillDialog({ open, onOpenChange, taken, onCreated }: {
+export function NewSkillDialog({ open, onOpenChange, onCloseAutoFocus, taken, onCreated }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Where focus goes when the form closes: it has no trigger of its own (`useReturnFocus`). */
+  onCloseAutoFocus?: (event: Event) => void;
   taken: (id: string) => boolean;
   onCreated: (id: string) => void;
 }): ReactElement {
@@ -72,7 +74,7 @@ export function NewSkillDialog({ open, onOpenChange, taken, onCreated }: {
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-[440px]">
+      <DialogContent className="max-w-[440px]" onCloseAutoFocus={onCloseAutoFocus}>
         <form onSubmit={submit} className="grid gap-4">
           <DialogHeader>
             <DialogTitle>{t('skillsPage.createTitle', brand)}</DialogTitle>

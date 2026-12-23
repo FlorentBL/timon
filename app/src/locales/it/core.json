@@ -2,13 +2,6 @@
   "apps": {
     "loadFailed": "Impossibile caricare i connettori. Controlla che Timon sia in esecuzione, poi ricarica la pagina.",
     "footer": "Ogni connettore è un server MCP remoto ospitato dal suo editore, che riceve ciò che i tuoi agenti gli inviano. Lo ricevono solo gli agenti che scegli. Gli agenti su un backend che carica solo server MCP locali ignorano i connettori remoti.",
-    "category": {
-      "code": "Codice",
-      "data": "Dati",
-      "design": "Design",
-      "productivity": "Produttività",
-      "business": "Pagamenti"
-    },
     "status": {
       "connected": "Collegato",
       "blocked": "Nome già in uso"

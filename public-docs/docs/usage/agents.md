@@ -400,7 +400,7 @@ Until you change it, the list is inherited — the agents that report to it, or 
 
 Skills are `SKILL.md` instruction packages attached to an agent; [Skills](#skills) below explains how they reach it. MCP servers expose tools. Attach the ones the agent actually needs; a backend's hosted account connectors and Timon's configured MCP servers are different sources of tools.
 
-Under **Plugins → Connectors → Connected**, a server Claude Code loads from its own configuration on the machine (`~/.claude.json`, a project's `.mcp.json`, a plugin) is read-only and marked **From your local Claude setup**. Turn it off per agent from the chat sidebar.
+Under **Plugins → MCP connectors → Connected**, a server Claude Code loads from its own configuration on the machine (`~/.claude.json`, a project's `.mcp.json`, a plugin) is read-only and marked **From your local Claude setup**. Turn it off per agent from the chat sidebar.
 
 The connectors of your claude.ai account are [blocked for every agent by default](connectors.md#connectors-of-your-claudeai-account). While they are blocked, their switches in the chat sidebar and the agent's settings stay off; once they are removed from Timon, they are not shown at all. The rest of this section applies when you allow them.
 
@@ -410,7 +410,7 @@ From the first turn of a Kanban task, Timon blocks known claude.ai connectors un
 
 Two advanced settings control access and approval separately.
 
-- **Notes connector kept for task agents** (**Settings → Memory → Obsidian**) names one connector, by the identifier its page in **Plugins → Connectors** shows, that every task agent and the librarian keep. It is meant for the connector that serves your notes. A connector of your claude.ai account is kept only while those are allowed.
+- **Notes connector kept for task agents** (**Settings → Memory → Obsidian**) names one connector, by the identifier its page in **Plugins → MCP connectors** shows, that every task agent and the librarian keep. It is meant for the connector that serves your notes. A connector of your claude.ai account is kept only while those are allowed.
 - **MCP tools allowed without asking** (**Settings → Missions → Permissions**) lists tool names (`mcp__server__tool`, comma-separated) that any agent may call without a permission card. List read tools only: a tool that writes should stay behind a decision.
 
 Every agent also gets Timon's own tools without any setup — the Kanban, missions, and the forms it uses to ask you a question or to plan work. [Tools Timon gives agents](agent-tools.md) lists them.
@@ -512,7 +512,7 @@ Use [Projects](projects.md) to share role defaults across a project and [Mission
 
 ## Skills
 
-A skill is a folder holding a `SKILL.md` file: a short header, then the instructions the agent follows. Timon keeps its skills in the `skills` folder of the Timon home and lists them in **Plugins**, under **Skills** at the top of the side column, one card per skill with what it is for and the agents that hold it. The cards are filed by origin: **Yours** (your Timon skills, imported copies included, your global Claude skills and those of a project), **Shipped with Timon** and **Brought by a plugin**. The page shows the first six cards of each origin and **See all** leads to the origin's own page, which holds them all; the side column leads there too, with the number of skills in each. A skill a plugin created says **Provided by** and the plugin's name, which leads to the plugin's page. A `SKILL.md` follows the standard Agent Skills format, so the same file works in other tools; Timon adds nothing to it, and which agents receive a skill is stored by Timon, not in the file.
+A skill is a folder holding a `SKILL.md` file: a short header, then the instructions the agent follows. Timon keeps its skills in the `skills` folder of the Timon home and lists them in **Plugins**, under the **Skills** tab at the top of the page, one card per skill with what it is for and the agents that hold it. The cards are filed by origin: **Yours** (your Timon skills, imported copies included, your global Claude skills and those of a project), **Shipped with Timon** and **Brought by a plugin**. The page shows the first six cards of each origin and **See all** leads to the origin's own page, which holds them all; the side column leads there too, with the number of skills in each. A skill a plugin created says **Provided by** and the plugin's name, which leads to the plugin's page. A `SKILL.md` follows the standard Agent Skills format, so the same file works in other tools; Timon adds nothing to it, and which agents receive a skill is stored by Timon, not in the file.
 
 Select a card to open the skill's page: **Overview** shows the instructions as the agent reads them, the tools the skill asks for and where its file is, and **Agents** lists who has it.
 

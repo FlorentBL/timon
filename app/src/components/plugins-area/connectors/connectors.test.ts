@@ -215,6 +215,39 @@ test('the sign-in comes back with a clear failure, said as an alert', async () =
   }
 });
 
+test('closing the form of a new server gives the keyboard back to what opened it', async () => {
+  const m = await mount('/plugins/connectors?new=1', connected());
+  try {
+    const opener = document.body.appendChild(document.createElement('button'));
+    opener.focus();
+    const { ConnectorsHomeScreen } = await import('./screens/home-screen');
+    await m.render(ConnectorsHomeScreen);
+    await m.until(() => document.querySelector('[data-server-editor="new"]') !== null, 'the form');
+    await m.until(() => document.activeElement !== opener, 'the focus in the form');
+    await m.press(m.button('Cancel'), 'a way out of the form');
+    await m.until(() => document.activeElement === opener, 'the focus back on the opener');
+  } finally {
+    await m.unmount();
+  }
+});
+
+test('cancelling "Who can use it?" gives the keyboard back to Connect', async () => {
+  const m = await mount('/plugins/connectors/item/app-linear', world());
+  try {
+    const { ConnectorItemScreen } = await import('./screens/item-screen');
+    await m.render(ConnectorItemScreen);
+    await m.until(() => m.button('Connect') !== undefined, 'the connect button');
+    const connect = m.button('Connect')!;
+    connect.focus();
+    await m.press(connect, 'Connect');
+    await m.until(() => document.querySelector('[data-connect-dialog]') !== null, 'the question');
+    await m.press(m.button('Cancel'), 'a way out of the question');
+    await m.until(() => document.activeElement === connect, 'the focus back on Connect');
+  } finally {
+    await m.unmount();
+  }
+});
+
 test('an account without mcp:manage sees the connectors and no gesture that changes them', async () => {
   const state = world({
     apps: [app('linear', 'Linear'), app('notion', 'Notion', { connected: true, oauth_status: 'expired' })],

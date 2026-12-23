@@ -5,44 +5,60 @@
  * its page while neither the catalog nor this machine has it. Nothing here
  * depends on the catalog answering.
  */
-import type { ReactElement, ReactNode } from 'react';
+import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
 import Link from 'next/link';
-import { Check, Users } from 'lucide-react';
+import { Check } from 'lucide-react';
 import { CatalogPermissionLines } from '@/components/plugin-install-catalog';
 import { Button } from '@/components/ui/button';
 import { t } from '@/lib/i18n';
-import { CATEGORY_HUES } from '@/lib/plugin-categories';
-import { SHIPPED_PRO, type ProStanding } from '@/lib/plugin-pro';
+import { catalogMediaProxyUrl, fetchCatalogPlugin, type CatalogPluginAnswer } from '@/lib/marketplace';
+import { SHIPPED_PRO, shippedWords, type ProStanding } from '@/lib/plugin-pro';
 import type { PluginView } from '@/lib/plugin-view';
 import { pluginHref } from '@/lib/plugins-routes';
 import { AreaBackButton } from './area-nav';
-import { PluginCover, type CoverSource } from './cover';
+import { PluginCover } from './cover';
 import { HeadingBar, TileOnCover } from './cover-heading';
 import { PluginTile } from './pieces';
+import { pluginCoverSource, type PluginFace } from './plugin-banner';
 import { ProComingSoon, ProGate, ProUpgradeActions } from './pro-actions';
 import { ProBadge } from './pro-badge';
 import { Screen } from './screen-parts';
 import { InstallAction, tileOf } from './view-row';
 
-// A plugin Timon presents is named in the reader's language, like the rest of
-// that presentation; the catalog's words are English.
 export function proName(id: string, view: PluginView | null): string {
-  return SHIPPED_PRO[id] ? t(`pluginsPro.plugins.${id}.name`) : view?.name ?? id;
+  return shippedWords(id)?.name ?? view?.name ?? id;
 }
 
 function description(id: string, view: PluginView | null): string | null {
-  return SHIPPED_PRO[id] ? t(`pluginsPro.plugins.${id}.description`) : view?.description ?? null;
+  return shippedWords(id)?.description ?? view?.description ?? null;
 }
 
-function coverSource(id: string, view: PluginView | null): CoverSource {
+/** What the offer paints the banner from: what the plugin's own page does. */
+export function proFace(id: string, view: PluginView | null, page: CatalogPluginAnswer | null): PluginFace {
   return {
-    kind: 'plugin',
     id,
     name: proName(id, view),
-    imageUrl: view?.card.coverUrl ?? null,
-    hue: CATEGORY_HUES[view?.category ?? 'agents'],
-    mark: <Users className="size-full" strokeWidth={1.1} />,
+    category: view?.category ?? 'agents',
+    brand: view?.brand ?? null,
+    iconUrl: view?.iconUrl ?? null,
+    imageUrl: catalogMediaProxyUrl(view?.entry?.icon ?? null),
+    coverUrl: view?.card.coverUrl ?? catalogMediaProxyUrl(page?.media.cover ?? null),
+    palette: view?.installed?.palette ?? page?.page.palette ?? null,
+    bundled: false,
   };
+}
+
+/** The listing names no cover and no palette: only the plugin's catalog page does. */
+function useCatalogPage(id: string, listed: boolean): CatalogPluginAnswer | null {
+  const [answer, setAnswer] = useState<CatalogPluginAnswer | null>(null);
+  useEffect(() => {
+    if (!listed) return undefined;
+    let live = true;
+    // An unreadable page leaves the banner to what the listing says.
+    void fetchCatalogPlugin(id).then((next) => { if (live) setAnswer(next); }).catch(() => {});
+    return () => { live = false; };
+  }, [id, listed]);
+  return answer;
 }
 
 function tile(id: string, view: PluginView | null, size: 'md' | 'lg') {
@@ -71,9 +87,10 @@ function Holder({ view, size }: { view: PluginView | null; size: 'md' | 'lg' }):
 }
 
 export function ProPluginCard({ id, view, standing }: { id: string; view: PluginView | null; standing: ProStanding }): ReactElement {
+  const page = useCatalogPage(id, Boolean(view?.entry));
   return (
     <article className="overflow-hidden rounded-[26px] bg-card pb-6" data-testid="pro-plugin" data-plugin-id={id}>
-      <PluginCover source={coverSource(id, view)} />
+      <PluginCover source={pluginCoverSource(proFace(id, view, page))} />
       <div className="flex flex-col gap-3.5 px-6 pt-5 max-[680px]:px-4">
         <h3 className="m-0 flex flex-wrap items-center gap-2.5 text-[20px] font-semibold -tracking-[0.01em]">
           {proName(id, view)}
@@ -99,7 +116,7 @@ export function ShippedProPage({ id, standing }: { id: string; standing: ProStan
       <AreaBackButton />
       <div className="mt-4 flex flex-col gap-5">
         <div>
-          <PluginCover source={coverSource(id, null)} />
+          <PluginCover source={pluginCoverSource(proFace(id, null, null))} />
           <HeadingBar>
             <TileOnCover>
               <PluginTile value={tile(id, null, 'lg')} />

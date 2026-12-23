@@ -35,9 +35,11 @@ function how(app: AppCardApp): string {
   return app.auth.type === 'key' ? t('apps.details.keyKept') : t('apps.details.noAccount');
 }
 
-export function ConnectDialog({ request, onAnswer }: {
+export function ConnectDialog({ request, onAnswer, onCloseAutoFocus }: {
   request: ConnectRequest;
   onAnswer: (answer: ConnectAnswer | null) => void;
+  /** Where focus goes when the question closes: it has no trigger of its own (`useReturnFocus`). */
+  onCloseAutoFocus?: (event: Event) => void;
 }): ReactElement {
   const { app, needsKey, withAgents } = request;
   const [agents, setAgents] = useState<AgentRef[] | null>(null);
@@ -67,7 +69,7 @@ export function ConnectDialog({ request, onAnswer }: {
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onAnswer(null); }}>
-      <DialogContent className="max-h-[88vh] max-w-md overflow-y-auto" data-connect-dialog={app.mcpId}>
+      <DialogContent className="max-h-[88vh] max-w-md overflow-y-auto" data-connect-dialog={app.mcpId} onCloseAutoFocus={onCloseAutoFocus}>
         <form onSubmit={submit} className="flex min-w-0 flex-col gap-4">
           <DialogHeader className="flex-row items-center gap-3 space-y-0 pr-6 text-left">
             <AppIcon icon={app.icon} size="lg" />

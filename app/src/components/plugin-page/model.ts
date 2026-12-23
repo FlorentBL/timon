@@ -8,7 +8,7 @@ import type { CatalogMediaPaths, CatalogTrust } from '@/lib/marketplace';
 import { catalogMediaProxyUrl } from '@/lib/marketplace';
 import { categoryOf, type PluginCategory } from '@/lib/plugin-categories';
 import { mediaSlides, withoutCover, type PluginPublic } from '@/lib/plugin-gallery';
-import { isProPlugin } from '@/lib/plugin-pro';
+import { isProPlugin, shippedWords } from '@/lib/plugin-pro';
 import { brandOf, type PluginView } from '@/lib/plugin-view';
 
 export type PageModel = {
@@ -67,6 +67,9 @@ export function pageModel(
   const id = view?.id ?? page?.id ?? '';
   const card = view?.card ?? null;
 
+  // The catalog page speaks English: a plugin Timon presents keeps its words.
+  const shipped = shippedWords(id);
+
   const version = page?.update?.version ?? view?.update ?? null;
   // The offered entry can be another version than the update's: its own list is the true one.
   const next = version === null ? null
@@ -87,8 +90,8 @@ export function pageModel(
 
   return {
     id,
-    name: view?.name ?? plugin?.label ?? id,
-    description: view?.description ?? plugin?.description ?? null,
+    name: shipped?.name ?? view?.name ?? plugin?.label ?? id,
+    description: shipped?.description ?? view?.description ?? plugin?.description ?? null,
     category: view?.category ?? categoryOf(entry?.categories),
     pro: view ? view.pro : isProPlugin(id, entry),
     brand: view?.brand ?? brandOf(id, []),

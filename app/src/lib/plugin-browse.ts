@@ -64,6 +64,16 @@ export const CONNECTOR_DOMAINS: Readonly<Record<AppCardCategory, BrowseDomain>> 
   business: 'payments',
 };
 
+/** A connector's category is worded as the domain of the column it sits in. */
+export function connectorDomainKey(category: AppCardCategory): string {
+  return `pluginsArea.categories.${CONNECTOR_DOMAINS[category]}.name`;
+}
+
+/** The connectors' categories as the column orders their domains. */
+export function connectorCategoriesInOrder(): AppCardCategory[] {
+  return BROWSE_DOMAINS.flatMap((domain) => connectorCategoryOf(domain) ?? []);
+}
+
 /** The connector category behind a domain; `null` when no connector can be in it. */
 export function connectorCategoryOf(domain: BrowseDomain): AppCardCategory | null {
   const found = (Object.keys(CONNECTOR_DOMAINS) as AppCardCategory[]).find((category) => CONNECTOR_DOMAINS[category] === domain);

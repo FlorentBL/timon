@@ -12,9 +12,7 @@ import { useContext, useEffect, useState, type ReactElement, type ReactNode } fr
 import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { ArrowLeft, CloudOff, ExternalLink, Loader2, TriangleAlert } from 'lucide-react';
-import { BRAND_COLORS, BrandMark } from '@/components/brand-mark';
 import { VoiceDestinationLines } from '@/components/dictation/voice-destination-lines';
-import { Picto } from '@/components/picto';
 import type { MarketplacePageValue } from '@/components/marketplace/marketplace-context';
 import { CatalogPermissionLines, CatalogTrustBadge } from '@/components/plugin-install-catalog';
 import { PluginKindBadge } from '@/components/plugin-kind-badge';
@@ -22,9 +20,11 @@ import { PluginTeamMembers } from '@/components/plugin-team-installations';
 import { useOptionalPluginsArea, type PluginsArea } from '@/components/plugins-area/area-data';
 import { AreaBackButton } from '@/components/plugins-area/area-nav';
 import { PluginBrings } from '@/components/plugins-area/brings';
-import { PluginCover, type CoverSource } from '@/components/plugins-area/cover';
+import { PluginCover } from '@/components/plugins-area/cover';
 import { HeadingBar, TileOnCover } from '@/components/plugins-area/cover-heading';
-import { CATEGORY_ICONS, PluginTile, RowList } from '@/components/plugins-area/pieces';
+import { PluginTile, RowList } from '@/components/plugins-area/pieces';
+import { pluginCoverSource } from '@/components/plugins-area/plugin-banner';
+import { ProBenefits } from '@/components/plugins-area/pro-plugin';
 import { ProGate, ProUpgradeActions, useProStanding } from '@/components/plugins-area/pro-actions';
 import { ProBadge } from '@/components/plugins-area/pro-badge';
 import { replaceAddress } from '@/components/plugins-area/screen-parts';
@@ -34,8 +34,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { formatBytes, formatDate } from '@/lib/intl';
 import { t } from '@/lib/i18n';
 import { refusalText } from '@/lib/marketplace';
-import { CATEGORY_HUES } from '@/lib/plugin-categories';
 import { blockedTone, containedEntries } from '@/lib/plugin-gallery';
+import { shippedWords } from '@/lib/plugin-pro';
 import { renderSlotEntries, useSlotEntries } from '@/lib/plugin-host/render';
 import { MARKETPLACE_SECTION_SLOT } from '@/lib/plugin-host/slots';
 import { directoryViews, sortViews, type PluginView } from '@/lib/plugin-view';
@@ -192,36 +192,10 @@ function PageGate({ view }: { view: PluginView | null }): ReactElement | null {
   return <ProGate standing={useProStanding()} refused={view?.installed?.reason === 'skipped:unlicensed'} />;
 }
 
-/** The mark of the banner's watermark: what the tile shows, on its own. */
-function coverMark(model: PageModel): ReactElement {
-  if (model.brand) return <BrandMark brand={model.brand} className="size-full" />;
-  // A file of the daemon (`/api/ui/…`), which next/image would only proxy again.
-  // eslint-disable-next-line @next/next/no-img-element
-  if (model.imageUrl) return <img src={model.imageUrl} alt="" className="size-full rounded-[26%] object-cover" />;
-  if (model.iconUrl) return <Picto icon={model.iconUrl} className="size-full" />;
-  const Icon = CATEGORY_ICONS[model.category];
-  return <Icon className="size-full" strokeWidth={1.1} />;
-}
-
-function coverSource(model: PageModel, view: PluginView | null): CoverSource {
-  return {
-    kind: 'plugin',
-    id: model.id,
-    name: model.name,
-    imageUrl: model.coverUrl,
-    palette: model.palette,
-    logo: model.brand ? BRAND_COLORS[model.brand] : undefined,
-    // A module of the product wears a one-ink glyph, not a logo: its category speaks.
-    svgs: view?.bundled ? [] : [model.imageUrl, model.iconUrl],
-    hue: CATEGORY_HUES[model.category],
-    mark: coverMark(model),
-  };
-}
-
 function Header({ model, page, view, area }: Parameters<typeof Actions>[0]): ReactElement {
   return (
     <div>
-      <PluginCover source={coverSource(model, view)} />
+      <PluginCover source={pluginCoverSource({ ...model, bundled: view?.bundled === true })} />
       <HeadingBar>
         <TileOnCover>
           <PluginTile value={{ id: model.id, name: model.name, category: model.category, brand: model.brand, iconUrl: model.iconUrl, imageUrl: model.imageUrl, size: 'lg' }} />
@@ -397,6 +371,13 @@ function Overview({ model, page, view }: { model: PageModel; page: MarketplacePa
   const where = places.length > 0 && <WhereItAppears places={places} route={model.route} />;
   return (
     <div className="flex flex-col gap-7" data-testid="page-tab-overview">
+      {/* In the reader's language, ahead of the catalog's README. */}
+      {shippedWords(model.id) && (
+        <section className="flex flex-col gap-3">
+          <h2 className="m-0 text-[16px] font-semibold">{t('pluginsPro.adds')}</h2>
+          <ProBenefits id={model.id} />
+        </section>
+      )}
       <Gallery key={model.id} slides={model.slides} name={model.name} />
       {model.slides.length === 0 && where}
       {page && (page.readme

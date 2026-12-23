@@ -3,6 +3,7 @@
  * may do about it. The daemon alone decides what is downloaded; this words it.
  */
 import { BRAND } from './brand';
+import { t } from './i18n';
 import type { PublicLicense } from './license';
 import type { CatalogEntry } from './marketplace';
 
@@ -24,6 +25,16 @@ export const SHIPPED_PRO: Readonly<Record<string, { permissions: readonly string
   },
 };
 export const SHIPPED_PRO_PLUGINS: readonly string[] = Object.keys(SHIPPED_PRO);
+
+/**
+ * Timon's own name and sentence for a plugin it presents, in the reader's
+ * language: they stand everywhere in place of the catalog's, which are English.
+ */
+export function shippedWords(id: string): { name: string; description: string } | null {
+  // A catalog id may be any word, `constructor` included.
+  if (!Object.hasOwn(SHIPPED_PRO, id)) return null;
+  return { name: t(`pluginsPro.plugins.${id}.name`), description: t(`pluginsPro.plugins.${id}.description`) };
+}
 
 /** The catalog's word when it lists the plugin, else what Timon ships with. */
 export function isProPlugin(id: string, entry: Pick<CatalogEntry, 'access'> | null): boolean {

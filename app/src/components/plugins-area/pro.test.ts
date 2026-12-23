@@ -8,14 +8,21 @@ import test from 'node:test';
 import React, { createElement, type ReactElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime';
-import { setLocale } from '@/lib/i18n';
+import { loadLocale, setLocale } from '@/lib/i18n';
+import '@/lib/i18n-test-locales';
 import { installErrorMessage } from '@/lib/plugin-install';
 import { PRICING_URL, PRO_REFUSALS, isProPlugin, proGesture, proStanding, type ProStanding } from '@/lib/plugin-pro';
 import type { PublicLicense } from '@/lib/license';
-import { installedPlugin } from '@/components/marketplace/marketplace-fixture';
-import { groupInstalled, pluginViews } from '@/lib/plugin-view';
+import { ENTRY, installedPlugin, pageValue } from '@/components/marketplace/marketplace-fixture';
+import { MarketplacePageHost } from '@/components/marketplace/plugin-page';
+import { PluginViewContext } from '@/components/plugin-page/context';
+import { pageModel } from '@/components/plugin-page/model';
+import type { CatalogEntry } from '@/lib/marketplace';
+import { resetSlotsForTests } from '@/lib/plugin-host/slots';
+import { groupInstalled, matchesName, matchesView, pluginViews } from '@/lib/plugin-view';
+import { pluginCoverSource } from './plugin-banner';
 import { ProGate } from './pro-actions';
-import { ShippedProPage } from './pro-plugin';
+import { proFace, ShippedProPage } from './pro-plugin';
 import { attentionHref } from './screens/installed-screen';
 
 // The components are compiled with the classic JSX runtime under the test runner.
@@ -66,6 +73,56 @@ test('a licence that ended says accounts are suspended and data kept', () => {
   assert.equal(standing.ended, true);
   assert.match(paint(createElement(ProGate, { standing, refused: false })), /suspended, never deleted, and their data is kept/);
   assert.equal(proStanding({ status: 'unlicensed' } as PublicLicense, true).ended, false);
+});
+
+/** `multi-user` as the catalog serves it: English words and an icon of its own. */
+const LISTED: CatalogEntry = {
+  ...ENTRY, id: 'multi-user', publisher: 'timon', access: 'pro', label: 'Multi-user',
+  description: 'Invite your team.', categories: ['agents'], icon: '/api/marketplace/plugins/multi-user/media/icon',
+};
+
+test('a plugin of the shipped offer keeps Timon’s words wherever the catalog lists it, and both names find it', async () => {
+  await loadLocale('fr');
+  try {
+    const shipped = 'Multi-utilisateur'; // french-ok: the French locale under test
+    const [offered] = pluginViews([], [LISTED]);
+    const [installed] = pluginViews([{ ...installedPlugin('multi-user', '0.1.0'), label: 'Multi-user' }], [LISTED]);
+    for (const view of [offered!, installed!]) {
+      assert.equal(view.name, shipped);
+      assert.equal(view.card.label, shipped);
+      assert.match(view.description ?? '', /^Invitez votre équipe/); // french-ok: the French locale under test
+      assert.equal(view.card.description, view.description);
+      for (const query of [shipped, 'Multi-user']) {
+        assert.ok(matchesView(view, query), query);
+        assert.ok(matchesName(view, query), query);
+      }
+    }
+    const model = pageModel(null, offered!, null);
+    assert.equal(model.name, shipped);
+    assert.equal(model.description, offered!.description);
+  } finally {
+    setLocale('en');
+  }
+});
+
+test('the plugin page shows the shipped benefits ahead of the catalog’s README', () => {
+  resetSlotsForTests();
+  const value = pageValue({ id: 'multi-user', entry: LISTED, readme: { version: '0.1.0', html: '<h2>What you get</h2>' } });
+  const [view] = pluginViews([], [LISTED]);
+  const html = paint(createElement(PluginViewContext.Provider, { value: view! }, createElement(MarketplacePageHost, { value })));
+  assert.ok(html.indexOf('data-testid="pro-benefits"') > 0);
+  assert.ok(html.indexOf('data-testid="pro-benefits"') < html.indexOf('data-testid="page-readme"'));
+  assert.doesNotMatch(html, /pluginsPro\./);
+});
+
+test('the offer and the plugin’s page paint the same banner from the catalog’s icon', () => {
+  const [view] = pluginViews([], [LISTED]);
+  const fromPage = pluginCoverSource({ ...pageModel(null, view!, null), bundled: false });
+  const fromOffer = pluginCoverSource(proFace('multi-user', view!, null));
+  for (const key of ['imageUrl', 'palette', 'logo', 'svgs', 'hue', 'mark'] as const) {
+    assert.deepEqual(fromOffer[key], fromPage[key], key);
+  }
+  assert.ok(fromOffer.svgs?.[0], 'the catalog’s icon gives the colours');
 });
 
 test('a Pro plugin not loaded for want of the licence leads to the offer, catalog or not', () => {

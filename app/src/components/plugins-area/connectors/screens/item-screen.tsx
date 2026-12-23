@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { getLocale, t } from '@/lib/i18n';
 import { formatDateTime } from '@/lib/intl';
+import { connectorDomainKey } from '@/lib/plugin-browse';
 import { connectorsLocation } from '@/lib/plugins-routes';
 import { GOOGLE_CONNECTOR_ROUTE } from '@/plugins-client/google-connector/model';
 import { appCardApp } from '@/plugins-client/mcp-apps/connectors-section';
@@ -259,7 +260,7 @@ function facts(entry: ConnectorEntry): { label: string; value: string }[] {
     { label: t('pluginsArea.items.origin'), value: originLabel(entry.origin, entry.server) },
     ...(app ? [
       { label: t('apps.details.developer'), value: app.publisher },
-      { label: t('apps.details.category'), value: t(`apps.category.${app.category}`) },
+      { label: t('apps.details.category'), value: t(connectorDomainKey(app.category)) },
     ] : []),
     { label: t('pluginsArea.items.identifier'), value: entry.item.id },
     ...(seen ? [{ label: t('connectorsSpace.page.lastSeen'), value: formatDateTime(seen) }] : []),
