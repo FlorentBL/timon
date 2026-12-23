@@ -75,6 +75,12 @@
     "warningBody": "Warning: this file is not in the agent's folder, so it is not part of its project. Only open it if you trust the link. You will be able to read and edit it.",
     "yes": "Yes",
     "no": "No",
-    "noWorkspace": "Open a page that has a workspace to show this file."
+    "noWorkspace": "Open a page that has a workspace to show this file.",
+    "openDiff": "Open diff",
+    "diffTitle": "Changes made to this file",
+    "diffNote": "Edits made with the agent's editing tools in the messages loaded here. Changes made by a command are not listed.",
+    "openInVsCode": "Open in VS Code",
+    "editorFailed": "The file could not be opened in VS Code.",
+    "downloadFailed": "Could not download {path}."
   }
 }

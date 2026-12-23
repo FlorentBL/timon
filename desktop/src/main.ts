@@ -85,6 +85,7 @@ import {
 } from './directory-picker.js';
 import { revealEntry, REVEAL_PATH_CHANNEL } from './reveal-path.js';
 import { openEntryWithApp, OPEN_FILE_CHANNEL } from './open-file.js';
+import { openInEditor, OPEN_IN_EDITOR_CHANNEL } from './open-in-editor.js';
 import { TailscaleInstaller, TAILSCALE_INSTALLER_CHANNEL, TAILSCALE_OPEN_APP_CHANNEL } from './tailscale-installer.js';
 import {
   keepCurrentData, requestRestore, restoreDialog, restoreOffer, restoreOutcome, restorePending,
@@ -2681,7 +2682,7 @@ function startShell(): void {
   ipcMain.handle(REVEAL_PATH_CHANNEL, (event, request: unknown) => revealEntry(senderOf(event), senderOrigin(event), request, {
     platform: process.platform,
     // The window's own session carries the user's `timon_session` cookie, and the request its machine.
-    callRoute: async (agentId, path) => {
+    callRoute: async (agentId, path, external) => {
       const caller = senderPage(event);
       if (!caller) throw new Error('The Timon window is closed.');
       const res = await pageFetch(caller)(
@@ -2689,7 +2690,7 @@ function startShell(): void {
         {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ path, client: 'desktop' }),
+          body: JSON.stringify({ path, client: 'desktop', ...(external ? { external } : {}) }),
           credentials: 'include',
           signal: AbortSignal.timeout(15_000),
         },
@@ -2779,6 +2780,29 @@ function startShell(): void {
     },
     stat: (path) => statSync(path, { throwIfNoEntry: false }) ?? null,
     openPath: (path) => shell.openPath(path),
+  }));
+  // "Open in VS Code" on a file link of the chat: the daemon checks the file and
+  // the permission, this process hands VS Code the path (`open-in-editor.ts`).
+  ipcMain.handle(OPEN_IN_EDITOR_CHANNEL, (event, request: unknown) => openInEditor(senderOf(event), senderOrigin(event), request, {
+    platform: process.platform,
+    localPage: localPage(senderPage(event)),
+    callRoute: async (agentId, path, external) => {
+      const caller = senderPage(event);
+      if (!caller) throw new Error('The Timon window is closed.');
+      const res = await pageFetch(caller)(
+        `${caller.record.origin}/api/ui/agents/${encodeURIComponent(agentId)}/files/editor-target`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ path, ...(external ? { external } : {}) }),
+          credentials: 'include',
+          signal: AbortSignal.timeout(15_000),
+        },
+      );
+      return { status: res.status, body: await res.json().catch(() => null) as unknown };
+    },
+    stat: (path) => statSync(path, { throwIfNoEntry: false }) ?? null,
+    openExternal: (url) => shell.openExternal(url),
   }));
   let updates: UpdateController | null = null;
   const updateController = (): UpdateController => {

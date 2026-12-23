@@ -9,16 +9,22 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import type { AddressInfo } from 'node:net';
-import { writeFileSync } from 'node:fs';
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import express from 'express';
 
 delete process.env.TIMON_TERMINAL_ENABLED;
 
+await import('../../../tests/helpers/paid-license.js');
 const { createDaemonAuthMiddleware } = await import('../http/auth.js');
 await import('../../../tests/helpers/claude-provider.js');
 
 const { registerRoutes } = await import('./routes.js');
+const { registerRoutes: registerUserRoutes } = await import('../users/routes.js');
+const { dbApi } = await import('../../db.js');
+const { SESSION_COOKIE } = await import('../../users/session.js');
+const { grantTestPermissions, postTestAccount } = await import('../../../tests/helpers/accounts.js');
 const { getHost } = await import('../../host/index.js');
 const { upsertAgent } = await import('../../agent.js');
 const { setSetting } = await import('../../settings.js');
@@ -32,6 +38,7 @@ assert.equal(isKnownCwd(cwd), true, 'the seeded agent cwd must be known to Timon
 const app = express();
 app.use(createDaemonAuthMiddleware({ token: TOKEN, required: true }));
 app.use(express.json());
+registerUserRoutes(app, { setupPolicy: 'free' });
 registerRoutes(app);
 const server = app.listen(0, '127.0.0.1');
 await once(server, 'listening');
@@ -41,6 +48,32 @@ const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 function headers(extra?: Record<string, string>): Record<string, string> {
   return { authorization: `Bearer ${TOKEN}`, ...extra };
 }
+
+async function signIn(path: '/api/auth/setup' | '/api/auth/login', body: Record<string, string>): Promise<string> {
+  const res = await fetch(`${origin}${path}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const cookie = res.headers.getSetCookie().find((line) => line.startsWith(`${SESSION_COOKIE}=`));
+  assert.ok(cookie, `no session from ${path}: ${res.status}`);
+  return cookie.split(';')[0]!;
+}
+
+/** A signed-in account holding exactly these permissions, as its session cookie. */
+async function accountWith(name: string, permissions: string[]): Promise<string> {
+  const email = `${name}@example.com`;
+  const password = `${name}-secret`;
+  const created = postTestAccount(dbApi, { email, name, password });
+  assert.equal(created.status, 201);
+  grantTestPermissions(dbApi, created.json.user!.id, permissions);
+  return signIn('/api/auth/login', { email, password });
+}
+
+// The first account is the superadmin: the two below are ordinary ones.
+await signIn('/api/auth/setup', { email: 'admin@example.com', name: 'Admin', password: 'admin-secret' });
+const readerCookie = await accountWith('reader', ['agents:read']);
+const externalCookie = await accountWith('external', ['agents:read', 'files:external']);
 
 function setGui(gui: ReturnType<typeof getHost>['gui']): () => void {
   const host = getHost();
@@ -222,6 +255,48 @@ test.describe('terminal-native routes', { concurrency: false }, () => {
         const res = await post({ path, client: 'desktop' });
         assert.equal(res.status, 400, path);
       }
+    });
+
+    test('a file outside the folder needs the external flag, and stays closed to anonymous callers', async (t) => {
+      t.after(setGui(serviceGui([])));
+      const outside = mkdtempSync(join(tmpdir(), 'timon-reveal-external-'));
+      const file = join(outside, 'note.txt');
+      writeFileSync(file, 'x');
+      assert.equal((await post({ path: file, client: 'desktop' })).status, 400);
+      const res = await post({ path: file, client: 'desktop', external: true });
+      assert.equal(res.status, 200);
+      assert.equal((await res.json() as { kind: string }).kind, 'client');
+      assert.equal((await post({ path: 'note.txt', external: true, client: 'desktop' })).status, 400);
+      const anonymous = await fetch(`${origin}/api/agents/term-witness/files/reveal`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ path: file, external: true, client: 'desktop' }),
+      });
+      assert.equal(anonymous.status, 401);
+    });
+
+    test('a session without files:external reveals nothing outside the folder', async (t) => {
+      const launched: string[] = [];
+      // A daemon with its own desktop session: an accepted call would launch.
+      t.after(setGui({
+        reveal: async (path) => { launched.push(path); return 'finder'; },
+        desktopSession: async () => 'graphical',
+      }));
+      const file = join(mkdtempSync(join(tmpdir(), 'timon-reveal-denied-')), 'note.txt');
+      writeFileSync(file, 'x');
+      const as = (cookie: string, body: unknown) => fetch(`${origin}/api/agents/term-witness/files/reveal`, {
+        method: 'POST',
+        headers: { cookie, 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      for (const body of [{ path: file, external: true }, { path: file, external: true, client: 'desktop' }]) {
+        assert.equal((await as(readerCookie, body)).status, 403, JSON.stringify(body));
+      }
+      assert.deepEqual(launched, []);
+      // The same session inside the folder, and the permission outside it: both pass.
+      assert.equal((await as(readerCookie, { path: '' })).status, 200);
+      assert.equal((await as(externalCookie, { path: file, external: true })).status, 200);
+      assert.equal(launched.length, 2);
     });
 
     test('anonymous callers are refused', async (t) => {

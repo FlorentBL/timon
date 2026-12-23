@@ -356,6 +356,16 @@ Text and code files still open in the editor; Markdown files open on their rende
 
 A file link in an agent's reply (an absolute path, a `file://` link or a relative path) opens in the same window, as a tab. If the file is outside the agent's folder, Timon asks first and shows the full path. Answer **Yes** only if you trust the link: the file then opens for reading and editing. This needs the **Open files outside an agent's folder** permission, which superadmins have by default; an agent cannot use it on its own.
 
+Hover a file link to see the full path of the file. Right-click it for its menu:
+
+- **Open diff**, when the agent edited the file with its editing tools in the messages the chat has loaded: each replacement, removed lines in red and added lines in green. A file changed by a command is not listed, and not every backend reports its edits this way.
+- **Open in VS Code**, in the Timon desktop app only, for a file on this computer.
+- **Show in system explorer**, as in the Files widget.
+- **Download**, for any file, text and code included.
+- **Copy relative path** (from the agent's folder) and **Copy path** (the full one). A file outside the folder has only the full path.
+
+For a file outside the agent's folder, every action that reads or opens it asks the same confirmation as a click, and needs the same permission.
+
 ## Creating and moving files in the Files widget
 
 **New file** and **New folder** create the entry in the folder you are in: the last folder you clicked, or the one holding the file you opened. With nothing selected, they use the root of the agent's working folder. A name field opens at the top of that folder: type the name and press Enter, or Escape to cancel.

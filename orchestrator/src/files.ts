@@ -444,8 +444,16 @@ export async function revealAgentPath(
   const root = loadAgentCwd(agentName);
   const target = safeResolve(root, relPath);
   if (!existsSync(target)) throw new Error(`not found: ${relPath || '/'}`);
-  const relFromRoot = relFrom(root, target);
+  return revealTarget(target, relFrom(root, target), opts);
+}
 
+/** Like `revealAgentPath` for a file outside the folder; the route asks for `files:external`. */
+export async function revealExternalPath(absPath: string, opts: { clientCanOpen?: boolean } = {}): Promise<RevealResult> {
+  return revealTarget(resolveExternalFile(absPath), absPath, opts);
+}
+
+/** `shownAs` is the path the answer names: relative to the folder, or as asked outside it. */
+async function revealTarget(target: string, shownAs: string, opts: { clientCanOpen?: boolean }): Promise<RevealResult> {
   const gui = getHost().gui;
   const lane = chooseRevealLane({
     hostHasGui: Boolean(gui),
@@ -456,10 +464,10 @@ export async function revealAgentPath(
   });
   if (lane === 'none') throw new RevealUnavailableError();
   if (lane === 'client') {
-    return { kind: 'client', path: relFromRoot, absolutePath: target, isDir: statSync(target).isDirectory() };
+    return { kind: 'client', path: shownAs, absolutePath: target, isDir: statSync(target).isDirectory() };
   }
   const via = await gui!.reveal(target);
-  return { kind: 'revealed', path: relFromRoot, via };
+  return { kind: 'revealed', path: shownAs, via };
 }
 
 /* ── Viewer: raw bytes of a previewable file ───────────────────────────
@@ -600,6 +608,38 @@ function resolveViewerTarget(agentName: string, relPath: string): string {
 }
 
 /**
+ * A download hands the bytes to the disk, never to the page: any regular file
+ * the caller may read leaves, always as an opaque attachment under a sandboxing
+ * policy, whatever its bytes say.
+ */
+function openForDownload(target: string): OpenedFile {
+  let fd: number;
+  try {
+    fd = openSync(target, 'r');
+  } catch {
+    throw new MediaError(404, 'not found');
+  }
+  const st = fstatSync(fd);
+  if (!st.isFile()) {
+    closeSync(fd);
+    throw new MediaError(404, 'not found');
+  }
+  const name = safeAttachmentName(target.split(/[\\/]/).pop());
+  return { fd, size: st.size, name, headers: () => documentHeaders('application/octet-stream', name, false) };
+}
+
+export function openAgentFileDownload(agentName: string, relPath: string): OpenedFile {
+  return openForDownload(resolveViewerTarget(agentName, relPath));
+}
+
+/** The absolute path of an existing file of the agent's folder, for the desktop app to hand to a code editor. */
+export function agentFileForEditor(agentName: string, relPath: string): { absolutePath: string } {
+  const target = resolveViewerTarget(agentName, relPath);
+  if (!statSync(target, { throwIfNoEntry: false })?.isFile()) throw new MediaError(404, 'not found');
+  return { absolutePath: target };
+}
+
+/**
  * The extensions "Open with the system application" accepts: the viewer's own
  * kinds, which the OS hands to a document handler. The extension is what the
  * OS reads to pick that handler, so a picture renamed `.exe` is refused here
@@ -729,13 +769,24 @@ export function writeExternalFile(absPath: string, content: string): WriteResult
   return { kind: 'file', path: absPath, size: st.size, modified: st.mtimeMs };
 }
 
-export function openExternalFileRaw(absPath: string): OpenedFile {
-  let target: string;
+/** `resolveExternalFile` with the status a route answers. */
+function externalTarget(absPath: string): string {
   try {
-    target = resolveExternalFile(absPath);
+    return resolveExternalFile(absPath);
   } catch (err) {
     const message = (err as Error).message;
     throw new MediaError(message.startsWith('not ') ? 404 : 400, message);
   }
-  return openForViewer(target);
+}
+
+export function openExternalFileRaw(absPath: string): OpenedFile {
+  return openForViewer(externalTarget(absPath));
+}
+
+export function openExternalFileDownload(absPath: string): OpenedFile {
+  return openForDownload(externalTarget(absPath));
+}
+
+export function externalFileForEditor(absPath: string): { absolutePath: string } {
+  return { absolutePath: externalTarget(absPath) };
 }

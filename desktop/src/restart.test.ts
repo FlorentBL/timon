@@ -184,7 +184,7 @@ test('the sandbox preload exposes narrow restart, directory and browser presenta
       };
     },
   });
-  assert.deepEqual(Object.keys(bridge), ['selectDirectory', 'selectPluginSource', 'selectExecutable', 'revealPath', 'openFile', 'setupRestartPending', 'restartAfterSetup', 'handOverToService', 'appInfo', 'openLogsFolder', 'openAbout', 'uninstall', 'speech', 'windowMachine', 'windowScheme', 'dockIcon', 'standaloneApps', 'windowFrame', 'zoom', 'openWindow', 'browser', 'updates', 'tailscale']);
+  assert.deepEqual(Object.keys(bridge), ['selectDirectory', 'selectPluginSource', 'selectExecutable', 'revealPath', 'openInEditor', 'openFile', 'setupRestartPending', 'restartAfterSetup', 'handOverToService', 'appInfo', 'openLogsFolder', 'openAbout', 'uninstall', 'speech', 'windowMachine', 'windowScheme', 'dockIcon', 'standaloneApps', 'windowFrame', 'zoom', 'openWindow', 'browser', 'updates', 'tailscale']);
   // "Install as app": an id crosses, and a Desktop choice; never a name, a logo or a path.
   assert.deepEqual(Object.keys(bridge.standaloneApps), ['state', 'install', 'uninstall', 'open']);
   await bridge.standaloneApps.install('app_0123456789abcdef', { desktopShortcut: true, name: 'Evil', logo: 'data:x' });
@@ -193,7 +193,7 @@ test('the sandbox preload exposes narrow restart, directory and browser presenta
   assert.equal(JSON.stringify(calls.pop()), '["timon:standalone-apps-install",{"id":"app_0123456789abcdef"}]');
   await bridge.standaloneApps.uninstall('app_0123456789abcdef', '/tmp/x');
   assert.equal(JSON.stringify(calls.pop()), '["timon:standalone-apps-uninstall",{"id":"app_0123456789abcdef"}]');
-  assert.deepEqual(Object.keys(bridge.browser), ['attach', 'detach']);
+  assert.deepEqual(Object.keys(bridge.browser), ['attach', 'detach', 'onOpenUrl']);
   // Multi-window V3: an id crosses, nothing else; the main process checks it is one.
   assert.deepEqual(Object.keys(bridge.windowMachine), ['set']);
   await bridge.windowMachine.set('vps', 'https://evil.example');
@@ -258,6 +258,9 @@ test('the sandbox preload exposes narrow restart, directory and browser presenta
   calls.pop();
   await bridge.revealPath({ agentId: 'a', path: 'a b.txt' }, 'untrusted extra option');
   assert.deepEqual(calls.at(-1), ['timon:reveal-path', { agentId: 'a', path: 'a b.txt' }]);
+  calls.pop();
+  await bridge.openInEditor({ agentId: 'a', path: 'a.ts' }, 'untrusted extra option');
+  assert.deepEqual(calls.at(-1), ['timon:open-in-editor', { agentId: 'a', path: 'a.ts' }]);
   calls.pop();
   await bridge.openFile({ agentId: 'a', path: 'r.xlsx' }, 'untrusted extra option');
   assert.deepEqual(calls.at(-1), ['timon:open-file', { agentId: 'a', path: 'r.xlsx' }]);

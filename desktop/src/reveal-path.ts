@@ -15,7 +15,7 @@ export type RevealPathDeps = {
   platform: NodeJS.Platform;
   /** The app's reveal route, called by this process with the user's session —
    *  never with a daemon token. `body` is null when the reply is not JSON. */
-  callRoute: (agentId: string, path: string) => Promise<{ status: number; body: unknown }>;
+  callRoute: (agentId: string, path: string, external: boolean) => Promise<{ status: number; body: unknown }>;
   /** `null` when the path does not exist. */
   stat: (path: string) => { isDirectory(): boolean } | null;
   /** Throws when the path cannot be resolved. */
@@ -95,7 +95,8 @@ export async function revealEntry(
   } catch { /* Reject malformed or missing frame URLs. */ }
   if (!trusted) throw new Error('Showing a path is only available from Timon.');
 
-  const { agentId, path } = (input && typeof input === 'object' ? input : {}) as { agentId?: unknown; path?: unknown };
+  // `external`: a file outside the folder, named by its absolute path; the daemon asks for `files:external`.
+  const { agentId, path, external } = (input && typeof input === 'object' ? input : {}) as { agentId?: unknown; path?: unknown; external?: unknown };
   if (
     typeof agentId !== 'string' || agentId.length === 0 || agentId.length > MAX_AGENT_LENGTH
     || typeof path !== 'string' || path.length > MAX_PATH_LENGTH
@@ -106,7 +107,7 @@ export async function revealEntry(
 
   let reply: { status: number; body: unknown };
   try {
-    reply = await deps.callRoute(agentId, path);
+    reply = await deps.callRoute(agentId, path, external === true);
   } catch (err) {
     return { status: 'failed', message: err instanceof Error ? err.message : String(err) };
   }

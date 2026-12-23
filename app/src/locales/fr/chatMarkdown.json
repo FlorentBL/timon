@@ -75,6 +75,12 @@
     "warningBody": "Attention : ce fichier n'est pas dans le dossier de l'agent, donc hors de son projet. Ne l'ouvrez que si vous faites confiance au lien. Vous pourrez le lire et le modifier.",
     "yes": "Oui",
     "no": "Non",
-    "noWorkspace": "Ouvrez une page qui a un espace pour afficher ce fichier."
+    "noWorkspace": "Ouvrez une page qui a un espace pour afficher ce fichier.",
+    "openDiff": "Ouvrir le diff",
+    "diffTitle": "Modifications apportées à ce fichier",
+    "diffNote": "Modifications faites par les outils d'édition de l'agent dans les messages chargés ici. Celles faites par une commande ne sont pas listées.",
+    "openInVsCode": "Ouvrir dans VS Code",
+    "editorFailed": "Impossible d'ouvrir le fichier dans VS Code.",
+    "downloadFailed": "Impossible de télécharger {path}."
   }
 }

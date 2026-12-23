@@ -2,14 +2,11 @@
 
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type DragEvent as ReactDragEvent } from 'react';
 import { Columns2, Copy, FilePlus, FolderOpen, FolderPlus, FolderSymlink, Pencil, RefreshCw, Trash2 } from 'lucide-react';
-import { toast } from 'sonner';
 
 import { cn } from '@/lib/utils';
 import { t as i18n } from '@/lib/i18n';
-import { copyToClipboard } from '@/lib/clipboard';
-import { desktopBridge } from '@/lib/desktop';
+import { copyFilePath, revealAgentEntry } from '@/lib/file-actions';
 import { iconFor } from '@/lib/file-icons';
-import { revealOnDesktop } from '@/lib/reveal-entry';
 import { canDrop, inDir, parentDir, stemLength } from '@/lib/file-paths';
 import { imagePathsIn } from '@/lib/file-preview/gallery';
 import { previewKindFor } from '@/lib/file-preview/kind';
@@ -231,24 +228,13 @@ export function FileBrowser({ agentId }: { agentId: string }) {
    *  when it has a desktop session; otherwise the Electron client does, from
    *  the user's own session. A plain browser against a daemon with no session
    *  is told the file is on the daemon's machine. */
-  async function revealEntry(rel: string) {
-    const outcome = await revealOnDesktop({ agentId, path: rel, bridge: desktopBridge() });
-    if (outcome.status === 'opened') toast.success(i18n('chatPage.openedInExplorer', { path: rel || '/' }));
-    else if (outcome.status === 'no-desktop') toast.error(i18n('chatPage.revealNoDesktop'));
-    else toast.error(outcome.message || i18n('chatPage.openFailed'));
-  }
+  const revealEntry = (rel: string) => revealAgentEntry(agentId, rel);
 
   /** Absolute path of a row, as the daemon built it (the client never joins host paths). */
   function absOf(rel: string): string | null {
     if (rel === '') return rootAbs;
     const name = rel.slice(rel.lastIndexOf('/') + 1);
     return children.get(parentDir(rel))?.find((e) => e.name === name)?.abs ?? null;
-  }
-
-  async function copyPath(text: string | null) {
-    const ok = text !== null && await copyToClipboard(text);
-    if (ok) toast.success(i18n('chatPage.fileMenu.pathCopied'));
-    else toast.error(i18n('chatPage.fileMenu.pathCopyFailed'));
   }
 
   async function deleteEntry(rel: string) {
@@ -371,8 +357,8 @@ export function FileBrowser({ agentId }: { agentId: string }) {
               ? { key: 'open', label: i18n('chatPage.fileMenu.open'), icon: <FolderOpen className="size-4" aria-hidden />, onSelect: () => void toggleDir(menu.path) }
               : { key: 'open', label: i18n('chatPage.fileMenu.open'), icon: <FolderOpen className="size-4" aria-hidden />, onSelect: () => void openFile(menu.path) },
             ...(menu.kind === 'file' && bus.present ? [splitItem(menu.path)] : []),
-            { key: 'copy-path', label: i18n('chatPage.fileMenu.copyPath'), icon: <Copy className="size-4" aria-hidden />, onSelect: () => void copyPath(absOf(menu.path)) },
-            { key: 'copy-rel-path', label: i18n('chatPage.fileMenu.copyRelativePath'), icon: <Copy className="size-4" aria-hidden />, onSelect: () => void copyPath(menu.path || '.') },
+            { key: 'copy-path', label: i18n('chatPage.fileMenu.copyPath'), icon: <Copy className="size-4" aria-hidden />, onSelect: () => void copyFilePath(absOf(menu.path)) },
+            { key: 'copy-rel-path', label: i18n('chatPage.fileMenu.copyRelativePath'), icon: <Copy className="size-4" aria-hidden />, onSelect: () => void copyFilePath(menu.path || '.') },
             { key: 'rename', label: i18n('chatPage.fileMenu.rename'), icon: <Pencil className="size-4" aria-hidden />, onSelect: () => setEdit({ mode: 'rename', path: menu.path, kind: menu.kind }) },
             { key: 'reveal', label: i18n('chatPage.fileMenu.reveal'), icon: <FolderSymlink className="size-4" aria-hidden />, onSelect: () => void revealEntry(menu.path) },
             { key: 'delete', label: i18n('chatPage.fileMenu.delete'), icon: <Trash2 className="size-4" aria-hidden />, danger: true, onSelect: () => void deleteEntry(menu.path) },

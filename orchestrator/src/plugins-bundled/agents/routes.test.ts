@@ -101,6 +101,17 @@ const eveLogin = await call('POST', '/api/auth/login', {
 const eveCookie = sessionCookie(eveLogin.res)!;
 assert.ok(eveCookie);
 
+// Reads agents, without `files:external`: a route asking the read right for an
+// outside file would let this one through.
+const rita = postTestAccount(dbApi, { email: 'rita@example.com', name: 'Rita', password: 'rita-secret' });
+assert.equal(rita.status, 201);
+grantTestPermissions(dbApi, rita.json.user!.id, ['agents:read']);
+const ritaLogin = await call('POST', '/api/auth/login', {
+  body: { email: 'rita@example.com', password: 'rita-secret' },
+});
+const ritaCookie = sessionCookie(ritaLogin.res)!;
+assert.ok(ritaCookie);
+
 test('employee is 403 on POST/PATCH/DELETE /api/agents*', async () => {
   const create = await call('POST', '/api/agents', {
     cookie: adaCookie,
@@ -474,6 +485,69 @@ test('a file outside the agent folder opens only with files:external, as an abso
     assert.equal((await put(adminCookie, bad, 'x')).status, 400, bad);
   }
   assert.equal(readdirSync(outside).length, 1, 'a write never creates a file');
+});
+
+test('a download hands over any file as an opaque attachment, under the same access rules', async () => {
+  const outside = mkdtempSync(join(tmpdir(), 'timon-files-download-'));
+  const note = join(outside, 'page.html');
+  writeFileSync(note, '<script>1</script>');
+  const get = (path: string, query: string, cookie?: string) => fetch(
+    `${base}/api/agents/files.raw/files/${path}?${query}`,
+    { headers: cookie ? { cookie: `${SESSION_COOKIE}=${encodeURIComponent(cookie)}` } : {} },
+  );
+  const external = `path=${encodeURIComponent(note)}&download=1`;
+
+  // Inside the folder: a text the viewer refuses leaves as a download, never inline.
+  assert.equal((await get('raw', 'path=page.html', adminCookie)).status, 415);
+  assert.equal((await get('raw', 'path=page.html&download=1')).status, 401);
+  assert.equal((await get('raw', 'path=page.html&download=1', eveCookie)).status, 403);
+  const inside = await get('raw', 'path=page.html&download=1', adminCookie);
+  assert.equal(inside.status, 200);
+  assert.equal(inside.headers.get('content-type'), 'application/octet-stream');
+  assert.match(inside.headers.get('content-disposition') ?? '', /^attachment; filename="page\.html"/);
+  assert.match(inside.headers.get('content-security-policy') ?? '', /sandbox/);
+  await inside.arrayBuffer();
+  assert.equal((await get('raw', 'path=..%2Foutside.txt&download=1', adminCookie)).status, 403);
+  assert.equal((await get('raw', 'path=sub&download=1', adminCookie)).status, 404);
+
+  // Outside it: `files:external`, downloads included.
+  assert.equal((await get('external/raw', external)).status, 401);
+  assert.equal((await get('external/raw', external, eveCookie)).status, 403);
+  // The right to read the agent opens the folder, not what is outside it.
+  const own = await get('raw', 'path=page.html&download=1', ritaCookie);
+  assert.equal(own.status, 200);
+  await own.arrayBuffer();
+  assert.equal((await get('external/raw', external, ritaCookie)).status, 403);
+  const away = await get('external/raw', external, adminCookie);
+  assert.equal(away.status, 200);
+  assert.equal(await away.text(), '<script>1</script>');
+});
+
+test('editor-target answers an absolute path to a session, and asks files:external outside the folder', async () => {
+  const outside = mkdtempSync(join(tmpdir(), 'timon-files-editor-'));
+  const note = join(outside, 'note.txt');
+  writeFileSync(note, 'x');
+  const target = (body: unknown, opts: { cookie?: string; bearer?: string } = {}) => call('POST', '/api/agents/files.open/files/editor-target', { body, ...opts });
+
+  for (const body of [{ path: 'notes.txt' }, { path: note, external: true }]) {
+    assert.equal((await target(body)).status, 401);
+    assert.equal((await target(body, { cookie: eveCookie })).status, 403);
+    assert.equal((await target(body, { bearer: TOKEN })).status, 403);
+  }
+  const inside = await target({ path: 'notes.txt' }, { cookie: adminCookie });
+  assert.equal(inside.status, 200, JSON.stringify(inside.json));
+  assert.match((inside.json as { absolutePath: string }).absolutePath, /notes\.txt$/);
+  const away = await target({ path: note, external: true }, { cookie: adminCookie });
+  assert.equal(away.status, 200, JSON.stringify(away.json));
+  const own = await target({ path: 'notes.txt' }, { cookie: ritaCookie });
+  assert.equal(own.status, 200, JSON.stringify(own.json));
+  assert.equal((await target({ path: note, external: true }, { cookie: ritaCookie })).status, 403);
+
+  // Without the flag an outside path never leaves the folder.
+  assert.notEqual((await target({ path: note }, { cookie: adminCookie })).status, 200);
+  assert.equal((await target({ path: '../outside.txt' }, { cookie: adminCookie })).status, 403);
+  assert.equal((await target({ path: 'missing.txt' }, { cookie: adminCookie })).status, 404);
+  assert.equal((await target({}, { cookie: adminCookie })).status, 400);
 });
 
 test('skill creation persists markdown and rejects anonymous callers', async () => {

@@ -5,7 +5,9 @@ contextBridge.exposeInMainWorld('timonDesktop', {
   selectDirectory: (defaultPath?: string): Promise<string | null> => ipcRenderer.invoke('timon:select-directory', defaultPath),
   selectPluginSource: (kind: 'folder' | 'archive'): Promise<string | null> => ipcRenderer.invoke('timon:select-plugin-source', kind),
   selectExecutable: (defaultPath?: string): Promise<string | null> => ipcRenderer.invoke('timon:select-executable', defaultPath),
-  revealPath: (request: { agentId: string; path: string }): Promise<unknown> => ipcRenderer.invoke('timon:reveal-path', request),
+  // `external`: a file outside the folder, named by its absolute path; the daemon checks the permission.
+  revealPath: (request: { agentId: string; path: string; external?: boolean }): Promise<unknown> => ipcRenderer.invoke('timon:reveal-path', request),
+  openInEditor: (request: { agentId: string; path: string; external?: boolean }): Promise<unknown> => ipcRenderer.invoke('timon:open-in-editor', request),
   // An agent and a path inside its folder, never an absolute path: the main process asks the daemon.
   openFile: (request: { agentId: string; path: string }): Promise<unknown> => ipcRenderer.invoke('timon:open-file', request),
   setupRestartPending: (): Promise<boolean> => ipcRenderer.invoke('timon:setup-restart-pending'),

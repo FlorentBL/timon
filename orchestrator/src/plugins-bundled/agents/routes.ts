@@ -28,7 +28,7 @@ import { scopedDb } from '../../users/scoped-db.js';
 import { MediaError } from '../../chat-media.js';
 import { agentVisibility, filterVisibleAgents } from '../../users/agent-access.js';
 import { rejectIfAgentDenied, rejectIfAgentPlacementDenied, rejectIfFolderOutOfReach } from '../../users/sharing-gate.js';
-import { AgentNoCwdError, agentFileForDesktopOpen, browseAgentFiles, deleteAgentPath, mkdirAgentPath, moveAgentPath, openAgentFileRaw, openExternalFileRaw, readExternalFile, renameAgentPath, writeAgentFile, writeExternalFile } from '../../files.js';
+import { AgentNoCwdError, agentFileForDesktopOpen, agentFileForEditor, externalFileForEditor, openAgentFileDownload, openExternalFileDownload, browseAgentFiles, deleteAgentPath, mkdirAgentPath, moveAgentPath, openAgentFileRaw, openExternalFileRaw, readExternalFile, renameAgentPath, writeAgentFile, writeExternalFile } from '../../files.js';
 import { sendMedia } from '../../media-send.js';
 import { handleSpawn } from '../../http-helpers.js';
 import { defaultExcludedMcpIds, deleteMcp, getMcp, isGoogleMcpServer, McpManagedServerError, listMcp, mcpOAuthClient, missionTransport, presentMcpServer, redactMcpServer, setMcpOAuth, type McpHttpConfig, type McpStdioConfig, upsertMcp } from '../../mcp.js';
@@ -409,6 +409,8 @@ const AGENT_READ = ['agents:read', 'agents:manage'] as const;
 
 /** A path relative to the agent's folder; `openAgentFileRaw`'s checks do the rest. */
 const desktopOpenSchema = z.object({ path: z.string().min(1).max(4096) });
+
+const editorTargetSchema = z.object({ path: z.string().min(1).max(4096), external: z.boolean().optional() });
 
 /** Who a trash entry says deleted the agent: the agent of a mission, the CLI,
  *  or the person's email. Shown in the trash, never used to grant anything. */
@@ -2057,7 +2059,8 @@ export function registerRoutes(app: express.IRouter): void {
   app.get('/api/agents/:name/files/raw', (req, res) => {
     if (rejectUnlessAny(req, res, AGENT_READ)) return;
     const rel = typeof req.query.path === 'string' ? req.query.path : '';
-    sendMedia(req, res, () => openAgentFileRaw(req.params.name, rel), false);
+    const open = req.query.download === '1' ? openAgentFileDownload : openAgentFileRaw;
+    sendMedia(req, res, () => open(req.params.name, rel), false);
   });
 
   // "Open with the system application" in the viewer. Authenticated like every
@@ -2105,7 +2108,35 @@ export function registerRoutes(app: express.IRouter): void {
   app.get('/api/agents/:name/files/external/raw', (req, res) => {
     if (rejectIfDenied(req, res, 'files:external')) return;
     const abs = typeof req.query.path === 'string' ? req.query.path : '';
-    sendMedia(req, res, () => openExternalFileRaw(abs), false);
+    const open = req.query.download === '1' ? openExternalFileDownload : openExternalFileRaw;
+    sendMedia(req, res, () => open(abs), false);
+  });
+
+  // "Open in VS Code" from a file link of the chat: like `desktop-open`, a path
+  // for the desktop app of the person's own session, nothing launched here. A
+  // file outside the folder asks for `files:external`, as reading it does.
+  app.post('/api/agents/:name/files/editor-target', (req, res) => {
+    const parsed = editorTargetSchema.safeParse(req.body);
+    const external = parsed.success && parsed.data.external === true;
+    if (external ? rejectIfDenied(req, res, 'files:external') : rejectUnlessAny(req, res, AGENT_READ)) return;
+    if (!isSessionAuth(req.auth)) {
+      res.status(403).json(apiError('session_required', 'opening a file in an editor is asked from a signed-in session'));
+      return;
+    }
+    if (!parsed.success) {
+      res.status(400).json(apiError('invalid_request', 'a path is required'));
+      return;
+    }
+    try {
+      const target = external ? externalFileForEditor(parsed.data.path) : agentFileForEditor(req.params.name, parsed.data.path);
+      res.json({ kind: 'client', ...target });
+    } catch (err) {
+      if (err instanceof MediaError) {
+        res.status(err.status).json(apiError('agent_file_refused', err.message, { detail: err.message }));
+        return;
+      }
+      throw err;
+    }
   });
 
   app.put('/api/agents/:name/files/external', express.text({ type: '*/*', limit: '5mb' }), (req, res) => {
