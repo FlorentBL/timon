@@ -11,6 +11,7 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { getLocale, t } from '@/lib/i18n';
+import { formatDateTime } from '@/lib/intl';
 import { connectorsLocation } from '@/lib/plugins-routes';
 import { GOOGLE_CONNECTOR_ROUTE } from '@/plugins-client/google-connector/model';
 import { appCardApp } from '@/plugins-client/mcp-apps/connectors-section';
@@ -260,7 +261,7 @@ function facts(entry: ConnectorEntry): { label: string; value: string }[] {
       { label: t('apps.details.category'), value: t(`apps.category.${app.category}`) },
     ] : []),
     { label: t('pluginsArea.items.identifier'), value: entry.item.id },
-    ...(seen ? [{ label: t('connectorsSpace.page.lastSeen'), value: new Date(seen).toLocaleString(getLocale()) }] : []),
+    ...(seen ? [{ label: t('connectorsSpace.page.lastSeen'), value: formatDateTime(seen) }] : []),
   ];
 }
 
