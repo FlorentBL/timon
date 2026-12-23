@@ -58,7 +58,6 @@
       "reconnectNamed": "Reconnecter {name}"
     },
     "home": {
-      "title": "Vos agents travaillent dans vos outils",
       "manage": "Gérer",
       "nothing": "Rien n’est encore connecté. Choisissez un service ci-dessous, ou ajoutez votre propre serveur MCP.",
       "nothingReadOnly": "Rien n’est encore connecté. Demandez à un administrateur de connecter un service."

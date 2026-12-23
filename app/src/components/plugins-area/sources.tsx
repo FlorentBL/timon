@@ -2,14 +2,14 @@
 
 /**
  * The connectors and skills the whole area reads: the counts of the sidebar,
- * the switch and the one search. Each is read only while it shows somewhere,
- * and apart from the others.
+ * of the two worlds and of the types, and the one search. Each is read only
+ * when this viewer is offered it, and apart from the other.
  */
 import { createContext, useContext, useEffect, useMemo, useState, type ReactElement, type ReactNode } from 'react';
-import { usePathname, useSearchParams } from 'next/navigation';
+import { usePathname } from 'next/navigation';
 import { offeredSpaces, type AreaSpace } from '@/lib/area-spaces';
 import { useCapabilities } from '@/lib/capabilities';
-import { PLUGINS_HOME, pluginsLocation, spaceOfPath } from '@/lib/plugins-routes';
+import { spaceOfPath } from '@/lib/plugins-routes';
 import { onSkillsChanged } from '@/lib/skill-island-content';
 import { useOptionalPluginsArea } from './area-data';
 import { CONNECTORS_CHANGED, loadConnectors, type ConnectorEntry } from './connectors/source';
@@ -44,7 +44,6 @@ export function AreaSourcesData({ children }: { children: ReactNode }): ReactEle
   const offered = offeredSpaces(useCapabilities());
   const pathname = usePathname();
   const space = spaceOfPath(pathname);
-  const searching = (useSearchParams().get('q') ?? '') !== '';
   const [connectorChanges, setConnectorChanges] = useState(0);
   const [skillChanges, setSkillChanges] = useState(0);
 
@@ -55,14 +54,11 @@ export function AreaSourcesData({ children }: { children: ReactNode }): ReactEle
   }, []);
   useEffect(() => onSkillsChanged(() => setSkillChanges((n) => n + 1)), []);
 
-  const wanted = (other: AreaSpace): boolean => space === other || (searching && offered.includes(other));
-  // Discover draws the connectors' marks on their card.
-  const marks = pathname === PLUGINS_HOME && offered.includes('connectors');
-  // A plugin's page says which skills and connectors it brings.
-  const pluginPage = pluginsLocation(pathname ?? '').view === 'plugin';
-  const brought = (other: AreaSpace): boolean => pluginPage && offered.includes(other);
-  const connectors = useSource(loadConnectors, wanted('connectors') || brought('connectors') || marks, `${pathname}:${connectorChanges}`);
-  const skills = useSource(loadSkills, wanted('skills') || brought('skills'), `${pathname}:${skillChanges}`);
+  // The connectors are part of the plugins' lists and counts, and each world's
+  // tab says how much the other holds: every page of the area reads both.
+  const wanted = (other: AreaSpace): boolean => space === other || offered.includes(other);
+  const connectors = useSource(loadConnectors, wanted('connectors'), `${pathname}:${connectorChanges}`);
+  const skills = useSource(loadSkills, wanted('skills'), `${pathname}:${skillChanges}`);
   const views = useOptionalPluginsArea()?.views;
   const connectorItems = useMemo(() => withProviders(connectors.items, views ?? []), [connectors.items, views]);
   const skillItems = useMemo(() => withProviders(skills.items, views ?? []), [skills.items, views]);

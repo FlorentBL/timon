@@ -9,6 +9,7 @@
  */
 import { createContext, useContext, type ReactNode } from 'react';
 import type { AppCardLogo } from '@/components/app-card/app-card-context';
+import type { BrowseType } from '@/lib/plugin-browse';
 
 export type ItemKind = 'connector' | 'skill';
 
@@ -69,6 +70,8 @@ export type ItemRowValue = {
   action: ReactNode;
   /** `card`: the item stands in a grid of cards. Absent: a line of a list. */
   layout?: 'row' | 'card';
+  /** What type of thing this is, in the reader's language, for a list that mixes types. */
+  kindTag?: { type: BrowseType; label: string };
 };
 
 export type ItemPageTab = { id: string; label: string; count: number | null };

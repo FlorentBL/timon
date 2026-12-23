@@ -5,6 +5,7 @@
  * check, to update, on, off. The modules of the product have their own screen.
  */
 import { useEffect, useState, type ReactElement } from 'react';
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Loader2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -12,11 +13,16 @@ import { t } from '@/lib/i18n';
 import { fetchCatalogVersions } from '@/lib/marketplace';
 import { GALLERY_PROVENANCES, GALLERY_TYPES, kindLabel, matchesFilter, type GalleryType, type PluginProvenance } from '@/lib/plugin-gallery';
 import { attentionReason, releaseNoteLine, type PendingUpdate, type UpdateOutcome } from '@/lib/plugin-installed';
-import { groupInstalled, matchesName, type InstalledGroup, type PluginView } from '@/lib/plugin-view';
-import { installedHref, listHref, pluginHref, PLUGINS_HOME } from '@/lib/plugins-routes';
+import { fold, groupInstalled, matchesName, type InstalledGroup, type PluginView } from '@/lib/plugin-view';
+import { CONNECTORS_CONNECTED, installedHref, listHref, pluginHref, PLUGINS_HOME } from '@/lib/plugins-routes';
+import { SourceNotice } from '../also-in';
 import { usePluginsArea } from '../area-data';
+import { CARD_COLUMNS } from '../card-shell';
+import { declaredFirst, type ConnectorEntry } from '../connectors/source';
+import { ConnectorEntryRow } from '../items/entry-rows';
 import { PluginEmptyState, RowList } from '../pieces';
 import { AreaNotices, FilterField, Loading, replaceAddress, Screen, ScreenHead } from '../screen-parts';
+import { useOptionalAreaSources } from '../sources';
 import { outcomeKey, startUpdateAll, useUpdateAll } from '../update-all';
 import { EnableSwitch, InstallAction, ViewRow } from '../view-row';
 
@@ -118,7 +124,16 @@ export function InstalledScreen(): ReactElement {
   const shown = mine.filter((view) => matchesName(view, q) && matchesFilter(view.installed!, { provenance: legacy.p, type: legacy.t, query: '' }));
   const groups = groupInstalled(shown);
   const notes = useReleaseNotes(shown, catalogOn);
-  const noneByName = mine.length > 0 && q.trim() !== '' && !mine.some((view) => matchesName(view, q));
+  // The connected MCP connectors are installed too: what this machine can use.
+  const sources = useOptionalAreaSources();
+  const connectors = sources?.offered.includes('connectors') ? sources.connectors : null;
+  const declared = declaredFirst(connectors?.items ?? []);
+  const named = (entry: ConnectorEntry): boolean => fold(entry.item.name).includes(fold(q));
+  // The provenance and type kept from the old gallery are about plugins only.
+  const linked = legacy.p === 'all' && legacy.t === 'all' ? declared.filter(named) : [];
+  const everything = mine.length + declared.length;
+  const reading = connectors !== null && (connectors.status === 'idle' || connectors.status === 'loading');
+  const noneByName = everything > 0 && q.trim() !== '' && !mine.some((view) => matchesName(view, q)) && !declared.some(named);
 
   const outcomeOf = (view: PluginView): UpdateOutcome | undefined => (view.update ? batch.outcomes[outcomeKey(view.id, view.update)] : undefined);
   const needsAgreement = (view: PluginView): boolean => view.installed?.update?.consent === 'required' || outcomeOf(view)?.kind === 'consent';
@@ -143,7 +158,7 @@ export function InstalledScreen(): ReactElement {
       )}
       <AreaNotices />
       {installed === null && <Loading />}
-      {installed !== null && mine.length === 0 && (
+      {installed !== null && everything === 0 && !reading && (
         <PluginEmptyState
           title={t('pluginsInstalled.empty')}
           text={t('pluginsInstalled.emptyText')}
@@ -159,7 +174,7 @@ export function InstalledScreen(): ReactElement {
             : { label: t('pluginsArea.pieces.clearFilters'), run: () => replaceAddress(installedHref()) }}
         />
       )}
-      {!noneByName && mine.length > 0 && shown.length === 0 && (
+      {!noneByName && everything > 0 && shown.length === 0 && linked.length === 0 && (
         <PluginEmptyState
           title={t('pluginsArea.pieces.noMatch')}
           action={{ label: t('pluginsArea.pieces.clearFilters'), run: () => replaceAddress(installedHref()) }}
@@ -201,6 +216,22 @@ export function InstalledScreen(): ReactElement {
           </RowList>
         </section>
       ))}
+      {connectors && <SourceNotice space="connectors" standing={connectors} />}
+      {linked.length > 0 && (
+        <section className="mt-9" data-group="connectors">
+          <header className="mb-3 flex min-h-[34px] flex-wrap items-center gap-2.5">
+            <h2 className="m-0 text-[14.5px] font-semibold">
+              {t('pluginsArea.types.mcp')} <span className="font-normal tabular-nums text-muted-foreground">{linked.length}</span>
+            </h2>
+            <Link href={CONNECTORS_CONNECTED} className="ml-auto rounded text-[13px] font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              {t('connectorsSpace.home.manage')}
+            </Link>
+          </header>
+          <ul className={CARD_COLUMNS}>
+            {linked.map((entry) => <li key={entry.item.id} className="min-w-0"><ConnectorEntryRow entry={entry} layout="card" /></li>)}
+          </ul>
+        </section>
+      )}
     </Screen>
   );
 }

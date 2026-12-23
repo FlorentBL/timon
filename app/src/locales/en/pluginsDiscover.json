@@ -8,8 +8,7 @@
     "all": "See all",
     "soon": "Coming soon",
     "catalogUnavailable": "The catalog is not available for now",
-    "open": "Open {name}",
-    "learnMore": "Learn more",
+    "view": "View plugin",
     "count": "{count, plural, one {# plugin} other {# plugins}}",
     "featuredText": {
       "mail": "Your mailboxes in one place. Your agents sort and draft the replies, and you keep your hand on Send.",

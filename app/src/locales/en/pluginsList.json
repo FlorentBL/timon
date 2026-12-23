@@ -8,6 +8,7 @@
     "publisher": "Plugins by {publisher}",
     "published": "{count, plural, one {# published plugin} other {# published plugins}}",
     "notInstalled": "Not installed",
+    "anyTrust": "All publishers",
     "sort": {
       "relevance": "Relevance",
       "installs": "Most installed",

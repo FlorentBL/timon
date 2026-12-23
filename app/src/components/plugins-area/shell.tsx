@@ -11,6 +11,7 @@ import { AREA_SPACES, offeredSpaces, spaceGranted } from '@/lib/area-spaces';
 import { useCapabilities } from '@/lib/capabilities';
 import { SPACE_HOMES, spaceOfPath } from '@/lib/plugins-routes';
 import { AreaNavProvider, type AreaNav } from './area-nav';
+import { AreaHead } from './head';
 import { visit, type Trail } from './trail';
 import { PluginsSidebar } from './sidebar';
 
@@ -83,6 +84,7 @@ export function PluginsShell({ children }: { children: ReactNode }): ReactElemen
           className="timon-island min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden"
           data-testid="plugins-content"
         >
+          <AreaHead />
           {children}
         </div>
       </div>

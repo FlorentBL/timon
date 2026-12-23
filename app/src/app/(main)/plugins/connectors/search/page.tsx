@@ -1,5 +1,6 @@
-import { ConnectorsSearchScreen } from '@/components/plugins-area/connectors/screens/search-screen';
+import { ListScreen } from '@/components/plugins-area/screens/list-screen';
 
+/** The search on the MCP connectors alone: the unified list, with that type set. */
 export default function ConnectorsSearchPage() {
-  return <ConnectorsSearchScreen />;
+  return <ListScreen />;
 }
