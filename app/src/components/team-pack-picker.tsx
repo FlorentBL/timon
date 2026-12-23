@@ -14,6 +14,7 @@ import {
 } from '@/components/ui/dialog';
 import { t } from '@/lib/i18n';
 import type { PluginPublic } from '@/lib/plugin-gallery';
+import { installedHref } from '@/lib/plugins-routes';
 import {
   PICK_TEAM_EVENT, enabledTeamPacks, openTeamAssistant, usePackInstallations, useTeamAgents, type TeamPack,
 } from '@/lib/team-packs';
@@ -53,7 +54,7 @@ export function TeamPackPicker(): React.ReactElement {
         {packs?.length === 0 && (
           <p className="m-0 text-sm text-muted-foreground">
             {t('pluginsPage.team.pickEmpty')}{' '}
-            <Link href="/plugins?t=team" onClick={() => setOpen(false)} className="font-medium text-primary hover:underline">
+            <Link href={installedHref({ t: 'team' })} onClick={() => setOpen(false)} className="font-medium text-primary hover:underline">
               {t('pluginsPage.team.pickBrowse')}
             </Link>
           </p>

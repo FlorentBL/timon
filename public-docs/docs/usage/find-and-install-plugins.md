@@ -13,7 +13,7 @@ Open **Plugins**: it starts on **Discover**. The switch at the top of the side c
 
 **Discover** opens on a search box and a mosaic of large cards:
 
-- two plugins put forward, the ones the catalog designates, else **Timon Mail** and **Growth Studio**. Each says where it stands: **Open** once installed, **Install** or **Learn more** when the catalog lists it, **Coming soon** when it does neither;
+- two plugins put forward, the ones the catalog designates, else **Timon Mail** and **Growth Studio**. Each says where it stands: **Open** once installed, **Install** or **Learn more** when the catalog lists it, **Coming soon** when it does neither. While the catalog cannot be read, a plugin you do not have says instead that the catalog is not available for now;
 - **Connect your tools**, **Your AI subscriptions**, **Teach them your trade** and **Talk instead of typing**, which lead to the connectors, the AI providers, the skills and the voice plugins. A card shows only when your account may open where it leads and there is something there;
 - up to four categories, with how many plugins each holds.
 
@@ -48,7 +48,7 @@ At the top: its name, its publisher, its trust level, how many times it was inst
 
 Below, up to four tabs, each with its own address:
 
-- **Overview**: screenshots, the README shown on your computer (Timon removes scripts, styles and images from it, loads nothing from elsewhere, and opens its links in your browser), and **Where it appears**, a small drawing of Timon with the places the plugin shows in. That part is drawn from what the installed package declares, so it shows once the plugin is installed. Then what a bundle brings, the agents of a team pack and other plugins of the same category;
+- **Overview**: screenshots, the README shown on your computer (Timon removes scripts, styles and images from it, loads nothing from elsewhere, and opens its links in your browser), and **Where it appears**, a small drawing of Timon with the places the plugin shows in. That part is drawn from what the installed package declares, so it shows once the plugin is installed. For an installed plugin, **What it brings to your agents** lists the skills it created and the connectors it declared, each leading to its page; a catalog page of a plugin you have not installed lists none, since the catalog does not announce them. Then what a bundle brings, the agents of a team pack and other plugins of the same category;
 - **Settings**, for an installed plugin: one line per setting with its value and **Change**, its webhooks, where a team pack is set up, **Install as an app**, and **Uninstall** at the bottom;
 - **Permissions**: what it asks for in plain words, the sensitive permissions first and the hosts it contacts named. A superadmin also allows or withdraws its rights there;
 - **Versions**: the release notes, the installed version marked, and **Revert to** the version an update replaced.
@@ -57,7 +57,9 @@ The publisher's name leads to their page: the plugins they publish in the catalo
 
 ## Uninstall a plugin
 
-A superadmin signed in to the app finds **Uninstall** at the bottom of the plugin's **Settings** tab. Timon first lists what goes with it, what is withdrawn and what is kept, and removes nothing until you confirm. A Timon module, or a plugin shipped with Timon, can only be turned off.
+A superadmin signed in to the app finds **Uninstall** at the bottom of the plugin's **Settings** tab. Timon first lists what goes with it, what is withdrawn and what is kept, naming the connectors your agents lose (with the agents that hold them) and the skills that stay, and removes nothing until you confirm. A Timon module, or a plugin shipped with Timon, can only be turned off.
+
+Turning a plugin off asks first only when your agents would lose a connector. A connector attached on the plugin's request is removed, and turning the plugin on again does not bring it back; a server the plugin runs itself stops answering while it is off. Skills stay.
 
 Uninstalling keeps the plugin's data and settings: you find them again if you reinstall it. The plugin loses its access to your secrets, websites, accounts and missions, and its webhook secrets and connection keys are deleted. The agents it created stay; its routines and triggers are switched off. A program you allowed for one of its providers stays in the list of allowed programs (`pluginPolicy.exec.allow` in `timon.config.json`): remove it there if nothing else needs it.
 

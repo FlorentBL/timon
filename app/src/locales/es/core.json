@@ -14,9 +14,7 @@
       "blocked": "Nombre en uso"
     },
     "action": {
-      "connect": "Conectar",
-      "finishSignIn": "Terminar el inicio de sesión",
-      "disconnect": "Desconectar"
+      "connect": "Conectar",      "disconnect": "Desconectar"
     },
     "details": {
       "status": {

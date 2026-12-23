@@ -49,10 +49,29 @@ export type ConnectorRepair = 'signin' | 'key' | 'edit' | 'google' | 'plugin' | 
 /** The id the Google connector gives the servers it declares (`googleServerId`). */
 const GOOGLE_SERVER = /^google-(gmail|calendar|drive)-/;
 
+/**
+ * The Timon plugin behind a server, from the daemon's stamp: it declared the
+ * server itself (`plugin:<id>`) or a person attached one it asked for
+ * (`plugin-consent:<id>`). `null` once a person has saved the server again.
+ */
+export function pluginOfServer(server: ServerSummary | null): string | null {
+  return /^plugin(?:-consent)?:(.+)$/.exec(server?.created_by?.agent ?? '')?.[1] ?? null;
+}
+
+/**
+ * Whether agents stop having the server when its plugin is switched off or
+ * removed: the daemon deletes what was attached on the plugin's request, and a
+ * route of the plugin no longer answers. Any other declaration stays.
+ */
+export function leavesWithPlugin(server: ServerSummary): boolean {
+  return pluginOfServer(server) !== null
+    && (server.transport_type === 'plugin' || server.created_by!.agent.startsWith('plugin-consent:'));
+}
+
 export function originOf(id: string, server: ServerSummary | null, view: AppView | null): ConnectorOrigin {
   if (server?.source === 'claude_ai' || server?.source === 'claude_cli') return server.source;
   if (server?.transport_type === 'external') return 'claude_cli';
-  if (server?.transport_type === 'plugin') return 'plugin';
+  if (server?.transport_type === 'plugin' || pluginOfServer(server)) return 'plugin';
   if (server?.app_slug || view?.state.connected) return 'catalog';
   if (!server) return 'catalog';
   return GOOGLE_SERVER.test(id) ? 'google' : 'manual';
@@ -85,7 +104,9 @@ export function repairOf(
   if (health === 'held') return 'secrets';
   if (!needsRepair(health)) return null;
   if (origin === 'google') return 'google';
-  if (origin === 'plugin') return 'plugin';
+  // Only a route of the plugin is repaired in the plugin: a server it declared
+  // by address signs in here, like one added by hand.
+  if (transport === 'plugin') return 'plugin';
   // Claude holds these: nothing in Timon signs them in.
   if (origin === 'claude_ai' || origin === 'claude_cli') return null;
   if (origin === 'catalog') return auth === 'key' ? 'key' : auth === 'oauth' ? 'signin' : null;

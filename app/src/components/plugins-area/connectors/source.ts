@@ -12,9 +12,10 @@ import { connectorHref } from '@/lib/plugins-routes';
 import type { AreaItem, ItemLogo } from '../items/context';
 import type { SourceRead } from '../use-source';
 import {
-  healthOf, holdersOf, needsRepair, originOf,
+  healthOf, holdersOf, needsRepair, originOf, pluginOfServer,
   type AgentRef, type ConnectorHealth, type ConnectorOrigin, type ServerSummary,
 } from './model';
+import { providedBy } from '../provided-by';
 
 export type { ServerSummary } from './model';
 
@@ -67,13 +68,17 @@ function entryOf(
   const health = healthOf(server, view);
   // Claude's own connectors are on for its agents unless one opts out: no list says who holds them.
   const holders = origin === 'claude_ai' || origin === 'claude_cli' ? null : holdersOf(agents, id);
+  const plugin = pluginOfServer(server);
+  // The publisher is not said again under a connector that bears its name.
+  const publisher = app && app.publisher !== app.name ? app.publisher : null;
   return {
     item: {
       kind: 'connector',
       id,
       name: app?.name ?? (server?.name || id),
       description: app?.tagline ?? server?.description ?? null,
-      author: app?.publisher ?? originLabel(origin, server),
+      author: app ? publisher : originLabel(origin, server),
+      ...(plugin ? providedBy(plugin) : {}),
       state: health === 'available' ? 'available' : needsRepair(health) ? 'attention' : 'connected',
       note: healthNote(health, origin),
       usedBy: (holders ?? []).map((agent) => ({ id: agent.name, name: agentLabel(agent) })),

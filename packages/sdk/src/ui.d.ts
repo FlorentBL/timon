@@ -2359,6 +2359,8 @@ declare module '@timon/ui' {
     publisher: string;
     trust: MarketplaceTrust;
     latest: { stable: string | null; beta: string | null };
+    /** The catalog's own selection: `true`, or a rank, the lowest first. Absent when it names none. */
+    featured?: boolean | number;
     /** The version offered on the channel read. */
     version: string;
     channel: 'stable' | 'beta';
@@ -2619,6 +2621,11 @@ declare module '@timon/ui' {
     note: string | null;
     /** The agents that hold it. */
     usedBy: { id: string; name: string }[];
+    /**
+     * The plugin it comes from; `href` is that plugin's page, `null` when this
+     * account has none to open. `author` says it in words.
+     */
+    providedBy?: { id: string; name: string; href: string | null };
   };
   /** The tile an `items.tile` occupant draws (client API 35). */
   export type ItemTileValue = {

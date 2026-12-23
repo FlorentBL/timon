@@ -19,6 +19,7 @@ import { PluginKindBadge } from '@/components/plugin-kind-badge';
 import { PluginTeamMembers } from '@/components/plugin-team-installations';
 import { useOptionalPluginsArea, type PluginsArea } from '@/components/plugins-area/area-data';
 import { AreaBackButton } from '@/components/plugins-area/area-nav';
+import { PluginBrings } from '@/components/plugins-area/brings';
 import { PluginTile, RowList } from '@/components/plugins-area/pieces';
 import { replaceAddress } from '@/components/plugins-area/screen-parts';
 import { DirectoryAction, EnableSwitch, ViewRow } from '@/components/plugins-area/view-row';
@@ -353,6 +354,7 @@ function Overview({ model, page, view }: { model: PageModel; page: MarketplacePa
         )
         : <p className="m-0 rounded-xl bg-card px-6 py-5 text-sm text-muted-foreground">{t('pluginsPage.discover.noReadme')}</p>)}
       {model.slides.length > 0 && where}
+      {view?.installed && <PluginBrings ids={[model.id, ...model.contains]} />}
       {area && <Contained ids={model.contains} area={area} />}
       {isTeam && <PluginTeamMembers agents={agents} />}
       {area && !view?.bundled && <Similar model={model} area={area} />}

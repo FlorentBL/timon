@@ -50,6 +50,24 @@ export const CORE_ROUTES: ReadonlyArray<{
 
 const KNOWN = new Map(CORE_ROUTES.map((r) => [r.path, r]));
 
+/**
+ * An address an agent may still have from before the three pages became one
+ * area, rewritten to where the page stands now. `tab` named the space on the
+ * former Capabilities page.
+ */
+export function movedRoute(p: NavigateProposalPayload): { payload: NavigateProposalPayload; warning: string | null } {
+  const { tab, ...params } = p.params ?? {};
+  const to = p.path === '/mcp' ? '/plugins/connectors'
+    : p.path === '/skills' ? '/plugins/skills'
+    : p.path !== '/capabilities' ? null
+    : tab === 'mcp' ? '/plugins/connectors' : '/plugins/skills';
+  if (!to) return { payload: p, warning: null };
+  return {
+    payload: { path: to, ...(Object.keys(params).length ? { params } : {}) },
+    warning: `${p.path} is now ${to}: the user is sent there.`,
+  };
+}
+
 /** Titles of the bundled pages that are menu entries but not `CORE_ROUTES` (`NAV_PAGES` mirror). */
 const BUNDLED_TITLES: Readonly<Record<string, string>> = {
   '/brain': 'Brain',

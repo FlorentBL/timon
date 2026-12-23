@@ -19,9 +19,7 @@
       "blocked": "名称已占用"
     },
     "action": {
-      "connect": "连接",
-      "finishSignIn": "完成登录",
-      "disconnect": "断开连接"
+      "connect": "连接",      "disconnect": "断开连接"
     },
     "details": {
       "status": {

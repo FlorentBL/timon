@@ -40,6 +40,7 @@ type Options = {
   attachments?: { status: number };
   post?: { status: number; body: unknown };
   importReply?: { status: number; body: unknown };
+  skills?: Skill[];
 };
 
 async function mount(ctx: TestContext, opts: Options = {}) {
@@ -72,7 +73,7 @@ async function mount(ctx: TestContext, opts: Options = {}) {
       return opts.attachments ? Response.json({ error: 'no' }, { status: opts.attachments.status }) : Response.json({ attachments: ATTACHMENTS });
     }
     if (path === '/api/ui/agents') return Response.json({ agents: AGENTS });
-    if (path === '/api/ui/skills') return Response.json({ skills: SKILLS });
+    if (path === '/api/ui/skills') return Response.json({ skills: opts.skills ?? SKILLS });
     if (path.startsWith('/api/ui/skills/')) {
       return Response.json({ content: '---\nname: x\n---\nRead the **diff** first.\n' });
     }
@@ -110,9 +111,11 @@ async function mount(ctx: TestContext, opts: Options = {}) {
     for (const [key, d] of saved) { if (d) Object.defineProperty(globalThis, key, d); else Reflect.deleteProperty(globalThis, key); }
   });
 
-  async function show(screen: 'home' | 'item' | 'import', pathname: string) {
+  async function show(screen: 'home' | 'origin' | 'nav' | 'item' | 'import', pathname: string) {
     const screens = {
       home: (await import('./screens/home-screen')).SkillsHomeScreen,
+      origin: (await import('./screens/origin-screen')).SkillsOriginScreen,
+      nav: (await import('./sidebar-nav')).SkillsNav,
       item: (await import('./screens/item-screen')).SkillItemScreen,
       import: (await import('./screens/import-screen')).SkillsImportScreen,
     };
@@ -175,7 +178,8 @@ test('Discover files the cards by origin, each with what can be done with it', a
   const w = await mount(t);
   await w.show('home', '/plugins/skills');
   assert.deepEqual(Array.from(document.querySelectorAll('[data-origin]')).map((s) => s.getAttribute('data-origin')), ['you', 'shipped', 'plugin']);
-  assert.deepEqual(Array.from(document.querySelectorAll('[data-origin="you"] [data-source]')).map((s) => s.getAttribute('data-source')), ['timon', 'claude-user', 'project']);
+  assert.equal(document.querySelector('[data-source]'), null, 'the sources are told apart on the origin\'s page');
+  assert.equal(document.querySelector('a[href="/plugins/skills/origin/you"]'), null, 'nothing more to see there');
   assert.ok(w.card('follow-up')?.querySelector('[data-skill-give]'));
   assert.match(w.card('follow-up')?.textContent ?? '', /2 agents/);
   assert.ok(w.card('seo')?.querySelector('[data-skill-import]'));
@@ -184,6 +188,35 @@ test('Discover files the cards by origin, each with what can be done with it', a
   assert.match(w.card('mail:triage')?.textContent ?? '', /From the mail plugin/);
   assert.match(w.card('mail:triage')?.textContent ?? '', /Read-only/);
   assert.match(w.card('bare')?.textContent ?? '', /No description yet\./);
+});
+
+const MANY = Array.from({ length: 8 }, (_, i) => skill(`rule-${i + 1}`));
+
+test('Discover shows six cards of an origin, its page holds them all', async (t) => {
+  const w = await mount(t, { skills: [...MANY, ...SKILLS] });
+  await w.show('home', '/plugins/skills');
+  const yours = () => document.querySelectorAll('[data-origin="you"] [data-item-row]').length;
+  assert.equal(yours(), 6);
+  assert.equal(document.querySelector('[data-origin="you"] a[href="/plugins/skills/origin/you"]')?.textContent, 'See all');
+  assert.equal(document.querySelector('[data-page-toc]'), null);
+  await w.show('origin', '/plugins/skills/origin/you');
+  assert.equal(yours(), MANY.length + 4);
+  assert.deepEqual(Array.from(document.querySelectorAll('[data-source]')).map((s) => s.getAttribute('data-source')), ['timon', 'claude-user', 'project']);
+});
+
+test('the sidebar counts every origin, an empty one included', async (t) => {
+  const w = await mount(t, { skills: [skill('follow-up')] });
+  await w.show('nav', '/plugins/skills');
+  const entry = document.querySelector('a[href="/plugins/skills/origin/plugin"]');
+  assert.equal(entry?.textContent, 'Brought by a plugin0');
+});
+
+test('a skill a Timon plugin created says so and leads nowhere once the plugin is gone', async (t) => {
+  const w = await mount(t, { skills: [skill('triage', { provided_by: 'mail' })] });
+  await w.show('origin', '/plugins/skills/origin/plugin');
+  assert.match(w.card('triage')?.textContent ?? '', /Provided by mail/);
+  assert.equal(w.card('triage')?.querySelector('[data-provided-by]'), null, 'no page to open');
+  assert.match(document.querySelector('[data-origin="plugin"]')?.textContent ?? '', /Plugins created these/);
 });
 
 test('"Who can use it?": ticking gives, unticking what comes from a role excludes', async (t) => {

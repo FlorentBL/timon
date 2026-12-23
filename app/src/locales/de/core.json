@@ -14,9 +14,7 @@
       "blocked": "Name vergeben"
     },
     "action": {
-      "connect": "Verbinden",
-      "finishSignIn": "Anmeldung abschließen",
-      "disconnect": "Trennen"
+      "connect": "Verbinden",      "disconnect": "Trennen"
     },
     "details": {
       "status": {

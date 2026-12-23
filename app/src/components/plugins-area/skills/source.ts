@@ -10,6 +10,7 @@ import { skillReachesMissions } from '@/lib/skill-import';
 import { holdersOf } from '@/lib/skill-holders';
 import { dedupeSkills, type Skill } from '@/lib/skill-sources';
 import type { AreaItem } from '../items/context';
+import { providedBy } from '../provided-by';
 import type { SourceRead } from '../use-source';
 
 export type SkillEntry = {
@@ -26,8 +27,8 @@ export type SkillEntry = {
  * project's skill are the person's own; an imported copy is a plain Timon skill
  * that nothing tells apart, so it has no origin of its own.
  */
-export function skillOrigin(skill: Pick<Skill, 'source' | 'id'>): SkillOrigin {
-  if (skill.source === 'plugin') return 'plugin';
+export function skillOrigin(skill: Pick<Skill, 'source' | 'id' | 'provided_by'>): SkillOrigin {
+  if (skill.source === 'plugin' || skill.provided_by) return 'plugin';
   return skill.source === 'timon' && SHIPPED_SKILL_IDS.has(skill.id) ? 'shipped' : 'you';
 }
 
@@ -41,7 +42,7 @@ export function skillPlugin(skill: Pick<Skill, 'source' | 'id'>): string | null 
 }
 
 /** Who wrote it, in words: what a card says under the name. */
-export function skillAuthor(skill: Pick<Skill, 'source' | 'id'>): string {
+export function skillAuthor(skill: Pick<Skill, 'source' | 'id' | 'provided_by'>): string {
   const brand = BRAND.displayName;
   const plugin = skillPlugin(skill);
   if (plugin) return t('pluginsArea.skills.by.plugin', { plugin });
@@ -78,6 +79,7 @@ export function skillEntries(skills: readonly Skill[], attachments: Attachments 
         name: skill.title || skill.id,
         description: skill.description || null,
         author: skillAuthor(skill),
+        ...(skill.provided_by ? providedBy(skill.provided_by) : {}),
         state: 'ready',
         note: null,
         usedBy: holders.map((agent) => ({ id: agent.name, name: agent.label })),

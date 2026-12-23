@@ -11,7 +11,7 @@ import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { getLocale, t } from '@/lib/i18n';
-import { connectorsLocation, pluginHref } from '@/lib/plugins-routes';
+import { connectorsLocation } from '@/lib/plugins-routes';
 import { GOOGLE_CONNECTOR_ROUTE } from '@/plugins-client/google-connector/model';
 import { appCardApp } from '@/plugins-client/mcp-apps/connectors-section';
 import { SourceNotice } from '../../also-in';
@@ -27,7 +27,7 @@ import { assignServer, fetchAgents, fetchServer, type ServerDetail } from '../ap
 import { CopyField } from '../copy-field';
 import { assignable, displayCommand, displayUrl, holdersKnown, type AgentRef } from '../model';
 import { OutcomeBanner } from '../outcome-banner';
-import { ConnectorState, RepairAction, connectorTile, repairFor } from '../parts';
+import { ConnectorState, RepairAction, connectorTile, isEditable, repairFor } from '../parts';
 import { CONNECTORS_CHANGED, originLabel, type ConnectorEntry } from '../source';
 
 type Tab = 'overview' | 'agents' | 'tools';
@@ -99,9 +99,12 @@ function ServerConnection({ entry, detail }: { entry: ConnectorEntry; detail: Se
       {transport?.type === 'plugin' && (
         <>
           <Note>{t('mcpPage.editor.pluginRoute', { plugin: transport.plugin_id, path: transport.path })}</Note>
-          <Link href={pluginHref(transport.plugin_id)} className="self-start text-[13.5px] text-primary hover:underline focus-visible:underline">
-            {t('connectorsSpace.repair.plugin')}
-          </Link>
+          {/* No link to a plugin that is gone: its page would say it is unknown. */}
+          {entry.item.providedBy?.href && (
+            <Link href={entry.item.providedBy.href} className="self-start text-[13.5px] text-primary hover:underline focus-visible:underline">
+              {t('connectorsSpace.repair.plugin')}
+            </Link>
+          )}
         </>
       )}
       {transport?.type === 'stdio' && (
@@ -232,7 +235,7 @@ function Gestures({ entry }: { entry: ConnectorEntry }): ReactElement {
   }
   const repair = repairFor(entry);
   const repaired = repair !== null && (actions.canManage || repair === 'secrets' || repair === 'google' || repair === 'plugin');
-  const editable = actions.canManage && entry.server !== null && (origin === 'manual' || origin === 'google');
+  const editable = actions.canManage && entry.server !== null && (isEditable(entry) || origin === 'google');
   const removable = actions.canManage && entry.server !== null && (origin === 'manual' || origin === 'google' || origin === 'plugin');
   return (
     <span className="flex flex-wrap items-center justify-end gap-2">

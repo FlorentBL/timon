@@ -115,6 +115,9 @@
         "shippedText": "Prêts à donner à vos agents."
       },
       "shippedHint": "{brand} les écrit dans son dossier de skills. Seul un administrateur les modifie.",
+      "timonPlugins": "Apportés par des plugins {brand}",
+      "timonPluginsHint": "Des plugins les ont créés dans le dossier de skills {brand}. Ils restent quand un plugin est retiré.",
+      "seeAll": "Tout voir",
       "maskedHint": "Un autre skill porte le même identifiant et prend sa place.",
       "edit": "Modifier le skill",
       "openWindow": "Ouvrir dans une fenêtre",
@@ -149,7 +152,17 @@
       "noConnector": "Ce connecteur n'est pas là",
       "noSkill": "Ce skill n'est pas là",
       "agentCount": "{count, plural, one {# agent} other {# agents}}",
-      "noDescription": "Pas encore de description."
+      "noDescription": "Pas encore de description.",
+      "providedBy": "Fourni par {plugin}",
+      "brings": "Ce qu'il apporte à vos agents"
+    },
+    "losses": {
+      "held": "{name} ({agents})",
+      "connectors": "{count, plural, one {Vos agents perdent ce connecteur : {names}.} other {Vos agents perdent ces connecteurs : {names}.}}",
+      "skills": "{count, plural, one {Son skill reste, et les agents le gardent : {names}.} other {Ses skills restent, et les agents les gardent : {names}.}}",
+      "notRestored": "Le réactiver ne rend pas les connecteurs ajoutés à sa demande.",
+      "disableTitle": "Désactiver {name} ?",
+      "disable": "Désactiver"
     }
   }
 }

@@ -115,6 +115,9 @@
         "shippedText": "Ready to give to your agents."
       },
       "shippedHint": "{brand} writes these into its skills folder. Only an administrator changes them.",
+      "timonPlugins": "Brought by {brand} plugins",
+      "timonPluginsHint": "Plugins created these in the {brand} skills folder. They stay when a plugin is removed.",
+      "seeAll": "See all",
       "maskedHint": "Another skill has the same ID and takes its place.",
       "edit": "Edit the skill",
       "openWindow": "Open in a window",
@@ -149,7 +152,17 @@
       "noConnector": "This connector is not here",
       "noSkill": "This skill is not here",
       "agentCount": "{count, plural, one {# agent} other {# agents}}",
-      "noDescription": "No description yet."
+      "noDescription": "No description yet.",
+      "providedBy": "Provided by {plugin}",
+      "brings": "What it brings to your agents"
+    },
+    "losses": {
+      "held": "{name} ({agents})",
+      "connectors": "{count, plural, one {Your agents lose this connector: {names}.} other {Your agents lose these connectors: {names}.}}",
+      "skills": "{count, plural, one {Its skill stays, and agents keep it: {names}.} other {Its skills stay, and agents keep them: {names}.}}",
+      "notRestored": "Turning it on again does not give back the connectors added at its request.",
+      "disableTitle": "Turn off {name}?",
+      "disable": "Turn off"
     }
   }
 }

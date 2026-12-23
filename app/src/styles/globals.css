@@ -1422,6 +1422,9 @@ html[data-timon-frame^='drawn'] .timon-window-band-centred {
 .timon-bento-card[data-tone='accent'] .timon-bento-pill,
 .timon-bento-card[data-tone='accent'] .timon-bento-action button { background: #fff; color: oklch(0.42 0.12 34); }
 .timon-bento-card[data-tone='accent'] .timon-bento-pill[data-quiet] { background: oklch(0 0 0 / 0.2); color: #fff; }
+/* On a wash of colour the quiet button of the lists reads as a stain: Install is painted full. */
+.timon-bento-card[data-tone='tint'] .timon-bento-action button { background: hsl(var(--primary)); color: hsl(var(--primary-foreground)); }
+.timon-bento-card[data-tone='tint'] .timon-bento-action button:hover { filter: brightness(1.08); }
 .timon-bento-soon {
   display: inline-flex;
   height: 28px;

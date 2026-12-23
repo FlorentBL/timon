@@ -86,6 +86,7 @@ import { RoleSvg } from '@/components/role-svg';
 import { useCapabilities } from '@/lib/capabilities';
 import { builtinMcpServers } from './builtin-mcp';
 import { sharedGet } from '@/lib/shared-read';
+import { installedHref } from '@/lib/plugins-routes';
 import { latestAnswers } from '@/lib/latest-answers';
 
 type AgentSummary = {
@@ -1160,7 +1161,7 @@ export function AgentEditor({ agent, isNew, onClose, onDirtyChange, initialTab }
             {fromPack && (
               <p className="m-0 mt-1 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
                 <Link
-                  href={`/plugins?t=team&q=${encodeURIComponent(fromPack.id)}`}
+                  href={installedHref({ q: fromPack.id, t: 'team' })}
                   className="inline-flex items-center gap-1 rounded-md bg-primary/10 px-2 py-0.5 font-medium text-primary hover:bg-primary/15"
                 >
                   <Package className="size-3" aria-hidden />

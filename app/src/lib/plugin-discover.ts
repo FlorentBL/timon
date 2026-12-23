@@ -33,11 +33,10 @@ export function screenshotOf(view: PluginView): string | null {
 
 /**
  * The catalog's own selection: `featured` is `true` or a rank, the lowest first.
- * The signed index does not carry it yet, so it is read as what it may be: any
- * other shape, or none, designates nothing.
+ * It comes from the network: any other shape, or none, designates nothing.
  */
 function featuredRank(entry: CatalogEntry | null): number | null {
-  const featured = (entry as { featured?: unknown } | null)?.featured;
+  const featured: unknown = entry?.featured;
   if (featured === true) return Number.MAX_SAFE_INTEGER;
   return typeof featured === 'number' && Number.isFinite(featured) ? featured : null;
 }
@@ -50,17 +49,18 @@ export type Feature = {
   view: PluginView | null;
   /** What Timon ships about it: its words and its picture. */
   shipped: ShippedFeature | null;
-  /** `null` while the catalog is read: not being listed yet says nothing. */
+  /** `null` until the catalog is read: not being listed yet says nothing. */
   status: FeatureStatus | null;
 };
 
-function statusOf(view: PluginView | null, pending: boolean): FeatureStatus | null {
+/** `known`: the catalog has been read, so what it does not list is not there yet. */
+function statusOf(view: PluginView | null, known: boolean): FeatureStatus | null {
   if (view?.installed) return 'installed';
-  if (pending) return null;
-  return view?.entry ? 'available' : 'soon';
+  if (view?.entry) return 'available';
+  return known ? 'soon' : null;
 }
 
-export function featuredPlugins(views: readonly PluginView[], pending = false): Feature[] {
+export function featuredPlugins(views: readonly PluginView[], known = true): Feature[] {
   const directory = directoryViews(views);
   const shipped = new Map(SHIPPED_FEATURES.map((feature) => [feature.id, feature]));
   const designated = sortViews(directory.filter((view) => offered(view) && featuredRank(view.entry) !== null), 'name')
@@ -69,7 +69,7 @@ export function featuredPlugins(views: readonly PluginView[], pending = false): 
   const ids = designated.length > 0 ? designated : SHIPPED_FEATURES.map((feature) => feature.id);
   return ids.slice(0, FEATURED).map((id) => {
     const view = directory.find((candidate) => candidate.id === id) ?? null;
-    return { id, view, shipped: shipped.get(id) ?? null, status: statusOf(view, pending) };
+    return { id, view, shipped: shipped.get(id) ?? null, status: statusOf(view, known) };
   });
 }
 

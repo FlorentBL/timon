@@ -6,6 +6,7 @@
  */
 import { useState, type ReactElement } from 'react';
 import { toast } from 'sonner';
+import { keptSkillsLine, lostConnectorsLine, readPluginLosses, type PluginLosses } from '@/components/plugins-area/plugin-losses';
 import { ProviderSettingRow } from '@/components/provider-page/provider-section';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -24,8 +25,11 @@ export function UninstallRow({ pluginId, name, onRemoved }: {
   onRemoved: () => void;
 }): ReactElement {
   const [preview, setPreview] = useState<PluginUninstallPreview | null>(null);
+  const [losses, setLosses] = useState<PluginLosses | null>(null);
   const [busy, setBusy] = useState(false);
   const words = preview ? pluginUninstallConfirmation(preview) : null;
+  // Named right under the title: what agents lose weighs more than what is kept.
+  const named = losses ? [lostConnectorsLine(losses), keptSkillsLine(losses)].filter((line): line is string => line !== null) : [];
 
   const failed = (error: unknown): void => {
     toast.error(error instanceof Error ? error.message : t('apiErrors.plugin_uninstall_failed'));
@@ -34,7 +38,9 @@ export function UninstallRow({ pluginId, name, onRemoved }: {
   const ask = async (): Promise<void> => {
     setBusy(true);
     try {
-      setPreview(await previewPluginUninstall(pluginId));
+      const found = await previewPluginUninstall(pluginId);
+      setLosses(await readPluginLosses([found.id, ...found.children.map((child) => child.id)]));
+      setPreview(found);
     } catch (error) {
       failed(error);
     } finally {
@@ -79,7 +85,7 @@ export function UninstallRow({ pluginId, name, onRemoved }: {
               <DialogTitle>{words.title}</DialogTitle>
               <DialogDescription asChild>
                 <div className="flex flex-col gap-2 text-sm text-muted-foreground">
-                  {words.lines.map((line) => <p key={line} className="m-0">{line}</p>)}
+                  {[...named, ...words.lines].map((line) => <p key={line} className="m-0">{line}</p>)}
                 </div>
               </DialogDescription>
             </DialogHeader>

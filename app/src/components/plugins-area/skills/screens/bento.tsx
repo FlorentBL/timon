@@ -73,7 +73,8 @@ export function SkillsBento({ entries, onWrite }: { entries: readonly SkillEntry
         </div>
       </Tile>
       {second && (
-        <Tile className="col-span-12 min-h-[220px] bg-primary/10 min-[1081px]:col-span-5">
+        // Lavender on the light page, where a wash of the brand colour sinks into the beige ground.
+        <Tile className="col-span-12 min-h-[220px] bg-primary/10 min-[1081px]:col-span-5 [.light_&]:bg-[oklch(0.925_0.036_285)]">
           <Link
             href={second.href}
             data-skill-shelf={second.kind}

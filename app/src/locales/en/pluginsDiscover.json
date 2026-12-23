@@ -7,6 +7,7 @@
     "community": "From the community",
     "all": "See all",
     "soon": "Coming soon",
+    "catalogUnavailable": "The catalog is not available for now",
     "open": "Open {name}",
     "learnMore": "Learn more",
     "count": "{count, plural, one {# plugin} other {# plugins}}",

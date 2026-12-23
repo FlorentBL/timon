@@ -14,9 +14,7 @@
       "blocked": "Nazwa zajęta"
     },
     "action": {
-      "connect": "Połącz",
-      "finishSignIn": "Dokończ logowanie",
-      "disconnect": "Rozłącz"
+      "connect": "Połącz",      "disconnect": "Rozłącz"
     },
     "details": {
       "status": {

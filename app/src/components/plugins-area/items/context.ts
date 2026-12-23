@@ -33,6 +33,11 @@ export type AreaItem = {
   note: string | null;
   /** The agents that hold it. */
   usedBy: { id: string; name: string }[];
+  /**
+   * The plugin it comes from; `href` is that plugin's page, `null` when this
+   * account has none to open. `author` says it in words.
+   */
+  providedBy?: { id: string; name: string; href: string | null };
 };
 
 /** A connector's mark, as the catalog draws it: path data on the publisher's colour. */

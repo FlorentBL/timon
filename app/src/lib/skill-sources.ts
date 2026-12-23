@@ -16,6 +16,8 @@ export type Skill = {
   path: string;
   editable: boolean;
   shadowed?: boolean;
+  /** Id of the Timon plugin that created this Timon skill. */
+  provided_by?: string;
   /** `allowed-tools` of the front matter: pre-authorised on the agents that hold it. */
   allowed_tools?: string[];
   size: number;

@@ -32,7 +32,8 @@ function openHref(feature: Feature): string {
   return view?.state === 'active' && view.installed?.route ? view.installed.route : pluginHref(id);
 }
 
-function featureCard(feature: Feature, index: number): Draft {
+/** `unanswered`: the catalog is on and could not be read, so nothing is claimed about what it lists. */
+function featureCard(feature: Feature, index: number, unanswered: boolean): Draft {
   const { view, shipped, status, id } = feature;
   const title = shipped?.name ?? view?.name ?? id;
   const shot = shipped?.image ?? null;
@@ -52,7 +53,7 @@ function featureCard(feature: Feature, index: number): Draft {
     linkLabel: status === 'installed'
       ? t('pluginsDiscover.open', { name: title })
       : status === 'available' ? t('pluginsDiscover.learnMore') : null,
-    note: stands ? t(stands.key) : null,
+    note: stands ? t(stands.key) : status === null && unanswered ? t('pluginsDiscover.catalogUnavailable') : null,
     action: status === 'available' && view ? <InstallAction view={view} /> : null,
     art: shipped?.preview === 'mailbox'
       ? <MailPreview />
@@ -63,14 +64,15 @@ function featureCard(feature: Feature, index: number): Draft {
 }
 
 export function DiscoverBento(): ReactElement {
-  const { views } = usePluginsArea();
+  const { views, catalogOn } = usePluginsArea();
   const { offered, connectors } = useAreaSources();
-  const { pending } = useCatalogRead();
+  const { pending, known } = useCatalogRead();
   const directory = directoryViews(views);
   const providers = subscriptionViews(views);
   const voices = directory.filter((view) => view.category === 'voice');
 
-  const drafts: Draft[] = featuredPlugins(views, pending).map(featureCard);
+  const unanswered = catalogOn && !pending && !known;
+  const drafts: Draft[] = featuredPlugins(views, known).map((feature, index) => featureCard(feature, index, unanswered));
   if (offered.includes('connectors')) {
     drafts.push({
       ...PLAIN, group: 'connectors', id: 'connectors', kind: 'connectors', tone: 'white', hue: 60,

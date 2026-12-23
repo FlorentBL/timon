@@ -46,6 +46,8 @@ export type CatalogEntry = {
   publisher: string;
   trust: CatalogTrust;
   latest: { stable: string | null; beta: string | null };
+  /** The catalog's own selection on the head of Discover: `true`, or a rank. */
+  featured?: boolean | number;
   version: string;
   channel: CatalogChannel;
   apiVersion: number;
