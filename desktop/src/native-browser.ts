@@ -41,6 +41,8 @@ import { AnnotationOverlay } from './native-browser-annotation-overlay.js';
 import { clickHoldMs, glideParams, playPointerPath, pointerMode, pointerPath, type PointerMode, type PointerPoint } from './native-browser-pointer.js';
 import { beginBrowserCdp, noteBrowserQueueExit, timeBrowserCommand } from './native-browser-click-timing.js';
 import { BrowserGesture } from './native-browser-gesture.js';
+import { BrowserLaneQueue } from './native-browser-lane-queue.js';
+import { LaneDriving } from './native-browser-driving.js';
 import { CHROME_SHIM_SOURCE } from './native-browser-chrome-shim.js';
 import { BrowserAccessibility } from './native-browser-accessibility.js';
 import { BrowserWaits } from './native-browser-wait.js';
@@ -134,7 +136,6 @@ interface ProfileSession {
   /** The capture ids the PWA draws pins for (its queue, its open bubble), set by `annotatePins`. */
   pwaFollowed: string[];
 }
-interface LaneQueue { tail: Promise<unknown> }
 interface PwaPin { tabId: string; anchor: string; rect: AnnotationRect | null }
 /** The preload remembers as many elements; past it, the oldest the PWA no longer follows is forgotten. */
 const PWA_PINS_MAX = 64;
@@ -313,7 +314,9 @@ const ANNOTATION_HIGHLIGHT = { color: { r: 59, g: 130, b: 246, a: 0.12 }, outlin
 
 export class NativeBrowserEngine {
   private readonly profiles = new Map<string, ProfileSession>();
-  private readonly queues = new Map<string, LaneQueue>();
+  private readonly queues = new Map<string, BrowserLaneQueue>();
+  /** Who drives each lane; it goes with the lane. */
+  private readonly driving = new WeakMap<Lane, LaneDriving>();
   private readonly tickets = new BrowserPresentationTickets();
   private readonly configuredSessions = new WeakSet<Session>();
   private readonly presentations = new Map<string, Presentation>();
@@ -972,28 +975,39 @@ export class NativeBrowserEngine {
     const run = async () => {
       noteBrowserQueueExit();
       const current = this.laneOf(this.profiles.get(profileId), laneId);
-      try { return await gesture.run(() => this.execute(profileId, laneId, body, gesture, signal)); }
-      finally { if (current && !current.stopping) current.lastActivity = Date.now(); }
+      const driving = current && this.drivingOf(current);
+      const epoch = driving?.humanEpoch ?? 0;
+      try {
+        const result = await gesture.run(() => this.execute(profileId, laneId, body, gesture, signal));
+        if (body.commandActor !== 'human' && (action === 'snapshot' || action === 'screenshot')) driving?.observed(epoch);
+        return result;
+      } finally { if (current && !current.stopping) current.lastActivity = Date.now(); }
     };
     // Responding to a modal must never wait behind the gesture/evaluation it suspended.
     if (IMMEDIATE_COMMANDS.has(action) || action === 'laneClose') return run();
     const key = `${profileId}:${laneId}`;
-    const queue = this.queues.get(key) ?? { tail: Promise.resolve() };
-    const previous = queue.tail.catch(() => {});
-    const admitted = gesture.wait(() => previous);
-    const next = previous.then(() => admitted).then(() => {
-      // A lane can close while work waits here. A new lane with the same ID cannot inherit it.
-      if (this.queues.get(key) !== queue) throw new BrowserCommandError('The browser lane was closed.', 404);
-      if (this.closing) throw new BrowserCommandError('Browser provider is shutting down.', 503);
-      return run();
-    });
-    queue.tail = next;
+    const queue = this.queues.get(key) ?? new BrowserLaneQueue();
     this.queues.set(key, queue);
-    void next.finally(() => {
-      if (this.queues.get(key) === queue && queue.tail === next) this.queues.delete(key);
-    }).catch(() => {});
-    // Let a cancelled waiter leave immediately without letting its successor jump the queue.
-    return admitted.then(() => next);
+    // The user's commands go ahead of an agent's waiting ones: the page is theirs first.
+    const turn = queue.enter(() => {
+      const current = this.laneOf(this.profiles.get(profileId), laneId);
+      return current ? this.drivingOf(current).rank(body) : 0;
+    });
+    return (async () => {
+      try {
+        // A cancelled waiter leaves at once; the running command keeps the lane to itself.
+        await gesture.wait(() => turn.granted);
+        // A lane can close while work waits here. A new lane with the same ID cannot inherit it.
+        if (this.queues.get(key) !== queue) throw new BrowserCommandError('The browser lane was closed.', 404);
+        if (this.closing) throw new BrowserCommandError('Browser provider is shutting down.', 503);
+        return await run();
+      } finally { this.leaveQueue(key, queue, turn.done); }
+    })();
+  }
+
+  private leaveQueue(key: string, queue: BrowserLaneQueue, done: () => void): void {
+    done();
+    if (this.queues.get(key) === queue && queue.idle) this.queues.delete(key);
   }
 
   private assertCommandAllows(profileId: string, laneId: string, lane: Lane | undefined, body: Record<string, unknown>): void {
@@ -1002,6 +1016,13 @@ export class NativeBrowserEngine {
       throw new BrowserCommandError('This browser command requires the main lane.', 403);
     }
     this.assertDialogAllows(lane, body.action);
+    if (lane) this.drivingOf(lane).assertAllows(body);
+  }
+
+  private drivingOf(lane: Lane): LaneDriving {
+    let driving = this.driving.get(lane);
+    if (!driving) this.driving.set(lane, driving = new LaneDriving());
+    return driving;
   }
 
   private status(profileId: string, laneId = MAIN_BROWSER_LANE): Record<string, unknown> {
@@ -1025,6 +1046,7 @@ export class NativeBrowserEngine {
       contextMenu: lane?.contextMenu ?? null,
       audioMuted: lane?.audioMuted ?? true,
       agentPointer: lane?.agentPointer && lane.agentPointer.tabId === lane.activeTabId ? { x: lane.agentPointer.x, y: lane.agentPointer.y } : null,
+      humanEpoch: lane ? this.drivingOf(lane).humanEpoch : 0,
       recording: this.recordingStatus(main),
       annotation: this.annotationStatus(main),
       // Every lane of the profile, for its owner's panel: the daemon drops the list for anyone else.
@@ -1115,8 +1137,14 @@ export class NativeBrowserEngine {
     }
     const profile = this.requireProfile(profileId);
     if (!lane) throw new BrowserCommandError('The requested browser lane is not open.', 404);
+    // A person acts on the tab they see: an agent may have switched it under them.
+    if (body.action === 'input' && body.commandActor === 'human' && body.tabId !== undefined && body.tabId !== lane.activeTabId) {
+      throw new BrowserCommandError('The active tab changed before this input arrived. Check the tab shown, then try again.',
+        409, 'browser_tab_changed');
+    }
     const tab = this.active(lane);
     const contents = tab.view.webContents;
+    this.drivingOf(lane).note(body);
     let warning: string | undefined;
     switch (body.action) {
       case 'audio': {
@@ -1610,9 +1638,12 @@ export class NativeBrowserEngine {
           // rewrite gives them the sign-in identity already when they head for Google.
           if (isGoogleSigninUrl(url)) this.googleSigninContents.add(popup.view.webContents.id);
           // Finish an in-flight remote gesture before hiding its originating tab.
-          void (this.queues.get(`${profile.id}:${lane.id}`)?.tail ?? Promise.resolve()).catch(() => {}).then(() => {
+          const key = `${profile.id}:${lane.id}`;
+          const queue = this.queues.get(key);
+          const turn = queue?.enter(() => 0);
+          void (turn?.granted ?? Promise.resolve()).then(() => {
             if (!lane.stopping && lane.tabs.has(popup.id)) this.activate(profile, lane, popup.id);
-          }).catch(() => {});
+          }).catch(() => {}).finally(() => { if (queue && turn) this.leaveQueue(key, queue, turn.done); });
           // Not registered any earlier: DevTools misses the popup's first document then, and the
           // runImmediately of this registration would no longer reach it. The preload gives that
           // document's main frame the window.chrome shim before its own scripts (smoke-tested).
@@ -2447,7 +2478,7 @@ ${CHROME_SHIM_SOURCE}`, runImmediately: true,
       for (const laneId of profile.lanes.keys()) this.closeLane(profile, laneId);
       this.releaseDialogs(profile.main);
     }
-    await Promise.allSettled([...this.queues.values()].map(({ tail }) => tail));
+    await Promise.all([...this.queues.values()].map((queue) => queue.drained()));
     this.detach();
     const results = await Promise.allSettled([...this.profiles.keys()].map((profileId) => this.stopProfile(profileId)));
     for (const result of results) {

@@ -6,6 +6,7 @@ import { EventEmitter } from 'node:events';
 import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import * as protocol from './native-browser-protocol.js';
+import { BrowserLaneQueue } from './native-browser-lane-queue.js';
 import * as credentials from './native-browser-credentials.js';
 
 const nodeRequire = createRequire(import.meta.url);
@@ -55,7 +56,10 @@ test('pending dialogs reject new renderer work immediately but allow status and 
   const { engine, profile, lane, command, close } = fixture();
   let answered = false;
   lane.dialogs.set('dialog', { id: 'dialog', tabId: 'tab', type: 'prompt', respond: () => { answered = true; } });
-  engine.queues.set(`${profile.id}:main`, { tail: new Promise(() => {}) });
+  // A command ahead that never ends: what follows must not wait behind it.
+  const stuck = new BrowserLaneQueue();
+  stuck.enter(() => 0);
+  engine.queues.set(`${profile.id}:main`, stuck);
   try {
     for (const action of ['resize', 'screenshot', 'snapshot', 'target', 'wait', 'evaluate', 'input', 'clipboardRead', 'captureCredential']) {
       await assert.rejects(command(action), (error: unknown) => error instanceof protocol.BrowserCommandError && error.statusCode === 409);
@@ -70,8 +74,9 @@ test('pending dialogs reject new renderer work immediately but allow status and 
 
 test('a dialog appearing while resize is queued prevents viewport mutation and CDP calls', { timeout: 1000 }, async () => {
   const { engine, profile, lane, command, close } = fixture();
-  let release!: () => void;
-  engine.queues.set(`${profile.id}:main`, { tail: new Promise<void>((resolve) => { release = resolve; }) });
+  const held = new BrowserLaneQueue();
+  const { done: release } = held.enter(() => 0);
+  engine.queues.set(`${profile.id}:main`, held);
   engine.cdp = () => assert.fail('A blocked renderer must not receive another CDP command');
   const pending = command('resize', { width: 390, height: 844, mobile: true });
   lane.dialogs.set('dialog', { id: 'dialog' });

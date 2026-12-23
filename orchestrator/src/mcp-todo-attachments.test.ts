@@ -51,6 +51,30 @@ test('list: a local agent gets the path of a file that is really there, a remote
   assert.ok(far.every((f) => f.path === undefined));
 });
 
+test('list in a mission: the daemon stages the files and its paths are the answer', async () => {
+  const { runTool } = await loadMcpCatalog();
+  const staged = { id: randomUUID(), todo_id: 42, name: 'shot.png', path: join(tmpdir(), 'staged', 'shot.png') };
+  const { sent, call } = recorder(() => ({ attachments: [staged] }));
+  const inMission = { call, env: { missionId: randomUUID() }, hostFiles: true };
+  assert.deepEqual(await runTool('project_todo_attachments_list', { id: 42 }, inMission), [staged]);
+  assert.deepEqual(sent, [{ method: 'POST', path: '/api/project-todo/42/attachments/stage', body: undefined }]);
+  sent.length = 0;
+  await runTool('project_todo_attachments_list', { id: 42 }, { ...inMission, hostFiles: false });
+  assert.deepEqual(sent.map((s) => s.method), ['GET'], 'a remote endpoint never stages');
+});
+
+test('list in a mission whose staging is refused: the list still comes, with the reason', async () => {
+  const { runTool } = await loadMcpCatalog();
+  const file = { id: randomUUID(), todo_id: 43, name: 'gone.png', size: 3, mime: 'image/png', kind: 'image', created_at: 1 };
+  const { sent, call } = recorder((one) => {
+    if (one.method === 'POST') throw new Error('POST → 403 todo_other_project');
+    return { attachments: [file] };
+  });
+  const files = await runTool('project_todo_attachments_list', { id: 43 }, { call, env: { missionId: randomUUID() }, hostFiles: true });
+  assert.deepEqual(sent.map((s) => s.method), ['POST', 'GET']);
+  assert.deepEqual(files, [{ ...file, staging_error: 'POST → 403 todo_other_project' }]);
+});
+
 test('add: a local file is read here and sent as base64 under its own name', async () => {
   const { runTool } = await loadMcpCatalog();
   const dir = mkdtempSync(join(tmpdir(), 'mcp-todo-file-'));

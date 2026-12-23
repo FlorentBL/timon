@@ -57,7 +57,7 @@
     "worktreeBlocked": "Ce backend travaille hors du dossier de Timon : une tâche code ou merge qui lui est confiée sera bloquée.",
     "fallback": { "short": "Repli", "label": "Repli si le quota est épuisé", "inherit": "Réglage de la série ou global", "inheritHint": "Le plan de la série décide, sinon le réglage de Timon", "never": "Ne jamais basculer tout seul" },
     "permission": "Permission",
-    "permissionModes": { "default": "Hérité de l’agent", "acceptEdits": "acceptEdits", "plan": "plan", "bypassPermissions": "bypassPermissions" },
+    "permissionModes": { "default": "Rôle du projet ou agent", "acceptEdits": "acceptEdits", "plan": "plan", "bypassPermissions": "bypassPermissions" },
     "pipeline": { "label": "Pipeline", "full": "Complet : code → review → merge", "code-self": "Code seul, le coder merge sa branche", "code-group": "Code seul, un merge pour le groupe", "fixed": "Fixé à la création de la tâche." },
     "deps": { "filter": "Filtrer les tâches…", "count": "{selected} {selected, plural, one {cochée} other {cochées}} · {count, plural, one {# candidate} other {# candidates}}", "none": "Aucune tâche éligible.", "noMatch": "Aucune tâche ne correspond." },
     "status": { "PENDING": "En attente", "IN_PROGRESS": "En cours", "DONE": "Terminée", "BLOCKED": "Bloquée", "new": "Nouvelle" },

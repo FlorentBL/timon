@@ -58,6 +58,20 @@ test('a versioned slug locally added to the catalog without levels inherits its 
   assert.deepEqual(reasoningLevelsFor(added, 'claude', 'claude-opus-5-5'), EFFORTS);
 });
 
+test('built-ins the user hid or removed still give a versioned slug its family levels', () => {
+  const [claude, ...others] = catalog.backends;
+  const versionedOnly = (unlisted: Record<string, string[]>): BackendCatalog => ({
+    ...catalog,
+    backends: [{ ...claude!, models: [{ slug: 'claude-opus-5-6', label: 'claude-opus-5-6' }], unlistedReasoningLevels: unlisted }, ...others],
+  });
+  const all = versionedOnly({ fable: EFFORTS, sonnet: EFFORTS, opus: EFFORTS, haiku: EFFORTS });
+  for (const slug of ['claude-opus-5-6', 'claude-sonnet-5-6', 'claude-mystery-9', 'opus']) {
+    assert.deepEqual(reasoningLevelsFor(all, 'claude', slug), EFFORTS, slug);
+  }
+  // The family wins over what the other declarations share.
+  assert.deepEqual(reasoningLevelsFor(versionedOnly({ opus: ['high', 'max'], haiku: ['low'] }), 'claude', 'claude-opus-5-6'), ['high', 'max']);
+});
+
 test('a versioned slug with no family match gets only the levels the whole backend shares', () => {
   assert.deepEqual(reasoningLevelsFor(catalog, 'claude', 'claude-mystery-9'), EFFORTS);
   const mixed: BackendCatalog = {

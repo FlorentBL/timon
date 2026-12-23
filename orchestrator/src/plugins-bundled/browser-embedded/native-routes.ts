@@ -192,7 +192,11 @@ export function registerNativeBrowserRoutes(app: Router, deps: {
   const timings = new AsyncLocalStorage<{
     clickId: string; queueMs: number; calls: { action: string; ms: number }[];
   }>();
-  type MissionState = { active: Set<AbortController>; unknown: boolean };
+  /**
+   * `barrier` is set when what the agent knows of the page can no longer be trusted (an unconfirmed
+   * gesture, the user driving): it changes nothing until it has observed the page again.
+   */
+  type MissionState = { active: Set<AbortController>; barrier?: ApiErrorBody };
   const missions = new Map<string, MissionState>();
   const requests = new AsyncLocalStorage<{ state: MissionState; signal: AbortSignal; deadlineMs?: number; dispatched: boolean }>();
   const expired = () => new NativeBrowserError(browserCommandTimeout(), 504);
@@ -214,7 +218,11 @@ export function registerNativeBrowserRoutes(app: Router, deps: {
       return result;
     } catch (error) {
       // Set the barrier before the next queued operation can start, even for another MCP client.
-      if (request && error instanceof NativeBrowserError && error.body.code === 'browser_result_unknown') request.state.unknown = true;
+      if (request && error instanceof NativeBrowserError) {
+        if (error.body.code === 'browser_result_unknown') request.state.barrier = error.body;
+        // An unconfirmed gesture stays the stronger warning: it must never be repeated.
+        else if (error.body.code === 'browser_user_driving') request.state.barrier ??= error.body;
+      }
       throw error;
     } finally {
       timing?.calls.push({ action: String(command.action), ms: performance.now() - started });
@@ -234,17 +242,28 @@ export function registerNativeBrowserRoutes(app: Router, deps: {
     return profile;
   };
   registerBrowserCredentialRoutes(app, { profileForRequest });
-  // Keyed by `profile:lane`: a slow page in one mission's lane does not hold up another's.
-  const queues = new Map<string, Promise<unknown>>();
-  const serial = async <T>(key: string, work: () => Promise<T>): Promise<T> => {
+  /**
+   * One command at a time, keyed by `profile:lane`: a slow page in one mission's lane does not hold
+   * up another's. A person's command goes ahead of the agents' waiting ones, never the running one.
+   * The desktop only ever holds one of these at a time, so the order is decided here.
+   */
+  const queues = new Map<string, { person: (() => void)[]; agent: (() => void)[] }>();
+  const serial = async <T>(key: string, person: boolean, work: () => Promise<T>): Promise<T> => {
     const timing = timings.getStore();
     const started = timing ? performance.now() : 0;
-    const pending = (queues.get(key) ?? Promise.resolve()).catch(() => {}).then(timing ? () => {
-      timing.queueMs += performance.now() - started;
-      return work();
-    } : work);
-    queues.set(key, pending);
-    try { return await pending; } finally { if (queues.get(key) === pending) queues.delete(key); }
+    let queue = queues.get(key);
+    if (queue) {
+      const waiting = person ? queue.person : queue.agent;
+      await new Promise<void>((resolve) => waiting.push(resolve));
+    } else queues.set(key, queue = { person: [], agent: [] });
+    try {
+      if (timing) timing.queueMs += performance.now() - started;
+      return await work();
+    } finally {
+      const next = queue.person.shift() ?? queue.agent.shift();
+      if (next) next();
+      else queues.delete(key);
+    }
   };
   const lanes = missionLanes();
   const waits = new Map<string, Set<AbortController>>();
@@ -341,7 +360,7 @@ export function registerNativeBrowserRoutes(app: Router, deps: {
       ? Math.min(header.data ?? Infinity, Date.now() + NATIVE_BROWSER_COMMAND_TIMEOUT_MS) : undefined;
     if (req.res?.destroyed || (deadlineMs !== undefined && deadlineMs <= Date.now())) throw expired();
     const controller = new AbortController();
-    const state = missions.get(id) ?? { active: new Set<AbortController>(), unknown: false };
+    const state: MissionState = missions.get(id) ?? { active: new Set<AbortController>() };
     missions.set(id, state);
     state.active.add(controller);
     const disconnect = () => controller.abort();
@@ -353,7 +372,7 @@ export function registerNativeBrowserRoutes(app: Router, deps: {
     const request = { state, signal, deadlineMs, dispatched: false };
     const cancelled = new Promise<never>((_, reject) => {
       signal.addEventListener('abort', () => {
-        if (request.dispatched) state.unknown = true;
+        if (request.dispatched) state.barrier = browserResultUnknown();
         // A wait presses nothing: ending it is a cancellation, not an expiry.
         reject(request.dispatched ? unknown()
           : req.body?.action === 'wait' ? new NativeBrowserError('Browser wait cancelled.', 409) : expired());
@@ -365,7 +384,7 @@ export function registerNativeBrowserRoutes(app: Router, deps: {
       clearTimeout(timer);
       req.res?.off('close', disconnect);
       state.active.delete(controller);
-      if (!state.active.size && !state.unknown && missions.get(id) === state) missions.delete(id);
+      if (!state.active.size && !state.barrier && missions.get(id) === state) missions.delete(id);
     }
   };
   const runLaneCommand = async (req: Request, profile: BrowserProfile): Promise<unknown> => {
@@ -485,9 +504,11 @@ export function registerNativeBrowserRoutes(app: Router, deps: {
       if (action === 'status' || action === 'start') return { ...(result as Record<string, unknown>), control: controls.status(lease, actor) };
       return result;
     }
-    return serial(queue, async () => {
+    return serial(queue, command.commandActor === 'human', async () => {
       if (request?.signal.aborted) throw expired();
-      if (request?.state.unknown && action !== 'snapshot' && action !== 'screenshot' && action !== 'stop') throw unknown();
+      if (request?.state.barrier && action !== 'snapshot' && action !== 'screenshot' && action !== 'stop') {
+        throw new NativeBrowserError(request.state.barrier, 409);
+      }
       if (action === 'releaseControl') {
         controls.release(lease, actor!);
         await call(profile.id, { action: 'revokePresentation', ...revokeTarget });
@@ -526,7 +547,7 @@ export function registerNativeBrowserRoutes(app: Router, deps: {
       }
       if (action === 'stop' && command.commandActor !== 'human') await collectFinishedRecording(profile, req);
       const result = await call(profile.id, command);
-      if (request && !request.signal.aborted && (action === 'snapshot' || action === 'screenshot')) request.state.unknown = false;
+      if (request && !request.signal.aborted && (action === 'snapshot' || action === 'screenshot')) request.state.barrier = undefined;
       if (action === 'stop' && result && typeof result === 'object' && 'recordingResult' in result) {
         const { recordingResult, ...rest } = result as Record<string, unknown>;
         const saved = recordingResult ? saveBrowserRecording(profile, recordingResult, recordingOriginOf(req)) : null;

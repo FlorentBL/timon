@@ -96,7 +96,7 @@
     },
     "permission": "권한",
     "permissionModes": {
-      "default": "에이전트에서 상속",
+      "default": "프로젝트 역할 또는 에이전트",
       "acceptEdits": "acceptEdits",
       "plan": "plan",
       "bypassPermissions": "bypassPermissions"

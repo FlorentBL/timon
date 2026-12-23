@@ -15,7 +15,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import {
-  DAEMON_ENV_KEYS, defaultRssMb, splitArgs, testTimeoutOf, withHeapCeiling, withoutDaemonEnv, withRssPreload, withTmpDir,
+  CLI_HOME_ENV_KEYS, DAEMON_ENV_KEYS, defaultRssMb, splitArgs, testTimeoutOf, withHeapCeiling, withoutCliHomes,
+  withoutDaemonEnv, withRssPreload, withTmpDir,
 } from './run-tests.mjs';
 import { neutralTmpdir } from './test-tmp.mjs';
 
@@ -524,6 +525,22 @@ test('the daemon variables go whatever their casing, the rest stays', () => {
     TIMON_API: 'x', timon_api_token: 'x', Timon_Mission_Id: 'x', TIMON_HOME: '/h', TIMON_TEST_TIMEOUT_MS: '1', PATH: '/bin',
   });
   assert.deepEqual(env, { TIMON_HOME: '/h', TIMON_TEST_TIMEOUT_MS: '1', PATH: '/bin' });
+});
+
+test('the CLI homes a mission hands down do not reach a test', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'timon-run-tests-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, 'probe.test.mjs'), `
+    import { test } from 'node:test';
+    import { writeFileSync } from 'node:fs';
+    test('probe', () => { writeFileSync('ENV', JSON.stringify(Object.keys(process.env))); });
+  `);
+  const inherited = Object.fromEntries(CLI_HOME_ENV_KEYS.map((key) => [key, join(dir, 'cli')]));
+  const { code, out } = await runWrapper(dir, 'probe.test.mjs', inherited);
+  assert.equal(code, 0, out);
+  const seen = JSON.parse(readFileSync(join(dir, 'ENV'), 'utf8')).map((key) => key.toUpperCase());
+  for (const key of CLI_HOME_ENV_KEYS) assert.ok(!seen.includes(key), `${key} reached the test`);
+  assert.deepEqual(withoutCliHomes({ Codex_Home: 'x', HOME: '/h' }), { HOME: '/h' });
 });
 
 // A variable added to a mission's identity must be added to the list too,

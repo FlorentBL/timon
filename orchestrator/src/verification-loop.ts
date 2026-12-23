@@ -513,7 +513,8 @@ async function handleReviewDone(task: TaskRow): Promise<void> {
       `Last feedback:`,
       parsed.feedback ?? '(none)',
       ``,
-      `Human intervention required — unblock manually after review.`,
+      `This chain runs no further review round, and this task cannot be moved back to Pending.`,
+      CAP_WAY_OUT,
     ].join('\n');
     dbApi.updateTaskStatus(rootId, 'BLOCKED', {
       blockedReason: reason,
@@ -764,6 +765,15 @@ export function reviewReachesCap(
   return task.iteration + 1 > MAX_ITERATIONS ? MAX_ITERATIONS : null;
 }
 
+/**
+ * What a person can actually do with a capped chain. Moving its first task back
+ * to Pending is refused (it would replay the first round), so no message may
+ * send them there (issue #602).
+ */
+export const CAP_WAY_OUT =
+  `If the work is good, merge its branch, then mark the chain's first task as merged with the merge commit (Done). ` +
+  `Otherwise, create a new coding task with the latest feedback and point the dependent tasks at it.`;
+
 /** Where a chain stopped on the iteration cap: its root and the root's block. */
 export interface ChainCapHold {
   rootId: string;
@@ -773,8 +783,8 @@ export interface ChainCapHold {
 
 /**
  * The cap hold of the chain `task` belongs to: its root sits BLOCKED on
- * `verification_cap_reached`. The cap is a stop only a person lifts, by moving
- * the root off BLOCKED. Checking it only when the next round is created let a
+ * `verification_cap_reached`. The cap is a stop only a person lifts, by closing
+ * the root (`CAP_WAY_OUT`). Checking it only when the next round is created let a
  * pilot that read `changes_requested` put the last code round back in the
  * queue, and the dispatcher ran a fourth round.
  */
@@ -797,14 +807,16 @@ export function chainCapHold(
     if (!chain.some((t) => t.iteration === last && t.status === 'DONE' && reviewReachesCap(t) !== null)) return null;
     return {
       rootId, code,
-      reason: `Chain root ${rootId} reached the review cap. Retrying it would repeat the first round without a new review. Create a new repair task with the latest feedback.`,
+      reason: `Chain root ${rootId} reached the review cap. Retrying it would repeat the first round without a new review. ${CAP_WAY_OUT}`,
     };
   }
+  const rootReason = root.blocked_reason ?? '';
   const reason = [
     `Chain root ${rootId} is blocked on the cap of ${MAX_ITERATIONS} review rounds: no further round runs.`,
-    `A person lifts the cap by moving the root off BLOCKED, then puts this task back in the queue.`,
+    // A root blocked by an older daemon carries no way out of its own.
+    ...(rootReason.includes(CAP_WAY_OUT) ? [] : [CAP_WAY_OUT]),
     ``,
-    root.blocked_reason ?? '',
+    rootReason,
   ].join('\n').trimEnd();
   return { rootId, reason, code };
 }
