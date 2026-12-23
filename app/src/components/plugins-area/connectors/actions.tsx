@@ -150,6 +150,7 @@ export function ConnectorActionsProvider({ children }: { children: ReactNode }):
     let given = key;
     let grant: ConnectAnswer['grant'] = null;
     if (needsKey || (first && canAssign)) {
+      returnFocus.remember();
       const answer = await new Promise<ConnectAnswer | null>((resolve) => {
         setAsked({ request: { app, needsKey, withAgents: first && canAssign }, answer: resolve });
       });
@@ -281,7 +282,7 @@ export function ConnectorActionsProvider({ children }: { children: ReactNode }):
   return (
     <ConnectorActionsContext value={value}>
       {children}
-      {asked && <ConnectDialog request={asked.request} onAnswer={asked.answer} />}
+      {asked && <ConnectDialog request={asked.request} onAnswer={asked.answer} onCloseAutoFocus={returnFocus.restore} />}
       {editor && (
         <ServerEditor
           id={editor.id}
