@@ -49,7 +49,7 @@ export function skillAuthor(skill: Pick<Skill, 'source' | 'id' | 'provided_by'>)
   if (skill.source === 'claude-user') return t('pluginsArea.skills.by.global');
   if (skill.source === 'project') return t('pluginsArea.skills.by.project');
   if (skill.source === 'plugin') return originLabel('plugin');
-  return skillOrigin(skill) === 'shipped' ? originLabel('shipped') : t('pluginsArea.skills.by.you', { brand });
+  return t(`pluginsArea.skills.by.${skillOrigin(skill) === 'shipped' ? 'shipped' : 'you'}`, { brand });
 }
 
 function skillNotes(skill: Skill): string[] {
