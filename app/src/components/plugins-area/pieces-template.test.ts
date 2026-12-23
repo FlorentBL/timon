@@ -13,6 +13,8 @@ import React, { createElement, type ComponentType } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { setLocale } from '@/lib/i18n';
 import { register, resetSlotsForTests } from '@/lib/plugin-host/slots';
+import { PluginBento } from './bento';
+import type { PluginBentoCard } from './bento-context';
 import type { ItemTileValue } from './items/context';
 import { ItemPage, ItemRow, ItemTile } from './items/pieces';
 import { PluginEmptyState, PluginInstallButton, PluginRow, PluginTile } from './pieces';
@@ -35,6 +37,12 @@ const ROW: PluginRowValue = {
 };
 
 const ITEM_TILE: ItemTileValue = { kind: 'skill', id: 'release-notes', name: 'Release notes', logo: null, hue: 200, size: 'md' };
+
+const BENTO_CARD: PluginBentoCard = {
+  id: 'connectors', kind: 'connectors', title: 'Connect your tools', text: null, tone: 'white', hue: 60,
+  href: '/plugins/connectors', linkLabel: null, status: null, note: null, action: null, art: null,
+  columns: 12, mediumColumns: 12, rows: 1,
+};
 
 test('the examples/plugin-gallery-pieces template paints the pieces with the SDK alone', async () => {
   resetSlotsForTests();
@@ -62,6 +70,8 @@ test('the examples/plugin-gallery-pieces template paints the pieces with the SDK
     assert.match(renderToStaticMarkup(createElement(PluginRow, { value: ROW })), /data-card-row="acme-notes"/);
     assert.match(button(), /data-get="install"/);
     assert.match(renderToStaticMarkup(createElement(PluginEmptyState, { title: 'Nothing' })), /data-quiet-empty/);
+    const bento = () => renderToStaticMarkup(createElement(PluginBento, { value: { cards: [BENTO_CARD] } }));
+    assert.match(bento(), /data-plain-bento[\s\S]*href="\/plugins\/connectors"/);
     const itemTile = () => renderToStaticMarkup(createElement(ItemTile, { value: ITEM_TILE }));
     const item = { kind: 'skill' as const, id: 'release-notes', name: 'Release notes', description: null, author: null, state: 'ready' as const, note: null, usedBy: [] };
     assert.match(itemTile(), /data-square-item="release-notes"/);
@@ -74,6 +84,7 @@ test('the examples/plugin-gallery-pieces template paints the pieces with the SDK
     dispose();
     assert.doesNotMatch(tile(), /data-square-tile/);
     assert.match(button(), /data-plugin-install="install"/);
+    assert.match(bento(), /data-bento="connectors"/);
     // Disposed, the common card leaves its slots to the product again.
     assert.doesNotMatch(itemTile(), /data-square-item/);
     assert.match(itemTile(), /data-item-tile="release-notes"/);
