@@ -4,11 +4,11 @@
 import type { ReactElement } from 'react';
 import { t } from '@/lib/i18n';
 import { AlsoIn, SourceNotice } from '../../also-in';
-import { SkillRows } from '../../items/entry-rows';
 import { PluginEmptyState } from '../../pieces';
 import { Loading, Screen, ScreenHead } from '../../screen-parts';
 import { useAreaMatches } from '../../search';
 import { useAreaSources } from '../../sources';
+import { SkillRows } from '../lists';
 
 export function SkillsSearchScreen(): ReactElement {
   const source = useAreaSources().skills;

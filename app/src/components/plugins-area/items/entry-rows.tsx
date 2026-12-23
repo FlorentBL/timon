@@ -73,32 +73,3 @@ export function ConnectorRows({ entries, highlight }: { entries: readonly Connec
     </RowList>
   );
 }
-
-export function SkillRows({ entries, highlight }: { entries: readonly SkillEntry[]; highlight?: string[] }): ReactElement {
-  const router = useRouter();
-  return (
-    <RowList>
-      {entries.map((entry) => (
-        <li key={`${entry.skill.source}:${entry.skill.id}:${entry.skill.path}`}>
-          <PluginBoundary pluginId="items.row">
-            <ItemRow
-              value={{
-                item: entry.item,
-                tile: <ItemTile value={skillTile(entry, 'md')} />,
-                meta: entry.item.author ? [entry.item.author] : [],
-                highlight,
-                href: entry.href,
-                open: () => router.push(entry.href),
-                action: (
-                  <Button size="sm" variant="secondary" onClick={() => openSkill(entry)} aria-label={t('pluginsArea.skills.openNamed', { name: entry.item.name })}>
-                    {t('pluginsArea.skills.open')}
-                  </Button>
-                ),
-              }}
-            />
-          </PluginBoundary>
-        </li>
-      ))}
-    </RowList>
-  );
-}
