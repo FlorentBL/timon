@@ -206,7 +206,22 @@ export function PluginEmptyState({ title, text = null, action = null }: Partial<
   );
 }
 
-/** A heading with rows under it: one column, or two on a wide island. */
+/**
+ * A group of rows on its panel, one column, or two on a wide island. Every list
+ * of the area is one, whichever space it belongs to: white on the light page,
+ * lifted by a faint shadow there only, and gone when it holds nothing.
+ */
 export function RowList({ children, columns = 1 }: { children: ReactNode; columns?: 1 | 2 }): ReactElement {
-  return <ul className={cn('-mx-3 my-0 grid list-none grid-cols-[minmax(0,1fr)] gap-x-5 gap-y-0.5 p-0', columns === 2 && 'min-[681px]:grid-cols-[repeat(2,minmax(0,1fr))]')}>{children}</ul>;
+  return (
+    <ul
+      data-row-panel
+      className={cn(
+        'm-0 grid list-none grid-cols-[minmax(0,1fr)] gap-x-2 gap-y-0.5 rounded-[20px] bg-card p-2 empty:hidden',
+        '[.light_&]:shadow-[0_1px_2px_hsl(20_25%_30%/0.05),0_8px_24px_-16px_hsl(20_30%_30%/0.22)]',
+        columns === 2 && 'min-[681px]:grid-cols-[repeat(2,minmax(0,1fr))]',
+      )}
+    >
+      {children}
+    </ul>
+  );
 }

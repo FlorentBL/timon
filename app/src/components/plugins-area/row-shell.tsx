@@ -30,7 +30,8 @@ export function RowShell({ tile, name, href, badge, description, meta, notice, a
   return (
     <div
       {...data}
-      className={cn('relative flex min-w-0 items-center gap-3.5 rounded-2xl px-3 transition-colors hover:bg-card', dense ? 'py-2' : 'py-3')}
+      // A row sits on its list's panel: the hover is a step off the panel.
+      className={cn('relative flex min-w-0 items-center gap-3.5 rounded-[14px] px-3 transition-colors hover:bg-muted', dense ? 'py-2' : 'py-3')}
     >
       {tile}
       <div className="min-w-0 flex-1">
