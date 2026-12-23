@@ -752,6 +752,7 @@
       "retry": "Réessayer",
       "notReadYet": "Le catalogue n'a pas encore été lu. Il s'affichera dans un instant.",
       "notReadOffline": "Le catalogue n'a jamais été lu sur cet ordinateur, et il est hors ligne.",
+      "notReadFailed": "Le catalogue n'a pas pu être lu. Timon réessaie de lui-même.",
       "empty": "Aucun plugin dans le catalogue pour l'instant.",
       "refusal": {
         "revoked": "Révoqué par Timon : il ne peut pas être installé.",

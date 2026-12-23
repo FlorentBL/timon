@@ -752,6 +752,7 @@
       "retry": "Try again",
       "notReadYet": "The catalog has not been read yet. It will show in a moment.",
       "notReadOffline": "The catalog has never been read on this computer, and it is offline.",
+      "notReadFailed": "The catalog could not be read. Timon tries again by itself.",
       "empty": "No plugin in the catalog yet.",
       "refusal": {
         "revoked": "Revoked by Timon: it cannot be installed.",

@@ -127,7 +127,11 @@ test('Discover says when the catalog is loading, never read or unreadable', () =
   const never = { ...STATUS, index: { ...STATUS.index, seq: null } };
   const unread = paint(DiscoverScreen, area([], [], { status: never }));
   assert.match(unread, /data-testid="discover-never-read"/);
+  assert.match(unread, /will show in a moment/);
   assert.doesNotMatch(unread, />The catalog is empty</);
+  const lost = paint(DiscoverScreen, area([], [], { status: { ...never, lastRefresh: { at: 'x', outcome: 'failed', error: 'http' } } }));
+  assert.match(lost, /could not be read/);
+  assert.doesNotMatch(lost, /in a moment/);
   const failed = paint(DiscoverScreen, area([], [], { status: null, error: new CatalogReadError('unavailable', 'No answer') }));
   assert.match(failed, /data-failure="unavailable"/);
   assert.match(failed, />Try again</);

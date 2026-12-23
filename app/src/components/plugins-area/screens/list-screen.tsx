@@ -10,7 +10,7 @@ import { listHref, pluginsLocation, readFilters, type ListFilters } from '@/lib/
 import { usePluginsArea } from '../area-data';
 import { CatalogNotice } from '../catalog-notice';
 import { AreaNotices, replaceAddress, Screen, ScreenHead } from '../screen-parts';
-import { PluginResults } from './plugin-results';
+import { PluginResults, useCatalogRead } from './plugin-results';
 
 export function ListScreen(): ReactElement {
   const params = useSearchParams();
@@ -24,7 +24,9 @@ export function ListScreen(): ReactElement {
   const found = filterViews(scope, { q: filters.q });
   const categoryName = category ? t(`pluginsArea.categories.${category}.name`) : null;
 
-  const title = filters.q
+  // No count while the catalogue is still being read: "0 results" would be a guess.
+  const { pending } = useCatalogRead();
+  const title = filters.q && !(pending && found.length === 0)
     ? t('pluginsList.results', { count: found.length, query: filters.q })
     : categoryName ?? t('pluginsList.all');
 

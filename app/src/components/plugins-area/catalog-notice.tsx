@@ -27,9 +27,11 @@ export function CatalogNotice(): ReactElement | null {
   }
   if (!status) return null;
   if (status.index.seq === null) {
+    // A first read that failed will not show "in a moment": say so.
+    const why = !status.online ? 'notReadOffline' : status.lastRefresh?.outcome === 'failed' ? 'notReadFailed' : 'notReadYet';
     return (
       <p className="m-0 mt-4 text-sm text-muted-foreground" data-testid="discover-never-read">
-        {t(status.online ? 'pluginsPage.discover.notReadYet' : 'pluginsPage.discover.notReadOffline')}
+        {t(`pluginsPage.discover.${why}`)}
       </p>
     );
   }
