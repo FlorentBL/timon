@@ -283,6 +283,9 @@ import { classifyAddress } from './net-guard.js';
  * And the card connectors and skills share: `items.tile`, `items.row` and
  * `items.page`, read through `useItemTile`, `useItemRow` and `useItemPage`
  * (docs/SDK-COMPAT.md §184).
+ * And the two pieces several skill screens share: `skills.recipients` and
+ * `skills.holders`, read through `useSkillRecipients` and `useSkillHolders`
+ * (docs/SDK-COMPAT.md §186).
  */
 export const PLUGIN_API_VERSION = 35;
 
@@ -384,6 +387,8 @@ export const SLOT_API_VERSIONS: Readonly<Record<string, number>> = Object.freeze
   'items.tile': 35,
   'items.row': 35,
   'items.page': 35,
+  'skills.recipients': 35,
+  'skills.holders': 35,
 });
 
 /** A public path relative to the plugin prefix: lowercase segments or `:name` parameters, never a wildcard. */

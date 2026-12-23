@@ -19,6 +19,8 @@ import type { ItemTileValue } from './items/context';
 import { ItemPage, ItemRow, ItemTile } from './items/pieces';
 import { PluginEmptyState, PluginInstallButton, PluginRow, PluginTile } from './pieces';
 import type { PluginRowValue } from './pieces-context';
+import { HolderList } from '../skills/holder-list';
+import { SkillRecipients } from '../skills/skill-recipients';
 
 // The components are compiled with the classic JSX runtime under the test runner.
 (globalThis as { React?: typeof React }).React = React;
@@ -81,7 +83,29 @@ test('the examples/plugin-gallery-pieces template paints the pieces with the SDK
     assert.match(renderToStaticMarkup(createElement(ItemPage, {
       value: { item, tile: null, back: { label: 'Skills', run: () => {} }, action: null, tabs: [], tab: '', selectTab: () => {}, body: null, aside: null },
     })), /data-plain-item="release-notes"/);
+    const holders = () => renderToStaticMarkup(createElement(HolderList, {
+      skill: { id: 'release-notes', tools: ['WebFetch'] },
+      access: {
+        status: 'ready',
+        agents: [{ name: 'zeus', label: 'Zeus', project: null, role: null, allowedTools: [] }],
+        bySkill: new Map(),
+        grants: { manage: true, privileged: true },
+        reload: async () => {},
+      },
+      toolsOfSkill: new Map(),
+      checked: () => false,
+      control: (_holding, id) => createElement('input', { id, type: 'checkbox' }),
+    }));
+    // The control the host drew stands in the replacement, tied to the agent's name.
+    assert.match(holders(), /data-plain-holders="release-notes"[\s\S]*id="skill-holder-zeus"[\s\S]*for="skill-holder-zeus"[\s\S]*Would add: WebFetch/);
+    const recipients = () => renderToStaticMarkup(createElement(SkillRecipients, { skill: 'release-notes', defaultOpen: true }));
+    // Before the rights are read, nothing can be written.
+    assert.match(recipients(), /data-plain-recipients="release-notes"[\s\S]*disabled=""[^>]*>Attach/);
     dispose();
+    assert.doesNotMatch(holders(), /data-plain-holders/);
+    assert.match(holders(), /data-holder="zeus"/);
+    assert.doesNotMatch(recipients(), /data-plain-recipients/);
+    assert.match(recipients(), /aria-label="Who receives this skill"/);
     assert.doesNotMatch(tile(), /data-square-tile/);
     assert.match(button(), /data-plugin-install="install"/);
     assert.match(bento(), /data-bento="connectors"/);

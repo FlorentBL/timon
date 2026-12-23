@@ -89,7 +89,7 @@
     "copyFailed": "パスをコピーできません。",
     "copyPath": "パスをコピー",
     "delete": "スキルを削除",
-    "deleteConfirm": "/{id} を削除しますか？\n{path}",
+    "deleteConfirm": "「{name}」を削除しますか？",
     "deleted": "/{id} を削除しました",
     "deleteFailed": "スキルを削除できません。",
     "command": "コマンド",

@@ -1,7 +1,7 @@
 # plugin-gallery-pieces
 
-Redraws the pieces the screens of the Plugins area share, on every screen at
-once:
+Redraws the pieces the screens of the Plugins area and of the skills share, on
+every screen at once:
 
 | Slot | Hook | What it draws |
 |---|---|---|
@@ -13,12 +13,16 @@ once:
 | `items.tile` | `useItemTile()` | the tile of a connector or a skill |
 | `items.row` | `useItemRow()` | one connector or skill of a list |
 | `items.page` | `useItemPage()` | the page of one connector or skill |
+| `skills.holders` | `useSkillHolders()` | the agents a skill can be given to |
+| `skills.recipients` | `useSkillRecipients()` | who receives a skill, at every scope |
 
 All are `single` slots declared at boot; Timon's own piece is the default
 occupant and comes back when the plugin is removed. The components take no
 props and read their hook from `@timon/ui` (client API 35). The host keeps
 every read and every gesture: `run()` opens Timon's consent sheet, `open()`
-leads to the plugin's page, and a replacement never calls the daemon.
+leads to the plugin's page, and a replacement never calls the daemon. Rights
+stay with the host too: a holder's `control` comes drawn, and the recipients of
+a skill are written through `add`, `change` and `remove`.
 
 A row whose plugin Timon revoked (`plugin.revoked`) must keep reading in red.
 

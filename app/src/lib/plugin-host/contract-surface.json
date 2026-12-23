@@ -864,6 +864,14 @@
       "usePluginTile": {
         "type": "export",
         "since": 35
+      },
+      "useSkillHolders": {
+        "type": "export",
+        "since": 35
+      },
+      "useSkillRecipients": {
+        "type": "export",
+        "since": 35
       }
     },
     "api.js": {

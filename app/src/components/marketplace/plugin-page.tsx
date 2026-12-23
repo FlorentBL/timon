@@ -161,10 +161,12 @@ export function MarketplacePluginRoute({ id }: { id: string }): ReactElement {
 }
 
 export function MarketplacePageHost({ value }: { value: MarketplacePageValue }): ReactElement {
-  const claimed = useSlotEntries(MARKETPLACE_PAGE_SLOT).length > 0;
+  // The product registers its own page as the fallback: only another occupant
+  // has redrawn it, and only then do this machine's controls stand under it.
+  const redrawn = useSlotEntries(MARKETPLACE_PAGE_SLOT).some((entry) => !entry.fallback);
   return (
     <MarketplacePageProvider value={value}>
-      {claimed
+      {redrawn
         ? (
           <>
             <SlotSingle name={MARKETPLACE_PAGE_SLOT} />

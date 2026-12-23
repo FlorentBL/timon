@@ -89,7 +89,7 @@
     "copyFailed": "Der Pfad konnte nicht kopiert werden.",
     "copyPath": "Pfad kopieren",
     "delete": "Skill löschen",
-    "deleteConfirm": "/{id} löschen?\n{path}",
+    "deleteConfirm": "„{name}“ löschen?",
     "deleted": "/{id} gelöscht",
     "deleteFailed": "Der Skill konnte nicht gelöscht werden.",
     "command": "Befehl",

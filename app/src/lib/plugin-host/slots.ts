@@ -669,6 +669,15 @@ export const ITEMS_ROW_SLOT = 'items.row';
 export const ITEMS_PAGE_SLOT = 'items.page';
 
 /**
+ * Slots of the two pieces several skill screens share (client API 35): who
+ * receives a skill, and the agents it can be given to. Each occupant reads its
+ * value through the hook of the same name (`useSkillRecipients`…). Boot slots
+ * like `apps.card`: the product's piece is the fallback.
+ */
+export const SKILLS_RECIPIENTS_SLOT = 'skills.recipients';
+export const SKILLS_HOLDERS_SLOT = 'skills.holders';
+
+/**
  * Slot of the secret requests of a conversation (`secret_request`): the card
  * with the masked field an agent's request opens. A boot slot like
  * `chat.document`: a replacement registers when the plugins load, before any
@@ -1016,6 +1025,8 @@ function declareBootSlots(): void {
   declareSlot(ITEMS_TILE_SLOT, 'single');
   declareSlot(ITEMS_ROW_SLOT, 'single');
   declareSlot(ITEMS_PAGE_SLOT, 'single');
+  declareSlot(SKILLS_RECIPIENTS_SLOT, 'single');
+  declareSlot(SKILLS_HOLDERS_SLOT, 'single');
   declareSlot(KANBAN_CARD_SLOT, 'single');
   declareSlot(TODO_FORM_SLOT, 'single');
   declareSlot(TODO_LANDING_SLOT, 'single');

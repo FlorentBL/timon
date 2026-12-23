@@ -1214,13 +1214,13 @@ export function apply(ctx) {
 
 Source: `examples/plugin-gallery-pieces`. Manifest ID: `example-gallery-pieces`. Minimum API: **35**.
 
-API 35. Single slots replace the pieces every view of the Plugins page shares, all at once: plugins.tile, plugins.row, plugins.install, plugins.empty and plugins.bento for plugins (the tile, the list row, the Install button, the empty state, the cards at the head of Discover), and items.tile, items.row and items.page for the card connectors and skills share. Each component reads its value with its hook (usePluginTile, usePluginRow, usePluginInstallButton, usePluginEmptyState, usePluginBento, useItemTile, useItemRow, useItemPage) and places the nodes Timon drew, the tile and the single action, as given. open() shows the page and run() opens Timon's consent sheet: the pieces never call the daemon. Remove the plugin and Timon's own pieces come back.
+API 35. Single slots replace the pieces every view of the Plugins page shares, all at once: plugins.tile, plugins.row, plugins.install, plugins.empty and plugins.bento for plugins (the tile, the list row, the Install button, the empty state, the cards at the head of Discover), items.tile, items.row and items.page for the card connectors and skills share, and skills.holders and skills.recipients for the agents of a skill. Each component reads its value with its hook (usePluginTile, usePluginRow, usePluginInstallButton, usePluginEmptyState, usePluginBento, useItemTile, useItemRow, useItemPage, useSkillHolders, useSkillRecipients) and places the nodes Timon drew, the tile and the single action, as given. open() shows the page and run() opens Timon's consent sheet: the pieces never call the daemon, and the rights stay with Timon. Remove the plugin and Timon's own pieces come back.
 
 Permissions: none. Read the [related guide](slots.md).
 
 `timon plugin add ./examples/plugin-gallery-pieces` installs this package on the target instance.
 
-From `examples/plugin-gallery-pieces/lib/client.js`, line 46 (excerpt):
+From `examples/plugin-gallery-pieces/lib/client.js`, line 64 (excerpt):
 
 ```js
 function CardRow() {

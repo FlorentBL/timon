@@ -1027,6 +1027,15 @@ test('the four shared pieces of the Plugins area open in wave 35', () => {
   }
 });
 
+test('the two shared pieces of the skill screens open in wave 35', () => {
+  for (const slot of ['skills.recipients', 'skills.holders']) {
+    const message = refusal(pkg({ apiVersion: 34, client: { slots: [slot] } }));
+    assert.ok(message.includes(`names \`${slot}\`, which needs \`apiVersion: 35\``), message);
+    const res = readManifest(pkg({ apiVersion: 35, client: { slots: [slot] } }));
+    assert.ok(res.ok, res.ok ? '' : res.message);
+  }
+});
+
 test('the pull request window slot opens in wave 20', () => {
   // `usePullRequestDialog` is missing from a host 19 (0.1.10, 0.1.11), which
   // only let a bundled occupant take the slot: a manifest naming it must

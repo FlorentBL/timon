@@ -18,10 +18,11 @@ async function losers(skill: Pick<Skill, 'id' | 'source'>): Promise<string | und
 }
 
 /** `true` once the skill is gone; a refusal or a cancel leaves it. */
-export async function deleteSkill(skill: Pick<Skill, 'id' | 'path' | 'source'>): Promise<boolean> {
+export async function deleteSkill(skill: Pick<Skill, 'id' | 'title' | 'path' | 'source'>): Promise<boolean> {
   const confirmed = await confirmAction({
-    title: t('skillIsland.deleteConfirm', { id: skill.id, path: skill.path }),
-    description: await losers(skill),
+    title: t('skillIsland.deleteConfirm', { name: skill.title || skill.id }),
+    // Which file goes is a detail: it stands under who loses the skill.
+    description: [await losers(skill), t('skillIsland.storedAt', { path: skill.path })].filter(Boolean).join('\n'),
     confirmLabel: t('confirmDialog.delete'),
     destructive: true,
   });

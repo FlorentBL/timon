@@ -89,7 +89,7 @@
     "copyFailed": "경로를 복사할 수 없습니다.",
     "copyPath": "경로 복사",
     "delete": "스킬 삭제",
-    "deleteConfirm": "/{id}을(를) 삭제하시겠습니까?\n{path}",
+    "deleteConfirm": "“{name}”을(를) 삭제하시겠습니까?",
     "deleted": "/{id} 삭제됨",
     "deleteFailed": "스킬을 삭제할 수 없습니다.",
     "command": "명령",
