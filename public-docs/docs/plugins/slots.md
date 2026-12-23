@@ -110,6 +110,8 @@ The Plugins gallery lists `task.form` among the slots occupied by `@timon/kanban
 
 `category` is one of `ai`, `communication`, `development`, `publishing`, `agents`, `voice`, `monitoring`, `appearance` or `other`. Never call the daemon from these pieces: every gesture goes through `run()`, `open()` or the `action` node. Template: `examples/plugin-gallery-pieces`.
 
+`plugins.bento` is the mosaic of cards at the head of **Plugins → Discover** (client API 35), a `single` slot with Timon's own as the fallback. `usePluginBento()` returns `cards`, in reading order, already chosen: a card whose function the reader may not open is not in the list. Each card has `id`, `kind` (`featured`, `connectors`, `subscriptions`, `skills`, `voice` or `category`), `title`, `text`, `tone` (`accent`, `white` or `tint`) and `hue` (degrees of OKLCH), `href` (`null` for a plugin that is not there yet: draw no link), `linkLabel` (the words of the card's link, or `null` when the title is the link), `status` (`installed`, `available`, `soon` or `null`, on the plugins put forward), `note`, `action` and `art` (React nodes Timon drew), and `columns`, `mediumColumns` and `rows`, the place Timon gives it in a grid of twelve. Give a card one link. Template: `examples/plugin-gallery-pieces`.
+
 `items.tile`, `items.row` and `items.page` are the card connectors and skills share in the same area (client API 35), each a `single` slot with Timon's own piece as the fallback. Plugins keep their own pieces above. Each reads its value from `@timon/ui`:
 
 - `useItemTile()` — `kind` (`connector` or `skill`), `id`, `name`, `logo` (`color`, `monogram` and `mark`, the SVG path data of a connector of the catalog, or `null`), `hue` (the colour of a tile without a logo, in degrees) and `size`.
