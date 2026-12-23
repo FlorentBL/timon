@@ -6,7 +6,7 @@
  * paints its slot's occupant, the product's while no plugin took it. An item's
  * page has neither.
  */
-import type { ReactElement } from 'react';
+import { useEffect, useRef, type ReactElement } from 'react';
 import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { Blocks, Cpu, LayoutGrid, Palette, Plug, ScrollText, type LucideIcon } from 'lucide-react';
@@ -73,9 +73,23 @@ export function ProductPluginWorlds(): ReactElement | null {
 
 export function ProductPluginTypes(): ReactElement | null {
   const value = usePluginTypes();
+  const row = useRef<HTMLElement>(null);
+  // Counts arriving change the widths as much as another type being shown.
+  const layout = value?.types.map((chip) => `${chip.id}:${chip.count}:${chip.current}`).join();
+  // On a narrow screen the row scrolls: the type on screen is brought into it,
+  // by moving the row alone and never the page.
+  useEffect(() => {
+    const nav = row.current;
+    const chip = nav?.querySelector('[aria-current="page"]');
+    if (!nav || !chip) return;
+    const box = nav.getBoundingClientRect();
+    const { left, right } = chip.getBoundingClientRect();
+    if (right > box.right) nav.scrollLeft += right - box.right;
+    else if (left < box.left) nav.scrollLeft -= box.left - left;
+  }, [layout]);
   if (!value) return null;
   return (
-    <nav aria-label={t('pluginsArea.types.label')} className="mt-3.5 flex flex-wrap gap-2 max-[680px]:flex-nowrap max-[680px]:overflow-x-auto max-[680px]:[scrollbar-width:none]">
+    <nav ref={row} aria-label={t('pluginsArea.types.label')} className="mt-3.5 flex flex-wrap gap-2 max-[680px]:flex-nowrap max-[680px]:overflow-x-auto max-[680px]:[scrollbar-width:none]">
       {value.types.map((chip) => {
         const Icon = TYPE_ICONS[chip.id];
         return (
