@@ -62,7 +62,7 @@ export function DiscoverScreen(): ReactElement {
             title: t('pluginsPro.name'),
             text: t('pluginsPro.band'),
             status: null,
-            actions: proActions(['offer'], { canActivate: false }),
+            actions: proActions(['offer'], { canActivate: false }).map((action) => ({ ...action, label: t('pluginsPro.discoverOffer') })),
           }}
         />
       </div>

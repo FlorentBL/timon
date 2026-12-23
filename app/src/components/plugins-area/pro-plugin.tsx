@@ -24,12 +24,14 @@ import { ProBadge } from './pro-badge';
 import { Screen } from './screen-parts';
 import { InstallAction, tileOf } from './view-row';
 
+// A plugin Timon presents is named in the reader's language, like the rest of
+// that presentation; the catalog's words are English.
 export function proName(id: string, view: PluginView | null): string {
-  return view?.name ?? (SHIPPED_PRO[id] ? t(`pluginsPro.plugins.${id}.name`) : id);
+  return SHIPPED_PRO[id] ? t(`pluginsPro.plugins.${id}.name`) : view?.name ?? id;
 }
 
 function description(id: string, view: PluginView | null): string | null {
-  return view?.description ?? (SHIPPED_PRO[id] ? t(`pluginsPro.plugins.${id}.description`) : null);
+  return SHIPPED_PRO[id] ? t(`pluginsPro.plugins.${id}.description`) : view?.description ?? null;
 }
 
 function coverSource(id: string, view: PluginView | null): CoverSource {
