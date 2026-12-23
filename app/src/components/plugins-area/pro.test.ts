@@ -12,8 +12,11 @@ import { setLocale } from '@/lib/i18n';
 import { installErrorMessage } from '@/lib/plugin-install';
 import { PRICING_URL, PRO_REFUSALS, isProPlugin, proGesture, proStanding, type ProStanding } from '@/lib/plugin-pro';
 import type { PublicLicense } from '@/lib/license';
+import { installedPlugin } from '@/components/marketplace/marketplace-fixture';
+import { groupInstalled, pluginViews } from '@/lib/plugin-view';
 import { ProGate } from './pro-actions';
 import { ShippedProPage } from './pro-plugin';
+import { attentionHref } from './screens/installed-screen';
 
 // The components are compiled with the classic JSX runtime under the test runner.
 (globalThis as { React?: typeof React }).React = React;
@@ -63,6 +66,16 @@ test('a licence that ended says accounts are suspended and data kept', () => {
   assert.equal(standing.ended, true);
   assert.match(paint(createElement(ProGate, { standing, refused: false })), /suspended, never deleted, and their data is kept/);
   assert.equal(proStanding({ status: 'unlicensed' } as PublicLicense, true).ended, false);
+});
+
+test('a Pro plugin not loaded for want of the licence leads to the offer, catalog or not', () => {
+  const refused = (id: string) => {
+    const [view] = pluginViews([{ ...installedPlugin(id, '1.0.0'), state: 'skipped', reason: 'skipped:unlicensed' }], []);
+    return view!;
+  };
+  assert.deepEqual(groupInstalled([refused('multi-user')]).map((g) => g.group), ['attention']);
+  assert.equal(attentionHref(refused('multi-user')), '/plugins/pro');
+  assert.equal(attentionHref(refused('acme-notes')), '/plugins/catalog/acme-notes', 'a free plugin keeps its own page');
 });
 
 test('any valid licence counts, whatever its plan is named', () => {

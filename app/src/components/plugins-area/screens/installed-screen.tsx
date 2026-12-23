@@ -88,14 +88,17 @@ function rowView(view: PluginView, group: InstalledGroup, note: string | undefin
   return view;
 }
 
+/** Where the row of a plugin to check leads: a Pro one refused for want of the licence, to the offer. */
+export function attentionHref(view: PluginView): string {
+  return view.pro && view.installed?.reason === 'skipped:unlicensed' ? PLUGINS_PRO : pluginHref(view.id);
+}
+
 function RowAction({ view, group, updating }: { view: PluginView; group: InstalledGroup; updating: boolean }): ReactElement | null {
   const router = useRouter();
   const { canInstall } = usePluginsArea();
   if (group === 'attention') {
-    // A Pro plugin refused for want of the licence leads to the offer.
-    const href = view.pro && view.installed?.reason === 'skipped:unlicensed' ? PLUGINS_PRO : pluginHref(view.id);
     return (
-      <Button type="button" size="sm" variant="secondary" aria-label={t('pluginsInstalled.viewNamed', { name: view.name })} onClick={() => router.push(href)}>
+      <Button type="button" size="sm" variant="secondary" aria-label={t('pluginsInstalled.viewNamed', { name: view.name })} onClick={() => router.push(attentionHref(view))}>
         {t('pluginsInstalled.view')}
       </Button>
     );
