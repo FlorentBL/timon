@@ -5,7 +5,8 @@
  * past that they fold into a fanned stack with a count, so ten photos do not
  * push the text field off screen. A click unfolds the stack — every thumbnail
  * keeps its remove button — and a second click, a click outside or Escape
- * folds it back.
+ * folds it back. A click on a thumbnail of the row enlarges it, so the user
+ * can check what they are about to send.
  */
 
 import { useEffect, useRef, useState } from 'react';
@@ -15,6 +16,7 @@ import { cn } from '@/lib/utils';
 import { fmtAttachmentSize } from '@/lib/attachments';
 import { t as i18n } from '@/lib/i18n';
 import type { PendingImage } from './chat-types';
+import { UserImageDialog } from './user-image-dialog';
 
 /** Above this many images, the row folds into a stack. */
 export const IMAGE_STACK_THRESHOLD = 3;
@@ -36,6 +38,16 @@ export function PendingImageStack({
   const [open, setOpen] = useState(false);
   const boxRef = useRef<HTMLDivElement>(null);
   const stacked = images.length > IMAGE_STACK_THRESHOLD;
+  // Held by id and looked up at each render: an image removed or sent while
+  // enlarged closes the view instead of showing a revoked `blob:` address.
+  const [viewedId, setViewedId] = useState<string | null>(null);
+  const viewed = images.find((image) => image.id === viewedId) ?? null;
+  const viewing = viewed !== null;
+
+  // Forgotten once gone: coming back to its conversation must not reopen it.
+  useEffect(() => {
+    if (viewedId !== null && !viewing) setViewedId(null);
+  }, [viewedId, viewing]);
 
   // Back to three or fewer: the next time it grows, it starts folded.
   useEffect(() => {
@@ -43,7 +55,8 @@ export function PendingImageStack({
   }, [stacked]);
 
   useEffect(() => {
-    if (!open) return;
+    // The enlarged view is outside the box: clicks in it must not fold.
+    if (!open || viewing) return;
     const onDown = (event: Event) => {
       if (!boxRef.current?.contains(event.target as Node)) setOpen(false);
     };
@@ -58,7 +71,7 @@ export function PendingImageStack({
       document.removeEventListener('pointerdown', onDown, true);
       document.removeEventListener('keydown', onKey);
     };
-  }, [open]);
+  }, [open, viewing]);
 
   if (images.length === 0) return null;
   const label = i18n('chatPage.imageStack', { count: String(images.length) });
@@ -117,20 +130,30 @@ export function PendingImageStack({
         <div
           key={image.id}
           className="group relative h-16 w-16 overflow-hidden rounded-md border border-border bg-muted/30"
-          title={`${image.mediaType} · ${fmtAttachmentSize(image.size)}`}
+          title={[image.name, image.mediaType, fmtAttachmentSize(image.size)].filter(Boolean).join(' · ')}
         >
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src={image.previewUrl}
-            alt={i18n('chatPage.pendingImageAlt')}
-            className="h-full w-full object-cover"
-          />
+          <button
+            type="button"
+            onClick={() => setViewedId(image.id)}
+            aria-haspopup="dialog"
+            aria-label={[i18n('chatMedia.enlarge'), image.name].filter(Boolean).join(' · ')}
+            className="block h-full w-full cursor-zoom-in rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={image.previewUrl}
+              alt={i18n('chatPage.pendingImageAlt')}
+              className="h-full w-full rounded-md object-cover"
+            />
+          </button>
           <button
             type="button"
             onClick={() => onRemove(image)}
             className={cn(
               'absolute right-0.5 top-0.5 grid size-5 place-items-center rounded-full bg-black/70 text-white',
               'opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100',
+              // No hover on a touch screen, where a tap now enlarges.
+              '[@media(hover:none)]:opacity-100',
             )}
             aria-label={i18n('chatPage.removeAttachment')}
           >
@@ -138,6 +161,11 @@ export function PendingImageStack({
           </button>
         </div>
       ))}
+      <UserImageDialog
+        src={viewed?.previewUrl ?? null}
+        name={viewed?.name}
+        onClose={() => setViewedId(null)}
+      />
     </div>
   );
 }

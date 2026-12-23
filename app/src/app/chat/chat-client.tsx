@@ -1791,6 +1791,7 @@ export function ChatClient({
           base64,
           previewUrl: URL.createObjectURL(blob),
           size: blob.size,
+          name: file.name || undefined,
         });
       } catch (err) {
         toast.error(i18n('chatSurface.attachFailed', { error: (err as Error).message }));
