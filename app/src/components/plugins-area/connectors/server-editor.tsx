@@ -95,10 +95,12 @@ function signInOf(detail: ServerDetail): SignIn {
 
 const LABEL = 'text-[12px] font-semibold text-muted-foreground';
 
-export function ServerEditor({ id, onClose, onSaved, onSignIn, onRemove }: {
+export function ServerEditor({ id, onClose, onCloseAutoFocus, onSaved, onSignIn, onRemove }: {
   /** `null`: a new server. */
   id: string | null;
   onClose: () => void;
+  /** Where focus goes when the form closes: it has no trigger of its own (`useReturnFocus`). */
+  onCloseAutoFocus?: (event: Event) => void;
   onSaved: (id: string) => void;
   onSignIn: (id: string) => void;
   onRemove: (id: string, name: string) => void;
@@ -162,6 +164,7 @@ export function ServerEditor({ id, onClose, onSaved, onSignIn, onRemove }: {
       <DialogContent
         className="max-h-[88vh] max-w-[760px] gap-0 overflow-hidden p-0 flex flex-col"
         data-server-editor={id ?? 'new'}
+        onCloseAutoFocus={onCloseAutoFocus}
         onOpenAutoFocus={(event) => { if (id === null) { event.preventDefault(); idInput.current?.focus(); } }}
       >
         <DialogHeader className="flex-col gap-1.5 space-y-0 px-5 py-4 pr-12 text-left">

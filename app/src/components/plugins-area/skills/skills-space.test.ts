@@ -204,6 +204,19 @@ test('Discover shows six cards of an origin, its page holds them all', async (t)
   assert.deepEqual(Array.from(document.querySelectorAll('[data-source]')).map((s) => s.getAttribute('data-source')), ['timon', 'claude-user', 'project']);
 });
 
+test('closing the form of a new skill gives the keyboard back to its button', async (t) => {
+  const h = await mount(t);
+  await h.show('home', '/plugins/skills');
+  const write = document.querySelector<HTMLButtonElement>('[data-skill-write]');
+  assert.ok(write, 'the control is on screen');
+  write.focus();
+  await h.click(write);
+  await h.click(h.button('Cancel'));
+  // Radix gives the focus back after its portal is gone.
+  await h.act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+  assert.equal(document.activeElement === write, true);
+});
+
 test('the sidebar counts every origin, an empty one included', async (t) => {
   const w = await mount(t, { skills: [skill('follow-up')] });
   await w.show('nav', '/plugins/skills');

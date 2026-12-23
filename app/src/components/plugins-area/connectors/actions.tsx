@@ -15,6 +15,7 @@ import { agentLabel } from '@/lib/agent-display-name-rule';
 import { getLocale, t } from '@/lib/i18n';
 import { missingPermissionText } from '@/lib/permission-refusal';
 import { CONNECTORS_CONNECTED, connectorHref, connectorsLocation } from '@/lib/plugins-routes';
+import { useReturnFocus } from '@/lib/return-focus';
 import { appCardApp, appStatus, type AppView } from '@/plugins-client/mcp-apps/connectors-section';
 import { useAreaSources } from '../sources';
 import { useMayManageConnectors } from './access';
@@ -62,6 +63,7 @@ export function ConnectorActionsProvider({ children }: { children: ReactNode }):
   const [editor, setEditor] = useState<{ id: string | null } | null>(null);
   const [asked, setAsked] = useState<{ request: ConnectRequest; answer: (value: ConnectAnswer | null) => void } | null>(null);
   const [wanted, setWanted] = useState<{ id: string | null } | null>(null);
+  const returnFocus = useReturnFocus();
 
   const entry = useCallback((id: string) => items.find((candidate) => candidate.item.id === id), [items]);
 
@@ -114,8 +116,9 @@ export function ConnectorActionsProvider({ children }: { children: ReactNode }):
     url.searchParams.delete('new');
     url.searchParams.delete('edit');
     window.history.replaceState(null, '', url.toString());
+    returnFocus.remember();
     setWanted({ id: openNew ? null : openId });
-  }, [openNew, openId]);
+  }, [openNew, openId, returnFocus]);
   useEffect(() => {
     if (!wanted || !canManage) return;
     setEditor(wanted);
@@ -273,7 +276,7 @@ export function ConnectorActionsProvider({ children }: { children: ReactNode }):
     disconnect,
     signIn,
     remove,
-    edit: (id) => setEditor({ id }),
+    edit: (id) => { returnFocus.remember(); setEditor({ id }); },
   };
   return (
     <ConnectorActionsContext value={value}>
@@ -283,6 +286,7 @@ export function ConnectorActionsProvider({ children }: { children: ReactNode }):
         <ServerEditor
           id={editor.id}
           onClose={() => setEditor(null)}
+          onCloseAutoFocus={returnFocus.restore}
           onSaved={(id) => {
             setEditor(null);
             changed();

@@ -215,6 +215,22 @@ test('the sign-in comes back with a clear failure, said as an alert', async () =
   }
 });
 
+test('closing the form of a new server gives the keyboard back to what opened it', async () => {
+  const m = await mount('/plugins/connectors?new=1', connected());
+  try {
+    const opener = document.body.appendChild(document.createElement('button'));
+    opener.focus();
+    const { ConnectorsHomeScreen } = await import('./screens/home-screen');
+    await m.render(ConnectorsHomeScreen);
+    await m.until(() => document.querySelector('[data-server-editor="new"]') !== null, 'the form');
+    await m.until(() => document.activeElement !== opener, 'the focus in the form');
+    await m.press(m.button('Cancel'), 'a way out of the form');
+    await m.until(() => document.activeElement === opener, 'the focus back on the opener');
+  } finally {
+    await m.unmount();
+  }
+});
+
 test('an account without mcp:manage sees the connectors and no gesture that changes them', async () => {
   const state = world({
     apps: [app('linear', 'Linear'), app('notion', 'Notion', { connected: true, oauth_status: 'expired' })],
