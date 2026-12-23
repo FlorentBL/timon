@@ -2281,6 +2281,11 @@ if (!projectCols.includes('card_timeout_ms')) db.exec(`ALTER TABLE projects ADD 
 // project has no owner, only the members its sharing source names.
 if (!projectCols.includes('owner_user_id')) db.exec(`ALTER TABLE projects ADD COLUMN owner_user_id TEXT`);
 
+// `logo` = the workspace's own picture, an address of `/api/uploads/projects/`
+// (`workspaces.ts`); NULL = none, the workspace shows its colour.
+const workspaceCols = (db.prepare(`PRAGMA table_info(workspaces)`).all() as { name: string }[]).map((c) => c.name);
+if (!workspaceCols.includes('logo')) db.exec(`ALTER TABLE workspaces ADD COLUMN logo TEXT`);
+
 // the UI shows them as "unknown author"
 // rather than wrongly attributing them. Web Push:
 // device subscriptions (one per browser/device) + delivery trace. The endpoint is the
@@ -5490,6 +5495,7 @@ export type WorkspaceRow = {
   name: string;
   color: string | null;
   lead_agent: string | null;
+  logo: string | null;
   created_at: number;
   updated_at: number;
 };
@@ -10324,24 +10330,25 @@ export const dbApi = {
   listWorkspaceRows(): WorkspaceRow[] {
     return db.prepare(`SELECT * FROM workspaces ORDER BY slug`).all() as WorkspaceRow[];
   },
-  insertWorkspace(row: Pick<WorkspaceRow, 'slug' | 'name' | 'color' | 'lead_agent'>): void {
+  insertWorkspace(row: Pick<WorkspaceRow, 'slug' | 'name' | 'color' | 'lead_agent'> & { logo?: string | null }): void {
     const now = Date.now();
     db.prepare(
-      `INSERT INTO workspaces (slug, name, color, lead_agent, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`,
-    ).run(row.slug, row.name, row.color, row.lead_agent, now, now);
+      `INSERT INTO workspaces (slug, name, color, lead_agent, logo, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    ).run(row.slug, row.name, row.color, row.lead_agent, row.logo ?? null, now, now);
   },
   /** Updates the pole and, in the same transaction, sets the tag of the
    *  `retag` projects to `fields.name` (a rename that would orphan them). */
-  updateWorkspace(slug: string, fields: Partial<Pick<WorkspaceRow, 'name' | 'color' | 'lead_agent'>>, retag: readonly string[] = []): void {
+  updateWorkspace(slug: string, fields: Partial<Pick<WorkspaceRow, 'name' | 'color' | 'lead_agent' | 'logo'>>, retag: readonly string[] = []): void {
     const cur = this.getWorkspaceRow(slug);
     if (!cur) return;
     const name = fields.name ?? cur.name;
     db.transaction(() => {
       const now = Date.now();
-      db.prepare(`UPDATE workspaces SET name=?, color=?, lead_agent=?, updated_at=? WHERE slug=?`).run(
+      db.prepare(`UPDATE workspaces SET name=?, color=?, lead_agent=?, logo=?, updated_at=? WHERE slug=?`).run(
         name,
         fields.color === undefined ? cur.color : fields.color,
         fields.lead_agent === undefined ? cur.lead_agent : fields.lead_agent,
+        fields.logo === undefined ? cur.logo : fields.logo,
         now,
         slug,
       );
