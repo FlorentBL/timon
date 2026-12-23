@@ -15,15 +15,15 @@ The side column of the page leads to:
 
 With the **Plugin catalog** plugin off, there is no **Discover**, the categories list your installed plugins only, and nothing contacts the catalog. On a narrow window the column becomes a band at the top. Press `/` to start a search; each view has its own address, which **Back** returns to where you left it.
 
-A row shows the plugin's name, description and version, with one action. A disabled plugin stays listed so it can be enabled again. **Official** marks a plugin made by the Timon team; **Unverified** marks a package without a signature Timon approved. Click a row for [the plugin's page](find-and-install-plugins.md#a-plugins-page): its **Settings**, **Permissions** and **Versions** tabs, and **Uninstall**.
+A row shows the plugin's name, description and version, with one action. A disabled plugin stays listed so it can be enabled again. A plugin from the catalog carries its trust level (**Official**, **Verified** or **Community**, see [Find and install plugins](find-and-install-plugins.md)); a package without a signature says **Unsigned**. Click a row for [the plugin's page](find-and-install-plugins.md#a-plugins-page): its **Settings**, **Permissions** and **Versions** tabs, and [**Uninstall**](find-and-install-plugins.md#uninstall-a-plugin).
 
 ### Installed
 
 **Installed** lists your plugins in four groups; an empty group is not shown.
 
-- **To check**: what Timon did not load (no signature, altered files, revoked, refused for another reason) and packages nobody signed, each with the reason. **View** opens its page.
+- **To check**: what should run and does not (not loaded, altered files, revoked, refused for another reason, or waiting for your approval), each with the reason. **View** opens its page.
 - **To update**: the installed and the new version, with the first line of what changed. **Update** shows what the version asks for before installing it. **Update all** applies, one after the other, only the updates that ask for nothing new. The others stay listed with **Needs your approval**: give it one by one. An update that fails says why on its row and does not stop the following ones.
-- **On** and **Off**, each with its switch.
+- **On** and **Off**, each with its switch. An unsigned plugin that runs in developer mode is listed here like any other, marked **Unsigned**.
 
 The **Filter** field searches the names. When no installed plugin matches, you can search the catalog for the same words.
 
@@ -32,14 +32,6 @@ The **Filter** field searches the names. When no installed plugin matches, you c
 **Timon modules** groups the parts of Timon by use: **Work**, **Chat and widgets**, **Connections**, **Browser and machine** and **Foundation**. A module Timon needs says **Always on**. A module that does not run says why: your licence does not include it, this machine lacks something it needs, or another module must be turned on first.
 
 ## Enable or disable
-
-The **Provider** kind identifies a plugin that brings an AI provider. Its install sheet lists the program it launches, with the path found on your machine, and lets you allow that exact program in one tick. A bundle's sheet shows the same for each provider it brings, each with its own box, and where each dictation engine it brings sends your voice.
-
-If the provider describes how its program identifies itself, Timon checks that answer when you confirm the authorization. A different program at the same path is refused, with what it printed; nothing is authorized or installed. Install the provider's own program, then try again. Opening the sheet alone runs no program.
-
-The **Island** kind, shown under **Details** on a plugin's page, identifies a plugin that
-supplies workspace content. Their content opens in a tab or split beside the
-current page; see [Island content](../plugins/island.md).
 
 Use the plugin's switch or the CLI with the **manifest ID**:
 
@@ -70,10 +62,6 @@ A built-in plugin can also run with part of it missing because this machine lack
 A plugin from Timon's catalog can also be **revoked** (the reason in red, plugin stopped, data kept) or have an **update** waiting: see [Revoked plugins](find-and-install-plugins.md#revoked-plugins) and [Updates](find-and-install-plugins.md#updates).
 
 With several accounts, a restricted role sees a card of the chat's columns only if it holds the card's permission: `widget:missions` for the missions list, mission details and agent tasks, `widget:workflows` for Trace, and `widget:git`, `widget:files-widget`, `widget:skills-widget`, `widget:mcp-widget`, `widget:docker-supervision`, `widget:orchestrator-self` or `widget:video-factory` for the others. It opens the card, not the plugin's page. Without `widget:git`, the branch shown above the message box is hidden too, and the project's branches, changes and commits cannot be read. Driving containers from a card also takes `projects:manage`, and restarting the daemon `settings:write`.
-
-## Discover plugins
-
-With the **Plugin catalog** plugin on, **Plugins** opens on **Discover**: the plugins of Timon's online catalog, their pages, and the **Install**, **Update to** and **Revert to** buttons. Everything in the catalog is free. See [Find and install plugins](find-and-install-plugins.md).
 
 ## Install a page as an app
 
@@ -117,6 +105,10 @@ An archive can be:
 Timon refuses an archive larger than 25 MB, one that unpacks to more than 200 MB or 10,000 files, one that holds links or tries to write outside its folder, one with a file name Windows refuses (`CON`, `aux.txt`, a `:` in a name, a name ending with a dot or a space — refused on every OS, since a plugin must install on all three), and a `.zip` that is password-protected, split into several parts, or in the zip64 format. The message on screen says which.
 
 Timon reads the package without running any of it and opens its sheet: name, version, author, kind, the permissions it asks for, where it plugs in, and its signature status — **Verified signature**, **Unsigned** (with whether it would load on this installation, see [Developer mode](#developer-mode-load-unsigned-plugins)) or **Altered package**. An altered package, or one whose manifest Timon cannot use, cannot be installed.
+
+For a plugin that brings an AI provider, the sheet lists the program it launches, with the path found on your machine, and lets you allow that exact program in one tick. A bundle's sheet shows the same for each provider it brings, each with its own box, and where each dictation engine it brings sends your voice. If the provider describes how its program identifies itself, Timon checks that answer when you confirm: a different program at the same path is refused, with what it printed, and nothing is authorized or installed. Opening the sheet alone runs no program.
+
+A plugin that supplies workspace content (the **Island** kind, shown under **Details** on its page) opens it in a tab or split beside the current page: see [Island content](../plugins/island.md).
 
 A plugin that starts missions has a **Start missions** block on its sheet: each mission uses this machine's AI subscriptions, within a limit every plugin shares (5 missions per hour by default). A plugin signed by its publisher is already allowed. For an unsigned one, tick **Allow it to start missions** to allow it with the install; left unticked, its first mission is refused and a notification asks you, with **Allow** on it. Once installed, the **Permissions** tab of the plugin's page lists it under **Rights**, on a **Start missions** row with **Allow** or **Withdraw**, and that notification opens the tab ([Review a plugin permission request](#review-a-plugin-permission-request)). See [Allowing an unsigned plugin to start missions](../plugins/permissions.md#allowing-an-unsigned-plugin-to-start-missions).
 

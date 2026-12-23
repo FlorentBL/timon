@@ -502,7 +502,6 @@
       "removeFailed": "Não foi possível remover a instalação: {reason}",
       "trashFailed": "{count, plural, one {Este agente não pôde ir} other {Estes agentes não puderam ir}} para a lixeira: {names}",
       "members": "Equipe",
-      "insertsNone": "nada: um pacote de equipe só cria agentes",
       "cardLine": "{names} · {count, plural, =0 {ainda não instalado} one {em # projeto} other {em # projetos}}",
       "from": "De {name} {version}",
       "fromDetail": "por {name} · instalado em {date}",

@@ -502,7 +502,6 @@
       "removeFailed": "Nie udało się usunąć instalacji: {reason}",
       "trashFailed": "{count, plural, one {Tego agenta nie udało się przenieść} few {Tych agentów nie udało się przenieść} many {Tych agentów nie udało się przenieść} other {Tych agentów nie udało się przenieść}} do kosza: {names}",
       "members": "Zespół",
-      "insertsNone": "nic: pakiet zespołu tylko tworzy agentów",
       "cardLine": "{names} · {count, plural, =0 {jeszcze nie zainstalowano} one {w # projekcie} few {w # projektach} many {w # projektach} other {w # projektu}}",
       "from": "Z pakietu {name} {version}",
       "fromDetail": "autor: {name} · zainstalowano {date}",

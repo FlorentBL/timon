@@ -12,8 +12,7 @@
  * `PluginPublic → PluginCardData` lives at the page, and P4 will write its own.
  *
  * The card is a summary. Clicking it opens the plugin's page (author, long
- * copy, rights, settings). The switch stays on the card so a scan-and-toggle
- * does not have to open anything.
+ * copy, rights, settings).
  *
  * A team pack reads its agents itself (`useTeamAgents`): with no cover the
  * card shows their faces, and a quiet line says who they are and where the
@@ -25,7 +24,6 @@ import { Blocks } from 'lucide-react';
 import { PluginKindBadge } from '@/components/plugin-kind-badge';
 import { VoiceDestinationLines } from '@/components/dictation/voice-destination-lines';
 import { Picto } from '@/components/picto';
-import { Switch } from '@/components/ui/switch';
 import { TeamAvatars } from '@/components/team-avatars';
 import { t } from '@/lib/i18n';
 import { blockedTone } from '@/lib/plugin-gallery';
@@ -127,19 +125,14 @@ export type PluginCardData = {
 
 export type PluginCardProps = {
   plugin: PluginCardData;
-  /** Absent → the card is read-only (marketplace listing, print). */
-  onToggle?: (id: string, enabled: boolean) => void;
-  busyId?: string | null;
   /** Opens the plugin's page its own way; else the card is a link to it. */
   onOpen?: () => void;
-  /** An icon button in the switch's place (a catalog card's Install), named by its own label. */
+  /** An icon button on the card (a catalog card's Install), named by its own label. */
   action?: React.ReactNode;
 };
 
-export function PluginCard({ plugin, onToggle, busyId, onOpen, action }: PluginCardProps): React.ReactElement {
+export function PluginCard({ plugin, onOpen, action }: PluginCardProps): React.ReactElement {
   const blocked = plugin.blockedReason !== null;
-  const locked = plugin.locked === true;
-  const busy = busyId === plugin.id;
   const isTeam = plugin.kinds.includes('team') && plugin.enabled === true;
   const teamAgents = useTeamAgents(plugin.id, isTeam);
   const installations = usePackInstallations(isTeam);
@@ -238,16 +231,6 @@ export function PluginCard({ plugin, onToggle, busyId, onOpen, action }: PluginC
           </div>
         </CardFace>
         {action &&<div className="absolute right-3 top-[calc(5rem+10px)]">{action}</div>}
-        {!action && onToggle && plugin.enabled !== null && (
-          <div className="absolute right-3.5 top-[calc(5rem+14px)]">
-            <Switch
-              checked={plugin.enabled}
-              disabled={blocked || locked || busy}
-              onCheckedChange={(next) => onToggle(plugin.id, next)}
-              aria-label={t(plugin.enabled ? 'pluginsPage.disable' : 'pluginsPage.enable', { name: plugin.label })}
-            />
-          </div>
-        )}
       </article>
   );
 }

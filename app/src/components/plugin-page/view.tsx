@@ -177,7 +177,8 @@ function Header({ model, page, view, area }: Parameters<typeof Actions>[0]): Rea
   return (
     <header className="flex flex-wrap items-center gap-5">
       <PluginTile value={{ id: model.id, name: model.name, category: model.category, brand: model.brand, iconUrl: model.iconUrl, imageUrl: model.imageUrl, size: 'lg' }} />
-      <div className="min-w-0 flex-1">
+      {/* The basis sends the actions to the next line before the name has to fold. */}
+      <div className="min-w-0 flex-1 basis-[200px]">
         <h1 className="m-0 text-[30px] font-semibold leading-tight -tracking-[0.018em] max-[680px]:text-[24px]">{model.name}</h1>
         <p className="m-0 mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13.5px] text-muted-foreground">
           {model.publisher && (model.publisherHref
@@ -409,7 +410,7 @@ export function PluginPageView({ page }: { page: MarketplacePageValue | null }):
           <Tabs value={shown} onValueChange={(next) => setTab(next as PageTab)}>
             <TabsList className="h-auto max-w-full justify-start overflow-x-auto scrollbar-none rounded-xl bg-card">
               {tabs.map((name) => (
-                <TabsTrigger key={name} value={name} className="gap-1.5" data-tab={name}>
+                <TabsTrigger key={name} value={name} className="gap-1.5 max-[480px]:gap-1 max-[480px]:px-1.5 max-[480px]:text-[12.5px]" data-tab={name}>
                   {t(`pluginsPlugin.tabs.${name}`)}
                   {name === 'permissions' && model.permissions.length > 0 && <span className="tabular-nums text-muted-foreground">{model.permissions.length}</span>}
                 </TabsTrigger>

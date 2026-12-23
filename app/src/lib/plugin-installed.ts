@@ -21,7 +21,7 @@ const REFUSALS = new Set([
  */
 export function attentionReason(view: PluginView): string | null {
   const reason = view.installed?.reason ?? '';
-  if (view.state !== 'blocked') return view.card.signed === false ? t('pluginsInstalled.reason.unchecked') : null;
+  if (view.state !== 'blocked') return view.card.awaitingApproval ? t('pluginsPage.awaitingApproval') : null;
   if (view.revoked) return view.refusal;
   if (view.installed?.state === 'failed' && !reason.startsWith('skipped:')) return t('pluginsInstalled.reason.failed');
   const code = reason.replace(/^skipped:/, '');

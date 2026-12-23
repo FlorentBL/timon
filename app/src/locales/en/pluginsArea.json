@@ -38,6 +38,7 @@
       "revoked": "Revoked",
       "withdrawn": "Withdrawn",
       "incompatible": "Incompatible",
+      "unsigned": "Unsigned",
       "noMatch": "No plugin matches these filters",
       "clearFilters": "Remove the filters"
     }

@@ -97,13 +97,31 @@ test('no "Update all" for one update, for agreements only, or without the right 
   assert.equal(member.match(/role="switch"/g)?.length, 2);
 });
 
-test('an unsigned package the daemon runs is to check, with its reason', () => {
-  const [view] = pluginViews([{ ...installedPlugin('home-made', '1.0.0'), signed: false }], []);
+test('an unsigned package the daemon runs is on or off like any other, marked and with its switch', () => {
+  resetUpdateAllForTests();
+  const unsigned: PluginPublic = { ...installedPlugin('home-made', '1.0.0'), signed: false };
+  const running = paint(InstalledScreen, area([unsigned]));
+  assert.deepEqual([...running.matchAll(/data-group="(\w+)"/g)].map((match) => match[1]), ['active']);
+  assert.match(running, />Unsigned</);
+  assert.equal(running.match(/role="switch"/g)?.length, 1);
+
+  const off = paint(InstalledScreen, area([{ ...unsigned, state: 'disabled' }]));
+  assert.deepEqual([...off.matchAll(/data-group="(\w+)"/g)].map((match) => match[1]), ['disabled']);
+  assert.match(off, />Unsigned</);
+
+  // A package shipped with Timon is not marked.
+  assert.doesNotMatch(paint(InstalledScreen, area([{ ...unsigned, builtin: true }])), />Unsigned</);
+});
+
+test('to check is only what does not run although wanted: refused, or waiting for an approval here', () => {
   setLocale('en');
-  assert.equal(attentionReason(view!), 'Unsigned: Timon cannot check who wrote it.');
-  assert.deepEqual(groupInstalled([view!]).map((entry) => entry.group), ['attention']);
-  const [builtin] = pluginViews([{ ...installedPlugin('shipped', '1.0.0'), signed: false, builtin: true }], []);
-  assert.deepEqual(groupInstalled([builtin!]).map((entry) => entry.group), ['active']);
+  const [blocked] = pluginViews([refused], []);
+  assert.deepEqual(groupInstalled([blocked!]).map((entry) => entry.group), ['attention']);
+  const [running] = pluginViews([installedPlugin('remote-one', '1.0.0')], []);
+  const awaiting = { ...running!, card: { ...running!.card, awaitingApproval: true } };
+  assert.deepEqual(groupInstalled([awaiting]).map((entry) => entry.group), ['attention']);
+  assert.equal(attentionReason(awaiting), 'To approve on this computer');
+  assert.deepEqual(groupInstalled([{ ...awaiting, state: 'disabled' }]).map((entry) => entry.group), ['disabled']);
 });
 
 test('the filter reads names, and a name nobody has offers the catalog', () => {

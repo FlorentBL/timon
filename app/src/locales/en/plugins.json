@@ -752,6 +752,7 @@
       "retry": "Try again",
       "notReadYet": "The catalog has not been read yet. It will show in a moment.",
       "notReadOffline": "The catalog has never been read on this computer, and it is offline.",
+      "notReadFailed": "The catalog could not be read. Timon tries again by itself.",
       "empty": "No plugin in the catalog yet.",
       "refusal": {
         "revoked": "Revoked by Timon: it cannot be installed.",
@@ -763,7 +764,6 @@
       "reverted": "Version {version} is back.",
       "revertFailed": "The previous version could not be put back",
       "install": "Install",
-      "installedVersion": "Installed · {version}",
       "updateTo": "Update to {version}",
       "updateAsksMore": "Asks for new permissions",
       "back": "Discover",
@@ -819,7 +819,6 @@
       "removeFailed": "The installation could not be removed: {reason}",
       "trashFailed": "{count, plural, one {This agent} other {These agents}} could not go to the trash: {names}",
       "members": "Team",
-      "insertsNone": "nothing: a team pack only creates agents",
       "cardLine": "{names} · {count, plural, =0 {not set up yet} one {in # project} other {in # projects}}",
       "from": "From {name} {version}",
       "fromDetail": "by {name} · installed {date}",

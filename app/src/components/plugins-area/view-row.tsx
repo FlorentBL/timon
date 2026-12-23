@@ -10,7 +10,7 @@ import { Switch } from '@/components/ui/switch';
 import { t } from '@/lib/i18n';
 import { catalogMediaProxyUrl } from '@/lib/marketplace';
 import { PluginBoundary } from '@/lib/plugin-host/plugin-boundary';
-import type { PluginView } from '@/lib/plugin-view';
+import { isUnsigned, type PluginView } from '@/lib/plugin-view';
 import { pluginHref } from '@/lib/plugins-routes';
 import { usePluginsArea } from './area-data';
 import { PluginInstallButton, PluginRow, PluginTile } from './pieces';
@@ -41,7 +41,7 @@ export function rowMeta(view: PluginView, options: { category?: boolean } = {}):
 export function viewStates(view: PluginView): string[] {
   const { card } = view;
   return [
-    view.trust === null && card.signed === false ? t('pluginsPage.unverified') : null,
+    isUnsigned(view) ? t('pluginsArea.pieces.unsigned') : null,
     card.awaitingApproval ? t('pluginsPage.awaitingApproval') : null,
     card.note,
   ].filter((line): line is string => Boolean(line));

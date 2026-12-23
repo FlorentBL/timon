@@ -131,7 +131,8 @@ export function ProductPluginRow(): ReactElement | null {
     >
       {row.tile}
       <div className="min-w-0 flex-1">
-        <div className="flex min-w-0 items-center gap-2">
+        {/* The badge drops under a long name rather than cutting it. */}
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2">
           {/* The whole row is the link: its `after` covers it, the action sits above. */}
           <Link
             href={row.href}
@@ -155,7 +156,7 @@ export function ProductPluginRow(): ReactElement | null {
           </p>
         )}
         {plugin.refusal && (
-          <p className={cn('m-0 mt-0.5 line-clamp-2 text-[12.5px]', plugin.revoked ? 'text-destructive' : 'text-warning')}>
+          <p className={cn('m-0 mt-0.5 line-clamp-2 text-[12.5px] max-[680px]:line-clamp-4', plugin.revoked ? 'text-destructive' : 'text-warning')}>
             {plugin.refusal}
           </p>
         )}

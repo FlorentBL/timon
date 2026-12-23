@@ -69,7 +69,7 @@ export function ModulesView({ query, onQuery }: { query: string; onQuery: (query
               {t(`pluginsModules.group.${group}`)} <span className="font-normal tabular-nums text-muted-foreground">{rows.length}</span>
             </h2>
             <RowList columns={2}>
-              {rows.map((view) => <ViewRow key={view.id} view={moduleRow(view, installed ?? [])} dense action={<ModuleAction view={view} />} />)}
+              {rows.map((view) => <ViewRow key={view.id} view={moduleRow(view, installed ?? [])} dense lines={2} action={<ModuleAction view={view} />} />)}
             </RowList>
           </section>
         );

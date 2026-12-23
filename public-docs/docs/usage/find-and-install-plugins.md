@@ -57,6 +57,8 @@ The publisher's name leads to their page: the plugins they publish in the catalo
 
 A superadmin signed in to the app finds **Uninstall** at the bottom of the plugin's **Settings** tab. Timon first lists what goes with it, what is withdrawn and what is kept, and removes nothing until you confirm. A Timon module, or a plugin shipped with Timon, can only be turned off.
 
+Uninstalling keeps the plugin's data and settings: you find them again if you reinstall it. The plugin loses its access to your secrets, websites, accounts and missions, and its webhook secrets and connection keys are deleted. The agents it created stay; its routines and triggers are switched off. A program you allowed for one of its providers stays in the list of allowed programs (`pluginPolicy.exec.allow` in `timon.config.json`): remove it there if nothing else needs it.
+
 ## Install a plugin
 
 Only a superadmin signed in to the app sees the **Install** button. An agent never installs a plugin: it can search the catalog and read a plugin's page, then it sends you to **Plugins**, or gives you the command to run yourself.
@@ -119,4 +121,4 @@ Browsing the catalog sends no account and no identifier of yours: Timon download
 
 ## For plugin authors
 
-How your plugin reads on its card and its page comes from its manifest's [presentation fields](../plugins/manifest.md#presentation) and its README. Publishing to the catalog is described in [Publishing](../plugins/publishing.md).
+How your plugin reads on its card and its page comes from its manifest's [presentation fields](../plugins/manifest.md#presentation) and its README; the category it is listed in comes from `categories`, one of the [categories Timon knows](../plugins/manifest.md#categories). Publishing to the catalog is described in [Publishing](../plugins/publishing.md).

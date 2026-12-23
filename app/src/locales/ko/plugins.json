@@ -502,7 +502,6 @@
       "removeFailed": "설치를 제거하지 못했습니다: {reason}",
       "trashFailed": "{count, plural, other {에이전트 #개}}를 휴지통으로 옮기지 못했습니다: {names}",
       "members": "팀",
-      "insertsNone": "없음: 팀 팩은 에이전트만 만듭니다",
       "cardLine": "{names} · {count, plural, =0 {아직 설치 안 됨} other {프로젝트 #개}}",
       "from": "{name} {version}에서 옴",
       "fromDetail": "제작: {name} · {date} 설치",

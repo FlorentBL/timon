@@ -502,7 +502,6 @@
       "removeFailed": "インストールを削除できませんでした: {reason}",
       "trashFailed": "{count, plural, other {エージェント # 体}}をゴミ箱に移動できませんでした: {names}",
       "members": "チーム",
-      "insertsNone": "なし: チームパックはエージェントを作成するだけです",
       "cardLine": "{names} · {count, plural, =0 {未設定} other {プロジェクト #}}",
       "from": "{name} {version} から",
       "fromDetail": "作成者: {name} · {date} にインストール",

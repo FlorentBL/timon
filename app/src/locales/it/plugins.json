@@ -502,7 +502,6 @@
       "removeFailed": "Impossibile rimuovere l'installazione: {reason}",
       "trashFailed": "{count, plural, one {Questo agente non è potuto finire} other {Questi agenti non sono potuti finire}} nel cestino: {names}",
       "members": "Team",
-      "insertsNone": "niente: un pacchetto team crea solo agenti",
       "cardLine": "{names} · {count, plural, =0 {non ancora installato} one {in # progetto} other {in # progetti}}",
       "from": "Da {name} {version}",
       "fromDetail": "di {name} · installato il {date}",
