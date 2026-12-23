@@ -2,7 +2,7 @@ import React from 'react'
 import {
   BrandMark, Button, createTranslator, useItemPage, useItemRow, useItemTile,
   usePluginBento, usePluginCover, usePluginEmptyState, usePluginInstallButton, usePluginRow, usePluginTile,
-  usePluginTypes, usePluginWorlds, useSkillHolders, useSkillRecipients,
+  usePluginPro, usePluginTypes, usePluginWorlds, useSkillHolders, useSkillRecipients,
 } from '@timon/ui'
 
 // A plugin ships its own strings: the product's keys are not part of the contract.
@@ -212,6 +212,27 @@ function PlainTypes() {
 }
 
 /**
+ * `plugins.pro`: the call to Timon Pro, in all three places. The words and the
+ * actions come chosen; an outside link opens apart.
+ */
+function PlainPro() {
+  const value = usePluginPro()
+  if (!value) return null
+  return React.createElement('section', { 'data-plain-pro': value.variant, className: 'mt-3 flex flex-col gap-2 rounded-md bg-card px-4 py-3' },
+    React.createElement(value.variant === 'hero' ? 'h1' : 'h2', { className: 'm-0 text-base font-semibold' }, value.title),
+    React.createElement('p', { className: 'm-0 text-sm' }, value.text),
+    value.status && React.createElement('p', { className: 'm-0 text-sm font-medium' }, value.status),
+    React.createElement('div', { className: 'flex flex-wrap gap-x-4 text-sm' }, value.actions.map((action) => React.createElement('a', {
+      key: action.id,
+      href: action.href,
+      target: action.external ? '_blank' : undefined,
+      rel: action.external ? 'noopener noreferrer' : undefined,
+      onClick: action.select,
+      className: 'underline underline-offset-4',
+    }, action.label))))
+}
+
+/**
  * `plugins.bento`: the head of Discover as a plain list. The cards are already
  * chosen; a card with no `href` is a plugin that is not there yet.
  */
@@ -342,6 +363,7 @@ export function apply(ctx) {
     ctx.slots.register({ slot: 'plugins.bento' }, PlainBento),
     ctx.slots.register({ slot: 'plugins.worlds' }, PlainWorlds),
     ctx.slots.register({ slot: 'plugins.types' }, PlainTypes),
+    ctx.slots.register({ slot: 'plugins.pro' }, PlainPro),
     ctx.slots.register({ slot: 'items.tile' }, SquareItemTile),
     ctx.slots.register({ slot: 'items.row' }, CardItemRow),
     ctx.slots.register({ slot: 'items.page' }, PlainItemPage),

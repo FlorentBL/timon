@@ -183,6 +183,17 @@ export type LicenseRefresh = {
   stop(): void;
 };
 
+/** The loop started last, for a caller that needs a renewal before its next interval. */
+let running: LicenseRefresh | null = null;
+
+/**
+ * One renewal through the running loop, with its own rules (nothing is asked
+ * without an activation key, or on Free). Resolves without one; never rejects.
+ */
+export async function renewLicenseNow(): Promise<void> {
+  await running?.tick().catch((err: Error) => console.warn('[license] renewal failed:', err.message));
+}
+
 /** Licence alerts point at the licence page, and are recognised by it. */
 export const LICENSE_ALERT_ANCHOR = '/license';
 
@@ -364,7 +375,11 @@ export function startLicenseRefresh(deps: RefreshDeps): LicenseRefresh {
    */
   let lastOffline = false;
 
-  const tick = async (): Promise<void> => {
+  // A renewal asked while one is on its way waits for that one.
+  let inFlight: Promise<void> | null = null;
+  const tick = (): Promise<void> => (inFlight ??= renewOnce().finally(() => { inFlight = null; }));
+
+  const renewOnce = async (): Promise<void> => {
     lastOffline = false;
     // No licence in force means no server to ask, unless what is on disk is a
     // paid licence that only expired: that one is renewed, silently.
@@ -480,7 +495,11 @@ export function startLicenseRefresh(deps: RefreshDeps): LicenseRefresh {
     await goOff(state.reason, `token no longer verifies: ${state.reason}`);
   };
 
-  if (deps.manual) return { tick, localTick, stop: () => undefined };
+  if (deps.manual) {
+    const handle: LicenseRefresh = { tick, localTick, stop: () => { if (running === handle) running = null; } };
+    running = handle;
+    return handle;
+  }
   const store = readLicenseStore();
   const every = (store.every ?? DEFAULT_EVERY_SECONDS) * 1000;
   const network = setInterval(() => { void tick(); }, every);
@@ -505,7 +524,7 @@ export function startLicenseRefresh(deps: RefreshDeps): LicenseRefresh {
   };
   void bootTick(0, 0);
 
-  return {
+  const handle: LicenseRefresh = {
     tick,
     localTick,
     stop() {
@@ -514,8 +533,11 @@ export function startLicenseRefresh(deps: RefreshDeps): LicenseRefresh {
       clearInterval(local);
       if (bootRetry) clearTimeout(bootRetry);
       bootRetry = null;
+      if (running === handle) running = null;
     },
   };
+  running = handle;
+  return handle;
 }
 
 /**

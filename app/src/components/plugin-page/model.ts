@@ -8,6 +8,7 @@ import type { CatalogMediaPaths, CatalogTrust } from '@/lib/marketplace';
 import { catalogMediaProxyUrl } from '@/lib/marketplace';
 import { categoryOf, type PluginCategory } from '@/lib/plugin-categories';
 import { mediaSlides, withoutCover, type PluginPublic } from '@/lib/plugin-gallery';
+import { isProPlugin } from '@/lib/plugin-pro';
 import { brandOf, type PluginView } from '@/lib/plugin-view';
 
 export type PageModel = {
@@ -15,6 +16,8 @@ export type PageModel = {
   name: string;
   description: string | null;
   category: PluginCategory;
+  /** Part of Timon Pro. */
+  pro: boolean;
   brand: string | null;
   iconUrl: string | null;
   /** The picture the catalog gives the plugin, drawn on its tile. */
@@ -87,6 +90,7 @@ export function pageModel(
     name: view?.name ?? plugin?.label ?? id,
     description: view?.description ?? plugin?.description ?? null,
     category: view?.category ?? categoryOf(entry?.categories),
+    pro: view ? view.pro : isProPlugin(id, entry),
     brand: view?.brand ?? brandOf(id, []),
     iconUrl: view?.iconUrl ?? null,
     imageUrl: catalogMediaProxyUrl(entry?.icon ?? view?.entry?.icon ?? null),

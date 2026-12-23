@@ -32,6 +32,7 @@ export function locationLabel(location: PluginsLocation): string {
     case 'installed': return t('pluginsArea.sidebar.installed');
     case 'modules': return t('pluginsArea.sidebar.modules');
     case 'search': return t('pluginsArea.sidebar.results');
+    case 'pro': return t('pluginsPro.name');
     case 'category': return t(`pluginsArea.categories.${location.category}.name`);
     case 'publisher': return location.handle;
     case 'plugin': return t('pluginsPlugin.back');

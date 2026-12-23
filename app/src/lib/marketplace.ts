@@ -48,6 +48,8 @@ export type CatalogEntry = {
   latest: { stable: string | null; beta: string | null };
   /** The catalog's own selection on the head of Discover: `true`, or a rank. */
   featured?: boolean | number;
+  /** Present for a Pro plugin only; older daemons never say. */
+  access?: 'pro';
   version: string;
   channel: CatalogChannel;
   apiVersion: number;
@@ -189,7 +191,7 @@ export type UpdateListing = {
 export type CatalogFailure = 'off' | 'offline' | 'not_found' | 'unauthorized' | 'unavailable';
 
 export class CatalogReadError extends Error {
-  constructor(readonly failure: CatalogFailure, message: string) {
+  constructor(readonly failure: CatalogFailure, message: string, readonly code: string | null = null) {
     super(message);
     this.name = 'CatalogReadError';
   }
@@ -222,7 +224,7 @@ async function call<T>(method: 'GET' | 'POST' | 'PUT', path: string, body?: unkn
     const code = typeof (json as { code?: unknown } | null)?.code === 'string' ? (json as { code: string }).code : null;
     const failure = failureOf(response.status, code);
     const message = failure === 'off' ? t('pluginsPage.discover.off') : apiErrorMessage(json, { status: response.status });
-    throw new CatalogReadError(failure, message);
+    throw new CatalogReadError(failure, message, code);
   }
   return json as T;
 }

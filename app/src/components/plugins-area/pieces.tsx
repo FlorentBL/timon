@@ -19,6 +19,7 @@ import { t } from '@/lib/i18n';
 import { CATEGORY_HUES, type PluginCategory } from '@/lib/plugin-categories';
 import { SlotSingle, useSlotEntries } from '@/lib/plugin-host/render';
 import { CardShell, KindTag } from './card-shell';
+import { ProBadge } from './pro-badge';
 import { Marked, RowShell } from './row-shell';
 import {
   PLUGINS_EMPTY_SLOT,
@@ -125,7 +126,12 @@ export function ProductPluginRow(): ReactElement | null {
         tile={row.tile}
         name={plugin.name}
         href={row.href}
-        badge={plugin.trust && <CatalogTrustBadge trust={plugin.trust} plain />}
+        badge={(
+          <>
+            {plugin.pro && <ProBadge />}
+            {plugin.trust && <CatalogTrustBadge trust={plugin.trust} plain />}
+          </>
+        )}
         subtitle={plugin.publisher && <Marked text={plugin.publisher} words={highlight} />}
         description={plugin.description}
         highlight={highlight}
@@ -151,7 +157,12 @@ export function ProductPluginRow(): ReactElement | null {
       tile={row.tile}
       name={plugin.name}
       href={row.href}
-      badge={plugin.trust && !dense && !row.bare && <CatalogTrustBadge trust={plugin.trust} plain />}
+      badge={(
+        <>
+          {plugin.pro && <ProBadge />}
+          {plugin.trust && !dense && !row.bare && <CatalogTrustBadge trust={plugin.trust} plain />}
+        </>
+      )}
       description={plugin.description}
       dense={dense}
       lines={row.lines}

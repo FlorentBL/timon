@@ -46,6 +46,8 @@ export type CatalogEntry = {
   latest: IndexPlugin['latest'];
   /** The signed index's selection; absent when it names none. */
   featured?: boolean | number;
+  /** The signed index's `access`: present for a Pro plugin only. */
+  access?: 'pro';
   /** The version offered on the channel asked for. */
   version: string;
   channel: MarketplaceChannel;
@@ -283,6 +285,7 @@ export class MarketplaceService {
         trust: plugin.trust,
         latest: plugin.latest,
         ...(plugin.featured !== undefined ? { featured: plugin.featured } : {}),
+        ...(plugin.access === 'pro' ? { access: 'pro' as const } : {}),
         version: version.version,
         channel: version.channel,
         apiVersion: version.apiVersion,

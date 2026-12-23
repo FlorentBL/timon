@@ -11,6 +11,7 @@ import { toCardData, type PluginPublic } from './plugin-gallery';
 import { categoryOf, PLUGIN_CATEGORIES, type PluginCategory } from './plugin-categories';
 import type { PluginSort, TrustFilter } from './plugins-routes';
 import { matchFields, searchTerms, type SearchHit } from './plugin-search';
+import { isProPlugin } from './plugin-pro';
 import { t } from './i18n';
 import { compareText } from './intl';
 
@@ -36,6 +37,8 @@ export type PluginView = {
   revoked: boolean;
   /** A module of the product: listed with the modules, not in the categories. */
   bundled: boolean;
+  /** Part of Timon Pro: downloaded with a licence. */
+  pro: boolean;
   installs: number | null;
   keywords: string[];
   /** Logo key of a provider, drawn instead of the category's picto. */
@@ -74,6 +77,7 @@ function installedView(plugin: PluginPublic, entry: CatalogEntry | null): Plugin
     refusal: card.blockedReason,
     revoked: card.revoked === true,
     bundled: plugin.source === 'bundled',
+    pro: !ours && isProPlugin(plugin.id, entry),
     installs: listed?.installs ?? null,
     keywords: listed?.keywords ?? [],
     brand: brandOf(plugin.id, plugin.kind),
@@ -101,6 +105,7 @@ function availableView(entry: CatalogEntry): PluginView {
     refusal: card.blockedReason,
     revoked: card.revoked === true,
     bundled: false,
+    pro: isProPlugin(entry.id, entry),
     installs: listed.installs ?? null,
     keywords: listed.keywords ?? [],
     brand: brandOf(entry.id, []),

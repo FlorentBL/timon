@@ -40,6 +40,8 @@ export type PluginRowValue = {
     /** Timon revoked it: `refusal` reads in red, it must not run. */
     revoked: boolean;
     installs: number | null;
+    /** Part of Timon Pro. */
+    pro?: boolean;
   };
   /** The product's tile of this plugin, `plugins.tile` included. */
   tile: ReactNode;

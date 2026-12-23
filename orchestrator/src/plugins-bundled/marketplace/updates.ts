@@ -32,6 +32,7 @@ import { sensitivePermissions } from '../../plugins/manifest.js';
 import type { RevocationSubject, RevocationVerdict } from '../../plugins/marketplace/revocation.js';
 import { ArchiveError, readArchivePackage, type ArchiveErrorCode } from '../../plugins/marketplace/archive.js';
 import { pluginsRootArchiveName, type UpdateStore } from '../../plugins/marketplace/update-store.js';
+import { ProDownloadError, type ProRefusalCode } from '../../plugins/marketplace/pro-download.js';
 import {
   compareMarketplaceVersions, consentSurface, diffSurface, findUpdates, updateKey,
   type AvailableUpdate, type Incompatibility, type InstalledPlugin, type SurfaceDiff,
@@ -45,6 +46,8 @@ export type UpdateErrorCode =
   | 'no_rollback'
   | 'wrong_package'
   | 'install_failed'
+  /** A Pro plugin the licence does not (or not yet) open. */
+  | ProRefusalCode
   | ArchiveErrorCode;
 
 export class UpdateError extends Error {
@@ -128,8 +131,11 @@ export type UpdateServiceDeps = {
   apiVersion: number;
   node: string;
   isRevoked?: (subject: RevocationSubject) => RevocationVerdict;
-  /** Bytes of a version's archive, size and SHA-256 checked against the index (`fetchCatalogArchive`). */
-  fetchArchive: (entry: IndexVersion) => Promise<Buffer>;
+  /**
+   * Bytes of a version's archive, size and SHA-256 checked against the index
+   * (`fetchCatalogArchive`, or `fetchProArchive` for a Pro plugin).
+   */
+  fetchArchive: (entry: IndexVersion, access: 'free' | 'pro') => Promise<Buffer>;
   installPath: () => UpdateInstallPath;
   /** The plugins root and its `addPlugin`, for a rollback. */
   pluginsRoot: string;
@@ -275,9 +281,9 @@ export class MarketplaceUpdates {
   private async fetchAndJudge(plugin: InstalledPlugin, update: AvailableUpdate): Promise<{ archive: Buffer; diff: SurfaceDiff }> {
     let archive: Buffer;
     try {
-      archive = await this.deps.fetchArchive(update.to);
+      archive = await this.deps.fetchArchive(update.to, update.pro ? 'pro' : 'free');
     } catch (error) {
-      if (error instanceof ArchiveError) throw new UpdateError(error.code, error.message);
+      if (error instanceof ArchiveError || error instanceof ProDownloadError) throw new UpdateError(error.code, error.message);
       throw new UpdateError('network', 'the archive cannot be downloaded');
     }
     let read;

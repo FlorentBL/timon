@@ -9,6 +9,7 @@
  * that click, and the token it carries is all the daemon trusts.
  */
 import { t } from '@/lib/i18n';
+import { proRefusal } from '@/lib/plugin-pro';
 import { pathsToAuthorize, type ProviderBinary } from '@/lib/providers';
 import { settingsPath } from '@/lib/settings-path';
 import type { SpawnApproval } from '@/lib/plugin-spawn';
@@ -319,6 +320,9 @@ export function installErrorMessage(status: number, body: unknown): string {
   const code = typeof (body as { error?: unknown } | null)?.error === 'string' ? (body as { error: string }).error : '';
   const message = typeof (body as { message?: unknown } | null)?.message === 'string' ? (body as { message: string }).message : '';
   if (status === 401) return t('pluginsPage.install.errors.unauthenticated');
+  // A licence refusal is a 403 too, and says nothing about the account.
+  const refusal = proRefusal(code);
+  if (refusal) return t(`pluginsPro.refusal.${refusal}`);
   if (status === 403 && code === 'plugin_composition_fixed') return t('freeLicense.plugin_composition_fixed');
   if (status === 403) return t('pluginsPage.install.errors.forbidden');
   if (code === 'incompatible') {

@@ -28,7 +28,7 @@ test('the site fixtures verify with its TEST key', () => {
   assert.equal(index.payload.seq, 42);
   assert.equal(index.keyId, 'timon-marketplace-test');
   assert.equal(index.expired, false);
-  assert.deepEqual(index.payload.plugins.map((plugin) => plugin.id), ['kanban-stats', 'pomodoro-widget', 'weather']);
+  assert.deepEqual(index.payload.plugins.map((plugin) => plugin.id), ['kanban-stats', 'multi-user', 'pomodoro-widget', 'weather']);
   const yanked = index.payload.plugins[0]?.versions.find((entry) => entry.version === '1.4.0');
   assert.equal(yanked?.yanked?.reason, 'Corrupts the widget layout on first load; use 1.4.1.');
 

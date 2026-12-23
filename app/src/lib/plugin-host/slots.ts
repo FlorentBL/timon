@@ -670,6 +670,14 @@ export const PLUGINS_WORLDS_SLOT = 'plugins.worlds';
 export const PLUGINS_TYPES_SLOT = 'plugins.types';
 
 /**
+ * Slot of the call to Timon Pro (client API 37): the head of its offer, the
+ * band on Discover and the block on a Pro plugin's page, told apart by
+ * `variant`. The host words it and picks the actions, the occupant reads them
+ * with `usePluginPro`. A boot slot like the pieces above.
+ */
+export const PLUGINS_PRO_SLOT = 'plugins.pro';
+
+/**
  * Slots of the card connectors and skills share (client API 37): its tile, its
  * row in a list and its page. Each occupant reads its value through the hook of
  * the same name (`useItemTile`…). Boot slots like `apps.card`: the product's
@@ -1036,6 +1044,7 @@ function declareBootSlots(): void {
   declareSlot(PLUGINS_COVER_SLOT, 'single');
   declareSlot(PLUGINS_WORLDS_SLOT, 'single');
   declareSlot(PLUGINS_TYPES_SLOT, 'single');
+  declareSlot(PLUGINS_PRO_SLOT, 'single');
   declareSlot(ITEMS_TILE_SLOT, 'single');
   declareSlot(ITEMS_ROW_SLOT, 'single');
   declareSlot(ITEMS_PAGE_SLOT, 'single');

@@ -9,13 +9,20 @@ import { MarketplacePluginRoute } from '@/components/marketplace/plugin-page';
 import { PluginViewContext } from '@/components/plugin-page/context';
 import { PluginPageView } from '@/components/plugin-page/view';
 import { t } from '@/lib/i18n';
+import { SHIPPED_PRO_PLUGINS } from '@/lib/plugin-pro';
 import { usePluginsArea } from '../area-data';
 import { AreaBackButton } from '../area-nav';
 import { PluginEmptyState } from '../pieces';
+import { useProStanding } from '../pro-actions';
+import { ShippedProPage } from '../pro-plugin';
 import { Loading, Screen } from '../screen-parts';
 
 /** The ids the catalog can list: never a scoped one. */
 const CATALOG_ID = /^[a-z0-9-]{3,40}$/;
+
+function ShippedPro({ id }: { id: string }): ReactElement {
+  return <ShippedProPage id={id} standing={useProStanding()} />;
+}
 
 export function PluginScreen({ id }: { id: string }): ReactElement {
   const { installed, views, catalogOn, catalog } = usePluginsArea();
@@ -25,6 +32,8 @@ export function PluginScreen({ id }: { id: string }): ReactElement {
   const waiting = installed === null || (listable && !view?.entry && catalog.status === null && catalog.error === null);
 
   if (waiting) return <Screen testId="plugins-plugin"><Loading /></Screen>;
+  // A Pro plugin neither installed nor listed keeps the page Timon ships for it.
+  if (!view && SHIPPED_PRO_PLUGINS.includes(id)) return <ShippedPro id={id} />;
   if (listable && (view?.entry || !view)) {
     return (
       <div data-testid="plugins-plugin">

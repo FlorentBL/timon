@@ -91,7 +91,7 @@ export function PluginsNav(): ReactElement {
           >
             {t(rights.plugins ? 'pluginsArea.sidebar.installed' : 'pluginsArea.connectors.connected')}
           </SidebarLink>
-          <ProEntry />
+          {rights.plugins && <ProEntry current={space === 'plugins' && plugins.view === 'pro'} />}
         </>
       )}
       sectionLabel={t('pluginsArea.sidebar.categories')}

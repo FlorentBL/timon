@@ -25,6 +25,8 @@ import { PluginBrings } from '@/components/plugins-area/brings';
 import { PluginCover, type CoverSource } from '@/components/plugins-area/cover';
 import { HeadingBar, TileOnCover } from '@/components/plugins-area/cover-heading';
 import { CATEGORY_ICONS, PluginTile, RowList } from '@/components/plugins-area/pieces';
+import { ProGate, ProUpgradeActions, useProStanding } from '@/components/plugins-area/pro-actions';
+import { ProBadge } from '@/components/plugins-area/pro-badge';
 import { replaceAddress } from '@/components/plugins-area/screen-parts';
 import { DirectoryAction, EnableSwitch, ViewRow } from '@/components/plugins-area/view-row';
 import { Button } from '@/components/ui/button';
@@ -179,6 +181,17 @@ function Actions({ model, page, view, area }: {
   );
 }
 
+/** A Pro plugin not installed here: without a licence, the offers and the key stand where Install would. */
+function ProActions(props: Parameters<typeof Actions>[0]): ReactElement | null {
+  const standing = useProStanding();
+  if (standing.licensed === null) return null;
+  return standing.licensed ? <Actions {...props} /> : <ProUpgradeActions standing={standing} />;
+}
+
+function PageGate({ view }: { view: PluginView | null }): ReactElement | null {
+  return <ProGate standing={useProStanding()} refused={view?.installed?.reason === 'skipped:unlicensed'} />;
+}
+
 /** The mark of the banner's watermark: what the tile shows, on its own. */
 function coverMark(model: PageModel): ReactElement {
   if (model.brand) return <BrandMark brand={model.brand} className="size-full" />;
@@ -215,7 +228,10 @@ function Header({ model, page, view, area }: Parameters<typeof Actions>[0]): Rea
         </TileOnCover>
         {/* The basis sends the actions to the next line before the name has to fold. */}
         <div className="min-w-0 flex-1 basis-[200px] pt-11">
-          <h1 className="m-0 text-[30px] font-semibold leading-tight -tracking-[0.018em] max-[680px]:text-[24px]">{model.name}</h1>
+          <h1 className="m-0 flex flex-wrap items-center gap-3 text-[30px] font-semibold leading-tight -tracking-[0.018em] max-[680px]:text-[24px]">
+            {model.name}
+            {model.pro && <ProBadge />}
+          </h1>
           <p className="m-0 mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13.5px] text-muted-foreground">
             {model.publisher && (model.publisherHref
               ? <Link href={model.publisherHref} className="text-foreground underline-offset-4 hover:underline">{t('pluginsPage.catalog.publisher', { publisher: model.publisher })}</Link>
@@ -225,7 +241,9 @@ function Header({ model, page, view, area }: Parameters<typeof Actions>[0]): Rea
           </p>
         </div>
         <div className="pt-11 max-[680px]:w-full max-[680px]:pt-0">
-          <Actions model={model} page={page} view={view} area={area} />
+          {model.pro && !model.present
+            ? <ProActions model={model} page={page} view={view} area={area} />
+            : <Actions model={model} page={page} view={view} area={area} />}
         </div>
       </HeadingBar>
     </div>
@@ -446,6 +464,7 @@ export function PluginPageView({ page }: { page: MarketplacePageValue | null }):
           {/* Where a dictation engine sends the voice is never a click away. */}
           <VoiceDestinationLines lines={view?.card.voice ?? []} />
           <Warnings model={model} page={local} view={view} unread={unread} />
+          {model.pro && <PageGate view={view} />}
 
           <Tabs value={shown} onValueChange={(next) => setTab(next as PageTab)}>
             <TabsList className="h-auto max-w-full justify-start overflow-x-auto scrollbar-none rounded-xl bg-card">

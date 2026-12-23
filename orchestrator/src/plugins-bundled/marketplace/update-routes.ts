@@ -47,6 +47,13 @@ const STATUS: Record<UpdateErrorCode, number> = {
   not_a_package: 422,
   wrong_package: 422,
   install_failed: 409,
+  // Never 401: the app reads it as a session that ended.
+  license_required: 403,
+  license_invalid: 403,
+  license_inactive: 403,
+  not_entitled: 403,
+  not_configured: 503,
+  license_unreachable: 503,
 };
 
 /**
@@ -69,6 +76,12 @@ function updateErrorBody(error: UpdateError): ApiErrorBody {
     case 'not_a_package': return apiError('update_not_a_package', error.message);
     case 'wrong_package': return apiError('update_wrong_package', error.message);
     case 'install_failed': return apiError('update_install_failed', error.message);
+    case 'license_required': return apiError('update_license_required', error.message);
+    case 'license_invalid': return apiError('update_license_invalid', error.message);
+    case 'license_inactive': return apiError('update_license_inactive', error.message);
+    case 'not_entitled': return apiError('update_not_entitled', error.message);
+    case 'not_configured': return apiError('update_not_configured', error.message);
+    case 'license_unreachable': return apiError('update_license_unreachable', error.message);
   }
 }
 

@@ -11,8 +11,10 @@
  * an install relies on (hash, size, permissions, signing key) is read from
  * the signed index, never from a page.
  *
- * Nothing about the person or the install leaves with a request: no cookie,
- * no token, no licence, a generic User-Agent. The only query parameter is a
+ * Nothing about the person or the install leaves with a request of this
+ * client: no cookie, no token, no licence, a generic User-Agent. The one
+ * exception is not made here: a Pro archive is asked for with the licence
+ * token (`pro-download.ts`). The only query parameter is a
  * version number (`readme?v=`). Redirects are followed by hand: each target
  * must pass the same address rule as the catalog itself before it is
  * requested, and a hop's body is never read.
@@ -21,7 +23,7 @@
  * before any request, whatever its caller forgot.
  */
 import { z } from 'zod';
-import { CHANNELS, TRUST_LEVELS, isMarketplaceVersion, type MarketplaceDocumentKind } from './contract.js';
+import { CHANNELS, PLUGIN_ACCESS, TRUST_LEVELS, isMarketplaceVersion, type MarketplaceDocumentKind } from './contract.js';
 import { MAX_DOCUMENT_BYTES } from './envelope.js';
 
 export const CATALOG_USER_AGENT = 'Timon-Catalog';
@@ -177,6 +179,8 @@ export const PluginPageSchema = z.object({
   latest: z.object({ stable: Version.nullable(), beta: Version.nullable() }),
   permissions: z.array(z.string().min(1).max(128)).max(64).default([]),
   installs: Count.nullable().default(null),
+  /** For the page's badge only: what an install relies on is the signed index's own `access`. */
+  access: z.enum(PLUGIN_ACCESS).optional().catch(undefined),
 });
 export type PluginPage = z.infer<typeof PluginPageSchema>;
 

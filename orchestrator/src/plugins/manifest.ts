@@ -288,6 +288,7 @@ import { classifyAddress } from './net-guard.js';
  * And the head of the Plugins area: the two worlds, `plugins.worlds`, and the
  * type chips, `plugins.types`, read through `usePluginWorlds` and
  * `usePluginTypes`.
+ * And the call to Timon Pro, `plugins.pro`, read through `usePluginPro`.
  * And the card connectors and skills share: `items.tile`, `items.row` and
  * `items.page`, read through `useItemTile`, `useItemRow` and `useItemPage`
  * (docs/SDK-COMPAT.md §184).
@@ -398,6 +399,7 @@ export const SLOT_API_VERSIONS: Readonly<Record<string, number>> = Object.freeze
   'plugins.cover': 37,
   'plugins.worlds': 37,
   'plugins.types': 37,
+  'plugins.pro': 37,
   'items.tile': 37,
   'items.row': 37,
   'items.page': 37,

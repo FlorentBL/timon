@@ -58,6 +58,7 @@ Timon serves these modules to the browser; nothing installs them. To type-check 
 | `usePluginBento` | The `plugins.bento` occupant's host: `cards`, each with its words, `href`, `status`, `action`, `art` and place (API 37; see [Slots](slots.md#special-surfaces)) |
 | `usePluginWorlds` | The `plugins.worlds` occupant's host: `worlds`, each with `name`, `text`, `count`, `href`, `current` (API 37; see [Slots](slots.md#special-surfaces)) |
 | `usePluginTypes` | The `plugins.types` occupant's host: `types`, each with `label`, `count`, `href`, `current` (API 37; see [Slots](slots.md#special-surfaces)) |
+| `usePluginPro` | The `plugins.pro` occupant's host: `variant`, `title`, `text`, `status`, `actions` (API 37; see [Slots](slots.md#special-surfaces)) |
 | `useSkillHolders` | The `skills.holders` occupant's host: `skill`, `agents`, each with `held`, `note`, `adds`, `lacks`, `control` and `controlId` (API 37; see [Slots](slots.md#special-surfaces)) |
 | `useSkillRecipients` | The `skills.recipients` occupant's host: `open`, `toggle`, `count`, `groups`, `scopes`, `locked`, `add`, `change`, `remove` (API 37; see [Slots](slots.md#special-surfaces)) |
 | `useItemTile` | The `items.tile` occupant's host: `kind`, `id`, `name`, `logo`, `hue`, `size` (API 37; see [Slots](slots.md#special-surfaces)) |
