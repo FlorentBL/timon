@@ -2616,6 +2616,8 @@ declare module '@timon/ui' {
     open(): void;
     /** The row's one action or state: a React node Timon drew; `null` when there is none. */
     action: unknown;
+    /** `card`: the item stands in a grid of cards. Absent: a line of a list. */
+    layout?: 'row' | 'card';
   };
   /** The page an `items.page` occupant draws (client API 35). */
   export type ItemPageValue = {

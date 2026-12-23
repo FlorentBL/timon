@@ -62,6 +62,8 @@ export type ItemRowValue = {
   open: () => void;
   /** The row's one action or state, drawn by the host; `null` when there is none. */
   action: ReactNode;
+  /** `card`: the item stands in a grid of cards. Absent: a line of a list. */
+  layout?: 'row' | 'card';
 };
 
 export type ItemPageTab = { id: string; label: string; count: number | null };
