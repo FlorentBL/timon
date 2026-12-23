@@ -1,6 +1,6 @@
 'use client';
 
-/** A connector and a skill as rows of the common card: the lists of the spaces and of the search. */
+/** A connector as a row of the common card, and what connectors and skills are drawn with. */
 import type { ReactElement } from 'react';
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
@@ -15,7 +15,7 @@ import { RowList } from '../pieces';
 import type { ItemTileValue } from './context';
 import { ItemRow, ItemTile } from './pieces';
 
-export const ORIGIN_HUES: Record<SkillOrigin, number> = { you: 250, shipped: 285, plugin: 70, imported: 200 };
+export const ORIGIN_HUES: Record<SkillOrigin, number> = { you: 250, shipped: 285, plugin: 70 };
 
 export function skillTile(entry: SkillEntry, size: ItemTileValue['size']): ItemTileValue {
   return { kind: 'skill', id: entry.item.id, name: entry.item.name, logo: null, hue: ORIGIN_HUES[entry.origin], size };
@@ -46,35 +46,6 @@ export function ConnectorRows({ entries, highlight }: { entries: readonly Connec
                 href: entry.href,
                 open: () => router.push(entry.href),
                 action: <ConnectorRowAction entry={entry} />,
-              }}
-            />
-          </PluginBoundary>
-        </li>
-      ))}
-    </RowList>
-  );
-}
-
-export function SkillRows({ entries, highlight }: { entries: readonly SkillEntry[]; highlight?: string[] }): ReactElement {
-  const router = useRouter();
-  return (
-    <RowList>
-      {entries.map((entry) => (
-        <li key={`${entry.skill.source}:${entry.skill.id}:${entry.skill.path}`}>
-          <PluginBoundary pluginId="items.row">
-            <ItemRow
-              value={{
-                item: entry.item,
-                tile: <ItemTile value={skillTile(entry, 'md')} />,
-                meta: entry.item.author ? [entry.item.author] : [],
-                highlight,
-                href: entry.href,
-                open: () => router.push(entry.href),
-                action: (
-                  <Button size="sm" variant="secondary" onClick={() => openSkill(entry)} aria-label={t('pluginsArea.skills.openNamed', { name: entry.item.name })}>
-                    {t('pluginsArea.skills.open')}
-                  </Button>
-                ),
               }}
             />
           </PluginBoundary>

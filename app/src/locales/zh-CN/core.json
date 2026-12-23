@@ -106,7 +106,10 @@
     "command": "命令",
     "skill": "技能",
     "readOnly": "只读",
-    "storedAt": "存储位置：{path}"
+    "storedAt": "存储位置：{path}",
+    "deleteHolders": "将失去它的智能体（{count}）：{agents}。",
+    "deleteNoHolder": "没有智能体拥有它。",
+    "deleteHoldersUnknown": "无法读取哪些智能体拥有它。"
   },
   "skillAttach": {
     "title": "此技能的分配范围",

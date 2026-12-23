@@ -112,7 +112,8 @@ function CardItemRow() {
   const { item } = row
   return React.createElement('div', {
     'data-card-item': item.id,
-    className: 'flex min-w-0 items-center gap-3 rounded-xl bg-card px-3 py-2',
+    // In a grid the card wraps its action under the words; a line keeps it on the right.
+    className: `flex min-w-0 items-center gap-3 rounded-xl bg-card px-3 py-2${row.layout === 'card' ? ' flex-wrap content-start' : ''}`,
   },
     row.tile,
     React.createElement('a', {

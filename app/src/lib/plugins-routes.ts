@@ -148,7 +148,7 @@ export const SPACE_HOMES: Readonly<Record<AreaSpace, string>> = {
 };
 
 /** Where a skill comes from, as the Skills space files it. */
-export const SKILL_ORIGINS = ['you', 'shipped', 'plugin', 'imported'] as const;
+export const SKILL_ORIGINS = ['you', 'shipped', 'plugin'] as const;
 export type SkillOrigin = (typeof SKILL_ORIGINS)[number];
 
 export function isSkillOrigin(value: string): value is SkillOrigin {

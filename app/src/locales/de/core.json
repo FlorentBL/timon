@@ -97,7 +97,10 @@
     "command": "Befehl",
     "skill": "Skill",
     "readOnly": "schreibgeschützt",
-    "storedAt": "Gespeichert unter {path}"
+    "storedAt": "Gespeichert unter {path}",
+    "deleteHolders": "Diese Agenten verlieren ihn ({count}): {agents}.",
+    "deleteNoHolder": "Kein Agent hat ihn.",
+    "deleteHoldersUnknown": "Welche Agenten ihn haben, konnte nicht gelesen werden."
   },
   "skillAttach": {
     "title": "Wer diesen Skill erhält",

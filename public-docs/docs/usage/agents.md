@@ -497,7 +497,9 @@ Use [Projects](projects.md) to share role defaults across a project and [Mission
 
 ## Skills
 
-A skill is a folder holding a `SKILL.md` file: a short header, then the instructions the agent follows. Timon keeps its skills in the `skills` folder of the Timon home and lists them in **Plugins**, under **Skills** at the top of the side column, one row per skill, grouped by where it comes from (Timon, your global Claude skills, the project, plugins). The side column narrows the list to one origin: yours, shipped with Timon, brought by a plugin or imported. A `SKILL.md` follows the standard Agent Skills format, so the same file works in other tools; Timon adds nothing to it, and which agents receive a skill is stored by Timon, not in the file.
+A skill is a folder holding a `SKILL.md` file: a short header, then the instructions the agent follows. Timon keeps its skills in the `skills` folder of the Timon home and lists them in **Plugins**, under **Skills** at the top of the side column, one card per skill with what it is for and the agents that hold it. The cards are filed by origin: **Yours** (your Timon skills, imported copies included, your global Claude skills and those of a project), **Included with Timon** and **Brought by a plugin**; the side column narrows the page to one of them. A `SKILL.md` follows the standard Agent Skills format, so the same file works in other tools; Timon adds nothing to it, and which agents receive a skill is stored by Timon, not in the file.
+
+Select a card to open the skill's page: **Overview** shows the instructions as the agent reads them, the tools the skill asks for and where its file is, and **Agents** lists who has it.
 
 ### How a skill reaches the agent
 
@@ -520,7 +522,9 @@ A Timon skill can reach agents at four scopes:
 | Agent role | Agents with the chosen role, such as coder or reviewer, across projects |
 | Agent | One named agent |
 
-In **Plugins → Skills**, open a Timon skill, then expand **Who receives this skill** below its header. This section lists its attachments by scope. Choose a scope, a target and **Catalogue**, **Import** or **Exclude**, then **Add**. Each existing attachment lets you change the mode or remove it. Global attachments offer Catalogue and Import only: there is no wider scope to exclude.
+To give a skill to some agents, choose **Give to an agent** on its card or its page: **Who can use it?** lists your agents, and you tick those who may. The **Agents** tab of the page does the same with one switch per agent, saved at once. Ticking an agent that lacks a tool the skill asks for tells you so before you save. Unticking an agent that has the skill from every agent, its project or its role excludes it for that agent only.
+
+For a whole project, a role or every agent, open **Who receives this skill**, below the list of agents. It lists the attachments by scope: choose a scope, a target and **Catalogue**, **Import** or **Exclude**, then **Add**. Each existing attachment lets you change the mode or remove it. Global attachments offer Catalogue and Import only: there is no wider scope to exclude.
 
 The narrowest attachment decides, from widest to narrowest: every agent, project, agent role, agent. An **Exclude** attachment removes a skill inherited from a wider scope for that target. A more specific Catalogue or Import attachment can include it again. Removing an attachment reveals the choice from the wider scopes; removing an exclusion can therefore bring the skill back. Skills Timon adds specifically for a mission are always imported and cannot be removed by an exclusion.
 
@@ -562,12 +566,14 @@ A procedure the agent must follow on every task, whatever the request says, belo
 
 ### Create a skill
 
-Open **Skills** and choose **New Timon skill**, then enter an ID: lowercase
-letters, digits, dots, underscores and hyphens; `.` and `..` alone are not
-valid IDs, and an ID already used by a Timon skill is refused. Timon creates
-the skill from a short template and opens its `SKILL.md` in the editor: write
-the instructions, then **Save** (or Ctrl+S / Cmd+S). Saving with no
-instructions is refused, and your text stays in the editor until it is saved.
+At the top of **Plugins → Skills**, **Create with an agent** opens a
+conversation that writes the skill with you, and **Write it yourself** asks for
+an ID: lowercase letters, digits, dots, underscores and hyphens; `.` and `..`
+alone are not valid IDs, and an ID already used by a Timon skill is refused.
+Timon creates the skill from a short template and opens its `SKILL.md` in the
+editor: write the instructions, then **Save** (or Ctrl+S / Cmd+S). Saving with
+no instructions is refused, and your text stays in the editor until it is
+saved.
 
 The header holds the standard fields:
 
@@ -600,12 +606,13 @@ account holds `agents:privileged-config`.
 
 ### Read or edit a skill
 
-Select a skill card to open its `SKILL.md` in a popup, rendered as Markdown.
-The eye and pencil buttons switch between the preview and the editor. Above
-them, the skill shows where it comes from, where its file is stored (with a
-button to copy the path) and, when you may change it, a button to delete it.
-Skills provided by plugins open read-only. The popup belongs to the page's
-workspace, like a file opened from the Files panel.
+The page of a skill renders its `SKILL.md`. Next to its main action, the icons
+edit it, open it in a window and delete it; deleting asks first and names the
+agents that will lose it. The window switches between the preview and the
+editor with its eye and pencil buttons, shows where the file is stored (with a
+button to copy the path), and belongs to the page's workspace, like a file
+opened from the Files panel. Skills brought by a plugin are read-only, and so
+are those included with Timon, except for the superadmin.
 
 ### Skills from Claude Code
 
@@ -628,7 +635,7 @@ folder path comes first alphabetically is used and the other is shown as
 shadowed. In a message, `/review` can stand for `code-review:review` when no
 other plugin has a skill called `review`; when several do, type the full name.
 
-To use one of them in missions, open it and choose **Import into Timon**. Pick
+To use one of them in missions, choose **Import into Timon** on its card, its page or under **Import** in the side column. Pick
 the ID of the copy (the original ID by default, with a plugin's prefix joined
 by a hyphen, as in `code-review-review`), then **Import**. Timon copies the
 skill's folder into its own skills, where you can edit it and attach it to an

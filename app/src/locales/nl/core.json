@@ -97,7 +97,10 @@
     "command": "opdracht",
     "skill": "skill",
     "readOnly": "alleen-lezen",
-    "storedAt": "Opgeslagen in {path}"
+    "storedAt": "Opgeslagen in {path}",
+    "deleteHolders": "Agents die hem verliezen ({count}): {agents}.",
+    "deleteNoHolder": "Geen enkele agent heeft hem.",
+    "deleteHoldersUnknown": "Niet te lezen welke agents hem hebben."
   },
   "skillAttach": {
     "title": "Wie deze skill krijgt",

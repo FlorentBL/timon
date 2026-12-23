@@ -6,8 +6,11 @@
  * the product's occupant beside it.
  */
 import type { CSSProperties, ReactElement } from 'react';
+import Link from 'next/link';
 import { ArrowLeft, Plug, ScrollText } from 'lucide-react';
+import { glyphOf } from '@/components/agent-avatar';
 import { monogramInk } from '@/components/app-card/app-card';
+import { t } from '@/lib/i18n';
 import { ITEMS_PAGE_SLOT, ITEMS_ROW_SLOT, ITEMS_TILE_SLOT } from '@/lib/plugin-host/slots';
 import { cn } from '@/lib/utils';
 import { Piece } from '../pieces';
@@ -19,6 +22,7 @@ import {
   useItemPage,
   useItemRow,
   useItemTile,
+  type AreaItem,
   type ItemPageValue,
   type ItemRowValue,
   type ItemTileValue,
@@ -73,9 +77,78 @@ export function ItemTile({ value }: { value: ItemTileValue }): ReactElement {
   );
 }
 
+/** How many holders a card names before it counts them. */
+const NAMED_HOLDERS = 1;
+const SHOWN_INITIALS = 3;
+
+/** Who holds it, at the foot of a card: initials, then the name or how many. */
+function Holders({ agents }: { agents: AreaItem['usedBy'] }): ReactElement | null {
+  if (agents.length === 0) return null;
+  return (
+    <span data-item-users title={agents.map((agent) => agent.name).join(', ')} className="flex min-w-0 items-center gap-2 text-[12.5px] text-muted-foreground">
+      <span aria-hidden className="flex shrink-0 -space-x-1.5">
+        {agents.slice(0, SHOWN_INITIALS).map((agent) => (
+          <span key={agent.id} className="grid size-6 place-items-center rounded-full bg-muted text-[11px] font-semibold text-foreground ring-2 ring-card">
+            {glyphOf(agent.name)}
+          </span>
+        ))}
+      </span>
+      <span className="truncate">
+        {agents.length > NAMED_HOLDERS ? t('pluginsArea.items.agentCount', { count: agents.length }) : agents[0]!.name}
+      </span>
+    </span>
+  );
+}
+
+/** The card layout of `items.row`: name and author, two lines of description, then who holds it and the one action. */
+function ProductItemCard({ row }: { row: ItemRowValue }): ReactElement {
+  const { item, highlight, meta } = row;
+  const [author, ...rest] = meta;
+  return (
+    <div
+      data-item-row={item.id}
+      data-kind={item.kind}
+      data-state={item.state}
+      data-layout="card"
+      // The card is white on the light page; its hover is a step off it.
+      className="relative flex h-full min-w-0 flex-col gap-3 rounded-[20px] bg-card p-4 transition-colors hover:bg-muted [.light_&]:shadow-[0_1px_2px_hsl(20_25%_30%/0.05),0_8px_24px_-16px_hsl(20_30%_30%/0.22)]"
+    >
+      <div className="flex min-w-0 items-center gap-3">
+        {row.tile}
+        <div className="min-w-0 flex-1">
+          {/* The whole card is the link: its `after` covers it, the action sits above. */}
+          <Link
+            href={row.href}
+            className="block truncate text-[14.5px] font-semibold after:absolute after:inset-0 after:rounded-[20px] focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring"
+          >
+            <Marked text={item.name} words={highlight} />
+          </Link>
+          {author && <p className="m-0 truncate text-[12.5px] text-muted-foreground">{author}</p>}
+        </div>
+      </div>
+      <div className="min-w-0 flex-1">
+        <p className={cn('m-0 line-clamp-2 break-words text-[13.5px] text-muted-foreground', !item.description && 'italic opacity-70')}>
+          {item.description ? <Marked text={item.description} words={highlight} /> : t('pluginsArea.items.noDescription')}
+        </p>
+        {rest.length > 0 && (
+          <p className="m-0 mt-1.5 flex min-w-0 flex-wrap gap-x-2.5 text-[12px] tabular-nums text-muted-foreground">
+            {rest.map((line) => <span key={line} className="max-w-full truncate">{line}</span>)}
+          </p>
+        )}
+        {item.note && <p className="m-0 mt-1 line-clamp-2 text-[12.5px] text-warning">{item.note}</p>}
+      </div>
+      <div className="flex min-h-9 flex-wrap items-center justify-between gap-2">
+        <Holders agents={item.usedBy} />
+        {row.action && <div className="relative z-[1] ml-auto flex shrink-0 items-center gap-2">{row.action}</div>}
+      </div>
+    </div>
+  );
+}
+
 export function ProductItemRow(): ReactElement | null {
   const row = useItemRow();
   if (!row) return null;
+  if (row.layout === 'card') return <ProductItemCard row={row} />;
   const { item, highlight } = row;
   const users = item.usedBy.map((agent) => agent.name).join(', ');
   return (
@@ -136,7 +209,7 @@ export function ProductItemPage(): ReactElement | null {
         </div>
         {page.action && <div className="flex items-center gap-2 max-[680px]:w-full">{page.action}</div>}
       </header>
-      {item.description && <p className="m-0 mt-4 max-w-[70ch] text-[15px]">{item.description}</p>}
+      {item.description && <p className="m-0 mt-4 max-w-[70ch] break-words text-[15px]">{item.description}</p>}
       {item.note && <p className="m-0 mt-3 rounded-lg bg-warning/10 px-3 py-2 text-[13px] text-warning">{item.note}</p>}
       {tabs.length > 1 && (
         <div role="tablist" className="mt-6 flex flex-wrap gap-1">

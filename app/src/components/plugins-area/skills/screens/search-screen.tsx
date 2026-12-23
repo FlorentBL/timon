@@ -4,8 +4,8 @@
 import type { ReactElement } from 'react';
 import { t } from '@/lib/i18n';
 import { AlsoIn, SourceNotice } from '../../also-in';
-import { SkillRows } from '../../items/entry-rows';
 import { PluginEmptyState } from '../../pieces';
+import { SkillRows } from '../lists';
 import { Loading, Screen, ScreenHead } from '../../screen-parts';
 import { useAreaMatches } from '../../search';
 import { useAreaSources } from '../../sources';
