@@ -197,6 +197,23 @@ test('a page of the product the owner cannot open is refused; one they can open 
   assert.equal((await call('POST', '/api/navigate/proposals', asAgent, { path: '/plugins/connectors' })).status, 202);
 });
 
+test('a path from before the Plugins area leads where the page stands now, under the same grants', async () => {
+  for (const [asked, params, expected] of [
+    ['/mcp', undefined, '/plugins/connectors'],
+    ['/skills', undefined, '/plugins/skills'],
+    ['/capabilities', { tab: 'mcp' }, '/plugins/connectors'],
+    ['/capabilities', undefined, '/plugins/skills'],
+  ] as const) {
+    const r = await call('POST', '/api/navigate/proposals', asAgent, { path: asked, params });
+    assert.equal(r.status, 202, asked);
+    assert.deepEqual(r.json.proposal, { path: expected }, asked);
+    assert.match((r.json.warnings as string[])[0]!, new RegExp(`is now ${expected}`), asked);
+  }
+  const refused = await call('POST', '/api/navigate/proposals', asKanbanAgent, { path: '/mcp' });
+  assert.equal(refused.status, 400);
+  assert.deepEqual((refused.json.problems as Array<{ code: string }>).map((p) => p.code), ['page_not_allowed']);
+});
+
 test('a listed plugin page goes through without warning; a hidden one reads like any unknown path', async () => {
   const acme = await call('POST', '/api/navigate/proposals', asLimitedAgent, { path: '/acme' });
   assert.equal(acme.status, 202);
