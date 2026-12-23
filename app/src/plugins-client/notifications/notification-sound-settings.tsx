@@ -28,7 +28,7 @@ import {
   type SoundEvent,
 } from '@/lib/notification-sounds';
 
-const SELECT = 'h-8 rounded-md border border-border bg-background px-2 text-[13px] focus:outline-none focus:ring-1 focus:ring-primary disabled:opacity-60 [@media_(pointer:coarse)]:text-[16px]';
+const SELECT = 'h-8 rounded-md border border-border bg-field-page px-2 text-[13px] focus:outline-none focus:ring-1 focus:ring-primary disabled:opacity-60 [@media_(pointer:coarse)]:text-[16px]';
 
 /** Grafted in the Notifications pane of the settings (`settings.notifications`). */
 export function NotificationSoundSettings(): ReactElement {
@@ -54,7 +54,7 @@ export function NotificationSoundSettings(): ReactElement {
     <section
       data-notification-sound-settings
       aria-labelledby={`${id}-title`}
-      className="mt-4 max-w-2xl rounded-xl border border-border/60 bg-card/80 px-4 py-3"
+      className="mt-4 max-w-2xl rounded-xl border border-border/60 bg-panel-card/80 px-4 py-3"
     >
       <h2 id={`${id}-title`} className="text-sm font-semibold">{t('notifications.sounds.title')}</h2>
       <p className="mt-0.5 max-w-[65ch] text-xs text-muted-foreground">{t('notifications.sounds.hint')}</p>

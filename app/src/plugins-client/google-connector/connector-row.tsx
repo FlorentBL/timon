@@ -41,7 +41,7 @@ export function GoogleConnectorRow(): ReactElement | null {
         {t('googleConnector.title')}
       </h2>
       <button type="button" onClick={() => router.push(GOOGLE_CONNECTOR_ROUTE)}
-        className="flex w-full max-w-xl items-center gap-3 rounded-xl bg-muted px-3 py-2.5 text-left hover:bg-muted/70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
+        className="flex w-full max-w-xl items-center gap-3 rounded-xl bg-panel px-3 py-2.5 text-left hover:bg-muted/70 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">
         <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-background"><GoogleMark className="size-5" /></span>
         <span className="min-w-0 flex-1 space-y-0.5">
           <span className="block truncate text-[13px] font-medium">{t('googleConnector.rowTitle')}</span>

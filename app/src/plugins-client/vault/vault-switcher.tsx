@@ -163,7 +163,7 @@ export function VaultSwitcher({ value, onChange, onVaultsChanged }: Props): Reac
             <Input className="h-8 w-44 text-xs" value={name} onChange={(e) => setName(e.target.value)}
               placeholder={t('vault.namePlaceholder')} aria-label={t('vault.nameLabel')} />
           </div>
-          <textarea className="min-h-16 rounded-md bg-background p-2 text-xs [@media_(pointer:coarse)]:text-[16px]" value={excludeText}
+          <textarea className="min-h-16 rounded-md bg-field-page p-2 text-xs [@media_(pointer:coarse)]:text-[16px]" value={excludeText}
             onChange={(e) => setExcludeText(e.target.value)} aria-label={t('vault.exclusions')}
             placeholder={t('vault.excludePlaceholder', { folders: (list?.defaultExclude ?? []).join(', ') })} />
           <div className="flex gap-2">
@@ -176,7 +176,7 @@ export function VaultSwitcher({ value, onChange, onVaultsChanged }: Props): Reac
       {panel === 'edit' && current && (
         <div className="flex flex-col gap-2">
           <p className="text-muted-foreground">{t('vault.excludeHint')}</p>
-          <textarea className="min-h-20 rounded-md bg-background p-2 text-xs [@media_(pointer:coarse)]:text-[16px]" value={excludeText}
+          <textarea className="min-h-20 rounded-md bg-field-page p-2 text-xs [@media_(pointer:coarse)]:text-[16px]" value={excludeText}
             onChange={(e) => setExcludeText(e.target.value)} aria-label={t('vault.exclusions')} />
           <div className="flex gap-2">
             <Button size="sm" onClick={() => void saveExclude()} disabled={busy}>{t('vault.save')}</Button>

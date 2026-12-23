@@ -1208,7 +1208,7 @@ export function AgentEditor({ agent, isNew, onClose, onDirtyChange, initialTab }
                 className={cn(
                   'shrink-0 whitespace-nowrap rounded-md px-3.5 py-1.5 text-[11.5px] font-semibold uppercase tracking-[0.1em] transition-all',
                   tab === step
-                    ? 'bg-background text-foreground shadow'
+                    ? 'bg-field-page text-foreground shadow'
                     : 'text-muted-foreground hover:text-foreground',
                 )}
               >
@@ -2081,7 +2081,7 @@ function SkillModeList({ checked, modes, weights, readsOnDemand, excluded, onCha
                     onClick={() => onChange(id, m)}
                     className={cn(
                       'rounded-full px-2.5 py-0.5 text-[11px] transition-colors disabled:cursor-default',
-                      mode === m ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground disabled:opacity-60 disabled:hover:text-muted-foreground',
+                      mode === m ? 'bg-field-page text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground disabled:opacity-60 disabled:hover:text-muted-foreground',
                     )}
                   >
                     {t(m === 'include' ? 'editPage.skillModeInclude' : 'editPage.skillModeImport')}

@@ -126,7 +126,7 @@ function ChoiceRow({ checked, disabled = false, onChoose, title, badges, childre
 }): ReactElement {
   return (
     <li className="space-y-2">
-      <div className={cn('space-y-2 rounded-lg bg-muted/40 p-4', checked && 'bg-primary/5 ring-1 ring-primary/40')}>
+      <div className={cn('space-y-2 rounded-lg bg-panel/40 p-4', checked && 'bg-primary/5 ring-1 ring-primary/40')}>
         <button
           type="button"
           role="radio"

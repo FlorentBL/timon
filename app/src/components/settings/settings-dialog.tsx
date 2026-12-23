@@ -284,7 +284,7 @@ function SettingsPanel({ onClose, unsavedRef }: { onClose: () => void; unsavedRe
     <div className="flex min-h-0 w-full flex-col md:flex-row">
       <nav
         aria-label={t('settingsPage.categories')}
-        className="hidden w-[220px] shrink-0 flex-col overflow-y-auto bg-muted/30 px-3 py-5 md:flex"
+        className="hidden w-[220px] shrink-0 flex-col overflow-y-auto bg-panel/30 px-3 py-5 md:flex"
       >
         <DialogTitle className="px-2.5 text-[20px] font-semibold tracking-[-0.02em]">
           {t('settings.title')}
@@ -357,7 +357,7 @@ function SettingsPanel({ onClose, unsavedRef }: { onClose: () => void; unsavedRe
         <SettingsAccount className="mt-auto" view={accountView} onSelect={selectAccount} />
       </nav>
 
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-card">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-sheet">
         {accountView ? (
           <>
             {/* Below sm the dialog frame goes fullscreen (h-[100dvh]): this header
@@ -387,7 +387,7 @@ function SettingsPanel({ onClose, unsavedRef }: { onClose: () => void; unsavedRe
             id="settings-category"
             value={resolved?.category.id ?? ''}
             onChange={(e) => select({ category: e.target.value as SettingsCategoryId, tab: null })}
-            className="h-9 min-w-0 flex-1 rounded-lg border-0 bg-muted/70 px-3 text-[13px] font-medium text-foreground outline-none ring-1 ring-border/60 focus-visible:ring-ring md:hidden [@media_(pointer:coarse)]:text-[16px]"
+            className="h-9 min-w-0 flex-1 rounded-lg border-0 bg-field/70 px-3 text-[13px] font-medium text-foreground outline-none ring-1 ring-border/60 focus-visible:ring-ring md:hidden [@media_(pointer:coarse)]:text-[16px]"
           >
             {navGroups.map((group) => {
               const options = group.categories.map((category) => (
@@ -403,7 +403,7 @@ function SettingsPanel({ onClose, unsavedRef }: { onClose: () => void; unsavedRe
               aria-label={categoryLabel('plugins')}
               value={resolved.tab.id}
               onChange={(e) => select({ category: 'plugins', tab: e.target.value })}
-              className="h-9 min-w-0 flex-1 rounded-lg border-0 bg-muted/70 px-3 text-[13px] font-medium text-foreground outline-none ring-1 ring-border/60 focus-visible:ring-ring md:hidden [@media_(pointer:coarse)]:text-[16px]"
+              className="h-9 min-w-0 flex-1 rounded-lg border-0 bg-field/70 px-3 text-[13px] font-medium text-foreground outline-none ring-1 ring-border/60 focus-visible:ring-ring md:hidden [@media_(pointer:coarse)]:text-[16px]"
             >
               {resolved.category.tabs.map((tab) => (
                 <option key={tab.id} value={tab.id}>{tabLabel('plugins', tab)}</option>
@@ -441,7 +441,7 @@ function SettingsPanel({ onClose, unsavedRef }: { onClose: () => void; unsavedRe
                     className={cn(
                       'shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 text-[12px] font-medium transition-colors',
                       active
-                        ? 'bg-background text-foreground shadow'
+                        ? 'bg-field-page text-foreground shadow'
                         : 'text-muted-foreground hover:text-foreground',
                     )}
                   >

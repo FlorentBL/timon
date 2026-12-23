@@ -280,7 +280,7 @@ export function SecretItems({
             }}
             placeholder={t('secretsPage.vault.search')}
             aria-label={t('secretsPage.vault.search')}
-            className="h-9 w-full rounded-lg bg-muted pl-8 pr-3 text-[13px] outline-none [@media_(pointer:coarse)]:text-[16px] placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-ring"
+            className="h-9 w-full rounded-lg bg-field pl-8 pr-3 text-[13px] outline-none [@media_(pointer:coarse)]:text-[16px] placeholder:text-muted-foreground focus-visible:ring-1 focus-visible:ring-ring"
           />
         </div>
         <Button

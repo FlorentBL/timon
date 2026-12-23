@@ -62,7 +62,7 @@ export function UninstallRow({ pluginId, name, onRemoved }: {
   };
 
   return (
-    <div className="rounded-xl bg-muted p-1" data-testid="page-uninstall">
+    <div className="rounded-xl bg-panel p-1" data-testid="page-uninstall">
       <ProviderSettingRow
         title={t('pluginsPlugin.uninstall.title', { name })}
         status={t('pluginsPlugin.uninstall.hint')}

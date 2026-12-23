@@ -263,7 +263,7 @@ function AgentSearchPanel({ id, onChoose, onClose, autoFocus, className }: {
     {entries && !found.length && <p role="status" data-agents-search-empty className="px-3 py-4 text-center text-sm text-muted-foreground">
       {t('agentsSearch.empty')}
     </p>}
-    <div className="flex h-11 shrink-0 items-center gap-2 rounded-lg bg-muted/60 px-3 focus-within:ring-2 focus-within:ring-ring">
+    <div className="flex h-11 shrink-0 items-center gap-2 rounded-lg bg-field/60 px-3 focus-within:ring-2 focus-within:ring-ring">
       <Search aria-hidden className="size-4 shrink-0 text-muted-foreground" />
       <input
         type="search"
