@@ -437,7 +437,7 @@ export function writeTargetsOf(toolName: string, input: unknown, cwd: string, ho
 export type SessionCall = {
   readonly kind: string | null;
   readonly paths: readonly string[];
-  /** Cf. `PermissionRequest.mcpTool`. */
+  /** Cf. `backends/acp/mcp-identity.ts`. */
   readonly mcpTool?: string;
 };
 

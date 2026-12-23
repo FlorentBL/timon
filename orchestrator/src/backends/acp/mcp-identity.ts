@@ -85,6 +85,21 @@ function onlyReading(name: string, servers: readonly string[]): string | null {
   return found.length === 1 ? found[0]! : null;
 }
 
+/**
+ * The identity opens a rule that lasts, so no driver may claim it: it is kept
+ * here, outside `PermissionRequest`, for the daemon's ACP driver to set. A
+ * plugin's driver has no way in, and a copy of a request does not carry it.
+ */
+const identified = new WeakMap<object, string>();
+
+export function markMcpTool(request: object, tool: string): void {
+  identified.set(request, tool);
+}
+
+export function mcpToolOf(request: object): string | undefined {
+  return identified.get(request);
+}
+
 export function acpMcpTool(request: AcpMcpRequest, servers: readonly string[]): string | null {
   // A shell, edit, delete or move call is never an MCP one, and a `read` or `fetch` that looks like
   // one contradicts itself, whether the request says so or the announcement did.

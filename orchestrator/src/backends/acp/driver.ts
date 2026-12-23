@@ -31,7 +31,7 @@ import {
 import { signInAdvice, type AcpSignIn } from './auth.js';
 import { AcpEventMapper, acpInitEvent, acpUpdateSessionId, toolName } from './events.js';
 import { acpExtensionCards, type AcpExtensionHandler } from './extensions.js';
-import { acpMcpTool } from './mcp-identity.js';
+import { acpMcpTool, markMcpTool } from './mcp-identity.js';
 
 /** JSON-RPC code ACP uses for "authenticate first". */
 export const RPC_AUTH_REQUIRED = -32000;
@@ -890,15 +890,16 @@ export class AcpSessionDriver implements SessionDriver {
     const paths = callPaths(call);
     const name = str((call as AcpRecord).name);
     const mcpTool = acpMcpTool({ kind, title, input: rawInput, paths, name, announced: known }, this.mcpServerNames);
-    return {
+    const request: PermissionRequest = {
       toolCallId,
       tool: toolName({ kind, title, rawInput }),
       title,
       input: rawInput ?? {},
       kind,
       ...(paths.length ? { paths } : {}),
-      ...(mcpTool ? { mcpTool } : {}),
     };
+    if (mcpTool) markMcpTool(request, mcpTool);
+    return request;
   }
 
   /** The host's answer, or a denial: a host that rejects (headless, no card

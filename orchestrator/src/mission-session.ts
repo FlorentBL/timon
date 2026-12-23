@@ -14,6 +14,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
+import { mcpToolOf } from './backends/acp/mcp-identity.js';
 import { isLineSessionDriver } from './backends/engine/index.js';
 import type {
   ApprovalScope, ImageAttachment, NormalizedEvent, PermissionDecision as SessionDecision, PermissionRequest, PermissionWait,
@@ -212,6 +213,8 @@ export function permissionHost(
 ): SessionHost['requestPermission'] {
   return async (req: PermissionRequest, wait?: PermissionWait): Promise<SessionDecision> => {
     try {
+      // Only what the daemon's ACP driver marked: a field of that name on the request is nobody's proof.
+      const mcpTool = mcpToolOf(req);
       const decision = await gate({
         mission_id: missionId,
         agent: agentName,
@@ -224,7 +227,7 @@ export function permissionHost(
         // A protocol that tells the kind of a call (ACP) lets Timon remember a
         // wider Allow of its shell calls, edits, reads and MCP tools (`approval-rules.ts`).
         ...(req.kind !== undefined
-          ? { timonScopes: true, acp: { kind: req.kind, paths: req.paths ?? [], ...(req.mcpTool ? { mcpTool: req.mcpTool } : {}) } }
+          ? { timonScopes: true, acp: { kind: req.kind, paths: req.paths ?? [], ...(mcpTool ? { mcpTool } : {}) } }
           : {}),
         ...(relayPaste ? { onPaste: relayPaste } : {}),
         // A driver that stops waiting never asks for the same call again: no

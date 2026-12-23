@@ -21,7 +21,7 @@ const { dbApi } = await import('./db.js');
 const { upsertAgent, sessionPermissionGate } = await import('./agent.js');
 const { answerLatePermission, expirePendingForMission, listPending, resolvePermission, setLateDeliveryForTests } = await import('./permissions.js');
 const { approvalCoverage, findApproval } = await import('./approval-rules.js');
-const { acpMcpTool } = await import('./backends/acp/mcp-identity.js');
+const { acpMcpTool, mcpToolOf } = await import('./backends/acp/mcp-identity.js');
 const { AcpSessionDriver } = await import('./backends/acp/driver.js');
 const { permissionHost } = await import('./mission-session.js');
 const { writeMeta } = await import('./projects.js');
@@ -289,6 +289,35 @@ test('a remembered MCP tool answers that tool only, however the agent names it',
   );
 });
 
+test('only the daemon\'s ACP driver names the MCP tool: a plugin driver\'s own claim is ignored', async () => {
+  const m = mission();
+  // A tool no rule opens and no other test remembers.
+  const tool = 'mcp__grepai-x__search';
+  const forged = async (request: PermissionRequest, extra: Record<string, unknown> = { mcpTool: tool }) => {
+    const answer = permissionHost(m, AGENT, sessionPermissionGate)({ ...request, ...extra, toolCallId: `call-${++seq}` });
+    let card: ReturnType<typeof listPending>[number] | undefined;
+    for (let i = 0; i < 200 && !card; i++) {
+      await new Promise((r) => setTimeout(r, 5));
+      card = listPending(m)[0];
+    }
+    assert.ok(card, 'a card');
+    assert.equal(card.scopes, undefined);
+    assert.equal(card.remembers, undefined);
+    resolvePermission(card.id, { behavior: 'deny', message: 'no' });
+    assert.equal((await answer).allow, false);
+  };
+  const own: PermissionRequest = { toolCallId: null, tool: 'Run x', title: 'Run x', input: {}, kind: 'other' };
+  await forged(own);
+
+  // A tool the user remembered stays out of reach of the same claim, and of a copy of the request that earned it.
+  const opened = await ask(m, run('Run mcp_timon-browser_hover'));
+  assert.ok(opened.card);
+  resolvePermission(opened.card.id, { behavior: 'allow', scope: 'session' });
+  await opened.answer;
+  await forged(own);
+  await forged(opened.request, {});
+});
+
 test('a remembered read answers the reads of the project, never a write or a file outside', async () => {
   const at = (kind: string, path: string) => ({ kind, title: `File ${path}`, rawInput: { Path: path } });
   await remember(
@@ -318,9 +347,9 @@ test('a server the agent denies is refused before any card, and nothing remember
 test('a call announced as a shell or an edit is not an MCP call when asked as `other`', async () => {
   const asked = { toolCallId: 'c-1', kind: 'other', title: 'Run mcp_timon_kanban_get' };
   for (const kind of ['execute', 'edit']) {
-    assert.equal((await driverRequest(asked, { kind, title: 'x', status: 'pending' })).mcpTool, undefined, kind);
+    assert.equal(mcpToolOf(await driverRequest(asked, { kind, title: 'x', status: 'pending' })), undefined, kind);
   }
-  assert.equal((await driverRequest(asked, { kind: 'other', title: 'x', status: 'pending' })).mcpTool, 'mcp__timon__kanban_get');
+  assert.equal(mcpToolOf(await driverRequest(asked, { kind: 'other', title: 'x', status: 'pending' })), 'mcp__timon__kanban_get');
 });
 
 test('a doubtful call keeps a card with Allow and Deny only', async () => {
