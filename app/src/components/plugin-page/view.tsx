@@ -111,11 +111,17 @@ function Warnings({ model, page, view, unread }: {
           {refusalText(refused)}
         </Note>
       )}
-      {view?.installed && view.refusal && (
+      {view?.installed && view.refusal && !unsigned && (
         <p className={cn('m-0 rounded-2xl px-3.5 py-3 text-[13.5px]', blockedTone(view))} role="status" data-testid="page-blocked">{view.refusal}</p>
       )}
       {model.trust === 'community' && !refused && <Note testId="page-community">{t('pluginsPage.catalog.trustHint.community')}</Note>}
-      {unsigned && <Note testId="page-unsigned">{t('pluginsPlugin.warnings.unsigned')}</Note>}
+      {unsigned && (
+        <Note testId="page-unsigned">
+          {t('pluginsPlugin.warnings.unsigned')}
+          {/* The daemon's reason for not loading it is about the same missing signature: one block, not two. */}
+          {view?.refusal && <span className="mt-1 block opacity-80" data-testid="page-blocked">{view.refusal}</span>}
+        </Note>
+      )}
       {view?.card.awaitingApproval && (
         <Note testId="page-awaiting">{t(view.card.builtin ? 'pluginsPage.awaitingApprovalBuiltinHint' : 'pluginsPage.awaitingApprovalHint')}</Note>
       )}
@@ -401,7 +407,7 @@ export function PluginPageView({ page }: { page: MarketplacePageValue | null }):
           <Warnings model={model} page={local} view={view} unread={unread} />
 
           <Tabs value={shown} onValueChange={(next) => setTab(next as PageTab)}>
-            <TabsList className="h-auto max-w-full justify-start overflow-x-auto rounded-xl bg-card">
+            <TabsList className="h-auto max-w-full justify-start overflow-x-auto scrollbar-none rounded-xl bg-card">
               {tabs.map((name) => (
                 <TabsTrigger key={name} value={name} className="gap-1.5" data-tab={name}>
                   {t(`pluginsPlugin.tabs.${name}`)}
