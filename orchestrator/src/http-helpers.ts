@@ -28,7 +28,7 @@ import {
 import { defaultBackendName } from './backends/index.js';
 import { redirectIfStillDry, type FallbackTarget } from './backend-fallback.js';
 import { attachmentsRefusal } from './backends/capabilities.js';
-import { rejectIfDenied } from './users/identity.js';
+import { rejectIfDenied, spawnOwnerOf } from './users/identity.js';
 import { rejectIfAgentDenied } from './users/sharing-gate.js';
 import { launchErrorStatus, missionLaunchErrorBody } from './resources.js';
 import { isPrivilegedCaller, overrideAuthority, rejectOverride, type SpawnOverrides, spawnOverrideRefusal, spawnWideningDenied } from './users/privileged-overrides.js';
@@ -168,7 +168,7 @@ const handleSpawnOnce = async (req: express.Request, res: express.Response) => {
   if (rejectIfDenied(req, res, 'missions:spawn')) return;
   const body = req.body as SpawnBody;
   const receipt = channelReceipt(body);
-  const previousMission = receipt && findChannelMission(receipt, req.auth?.user?.id ?? null);
+  const previousMission = receipt && findChannelMission(receipt, spawnOwnerOf(req.auth));
   if (previousMission) { res.status(200).json({ mission_id: previousMission, idempotent: true }); return; }
   if (body.trace_id !== undefined && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.trace_id)) {
     res.status(400).json(apiError('trace_id_invalid', 'trace_id must be a UUID'));
@@ -256,7 +256,7 @@ const handleSpawnOnce = async (req: express.Request, res: express.Response) => {
   // Idempotency: replay the cached mission_id when the same key fires
   // again within TTL. Cleared inline of any stale entries to keep the
   // map bounded without a separate sweeper.
-  const ownerUserId = req.auth?.user?.id ?? null;
+  const ownerUserId = spawnOwnerOf(req.auth);
   const key = body.idempotency_key ? idempotencyKey(body.idempotency_key, ownerUserId) : undefined;
   if (key) {
     const hit = idempotentMission(key);
@@ -326,6 +326,6 @@ const handleSpawnOnce = async (req: express.Request, res: express.Response) => {
 export const handleSpawn = async (req: express.Request, res: express.Response): Promise<void> => {
   const receipt = channelReceipt(req.body ?? {});
   if (!receipt) return handleSpawnOnce(req, res);
-  const key = JSON.stringify([req.auth?.user?.id ?? null, receipt.channel, receipt.id]);
+  const key = JSON.stringify([spawnOwnerOf(req.auth), receipt.channel, receipt.id]);
   return serializeReceipt(key, () => handleSpawnOnce(req, res));
 };

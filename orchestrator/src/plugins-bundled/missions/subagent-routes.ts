@@ -10,15 +10,16 @@ import { reauthenticate } from '../http/auth.js';
 import { runSubagent } from './subagents.js';
 import { SubagentError } from './subagent-runner.js';
 
-function missionCanRun(missionId: string, ownerId: string): boolean {
+/** `ownerId` is the account it runs for; a mission of a plugin's job (`pluginOwner`) belongs to the plugin. */
+function missionCanRun(missionId: string, ownerId: string, pluginOwner?: string): boolean {
   // Remote mission tokens are capped to reads and notifications. The local
   // communication exception must never restore the owner's launch rights.
   if (dbApi.missionRemoteOrigin(missionId)) return false;
   // Read as the owner, never unscoped: a mission its owner can no longer see
   // (project access withdrawn) loses its launch right with it.
-  const mission = scopedDb({ id: ownerId, isSuperadmin: false, permissions: [] }).getMission(missionId);
+  const mission = scopedDb({ id: ownerId, isSuperadmin: false, permissions: [], ...(pluginOwner ? { pluginOwner } : {}) }).getMission(missionId);
   const owner = dbApi.getUserById(ownerId);
-  return mission?.status === 'running' && mission.owner_user_id === ownerId
+  return mission?.status === 'running' && dbApi.missionWorksFor(mission, ownerId)
     && !isReadOnlySource(mission.source_meta) && owner?.status === 'active'
     && agentCommunicationAllowed(owner, dbApi.listPermissionsForUser(owner.id), 'missions:spawn');
 }
@@ -34,10 +35,10 @@ export function authorizeSubagent(req: Request) {
     const ownerId = auth.user.id;
     const stillAllowed = (): boolean => {
       const live = reauthenticate(req, auth)?.auth;
-      return live?.missionId === missionId && missionCanRun(missionId, ownerId);
+      return live?.missionId === missionId && missionCanRun(missionId, ownerId, auth.pluginOwner);
     };
     // `missionId` sends the run's lifecycle to this mission's thread; the operator branch has none and writes nothing.
-    if (missionCanRun(missionId, ownerId)) return {
+    if (missionCanRun(missionId, ownerId, auth.pluginOwner)) return {
       key: JSON.stringify([ownerId, missionId]), ownerId, missionId, stillAllowed,
       seriesFallback(backend: string) {
         const task = dbApi.getTaskByMission(missionId);

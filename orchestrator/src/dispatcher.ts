@@ -38,6 +38,7 @@ import { agentDir } from './paths.js';
 import { notifyUser } from './notify.js';
 import { daemonMessage, type DaemonMessage } from './daemon-message.js';
 import { accountBlock, accountHolds } from './users/account-access.js';
+import { isPluginOwner } from './users/api-tokens.js';
 import { pluginActivity } from './plugins/plugin-activity.js';
 import { pluginInactiveRefusal, pluginOfTask } from './plugins/plugin-standby-store.js';
 import { projectWorkRefusal } from './users/project-work.js';
@@ -1555,9 +1556,12 @@ export function blockIfExtrasWiden(task: TaskRow, agentName: string): boolean {
   const reason = `The extras of this task would give agent "${agentName}", which runs it, more than it holds: ${refusal}. `
     + `Remove these extras from the task, or grant them to "${agentName}" first, then retry the task.`;
   console.warn(`[dispatcher] task ${task.id} → BLOCKED: ${reason}`);
+  const creatorOwner = task.creator_mission_id ? dbApi.missionOwnerId(task.creator_mission_id) : null;
   dbApi.insertAuditLog({
-    userId: task.creator_mission_id ? dbApi.missionOwnerId(task.creator_mission_id) : task.owner_user_id ?? null,
-    actor: 'api-token',
+    userId: task.creator_mission_id
+      ? dbApi.missionAccount(task.creator_mission_id)?.id ?? creatorOwner
+      : task.owner_user_id ?? null,
+    actor: isPluginOwner(creatorOwner) ? `api-token:${creatorOwner}` : 'api-token',
     action: 'task.override_denied',
     target: `task:${task.id} agent:${agentName} — ${refusal}`,
   });
