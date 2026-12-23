@@ -1,25 +1,25 @@
 /**
- * What the Connectors space counts and searches: the official connectors of the
- * catalogue and the MCP servers of this machine, as one list of the common card.
+ * What the Connectors space counts, searches and paints: the official
+ * connectors of the catalogue and the MCP servers of this machine, as one list
+ * of the common card, each with its real state and who uses it.
  */
 import { appCardApp, type AppView } from '@/plugins-client/mcp-apps/connectors-section';
 import type { AppCardCategory } from '@/components/app-card/app-card-context';
+import { agentLabel } from '@/lib/agent-display-name-rule';
 import { getLocale, t } from '@/lib/i18n';
 import { matchFields, type SearchFields } from '@/lib/plugin-search';
 import { connectorHref } from '@/lib/plugins-routes';
 import type { AreaItem, ItemLogo } from '../items/context';
 import type { SourceRead } from '../use-source';
+import {
+  healthOf, holdersOf, needsRepair, originOf,
+  type AgentRef, type ConnectorHealth, type ConnectorOrigin, type ServerSummary,
+} from './model';
+
+export type { ServerSummary } from './model';
 
 /** Fired by the screens that add, change or remove a server: the counts follow. */
 export const CONNECTORS_CHANGED = 'timon-connectors-changed';
-
-export type ServerSummary = {
-  id: string;
-  name?: string;
-  description?: string;
-  last_status?: string;
-  oauth_status?: 'none' | 'pending' | 'authorized' | 'expired';
-};
 
 export type ConnectorEntry = {
   item: AreaItem;
@@ -29,66 +29,102 @@ export type ConnectorEntry = {
   category: AppCardCategory | null;
   /** Examples of what to ask, for a connector of the catalogue. */
   examples: readonly string[];
+  view: AppView | null;
+  server: ServerSummary | null;
+  origin: ConnectorOrigin;
+  health: ConnectorHealth;
+  /** Who uses it; `null` when this account cannot read it, or Claude decides it. */
+  holders: AgentRef[] | null;
+  /** It takes a key, and the vault that would keep it is switched off. */
+  vaultOff: boolean;
+  /** The official connector this server's id keeps from being connected. */
+  shadows: string | null;
 };
 
-function needsSignIn(server: ServerSummary): boolean {
-  return server.last_status === 'needs-auth' || server.oauth_status === 'pending' || server.oauth_status === 'expired';
+/** The sentence under a connector that needs something, or `null`. */
+export function healthNote(health: ConnectorHealth, origin: ConnectorOrigin): string | null {
+  if (!needsRepair(health)) return null;
+  if (health === 'held') return t('mcpPage.heldBack.vaultOffHint');
+  if ((origin === 'claude_ai' || origin === 'claude_cli') && health !== 'failed') return t('connectorsSpace.state.claudeSignIn');
+  return t(`connectorsSpace.state.${health}Note`);
+}
+
+export function originLabel(origin: ConnectorOrigin, server: ServerSummary | null): string {
+  if (origin === 'manual' && server?.created_by) return t('connectorsSpace.origin.agent', { agent: server.created_by.agent });
+  return t(`connectorsSpace.origin.${origin}`);
+}
+
+function entryOf(
+  id: string,
+  view: AppView | null,
+  server: ServerSummary | null,
+  agents: readonly AgentRef[] | null,
+  locale: string,
+  extra: { vaultOff?: boolean; shadows?: string | null } = {},
+): ConnectorEntry {
+  const app = view ? appCardApp(view, locale) : null;
+  const origin = originOf(id, server, view);
+  const health = healthOf(server, view);
+  // Claude's own connectors are on for its agents unless one opts out: no list says who holds them.
+  const holders = origin === 'claude_ai' || origin === 'claude_cli' ? null : holdersOf(agents, id);
+  return {
+    item: {
+      kind: 'connector',
+      id,
+      name: app?.name ?? (server?.name || id),
+      description: app?.tagline ?? server?.description ?? null,
+      author: app?.publisher ?? originLabel(origin, server),
+      state: health === 'available' ? 'available' : needsRepair(health) ? 'attention' : 'connected',
+      note: healthNote(health, origin),
+      usedBy: (holders ?? []).map((agent) => ({ id: agent.name, name: agentLabel(agent) })),
+    },
+    href: connectorHref(id),
+    logo: app ? { color: app.icon.color, monogram: app.icon.monogram, mark: app.icon.logo ?? null } : null,
+    category: app?.category ?? null,
+    examples: app?.examples ?? [],
+    view,
+    server,
+    origin,
+    health,
+    holders,
+    vaultOff: extra.vaultOff === true && view?.auth.type === 'key',
+    shadows: extra.shadows ?? null,
+  };
 }
 
 /** The catalogue first, then the servers no connector of it stands for. */
-export function connectorEntries(apps: readonly AppView[], servers: readonly ServerSummary[], locale: string): ConnectorEntry[] {
+export function connectorEntries(
+  apps: readonly AppView[],
+  servers: readonly ServerSummary[],
+  locale: string,
+  agents: readonly AgentRef[] | null = null,
+  vault = true,
+): ConnectorEntry[] {
   const byId = new Map(servers.map((server) => [server.id, server]));
   const taken = new Set<string>();
+  const shadowed = new Map<string, string>();
   const out: ConnectorEntry[] = [];
   for (const view of apps) {
+    const id = view.state.mcp_id;
     // A server of the same id added by hand: it is listed as that server.
-    if (view.state.blocked) continue;
-    const app = appCardApp(view, locale);
-    const server = byId.get(app.mcpId);
-    taken.add(app.mcpId);
-    const connected = view.state.connected;
-    const waiting = connected && (
-      (view.auth.type === 'oauth' && view.state.oauth_status !== 'authorized')
-      || (server !== undefined && needsSignIn(server))
-    );
-    out.push({
-      item: {
-        kind: 'connector',
-        id: app.mcpId,
-        name: app.name,
-        description: app.tagline,
-        author: app.publisher,
-        state: waiting ? 'attention' : connected ? 'connected' : 'available',
-        note: waiting ? t('pluginsArea.connectors.signIn') : null,
-        usedBy: [],
-      },
-      href: connectorHref(app.mcpId),
-      logo: { color: app.icon.color, monogram: app.icon.monogram, mark: app.icon.logo ?? null },
-      category: app.category,
-      examples: app.examples,
-    });
+    if (view.state.blocked) {
+      shadowed.set(id, view.name);
+      continue;
+    }
+    taken.add(id);
+    out.push(entryOf(id, view, byId.get(id) ?? null, agents, locale, { vaultOff: !vault }));
   }
   for (const server of servers) {
-    if (taken.has(server.id)) continue;
-    const waiting = needsSignIn(server);
-    out.push({
-      item: {
-        kind: 'connector',
-        id: server.id,
-        name: server.name || server.id,
-        description: server.description ?? null,
-        author: null,
-        state: waiting ? 'attention' : 'connected',
-        note: waiting ? t('pluginsArea.connectors.signIn') : null,
-        usedBy: [],
-      },
-      href: connectorHref(server.id),
-      logo: null,
-      category: null,
-      examples: [],
-    });
+    if (!taken.has(server.id)) out.push(entryOf(server.id, null, server, agents, locale, { shadows: shadowed.get(server.id) }));
   }
   return out;
+}
+
+/** What is declared on this machine: what needs a repair first, then by name. */
+export function declaredFirst(entries: readonly ConnectorEntry[]): ConnectorEntry[] {
+  return entries
+    .filter((entry) => entry.health !== 'available')
+    .sort((a, b) => Number(needsRepair(b.health)) - Number(needsRepair(a.health)) || a.item.name.localeCompare(b.item.name));
 }
 
 async function json<T>(url: string, signal: AbortSignal): Promise<T | null> {
@@ -101,9 +137,11 @@ async function json<T>(url: string, signal: AbortSignal): Promise<T | null> {
 
 /** One of the two reads failing leaves the other's answer, said partial. */
 export async function loadConnectors(signal: AbortSignal): Promise<SourceRead<ConnectorEntry>> {
-  const [apps, servers] = await Promise.allSettled([
-    json<{ apps?: AppView[] }>('/api/ui/mcp-apps', signal),
+  const [apps, servers, agents] = await Promise.allSettled([
+    json<{ apps?: AppView[]; vault?: boolean }>('/api/ui/mcp-apps', signal),
     json<{ servers?: ServerSummary[] }>('/api/ui/mcp', signal),
+    // Only says who uses what: refused or unreachable, the list stands without it.
+    json<{ agents?: AgentRef[] }>('/api/ui/agents', signal),
   ]);
   if (apps.status === 'rejected' && servers.status === 'rejected') throw servers.reason;
   return {
@@ -111,6 +149,8 @@ export async function loadConnectors(signal: AbortSignal): Promise<SourceRead<Co
       apps.status === 'fulfilled' ? apps.value?.apps ?? [] : [],
       servers.status === 'fulfilled' ? servers.value?.servers ?? [] : [],
       getLocale(),
+      agents.status === 'fulfilled' ? agents.value?.agents ?? null : null,
+      apps.status !== 'fulfilled' || apps.value?.vault !== false,
     ),
     partial: apps.status === 'rejected' || servers.status === 'rejected',
   };

@@ -1,0 +1,102 @@
+{
+  "connectorsSpace": {
+    "state": {
+      "unchecked": "Nog niet gecontroleerd",
+      "available": "Niet verbonden",
+      "signin": "Aanmelden nodig",
+      "expired": "Opnieuw aanmelden",
+      "failed": "Reageert niet",
+      "held": "Kluis nodig",
+      "signinNote": "Je bent nog niet aangemeld, dus agents kunnen hem niet gebruiken.",
+      "expiredNote": "De aanmelding is verlopen of geweigerd. Meld je opnieuw aan om de toegang te herstellen.",
+      "failedNote": "Hij reageerde niet op de laatste poging van Timon.",
+      "claudeSignIn": "Meld je aan vanuit Claude: Timon kan dat niet voor je doen."
+    },
+    "origin": {
+      "catalog": "Officiële connector",
+      "manual": "Op deze computer toegevoegd",
+      "plugin": "Meegebracht door een plugin",
+      "google": "Google-connector",
+      "claude_ai": "Uit je claude.ai-account",
+      "claude_cli": "Uit je lokale Claude-configuratie",
+      "agent": "Toegevoegd door de agent {agent}"
+    },
+    "remove": {
+      "unknown": "Agents die hem gebruiken, verliezen zijn tools bij hun volgende start.",
+      "nobody": "Geen enkele agent gebruikt hem.",
+      "losers": "Deze agents verliezen zijn tools bij hun volgende start: {agents}.",
+      "disconnect": "Timon verwijdert de server, met de sleutel als die er is."
+    },
+    "agents": {
+      "who": "Wie mag hem gebruiken?",
+      "loadFailed": "Timon kon je agents niet laden. Je kunt ze later kiezen.",
+      "none": "Je hebt nog geen agent om hem aan te geven.",
+      "later": "Je kunt dit later wijzigen op de pagina van de connector.",
+      "failed": "Sommige agents konden niet worden bijgewerkt: {error}",
+      "count": "{count, plural, one {# agent} other {# agents}}"
+    },
+    "connect": {
+      "title": "{name} verbinden",
+      "oauth": "{publisher} opent een aanmeldpagina. Timon ziet je wachtwoord nooit.",
+      "continue": "Verder naar {publisher}"
+    },
+    "repair": {
+      "secrets": "Geheimen openen",
+      "google": "Google-instellingen",
+      "signin": "Aanmelden",
+      "reconnect": "Opnieuw verbinden",
+      "plugin": "Plugin openen",
+      "key": "Sleutel vervangen",
+      "edit": "Instellingen controleren",
+      "named": "{action}: {name}"
+    },
+    "edit": "Bewerken",
+    "editNamed": "{name} bewerken",
+    "deleteNamed": "{name} verwijderen",
+    "card": {
+      "connectNamed": "{name} verbinden",
+      "reconnectNamed": "{name} opnieuw verbinden"
+    },
+    "home": {
+      "title": "Je agents werken in je eigen tools",
+      "manage": "Beheren",
+      "nothing": "Er is nog niets verbonden. Kies hieronder een dienst of voeg je eigen MCP-server toe.",
+      "nothingReadOnly": "Er is nog niets verbonden. Vraag een beheerder om een dienst te verbinden."
+    },
+    "bento": {
+      "label": "Waar connectors voor dienen",
+      "see": "{name} bekijken",
+      "askTitle": "Vraag het, en hij zoekt het op",
+      "askText": "Zodra je een dienst verbindt, lezen je agents erin en doen ze er iets mee wanneer je dat vraagt."
+    },
+    "connected": {
+      "empty": "Er is nog niets verbonden"
+    },
+    "outcome": {
+      "done": "{name} is verbonden. Kies op het tabblad Agents wie hem mag gebruiken.",
+      "failed": "Aanmelden bij {name} is mislukt: {error}"
+    },
+    "page": {
+      "overview": "Overzicht",
+      "agents": "Agents",
+      "tools": "Tools",
+      "usedBy": "Gebruikt door",
+      "usedByNobody": "Nog geen agent",
+      "lastSeen": "Laatst bereikt",
+      "endpoint": "MCP-eindpunt",
+      "google": "Deze server beheer je via de Google-connector.",
+      "env": "Omgevingsvariabelen: {names}. Hun waarden blijven verborgen.",
+      "headers": "Headers: {names}. Hun waarden blijven verborgen.",
+      "shadows": "Deze server gebruikt de ID van de officiële connector {name}. Verwijder hem om die te verbinden.",
+      "agentsClaude": "Claude zet hem aan voor agents die op Claude draaien. Je kunt hem per agent uitzetten in de zijbalk van de chat.",
+      "agentsFirst": "Verbind hem eerst en kies dan wie hem mag gebruiken.",
+      "agentsUnknown": "Je account kan niet zien welke agents hem gebruiken.",
+      "agentsReadOnly": "Alleen wie agents beheert, kan dit wijzigen.",
+      "agentsNextStart": "Wijzigingen gelden vanaf de volgende start van een agent."
+    },
+    "copy": "Kopiëren",
+    "copyNamed": "Kopiëren: {name}",
+    "copied": "Gekopieerd",
+    "copyFailed": "Kopiëren is mislukt"
+  }
+}

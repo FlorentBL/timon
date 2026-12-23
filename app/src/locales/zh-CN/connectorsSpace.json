@@ -1,0 +1,102 @@
+{
+  "connectorsSpace": {
+    "state": {
+      "unchecked": "尚未检查",
+      "available": "未连接",
+      "signin": "需要登录",
+      "expired": "请重新登录",
+      "failed": "无响应",
+      "held": "需要密钥保管库",
+      "signinNote": "你还没有登录，智能体无法使用它。",
+      "expiredNote": "登录已过期或被拒绝。重新登录即可恢复访问。",
+      "failedNote": "Timon 上次尝试时它没有响应。",
+      "claudeSignIn": "请在 Claude 中登录：Timon 无法代你操作。"
+    },
+    "origin": {
+      "catalog": "官方连接器",
+      "manual": "在本机添加",
+      "plugin": "由插件提供",
+      "google": "Google 连接器",
+      "claude_ai": "来自你的 claude.ai 账户",
+      "claude_cli": "来自本机的 Claude 配置",
+      "agent": "由智能体 {agent} 添加"
+    },
+    "remove": {
+      "unknown": "使用它的智能体下次启动时将失去它的工具。",
+      "nobody": "没有智能体在使用它。",
+      "losers": "这些智能体下次启动时将失去它的工具：{agents}。",
+      "disconnect": "Timon 会删除它的服务器，如有密钥也一并删除。"
+    },
+    "agents": {
+      "who": "谁可以使用它？",
+      "loadFailed": "Timon 无法加载你的智能体。你可以稍后再选择。",
+      "none": "你还没有可以分配的智能体。",
+      "later": "之后可以在连接器页面修改。",
+      "failed": "部分智能体更新失败：{error}",
+      "count": "{count, plural, other {# 个智能体}}"
+    },
+    "connect": {
+      "title": "连接 {name}",
+      "oauth": "{publisher} 会打开登录页面。Timon 永远看不到你的密码。",
+      "continue": "前往 {publisher}"
+    },
+    "repair": {
+      "secrets": "打开密钥",
+      "google": "Google 设置",
+      "signin": "登录",
+      "reconnect": "重新连接",
+      "plugin": "打开插件",
+      "key": "更换密钥",
+      "edit": "检查设置",
+      "named": "{action}：{name}"
+    },
+    "edit": "编辑",
+    "editNamed": "编辑 {name}",
+    "deleteNamed": "删除 {name}",
+    "card": {
+      "connectNamed": "连接 {name}",
+      "reconnectNamed": "重新连接 {name}"
+    },
+    "home": {
+      "title": "让智能体在你的工具里工作",
+      "manage": "管理",
+      "nothing": "还没有连接任何服务。在下方选择一个服务，或添加你自己的 MCP 服务器。",
+      "nothingReadOnly": "还没有连接任何服务。请让管理员连接一个服务。"
+    },
+    "bento": {
+      "label": "连接器的用途",
+      "see": "查看 {name}",
+      "askTitle": "你开口，它去查",
+      "askText": "连接一个服务后，智能体会在你要求时读取它并在其中操作。"
+    },
+    "connected": {
+      "empty": "还没有连接任何服务"
+    },
+    "outcome": {
+      "done": "{name} 已连接。在“智能体”标签页中选择谁可以使用它。",
+      "failed": "无法登录 {name}：{error}"
+    },
+    "page": {
+      "overview": "概览",
+      "agents": "智能体",
+      "tools": "工具",
+      "usedBy": "使用者",
+      "usedByNobody": "还没有智能体",
+      "lastSeen": "上次连通",
+      "endpoint": "MCP 端点",
+      "google": "此服务器在 Google 连接器中管理。",
+      "env": "环境变量：{names}。其值保持隐藏。",
+      "headers": "请求头：{names}。其值保持隐藏。",
+      "shadows": "此服务器占用了官方连接器 {name} 的 ID。删除它即可连接官方连接器。",
+      "agentsClaude": "Claude 会为运行在 Claude 上的智能体启用它。你可以在每个智能体的聊天侧栏中关闭。",
+      "agentsFirst": "请先连接，再选择谁可以使用。",
+      "agentsUnknown": "你的账户无法查看哪些智能体在使用它。",
+      "agentsReadOnly": "只有管理智能体的人才能修改。",
+      "agentsNextStart": "更改在智能体下次启动时生效。"
+    },
+    "copy": "复制",
+    "copyNamed": "复制：{name}",
+    "copied": "已复制",
+    "copyFailed": "复制失败"
+  }
+}

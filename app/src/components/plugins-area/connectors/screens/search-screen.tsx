@@ -21,11 +21,7 @@ export function ConnectorsSearchScreen(): ReactElement {
       <SourceNotice space="connectors" standing={source} />
       {reading && <Loading />}
       {source.status === 'ready' && found.length === 0 && <PluginEmptyState title={t('pluginsArea.search.noConnector')} />}
-      {found.length > 0 && (
-        <div className="mt-5">
-          <ConnectorRows entries={found} highlight={terms.length > 0 ? terms : undefined} />
-        </div>
-      )}
+      {found.length > 0 && <div className="mt-5"><ConnectorRows entries={found} highlight={terms.length > 0 ? terms : undefined} /></div>}
       <AlsoIn space="connectors" />
     </Screen>
   );

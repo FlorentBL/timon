@@ -1,22 +1,11 @@
 {
   "mcpPage": {
     "toolCount": "{count, plural, one {# outil} other {# outils}}",
-    "emptyBefore": "Aucun serveur MCP pour l'instant. Cliquez sur",
-    "emptyAfter": "pour en ajouter un. Les serveurs locaux tournent comme processus stdio sur cette machine ; les serveurs distants se connectent à une adresse HTTP.",
-    "popupBlocked": "Fenêtre bloquée. Ouvrez cette adresse vous-même : {url}",
     "invalidId": "Id invalide : lettres minuscules, chiffres, points, tirets bas et tirets uniquement.",
     "commandRequired": "Une commande est requise pour un serveur stdio.",
     "urlRequired": "Une URL est requise pour un serveur HTTP.",
     "saved": "{id} enregistré",
-    "toolsLoading": "Chargement des outils…",
     "toolsEmpty": "Aucun outil connu pour l'instant. Rattachez ce serveur MCP à un agent et lancez une mission : ses outils apparaissent dès le premier démarrage.",
-    "status": {
-      "connected": "connecté",
-      "needsAuth": "connexion requise",
-      "failed": "en échec",
-      "pending": "en attente",
-      "unknown": "inconnu"
-    },
     "heldBack": {
       "vaultOff": "Coffre à secrets requis",
       "vaultOffHint": "Ce serveur porte une clé ou une connexion OAuth : les agents ne le reçoivent que si le coffre à secrets est activé."

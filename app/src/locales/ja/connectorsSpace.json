@@ -1,0 +1,102 @@
+{
+  "connectorsSpace": {
+    "state": {
+      "unchecked": "未確認",
+      "available": "未接続",
+      "signin": "サインインが必要",
+      "expired": "再サインインが必要",
+      "failed": "応答なし",
+      "held": "保管庫が必要",
+      "signinNote": "まだサインインしていないため、エージェントは使えません。",
+      "expiredNote": "サインインが期限切れか拒否されました。もう一度サインインするとアクセスが戻ります。",
+      "failedNote": "Timon の前回の接続に応答がありませんでした。",
+      "claudeSignIn": "Claude からサインインしてください。Timon が代わりに行うことはできません。"
+    },
+    "origin": {
+      "catalog": "公式コネクタ",
+      "manual": "このマシンで追加",
+      "plugin": "プラグインが追加",
+      "google": "Google コネクタ",
+      "claude_ai": "claude.ai アカウントから",
+      "claude_cli": "このマシンの Claude 設定から",
+      "agent": "エージェント {agent} が追加"
+    },
+    "remove": {
+      "unknown": "使っているエージェントは、次の起動からこのツールを使えなくなります。",
+      "nobody": "使っているエージェントはいません。",
+      "losers": "次のエージェントは、次の起動からこのツールを使えなくなります: {agents}",
+      "disconnect": "Timon はこのサーバーと、キーがあればキーも削除します。"
+    },
+    "agents": {
+      "who": "誰が使えるようにしますか？",
+      "loadFailed": "エージェントを読み込めませんでした。あとで選べます。",
+      "none": "割り当てられるエージェントがまだありません。",
+      "later": "あとでコネクタのページで変更できます。",
+      "failed": "一部のエージェントを更新できませんでした: {error}",
+      "count": "{count, plural, other {エージェント # 件}}"
+    },
+    "connect": {
+      "title": "{name} を接続",
+      "oauth": "{publisher} のサインインページが開きます。Timon がパスワードを見ることはありません。",
+      "continue": "{publisher} へ進む"
+    },
+    "repair": {
+      "secrets": "シークレットを開く",
+      "google": "Google の設定",
+      "signin": "サインイン",
+      "reconnect": "再接続",
+      "plugin": "プラグインを開く",
+      "key": "キーを差し替える",
+      "edit": "設定を確認",
+      "named": "{action}: {name}"
+    },
+    "edit": "編集",
+    "editNamed": "{name} を編集",
+    "deleteNamed": "{name} を削除",
+    "card": {
+      "connectNamed": "{name} を接続",
+      "reconnectNamed": "{name} を再接続"
+    },
+    "home": {
+      "title": "エージェントがあなたのツールで働きます",
+      "manage": "管理",
+      "nothing": "まだ何も接続されていません。下からサービスを選ぶか、独自の MCP サーバーを追加してください。",
+      "nothingReadOnly": "まだ何も接続されていません。管理者にサービスの接続を依頼してください。"
+    },
+    "bento": {
+      "label": "コネクタでできること",
+      "see": "{name} を見る",
+      "askTitle": "頼めば、調べに行きます",
+      "askText": "サービスを接続すると、頼んだときにエージェントがその中身を読み、操作します。"
+    },
+    "connected": {
+      "empty": "まだ何も接続されていません"
+    },
+    "outcome": {
+      "done": "{name} を接続しました。「エージェント」タブで使えるエージェントを選んでください。",
+      "failed": "{name} にサインインできませんでした: {error}"
+    },
+    "page": {
+      "overview": "概要",
+      "agents": "エージェント",
+      "tools": "ツール",
+      "usedBy": "使っているエージェント",
+      "usedByNobody": "まだいません",
+      "lastSeen": "最後に接続した日時",
+      "endpoint": "MCP エンドポイント",
+      "google": "このサーバーは Google コネクタで管理します。",
+      "env": "環境変数: {names}。値は表示されません。",
+      "headers": "ヘッダー: {names}。値は表示されません。",
+      "shadows": "このサーバーは公式コネクタ {name} と同じ ID を使っています。公式コネクタを接続するには削除してください。",
+      "agentsClaude": "Claude で動くエージェントには Claude が有効にします。エージェントごとにチャットのサイドバーでオフにできます。",
+      "agentsFirst": "先に接続してから、使えるエージェントを選んでください。",
+      "agentsUnknown": "このアカウントでは、使っているエージェントを確認できません。",
+      "agentsReadOnly": "エージェントを管理できる人だけが変更できます。",
+      "agentsNextStart": "変更はエージェントの次の起動から反映されます。"
+    },
+    "copy": "コピー",
+    "copyNamed": "コピー: {name}",
+    "copied": "コピーしました",
+    "copyFailed": "コピーできませんでした"
+  }
+}

@@ -65,9 +65,13 @@ test('every old address still leads to its space, parameters kept', () => {
   assert.equal(to('capabilities', 'tab=skills'), '/plugins/skills');
   assert.equal(to('capabilities', 'tab=mcp'), '/plugins/connectors');
   assert.equal(to('capabilities', 'tab=mcp&new=1'), '/plugins/connectors?new=1');
-  assert.equal(to('capabilities', 'oauth=error&id=x&error=nope'), '/plugins/connectors?oauth=error&id=x&error=nope');
+  // A sign-in comes back to the page of its connector.
+  assert.equal(to('capabilities', 'oauth=error&id=x&error=nope'), '/plugins/connectors/item/x?oauth=error&error=nope');
   assert.equal(to('skills'), '/plugins/skills');
   assert.equal(to('skills', 'new=1'), '/plugins/skills?new=1');
   assert.equal(to('mcp'), '/plugins/connectors');
-  assert.equal(to('mcp', 'oauth=success&id=linear'), '/plugins/connectors?oauth=success&id=linear');
+  assert.equal(to('mcp', 'oauth=success&id=linear'), '/plugins/connectors/item/linear?oauth=success');
+  assert.equal(to('mcp', 'oauth=error&error=nope'), '/plugins/connectors?oauth=error&error=nope');
+  // An id never leaves the connectors' own path.
+  assert.equal(to('mcp', 'oauth=success&id=..%2F..%2Fsettings'), '/plugins/connectors/item/..%2F..%2Fsettings?oauth=success');
 });

@@ -1,9 +1,7 @@
 {
   "apps": {
-    "title": "Connettori ufficiali",
-    "subtitle": "I server MCP dei servizi con cui lavorano i tuoi agenti, collegati con un clic.",
     "loadFailed": "Impossibile caricare i connettori. Controlla che Timon sia in esecuzione, poi ricarica la pagina.",
-    "footer": "Ogni connettore è un server MCP remoto ospitato dal suo editore, che riceve ciò che i tuoi agenti gli inviano. Collegarlo non lo assegna ancora a un agente: aggiungilo dai server MCP dell’agente. Gli agenti su un backend che carica solo server MCP locali ignorano i connettori remoti.",
+    "footer": "Ogni connettore è un server MCP remoto ospitato dal suo editore, che riceve ciò che i tuoi agenti gli inviano. Lo ricevono solo gli agenti che scegli. Gli agenti su un backend che carica solo server MCP locali ignorano i connettori remoti.",
     "category": {
       "code": "Codice",
       "data": "Dati",
@@ -20,16 +18,9 @@
       "finishSignIn": "Completa l’accesso",
       "disconnect": "Scollega"
     },
-    "card": {
-      "open": "Apri {name}"
-    },
     "details": {
       "status": {
-        "available": "Non collegato",
-        "connecting": "Collegamento…",
-        "consent": "In attesa del tuo accesso",
-        "connected": "Collegato",
-        "blocked": "Esiste un server MCP con lo stesso nome"
+        "available": "Non collegato"
       },
       "examples": "Cosa puoi chiedere",
       "keyKept": "La chiave è conservata nell’archivio dei segreti di Timon e inviata solo a questo connettore.",
@@ -37,24 +28,19 @@
       "getKey": "Ottieni una chiave",
       "consentPending": "Accedi nella pagina che si è aperta, poi torna qui.",
       "openConsent": "Riapri la pagina di accesso",
-      "attachHint": "Collegato come server MCP {id}: aggiungilo a un agente dai suoi server MCP.",
-      "blockedHint": "Un server MCP chiamato {id} è stato aggiunto a mano. Rinominalo o eliminalo in I tuoi server MCP per usare questo connettore.",
       "remoteOnly": "Gli agenti su un backend che carica solo server MCP locali non ricevono questo connettore.",
       "website": "Sito web",
       "privacy": "Informativa sulla privacy",
       "terms": "Condizioni d’uso",
-      "endpoint": "Endpoint MCP:",
       "connection": "Connessione",
       "info": "Informazioni",
       "developer": "Sviluppatore",
       "category": "Categoria",
       "signInWith": "Accedi con il tuo account {name} nel browser.",
-      "noAccount": "Nessun account richiesto.",
-      "read": "Leggi"
+      "noAccount": "Nessun account richiesto."
     },
     "confirm": {
-      "disconnect": "Scollegare {name}?",
-      "disconnectDetail": "Il suo server MCP viene rimosso, insieme alla sua chiave se ne ha una. Gli agenti che lo usavano perdono i suoi strumenti al prossimo avvio."
+      "disconnect": "Scollegare {name}?"
     },
     "toast": {
       "connected": "{name} collegato",
@@ -4510,9 +4496,6 @@
       "allInstallers": "Tutti i programmi di installazione",
       "progress": "Avanzamento del download"
     }
-  },
-  "mcpTab": {
-    "yourServers": "I tuoi server MCP"
   },
   "agencyOffer": {"label": "Partner", "title": "Programma partner", "status": {"none": "Nessuna candidatura", "sent": "Candidatura inviata", "sentOn": "Candidatura inviata il {date}", "pending": "Candidatura in attesa di invio", "withdrawing": "Ritiro in attesa di invio", "invalid": "Candidatura rifiutata: controllala e candidati di nuovo", "refused": "Candidatura non inviata: candidati di nuovo"}, "apply": "Candidati", "update": "Aggiorna la candidatura", "withdraw": "Ritira la candidatura", "more": "Altro", "loadFailed": "Non è stato possibile leggere la candidatura al programma partner.", "failed": "Non è stato possibile registrare la richiesta. Riprova.", "withdrawn": "Candidatura ritirata.", "recorded": "Candidatura registrata."},
   "agencyApplication": {"title": "Candidati al programma partner", "description": "Raccontaci della tua agenzia. Il team di Timon ti risponde via email.", "agencyName": "Nome dell’agenzia", "firstName": "Nome", "lastName": "Cognome", "email": "Indirizzo email", "phone": "Telefono", "country": "Paese", "countryPlaceholder": "Scegli un paese", "message": "Messaggio", "optional": "Facoltativo", "consent": "Accetto che Timon usi queste informazioni per gestire la mia candidatura.", "privacyLink": "Informativa sulla privacy", "submit": "Invia la candidatura", "sending": "Invio…", "cancel": "Annulla", "failed": "Non è stato possibile registrare la candidatura. Riprova.", "rejected": "La candidatura è stata rifiutata. Controlla i campi e riprova.", "error": {"required": "Obbligatorio.", "tooLong": "Al massimo {max} caratteri.", "singleLine": "Una sola riga.", "email": "Inserisci un indirizzo email valido.", "phone": "Solo cifre, spazi e + ( ) . -", "country": "Scegli un paese.", "consent": "Seleziona la casella per candidarti."}}

@@ -1,0 +1,102 @@
+{
+  "connectorsSpace": {
+    "state": {
+      "unchecked": "Ainda não verificado",
+      "available": "Não conectado",
+      "signin": "Login necessário",
+      "expired": "Entre novamente",
+      "failed": "Sem resposta",
+      "held": "Precisa do cofre",
+      "signinNote": "Você ainda não fez login, então os agentes não podem usá-lo.",
+      "expiredNote": "O login expirou ou foi recusado. Entre novamente para restaurar o acesso.",
+      "failedNote": "Não respondeu na última tentativa do Timon.",
+      "claudeSignIn": "Faça login pelo Claude: o Timon não pode fazer isso por você."
+    },
+    "origin": {
+      "catalog": "Conector oficial",
+      "manual": "Adicionado neste computador",
+      "plugin": "Trazido por um plugin",
+      "google": "Conector do Google",
+      "claude_ai": "Da sua conta claude.ai",
+      "claude_cli": "Da sua configuração local do Claude",
+      "agent": "Adicionado pelo agente {agent}"
+    },
+    "remove": {
+      "unknown": "Os agentes que o usam perdem as ferramentas na próxima inicialização.",
+      "nobody": "Nenhum agente o usa.",
+      "losers": "Estes agentes perdem as ferramentas na próxima inicialização: {agents}.",
+      "disconnect": "O Timon remove o servidor, com a chave, se houver."
+    },
+    "agents": {
+      "who": "Quem poderá usar?",
+      "loadFailed": "O Timon não conseguiu carregar seus agentes. Você pode escolhê-los depois.",
+      "none": "Você ainda não tem um agente para recebê-lo.",
+      "later": "Você pode mudar isso depois na página do conector.",
+      "failed": "Não foi possível atualizar alguns agentes: {error}",
+      "count": "{count, plural, one {# agente} other {# agentes}}"
+    },
+    "connect": {
+      "title": "Conectar {name}",
+      "oauth": "{publisher} abre uma página de login. O Timon nunca vê sua senha.",
+      "continue": "Continuar em {publisher}"
+    },
+    "repair": {
+      "secrets": "Abrir Segredos",
+      "google": "Ajustes do Google",
+      "signin": "Entrar",
+      "reconnect": "Reconectar",
+      "plugin": "Abrir o plugin",
+      "key": "Substituir a chave",
+      "edit": "Revisar os ajustes",
+      "named": "{action}: {name}"
+    },
+    "edit": "Editar",
+    "editNamed": "Editar {name}",
+    "deleteNamed": "Excluir {name}",
+    "card": {
+      "connectNamed": "Conectar {name}",
+      "reconnectNamed": "Reconectar {name}"
+    },
+    "home": {
+      "title": "Seus agentes trabalham nas suas ferramentas",
+      "manage": "Gerenciar",
+      "nothing": "Nada conectado ainda. Escolha um serviço abaixo ou adicione seu próprio servidor MCP.",
+      "nothingReadOnly": "Nada conectado ainda. Peça a um administrador que conecte um serviço."
+    },
+    "bento": {
+      "label": "Para que servem os conectores",
+      "see": "Ver {name}",
+      "askTitle": "Peça, e ele vai buscar",
+      "askText": "Depois que você conecta um serviço, seus agentes leem e agem nele quando você pede."
+    },
+    "connected": {
+      "empty": "Nada conectado ainda"
+    },
+    "outcome": {
+      "done": "{name} está conectado. Escolha quem pode usá-lo na aba Agentes.",
+      "failed": "Não foi possível entrar em {name}: {error}"
+    },
+    "page": {
+      "overview": "Visão geral",
+      "agents": "Agentes",
+      "tools": "Ferramentas",
+      "usedBy": "Quem usa",
+      "usedByNobody": "Nenhum agente ainda",
+      "lastSeen": "Última resposta",
+      "endpoint": "Endpoint MCP",
+      "google": "Você gerencia este servidor pelo conector do Google.",
+      "env": "Variáveis de ambiente: {names}. Os valores ficam ocultos.",
+      "headers": "Cabeçalhos: {names}. Os valores ficam ocultos.",
+      "shadows": "Este servidor usa o ID do conector oficial {name}. Exclua-o para conectar o oficial.",
+      "agentsClaude": "O Claude o ativa para os agentes que rodam no Claude. Você pode desativá-lo para cada agente na barra lateral do chat.",
+      "agentsFirst": "Conecte primeiro e depois escolha quem pode usar.",
+      "agentsUnknown": "Sua conta não pode ver quais agentes o usam.",
+      "agentsReadOnly": "Só quem gerencia agentes pode mudar isso.",
+      "agentsNextStart": "As mudanças valem a partir da próxima inicialização de um agente."
+    },
+    "copy": "Copiar",
+    "copyNamed": "Copiar: {name}",
+    "copied": "Copiado",
+    "copyFailed": "Não foi possível copiar"
+  }
+}
