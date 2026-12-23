@@ -93,7 +93,7 @@ test('settings are rows: the value shown, no field until "Change", a secret neve
   const tab = doc.querySelector('[data-testid="page-tab-settings"]')!;
   assert.match(tab.querySelector('[data-setting="folder"]')!.textContent!, /Folderinbox/);
   assert.match(tab.querySelector('[data-setting="token"]')!.textContent!, /API tokenSet/);
-  assert.equal(tab.querySelector('input'), null);
+  assert.ok(!tab.querySelector('input'));
 
   await settle(() => (tab.querySelector('[aria-label="Change Folder"]') as HTMLButtonElement).click());
   const form = doc.querySelector('[role="dialog"] form')!;
@@ -122,5 +122,5 @@ test('"Install as an app" opens from the settings, and Escape closes it', async 
   await settle(() => button('Install as an app')!.click());
   assert.ok(doc.querySelector('[role="dialog"] [data-standalone-install]'));
   await settle(() => doc.activeElement!.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
-  assert.equal(doc.querySelector('[role="dialog"]'), null);
+  assert.ok(!doc.querySelector('[role="dialog"]'));
 });

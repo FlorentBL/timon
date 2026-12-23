@@ -31,11 +31,11 @@ test('a catalog picture that fails leaves the tile it replaced', async () => {
     assert.equal(image?.getAttribute('src'), TILE.imageUrl);
 
     await act(async () => { image?.dispatchEvent(new dom.window.Event('error')); });
-    assert.equal(host.querySelector('img'), null);
+    assert.ok(!host.querySelector('img'));
     assert.ok(host.querySelector('[data-plugin-tile="acme-notes"] svg'), 'the category glyph is back');
 
     await act(async () => { root.render(createElement(PluginTile, { value: { ...TILE, imageUrl: null } })); });
-    assert.equal(host.querySelector('img'), null);
+    assert.ok(!host.querySelector('img'));
   } finally {
     await act(async () => { root.unmount(); });
   }
