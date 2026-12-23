@@ -61,7 +61,9 @@ test('the main nav entries come from the modules, ranked, not from a hard list',
   mountLayout();
   mountBundledClients(null);
   const entries = slotEntries('nav.item');
-  assert.ok(entries.length >= 13, `expected every product entry, got ${entries.length}`);
+  assert.ok(entries.length >= 12, `expected every product entry, got ${entries.length}`);
+  // One entry for plugins, connectors and skills.
+  assert.deepEqual(entries.map((e) => e.key).filter((k) => ['/plugins', '/capabilities', '/mcp', '/skills'].includes(String(k))), ['/plugins']);
   // One entry for agents and projects: the grid is a view of `/agents`.
   assert.ok(entries.some((e) => e.key === '/agents'));
   assert.ok(!entries.some((e) => e.key === '/projects'));

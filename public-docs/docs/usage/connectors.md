@@ -5,7 +5,7 @@ sidebar_position: 2.6
 
 The **official connectors** are the MCP servers of services your agents can work with, such as GitHub, Linear, Notion, Sentry, Stripe or Supabase. Each one is hosted by the service's own publisher. Connecting it takes one click and a sign-in on the publisher's site: you never copy an address or edit a configuration file.
 
-They open the **Connectors** tab of **Capabilities**, above the MCP servers you added yourself, grouped by category (Code, Data, Design, Productivity, Payments), connected ones first. The tab's search box filters connectors and your own servers at once. On a wide screen, a column on the left lists the categories and your own servers: click one to jump to it. Click a connector to see a few examples of requests, how it connects, what it does, and links to the publisher's website, privacy policy and terms of use.
+Open **Plugins**, then **Connectors** at the top of the side column. The connectors come above the MCP servers you added yourself, grouped by category (Code, Data, Design, Productivity, Payments), connected ones first. The side column narrows the page to what is connected or to one category, and **Search everywhere** finds connectors and your own servers, along with plugins and skills. Click a connector to see a few examples of requests, how it connects, what it does, and links to the publisher's website, privacy policy and terms of use.
 
 The section is provided by the **Official connectors** plugin, on by default (**Settings → Plugins**).
 

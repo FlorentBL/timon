@@ -8,7 +8,6 @@
  * `Switch`).
  */
 import { useState, type ComponentType, type CSSProperties, type ReactElement, type ReactNode } from 'react';
-import Link from 'next/link';
 import {
   Activity, AudioLines, Blocks, Check, CodeXml, Cpu, Loader2, MessageCircle, Palette, PenLine, Users, type LucideIcon,
 } from 'lucide-react';
@@ -18,8 +17,8 @@ import { CatalogTrustBadge } from '@/components/plugin-install-catalog';
 import { Button } from '@/components/ui/button';
 import { t } from '@/lib/i18n';
 import { CATEGORY_HUES, type PluginCategory } from '@/lib/plugin-categories';
-import { highlightParts } from '@/lib/plugin-search';
 import { SlotSingle, useSlotEntries } from '@/lib/plugin-host/render';
+import { Marked, RowShell } from './row-shell';
 import {
   PLUGINS_EMPTY_SLOT,
   PLUGINS_INSTALL_SLOT,
@@ -54,7 +53,8 @@ export const CATEGORY_ICONS: Record<PluginCategory, LucideIcon> = {
   other: Blocks,
 };
 
-function Piece({ slot, Product }: { slot: string; Product: ComponentType }): ReactElement {
+/** A slot's occupant, the product's while no plugin took it. */
+export function Piece({ slot, Product }: { slot: string; Product: ComponentType }): ReactElement {
   const claimed = useSlotEntries(slot).length > 0;
   return claimed ? <SlotSingle name={slot} /> : <Product />;
 }
@@ -105,58 +105,34 @@ export function PluginTile({ value }: { value: PluginTileValue }): ReactElement 
   );
 }
 
-/** `text` with the searched words marked. */
-function Marked({ text, words }: { text: string; words: readonly string[] | undefined }): ReactNode {
-  if (!words?.length) return text;
-  return highlightParts(text, words).map((part, index) => (part.mark
-    ? <mark key={index} className="-mx-0.5 rounded bg-primary/15 px-0.5 text-primary">{part.text}</mark>
-    : part.text));
-}
-
 export function ProductPluginRow(): ReactElement | null {
   const row = usePluginRow();
   if (!row) return null;
   const { plugin, dense, highlight } = row;
   return (
-    <div
+    <RowShell
       data-plugin-row={plugin.id}
       data-state={plugin.state}
-      className={cn('relative flex min-w-0 items-center gap-3.5 rounded-2xl px-3 transition-colors hover:bg-card', dense ? 'py-2' : 'py-3')}
-    >
-      {row.tile}
-      <div className="min-w-0 flex-1">
-        {/* The badge drops under a long name rather than cutting it. */}
-        <div className="flex min-w-0 flex-wrap items-center gap-x-2">
-          {/* The whole row is the link: its `after` covers it, the action sits above. */}
-          <Link
-            href={row.href}
-            className={cn(
-              'truncate font-semibold after:absolute after:inset-0 after:rounded-2xl focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring',
-              dense ? 'text-[13.5px]' : 'text-[14.5px]',
-            )}
-          >
-            <Marked text={plugin.name} words={highlight} />
-          </Link>
-          {plugin.trust && !dense && !row.bare && <CatalogTrustBadge trust={plugin.trust} plain />}
-        </div>
-        {plugin.description && (
-          <p className={cn('m-0 text-muted-foreground', row.lines === 2 ? 'line-clamp-2' : 'line-clamp-1', dense ? 'text-[12.5px]' : 'text-[13.5px]')}>
-            <Marked text={plugin.description} words={highlight} />
-          </p>
-        )}
-        {row.meta.length > 0 && (
-          <p className="m-0 mt-0.5 flex flex-wrap gap-x-3 text-[12.5px] tabular-nums text-muted-foreground">
-            {row.meta.map((line) => <span key={line}><Marked text={line} words={highlight} /></span>)}
-          </p>
-        )}
-        {plugin.refusal && (
-          <p className={cn('m-0 mt-0.5 line-clamp-2 text-[12.5px] max-[680px]:line-clamp-4', plugin.revoked ? 'text-destructive' : 'text-warning')}>
-            {plugin.refusal}
-          </p>
-        )}
-      </div>
-      {row.action && <div className="relative z-[1] flex shrink-0 items-center gap-2">{row.action}</div>}
-    </div>
+      tile={row.tile}
+      name={plugin.name}
+      href={row.href}
+      badge={plugin.trust && !dense && !row.bare && <CatalogTrustBadge trust={plugin.trust} plain />}
+      description={plugin.description}
+      dense={dense}
+      lines={row.lines}
+      highlight={highlight}
+      meta={row.meta.length > 0 && (
+        <p className="m-0 mt-0.5 flex flex-wrap gap-x-3 text-[12.5px] tabular-nums text-muted-foreground">
+          {row.meta.map((line) => <span key={line}><Marked text={line} words={highlight} /></span>)}
+        </p>
+      )}
+      notice={plugin.refusal && (
+        <p className={cn('m-0 mt-0.5 line-clamp-2 text-[12.5px] max-[680px]:line-clamp-4', plugin.revoked ? 'text-destructive' : 'text-warning')}>
+          {plugin.refusal}
+        </p>
+      )}
+      action={row.action}
+    />
   );
 }
 

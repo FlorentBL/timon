@@ -3,7 +3,9 @@
     "sidebar": {
       "label": "Plugins",
       "search": "Search",
-      "searchLabel": "Search plugins",
+      "searchLabels": { "plugins": "Search plugins", "connectors": "Search connectors", "skills": "Search skills" },
+      "searchEverywhere": "Search everywhere",
+      "searchEverywhereLabel": "Search plugins, connectors and skills",
       "clear": "Clear the search",
       "discover": "Discover",
       "installed": "Installed",
@@ -41,6 +43,54 @@
       "unsigned": "Unsigned",
       "noMatch": "No plugin matches these filters",
       "clearFilters": "Remove the filters"
+    },
+    "spaces": { "label": "Plugins, connectors and skills" },
+    "connectors": {
+      "subtitle": "The services your agents can act in. Connect one, then choose the agents that get it.",
+      "connected": "Connected",
+      "connectedSubtitle": "What you can give to your agents today.",
+      "add": "Add an MCP server",
+      "signIn": "Sign-in needed"
+    },
+    "skills": {
+      "subtitle": "Your way of doing things, written once and given to the agents you choose.",
+      "editFiles": "Attach a skill to an agent in Edit Agent Config",
+      "create": "Create a skill",
+      "import": "Import",
+      "importSubtitle": "Skills of other tools on this computer. Open one to copy it into {brand}.",
+      "open": "Open",
+      "openNamed": "Open {name}",
+      "none": "No skills yet. Create one with “Create a skill”: it is stored at {path}.",
+      "noneHere": "No skill here yet.",
+      "originLabel": "Origin",
+      "origin": {
+        "you": "Yours",
+        "shipped": "Shipped with {brand}",
+        "plugin": "Brought by a plugin",
+        "imported": "Imported"
+      }
+    },
+    "search": {
+      "connectors": "{count, plural, one {# connector} other {# connectors}} for “{query}”",
+      "skills": "{count, plural, one {# skill} other {# skills}} for “{query}”",
+      "noConnector": "No connector with that name",
+      "noSkill": "No skill with that name",
+      "alsoIn": "Also in {space}",
+      "seeAll": "See all {count}",
+      "failed": "{space} could not be searched.",
+      "partial": "{space}: part of the list could not be read.",
+      "slow": "Still searching {space}…"
+    },
+    "items": {
+      "details": "Details",
+      "type": "Type",
+      "connector": "Connector (MCP)",
+      "skill": "Skill",
+      "origin": "Origin",
+      "identifier": "Identifier",
+      "manage": "Settings",
+      "noConnector": "This connector is not here",
+      "noSkill": "This skill is not here"
     }
   }
 }

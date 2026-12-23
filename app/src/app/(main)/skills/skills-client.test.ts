@@ -9,7 +9,7 @@ import type { IslandContent } from '@/lib/island-tree';
 
 type Opened = { content: IslandContent; edge: string };
 
-async function mount(ctx: TestContext) {
+async function mount(ctx: TestContext, props: { openNew?: boolean } = {}) {
   const { JSDOM } = await import('jsdom');
   const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost/skills', pretendToBeVisual: true });
   const saved = new Map<string, PropertyDescriptor | undefined>();
@@ -55,7 +55,7 @@ async function mount(ctx: TestContext) {
     for (const [key, d] of saved) { if (d) Object.defineProperty(globalThis, key, d); else Reflect.deleteProperty(globalThis, key); }
   });
   const flush = () => act(async () => { for (let i = 0; i < 5; i += 1) await new Promise((r) => setTimeout(r, 0)); });
-  await act(() => { root.render(React.createElement(SkillsClient)); });
+  await act(() => { root.render(React.createElement(SkillsClient, props)); });
   await flush();
   return { act, flush, opened, posts, window: dom.window };
 }
@@ -70,11 +70,8 @@ test('a card opens its skill previewed, in a popup of the workspace', async (t) 
 });
 
 test('a new skill is written from a template, then opens in the editor', async (t) => {
-  const w = await mount(t);
-  const button = Array.from(document.querySelectorAll('button')).find((el) => el.textContent?.includes('New'));
-  assert.ok(button);
-  await w.act(() => { button.click(); });
-  await w.flush();
+  // The sidebar's "Create a skill" leads to `?new=1`.
+  const w = await mount(t, { openNew: true });
   const input = document.querySelector('input[aria-label="Skill ID"]') as HTMLInputElement | null;
   assert.ok(input, 'the dialog asks for the id only');
   const type = async (value: string) => {

@@ -198,10 +198,6 @@
     "sectionProjectHint": "<project>/.claude — nur von einem Claude-Code-Agenten nativ geladen, der in diesem Projekt arbeitet",
     "sectionPlugin": "Plugins",
     "sectionPluginHint": "von installierten Plugins bereitgestellt — schreibgeschützt, von Missionen nicht geladen",
-    "search": "Nach ID, Titel oder Beschreibung suchen…",
-    "count": "{count, plural, one {# Skill} other {# Skills}} verfügbar",
-    "newSkill": "Neuer {brand}-Skill",
-    "empty": "Noch keine Skills. Erstelle einen mit „Neuer {brand}-Skill“: Er wird unter {path} gespeichert.",
     "shadowed": "verdeckt",
     "readOnly": "Schreibgeschützt",
     "createTitle": "Neuer {brand}-Skill",
@@ -211,10 +207,7 @@
     "creating": "Wird erstellt…",
     "exists": "Ein {brand}-Skill mit dieser ID existiert bereits.",
     "noWorkspace": "Öffne eine Seite mit Arbeitsbereich, um diesen Skill anzuzeigen.",
-    "template": "# {id}\n\nSchreibe die Anweisungen, denen der Agent folgen muss, wenn dieser Skill aktiv ist.\n",
-    "title": "Skill-Katalog",
-    "lead": "Wiederverwendbare Anweisungsdateien. Ordne sie einem Agenten zu über",
-    "leadLink": "Agentenkonfiguration bearbeiten"
+    "template": "# {id}\n\nSchreibe die Anweisungen, denen der Agent folgen muss, wenn dieser Skill aktiv ist.\n"
   },
   "kanbanDelete": {
     "confirm": "Diese Aufgabe löschen? Das lässt sich nicht rückgängig machen.",
@@ -338,7 +331,6 @@
     "stats": "Statistik",
     "missions": "Missionen",
     "inbox": "Posteingang",
-    "capabilities": "Fähigkeiten",
     "terminal": "Terminal",
     "activity": "Aktivität",
     "skills": "Skills",

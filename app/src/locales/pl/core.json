@@ -198,10 +198,6 @@
     "sectionProjectHint": "<project>/.claude — wczytywane natywnie tylko przez agenta Claude Code pracującego w tym projekcie",
     "sectionPlugin": "Wtyczki",
     "sectionPluginHint": "dostarczane przez zainstalowane wtyczki — tylko do odczytu, niewczytywane przez misje",
-    "search": "Szukaj po id, tytule lub opisie…",
-    "count": "Dostępne umiejętności: {count}",
-    "newSkill": "Nowa umiejętność {brand}",
-    "empty": "Brak umiejętności. Utwórz ją przyciskiem „Nowa umiejętność {brand}”: zostanie zapisana w {path}.",
     "shadowed": "przesłonięta",
     "readOnly": "Tylko odczyt",
     "createTitle": "Nowa umiejętność {brand}",
@@ -211,10 +207,7 @@
     "creating": "Tworzenie…",
     "exists": "Umiejętność {brand} o tym ID już istnieje.",
     "noWorkspace": "Otwórz stronę z obszarem roboczym, aby pokazać tę umiejętność.",
-    "template": "# {id}\n\nNapisz instrukcje, których agent musi przestrzegać, gdy ta umiejętność jest aktywna.\n",
-    "title": "Katalog umiejętności",
-    "lead": "Pliki instrukcji wielokrotnego użytku. Dołączaj je do agenta z",
-    "leadLink": "Konfiguracja agenta"
+    "template": "# {id}\n\nNapisz instrukcje, których agent musi przestrzegać, gdy ta umiejętność jest aktywna.\n"
   },
   "kanbanDelete": {
     "confirm": "Usunąć to zadanie? Tego nie można cofnąć.",
@@ -338,7 +331,6 @@
     "stats": "Statystyki",
     "missions": "Misje",
     "inbox": "Skrzynka",
-    "capabilities": "Możliwości",
     "terminal": "Terminal",
     "activity": "Aktywność",
     "skills": "Umiejętności",

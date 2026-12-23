@@ -20,6 +20,7 @@ import type { PluginPublic } from '@/lib/plugin-gallery';
 import { PluginsAreaProvider, type CatalogData, type PluginsArea } from './area-data';
 import { DiscoverScreen } from './screens/discover-screen';
 import { ListScreen } from './screens/list-screen';
+import { AreaSourcesProvider, type AreaSources } from './sources';
 
 // The components are compiled with the classic JSX runtime under the test runner.
 (globalThis as { React?: typeof React }).React = React;
@@ -59,6 +60,10 @@ function area(installed: PluginPublic[], items: CatalogEntry[], catalog: Partial
   };
 }
 
+/** The results of the plugins alone: no connector nor skill to add under them. */
+const EMPTY = { items: [], partial: false, status: 'ready' as const, slow: false, retry: () => {} };
+const SOURCES: AreaSources = { offered: ['plugins'], connectors: EMPTY, skills: EMPTY };
+
 function paint(Component: () => ReactElement, value: PluginsArea, pathname = '/plugins', query = ''): string {
   resetSlotsForTests();
   setLocale('en');
@@ -67,7 +72,8 @@ function paint(Component: () => ReactElement, value: PluginsArea, pathname = '/p
     createElement(AppRouterContext.Provider, { value: router },
       createElement(PathnameContext.Provider, { value: pathname },
         createElement(SearchParamsContext.Provider, { value: new URLSearchParams(query) },
-          createElement(PluginsAreaProvider, { value }, createElement(Component))))),
+          createElement(PluginsAreaProvider, { value },
+            createElement(AreaSourcesProvider, { value: SOURCES }, createElement(Component)))))),
   );
 }
 

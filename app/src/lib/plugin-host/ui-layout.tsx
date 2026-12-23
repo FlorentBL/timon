@@ -94,9 +94,9 @@ export const UI_LAYOUT_CHILD_SLOTS: SlotChildren = {
   // Badges a plugin adds to an idea, in every place its badges show (widget
   // lines, Kanban TO DO column, detail). Declared at boot for the same reason.
   'kanban.todo.badge': 'list',
-  // Sections a plugin adds at the head of the MCP tab of Capabilities, above
+  // Sections a plugin adds at the head of the Connectors space of Plugins, above
   // the user's own servers (the official connectors of `@timon/mcp-apps`).
-  // Declared at boot for the same reason: the tab opens much later.
+  // Declared at boot for the same reason: the space opens much later.
   'mcp.featured': 'list',
   // The built-in browser's chrome (`components/browser-chrome.tsx`): controls
   // in its address bar, drawers it opens over the page, and layers over the

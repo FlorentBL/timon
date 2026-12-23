@@ -7,6 +7,7 @@ import { usePathname, useSearchParams } from 'next/navigation';
 import { t } from '@/lib/i18n';
 import { directoryViews, filterViews } from '@/lib/plugin-view';
 import { listHref, pluginsLocation, readFilters, type ListFilters } from '@/lib/plugins-routes';
+import { AlsoIn } from '../also-in';
 import { usePluginsArea } from '../area-data';
 import { CatalogNotice } from '../catalog-notice';
 import { AreaNotices, replaceAddress, Screen, ScreenHead } from '../screen-parts';
@@ -50,6 +51,8 @@ export function ListScreen(): ReactElement {
         showCategory={!category}
         wanted={filters.q || categoryName || ''}
       />
+      {/* A category is a place of the Plugins space: only a search spans the three. */}
+      {!category && <AlsoIn space="plugins" />}
     </Screen>
   );
 }

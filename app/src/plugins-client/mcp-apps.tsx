@@ -7,6 +7,7 @@ import { ProductAppCard } from '@/components/app-card/app-card';
 import { t } from '@/lib/i18n';
 import { MCP_FEATURED_SLOT } from '@/lib/mcp-tab-context';
 import { APP_CARD_SLOT } from '@/lib/plugin-host/slots';
+import { CONNECTORS_HOME } from '@/lib/plugins-routes';
 import { registerPage } from './page';
 import type { BundledClientPlugin } from './types';
 
@@ -14,21 +15,22 @@ import type { BundledClientPlugin } from './types';
 const ConnectorsSection = dynamic(() => import('./mcp-apps/connectors-section').then((m) => m.ConnectorsSection), { ssr: false });
 
 /**
- * `/apps` was the catalogue's own page; the catalogue now heads the MCP tab of
- * Capabilities. The route stays because the daemon's closed list of OAuth
+ * `/apps` was the catalogue's own page; the catalogue now heads the Connectors
+ * space of Plugins. The route stays because the daemon's closed list of OAuth
  * return paths names it, and an old link may too: it forwards the consent's
- * outcome (`oauth`, `id`, `error`) to the tab, which announces it.
+ * outcome (`oauth`, `id`, `error`) to the space, which announces it.
  */
 function AppsRedirect(): ReactElement {
   const router = useRouter();
   useEffect(() => {
     const from = new URL(window.location.href).searchParams;
-    const to = new URLSearchParams({ tab: 'mcp' });
+    const to = new URLSearchParams();
     for (const key of ['oauth', 'id', 'error']) {
       const v = from.get(key);
       if (v !== null) to.set(key, v);
     }
-    router.replace(`/capabilities?${to.toString()}`);
+    const query = to.toString();
+    router.replace(query ? `${CONNECTORS_HOME}?${query}` : CONNECTORS_HOME);
   }, [router]);
   return <div className="p-7 text-sm text-muted-foreground">{t('common.loading')}</div>;
 }

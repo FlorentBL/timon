@@ -23,6 +23,8 @@ export const CORE_ROUTES: ReadonlyArray<{
   path: string;
   title: string;
   params?: Record<string, string>;
+  /** The page whose grant opens this one, when the permissions name it otherwise. */
+  grant?: string;
 }> = [
   { path: '/', title: 'Cockpit' },
   { path: '/kanban', title: 'Kanban' },
@@ -36,9 +38,9 @@ export const CORE_ROUTES: ReadonlyArray<{
   { path: '/notifications', title: 'Notifications' },
   { path: '/missions', title: 'Missions' },
   { path: '/pipelines', title: 'Pipelines' },
-  { path: '/skills', title: 'Skills' },
-  { path: '/mcp', title: 'MCP servers' },
   { path: '/plugins', title: 'Plugins' },
+  { path: '/plugins/connectors', title: 'Connectors and MCP servers (in Plugins)', grant: '/mcp' },
+  { path: '/plugins/skills', title: 'Skills (in Plugins)', grant: '/skills' },
   { path: '/messages', title: 'Messages' },
   { path: '/dashboard', title: 'Dashboard' },
   { path: '/profile', title: 'Profile' },
@@ -141,7 +143,7 @@ export function validateNavigateProposal(
     }
     return { problems, warnings };
   }
-  if (!corePage(p.path)) {
+  if (!corePage(known.grant ?? p.path)) {
     problems.push({ code: 'page_not_allowed', message: `the user's permissions do not open ${p.path}: they would see a "not allowed" screen` });
   }
   for (const key of Object.keys(p.params ?? {})) {
@@ -166,7 +168,7 @@ export type DescribedRoute = {
  */
 export function describeRoutes(plugins: readonly PluginPage[] = [], corePage: CorePageAllowed = ANY_CORE_PAGE): DescribedRoute[] {
   return [
-    ...CORE_ROUTES.filter((r) => corePage(r.path)).map((r) => ({ path: r.path, title: r.title, params: r.params ?? null, origin: 'core' as const, plugin: null })),
+    ...CORE_ROUTES.filter((r) => corePage(r.grant ?? r.path)).map((r) => ({ path: r.path, title: r.title, params: r.params ?? null, origin: 'core' as const, plugin: null })),
     ...plugins.map((p) => ({ path: p.path, title: p.title, params: null, origin: p.origin, plugin: p.plugin })),
   ];
 }

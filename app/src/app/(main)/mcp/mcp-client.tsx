@@ -1,9 +1,9 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { AppCardCategory } from '@/components/app-card/app-card-context';
+import { CONNECTORS_CHANGED } from '@/components/plugins-area/connectors/source';
 import {
-  Plus,
-  Search,
   Trash2,
   ChevronDown,
   ChevronRight,
@@ -221,10 +221,21 @@ async function startOAuth(id: string): Promise<void> {
   if (!w) toast.info(t('mcpPage.popupBlocked', { url: j.authorize_url }));
 }
 
-/** `leading` opens the toolbar row: the Capabilities page puts its tabs there. */
-export function McpClient({ leading }: { leading?: ReactNode } = {}) {
+/**
+ * The connectors of the Connectors space: the official ones, then the servers
+ * of this machine, with the form that adds or changes one. The space's sidebar
+ * searches, counts and leads to the form.
+ */
+export function McpClient({ openNew = false, openId = null, category, connectedOnly = false }: {
+  /** Opens the form of a new server (`?new=1`). */
+  openNew?: boolean;
+  /** Opens the form of this server (`?edit=<id>`). */
+  openId?: string | null;
+  /** Only the official connectors of this category: the servers have none. */
+  category?: AppCardCategory;
+  connectedOnly?: boolean;
+}) {
   const [servers, setServers] = useState<Summary[]>([]);
-  const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState<EditorState>(BLANK_EDITOR);
@@ -233,7 +244,8 @@ export function McpClient({ leading }: { leading?: ReactNode } = {}) {
   const idInputRef = useRef<HTMLInputElement>(null);
   const [editingOAuthStatus, setEditingOAuthStatus] = useState<OAuthStatus>('none');
   const featured = useSlotEntries(MCP_FEATURED_SLOT).length > 0;
-  const tabValue = useMemo(() => ({ query }), [query]);
+  // The search has its own view of the area: nothing is typed over these cards.
+  const tabValue = useMemo(() => ({ query: '', category, connectedOnly }), [category, connectedOnly]);
 
   async function refresh() {
     try {
@@ -262,12 +274,6 @@ export function McpClient({ leading }: { leading?: ReactNode } = {}) {
     } catch { /* not supported, the redirect-back path handles it */ }
     // Surface ?oauth=success|error from the post-redirect bounce.
     const url = new URL(window.location.href);
-    // `?new=1` (a link to "add a server") opens the editor at once.
-    if (url.searchParams.get('new') === '1') {
-      url.searchParams.delete('new');
-      window.history.replaceState(null, '', url.toString());
-      void openEditor(null);
-    }
     const o = url.searchParams.get('oauth');
     if (o === 'success') toast.success(t('mcpPage.authorized'));
     else if (o === 'error') toast.error(t('mcpPage.oauthFailed', { error: url.searchParams.get('error') || t('apiErrors.unknown') }));
@@ -280,16 +286,16 @@ export function McpClient({ leading }: { leading?: ReactNode } = {}) {
     return () => { clearInterval(id); bc?.close(); };
   }, []);
 
-  const visible = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return servers;
-    return servers.filter(
-      (s) =>
-        s.id.toLowerCase().includes(q) ||
-        (s.name || '').toLowerCase().includes(q) ||
-        (s.description || '').toLowerCase().includes(q),
-    );
-  }, [servers, query]);
+  // `?new=1` and `?edit=<id>`, from the sidebar or a connector's page: asked
+  // once, a reload must not open the form again.
+  useEffect(() => {
+    if (!openNew && !openId) return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete('new');
+    url.searchParams.delete('edit');
+    window.history.replaceState(null, '', url.toString());
+    void openEditor(openNew ? null : openId);
+  }, [openNew, openId]);
 
   function toggleExpand(id: string) {
     setExpanded((s) => {
@@ -377,6 +383,7 @@ export function McpClient({ leading }: { leading?: ReactNode } = {}) {
       if (!r.ok) throw new Error(await responseErrorMessage(r));
       toast.success(t('mcpPage.saved', { id }));
       setOpen(false);
+      window.dispatchEvent(new Event(CONNECTORS_CHANGED));
       await refresh();
     } catch (e) {
       toast.error(t('mcpPage.saveFailed', { error: String((e as Error).message || e).slice(0, 80) }));
@@ -394,6 +401,7 @@ export function McpClient({ leading }: { leading?: ReactNode } = {}) {
     if (r.ok) {
       toast.success(t('mcpPage.deleted', { id: editing }));
       setOpen(false);
+      window.dispatchEvent(new Event(CONNECTORS_CHANGED));
       await refresh();
     } else {
       toast.error(t('mcpPage.deleteFailed', { error: await responseErrorMessage(r) }));
@@ -402,50 +410,26 @@ export function McpClient({ leading }: { leading?: ReactNode } = {}) {
 
   return (
     <>
-      <div className={cn('flex flex-wrap items-center gap-2 pb-4', !leading && 'mt-5')}>
-        {leading}
-        <div className="flex items-center gap-1.5 rounded-lg border border-border bg-muted/30 px-2.5 py-1.5 text-[12.5px]">
-          <Search className="size-3.5 text-muted-foreground" />
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder={t('mcpPage.searchPlaceholder')}
-            className="border-0 bg-transparent text-[12.5px] outline-none placeholder:text-muted-foreground/70 [@media_(pointer:coarse)]:text-[16px]"
-          />
-        </div>
-        <div className="flex-1" />
-        <span className="tabular-nums text-[12.5px] text-muted-foreground">
-          {t('mcpPage.serverCount', { count: servers.length })}
-        </span>
-        <Button
-          size="sm"
-          onClick={() => openEditor(null)}
-          className="h-8 gap-1.5 font-semibold"
-        >
-          <Plus className="size-3.5" /> {t('mcpPage.newMcp')}
-        </Button>
-      </div>
-
       {/* The official connectors (and any plugin's section) come first: they are
           the one-click way in; the user's own servers follow. */}
       <PageTocLayout>
         <McpTabProvider value={tabValue}>
           <Slot name={MCP_FEATURED_SLOT} />
         </McpTabProvider>
-        {featured && (
+        {featured && !category && (
           <h2
             id="mcp-your-servers"
             data-toc={t('mcpTab.yourServers')}
-            data-toc-count={visible.length}
+            data-toc-count={servers.length}
             className="m-0 mt-8 text-[18px] font-semibold -tracking-[0.01em]"
           >
             {t('mcpTab.yourServers')}
           </h2>
         )}
 
-        {visible.length ? (
+        {category ? null : servers.length ? (
           <div className="mt-4 grid grid-cols-1 gap-3.5 sm:grid-cols-2 2xl:grid-cols-3">
-            {visible.map((s) => {
+            {servers.map((s) => {
               const isOpen = expanded.has(s.id);
               const isExternal = s.source === 'claude_ai' || s.source === 'claude_cli' || s.transport_type === 'external';
               // Only a server claude names `claude.ai <X>` is an account connector;
@@ -534,7 +518,7 @@ export function McpClient({ leading }: { leading?: ReactNode } = {}) {
         ) : (
           <div className="mt-4 rounded-xl border border-dashed border-border p-10 text-center text-[13px] text-muted-foreground/80">
             {t('mcpPage.emptyBefore')}{' '}
-            <strong className="text-foreground">{t('mcpPage.newMcp')}</strong>{' '}
+            <strong className="text-foreground">{t('pluginsArea.connectors.add')}</strong>{' '}
             {t('mcpPage.emptyAfter')}
           </div>
         )}

@@ -829,6 +829,18 @@
         "type": "export",
         "since": 35
       },
+      "useItemPage": {
+        "type": "export",
+        "since": 35
+      },
+      "useItemRow": {
+        "type": "export",
+        "since": 35
+      },
+      "useItemTile": {
+        "type": "export",
+        "since": 35
+      },
       "useMarketplacePage": {
         "type": "export",
         "since": 35

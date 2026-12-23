@@ -455,7 +455,7 @@ test('plugin-gallery-pieces: a browser-only replacement of the Plugins area piec
       state: string; client: { slots: string[] } | null;
     };
     assert.equal(gallery.state, 'active');
-    assert.deepEqual(gallery.client?.slots, ['plugins.tile', 'plugins.row', 'plugins.install', 'plugins.empty']);
+    assert.deepEqual(gallery.client?.slots, ['plugins.tile', 'plugins.row', 'plugins.install', 'plugins.empty', 'items.tile', 'items.row', 'items.page']);
   });
 });
 

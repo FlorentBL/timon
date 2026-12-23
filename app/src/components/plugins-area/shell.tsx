@@ -7,7 +7,9 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { PLUGINS_HOME } from '@/lib/plugins-routes';
+import { AREA_SPACES, offeredSpaces, spaceGranted } from '@/lib/area-spaces';
+import { useCapabilities } from '@/lib/capabilities';
+import { SPACE_HOMES, spaceOfPath } from '@/lib/plugins-routes';
 import { AreaNavProvider, type AreaNav } from './area-nav';
 import { visit, type Trail } from './trail';
 import { PluginsSidebar } from './sidebar';
@@ -54,10 +56,21 @@ export function PluginsShell({ children }: { children: ReactNode }): ReactElemen
     return () => { observer.disconnect(); clearTimeout(timer); };
   }, [address]);
 
+  // A space home the viewer may not see (the menu leads to `/plugins`): theirs.
+  const caps = useCapabilities();
+  useEffect(() => {
+    if (!caps) return;
+    const space = AREA_SPACES.find((candidate) => SPACE_HOMES[candidate] === pathname);
+    if (!space || spaceGranted(caps, space)) return;
+    const first = offeredSpaces(caps)[0];
+    if (first) router.replace(SPACE_HOMES[first]);
+  }, [caps, pathname, router]);
+
+  const home = SPACE_HOMES[spaceOfPath(pathname)];
   const back = useCallback(() => {
     if (trail.current.length > 1) router.back();
-    else router.push(PLUGINS_HOME);
-  }, [router]);
+    else router.push(home);
+  }, [router, home]);
   const nav = useMemo<AreaNav>(() => ({ previous, back }), [previous, back]);
 
   return (

@@ -18,6 +18,7 @@ import { legacyTarget, listHref, pluginHref, pluginIdFromSegments, pluginsLocati
 import type { PluginPublic } from '@/lib/plugin-gallery';
 import { PluginsAreaProvider, type PluginsArea } from './area-data';
 import { PluginsSidebar } from './sidebar';
+import { AreaSourcesProvider, type AreaSources } from './sources';
 import { InstalledScreen } from './screens/installed-screen';
 import { ListScreen } from './screens/list-screen';
 import { ModulesScreen } from './screens/modules-screen';
@@ -112,6 +113,10 @@ function area(catalogOn: boolean, extra: Partial<PluginsArea> = {}): PluginsArea
   };
 }
 
+/** A viewer of the three spaces, with no connector nor skill yet. */
+const EMPTY = { items: [], partial: false, status: 'ready' as const, slow: false, retry: () => {} };
+const SOURCES: AreaSources = { offered: ['plugins', 'connectors', 'skills'], connectors: EMPTY, skills: EMPTY };
+
 function paint(Component: () => ReactElement, value: PluginsArea, pathname = '/plugins', query = ''): string {
   resetSlotsForTests();
   setLocale('en');
@@ -120,7 +125,8 @@ function paint(Component: () => ReactElement, value: PluginsArea, pathname = '/p
     createElement(AppRouterContext.Provider, { value: router },
       createElement(PathnameContext.Provider, { value: pathname },
         createElement(SearchParamsContext.Provider, { value: new URLSearchParams(query) },
-          createElement(PluginsAreaProvider, { value }, createElement(Component))))),
+          createElement(PluginsAreaProvider, { value },
+            createElement(AreaSourcesProvider, { value: SOURCES }, createElement(Component)))))),
   );
 }
 

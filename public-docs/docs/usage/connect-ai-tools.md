@@ -8,7 +8,7 @@ Claude, ChatGPT, Cursor and other AI apps can use Timon's tools: start a mission
 
 ## Find the address
 
-Open **Capabilities → Connectors**. The **Timon in your other tools** section, at the top, shows the address to paste, with a **Copy** button. It ends in `/mcp`.
+Open **Plugins**, then **Connectors** at the top of the side column. The **Timon in your other tools** section, at the top, shows the address to paste, with a **Copy** button. It ends in `/mcp`.
 
 Which address it shows depends on how this Timon can be reached:
 

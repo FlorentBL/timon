@@ -1,6 +1,7 @@
 import React from 'react'
 import {
-  BrandMark, Button, createTranslator, usePluginEmptyState, usePluginInstallButton, usePluginRow, usePluginTile,
+  BrandMark, Button, createTranslator, useItemPage, useItemRow, useItemTile,
+  usePluginEmptyState, usePluginInstallButton, usePluginRow, usePluginTile,
 } from '@timon/ui'
 
 // A plugin ships its own strings: the product's keys are not part of the contract.
@@ -10,7 +11,7 @@ const t = createTranslator({
 })
 
 /**
- * The four `single` slots of the Plugins area, each declared at boot with
+ * The seven `single` slots of the Plugins area, each declared at boot with
  * Timon's own piece as its default occupant (`fallback`). Registering one
  * replaces it on every screen of the area; removing the plugin gives it back.
  * No component receives props: each reads its value with its hook.
@@ -91,12 +92,72 @@ function QuietEmpty() {
     empty.action && React.createElement(Button, { type: 'button', size: 'sm', variant: 'ghost', onClick: empty.action.run }, empty.action.label))
 }
 
+/** `items.tile`: the same square for a connector or a skill, on the publisher's colour when it has a logo. */
+function SquareItemTile() {
+  const tile = useItemTile()
+  if (!tile) return null
+  const size = tile.size === 'lg' ? 'h-20 w-20 text-2xl' : tile.size === 'sm' ? 'h-9 w-9 text-sm' : 'h-11 w-11'
+  return React.createElement('span', {
+    'aria-hidden': true,
+    'data-square-item': tile.id,
+    className: `grid shrink-0 place-items-center rounded-md bg-muted font-semibold ${size}`,
+    style: tile.logo ? { boxShadow: `inset 0 -3px 0 ${tile.logo.color}` } : undefined,
+  }, tile.logo ? tile.logo.monogram : tile.name.slice(0, 1).toUpperCase())
+}
+
+/** `items.row`: one connector or skill of a list. `tile` and `action` are nodes the host drew. */
+function CardItemRow() {
+  const row = useItemRow()
+  if (!row) return null
+  const { item } = row
+  return React.createElement('div', {
+    'data-card-item': item.id,
+    className: 'flex min-w-0 items-center gap-3 rounded-xl bg-card px-3 py-2',
+  },
+    row.tile,
+    React.createElement('a', {
+      href: row.href,
+      onClick: (event) => { event.preventDefault(); row.open() },
+      className: 'flex min-w-0 flex-1 flex-col',
+    },
+      React.createElement('span', { className: 'truncate text-sm font-medium' }, item.name),
+      React.createElement('span', { className: 'truncate text-xs text-muted-foreground' },
+        item.note ?? [...row.meta, ...item.usedBy.map((agent) => agent.name)].join(' · '))),
+    row.action)
+}
+
+/** `items.page`: the page of one connector or skill, in a single column. */
+function PlainItemPage() {
+  const page = useItemPage()
+  if (!page) return null
+  return React.createElement('div', { 'data-plain-item': page.item.id, className: 'flex flex-col items-start gap-4' },
+    React.createElement(Button, { type: 'button', size: 'sm', variant: 'ghost', onClick: page.back.run }, page.back.label),
+    page.tile,
+    React.createElement('h1', { className: 'm-0 text-xl font-semibold' }, page.item.name),
+    page.item.description && React.createElement('p', { className: 'm-0 text-sm' }, page.item.description),
+    page.action,
+    page.tabs.length > 1 && React.createElement('div', { className: 'flex flex-wrap gap-1' },
+      page.tabs.map((tab) => React.createElement(Button, {
+        key: tab.id,
+        type: 'button',
+        size: 'sm',
+        variant: tab.id === page.tab ? 'secondary' : 'ghost',
+        'aria-pressed': tab.id === page.tab,
+        onClick: () => page.selectTab(tab.id),
+      }, tab.label))),
+    page.body,
+    page.aside)
+}
+
 export function apply(ctx) {
   const disposers = [
     ctx.slots.register({ slot: 'plugins.tile' }, SquareTile),
     ctx.slots.register({ slot: 'plugins.row' }, CardRow),
     ctx.slots.register({ slot: 'plugins.install' }, GetButton),
     ctx.slots.register({ slot: 'plugins.empty' }, QuietEmpty),
+    ctx.slots.register({ slot: 'items.tile' }, SquareItemTile),
+    ctx.slots.register({ slot: 'items.row' }, CardItemRow),
+    ctx.slots.register({ slot: 'items.page' }, PlainItemPage),
   ]
   return () => { for (const dispose of disposers) dispose() }
 }

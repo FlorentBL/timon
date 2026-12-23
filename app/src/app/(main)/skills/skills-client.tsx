@@ -1,7 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { Ban, Lock, Plus, ScrollText, Search, SquareSlash } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { Ban, Lock, ScrollText, SquareSlash } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -43,13 +43,26 @@ const NEW_SKILL_PATH = '~/.timon/skills/<id>/SKILL.md';
 /**
  * The skills catalog. A skill opens in the island workspace
  * (`components/skills/skill-island.tsx`), previewed, with the shared editor
- * one click away; this page only lists them and creates a new one.
- * `leading` opens the toolbar row: the Capabilities page puts its tabs there.
+ * one click away; this list only shows them and creates a new one. The Skills
+ * space of the Plugins area searches and counts them.
  */
-export function SkillsClient({ leading }: { leading?: ReactNode } = {}) {
+export function SkillsClient({ openNew = false, only }: {
+  /** Opens the new-skill form (`?new=1`). */
+  openNew?: boolean;
+  /** The skills this view lists; all of them when absent. */
+  only?: (skill: Skill) => boolean;
+}) {
   const [skills, setSkills] = useState<Skill[]>([]);
-  const [query, setQuery] = useState('');
   const [creating, setCreating] = useState(false);
+
+  useEffect(() => {
+    if (!openNew) return;
+    setCreating(true);
+    // Asked once: a reload must not open the form again.
+    const url = new URL(window.location.href);
+    url.searchParams.delete('new');
+    window.history.replaceState(null, '', url.toString());
+  }, [openNew]);
 
   const fetchSkills = useCallback(async () => {
     try {
@@ -66,55 +79,17 @@ export function SkillsClient({ leading }: { leading?: ReactNode } = {}) {
     return onSkillsChanged(() => { void fetchSkills(); });
   }, [fetchSkills]);
 
-  const visible = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return skills;
-    return skills.filter(
-      (s) =>
-        s.id.toLowerCase().includes(q)
-        || (s.title || '').toLowerCase().includes(q)
-        || (s.description || '').toLowerCase().includes(q),
-    );
-  }, [skills, query]);
-
-  const grouped = useMemo(
-    () => SECTIONS.map((sec) => ({ ...sec, items: visible.filter((s) => s.source === sec.source) }))
-      .filter((sec) => sec.items.length > 0),
-    [visible],
-  );
+  const visible = only ? skills.filter(only) : skills;
+  const grouped = SECTIONS.map((sec) => ({ ...sec, items: visible.filter((s) => s.source === sec.source) }))
+    .filter((sec) => sec.items.length > 0);
 
   const brand = { brand: BRAND.displayName };
 
   return (
     <>
-      <div className={cn('flex flex-wrap items-center gap-2 pb-4', !leading && 'mt-5')}>
-        {leading}
-        <div className="flex items-center gap-1.5 rounded-lg border border-border bg-muted/30 px-2.5 py-1.5 text-[12.5px]">
-          <Search className="size-3.5 text-muted-foreground" />
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder={t('skillsPage.search')}
-            aria-label={t('skillsPage.search')}
-            className="border-0 bg-transparent text-[12.5px] outline-none placeholder:text-muted-foreground/70 [@media_(pointer:coarse)]:text-[16px]"
-          />
-        </div>
-        <div className="flex-1" />
-        <span className="text-[12.5px] tabular-nums text-muted-foreground">
-          {t('skillsPage.count', { count: skills.length })}
-        </span>
-        <Button
-          size="sm"
-          onClick={() => setCreating(true)}
-          className="h-8 gap-1.5 font-semibold"
-        >
-          <Plus className="size-3.5" /> {t('skillsPage.newSkill', brand)}
-        </Button>
-      </div>
-
       {grouped.length ? (
         <PageTocLayout>
-          <div className="flex flex-col gap-6">
+          <div className="mt-6 flex flex-col gap-6">
             {grouped.map((sec) => {
               const label = t(`skillsPage.${sec.key}`, brand);
               return (
@@ -138,7 +113,7 @@ export function SkillsClient({ leading }: { leading?: ReactNode } = {}) {
         </PageTocLayout>
       ) : (
         <p className="m-0 mt-4 text-[13px] text-muted-foreground">
-          {t('skillsPage.empty', { ...brand, path: NEW_SKILL_PATH })}
+          {only ? t('pluginsArea.skills.noneHere') : t('pluginsArea.skills.none', { path: NEW_SKILL_PATH })}
         </p>
       )}
 

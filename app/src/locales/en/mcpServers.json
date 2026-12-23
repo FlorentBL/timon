@@ -1,8 +1,5 @@
 {
   "mcpPage": {
-    "searchPlaceholder": "Search by id, name, description…",
-    "serverCount": "{count, plural, one {# server} other {# servers}}",
-    "newMcp": "New MCP",
     "toolCount": "{count, plural, one {# tool} other {# tools}}",
     "emptyBefore": "No MCP servers yet. Click",
     "emptyAfter": "to add one. Local servers run as stdio processes on this machine; remote servers connect to an HTTP endpoint.",
@@ -65,8 +62,6 @@
       "saving": "Saving…",
       "pluginRoute": "Served by the plugin {plugin}, at its own route {path}. The plugin declares and changes it: attach it to agents, or delete it here."
     },
-    "heading": "MCP servers",
-    "headline": "Model Context Protocol servers: local stdio processes and remote HTTP endpoints you can attach to agents.",
     "authorizedServer": "{id} authorized",
     "authorized": "MCP server authorized",
     "loadFailed": "Could not load the MCP server.",
