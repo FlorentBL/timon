@@ -37,9 +37,9 @@ export function SkillsOriginScreen(): ReactElement {
       {source.status === 'ready' && entries.length === 0 && (
         <p className="m-0 mt-6 text-[13px] text-muted-foreground">{t('pluginsArea.skills.noneHere')}</p>
       )}
-      {entries.length > 0 && (
+      {origin && entries.length > 0 && (
         <div className="mt-7">
-          <SkillSections entries={entries} origin={origin ?? undefined} />
+          <SkillSections entries={entries} origin={origin} />
         </div>
       )}
       {dialog}

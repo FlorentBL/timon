@@ -115,6 +115,9 @@
         "shippedText": "Prêts à donner à vos agents."
       },
       "shippedHint": "{brand} les écrit dans son dossier de skills. Seul un administrateur les modifie.",
+      "timonPlugins": "Apportés par des plugins {brand}",
+      "timonPluginsHint": "Des plugins les ont créés dans le dossier de skills {brand}. Ils restent quand un plugin est retiré.",
+      "seeAll": "Tout voir",
       "maskedHint": "Un autre skill porte le même identifiant et prend sa place.",
       "edit": "Modifier le skill",
       "openWindow": "Ouvrir dans une fenêtre",

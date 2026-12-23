@@ -44,7 +44,7 @@ export function SkillsNav(): ReactElement {
             href={skillsOriginHref(id)}
             current={origin === id}
             icon={<Icon className="h-4 w-4" aria-hidden />}
-            count={status === 'ready' && count > 0 ? count : null}
+            count={status === 'ready' ? count : null}
           >
             {originLabel(id)}
           </SidebarLink>

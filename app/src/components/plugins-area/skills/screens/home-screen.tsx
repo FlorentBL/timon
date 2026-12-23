@@ -1,6 +1,6 @@
 'use client';
 
-/** Discover of the Skills space: writing one, then every skill by origin. `?new=1` creates one. */
+/** Discover of the Skills space: writing one, then the first skills of each origin. `?new=1` creates one. */
 import type { ReactElement } from 'react';
 import Link from 'next/link';
 import { t } from '@/lib/i18n';
@@ -8,7 +8,7 @@ import { NEW_SKILL_PATH } from '@/components/skills/new-skill-dialog';
 import { SourceNotice } from '../../also-in';
 import { Loading, Screen, ScreenHead } from '../../screen-parts';
 import { useAreaSources } from '../../sources';
-import { SkillSections } from '../lists';
+import { SkillPreviews } from '../lists';
 import { useNewSkill } from '../use-new-skill';
 import { SkillsBento } from './bento';
 
@@ -32,7 +32,7 @@ export function SkillsHomeScreen(): ReactElement {
       )}
       {source.items.length > 0 && (
         <div className="mt-9">
-          <SkillSections entries={source.items} />
+          <SkillPreviews entries={source.items} />
         </div>
       )}
       {dialog}
