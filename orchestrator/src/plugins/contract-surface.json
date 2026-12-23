@@ -4535,6 +4535,7 @@
         "homepage?": "string | undefined",
         "repository?": "string | undefined",
         "support?": "string | undefined",
+        "palette?": "string[] | undefined",
         "permissions": "PluginPermission[]",
         "client?": "{ slots: string[]; external: string[]; mode: \"esm\" | \"iframe\"; } | undefined",
         "declares": "Record<string, \"single\" | \"list\" | \"keyed\">",
@@ -4575,7 +4576,8 @@
         "keywords?": "string[] | undefined",
         "homepage?": "string | undefined",
         "repository?": "string | undefined",
-        "support?": "string | undefined"
+        "support?": "string | undefined",
+        "palette?": "string[] | undefined"
       }
     },
     "PluginSkipReason": {

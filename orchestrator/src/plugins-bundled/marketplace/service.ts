@@ -70,6 +70,7 @@ export type CatalogEntry = {
   publisherName: string | null;
   /** Paths of this daemon (`CatalogMediaPaths`), never addresses of the catalog. */
   icon: string | null;
+  cover: string | null;
   screenshots: string[];
   /** Where each word of the search was found; empty without one. */
   matches: CatalogMatch[];
@@ -89,8 +90,8 @@ export type ListQuery = { q?: string; category?: PluginCategory; channel?: Marke
 export type PageAnswer<T> = { page: T; fetchedAt: string; stale: boolean };
 
 /** A plugin's images as paths of this daemon; an address of the catalog never reaches a browser. */
-export type CatalogMediaPaths = { icon: string | null; screenshots: string[] };
-export type MediaSlot = 'icon' | number;
+export type CatalogMediaPaths = { icon: string | null; cover: string | null; screenshots: string[] };
+export type MediaSlot = 'icon' | 'cover' | number;
 
 export type RefreshOutcome = 'updated' | 'unchanged' | 'offline' | 'failed';
 
@@ -323,6 +324,7 @@ export class MarketplaceService {
     };
     return {
       icon: path(page?.icon ?? null, 'icon'),
+      cover: path(page?.cover ?? null, 'cover'),
       // The index of a path is the one in the page, so a screenshot left out shifts nothing.
       screenshots: (page?.screenshots ?? []).flatMap((link, index) => path(link, `screenshots/${index}`) ?? []),
     };
@@ -331,7 +333,7 @@ export class MarketplaceService {
   /** The bytes of an image the cached page of `id` names. The address is never the caller's. */
   async image(id: string, slot: MediaSlot): Promise<Media> {
     const page = isPluginId(id) ? this.deps.pages.read({ kind: 'plugin', id })?.page : undefined;
-    const link = slot === 'icon' ? page?.icon : page?.screenshots[slot];
+    const link = slot === 'icon' ? page?.icon : slot === 'cover' ? page?.cover : page?.screenshots[slot];
     const url = catalogMediaUrl(this.deps.client.origin(), link ?? null);
     if (!url || !this.deps.media) throw new CatalogError('not_found', 'not in the catalog', 404);
     return this.deps.media.get(url, slot === 'icon' ? ICON_MAX_BYTES : SCREENSHOT_MAX_BYTES);

@@ -96,6 +96,8 @@ export type PluginPublic = {
   screenshots: string[];
   /** URL of the served cover, `null` if the package does not ship one. */
   cover: string | null;
+  /** `#rrggbb` colours of the page's banner the manifest declares, `null` without a valid list. */
+  palette: string[] | null;
   /**
    * Gallery picto: the served `timon.icon` of a package, a `data:` URL for a
    * bundled module (`bundled-icons.ts`), `null` when there is none.
@@ -179,6 +181,7 @@ export function toPublicPlugin(
     builtin: status.builtin === true,
     screenshots: (covers?.listStills?.(status.id) ?? []).map((c) => c.url),
     cover: covers?.get(status.id)?.url ?? null,
+    palette: manifest?.palette ? [...manifest.palette] : null,
     icon: covers?.getIcon?.(status.id)?.url ?? null,
     slots: [...(manifest?.client?.slots ?? [])],
     route: manifest?.route ?? null,
@@ -240,6 +243,7 @@ export function toPublicBundled(row: BundledModuleRow): PluginPublic {
     builtin: false,
     screenshots: [],
     cover: null,
+    palette: null,
     icon: bundledIconUrl(row.id),
     slots: [...identity.slots],
     route: identity.route,

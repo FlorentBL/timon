@@ -194,6 +194,8 @@ export type PluginManifest = {
     repository?: string | undefined;
     /** API 37 — where a user asks for help: an `https://` address or an e-mail address. */
     support?: string | undefined;
+    /** API 37 — two to four `#rrggbb` colours of the banner on the plugin's page; an invalid list is ignored. */
+    palette?: string[] | undefined;
     permissions: PluginPermission[];
     client?: {
         slots: string[];
@@ -241,9 +243,9 @@ export type PluginManifest = {
 };
 /**
  * API 37 — what the marketplace and a plugin's page show about it, read from its
- * manifest: names, texts, pictures and links. Files (`cover`, `icon`,
+ * manifest: names, texts, pictures, colours and links. Files (`cover`, `icon`,
  * `screenshots`) are paths inside the package, never URLs. The price is never
  * part of it.
  */
-export type PluginPresentation = Pick<PluginManifest, 'label' | 'title' | 'summary' | 'description' | 'author' | 'cover' | 'icon' | 'screenshots' | 'categories' | 'keywords' | 'homepage' | 'repository' | 'support'>;
+export type PluginPresentation = Pick<PluginManifest, 'label' | 'title' | 'summary' | 'description' | 'author' | 'cover' | 'icon' | 'screenshots' | 'categories' | 'keywords' | 'homepage' | 'repository' | 'support' | 'palette'>;
 export {};

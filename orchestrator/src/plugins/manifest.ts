@@ -913,6 +913,11 @@ export const PRESENTATION_FIELDS = {
   /** Where a user asks for help: an `https://` page or an e-mail address. */
   support: z.string().trim().max(320).refine((value) => isHttpsUrl(value) || EMAIL_RE.test(value),
     'expected an `https://` address or an e-mail address'),
+  /**
+   * Colours of the banner at the head of the plugin's page. Strict `#rrggbb`
+   * only, never a CSS string: the app writes them into a style.
+   */
+  palette: z.array(z.string().regex(/^#[0-9a-fA-F]{6}$/, 'expected a `#rrggbb` colour')).min(2).max(4),
 } as const;
 export type PluginPresentationField = keyof typeof PRESENTATION_FIELDS;
 
@@ -1233,6 +1238,8 @@ export const PluginManifestSchema = z.object({
   homepage: PRESENTATION_FIELDS.homepage.optional(),
   repository: PRESENTATION_FIELDS.repository.optional(),
   support: PRESENTATION_FIELDS.support.optional(),
+  // A banner colour is never worth refusing a plugin for: an invalid one is ignored.
+  palette: PRESENTATION_FIELDS.palette.optional().catch(undefined),
   permissions: z.array(z.enum(PLUGIN_PERMISSIONS)).default([]),
   client: PluginClientSchema.optional(),
   /**

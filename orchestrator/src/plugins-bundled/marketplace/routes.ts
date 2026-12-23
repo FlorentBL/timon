@@ -15,8 +15,8 @@
  *    the catalog from the signed index, searched and filtered locally;
  *  - `GET /api/marketplace/plugins/:id` — a plugin's page, its signed index
  *    entry and the paths of its images;
- *  - `GET /api/marketplace/plugins/:id/icon` and `…/screenshots/:index` — an
- *    image the page names, fetched by the daemon from the catalog's origin and
+ *  - `GET /api/marketplace/plugins/:id/icon`, `…/cover` and
+ *    `…/screenshots/:index` — an image the page names, fetched by the daemon from the catalog's origin and
  *    checked (`plugins/marketplace/media.ts`); the request names no address;
  *  - `GET /api/marketplace/plugins/:id/versions` — its versions;
  *  - `GET /api/marketplace/plugins/:id/readme?v=` — its README (HTML sanitised
@@ -208,6 +208,11 @@ export function registerRoutes(app: Router, service: MarketplaceService, install
   app.get('/api/marketplace/plugins/:id/icon', (req, res) => {
     if (!requireCatalogReader(req, res)) return;
     sendImage(req, res, 'icon');
+  });
+
+  app.get('/api/marketplace/plugins/:id/cover', (req, res) => {
+    if (!requireCatalogReader(req, res)) return;
+    sendImage(req, res, 'cover');
   });
 
   app.get('/api/marketplace/plugins/:id/screenshots/:index', (req, res) => {

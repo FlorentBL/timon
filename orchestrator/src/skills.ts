@@ -786,7 +786,8 @@ retrofitting a plugin written for one person costs more than writing it well.
    agent picked or created, settings filled, optional services connected,
    \`pluginPolicy\` lines to add listed for the operator.
 9. **Package hygiene.** Own npm scope, semver \`version\`, \`files\`, local \`icon\`,
-   \`cover\`, \`screenshots\`; a README with purpose, each permission and why,
+   \`cover\`, \`screenshots\`, a \`palette\` when the logo's colours do not say the
+   brand; a README with purpose, each permission and why,
    settings, binaries, domains, secrets, what stops when disabled. Nothing
    dev-only in the build (render harness, \`__xxxBoot\` hooks, fixtures, \`state/\`,
    \`.env\`, databases, logs). Delete superseded plugins instead of keeping them
