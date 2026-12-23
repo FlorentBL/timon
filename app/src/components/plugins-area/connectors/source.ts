@@ -7,6 +7,7 @@ import { appCardApp, type AppView } from '@/plugins-client/mcp-apps/connectors-s
 import type { AppCardCategory } from '@/components/app-card/app-card-context';
 import { agentLabel } from '@/lib/agent-display-name-rule';
 import { getLocale, t } from '@/lib/i18n';
+import { connectorDomainKey } from '@/lib/plugin-browse';
 import { matchFields, type SearchFields } from '@/lib/plugin-search';
 import { connectorHref } from '@/lib/plugins-routes';
 import type { AreaItem, ItemLogo } from '../items/context';
@@ -169,7 +170,7 @@ export function connectorFields(entry: ConnectorEntry): SearchFields {
     name: [item.name],
     description: item.description ? [item.description] : [],
     keyword: [item.id],
-    category: category ? [t(`apps.category.${category}`)] : [],
+    category: category ? [t(connectorDomainKey(category))] : [],
     publisher: item.author ? [item.author] : [],
   };
 }

@@ -2,13 +2,6 @@
   "apps": {
     "loadFailed": "De connectors konden niet worden geladen. Controleer of Timon draait en herlaad de pagina.",
     "footer": "Elke connector is een externe MCP-server van de uitgever, die ontvangt wat je agents ernaar sturen. Alleen de agents die je kiest, krijgen hem. Agents op een backend die alleen lokale MCP-servers laadt, slaan externe connectors over.",
-    "category": {
-      "code": "Code",
-      "data": "Data",
-      "design": "Design",
-      "productivity": "Productiviteit",
-      "business": "Betalingen"
-    },
     "status": {
       "connected": "Gekoppeld",
       "blocked": "Naam bezet"

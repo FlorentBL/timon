@@ -2,13 +2,6 @@
   "apps": {
     "loadFailed": "Nie udało się wczytać konektorów. Sprawdź, czy Timon działa, i odśwież stronę.",
     "footer": "Każde złącze to zdalny serwer MCP prowadzony przez wydawcę, który otrzymuje to, co wysyłają mu agenci. Dostają go tylko wybrani przez Ciebie agenci. Agenci na backendzie, który ładuje tylko lokalne serwery MCP, pomijają zdalne złącza.",
-    "category": {
-      "code": "Kod",
-      "data": "Dane",
-      "design": "Projektowanie",
-      "productivity": "Produktywność",
-      "business": "Płatności"
-    },
     "status": {
       "connected": "Połączono",
       "blocked": "Nazwa zajęta"

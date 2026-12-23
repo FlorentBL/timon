@@ -16,6 +16,7 @@ import type { AppCardApp, AppCardCategory, AppCardLogo, AppCardStatus } from '@/
 import { useConnectorActions } from '@/components/plugins-area/connectors/actions-context';
 import { CONNECTORS_CHANGED } from '@/components/plugins-area/connectors/source';
 import { getLocale, t } from '@/lib/i18n';
+import { connectorCategoriesInOrder, connectorDomainKey } from '@/lib/plugin-browse';
 
 type Localized = { en: string; fr: string };
 
@@ -42,8 +43,6 @@ export type AppView = {
     last_status?: string | null;
   };
 };
-
-export const APP_CATEGORY_ORDER: readonly AppCardCategory[] = ['code', 'data', 'design', 'productivity', 'business'];
 
 /** The grid of the space's cards. */
 export const CARD_GRID = 'grid grid-cols-[repeat(auto-fill,minmax(min(258px,100%),1fr))] gap-3';
@@ -145,7 +144,7 @@ export function ConnectorsSection(): ReactElement | null {
       list.push({ view, app });
       out.set(view.category, list);
     }
-    return APP_CATEGORY_ORDER.filter((c) => out.has(c)).map((c) => ({ category: c, items: out.get(c)! }));
+    return connectorCategoriesInOrder().filter((c) => out.has(c)).map((c) => ({ category: c, items: out.get(c)! }));
   }, [apps, locale, category, inSpace]);
 
   if (listedElsewhere) return null;
@@ -155,16 +154,16 @@ export function ConnectorsSection(): ReactElement | null {
   return (
     <div className="mb-8 flex flex-col gap-8" data-connectors-section>
       {groups.map(({ category, items }) => (
-        <section key={category} aria-label={t(`apps.category.${category}`)}>
+        <section key={category} aria-label={t(connectorDomainKey(category))}>
           {/* The category's own view is already headed by its name. */}
           {!tab?.category && (
             <h2
               id={`mcp-connectors-${category}`}
-              data-toc={t(`apps.category.${category}`)}
+              data-toc={t(connectorDomainKey(category))}
               data-toc-count={items.length}
               className="m-0 mb-3 text-[18px] font-semibold -tracking-[0.01em]"
             >
-              {t(`apps.category.${category}`)} <span className="ml-1 font-normal tabular-nums text-muted-foreground">{items.length}</span>
+              {t(connectorDomainKey(category))} <span className="ml-1 font-normal tabular-nums text-muted-foreground">{items.length}</span>
             </h2>
           )}
           <div className={CARD_GRID}>

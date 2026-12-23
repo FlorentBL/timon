@@ -7,13 +7,6 @@
   "apps": {
     "loadFailed": "无法加载连接器。请确认 Timon 正在运行，然后重新加载页面。",
     "footer": "每个连接器都是由发布方托管的远程 MCP 服务器，会接收你的智能体发送的内容。只有你选择的智能体能使用它。仅加载本地 MCP 服务器的后端上的智能体会跳过远程连接器。",
-    "category": {
-      "code": "代码",
-      "data": "数据",
-      "design": "设计",
-      "productivity": "效率工具",
-      "business": "支付"
-    },
     "status": {
       "connected": "已连接",
       "blocked": "名称已占用"

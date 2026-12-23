@@ -2,13 +2,6 @@
   "apps": {
     "loadFailed": "Die Konnektoren konnten nicht geladen werden. Prüfe, ob Timon läuft, und lade die Seite neu.",
     "footer": "Jeder Konnektor ist ein entfernter MCP-Server seines Anbieters, der empfängt, was deine Agents ihm senden. Nur die Agents, die du auswählst, erhalten ihn. Agents auf einem Backend, das nur lokale MCP-Server lädt, überspringen entfernte Konnektoren.",
-    "category": {
-      "code": "Code",
-      "data": "Daten",
-      "design": "Design",
-      "productivity": "Produktivität",
-      "business": "Zahlungen"
-    },
     "status": {
       "connected": "Verbunden",
       "blocked": "Name vergeben"
