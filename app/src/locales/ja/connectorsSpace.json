@@ -8,7 +8,7 @@
       "showList": "一覧を表示",
       "hideList": "一覧を隠す",
       "remove": "Timon から削除",
-      "removedToast": "Timon から削除しました。戻すには Claude プロバイダーのページを開いてください。",
+      "removedToast": "Timon から削除しました。戻すには Anthropic プロバイダーのページを開いてください。",
       "allow": "許可",
       "allowLabel": "claude.ai のコネクタを許可",
       "notes": "ノート用コネクタ（{name}）もこの中に含まれます：タスクのエージェントと司書は利用できません。",

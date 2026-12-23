@@ -8,7 +8,7 @@
       "showList": "Pokaż listę",
       "hideList": "Ukryj listę",
       "remove": "Usuń z Timon",
-      "removedToast": "Usunięto z Timon. Aby je przywrócić: strona dostawcy Claude.",
+      "removedToast": "Usunięto z Timon. Aby je przywrócić: strona dostawcy Anthropic.",
       "allow": "Zezwalaj",
       "allowLabel": "Zezwalaj na łączniki claude.ai",
       "notes": "Twój łącznik notatek ({name}) jest jednym z nich: agenci zadań i bibliotekarz go nie mają.",

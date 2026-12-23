@@ -8,7 +8,7 @@
       "showList": "Liste anzeigen",
       "hideList": "Liste ausblenden",
       "remove": "Aus Timon entfernen",
-      "removedToast": "Aus Timon entfernt. Zurückholen auf der Seite des Anbieters Claude.",
+      "removedToast": "Aus Timon entfernt. Zurückholen auf der Seite des Anbieters Anthropic.",
       "allow": "Erlauben",
       "allowLabel": "Die claude.ai-Konnektoren erlauben",
       "notes": "Ihr Notiz-Konnektor ({name}) gehört dazu: Task-Agenten und der Bibliothekar haben ihn nicht.",

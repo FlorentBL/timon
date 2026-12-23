@@ -8,7 +8,7 @@
       "showList": "Lijst tonen",
       "hideList": "Lijst verbergen",
       "remove": "Uit Timon verwijderen",
-      "removedToast": "Uit Timon verwijderd. Terugzetten kan op de pagina van de provider Claude.",
+      "removedToast": "Uit Timon verwijderd. Terugzetten kan op de pagina van de provider Anthropic.",
       "allow": "Toestaan",
       "allowLabel": "De claude.ai-connectoren toestaan",
       "notes": "Uw notitieconnector ({name}) hoort erbij: taakagenten en de bibliothecaris hebben hem niet.",

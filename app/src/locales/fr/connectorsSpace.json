@@ -8,7 +8,7 @@
       "showList": "Voir la liste",
       "hideList": "Masquer la liste",
       "remove": "Retirer de Timon",
-      "removedToast": "Retirés de Timon. Pour les remettre : la page du fournisseur Claude.",
+      "removedToast": "Retirés de Timon. Pour les remettre : la page du fournisseur Anthropic.",
       "allow": "Autoriser",
       "allowLabel": "Autoriser les connecteurs claude.ai",
       "notes": "Votre connecteur de notes ({name}) en fait partie : les agents de tâche et le bibliothécaire ne l’ont pas.",

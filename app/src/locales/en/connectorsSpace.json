@@ -8,7 +8,7 @@
       "showList": "Show the list",
       "hideList": "Hide the list",
       "remove": "Remove from Timon",
-      "removedToast": "Removed from Timon. To bring them back: the Claude provider’s page.",
+      "removedToast": "Removed from Timon. To bring them back: the Anthropic provider’s page.",
       "allow": "Allow",
       "allowLabel": "Allow the claude.ai connectors",
       "notes": "Your notes connector ({name}) is one of them: task agents and the librarian do not have it.",

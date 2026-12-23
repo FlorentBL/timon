@@ -8,7 +8,7 @@
       "showList": "Ver la lista",
       "hideList": "Ocultar la lista",
       "remove": "Quitar de Timon",
-      "removedToast": "Quitados de Timon. Para recuperarlos: la página del proveedor Claude.",
+      "removedToast": "Quitados de Timon. Para recuperarlos: la página del proveedor Anthropic.",
       "allow": "Permitir",
       "allowLabel": "Permitir los conectores de claude.ai",
       "notes": "Tu conector de notas ({name}) es uno de ellos: los agentes de tareas y el bibliotecario no lo tienen.",

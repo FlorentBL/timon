@@ -8,7 +8,7 @@
       "showList": "Ver a lista",
       "hideList": "Ocultar a lista",
       "remove": "Remover do Timon",
-      "removedToast": "Removidos do Timon. Para trazê-los de volta: a página do provedor Claude.",
+      "removedToast": "Removidos do Timon. Para trazê-los de volta: a página do provedor Anthropic.",
       "allow": "Permitir",
       "allowLabel": "Permitir os conectores do claude.ai",
       "notes": "Seu conector de notas ({name}) é um deles: os agentes de tarefa e o bibliotecário não o têm.",

@@ -8,7 +8,7 @@
       "showList": "목록 보기",
       "hideList": "목록 숨기기",
       "remove": "Timon에서 제거",
-      "removedToast": "Timon에서 제거했습니다. 되돌리려면 Claude 제공업체 페이지를 여세요.",
+      "removedToast": "Timon에서 제거했습니다. 되돌리려면 Anthropic 제공업체 페이지를 여세요.",
       "allow": "허용",
       "allowLabel": "claude.ai 커넥터 허용",
       "notes": "노트 커넥터({name})도 여기에 포함됩니다: 태스크 에이전트와 사서는 사용할 수 없습니다.",

@@ -8,7 +8,7 @@
       "showList": "Vedi l’elenco",
       "hideList": "Nascondi l’elenco",
       "remove": "Rimuovi da Timon",
-      "removedToast": "Rimossi da Timon. Per ripristinarli: la pagina del fornitore Claude.",
+      "removedToast": "Rimossi da Timon. Per ripristinarli: la pagina del fornitore Anthropic.",
       "allow": "Consenti",
       "allowLabel": "Consenti i connettori di claude.ai",
       "notes": "Il tuo connettore delle note ({name}) è uno di questi: gli agenti dei task e il bibliotecario non lo hanno.",

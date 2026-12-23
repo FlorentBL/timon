@@ -8,7 +8,7 @@
       "showList": "查看列表",
       "hideList": "隐藏列表",
       "remove": "从 Timon 中移除",
-      "removedToast": "已从 Timon 中移除。如需恢复，请打开 Claude 提供商页面。",
+      "removedToast": "已从 Timon 中移除。如需恢复，请打开 Anthropic 提供商页面。",
       "allow": "允许",
       "allowLabel": "允许 claude.ai 连接器",
       "notes": "您的笔记连接器（{name}）也在其中：任务代理和图书管理员无法使用它。",
