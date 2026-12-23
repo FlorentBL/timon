@@ -2,8 +2,8 @@
 
 /**
  * The official connectors: the remote MCP servers of their publishers,
- * connected in one click (docs/MCP-APPS.md), as the first section of the MCP
- * tab of Capabilities (`mcp.featured` slot). They are MCP servers like the
+ * connected in one click (docs/MCP-APPS.md), as the first section of the
+ * Connectors space of Plugins (`mcp.featured` slot). They are MCP servers like the
  * others, set apart only because they need no form. The section is the host
  * of every card: it lists the catalogue, connects (MCP server, then the
  * publisher's consent page or the key into the vault) and disconnects; each
@@ -17,6 +17,7 @@ import { useMcpTab } from '@/lib/mcp-tab-context';
 import { AppCardHost } from '@/components/app-card/app-card';
 import type { AppCardApp, AppCardCategory, AppCardLogo, AppCardStatus, AppCardValue } from '@/components/app-card/app-card-context';
 import { confirmAction } from '@/components/confirm-dialog/confirm-dialog-context';
+import { CONNECTORS_CHANGED } from '@/components/plugins-area/connectors/source';
 import { apiErrorMessage } from '@/lib/api-error';
 import { getLocale, t } from '@/lib/i18n';
 
@@ -102,7 +103,10 @@ async function readError(r: Response): Promise<string> {
 }
 
 export function ConnectorsSection(): ReactElement | null {
-  const query = useMcpTab()?.query ?? '';
+  const tab = useMcpTab();
+  const query = tab?.query ?? '';
+  const category = tab?.category;
+  const connectedOnly = tab?.connectedOnly === true;
   const [apps, setApps] = useState<AppView[] | null>(null);
   const [vaultOff, setVaultOff] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -187,6 +191,7 @@ export function ConnectorsSection(): ReactElement | null {
       return false;
     } finally {
       setSlugBusy(view.slug, false);
+      window.dispatchEvent(new Event(CONNECTORS_CHANGED));
       void refresh();
     }
   }, [refresh]);
@@ -211,6 +216,7 @@ export function ConnectorsSection(): ReactElement | null {
       return true;
     } finally {
       setSlugBusy(view.slug, false);
+      window.dispatchEvent(new Event(CONNECTORS_CHANGED));
       void refresh();
     }
   }, [refresh]);
@@ -219,13 +225,14 @@ export function ConnectorsSection(): ReactElement | null {
     const out = new Map<AppCardCategory, { view: AppView; app: AppCardApp }[]>();
     for (const view of connectorsInOrder(apps ?? [])) {
       const app = appCardApp(view, locale);
+      if ((category && view.category !== category) || (connectedOnly && !view.state.connected)) continue;
       if (!appMatches(app, query, t(`apps.category.${view.category}`))) continue;
       const list = out.get(view.category) ?? [];
       list.push({ view, app });
       out.set(view.category, list);
     }
     return APP_CATEGORY_ORDER.filter((c) => out.has(c)).map((c) => ({ category: c, items: out.get(c)! }));
-  }, [apps, query, locale]);
+  }, [apps, query, locale, category, connectedOnly]);
 
   if (failed && !apps) return <p className="mb-2 text-[12.5px] text-muted-foreground">{t('apps.loadFailed')}</p>;
   if (!apps || apps.length === 0) return null;

@@ -17,6 +17,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { ProviderSection, ProviderSettingMenu, ProviderSettingRow } from '@/components/provider-page/provider-section';
 import { MakeReachable } from '@/components/settings/devices-settings';
 import { confirmAction } from '@/components/confirm-dialog/confirm-dialog-context';
+import { useMcpTab } from '@/lib/mcp-tab-context';
 import { BRAND } from '@/lib/brand';
 import { copyToClipboard } from '@/lib/clipboard';
 import { t } from '@/lib/i18n';
@@ -162,6 +163,7 @@ function ConnectedApps({ apps, onRevoke }: { apps: ConnectedApp[]; onRevoke: (ap
 }
 
 export function RemoteAccessSection(): ReactElement | null {
+  const tab = useMcpTab();
   const [address, setAddress] = useState<RemoteAccessAddress | null | undefined>(undefined);
   const [apps, setApps] = useState<ConnectedApp[]>([]);
 
@@ -189,7 +191,8 @@ export function RemoteAccessSection(): ReactElement | null {
   }, []);
 
   // Not loaded, or the daemon too old to answer: nothing rather than a broken card.
-  if (!address) return null;
+  // A view of one category, or of what is connected, is about connectors only.
+  if (!address || tab?.category || tab?.connectedOnly) return null;
   return (
     <section aria-labelledby="mcp-remote-access" className="mb-8">
       <h2

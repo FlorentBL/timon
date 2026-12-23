@@ -3,7 +3,9 @@
     "sidebar": {
       "label": "Plugins",
       "search": "Rechercher",
-      "searchLabel": "Rechercher un plugin",
+      "searchLabels": { "plugins": "Rechercher un plugin", "connectors": "Rechercher un connecteur", "skills": "Rechercher un skill" },
+      "searchEverywhere": "Rechercher partout",
+      "searchEverywhereLabel": "Rechercher dans les plugins, les connecteurs et les skills",
       "clear": "Effacer la recherche",
       "discover": "Découvrir",
       "installed": "Installés",
@@ -41,6 +43,54 @@
       "unsigned": "Non signé",
       "noMatch": "Aucun plugin avec ces filtres",
       "clearFilters": "Retirer les filtres"
+    },
+    "spaces": { "label": "Plugins, connecteurs et skills" },
+    "connectors": {
+      "subtitle": "Les services où vos agents peuvent agir. Connectez-en un, puis choisissez les agents qui y ont droit.",
+      "connected": "Connectés",
+      "connectedSubtitle": "Ce que vous pouvez donner à vos agents aujourd'hui.",
+      "add": "Ajouter un serveur MCP",
+      "signIn": "Connexion à terminer"
+    },
+    "skills": {
+      "subtitle": "Votre façon de faire, écrite une fois et donnée aux agents de votre choix.",
+      "editFiles": "Attacher un skill à un agent dans la configuration des agents",
+      "create": "Créer un skill",
+      "import": "Importer",
+      "importSubtitle": "Les skills d'autres outils de cet ordinateur. Ouvrez-en un pour le copier dans {brand}.",
+      "open": "Ouvrir",
+      "openNamed": "Ouvrir {name}",
+      "none": "Aucun skill pour le moment. Créez-en un avec « Créer un skill » : il est rangé dans {path}.",
+      "noneHere": "Aucun skill ici pour le moment.",
+      "originLabel": "Origine",
+      "origin": {
+        "you": "Les vôtres",
+        "shipped": "Livrés avec {brand}",
+        "plugin": "Apportés par un plugin",
+        "imported": "Importés"
+      }
+    },
+    "search": {
+      "connectors": "{count, plural, one {# connecteur} other {# connecteurs}} pour « {query} »",
+      "skills": "{count, plural, one {# skill} other {# skills}} pour « {query} »",
+      "noConnector": "Aucun connecteur à ce nom",
+      "noSkill": "Aucun skill à ce nom",
+      "alsoIn": "Aussi dans {space}",
+      "seeAll": "Voir les {count}",
+      "failed": "La recherche dans {space} a échoué.",
+      "partial": "{space} : une partie de la liste n'a pas pu être lue.",
+      "slow": "Recherche en cours dans {space}…"
+    },
+    "items": {
+      "details": "Détails",
+      "type": "Type",
+      "connector": "Connecteur (MCP)",
+      "skill": "Skill",
+      "origin": "Origine",
+      "identifier": "Identifiant",
+      "manage": "Réglages",
+      "noConnector": "Ce connecteur n'est pas là",
+      "noSkill": "Ce skill n'est pas là"
     }
   }
 }

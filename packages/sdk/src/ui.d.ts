@@ -1793,10 +1793,16 @@ declare module '@timon/ui' {
    * why when a gesture answers `false`.
    */
   /**
-   * The MCP tab of Capabilities around an `mcp.featured` occupant (client API 15): what
-   * the user typed in its search field, to filter a section with; `null` outside that slot.
+   * The Connectors space around an `mcp.featured` occupant (client API 15);
+   * `null` outside that slot. `query` is what the view was searched for, to
+   * filter a section with. From API 35, a view may show one `category` of the
+   * official connectors only, or what is `connectedOnly`.
    */
-  export function useMcpTab(): { query: string } | null;
+  export function useMcpTab(): {
+    query: string;
+    category?: 'code' | 'data' | 'design' | 'productivity' | 'business';
+    connectedOnly?: boolean;
+  } | null;
   export function useAppCard(): {
     app: AppCardApp;
     /** `consent`: the server exists, the publisher's sign-in is not given yet; `blocked`: a server of the same id was added by hand. */
@@ -2697,8 +2703,8 @@ declare module '@timon/ui' {
   };
   /**
    * The table of contents a `page.toc` occupant is painted for (client API 15):
-   * the sticky column on the left of a long list page (the Skills and MCP tabs
-   * of Capabilities). `null` outside that slot. The host reads the headings and
+   * the sticky column on the left of a long list page (the Skills and Connectors
+   * spaces of Plugins). `null` outside that slot. The host reads the headings and
    * follows the one in view; a section of a plugin enters the table by its
    * markup alone — an element with an `id` and `data-toc="<label>"`, optionally
    * `data-toc-level="2"` and `data-toc-count="<n>"`.

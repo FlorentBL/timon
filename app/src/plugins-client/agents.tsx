@@ -1,7 +1,7 @@
 'use client';
 
 import dynamic from 'next/dynamic';
-import { AlignHorizontalDistributeCenter, ChartNetwork, CircleDotDashed, Network, Plug, Waypoints } from 'lucide-react';
+import { AlignHorizontalDistributeCenter, ChartNetwork, CircleDotDashed, Network, Waypoints } from 'lucide-react';
 import { t } from '@/lib/i18n';
 import { AGENTS_LEFT_ZONE, AGENTS_RIGHT_ZONE } from '@/app/agents/agents-widget-rails';
 import { registerWidget } from './widget';
@@ -9,9 +9,7 @@ import { SKILL_ISLAND_KEY, parseSkillIslandParams } from '@/lib/skill-island-con
 import type { IslandParams, TabId } from '@/lib/island-tree';
 import { ISLAND_ICON_SKILL } from '@/lib/island-tab-icons';
 import { isNavSurfaceAllowed, isPageSurfaceAllowed } from '@/lib/capabilities';
-import { CAPABILITY_ROUTES, CapabilitiesPage, type CapabilityTabId } from './capabilities/capabilities-page';
 import { registerNavItem } from './nav';
-import { registerPage } from './page';
 import type { BundledClientPlugin } from './types';
 import { widgetPicto } from './widget-pictos';
 import { TOPBAR_CENTER_ZONE } from '@/components/widget-host/widget-catalog';
@@ -123,8 +121,8 @@ export const coreAgentsClient: BundledClientPlugin = {
     // Deleted agents, under the trash settings (TODO #476). Same curtain as the
     // Agents page: a viewer who may not open it has no trash to see either.
     if (isNavSurfaceAllowed(ctx.caps, '/agents')) ctx.register({ slot: 'settings.agenttrash' }, AgentTrashPanel);
-    // A skill opens in the island workspace, under the same curtain as its tab:
-    // the permission, not the nav zone a layout may hide (`/skills` stays reachable).
+    // A skill opens in the island workspace, under the same curtain as its space:
+    // the permission, not the nav zone a layout may hide.
     if (isNavSurfaceAllowed(ctx.caps, '/skills')) {
       ctx.register({
         slot: 'island.content',
@@ -148,14 +146,5 @@ export const coreAgentsClient: BundledClientPlugin = {
         },
       }, SkillIsland);
     }
-    // Skills and MCP servers are agent configuration (/api/skills and /api/mcp
-    // are routes of this module): one entry, a tab each. A tab follows its own
-    // zone and permission, so hiding one leaves the other.
-    const tabs = (['skills', 'mcp'] as const).filter((id: CapabilityTabId) => (
-      ctx.zoneVisible(`nav.${id}`) && isNavSurfaceAllowed(ctx.caps, `/${id}`)
-    ));
-    if (tabs.length === 0) return;
-    registerNavItem(ctx, { href: '/capabilities', labelKey: 'nav.capabilities', icon: Plug, order: 240, activeRoutes: CAPABILITY_ROUTES });
-    registerPage(ctx, { route: '/capabilities', Component: function Capabilities() { return <CapabilitiesPage tabs={tabs} />; } });
   },
 };

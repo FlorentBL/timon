@@ -1,24 +1,34 @@
 'use client';
 
 /**
- * The Plugins sidebar: search, then the navigation of the space. Under 900 px
- * it is a band on top of the content: the search, the views, the categories,
- * each scrolling sideways.
+ * The Plugins sidebar: the switch between the three spaces, the one search, then
+ * the navigation of the space on screen. Under 900 px it is a band on top of the
+ * content: the switch, the search, the views, the groups, each scrolling
+ * sideways.
  */
 import type { ReactElement } from 'react';
+import { usePathname } from 'next/navigation';
 import { t } from '@/lib/i18n';
+import { spaceOfPath } from '@/lib/plugins-routes';
+import { ConnectorsNav } from './connectors/sidebar-nav';
 import { PluginsNav } from './plugins-nav';
 import { SidebarSearch } from './sidebar-search';
+import { SkillsNav } from './skills/sidebar-nav';
+import { SpaceSwitch } from './space-switch';
+
+const NAVS = { plugins: PluginsNav, connectors: ConnectorsNav, skills: SkillsNav };
 
 export function PluginsSidebar(): ReactElement {
+  const space = spaceOfPath(usePathname());
+  const Nav = NAVS[space];
   return (
     <aside
       aria-label={t('pluginsArea.sidebar.label')}
       className="timon-island flex w-[244px] shrink-0 flex-col overflow-auto px-2.5 pb-2.5 pt-4 text-sm max-[900px]:w-full max-[900px]:overflow-visible max-[900px]:p-2"
     >
-      <h2 className="m-0 px-2.5 pb-3 text-[17px] font-semibold max-[900px]:sr-only">{t('pluginsArea.sidebar.label')}</h2>
+      <SpaceSwitch space={space} />
       <SidebarSearch />
-      <PluginsNav />
+      <Nav />
     </aside>
   );
 }

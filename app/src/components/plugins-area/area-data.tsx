@@ -41,6 +41,8 @@ export type CatalogData = {
 export type PluginsArea = {
   /** `null` until the list is read. */
   installed: PluginPublic[] | null;
+  /** The last read of the list failed: the search says so instead of "none". */
+  installedFailed?: boolean;
   views: PluginView[];
   /** The cards of every installed plugin, as the detail sheet reads them. */
   cards: PluginCardData[];
@@ -88,6 +90,7 @@ export function PluginsAreaData({ children }: { children: ReactNode }): ReactEle
   // The daemon only lets a superadmin session install; others never see the button.
   const canInstall = actingUser(useMe())?.is_superadmin === true && !fixed;
   const [installed, setInstalled] = useState<PluginPublic[] | null>(null);
+  const [installedFailed, setInstalledFailed] = useState(false);
   // On a remote machine: the third-party plugins whose browser half waits for
   // the same version and signature on this computer.
   const [awaiting, setAwaiting] = useState<ReadonlySet<string>>(() => new Set());
@@ -103,14 +106,19 @@ export function PluginsAreaData({ children }: { children: ReactNode }): ReactEle
    * mistake a gallery that failed to reload for a gallery showing the truth.
    */
   const load = useCallback(async (opts?: { strict?: boolean }) => {
-    const response = await fetch('/api/ui/plugins', { cache: 'no-store' });
+    const response = await fetch('/api/ui/plugins', { cache: 'no-store' }).catch((err: unknown) => {
+      setInstalledFailed(true);
+      throw err;
+    });
     if (!response.ok) {
+      setInstalledFailed(true);
       if (opts?.strict) throw new Error(`GET /api/ui/plugins → ${response.status}`);
       return;
     }
     const data = await response.json() as { plugins?: PluginPublic[] };
     const list = data.plugins ?? [];
     setInstalled(list);
+    setInstalledFailed(false);
     if (activeMachineId() === LOCAL_MACHINE_ID) return;
     const local = await fetch('/api/ui/plugins/local', { cache: 'no-store' })
       .then(async (r) => (r.ok ? ((await r.json()) as { plugins?: PluginPublic[] }).plugins ?? [] : []))
@@ -225,6 +233,7 @@ export function PluginsAreaData({ children }: { children: ReactNode }): ReactEle
 
   const value: PluginsArea = {
     installed,
+    installedFailed,
     views,
     cards,
     catalogOn,

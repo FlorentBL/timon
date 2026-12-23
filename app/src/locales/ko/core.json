@@ -198,10 +198,6 @@
     "sectionProjectHint": "<project>/.claude — 이 프로젝트에서 작업하는 Claude Code 에이전트만 기본으로 불러옴",
     "sectionPlugin": "플러그인",
     "sectionPluginHint": "설치된 플러그인이 제공 — 읽기 전용, 미션에서 불러오지 않음",
-    "search": "ID, 제목 또는 설명으로 검색…",
-    "count": "사용 가능한 스킬 {count}개",
-    "newSkill": "새 {brand} 스킬",
-    "empty": "아직 스킬이 없습니다. “새 {brand} 스킬”로 만드세요. {path}에 저장됩니다.",
     "shadowed": "가려짐",
     "readOnly": "읽기 전용",
     "createTitle": "새 {brand} 스킬",
@@ -211,10 +207,7 @@
     "creating": "만드는 중…",
     "exists": "이 ID의 {brand} 스킬이 이미 있습니다.",
     "noWorkspace": "이 스킬을 표시하려면 워크스페이스가 있는 페이지를 여세요.",
-    "template": "# {id}\n\n이 스킬이 활성화되었을 때 에이전트가 따라야 할 지침을 작성하세요.\n",
-    "title": "스킬 카탈로그",
-    "lead": "재사용 가능한 지침 파일입니다. 에이전트에 연결하는 곳:",
-    "leadLink": "에이전트 설정 편집"
+    "template": "# {id}\n\n이 스킬이 활성화되었을 때 에이전트가 따라야 할 지침을 작성하세요.\n"
   },
   "kanbanDelete": {
     "confirm": "이 작업을 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.",
@@ -338,7 +331,6 @@
     "stats": "통계",
     "missions": "미션",
     "inbox": "받은편지함",
-    "capabilities": "기능",
     "terminal": "터미널",
     "activity": "활동",
     "skills": "스킬",

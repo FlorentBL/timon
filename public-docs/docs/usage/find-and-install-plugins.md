@@ -9,7 +9,7 @@ The catalog is the **Plugin catalog** plugin (`@timon/marketplace`), on by defau
 
 ## Discover plugins
 
-Open **Plugins**: it starts on **Discover**. The side column lists the categories that hold something, with how many plugins each has; on a narrow window it becomes a band at the top. Press `/` to start a search.
+Open **Plugins**: it starts on **Discover**. The switch at the top of the side column leads to **Connectors** (see [Official connectors](connectors.md)) and **Skills** (see [Agents](agents.md)), and the field under it searches all three: each shows its count, and the results of the two others follow those on screen under **Also in**. You see only the spaces your account may open. The side column lists the categories that hold something, with how many plugins each has; on a narrow window it becomes a band at the top. Press `/` to start a search.
 
 **Discover** has a large search box with a few suggestions under it, offered only when they find something, then these sections, each shown only when it has something to show:
 

@@ -210,10 +210,6 @@
     "sectionProjectHint": "<project>/.claude — 只有在此项目中工作的 Claude Code 智能体才会原生加载",
     "sectionPlugin": "插件",
     "sectionPluginHint": "由已安装的插件提供，只读，任务会话不会加载",
-    "search": "按 ID、标题或描述搜索…",
-    "count": "{count} 项技能可用",
-    "newSkill": "新建 {brand} 技能",
-    "empty": "尚无技能。点击「新建 {brand} 技能」创建，技能将保存在 {path}。",
     "shadowed": "已被同名技能覆盖",
     "readOnly": "只读",
     "createTitle": "新建 {brand} 技能",
@@ -223,10 +219,7 @@
     "creating": "正在创建…",
     "exists": "此 ID 已被其他 {brand} 技能使用。",
     "noWorkspace": "请打开带有工作区的页面来查看此技能。",
-    "template": "# {id}\n\n请在此编写技能启用时智能体必须遵循的指令。\n",
-    "title": "技能目录",
-    "lead": "技能是可复用的指令文件。要将技能分配给智能体，请前往",
-    "leadLink": "编辑智能体配置"
+    "template": "# {id}\n\n请在此编写技能启用时智能体必须遵循的指令。\n"
   },
   "kanbanDelete": {
     "confirm": "要删除此任务吗？此操作无法撤销。",
@@ -352,7 +345,6 @@
     "stats": "统计",
     "missions": "任务会话",
     "inbox": "收件箱",
-    "capabilities": "能力",
     "terminal": "终端",
     "activity": "活动",
     "skills": "技能",

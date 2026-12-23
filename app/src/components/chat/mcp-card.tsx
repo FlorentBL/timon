@@ -46,7 +46,7 @@ export function McpCard({
         </label>
         <Link
           prefetch={false}
-          href="/mcp"
+          href="/plugins/connectors"
           title={i18n('widgets.manage')}
           aria-label={i18n('widgets.manage')}
           className={widgetButtonClass({ iconOnly: true })}
@@ -59,9 +59,9 @@ export function McpCard({
       ) : allMcp.length === 0 ? (
         <p className="text-[11.5px] text-muted-foreground/70">
           {i18n('chatCards.mcpEmpty')}{' '}
-          <Link prefetch={false} href="/mcp" className="text-primary">
+          <Link prefetch={false} href="/plugins/connectors" className="text-primary">
             {/* i18n-exempt: route path */}
-            /mcp
+            /plugins/connectors
           </Link>
           .
         </p>

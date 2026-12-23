@@ -816,8 +816,8 @@ export const PROJECT_SIGNAL_SLOT = 'project.signal';
 export const PROJECT_EDIT_DIALOG_SLOT = 'project.edit.dialog';
 
 /**
- * Slot of the table of contents of a long list page (the Skills and MCP tabs
- * of Capabilities): the sticky column on the left that jumps to a section.
+ * Slot of the table of contents of a long list page (the Skills and Connectors
+ * spaces of Plugins): the sticky column on the left that jumps to a section.
  * Every page that has one paints its occupant, which reads `usePageToc()`. A
  * boot slot like `apps.card`: a replacement registers when the plugins load,
  * before the page is open, and the product's table comes back when it leaves.

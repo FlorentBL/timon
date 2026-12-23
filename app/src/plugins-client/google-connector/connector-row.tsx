@@ -28,11 +28,12 @@ export function googleRowMatches(query: string): boolean {
 
 export function GoogleConnectorRow(): ReactElement | null {
   const router = useRouter();
-  const query = useMcpTab()?.query ?? '';
+  const tab = useMcpTab();
   const { state } = useGoogleAccounts();
   // No `mcp:manage`, or the module answers nothing: the row is not this person's.
   // No Google client in this install either: the connector does not exist here.
-  if (state.kind !== 'ready' || connectorAbsent(state.answer.connector) || !googleRowMatches(query)) return null;
+  // It belongs to no category of the official connectors.
+  if (tab?.category || state.kind !== 'ready' || connectorAbsent(state.answer.connector) || !googleRowMatches(tab?.query ?? '')) return null;
   const status = connectorStatus(state.answer);
   return (
     <section aria-labelledby="mcp-google-connector" className="mb-6" data-google-connector-row>

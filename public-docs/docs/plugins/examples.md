@@ -1087,7 +1087,7 @@ export function apply(ctx) {
 
 Source: `examples/plugin-app-card`. Manifest ID: `example-app-card`. Minimum API: **15**.
 
-API 15. One registration in the single apps.card slot replaces every card of the official connectors (Connectors tab of Capabilities) with one compact row per connector, drawing the publisher's logo from its path data. The component reads its app from useAppCard(): the texts already in the user's language, the sign-in type, the links, the state (available, connecting, consent, connected, blocked), and two actions, connect and disconnect. Timon creates the MCP server on the reviewed address, opens the publisher's sign-in page and keeps a key in the vault; the card never calls the daemon and never chooses an address. An app that needs a key gets a masked field, whose value goes to connect(key). Remove the plugin and Timon's own cards come back.
+API 15. One registration in the single apps.card slot replaces every card of the official connectors (Connectors space of Plugins) with one compact row per connector, drawing the publisher's logo from its path data. The component reads its app from useAppCard(): the texts already in the user's language, the sign-in type, the links, the state (available, connecting, consent, connected, blocked), and two actions, connect and disconnect. Timon creates the MCP server on the reviewed address, opens the publisher's sign-in page and keeps a key in the vault; the card never calls the daemon and never chooses an address. An app that needs a key gets a masked field, whose value goes to connect(key). Remove the plugin and Timon's own cards come back.
 
 Permissions: none. Read the [related guide](slots.md).
 
@@ -1482,7 +1482,7 @@ export function apply(ctx) {
 
 Source: `examples/plugin-page-toc`. Manifest ID: `example-page-toc`. Minimum API: **15**.
 
-API 15. One registration in the single page.toc slot replaces the table of contents of the long list pages (the Skills and Connectors tabs of Capabilities) with a numbered list, sub-sections numbered under their section. The component reads usePageToc(): the entries in reading order with their level and count, the section in view, and go(id), which scrolls the page; the table never scrolls by itself. Remove the plugin and Timon's own table comes back.
+API 15. One registration in the single page.toc slot replaces the table of contents of the long list pages (the Skills and Connectors spaces of Plugins) with a numbered list, sub-sections numbered under their section. The component reads usePageToc(): the entries in reading order with their level and count, the section in view, and go(id), which scrolls the page; the table never scrolls by itself. Remove the plugin and Timon's own table comes back.
 
 Permissions: none. Read the [related guide](slots.md).
 

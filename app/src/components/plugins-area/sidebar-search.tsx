@@ -1,15 +1,18 @@
 'use client';
 
 /**
- * The sidebar's search, everywhere in the area: typing leads to the results, or
- * narrows the category on screen. `/` puts the cursor in it.
+ * The sidebar's search, one for the area: typing leads to the results of the
+ * space on screen, or narrows the category on screen. `/` puts the cursor in it.
  */
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { Search, X } from 'lucide-react';
 import { t } from '@/lib/i18n';
-import { listHref, PLUGINS_HOME, pluginsLocation, readFilters } from '@/lib/plugins-routes';
+import {
+  connectorsLocation, listHref, pluginsLocation, readFilters, SPACE_HOMES, skillsLocation, spaceOfPath, spaceSearchHref,
+} from '@/lib/plugins-routes';
 import { replaceAddress } from './screen-parts';
+import { useAreaSources } from './sources';
 
 function typing(target: EventTarget | null): boolean {
   return target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
@@ -18,10 +21,17 @@ function typing(target: EventTarget | null): boolean {
 export function SidebarSearch(): ReactElement {
   const router = useRouter();
   const params = useSearchParams();
-  const location = pluginsLocation(usePathname());
-  const category = location.view === 'category' ? location.category : null;
-  const listed = location.view === 'search' || location.view === 'category';
+  const pathname = usePathname();
+  const { offered } = useAreaSources();
+  const space = spaceOfPath(pathname);
+  const location = pluginsLocation(pathname);
+  const category = space === 'plugins' && location.view === 'category' ? location.category : null;
+  const listed = space === 'plugins'
+    ? location.view === 'search' || location.view === 'category'
+    : (space === 'connectors' ? connectorsLocation(pathname) : skillsLocation(pathname)).view === 'search';
   const current = listed ? params.get('q') ?? '' : '';
+  // With one space only, "everywhere" would promise what is not there.
+  const everywhere = offered.length > 1;
   const [text, setText] = useState(current);
   const input = useRef<HTMLInputElement>(null);
   // The results' address was asked for and is not shown yet: the next keys replace it.
@@ -46,10 +56,12 @@ export function SidebarSearch(): ReactElement {
 
   const search = (value: string): void => {
     setText(value);
-    const href = listHref(category, { ...(listed ? readFilters(params) : {}), q: value });
+    const href = space === 'plugins'
+      ? listHref(category, { ...(listed ? readFilters(params) : {}), q: value })
+      : spaceSearchHref(space, value);
     if (listed) {
       // Emptied outside a category, there is nothing left to list: another page.
-      if (!category && !value) router.replace(PLUGINS_HOME);
+      if (!category && !value) router.replace(SPACE_HOMES[space]);
       else replaceAddress(href);
       return;
     }
@@ -68,8 +80,8 @@ export function SidebarSearch(): ReactElement {
         value={text}
         maxLength={100}
         onChange={(event) => search(event.target.value)}
-        placeholder={t('pluginsArea.sidebar.search')}
-        aria-label={t('pluginsArea.sidebar.searchLabel')}
+        placeholder={t(everywhere ? 'pluginsArea.sidebar.searchEverywhere' : 'pluginsArea.sidebar.search')}
+        aria-label={t(everywhere ? 'pluginsArea.sidebar.searchEverywhereLabel' : `pluginsArea.sidebar.searchLabels.${space}`)}
         aria-keyshortcuts="/"
         className="h-[38px] w-full rounded-[11px] border border-transparent bg-muted pl-9 pr-9 text-[13.5px] outline-none placeholder:text-muted-foreground focus:border-ring/60 [@media_(pointer:coarse)]:text-[16px] [&::-webkit-search-cancel-button]:hidden"
       />

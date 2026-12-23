@@ -198,10 +198,6 @@
     "sectionProjectHint": "<project>/.claude — このプロジェクトで作業する Claude Code エージェントだけがネイティブに読み込みます",
     "sectionPlugin": "プラグイン",
     "sectionPluginHint": "インストール済みプラグインが提供 — 読み取り専用、ミッションでは読み込まれません",
-    "search": "ID、タイトル、説明で検索…",
-    "count": "利用可能なスキル {count} 個",
-    "newSkill": "新しい {brand} スキル",
-    "empty": "スキルはまだありません。「新しい {brand} スキル」で作成してください。{path} に保存されます。",
     "shadowed": "上書きされています",
     "readOnly": "読み取り専用",
     "createTitle": "新しい {brand} スキル",
@@ -211,10 +207,7 @@
     "creating": "作成中…",
     "exists": "この ID の {brand} スキルはすでに存在します。",
     "noWorkspace": "このスキルを表示するには、ワークスペースのあるページを開いてください。",
-    "template": "# {id}\n\nこのスキルが有効なときにエージェントが従う指示を書いてください。\n",
-    "title": "スキルカタログ",
-    "lead": "再利用できる指示ファイルです。エージェントへの割り当てはこちらから:",
-    "leadLink": "エージェント設定を編集"
+    "template": "# {id}\n\nこのスキルが有効なときにエージェントが従う指示を書いてください。\n"
   },
   "kanbanDelete": {
     "confirm": "このタスクを削除しますか？この操作は元に戻せません。",
@@ -338,7 +331,6 @@
     "stats": "統計",
     "missions": "ミッション",
     "inbox": "受信箱",
-    "capabilities": "機能",
     "terminal": "ターミナル",
     "activity": "アクティビティ",
     "skills": "スキル",

@@ -1,7 +1,13 @@
 /**
  * The addresses of the Plugins area: one per view, shareable, and the ones the
  * area had before it kept working (notifications, settings links, bookmarks).
+ *
+ * The area holds three spaces. Connectors and Skills live under
+ * `/plugins/connectors` and `/plugins/skills`: no plugin page can collide, they
+ * are under `/plugins/catalog`, and `plugins` is a route no plugin may claim.
  */
+import type { AppCardCategory } from '@/components/app-card/app-card-context';
+import type { AreaSpace } from './area-spaces';
 import { isPluginCategory, type PluginCategory } from './plugin-categories';
 
 export const PLUGINS_HOME = '/plugins';
@@ -126,4 +132,107 @@ export function pluginsLocation(pathname: string): PluginsLocation {
   if (first === 'publishers' && rest[0]) return { view: 'publisher', handle: pluginIdFromSegments([rest[0]]) };
   if (first === 'catalog' && rest.length > 0) return { view: 'plugin', id: pluginIdFromSegments(rest) };
   return { view: 'home' };
+}
+
+// ── The spaces ──────────────────────────────────────────────────────────────
+
+export const CONNECTORS_HOME = '/plugins/connectors';
+export const CONNECTORS_CONNECTED = '/plugins/connectors/connected';
+export const SKILLS_HOME = '/plugins/skills';
+export const SKILLS_IMPORT = '/plugins/skills/import';
+
+export const SPACE_HOMES: Readonly<Record<AreaSpace, string>> = {
+  plugins: PLUGINS_HOME,
+  connectors: CONNECTORS_HOME,
+  skills: SKILLS_HOME,
+};
+
+/** Where a skill comes from, as the Skills space files it. */
+export const SKILL_ORIGINS = ['you', 'shipped', 'plugin', 'imported'] as const;
+export type SkillOrigin = (typeof SKILL_ORIGINS)[number];
+
+export function isSkillOrigin(value: string): value is SkillOrigin {
+  return (SKILL_ORIGINS as readonly string[]).includes(value);
+}
+
+export const CONNECTOR_CATEGORIES: readonly AppCardCategory[] = ['code', 'data', 'design', 'productivity', 'business'];
+
+export function isConnectorCategory(value: string): value is AppCardCategory {
+  return (CONNECTOR_CATEGORIES as readonly string[]).includes(value);
+}
+
+export function spaceOfPath(pathname: string): AreaSpace {
+  const second = pathname.split('/')[2];
+  return second === 'connectors' || second === 'skills' ? second : 'plugins';
+}
+
+export function connectorsCategoryHref(category: AppCardCategory): string {
+  return `${CONNECTORS_HOME}/category/${category}`;
+}
+
+export function connectorHref(id: string): string {
+  return `${CONNECTORS_HOME}/item/${encodeURIComponent(id)}`;
+}
+
+export function skillsOriginHref(origin: SkillOrigin): string {
+  return `${SKILLS_HOME}/origin/${origin}`;
+}
+
+/** `source` and `format` name one entry when several share an id. */
+export function skillHref(id: string, source?: string | null, format?: string | null): string {
+  return withQuery(`${SKILLS_HOME}/item/${encodeURIComponent(id)}`, [['source', source ?? null], ['format', format ?? null]]);
+}
+
+/** The results of `q` in one space: the address the one search field writes. */
+export function spaceSearchHref(space: AreaSpace, q: string): string {
+  if (space === 'plugins') return listHref(null, { q });
+  return withQuery(`${SPACE_HOMES[space]}/search`, [['q', q]]);
+}
+
+export type ConnectorsLocation =
+  | { view: 'home' }
+  | { view: 'connected' }
+  | { view: 'search' }
+  | { view: 'category'; category: AppCardCategory }
+  | { view: 'item'; id: string };
+
+export function connectorsLocation(pathname: string): ConnectorsLocation {
+  const [, , , first, second] = pathname.split('/');
+  if (first === 'connected') return { view: 'connected' };
+  if (first === 'search') return { view: 'search' };
+  if (first === 'category' && second && isConnectorCategory(second)) return { view: 'category', category: second };
+  if (first === 'item' && second) return { view: 'item', id: pluginIdFromSegments([second]) };
+  return { view: 'home' };
+}
+
+export type SkillsLocation =
+  | { view: 'home' }
+  | { view: 'import' }
+  | { view: 'search' }
+  | { view: 'origin'; origin: SkillOrigin }
+  | { view: 'item'; id: string };
+
+export function skillsLocation(pathname: string): SkillsLocation {
+  const [, , , first, second] = pathname.split('/');
+  if (first === 'import') return { view: 'import' };
+  if (first === 'search') return { view: 'search' };
+  if (first === 'origin' && second && isSkillOrigin(second)) return { view: 'origin', origin: second };
+  if (first === 'item' && second) return { view: 'item', id: pluginIdFromSegments([second]) };
+  return { view: 'home' };
+}
+
+/**
+ * Where an address of the former Capabilities page leads, every parameter kept
+ * (an OAuth return comes back with `oauth`, `id` and `error`). `/mcp` is also
+ * the remote MCP endpoint: only a browser's navigation reaches its page.
+ */
+export function legacyAreaTarget(page: 'capabilities' | 'mcp' | 'skills', params: URLSearchParams): string {
+  const rest = new URLSearchParams(params);
+  const tab = rest.get('tab');
+  rest.delete('tab');
+  const space = page === 'skills' ? 'skills'
+    : page === 'mcp' || tab === 'mcp' || (!tab && rest.has('oauth')) ? 'connectors'
+    : 'skills';
+  const text = rest.toString();
+  return text ? `${SPACE_HOMES[space]}?${text}` : SPACE_HOMES[space];
 }

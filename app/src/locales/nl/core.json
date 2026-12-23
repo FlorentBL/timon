@@ -198,10 +198,6 @@
     "sectionProjectHint": "<project>/.claude — alleen native geladen door een Claude Code-agent die in dit project werkt",
     "sectionPlugin": "Plug-ins",
     "sectionPluginHint": "geleverd door geïnstalleerde plug-ins — alleen-lezen, niet geladen door missies",
-    "search": "Zoeken op id, titel of beschrijving…",
-    "count": "{count, plural, one {# skill} other {# skills}} beschikbaar",
-    "newSkill": "Nieuwe {brand}-skill",
-    "empty": "Nog geen skills. Maak er een met ‘Nieuwe {brand}-skill’: hij wordt opgeslagen in {path}.",
     "shadowed": "overschaduwd",
     "readOnly": "Alleen-lezen",
     "createTitle": "Nieuwe {brand}-skill",
@@ -211,10 +207,7 @@
     "creating": "Aanmaken…",
     "exists": "Er bestaat al een {brand}-skill met deze id.",
     "noWorkspace": "Open een pagina met een werkruimte om deze skill te tonen.",
-    "template": "# {id}\n\nSchrijf de instructies die de agent moet volgen als deze skill actief is.\n",
-    "title": "Skillcatalogus",
-    "lead": "Herbruikbare instructiebestanden. Koppel ze aan een agent via",
-    "leadLink": "Agentconfiguratie bewerken"
+    "template": "# {id}\n\nSchrijf de instructies die de agent moet volgen als deze skill actief is.\n"
   },
   "kanbanDelete": {
     "confirm": "Deze taak verwijderen? Dit kan niet ongedaan worden gemaakt.",
@@ -338,7 +331,6 @@
     "stats": "Statistieken",
     "missions": "Missies",
     "inbox": "Inbox",
-    "capabilities": "Mogelijkheden",
     "terminal": "Terminal",
     "activity": "Activiteit",
     "skills": "Skills",

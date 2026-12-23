@@ -198,10 +198,6 @@
     "sectionProjectHint": "<project>/.claude: solo las carga de forma nativa un agente de Claude Code que trabaje en este proyecto",
     "sectionPlugin": "Plugins",
     "sectionPluginHint": "aportadas por los plugins instalados: solo lectura, las misiones no las cargan",
-    "search": "Buscar por id, título o descripción…",
-    "count": "{count, plural, one {# skill disponible} other {# skills disponibles}}",
-    "newSkill": "Nueva skill de {brand}",
-    "empty": "Aún no hay skills. Crea una con “Nueva skill de {brand}”: se guarda en {path}.",
     "shadowed": "eclipsada",
     "readOnly": "Solo lectura",
     "createTitle": "Nueva skill de {brand}",
@@ -211,10 +207,7 @@
     "creating": "Creando…",
     "exists": "Ya existe una skill de {brand} con este ID.",
     "noWorkspace": "Abre una página que tenga un espacio de trabajo para mostrar esta skill.",
-    "template": "# {id}\n\nEscribe las instrucciones que el agente debe seguir cuando esta skill esté activa.\n",
-    "title": "Catálogo de skills",
-    "lead": "Archivos de instrucciones reutilizables. Asígnalos a un agente desde",
-    "leadLink": "Editar configuración del agente"
+    "template": "# {id}\n\nEscribe las instrucciones que el agente debe seguir cuando esta skill esté activa.\n"
   },
   "kanbanDelete": {
     "confirm": "¿Eliminar esta tarea? No se puede deshacer.",
@@ -338,7 +331,6 @@
     "stats": "Estadísticas",
     "missions": "Misiones",
     "inbox": "Bandeja de entrada",
-    "capabilities": "Capacidades",
     "terminal": "Terminal",
     "activity": "Actividad",
     "skills": "Skills",
