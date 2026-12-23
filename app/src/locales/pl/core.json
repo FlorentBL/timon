@@ -2437,6 +2437,7 @@
     }
   },
   "editPage": {
+    "mcpAccountConnectorsBlocked": "Łączniki konta są zablokowane dla wszystkich agentów. Zmienisz to na dole strony Wtyczki → Łączniki.",
     "name": "Nazwa",
     "nameHint": "widoczna w grafie i konsoli",
     "directoryPickerUnavailable": "Aby przeglądać foldery, użyj aktualnej aplikacji desktopowej Timon. Możesz też wpisać ścieżkę bezpośrednio.",

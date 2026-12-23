@@ -978,6 +978,9 @@ MCP servers (~/.timon/mcp/<id>.json):
   timon mcp put <id> [--file PATH]        upsert; JSON from --file or stdin
                                          (shape: {name?, description?, transport})
   timon mcp rm <id>                       delete
+  timon mcp account-connectors [blocked|allowed|removed]
+                                          the connectors of the claude.ai account: read, or change
+                                          (blocked by default; removed also hides them everywhere)
 
 Tasks (Kanban backlog):
   timon task list [--status PENDING|IN_PROGRESS|DONE|BLOCKED]   (TODO = deprecated alias of PENDING)
@@ -1698,9 +1701,23 @@ async function cmdMcpRm(argv) {
   process.stdout.write(JSON.stringify(j) + '\n');
 }
 
+async function cmdMcpAccountConnectors(argv) {
+  const [state] = argv;
+  if (state !== undefined && !['blocked', 'allowed', 'removed'].includes(state)) {
+    process.stderr.write('usage: timon mcp account-connectors [blocked|allowed|removed]\n');
+    process.exit(64);
+  }
+  if (state !== undefined) await http('PUT', '/api/settings/TIMON_ACCOUNT_CONNECTORS', { value: state });
+  const j = await http('GET', '/api/mcp');
+  const connectors = (j.servers || []).filter((s) => s.source === 'claude_ai').map((s) => ({ id: s.id, name: s.name }));
+  process.stdout.write(JSON.stringify({ ...j.account_connectors, connectors }, null, 2) + '\n');
+}
+
 async function cmdMcp(argv) {
   const [sub, ...rest] = argv;
   switch (sub) {
+    case 'account-connectors':
+      return cmdMcpAccountConnectors(rest);
     case 'list':
       return cmdMcpList();
     case 'get':
@@ -1711,7 +1728,7 @@ async function cmdMcp(argv) {
     case 'delete':
       return cmdMcpRm(rest);
     default:
-      process.stderr.write('usage: timon mcp <list|get|put|rm> …\n');
+      process.stderr.write('usage: timon mcp <list|get|put|rm|account-connectors> …\n');
       process.exit(64);
   }
 }

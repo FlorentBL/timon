@@ -649,7 +649,13 @@ export const SETTINGS: SettingDef[] = [
     description: "On: every agent may write in the vault folder without asking, like in its own project. Off: a write there asks first, or is refused on a mission nobody watches." },
   { key: 'TIMON_VAULT_MCP_SERVER', type: 'string', default: '', group: 'Misc', advanced: true,
     label: 'Notes connector kept for task agents',
-    description: "Id of one external MCP server, as Plugins → Connectors lists it (for example the account connector that serves your notes). Task agents and the librarian keep it; every other account connector stays off for them. Empty = none." },
+    description: "Id of one external MCP server, as Plugins → Connectors lists it (for example the account connector that serves your notes). Task agents and the librarian keep it; every other account connector stays off for them. An account connector of claude.ai works only while those are allowed (Plugins → Connectors). Empty = none." },
+  // The connectors of the Claude account (`account-connectors.ts`). Changed from
+  // Plugins → Connectors and the Claude provider page, under `mcp:manage`.
+  { key: 'TIMON_ACCOUNT_CONNECTORS', type: 'string', default: 'blocked', group: 'Misc',
+    options: ['blocked', 'allowed', 'removed'],
+    label: 'claude.ai account connectors',
+    description: "The connectors your Claude account brings on its own (Gmail, Drive…). blocked: no agent can use them. allowed: Claude agents use them, subject to each agent's own settings. removed: blocked, and they no longer appear anywhere in Timon. Nothing is changed on your Claude account." },
   { key: 'TIMON_PREAPPROVED_MCP_TOOLS', type: 'string', default: '', group: 'Misc', advanced: true,
     label: 'MCP tools allowed without asking',
     description: "Comma-separated tool names (mcp__server__tool) any agent may call without an Allow/Deny card. List read-only tools only: a write stays behind a decision." },

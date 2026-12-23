@@ -2437,6 +2437,7 @@
     }
   },
   "editPage": {
+    "mcpAccountConnectorsBlocked": "Os conectores da conta estão bloqueados para todos os agentes. Isso muda no fim de Plugins → Conectores.",
     "name": "Nome",
     "nameHint": "exibido no grafo e no console",
     "directoryPickerUnavailable": "Para navegar pelas pastas, use um aplicativo para desktop do Timon atualizado. Você também pode digitar o caminho diretamente.",

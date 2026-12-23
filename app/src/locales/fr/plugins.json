@@ -981,6 +981,18 @@
     "disabled": "Désactivé"
   },
   "providerPage": {
+    "accountConnectors": {
+      "section": "Connecteurs du compte claude.ai",
+      "title": "Connecteurs de mon compte claude.ai",
+      "remove": "Retirer de Timon",
+      "restore": "Les remettre",
+      "status": {
+        "allowed": "Vos agents Claude peuvent s’en servir.",
+        "blocked": "Bloqués : aucun agent ne peut s’en servir.",
+        "removed": "Retirés de Timon : ils n’apparaissent nulle part.",
+        "locked": "Imposé par l’environnement ou le fichier de configuration."
+      }
+    },
     "models": {
       "title": "Modèles",
       "search": "Rechercher un modèle",

@@ -2437,6 +2437,7 @@
     }
   },
   "editPage": {
+    "mcpAccountConnectorsBlocked": "Die Konto-Konnektoren sind für alle Agenten gesperrt. Ändern Sie das unten auf Plugins → Konnektoren.",
     "name": "Name",
     "nameHint": "angezeigt im Graphen + in der Konsole",
     "directoryPickerUnavailable": "Um Ordner zu durchsuchen, nutze eine aktuelle Timon-Desktop-App. Du kannst den Pfad auch direkt eingeben.",

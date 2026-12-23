@@ -400,15 +400,17 @@ Until you change it, the list is inherited — the agents that report to it, or 
 
 Skills are `SKILL.md` instruction packages attached to an agent; [Skills](#skills) below explains how they reach it. MCP servers expose tools. Attach the ones the agent actually needs; a backend's hosted account connectors and Timon's configured MCP servers are different sources of tools.
 
-Under **Plugins → Connectors → Connected**, a server Claude Code loads by itself is read-only and marked **From your claude.ai account** when it is a connector of your claude.ai account, or **From your local Claude setup** when it comes from Claude Code's own configuration on the machine (`~/.claude.json`, a project's `.mcp.json`, a plugin). Turn either off per agent from the chat sidebar.
+Under **Plugins → Connectors → Connected**, a server Claude Code loads from its own configuration on the machine (`~/.claude.json`, a project's `.mcp.json`, a plugin) is read-only and marked **From your local Claude setup**. Turn it off per agent from the chat sidebar.
 
-To cut every claude.ai connector at once, turn on **Block all account connectors** on the MCP servers card of the chat sidebar. Unlike turning connectors off one by one, it also covers a connector Timon has not discovered yet. While it is on, the connector buttons of that card stay off. The same setting is `no_account_connectors` in `agent_update` and `timon agent update --no-account-connectors true`.
+The connectors of your claude.ai account are [blocked for every agent by default](connectors.md#connectors-of-your-claudeai-account). While they are blocked, their switches in the chat sidebar and the agent's settings stay off; once they are removed from Timon, they are not shown at all. The rest of this section applies when you allow them.
+
+To cut every claude.ai connector for one agent, turn on **Block all account connectors** on the MCP servers card of the chat sidebar. Unlike turning connectors off one by one, it also covers a connector Timon has not discovered yet. While it is on, the connector buttons of that card stay off. The same setting is `no_account_connectors` in `agent_update` and `timon agent update --no-account-connectors true`.
 
 From the first turn of a Kanban task, Timon blocks known claude.ai connectors unless the project role or the task requests them, or you keep one for notes. A connector you turned off for the agent stays off. These task restrictions leave the agent's regular chats unchanged.
 
 Two advanced settings control access and approval separately.
 
-- **Notes connector kept for task agents** (**Settings → Memory → Obsidian**) names one connector, by the identifier its page in **Plugins → Connectors** shows, that every task agent and the librarian keep. It is meant for the connector that serves your notes.
+- **Notes connector kept for task agents** (**Settings → Memory → Obsidian**) names one connector, by the identifier its page in **Plugins → Connectors** shows, that every task agent and the librarian keep. It is meant for the connector that serves your notes. A connector of your claude.ai account is kept only while those are allowed.
 - **MCP tools allowed without asking** (**Settings → Missions → Permissions**) lists tool names (`mcp__server__tool`, comma-separated) that any agent may call without a permission card. List read tools only: a tool that writes should stay behind a decision.
 
 Every agent also gets Timon's own tools without any setup — the Kanban, missions, and the forms it uses to ask you a question or to plan work. [Tools Timon gives agents](agent-tools.md) lists them.

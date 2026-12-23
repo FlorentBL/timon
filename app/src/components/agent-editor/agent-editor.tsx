@@ -29,6 +29,7 @@ import { agentPermissionMode, PermissionModeField } from './permission-mode-fiel
 import { AgentApprovals } from '@/components/agent-editor/agent-approvals';
 import { BackendLimitsBadge } from '@/components/backend-limits-badge';
 import { t } from '@/lib/i18n';
+import { accountConnectorsBlocked, type AccountConnectorsState } from '@/lib/account-connectors';
 import { ComputerJournal } from './computer-use-setup';
 import { ComputerUseTarget } from './computer-use-target';
 import { ComputerUseApps } from './computer-use-apps';
@@ -423,6 +424,8 @@ export function AgentEditor({ agent, isNew, onClose, onDirtyChange, initialTab }
   const [agents, setAgents] = useState<AgentSummary[]>([]);
   const [skills, setSkills] = useState<Skill[]>([]);
   const [mcpServers, setMcpServers] = useState<McpSummary[]>([]);
+  // The global switch over the claude.ai account connectors: it holds over each agent's picks.
+  const [connectorsBlocked, setConnectorsBlocked] = useState(false);
   const [roles, setRoles] = useState<RoleSpec[]>([]);
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [teams, setTeams] = useState<{ id: string; name: string; color: string | null }[]>([]);
@@ -510,7 +513,10 @@ export function AgentEditor({ agent, isNew, onClose, onDirtyChange, initialTab }
     // Skills are not read here: the effect on the draft's folder owns that
     // list (it adds the project's own), and an answer without the folder
     // landing after it would take them away.
-    catalog<McpSummary>('/api/ui/mcp', (j) => j.servers, setMcpServers);
+    catalog<McpSummary>('/api/ui/mcp', (j) => {
+      setConnectorsBlocked(accountConnectorsBlocked(j.account_connectors as AccountConnectorsState | undefined));
+      return j.servers;
+    }, setMcpServers);
     catalog<RoleSpec>('/api/ui/agent-roles', (j) => j.roles, setRoles);
     catalog<ProjectSummary>('/api/ui/projects', (j) => j.projects, setProjects);
     catalog<{ id: string; name: string; color: string | null }>('/api/ui/teams', (j) => j.teams, setTeams);
@@ -1850,20 +1856,25 @@ export function AgentEditor({ agent, isNew, onClose, onDirtyChange, initialTab }
                 </p>
               ) : (
                 <div className="flex flex-wrap gap-1.5">
+                  {connectorsBlocked && mcpServers.some((s) => s.source === 'claude_ai') && (
+                    <p className="basis-full text-[11.5px] text-muted-foreground">{t('editPage.mcpAccountConnectorsBlocked')}</p>
+                  )}
                   {mcpServers.map((s) => {
                     const external = s.source === 'claude_ai' || s.transport_type === 'external';
+                    const sealedOff = connectorsBlocked && s.source === 'claude_ai';
                     // Externals: ON = not in excludedMcp. Internals: ON = in mcpServers.
                     const on = external
-                      ? !draft.excludedMcp.includes(s.id)
+                      ? !sealedOff && !draft.excludedMcp.includes(s.id)
                       : draft.mcpServers.includes(s.id);
                     return (
                       <button
                         key={s.id}
                         type="button"
                         onClick={() => toggleMcp(s.id)}
+                        disabled={sealedOff}
                         title={`${s.transport_type} · ${t('mcpPage.toolCount', { count: s.tools_count })}`}
                         className={cn(
-                          'rounded-md border px-2.5 py-1 text-[11.5px] transition-colors',
+                          'rounded-md border px-2.5 py-1 text-[11.5px] transition-colors disabled:cursor-not-allowed disabled:opacity-60',
                           on
                             ? 'border-primary bg-primary/15 text-primary'
                             : 'border-border bg-muted/40 text-muted-foreground hover:text-foreground',

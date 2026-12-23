@@ -185,6 +185,7 @@ export const TIMON_COMPACT = {
   mcp_server_get: 'Read server',
   mcp_server_put: 'Declare server',
   mcp_server_rm: 'Delete server',
+  mcp_account_connectors: 'Account connectors',
   mission_send: 'Follow up',
   mission_steer: 'Redirect live turn',
   mission_status: 'Read mission',
