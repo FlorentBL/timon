@@ -7,16 +7,12 @@
  * mission's own agent (its backend, tools, cwd, history) stays the brain; the
  * voice model never replaces it.
  *
- * The daemon's share is small on purpose: it holds the API key (read from the
- * secrets vault, never sent to the browser) and trades the browser's WebRTC
- * offer for OpenAI's answer. Audio then flows browser ↔ OpenAI directly.
+ * The session is opened by the Codex CLI on the caller's ChatGPT sign-in
+ * (`codex/`): the daemon holds one `codex app-server` process for the length of
+ * the call and trades the browser's WebRTC offer for its answer. Audio then
+ * flows browser ↔ OpenAI directly.
  *
- * Off by default (`TIMON_GPT_LIVE_ENABLED`): with an API key it is billed per
- * minute rather than on a CLI subscription.
- *
- * Experimental second source (`TIMON_GPT_LIVE_SOURCE=codex`, `codex/`): the
- * same session opened by the Codex CLI on the caller's ChatGPT sign-in. The
- * daemon then holds one `codex app-server` process for the length of the call.
+ * Experimental and off by default (`TIMON_GPT_LIVE_ENABLED`).
  */
 import type { Context } from '@deepseek-ai/cordis';
 import { join } from 'node:path';

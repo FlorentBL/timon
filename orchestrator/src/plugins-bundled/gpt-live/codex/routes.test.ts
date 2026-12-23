@@ -23,7 +23,7 @@ const { registerRoutes: registerUserRoutes } = await import('../../users/routes.
 const { registerCodexRoutes } = await import('./routes.js');
 const { createCodexVoice } = await import('./calls.js');
 const { codexAuthFile } = await import('./home.js');
-const { setSetting } = await import('../../../settings.js');
+const { invalidateSettingsCache, resolve, retiredSettingsInUse, setSetting } = await import('../../../settings.js');
 const { SESSION_COOKIE } = await import('../../../users/session.js');
 const { dbApi } = await import('../../../db.js');
 const { hashPassword } = await import('../../../users/password.js');
@@ -36,9 +36,10 @@ const dir = mkdtempSync(join(tmpdir(), 'voice-routes-'));
 process.env.CODEX_AUTH_DIR = dir;
 writeFileSync(join(dir, 'auth.json'), JSON.stringify({ tokens: { access_token: 'x' } }));
 let spawned = 0;
+let cliVersion: string | null = 'codex-cli 0.179.0';
 const voice = createCodexVoice({
   launcher: {
-    version: async () => 'codex-cli 0.179.0',
+    version: async () => cliVersion,
     spawn: (_args, options) => {
       spawned += 1;
       return spawn(process.execPath, [FAKE, 'ok', join(dir, 'log.jsonl')], { ...options, stdio: ['pipe', 'pipe', 'pipe'] });
@@ -115,18 +116,31 @@ test('an anonymous caller, the daemon token and a user without the right are ref
   assert.equal(spawned, 0);
 });
 
-test('a call needs the module on and the Codex source chosen', async () => {
+test('a call needs the module on, an offer and a bounded history', async () => {
   const body = { sdp: 'v=0 offer' };
   const off = await call('POST', '/api/gpt-live/codex/calls', { cookie: admin, body });
   assert.equal(off.json?.code, 'gpt_live_disabled');
   assert.deepEqual(setSetting('TIMON_GPT_LIVE_ENABLED', '1'), { ok: true });
-  const keyed = await call('POST', '/api/gpt-live/codex/calls', { cookie: admin, body });
-  assert.equal(keyed.json?.code, 'gpt_live_codex_not_selected');
-  assert.deepEqual(setSetting('TIMON_GPT_LIVE_SOURCE', 'codex'), { ok: true });
-  assert.equal((await call('POST', '/api/gpt-live/codex/calls', { cookie: admin, body: {} })).status, 400);
+  const tooMany = Array.from({ length: 41 }, () => ({ role: 'user', text: 'x' }));
+  for (const wrong of [{}, { ...body, history: tooMany }, { ...body, history: [{ role: 'system', text: 'x' }] }]) {
+    assert.equal((await call('POST', '/api/gpt-live/codex/calls', { cookie: admin, body: wrong })).status, 400);
+  }
   assert.equal(spawned, 0);
   const status = await call('GET', '/api/gpt-live/codex/status', { cookie: admin });
   assert.deepEqual(status.json, { state: 'ready', version: '0.179.0', required: '0.179.0' });
+});
+
+// Someone who used the voice with an API key, before it was withdrawn.
+test('a stored choice of connection is ignored, and without the Codex CLI the call says what is missing', async () => {
+  dbApi.setSetting('TIMON_GPT_LIVE_SOURCE', 'api_key');
+  invalidateSettingsCache();
+  assert.equal(resolve('TIMON_GPT_LIVE_SOURCE'), undefined);
+  assert.deepEqual(retiredSettingsInUse(), []);
+  cliVersion = null;
+  const res = await call('POST', '/api/gpt-live/codex/calls', { cookie: admin, body: { sdp: 'v=0 offer' } });
+  cliVersion = 'codex-cli 0.179.0';
+  assert.deepEqual([res.status, res.json?.code], [409, 'gpt_live_codex_cli_missing']);
+  assert.equal(spawned, 0);
 });
 
 test('the owner drives the call; another user, superadmin included, finds none', async () => {

@@ -1,6 +1,6 @@
 /**
  * `/api/gpt-live/codex/*` — the voice session opened through the Codex CLI, on
- * the caller's ChatGPT subscription instead of an API key.
+ * the caller's ChatGPT subscription.
  *
  * Every route wants a signed-in person (session cookie or paired device)
  * holding `missions:spawn`: a call spends that person's subscription and only
@@ -11,10 +11,10 @@ import type { Request, Response, Router } from 'express';
 import { z } from 'zod';
 import { apiError } from '../../../api-error.js';
 import { dbApi } from '../../../db.js';
-import { settingBool, settingStr } from '../../../settings.js';
+import { settingBool } from '../../../settings.js';
 import { forbidden, isPersonAuth, rejectIfDenied, requireAuth, viewerFromRequest } from '../../../users/identity.js';
 import { scopedDb } from '../../../users/scoped-db.js';
-import { GPT_LIVE_SETTING, GPT_LIVE_SOURCE_SETTING, SessionBody, voicePrompt } from '../routes.js';
+import { GPT_LIVE_SETTING, SessionBody, voicePrompt } from '../routes.js';
 import { turnAnswer } from './answer.js';
 import { MIN_CODEX_VERSION, type CodexVoice } from './calls.js';
 import { callNotFound, failed, VoiceError } from './errors.js';
@@ -80,10 +80,9 @@ export function registerCodexRoutes(router: Router, voice: CodexVoice): void {
     const parsed = SessionBody.safeParse(req.body ?? {});
     if (!parsed.success) { res.status(400).json(apiError('gpt_live_session_invalid', 'an SDP offer is required, with at most 40 history messages')); return; }
     if (!settingBool(GPT_LIVE_SETTING)) { res.status(409).json(apiError('gpt_live_disabled', 'GPT-Live is disabled')); return; }
-    if (settingStr(GPT_LIVE_SOURCE_SETTING) !== 'codex') { res.status(409).json(apiError('gpt_live_codex_not_selected', 'the voice conversation is set to use an API key')); return; }
     const { sdp, instructions, history = [] } = parsed.data;
     try {
-      res.status(201).json(await voice.start(userId, { sdp, prompt: voicePrompt('codex', instructions), history }));
+      res.status(201).json(await voice.start(userId, { sdp, prompt: voicePrompt(instructions), history }));
     } catch (error) {
       refuse(res, error);
     }
