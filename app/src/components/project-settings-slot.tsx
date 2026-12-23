@@ -38,7 +38,7 @@ export function ProjectSettingsSlot({ project }: { project: string }): React.Rea
     // The label and the card of the panel's other sections (`PanelSection`): the panel is one scroll of them.
     <section data-project-settings="" aria-label={t('projectsPage.integrations')} className="flex flex-col gap-2 has-[>div:empty]:hidden">
       <div className="flex min-h-7 items-center text-[13px] font-medium text-muted-foreground">{t('projectsPage.integrations')}</div>
-      <div className="flex flex-col gap-0.5 rounded-xl bg-muted p-1">
+      <div className="flex flex-col gap-0.5 rounded-xl bg-panel p-1">
         <ProjectSettingsContext.Provider value={value}>{renderSlotEntries(entries)}</ProjectSettingsContext.Provider>
       </div>
     </section>

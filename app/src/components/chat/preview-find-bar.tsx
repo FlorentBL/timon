@@ -71,7 +71,7 @@ export function PreviewFindBar({ target, onClose }: {
         }}
         placeholder={i18n('filePreview.findPlaceholder')}
         aria-label={i18n('filePreview.find')}
-        className="h-7 min-w-0 flex-1 rounded-md bg-background px-2 text-[12.5px] text-foreground outline-none ring-1 ring-border placeholder:text-muted-foreground focus:ring-ring [@media_(pointer:coarse)]:text-[16px]"
+        className="h-7 min-w-0 flex-1 rounded-md bg-field-page px-2 text-[12.5px] text-foreground outline-none ring-1 ring-border placeholder:text-muted-foreground focus:ring-ring [@media_(pointer:coarse)]:text-[16px]"
       />
       <span aria-live="polite" className="min-w-[3.5rem] shrink-0 px-1 text-center text-[11.5px] tabular-nums text-muted-foreground">{count}</span>
       <button type="button" className={buttonClass} disabled={total === 0} onClick={() => step(-1)} aria-label={i18n('filePreview.findPrevious')} title={i18n('filePreview.findPrevious')}>

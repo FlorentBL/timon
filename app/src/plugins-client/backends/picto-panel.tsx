@@ -49,7 +49,7 @@ function Choice({ active, label, onClick, children }: {
       onClick={onClick}
       className={cn(
         'grid size-7 shrink-0 place-items-center overflow-hidden rounded-md transition-colors hover:bg-muted',
-        active && 'bg-background shadow-sm ring-1 ring-primary/40',
+        active && 'bg-field-page shadow-sm ring-1 ring-primary/40',
       )}
     >
       {children}

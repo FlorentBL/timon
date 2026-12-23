@@ -24,7 +24,7 @@ function ReceiptRow({ receipt, busy, act }: {
 }): ReactElement {
   const failed = receipt.status === 'failed';
   return (
-    <div className="flex flex-col gap-2 rounded-md bg-muted/30 px-3 py-2 sm:flex-row sm:items-start sm:justify-between">
+    <div className="flex flex-col gap-2 rounded-md bg-panel/30 px-3 py-2 sm:flex-row sm:items-start sm:justify-between">
       <div className="min-w-0 space-y-0.5">
         <p className="truncate text-[12px]">{receipt.preview || receipt.externalId}</p>
         <p className="text-[11px] text-muted-foreground tabular-nums">

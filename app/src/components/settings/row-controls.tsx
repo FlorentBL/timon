@@ -31,7 +31,7 @@ export function SegmentedChoice<T extends string>({ label, options, value, disab
             onClick={() => { if (!chosen) onChoose(option.id); }}
             className={cn(
               'rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
-              chosen ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
+              chosen ? 'bg-field-page text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
             )}
           >
             {option.label}

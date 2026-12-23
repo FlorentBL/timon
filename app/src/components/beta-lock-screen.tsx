@@ -116,7 +116,7 @@ export function BetaLockScreen({ lock, machine, onActivated = () => { window.loc
         <LockScreenUpdateOffer />
 
         {machine && (
-          <section className="grid gap-3 rounded-xl bg-muted/40 p-5">
+          <section className="grid gap-3 rounded-xl bg-panel/40 p-5">
             <p className="m-0 max-w-[65ch] text-sm leading-snug">
               {t('machines.lock.remote', { name: machine.name ?? t('machines.lock.unnamed') })}
             </p>
