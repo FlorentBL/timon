@@ -464,6 +464,32 @@ test('a voice call renders the page once for new words of the voice, never for w
   }
 });
 
+test('during a voice call the composer recedes, and reads in full while something is written', async () => {
+  const chat = await chatDom({ live: fakeWebRtc() });
+  try {
+    const dock = () => document.querySelector('[data-composer-dock]')!;
+    const button = (label: string) => document.querySelector<HTMLButtonElement>(`button[aria-label^="${label}"]`)!;
+    assert.equal(dock().getAttribute('data-voice-call'), null, 'nothing changes outside a call');
+    await chat.React.act(async () => { button('Start a voice conversation').click(); });
+    await chat.settle();
+    assert.equal(dock().getAttribute('data-voice-call'), 'quiet');
+    assert.ok(document.querySelector('[data-voice-stage]'), 'the sphere is up');
+    await chat.type('a');
+    assert.equal(dock().getAttribute('data-voice-call'), 'writing');
+
+    const hangUp = document.querySelector<HTMLButtonElement>('[data-voice-keep]')!;
+    assert.equal(hangUp.getAttribute('aria-pressed'), 'true', 'the button that stays in full ends the call');
+    assert.equal(hangUp.closest('[data-voice-fade]'), null, 'no faded box holds it');
+    assert.ok(document.querySelector('textarea')!.hasAttribute('data-voice-fade'));
+
+    await chat.React.act(async () => { hangUp.click(); });
+    await chat.settle();
+    assert.equal(dock().getAttribute('data-voice-call'), null);
+  } finally {
+    await chat.close();
+  }
+});
+
 test('the page sends what was typed, then the field and its stored draft are empty', async () => {
   const chat = await chatDom();
   try {

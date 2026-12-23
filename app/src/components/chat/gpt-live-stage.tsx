@@ -113,6 +113,7 @@ export function GptLiveStage({ turns, streams, waiting, compact }: {
     // card it read as a shapeless halo. It takes no pointer event, so
     // the input and its buttons stay clickable through it.
     <div
+      data-voice-stage=""
       className={cn(
         'pointer-events-none relative z-20 mx-auto h-0 w-full',
         compact ? 'max-w-full' : 'max-w-3xl',
