@@ -13,6 +13,8 @@ import React, { createElement, type ComponentType } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { setLocale } from '@/lib/i18n';
 import { register, resetSlotsForTests } from '@/lib/plugin-host/slots';
+import type { ItemTileValue } from './items/context';
+import { ItemPage, ItemRow, ItemTile } from './items/pieces';
 import { PluginEmptyState, PluginInstallButton, PluginRow, PluginTile } from './pieces';
 import type { PluginRowValue } from './pieces-context';
 
@@ -32,7 +34,9 @@ const ROW: PluginRowValue = {
   action: null,
 };
 
-test('the examples/plugin-gallery-pieces template paints the four pieces with the SDK alone', async () => {
+const ITEM_TILE: ItemTileValue = { kind: 'skill', id: 'release-notes', name: 'Release notes', logo: null, hue: 200, size: 'md' };
+
+test('the examples/plugin-gallery-pieces template paints the pieces with the SDK alone', async () => {
   resetSlotsForTests();
   setLocale('en');
   const source = readFileSync(resolve(process.cwd(), '..', 'examples', 'plugin-gallery-pieces', 'lib', 'client.js'), 'utf8');
@@ -58,9 +62,21 @@ test('the examples/plugin-gallery-pieces template paints the four pieces with th
     assert.match(renderToStaticMarkup(createElement(PluginRow, { value: ROW })), /data-card-row="acme-notes"/);
     assert.match(button(), /data-get="install"/);
     assert.match(renderToStaticMarkup(createElement(PluginEmptyState, { title: 'Nothing' })), /data-quiet-empty/);
+    const itemTile = () => renderToStaticMarkup(createElement(ItemTile, { value: ITEM_TILE }));
+    const item = { kind: 'skill' as const, id: 'release-notes', name: 'Release notes', description: null, author: null, state: 'ready' as const, note: null, usedBy: [] };
+    assert.match(itemTile(), /data-square-item="release-notes"/);
+    assert.match(renderToStaticMarkup(createElement(ItemRow, {
+      value: { item, tile: null, meta: [], href: '/plugins/skills/item/release-notes', open: () => {}, action: null },
+    })), /data-card-item="release-notes"/);
+    assert.match(renderToStaticMarkup(createElement(ItemPage, {
+      value: { item, tile: null, back: { label: 'Skills', run: () => {} }, action: null, tabs: [], tab: '', selectTab: () => {}, body: null, aside: null },
+    })), /data-plain-item="release-notes"/);
     dispose();
     assert.doesNotMatch(tile(), /data-square-tile/);
     assert.match(button(), /data-plugin-install="install"/);
+    // Disposed, the common card leaves its slots to the product again.
+    assert.doesNotMatch(itemTile(), /data-square-item/);
+    assert.match(itemTile(), /data-item-tile="release-notes"/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

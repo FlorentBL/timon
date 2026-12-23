@@ -1214,13 +1214,13 @@ export function apply(ctx) {
 
 Source: `examples/plugin-gallery-pieces`. Manifest ID: `example-gallery-pieces`. Minimum API: **35**.
 
-API 35. Four single slots, plugins.tile, plugins.row, plugins.install and plugins.empty, replace the tile, the list row, the Install button and the empty state on every view of the Plugins page at once. Each component reads its value with its hook (usePluginTile, usePluginRow, usePluginInstallButton, usePluginEmptyState) and places the nodes Timon drew, the tile and the row's single action, as given. open() shows the plugin's page and run() opens Timon's consent sheet: the pieces never call the daemon. Remove the plugin and Timon's own pieces come back.
+API 35. Single slots replace the pieces every view of the Plugins page shares, all at once: plugins.tile, plugins.row, plugins.install and plugins.empty for plugins (the tile, the list row, the Install button, the empty state), and items.tile, items.row and items.page for the card connectors and skills share. Each component reads its value with its hook (usePluginTile, usePluginRow, usePluginInstallButton, usePluginEmptyState, useItemTile, useItemRow, useItemPage) and places the nodes Timon drew, the tile and the single action, as given. open() shows the page and run() opens Timon's consent sheet: the pieces never call the daemon. Remove the plugin and Timon's own pieces come back.
 
 Permissions: none. Read the [related guide](slots.md).
 
 `timon plugin add ./examples/plugin-gallery-pieces` installs this package on the target instance.
 
-From `examples/plugin-gallery-pieces/lib/client.js`, line 45 (excerpt):
+From `examples/plugin-gallery-pieces/lib/client.js`, line 46 (excerpt):
 
 ```js
 function CardRow() {

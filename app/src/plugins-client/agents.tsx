@@ -16,7 +16,10 @@ import type { BundledClientPlugin } from './types';
 import { widgetPicto } from './widget-pictos';
 import { TOPBAR_CENTER_ZONE } from '@/components/widget-host/widget-catalog';
 import { WorkingAgentsWidget } from './working-agents/working-agents-widget';
-import { AGENT_FOLDERS_SLOT, AGENT_LOOK_STYLER_SLOT, AGENT_MASCOT_SLOT, AGENTS_CANVAS_STYLE_SLOT, AGENTS_VIEW_SLOT, PROJECT_SETTINGS_SLOT } from '@/lib/plugin-host/slots';
+import {
+  AGENT_FOLDERS_SLOT, AGENT_LOOK_STYLER_SLOT, AGENT_MASCOT_SLOT, AGENTS_CANVAS_STYLE_SLOT, AGENTS_VIEW_SLOT,
+  ITEMS_PAGE_SLOT, ITEMS_ROW_SLOT, ITEMS_TILE_SLOT, PROJECT_SETTINGS_SLOT,
+} from '@/lib/plugin-host/slots';
 import { AGENTS_ACTION_MENU_SLOT } from '@/lib/agents-actions';
 import { ProductAgentsActionMenu } from './agents-action-menu';
 import { AGENTS_NODE_CARD_SLOT } from '@/lib/agents-node-card';
@@ -47,6 +50,10 @@ const QueueRail = dynamic(() => import('@/app/agents/queue-rail').then((m) => m.
 const NotificationRail = dynamic(() => import('@/app/agents/notification-rail').then((m) => m.NotificationRail), { ssr: false });
 const AgentInjectionsCard = dynamic(() => import('./agent-injections/agent-injections-card').then((m) => m.AgentInjectionsCard), { ssr: false });
 const ProductAgentFolders = dynamic(() => import('@/components/agent-folders/agent-folders-section').then((m) => m.ProductAgentFolders), { ssr: false });
+// The card connectors and skills share: the Plugins area only.
+const ProductItemTile = dynamic(() => import('@/components/plugins-area/items/pieces').then((m) => m.ProductItemTile), { ssr: false });
+const ProductItemRow = dynamic(() => import('@/components/plugins-area/items/pieces').then((m) => m.ProductItemRow), { ssr: false });
+const ProductItemPage = dynamic(() => import('@/components/plugins-area/items/pieces').then((m) => m.ProductItemPage), { ssr: false });
 const ProjectAgentFoldersSetting = dynamic(() => import('@/components/agent-folders/project-agent-folders-setting').then((m) => m.ProjectAgentFoldersSetting), { ssr: false });
 const AgentTrashPanel = dynamic(() => import('./agent-trash/agent-trash-panel').then((m) => m.AgentTrashPanel), { ssr: false });
 
@@ -66,6 +73,12 @@ export const coreAgentsClient: BundledClientPlugin = {
     // folders on its page, and the project's in its settings. A plugin that
     // takes the slot changes both at once.
     ctx.register({ slot: AGENT_FOLDERS_SLOT, fallback: true }, ProductAgentFolders);
+    // Default occupants of `items.tile`, `items.row` and `items.page` (boot
+    // slots): the card of a connector and of a skill in the Plugins area. Skills
+    // and MCP servers are routes of this module.
+    ctx.register({ slot: ITEMS_TILE_SLOT, fallback: true }, ProductItemTile);
+    ctx.register({ slot: ITEMS_ROW_SLOT, fallback: true }, ProductItemRow);
+    ctx.register({ slot: ITEMS_PAGE_SLOT, fallback: true }, ProductItemPage);
     // The extra folders of the project's agents, in the project's settings: a
     // row that counts them and opens their list (TODO #505).
     ctx.register({ slot: PROJECT_SETTINGS_SLOT, key: 'agent-folders', order: 30 }, ProjectAgentFoldersSetting);

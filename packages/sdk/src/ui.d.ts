@@ -2560,6 +2560,80 @@ declare module '@timon/ui' {
   /** The empty state of `plugins.empty` (client API 35); `null` outside the slot. */
   export function usePluginEmptyState(): PluginEmptyStateValue | null;
 
+  /** What the common card of the Plugins area presents (client API 35). Plugins keep their own pieces. */
+  export type ItemKind = 'connector' | 'skill';
+  /**
+   * `available`: offered, not set up. `connected`: a connector agents can be
+   * given. `attention`: set up, but something waits for the person (`note`).
+   * `ready`: a skill an agent can read.
+   */
+  export type ItemState = 'available' | 'connected' | 'attention' | 'ready';
+  export type AreaItem = {
+    kind: ItemKind;
+    /** Unique within its kind: an MCP server id, a skill id. */
+    id: string;
+    name: string;
+    description: string | null;
+    /** Who made it, in words: a connector's publisher, a skill's origin. */
+    author: string | null;
+    state: ItemState;
+    /** Why it is `attention`, already worded. */
+    note: string | null;
+    /** The agents that hold it. */
+    usedBy: { id: string; name: string }[];
+  };
+  /** The tile an `items.tile` occupant draws (client API 35). */
+  export type ItemTileValue = {
+    kind: ItemKind;
+    id: string;
+    name: string;
+    /**
+     * The mark of a connector of the catalog, on its publisher's colour: path
+     * data, or the monogram when `mark` is `null`. `null` for any other item.
+     */
+    logo: { color: string; monogram: string; mark: { viewBox: string; paths: { d: string; fill?: string }[] } | null } | null;
+    /** The hue of a tile without a logo, in degrees. */
+    hue: number;
+    size: 'sm' | 'md' | 'lg';
+  };
+  /** The row an `items.row` occupant draws (client API 35). */
+  export type ItemRowValue = {
+    item: AreaItem;
+    /** The tile of this item, `items.tile` included: a React node, to place as given. */
+    tile: unknown;
+    /** The words under the description, already in the reader's language. */
+    meta: string[];
+    /** The words searched, to mark where they stand; absent outside a search. */
+    highlight?: string[];
+    /** The item's page in the app. */
+    href: string;
+    open(): void;
+    /** The row's one action or state: a React node Timon drew; `null` when there is none. */
+    action: unknown;
+  };
+  /** The page an `items.page` occupant draws (client API 35). */
+  export type ItemPageValue = {
+    item: AreaItem;
+    /** The large tile, `items.tile` included: a React node. */
+    tile: unknown;
+    back: { label: string; run(): void };
+    /** The item's gesture (connect, give to an agent, open): a React node; `null` when there is none. */
+    action: unknown;
+    tabs: { id: string; label: string; count: number | null }[];
+    tab: string;
+    selectTab(id: string): void;
+    /** The content of the current tab: a React node Timon drew. */
+    body: unknown;
+    /** The column beside it: a React node; `null` when there is nothing to add. */
+    aside: unknown;
+  };
+  /** The tile of `items.tile` (client API 35); `null` outside the slot. */
+  export function useItemTile(): ItemTileValue | null;
+  /** The row of `items.row` (client API 35); `null` outside the slot. */
+  export function useItemRow(): ItemRowValue | null;
+  /** The page of `items.page` (client API 35); `null` outside the slot. */
+  export function useItemPage(): ItemPageValue | null;
+
   /**
    * What a widget hands its tab when it is one tab of a stack (client API 19).
    * Register it with `widget.liveCount` so it stays mounted, hidden, behind

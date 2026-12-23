@@ -54,7 +54,10 @@ Timon serves these modules to the browser; nothing installs them. To type-check 
 | `usePluginRow` | The `plugins.row` occupant's host: `plugin`, `tile`, `meta`, `dense`, `href`, `open`, `action` (API 35; see [Slots](slots.md#special-surfaces)) |
 | `usePluginInstallButton` | The `plugins.install` occupant's host: `id`, `name`, `step`, `run` (or `null`), `size` (API 35; see [Slots](slots.md#special-surfaces)) |
 | `usePluginEmptyState` | The `plugins.empty` occupant's host: `title`, `text`, `action` (API 35; see [Slots](slots.md#special-surfaces)) |
-| `useMcpTab` | The Connectors tab around an `mcp.featured` section: `{ query }`, its search (API 15; see [Slots](slots.md#special-surfaces)) |
+| `useItemTile` | The `items.tile` occupant's host: `kind`, `id`, `name`, `logo`, `hue`, `size` (API 35; see [Slots](slots.md#special-surfaces)) |
+| `useItemRow` | The `items.row` occupant's host: `item`, `tile`, `meta`, `highlight`, `href`, `open`, `action` (API 35; see [Slots](slots.md#special-surfaces)) |
+| `useItemPage` | The `items.page` occupant's host: `item`, `tile`, `back`, `action`, `tabs`, `tab`, `selectTab`, `body`, `aside` (API 35; see [Slots](slots.md#special-surfaces)) |
+| `useMcpTab` | The Connectors space around an `mcp.featured` section: `{ query, category, connectedOnly }`, what the view shows (API 15; see [Slots](slots.md#special-surfaces)) |
 | `usePageToc` | The `page.toc` occupant's host: `entries` (`id`, `label`, `level`, `count`), `active`, `go(id)` (API 15; see [Slots](slots.md#special-surfaces)) |
 | `useAgentMascot` | The `agent.mascot` occupant's host: `look` (`shape`, `color`, `eyes`, `acc`), `size`, `live`, `state`, `fit`, `shadow`, `label`, `reducedMotion` (API 15; see [Slots](slots.md#special-surfaces)) |
 | `useEmailCode` | The `email.code` occupant's host: `purpose`, `email`, `length`, `digits`, `input`, `state`, `attemptsLeft`, `message`, `resendIn`, `resending`, `resend`, `changeEmail` (API 15; see [Slots](slots.md#special-surfaces)) |

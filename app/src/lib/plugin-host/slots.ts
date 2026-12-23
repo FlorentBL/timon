@@ -652,6 +652,16 @@ export const PLUGINS_INSTALL_SLOT = 'plugins.install';
 export const PLUGINS_EMPTY_SLOT = 'plugins.empty';
 
 /**
+ * Slots of the card connectors and skills share (client API 35): its tile, its
+ * row in a list and its page. Each occupant reads its value through the hook of
+ * the same name (`useItemTile`…). Boot slots like `apps.card`: the product's
+ * piece is the fallback.
+ */
+export const ITEMS_TILE_SLOT = 'items.tile';
+export const ITEMS_ROW_SLOT = 'items.row';
+export const ITEMS_PAGE_SLOT = 'items.page';
+
+/**
  * Slot of the secret requests of a conversation (`secret_request`): the card
  * with the masked field an agent's request opens. A boot slot like
  * `chat.document`: a replacement registers when the plugins load, before any
@@ -995,6 +1005,9 @@ function declareBootSlots(): void {
   declareSlot(PLUGINS_ROW_SLOT, 'single');
   declareSlot(PLUGINS_INSTALL_SLOT, 'single');
   declareSlot(PLUGINS_EMPTY_SLOT, 'single');
+  declareSlot(ITEMS_TILE_SLOT, 'single');
+  declareSlot(ITEMS_ROW_SLOT, 'single');
+  declareSlot(ITEMS_PAGE_SLOT, 'single');
   declareSlot(KANBAN_CARD_SLOT, 'single');
   declareSlot(TODO_FORM_SLOT, 'single');
   declareSlot(TODO_LANDING_SLOT, 'single');
