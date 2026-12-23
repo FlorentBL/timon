@@ -10,7 +10,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { AppRouterContext } from 'next/dist/shared/lib/app-router-context.shared-runtime';
 import { PathnameContext, SearchParamsContext } from 'next/dist/shared/lib/hooks-client-context.shared-runtime';
 import { ENTRY, installedPlugin, pageValue } from '@/components/marketplace/marketplace-fixture';
-import { MarketplacePageHost } from '@/components/marketplace/plugin-page';
+import { MarketplacePageHost, ProductMarketplacePage } from '@/components/marketplace/plugin-page';
 import { useMarketplacePage } from '@/components/marketplace/marketplace-context';
 import { PluginsAreaProvider, type PluginsArea } from '@/components/plugins-area/area-data';
 import { PluginScreen } from '@/components/plugins-area/screens/plugin-screen';
@@ -120,6 +120,22 @@ test('a bundle lists what it brings, a missing one said so', () => {
   assert.match(html, /data-testid="page-contains"/);
   assert.match(html, /href="\/plugins\/catalog\/acme-mail"/);
   assert.match(html, /gone-thing · /);
+});
+
+test('the product\'s own occupant of marketplace.page adds nothing under its page', () => {
+  resetSlotsForTests();
+  setLocale('en');
+  // As `plugins-client/marketplace.tsx` registers it in the running app.
+  const dispose = register({ slot: MARKETPLACE_PAGE_SLOT, pluginId: '@timon/marketplace', fallback: true }, ProductMarketplacePage);
+  const view = pluginViews([MAIL], [{ ...ENTRY, id: 'acme-mail' }])[0]!;
+  const html = renderToStaticMarkup(framed(
+    createElement(PluginViewContext.Provider, { value: view }, createElement(MarketplacePageHost, { value: pageValue({ id: 'acme-mail' }) })),
+    area(), '',
+  ));
+  assert.match(html, /data-testid="page-open"/);
+  assert.doesNotMatch(html, /data-testid="plugin-manage"/);
+  assert.equal(html.match(/role="switch"/g)?.length, 1, 'one switch, the one of the page');
+  dispose();
 });
 
 test('under a redrawn marketplace.page, an installed plugin keeps its switch, settings and rights', () => {
