@@ -11,7 +11,7 @@ import { createContext, useContext } from 'react';
 import type { AppCardCategory } from '@/components/app-card/app-card-context';
 
 export type McpTabValue = {
-  /** What the user typed in the tab's search field, as typed. */
+  /** What the user searched for, as typed; empty outside the search view. */
   query: string;
   /** The view shows the connectors of this category only. */
   category?: AppCardCategory;

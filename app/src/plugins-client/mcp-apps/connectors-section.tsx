@@ -89,14 +89,6 @@ export function connectorsInOrder(views: readonly AppView[]): AppView[] {
   return [...views].sort((a, b) => Number(b.state.connected) - Number(a.state.connected));
 }
 
-/** Search over what the card shows, accents and case ignored. */
-export function appMatches(app: AppCardApp, query: string, categoryLabel: string): boolean {
-  const fold = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-  const q = fold(query.trim());
-  if (!q) return true;
-  return [app.name, app.publisher, app.tagline, app.description, categoryLabel].some((field) => fold(field).includes(q));
-}
-
 /**
  * The cards of one view. The home lists what is left to connect (the connected
  * ones head the page), a category lists all of it, and the view of what is
@@ -110,9 +102,9 @@ export function sectionViews(apps: readonly AppView[], view: { category?: AppCar
 export function ConnectorsSection(): ReactElement | null {
   const tab = useMcpTab();
   const actions = useConnectorActions();
-  const query = tab?.query ?? '';
   const category = tab?.category;
-  const connectedOnly = tab?.connectedOnly === true;
+  // A view of what is connected, or of a search, already lists these as rows.
+  const listedElsewhere = tab?.connectedOnly === true || (tab?.query ?? '') !== '';
   const inSpace = tab !== null;
   const [apps, setApps] = useState<AppView[] | null>(null);
   const [vaultOff, setVaultOff] = useState(false);
@@ -147,15 +139,14 @@ export function ConnectorsSection(): ReactElement | null {
     const out = new Map<AppCardCategory, { view: AppView; app: AppCardApp }[]>();
     for (const view of sectionViews(apps ?? [], { category, inSpace })) {
       const app = appCardApp(view, locale);
-      if (!appMatches(app, query, t(`apps.category.${view.category}`))) continue;
       const list = out.get(view.category) ?? [];
       list.push({ view, app });
       out.set(view.category, list);
     }
     return APP_CATEGORY_ORDER.filter((c) => out.has(c)).map((c) => ({ category: c, items: out.get(c)! }));
-  }, [apps, query, locale, category, inSpace]);
+  }, [apps, locale, category, inSpace]);
 
-  if (connectedOnly) return null;
+  if (listedElsewhere) return null;
   if (failed && !apps) return <p className="mb-2 text-[12.5px] text-muted-foreground">{t('apps.loadFailed')}</p>;
   if (groups.length === 0) return null;
 

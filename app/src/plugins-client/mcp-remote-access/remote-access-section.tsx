@@ -167,7 +167,7 @@ export function RemoteAccessSection(): ReactElement | null {
 
   // Not loaded, or the daemon too old to answer: nothing rather than a broken card.
   // A view of one category, or of what is connected, is about connectors only.
-  if (!address || tab?.category || tab?.connectedOnly) return null;
+  if (!address || tab?.category || tab?.connectedOnly || tab?.query) return null;
   return (
     <section aria-labelledby="mcp-remote-access" className="mb-8">
       <h2
