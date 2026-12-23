@@ -2,10 +2,8 @@
   "remoteAccess": {
     "title": "Timon dans vos autres outils",
     "addressLabel": "Adresse à coller dans votre app d'IA",
-    "copy": "Copier",
     "copied": "Adresse copiée",
     "copyFailed": "Impossible de copier l'adresse",
-    "more": "Plus d'options",
     "copyLocal": "Copier l'adresse pour une app de cet ordinateur",
     "guide": "Ouvrir le guide",
     "status": {
@@ -34,19 +32,19 @@
       "title": "Apps connectées",
       "approved": "autorisée {when}",
       "lastUsed": "utilisée {when}",
-      "menu": "Options de {name}",
       "revoke": "Retirer l'accès",
       "confirmTitle": "Retirer l'accès de {name} ?",
       "confirmDetail": "Elle perd l'accès à Timon immédiatement. Pour la réutiliser, ajoutez-y Timon de nouveau.",
       "revoked": "{name} n'a plus accès",
-      "revokeFailed": "Impossible de retirer l'accès"
+      "revokeFailed": "Impossible de retirer l'accès",
+      "revokeNamed": "Révoquer l’accès de {name}"
     },
     "consent": {
       "title": "Autoriser {name} à utiliser Timon ?",
       "actsAs": "Elle agira en tant que {email}.",
       "grants": "Elle peut utiliser les outils Timon que votre compte permet : missions, Kanban, agents, mémoire.",
       "returnsTo": "Vous revenez ensuite sur {host}.",
-      "revocable": "Vous pouvez retirer cet accès à tout moment depuis la page MCP.",
+      "revocable": "Vous pouvez le révoquer à tout moment depuis la page Connecteurs.",
       "allow": "Autoriser",
       "deny": "Refuser",
       "allowedTitle": "Accès autorisé",

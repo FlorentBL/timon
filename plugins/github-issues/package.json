@@ -20,6 +20,7 @@
   "timon": {
     "id": "github-issues",
     "apiVersion": 19,
+    "categories": ["development"],
     "kind": ["behavior", "widget"],
     "label": "GitHub issues",
     "description": "Lists the open issues of a project's GitHub repository that carry a label, in the Issues widget of the Git stack, and turns the one you pick into an idea of the TO DO notebook. Nothing is imported on its own, and nothing is written on GitHub.",

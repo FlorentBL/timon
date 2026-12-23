@@ -201,7 +201,7 @@ export function ModelCatalog({
   return (
     <div className="space-y-3">
       {catalogGroups(models, offers).map((group) => (
-        <div key={group.key} className="space-y-2 rounded-lg bg-muted/40 p-3">
+        <div key={group.key} className="space-y-2 rounded-lg bg-panel/40 p-3">
           <h4 className="px-1 text-[12px] font-semibold text-muted-foreground">{t(`dictation.catalog.groups.${group.key}`)}</h4>
           <ul className="space-y-2">
             {group.entries.map((entry) => (

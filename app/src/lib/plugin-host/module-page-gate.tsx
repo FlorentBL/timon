@@ -10,6 +10,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { isAreaRouteAllowed } from '@/lib/area-spaces';
 import {
   isModuleOn,
   isPageRouteAllowed,
@@ -53,6 +54,7 @@ export function ModulePageGate({ children }: { children: React.ReactNode }): Rea
   if (required && !isModuleOn(caps, required)) return <PluginOffScreen path={pathname} />;
   // A route may hold a former page as one of its views (`/agents` and its
   // Projects view): that page's grant opens it, and each view checks its own.
-  if (!isPageRouteAllowed(caps, pathname)) return <ForbiddenScreen />;
+  // The Plugins area has one grant per space, over every path under it.
+  if (!(isAreaRouteAllowed(caps, pathname) ?? isPageRouteAllowed(caps, pathname))) return <ForbiddenScreen />;
   return <>{children}</>;
 }

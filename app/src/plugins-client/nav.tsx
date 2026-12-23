@@ -30,6 +30,8 @@ export type NavEntry = {
   zone?: string;
   /** Extra routes that light this entry (a route with no menu entry of its own). */
   activeRoutes?: readonly string[];
+  /** The caller checked the viewer's access itself: an entry open through more than its own route. */
+  allowed?: boolean;
 };
 
 /** Label key of each registered entry, by route: what the island workspace names the route's tab. */
@@ -47,7 +49,7 @@ export function navLabelKeyOf(pathname: string): string | null {
 
 export function registerNavItem(ctx: BundledClientContext, entry: NavEntry): void {
   if (entry.zone && !ctx.zoneVisible(entry.zone)) return;
-  if (!isNavSurfaceAllowed(ctx.caps, entry.href, ctx.id)) return;
+  if (!entry.allowed && !isNavSurfaceAllowed(ctx.caps, entry.href, ctx.id)) return;
   const { href, labelKey, icon, activeRoutes } = entry;
   labelKeys.set(href, labelKey);
   ctx.register(

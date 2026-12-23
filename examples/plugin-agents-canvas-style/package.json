@@ -12,6 +12,7 @@
   "timon": {
     "id": "example-agents-canvas-style",
     "apiVersion": 23,
+    "categories": ["agents"],
     "kind": "behavior",
     "label": "Canvas rows",
     "description": "Adds a rows layout to the Agents canvas style menu.",

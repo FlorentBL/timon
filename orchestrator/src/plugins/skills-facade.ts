@@ -17,11 +17,11 @@
  * Reading a skill is not sensitive (a request sees what the page lists), so
  * `skills:read` is its own permission, apart from `skills:write`.
  */
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { skillDir, skillFile } from '../paths.js';
-import { deleteSkill, getSkill, isSystemSkillId, listSkills, upsertSkill } from '../skills.js';
+import { deleteSkill, getSkill, isSystemSkillId, listSkills, SKILL_CREATOR_MARK, skillCreator, upsertSkill } from '../skills.js';
 import { nonOperatorSkillRefusal } from '../users/skills-mcp-guard.js';
 import { pluginAgentOrigin } from './agent-origin.js';
 
@@ -44,8 +44,6 @@ export type SkillCallerScope = {
   superadmin: boolean;
 };
 
-/** Beside `SKILL.md`: the skill loader reads that file only. */
-const MARK = '.created-by';
 const MAX_BYTES = 1024 * 1024;
 
 const IdSchema = z.string().min(1).max(100).regex(/^[a-z0-9._-]+$/, 'invalid skill id')
@@ -59,19 +57,9 @@ function parse<T>(schema: z.ZodType<T>, value: unknown): T {
   return res.data;
 }
 
-const markFile = (id: string): string => join(skillDir(id), MARK);
-
-function creatorOf(id: string): string | null {
-  try {
-    return existsSync(markFile(id)) ? readFileSync(markFile(id), 'utf8').trim() || null : null;
-  } catch {
-    return null;
-  }
-}
-
 export function skillsFor(scope: SkillCallerScope): ScopedSkills {
   const origin = pluginAgentOrigin(scope.pluginId);
-  const mine = (id: string): boolean => creatorOf(id) === origin;
+  const mine = (id: string): boolean => skillCreator(id) === origin;
   const summary = (s: { id: string; title: string; size: number; updated_at: number }): PluginSkillSummary => ({
     id: s.id, title: s.title, size: s.size, updatedAt: s.updated_at, mine: mine(s.id), product: isSystemSkillId(s.id),
   });
@@ -110,7 +98,7 @@ export function skillsFor(scope: SkillCallerScope): ScopedSkills {
       assertOwned(skillId);
       const fresh = !existing(skillId);
       const saved = upsertSkill(skillId, text);
-      if (fresh) writeFileSync(markFile(skillId), origin);
+      if (fresh) writeFileSync(join(skillDir(skillId), SKILL_CREATOR_MARK), origin);
       return { ...summary(saved), content: saved.content };
     },
 

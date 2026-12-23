@@ -204,6 +204,22 @@
     "plugin_failed": {
       "title": "Plugin {id} failed"
     },
+    "plugins_revoked": {
+      "title": "{count, plural, one {A plugin was revoked by Timon} other {# plugins were revoked by Timon}}",
+      "body": "They no longer run, and their data is kept. To uninstall one, run the command shown next to it.\n{list}"
+    },
+    "plugin_updates": {
+      "title": "{count, plural, one {A plugin update is available} other {# plugin updates are available}}",
+      "body": "Open the plugin gallery to review and apply them.\n{list}"
+    },
+    "plugin_updates_applied": {
+      "title": "{count, plural, one {A plugin was updated} other {# plugins were updated}}",
+      "body": "Their data and settings are kept. The plugin gallery can put the previous version back.\n{list}"
+    },
+    "marketplace_revocations_stale": {
+      "title": "The plugin revocation list is out of date",
+      "body": "Timon has not received a current list of revoked plugins since {since} ({days, plural, one {# day} other {# days}}). The last list stays applied. Check that this machine can reach the marketplace."
+    },
     "plugin_async_failure": {
       "title": "Plugin {pluginId}: an asynchronous operation failed",
       "body": "Timon kept running. The plugin left an error unhandled; the daemon log has the details. Update or disable the plugin if it repeats."

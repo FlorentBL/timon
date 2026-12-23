@@ -652,7 +652,7 @@ export const MissionRail = memo(function MissionRail({
               if (e.key === 'Enter') void commitRename(m.id, renaming.value);
               if (e.key === 'Escape') setRenaming(null);
             }}
-            className="w-full rounded-md border border-primary/35 bg-background px-2 py-2 text-[12.5px] font-medium outline-none [@media_(pointer:coarse)]:text-[16px]"
+            className="w-full rounded-md border border-primary/35 bg-field-page px-2 py-2 text-[12.5px] font-medium outline-none [@media_(pointer:coarse)]:text-[16px]"
           />
         ) : (
         <button

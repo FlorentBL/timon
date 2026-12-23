@@ -39,7 +39,7 @@ export function NotificationFeedSettings() {
     <section
       data-notification-feed-settings
       aria-labelledby={`${maxId}-title`}
-      className="rounded-xl border border-border/60 bg-card/80 px-4 py-3"
+      className="rounded-xl border border-border/60 bg-panel-card/80 px-4 py-3"
     >
       <h2 id={`${maxId}-title`} className="text-sm font-semibold">{t('notifications.prefs.title')}</h2>
       <p className="mt-0.5 text-xs text-muted-foreground">{t('notifications.prefs.hint')}</p>

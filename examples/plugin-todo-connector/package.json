@@ -12,6 +12,7 @@
   "timon": {
     "id": "todo-connector-github",
     "apiVersion": 8,
+    "categories": ["development"],
     "kind": ["behavior"],
     "label": "GitHub Issues connector (template)",
     "description": "Template: keeps the TO DO notebook and GitHub Issues in step. Copy it, rename it, adapt `lib/index.js`. Public SDK only.",

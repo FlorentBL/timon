@@ -34,7 +34,7 @@ export function ProviderSection({ title, description, actions, children, classNa
         </h4>
         {actions ? <div className="flex shrink-0 items-center gap-2">{actions}</div> : null}
       </div>
-      {children ? <div className="flex flex-col gap-0.5 rounded-xl bg-muted p-1">{children}</div> : null}
+      {children ? <div className="flex flex-col gap-0.5 rounded-xl bg-panel p-1">{children}</div> : null}
     </section>
   );
 }

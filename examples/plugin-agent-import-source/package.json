@@ -12,6 +12,7 @@
   "timon": {
     "id": "example-agent-import-source",
     "apiVersion": 15,
+    "categories": ["agents"],
     "kind": "behavior",
     "label": "Acme Bots import source",
     "description": "Adds \"Acme Bots\" to the agent import assistant: an acme-bots.json export becomes Timon agents, previewed before anything is written.",

@@ -1,0 +1,56 @@
+{
+  "name": "@timon-ai/plugin-check",
+  "version": "0.1.0",
+  "license": "MIT",
+  "description": "The checks a Timon plugin package goes through before it is shared: shipped files, leaked paths and secrets, entry points, README; offline, read-only, confined to the package folder",
+  "keywords": [
+    "timon",
+    "timon-plugin",
+    "plugin",
+    "lint",
+    "ai-agents"
+  ],
+  "homepage": "https://docs.timon-ai.com/plugins/distribution",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ai-timon/timon.git",
+    "directory": "packages/plugin-check"
+  },
+  "bugs": {
+    "url": "https://github.com/ai-timon/timon/issues"
+  },
+  "type": "module",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "LICENSE",
+    "README.md"
+  ],
+  "peerDependencies": {
+    "@types/node": ">=20"
+  },
+  "peerDependenciesMeta": {
+    "@types/node": {
+      "optional": true
+    }
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "scripts": {
+    "typecheck": "node ../../orchestrator/node_modules/typescript/bin/tsc --noEmit",
+    "build": "node scripts/build.mjs",
+    "gen-daemon-copy": "node scripts/gen-daemon-copy.mjs"
+  }
+}

@@ -85,7 +85,7 @@ On macOS the installed app is an application of its own, in `~/Applications/Timo
 
 Whatever the manifest says, the window's page may write to the clipboard but never read it, and gets neither the microphone nor the camera, even where Timon's own window has them: a page that needs them keeps working in Timon. A frame of another origin inside your page gets nothing.
 
-Installing, renaming and uninstalling an app is the person's decision alone: they install it from your plugin's sheet with *Install as an app*, pick its name and logo, and Timon writes the launcher. *Uninstall as an app* removes the app and its launcher only: your plugin stays installed. Neither your plugin nor a mission can install, change or list the apps; inside the window, `useStandaloneApp()` is all your page sees of its own.
+Installing, renaming and uninstalling an app is the person's decision alone: they install it from the **Settings** tab of your plugin's page with *Install as an app*, pick its name and logo, and Timon writes the launcher. *Uninstall as an app* removes the app and its launcher only: your plugin stays installed. Neither your plugin nor a mission can install, change or list the apps; inside the window, `useStandaloneApp()` is all your page sees of its own.
 
 ## Layout authors
 

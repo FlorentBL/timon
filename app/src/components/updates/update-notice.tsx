@@ -177,7 +177,7 @@ export function LockScreenUpdateOffer({ retryMs }: { retryMs?: number }): ReactE
   const { view } = useUpdateFlow(value);
   if (!offer || !view) return null;
   return (
-    <section className="flex flex-col gap-3 rounded-xl bg-muted/40 p-5" data-lock-update-offer={offer.version} data-update-step={view.step}>
+    <section className="flex flex-col gap-3 rounded-xl bg-panel/40 p-5" data-lock-update-offer={offer.version} data-update-step={view.step}>
       <p className="m-0 text-sm font-semibold">{t('updates.notice.available', { version: offer.version })}</p>
       {view.line && <p className="m-0 text-sm tabular-nums" role={view.alert ? 'alert' : undefined}>{view.line}</p>}
       {/* code-font: a command to paste in a terminal */}

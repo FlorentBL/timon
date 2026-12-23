@@ -21,6 +21,7 @@ import {
   type VaultTicks,
 } from '@/lib/plugin-install';
 import { t } from '@/lib/i18n';
+import { permissionWords } from '@/lib/plugin-permissions';
 import { settingsPath } from '@/lib/settings-path';
 import { cn } from '@/lib/utils';
 
@@ -88,7 +89,7 @@ function Child({ child, allow, vaultTicks, busy, unsignedLoads, onAllow, onVault
       {lands && (
         <p className="m-0 text-[12px] text-muted-foreground" data-child-permissions>
           {t('pluginsPage.install.childrenAccess.permissions', {
-            list: child.permissions.length > 0 ? child.permissions.join(', ') : t('pluginsPage.install.permissionsNone'),
+            list: child.permissions.length > 0 ? permissionWords(child.permissions) : t('pluginsPage.install.permissionsNone'),
           })}
         </p>
       )}

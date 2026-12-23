@@ -8,6 +8,7 @@
   "timon": {
     "id": "provider-openrouter-example",
     "apiVersion": 2,
+    "categories": ["ai"],
     "kind": "provider",
     "label": "OpenRouter",
     "description": "OpenRouter through its OpenAI Responses endpoint, with its live model list.",

@@ -157,7 +157,7 @@ Turning the pack on again installs nothing and opens nothing. An unsigned pack t
 
 ### Install it in another project
 
-Pick the pack in **Teams already installed** (the assistant says the team is already there and offers **Install in another project**), or use **Install in another project** in the pack's details on the **Plugins** page. Each installation gets its own number and its own name prefix (`team-writing`, `team-writing-2`…), so its agents never meet another installation's. The pack's details list every project it is installed in, with its pipelines and **Show** to open the team there. An agent made by a pack says, on its card, **From** the pack and its version.
+Pick the pack in **Teams already installed** (the assistant says the team is already there and offers **Install in another project**), or use **Install in another project** on the **Settings** tab of the pack's page in **Plugins**. Each installation gets its own number and its own name prefix (`team-writing`, `team-writing-2`…), so its agents never meet another installation's. The same tab lists every project it is installed in, with its pipelines and **Show** to open the team there. An agent made by a pack says, on its card, **From** the pack and its version.
 
 ### Update a team
 
@@ -172,7 +172,7 @@ An agent you changed by hand since the installation is skipped, as for any impor
 
 ### Remove a team
 
-In the pack's details on the **Plugins** page, **Remove…** next to an installation removes it. Its agents stay, with their memories and conversations, unless you tick **Also remove the agents created by this pack**: they then go to the agent trash, where you can restore them, and on a project the pack created, the roles they held are cleared. The installation's pipelines are deleted either way. Removing the plugin itself leaves the agents too. From a terminal: `timon team remove team-writing --installation 1`, with `--remove-agents` to move them to the trash.
+On the **Settings** tab of the pack's page in **Plugins**, **Remove…** next to an installation removes it. Its agents stay, with their memories and conversations, unless you tick **Also remove the agents created by this pack**: they then go to the agent trash, where you can restore them, and on a project the pack created, the roles they held are cleared. The installation's pipelines are deleted either way. Removing the plugin itself leaves the agents too. From a terminal: `timon team remove team-writing --installation 1`, with `--remove-agents` to move them to the trash.
 
 ### From a terminal
 

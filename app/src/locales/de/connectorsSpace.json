@@ -1,0 +1,102 @@
+{
+  "connectorsSpace": {
+    "state": {
+      "unchecked": "Noch nicht geprüft",
+      "available": "Nicht verbunden",
+      "signin": "Anmeldung nötig",
+      "expired": "Erneut anmelden",
+      "failed": "Antwortet nicht",
+      "held": "Tresor nötig",
+      "signinNote": "Du hast dich noch nicht angemeldet, deshalb können Agents ihn nicht nutzen.",
+      "expiredNote": "Die Anmeldung ist abgelaufen oder wurde abgelehnt. Melde dich erneut an, um den Zugriff wiederherzustellen.",
+      "failedNote": "Beim letzten Versuch von Timon kam keine Antwort.",
+      "claudeSignIn": "Melde dich über Claude an: Timon kann das nicht für dich tun."
+    },
+    "origin": {
+      "catalog": "Offizieller Konnektor",
+      "manual": "Auf diesem Rechner hinzugefügt",
+      "plugin": "Von einem Plugin mitgebracht",
+      "google": "Google-Konnektor",
+      "claude_ai": "Aus deinem claude.ai-Konto",
+      "claude_cli": "Aus deiner lokalen Claude-Konfiguration",
+      "agent": "Vom Agent {agent} hinzugefügt"
+    },
+    "remove": {
+      "unknown": "Agents, die ihn nutzen, verlieren seine Werkzeuge beim nächsten Start.",
+      "nobody": "Kein Agent nutzt ihn.",
+      "losers": "Diese Agents verlieren seine Werkzeuge beim nächsten Start: {agents}.",
+      "disconnect": "Timon entfernt seinen Server, mitsamt Schlüssel, falls vorhanden."
+    },
+    "agents": {
+      "who": "Wer darf ihn nutzen?",
+      "loadFailed": "Timon konnte deine Agents nicht laden. Du kannst sie später auswählen.",
+      "none": "Du hast noch keinen Agent, dem du ihn geben kannst.",
+      "later": "Du kannst das später auf der Seite des Konnektors ändern.",
+      "failed": "Einige Agents konnten nicht aktualisiert werden: {error}",
+      "count": "{count, plural, one {# Agent} other {# Agents}}"
+    },
+    "connect": {
+      "title": "{name} verbinden",
+      "oauth": "{publisher} öffnet eine Anmeldeseite. Timon sieht dein Passwort nie.",
+      "continue": "Weiter zu {publisher}"
+    },
+    "repair": {
+      "secrets": "Geheimnisse öffnen",
+      "google": "Google-Einstellungen",
+      "signin": "Anmelden",
+      "reconnect": "Neu verbinden",
+      "plugin": "Plugin öffnen",
+      "key": "Schlüssel ersetzen",
+      "edit": "Einstellungen prüfen",
+      "named": "{action}: {name}"
+    },
+    "edit": "Bearbeiten",
+    "editNamed": "{name} bearbeiten",
+    "deleteNamed": "{name} löschen",
+    "card": {
+      "connectNamed": "{name} verbinden",
+      "reconnectNamed": "{name} neu verbinden"
+    },
+    "home": {
+      "title": "Deine Agents arbeiten in deinen Werkzeugen",
+      "manage": "Verwalten",
+      "nothing": "Noch nichts verbunden. Wähle unten einen Dienst oder füge deinen eigenen MCP-Server hinzu.",
+      "nothingReadOnly": "Noch nichts verbunden. Bitte einen Administrator, einen Dienst zu verbinden."
+    },
+    "bento": {
+      "label": "Wozu Konnektoren dienen",
+      "see": "{name} ansehen",
+      "askTitle": "Frag, und er sieht nach",
+      "askText": "Sobald du einen Dienst verbindest, lesen deine Agents darin und handeln dort, wenn du sie darum bittest."
+    },
+    "connected": {
+      "empty": "Noch nichts verbunden"
+    },
+    "outcome": {
+      "done": "{name} ist verbunden. Wähle im Tab „Agents“, wer ihn nutzen darf.",
+      "failed": "Anmeldung bei {name} fehlgeschlagen: {error}"
+    },
+    "page": {
+      "overview": "Überblick",
+      "agents": "Agents",
+      "tools": "Werkzeuge",
+      "usedBy": "Genutzt von",
+      "usedByNobody": "Noch kein Agent",
+      "lastSeen": "Zuletzt erreicht",
+      "endpoint": "MCP-Endpunkt",
+      "google": "Diesen Server verwaltest du über den Google-Konnektor.",
+      "env": "Umgebungsvariablen: {names}. Ihre Werte bleiben verborgen.",
+      "headers": "Header: {names}. Ihre Werte bleiben verborgen.",
+      "shadows": "Dieser Server nutzt die ID des offiziellen Konnektors {name}. Lösche ihn, um diesen zu verbinden.",
+      "agentsClaude": "Claude aktiviert ihn für die Agents, die auf Claude laufen. Du kannst ihn pro Agent in der Chat-Seitenleiste abschalten.",
+      "agentsFirst": "Verbinde ihn zuerst und wähle dann, wer ihn nutzen darf.",
+      "agentsUnknown": "Dein Konto kann nicht sehen, welche Agents ihn nutzen.",
+      "agentsReadOnly": "Nur wer Agents verwaltet, kann das ändern.",
+      "agentsNextStart": "Änderungen gelten ab dem nächsten Start eines Agents."
+    },
+    "copy": "Kopieren",
+    "copyNamed": "Kopieren: {name}",
+    "copied": "Kopiert",
+    "copyFailed": "Kopieren fehlgeschlagen"
+  }
+}

@@ -38,6 +38,7 @@ import { parseApiError } from '@/lib/api-error';
 import { compareText } from '@/lib/intl';
 import { moduleOffCause } from '@/lib/module-off-reason';
 import { PRODUCT_LAYOUT_PLUGIN, PRODUCT_THEME_PLUGIN } from '@/lib/plugin-host/loader';
+import type { PluginCategory } from '@/lib/plugin-categories';
 
 export type PluginPublic = {
   id: string;
@@ -57,6 +58,15 @@ export type PluginPublic = {
   kind: string[];
   label: string | null;
   description: string | null;
+  /** Where the gallery files it, never empty. Absent from older daemons. */
+  categories?: PluginCategory[];
+  /** What the manifest asks for; empty for a bundled module. Absent from older daemons. */
+  permissions?: string[];
+  /** Of `permissions`, the sensitive ones; the hosts it contacts. Absent from older daemons. */
+  sensitivePermissions?: string[];
+  httpHosts?: string[];
+  /** Names of the incoming webhooks it declares. */
+  webhooks?: string[];
   author: string | null;
   /** `null` for bundled (the catalogue is the trust). Third-party: Ed25519 admission. */
   signed: boolean | null;
@@ -77,6 +87,11 @@ export type PluginPublic = {
   settings: { key: string; type: string; label: string }[];
   /** `kind: dictation` only: where each engine sends the voice. Absent from older daemons. */
   dictation?: unknown;
+  /**
+   * A newer version on the catalog that this daemon can run (`@timon/marketplace`).
+   * Absent when there is none, for a bundled module, while the module is off, and from older daemons.
+   */
+  update?: { version: string; channel: 'stable' | 'beta'; consent: 'required' | 'none' | 'unknown' };
 };
 
 /** `/plugins/<id>/cover?rev=x` → `/api/ui/plugin-covers/<id>?rev=x`. */
@@ -189,8 +204,30 @@ export function toCardData(plugin: PluginPublic): PluginCardData {
     // a licence that does not include the module is a refusal (below).
     locked: bundled && (plugin.tier === 'core' || isInterfaceFloor(plugin.id)),
     note: bundled && !unlicensed ? bundledNote(plugin, active) : null,
-    blockedReason: unlicensed ? t('pluginsPage.notInLicence') : !bundled && refused ? (plugin.error ?? plugin.reason) : null,
+    blockedReason: unlicensed ? t('pluginsPage.notInLicence') : !bundled && refused ? refusalText(plugin) : null,
+    revoked: !bundled && plugin.reason === 'skipped:revoked',
+    update: !bundled && plugin.update ? { version: plugin.update.version } : null,
   };
+}
+
+/**
+ * Why the daemon does not run a refused package. A revocation is Timon's
+ * decision, not a fault of the package, and the person must read that it
+ * stays installed with its data: it gets its own sentence, around the reason
+ * the revocation list gives.
+ */
+/** The colours of the refusal line: red for a revocation, amber for any other incident. */
+export function blockedTone(plugin: Pick<PluginCardData, 'revoked'>): string {
+  return plugin.revoked
+    ? 'bg-destructive/10 text-destructive'
+    : 'bg-amber-500/10 text-amber-700 dark:text-amber-400';
+}
+
+function refusalText(plugin: Pick<PluginPublic, 'reason' | 'error'>): string | null {
+  if (plugin.reason === 'skipped:revoked') {
+    return plugin.error ? t('pluginsPage.revokedReason', { reason: plugin.error }) : t('pluginsPage.revoked');
+  }
+  return plugin.error ?? plugin.reason;
 }
 
 /** "Where your voice goes", from the manifest the daemon read; empty for any other plugin. */

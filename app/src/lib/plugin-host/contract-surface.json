@@ -824,6 +824,54 @@
       "useStandaloneApp": {
         "type": "export",
         "since": 30
+      },
+      "useMarketplaceCard": {
+        "type": "export",
+        "since": 35
+      },
+      "useItemPage": {
+        "type": "export",
+        "since": 35
+      },
+      "useItemRow": {
+        "type": "export",
+        "since": 35
+      },
+      "useItemTile": {
+        "type": "export",
+        "since": 35
+      },
+      "useMarketplacePage": {
+        "type": "export",
+        "since": 35
+      },
+      "usePluginBento": {
+        "type": "export",
+        "since": 35
+      },
+      "usePluginEmptyState": {
+        "type": "export",
+        "since": 35
+      },
+      "usePluginInstallButton": {
+        "type": "export",
+        "since": 35
+      },
+      "usePluginRow": {
+        "type": "export",
+        "since": 35
+      },
+      "usePluginTile": {
+        "type": "export",
+        "since": 35
+      },
+      "useSkillHolders": {
+        "type": "export",
+        "since": 35
+      },
+      "useSkillRecipients": {
+        "type": "export",
+        "since": 35
       }
     },
     "api.js": {
