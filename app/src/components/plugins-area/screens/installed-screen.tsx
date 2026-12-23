@@ -72,8 +72,9 @@ function useReleaseNotes(views: readonly PluginView[], catalogOn: boolean): Read
 /** The row as this group words it: the reason in place of the description, or what the version brings. */
 function rowView(view: PluginView, group: InstalledGroup, note: string | undefined, outcome: UpdateOutcome | undefined): PluginView {
   if (group === 'attention') {
-    // The reason says it: no second "Unverified" line under it.
-    return { ...view, description: null, refusal: attentionReason(view), card: { ...view.card, signed: null } };
+    // The reason says it: no second line under it saying the same.
+    const signed = view.state === 'blocked' ? null : view.card.signed;
+    return { ...view, description: null, refusal: attentionReason(view), card: { ...view.card, signed, awaitingApproval: false } };
   }
   if (group === 'updates') {
     return { ...view, description: note ?? view.description, refusal: outcome?.kind === 'failed' ? outcome.message : null };

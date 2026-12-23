@@ -23,7 +23,6 @@
       "failed": "{count, plural, one {# update failed.} other {# updates failed.}}"
     },
     "reason": {
-      "unchecked": "Unsigned: Timon cannot check who wrote it.",
       "unsigned": "Unsigned: Timon did not load it.",
       "tampered": "Its files no longer match its signature: Timon did not load it.",
       "unlicensed": "Your licence does not allow it.",

@@ -188,15 +188,22 @@ export function sortViews(views: readonly PluginView[], sort: PluginSort, query 
 
 export type InstalledGroup = 'attention' | 'updates' | 'active' | 'disabled';
 
+/** A package nobody signed: said discreetly wherever it is listed, never a fault by itself. */
+export function isUnsigned(view: PluginView): boolean {
+  return view.installed !== null && view.card.signed === false && view.card.builtin !== true;
+}
+
 /**
  * The Installed screen's groups: each plugin in one, by what it asks of the
- * reader first. To check: refused by the daemon (not loaded, revoked), or a
- * package nobody signed.
+ * reader first. To check is only what does not run although it is wanted:
+ * refused by the daemon (not loaded, revoked), or waiting for an approval on
+ * this computer. An unsigned plugin that runs is on, or off, like any other.
  */
 export function groupInstalled(views: readonly PluginView[]): Array<{ group: InstalledGroup; views: PluginView[] }> {
-  const unsigned = (view: PluginView): boolean => view.card.signed === false && view.card.builtin !== true;
+  const toCheck = (view: PluginView): boolean =>
+    view.state === 'blocked' || (view.card.awaitingApproval === true && view.state !== 'disabled');
   const groupOf = (view: PluginView): InstalledGroup =>
-    view.state === 'blocked' || unsigned(view) ? 'attention' : view.update ? 'updates' : view.state === 'disabled' ? 'disabled' : 'active';
+    toCheck(view) ? 'attention' : view.update ? 'updates' : view.state === 'disabled' ? 'disabled' : 'active';
   const mine = sortViews(views.filter((view) => view.installed !== null && !view.bundled), 'name');
   return (['attention', 'updates', 'active', 'disabled'] as const)
     .map((group) => ({ group, views: mine.filter((view) => groupOf(view) === group) }))

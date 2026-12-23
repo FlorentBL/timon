@@ -23,7 +23,6 @@
       "failed": "{count, plural, one {# mise à jour a échoué.} other {# mises à jour ont échoué.}}"
     },
     "reason": {
-      "unchecked": "Sans signature : Timon ne peut pas vérifier qui l’a écrit.",
       "unsigned": "Signature absente : Timon ne l’a pas chargé.",
       "tampered": "Ses fichiers ne correspondent plus à sa signature : Timon ne l’a pas chargé.",
       "unlicensed": "Votre licence ne le permet pas.",
