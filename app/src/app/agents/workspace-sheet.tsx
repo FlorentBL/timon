@@ -26,6 +26,7 @@ import { ChevronUp } from 'lucide-react';
 import { AGENTS_WORKSPACE_SELECTOR_SLOT, AgentsWorkspaceSelectorContext, type AgentsWorkspaceSelector } from '@/lib/agents-workspace-selector';
 import { SlotSingle } from '@/lib/plugin-host/render';
 import { t } from '@/lib/i18n';
+import { WorkspaceLogo } from '@/components/workspace-logo';
 import { SHEET_LOWER_LAYER, SHEET_UPPER_LAYER, SteppedSheet, type SheetStep } from './bottom-sheet';
 import { PageFrameProbe } from './page-frame';
 import { WorkspacesCarousel } from './workspaces-carousel';
@@ -110,7 +111,9 @@ export function WorkspaceSheetChip({ selector }: { selector: AgentsWorkspaceSele
       }}
       className="flex h-11 w-full min-w-0 touch-none select-none items-center gap-1.5 rounded-full bg-muted/70 pl-3 pr-2 text-[13px] font-medium text-foreground transition-colors motion-reduce:transition-none hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring aria-expanded:bg-accent aria-expanded:text-accent-foreground"
     >
-      <span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ background: dotColour(selector) }} />
+      {current?.logo
+        ? <WorkspaceLogo src={current.logo} className="size-5" />
+        : <span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ background: dotColour(selector) }} />}
       <span className="min-w-0 flex-1 truncate text-start">{shown}</span>
       <ChevronUp aria-hidden className="size-4 shrink-0" />
     </button>

@@ -29,6 +29,7 @@ import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { useProjectEditDialog, type ProjectEditFields } from '@/components/project-edit-dialog-context';
 import { ProjectSettingsSlot } from '@/components/project-settings-slot';
+import { WorkspaceLogo } from '@/components/workspace-logo';
 import { MOBILE_MQ } from '@/hooks/use-mobile';
 import { t } from '@/lib/i18n';
 import { NativeViewCover } from '@/lib/native-view-cover';
@@ -160,6 +161,7 @@ export function ProductProjectPanel(): ReactElement | null {
       line={creating ? t('projectPanel.notCreated') : activityLine(data)}
       workspace={workspace?.name ?? null}
       workspaceColor={workspace?.color ?? null}
+      workspaceLogo={workspace && 'logo' in workspace ? workspace.logo ?? null : null}
       menu={host.remove ? (
         <DropdownMenu modal={false}>
           <ActionTip label={t('projectPanel.more')}>
@@ -239,7 +241,7 @@ function activityLine(data: ProjectPanelData): string {
 }
 
 /** The project's head: its mark, its name, its workspace and last activity, its menu and the close button. */
-function PanelHead({ fields, title, saveState, line, workspace, workspaceColor, menu, onClose }: {
+function PanelHead({ fields, title, saveState, line, workspace, workspaceColor, workspaceLogo, menu, onClose }: {
   fields: ProjectEditFields;
   /** The name, as the frame's title; `null` where the frame already names the project (the phone's drawer). */
   title: ReactNode;
@@ -248,6 +250,7 @@ function PanelHead({ fields, title, saveState, line, workspace, workspaceColor, 
   line: string;
   workspace: string | null;
   workspaceColor: string | null;
+  workspaceLogo: string | null;
   menu: ReactNode;
   onClose: (() => void) | null;
 }): ReactElement {
@@ -260,11 +263,11 @@ function PanelHead({ fields, title, saveState, line, workspace, workspaceColor, 
           <span aria-live="polite" className="shrink-0 text-[11px] text-muted-foreground" data-project-save-state="">{saveState}</span>
         </div>
         <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-          <span
+          {workspaceLogo ? <WorkspaceLogo src={workspaceLogo} className="size-4" /> : <span
             aria-hidden
             className="size-2 shrink-0 rounded-full"
             style={{ background: workspace ? workspaceColor || 'hsl(var(--primary))' : 'hsl(var(--muted-foreground) / 0.5)' }}
-          />
+          />}
           <span className="min-w-0 truncate" data-project-panel-workspace="">{workspace ?? t('projectPanel.noWorkspace')}</span>
           <span aria-hidden>·</span>
           <span className="shrink-0 tabular-nums">{line}</span>

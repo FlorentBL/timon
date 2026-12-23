@@ -31,15 +31,19 @@ import { agentsInMission, projectsActivityResponseSchema, workspaceMissionsPerDa
 
 const HEX_COLOR = z.string().regex(/^#[0-9a-fA-F]{6}$/);
 const AGENT_NAME = z.string().trim().min(1).max(120);
+/** An address the daemon serves; the picture behind it is checked by `workspaces.ts`. */
+const WORKSPACE_LOGO = z.string().max(500);
 const WorkspaceCreate = z.object({
   name: z.string().trim().min(1).max(60),
   color: HEX_COLOR.nullable().optional(),
   lead_agent: AGENT_NAME.nullable().optional(),
+  logo: WORKSPACE_LOGO.nullable().optional(),
 }).strict();
 const WorkspacePatch = z.object({
   name: z.string().trim().min(1).max(60).optional(),
   color: HEX_COLOR.nullable().optional(),
   lead_agent: AGENT_NAME.nullable().optional(),
+  logo: WORKSPACE_LOGO.nullable().optional(),
 }).strict();
 
 /** The service's refusal as the route answers it; a cwd refusal also leaves its audit trail. */

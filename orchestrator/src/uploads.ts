@@ -104,6 +104,30 @@ export function saveProjectIcon(input: { dataUrl?: unknown; mime?: unknown; data
   return saveImage(UPLOADS_PROJECTS_DIR, '/api/uploads/projects/', input);
 }
 
+/** A workspace logo is a picture uploaded like a project's (same store, same
+ *  route), narrowed to the formats that keep transparency. */
+const WORKSPACE_LOGO_URL = /^\/api\/uploads\/projects\/([a-f0-9-]+\.(?:png|webp))$/;
+
+/** Why `url` cannot be a workspace logo, or null. The stored bytes are read
+ *  back: the upload route takes the declared type on trust, a logo does not. */
+export function workspaceLogoRefusal(url: string): string | null {
+  const name = WORKSPACE_LOGO_URL.exec(url)?.[1];
+  if (!name) return 'a workspace logo is a PNG or WebP picture uploaded to Timon (/api/uploads/projects/…)';
+  let bytes: Buffer;
+  try { ({ bytes } = readImage(UPLOADS_PROJECTS_DIR, name)); }
+  catch { return 'the logo was not found: upload it first'; }
+  if (bytes.length > MAX_UPLOAD_BYTES) return `image too large (${bytes.length} bytes, max ${MAX_UPLOAD_BYTES})`;
+  const ext = extname(name).slice(1);
+  return matchesImageSignature(ext, bytes) ? null : `payload is not a valid ${ext} image`;
+}
+
+/** Drops an uploaded workspace logo. The caller has checked that nothing else
+ *  refers to it: project and agent pictures live in the same directory. */
+export function deleteWorkspaceLogoByUrl(url: string): void {
+  const name = WORKSPACE_LOGO_URL.exec(url)?.[1];
+  if (name) rmSync(join(UPLOADS_PROJECTS_DIR, name), { force: true });
+}
+
 /** Same contract for a profile picture: the client downscales, we only
  *  validate and persist. The returned URL is what `PATCH /api/auth/profile`
  *  accepts — nothing else is. */

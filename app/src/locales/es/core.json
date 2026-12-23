@@ -1896,6 +1896,7 @@
     "newPole": "Nuevo espacio de trabajo",
     "editPoleNamed": "Editar el espacio de trabajo {name}",
     "poleName": "Nombre",
+    "poleLogo": "Logo",
     "poleColor": "Color",
     "poleNoColor": "Sin color",
     "poleLead": "Agente líder",

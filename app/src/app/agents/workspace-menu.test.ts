@@ -69,6 +69,7 @@ function host(over: Partial<WorkspaceMenuHost> = {}) {
     focused: false, canManage: true,
     onRename: () => calls.push('rename'),
     onColor: () => calls.push('color'),
+    onLogo: () => calls.push('logo'),
     onFocus: () => calls.push('focus'),
     ...over,
   };
@@ -97,7 +98,7 @@ test('a grouping node opens its workspace\'s menu', async () => {
     const { calls, menu } = host();
     const counters = { closed: 0, edited: 0 };
     await nodeMenu(env, 'workspace:ops', menu, counters);
-    assert.deepEqual(env.labels().slice(0, -1), ['Change colour', 'Rename', 'Show only this workspace']);
+    assert.deepEqual(env.labels().slice(0, -1), ['Change colour', 'Change logo', 'Rename', 'Show only this workspace']);
     assert.match(env.labels().at(-1) ?? '', /^Edit .+ Ops$/, 'the full edit dialog stays one entry away');
 
     await env.click('Show only this workspace');

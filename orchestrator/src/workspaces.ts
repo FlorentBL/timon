@@ -10,14 +10,17 @@
  * `design-studio` without rewriting anybody's project meta. The one rewrite is
  * a rename that would leave a tag matching nothing (`orphanedByRename`).
  */
-import { getAgent } from './agent.js';
+import { getAgent, listAgents } from './agent.js';
 import { dbApi, type WorkspaceRow } from './db.js';
+import { deleteWorkspaceLogoByUrl, workspaceLogoRefusal } from './uploads.js';
 
 export type Workspace = {
   slug: string;
   name: string;
   color: string | null;
   lead_agent: string | null;
+  /** The workspace's own picture (`/api/uploads/projects/…`), or null. */
+  logo: string | null;
   /** Project slugs in this pole. */
   projects: string[];
 };
@@ -90,7 +93,7 @@ export function syncWorkspaceTags(): void {
     const hub = LEGACY_HUB_PREFIX + slug;
     const row = { slug, name: p.workspace.trim(), color: null, lead_agent: agentExists(hub) ? hub : null };
     dbApi.insertWorkspace(row);
-    rows.push({ ...row, created_at: 0, updated_at: 0 });
+    rows.push({ ...row, logo: null, created_at: 0, updated_at: 0 });
   }
 }
 
@@ -107,6 +110,7 @@ function withProjects(rows: WorkspaceRow[]): Workspace[] {
     name: r.name,
     color: r.color,
     lead_agent: r.lead_agent,
+    logo: r.logo,
     projects: bySlug.get(r.slug) ?? [],
   }));
 }
@@ -135,7 +139,23 @@ function checkLead(lead: string | null | undefined): void {
   if (lead && !agentExists(lead)) throw new Error(`unknown agent: "${lead}"`);
 }
 
-export function createWorkspace(input: { name: string; slug?: string; color?: string | null; lead_agent?: string | null }): Workspace {
+function checkLogo(logo: string | null | undefined): void {
+  const refusal = logo ? workspaceLogoRefusal(logo) : null;
+  if (refusal) throw new Error(refusal);
+}
+
+/** Deletes a logo a workspace stopped using, unless something else shows the
+ *  same file: the store is shared with project and agent pictures, and a
+ *  person may have copied the address there. */
+function releaseLogo(url: string | null): void {
+  if (!url) return;
+  const used = dbApi.listWorkspaceRows().some((r) => r.logo === url)
+    || dbApi.listProjectRows().some((p) => p.icon === url)
+    || listAgents().some((a) => a.icon_url === url);
+  if (!used) deleteWorkspaceLogoByUrl(url);
+}
+
+export function createWorkspace(input: { name: string; slug?: string; color?: string | null; lead_agent?: string | null; logo?: string | null }): Workspace {
   const name = input.name.trim();
   const slug = input.slug ?? workspaceSlug(name);
   if (!name || !SLUG_RE.test(slug)) throw new Error(`invalid workspace name: "${input.name}"`);
@@ -144,20 +164,23 @@ export function createWorkspace(input: { name: string; slug?: string; color?: st
   const clash = tagClash(slug, name, dbApi.listWorkspaceRows(), true);
   if (clash) throw new Error(clash);
   checkLead(input.lead_agent);
-  dbApi.insertWorkspace({ slug, name, color: input.color ?? null, lead_agent: input.lead_agent ?? null });
+  checkLogo(input.logo);
+  dbApi.insertWorkspace({ slug, name, color: input.color ?? null, lead_agent: input.lead_agent ?? null, logo: input.logo ?? null });
   return getWorkspace(slug)!;
 }
 
-export function updateWorkspace(slug: string, patch: { name?: string; color?: string | null; lead_agent?: string | null }): Workspace {
+export function updateWorkspace(slug: string, patch: { name?: string; color?: string | null; lead_agent?: string | null; logo?: string | null }): Workspace {
   const ws = getWorkspace(slug);
   if (!ws) throw new Error(`unknown workspace: "${slug}"`);
   checkLead(patch.lead_agent);
+  if (patch.logo !== ws.logo) checkLogo(patch.logo);
   const name = patch.name?.trim();
   if (patch.name !== undefined && !name) throw new Error('name must not be empty');
   const rows = dbApi.listWorkspaceRows();
   const clash = name ? tagClash(slug, name, rows, false) : null;
   if (clash) throw new Error(clash);
-  dbApi.updateWorkspace(slug, { name, color: patch.color, lead_agent: patch.lead_agent }, name ? orphanedByRename(slug, name, rows) : []);
+  dbApi.updateWorkspace(slug, { name, color: patch.color, lead_agent: patch.lead_agent, logo: patch.logo }, name ? orphanedByRename(slug, name, rows) : []);
+  if (patch.logo !== undefined && patch.logo !== ws.logo) releaseLogo(ws.logo);
   return getWorkspace(slug)!;
 }
 
@@ -181,4 +204,5 @@ export function deleteWorkspace(slug: string): void {
   const ws = getWorkspace(slug);
   if (!ws) throw new Error(`unknown workspace: "${slug}"`);
   dbApi.deleteWorkspace(slug, ws.projects);
+  releaseLogo(ws.logo);
 }

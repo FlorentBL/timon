@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight, MoreHorizontal } from 'lucide-react';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
+import { WorkspaceLogo } from '@/components/workspace-logo';
 import { parentNodeId, projectNodeId, workspaceNodeId, type Hierarchy } from '@/lib/hierarchy';
 import { t } from '@/lib/i18n';
 import { agentLabel } from '@/lib/agent-label';
@@ -11,7 +12,7 @@ import { cn } from '@/lib/utils';
 import type { PoleRecord } from './agents-client';
 import type { MenuTarget } from './node-menu';
 
-type Row = { id: string; label: string; pole: boolean; children: Row[] };
+type Row = { id: string; label: string; pole: boolean; logo: string | null; children: Row[] };
 
 /** Id dropped on the tree's own root zone: back to the default manager. */
 export const ORG_ROOT = '';
@@ -74,7 +75,10 @@ export function OrgTree({ open, onOpenChange, agents, poles, hierarchy, main, pr
         .map((c) => build(c, seen));
       // A grouping row (a pole, or a project without a lead) is no agent: it cannot be dragged.
       const pole = poleName.has(id) || projectName.has(id);
-      return { id, label: poleName.get(id) ?? projectName.get(id) ?? leadLabel(id), pole, children };
+      // The workspace's logo, on its own row or on its lead's.
+      const slug = hierarchy.workspaceOfLead.get(id);
+      const logo = poles.find((p) => p.slug === slug || workspaceNodeId(p.slug) === id)?.logo ?? null;
+      return { id, label: poleName.get(id) ?? projectName.get(id) ?? leadLabel(id), pole, logo, children };
     };
     const seen = new Set<string>();
     // The main agent first, then the poles, then whoever else stands alone.
@@ -134,6 +138,7 @@ export function OrgTree({ open, onOpenChange, agents, poles, hierarchy, main, pr
               {isOpen ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
             </button>
           ) : <span className="size-4" />}
+          {row.logo && <WorkspaceLogo src={row.logo} className="size-4" />}
           <span className={cn('min-w-0 flex-1 truncate', row.pole && 'font-semibold uppercase tracking-[0.06em]')}>
             {row.label}
           </span>

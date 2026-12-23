@@ -25,6 +25,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type 
 import { createPortal } from 'react-dom';
 import { Search } from 'lucide-react';
 import { AgentAvatar, agentIdentity } from '@/components/agent-avatar';
+import { WorkspaceLogo } from '@/components/workspace-logo';
 import type { ActiveAgent } from '@/lib/agent-state';
 import { useAgentsView } from '@/lib/agents-views';
 import { MENU_DIMMED } from '@/lib/menu-colours';
@@ -292,7 +293,9 @@ function AgentSearchPanel({ id, onChoose, onClose, autoFocus, className }: {
 
 function Chip({ chip }: { chip: AgentSearchChip }): ReactElement {
   return <span className="flex min-w-0 max-w-[10rem] items-center gap-1 rounded-full bg-muted/70 px-1.5 py-0.5 text-[11px] group-data-[highlighted]:bg-background/20">
-    <span aria-hidden className="size-2 shrink-0 rounded-full" style={{ background: chip.color || 'hsl(var(--primary))' }} />
+    {chip.logo
+      ? <WorkspaceLogo src={chip.logo} className="size-3.5" />
+      : <span aria-hidden className="size-2 shrink-0 rounded-full" style={{ background: chip.color || 'hsl(var(--primary))' }} />}
     <span className={cn('min-w-0 truncate', MENU_DIMMED)}>{chip.label}</span>
   </span>;
 }

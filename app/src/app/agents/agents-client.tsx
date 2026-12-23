@@ -119,6 +119,8 @@ export type PoleRecord = {
   color: string | null;
   lead_agent: string | null;
   projects: string[];
+  /** The workspace's own picture; absent or null = none. */
+  logo?: string | null;
 };
 
 /** What the node menu needs to offer folding a node. */
@@ -232,7 +234,7 @@ export function AgentsClient() {
   const [graphActivity, setGraphActivity] = useState<ReadonlyMap<string, number>>(() => new Map());
   const [mainAgent, setMainAgent] = useState<string | null>(null);
   const [menu, setMenu] = useState<MenuTarget | null>(null);
-  const [poleDialog, setPoleDialog] = useState<{ pole: PoleRecord | null; mode?: 'create-workspace' | 'rename-workspace' | 'color-workspace' } | null>(null);
+  const [poleDialog, setPoleDialog] = useState<{ pole: PoleRecord | null; mode?: 'create-workspace' | 'rename-workspace' | 'color-workspace' | 'logo-workspace' } | null>(null);
   const [duplicateOf, setDuplicateOf] = useState<string | null>(null);
   const [renameOf, setRenameOf] = useState<string | null>(null);
   const organization = useContext(AgentsOrganizationContext);
@@ -393,7 +395,7 @@ export function AgentsClient() {
         model: a.model ?? null,
         main: a.name === mainAgent,
         project: a.project && key ? { key, label: project?.label ?? a.project, color: project?.color ?? null } : null,
-        workspace: pole ? { slug: pole.slug, label: pole.name, color: pole.color } : null,
+        workspace: pole ? { slug: pole.slug, label: pole.name, color: pole.color, logo: pole.logo } : null,
         state,
         mission: state !== 'idle' && live ? { id: live.mission_id, title: missionTitlesRef.current.get(live.mission_id) || null } : null,
         face: { emoji: a.emoji ?? null, color: a.color ?? null, iconUrl: n.face?.iconUrl ?? a.icon_url ?? null, look: a.look, avatar: a.avatar },
@@ -2109,6 +2111,7 @@ export function AgentsClient() {
           const led = hierarchy.workspaceOfLead.get(a.name) ?? null;
           n.hubOf = led;
           n.workspace = led ?? (proj ? hierarchy.workspaceOfProject.get(proj) ?? null : null);
+          n.workspaceLogo = led ? poles.find((w) => w.slug === led)?.logo ?? null : null;
           if (led) n.agentColor = n.agentColor ?? poles.find((w) => w.slug === led)?.color ?? 'hsl(var(--primary))';
           nodes.push(n);
         }
@@ -2119,6 +2122,7 @@ export function AgentsClient() {
           const id = workspaceNodeId(ws.slug);
           const n = previous.get(id) ?? makeNode('workspace', id);
           n.pole = { slug: ws.slug, name: ws.name };
+          n.workspaceLogo = ws.logo ?? null;
           n.workspace = ws.slug;
           n.projectColor = ws.color;
           n.status = 'pole';
@@ -2489,6 +2493,7 @@ export function AgentsClient() {
             canManage: canManageWorkspaces,
             onRename: () => setPoleDialog({ pole, mode: 'rename-workspace' }),
             onColor: () => setPoleDialog({ pole, mode: 'color-workspace' }),
+            onLogo: () => setPoleDialog({ pole, mode: 'logo-workspace' }),
             onFocus: () => setWorkspace(workspace === pole.slug ? ALL_WORKSPACES : pole.slug),
           })}
           onDuplicate={setDuplicateOf}

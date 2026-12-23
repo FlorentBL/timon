@@ -4,6 +4,7 @@ import { useState, type ReactNode } from 'react';
 import { MessageSquare, Settings2, type LucideIcon } from 'lucide-react';
 import { ActiveAgentAvatar, agentIdentity, showsMascot } from '@/components/agent-avatar';
 import { ModelPickerPopover } from '@/components/model-picker';
+import { WorkspaceLogo } from '@/components/workspace-logo';
 import { accentVars } from '@/lib/accent-color';
 import { agentCardStateLabel } from '@/lib/agent-card-state';
 import { STATE_VISUALS } from '@/lib/agent-state';
@@ -64,7 +65,7 @@ export function ProductAgentNodeCard() {
         {(agent.project || agent.workspace) && (
           <div className="mt-2.5 flex max-w-full flex-wrap justify-center gap-1.5">
             {agent.project && <Chip color={agent.project.color} title={t('agentsPage.card.project')}>{agent.project.label}</Chip>}
-            {agent.workspace && <Chip color={agent.workspace.color} title={t('agentsPage.card.workspace')}>{agent.workspace.label}</Chip>}
+            {agent.workspace && <Chip color={agent.workspace.color} logo={agent.workspace.logo} title={t('agentsPage.card.workspace')}>{agent.workspace.label}</Chip>}
           </div>
         )}
         <p className="mt-3 flex max-w-full items-start justify-center gap-2 text-sm">
@@ -117,7 +118,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 }
 
 /** A project or a workspace, tinted with its colour like the canvas paints it. */
-function Chip({ color, title, children }: { color: string | null; title: string; children: ReactNode }) {
+function Chip({ color, logo, title, children }: { color: string | null; logo?: string | null; title: string; children: ReactNode }) {
   return (
     <span
       title={title}
@@ -129,7 +130,7 @@ function Chip({ color, title, children }: { color: string | null; title: string;
       )}
       style={color ? accentVars(color) : undefined}
     >
-      <span aria-hidden className="size-1.5 flex-none rounded-full bg-current" />
+      {logo ? <WorkspaceLogo src={logo} className="size-3.5" /> : <span aria-hidden className="size-1.5 flex-none rounded-full bg-current" />}
       <span className="truncate">{children}</span>
     </span>
   );

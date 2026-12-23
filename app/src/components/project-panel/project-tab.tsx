@@ -28,6 +28,7 @@ import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { reportDirectoryPick, useDirectoryPicker } from '@/components/directory-browser';
 import { LogoField } from '@/components/logo-field';
+import { WorkspaceLogo } from '@/components/workspace-logo';
 import { useProjectEditDialog, type ProjectEditFields, type ProjectWriteResult } from '@/components/project-edit-dialog-context';
 import { t } from '@/lib/i18n';
 import { autoColor, isIconUrl } from '@/lib/project-visual';
@@ -477,7 +478,7 @@ function ProjectForm({ values, errors, workspaces, creating, disabled, onType, o
             <SelectContent>
               {workspaces.map((w) => (
                 <SelectItem key={w.slug} value={w.slug} data-project-workspace-option={w.slug}>
-                  <WorkspaceChoice color={w.color || 'hsl(var(--primary))'} name={w.name} />
+                  <WorkspaceChoice color={w.color || 'hsl(var(--primary))'} logo={w.logo} name={w.name} />
                 </SelectItem>
               ))}
               {orphan && (
@@ -530,14 +531,14 @@ function ProjectForm({ values, errors, workspaces, creating, disabled, onType, o
 }
 
 /** A workspace in the menu: its colour, then its name; "none" has a hollow mark. */
-function WorkspaceChoice({ color, name }: { color: string | null; name: string }): ReactElement {
+function WorkspaceChoice({ color, logo, name }: { color: string | null; logo?: string | null; name: string }): ReactElement {
   return (
     <span className="flex min-w-0 items-center gap-2">
-      <span
+      {logo ? <WorkspaceLogo src={logo} className="size-4" /> : <span
         aria-hidden
         className={cn('size-2 shrink-0 rounded-full', color === null && 'border border-muted-foreground/60')}
         style={color ? { background: color } : undefined}
-      />
+      />}
       <span className="truncate">{name}</span>
     </span>
   );

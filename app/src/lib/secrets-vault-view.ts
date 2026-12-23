@@ -144,7 +144,7 @@ export function projectFolders(items: readonly VaultItem[]): string[] {
 }
 
 /** A workspace of the instance, as `/api/ui/workspaces` gives it. */
-export type WorkspaceRef = { slug: string; name: string; color?: string | null };
+export type WorkspaceRef = { slug: string; name: string; color?: string | null; logo?: string | null };
 
 /** One workspace in the folder column: its project folders and how many items they hold. */
 export type FolderGroup = {

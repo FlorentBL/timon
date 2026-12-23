@@ -23,7 +23,7 @@ import type { Agent, Project } from '@/app/agents-grid/types';
 /** The panel is open on one project: a slow read is enough, a gesture answers at once. */
 const POLL_MS = 15_000;
 
-export type ProjectWorkspace = { slug: string; name: string; color: string | null };
+export type ProjectWorkspace = { slug: string; name: string; color: string | null; logo?: string | null };
 
 export type ProjectPanelData = {
   /** The record as the projects list gives it (activity, status), `null` until read. */

@@ -1896,6 +1896,7 @@
     "newPole": "Neuer Arbeitsbereich",
     "editPoleNamed": "Arbeitsbereich {name} bearbeiten",
     "poleName": "Name",
+    "poleLogo": "Logo",
     "poleColor": "Farbe",
     "poleNoColor": "Keine Farbe",
     "poleLead": "Leitender Agent",

@@ -17,7 +17,7 @@ export type AgentNodeCardAgent = {
   /** The agent the daemon addresses its recaps to. */
   main: boolean;
   project: { key: string; label: string; color: string | null } | null;
-  workspace: { slug: string; label: string; color: string | null } | null;
+  workspace: { slug: string; label: string; color: string | null; logo?: string | null } | null;
   /** What the agent is doing now, from the same poll as the node's ring. */
   state: ActiveState;
   /** The mission that state is about; null when idle. */

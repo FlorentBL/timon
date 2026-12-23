@@ -28,6 +28,7 @@ export type SectionWorkspace = {
   lead_agent: string | null;
   /** Slugs of its projects. */
   projects: string[];
+  logo?: string | null;
 };
 
 /** What a section needs of a project's group: its record and its last activity. */

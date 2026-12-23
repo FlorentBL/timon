@@ -8,9 +8,10 @@
  */
 import { useId, useState, type SyntheticEvent } from 'react';
 import Link from 'next/link';
-import { Archive, ArrowUpRight, Layers, MoreHorizontal, Palette, Pencil, Trash2 } from 'lucide-react';
+import { Archive, ArrowUpRight, ImagePlus, Layers, MoreHorizontal, Palette, Pencil, Trash2 } from 'lucide-react';
 import { ProjectEditDialog } from '@/components/project-edit-dialog';
 import { Button } from '@/components/ui/button';
+import { WorkspaceLogo } from '@/components/workspace-logo';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { announceAgentsChanged } from '@/lib/agents-changed';
 import { t } from '@/lib/i18n';
@@ -26,7 +27,7 @@ export type WorkspaceData = { workspaces: PoleRecord[]; projects: Project[]; age
 export type WorkspaceMembers = { projects: Project[]; agents: Agent[] };
 export type WorkspaceDialog =
   | { mode: 'create-workspace'; pole?: undefined }
-  | { mode: 'rename-workspace' | 'color-workspace'; pole: PoleRecord };
+  | { mode: 'rename-workspace' | 'color-workspace' | 'logo-workspace'; pole: PoleRecord };
 
 type DatedProject = { project: Project; at: number | null };
 
@@ -85,7 +86,8 @@ export function WorkspaceCard({ workspace, members, activity, onEdit, onDelete, 
       >
         <div className={cn('flex items-start gap-2.5 pr-7', onEdit && 'pr-14')}>
           <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-foreground/[0.06] text-muted-foreground" aria-hidden>
-            {color ? <span className="size-3.5 rounded-full ring-1 ring-foreground/20" style={{ backgroundColor: color }} />
+            {workspace?.logo ? <WorkspaceLogo src={workspace.logo} className="size-8" />
+              : color ? <span className="size-3.5 rounded-full ring-1 ring-foreground/20" style={{ backgroundColor: color }} />
               : workspace ? <Layers className="size-4" /> : <Archive className="size-4" />}
           </span>
           <h2 id={titleId} className="min-w-0 self-center text-base font-semibold leading-tight [overflow-wrap:anywhere]">{name}</h2>
@@ -149,6 +151,9 @@ export function WorkspaceCard({ workspace, members, activity, onEdit, onDelete, 
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={() => onEdit({ mode: 'color-workspace', pole: workspace })}>
               <Palette aria-hidden />{t('agentsViews.changeColor')}
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => onEdit({ mode: 'logo-workspace', pole: workspace })}>
+              <ImagePlus aria-hidden />{t('agentsViews.changeLogo')}
             </DropdownMenuItem>
             <DropdownMenuItem variant="destructive" onSelect={() => onDelete(workspace)}>
               <Trash2 aria-hidden />{t('confirmDialog.delete')}

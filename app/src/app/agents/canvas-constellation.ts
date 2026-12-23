@@ -65,6 +65,8 @@ export type Node = {
   hubOf?: string | null;
   /** Set on the grouping node of a pole that has no lead agent. */
   pole?: { slug: string; name: string } | null;
+  /** The workspace's own logo, on its grouping node or on the agent that leads it. */
+  workspaceLogo?: string | null;
   /** Set on the grouping node of a project that has no lead agent: its agents hang from it. */
   projectGroup?: { slug: string; name: string } | null;
   /** Agents hidden under this node while it is folded (0 when open). */
@@ -80,7 +82,8 @@ export const nodeId = (endpoint: string | Node): string => typeof endpoint === '
 /** Text inside a node: its emoji, or the initials of its caption when it
  *  has no picture — never a word, which overflowed the disc. */
 function centreText(d: Node): string {
-  if (nodeIconUrl(d) || d.face?.look) return '';
+  // A grouping node with a logo shows it instead of its initials.
+  if (nodeIconUrl(d) || d.face?.look || (d.pole && d.workspaceLogo)) return '';
   if (d.pole) return nodeInitials(d);
   if (d.face) return d.face.glyph || nodeInitials(d);
   return d.projectIcon || d.agentEmoji || nodeInitials(d);
@@ -574,7 +577,31 @@ export function constellationRenderer({ gLinks, gFlows, gNodes, bindNodes, updat
       if (el instanceof HTMLElement && d.face?.look) mascots.push({ id: d.id, el, look: d.face.look, size: nodeRadius(d) * 2 });
     });
     updateMascots((prev) => (sameMascots(prev, mascots) ? prev : mascots));
-    const isEmpty = (d: Node) => !!d.pole && emptyWorkspaces.has(d.pole.slug);
+    // A workspace's logo: the whole disc of its grouping node, a badge at the
+    // bottom left of its lead's, whose own face stays.
+    gNodes
+      .selectAll<SVGGElement, Node>('g.node')
+      .selectAll<SVGImageElement, Node>('image.workspace-logo')
+      .data((d) => (d.workspaceLogo ? [d] : []), (d) => d.id)
+      .join((enter) => enter
+        // Under the liveness dot when it fills the disc, over the head when it is a badge.
+        .insert('image', function (d) {
+          return d.pole ? (this as unknown as Element).querySelector('circle.liveness-dot') : null;
+        })
+        .attr('class', 'workspace-logo')
+        .attr('preserveAspectRatio', 'xMidYMid slice')
+        .attr('pointer-events', 'none')
+        .style('clip-path', 'circle(50%)'))
+      .attr('href', (d) => d.workspaceLogo as string)
+      .each(function (d) {
+        const radius = d.pole ? nodeRadius(d) : d.isMain ? 11 : 8;
+        const corner = d.pole ? 0 : nodeRadius(d) * 0.75;
+        this.setAttribute('x', String(-corner - radius));
+        this.setAttribute('y', String(corner - radius));
+        this.setAttribute('width', String(radius * 2));
+        this.setAttribute('height', String(radius * 2));
+      });
+    const isEmpty = (d: Node) => !!d.pole && !d.workspaceLogo && emptyWorkspaces.has(d.pole.slug);
     gNodes
       .selectAll<SVGGElement, Node>('g.node')
       .attr('data-empty', (d) => (isEmpty(d) ? '' : null))

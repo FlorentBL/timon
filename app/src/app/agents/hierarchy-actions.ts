@@ -36,7 +36,7 @@ export function setProjectPole(project: string, poleName: string | null): Promis
   return send(`/api/ui/projects/${encodeURIComponent(project)}/meta`, 'PUT', { workspace: poleName ?? '' });
 }
 
-export type PoleInput = { name: string; color: string | null; lead_agent: string | null };
+export type PoleInput = { name: string; color: string | null; lead_agent: string | null; logo?: string | null };
 
 export function createPole(input: PoleInput): Promise<string | null> {
   return send('/api/ui/workspaces', 'POST', input);
