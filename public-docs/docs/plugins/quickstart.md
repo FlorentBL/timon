@@ -4,7 +4,7 @@ sidebar_position: 2
 ---
 
 :::tip Let an agent do it
-Timon ships a skill named `create-timon-plugin`. Type `/create-timon-plugin` followed by what you want (for example `/create-timon-plugin a card that shows the weather in Lyon`) in any chat, or attach the skill to an agent from the Skills page. The agent follows the steps of this page and the guides it links, asks you before installing, and checks with `timon plugin list` that the plugin is active. Everything it does is what this page describes by hand.
+Timon ships a skill named `create-timon-plugin`. Type `/create-timon-plugin` followed by what you want (for example `/create-timon-plugin a card that shows the weather in Lyon`) in any chat, or attach the skill to an agent from **Plugins → Skills**. The agent follows the steps of this page and the guides it links, asks you before installing, and checks with `timon plugin list` that the plugin is active. Everything it does is what this page describes by hand.
 :::
 
 Use [`examples/plugin-widget`](https://github.com/ai-timon/timon/tree/main/examples/plugin-widget), from the public repository, as your first plugin. It has no host half, no requested permissions and no build step: the browser entry is already JavaScript.
