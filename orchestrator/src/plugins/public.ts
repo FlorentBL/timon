@@ -14,7 +14,7 @@ import type { Cover } from './covers.js';
 import { bundledIconUrl } from './bundled-icons.js';
 import { BUNDLED_AUTHOR, bundledIdentity } from './bundled-identity.js';
 import type { PluginState, PluginStatus } from './loader.js';
-import type { PluginDictationEngineDecl, PluginKind, PluginMascotDecl, PluginSetting } from './manifest.js';
+import { sensitivePermissions, type PluginDictationEngineDecl, type PluginKind, type PluginMascotDecl, type PluginSetting } from './manifest.js';
 import type { PluginUpdateBadge } from './marketplace/update-source.js';
 
 export type PluginClientInfo = {
@@ -64,6 +64,10 @@ export type PluginPublic = {
   categories: PluginCategory[];
   /** What the manifest asks for. Empty for a bundled module and for a refused package. */
   permissions: string[];
+  /** Of `permissions`, the sensitive ones (`SENSITIVE_PLUGIN_PERMISSIONS`): the page says them first. */
+  sensitivePermissions: string[];
+  /** The hosts it says it contacts (`timon.http.hosts`); empty without `http:outbound`. */
+  httpHosts: string[];
   /**
    * Third-party Ed25519 admission. `null` for a bundled module (trust is the
    * catalogue, not a signature). `false` when unsigned, even if developer
@@ -167,6 +171,8 @@ export function toPublicPlugin(
     description: manifest?.description ?? null,
     categories: pluginCategories(manifest?.categories, manifest?.kind),
     permissions: [...(manifest?.permissions ?? [])],
+    sensitivePermissions: sensitivePermissions(manifest?.permissions ?? []),
+    httpHosts: manifest?.permissions.includes('http:outbound') ? (manifest.http?.hosts ?? []).map(({ host }) => host) : [],
     author: manifest?.author ?? null,
     signed: status.signed,
     signature: status.signature ? { ...status.signature } : null,
@@ -226,6 +232,8 @@ export function toPublicBundled(row: BundledModuleRow): PluginPublic {
     description: null,
     categories: pluginCategories([], identity.kind),
     permissions: [],
+    sensitivePermissions: [],
+    httpHosts: [],
     author: BUNDLED_AUTHOR,
     signed: null,
     signature: null,

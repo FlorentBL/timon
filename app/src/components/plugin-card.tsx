@@ -11,8 +11,8 @@
  * write a second one — exactly what the plan forbids. The mapping
  * `PluginPublic → PluginCardData` lives at the page, and P4 will write its own.
  *
- * The card is a summary. Clicking it opens the detail sheet (author, long
- * copy, slots, settings). The switch stays on the card so a scan-and-toggle
+ * The card is a summary. Clicking it opens the plugin's page (author, long
+ * copy, rights, settings). The switch stays on the card so a scan-and-toggle
  * does not have to open anything.
  *
  * A team pack reads its agents itself (`useTeamAgents`): with no cover the
@@ -20,9 +20,8 @@
  * pack is set up. A marketplace entry simply finds no document and keeps the
  * generic picture.
  */
-import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { Blocks } from 'lucide-react';
-import { PluginDetailDialog } from '@/components/plugin-detail-dialog';
 import { PluginKindBadge } from '@/components/plugin-kind-badge';
 import { VoiceDestinationLines } from '@/components/dictation/voice-destination-lines';
 import { Picto } from '@/components/picto';
@@ -34,6 +33,7 @@ import type { CatalogState } from '@/lib/marketplace';
 import type { CatalogTrust } from '@/lib/plugin-install';
 import { CatalogTrustBadge } from '@/components/plugin-install-catalog';
 import { usePackInstallations, useTeamAgents } from '@/lib/team-packs';
+import { pluginHref } from '@/lib/plugins-routes';
 import { cn } from '@/lib/utils';
 
 export type PluginCardData = {
@@ -127,25 +127,16 @@ export type PluginCardData = {
 
 export type PluginCardProps = {
   plugin: PluginCardData;
-  /** Local catalogue, used by a bundle sheet to draw its `contains`. */
-  catalog?: PluginCardData[];
   /** Absent → the card is read-only (marketplace listing, print). */
   onToggle?: (id: string, enabled: boolean) => void;
   busyId?: string | null;
-  /** Opens its sheet: the gallery was reached through a link that names it (`/plugins?plugin=<id>`). */
-  openSheet?: boolean;
-  /**
-   * Opens the plugin somewhere else than the detail sheet: a catalog card
-   * leads to the plugin's page. Given, no sheet is mounted.
-   */
+  /** Opens the plugin's page its own way; else the card is a link to it. */
   onOpen?: () => void;
   /** An icon button in the switch's place (a catalog card's Install), named by its own label. */
   action?: React.ReactNode;
 };
 
-export function PluginCard({ plugin, catalog, onToggle, busyId, openSheet = false, onOpen, action }: PluginCardProps): React.ReactElement {
-  const [open, setOpen] = useState(openSheet);
-  useEffect(() => { if (openSheet) setOpen(true); }, [openSheet]);
+export function PluginCard({ plugin, onToggle, busyId, onOpen, action }: PluginCardProps): React.ReactElement {
   const blocked = plugin.blockedReason !== null;
   const locked = plugin.locked === true;
   const busy = busyId === plugin.id;
@@ -161,16 +152,8 @@ export function PluginCard({ plugin, catalog, onToggle, busyId, openSheet = fals
     : null;
 
   return (
-    <>
       <article className="relative flex flex-col overflow-hidden rounded-lg border border-transparent bg-card transition-colors hover:border-border">
-        <button
-          type="button"
-          onClick={() => (onOpen ? onOpen() : setOpen(true))}
-          aria-haspopup={onOpen ? undefined : 'dialog'}
-          aria-expanded={onOpen ? undefined : open}
-          aria-label={t(onOpen ? 'pluginsPage.discover.openPage' : 'pluginsPage.openDetails', { name: plugin.label })}
-          className="flex flex-1 cursor-pointer flex-col text-left"
-        >
+        <CardFace plugin={plugin} onOpen={onOpen}>
           {/* `w-full`: Chromium 130 (Electron 33, the packaged app) does not stretch
               the children of a flex `<button>`, so the box shrank to the icon and
               sat at the left edge on every installed client. */}
@@ -253,8 +236,8 @@ export function PluginCard({ plugin, catalog, onToggle, busyId, openSheet = fals
               </p>
             )}
           </div>
-        </button>
-        {action && <div className="absolute right-3 top-[calc(5rem+10px)]">{action}</div>}
+        </CardFace>
+        {action &&<div className="absolute right-3 top-[calc(5rem+10px)]">{action}</div>}
         {!action && onToggle && plugin.enabled !== null && (
           <div className="absolute right-3.5 top-[calc(5rem+14px)]">
             <Switch
@@ -266,16 +249,18 @@ export function PluginCard({ plugin, catalog, onToggle, busyId, openSheet = fals
           </div>
         )}
       </article>
-      {!onOpen && (
-        <PluginDetailDialog
-          plugin={plugin}
-          catalog={catalog}
-          open={open}
-          onOpenChange={setOpen}
-          onToggle={onToggle}
-          busyId={busyId}
-        />
-      )}
-    </>
   );
+}
+
+/** What a click on the card opens. */
+function CardFace({ plugin, onOpen, children }: {
+  plugin: PluginCardData;
+  onOpen?: () => void;
+  children: React.ReactNode;
+}): React.ReactElement {
+  const label = t(onOpen ? 'pluginsPage.discover.openPage' : 'pluginsPage.openDetails', { name: plugin.label });
+  const className = 'flex flex-1 cursor-pointer flex-col text-left';
+  return onOpen
+    ? <button type="button" onClick={onOpen} aria-label={label} className={className}>{children}</button>
+    : <Link href={pluginHref(plugin.id)} aria-label={label} className={className}>{children}</Link>;
 }

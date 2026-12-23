@@ -51,6 +51,8 @@ export type CatalogEntry = {
   compatible: boolean;
   refusal: CatalogRefusal | null;
   permissions: string[];
+  /** Of `permissions`, the sensitive ones. Absent from older daemons. */
+  sensitive?: string[];
   size: number;
   publishedAt: string;
   label: string | null;

@@ -69,6 +69,11 @@ const AreaContext = createContext<PluginsArea | null>(null);
 /** For the area's screens and tests: a value given as is. */
 export const PluginsAreaProvider = AreaContext.Provider;
 
+/** `null` outside the area: a page painted without it shows what the catalog alone says. */
+export function useOptionalPluginsArea(): PluginsArea | null {
+  return useContext(AreaContext);
+}
+
 export function usePluginsArea(): PluginsArea {
   const area = useContext(AreaContext);
   if (!area) throw new Error('usePluginsArea() outside the Plugins area');
