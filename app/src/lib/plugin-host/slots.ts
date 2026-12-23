@@ -652,6 +652,13 @@ export const PLUGINS_INSTALL_SLOT = 'plugins.install';
 export const PLUGINS_EMPTY_SLOT = 'plugins.empty';
 
 /**
+ * Slot of the bento at the head of Discover (client API 35): the cards are
+ * chosen by the host, the occupant reads them with `usePluginBento` and lays
+ * them out. A boot slot like the pieces above.
+ */
+export const PLUGINS_BENTO_SLOT = 'plugins.bento';
+
+/**
  * Slots of the card connectors and skills share (client API 35): its tile, its
  * row in a list and its page. Each occupant reads its value through the hook of
  * the same name (`useItemTile`…). Boot slots like `apps.card`: the product's
@@ -1005,6 +1012,7 @@ function declareBootSlots(): void {
   declareSlot(PLUGINS_ROW_SLOT, 'single');
   declareSlot(PLUGINS_INSTALL_SLOT, 'single');
   declareSlot(PLUGINS_EMPTY_SLOT, 'single');
+  declareSlot(PLUGINS_BENTO_SLOT, 'single');
   declareSlot(ITEMS_TILE_SLOT, 'single');
   declareSlot(ITEMS_ROW_SLOT, 'single');
   declareSlot(ITEMS_PAGE_SLOT, 'single');
