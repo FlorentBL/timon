@@ -192,12 +192,12 @@ function callerCeiling(req: Request): string | null {
  * for a task a mission created, TIM-0082). Same answer `overrideAuthority`
  * gives the mission's own token: an open install has no account to restrict, a
  * developer account is unrestricted, any other account is relaxed only when it
- * holds `agents:privileged-config`, and a mission nobody owns holds nothing.
+ * holds `agents:privileged-config`, and a mission nobody owns holds nothing. A
+ * plugin's mission acts for the person who allowed the plugin, while they do.
  */
 export function missionOverrideAuthority(missionId: string): OverrideAuthority {
   if (dbApi.countUsers() === 0) return { relaxed: true, ceiling: null };
-  const ownerId = dbApi.missionOwnerId(missionId);
-  const owner = ownerId ? dbApi.getUserById(ownerId) : undefined;
+  const owner = dbApi.missionAccount(missionId);
   if (!owner || owner.status !== 'active') return RESTRICTED;
   if (owner.is_superadmin) return { relaxed: true, ceiling: null };
   const relaxed = isDeveloperAccount(owner)

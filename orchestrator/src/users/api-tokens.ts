@@ -2,9 +2,12 @@
  * Mission API tokens (Phase M.5, `docs/MULTI-USER.md` §6).
  *
  * A spawned agent authenticates as the user who launched the mission,
- * never as the daemon. Plugin jobs get a system identity (`plugin:<id>`)
- * that cannot pick up `:all` just by running inside the process. The CLI
- * keeps using the daemon-token — that is operator access, not a mission.
+ * never as the daemon. A mission of a plugin's job is owned by `plugin:<id>`
+ * and its token carries that scope with no user: `getLiveApiToken` resolves, at
+ * each request, the person who allowed the plugin (`plugins/spawn-approver.ts`)
+ * and applies the mission rules below to them. Nobody named: no grant. The
+ * plugin's own code never gets a token. The CLI keeps using the daemon-token —
+ * that is operator access, not a mission.
  *
  * The plaintext is returned once, injected as `TIMON_API_TOKEN`, and only
  * its hash is stored. A token lives as long as its mission, not its launch:

@@ -76,10 +76,11 @@ function send(res: Response, reply: Reply): void {
 export type Caller = { owner: UserRow; mission: MissionRow | null };
 
 /**
- * The account a request acts for. An agent acts for its mission's owner, and
- * only through its own mission token; a browser for its signed-in user. The
- * daemon token (the operator's CLI) may read the operator's arrangement, never
- * write it: it names no account of its own.
+ * The account a request acts for. An agent acts for its mission's owner (for a
+ * plugin's mission, the person who allowed the plugin), and only through its own
+ * mission token; a browser for its signed-in user. The daemon token (the
+ * operator's CLI) may read the operator's arrangement, never write it: it names
+ * no account of its own.
  */
 export function callerOf(req: Request, res: Response, mode: 'read' | 'write'): Caller | null {
   const auth = req.auth;
@@ -87,7 +88,7 @@ export function callerOf(req: Request, res: Response, mode: 'read' | 'write'): C
   if (auth.kind === 'api-token' && auth.missionId) {
     // Through the token's own viewer, like every route reading a mission.
     const mission = scopedDb(viewerFromRequest(req)).getMission(auth.missionId);
-    const owner = mission?.owner_user_id ? dbApi.getUserById(mission.owner_user_id) : undefined;
+    const owner = mission && dbApi.missionAccount(mission.id);
     if (!mission || !owner) {
       res.status(409).json({ error: 'no_owner', message: 'this mission has no owner account whose screen it could arrange' });
       return null;

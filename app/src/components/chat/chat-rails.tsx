@@ -211,6 +211,8 @@ export function ChatRailProvider({
 
 function MissionsWidget() {
   const chat = useContext(ChatRailContext);
+  const project = chat?.agent.project ?? null;
+  const archiveScope = useMemo(() => ({ project }), [project]);
   if (!chat) return null;
   return (
     <MissionRail
@@ -225,7 +227,7 @@ function MissionsWidget() {
       onNew={chat.onNew}
       newMission={chat.newMission}
       onKill={chat.onKill}
-      archiveScope={{ project: chat.agent.project ?? null }}
+      archiveScope={archiveScope}
       onMissionsChanged={chat.onMissionsChanged}
     />
   );
@@ -571,6 +573,17 @@ export function DrawerPanel({
     return () => document.removeEventListener('keydown', onKey);
   }, [open, onClose]);
 
+  // Closed and slid out, its content is skipped by the browser: a rail of
+  // hundreds of rows is most of the page's elements, and each change of a
+  // variable on the root element had them all restyled behind the thread.
+  // Mounted all the same, and laid out again in the commit that opens it.
+  const [atRest, setAtRest] = useState(!open);
+  useEffect(() => {
+    if (open) { setAtRest(false); return; }
+    const timer = setTimeout(() => setAtRest(true), DRAWER_SLIDE_MS + 50);
+    return () => clearTimeout(timer);
+  }, [open]);
+
   // Out by its own edge, past the island gap and, on the left, the nav: the
   // island clips it, and no sliver is left over the thread.
   const offscreen = side === 'left'
@@ -592,7 +605,8 @@ export function DrawerPanel({
         ...(side === 'left'
           ? { left: 'calc(var(--timon-nav-w, 0px) + var(--timon-island-gap))' }
           : {}),
-        ...(open ? {} : { transform: offscreen, visibility: 'hidden', transitionDelay: '0s, 200ms' }),
+        ...(open ? {} : { transform: offscreen, visibility: 'hidden', transitionDelay: `0s, ${DRAWER_SLIDE_MS}ms` }),
+        ...(!open && atRest ? { contentVisibility: 'hidden' } : {}),
       }}
       className={cn(
         'chat-widget-drawer timon-island absolute top-[var(--timon-island-gap)] bottom-[var(--timon-island-gap)] z-30 flex min-h-0 flex-col gap-2 p-2 shadow-elev-2',
@@ -633,6 +647,8 @@ export function DrawerPanel({
 
 /** How far, in px, a swipe must travel towards the panel's edge to close it. */
 const SWIPE_THRESHOLD = 56;
+/** The panel's slide, as its `duration-200` class sets it. */
+const DRAWER_SLIDE_MS = 200;
 
 export function ChatRailWidgets() {
   const caps = useCapabilities();

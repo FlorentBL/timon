@@ -230,7 +230,10 @@ export function createUiDocument(input: CreateInput): { ok: true; row: UiDocumen
   const row = dbApi.insertUiDocument({
     id: input.id,
     mission_id: mission.id,
-    owner_user_id: mission.owner_user_id,
+    // An agent's document is for the account it works for; a plugin's own one stays the plugin's.
+    owner_user_id: input.origin.kind === 'agent'
+      ? dbApi.missionWorkOwnerId(mission) ?? mission.owner_user_id
+      : mission.owner_user_id,
     origin_kind: input.origin.kind,
     origin_id: input.origin.id,
     title: input.title,

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { AlertCircle, AppWindow, Archive, ArchiveRestore, Check, ChevronDown, Copy, Filter, GitFork, PanelLeft, PanelRight, Pencil, PictureInPicture2, Pin, PinOff, Search, Share2, Square, SquarePen, TerminalSquare, Trash2, X, type LucideIcon } from 'lucide-react';
 import * as Dropdown from '@radix-ui/react-dropdown-menu';
 import { toast } from 'sonner';
@@ -69,8 +69,11 @@ const OPEN_CHILD_FILL = 'bg-card bg-[linear-gradient(hsl(var(--foreground)/0.04)
  * places in a widget zone (§10.12). A toolbar says the filter in effect and
  * opens it (role, automated missions, grouping by orchestrator, avatar); the
  * rows come from `lib/mission-rail-groups.ts`.
+ *
+ * Memoised: the page around it renders for every fragment of a voice call and
+ * every step of a turn, and its hundreds of rows only follow its own props.
  */
-export function MissionRail({
+export const MissionRail = memo(function MissionRail({
   agentId,
   missions,
   ancestors,
@@ -1022,7 +1025,7 @@ export function MissionRail({
       </div>
     </div>
   );
-}
+});
 
 /**
  * The search field, in the toolbar row while open: Escape clears it, Escape on

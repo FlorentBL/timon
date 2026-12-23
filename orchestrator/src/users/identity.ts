@@ -44,6 +44,12 @@ export type RequestAuth = {
   permissions?: readonly string[];
   /** Present only for a token issued to one running mission. */
   missionId?: string | null;
+  /**
+   * Present only for a mission of a plugin's job: `plugin:<id>`, which owns the
+   * mission and those it starts. `user` is then the person who allowed the
+   * plugin, whose rights the mission acts with.
+   */
+  pluginOwner?: string;
   /** Present only for `kind: 'device'`. */
   deviceId?: string;
   /** Present only for `kind: 'chrome-extension'`: the token's row id. */
@@ -74,8 +80,9 @@ export function toPublicUser(user: UserRow): PublicUser {
 export function viewerFromRequest(req: Pick<Request, 'auth'>): DbViewer | null {
   const auth = req.auth;
   if (!auth) return null;
+  const plugin = auth.pluginOwner ? { pluginOwner: auth.pluginOwner } : {};
   if (auth.isSuperadmin) {
-    return { id: auth.user?.id ?? 'daemon-token', isSuperadmin: true, permissions: [] };
+    return { id: auth.user?.id ?? 'daemon-token', isSuperadmin: true, permissions: [], ...plugin };
   }
   // Mission (and plugin/system) api-tokens: identity of the launcher,
   // except developer-owner authority handled above — the snapshot
@@ -85,6 +92,7 @@ export function viewerFromRequest(req: Pick<Request, 'auth'>): DbViewer | null {
       id: auth.user?.id ?? auth.actorId ?? 'system',
       isSuperadmin: false,
       permissions: auth.permissions,
+      ...plugin,
     };
   }
   if (auth.user) {
@@ -102,6 +110,16 @@ export function viewerFromRequest(req: Pick<Request, 'auth'>): DbViewer | null {
     };
   }
   return null;
+}
+
+/**
+ * The owner of a mission this request starts: the account, except for a mission
+ * of a plugin's job, whose own missions stay the plugin's. They end with it that
+ * way (switched off, approval withdrawn), where a mission handed to the person
+ * would outlive the consent it came from.
+ */
+export function spawnOwnerOf(auth: RequestAuth | undefined | null): string | null {
+  return auth?.pluginOwner ?? auth?.user?.id ?? null;
 }
 
 /**

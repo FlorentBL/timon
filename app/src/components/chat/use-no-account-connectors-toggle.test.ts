@@ -1,7 +1,8 @@
 /**
  * The connectors switch follows the agent on screen: after the chat moves to
  * another agent, flipping it saves for that agent, never for the one the
- * callback was first built for.
+ * callback was first built for. The callback stays the same one, so what
+ * receives it does not render again each time the page does.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -36,8 +37,10 @@ test('the switch saves for the agent on screen after the chat changes agent', as
     assert.ok(host);
     const root = createRoot(host);
     await React.act(async () => { root.render(React.createElement(Harness, { agent: 'alice' })); });
+    const first = toggle;
     toggle(true);
     await React.act(async () => { root.render(React.createElement(Harness, { agent: 'bob' })); });
+    assert.equal(toggle, first, 'one callback for every render');
     toggle(true);
     toggle(false);
     await React.act(async () => { root.unmount(); });

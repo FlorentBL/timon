@@ -768,7 +768,11 @@ export const SETTINGS: SettingDef[] = [
     description: "Empty = the local TTS service (container) is used." },
   { key: 'TIMON_GPT_LIVE_ENABLED', type: 'bool', default: false, group: 'Voice', owner: '@timon/gpt-live',
     label: 'GPT-Live conversation mode',
-    description: "Adds a live voice conversation button to the chat composer. Uses the OPENAI_GPT_LIVE_API_KEY secret, billed per minute by OpenAI." },
+    description: "Adds a live voice conversation button to the chat composer. Experimental: it runs on the ChatGPT sign-in of the Codex CLI, on your subscription." },
+  { key: 'TIMON_GPT_LIVE_PACE', type: 'string', default: 'normal', group: 'Voice', owner: '@timon/gpt-live',
+    options: ['calm', 'normal', 'fast'],
+    label: 'Voice speaking pace',
+    description: "How quickly the voice talks in a live conversation. It is asked of the voice model when a call opens, so it applies from the next call." },
 ];
 
 const BY_KEY = new Map(SETTINGS.map((d) => [d.key, d]));

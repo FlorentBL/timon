@@ -2,9 +2,20 @@
 
 import { useCallback, useEffect, useState } from 'react';
 
-export type GptLiveStatus = { enabled: boolean; hasKey: boolean; secretName: string; model: string };
+export type GptLiveStatus = {
+  enabled: boolean;
+  /** How quickly the voice is asked to talk. */
+  pace?: 'calm' | 'normal' | 'fast';
+};
 
-/** Fired after Settings changes the flag or the key, so the composer's button
+/** `GET /api/ui/gpt-live/codex/status`: whether Codex can open a session for this person. */
+export type CodexVoiceStatus = {
+  state: 'cli_missing' | 'cli_outdated' | 'no_account' | 'signed_out' | 'ready';
+  version?: string;
+  required: string;
+};
+
+/** Fired after Settings changes the flag or the pace, so the composer's button
  *  appears or leaves without a reload. */
 export const GPT_LIVE_CHANGED = 'timon:gpt-live-changed';
 

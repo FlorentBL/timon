@@ -315,6 +315,8 @@ The host plugin loads once. Call **`ctx.user()` inside the route handler** to re
 
 Inside a plugin route, mission, task and TO DO operations are scoped to that caller. Outside a request, `ctx.user()` is `undefined`, and reads are limited to rows owned by `plugin:<id>`. A background job does not inherit an administrator's identity.
 
+The missions that job starts are another matter: an agent keeps its rights however it is started. See [What a background mission may do](missions-control.md#what-a-mission-started-by-a-background-job-may-do).
+
 ### Who is behind the request (API 20)
 
 `ctx.user()` names the account. It does not say whether a person is at the screen: an agent's mission acts with the account of the person who launched it, and the CLI acts as the administrator. **`ctx.caller()`** answers that, inside a route handler:

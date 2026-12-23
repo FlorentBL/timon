@@ -76,6 +76,27 @@ await ctx.missions.spawn({
 
 Without `agents:privileged-config` on the calling account, and always in a background job, these may only restate what the agent already declares, with a model from the backend's catalogue. Anything wider fails with `code: 'override_denied'` and a message naming the cause.
 
+### What a mission started by a background job may do
+
+An agent keeps its rights however it is started. On Timon's own tools and API, a mission your background job starts can do what the same agent does when the person who allowed your plugin to start missions launches it: message other agents, create tasks, delegate. Nothing has to be declared, and a person is still the only one who can answer an approval card.
+
+- **Whose rights.** The superadmin who allowed the plugin to start missions, or the one named for a plugin allowed by its signature; when nobody is recorded, the instance's only superadmin. With several superadmins and nobody recorded, the mission holds no right.
+- **Read at every request.** The approval withdrawn, that account deactivated or the plugin switched off ends the rights at once, in the middle of a mission too.
+- **Whose work.** The mission and the ones it delegates stay your plugin's: `ctx.missions` lists, reads, stops and continues them as before, and they stop with the plugin. The messages it sends and the tasks it creates belong to that person, so the agents working for them receive them.
+- **Your code gains nothing.** `ctx.*` in the job sees your plugin's own rows only. A [mission that only reads](#a-mission-that-only-reads) still reaches none of Timon's tools, and a mission caused by another machine stays limited to reading and notifying.
+
+A brief that carries text from strangers now reaches an agent that can act. Prefer `readOnly` when the agent only has to read, and mark what you quote as data.
+
+### A conversation of its own (API 36)
+
+By default, a mission your background job starts continues the latest conversation the agent had for your plugin. Pass `newConversation: true` when two missions must not know of each other, such as two requests from different people:
+
+```js
+await ctx.missions.spawn({ agent: 'acme.support', mission: brief, newConversation: true });
+```
+
+`ctx.missions.send` still continues that mission's own conversation. A mission started later without the option may resume it: pass it on every spawn that must stay apart. Anything but a boolean fails with `code: 'invalid'`. A `readOnly` mission always starts on a conversation of its own.
+
 ### Images in the first turn
 
 API 32. Pass PNG, JPEG, WebP or GIF data as inline image input to the first turn, just as when a person pastes an image in a chat.

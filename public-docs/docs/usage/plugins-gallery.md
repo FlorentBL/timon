@@ -180,7 +180,7 @@ Drop a plugin folder or `.tgz` archive into the plugins folder and **Install a f
 timon plugin add ./my-plugin
 ```
 
-`timon plugin add` takes a folder, a `.tgz` or `.zip` archive, or an npm package name, and asks for confirmation before activating. A plugin that starts missions gets a second question, **Allow it to start missions?**; `--approve-spawn` answers yes from a script, and `--yes` alone never does. Host plugins run inside the daemon process. See [Testing and installation](../plugins/testing.md) for signature and developer-mode requirements.
+`timon plugin add` takes a folder, a `.tgz` or `.zip` archive, or an npm package name, and asks for confirmation before activating. A plugin that starts missions gets a second question, **Allow it to start missions?**; `--approve-spawn` answers yes from a script, and `--yes` alone never does. The missions the plugin starts in the background then act with your rights in Timon, as if you had started them; withdrawing the approval, or switching the plugin off, ends that at once. Host plugins run inside the daemon process. See [Testing and installation](../plugins/testing.md) for signature and developer-mode requirements.
 
 ### From the catalog
 

@@ -6,6 +6,7 @@ import { permissionsFromSource } from './users/permission-source.js';
 import { emitAccountChange } from './users/account-changes.js';
 import { closeUserConnections } from './users/live-connections.js';
 import { pluginActive } from './plugins/plugin-activity.js';
+import { isReadOnlySource } from './read-only-mark.js';
 import Database from 'better-sqlite3';
 import { mutationLicenseState } from './license/runtime.js';
 import { assertAccountWrite } from './license/capabilities.js';
@@ -133,6 +134,17 @@ db.pragma('foreign_keys = ON');
   const memory = sqliteMemoryPragmas({ env: process.env, configSettings: readConfigFileSettings(join(TIMON_HOME, 'timon.config.json')) });
   db.pragma(`cache_size = ${memory.cacheSize}`);
   db.pragma(`mmap_size = ${memory.mmapSize}`);
+}
+
+/**
+ * The person a plugin's missions act for, or `null`. Installed by
+ * `plugins/spawn-approver.ts`, which holds the approvals and sits above this
+ * module. Until then nobody is named, and a plugin's mission holds no right.
+ */
+let pluginMissionAccount: (pluginId: string) => UserRow | null = () => null;
+
+export function setPluginMissionAccount(fn: ((pluginId: string) => UserRow | null) | null): void {
+  pluginMissionAccount = fn ?? (() => null);
 }
 
 /**
@@ -2134,8 +2146,9 @@ if (!(db.prepare(`PRAGMA table_info(computer_journal)`).all() as { name: string 
 db.exec(`CREATE INDEX IF NOT EXISTS idx_computer_journal_mission ON computer_journal(mission_id, id)`);
 
 // secu-9 — who acted when it was not a person: 'daemon' (daemon-token, i.e.
-// the CLI or the dispatcher), 'api-token' (a spawned agent), NULL (a browser
-// session). Added late, hence the ALTER: existing rows keep NULL.
+// the CLI or the dispatcher), 'api-token' (a spawned agent, followed by
+// `:plugin:<id>` when a plugin's job spawned it), NULL (a browser session).
+// Added late, hence the ALTER: existing rows keep NULL.
 {
   const cols = (db.prepare(`PRAGMA table_info(audit_log)`).all() as { name: string }[]).map((c) => c.name);
   if (!cols.includes('actor')) db.exec(`ALTER TABLE audit_log ADD COLUMN actor TEXT`);
@@ -6001,6 +6014,31 @@ function resolveMissionOwner(missionId: string): string | null {
   return null;
 }
 
+/** The mission a fork continues, from its source meta: `forked_from` is only written after its launch. */
+function forkSourceOf(mission: MissionRow): string | null {
+  if (mission.forked_from) return mission.forked_from;
+  if (mission.source_channel !== 'fork' || !mission.source_meta) return null;
+  try {
+    const from = (JSON.parse(mission.source_meta) as Record<string, unknown> | null)?.from;
+    return typeof from === 'string' ? from : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A read-only mission, or a fork of one at any depth. A mission that is gone reads as one: it lends no right. */
+function comesFromReadOnly(missionId: string): boolean {
+  const seen = new Set<string>();
+  let current: string | null = missionId;
+  while (current && !seen.has(current)) {
+    seen.add(current);
+    const mission = getMissionStmt.get(current) as MissionRow | undefined;
+    if (!mission || isReadOnlySource(mission.source_meta)) return true;
+    current = forkSourceOf(mission);
+  }
+  return false;
+}
+
 const setBackendCooldownStmt = db.prepare(
   `INSERT INTO backend_cooldowns (backend, until, quota_window, noted_at, exact, kind)
    VALUES (?, ?, ?, ?, ?, ?)
@@ -6259,12 +6297,17 @@ export type LiveApiToken = {
    * `token.mission_id` is set; absent otherwise. Never contains `:all`.
    */
   permissions?: readonly string[];
+  /**
+   * `plugin:<id>` for a mission of a plugin's job (or one of its descendants):
+   * `user` is then the person it acts as, never the mission's owner.
+   */
+  pluginOwner?: string;
 };
 
 export type AuditLogRow = {
   id: string;
   user_id: string | null;
-  /** 'daemon' | 'api-token' | null (a user session). See `users/audit-actor.ts`. */
+  /** 'daemon' | 'api-token' | 'api-token:plugin:<id>' | null (a user session). See `users/audit-actor.ts`. */
   actor: string | null;
   action: string;
   target: string | null;
@@ -8180,9 +8223,37 @@ export const dbApi = {
     const user = this.getUserById(ownerUserId);
     return user ? { id: user.id, name: user.name, avatar_url: user.avatar_url } : null;
   },
-  /** Account a mission acts as: its own owner, else the owner of its lineage. */
+  /** Owner of a mission (an account, or `plugin:<id>`): its own, else its lineage's. */
   missionOwnerId(missionId: string): string | null {
     return resolveMissionOwner(missionId);
+  },
+  /**
+   * The account a mission acts for right now. A person's mission: its owner's
+   * row, whatever its status (each caller judges it). A plugin's: the person who
+   * allowed the plugin, only while the plugin is active, that approval stands and
+   * the account is active, and never for a read-only mission, which acts for
+   * nobody (`read-only-mission.ts`), nor for a fork of one, seeded with its text.
+   */
+  missionAccount(missionId: string): UserRow | undefined {
+    const ownerId = resolveMissionOwner(missionId);
+    if (!ownerId) return undefined;
+    if (!ownerId.startsWith('plugin:')) return this.getUserById(ownerId);
+    const pluginId = ownerId.slice('plugin:'.length);
+    if (!pluginActive(pluginId) || comesFromReadOnly(missionId)) return undefined;
+    const account = pluginMissionAccount(pluginId);
+    return account?.status === 'active' ? account : undefined;
+  },
+  /**
+   * Whose rows a mission's work is filed under (its messages above all): the
+   * person a plugin's mission acts for, else the mission's own owner.
+   */
+  missionWorkOwnerId(mission: Pick<MissionRow, 'id' | 'owner_user_id'>): string | null {
+    if (!mission.owner_user_id?.startsWith('plugin:')) return mission.owner_user_id;
+    return this.missionAccount(mission.id)?.id ?? mission.owner_user_id;
+  },
+  /** Whether a mission works for `ownerId`: it owns it, or the mission's plugin acts for that person. */
+  missionWorksFor(mission: Pick<MissionRow, 'id' | 'owner_user_id'>, ownerId: string | null): boolean {
+    return mission.owner_user_id === ownerId || this.missionWorkOwnerId(mission) === ownerId;
   },
   insertEvent(missionId: string, type: string, payload: unknown): EventRow {
     const ts = Date.now();
@@ -12457,7 +12528,8 @@ export const dbApi = {
 
   /**
    * Live token: not expired, mission still running when bound, owner still
-   * `active` when it is a user. Plugin/system tokens have no user row.
+   * `active` when it is a user. A plugin job's token has no user on its row: the
+   * person it acts as is resolved here, at each call (`missionAccount`).
    */
   getLiveApiToken(tokenHash: string, now: number = Date.now()): LiveApiToken | undefined {
     const token = this.getApiTokenByHash(tokenHash);
@@ -12512,7 +12584,17 @@ export const dbApi = {
       // Resolve the owner by lineage first so a fork/child of an owned mission
       // acts as that owner (not as the empty `system` identity); only a
       // genuinely unattributed mission stays system with no grants.
-      const ownerId = token.scope.startsWith('plugin:') ? null : resolveMissionOwner(token.mission_id);
+      const ownerId = token.scope.startsWith('plugin:') ? token.scope : resolveMissionOwner(token.mission_id);
+      if (ownerId?.startsWith('plugin:') && this.countUsers() > 0) {
+        // The mission stays the plugin's and acts as the person who allowed the
+        // plugin, read again at every request: an approval withdrawn, an account
+        // deactivated or a plugin switched off ends it here. Nobody named: no grant.
+        if (!pluginActive(ownerId.slice('plugin:'.length))) return undefined;
+        const account = this.missionAccount(token.mission_id);
+        return account
+          ? { ...asMissionActor(account), pluginOwner: ownerId }
+          : capped({ token, user: null, actorId, isSuperadmin: false, permissions: [], pluginOwner: ownerId });
+      }
       if (ownerId) {
         const user = this.getUserById(ownerId);
         if (user && user.status === 'active') return asMissionActor(user);
@@ -12575,7 +12657,7 @@ export const dbApi = {
   // ── audit_log (Phase M.6) ─────────────────────────────────────────────────
   insertAuditLog(input: {
     userId?: string | null;
-    /** Non-human caller behind the row: 'daemon', 'api-token', or null. */
+    /** Non-human caller behind the row: 'daemon', 'api-token', 'api-token:plugin:<id>', or null. */
     actor?: string | null;
     action: string;
     target?: string | null;

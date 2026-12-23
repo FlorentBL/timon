@@ -252,8 +252,10 @@ import {
 } from '@/lib/chat-history-page';
 import { turnText, type VoiceSpeaker, type VoiceTurn } from '@/lib/gpt-live/bridge';
 import { delegationAnswer, relayStep, type RelayReader, type UndelegatedWatch } from '@/lib/gpt-live/relay';
+import { voiceBubble, withJournaled, withLiveTurns, withoutDelegated } from '@/lib/gpt-live/thread';
 import { useGptLiveStatus } from '@/lib/gpt-live/status';
 import { useGptLive, type LiveHistoryMessage } from '@/lib/gpt-live/use-gpt-live';
+import { GptLiveSilent } from '@/components/chat/gpt-live-silent';
 import { GptLiveStage } from '@/components/chat/gpt-live-stage';
 import { openAgentEditor } from '@/components/agent-editor/agent-editor-modal';
 import { HumanFace, humanSpeaker, parseMissionOwner } from '@/components/chat/human-speaker';
@@ -328,7 +330,7 @@ import { sseOn, streamClientQuery } from '@/lib/sse-stream';
 import { RAIL_FALLBACK_POLL_MS, RAIL_FRAMES, RAIL_REFRESH_DEBOUNCE_MS, railFrameMatters } from '@/lib/mission-rail-refresh';
 import { fetchLatestMission } from '@/lib/latest-mission';
 import { applyMissionTitleChange, parseMissionTitleChange } from '@/lib/mission-title';
-import { nextHeaderScrollState } from '@/lib/header-scroll';
+import { isThreadEnd, nextHeaderScrollState, threadUpTravel } from '@/lib/header-scroll';
 import { projectSlugOf } from '@/lib/project-slug';
 import {
   askAnswersOf,
@@ -2465,17 +2467,23 @@ export function ChatClient({
       // A measurement, not a decision: it is taken even during the windows
       // the header logic below ignores. A programmatic autoscroll lands at
       // the bottom, which is exactly what this must then record.
-      stickToBottom.current = el.scrollHeight - top - el.clientHeight <= FOLLOW_SLACK;
-      // Programmatic autoscroll window: we touch nothing (the agent just
-      // scrolled, it's not the user).
-      if (now < programmaticUntil.current) return;
-      // CSS transition window: we let the DOM settle before listening
-      // again. This is the fix that removes the flicker for good.
-      if (now < headerTransitionUntil.current) return;
+      const fromEnd = el.scrollHeight - top - el.clientHeight;
+      stickToBottom.current = fromEnd <= FOLLOW_SLACK;
+      // Programmatic autoscroll window: no decision (the agent just scrolled,
+      // it's not the user). CSS transition window: we let the DOM settle
+      // before listening again, the fix that removes the flicker for good.
+      // Only the end is recorded there: the next gesture is measured from it.
+      if (now < programmaticUntil.current || now < headerTransitionUntil.current) {
+        if (isThreadEnd(fromEnd)) {
+          lastScrollTop.current = top;
+          upTravel.current = 0;
+        }
+        return;
+      }
       const delta = top - lastScrollTop.current;
       lastScrollTop.current = top;
       // Cumulative per direction: any reversal starts back from zero.
-      upTravel.current = delta < 0 ? upTravel.current - delta : 0;
+      upTravel.current = threadUpTravel(upTravel.current, delta, fromEnd);
       const pulledUp = upTravel.current >= REVEAL_TRAVEL;
       setHeaderCollapsed((prev) => {
         if (prev && (top <= EXPAND_AT || pulledUp)) {
@@ -2867,7 +2875,7 @@ export function ChatClient({
   }, [agent.mcp_servers, agent.excluded_mcp_servers, allMcp]);
 
   // patchAgentConfig is rebuilt each render around the agent on screen: the
-  // hook follows it, so a frozen one cannot save to the previous agent.
+  // hook calls the latest one, so a click never saves to the previous agent.
   const toggleNoAccountConnectors = useNoAccountConnectorsToggle(patchAgentConfig);
 
   useEffect(() => {
@@ -3928,16 +3936,7 @@ export function ChatClient({
       const speaker: VoiceSpeaker = p.role;
       const id = typeof p.client_id === 'string' && p.client_id ? p.client_id : crypto.randomUUID();
       const content = voiceBubbleHtml(p.text);
-      setMessages((m) => {
-        if (m.some((msg) => msg.id === id)) return m.map((msg) => (msg.id === id ? { ...msg, content } : msg));
-        return [...m, {
-          id,
-          role: speaker === 'user' ? 'user' : 'agent',
-          voice: speaker,
-          t: fmtTimeAt(meta.timestamp),
-          content,
-        }];
-      });
+      setMessages((m) => withJournaled(m, id, content, () => ({ ...voiceBubble(id, speaker, content), t: fmtTimeAt(meta.timestamp) })));
       return;
     }
     // The provider retries on its own (TODO #459): the turn goes on, one line
@@ -6102,7 +6101,7 @@ export function ChatClient({
   }, []);
 
   const gptLive = useGptLive({
-    onDelegation: ({ id, request, context, consumed }) => {
+    onDelegation: ({ id, request, context, consumed, over }) => {
       // Before the chat can send, `send` would drop the turn while the
       // delegation stayed queued, and the next typed turn's answer would be
       // read aloud as its reply: GPT-Live is told at once instead.
@@ -6115,8 +6114,7 @@ export function ChatClient({
       }
       // The request becomes the mission's user message: its live bubbles go,
       // or the thread would show the same words twice.
-      const gone = new Set(consumed.map((turn) => turn.id));
-      if (gone.size > 0) setMessages((m) => m.filter((message) => !gone.has(message.id)));
+      setMessages((m) => withoutDelegated(m, { consumed, over }));
       undelegatedTurn.current = null;
       liveDelegations.current.push({
         id,
@@ -6125,7 +6123,7 @@ export function ChatClient({
       });
       voiceTurnText.current = request;
       voiceTurnContext.current = context;
-      void sendRef.current();
+      return sendRef.current();
     },
     onJournal: (turns) => {
       const thread = liveThread.current;
@@ -6133,41 +6131,27 @@ export function ChatClient({
       journalQueue.current.push(...turns.map((turn) => ({ turn, thread })));
       void flushJournal();
     },
+    // Live bubbles: every turn still open or held is drawn in the thread as it
+    // is heard, at the place it began; the journal echo lands on the same id.
+    onTurns: (visible) => setMessages((m) => withLiveTurns(m, visible, voiceBubbleHtml,
+      (bubble) => ({ ...bubble, t: fmtTimeAt(Date.now()) }))),
     history: liveHistory,
+    // Only an explicit model is stated, and the backend's own name rather than
+    // the account's label.
+    facts: () => ({
+      agent: agentShown,
+      backend: backendLabel(backendCatalog, asBackend(effBackend.split('@')[0])),
+      model: (currentMissionId ? missionModel : pendingModelOverride) ?? agent.model ?? undefined,
+    }),
   });
-  const { reply: gptLiveReply, inform: gptLiveInform, state: gptLiveState, start: gptLiveStart, stop: gptLiveStop, turns: gptLiveTurns } = gptLive;
+  const { reply: gptLiveReply, inform: gptLiveInform, expect: gptLiveExpect, state: gptLiveState, start: gptLiveStart, stop: gptLiveStop, turns: gptLiveTurns } = gptLive;
   gptLiveStopRef.current = gptLiveStop;
 
-  // Live bubbles: every turn still open or held is drawn in the thread as it
-  // is heard, at the place it began; the journal echo lands on the same id.
   useEffect(() => {
-    if (gptLiveTurns.visible.length === 0) return;
-    setMessages((m) => {
-      let next = m;
-      for (const turn of gptLiveTurns.visible) {
-        // Read-aloud agent answer: the written bubble above already says it.
-        if (turn.relay) continue;
-        const content = voiceBubbleHtml(turn.text);
-        if (!turnText(turn)) continue;
-        const at = next.findIndex((message) => message.id === turn.id);
-        if (at >= 0) {
-          if (next[at]!.content === content) continue;
-          next = next.map((message, i) => (i === at ? { ...message, content } : message));
-        } else {
-          next = [...next, {
-            id: turn.id,
-            role: turn.speaker === 'user' ? 'user' : 'agent',
-            voice: turn.speaker,
-            t: fmtTimeAt(Date.now()),
-            content,
-          }];
-        }
-      }
-      return next;
-    });
-  }, [gptLiveTurns]);
-
-  useEffect(() => {
+    // The daemon is named the mission at once: a locked phone may freeze this
+    // page before the answer, and the daemon then takes it to the voice.
+    const mission = activeMissionId.current;
+    if (mission) for (const item of liveDelegations.current) gptLiveExpect(item.id, mission, i18n('chatSurface.noWrittenAnswer'));
     const head = liveDelegations.current[0];
     if (!head) return;
     if (thinking) { head.started = true; return; }
@@ -6176,7 +6160,7 @@ export function ChatClient({
     undelegatedTurn.current = null;
     const text = delegationAnswer(messages, head.before, LIVE_RELAY_READER);
     gptLiveReply(head.id, text || i18n('chatSurface.noWrittenAnswer'), !!text);
-  }, [thinking, messages, gptLiveReply]);
+  }, [thinking, messages, currentMissionId, gptLiveReply, gptLiveExpect]);
 
   useEffect(() => {
     const step = relayStep(undelegatedTurn.current, {
@@ -6201,7 +6185,8 @@ export function ChatClient({
     void gptLiveStart();
   }, [gptLiveState, gptLiveStop, gptLiveStart]);
 
-  const composerGptLive = gptLiveStatus?.enabled && gptLiveStatus.hasKey
+  // What a call lacks on this computer, the click says.
+  const composerGptLive = gptLiveStatus?.enabled
     ? { state: gptLiveState, toggle: toggleGptLive }
     : null;
 
@@ -6989,6 +6974,8 @@ export function ChatClient({
           </ComposerTrays>
 
 
+
+          {gptLive.silent && <GptLiveSilent onHear={gptLive.hear} />}
 
           {gptLiveState !== 'idle' && (
             <GptLiveStage

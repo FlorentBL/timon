@@ -271,3 +271,44 @@ test('a given state wins over the store: a chat shows its own conversation, not 
     await env.done();
   }
 });
+
+test('off screen, a head keeps the state it showed and does not render for its agent; back in view it catches up', async () => {
+  const rows = [row('nova', 'thinking')];
+  const env = await setup({ rows });
+  // The page's stream, whose events have the active agents read again.
+  const heard = new Map<string, Set<(e: { data: string }) => void>>();
+  Object.defineProperty(globalThis, 'EventSource', {
+    configurable: true, writable: true,
+    value: class {
+      close() {}
+      addEventListener(type: string, fn: (e: { data: string }) => void) { heard.set(type, (heard.get(type) ?? new Set()).add(fn)); }
+      removeEventListener(type: string, fn: (e: { data: string }) => void) { heard.get(type)?.delete(fn); }
+    },
+  });
+  try {
+    const { LiveAgentMascot } = await import('./live-agent-mascot');
+    const { createElement, Fragment, Profiler } = env.React;
+    const renders = { away: 0, seen: 0 };
+    const head = (id: 'away' | 'seen') => createElement(Profiler, { key: id, id, onRender: () => { renders[id] += 1; } },
+      createElement(LiveAgentMascot, { name: 'nova', look: LOOK, size: 34 }));
+    // Two rows of one agent, as a long list has them.
+    await env.mount(createElement(Fragment, null, head('away'), head('seen')));
+    const [away, seen] = env.q<HTMLElement>('[data-mascot-state]');
+    assert.ok(away && seen);
+    assert.equal(away.dataset.mascotState, 'thinking');
+
+    await env.React.act(async () => { FakeObserver.instances[0]!.fire(away, false); });
+    assert.equal(away.dataset.mascotState, 'thinking', 'the state it showed stays');
+    renders.away = 0;
+    rows[0] = row('nova', 'needs_action');
+    await env.React.act(async () => { for (const fn of heard.get('turn_complete') ?? []) fn({ data: '{}' }); });
+    await env.settle();
+    assert.equal(seen.dataset.mascotState, 'waiting', 'the row in view follows its agent');
+    assert.equal(renders.away, 0, 'the one nobody sees does not render');
+
+    await env.React.act(async () => { FakeObserver.instances[0]!.fire(away, true); });
+    assert.equal(away.dataset.mascotState, 'waiting', 'back in view it shows what its agent does now');
+  } finally {
+    await env.done();
+  }
+});

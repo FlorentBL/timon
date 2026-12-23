@@ -45,6 +45,7 @@ const EXEMPT: Record<string, Exemption> = {
   'app/src/components/brand-mark.tsx': { reason: 'the logo registry: keys are logo names (a brand can outlive or precede a provider), not providers', until: 'stays (logo assets)' },
   'orchestrator/src/read-only-mission.ts': { reason: 'a read-only mission scoped to a few commands is built from one CLI\'s own launch flags and MCP allowlist, so it is offered on that backend only and refused on the others, fail-closed', until: 'a provider capability declares scoped read-only launches' },
   'app/src/components/agent-editor/local-llm-default.ts': { reason: 'a new agent on the lean CLI built for local models starts in Local LLM mode', until: 'a provider capability declares itself local' },
+  'orchestrator/src/plugins-bundled/gpt-live/': { reason: 'the voice session is opened through the protocol of one CLI, so the module names it to launch it and to find its sign-in', until: 'a provider capability declares a live voice session' },
 };
 
 function exemption(file: string): string | undefined {

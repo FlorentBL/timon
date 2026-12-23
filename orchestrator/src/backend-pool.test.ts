@@ -14,6 +14,8 @@ import { randomUUID } from 'node:crypto';
 const home = mkdtempSync(join(tmpdir(), 'timon-pool-test-'));
 process.env.TIMON_HOME = home;
 process.env.TIMON_FALLBACK_ENABLED = '1';
+// The dispatcher starts nothing on a loaded machine, and a CI runner often is one.
+process.env.TIMON_LOAD_THRESHOLD = '1000';
 await import('../tests/helpers/paid-license.js');
 
 const { dbApi } = await import('./db.js');

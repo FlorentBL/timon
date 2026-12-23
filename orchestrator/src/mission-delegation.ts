@@ -19,6 +19,7 @@ import { idempotencyKey, idempotentMission, rememberIdempotentMission } from './
 import { loadConfig } from './agent-config.js';
 import { agentCommunicationAllowed, isDeveloperAccount } from './users/agent-permissions.js';
 import { overrideAuthority, rejectOverride, spawnOverrideRefusal, spawnWideningDenied } from './users/privileged-overrides.js';
+import { spawnOwnerOf } from './users/identity.js';
 import { apiError } from './api-error.js';
 import { PreambleModeSchema, preambleRefusal } from './preamble-mode.js';
 
@@ -45,7 +46,14 @@ export function createDelegationHandler(launch: typeof spawnAgent = spawnAgent) 
     const parent = auth?.kind === 'api-token' && auth.missionId
       ? dbApi.getMission(auth.missionId) : null;
     const owner = auth?.user && dbApi.getUserById(auth.user.id);
-    if (!parent || !owner || owner.status !== 'active' || parent.owner_user_id !== owner.id
+    // A plugin's mission acts for `owner` and its children stay the plugin's: they
+    // lose their rights and stop with it. One another machine caused is refused, as
+    // it was before it acted for anyone.
+    const childOwner = spawnOwnerOf(auth);
+    if (!parent || !owner || owner.status !== 'active'
+        || (auth?.pluginOwner
+          ? dbApi.missionOwnerId(parent.id) !== childOwner || dbApi.missionRemoteOrigin(parent.id) !== null
+          : parent.owner_user_id !== owner.id)
         || parent.status !== 'running'
         || !agentCommunicationAllowed(owner, dbApi.listPermissionsForUser(owner.id), 'missions:spawn')) {
       res.status(403).json(apiError('delegation_not_allowed', 'delegation requires a running owned mission and no explicit communication or spawn denial'));
@@ -107,7 +115,7 @@ export function createDelegationHandler(launch: typeof spawnAgent = spawnAgent) 
       seen.add(ancestor.id);
       ancestor = ancestor.parent_mission_id ? (dbApi.getMission(ancestor.parent_mission_id) ?? null) : null;
     }
-    const key = data.idempotency_key ? idempotencyKey(data.idempotency_key, owner.id) : null;
+    const key = data.idempotency_key ? idempotencyKey(data.idempotency_key, childOwner) : null;
     const replayed = key ? idempotentMission(key) : null;
     if (replayed) {
       res.status(200).json({ mission_id: replayed, idempotent: true });
@@ -117,7 +125,7 @@ export function createDelegationHandler(launch: typeof spawnAgent = spawnAgent) 
       const missionId = await launch(target.name, data.mission, {
         channel: 'agent', meta: { parent_mission_id: parent.id, parent_agent: parent.agent_name },
       }, {
-        ownerUserId: owner.id,
+        ownerUserId: childOwner,
         explicitResume: null,
         extraSkills: data.extra_skills,
         extraMcpServers: data.extra_mcp_servers,
