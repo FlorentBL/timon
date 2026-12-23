@@ -11,13 +11,13 @@ The catalog is the **Plugin catalog** plugin (`@timon/marketplace`), on by defau
 
 Open **Plugins**: it starts on **Discover**. Two tabs at the top lead to the two parts of the area: **Plugins and connectors**, what Timon can do, MCP connectors included (see [Official connectors](connectors.md)), and **Skills**, what your agents know how to do (see [Agents](agents.md)). Under them, **types** filter what you see: **All**, **Applications**, **MCP connectors**, **AI providers** and **Appearance**, each with its count. The side column has one search, then **Discover**, **Installed**, and **What for**: the subjects that hold something, such as **Communication**, **Development** or **Payments**, plugins and MCP connectors together. A type and a subject combine. You see only what your account may open. On a narrow window the column becomes a band at the top. Press `/` to start a search.
 
-**Discover** opens on a search box and a mosaic of large cards:
+**Discover** opens on a mosaic of large cards:
 
 - two plugins put forward, the ones the catalog designates, else **Timon Mail** and **Growth Studio**. **View plugin** opens its page, where you install it or open it; a plugin that is neither installed nor listed says **Coming soon**. While the catalog cannot be read, a plugin you do not have says instead that the catalog is not available for now;
 - **Connect your tools**, **Your AI subscriptions**, **Teach them your trade** and **Talk instead of typing**, which lead to the connectors, the AI providers, the skills and the voice plugins. A card shows only when your account may open where it leads and there is something there;
 - up to four categories of plugins, with how many each holds.
 
-The cards are there even when the catalog is empty or cannot be read. Under them, two lists show only when the catalog has something to fill them:
+The cards are there even when the catalog is empty or cannot be read, and so is the band that leads to [Timon Pro](#timon-pro). Under it, two lists show only when the catalog has something to fill them:
 
 - **Most installed**: the plugins you do not have yet, ranked by installs;
 - **From the community**: Community plugins.
@@ -57,7 +57,7 @@ The publisher's name leads to their page: the plugins they publish in the catalo
 
 ## Timon Pro
 
-**Timon Pro**, in the side column of **Plugins** and at the foot of **Discover**, presents the plugins that need a paid licence, what Free and Pro each give, and what happens when a licence ends. Today it holds one plugin, [Multi-user](multi-user.md). The page is shipped with Timon, so you can read it even when the catalog cannot be reached.
+**Timon Pro**, in the side column of **Plugins** and in a band under the cards of **Discover**, presents the plugins that need a paid licence, what Free and Pro each give, and what happens when a licence ends. Today it holds one plugin, [Multi-user](multi-user.md). The page is shipped with Timon, so you can read it even when the catalog cannot be reached.
 
 A Pro plugin's page is complete without a licence: what it adds, what it asks for, its screenshots and versions when the catalog has them. Only the download waits:
 

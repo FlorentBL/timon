@@ -18,7 +18,7 @@ Each view has its own address, so you can bookmark it or share it:
 
 | View | Address |
 | --- | --- |
-| Discover, Installed, Timon modules | `/plugins`, `/plugins/installed`, `/plugins/modules` |
+| Discover, Installed, Timon modules, Timon Pro | `/plugins`, `/plugins/installed`, `/plugins/modules`, `/plugins/pro` |
 | Search, a subject, a type, a plugin, a publisher | `/plugins/search?q=…`, `/plugins/category/<subject>`, `?type=<app\|mcp\|ai\|look>` on both, `/plugins/catalog/<id>`, `/plugins/publishers/<handle>` |
 | Connectors: home, Connected, a category, search, a connector or server | `/plugins/connectors`, then `/connected`, `/category/<category>`, `/search?q=…`, `/item/<id>` |
 | Add or edit an MCP server | `/plugins/connectors?new=1`, `/plugins/connectors?edit=<id>` |
@@ -33,6 +33,7 @@ The side column leads to:
 
 - **Discover**, Timon's online catalog, see [Find and install plugins](find-and-install-plugins.md);
 - **Installed**, what you added to this computer, grouped into what needs a look, what has an update, what is on and what is off, then your connected MCP connectors;
+- **Timon Pro**, the plugins that need a paid licence, see [Timon Pro](find-and-install-plugins.md#timon-pro);
 - **What for**: the subjects that hold something, such as **Communication** or **Development**, plugins and MCP connectors together;
 - **Timon modules**, the parts shipped with Timon, updated with it, which you can turn off when you do not use them;
 - **Install a file**, to [install a plugin from your computer](#install-a-plugin-from-your-computer), and **Add an MCP server**.
@@ -81,7 +82,7 @@ When the plugin is on again, or the licence covers it again, its blocked tasks g
 
 A refused plugin displays its reason. An incompatible contract, invalid signature or missing licence cannot be repaired by toggling repeatedly. A Timon module your licence does not include says **Not included in your licence**, with its switch off. Core modules needed for the daemon have no usable off switch, and neither have the product theme and the product layout: without them the interface has no colours or no screen at all. Change either in Appearance instead.
 
-A built-in plugin can also run with part of it missing because this machine lacks a tool. Its row then says what is lost — for example the Kanban without Git refuses the code, review and merge tasks of a Git project. The **Git** plugin is the Branches, Graph and Publish widgets of the chat's [Git stack](git.md) and the branch shown above the message box, and works whether the Kanban is on or off. It needs Git on the machine, and its row in **Timon modules** shows whether your licence includes it. The **Files** widget plugin (`@timon/files-widget`) is the Files card of the chat, the agent's working folder; it relies on the built-in Agents module, and turning it off removes the card without touching the folder or the agent. The **Skills** (`@timon/skills-widget`) and **MCP** (`@timon/mcp-widget`) widget plugins are, likewise, the Skills and MCP cards of the chat: turning one off removes its card, while the agent's skills and MCP servers, and the **Skills** and **Connectors** spaces of **Plugins**, stay as they are.
+A built-in plugin can also run with part of it missing because this machine lacks a tool. Its row then says what is lost — for example the Kanban without Git refuses the code, review and merge tasks of a Git project. The **Git** plugin is the Branches, Graph and Publish widgets of the chat's [Git stack](git.md) and the branch shown above the message box, and works whether the Kanban is on or off. It needs Git on the machine, and its row in **Timon modules** shows whether your licence includes it. The **Files** widget plugin (`@timon/files-widget`) is the Files card of the chat, the agent's working folder; it relies on the built-in Agents module, and turning it off removes the card without touching the folder or the agent. The **Skills** (`@timon/skills-widget`) and **MCP** (`@timon/mcp-widget`) widget plugins are, likewise, the Skills and MCP cards of the chat: turning one off removes its card, while the agent's skills and MCP servers, and the skills and MCP connectors of **Plugins**, stay as they are.
 
 A plugin from Timon's catalog can also be **revoked** (the reason in red, plugin stopped, data kept) or have an **update** waiting: see [Revoked plugins](find-and-install-plugins.md#revoked-plugins) and [Updates](find-and-install-plugins.md#updates).
 
