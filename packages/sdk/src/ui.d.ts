@@ -2489,6 +2489,12 @@ declare module '@timon/ui' {
     brand: string | null;
     /** The plugin's own picto (an address Timon serves, or a `data:` URL); `null` when it has none. */
     iconUrl: string | null;
+    /**
+     * The catalog's picture of the plugin (an address Timon serves), in full
+     * colour: draw it first, and fall back to the rest when it is `null` or
+     * fails to load.
+     */
+    imageUrl: string | null;
     size: 'sm' | 'md' | 'lg';
   };
   /** The row a `plugins.row` occupant draws (client API 35). */

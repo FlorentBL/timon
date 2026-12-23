@@ -7,7 +7,7 @@
  * The trust badge and the switch are the app's own (`CatalogTrustBadge`,
  * `Switch`).
  */
-import type { ComponentType, CSSProperties, ReactElement, ReactNode } from 'react';
+import { useState, type ComponentType, type CSSProperties, type ReactElement, type ReactNode } from 'react';
 import Link from 'next/link';
 import {
   Activity, AudioLines, Blocks, Check, CodeXml, Cpu, Loader2, MessageCircle, Palette, PenLine, Users, type LucideIcon,
@@ -73,10 +73,20 @@ const TILE_SIZES: Record<PluginTileValue['size'], { box: string; glyph: string }
 
 export function ProductPluginTile(): ReactElement | null {
   const tile = usePluginTile();
+  // Keyed by address: a tile reused for another plugin tries that one's picture.
+  const [broken, setBroken] = useState<string | null>(null);
   if (!tile) return null;
   const { box, glyph } = TILE_SIZES[tile.size];
   const Icon = CATEGORY_ICONS[tile.category];
   const hue = (tile.brand ? BRAND_HUES[tile.brand] : undefined) ?? CATEGORY_HUES[tile.category];
+  const image = tile.imageUrl;
+  if (image && image !== broken) {
+    return (
+      <span aria-hidden data-plugin-tile={tile.id} className={cn('shrink-0 overflow-hidden rounded-[26%] bg-secondary', box)}>
+        <img src={image} alt="" className="size-full object-cover" onError={() => setBroken(image)} />
+      </span>
+    );
+  }
   return (
     <span
       aria-hidden

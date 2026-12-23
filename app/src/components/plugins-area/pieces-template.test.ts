@@ -44,7 +44,7 @@ test('the examples/plugin-gallery-pieces template paints the four pieces with th
   Object.assign(globalThis, { __piecesTestReact: React, __piecesTestUi: UI_KIT });
   const dir = mkdtempSync(join(tmpdir(), 'pieces-example-'));
   const tile = () => renderToStaticMarkup(createElement(PluginTile, {
-    value: { id: 'acme-notes', name: 'Acme Notes', category: 'other', brand: null, iconUrl: null, size: 'md' },
+    value: { id: 'acme-notes', name: 'Acme Notes', category: 'other', brand: null, iconUrl: null, imageUrl: null, size: 'md' },
   }));
   const button = () => renderToStaticMarkup(createElement(PluginInstallButton, {
     value: { id: 'acme-notes', name: 'Acme Notes', step: 'install', run: () => {}, size: 'md' },

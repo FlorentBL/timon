@@ -19,6 +19,8 @@ export type PluginTileValue = {
   brand: string | null;
   /** The plugin's own picto (an address the daemon serves, or a `data:` URL); `null` when it has none. */
   iconUrl: string | null;
+  /** The catalog's picture of the plugin (an address the daemon serves), drawn in full colour before anything else; `null` when it has none. */
+  imageUrl: string | null;
   size: 'sm' | 'md' | 'lg';
 };
 

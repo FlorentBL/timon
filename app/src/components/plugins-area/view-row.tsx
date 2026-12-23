@@ -8,6 +8,7 @@ import { useRouter } from 'next/navigation';
 import type { ReactElement, ReactNode } from 'react';
 import { Switch } from '@/components/ui/switch';
 import { t } from '@/lib/i18n';
+import { catalogMediaProxyUrl } from '@/lib/marketplace';
 import { PluginBoundary } from '@/lib/plugin-host/plugin-boundary';
 import type { PluginView } from '@/lib/plugin-view';
 import { pluginHref } from '@/lib/plugins-routes';
@@ -16,7 +17,8 @@ import { PluginInstallButton, PluginRow, PluginTile } from './pieces';
 import type { PluginTileValue } from './pieces-context';
 
 export function tileOf(view: PluginView, size: PluginTileValue['size'] = 'md'): PluginTileValue {
-  return { id: view.id, name: view.name, category: view.category, brand: view.brand, iconUrl: view.iconUrl, size };
+  const imageUrl = catalogMediaProxyUrl(view.entry?.icon ?? null);
+  return { id: view.id, name: view.name, category: view.category, brand: view.brand, iconUrl: view.iconUrl, imageUrl, size };
 }
 
 export function ViewTile({ view, size }: { view: PluginView; size?: PluginTileValue['size'] }): ReactElement {
