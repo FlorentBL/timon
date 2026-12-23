@@ -111,7 +111,10 @@
     "command": "コマンド",
     "skill": "スキル",
     "readOnly": "読み取り専用",
-    "storedAt": "保存場所: {path}"
+    "storedAt": "保存場所: {path}",
+    "deleteHolders": "このスキルを失うエージェント（{count}）：{agents}。",
+    "deleteNoHolder": "このスキルを持つエージェントはいません。",
+    "deleteHoldersUnknown": "このスキルを持つエージェントを読み取れませんでした。"
   },
   "skillAttach": {
     "title": "このスキルを受け取るエージェント",

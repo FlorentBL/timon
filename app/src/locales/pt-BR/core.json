@@ -111,7 +111,10 @@
     "command": "comando",
     "skill": "skill",
     "readOnly": "somente leitura",
-    "storedAt": "Armazenada em {path}"
+    "storedAt": "Armazenada em {path}",
+    "deleteHolders": "Agentes que vão perdê-la ({count}): {agents}.",
+    "deleteNoHolder": "Nenhum agente a tem.",
+    "deleteHoldersUnknown": "Não foi possível ler quais agentes a têm."
   },
   "skillAttach": {
     "title": "Quem recebe esta skill",

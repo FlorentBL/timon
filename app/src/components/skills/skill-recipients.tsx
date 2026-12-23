@@ -17,13 +17,13 @@ import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { fetchMe, meCan } from '@/lib/auth';
-import { BRAND } from '@/lib/brand';
 import { t } from '@/lib/i18n';
 import {
-  ATTACHMENT_SCOPES, attachBody, attachFailure, attachmentGroups, attachmentKind, attachmentKinds, freeTargets, globalTaken,
-  scopeWritable, type AttachFailure, type AttachmentGrants, type AttachmentKind, type AttachmentScope, type SkillAttachment,
+  ATTACHMENT_SCOPES, attachBody, attachmentGroups, attachmentKind, attachmentKinds, freeTargets, globalTaken,
+  scopeWritable, type AttachmentGrants, type AttachmentKind, type AttachmentScope, type SkillAttachment,
 } from '@/lib/skill-attachments';
 import { cn } from '@/lib/utils';
+import { deleteAttachment, postAttachment } from './attachment-requests';
 
 type Targets = { project: string[]; role: string[]; agent: string[]; roleLabels: Record<string, string> };
 
@@ -60,12 +60,8 @@ async function loadTargets(): Promise<Targets> {
   };
 }
 
-function failureText(f: AttachFailure): string {
-  return t(`skillAttach.error.${f.key}`, f.vars);
-}
-
 /** Why controls are greyed, the widest missing grant first; `null` when none is known missing. */
-function lockedText(grants: AttachmentGrants): string | null {
+export function lockedText(grants: AttachmentGrants): string | null {
   if (grants.manage === false) return t('skillAttach.needsManage');
   if (grants.privileged === false) return t('skillAttach.needsPrivileged');
   return null;
@@ -108,25 +104,10 @@ export function SkillRecipients({ skill, defaultOpen = false }: { skill: string;
   const groups = useMemo(() => attachmentGroups(rows ?? [], skill), [rows, skill]);
   const count = groups.reduce((n, g) => n + g.rows.length, 0);
 
-  /** Writes one attachment; `null` when it went through, else what to tell the user. */
-  async function write(scope: AttachmentScope, target: string, kind: AttachmentKind): Promise<string | null> {
-    try {
-      const r = await fetch('/api/ui/skill-attachments', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(attachBody(skill, scope, target, kind)),
-      });
-      if (!r.ok) return failureText(attachFailure(r.status, await r.json().catch(() => null), { scope, target }));
-      return null;
-    } catch {
-      return t('skillAttach.error.network', { brand: BRAND.displayName });
-    }
-  }
-
   async function add(scope: AttachmentScope, target: string, kind: AttachmentKind): Promise<boolean> {
     setBusy(true);
     setFormError(null);
-    const failure = await write(scope, target, kind);
+    const failure = await postAttachment(attachBody(skill, scope, target, kind));
     setBusy(false);
     if (failure) {
       setFormError(failure);
@@ -141,7 +122,7 @@ export function SkillRecipients({ skill, defaultOpen = false }: { skill: string;
 
   async function change(row: SkillAttachment, kind: AttachmentKind) {
     setBusy(true);
-    const failure = await write(row.scope, row.target, kind);
+    const failure = await postAttachment(attachBody(skill, row.scope, row.target, kind));
     setBusy(false);
     if (failure) toast.error(failure);
     else toast.success(t('skillAttach.saved', { id: skill }));
@@ -150,13 +131,7 @@ export function SkillRecipients({ skill, defaultOpen = false }: { skill: string;
 
   async function remove(row: SkillAttachment) {
     setBusy(true);
-    let failure: string | null = null;
-    try {
-      const r = await fetch(`/api/ui/skill-attachments/${row.id}`, { method: 'DELETE' });
-      if (!r.ok) failure = failureText(attachFailure(r.status, await r.json().catch(() => null), row));
-    } catch {
-      failure = t('skillAttach.error.network', { brand: BRAND.displayName });
-    }
+    const failure = await deleteAttachment(row);
     setBusy(false);
     if (failure) toast.error(failure);
     else toast.success(t('skillAttach.removed', { id: skill }));

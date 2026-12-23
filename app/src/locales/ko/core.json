@@ -111,7 +111,10 @@
     "command": "명령",
     "skill": "스킬",
     "readOnly": "읽기 전용",
-    "storedAt": "저장 위치: {path}"
+    "storedAt": "저장 위치: {path}",
+    "deleteHolders": "이 스킬을 잃는 에이전트({count}): {agents}.",
+    "deleteNoHolder": "이 스킬을 가진 에이전트가 없습니다.",
+    "deleteHoldersUnknown": "어떤 에이전트가 이 스킬을 가졌는지 읽을 수 없습니다."
   },
   "skillAttach": {
     "title": "이 스킬을 받는 대상",

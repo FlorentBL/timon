@@ -111,7 +111,10 @@
     "command": "polecenie",
     "skill": "umiejętność",
     "readOnly": "tylko odczyt",
-    "storedAt": "Zapisano w {path}"
+    "storedAt": "Zapisano w {path}",
+    "deleteHolders": "Agenci, którzy ją stracą ({count}): {agents}.",
+    "deleteNoHolder": "Żaden agent jej nie ma.",
+    "deleteHoldersUnknown": "Nie udało się odczytać, którzy agenci ją mają."
   },
   "skillAttach": {
     "title": "Kto otrzymuje tę umiejętność",
