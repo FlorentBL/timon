@@ -2437,6 +2437,7 @@
     }
   },
   "editPage": {
+    "mcpAccountConnectorsBlocked": "Accountconnectoren zijn voor alle agenten geblokkeerd. Wijzig dit onderaan Plugins → Connectoren.",
     "name": "Naam",
     "nameHint": "getoond in graaf + console",
     "directoryPickerUnavailable": "Gebruik een actuele Timon-desktopapp om mappen te doorbladeren. Je kunt het pad ook direct typen.",

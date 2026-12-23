@@ -2437,6 +2437,7 @@
     }
   },
   "editPage": {
+    "mcpAccountConnectorsBlocked": "I connettori dell’account sono bloccati per tutti gli agenti. Si cambia in fondo a Plugin → Connettori.",
     "name": "Nome",
     "nameHint": "mostrato nel grafo + console",
     "directoryPickerUnavailable": "Per sfogliare le cartelle, usa un’app desktop di Timon aggiornata. Puoi anche digitare direttamente il percorso.",

@@ -1,5 +1,19 @@
 {
   "connectorsSpace": {
+    "account": {
+      "title": "来自您的 claude.ai 账户",
+      "found": "{count, plural, other {找到 # 个连接器}}",
+      "allowed": "您的 Claude 代理可以使用它们。",
+      "blocked": "已屏蔽：任何代理都无法使用。",
+      "showList": "查看列表",
+      "hideList": "隐藏列表",
+      "remove": "从 Timon 中移除",
+      "removedToast": "已从 Timon 中移除。如需恢复，请打开 Anthropic 提供商页面。",
+      "allow": "允许",
+      "allowLabel": "允许 claude.ai 连接器",
+      "notes": "您的笔记连接器（{name}）也在其中：任务代理和图书管理员无法使用它。",
+      "locked": "由环境变量或配置文件指定。"
+    },
     "state": {
       "unchecked": "尚未检查",
       "available": "未连接",

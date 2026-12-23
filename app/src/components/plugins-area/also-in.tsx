@@ -18,7 +18,7 @@ import { RowList } from './pieces';
 import { SkillRows } from './skills/lists';
 import { useAreaMatches } from './search';
 import { useAreaSources } from './sources';
-import { spaceName } from './space-switch';
+import { spaceName } from './space-name';
 import { DirectoryAction, rowMeta, ViewRow } from './view-row';
 
 /** Rows of another space shown here; the rest is on its own page. */
@@ -32,7 +32,7 @@ type Standing = {
 };
 
 /** How each space's read stands: the plugins come from what the area already holds. */
-function useStandings(): Record<AreaSpace, Standing> {
+export function useStandings(): Record<AreaSpace, Standing> {
   const { installed, installedFailed, catalogOn, catalog, reload, retryCatalog } = usePluginsArea();
   const sources = useAreaSources();
   return {
@@ -71,7 +71,11 @@ export function SourceNotice({ space, standing }: { space: AreaSpace; standing: 
   return null;
 }
 
-export function AlsoIn({ space }: { space: AreaSpace }): ReactElement | null {
+export function AlsoIn({ space, only }: {
+  space: AreaSpace;
+  /** The spaces shown here; every other one by default. */
+  only?: readonly AreaSpace[];
+}): ReactElement | null {
   const matches = useAreaMatches();
   const standings = useStandings();
   const { offered } = useAreaSources();
@@ -91,7 +95,7 @@ export function AlsoIn({ space }: { space: AreaSpace }): ReactElement | null {
 
   return (
     <>
-      {AREA_SPACES.filter((other) => other !== space && offered.includes(other)).map((other) => {
+      {AREA_SPACES.filter((other) => other !== space && offered.includes(other) && (only?.includes(other) ?? true)).map((other) => {
         const count = matches[other].length;
         const standing = standings[other];
         const quiet = count === 0 && standing.status === 'ready' && !standing.partial && !standing.slow;

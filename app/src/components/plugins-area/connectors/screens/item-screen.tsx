@@ -339,7 +339,7 @@ export function ConnectorItemScreen(): ReactElement {
           item: entry.item,
           cover: <PluginCover source={connectorCover(entry)} />,
           tile: <ItemTile value={connectorTile(entry, 'lg')} />,
-          back: { label: t('nav.connectors'), run: back },
+          back: { label: t('pluginsArea.types.mcp'), run: back },
           action: <Gestures entry={entry} />,
           tabs: [
             { id: 'overview', label: t('connectorsSpace.page.overview'), count: null },

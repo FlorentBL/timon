@@ -15,7 +15,7 @@ export function ConnectorsCategoryScreen(): ReactElement {
   const tab = useMemo(() => ({ query: '', category }), [category]);
   return (
     <Screen testId="connectors-category">
-      <ScreenHead title={category ? t(`apps.category.${category}`) : t('nav.connectors')} />
+      <ScreenHead title={category ? t(`apps.category.${category}`) : t('pluginsArea.types.mcp')} />
       <div className="mt-7">
         <McpTabProvider value={tab}>
           <Slot name={MCP_FEATURED_SLOT} />

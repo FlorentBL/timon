@@ -2437,6 +2437,7 @@
     }
   },
   "editPage": {
+    "mcpAccountConnectorsBlocked": "アカウントのコネクタはすべてのエージェントでブロックされています。プラグイン → コネクタの一番下で変更できます。",
     "name": "名前",
     "nameHint": "グラフとコンソールに表示",
     "directoryPickerUnavailable": "フォルダーを参照するには、最新の Timon デスクトップアプリを使用してください。パスを直接入力することもできます。",

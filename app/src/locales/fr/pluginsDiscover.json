@@ -8,8 +8,7 @@
     "all": "Tout voir",
     "soon": "Bientôt disponible",
     "catalogUnavailable": "Catalogue indisponible pour le moment",
-    "open": "Ouvrir {name}",
-    "learnMore": "En savoir plus",
+    "view": "Voir le plugin",
     "count": "{count, plural, one {# plugin} other {# plugins}}",
     "featuredText": {
       "mail": "Vos boîtes au même endroit. Vos agents trient, préparent les réponses, et vous gardez la main sur l’envoi.",

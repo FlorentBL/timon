@@ -26,6 +26,10 @@ const json = (method: string, body: unknown): RequestInit => ({
   body: JSON.stringify(body),
 });
 
+export async function setSettingValue(key: string, value: string): Promise<void> {
+  await send('/api/ui/settings', json('PUT', { key, value }));
+}
+
 /** `next: 'oauth'` when the publisher's consent is still to be given. */
 export function connectApp(slug: string, key?: string): Promise<{ next: 'oauth' | null }> {
   return send(`/api/ui/mcp-apps/${encodeURIComponent(slug)}/connect`, json('POST', key ? { key } : {}));

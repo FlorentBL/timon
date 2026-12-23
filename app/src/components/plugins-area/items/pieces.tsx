@@ -13,6 +13,7 @@ import { monogramInk } from '@/components/app-card/app-card';
 import { t } from '@/lib/i18n';
 import { ITEMS_PAGE_SLOT, ITEMS_ROW_SLOT, ITEMS_TILE_SLOT } from '@/lib/plugin-host/slots';
 import { cn } from '@/lib/utils';
+import { CardShell, KindTag } from '../card-shell';
 import { HeadingBar, TileOnCover } from '../cover-heading';
 import { Piece } from '../pieces';
 import { ProviderWords } from '../provided-by';
@@ -104,46 +105,41 @@ function Holders({ agents }: { agents: AreaItem['usedBy'] }): ReactElement | nul
 
 /** The card layout of `items.row`: name and author, two lines of description, then who holds it and the one action. */
 function ProductItemCard({ row }: { row: ItemRowValue }): ReactElement {
-  const { item, highlight, meta } = row;
+  const { item, highlight, meta, kindTag } = row;
   const [author, ...rest] = meta;
+  const held = item.usedBy.length > 0;
   return (
-    <div
+    <CardShell
       data-item-row={item.id}
       data-kind={item.kind}
       data-state={item.state}
-      data-layout="card"
-      // The card is white on the light page; its hover is a step off it.
-      className="relative flex h-full min-w-0 flex-col gap-3 rounded-[20px] bg-card p-4 transition-colors hover:bg-muted [.light_&]:shadow-[0_1px_2px_hsl(20_25%_30%/0.05),0_8px_24px_-16px_hsl(20_30%_30%/0.22)]"
-    >
-      <div className="flex min-w-0 items-center gap-3">
-        {row.tile}
-        <div className="min-w-0 flex-1">
-          {/* The whole card is the link: its `after` covers it, the action sits above. */}
-          <Link
-            href={row.href}
-            className="block truncate text-[14.5px] font-semibold after:absolute after:inset-0 after:rounded-[20px] focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring"
-          >
-            <Marked text={item.name} words={highlight} />
-          </Link>
-          {author && <p className="m-0 truncate text-[12.5px] text-muted-foreground"><ProviderWords item={item} line={author} /></p>}
-        </div>
-      </div>
-      <div className="min-w-0 flex-1">
-        <p className={cn('m-0 line-clamp-2 break-words text-[13.5px] text-muted-foreground', !item.description && 'italic opacity-70')}>
-          {item.description ? <Marked text={item.description} words={highlight} /> : t('pluginsArea.items.noDescription')}
-        </p>
-        {rest.length > 0 && (
-          <p className="m-0 mt-1.5 flex min-w-0 flex-wrap gap-x-2.5 text-[12px] tabular-nums text-muted-foreground">
-            {rest.map((line) => <span key={line} className="max-w-full truncate">{line}</span>)}
-          </p>
-        )}
-        {item.note && <p className="m-0 mt-1 line-clamp-2 text-[12.5px] text-warning">{item.note}</p>}
-      </div>
-      <div className="flex min-h-9 flex-wrap items-center justify-between gap-2">
-        <Holders agents={item.usedBy} />
-        {row.action && <div className="relative z-[1] ml-auto flex shrink-0 items-center gap-2">{row.action}</div>}
-      </div>
-    </div>
+      tile={row.tile}
+      name={item.name}
+      href={row.href}
+      // Who holds it takes the foot: the type then follows the author, so it is always written.
+      subtitle={(author || (held && kindTag)) && (
+        <>
+          {author && <ProviderWords item={item} line={author} />}
+          {author && held && kindTag && ' · '}
+          {held && kindTag?.label}
+        </>
+      )}
+      description={item.description}
+      emptyDescription={t('pluginsArea.items.noDescription')}
+      highlight={highlight}
+      extra={(
+        <>
+          {rest.length > 0 && (
+            <p className="m-0 mt-1.5 flex min-w-0 flex-wrap gap-x-2.5 text-[12px] tabular-nums text-muted-foreground">
+              {rest.map((line) => <span key={line} className="max-w-full truncate">{line}</span>)}
+            </p>
+          )}
+          {item.note && <p className="m-0 mt-1 line-clamp-2 text-[12.5px] text-warning">{item.note}</p>}
+        </>
+      )}
+      footer={held ? <Holders agents={item.usedBy} /> : kindTag && <KindTag tag={kindTag} />}
+      action={row.action}
+    />
   );
 }
 

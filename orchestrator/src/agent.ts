@@ -17,6 +17,7 @@ import { randomUUID } from 'node:crypto';
 import { loadGlobalInstructions } from './global-instructions.js';
 import { configuredVaultMcpServer, configuredVaultRoot } from './vault-root.js';
 import { externalConnectorsToCut } from './mcp-least-privilege.js';
+import { accountConnectorsBlocked } from './account-connectors.js';
 import { join, sep } from 'node:path';
 import { loadavg, cpus, homedir } from 'node:os';
 import { agentTrashEnabled, restoreAgentDir, setTrashedAgentRefs, trashAgentDir, type AgentTrashRefs, type AgentTrashRestore } from './agent-trash.js';
@@ -62,7 +63,7 @@ import {
   restoreAgentSkillAttachments, setAgentSkills,
   type AgentSkillsDraft, type AgentSkillsWrite, type ResolvedSkill, type SkillMode, type SkillVia,
 } from './skill-attachments.js';
-import { getMcp, googleHiddenToolRules, refreshToolsCacheFromInit, listMcp } from './mcp.js';
+import { getMcp, googleHiddenToolRules, refreshToolsCacheFromInit, listMcp, blockedNotesConnector } from './mcp.js';
 import { ensureChatAttachmentsDir } from './chat-attachments.js';
 import { taskAttachmentDirs, todoAttachmentDirs } from './attachments.js';
 import { installedProgramOf, pluginPackageDirs, removeAgentPackageCache, worktreeGitDirs } from './mission-fence-target.js';
@@ -1560,7 +1561,7 @@ function backendContextBlock(backend: Backend, model: string | null, mode: strin
     none:
       "- **No permission guard**: nothing arbitrates your tool uses, caution is on you.",
   };
-  const connectors = backend.hostedConnectors
+  const connectors = backend.hostedConnectors && !accountConnectorsBlocked()
     ? "- **Account connectors** (Gmail, Drive…) available besides the Timon MCPs."
     : "- **No account connectors.**"
       + (vault ? ` The vault is a local folder: \`grep\` / \`Read\` on \`${vault}\`.` : '');
@@ -3050,6 +3051,8 @@ async function spawnTurn(args: {
     const externalsToExclude = externalConnectorsToCut(listMcp(), {
       wanted, kept: configuredVaultMcpServer(), readOnly: readOnlyTools || Boolean(readOnlyMission),
     });
+    const notes = blockedNotesConnector();
+    if (notes) console.warn(`[spawn] the notes connector "${notes}" is an account connector of claude.ai, which are blocked: this launch runs without it (Plugins → Connectors to allow them)`);
     if (externalsToExclude.length) {
       cfg.excluded_mcp_servers = [...new Set([...(cfg.excluded_mcp_servers ?? []), ...externalsToExclude])];
       const what = missionTaskId ? `task ${missionTaskId.slice(0, 8)}` : `${readOnlyMission ? 'read-only mission' : 'conversion'} ${missionId.slice(0, 8)}`;
@@ -3908,6 +3911,17 @@ export function relaunchBeforeNextMessage(missionId: string): boolean {
   if (!live || !live.backend.persistentProcess || live.terminationIntent) return false;
   live.relaunchPending = true;
   return true;
+}
+
+/**
+ * A live process keeps the account connectors it loaded at its launch: each one
+ * that brings them is relaunched before its next message, so a change of the
+ * global switch reaches the conversations already open.
+ */
+export function relaunchForAccountConnectors(): void {
+  for (const live of running.values()) {
+    if (live.backend.hostedConnectors) relaunchBeforeNextMessage(live.missionId);
+  }
 }
 
 /**

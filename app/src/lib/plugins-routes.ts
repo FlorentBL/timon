@@ -8,7 +8,11 @@
  */
 import type { AppCardCategory } from '@/components/app-card/app-card-context';
 import type { AreaSpace } from './area-spaces';
-import { isPluginCategory, type PluginCategory } from './plugin-categories';
+import {
+  CONNECTOR_DOMAINS, connectorCategoryOf, isBrowseDomain, isBrowseType, PLUGIN_DOMAINS,
+  type BrowseDomain, type BrowseType,
+} from './plugin-browse';
+import type { PluginCategory } from './plugin-categories';
 
 export const PLUGINS_HOME = '/plugins';
 export const PLUGINS_INSTALLED = '/plugins/installed';
@@ -20,24 +24,28 @@ export type TrustFilter = (typeof TRUST_FILTERS)[number];
 export const SORTS = ['relevance', 'installs', 'name'] as const;
 export type PluginSort = (typeof SORTS)[number];
 
-/** What a list view reads from its address: the search and a category's page. */
+/** What a list view reads from its address: the search, the type and a domain's page. */
 export type ListFilters = {
   q: string;
+  /** The type chip; `null` for all of them. The domain is in the path. */
+  type: BrowseType | null;
   trust: TrustFilter;
   /** `available`: only what is not installed yet. */
   only: 'all' | 'available';
   sort: PluginSort;
 };
 
-export const NO_FILTERS: ListFilters = { q: '', trust: 'all', only: 'all', sort: 'relevance' };
+export const NO_FILTERS: ListFilters = { q: '', type: null, trust: 'all', only: 'all', sort: 'relevance' };
 
 type Params = { get(name: string): string | null };
 
 export function readFilters(params: Params): ListFilters {
   const trust = params.get('trust') as TrustFilter | null;
   const sort = params.get('sort') as PluginSort | null;
+  const type = params.get('type');
   return {
     q: params.get('q') ?? '',
+    type: type && isBrowseType(type) ? type : null,
     trust: trust && TRUST_FILTERS.includes(trust) ? trust : 'all',
     only: params.get('only') === 'available' ? 'available' : 'all',
     sort: sort && SORTS.includes(sort) ? sort : 'relevance',
@@ -51,8 +59,60 @@ function withQuery(path: string, entries: Array<[string, string | null]>): strin
   return text ? `${path}?${text}` : path;
 }
 
-export function listHref(category: PluginCategory | null, filters: Partial<ListFilters> = {}): string {
-  return filtersHref(category ? `/plugins/category/${category}` : PLUGINS_SEARCH, filters);
+export function listHref(domain: BrowseDomain | null, filters: Partial<ListFilters> = {}): string {
+  return filtersHref(domain ? `/plugins/category/${domain}` : PLUGINS_SEARCH, filters);
+}
+
+/** Where a plugin category leads: its domain, or the type it is (`ai`, `appearance`). */
+export function categoryHref(category: PluginCategory, filters: Partial<ListFilters> = {}): string {
+  const domain = PLUGIN_DOMAINS[category];
+  if (domain) return listHref(domain, filters);
+  return listHref(null, { ...filters, type: category === 'ai' ? 'ai' : 'look' });
+}
+
+/**
+ * `/plugins/category/ai` and `…/appearance` are types now: where those two
+ * addresses lead, `null` for any other category.
+ */
+export function legacyCategoryTarget(category: string, params: Params): string | null {
+  if (category !== 'ai' && category !== 'appearance') return null;
+  return categoryHref(category, { ...readFilters(params), type: null });
+}
+
+/**
+ * The address of a type, a domain and words together. MCP connectors keep the
+ * addresses their space has had; everything else is a list of the area.
+ */
+export function browseHref({ type, domain, q = '' }: { type: BrowseType | null; domain: BrowseDomain | null; q?: string }): string {
+  if (type === 'mcp') {
+    const category = domain ? connectorCategoryOf(domain) : null;
+    if (!q && !domain) return CONNECTORS_HOME;
+    if (!q && category) return connectorsCategoryHref(category);
+    if (q && !domain) return spaceSearchHref('connectors', q);
+  }
+  if (!q && !domain && !type) return PLUGINS_HOME;
+  return listHref(domain, { type, q });
+}
+
+/** The type, the domain and the words an address of the plugins and connectors shows. */
+export function browseState(pathname: string, params: Params): { type: BrowseType | null; domain: BrowseDomain | null; q: string } {
+  const space = spaceOfPath(pathname);
+  if (space === 'connectors') {
+    const location = connectorsLocation(pathname);
+    return {
+      type: 'mcp',
+      domain: location.view === 'category' ? CONNECTOR_DOMAINS[location.category] : null,
+      q: location.view === 'search' ? params.get('q') ?? '' : '',
+    };
+  }
+  const location = pluginsLocation(pathname);
+  const listed = location.view === 'search' || location.view === 'category';
+  const filters = readFilters(params);
+  return {
+    type: listed ? filters.type : null,
+    domain: location.view === 'category' ? location.category : null,
+    q: listed ? filters.q : '',
+  };
 }
 
 /** A list view's address with its filters; a publisher's page is one too. */
@@ -60,6 +120,7 @@ export function filtersHref(path: string, filters: Partial<ListFilters>): string
   const next = { ...NO_FILTERS, ...filters };
   return withQuery(path, [
     ['q', next.q],
+    ['type', next.type],
     ['trust', next.trust === 'all' ? null : next.trust],
     ['only', next.only === 'all' ? null : next.only],
     ['sort', next.sort === 'relevance' ? null : next.sort],
@@ -118,7 +179,7 @@ export type PluginsLocation =
   | { view: 'installed' }
   | { view: 'modules' }
   | { view: 'search' }
-  | { view: 'category'; category: PluginCategory }
+  | { view: 'category'; category: BrowseDomain }
   | { view: 'publisher'; handle: string }
   | { view: 'plugin'; id: string };
 
@@ -128,7 +189,7 @@ export function pluginsLocation(pathname: string): PluginsLocation {
   if (first === 'installed') return { view: 'installed' };
   if (first === 'modules') return { view: 'modules' };
   if (first === 'search') return { view: 'search' };
-  if (first === 'category' && rest[0] && isPluginCategory(rest[0])) return { view: 'category', category: rest[0] };
+  if (first === 'category' && rest[0] && isBrowseDomain(rest[0])) return { view: 'category', category: rest[0] };
   if (first === 'publishers' && rest[0]) return { view: 'publisher', handle: pluginIdFromSegments([rest[0]]) };
   if (first === 'catalog' && rest.length > 0) return { view: 'plugin', id: pluginIdFromSegments(rest) };
   return { view: 'home' };

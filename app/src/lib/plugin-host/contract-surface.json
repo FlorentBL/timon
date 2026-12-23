@@ -873,6 +873,14 @@
         "type": "export",
         "since": 37
       },
+      "usePluginTypes": {
+        "type": "export",
+        "since": 37
+      },
+      "usePluginWorlds": {
+        "type": "export",
+        "since": 37
+      },
       "usePluginCover": {
         "type": "export",
         "since": 37

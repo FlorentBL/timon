@@ -6,15 +6,18 @@
  */
 import { useMemo, type ReactElement } from 'react';
 import Link from 'next/link';
+import { Plus } from 'lucide-react';
 import { PageTocLayout } from '@/components/page-toc/page-toc';
+import { Button } from '@/components/ui/button';
 import { t } from '@/lib/i18n';
 import { MCP_FEATURED_SLOT, McpTabProvider } from '@/lib/mcp-tab-context';
 import { Slot, useSlotEntries } from '@/lib/plugin-host/render';
 import { PAGE_TOC_SLOT } from '@/lib/plugin-host/slots';
-import { CONNECTORS_CONNECTED } from '@/lib/plugins-routes';
+import { CONNECTORS_CONNECTED, CONNECTORS_HOME } from '@/lib/plugins-routes';
 import { SourceNotice } from '../../also-in';
 import { Loading, Screen, ScreenHead } from '../../screen-parts';
 import { useAreaSources } from '../../sources';
+import { AccountConnectorsRow } from '../account-row';
 import { useConnectorActions } from '../actions-context';
 import { ConnectorsBento } from '../bento';
 import { OutcomeBanner } from '../outcome-banner';
@@ -65,11 +68,24 @@ export function ConnectorsHomeScreen(): ReactElement {
           <Slot name={MCP_FEATURED_SLOT} />
         </McpTabProvider>
       </div>
+      {/* Last: the account's own connectors stay apart from what was set up here. */}
+      <AccountConnectorsRow />
     </>
   );
   return (
     <Screen testId="connectors-home">
-      <ScreenHead title={t('connectorsSpace.home.title')} subtitle={t('pluginsArea.connectors.subtitle')} />
+      <ScreenHead
+        title={t('pluginsArea.types.mcp')}
+        subtitle={t('pluginsArea.connectors.subtitle')}
+        aside={canManage && (
+          <Button asChild size="sm">
+            <Link href={`${CONNECTORS_HOME}?new=1`}>
+              <Plus aria-hidden />
+              {t('pluginsArea.connectors.add')}
+            </Link>
+          </Button>
+        )}
+      />
       {outcome && <OutcomeBanner outcome={outcome} />}
       <SourceNotice space="connectors" standing={source} />
       {tocClaimed ? <PageTocLayout>{sections}</PageTocLayout> : sections}

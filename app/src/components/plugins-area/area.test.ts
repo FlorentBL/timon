@@ -14,7 +14,10 @@ import { ENTRY, REVOKED, installedPlugin } from '@/components/marketplace/market
 import { resetSlotsForTests } from '@/lib/plugin-host/slots';
 import { categoryOf } from '@/lib/plugin-categories';
 import { categoryCounts, directoryViews, filterViews, groupInstalled, moduleViews, pluginViews, sortViews } from '@/lib/plugin-view';
-import { legacyTarget, listHref, pluginHref, pluginIdFromSegments, pluginsLocation, readFilters } from '@/lib/plugins-routes';
+import {
+  browseHref, browseState, categoryHref, legacyCategoryTarget, legacyTarget, listHref, pluginHref, pluginIdFromSegments,
+  pluginsLocation, readFilters,
+} from '@/lib/plugins-routes';
 import type { PluginPublic } from '@/lib/plugin-gallery';
 import { PluginsAreaProvider, type PluginsArea } from './area-data';
 import { PluginsSidebar } from './sidebar';
@@ -45,10 +48,38 @@ test('each view has its address, and a scoped id keeps a real slash', () => {
   assert.deepEqual(pluginsLocation('/plugins/category/voice'), { view: 'category', category: 'voice' });
   assert.deepEqual(pluginsLocation('/plugins/category/nope'), { view: 'home' });
   assert.deepEqual(pluginsLocation('/plugins/publishers/acme'), { view: 'publisher', handle: 'acme' });
-  const href = listHref('ai', { q: 'open code', trust: 'verified', only: 'available', sort: 'name' });
-  assert.equal(href, '/plugins/category/ai?q=open+code&trust=verified&only=available&sort=name');
-  assert.deepEqual(readFilters(new URL(href, 'http://x').searchParams), { q: 'open code', trust: 'verified', only: 'available', sort: 'name' });
+  const href = listHref('voice', { q: 'open code', type: 'app', trust: 'verified', only: 'available', sort: 'name' });
+  assert.equal(href, '/plugins/category/voice?q=open+code&type=app&trust=verified&only=available&sort=name');
+  assert.deepEqual(readFilters(new URL(href, 'http://x').searchParams), { q: 'open code', type: 'app', trust: 'verified', only: 'available', sort: 'name' });
   assert.equal(listHref(null), '/plugins/search');
+  assert.equal(readFilters(new URLSearchParams('type=widget')).type, null, 'an unknown type filters nothing');
+});
+
+test('a type and a domain combine in the address; MCP connectors keep theirs', () => {
+  assert.equal(browseHref({ type: null, domain: null }), '/plugins');
+  assert.equal(browseHref({ type: 'ai', domain: null }), '/plugins/search?type=ai');
+  assert.equal(browseHref({ type: 'app', domain: 'development' }), '/plugins/category/development?type=app');
+  assert.equal(browseHref({ type: 'mcp', domain: null }), '/plugins/connectors');
+  assert.equal(browseHref({ type: 'mcp', domain: 'development' }), '/plugins/connectors/category/code');
+  assert.equal(browseHref({ type: 'mcp', domain: null, q: 'git' }), '/plugins/connectors/search?q=git');
+  assert.equal(browseHref({ type: 'mcp', domain: 'voice' }), '/plugins/category/voice?type=mcp', 'no connector category for it');
+  const state = (href: string) => {
+    const url = new URL(href, 'http://x');
+    return browseState(url.pathname, url.searchParams);
+  };
+  assert.deepEqual(state('/plugins/category/development?type=app&q=git'), { type: 'app', domain: 'development', q: 'git' });
+  assert.deepEqual(state('/plugins/connectors/category/business'), { type: 'mcp', domain: 'payments', q: '' });
+  assert.deepEqual(state('/plugins/connectors/search?q=git'), { type: 'mcp', domain: null, q: 'git' });
+  assert.deepEqual(state('/plugins?type=ai'), { type: null, domain: null, q: '' }, 'a home filters nothing');
+});
+
+test('the old categories that are now types still lead to their list', () => {
+  const to = (category: string, query = '') => legacyCategoryTarget(category, new URLSearchParams(query));
+  assert.equal(to('ai'), '/plugins/search?type=ai');
+  assert.equal(to('appearance', 'q=dark&sort=name'), '/plugins/search?q=dark&type=look&sort=name');
+  assert.equal(to('voice'), null);
+  assert.equal(categoryHref('ai'), '/plugins/search?type=ai');
+  assert.equal(categoryHref('voice'), '/plugins/category/voice');
 });
 
 test('the addresses of the old one-page gallery still lead somewhere', () => {
@@ -141,7 +172,8 @@ test('the sidebar: Discover and the catalog only with the marketplace on', () =>
   const off = paint(PluginsSidebar, area(false, { canInstall: false }));
   assert.doesNotMatch(off, />Discover</);
   assert.match(off, /aria-current="page"[^>]*href="\/plugins\/installed"/, 'the home is the installed list');
-  assert.match(off, /href="\/plugins\/category\/appearance"/);
+  assert.match(off, /href="\/plugins\/category\/voice"/);
+  assert.doesNotMatch(off, /category\/appearance/, 'appearance is a type, not a domain');
   assert.doesNotMatch(off, />Install a file</);
 });
 

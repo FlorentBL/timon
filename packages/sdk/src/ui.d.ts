@@ -2541,6 +2541,10 @@ declare module '@timon/ui' {
     open(): void;
     /** The row's one action (a switch, Install, Update): a React node Timon drew; `null` when there is none. */
     action: unknown;
+    /** `card`: the plugin stands in a grid of cards. Absent: a line of a list. */
+    layout?: 'row' | 'card';
+    /** What type of thing this is, in the reader's language, for a list that mixes types. */
+    kindTag?: { type: PluginBrowseType; label: string };
   };
   /** The button a `plugins.install` occupant draws (client API 37). */
   export type PluginInstallButtonValue = {
@@ -2591,6 +2595,37 @@ declare module '@timon/ui' {
   export type PluginBentoValue = { cards: PluginBentoCard[] };
   /** The bento of `plugins.bento` (client API 37); `null` outside the slot. */
   export function usePluginBento(): PluginBentoValue | null;
+  /** One of the two worlds of `plugins.worlds` (client API 37). */
+  export type PluginWorld = {
+    /** `plugins` holds the MCP connectors too. */
+    id: 'plugins' | 'skills';
+    name: string;
+    /** One sentence: what this world holds. */
+    text: string;
+    /** What it holds, or what answers the words searched; `null` while it is read. */
+    count: number | null;
+    href: string;
+    current: boolean;
+  };
+  /** The two worlds of `plugins.worlds`; only the ones this account may open. */
+  export type PluginWorldsValue = { worlds: PluginWorld[] };
+  /** The worlds of `plugins.worlds` (client API 37); `null` outside the slot. */
+  export function usePluginWorlds(): PluginWorldsValue | null;
+  /** What a thing of the marketplace is: an application, an MCP connector, an AI provider or a look. */
+  export type PluginBrowseType = 'app' | 'mcp' | 'ai' | 'look';
+  /** One chip of `plugins.types` (client API 37). */
+  export type PluginTypeChip = {
+    id: 'all' | PluginBrowseType;
+    label: string;
+    /** `null` for "All", and while the list is read. */
+    count: number | null;
+    href: string;
+    current: boolean;
+  };
+  /** The chips of `plugins.types`, "All" first. */
+  export type PluginTypesValue = { types: PluginTypeChip[] };
+  /** The chips of `plugins.types` (client API 37); `null` outside the slot. */
+  export function usePluginTypes(): PluginTypesValue | null;
   /** The tile of `plugins.tile` (client API 37); `null` outside the slot. */
   export function usePluginTile(): PluginTileValue | null;
   /** The row of `plugins.row` (client API 37); `null` outside the slot. */
@@ -2657,6 +2692,8 @@ declare module '@timon/ui' {
     action: unknown;
     /** `card`: the item stands in a grid of cards. Absent: a line of a list. */
     layout?: 'row' | 'card';
+    /** What type of thing this is, in the reader's language, for a list that mixes types. */
+    kindTag?: { type: PluginBrowseType; label: string };
   };
   /** The page an `items.page` occupant draws (client API 37). */
   export type ItemPageValue = {

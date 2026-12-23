@@ -9,20 +9,20 @@ The catalog is the **Plugin catalog** plugin (`@timon/marketplace`), on by defau
 
 ## Discover plugins
 
-Open **Plugins**: it starts on **Discover**. The switch at the top of the side column leads to **Connectors** (see [Official connectors](connectors.md)) and **Skills** (see [Agents](agents.md)), and the field under it searches all three: each shows its count, and the results of the two others follow those on screen under **Also in**. You see only the spaces your account may open. The side column lists the categories that hold something, with how many plugins each has; on a narrow window it becomes a band at the top. Press `/` to start a search.
+Open **Plugins**: it starts on **Discover**. Two tabs at the top lead to the two parts of the area: **Plugins and connectors**, what Timon can do, MCP connectors included (see [Official connectors](connectors.md)), and **Skills**, what your agents know how to do (see [Agents](agents.md)). Under them, **types** filter what you see: **All**, **Applications**, **MCP connectors**, **AI providers** and **Appearance**, each with its count. The side column has one search, then **Discover**, **Installed**, and **What for**: the subjects that hold something, such as **Communication**, **Development** or **Payments**, plugins and MCP connectors together. A type and a subject combine. You see only what your account may open. On a narrow window the column becomes a band at the top. Press `/` to start a search.
 
 **Discover** opens on a search box and a mosaic of large cards:
 
-- two plugins put forward, the ones the catalog designates, else **Timon Mail** and **Growth Studio**. Each says where it stands: **Open** once installed, **Install** or **Learn more** when the catalog lists it, **Coming soon** when it does neither. While the catalog cannot be read, a plugin you do not have says instead that the catalog is not available for now;
+- two plugins put forward, the ones the catalog designates, else **Timon Mail** and **Growth Studio**. **View plugin** opens its page, where you install it or open it; a plugin that is neither installed nor listed says **Coming soon**. While the catalog cannot be read, a plugin you do not have says instead that the catalog is not available for now;
 - **Connect your tools**, **Your AI subscriptions**, **Teach them your trade** and **Talk instead of typing**, which lead to the connectors, the AI providers, the skills and the voice plugins. A card shows only when your account may open where it leads and there is something there;
-- up to four categories, with how many plugins each holds.
+- up to four categories of plugins, with how many each holds.
 
 The cards are there even when the catalog is empty or cannot be read. Under them, two lists show only when the catalog has something to fill them:
 
 - **Most installed**: the plugins you do not have yet, ranked by installs;
 - **From the community**: Community plugins.
 
-A category, a search or a publisher's page lists one row per plugin, with its trust level, its publisher and one action: **Install**, **Update**, or where it stands (**Installed**, **Turned off**, **Not loaded**, **Revoked**, **Withdrawn** or **Incompatible**). A search covers both the catalog and your installed plugins; the modules of Timon are not part of it. The words you typed are marked, and a row says what matched when it does not show the word. Filter by trust level or keep only what is **Not installed**, and sort by relevance, installs or name. Each view has its own address, so you can share it or go back to it. The search runs on your computer: nothing you type is sent to the catalog.
+A subject, a type or a search shows plugins and MCP connectors as one grid of cards, each with its type written at its foot and one action: **Install**, **Update** or where it stands (**Installed**, **Turned off**, **Not loaded**, **Revoked**, **Withdrawn** or **Incompatible**) for a plugin, **Connect**, **Connected** or the repair it needs for a connector. A publisher's page lists one row per plugin. A search covers the catalog, your installed plugins and the MCP connectors; the modules of Timon are not part of it. What your skills answer follows under **Also in Skills**. The words you typed are marked, and a card says what matched when it does not show the word. Filter plugins by trust level or keep only what is **Not installed**, and sort by relevance, installs or name. If one of the two sources cannot be read, it says so and the other still answers. Each view has its own address, so you can share it or go back to it. The search runs on your computer: nothing you type is sent to the catalog.
 
 When nothing matches, **Ask an agent for it** opens a new conversation with your main agent, with a message already written in the box. Nothing is sent until you send it.
 
@@ -42,7 +42,7 @@ Timon keeps a copy of the catalog on this computer. Offline, or when the catalog
 
 ## A plugin's page
 
-Click a row to open the plugin's page. Every plugin has one, whether it comes from the catalog, is installed, or both.
+Click a card or a row to open the plugin's page. Every plugin has one, whether it comes from the catalog, is installed, or both.
 
 At the top: its name, its publisher, its trust level, how many times it was installed when the catalog says it, one main action (**Install**, **Update to** a newer version, or **Open** for a plugin with a page of its own) and, once installed, its switch. A warning says when nobody at Timon reviewed the code, when a signature is missing, when the plugin was revoked or needs a newer Timon, and when the page is a copy kept from before the catalog became unreachable.
 

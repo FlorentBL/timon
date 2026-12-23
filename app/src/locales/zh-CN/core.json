@@ -2464,6 +2464,7 @@
     }
   },
   "editPage": {
+    "mcpAccountConnectorsBlocked": "账户连接器对所有代理均已屏蔽。可在“插件 → 连接器”页面底部更改。",
     "tabs": {
       "label": "智能体设置",
       "avatar": "头像",

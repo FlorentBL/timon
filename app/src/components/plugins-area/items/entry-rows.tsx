@@ -27,30 +27,41 @@ export function openSkill(entry: SkillEntry): void {
   openSkillIsland(id, 'preview', shadowed ? { source, format } : undefined);
 }
 
-export function ConnectorRows({ entries, highlight }: { entries: readonly ConnectorEntry[]; highlight?: string[] }): ReactElement {
+/** One connector, as a line of a list or as a card of a grid; the list item is the caller's. */
+export function ConnectorEntryRow({ entry, highlight, layout }: {
+  entry: ConnectorEntry;
+  highlight?: string[];
+  /** `card`: in a grid of cards, which say their type. */
+  layout?: 'card';
+}): ReactElement {
   const router = useRouter();
   return (
+    <PluginBoundary pluginId="items.row">
+      <ItemRow
+        value={{
+          item: entry.item,
+          tile: <ItemTile value={connectorTile(entry, 'md')} />,
+          meta: [
+            // A card keeps its first word for who made it, even when nobody is named.
+            ...(entry.item.author ? [entry.item.author] : layout === 'card' ? [''] : []),
+            ...(entry.server?.tools_count ? [t('mcpPage.toolCount', { count: entry.server.tools_count })] : []),
+          ],
+          highlight,
+          href: entry.href,
+          open: () => router.push(entry.href),
+          action: <ConnectorRowAction entry={entry} />,
+          layout,
+          kindTag: layout === 'card' ? { type: 'mcp', label: t('pluginsArea.types.one.mcp') } : undefined,
+        }}
+      />
+    </PluginBoundary>
+  );
+}
+
+export function ConnectorRows({ entries, highlight }: { entries: readonly ConnectorEntry[]; highlight?: string[] }): ReactElement {
+  return (
     <RowList>
-      {entries.map((entry) => (
-        <li key={entry.item.id}>
-          <PluginBoundary pluginId="items.row">
-            <ItemRow
-              value={{
-                item: entry.item,
-                tile: <ItemTile value={connectorTile(entry, 'md')} />,
-                meta: [
-                  ...(entry.item.author ? [entry.item.author] : []),
-                  ...(entry.server?.tools_count ? [t('mcpPage.toolCount', { count: entry.server.tools_count })] : []),
-                ],
-                highlight,
-                href: entry.href,
-                open: () => router.push(entry.href),
-                action: <ConnectorRowAction entry={entry} />,
-              }}
-            />
-          </PluginBoundary>
-        </li>
-      ))}
+      {entries.map((entry) => <li key={entry.item.id}><ConnectorEntryRow entry={entry} highlight={highlight} /></li>)}
     </RowList>
   );
 }

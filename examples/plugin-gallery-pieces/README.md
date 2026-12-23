@@ -11,6 +11,8 @@ every screen at once:
 | `plugins.install` | `usePluginInstallButton()` | Install or Update, with its steps |
 | `plugins.empty` | `usePluginEmptyState()` | a list with nothing to show |
 | `plugins.bento` | `usePluginBento()` | the cards at the head of Discover |
+| `plugins.worlds` | `usePluginWorlds()` | the two worlds: plugins with MCP connectors, skills |
+| `plugins.types` | `usePluginTypes()` | the types as filters |
 | `items.tile` | `useItemTile()` | the tile of a connector or a skill |
 | `items.row` | `useItemRow()` | one connector or skill of a list |
 | `items.page` | `useItemPage()` | the page of one connector or skill |

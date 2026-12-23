@@ -5,6 +5,7 @@
  * values in place of the references. Shared by a mission's launch (`agent.ts`) and
  * a one-shot prompt (`summary.ts`).
  */
+import { accountConnectorsEnv } from '../account-connectors.js';
 import { assertLaunchIdentity } from './binary-identity.js';
 import { assertLaunchAuthorized, assertLaunchBinary, assertLaunchPinned, pinIdentifiedProgram, type LaunchPin } from './launch-binary.js';
 import { SealedArgvError, SealedEnvError, type LaunchSeal } from './launch-seal.js';
@@ -22,6 +23,10 @@ export async function buildSealedSpawn(
 ): Promise<SpawnResult> {
   let built: SpawnResult = await backend.buildSpawn(spawnOpts);
   if (restrict) built = restrict(built);
+  // Every launch of the daemon comes through here (mission, sub-agent, one-shot), so the global
+  // switch over the account connectors holds for all of them, whatever the dialect wrote.
+  const connectors = accountConnectorsEnv();
+  if (Object.keys(connectors).length) built = { ...built, env: { ...built.env, ...connectors } };
   // The program is chosen by the dialect's code at launch: held to the plugin policy before anything starts.
   assertLaunchBinary(backend.name, built.cmd);
   // A third party's program is the file the operator authorized, checked at EVERY launch (a resume, a

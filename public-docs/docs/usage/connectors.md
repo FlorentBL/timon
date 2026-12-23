@@ -5,7 +5,7 @@ sidebar_position: 2.6
 
 The **official connectors** are the MCP servers of services your agents can work with, such as GitHub, Linear, Notion, Sentry, Stripe or Supabase. Each one is hosted by the service's own publisher. Connecting it takes one click and a sign-in on the publisher's site: you never copy an address or edit a configuration file.
 
-Open **Plugins**, then **Connectors** at the top of the side column. The page opens on a few examples of what connectors are for, then **Connected**, the servers your agents can already be given, then the official connectors grouped by category (Code, Data, Design, Productivity, Payments). The side column lists those categories and a **Connected** view, and **Search everywhere** finds connectors and your own servers, along with plugins and skills.
+Open **Plugins**, then the **MCP connectors** type under the tabs. MCP is the standard that links these services to AI. The page opens on a few examples of what connectors are for, then **Connected**, the servers your agents can already be given, then the official connectors grouped by category (Code, Data, Design, Productivity, Payments). Connectors also appear with plugins in the lists, in the search and under their subject in the side column, and the ones you connected are listed under **Installed**.
 
 Click a connector to open its page. **Overview** shows examples of requests, how it connects, what it does, and links to the publisher's website, privacy policy and terms of use. **Agents** says who can use it. **Tools** lists the tool names Timon read the last time an agent started with the server, and says so when it has none yet.
 
@@ -25,7 +25,7 @@ Connecting creates an MCP server named `app-<name>`, for example `app-linear`: i
 
 ## Connected: what works and what needs you
 
-**Connected** lists every declared server: the official connectors, the servers you or an agent added, those a plugin brought, and those Claude loads by itself. Each line says where the server stands, and when it needs you, offers the one step that repairs it: sign in again, replace the key, check the settings, open the plugin or open the vault. A connector a plugin declared, or one attached on its request, says **Provided by** and the plugin's name, which leads to the plugin's page.
+**Connected** lists every declared server: the official connectors, the servers you or an agent added, those a plugin brought, and those Claude loads from its local configuration on this machine (the [connectors of your claude.ai account](#connectors-of-your-claudeai-account) have their own line, at the bottom of the page). Each line says where the server stands, and when it needs you, offers the one step that repairs it: sign in again, replace the key, check the settings, open the plugin or open the vault. A connector a plugin declared, or one attached on its request, says **Provided by** and the plugin's name, which leads to the plugin's page.
 
 ## Give a connector to an agent
 
@@ -35,6 +35,31 @@ Agents running on a backend that only loads local MCP servers do not receive con
 
 If Linear showed **Connected** but your agent saw no tools and reported `-32001`, try a new conversation after updating Timon. Existing sign-ins work with the corrected authorization header. If the error persists, check its `error.data.reason`. For `oauth_refresh_failed` or `oauth_refresh_unavailable`, sign in again. For `upstream_unauthorized`, check the account or key with the publisher.
 
+## Connectors of your claude.ai account
+
+If you sign Claude in with a claude.ai account, the connectors you set up on claude.ai (Gmail, Asana, Box…) come with it. **Timon blocks them by default**: no agent loads them, in a chat, a task or a routine, whatever its own settings, and a connector you add on claude.ai later is blocked too. They are not listed among your connectors and do not count as connected.
+
+When Timon has found some, one line at the bottom of **Plugins → Connectors** says how many and where they stand. **Show the list** names them, **Allow** switches them on or off, and **Remove from Timon** takes them out. The same setting is on the page of the Claude provider, under **Settings → AI models → Providers → Anthropic**.
+
+| State | Agents | In Timon |
+|---|---|---|
+| Blocked (default) | None loads them. | One line at the bottom of the connectors page. |
+| Allowed | Claude agents can use them, and each agent's own choices apply again. | The same line. |
+| Removed | None loads them. | They show nowhere: not on the connectors page, in search, in an agent's settings or in the lists of MCP servers (`timon mcp list`, `mcp_server_list`). |
+
+Nothing is deleted on claude.ai, and each agent's own choices are kept: allowing the connectors again restores them. Once they are removed, bring them back from the Anthropic provider page.
+
+Changing this takes an account allowed to manage MCP servers. An agent can read the setting (`mcp_account_connectors`) but not change it. From a terminal:
+
+```bash
+timon mcp account-connectors            # show the current state
+timon mcp account-connectors allowed    # or blocked, removed
+```
+
+`TIMON_ACCOUNT_CONNECTORS`, set in the environment or the configuration file, decides instead, and the screens can no longer change it.
+
+If Timon had already found such connectors when they became blocked, a notification says so once. It also names your notes connector if it is one of them.
+
 ## Disconnect a connector
 
 Open the connector's page and press **Disconnect**. The confirmation names the agents that will lose its tools. Its MCP server is removed, and so is its key if it has one. Agents that used it lose its tools the next time they start. To revoke the access you granted at sign-in, also remove it from your account settings on the publisher's site.
@@ -43,7 +68,7 @@ If you added an MCP server called `app-<name>` by hand, the matching connector s
 
 ## Add a server that is not in the list
 
-**Add an MCP server**, at the bottom of the side column, opens the MCP server form. There you can add any MCP server: a remote address with its own headers, or a program that runs on your machine. A server you added this way is edited or deleted from its line in **Connected** or from its page; deleting it asks first and names the agents that will lose it.
+**Add an MCP server**, at the top of the page and at the bottom of the side column, opens the MCP server form. There you can add any MCP server: a remote address with its own headers, or a program that runs on your machine. A server you added this way is edited or deleted from its line in **Connected** or from its page; deleting it asks first and names the agents that will lose it.
 
 The headers of a remote server, an API key for example, are kept in the secrets vault and are not written into the agents' configuration: the agent talks to Timon, which adds the headers when it relays each call to the server. Once saved, a header value shows as `***` in the form: leave it as is to keep the value, or type a new one to replace it. This needs the secrets vault. If it is switched off, the server's line reads **Needs the vault** and agents do not get the server until you switch the vault back on; the headers you typed are kept and move into the vault as soon as you switch it back on.
 

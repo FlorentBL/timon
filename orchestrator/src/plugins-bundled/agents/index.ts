@@ -18,6 +18,7 @@ import { migrateConfigSkills, migrateTrashedAgentSkills } from '../../agent-skil
 import { sweepDeletedAgentGrants } from '../../agent-grants-migration.js';
 import { migrateInjectedMcpStubs } from '../../injected-mcp-migration.js';
 import { replayLatestInit } from '../../init-replay.js';
+import { announceBlockedAccountConnectors } from '../../account-connectors-notice.js';
 import { whenHttpListening } from '../../http-ready.js';
 import { reconcileMainSeat, watchMainSeat } from '../../main-seat.js';
 import { purgeExpiredAgentTrash } from '../../agent-trash.js';
@@ -107,7 +108,12 @@ export function apply(ctx: Context): void {
       // the claude.ai connectors at the next agent spawn, so not at all
       // after a plain restart. Once the API listens: on a large home the search reads the whole
       // events table, and the start used to wait for it (`init-replay.ts`).
-      cancelReplay = whenHttpListening(() => { void replayLatestInit(() => !active); });
+      cancelReplay = whenHttpListening(() => {
+        // After the replay, which may be what first records the account connectors.
+        void replayLatestInit(() => !active).then(() => {
+          if (active) announceBlockedAccountConnectors();
+        }).catch((err: Error) => console.warn(`[agents] account connectors notice failed: ${err.message}`));
+      });
     }).catch((error: Error) => console.error(`[agents] initialization failed: ${error.message}`));
     return () => { active = false; cancelReplay(); };
   });

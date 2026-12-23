@@ -120,7 +120,9 @@ export function connectorEntries(
     out.push(entryOf(id, view, byId.get(id) ?? null, agents, locale, { vaultOff: !vault }));
   }
   for (const server of servers) {
-    if (!taken.has(server.id)) out.push(entryOf(server.id, null, server, agents, locale, { shadows: shadowed.get(server.id) }));
+    // The claude.ai account connectors have no card, count or search hit: one row says them all (`account-row.tsx`).
+    if (taken.has(server.id) || server.source === 'claude_ai') continue;
+    out.push(entryOf(server.id, null, server, agents, locale, { shadows: shadowed.get(server.id) }));
   }
   return out;
 }

@@ -142,7 +142,7 @@ test('the plugins put forward are the shipped ones until the catalog designates 
   assert.doesNotMatch(html, /data-bento="(timon-mail|growth-studio)"/);
 });
 
-test('a plugin put forward says where it stands: Open, Install, or Coming soon', () => {
+test('a plugin put forward leads to its page, never into the plugin', () => {
   const soon = paint(DiscoverScreen, area([], CATALOG));
   for (const id of ['timon-mail', 'growth-studio']) {
     assert.match(card(soon, id), /data-status="soon"[\s\S]*>Coming soon</);
@@ -153,14 +153,14 @@ test('a plugin put forward says where it stands: Open, Install, or Coming soon',
   const listed = paint(DiscoverScreen, area([], [entry('timon-mail', { installs: 3 })]));
   const available = card(listed, 'timon-mail');
   assert.match(available, /data-status="available"/);
-  assert.match(available, /data-plugin-install="install"/);
-  assert.match(available, />Learn more</);
+  assert.doesNotMatch(available, /data-plugin-install/, 'installing is said on the page');
+  assert.match(available, />View plugin</);
   assert.deepEqual(links(available), ['/plugins/catalog/timon-mail'], 'one link a card');
 
   const here: PluginPublic[] = [{ ...installedPlugin('growth-studio', '1.0.0'), route: '/growth', categories: ['publishing'] }];
   const installed = card(paint(DiscoverScreen, area(here, [])), 'growth-studio');
-  assert.match(installed, /data-status="installed"[\s\S]*>Open Growth Studio</);
-  assert.deepEqual(links(installed), ['/growth']);
+  assert.match(installed, /data-status="installed"[\s\S]*>View plugin</);
+  assert.deepEqual(links(installed), ['/plugins/catalog/growth-studio'], 'it runs and has a screen: still its page');
   assert.doesNotMatch(installed, /data-plugin-install/);
 
   const off: PluginPublic[] = [{ ...here[0]!, state: 'disabled', wanted: false }];
@@ -219,7 +219,7 @@ test('a card whose function is not offered, or holds nothing, is left out', () =
     'category:communication', 'category:development', 'category:appearance', 'category:monitoring',
   ]);
   assert.deepEqual(links(card(html, 'connectors')), ['/plugins/connectors']);
-  assert.deepEqual(links(card(html, 'subscriptions')), ['/plugins/category/ai']);
+  assert.deepEqual(links(card(html, 'subscriptions')), ['/plugins/search?type=ai']);
   assert.deepEqual(links(card(html, 'skills')), ['/plugins/skills']);
   assert.deepEqual(links(card(html, 'voice')), ['/plugins/category/voice']);
   assert.match(card(html, 'category:development'), />2 plugins</);
@@ -285,7 +285,7 @@ test('results: the word marked, or said when the row does not show it', () => {
   const named = paint(ListScreen, area([], CATALOG), '/plugins/search', 'q=mail');
   assert.match(named, /<mark[^>]*>Mail<\/mark>/);
   assert.doesNotMatch(named, /Matches “/);
-  const within = paint(ListScreen, area([], CATALOG), '/plugins/category/appearance', 'q=papier');
+  const within = paint(ListScreen, area([], CATALOG), '/plugins/category/development', 'q=quiet');
   assert.match(within, />Search everywhere</);
 });
 

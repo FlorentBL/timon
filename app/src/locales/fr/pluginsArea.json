@@ -9,7 +9,7 @@
       "clear": "Effacer la recherche",
       "discover": "Découvrir",
       "installed": "Installés",
-      "categories": "Catégories",
+      "categories": "Pour quoi faire",
       "modules": "Modules de Timon",
       "installFile": "Installer un fichier",
       "results": "Résultats"
@@ -23,6 +23,10 @@
       "voice": { "name": "Voix", "text": "Dicter et écouter." },
       "monitoring": { "name": "Suivi", "text": "Voir ce qui tourne et ce que ça coûte." },
       "appearance": { "name": "Apparence", "text": "Les thèmes et l'allure de l'application." },
+      "productivity": { "name": "Productivité", "text": "Les documents, les tâches et les outils de tous les jours." },
+      "data": { "name": "Données", "text": "Les bases, les chiffres et ce que vous mesurez." },
+      "design": { "name": "Design", "text": "Les maquettes, les images et les outils de création." },
+      "payments": { "name": "Paiements", "text": "La facturation, les abonnements et l'argent." },
       "other": { "name": "Autres", "text": "Tout ce qui n'entre nulle part ailleurs." }
     },
     "pieces": {
@@ -44,9 +48,22 @@
       "noMatch": "Aucun plugin avec ces filtres",
       "clearFilters": "Retirer les filtres"
     },
-    "spaces": { "label": "Plugins, connecteurs et skills" },
+    "worlds": {
+      "label": "Plugins, connecteurs et skills",
+      "plugins": { "name": "Plugins et connecteurs", "text": "Ce que Timon peut faire : applications, services, modèles, thèmes" },
+      "skills": { "name": "Skills", "text": "Ce que vos agents savent faire : vos méthodes, écrites une fois" }
+    },
+    "types": {
+      "label": "Type",
+      "all": "Tout",
+      "app": "Applications",
+      "mcp": "Connecteurs MCP",
+      "ai": "Fournisseurs d'IA",
+      "look": "Apparence",
+      "one": { "app": "Application", "mcp": "Connecteur MCP", "ai": "Fournisseur d'IA", "look": "Apparence" }
+    },
     "connectors": {
-      "subtitle": "Les services où vos agents peuvent agir. Connectez-en un, puis choisissez les agents qui y ont droit.",
+      "subtitle": "Vos agents agissent dans Notion, GitHub ou Stripe avec votre compte. MCP est le standard qui relie ces services à l’IA.",
       "connected": "Connectés",
       "connectedSubtitle": "Ce que vous pouvez donner à vos agents aujourd'hui.",
       "add": "Ajouter un serveur MCP",
@@ -132,9 +149,7 @@
       "file": "Fichier"
     },
     "search": {
-      "connectors": "{count, plural, one {# connecteur} other {# connecteurs}} pour « {query} »",
       "skills": "{count, plural, one {# skill} other {# skills}} pour « {query} »",
-      "noConnector": "Aucun connecteur à ce nom",
       "noSkill": "Aucun skill à ce nom",
       "alsoIn": "Aussi dans {space}",
       "seeAll": "Voir les {count}",

@@ -25,6 +25,8 @@ import {
 import { join } from 'node:path';
 import { TIMON_HOME, expandPath, portablePath } from './paths.js';
 import { isInjectedMcpServer, isInjectedMcpStubId } from './injected-mcp.js';
+import { accountConnectorsBlocked, isHiddenAccountConnector } from './account-connectors.js';
+import { configuredVaultMcpServer } from './vault-root.js';
 import { grepaiIndexAvailable } from './grepai-module.js';
 import {
   serializeCodexMcpToml, serializeGrokMcpToml, serializeMcpJson, type McpLaunchServer,
@@ -400,6 +402,23 @@ export function listMcp(): McpSummary[] {
     if (s && !isInjectedStub(s)) out.push(summarise(s));
   }
   return out.sort((a, b) => a.id.localeCompare(b.id));
+}
+
+/**
+ * What a person or an agent may be shown: `listMcp` without the account
+ * connectors once they are removed from Timon. The launch, the default
+ * exclusions and every cut keep reading `listMcp`.
+ */
+export function listVisibleMcp(): McpSummary[] {
+  return listMcp().filter((s) => !isHiddenAccountConnector(s));
+}
+
+/** The notes connector the user named (`TIMON_VAULT_MCP_SERVER`), when the global switch keeps agents from it. */
+export function blockedNotesConnector(): string | null {
+  const id = configuredVaultMcpServer();
+  if (!id || !ID_RE.test(id) || !accountConnectorsBlocked()) return null;
+  const server = readRaw(id);
+  return server?.source === 'claude_ai' ? server.name || id : null;
 }
 
 /**
@@ -1861,6 +1880,8 @@ export function refreshToolsCacheFromInit(initPayload: unknown, missionId?: stri
     const id = ('ext-' + key).toLowerCase().replace(/[^a-z0-9._-]+/g, '-');
     if (!ID_RE.test(id)) continue;
     const source = discoveredSource(key);
+    // Removed from Timon: an init replayed at boot, or one of a launch made before, must not bring it back.
+    if (isHiddenAccountConnector({ source })) continue;
     const stub: McpServer = {
       id,
       name: key,

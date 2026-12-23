@@ -2359,6 +2359,7 @@
     }
   },
   "editPage": {
+    "mcpAccountConnectorsBlocked": "Account connectors are blocked for every agent. Change it at the bottom of Plugins → Connectors.",
     "newAgent": "New agent",
     "nameRequired": "Give the agent a name.",
     "identifierPending": "Taken from the name",
