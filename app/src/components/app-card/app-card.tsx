@@ -100,7 +100,8 @@ function CardAction({ host }: { host: AppCardValue }): ReactElement {
       onClick={() => void host.connect()}
     >
       {status === 'connecting' ? <Loader2 className="size-3.5 animate-spin" /> : <Plus className="size-3.5" />}
-      {status === 'consent' ? t('apps.action.finishSignIn') : t('apps.action.connect')}
+      {/* A sign-in still to give reads as it does in the list of connected ones. */}
+      {status === 'consent' ? t('connectorsSpace.repair.signin') : t('apps.action.connect')}
     </Button>
   );
 }
@@ -123,7 +124,7 @@ export function ProductAppCard(): ReactElement | null {
           >
             {app.name}
           </Link>
-          <div className="truncate text-[12.5px] text-muted-foreground">{app.publisher}</div>
+          {app.publisher !== app.name && <div className="truncate text-[12.5px] text-muted-foreground">{app.publisher}</div>}
         </div>
       </div>
       <p className="m-0 line-clamp-2 flex-1 text-[13.5px] text-muted-foreground">{app.tagline}</p>

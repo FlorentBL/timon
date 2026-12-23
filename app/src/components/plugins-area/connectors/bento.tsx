@@ -56,14 +56,14 @@ export function ConnectorsBento({ entries }: { entries: readonly ConnectorEntry[
             </div>
           )}
         >
-          <div className="mt-auto flex flex-col gap-2 px-6 pb-6 pt-4 text-[13.5px]" aria-hidden>
-            {wide.examples[0] && <span className="max-w-[88%] self-end rounded-2xl rounded-br-[5px] bg-foreground px-3.5 py-2 text-background">{wide.examples[0]}</span>}
-            {wide.examples[1] && (
-              <span className="flex max-w-[88%] items-center gap-2 self-start rounded-2xl rounded-bl-[5px] bg-card px-3.5 py-2">
-                <ItemTile value={connectorTile(wide, 'sm')} />
-                <span className="min-w-0">{wide.examples[1]}</span>
-              </span>
-            )}
+          {/* Both are things to ask: the catalogue holds requests, no answers. */}
+          <div className="mt-auto flex items-end gap-3 px-6 pb-6 pt-4 text-[13.5px]" aria-hidden>
+            <ItemTile value={connectorTile(wide, 'md')} />
+            <div className="flex min-w-0 flex-1 flex-col items-end gap-2">
+              {wide.examples.slice(0, 2).map((example) => (
+                <span key={example} className="max-w-[88%] rounded-2xl rounded-br-[5px] bg-foreground px-3.5 py-2 text-background">{example}</span>
+              ))}
+            </div>
           </div>
         </Cell>
       )}

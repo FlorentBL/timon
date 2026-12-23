@@ -14,9 +14,7 @@
       "blocked": "Naam bezet"
     },
     "action": {
-      "connect": "Koppelen",
-      "finishSignIn": "Aanmelding afronden",
-      "disconnect": "Ontkoppelen"
+      "connect": "Koppelen",      "disconnect": "Ontkoppelen"
     },
     "details": {
       "status": {

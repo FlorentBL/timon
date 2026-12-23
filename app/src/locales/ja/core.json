@@ -14,9 +14,7 @@
       "blocked": "名前が使用済み"
     },
     "action": {
-      "connect": "接続",
-      "finishSignIn": "サインインを完了",
-      "disconnect": "切断"
+      "connect": "接続",      "disconnect": "切断"
     },
     "details": {
       "status": {

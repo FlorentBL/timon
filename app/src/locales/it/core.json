@@ -14,9 +14,7 @@
       "blocked": "Nome già in uso"
     },
     "action": {
-      "connect": "Collega",
-      "finishSignIn": "Completa l’accesso",
-      "disconnect": "Scollega"
+      "connect": "Collega",      "disconnect": "Scollega"
     },
     "details": {
       "status": {
