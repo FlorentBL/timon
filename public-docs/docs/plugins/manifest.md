@@ -14,7 +14,7 @@ The `timon` field in `package.json` declares the plugin contract. The npm packag
 | `cover` | Optional package-relative image path, not a remote URL |
 | `icon` | Optional package-relative SVG: the picto of the gallery card, painted as a mask in the theme's text colour (only its shape counts; a 24×24 line drawing reads best). Not a remote URL |
 | `screenshots` | Additional package-relative images; default `[]` |
-| `title`, `summary`, `categories`, `keywords`, `homepage`, `repository`, `support` | Optional presentation of the plugin's page and of the catalogue's cards. Need `apiVersion: 35` to be checked ([below](#presentation)) |
+| `title`, `summary`, `categories`, `keywords`, `homepage`, `repository`, `support` | Optional presentation of the plugin's page and of the catalogue's cards. Need `apiVersion: 37` to be checked ([below](#presentation)) |
 | `permissions` | Requested capabilities; default `[]` |
 | `client.slots` | Admitted UI surfaces; default `[]` |
 | `client.external` | External module declarations; default `[]` |
@@ -39,7 +39,7 @@ Unknown manifest keys are ignored. Known fields with invalid values, incompatibl
 
 ## Presentation
 
-Besides `label`, `description`, `author`, `cover`, `icon` and `screenshots`, a manifest can describe the plugin for its page and for the marketplace's cards and search (API 35). Every field is optional; the price of a plugin is never part of its manifest.
+Besides `label`, `description`, `author`, `cover`, `icon` and `screenshots`, a manifest can describe the plugin for its page and for the marketplace's cards and search (API 37). Every field is optional; the price of a plugin is never part of its manifest.
 
 | Field | Contract |
 | --- | --- |
@@ -54,7 +54,7 @@ Besides `label`, `description`, `author`, `cover`, `icon` and `screenshots`, a m
 ```json
 "timon": {
   "id": "acme-crm-sync",
-  "apiVersion": 35,
+  "apiVersion": 37,
   "label": "Acme CRM",
   "title": "Acme CRM sync: your contacts in every agent",
   "summary": "Keeps the Acme CRM contacts your agents read up to date.",
@@ -66,7 +66,7 @@ Besides `label`, `description`, `author`, `cover`, `icon` and `screenshots`, a m
 }
 ```
 
-From `apiVersion: 35`, an invalid presentation field refuses the manifest, naming the field. A manifest that declares less loads on older versions of Timon, which ignore these fields; on a Timon that implements contract 35 or later, an invalid one is dropped rather than refused, and a valid one is read. `PluginPresentation` in `@timon-ai/sdk` lists every presentation field.
+From `apiVersion: 37`, an invalid presentation field refuses the manifest, naming the field. A manifest that declares less loads on older versions of Timon, which ignore these fields; on a Timon that implements contract 37 or later, an invalid one is dropped rather than refused, and a valid one is read. `PluginPresentation` in `@timon-ai/sdk` lists every presentation field.
 
 ### Categories
 

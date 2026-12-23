@@ -1795,7 +1795,7 @@ declare module '@timon/ui' {
   /**
    * The Connectors space around an `mcp.featured` occupant (client API 15);
    * `null` outside that slot. `query` is what the view was searched for, to
-   * filter a section with. From API 35, a view may show one `category` of the
+   * filter a section with. From API 37, a view may show one `category` of the
    * official connectors only, or what is `connectedOnly`.
    */
   export function useMcpTab(): {
@@ -2336,10 +2336,10 @@ declare module '@timon/ui' {
    */
   export const ProjectSignalAction: PlatformComponent;
 
-  /** How far Timon vouches for a catalog plugin's publisher (client API 35). */
+  /** How far Timon vouches for a catalog plugin's publisher (client API 37). */
   export type MarketplaceTrust = 'official' | 'verified' | 'community';
   /**
-   * Where a catalog plugin stands on this machine (client API 35): `available`
+   * Where a catalog plugin stands on this machine (client API 37): `available`
    * (not installed, offered), `installed`, `update` (installed, a newer version
    * runs here), `refused` (revoked, withdrawn, or needing another Timon).
    */
@@ -2399,7 +2399,7 @@ declare module '@timon/ui' {
     revoked?: boolean;
   };
   /**
-   * The plugin a `marketplace.card` occupant is painted for (client API 35):
+   * The plugin a `marketplace.card` occupant is painted for (client API 37):
    * one card of the gallery's Discover tab or of a publisher's page. Never
    * load an address of the catalog from the card (its page's icon included):
    * everything the catalog says reaches the browser through the daemon.
@@ -2418,9 +2418,9 @@ declare module '@timon/ui' {
     install: (() => void) | null;
     installing: boolean;
   };
-  /** The card of `marketplace.card` (client API 35); `null` outside the slot. */
+  /** The card of `marketplace.card` (client API 37); `null` outside the slot. */
   export function useMarketplaceCard(): MarketplaceCardValue | null;
-  /** A plugin's page as the catalog serves it (client API 35). Links are `https:` or `null`. */
+  /** A plugin's page as the catalog serves it (client API 37). Links are `https:` or `null`. */
   export type MarketplacePluginPage = {
     id: string;
     publisher: { handle: string; displayName: string; verified: boolean };
@@ -2451,7 +2451,7 @@ declare module '@timon/ui' {
   };
   /**
    * The page a `marketplace.page` occupant draws, and a `marketplace.plugin.section`
-   * block reads (client API 35). The gestures are the host's: `install`,
+   * block reads (client API 37). The gestures are the host's: `install`,
    * `updateNow` and `revert` open the product's consent sheet or ask the
    * daemon; offer them only when `canManage`. `readme.html` is already
    * sanitised and loads nothing: render it as is.
@@ -2481,14 +2481,14 @@ declare module '@timon/ui' {
     publisherHref: string | null;
     back(): void;
   };
-  /** The page of `marketplace.page` and `marketplace.plugin.section` (client API 35); `null` elsewhere. */
+  /** The page of `marketplace.page` and `marketplace.plugin.section` (client API 37); `null` elsewhere. */
   export function useMarketplacePage(): MarketplacePageValue | null;
 
-  /** The category a plugin is listed under in the Plugins area (client API 35). */
+  /** The category a plugin is listed under in the Plugins area (client API 37). */
   export type PluginCategory = MarketplaceCategory;
   /** Where a plugin stands: `blocked` is installed and refused by Timon, `refused` is not installable. */
   export type PluginState = 'available' | 'active' | 'disabled' | 'blocked' | 'refused';
-  /** The tile a `plugins.tile` occupant draws (client API 35). */
+  /** The tile a `plugins.tile` occupant draws (client API 37). */
   export type PluginTileValue = {
     id: string;
     name: string;
@@ -2505,7 +2505,7 @@ declare module '@timon/ui' {
     imageUrl: string | null;
     size: 'sm' | 'md' | 'lg';
   };
-  /** The row a `plugins.row` occupant draws (client API 35). */
+  /** The row a `plugins.row` occupant draws (client API 37). */
   export type PluginRowValue = {
     plugin: {
       id: string;
@@ -2542,7 +2542,7 @@ declare module '@timon/ui' {
     /** The row's one action (a switch, Install, Update): a React node Timon drew; `null` when there is none. */
     action: unknown;
   };
-  /** The button a `plugins.install` occupant draws (client API 35). */
+  /** The button a `plugins.install` occupant draws (client API 37). */
   export type PluginInstallButtonValue = {
     id: string;
     name: string;
@@ -2552,14 +2552,14 @@ declare module '@timon/ui' {
     run: (() => void) | null;
     size: 'md' | 'lg';
   };
-  /** The empty state a `plugins.empty` occupant draws (client API 35). */
+  /** The empty state a `plugins.empty` occupant draws (client API 37). */
   export type PluginEmptyStateValue = {
     title: string;
     text: string | null;
     /** `primary`: the way out the screen recommends. */
     action: { label: string; run(): void; primary?: boolean } | null;
   };
-  /** One card of the bento at the head of Discover, `plugins.bento` (client API 35). */
+  /** One card of the bento at the head of Discover, `plugins.bento` (client API 37). */
   export type PluginBentoCard = {
     /** `connectors`, `category:development`, or the id of a plugin put forward. */
     id: string;
@@ -2587,20 +2587,20 @@ declare module '@timon/ui' {
     mediumColumns: number;
     rows: 1 | 2;
   };
-  /** The cards of `plugins.bento`, in reading order (client API 35). */
+  /** The cards of `plugins.bento`, in reading order (client API 37). */
   export type PluginBentoValue = { cards: PluginBentoCard[] };
-  /** The bento of `plugins.bento` (client API 35); `null` outside the slot. */
+  /** The bento of `plugins.bento` (client API 37); `null` outside the slot. */
   export function usePluginBento(): PluginBentoValue | null;
-  /** The tile of `plugins.tile` (client API 35); `null` outside the slot. */
+  /** The tile of `plugins.tile` (client API 37); `null` outside the slot. */
   export function usePluginTile(): PluginTileValue | null;
-  /** The row of `plugins.row` (client API 35); `null` outside the slot. */
+  /** The row of `plugins.row` (client API 37); `null` outside the slot. */
   export function usePluginRow(): PluginRowValue | null;
-  /** The button of `plugins.install` (client API 35); `null` outside the slot. */
+  /** The button of `plugins.install` (client API 37); `null` outside the slot. */
   export function usePluginInstallButton(): PluginInstallButtonValue | null;
-  /** The empty state of `plugins.empty` (client API 35); `null` outside the slot. */
+  /** The empty state of `plugins.empty` (client API 37); `null` outside the slot. */
   export function usePluginEmptyState(): PluginEmptyStateValue | null;
 
-  /** What the common card of the Plugins area presents (client API 35). Plugins keep their own pieces. */
+  /** What the common card of the Plugins area presents (client API 37). Plugins keep their own pieces. */
   export type ItemKind = 'connector' | 'skill';
   /**
    * `available`: offered, not set up. `connected`: a connector agents can be
@@ -2627,7 +2627,7 @@ declare module '@timon/ui' {
      */
     providedBy?: { id: string; name: string; href: string | null };
   };
-  /** The tile an `items.tile` occupant draws (client API 35). */
+  /** The tile an `items.tile` occupant draws (client API 37). */
   export type ItemTileValue = {
     kind: ItemKind;
     id: string;
@@ -2641,7 +2641,7 @@ declare module '@timon/ui' {
     hue: number;
     size: 'sm' | 'md' | 'lg';
   };
-  /** The row an `items.row` occupant draws (client API 35). */
+  /** The row an `items.row` occupant draws (client API 37). */
   export type ItemRowValue = {
     item: AreaItem;
     /** The tile of this item, `items.tile` included: a React node, to place as given. */
@@ -2658,7 +2658,7 @@ declare module '@timon/ui' {
     /** `card`: the item stands in a grid of cards. Absent: a line of a list. */
     layout?: 'row' | 'card';
   };
-  /** The page an `items.page` occupant draws (client API 35). */
+  /** The page an `items.page` occupant draws (client API 37). */
   export type ItemPageValue = {
     item: AreaItem;
     /** The large tile, `items.tile` included: a React node. */
@@ -2674,11 +2674,11 @@ declare module '@timon/ui' {
     /** The column beside it: a React node; `null` when there is nothing to add. */
     aside: unknown;
   };
-  /** The tile of `items.tile` (client API 35); `null` outside the slot. */
+  /** The tile of `items.tile` (client API 37); `null` outside the slot. */
   export function useItemTile(): ItemTileValue | null;
-  /** The row of `items.row` (client API 35); `null` outside the slot. */
+  /** The row of `items.row` (client API 37); `null` outside the slot. */
   export function useItemRow(): ItemRowValue | null;
-  /** The page of `items.page` (client API 35); `null` outside the slot. */
+  /** The page of `items.page` (client API 37); `null` outside the slot. */
   export function useItemPage(): ItemPageValue | null;
 
   /** How wide an attachment of a skill reaches, widest first. */
@@ -2711,7 +2711,7 @@ declare module '@timon/ui' {
     /** Global scope already holds the skill: nothing left to add there. */
     taken: boolean;
   };
-  /** Who receives a skill, what a `skills.recipients` occupant draws (client API 35). */
+  /** Who receives a skill, what a `skills.recipients` occupant draws (client API 37). */
   export type SkillRecipientsValue = {
     /** The skill's id. */
     skill: string;
@@ -2756,16 +2756,16 @@ declare module '@timon/ui' {
     /** The id of the control, for the `htmlFor` of the agent's name. */
     controlId: string;
   };
-  /** The agents a skill can be given to, what a `skills.holders` occupant draws (client API 35). */
+  /** The agents a skill can be given to, what a `skills.holders` occupant draws (client API 37). */
   export type SkillHoldersValue = {
     /** The skill's id. */
     skill: string;
     /** Every agent this account may see, in reading order. */
     agents: SkillHolder[];
   };
-  /** The attachments of `skills.recipients` (client API 35); `null` outside the slot. */
+  /** The attachments of `skills.recipients` (client API 37); `null` outside the slot. */
   export function useSkillRecipients(): SkillRecipientsValue | null;
-  /** The agents of `skills.holders` (client API 35); `null` outside the slot. */
+  /** The agents of `skills.holders` (client API 37); `null` outside the slot. */
   export function useSkillHolders(): SkillHoldersValue | null;
 
   /**

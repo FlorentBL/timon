@@ -2,7 +2,7 @@
 
 /**
  * What the occupants of the two pieces several skill screens share are painted
- * for (client API 35): who receives a skill (`skills.recipients`) and the
+ * for (client API 37): who receives a skill (`skills.recipients`) and the
  * agents it can be given to (`skills.holders`). The host keeps every read,
  * every write and every access check: an occupant places what it is handed.
  */

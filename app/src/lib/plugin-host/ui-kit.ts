@@ -255,18 +255,18 @@ export const UI_KIT = {
   // A project's state line (client API 24, `project.signal`): the project, card or panel,
   // whether it sleeps, and `report` for the problems it sees; the line and its gestures.
   useProjectSignal, ProjectSignalLine, ProjectSignalAction,
-  // The plugin catalog (client API 35): a card of the Discover tab and of a publisher's page
+  // The plugin catalog (client API 37): a card of the Discover tab and of a publisher's page
   // (`marketplace.card`), and a plugin's page (`marketplace.page`, `marketplace.plugin.section`).
   // The occupant paints; the reads and the Install, Update and Revert gestures stay the host's.
   useMarketplaceCard, useMarketplacePage,
-  // The pieces the screens of the Plugins area share (client API 35): `plugins.tile`,
+  // The pieces the screens of the Plugins area share (client API 37): `plugins.tile`,
   // `plugins.row`, `plugins.install` and `plugins.empty`.
   usePluginTile, usePluginRow, usePluginInstallButton, usePluginEmptyState,
-  // The bento at the head of Discover (client API 35): `plugins.bento`.
+  // The bento at the head of Discover (client API 37): `plugins.bento`.
   usePluginBento,
-  // The card connectors and skills share (client API 35): `items.tile`, `items.row` and `items.page`.
+  // The card connectors and skills share (client API 37): `items.tile`, `items.row` and `items.page`.
   useItemTile, useItemRow, useItemPage,
-  // The pieces several skill screens share (client API 35): `skills.recipients` and `skills.holders`.
+  // The pieces several skill screens share (client API 37): `skills.recipients` and `skills.holders`.
   useSkillRecipients, useSkillHolders,
   // What a widget hands its tab in a stack (client API 19): a count, a dot while something waits
   // for the person, its header actions moved to the widget's menu, and whether it is in view.

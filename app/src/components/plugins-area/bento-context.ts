@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * What the occupant of `plugins.bento` (client API 35) paints: the cards of
+ * What the occupant of `plugins.bento` (client API 37) paints: the cards of
  * Discover's head, already chosen by rights, by what is here and by what the
  * catalog says. The occupant takes no props and reads the hook; it lays the
  * cards out and places the nodes the host drew.

@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * What the occupants of the catalog's slots are painted for (client API 35,
+ * What the occupants of the catalog's slots are painted for (client API 37,
  * CDC F-APP-7). A host puts one value in context and paints the slot's
  * occupant, the product's or a plugin's: the occupant takes no props and
  * reads the hook. Every read and every gesture stays the host's: an occupant

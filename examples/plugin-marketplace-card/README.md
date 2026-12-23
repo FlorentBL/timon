@@ -7,7 +7,7 @@ computer, and an Install icon button when it is offered. It also adds a block to
 The product's cards come back as soon as the plugin is removed.
 
 The components take no props: they read `useMarketplaceCard()` and
-`useMarketplacePage()` from `@timon/ui` (client API 35). The card gets `entry`
+`useMarketplacePage()` from `@timon/ui` (client API 37). The card gets `entry`
 (what the signed index lists), `card` (the words the product's card draws,
 already in the reader's language), `state` (`available`, `installed`,
 `update`, `refused`), `open()` and `install()`. The page gets the plugin's
