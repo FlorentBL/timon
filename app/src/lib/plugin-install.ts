@@ -98,7 +98,12 @@ export type PluginPreview = {
   catalog?: CatalogFacts;
   /** From the plugin catalog, a bundle only: the children it resolved there, installed with it. */
   catalogChildren?: CatalogChild[];
+  /** A catalog update only, which carries no `catalog`: who publishes it (`prepareUpdate`). */
+  standing?: CatalogStanding;
 };
+
+/** Who publishes a plugin and how far Timon vouches for them, from the signed index. */
+export type CatalogStanding = { publisher: string; trust: CatalogTrust; sensitive: string[] };
 
 export type CatalogTrust = 'official' | 'verified' | 'community';
 

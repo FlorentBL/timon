@@ -526,10 +526,25 @@
       }
     },
     "catalog": {
+      "publisher": "게시자: {publisher}",
+      "trust": {
+        "official": "공식",
+        "verified": "검증됨",
+        "community": "커뮤니티"
+      },
+      "trustHint": {
+        "official": "Timon 팀이 만들었습니다.",
+        "verified": "사람이 코드를 읽었고 게시자의 신원을 확인했습니다.",
+        "community": "자동 검사만 거쳤습니다. 아직 아무도 코드를 읽지 않았습니다."
+      },
       "disclaimerTitle": {
+        "official": "Timon 플러그인",
+        "verified": "검토를 거친 타사 플러그인",
         "community": "검증되지 않음"
       },
       "disclaimer": {
+        "official": "Timon 팀이 만들었습니다. 설치하면 내 계정의 권한으로 Timon 안에서 실행됩니다.",
+        "verified": "이 플러그인은 카탈로그에 등록되기 전에 사람이 검토했지만, Timon은 그 동작을 보증하지 않습니다. 설치하면 내 계정의 권한으로 Timon 안에서 실행됩니다.",
         "community": "Timon이 이 플러그인을 자동으로 검사하고 서명했지만, Timon의 누구도 코드를 직접 검토하지 않았습니다. 설치하면 내 계정의 권한으로 Timon 안에서 실행됩니다. 신뢰할 수 있는 작성자의 플러그인만 설치하세요."
       },
       "unverifiedChild": "이 번들에 포함된 플러그인은 검증되지 않았습니다. Timon이 자동으로 검사하고 서명했지만 사람이 검토하지는 않았습니다.",
@@ -537,7 +552,67 @@
         "title": "아무도 검토하지 않은 민감한 권한",
         "body": "Timon의 누구도 이 코드를 검토하지 않았지만, 작업을 읽기만 하는 것이 아니라 변경하는 권한을 요청합니다:",
         "accept": "이 권한을 읽었으며, 아무도 검토하지 않은 플러그인에 부여하는 데 동의합니다"
+      },
+      "permissionsTitle": "할 수 있는 작업",
+      "permissionsNone": "자체 화면 외에는 아무것도 하지 않습니다.",
+      "sensitive": "(민감)",
+      "permission": {
+        "httpOutbound": "인터넷에 접속",
+        "httpPublic": "로그인 없이 누구나 열 수 있는 페이지 제공",
+        "httpPublicImages": "공개 주소의 이미지 표시",
+        "hostExec": "이 컴퓨터에서 프로그램 실행",
+        "mcpIssue": "에이전트에게 Timon 도구 접근 권한 부여",
+        "mcpAttach": "자체 MCP 서버를 내 에이전트에 연결하도록 요청",
+        "accountsActFor": "이를 수락한 계정을 대신해, 로그인한 사람이 없어도 작업",
+        "membershipSource": "각 프로젝트에 접근할 수 있는 사람 결정",
+        "missions": "에이전트 미션 시작, 읽기, 조종",
+        "kanban": "칸반 작업 읽기 또는 변경",
+        "todos": "TO DO 목록 읽기 또는 변경",
+        "triggers": "트리거 읽기, 변경, 실행",
+        "routines": "루틴 읽기 또는 변경",
+        "pipelines": "파이프라인 읽기, 변경, 실행",
+        "notify": "알림 보내기",
+        "storage": "자체 데이터를 이 컴퓨터에 보관",
+        "settings": "자체 설정 보유",
+        "secrets": "보관함의 비밀 값 사용",
+        "accounts": "계정 읽기 또는 관리",
+        "plugins": "다른 플러그인 읽기 또는 관리",
+        "system": "Timon의 상태와 로그 읽기",
+        "backup": "백업 읽기 또는 관리",
+        "browser": "내장 브라우저 사용",
+        "docs": "Timon 문서 읽기",
+        "license": "라이선스 읽기",
+        "users": "사용자 목록 읽기",
+        "events": "Timon 이벤트 수신 또는 발행",
+        "realtime": "화면에 실시간 업데이트 전송",
+        "usage": "사용량 읽기 또는 기록",
+        "backends": "AI 제공업체 읽기 또는 추가",
+        "workflows": "워크플로 읽기 또는 실행",
+        "transports": "메시지 전달 방식 추가",
+        "connections": "외부 서비스 연결 읽기 또는 관리",
+        "webhooks": "외부 서비스의 호출 수신",
+        "agents": "에이전트 읽기 또는 관리",
+        "messages": "에이전트 간 메시지 읽기 또는 보내기",
+        "skills": "스킬 읽기 또는 변경",
+        "mcpServers": "MCP 서버 읽기 또는 변경",
+        "uiDocuments": "채팅의 문서 읽기 또는 표시",
+        "questions": "질문 읽기 또는 답변",
+        "notifications": "알림 읽기 또는 변경",
+        "memory": "에이전트 메모리 읽기 또는 변경",
+        "projects": "프로젝트 읽기 또는 관리",
+        "series": "작업 시리즈 읽기 또는 관리",
+        "worktrees": "워크트리 읽기 또는 관리",
+        "layout": "화면 배치 읽기 또는 제안",
+        "chat": "채팅에 미디어나 명령 추가",
+        "onboarding": "온보딩 답변 읽기",
+        "dictation": "받아쓰기 엔진 제공",
+        "forge": "코드 호스팅의 변경 사항 읽기 또는 제안",
+        "google": "내 Google 연결 사용"
       }
+    },
+    "discover": {
+      "updateAdds": "{from}에서 {to}(으)로 업데이트합니다. 이 버전은 허용한 것보다 더 많은 권한을 요청합니다: {list}.",
+      "updateAddsNothing": "{from}에서 {to}(으)로 업데이트합니다. 허용한 것 외에는 요청하지 않습니다."
     }
   },
   "providersSettings": {

@@ -12,7 +12,7 @@ import Link from 'next/link';
 import {
   Activity, AudioLines, Blocks, Check, CodeXml, Cpu, Loader2, MessageCircle, Palette, PenLine, Users, type LucideIcon,
 } from 'lucide-react';
-import { BrandMark } from '@/components/brand-mark';
+import { BRAND_HUES, BrandMark } from '@/components/brand-mark';
 import { Picto } from '@/components/picto';
 import { CatalogTrustBadge } from '@/components/plugin-install-catalog';
 import { Button } from '@/components/ui/button';
@@ -52,12 +52,6 @@ export const CATEGORY_ICONS: Record<PluginCategory, LucideIcon> = {
   monitoring: Activity,
   appearance: Palette,
   other: Blocks,
-};
-
-/** Hues of the providers' logos, where a brand has a colour of its own. */
-const BRAND_HUES: Record<string, number> = {
-  anthropic: 45, claude: 45, openai: 170, xai: 270, grok: 270, github: 285, moonshot: 255,
-  zhipu: 250, qwen: 295, ollama: 80, opencode: 60, pi: 150, llmtr: 20,
 };
 
 function Piece({ slot, Product }: { slot: string; Product: ComponentType }): ReactElement {

@@ -27,7 +27,8 @@
  */
 import type { AddResult } from '../../plugins/install.js';
 import type { PluginPreview } from '../../plugins/install-sources.js';
-import type { CatalogIndexPayload, IndexVersion, MarketplaceChannel } from '../../plugins/marketplace/contract.js';
+import type { CatalogIndexPayload, IndexPlugin, IndexVersion, MarketplaceChannel } from '../../plugins/marketplace/contract.js';
+import { sensitivePermissions } from '../../plugins/manifest.js';
 import type { RevocationSubject, RevocationVerdict } from '../../plugins/marketplace/revocation.js';
 import { ArchiveError, readArchivePackage, type ArchiveErrorCode } from '../../plugins/marketplace/archive.js';
 import { pluginsRootArchiveName, type UpdateStore } from '../../plugins/marketplace/update-store.js';
@@ -100,6 +101,12 @@ export type PreparedUpdate = {
   diff: SurfaceDiff;
   /** The gallery's preview: confirm it with its `token` on `POST /api/plugins/-/install/confirm`. */
   preview: PluginPreview;
+  /**
+   * From the signed index, for the consent sheet: who publishes the plugin and
+   * how far Timon vouches for them. Without it the sheet can only call the
+   * plugin an unknown third party's.
+   */
+  standing: { publisher: string; trust: IndexPlugin['trust']; sensitive: string[] };
 };
 
 export type UpdateWave = {
@@ -305,12 +312,16 @@ export class MarketplaceUpdates {
   prepare(id: string): Promise<PreparedUpdate> {
     return this.exclusive(id, async () => {
       const { plugin, update } = this.find(id);
+      // Read before the download: the index may be replaced while it runs.
+      const listed = this.deps.index()?.plugins.find((entry) => entry.id === id);
+      if (!listed) throw new UpdateError('no_update', 'no update of this plugin is offered');
       const { archive, diff } = await this.fetchAndJudge(plugin, update);
       const preview = this.deps.installPath().stageCatalog(archive);
       if (!this.deps.store.snapshot(id, { pkg: plugin.pkg, version: plugin.version }, update.to.version, this.deps.pluginsRoot)) {
         this.log(`${id}: no archive of ${plugin.version} to keep, this update will have no rollback`);
       }
-      return { id, from: plugin.version, to: update.to.version, diff, preview };
+      const standing = { publisher: listed.publisher, trust: listed.trust, sensitive: sensitivePermissions(preview.permissions) };
+      return { id, from: plugin.version, to: update.to.version, diff, preview, standing };
     });
   }
 

@@ -63,12 +63,6 @@
        radius matches the corners painted by components/chrome-corners.tsx. */
     --timon-island-gap: 8px;
     --timon-island-radius: 16px;
-    /* A plugin's tile (`.timon-plugin-tile`): the hue is its category's or
-       its brand's, lightness and chroma follow the mode. A theme may set them. */
-    --timon-tile-l: 0.31;
-    --timon-tile-c: 0.05;
-    --timon-glyph-l: 0.84;
-    --timon-glyph-c: 0.09;
     /* Width of the COLLAPSED vertical nav (see components/vertical-nav.tsx)
        — constant (unlike --timon-topbar-h), no ResizeObserver needed.
        Unfolding on hover is an overlay above the content, so it never
@@ -88,12 +82,8 @@
 
   /* The surface islands sit on: gaps between them show the chrome colour. */
   .timon-island-backdrop { background: var(--timon-chrome-fill); }
-  .light {
-    --timon-tile-l: 0.89;
-    --timon-tile-c: 0.045;
-    --timon-glyph-l: 0.45;
-    --timon-glyph-c: 0.1;
-  }
+  /* A plugin's tile: the hue is its category's or its brand's, lightness and
+     chroma are theme tokens, so they follow the mode. */
   .timon-plugin-tile {
     background: oklch(var(--timon-tile-l) var(--timon-tile-c) var(--tile-h));
     color: oklch(var(--timon-glyph-l) var(--timon-glyph-c) var(--tile-h));

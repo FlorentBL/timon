@@ -5,7 +5,7 @@
  * title reads the same here as on a card.
  */
 import type { PluginCardData } from '@/components/plugin-card';
-import { BRAND_KEYS } from '@/components/brand-mark';
+import { BRAND_ALIASES, BRAND_KEYS } from '@/components/brand-mark';
 import { catalogCardData, type CatalogEntry, type CatalogTrust } from './marketplace';
 import { toCardData, type PluginPublic } from './plugin-gallery';
 import { categoryOf, PLUGIN_CATEGORIES, type PluginCategory } from './plugin-categories';
@@ -48,11 +48,6 @@ export type PluginView = {
 
 /** The catalog fields a remote machine on an older daemon does not send. */
 type ListedExtras = Partial<Pick<CatalogEntry, 'categories' | 'keywords' | 'installs' | 'publisherName'>>;
-
-/** Ids name the product where the logo is filed under its maker. */
-const BRAND_ALIASES: Record<string, string> = {
-  codex: 'openai', copilot: 'github', zai: 'zhipu', glm: 'zhipu', kimi: 'moonshot',
-};
 
 /** A provider's logo, read from its id; `null` keeps the category's picto. */
 export function brandOf(id: string, kinds: readonly string[]): string | null {

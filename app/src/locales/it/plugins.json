@@ -526,10 +526,25 @@
       }
     },
     "catalog": {
+      "publisher": "Pubblicato da {publisher}",
+      "trust": {
+        "official": "Ufficiale",
+        "verified": "Verificato",
+        "community": "Comunità"
+      },
+      "trustHint": {
+        "official": "Creato dal team di Timon.",
+        "verified": "Una persona ha letto il suo codice e l’identità dell’editore è stata controllata.",
+        "community": "Solo controlli automatici: nessuno ha ancora letto il suo codice."
+      },
       "disclaimerTitle": {
+        "official": "Plugin di Timon",
+        "verified": "Plugin di terze parti, revisionato",
         "community": "Non verificato"
       },
       "disclaimer": {
+        "official": "Creato dal team di Timon. Una volta installato, viene eseguito in Timon con i diritti del tuo account.",
+        "verified": "Una persona ha revisionato questo plugin prima che entrasse nel catalogo, ma Timon non garantisce ciò che fa. Una volta installato, viene eseguito in Timon con i diritti del tuo account.",
         "community": "Timon ha controllato questo plugin automaticamente e lo ha firmato, ma nessuno in Timon ha letto il suo codice. Una volta installato, viene eseguito in Timon con i diritti del tuo account. Installa solo plugin di autori di cui ti fidi."
       },
       "unverifiedChild": "Un plugin incluso in questo bundle non è verificato: controllato automaticamente e firmato da Timon, ma non revisionato da una persona.",
@@ -537,7 +552,67 @@
         "title": "Permessi sensibili che nessuno ha revisionato",
         "body": "Nessuno in Timon ha letto questo codice, eppure chiede permessi che agiscono sul tuo lavoro, non si limitano a leggerlo:",
         "accept": "Ho letto questi permessi e li concedo a un plugin che nessuno ha revisionato"
+      },
+      "permissionsTitle": "Cosa può fare",
+      "permissionsNone": "Nulla oltre la propria interfaccia.",
+      "sensitive": "(sensibile)",
+      "permission": {
+        "httpOutbound": "Accedere a internet",
+        "httpPublic": "Aprire pagine raggiungibili da chiunque, senza accesso",
+        "httpPublicImages": "Mostrare immagini da indirizzi pubblici",
+        "hostExec": "Eseguire programmi su questo computer",
+        "mcpIssue": "Dare agli agenti l’accesso agli strumenti di Timon",
+        "mcpAttach": "Chiedere di collegare i suoi server MCP ai tuoi agenti",
+        "accountsActFor": "Agire per un account che lo accetta, anche senza nessuno connesso",
+        "membershipSource": "Decidere chi può accedere a ogni progetto",
+        "missions": "Avviare, leggere o guidare missioni degli agenti",
+        "kanban": "Leggere o modificare le attività Kanban",
+        "todos": "Leggere o modificare la lista TO DO",
+        "triggers": "Leggere, modificare o attivare trigger",
+        "routines": "Leggere o modificare routine",
+        "pipelines": "Leggere, modificare o eseguire pipeline",
+        "notify": "Inviarti notifiche",
+        "storage": "Conservare i propri dati su questo computer",
+        "settings": "Avere impostazioni proprie",
+        "secrets": "Usare i segreti della cassaforte",
+        "accounts": "Leggere o gestire account",
+        "plugins": "Leggere o gestire altri plugin",
+        "system": "Leggere lo stato e i log di Timon",
+        "backup": "Leggere o gestire i backup",
+        "browser": "Usare il browser integrato",
+        "docs": "Leggere la documentazione di Timon",
+        "license": "Leggere la licenza",
+        "users": "Leggere l’elenco degli utenti",
+        "events": "Ascoltare o pubblicare eventi di Timon",
+        "realtime": "Inviare aggiornamenti in tempo reale all’interfaccia",
+        "usage": "Leggere o registrare il consumo",
+        "backends": "Leggere o aggiungere fornitori di IA",
+        "workflows": "Leggere o eseguire workflow",
+        "transports": "Aggiungere un modo per trasportare i messaggi",
+        "connections": "Leggere o gestire connessioni a servizi esterni",
+        "webhooks": "Ricevere chiamate da servizi esterni",
+        "agents": "Leggere o gestire agenti",
+        "messages": "Leggere o inviare messaggi tra agenti",
+        "skills": "Leggere o modificare skill",
+        "mcpServers": "Leggere o modificare server MCP",
+        "uiDocuments": "Leggere o mostrare documenti nella chat",
+        "questions": "Leggere o rispondere a domande",
+        "notifications": "Leggere o modificare notifiche",
+        "memory": "Leggere o modificare la memoria degli agenti",
+        "projects": "Leggere o gestire progetti",
+        "series": "Leggere o gestire serie di attività",
+        "worktrees": "Leggere o gestire worktree",
+        "layout": "Leggere o proporre disposizioni dell’interfaccia",
+        "chat": "Aggiungere contenuti multimediali o comandi alla chat",
+        "onboarding": "Leggere le tue risposte iniziali",
+        "dictation": "Fornire un motore di dettatura",
+        "forge": "Leggere o proporre modifiche sulle piattaforme di codice",
+        "google": "Usare la tua connessione Google"
       }
+    },
+    "discover": {
+      "updateAdds": "Aggiornamento da {from} a {to}. Questa versione chiede più di quanto è stato concesso: {list}.",
+      "updateAddsNothing": "Aggiornamento da {from} a {to}. Non chiede nulla di più di quanto è stato concesso."
     }
   },
   "providersSettings": {

@@ -45,7 +45,7 @@ import { PluginKindBadge } from '@/components/plugin-kind-badge';
 import { PluginSettingsFold } from '@/components/plugin-settings-fold';
 import { ProviderInstallConsent } from '@/components/provider-install-consent';
 import { PluginInstallChildren } from '@/components/plugin-install-children';
-import { CatalogPermissionLines, PluginInstallCatalog } from '@/components/plugin-install-catalog';
+import { CatalogPermissionLines, CatalogPublisher, PluginInstallCatalog } from '@/components/plugin-install-catalog';
 import { PluginVaultConsent } from '@/components/plugin-vault-consent';
 import { PluginSpawnConsent } from '@/components/plugin-spawn-consent';
 import { spawnTickable } from '@/lib/plugin-spawn';
@@ -103,6 +103,7 @@ export function PluginInstallDialog({
   busy,
   notice,
   onOpenChange,
+  onCloseAutoFocus,
   onInstall,
 }: {
   preview: PluginPreview | null;
@@ -111,6 +112,8 @@ export function PluginInstallDialog({
   /** Why the sheet was shown again (the daemon found it stale at the click). */
   notice?: string | null;
   onOpenChange: (open: boolean) => void;
+  /** Where focus goes when the sheet closes: it has no trigger of its own (`useReturnFocus`). */
+  onCloseAutoFocus?: (event: Event) => void;
   onInstall: (
     preview: PluginPreview,
     authorizeExec?: string[],
@@ -186,6 +189,8 @@ export function PluginInstallDialog({
     openSettingsFromAnywhere(DEVELOPER_MODE_TARGET);
   };
   const risk = unreviewedCatalogRisk(preview);
+  // An update has the publisher's standing, without the catalog sheet's checks.
+  const trust = preview.catalog?.trust ?? preview.standing?.trust;
   const awaitsAcceptance = risk.sensitive.length > 0 && !acceptUnreviewed;
   const confirmInstall = async (): Promise<void> => {
     if (awaitsAcceptance) return;
@@ -217,7 +222,7 @@ export function PluginInstallDialog({
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!busy) onOpenChange(next); }}>
-      <DialogContent className="max-h-[min(90vh,820px)] gap-0 overflow-hidden p-0 sm:max-w-xl">
+      <DialogContent className="max-h-[min(90vh,820px)] gap-0 overflow-hidden p-0 sm:max-w-xl" onCloseAutoFocus={onCloseAutoFocus}>
         <div className="flex h-36 items-center justify-center overflow-hidden bg-muted/50">
           {cover
             // eslint-disable-next-line @next/next/no-img-element
@@ -283,9 +288,16 @@ export function PluginInstallDialog({
 
             {preview.catalog && <PluginInstallCatalog catalog={preview.catalog} bundled={preview.catalogChildren ?? []} />}
 
+            {/* From the catalog, publisher and permissions are said above. */}
+            {!preview.catalog && preview.standing && <CatalogPublisher publisher={preview.standing.publisher} trust={preview.standing.trust} />}
+            {!preview.catalog && (
+              <div className="space-y-1.5">
+                <p className="m-0 text-[12px] font-medium">{t('pluginsPage.install.permissions')}</p>
+                <CatalogPermissionLines permissions={preview.permissions} sensitive={preview.standing?.sensitive ?? []} />
+              </div>
+            )}
+
             <dl className="m-0 space-y-2 text-[12px]">
-              {/* From the catalog, the permissions are said in plain words above. */}
-              {!preview.catalog && <Row label={t('pluginsPage.install.permissions')} values={preview.permissions} empty={t('pluginsPage.install.permissionsNone')} />}
               {inserts.length > 0 && <Row label={t('pluginsPage.inserts')} values={inserts} />}
               {declares.length > 0 && <Row label={t('pluginsPage.declares')} values={declares} />}
               {preview.contains.length > 0 && <Row label={t('pluginsPage.contains')} values={preview.contains} />}
@@ -367,11 +379,11 @@ export function PluginInstallDialog({
               <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
               <div className="space-y-1">
                 {/* Each catalog level says what Timon did with it: built it, reviewed it, or only checked and signed it. */}
-                {preview.catalog
+                {trust
                   ? (
                     <>
-                      <p className="m-0 font-semibold">{t(`pluginsPage.catalog.disclaimerTitle.${preview.catalog.trust}`)}</p>
-                      <p className="m-0">{t(`pluginsPage.catalog.disclaimer.${preview.catalog.trust}`)}</p>
+                      <p className="m-0 font-semibold">{t(`pluginsPage.catalog.disclaimerTitle.${trust}`)}</p>
+                      <p className="m-0">{t(`pluginsPage.catalog.disclaimer.${trust}`)}</p>
                       {risk.unreviewed && !risk.rootUnreviewed && <p className="m-0">{t('pluginsPage.catalog.unverifiedChild')}</p>}
                     </>
                   )
@@ -425,16 +437,14 @@ export function PluginInstallDialog({
   );
 }
 
-function Row({ label, values, empty }: { label: string; values: string[]; empty?: string }): React.ReactElement {
+function Row({ label, values }: { label: string; values: string[] }): React.ReactElement {
   return (
     <div className="flex flex-wrap items-baseline gap-1.5">
       <dt className="m-0 w-24 shrink-0 text-muted-foreground">{label}</dt>
       <dd className="m-0 flex flex-wrap gap-1">
-        {values.length > 0
-          ? values.map((value) => (
-            <span key={value} className="rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">{value}</span>
-          ))
-          : <span className="text-muted-foreground/70">{empty}</span>}
+        {values.map((value) => (
+          <span key={value} className="rounded bg-muted px-1.5 py-0.5 text-[11px] text-muted-foreground">{value}</span>
+        ))}
       </dd>
     </div>
   );

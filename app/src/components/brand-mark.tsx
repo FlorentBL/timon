@@ -48,6 +48,17 @@ const BRAND_ICONS: Record<string, BrandIcon> = {
  *  second list, which would drift. */
 export const BRAND_KEYS = Object.keys(BRAND_ICONS);
 
+/** Ids name the product where the logo is filed under its maker. */
+export const BRAND_ALIASES: Record<string, string> = {
+  codex: 'openai', copilot: 'github', zai: 'zhipu', glm: 'zhipu', kimi: 'moonshot',
+};
+
+/** Hues of the providers' logos, where a brand has a colour of its own. */
+export const BRAND_HUES: Record<string, number> = {
+  anthropic: 45, claude: 45, openai: 170, xai: 270, grok: 270, github: 285, moonshot: 255,
+  zhipu: 250, qwen: 295, ollama: 80, opencode: 60, pi: 150, llmtr: 20,
+};
+
 /** An image served by OUR upload route, or the SVG logo a provider declared
  *  (C9): a `data:` URL rendered by `<img>`, where no script runs (the daemon
  *  already refused it if it carried one). Anything else (emoji) is drawn as

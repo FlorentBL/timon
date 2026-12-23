@@ -526,10 +526,25 @@
       }
     },
     "catalog": {
+      "publisher": "Wydawca: {publisher}",
+      "trust": {
+        "official": "Oficjalna",
+        "verified": "Zweryfikowana",
+        "community": "Społeczność"
+      },
+      "trustHint": {
+        "official": "Stworzona przez zespół Timon.",
+        "verified": "Człowiek przeczytał jej kod, a tożsamość wydawcy została sprawdzona.",
+        "community": "Tylko kontrole automatyczne: nikt jeszcze nie przeczytał jej kodu."
+      },
       "disclaimerTitle": {
+        "official": "Wtyczka od Timon",
+        "verified": "Wtyczka innego wydawcy, przejrzana",
         "community": "Niezweryfikowana"
       },
       "disclaimer": {
+        "official": "Stworzona przez zespół Timon. Po instalacji działa w Timon z uprawnieniami Twojego konta.",
+        "verified": "Człowiek przejrzał tę wtyczkę przed jej dodaniem do katalogu, ale Timon nie gwarantuje jej działania. Po instalacji działa w Timon z uprawnieniami Twojego konta.",
         "community": "Timon sprawdził tę wtyczkę automatycznie i ją podpisał, ale nikt w Timon nie przejrzał jej kodu. Po instalacji działa w Timon z uprawnieniami Twojego konta. Instaluj tylko wtyczki od autorów, którym ufasz."
       },
       "unverifiedChild": "Wtyczka dołączona do tego pakietu jest niezweryfikowana: sprawdzona automatycznie i podpisana przez Timon, ale nieprzejrzana przez człowieka.",
@@ -537,7 +552,67 @@
         "title": "Wrażliwe uprawnienia, których nikt nie przejrzał",
         "body": "Nikt w Timon nie przejrzał tego kodu, a mimo to prosi on o uprawnienia, które zmieniają Twoją pracę, a nie tylko ją odczytują:",
         "accept": "Po przeczytaniu tych uprawnień przyznaję je wtyczce, której nikt nie przejrzał"
+      },
+      "permissionsTitle": "Co może robić",
+      "permissionsNone": "Nic poza własnym obszarem.",
+      "sensitive": "(wrażliwe)",
+      "permission": {
+        "httpOutbound": "Łączyć się z internetem",
+        "httpPublic": "Udostępniać strony dostępne dla każdego, bez logowania",
+        "httpPublicImages": "Wyświetlać obrazy z publicznych adresów",
+        "hostExec": "Uruchamiać programy na tym komputerze",
+        "mcpIssue": "Dawać agentom dostęp do narzędzi Timon",
+        "mcpAttach": "Prosić o podłączenie swoich serwerów MCP do Twoich agentów",
+        "accountsActFor": "Działać w imieniu konta, które na to zezwoli, nawet gdy nikt nie jest zalogowany",
+        "membershipSource": "Decydować, kto ma dostęp do każdego projektu",
+        "missions": "Uruchamiać, czytać i prowadzić misje agentów",
+        "kanban": "Czytać lub zmieniać zadania Kanban",
+        "todos": "Czytać lub zmieniać listę TO DO",
+        "triggers": "Czytać, zmieniać lub uruchamiać wyzwalacze",
+        "routines": "Czytać lub zmieniać rutyny",
+        "pipelines": "Czytać, zmieniać lub uruchamiać potoki",
+        "notify": "Wysyłać Ci powiadomienia",
+        "storage": "Przechowywać własne dane na tym komputerze",
+        "settings": "Mieć własne ustawienia",
+        "secrets": "Używać sekretów z sejfu",
+        "accounts": "Czytać lub zarządzać kontami",
+        "plugins": "Czytać lub zarządzać innymi wtyczkami",
+        "system": "Czytać stan i dzienniki Timon",
+        "backup": "Czytać lub zarządzać kopiami zapasowymi",
+        "browser": "Używać wbudowanej przeglądarki",
+        "docs": "Czytać dokumentację Timon",
+        "license": "Odczytywać licencję",
+        "users": "Odczytywać listę użytkowników",
+        "events": "Odbierać lub publikować zdarzenia Timon",
+        "realtime": "Wysyłać do interfejsu aktualizacje na żywo",
+        "usage": "Odczytywać lub rejestrować zużycie",
+        "backends": "Czytać lub dodawać dostawców AI",
+        "workflows": "Czytać lub uruchamiać przepływy pracy",
+        "transports": "Dodać sposób przenoszenia wiadomości",
+        "connections": "Czytać lub zarządzać połączeniami z usługami zewnętrznymi",
+        "webhooks": "Odbierać wywołania z usług zewnętrznych",
+        "agents": "Czytać lub zarządzać agentami",
+        "messages": "Czytać lub wysyłać wiadomości między agentami",
+        "skills": "Czytać lub zmieniać umiejętności",
+        "mcpServers": "Czytać lub zmieniać serwery MCP",
+        "uiDocuments": "Czytać lub pokazywać dokumenty na czacie",
+        "questions": "Czytać pytania lub na nie odpowiadać",
+        "notifications": "Czytać lub zmieniać powiadomienia",
+        "memory": "Czytać lub zmieniać pamięć agentów",
+        "projects": "Czytać lub zarządzać projektami",
+        "series": "Czytać lub zarządzać seriami zadań",
+        "worktrees": "Czytać lub zarządzać drzewami roboczymi",
+        "layout": "Czytać lub proponować układy interfejsu",
+        "chat": "Dodawać do czatu multimedia lub polecenia",
+        "onboarding": "Czytać Twoje odpowiedzi z wprowadzenia",
+        "dictation": "Udostępniać silnik dyktowania",
+        "forge": "Czytać lub proponować zmiany na platformach z kodem",
+        "google": "Używać Twojego połączenia z Google"
       }
+    },
+    "discover": {
+      "updateAdds": "Aktualizacja z {from} do {to}. Ta wersja prosi o więcej, niż przyznano: {list}.",
+      "updateAddsNothing": "Aktualizacja z {from} do {to}. Nie prosi o nic ponad to, co przyznano."
     }
   },
   "providersSettings": {

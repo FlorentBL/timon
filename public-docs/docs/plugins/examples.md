@@ -1220,7 +1220,7 @@ Permissions: none. Read the [related guide](slots.md).
 
 `timon plugin add ./examples/plugin-gallery-pieces` installs this package on the target instance.
 
-From `examples/plugin-gallery-pieces/lib/client.js`, line 36 (excerpt):
+From `examples/plugin-gallery-pieces/lib/client.js`, line 45 (excerpt):
 
 ```js
 function CardRow() {
