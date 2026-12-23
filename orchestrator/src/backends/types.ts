@@ -903,6 +903,8 @@ export type PermissionRequest = {
   readonly kind?: string | null;
   /** Files the call names besides its input (ACP `locations`, the paths of its diffs). */
   readonly paths?: readonly string[];
+  /** `mcp__<server>__<tool>`, set by a driver only for a server of its own session (`acp/mcp-identity.ts`). */
+  readonly mcpTool?: string;
 };
 
 /** How far an Allow reaches, for an agent that remembers an approval:

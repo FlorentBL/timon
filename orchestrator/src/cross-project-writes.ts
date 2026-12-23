@@ -434,7 +434,12 @@ export function writeTargetsOf(toolName: string, input: unknown, cwd: string, ho
  * call the tool name is the request's TITLE (`File ../other/x.txt`), which no
  * name-based reading recognises as a write.
  */
-export type SessionCall = { readonly kind: string | null; readonly paths: readonly string[] };
+export type SessionCall = {
+  readonly kind: string | null;
+  readonly paths: readonly string[];
+  /** Cf. `PermissionRequest.mcpTool`. */
+  readonly mcpTool?: string;
+};
 
 /** ACP kinds that change files. */
 const WRITE_KINDS = new Set(['edit', 'delete', 'move']);

@@ -222,8 +222,10 @@ export function permissionHost(
         tool_use_id: req.toolCallId ?? randomUUID(),
         ...(req.scopes?.length ? { scopes: req.scopes } : {}),
         // A protocol that tells the kind of a call (ACP) lets Timon remember a
-        // wider Allow of its shell calls and edits (`approval-rules.ts`).
-        ...(req.kind !== undefined ? { timonScopes: true, acp: { kind: req.kind, paths: req.paths ?? [] } } : {}),
+        // wider Allow of its shell calls, edits, reads and MCP tools (`approval-rules.ts`).
+        ...(req.kind !== undefined
+          ? { timonScopes: true, acp: { kind: req.kind, paths: req.paths ?? [], ...(req.mcpTool ? { mcpTool: req.mcpTool } : {}) } }
+          : {}),
         ...(relayPaste ? { onPaste: relayPaste } : {}),
         // A driver that stops waiting never asks for the same call again: no
         // reconnection to wait for, the card goes as soon as the agent drops it.
