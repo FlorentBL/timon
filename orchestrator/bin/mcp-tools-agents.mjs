@@ -451,6 +451,18 @@ export const tools = [
     description: 'Deletes a declared MCP server (CLI `timon mcp rm`). From a mission: needs `mcp:manage`, and a server this agent did not declare, or a stdio one, needs `agents:privileged-config`.',
     inputSchema: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] },
   },
+  {
+    name: 'mcp_account_connectors',
+    title: 'Switch account connectors',
+    description:
+      'Reads the switch over the connectors the Claude account brings on its own (CLI `timon mcp account-connectors`): ' +
+      '`blocked` (default, no agent loads them), `allowed` or `removed` (blocked and listed nowhere), with the ones known. ' +
+      '`state` changes it: never from a mission, the user does it in Plugins → Connectors.',
+    inputSchema: {
+      type: 'object',
+      properties: { state: { type: 'string', enum: ['blocked', 'allowed', 'removed'] } },
+    },
+  },
 ];
 
 const enc = encodeURIComponent;
@@ -608,5 +620,11 @@ export const handlers = {
   },
   async mcp_server_rm(args, { call }) {
     return await call('DELETE', `/api/mcp/${enc(args.id)}`);
+  },
+  async mcp_account_connectors(args, { call }) {
+    if (args.state) await call('PUT', '/api/settings/TIMON_ACCOUNT_CONNECTORS', { value: args.state });
+    const answer = await call('GET', '/api/mcp');
+    const connectors = (answer.servers ?? []).filter((s) => s.source === 'claude_ai').map((s) => ({ id: s.id, name: s.name }));
+    return { ...answer.account_connectors, connectors };
   },
 };

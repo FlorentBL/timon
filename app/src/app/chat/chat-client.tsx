@@ -63,6 +63,7 @@ import type { SeriesPlanFormPayload } from '@/components/series-plan-form';
 import { Button } from '@/components/ui/button';
 import { AskUserForm } from '@/components/chat/ask-user-form';
 import { useNoAccountConnectorsToggle } from '@/components/chat/use-no-account-connectors-toggle';
+import type { AccountConnectorsState } from '@/lib/account-connectors';
 import { PermissionCountdown } from '@/components/chat/permission-countdown';
 import { clearAskDraft, loadAskDraft, saveAskDraft, sessionDraftStorage } from '@/lib/ask-user-draft';
 import { toast } from 'sonner';
@@ -2325,6 +2326,7 @@ export function ChatClient({
   // Available skills + MCP servers for the side-panel pickers.
   const [allSkills, setAllSkills] = useState<SkillItem[]>([]);
   const [allMcp, setAllMcp] = useState<McpItem[]>([]);
+  const [accountConnectors, setAccountConnectors] = useState<AccountConnectorsState>();
   // Both are read on demand: until a read has finished, an empty list is
   // "not read yet" and the cards say they are loading, not that there is none.
   const [skillsRead, setSkillsRead] = useState(false);
@@ -2799,7 +2801,10 @@ export function ChatClient({
     let cancelled = false;
     void sharedGet('/api/ui/mcp').then(async (r) => {
       const payload = r.ok ? await r.json() : { servers: [] };
-      if (!cancelled) setAllMcp(payload.servers || []);
+      if (!cancelled) {
+        setAllMcp(payload.servers || []);
+        setAccountConnectors(payload.account_connectors);
+      }
     }).catch(() => {}).finally(() => {
       if (!cancelled) setMcpRead(true);
     });
@@ -6368,13 +6373,14 @@ export function ChatClient({
       skillsRead,
       onToggleSkill: toggleSkill,
       allMcp,
+      accountConnectors,
       mcpRead,
       onToggleMcp: toggleMcp,
       onToggleNoAccountConnectors: toggleNoAccountConnectors,
       onSkillsShown,
       onMcpShown,
     }),
-    [currentSessionId, stats, effBackend, effModel, agentTodos, allSkills, skillsRead, toggleSkill, allMcp, mcpRead, toggleMcp, toggleNoAccountConnectors, onSkillsShown, onMcpShown],
+    [currentSessionId, stats, effBackend, effModel, agentTodos, allSkills, skillsRead, toggleSkill, allMcp, accountConnectors, mcpRead, toggleMcp, toggleNoAccountConnectors, onSkillsShown, onMcpShown],
   );
   useLayoutEffect(() => {
     if (!chrome) return;

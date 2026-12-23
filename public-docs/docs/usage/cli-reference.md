@@ -173,6 +173,9 @@ MCP servers (~/.timon/mcp/<id>.json):
   timon mcp put <id> [--file PATH]        upsert; JSON from --file or stdin
                                          (shape: {name?, description?, transport})
   timon mcp rm <id>                       delete
+  timon mcp account-connectors [blocked|allowed|removed]
+                                          the connectors of the claude.ai account: read, or change
+                                          (blocked by default; removed also hides them everywhere)
 
 Tasks (Kanban backlog):
   timon task list [--status PENDING|IN_PROGRESS|DONE|BLOCKED]   (TODO = deprecated alias of PENDING)
@@ -733,10 +736,16 @@ usage: timon mcp put <id> [--file PATH]  (or pipe JSON on stdin)
 usage: timon mcp rm <id>
 ```
 
-### timon mcp list|get|put|rm …
+### timon mcp account-connectors [blocked|allowed|removed]
 
 ```text
-usage: timon mcp <list|get|put|rm> …
+usage: timon mcp account-connectors [blocked|allowed|removed]
+```
+
+### timon mcp list|get|put|rm|account-connectors …
+
+```text
+usage: timon mcp <list|get|put|rm|account-connectors> …
 ```
 
 ### timon agent create name [--prompt-file PATH] [--backend …] [--model …] …

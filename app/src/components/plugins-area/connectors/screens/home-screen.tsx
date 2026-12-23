@@ -17,6 +17,7 @@ import { CONNECTORS_CONNECTED, CONNECTORS_HOME } from '@/lib/plugins-routes';
 import { SourceNotice } from '../../also-in';
 import { Loading, Screen, ScreenHead } from '../../screen-parts';
 import { useAreaSources } from '../../sources';
+import { AccountConnectorsRow } from '../account-row';
 import { useConnectorActions } from '../actions-context';
 import { ConnectorsBento } from '../bento';
 import { OutcomeBanner } from '../outcome-banner';
@@ -67,6 +68,8 @@ export function ConnectorsHomeScreen(): ReactElement {
           <Slot name={MCP_FEATURED_SLOT} />
         </McpTabProvider>
       </div>
+      {/* Last: the account's own connectors stay apart from what was set up here. */}
+      <AccountConnectorsRow />
     </>
   );
   return (

@@ -1,5 +1,19 @@
 {
   "connectorsSpace": {
+    "account": {
+      "title": "Aus Ihrem claude.ai-Konto",
+      "found": "{count, plural, one {# Konnektor gefunden} other {# Konnektoren gefunden}}",
+      "allowed": "Ihre Claude-Agenten können sie nutzen.",
+      "blocked": "Gesperrt: Kein Agent kann sie nutzen.",
+      "showList": "Liste anzeigen",
+      "hideList": "Liste ausblenden",
+      "remove": "Aus Timon entfernen",
+      "removedToast": "Aus Timon entfernt. Zurückholen auf der Seite des Anbieters Anthropic.",
+      "allow": "Erlauben",
+      "allowLabel": "Die claude.ai-Konnektoren erlauben",
+      "notes": "Ihr Notiz-Konnektor ({name}) gehört dazu: Task-Agenten und der Bibliothekar haben ihn nicht.",
+      "locked": "Durch die Umgebung oder die Konfigurationsdatei festgelegt."
+    },
     "state": {
       "unchecked": "Noch nicht geprüft",
       "available": "Nicht verbunden",

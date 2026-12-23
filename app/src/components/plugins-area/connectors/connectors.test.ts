@@ -71,6 +71,8 @@ type World = {
   servers: ServerSummary[];
   agents: { name: string; mcp_servers: string[] }[];
   can: Record<string, boolean>;
+  /** Where the daemon says the claude.ai switch stands; absent, it says nothing of it. */
+  account?: { policy: 'blocked' | 'allowed' | 'removed'; locked: boolean; notes_connector: string | null };
 };
 
 const world = (extra: Partial<World> = {}): World => ({
@@ -105,6 +107,13 @@ async function mount(path: string, state: World) {
       return Response.json({ user: { id: 'u', email: 'a@example.com', name: 'A' }, needsSetup: false, can: state.can });
     }
     if (call.method === 'GET' && call.url === '/api/ui/agents') return Response.json({ agents: state.agents });
+    if (state.account && call.method === 'GET' && call.url === '/api/ui/mcp') {
+      return Response.json({ servers: state.servers, account_connectors: { ...state.account } });
+    }
+    if (state.account && call.method === 'PUT' && call.url === '/api/ui/settings') {
+      state.account.policy = (call.body as { value: 'blocked' | 'allowed' | 'removed' }).value;
+      return Response.json({ ok: true });
+    }
     if (call.url === '/api/ui/mcp-apps/linear/connect') return Response.json({ next: 'oauth' });
     if (call.url === '/api/ui/mcp/app-linear/oauth/start') return Response.json({ authorize_url: 'https://linear.example/authorize' });
     if (call.method === 'PATCH' && call.url.startsWith('/api/ui/agents/')) return Response.json({ ok: true });
@@ -280,4 +289,77 @@ test('connecting asks who can use it, then writes only the chosen agents', async
   } finally {
     await m.unmount();
   }
+});
+
+const gmail: ServerSummary = { id: 'ext-claude.ai-gmail', name: 'claude.ai Gmail', transport_type: 'external', source: 'claude_ai' };
+
+const accountWorld = (policy: 'blocked' | 'allowed' | 'removed', extra: Partial<World> = {}): World => world({
+  servers: [gmail],
+  account: { policy, locked: false, notes_connector: null },
+  ...extra,
+});
+
+const writes = (calls: readonly Call[]): unknown[] => calls.filter((c) => c.method === 'PUT').map((c) => c.body);
+const allowSwitch = (): HTMLButtonElement | null => document.querySelector('[data-account-connectors] [role="switch"]');
+
+test('an account connector has no card: one row at the bottom says them all, allows and removes them', async () => {
+  const m = await mount('/plugins/connectors', accountWorld('blocked'));
+  try {
+    const { ConnectorsHomeScreen } = await import('./screens/home-screen');
+    await m.render(ConnectorsHomeScreen);
+    await m.until(() => document.querySelector('[data-account-connectors="blocked"]') !== null, 'the row');
+    assert.match(m.text(), /1 connector found/);
+    assert.match(m.text(), /Blocked: no agent can use them/);
+    assert.doesNotMatch(m.text(), /Gmail/, 'no card, and the names stay folded');
+    await m.press(m.button('Show the list'), 'Show the list');
+    assert.match(m.text(), /Gmail/);
+
+    await m.press(allowSwitch(), 'Allow');
+    await m.until(() => document.querySelector('[data-account-connectors="allowed"]') !== null, 'allowed');
+    await m.press(m.button('Remove from Timon'), 'Remove');
+    await m.until(() => document.querySelector('[data-account-connectors]') === null, 'the row gone');
+    assert.deepEqual(writes(m.calls), [
+      { key: 'TIMON_ACCOUNT_CONNECTORS', value: 'allowed' },
+      { key: 'TIMON_ACCOUNT_CONNECTORS', value: 'removed' },
+    ]);
+  } finally {
+    await m.unmount();
+  }
+});
+
+test('an account without mcp:manage reads the row and cannot move it', async () => {
+  const m = await mount('/plugins/connectors', accountWorld('blocked', { can: { 'mcp:manage': false } }));
+  try {
+    const { ConnectorsHomeScreen } = await import('./screens/home-screen');
+    await m.render(ConnectorsHomeScreen);
+    await m.until(() => allowSwitch() !== null, 'the row');
+    assert.equal(allowSwitch()!.disabled, true);
+    assert.equal(m.button('Remove from Timon'), undefined);
+  } finally {
+    await m.unmount();
+  }
+});
+
+test('the Claude page is where removed account connectors are brought back, still blocked', async () => {
+  const m = await mount('/settings', accountWorld('removed'));
+  try {
+    const { ClaudeAccountConnectorsPanel } = await import('@/plugins-client/backends/claude-account-connectors');
+    await m.render(ClaudeAccountConnectorsPanel);
+    await m.until(() => m.button('Bring them back') !== undefined, 'the way back');
+    assert.equal(allowSwitch(), null);
+    await m.press(m.button('Bring them back'), 'Bring them back');
+    await m.until(() => document.querySelector('[data-account-connectors="blocked"]') !== null, 'blocked again');
+    assert.deepEqual(writes(m.calls), [{ key: 'TIMON_ACCOUNT_CONNECTORS', value: 'blocked' }]);
+  } finally {
+    await m.unmount();
+  }
+});
+
+test('a picker offers no account connector while they are blocked, save one already chosen', async () => {
+  const { pickableServers } = await import('@/lib/account-connectors');
+  const servers = [{ id: 'mine' }, { id: 'ext-a', source: 'claude_ai' }, { id: 'ext-b', source: 'claude_ai' }];
+  const state = (policy: 'blocked' | 'allowed') => ({ policy, locked: false, notes_connector: null });
+  assert.deepEqual(pickableServers({ servers, account_connectors: state('blocked') }, ['ext-b']).map((s) => s.id), ['mine', 'ext-b']);
+  assert.equal(pickableServers({ servers, account_connectors: state('allowed') }).length, 3);
+  assert.equal(pickableServers({ servers }).length, 3, 'a daemon without the switch blocks nothing');
 });

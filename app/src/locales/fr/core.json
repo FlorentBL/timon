@@ -2359,6 +2359,7 @@
     }
   },
   "editPage": {
+    "mcpAccountConnectorsBlocked": "Les connecteurs du compte sont bloqués pour tous les agents. Cela se change en bas de Plugins → Connecteurs.",
     "newAgent": "Nouvel agent",
     "nameRequired": "Donnez un nom à l’agent.",
     "identifierPending": "Déduit du nom",
