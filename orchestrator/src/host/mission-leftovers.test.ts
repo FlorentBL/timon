@@ -3,7 +3,7 @@
  * real OS (macOS and Linux) with a fake CLI that starts a child and a detached
  * grandchild, which outlive it. No backend is involved.
  */
-import { mkdtempSync, readFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
@@ -43,21 +43,42 @@ ${exitAtOnce ? 'setTimeout(() => process.exit(0), 300);' : 'setInterval(() => {}
 
 type Mission = { cli: number; child: number; grandchild: number; all: number[]; mark: string };
 
-/** A fake CLI carrying `mark`, with what it started; resolves once all three exist. */
+/** `0` and `-n` address whole process groups, ours included, and `1` is init: none is ever signalled. */
+const isPid = (pid: number): boolean => Number.isInteger(pid) && pid > 1;
+/** `0` until the file holds a pid: it can exist before its content is written. */
+const readPid = (file: string): number => {
+  try { const pid = Number(readFileSync(file, 'utf8')); return isPid(pid) ? pid : 0; } catch { return 0; }
+};
+
+/** A fake CLI carrying `mark`, with what it started; resolves once all three pids are known. */
 async function launch(mark: string, name: string, exitAtOnce = true): Promise<Mission> {
   const file = join(work, name);
   const cli = spawn(process.execPath, ['-e', CLI(file, exitAtOnce)], { env: { ...process.env, [MISSION_MARK]: mark }, stdio: 'ignore' });
   cli.unref();
-  assert.ok(await until(() => existsSync(`${file}.grand`) && alive(cli.pid!)), 'the fake CLI started its children');
-  const child = Number(readFileSync(file, 'utf8'));
-  const grandchild = Number(readFileSync(`${file}.grand`, 'utf8'));
-  if (exitAtOnce) assert.ok(await until(() => !alive(cli.pid!)), 'the CLI exits by itself');
-  const mission = { cli: cli.pid!, child, grandchild, all: [cli.pid!, child, grandchild], mark };
-  launched.push(mission);
-  return mission;
+  const pids = () => [cli.pid ?? 0, readPid(file), readPid(`${file}.grand`)] as const;
+  try {
+    assert.ok(await until(() => pids().every(isPid)), 'the fake CLI started its children');
+    const [cliPid, child, grandchild] = pids();
+    if (exitAtOnce) assert.ok(await until(() => !alive(cliPid)), 'the CLI exits by itself');
+    const mission = { cli: cliPid, child, grandchild, all: [cliPid, child, grandchild], mark };
+    launched.push(mission);
+    return mission;
+  } catch (err) {
+    // The caller's `finally` is not reached yet: stop this launch and the ones made before it.
+    reap({ all: [...pids()] }, ...launched);
+    throw err;
+  }
 }
 
-const reap = (...ms: Mission[]) => { for (const m of ms) for (const pid of m.all) try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ } };
+const reap = (...ms: Pick<Mission, 'all'>[]) => {
+  for (const m of ms) {
+    for (const pid of m.all.filter(isPid)) try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ }
+    // Forget it: a later failed launch must not signal pids the system may have handed out again.
+    const at = launched.findIndex((l) => l === m);
+    if (at !== -1) launched.splice(at, 1);
+  }
+};
+
 /**
  * The real signals and grace on real processes, over a list built from what the test launched: the
  * process table is the one thing a restricted runner may refuse (`ps`), and it has its own test below.
