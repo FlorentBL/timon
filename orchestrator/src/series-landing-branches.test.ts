@@ -65,6 +65,12 @@ test('two job branches in one series: each reader finds its own', () => {
   assert.deepEqual(dbApi.listSeriesPlanLandings('two').map((r) => r.branch), ['feat/job-light', 'feat/job']);
   assert.equal(dbApi.getSeriesPlanLanding('two', 'feat/job')?.finish, 'merge');
   assert.equal(dbApi.getSeriesPlanLanding('two', 'feat/job-light')?.finish, 'keep');
+  // A rolled back version reads the latest of the two from the one-row table.
+  const raw = new Database(join(home, 'timon.db'), { readonly: true });
+  assert.deepEqual(raw.prepare(`SELECT branch, finish FROM series_landing WHERE series_id = 'two'`).all(), [
+    { branch: 'feat/job-light', finish: 'keep' },
+  ]);
+  raw.close();
 
   // The dispatcher: by the task's base, else by its pipeline.
   assert.equal(plannedLanding({ base_branch: 'feat/job', series_id: 'two' })?.mode, 'branch');
