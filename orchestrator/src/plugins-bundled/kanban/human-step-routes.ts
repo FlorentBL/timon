@@ -19,8 +19,8 @@
 import type { Request, Response, Router } from 'express';
 import { z } from 'zod';
 import { apiError } from '../../api-error.js';
-import { dbApi, type ChainHumanStepRow } from '../../db.js';
-import { closeHumanStepWith, humanStepView, mayCloseHumanStep } from '../../human-step.js';
+import { dbApi, type ChainHumanStepRow, type TaskRow } from '../../db.js';
+import { closeHumanStepWith, humanStepView, mayCloseHumanStep, workBeforeHumanStep } from '../../human-step.js';
 import { describeStepOutputIssues } from '../../pipeline-step-output.js';
 import { isSessionAuth, viewerFromRequest } from '../../users/identity.js';
 import { scopedDb } from '../../users/scoped-db.js';
@@ -75,6 +75,23 @@ export function personDetail(req: Request, taskId: string): { awaiting_person?: 
   return row && row.status === 'pending' ? { awaiting_person: awaitingPersonView(req, row) } : {};
 }
 
+/**
+ * A closing comment of the chain, shown to the person who has to judge it.
+ * `task_id` only when the viewer can open that task: a named assignee may
+ * read their step without reading the chain's tasks.
+ */
+export type PreviousClosingView = { task_id: string | null; comment: string };
+
+/** The code and review closings that led to the step, for its form. */
+function previousWork(req: Request, row: ChainHumanStepRow): { code: PreviousClosingView | null; review: PreviousClosingView | null } {
+  const scope = scopedDb(viewerFromRequest(req));
+  const view = (task: TaskRow | null): PreviousClosingView | null => (task?.done_comment
+    ? { task_id: scope.getTask(task.id) ? task.id : null, comment: task.done_comment }
+    : null);
+  const work = workBeforeHumanStep(row);
+  return { code: view(work.code), review: view(work.review) };
+}
+
 /** The step `:id` names when this person may close it; answers 404 itself. */
 function stepFor(req: Request, res: Response, auth: Person): ChainHumanStepRow | null {
   const params = Params.safeParse(req.params);
@@ -101,6 +118,7 @@ export function registerHumanStepRoutes(app: Router): void {
   });
 
   // Auth: a signed-in browser session, the step's assignee or a superadmin.
+  // The one read that carries the chain's closing comments.
   app.get('/api/kanban/human-steps/:id', (req, res) => {
     const auth = person(req, res, WHAT);
     if (!auth) return;
@@ -108,7 +126,7 @@ export function registerHumanStepRoutes(app: Router): void {
     if (!row) return;
     const view = humanStepView(row);
     if (!view) { res.status(404).json(apiError('not_found', 'no such step')); return; }
-    res.json({ step: view });
+    res.json({ step: { ...view, previous: previousWork(req, row) } });
   });
 
   // Auth: same as the read; the body is the step's output, checked against

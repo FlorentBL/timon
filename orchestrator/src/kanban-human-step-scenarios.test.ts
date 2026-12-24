@@ -359,6 +359,38 @@ test('who may read and close it: its assignee or a superadmin, never a token, a 
   assert.equal((await person('admin', 'POST', closePath, { output: { decision: 'ok' } })).status, 200, 'a superadmin may close it');
 });
 
+test('the form carries the code and review comments it judges, to its assignee or a superadmin alone', async () => {
+  const root = mkCode('Add the cellar', TRIAGED);
+  commitWork(root.wt, 'cellar');
+  await close(root.id, { comment: 'cellar built' });
+  const review = only(childrenOf(root.id, 'review'), 'review');
+  await close(review.id, { comment: 'the door does not shut', output: { verdict: 'changes_requested' } });
+  const task = only(childrenOf(review.id, 'chore'), 'the person\'s step after the refusal');
+  const read = `/api/kanban/human-steps/${dbApi.humanStepOfTask(task.id)!.id}`;
+
+  type Previous = { code: { task_id: string | null; comment: string } | null; review: { task_id: string | null; comment: string } | null };
+  const previousOf = async (who: string, path: string): Promise<Previous> =>
+    ((await person(who, 'GET', path)).json.step as { previous: Previous }).previous;
+  for (const who of ['owner', 'admin']) {
+    const previous = await previousOf(who, read);
+    assert.deepEqual(previous.code, { task_id: root.id, comment: 'cellar built' }, who);
+    assert.equal(previous.review?.task_id, review.id, who);
+    assert.match(previous.review?.comment ?? '', /the door does not shut/, who);
+  }
+  for (const who of [null, 'other', 'stranger', 'daemon', 'mission', 'wide-mission', 'device']) {
+    const refused = await person(who, 'GET', read);
+    assert.ok([401, 403, 404].includes(refused.status), `${who}: ${refused.status}`);
+    assert.equal(JSON.stringify(refused.json).includes('cellar built'), false, `${who}`);
+  }
+  const listed = (await person('owner', 'GET', '/api/kanban/human-steps')).json.steps as Record<string, unknown>[];
+  assert.equal(listed.some((s) => 'previous' in s), false, 'the polled list stays light');
+
+  // A named assignee reads the comments of a chain whose tasks they cannot open.
+  const named = await waitingStep('Add the attic', NAMED);
+  const previous = await previousOf('other', `/api/kanban/human-steps/${named.stepId}`);
+  assert.deepEqual(previous, { code: { task_id: null, comment: 'Add the attic done' }, review: null });
+});
+
 test('the form meets the contract, its proof takes pass, and a second closing is refused', async () => {
   const { task, stepId } = await waitingStep('Add the export', SIGNED);
   const closePath = `/api/kanban/human-steps/${stepId}/close`;
