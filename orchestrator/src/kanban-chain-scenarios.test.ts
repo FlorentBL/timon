@@ -39,7 +39,7 @@ import { VERIFICATION_MAX_ITERATIONS } from './verification-loop.js';
 import { decodeDaemonMessage } from './daemon-message.js';
 import { registerRoutes } from './plugins-bundled/kanban/routes.js';
 import { createDaemonAuthMiddleware } from './plugins-bundled/http/auth.js';
-import { childrenOf, depsOf, git, mkAgent } from '../tests/helpers/kanban-chain.js';
+import { assertCanStart, childrenOf, depsOf, git, mkAgent } from '../tests/helpers/kanban-chain.js';
 await import('../tests/helpers/claude-provider.js');
 
 // ── The project: one real repository, its main checkout detached so a merger
@@ -97,6 +97,7 @@ function ranMission(taskId: string): void {
 }
 
 async function close(id: string, comment: string, mergedSha?: string): Promise<TaskRow> {
+  assertCanStart(id);
   ranMission(id);
   const r = await fetch(`${api}/api/tasks/close`, {
     method: 'POST',

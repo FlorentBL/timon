@@ -37,7 +37,7 @@ import { decodeDaemonMessage } from './daemon-message.js';
 import { createKanbanPipeline } from './kanban-pipelines.js';
 import { registerRoutes } from './plugins-bundled/kanban/routes.js';
 import { createDaemonAuthMiddleware } from './plugins-bundled/http/auth.js';
-import { childrenOf, git, mkAgent } from '../tests/helpers/kanban-chain.js';
+import { assertCanStart, childrenOf, git, mkAgent } from '../tests/helpers/kanban-chain.js';
 await import('../tests/helpers/claude-provider.js');
 
 const PROJECT = 'loops';
@@ -224,6 +224,7 @@ type CloseBody = { comment: string; merged_sha?: string; output?: unknown };
 /** Closes DONE as an agent does, asserts it was accepted, waits for its chain.
  *  The task ran a mission, as a dispatched one does (a doc follows only that). */
 async function close(id: string, body: CloseBody): Promise<TaskRow> {
+  assertCanStart(id);
   if (!dbApi.getTask(id)?.mission_id) {
     const missionId = randomUUID();
     dbApi.createMission(missionId, dbApi.getTask(id)!.agent_name, 'exec');

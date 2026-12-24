@@ -42,8 +42,7 @@ import { reconcileMissingUserSteps } from './verification-loop.js';
 import { decodeDaemonMessage } from './daemon-message.js';
 import { bus, type BusEvent } from './bus.js';
 import { createKanbanPipeline } from './kanban-pipelines.js';
-import { evaluateDeps } from './merge-gate.js';
-import { depApprovalOf } from './chain-approval.js';
+import { taskDepsGate } from './task-deps-gate.js';
 import { recordApprovalDecision } from './chain-approval-flow.js';
 import { formatInboxDigest, isUrgentReturn } from './wake-digest.js';
 import { stepClosingRules } from './dispatcher.js';
@@ -54,7 +53,7 @@ import { registerApprovalRoutes } from './plugins-bundled/kanban/approval-routes
 import { createDaemonAuthMiddleware } from './plugins-bundled/http/auth.js';
 import type { RequestAuth } from './users/identity.js';
 import { createTestAccount } from '../tests/helpers/accounts.js';
-import { childrenOf, git, mkAgent } from '../tests/helpers/kanban-chain.js';
+import { assertCanStart, childrenOf, git, mkAgent } from '../tests/helpers/kanban-chain.js';
 await import('../tests/helpers/claude-provider.js');
 
 const PROJECT = 'desk';
@@ -203,12 +202,9 @@ const MERGE_TO_REVIEW = createKanbanPipeline({
   ],
 }, null, noCatalogue).definition.id;
 
-/** The dispatcher's dependency gate, approvals included. */
+/** The dispatcher's own dependency gate. */
 function depGate(id: string) {
-  return evaluateDeps(
-    dbApi.getTask(id)!, (dep) => dbApi.getTask(dep), (root) => dbApi.listTasksByVerificationRoot(root),
-    (root) => dbApi.listVerificationChain(root), () => 'local', (dep) => dbApi.gateDefinitionOf(dep), (dep) => depApprovalOf(dep),
-  );
+  return taskDepsGate(dbApi.getTask(id)!);
 }
 
 function mkDependent(title: string, deps: string[], type: 'code' | 'chore' | 'review' = 'code'): string {
@@ -242,6 +238,7 @@ function ranMission(taskId: string): void {
 }
 
 async function close(id: string, body: CloseBody): Promise<TaskRow> {
+  assertCanStart(id);
   ranMission(id);
   const r = await fetch(`${agentApi}/api/tasks/close`, {
     method: 'POST',

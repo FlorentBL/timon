@@ -44,7 +44,7 @@ import { pipelineCrew } from './pipeline-crew.js';
 import { setRole } from './projects.js';
 import { decodeDaemonMessage } from './daemon-message.js';
 import { seriesPlanCommands } from './series-plan.js';
-import { childrenOf, git, mkAgent } from '../tests/helpers/kanban-chain.js';
+import { assertCanStart, childrenOf, git, mkAgent } from '../tests/helpers/kanban-chain.js';
 await import('../tests/helpers/claude-provider.js');
 
 const noCatalogue = { checkModels: () => [] };
@@ -135,6 +135,7 @@ function start(id: string): void {
 }
 
 async function close(id: string, body: { comment: string; output?: unknown; merged_sha?: string }): Promise<TaskRow> {
+  assertCanStart(id);
   start(id);
   const r = await fetch(`${api}/api/tasks/close`, {
     method: 'POST',
