@@ -471,3 +471,29 @@ test('the catch-up rule never replays a loop at its bound', async () => {
   await reconcileMissingUserSteps();
   assert.equal(childrenOf(second.id, 'code').length, 0);
 });
+
+test('a catch-up pass over complete chains never reads the whole task table', async (t) => {
+  // Only complete chains: what the earlier tests left behind is not the subject.
+  for (const task of dbApi.listTasks()) dbApi.deleteTask(task.id);
+  for (const name of ['wishlist', 'coupons', 'returns']) {
+    const code = mkCode(`Add the ${name}`, REVIEWED);
+    commitWork(code.wt, name);
+    await close(code.id, { comment: name });
+    const review = only(childrenOf(code.id, 'review'), 'review');
+    await close(review.id, { comment: 'fine', output: { decision: 'approve' } });
+    const merge = only(childrenOf(review.id, 'merge'), 'merge');
+    assert.equal(dbApi.hasStepChild(code.id, 'review'), true);
+    assert.equal(dbApi.hasStepChild(review.id, merge.chain_step_id!), true);
+    assert.equal(dbApi.hasStepChild(code.id, merge.chain_step_id!), false);
+  }
+  const ids = (): string[] => dbApi.listTasks().map((task) => task.id).sort();
+  const before = ids();
+
+  const scans = t.mock.method(dbApi, 'listTasks');
+  const walks = t.mock.method(dbApi, 'listChainSteps');
+  await reconcileMissingUserSteps();
+  assert.equal(scans.mock.callCount(), 0);
+  assert.equal(walks.mock.callCount(), 0, 'an existing step costs no chain walk');
+  scans.mock.restore();
+  assert.deepEqual(ids(), before, 'no existing step is created again');
+});
