@@ -154,7 +154,13 @@
       "kept": "Opgeslagen: typ om te vervangen",
       "pasteValue": "Plak de waarde",
       "folderOrFile": "Map of bestand",
-      "advanced": "Geavanceerde instellingen",
+      "tabs": {
+        "label": "Serverinstellingen",
+        "essential": "Essentieel",
+        "connection": "Verbinding",
+        "details": "Details",
+        "missing": "Er ontbreekt een waarde"
+      },
       "description": "Beschrijving",
       "descriptionHint": "Wat deze server mogelijk maakt",
       "address": "Adres",

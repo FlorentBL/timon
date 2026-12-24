@@ -153,7 +153,13 @@
       "kept": "Enregistrée : écrivez pour la remplacer",
       "pasteValue": "Collez la valeur",
       "folderOrFile": "Dossier ou fichier",
-      "advanced": "Réglages avancés",
+      "tabs": {
+        "label": "Réglages du serveur",
+        "essential": "Essentiel",
+        "connection": "Connexion",
+        "details": "Détails",
+        "missing": "Il manque une valeur"
+      },
       "description": "Description",
       "descriptionHint": "Ce que ce serveur permet de faire",
       "address": "Adresse",

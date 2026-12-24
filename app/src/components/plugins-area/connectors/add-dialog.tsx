@@ -8,6 +8,7 @@
 import { useEffect, useRef, useState, type ClipboardEvent, type ReactElement } from 'react';
 import { CircleAlert } from 'lucide-react';
 import { toast } from 'sonner';
+import { Tabs } from '@/components/ui/tabs';
 import { agentLabel } from '@/lib/agent-display-name-rule';
 import { hasKey, t } from '@/lib/i18n';
 import {
@@ -18,7 +19,9 @@ import { cn } from '@/lib/utils';
 import { useAccessChoice } from './access-state';
 import { ConnectorAccess } from './access-piece';
 import { checkServer, listServerIds, readVault, saveServer, startSignIn, type CheckResult } from './api';
-import { AdvancedToggle, AskedFields, ServerHead, TransportFields, type DraftChange } from './draft-fields';
+import {
+  askedHeight, AskedFields, ServerHead, ServerPanel, ServerTabList, TransportFields, type DraftChange, type ServerTab,
+} from './draft-fields';
 import {
   Busy, ConsentWait, DoneScreen, Field, FIELD, McpBody, McpButton, McpDialog, McpFooter, McpHead, useConsentAnswer, whoSentence,
 } from './mcp-dialog';
@@ -66,7 +69,7 @@ export function AddDialog({ reserved, onClose, onCloseAutoFocus, onConsent }: {
   const [draft, setDraft] = useState<McpDraft | null>(null);
   const [description, setDescription] = useState('');
   const [typedId, setTypedId] = useState<string | null>(null);
-  const [advanced, setAdvanced] = useState(false);
+  const [tab, setTab] = useState<ServerTab>('essential');
   const [step, setStep] = useState<Step>({ at: 'form' });
   const [vault, setVault] = useState(false);
   const [taken, setTaken] = useState<string[]>([]);
@@ -89,7 +92,18 @@ export function AddDialog({ reserved, onClose, onCloseAutoFocus, onConsent }: {
     setDraft(drafts[0] ?? null);
     setTypedId(null);
     setDescription('');
+    setTab('essential');
   };
+
+  /** Nothing to recognise: what there is to fill is how the server is reached. */
+  const byHand = (): void => {
+    setDraft(emptyDraft('http'));
+    setTab('connection');
+  };
+
+  /** Height the optional parts of the first tab take from the list of agents, in pixels. */
+  const takenHeight = (current: McpDraft): number =>
+    askedHeight(current) + (found.length > 1 ? 75 : 0) + (paste.shown.includes('\n') ? 40 : 0);
 
   const onPaste = (event: ClipboardEvent<HTMLTextAreaElement>): void => {
     const text = event.clipboardData.getData('text/plain');
@@ -197,6 +211,7 @@ export function AddDialog({ reserved, onClose, onCloseAutoFocus, onConsent }: {
   return (
     <McpDialog
       testId={{ 'data-add-server': step.at }}
+      tabbed={draft !== null && (step.at === 'form' || step.at === 'checking')}
       onClose={close}
       onCloseAutoFocus={onCloseAutoFocus}
       onOpenAutoFocus={(event) => { event.preventDefault(); field.current?.focus(); }}
@@ -223,109 +238,121 @@ export function AddDialog({ reserved, onClose, onCloseAutoFocus, onConsent }: {
           </McpFooter>
         </McpBody>
       ) : (
-        <McpBody>
-          <McpHead title={t('connectorsSpace.add.title')} text={t('connectorsSpace.add.intro')} spaced />
-          <div className="min-w-0">
-            <textarea
-              ref={field}
-              value={paste.shown}
-              onChange={(event) => read({ shown: event.target.value, kept: paste.kept })}
-              onPaste={onPaste}
-              onBlur={() => setPaste((current) => redactPaste(current.shown, current.kept))}
-              spellCheck={false}
-              autoComplete="off"
-              aria-label={t('connectorsSpace.add.pasteLabel')}
-              placeholder={t('connectorsSpace.add.pasteHere')}
-              className={cn(
-                'block w-full min-w-0 resize-none break-words rounded-[18px] border-[1.5px] border-border bg-muted px-[17px] py-[15px] outline-none [field-sizing:content] focus:border-primary focus:bg-popover [@media_(pointer:coarse)]:text-[16px]',
-                draft ? 'max-h-[92px] min-h-[52px] text-[13px] text-muted-foreground focus:max-h-[190px]' : 'max-h-[190px] min-h-[92px] text-[14.5px]',
-              )}
-            />
-            {unread && (
-              <div className="mt-2.5 text-[13.5px]">
-                <p role="status" className="m-0 flex gap-2 text-warning">
-                  <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
-                  {t('connectorsSpace.add.unread')}
-                </p>
-                <button
-                  type="button"
-                  className="mt-2 rounded-lg font-medium text-primary"
-                  onClick={() => { setDraft(emptyDraft('http')); setAdvanced(true); }}
-                >
-                  {t('connectorsSpace.add.byHand')}
-                </button>
-              </div>
-            )}
-            {!paste.shown && !draft && (
-              <div className="mt-3 flex flex-wrap items-center gap-2 text-[13px]">
-                <span className="text-muted-foreground">{t('connectorsSpace.add.tryWith')}</span>
-                {EXAMPLES.map(([kind, sample]) => (
-                  <button key={kind} type="button" className="h-[31px] rounded-full bg-muted px-3 hover:bg-foreground/[0.08]" onClick={() => read({ shown: sample, kept: [] })}>
-                    {t(`connectorsSpace.add.example.${kind}`)}
-                  </button>
-                ))}
-                <button type="button" className="rounded-lg px-1 font-medium text-primary" onClick={() => { setDraft(emptyDraft('http')); setAdvanced(true); }}>
-                  {t('connectorsSpace.add.byHand')}
-                </button>
-              </div>
-            )}
-          </div>
-          {found.length > 1 && (
-            <div role="group" aria-label={t('connectorsSpace.add.several', { count: found.length })} className="min-w-0">
-              <p className="m-0 mb-2 text-[13.5px]">{t('connectorsSpace.add.several', { count: found.length })}</p>
-              <div className="flex flex-wrap gap-2">
-                {found.map((each, index) => (
-                  <button
-                    key={index}
-                    type="button"
-                    aria-pressed={draft?.url === each.url && draft.command === each.command && draft.args.join(' ') === each.args.join(' ')}
-                    onClick={() => { setDraft(each); setTypedId(null); }}
-                    className="h-[31px] rounded-full bg-muted px-3 text-[13px] aria-pressed:bg-primary/15 aria-pressed:font-semibold aria-pressed:text-primary"
-                  >
-                    {each.name}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-          {draft && (
-            <>
-              <ServerHead draft={draft} onName={(name) => change((current) => ({ ...current, name }))} />
-              <AskedFields draft={draft} onChange={change} vault={vault} />
-              {access.rights.some && (
-                <ConnectorAccess
-                  agents={access.agents}
-                  failed={access.failed}
-                  mode={access.mode}
-                  offersAll={access.rights.all}
-                  onMode={access.setMode}
-                  checked={(agent) => access.chosen.has(agent.name)}
-                  onCheck={access.choose}
+        <Tabs value={tab} onValueChange={(next) => setTab(next as ServerTab)} className="contents">
+          <McpBody className={draft ? 'min-h-0 flex-1 gap-4' : undefined}>
+            <McpHead title={t('connectorsSpace.add.title')} text={draft ? undefined : t('connectorsSpace.add.intro')} spaced />
+            {draft && <ServerTabList draft={draft} />}
+            {/* Always the same element, so that the paste field keeps its focus when the tabs appear. */}
+            <ServerPanel tab="essential" alone={!draft} taken={draft ? takenHeight(draft) : 0}>
+              <div className="min-w-0">
+                <textarea
+                  ref={field}
+                  value={paste.shown}
+                  onChange={(event) => read({ shown: event.target.value, kept: paste.kept })}
+                  onPaste={onPaste}
+                  onBlur={() => setPaste((current) => redactPaste(current.shown, current.kept))}
+                  spellCheck={false}
+                  autoComplete="off"
+                  aria-label={t('connectorsSpace.add.pasteLabel')}
+                  placeholder={t('connectorsSpace.add.pasteHere')}
+                  className={cn(
+                    'block w-full min-w-0 resize-none break-words rounded-[18px] border-[1.5px] border-border bg-muted px-[17px] py-[15px] outline-none [field-sizing:content] focus:border-primary focus:bg-popover [@media_(pointer:coarse)]:text-[16px]',
+                    draft ? 'max-h-[92px] min-h-[52px] text-[13px] text-muted-foreground focus:max-h-[190px]' : 'max-h-[190px] min-h-[92px] text-[14.5px]',
+                  )}
                 />
+                {unread && (
+                  <div className="mt-2.5 text-[13.5px]">
+                    <p role="status" className="m-0 flex gap-2 text-warning">
+                      <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
+                      {t('connectorsSpace.add.unread')}
+                    </p>
+                    <button
+                      type="button"
+                      className="mt-2 rounded-lg font-medium text-primary"
+                      onClick={byHand}
+                    >
+                      {t('connectorsSpace.add.byHand')}
+                    </button>
+                  </div>
+                )}
+                {!paste.shown && !draft && (
+                  <div className="mt-3 flex flex-wrap items-center gap-2 text-[13px]">
+                    <span className="text-muted-foreground">{t('connectorsSpace.add.tryWith')}</span>
+                    {EXAMPLES.map(([kind, sample]) => (
+                      <button key={kind} type="button" className="h-[31px] rounded-full bg-muted px-3 hover:bg-foreground/[0.08]" onClick={() => read({ shown: sample, kept: [] })}>
+                        {t(`connectorsSpace.add.example.${kind}`)}
+                      </button>
+                    ))}
+                    <button type="button" className="rounded-lg px-1 font-medium text-primary" onClick={byHand}>
+                      {t('connectorsSpace.add.byHand')}
+                    </button>
+                  </div>
+                )}
+              </div>
+              {found.length > 1 && (
+                <div role="group" aria-label={t('connectorsSpace.add.several', { count: found.length })} className="min-w-0">
+                  <p className="m-0 mb-2 text-[13.5px]">{t('connectorsSpace.add.several', { count: found.length })}</p>
+                  <div className="flex flex-wrap gap-2">
+                    {found.map((each, index) => (
+                      <button
+                        key={index}
+                        type="button"
+                        aria-pressed={draft?.url === each.url && draft.command === each.command && draft.args.join(' ') === each.args.join(' ')}
+                        onClick={() => { setDraft(each); setTypedId(null); }}
+                        className="h-[31px] rounded-full bg-muted px-3 text-[13px] aria-pressed:bg-primary/15 aria-pressed:font-semibold aria-pressed:text-primary"
+                      >
+                        {each.name}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               )}
-              <AdvancedToggle open={advanced} onToggle={() => setAdvanced((open) => !open)}>
-                <Field label={t('connectorsSpace.add.description')}>
-                  <input value={description} onChange={(event) => setDescription(event.target.value)} placeholder={t('connectorsSpace.add.descriptionHint')} className={FIELD} />
-                </Field>
-                <TransportFields draft={draft} onChange={change} />
-                <Field label={t('connectorsSpace.add.id')} hint={t('connectorsSpace.add.idHint')}>
-                  <input value={id} spellCheck={false} autoComplete="off" onChange={(event) => setTypedId(event.target.value)} className={FIELD} />
-                </Field>
-              </AdvancedToggle>
-            </>
-          )}
-          <McpFooter>
-            {checking && draft && runsNpx(draft) && <p role="status" className="m-0 min-w-[200px] flex-1 text-[13px] text-muted-foreground">{t('connectorsSpace.add.checkingNote')}</p>}
-            <McpButton variant="ghost" onClick={close}>{t('common.cancel')}</McpButton>
-            <McpButton
-              disabled={!draft || checking || isIncomplete(draft) || !access.ready}
-              onClick={() => void submit(false)}
-            >
-              {checking && <Busy />}
-              {checking ? t('connectorsSpace.add.checking') : t('connectorsSpace.add.submit')}
-            </McpButton>
-          </McpFooter>
-        </McpBody>
+              {draft && (
+                <>
+                  <ServerHead draft={draft} onName={(name) => change((current) => ({ ...current, name }))} />
+                  <AskedFields draft={draft} onChange={change} vault={vault} />
+                  {access.rights.some && (
+                    <ConnectorAccess
+                      agents={access.agents}
+                      failed={access.failed}
+                      mode={access.mode}
+                      offersAll={access.rights.all}
+                      onMode={access.setMode}
+                      checked={(agent) => access.chosen.has(agent.name)}
+                      onCheck={access.choose}
+                    />
+                  )}
+                </>
+              )}
+            </ServerPanel>
+            {draft && (
+              <>
+                <ServerPanel tab="connection">
+                  <TransportFields draft={draft} onChange={change} />
+                </ServerPanel>
+                <ServerPanel tab="details">
+                  <Field label={t('connectorsSpace.add.description')}>
+                    <input value={description} onChange={(event) => setDescription(event.target.value)} placeholder={t('connectorsSpace.add.descriptionHint')} className={FIELD} />
+                  </Field>
+                  <Field label={t('connectorsSpace.add.id')} hint={t('connectorsSpace.add.idHint')}>
+                    <input value={id} spellCheck={false} autoComplete="off" onChange={(event) => setTypedId(event.target.value)} className={FIELD} />
+                  </Field>
+                </ServerPanel>
+              </>
+            )}
+            <McpFooter>
+              {checking && draft && runsNpx(draft) && <p role="status" className="m-0 min-w-[200px] flex-1 text-[13px] text-muted-foreground">{t('connectorsSpace.add.checkingNote')}</p>}
+              <McpButton variant="ghost" onClick={close}>{t('common.cancel')}</McpButton>
+              <McpButton
+                disabled={!draft || checking || isIncomplete(draft) || !access.ready}
+                onClick={() => void submit(false)}
+              >
+                {checking && <Busy />}
+                {checking ? t('connectorsSpace.add.checking') : t('connectorsSpace.add.submit')}
+              </McpButton>
+            </McpFooter>
+          </McpBody>
+        </Tabs>
       )}
     </McpDialog>
   );

@@ -154,7 +154,13 @@
       "kept": "Zapisane: wpisz, aby zastąpić",
       "pasteValue": "Wklej wartość",
       "folderOrFile": "Folder lub plik",
-      "advanced": "Ustawienia zaawansowane",
+      "tabs": {
+        "label": "Ustawienia serwera",
+        "essential": "Podstawowe",
+        "connection": "Połączenie",
+        "details": "Szczegóły",
+        "missing": "Brakuje wartości"
+      },
       "description": "Opis",
       "descriptionHint": "Co umożliwia ten serwer",
       "address": "Adres",

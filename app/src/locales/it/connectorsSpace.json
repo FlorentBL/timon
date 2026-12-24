@@ -154,7 +154,13 @@
       "kept": "Salvato: scrivi per sostituirlo",
       "pasteValue": "Incolla il valore",
       "folderOrFile": "Cartella o file",
-      "advanced": "Impostazioni avanzate",
+      "tabs": {
+        "label": "Impostazioni del server",
+        "essential": "Essenziale",
+        "connection": "Connessione",
+        "details": "Dettagli",
+        "missing": "Manca un valore"
+      },
       "description": "Descrizione",
       "descriptionHint": "Cosa permette di fare questo server",
       "address": "Indirizzo",

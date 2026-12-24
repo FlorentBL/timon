@@ -154,7 +154,13 @@
       "kept": "已保存：输入即可替换",
       "pasteValue": "粘贴值",
       "folderOrFile": "文件夹或文件",
-      "advanced": "高级设置",
+      "tabs": {
+        "label": "服务器设置",
+        "essential": "基本",
+        "connection": "连接",
+        "details": "详情",
+        "missing": "有未填写的内容"
+      },
       "description": "描述",
       "descriptionHint": "这个服务器能做什么",
       "address": "地址",

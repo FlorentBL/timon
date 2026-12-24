@@ -10,7 +10,7 @@ export type McpPair = {
   prefix: string;
   value: string;
   secret: boolean;
-  /** Asked for in the window, above the advanced settings. */
+  /** Asked for on the window's first tab. */
   ask: boolean;
   /** How the documentation describes the value, when it does (`inputs`). */
   label?: string;
