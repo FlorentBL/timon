@@ -6,8 +6,8 @@
 > **ProjectSettingsSectionOptions** = `object`
 
 The section of a project's panel a `project.settings` row goes in (client
-API 25). Without one, the row sits under "Integrations"; a Timon older than
-API 25 ignores it the same way.
+API 37). Without one, the row sits under "Integrations"; a Timon older than
+API 37 ignores it the same way.
 
 ## Properties
 

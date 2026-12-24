@@ -5,7 +5,7 @@
 
 > **PluginKanbanPipelineEventKind** = `"kanban_pipeline_created"` \| `"kanban_pipeline_updated"` \| `"kanban_pipeline_deleted"`
 
-Kanban pipelines and approvals, API 25. `ctx.kanban.pipelines` reads the
+Kanban pipelines and approvals, API 37. `ctx.kanban.pipelines` reads the
 built-ins and the pipelines the plugin owns, and writes only those
 (`kanban-pipelines:read` / `kanban-pipelines:write`); `registerStepKind` and
 `registerProof` contribute a daemon-run job step and a proof, named

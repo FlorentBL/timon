@@ -7,11 +7,11 @@
   "main": "lib/index.js",
   "files": ["lib", "README.md", "SIGNATURE"],
   "devDependencies": {
-    "@timon-ai/sdk": "^0.33.0"
+    "@timon-ai/sdk": "^0.36.0"
   },
   "timon": {
     "id": "kanban-step-example",
-    "apiVersion": 25,
+    "apiVersion": 37,
     "kind": ["behavior"],
     "label": "Kanban step (template)",
     "description": "Template: a Kanban pipeline step the daemon runs once a job is complete (a report in the notification center), and a proof. Public SDK only.",
