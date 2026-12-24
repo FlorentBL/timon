@@ -13,6 +13,7 @@ import { useCapabilities } from '@/lib/capabilities';
 import { SPACE_HOMES, spaceOfPath } from '@/lib/plugins-routes';
 import { AreaNavProvider, type AreaNav } from './area-nav';
 import { AREA_SCROLL } from './column';
+import { AreaFileDrop } from './file-drop';
 import { AreaHead } from './head';
 import { HEAD_FIRST_LINE, PluginsMobileHead } from './mobile-head';
 import { AreaPending } from './pending';
@@ -90,6 +91,7 @@ export function PluginsShell({ children }: { children: ReactNode }): ReactElemen
     <AreaNavProvider value={nav}>
       <div className="timon-island-backdrop relative z-[1] flex h-full min-h-0 gap-[var(--timon-island-gap)]">
         <PluginsSidebar />
+        <AreaFileDrop />
         <div
           ref={content}
           onScroll={(event) => {

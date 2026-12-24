@@ -333,11 +333,9 @@
     },
     "install": {
       "sectionLabel": "플러그인 설치",
-      "button": "플러그인 설치",
       "reading": "읽는 중…",
       "pickFolder": "플러그인 폴더 선택…",
       "pickArchive": "플러그인 아카이브(.tgz 또는 .zip) 선택…",
-      "hintDesktop": "플러그인 폴더 또는 그 .tgz나 .zip 아카이브. 설치하기 전에 세부 정보가 표시됩니다.",
       "available": "플러그인 폴더에 있지만 설치되지 않음 ({count})",
       "previewFailed": "이 플러그인을 읽을 수 없습니다",
       "pickerFailed": "파일 선택 창을 열 수 없습니다.",
@@ -457,8 +455,7 @@
       },
       "pickFolderRemote": "연결된 머신에서 플러그인 폴더 선택…",
       "pickArchiveRemote": "연결된 머신에서 플러그인 아카이브 선택…",
-      "uploadArchive": "이 컴퓨터에서 아카이브 보내기…",
-      "hintRemote": "이 창이 연결된 머신의 플러그인 폴더나 그 .tgz 또는 .zip 아카이브, 또는 이 컴퓨터에서 보내는 아카이브. 설치하기 전에 세부 정보가 표시됩니다."
+      "uploadArchive": "이 컴퓨터에서 아카이브 보내기…"
     },
     "spawn": {
       "title": "미션 시작",

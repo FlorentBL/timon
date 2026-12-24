@@ -333,11 +333,9 @@
     },
     "install": {
       "sectionLabel": "Plugin installieren",
-      "button": "Plugin installieren",
       "reading": "Wird gelesen…",
       "pickFolder": "Plugin-Ordner wählen…",
       "pickArchive": "Plugin-Archiv wählen (.tgz oder .zip)…",
-      "hintDesktop": "Ein Plugin-Ordner oder sein .tgz- oder .zip-Archiv. Du siehst seine Details, bevor etwas installiert wird.",
       "available": "Im Plugin-Ordner gefunden, nicht installiert ({count})",
       "previewFailed": "Dieses Plugin konnte nicht gelesen werden",
       "pickerFailed": "Die Dateiauswahl konnte nicht geöffnet werden.",
@@ -457,8 +455,7 @@
       },
       "pickFolderRemote": "Plugin-Ordner auf dem verbundenen Rechner wählen…",
       "pickArchiveRemote": "Plugin-Archiv auf dem verbundenen Rechner wählen…",
-      "uploadArchive": "Archiv von diesem Computer senden…",
-      "hintRemote": "Ein Plugin-Ordner oder sein .tgz- oder .zip-Archiv auf dem Rechner, mit dem dieses Fenster verbunden ist, oder ein von diesem Computer gesendetes Archiv. Du siehst seine Details, bevor etwas installiert wird."
+      "uploadArchive": "Archiv von diesem Computer senden…"
     },
     "spawn": {
       "title": "Missionen starten",
