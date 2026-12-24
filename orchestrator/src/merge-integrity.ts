@@ -184,7 +184,15 @@ function requeueForRepair(task: TaskRow, report: { deleted: string[] }, mergeSha
   }
   const description = (task.description ?? '') + repairBrief(report.deleted, mergeSha, attempt);
   dbApi.updateTask(task.id, { description });
-  dbApi.setTaskVerificationMeta(task.id, attempt, task.verification_root_id ?? task.id);
+  const chain = dbApi.chainDefinitionOf(task);
+  if (chain.source === 'frozen' && !chain.definition.builtin) {
+    // The merge step of a user pipeline: named the root of a chain of its own,
+    // it would leave the one it closes, and wait for that one's terminal step,
+    // which it is.
+    dbApi.setTaskIteration(task.id, attempt);
+  } else {
+    dbApi.setTaskVerificationMeta(task.id, attempt, task.verification_root_id ?? task.id);
+  }
   // The sha is erased: it names a merge we just judged incorrect, and
   // the closing guard must ask for that of the repair.
   dbApi.setTaskMergedSha(task.id, null);
