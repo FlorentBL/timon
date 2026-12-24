@@ -122,7 +122,7 @@ Some plugins ship with Timon itself and are already there, marked **Official** �
 
 ## Install a plugin from your computer
 
-A superadmin can drag a plugin's `.tgz` or `.zip` archive from the computer onto any part of **Marketplace**, side column included: **Drop to install this plugin** covers the page, and the drop opens the plugin's sheet. Take one file at a time. A folder cannot be dropped: choose it with the button below. While a window is open over the page, the page takes no drop.
+A superadmin can drag a plugin's `.tgz` or `.zip` archive from the computer onto any part of **Marketplace**, side column included: **Drop to install this plugin** covers the page, and the drop opens the plugin's page. Take one file at a time. A folder cannot be dropped: choose it with the button below. While a window is open over the page, the page takes no drop.
 
 **Install a file**, at the bottom of the side column (under **+** on a narrow window), opens a window with a drop zone (**Drop a plugin here**) and these buttons:
 
@@ -136,7 +136,18 @@ An archive can be:
 
 Timon refuses an archive larger than 25 MB, one that unpacks to more than 200 MB or 10,000 files, one that holds links or tries to write outside its folder, one with a file name Windows refuses (`CON`, `aux.txt`, a `:` in a name, a name ending with a dot or a space — refused on every OS, since a plugin must install on all three), and a `.zip` that is password-protected, split into several parts, or in the zip64 format. The message on screen says which.
 
-Timon reads the package without running any of it and opens its sheet: name, version, author, kind, the permissions it asks for, where it plugs in, and its signature status — **Verified signature**, **Unsigned** (with whether it would load on this installation, see [Developer mode](#developer-mode-load-unsigned-plugins)) or **Altered package**. An altered package, or one whose manifest Timon cannot use, cannot be installed.
+Timon reads the package without running any of it and opens its page, the same as the page of an installed plugin, built from what the package holds: banner, name, version, author, screenshots, README, changelog, where it appears, licence and links. What the package does not carry is not shown, and its texts load no picture from the web. The page lasts as long as you stay on it: leave it or reload it, and nothing is installed.
+
+Under the name stands the signature:
+
+- **Signed by Timon**: signed with Timon's key, and unchanged since.
+- **Signed by the Timon catalog**: signed with the catalog's key, and unchanged since. That alone does not say a person reviewed its code.
+- **Unsigned**, with whether it would load on this installation (see [Developer mode](#developer-mode-load-unsigned-plugins)).
+- **Altered package**: its files no longer match their signature.
+
+An altered package, or one whose manifest Timon cannot use, cannot be installed.
+
+**What this plugin asks for** gathers everything you agree to: permissions, secrets and hosts, programs, missions, and the plugins a bundle brings. The paragraphs below call that section the sheet: an install from the catalog or an update shows the same one in a window.
 
 For a plugin that brings an AI provider, the sheet lists the program it launches, with the path found on your machine, and lets you allow that exact program in one tick. A bundle's sheet shows the same for each provider it brings, each with its own box, and where each dictation engine it brings sends your voice. If the provider describes how its program identifies itself, Timon checks that answer when you confirm: a different program at the same path is refused, with what it printed, and nothing is authorized or installed. Opening the sheet alone runs no program.
 
@@ -144,9 +155,9 @@ A plugin that supplies workspace content (the **Island** kind, shown under **Det
 
 A plugin that starts missions has a **Start missions** block on its sheet: each mission uses this machine's AI subscriptions, within a limit every plugin shares (5 missions per hour by default). A plugin signed by its publisher is already allowed. For an unsigned one, tick **Allow it to start missions** to allow it with the install; left unticked, its first mission is refused and a notification asks you, with **Allow** on it. Once installed, the **Permissions** tab of the plugin's page lists it under **Rights**, on a **Start missions** row with **Allow** or **Withdraw**, and that notification opens the tab ([Review a plugin permission request](#review-a-plugin-permission-request)). See [Allowing an unsigned plugin to start missions](../plugins/permissions.md#allowing-an-unsigned-plugin-to-start-missions).
 
-Nothing is installed until you click **Install** on that sheet. Read the disclaimer above the button: third-party plugins are not made, reviewed or guaranteed by Timon, and Timon is not responsible for what they do. Once installed, a plugin runs inside Timon with the rights of your account, so only install plugins from authors you trust.
+Nothing is installed until you click **Install** (**Update** or **Reinstall** when the plugin is already there). Read the notice that closes the section: unsigned third-party plugins are not made, reviewed or guaranteed by Timon, and Timon is not responsible for what they do. Once installed, a plugin runs inside Timon with the rights of your account, so only install plugins from authors you trust.
 
-To update a plugin, install the newer folder or archive the same way: Timon replaces the installed release, keeps its data and settings, and applies the hosts and secrets ticked on the sheet. An archive holding the very version already installed is refused as already installed; remove the plugin first to install that version again.
+To update a plugin, install the newer folder or archive the same way: Timon replaces the installed release, keeps its data and settings, and applies the hosts and secrets ticked on the sheet. An archive holding the very version already installed is refused as already installed; remove the plugin first to install that version again. The exception is a plugin that runs from your own folder (`timon plugin add ./folder`): the archive takes its place, even at the same version. Timon then stops using that folder and leaves its files as they are. When a signed package replaces an unsigned copy of itself, its data, settings and grants are kept, and the page says so.
 
 The plugin appears in Marketplace without restarting Timon. Its files are kept in the plugins folder (`~/.timon/plugins/` — on Windows `%USERPROFILE%\.timon\plugins\`), so you can delete the folder or archive you picked afterwards. Installing needs `npm`, which comes with Node.js, on the computer that runs Timon.
 
@@ -179,7 +190,7 @@ For any other unsigned package, clicking **Install** first asks you to confirm: 
 
 ## Plugins found in the plugins folder
 
-Drop a plugin folder or `.tgz` archive into the plugins folder and **Install a file** lists it under **Found in the plugins folder, not installed**. Click it to open the same sheet and install it. A plugin you remove with `timon plugin remove` keeps its files there and reappears in this list. A `.zip` is not listed there: drop it on the page or use **Choose an archive** instead.
+Drop a plugin folder or `.tgz` archive into the plugins folder and **Install a file** lists it under **Found in the plugins folder, not installed**. Click it to open the same page and install it. A plugin you remove with `timon plugin remove` keeps its files there and reappears in this list. A `.zip` is not listed there: drop it on the page or use **Choose an archive** instead.
 
 ## Install from the command line
 
