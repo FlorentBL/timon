@@ -63,7 +63,9 @@ function fill(text: string, blanks: readonly McpBlank[]): string {
 
 export function pairValue(pair: McpPair): string {
   if (!pair.value && pair.kept) return STORED_MASK;
-  return pair.value ? pair.prefix + pair.value : pair.prefix.trim();
+  if (!pair.value) return pair.prefix.trim();
+  // A key is often copied along with its scheme (`Bearer sk-…`): never send it twice.
+  return pair.value.toLowerCase().startsWith(pair.prefix.toLowerCase()) ? pair.value : pair.prefix + pair.value;
 }
 
 export function transportOf(draft: McpDraft): McpTransportBody {

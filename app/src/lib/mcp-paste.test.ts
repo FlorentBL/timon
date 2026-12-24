@@ -52,6 +52,8 @@ test('claude mcp add with a transport and a header', () => {
   assert.deepEqual(asked(draft), ['Authorization']);
   draft.pairs[0]!.value = 'tok';
   assert.deepEqual(http(draft).headers, { Authorization: 'Bearer tok' });
+  draft.pairs[0]!.value = 'bearer tok';
+  assert.deepEqual(http(draft).headers, { Authorization: 'bearer tok' });
 });
 
 test('claude mcp add over continued lines, variables before the command', () => {
