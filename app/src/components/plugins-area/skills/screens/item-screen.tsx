@@ -23,6 +23,7 @@ import { SourceNotice } from '../../also-in';
 import { useAreaNav } from '../../area-nav';
 import { PluginCover } from '../../cover';
 import { ItemDetails } from '../../items/details';
+import { itemLook } from '../../icon-look';
 import { ORIGIN_HUES, openSkill, skillTile } from '../../items/entry-rows';
 import { ItemPage, ItemTile } from '../../items/pieces';
 import { PluginEmptyState } from '../../pieces';
@@ -47,7 +48,7 @@ export function SkillItemScreen(): ReactElement {
   if (!entry) {
     const reading = source.status === 'idle' || source.status === 'loading';
     return (
-      <Screen testId="skills-item">
+      <Screen testId="skills-item" reading>
         <SourceNotice space="skills" standing={source} />
         {reading && <Loading />}
         {source.status === 'ready' && <PluginEmptyState title={t('pluginsArea.items.noSkill')} />}
@@ -163,13 +164,13 @@ function SkillSheet({ entry }: { entry: SkillEntry }): ReactElement {
 
   const fact = (label: string, value: ReactNode) => ({ label: t(label), value });
   return (
-    <Screen testId="skills-item">
+    <Screen testId="skills-item" reading>
       <ItemPage
         value={{
           item: { ...item, usedBy },
           cover: (
             <PluginCover
-              source={{ kind: 'skill', id: skill.id, name: item.name, imageUrl: null, hue: ORIGIN_HUES[entry.origin], mark: <ScrollText className="size-full" strokeWidth={1.1} /> }}
+              source={{ kind: 'skill', id: skill.id, name: item.name, imageUrl: null, look: itemLook(null, ORIGIN_HUES[entry.origin]), mark: <ScrollText className="size-full" strokeWidth={1.1} /> }}
             />
           ),
           tile: <ItemTile value={skillTile(entry, 'lg')} />,

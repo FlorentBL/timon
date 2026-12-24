@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { coverPaint, isNeutral, logoColors, readPalette, svgColors } from './cover-art';
+import { coverPaint, isNeutral, logoColors, readPalette } from './cover-art';
 
 const hexes = (background: string): string[] => background.match(/#[0-9a-f]{6}/g) ?? [];
 
@@ -59,17 +59,10 @@ test('a light ground takes a dark mark', () => {
   assert.equal(coverPaint({ seed: 'p', hue: 0, palette: ['#ffffff', '#f38020'] }).ink, '#000000');
 });
 
-test('without colours the hue of the category is kept close', () => {
+test('without colours the banner has the tile’s hue, whatever the name', () => {
   for (const seed of ['a', 'mail', 'kanban-stats', 'zzz']) {
-    const hues = [...coverPaint({ seed, hue: 250 }).background.matchAll(/oklch\([\d.]+ [\d.]+ (\d+)\)/g)].map((m) => Number(m[1]));
+    const hues = [...coverPaint({ seed, hue: 95 }).background.matchAll(/oklch\([\d.]+ [\d.]+ (\d+)\)/g)].map((m) => Number(m[1]));
     assert.ok(hues.length > 0);
-    for (const hue of hues) assert.ok(Math.abs(hue - 250) <= 40, `${seed}: ${hue}`);
+    assert.deepEqual([...new Set(hues)], [95], seed);
   }
-});
-
-test('the colours of an SVG are read from attributes and styles', () => {
-  const svg = `<svg><rect fill="#F59E0B"/><path stroke='#fff' style="fill: #1234; stroke:none"/>
-    <stop stop-color="#00000000"/><stop stop-color="#336699cc"/><g fill="currentColor" color="black"/><path fill="url(#a)" data-x="#zzz"/></svg>`;
-  assert.deepEqual(svgColors(svg), ['#f59e0b', '#ffffff', '#112233', '#336699', '#000000']);
-  assert.deepEqual(svgColors('<svg fill="none" stroke="currentColor"/>'), []);
 });

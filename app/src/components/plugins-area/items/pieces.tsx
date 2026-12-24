@@ -9,13 +9,13 @@ import type { CSSProperties, ReactElement } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, Plug, ScrollText } from 'lucide-react';
 import { glyphOf } from '@/components/agent-avatar';
-import { monogramInk } from '@/components/app-card/app-card';
 import { t } from '@/lib/i18n';
 import { ITEMS_PAGE_SLOT, ITEMS_ROW_SLOT, ITEMS_TILE_SLOT } from '@/lib/plugin-host/slots';
 import { cn } from '@/lib/utils';
 import { CardShell, KindTag } from '../card-shell';
 import { HeadingBar, TileOnCover } from '../cover-heading';
-import { Piece } from '../pieces';
+import { itemLook } from '../icon-look';
+import { LOGO_TILE, Piece } from '../pieces';
 import { ProviderWords } from '../provided-by';
 import { Marked, RowShell } from '../row-shell';
 import {
@@ -41,19 +41,18 @@ export function ProductItemTile(): ReactElement | null {
   const tile = useItemTile();
   if (!tile) return null;
   const { box, glyph, letters } = TILE_SIZES[tile.size];
-  if (tile.logo) {
-    const ink = monogramInk(tile.logo.color);
+  const look = itemLook(tile.logo, tile.hue);
+  if (look.drawn === 'logo' && tile.logo) {
     return (
       <span
         aria-hidden
         data-item-tile={tile.id}
-        // The ring keeps a white tile visible on a light surface.
-        className={cn('grid shrink-0 place-items-center rounded-[26%] font-semibold ring-1 ring-inset ring-black/[0.06] dark:ring-white/10', box, letters)}
-        style={{ backgroundColor: tile.logo.color, color: ink }}
+        className={cn('grid shrink-0 place-items-center rounded-[26%] font-semibold', LOGO_TILE, box, letters)}
+        style={{ backgroundColor: look.fill, color: look.ink }}
       >
         {tile.logo.mark ? (
           <svg viewBox={tile.logo.mark.viewBox} className={glyph} focusable="false">
-            {tile.logo.mark.paths.map((path, index) => <path key={index} d={path.d} fill={path.fill ?? ink} />)}
+            {tile.logo.mark.paths.map((path, index) => <path key={index} d={path.d} fill={path.fill ?? look.ink} />)}
           </svg>
         ) : tile.logo.monogram}
       </span>

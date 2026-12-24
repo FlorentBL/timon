@@ -44,7 +44,6 @@ export function proFace(id: string, view: PluginView | null, page: CatalogPlugin
     imageUrl: catalogMediaProxyUrl(view?.entry?.icon ?? null),
     coverUrl: view?.card.coverUrl ?? catalogMediaProxyUrl(page?.media.cover ?? null),
     palette: view?.installed?.palette ?? page?.page.palette ?? null,
-    bundled: false,
   };
 }
 
@@ -112,7 +111,7 @@ export function ProPluginCard({ id, view, standing }: { id: string; view: Plugin
 export function ShippedProPage({ id, standing }: { id: string; standing: ProStanding }): ReactElement {
   const shipped = SHIPPED_PRO[id]!;
   return (
-    <Screen testId="plugins-plugin" className="max-w-[1080px]">
+    <Screen testId="plugins-plugin" reading>
       <AreaBackButton />
       <div className="mt-4 flex flex-col gap-5">
         <div>

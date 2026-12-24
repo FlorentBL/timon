@@ -23,6 +23,7 @@ import { PluginBrings } from '@/components/plugins-area/brings';
 import { PluginCover } from '@/components/plugins-area/cover';
 import { HeadingBar, TileOnCover } from '@/components/plugins-area/cover-heading';
 import { PluginTile, RowList } from '@/components/plugins-area/pieces';
+import { READING_COLUMN } from '@/components/plugins-area/column';
 import { pluginCoverSource } from '@/components/plugins-area/plugin-banner';
 import { ProBenefits } from '@/components/plugins-area/pro-plugin';
 import { ProGate, ProUpgradeActions, useProStanding } from '@/components/plugins-area/pro-actions';
@@ -195,7 +196,7 @@ function PageGate({ view }: { view: PluginView | null }): ReactElement | null {
 function Header({ model, page, view, area }: Parameters<typeof Actions>[0]): ReactElement {
   return (
     <div>
-      <PluginCover source={pluginCoverSource({ ...model, bundled: view?.bundled === true })} />
+      <PluginCover source={pluginCoverSource(model)} />
       <HeadingBar>
         <TileOnCover>
           <PluginTile value={{ id: model.id, name: model.name, category: model.category, brand: model.brand, iconUrl: model.iconUrl, imageUrl: model.imageUrl, size: 'lg' }} />
@@ -420,7 +421,7 @@ export function PluginPageView({ page }: { page: MarketplacePageValue | null }):
   const shown = tabs.includes(tab) ? tab : 'overview';
 
   return (
-    <div className="mx-auto w-full max-w-[1080px] px-8 pb-16 pt-5 max-[680px]:px-4" data-testid="marketplace-page" data-state={local?.state ?? 'unknown'}>
+    <div className={cn(READING_COLUMN, 'pb-16 pt-5')} data-testid="marketplace-page" data-state={local?.state ?? 'unknown'}>
       {local
         ? (
           <Button type="button" variant="ghost" size="sm" className="-ml-2 text-muted-foreground" onClick={local.back}>
@@ -496,7 +497,7 @@ export function InstalledControls(): ReactElement | null {
   if (!view?.installed || !area) return null;
   const shown = tab === 'permissions' ? 'permissions' : 'settings';
   return (
-    <div className="mx-auto w-full max-w-[1080px] px-8 pb-16 pt-5 max-[680px]:px-4" data-testid="plugin-manage">
+    <div className={cn(READING_COLUMN, 'pb-16 pt-5')} data-testid="plugin-manage">
       <Tabs value={shown} onValueChange={(next) => setTab(next as PageTab)}>
         <div className="flex flex-wrap items-center gap-4">
           <TabsList className="h-auto rounded-xl bg-card">

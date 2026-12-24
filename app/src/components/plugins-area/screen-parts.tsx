@@ -7,10 +7,12 @@ import { Input } from '@/components/ui/input';
 import { t } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { usePluginsArea } from './area-data';
+import { CATALOG_COLUMN, READING_COLUMN } from './column';
 
-export function Screen({ children, testId, className }: { children: ReactNode; testId: string; className?: string }): ReactElement {
+/** `reading`: the page of one item, in its narrower column. */
+export function Screen({ children, testId, reading = false }: { children: ReactNode; testId: string; reading?: boolean }): ReactElement {
   return (
-    <div className={cn('mx-auto w-full max-w-[1080px] px-8 pb-16 pt-[30px] max-[680px]:px-4 max-[680px]:pt-5', className)} data-testid={testId}>
+    <div className={cn(reading ? READING_COLUMN : CATALOG_COLUMN, 'pb-16 pt-[30px] max-[680px]:pt-5')} data-testid={testId}>
       {children}
     </div>
   );

@@ -1,10 +1,9 @@
 /**
  * The colours of the banner at the head of a plugin's, connector's or skill's
- * page. A brand is never given a hue of its own making: the gradient is built
- * from the declared palette, else from the logo's colours (a black, white or
- * grey logo stays black and grey), and only without either from the hue of the
- * category. The name only places the halos and turns the angle, so one page
- * always has the same banner.
+ * page: the declared palette, else the colours of its icon as it is drawn. A
+ * logo keeps its own, black and grey included; a one-ink drawing gives the hue
+ * its tile paints it in. The name only places the halos and turns the angle, so
+ * one page always has the same banner.
  *
  * Pure. What it returns goes into a `style`: every colour in it is a validated
  * `#rrggbb` or built from numbers, never a string of a manifest.
@@ -35,7 +34,7 @@ function channels(hex: string): [number, number, number] {
   return [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16)) as [number, number, number];
 }
 
-const isWhite = (hex: string): boolean => channels(hex).every((c) => c >= 235);
+export const isWhite = (hex: string): boolean => channels(hex).every((c) => c >= 235);
 
 /** No hue to speak of: black, grey, white, and near-greys such as `#24292f`. */
 export function isNeutral(hex: string): boolean {
@@ -48,23 +47,6 @@ export function logoColors(input: readonly string[]): string[] {
   const valid = [...new Set(input.filter((value) => HEX.test(value)).map((value) => value.toLowerCase()))];
   const painted = valid.filter((value) => !isWhite(value));
   return (painted.length > 0 ? painted : valid).slice(0, MAX_COLORS);
-}
-
-const SVG_PAINT = /(?:fill|stroke|color)\s*(?:=\s*["']|:)\s*(#[0-9a-f]{3,8}|black|white)(?![0-9a-z])/gi;
-
-/** The colours an SVG paints with, in order of appearance. The markup is only read, never put in the page. */
-export function svgColors(markup: string): string[] {
-  const found: string[] = [];
-  for (const [, raw] of markup.matchAll(SVG_PAINT)) {
-    let value = raw!.toLowerCase();
-    if (value === 'black') value = '#000000';
-    else if (value === 'white') value = '#ffffff';
-    else if (value.length === 4 || value.length === 5) value = `#${[...value.slice(1)].map((c) => c + c).join('')}`;
-    // Fully transparent paints nothing; any other alpha keeps its colour.
-    if (value.length === 9) value = value.endsWith('00') ? '' : value.slice(0, 7);
-    if (HEX.test(value)) found.push(value);
-  }
-  return [...new Set(found)];
 }
 
 function mix(a: string, b: string, share: number): string {
@@ -118,16 +100,17 @@ function fromColors(seed: string, colors: string[], source: 'palette' | 'logo'):
   };
 }
 
-/** `palette`, else the logo, else the hue of the category or of the origin, slightly varied by the name. */
+/** `palette`, else the logo, else the tile's own hue. */
 export function coverPaint(input: { seed: string; hue: number; palette?: unknown; logo?: readonly string[] }): CoverPaint {
   const declared = readPalette(input.palette);
   if (declared.length > 0) return fromColors(input.seed, declared, 'palette');
   const logo = logoColors(input.logo ?? []);
   if (logo.length > 0) return fromColors(input.seed, logo, 'logo');
-  const hue = (((Math.round(input.hue) + ((hash(input.seed) >>> 3) % 29) - 14) % 360) + 360) % 360;
-  const at = (lightness: number, chroma: number, turn: number): string => `oklch(${lightness} ${chroma} ${(hue + turn + 360) % 360})`;
+  const hue = ((Math.round(input.hue) % 360) + 360) % 360;
+  // One hue, light and shade: the banner is the colour of its tile.
+  const at = (lightness: number, chroma: number): string => `oklch(${lightness} ${chroma} ${hue})`;
   return {
-    background: compose(input.seed, [at(0.38, 0.09, -10), at(0.46, 0.11, 0), at(0.5, 0.12, 14)], at(0.68, 0.13, 24), at(0.34, 0.09, -24)),
+    background: compose(input.seed, [at(0.38, 0.09), at(0.46, 0.11), at(0.5, 0.12)], at(0.68, 0.13), at(0.34, 0.09)),
     ink: '#ffffff',
     source: 'hue',
     colors: [],

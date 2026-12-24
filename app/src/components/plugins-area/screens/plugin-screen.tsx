@@ -31,7 +31,7 @@ export function PluginScreen({ id }: { id: string }): ReactElement {
   // Until the catalog answers, a local page would be painted then replaced.
   const waiting = installed === null || (listable && !view?.entry && catalog.status === null && catalog.error === null);
 
-  if (waiting) return <Screen testId="plugins-plugin"><Loading /></Screen>;
+  if (waiting) return <Screen testId="plugins-plugin" reading><Loading /></Screen>;
   // A Pro plugin neither installed nor listed keeps the page Timon ships for it.
   if (!view && SHIPPED_PRO_PLUGINS.includes(id)) return <ShippedPro id={id} />;
   if (listable && (view?.entry || !view)) {
@@ -53,7 +53,7 @@ export function PluginScreen({ id }: { id: string }): ReactElement {
     );
   }
   return (
-    <Screen testId="plugins-plugin">
+    <Screen testId="plugins-plugin" reading>
       <AreaBackButton />
       <PluginEmptyState title={t('pluginsPlugin.unknown')} />
     </Screen>

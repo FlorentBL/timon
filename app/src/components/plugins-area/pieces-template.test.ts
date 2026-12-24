@@ -90,7 +90,7 @@ test('the examples/plugin-gallery-pieces template paints the pieces with the SDK
       value: { item, cover: null, tile: null, back: { label: 'Skills', run: () => {} }, action: null, tabs: [], tab: '', selectTab: () => {}, body: null, aside: null },
     })), /data-plain-item="release-notes"/);
     const cover = () => renderToStaticMarkup(createElement(PluginCover, {
-      source: { kind: 'plugin', id: 'acme-notes', name: 'Acme Notes', imageUrl: null, palette: ['#24292F', '#f38020'], hue: 200, mark: null },
+      source: { kind: 'plugin', id: 'acme-notes', name: 'Acme Notes', imageUrl: null, palette: ['#24292F', '#f38020'], look: { drawn: 'tinted', hue: 200 }, mark: null },
     }));
     assert.match(cover(), /data-flat-cover="acme-notes"[^>]*style="background:radial-gradient/);
     const holders = () => renderToStaticMarkup(createElement(HolderList, {
