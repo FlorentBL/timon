@@ -5,7 +5,7 @@ sidebar_position: 2.6
 
 The **official connectors** are the MCP servers of services your agents can work with, such as GitHub, Linear, Notion, Sentry, Stripe or Supabase. Each one is hosted by the service's own publisher. Connecting it takes one click and a sign-in on the publisher's site: you never copy an address or edit a configuration file.
 
-Open **Plugins**, then the **MCP connectors** type under the tabs. MCP is the standard that links these services to AI. The page opens on a few examples of what connectors are for, then **Connected**, the servers your agents can already be given, then the official connectors grouped by subject, under the same names as in the side column (**Development**, **Productivity**, **Data**, **Design**, **Payments**). Connectors also appear with plugins in the lists, in the search and under their subject in the side column, and the ones you connected are listed under **Installed**.
+Open **Marketplace**, then the **MCP connectors** type under the tabs. MCP is the standard that links these services to AI. The page opens on a few examples of what connectors are for, then **Connected**, the servers your agents can already be given, then the official connectors grouped by subject, under the same names as in the side column (**Development**, **Productivity**, **Data**, **Design**, **Payments**). Connectors also appear with plugins in the lists, in the search and under their subject in the side column, and the ones you connected are listed under **Installed**.
 
 Click a connector to open its page. **Overview** shows examples of requests, how it connects, what it does, and links to the publisher's website, privacy policy and terms of use. **Agents** says who can use it. **Tools** lists the tool names Timon read the last time an agent started with the server, and says so when it has none yet.
 
@@ -61,7 +61,7 @@ Giving a server to all of Timon, or changing one that already is, asks for what 
 
 If you sign Claude in with a claude.ai account, the connectors you set up on claude.ai (Gmail, Asana, Box…) come with it. **Timon blocks them by default**: no agent loads them, in a chat, a task or a routine, whatever its own settings, and a connector you add on claude.ai later is blocked too. They are not listed among your connectors and do not count as connected.
 
-When Timon has found some, one line at the bottom of **Plugins → MCP connectors** says how many and where they stand. **Show the list** names them, **Allow** switches them on or off, and **Remove from Timon** takes them out. The same setting is on the page of the Claude provider, under **Settings → AI models → Providers → Anthropic**.
+When Timon has found some, one line at the bottom of **Marketplace → MCP connectors** says how many and where they stand. **Show the list** names them, **Allow** switches them on or off, and **Remove from Timon** takes them out. The same setting is on the page of the Claude provider, under **Settings → AI models → Providers → Anthropic**.
 
 | State | Agents | In Timon |
 |---|---|---|

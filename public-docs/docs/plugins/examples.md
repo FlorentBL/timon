@@ -1087,7 +1087,7 @@ export function apply(ctx) {
 
 Source: `examples/plugin-app-card`. Manifest ID: `example-app-card`. Minimum API: **15**.
 
-API 15. One registration in the single apps.card slot replaces every card of the official connectors (Connectors space of Plugins) with one compact row per connector, drawing the publisher's logo from its path data. The component reads its app from useAppCard(): the texts already in the user's language, the sign-in type, the links, the state (available, connecting, consent, connected, blocked), and two actions, connect and disconnect. Timon creates the MCP server on the reviewed address, opens the publisher's sign-in page and keeps a key in the vault; the card never calls the daemon and never chooses an address. An app that needs a key gets a masked field, whose value goes to connect(key). Remove the plugin and Timon's own cards come back.
+API 15. One registration in the single apps.card slot replaces every card of the official connectors (Connectors space of Marketplace) with one compact row per connector, drawing the publisher's logo from its path data. The component reads its app from useAppCard(): the texts already in the user's language, the sign-in type, the links, the state (available, connecting, consent, connected, blocked), and two actions, connect and disconnect. Timon creates the MCP server on the reviewed address, opens the publisher's sign-in page and keeps a key in the vault; the card never calls the daemon and never chooses an address. An app that needs a key gets a masked field, whose value goes to connect(key). Remove the plugin and Timon's own cards come back.
 
 Permissions: none. Read the [related guide](slots.md).
 
@@ -1210,11 +1210,11 @@ export function apply(ctx) {
 }
 ```
 
-## Redraw the pieces of the Plugins page {#gallery-pieces}
+## Redraw the pieces of the Marketplace page {#gallery-pieces}
 
 Source: `examples/plugin-gallery-pieces`. Manifest ID: `example-gallery-pieces`. Minimum API: **37**.
 
-API 37. Single slots replace the pieces every view of the Plugins page shares, all at once: plugins.tile, plugins.cover, plugins.row, plugins.install, plugins.empty, plugins.bento, plugins.worlds, plugins.types and plugins.pro for plugins (the tile, the banner of a page, the list row, the Install button, the empty state, the cards at the head of Discover, the two worlds, the type filters and the call to Timon Pro), items.tile, items.row and items.page for the card connectors and skills share, and skills.holders and skills.recipients for the agents of a skill. Each component reads its value with its hook (usePluginTile, usePluginCover, usePluginRow, usePluginInstallButton, usePluginEmptyState, usePluginBento, usePluginWorlds, usePluginTypes, usePluginPro, useItemTile, useItemRow, useItemPage, useSkillHolders, useSkillRecipients) and places the nodes Timon drew, the tile and the single action, as given. open() shows the page and run() opens Timon's consent sheet: the pieces never call the daemon, and the rights stay with Timon. Remove the plugin and Timon's own pieces come back.
+API 37. Single slots replace the pieces every view of the Marketplace page shares, all at once: plugins.tile, plugins.cover, plugins.row, plugins.install, plugins.empty, plugins.bento, plugins.worlds, plugins.types and plugins.pro for plugins (the tile, the banner of a page, the list row, the Install button, the empty state, the cards at the head of Discover, the two worlds, the type filters and the call to Timon Pro), items.tile, items.row and items.page for the card connectors and skills share, and skills.holders and skills.recipients for the agents of a skill. Each component reads its value with its hook (usePluginTile, usePluginCover, usePluginRow, usePluginInstallButton, usePluginEmptyState, usePluginBento, usePluginWorlds, usePluginTypes, usePluginPro, useItemTile, useItemRow, useItemPage, useSkillHolders, useSkillRecipients) and places the nodes Timon drew, the tile and the single action, as given. open() shows the page and run() opens Timon's consent sheet: the pieces never call the daemon, and the rights stay with Timon. Remove the plugin and Timon's own pieces come back.
 
 Permissions: none. Read the [related guide](slots.md).
 
@@ -1483,7 +1483,7 @@ export function apply(ctx) {
 
 Source: `examples/plugin-page-toc`. Manifest ID: `example-page-toc`. Minimum API: **15**.
 
-API 15. One registration in the single page.toc slot replaces the table of contents of the long list pages (the Skills and Connectors spaces of Plugins) with a numbered list, sub-sections numbered under their section. The component reads usePageToc(): the entries in reading order with their level and count, the section in view, and go(id), which scrolls the page; the table never scrolls by itself. Remove the plugin and Timon's own table comes back.
+API 15. One registration in the single page.toc slot replaces the table of contents of the long list pages (the Skills and Connectors spaces of Marketplace) with a numbered list, sub-sections numbered under their section. The component reads usePageToc(): the entries in reading order with their level and count, the section in view, and go(id), which scrolls the page; the table never scrolls by itself. Remove the plugin and Timon's own table comes back.
 
 Permissions: none. Read the [related guide](slots.md).
 

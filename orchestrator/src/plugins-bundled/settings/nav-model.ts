@@ -37,7 +37,7 @@ export const NAV_PAGES: ReadonlyArray<{ path: string; title: string }> = [
   { path: '/dreams', title: 'Dreams' },
   { path: '/activity', title: 'Activity' },
   { path: '/terminal', title: 'Terminal' },
-  { path: '/plugins', title: 'Plugins (with connectors and skills)' },
+  { path: '/plugins', title: 'Marketplace (plugins, connectors and skills)' },
 ];
 
 const KNOWN = new Set([...NAV_PAGES.map((p) => p.path), ...CORE_ROUTES.map((r) => r.path)]);

@@ -21,7 +21,7 @@ export function announceBlockedAccountConnectors(): void {
   if (resolve(ACCOUNT_CONNECTORS_SETTING)?.source !== 'default' || count === 0) { settle(); return; }
   const notes = blockedNotesConnector();
   const what = `Timon now blocks the connectors of your claude.ai account (${count} found) for every agent. `
-    + 'To give them back, open Plugins → Connectors and switch Allow on at the bottom of the page. '
+    + 'To give them back, open Marketplace → Connectors and switch Allow on at the bottom of the page. '
     + 'Until then, agents, tasks and routines that listed one run without it.';
   const raised = createNotification({
     type: 'report',

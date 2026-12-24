@@ -12,7 +12,7 @@
  */
 import type { CSSProperties, ReactElement, ReactNode } from 'react';
 import {
-  Brain, CalendarDays, Check, Clock, FolderOpen, Mail, MessageSquare, Plug, Puzzle, ScrollText, Workflow, Wrench, Sparkles,
+  Brain, CalendarDays, Check, Clock, FolderOpen, Mail, MessageSquare, Plug, ScrollText, Store, Workflow, Wrench, Sparkles,
   type LucideIcon,
 } from 'lucide-react';
 import { AgentMascotHost } from '@/components/mascot/agent-mascot';
@@ -186,12 +186,12 @@ function ProjectsDrawing({ look }: DiscoverDrawingProps): ReactElement {
   );
 }
 
-/** Slide 4, "Connectors, Workflows, Plugins": everything else plugs into the TIM. */
+/** Slide 4, "Connectors, Workflows, Marketplace": everything else plugs into the TIM. */
 function ConnectedDrawing({ look }: DiscoverDrawingProps): ReactElement {
   const around: readonly { key: string; icon: LucideIcon; at: readonly [number, number]; extra?: readonly LucideIcon[] }[] = [
     { key: 'connectors', icon: Plug, at: [22, 24], extra: [Mail, CalendarDays, MessageSquare] },
     { key: 'workflows', icon: Workflow, at: [78, 24] },
-    { key: 'plugins', icon: Puzzle, at: [50, 86] },
+    { key: 'plugins', icon: Store, at: [50, 86] },
   ];
   return (
     <div className="timon-discover-grid relative size-full">

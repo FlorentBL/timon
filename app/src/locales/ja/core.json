@@ -144,7 +144,7 @@
   "skillMission": {
     "unavailable": "ミッションでは利用不可",
     "unavailableHint": "ミッションは ~/.claude を読み込みません。エージェントに割り当てるには、このスキルを {brand} にインポートしてください。",
-    "notAttachable": "ミッションでは利用できません。割り当てるには「プラグイン」→「スキル」から {brand} にインポートしてください",
+    "notAttachable": "ミッションでは利用できません。割り当てるには「Marketplace」→「スキル」から {brand} にインポートしてください",
     "import": "{brand} にインポート",
     "importTitle": "/{id} を {brand} にインポート",
     "importHint": "スキルのフォルダーを {path} にコピーします。コピーはエージェントに割り当てられる {brand} スキルになり、元のスキルはそのまま残ります。",
@@ -324,7 +324,7 @@
     "browser": "ブラウザー",
     "darkTheme": "ダークテーマ",
     "lightTheme": "ライトテーマ",
-    "plugins": "プラグイン",
+    "plugins": "Marketplace",
     "customize": "メニューをカスタマイズ",
     "customizeDone": "完了",
     "reorder": "{page} を移動: ドラッグするか、スペースを押して矢印キーを使います",
@@ -1294,9 +1294,9 @@
       "title": "別のマシンのコードを入力",
       "lead": "別のマシンに表示されたコードは、{path} → マシンを追加 (マシンプラグインのセクション) で入力します。",
       "licence": "マシンはライセンスに含まれていないため、このコンピューターでは動作しません。",
-      "off": "このコンピューターではマシンがオフになっています。「プラグイン」のカードからオンにしてください。",
+      "off": "このコンピューターではマシンがオフになっています。「Marketplace」のカードからオンにしてください。",
       "other": "このコンピューターではマシンが動作していません: {reason}",
-      "open": "プラグインでマシンを開く"
+      "open": "Marketplace でマシンを開く"
     },
     "codeTitle": "ペアリングコード",
     "codeHint": "このマシンを操作するコンピューターで {path} → マシンを追加 を開き (そちらでマシンプラグインがオンになっている必要があります)、このマシンのアドレスとともにこのコードを入力してください。コードは 1 回だけ使えます。",
@@ -2429,7 +2429,7 @@
     }
   },
   "editPage": {
-    "mcpAccountConnectorsBlocked": "アカウントのコネクタはすべてのエージェントでブロックされています。プラグイン → コネクタの一番下で変更できます。",
+    "mcpAccountConnectorsBlocked": "アカウントのコネクタはすべてのエージェントでブロックされています。Marketplace → コネクタの一番下で変更できます。",
     "name": "名前",
     "nameHint": "グラフとコンソールに表示",
     "directoryPickerUnavailable": "フォルダーを参照するには、最新の Timon デスクトップアプリを使用してください。パスを直接入力することもできます。",
@@ -2511,8 +2511,8 @@
     "unknown": "{path} に登録されたページはありません。",
     "loading": "プラグインを読み込み中…",
     "pluginOff": "このプラグインはオフです。",
-    "pluginOffHint": "{path} を使うには、プラグインギャラリーでオンにしてください。",
-    "openPlugins": "プラグインを開く",
+    "pluginOffHint": "{path} を使うには、Marketplace でオンにしてください。",
+    "openPlugins": "Marketplace を開く",
     "forbiddenTitle": "アクセス拒否",
     "forbidden": "このページを表示する権限がありません。"
   },

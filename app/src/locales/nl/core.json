@@ -144,7 +144,7 @@
   "skillMission": {
     "unavailable": "Niet beschikbaar in missies",
     "unavailableHint": "Missies laden ~/.claude niet. Importeer deze skill in {brand} om hem aan een agent te koppelen.",
-    "notAttachable": "Niet beschikbaar in missies: importeer hem in {brand} via Plug-ins → Skills om hem te koppelen",
+    "notAttachable": "Niet beschikbaar in missies: importeer hem in {brand} via Marketplace → Skills om hem te koppelen",
     "import": "Importeren in {brand}",
     "importTitle": "/{id} importeren in {brand}",
     "importHint": "Kopieert de map van de skill naar {path}. De kopie is een {brand}-skill die je aan een agent kunt koppelen; het origineel blijft waar het is.",
@@ -324,7 +324,7 @@
     "browser": "Browser",
     "darkTheme": "Donker thema",
     "lightTheme": "Licht thema",
-    "plugins": "Plug-ins",
+    "plugins": "Marketplace",
     "customize": "Menu aanpassen",
     "customizeDone": "Klaar",
     "reorder": "{page} verplaatsen: sleep, of druk op spatie en gebruik de pijltjestoetsen",
@@ -1294,9 +1294,9 @@
       "title": "Een code van een andere machine invoeren",
       "lead": "De code die een andere machine toont, voer je in bij {path} → Een machine toevoegen, een onderdeel van de plug-in Machines.",
       "licence": "Machines zit niet in je licentie en draait daarom niet op deze computer.",
-      "off": "Machines staat uit op deze computer: zet het aan via de kaart in Plug-ins.",
+      "off": "Machines staat uit op deze computer: zet het aan via de kaart in Marketplace.",
       "other": "Machines draait niet op deze computer: {reason}",
-      "open": "Machines openen in Plug-ins"
+      "open": "Machines openen in Marketplace"
     },
     "codeTitle": "Koppelcode",
     "codeHint": "Open op de computer die deze machine gaat besturen {path} → Een machine toevoegen (de plug-in Machines moet daar aan staan) en voer deze code in met het adres van deze machine. Hij werkt één keer.",
@@ -2429,7 +2429,7 @@
     }
   },
   "editPage": {
-    "mcpAccountConnectorsBlocked": "Accountconnectoren zijn voor alle agenten geblokkeerd. Wijzig dit onderaan Plugins → Connectoren.",
+    "mcpAccountConnectorsBlocked": "Accountconnectoren zijn voor alle agenten geblokkeerd. Wijzig dit onderaan Marketplace → Connectoren.",
     "name": "Naam",
     "nameHint": "getoond in graaf + console",
     "directoryPickerUnavailable": "Gebruik een actuele Timon-desktopapp om mappen te doorbladeren. Je kunt het pad ook direct typen.",
@@ -2511,8 +2511,8 @@
     "unknown": "Er is geen pagina geregistreerd voor {path}.",
     "loading": "Plug-ins laden…",
     "pluginOff": "Deze plug-in staat uit.",
-    "pluginOffHint": "Zet hem aan in de plug-ingalerij om {path} te gebruiken.",
-    "openPlugins": "Plug-ins openen",
+    "pluginOffHint": "Zet hem aan in Marketplace om {path} te gebruiken.",
+    "openPlugins": "Marketplace openen",
     "forbiddenTitle": "Toegang geweigerd",
     "forbidden": "Je hebt geen toestemming om deze pagina te zien."
   },

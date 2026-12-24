@@ -1,7 +1,7 @@
 {
   "pluginsArea": {
     "sidebar": {
-      "label": "Plugins",
+      "label": "Marketplace",
       "search": "Search",
       "searchLabels": { "plugins": "Search plugins", "connectors": "Search connectors", "skills": "Search skills" },
       "searchEverywhere": "Search everywhere",

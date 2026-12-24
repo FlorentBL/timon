@@ -107,7 +107,7 @@ The server's address for Machines is then `https://<server>.<your-tailnet>.ts.ne
 Then pair the two:
 
 1. **On the server's interface** (its Tailscale address or the SSH tunnel), open **Settings → Access & network → Devices** and choose **Authorize a new device**. A one-time code appears, valid 5 minutes. Over SSH, `timon device pair` prints the same code, with the daemon address to use.
-2. **On your computer**, turn on **Machines** in **Plugins**, then open **Settings → Plugins → Machines** → **Add a machine**: enter the server's address and the code.
+2. **On your computer**, turn on **Machines** in **Marketplace**, then open **Settings → Plugins → Machines** → **Add a machine**: enter the server's address and the code.
 3. Pick the server at the foot of the navigation menu. The whole interface becomes the server's; **This computer** in the same menu brings you back.
 
 Everything about pairing, switching and what a paired device may do is in [Machines](../usage/machines.md) and [Connected devices](../usage/connected-devices.md).

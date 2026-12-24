@@ -147,7 +147,7 @@
         "description": "내 계정, 세션, 로그인 화면."
       },
       "@timon/plugins": {
-        "label": "플러그인 갤러리",
+        "label": "Marketplace",
         "description": "포함된 모듈과 서드파티 패키지를 나열하고 켜기/끄기 상태를 기록합니다."
       },
       "@timon/secrets-vault": {
@@ -292,7 +292,7 @@
       },
       "@timon/marketplace": {
         "label": "플러그인 카탈로그",
-        "description": "timon-ai.com에 있는 Timon 서명 온라인 플러그인 카탈로그를 둘러보고 오프라인에서도 쓸 수 있도록 보관합니다. 끄면 사이트에 전혀 접속하지 않으며 갤러리에는 설치된 플러그인만 표시됩니다."
+        "description": "timon-ai.com에 있는 Timon 서명 온라인 플러그인 카탈로그를 둘러보고 오프라인에서도 쓸 수 있도록 보관합니다. 끄면 사이트에 전혀 접속하지 않으며 Marketplace에는 설치된 플러그인만 표시됩니다."
       },
       "@timon/telemetry": {
         "label": "사용 통계",
@@ -506,7 +506,7 @@
       "pickTitle": "이미 설치된 팀",
       "pickDescription": "활성화된 팀 팩을 선택하세요. 어시스턴트의 마지막 단계 전에는 아무것도 설치되지 않습니다.",
       "pickEmpty": "활성화된 팀 팩이 없습니다.",
-      "pickBrowse": "플러그인에서 찾기",
+      "pickBrowse": "Marketplace에서 찾기",
       "pickLine": "{count, plural, other {에이전트 #개}} · {installed, plural, =0 {아직 설정 안 됨} other {프로젝트 #개}}",
       "roles": "역할",
       "rolesHint": "팀이 만드는 새 프로젝트에서 설정됨",

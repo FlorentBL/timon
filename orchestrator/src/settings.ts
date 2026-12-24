@@ -649,7 +649,7 @@ export const SETTINGS: SettingDef[] = [
     description: "On: every agent may write in the vault folder without asking, like in its own project. Off: a write there asks first, or is refused on a mission nobody watches." },
   { key: 'TIMON_VAULT_MCP_SERVER', type: 'string', default: '', group: 'Misc', advanced: true,
     label: 'Notes connector kept for task agents',
-    description: "Id of one external MCP server, as Plugins → Connectors lists it (for example the account connector that serves your notes). Task agents and the librarian keep it; every other account connector stays off for them. An account connector of claude.ai works only while those are allowed (Plugins → Connectors). Empty = none." },
+    description: "Id of one external MCP server, as Marketplace → Connectors lists it (for example the account connector that serves your notes). Task agents and the librarian keep it; every other account connector stays off for them. An account connector of claude.ai works only while those are allowed (Marketplace → Connectors). Empty = none." },
   // The connectors of the Claude account (`account-connectors.ts`). Changed from
   // Plugins → Connectors and the Claude provider page, under `mcp:manage`.
   { key: 'TIMON_ACCOUNT_CONNECTORS', type: 'string', default: 'blocked', group: 'Misc',
@@ -695,7 +695,7 @@ export const SETTINGS: SettingDef[] = [
   // would offer a feature that does not work yet (`remote-mcp/switch.ts`).
   { key: 'TIMON_REMOTE_MCP', type: 'bool', default: false, group: 'Infra', hidden: true,
     label: 'MCP access for outside AI apps',
-    description: "Experimental, off by default, env or config only. Serves /mcp and its OAuth 2.1 server so an outside AI app connects with one address, and shows that address in Plugins → Connectors. Off: those routes answer 404 and the section is not shown. The remote MCP tokens plugins hand their missions keep working either way." },
+    description: "Experimental, off by default, env or config only. Serves /mcp and its OAuth 2.1 server so an outside AI app connects with one address, and shows that address in Marketplace → Connectors. Off: those routes answer 404 and the section is not shown. The remote MCP tokens plugins hand their missions keep working either way." },
   // Hidden: `db.ts` reads them before the database opens (`sqlite-memory.ts`),
   // so a value saved in the table could never be the one in force.
   { key: SQLITE_CACHE_SETTING, type: 'int', default: SQLITE_CACHE_DEFAULT_MB, group: 'Infra', hidden: true,

@@ -350,7 +350,7 @@ export const tools = [
       'scope wins: global < project < role < agent. Writing the same skill, scope and target again replaces it. ' +
       'Agent scope: only an agent you orchestrate; a wider scope needs agents:privileged-config. ' +
       'From a mission, a skill whose `allowed-tools` the agent does not already hold is refused (403 with a reason), ' +
-      'at any scope: the user attaches it from the Agents page or Plugins → Skills.',
+      'at any scope: the user attaches it from the Agents page or Marketplace → Skills.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -397,7 +397,7 @@ export const tools = [
       'Creates or replaces a skill (CLI `timon skill put`). `content` is the full SKILL.md, ' +
       'with its frontmatter (name, description). Attach it to an agent with skill_attach (or agent_update `skills`). ' +
       'From a mission: by id only, never a product skill (timon-task, timon-worktree, …), and no ' +
-      '`allowed_tools` (it pre-authorises tools: the user writes such a skill from Plugins → Skills). ' +
+      '`allowed_tools` (it pre-authorises tools: the user writes such a skill from Marketplace → Skills). ' +
       '`create_only: true` never replaces: an id that already exists answers 409, pick another one.',
     inputSchema: {
       type: 'object',
@@ -439,7 +439,7 @@ export const tools = [
       'otherwise the user does it in the app. ' +
       'Attach it to an agent with agent_update `mcp_servers`. From a mission it needs `mcp:manage`; ' +
       'an http server (public http(s) url) is accepted; a stdio server (a command on the host) is never ' +
-      'declared or changed from a mission, the user does it from Plugins → Connectors; ' +
+      'declared or changed from a mission, the user does it from Marketplace → Connectors; ' +
       'the change of a server this agent did not declare needs `agents:privileged-config`, and ' +
       'servers Timon injects or account connectors are never writable. Secrets read back masked ' +
       '(`***`): send them back as is to keep the stored value.',
@@ -461,7 +461,7 @@ export const tools = [
     description:
       'Reads the switch over the connectors the Claude account brings on its own (CLI `timon mcp account-connectors`): ' +
       '`blocked` (default, no agent loads them), `allowed` or `removed` (blocked and listed nowhere), with the ones known. ' +
-      '`state` changes it: never from a mission, the user does it in Plugins → Connectors.',
+      '`state` changes it: never from a mission, the user does it in Marketplace → Connectors.',
     inputSchema: {
       type: 'object',
       properties: { state: { type: 'string', enum: ['blocked', 'allowed', 'removed'] } },

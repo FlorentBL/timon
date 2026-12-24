@@ -3,13 +3,13 @@ title: Find and install plugins
 sidebar_position: 7
 ---
 
-Timon has an online catalog of plugins, published on timon-ai.com and signed by Timon. You browse it from **Plugins → Discover**, install a plugin after reading what it asks for, update it when a new version is out, and put the previous version back if the update does not suit you. Plugins of the catalog are free, except those of [Timon Pro](#timon-pro), marked **Pro**.
+Timon has an online catalog of plugins, published on timon-ai.com and signed by Timon. You browse it from **Marketplace → Discover**, install a plugin after reading what it asks for, update it when a new version is out, and put the previous version back if the update does not suit you. Plugins of the catalog are free, except those of [Timon Pro](#timon-pro), marked **Pro**.
 
-The catalog is the **Plugin catalog** plugin (`@timon/marketplace`), on by default. Turn it off in **Settings → Plugins** and the **Plugins** page lists your installed plugins only; Timon then no longer contacts the catalog, except to keep [revocations](#revoked-plugins) applied to plugins you already installed from it.
+The catalog is the **Plugin catalog** plugin (`@timon/marketplace`), on by default. Turn it off in **Settings → Plugins** and the **Marketplace** page lists your installed plugins only; Timon then no longer contacts the catalog, except to keep [revocations](#revoked-plugins) applied to plugins you already installed from it.
 
 ## Discover plugins
 
-Open **Plugins**: it starts on **Discover**. Two tabs at the top lead to the two parts of the area: **Plugins and connectors**, what Timon can do, MCP connectors included (see [Official connectors](connectors.md)), and **Skills**, what your agents know how to do (see [Agents](agents.md)). Under them, **types** filter what you see: **All**, **Applications**, **MCP connectors**, **AI providers** and **Appearance**, each with its count. The side column has one search, then **Discover**, **Installed**, and **What for**: the subjects that hold something, such as **Communication**, **Development** or **Payments**, plugins and MCP connectors together. A type and a subject combine. You see only what your account may open. On a narrow window the column becomes a band at the top. Press `/` to start a search.
+Open **Marketplace**: it starts on **Discover**. Two tabs at the top lead to the two parts of the area: **Plugins and connectors**, what Timon can do, MCP connectors included (see [Official connectors](connectors.md)), and **Skills**, what your agents know how to do (see [Agents](agents.md)). Under them, **types** filter what you see: **All**, **Applications**, **MCP connectors**, **AI providers** and **Appearance**, each with its count. The side column has one search, then **Discover**, **Installed**, and **What for**: the subjects that hold something, such as **Communication**, **Development** or **Payments**, plugins and MCP connectors together. A type and a subject combine. You see only what your account may open. On a narrow window the column becomes a band at the top. Press `/` to start a search.
 
 **Discover** opens on a mosaic of large cards:
 
@@ -57,7 +57,7 @@ The publisher's name leads to their page: the plugins they publish in the catalo
 
 ## Timon Pro
 
-**Timon Pro**, in the side column of **Plugins** and in a band under the cards of **Discover**, presents the plugins that need a paid licence, what Free and Pro each give, and what happens when a licence ends. Today it holds one plugin, [Multi-user](multi-user.md). The page is shipped with Timon, so you can read it even when the catalog cannot be reached.
+**Timon Pro**, in the side column of **Marketplace** and in a band under the cards of **Discover**, presents the plugins that need a paid licence, what Free and Pro each give, and what happens when a licence ends. Today it holds one plugin, [Multi-user](multi-user.md). The page is shipped with Timon, so you can read it even when the catalog cannot be reached.
 
 A Pro plugin's page is complete without a licence: what it adds, what it asks for, its screenshots and versions when the catalog has them. Only the download waits:
 
@@ -78,7 +78,7 @@ Uninstalling keeps the plugin's data and settings: you find them again if you re
 
 ## Install a plugin
 
-Only a superadmin signed in to the app sees the **Install** button. An agent never installs a plugin: it can search the catalog and read a plugin's page, then it sends you to **Plugins**, or gives you the command to run yourself.
+Only a superadmin signed in to the app sees the **Install** button. An agent never installs a plugin: it can search the catalog and read a plugin's page, then it sends you to **Marketplace**, or gives you the command to run yourself.
 
 When you click **Install**, Timon downloads the plugin and checks that it is exactly the one the signed catalog announces. A plugin that does not match is thrown away before anything is written. Then the consent sheet opens, the same sheet as for a plugin you install from your computer, with more facts from the catalog:
 

@@ -64,7 +64,7 @@ A declaration is not a grant. Until the administrator ticks a name, your plugin 
 
 ## What the administrator sees at install
 
-When your manifest names secrets or hosts, the install sheet in **Plugins** lists each one under **Secrets and network**, with its `why`:
+When your manifest names secrets or hosts, the install sheet in **Marketplace** lists each one under **Secrets and network**, with its `why`:
 
 - **A secret in the vault** has a tick-box, unticked. Ticked, it is granted to this plugin alone (`plugin:<id>`) when the administrator clicks **Install**. Leaving it unticked revokes nothing: an existing grant is withdrawn from **Secrets**.
 - **A secret not in the vault yet** has no box and reads **Not in the vault yet**, with **Create it on the Secrets page**. The plugin installs without it; once the secret exists, the administrator grants it from **Secrets** or from the card your plugin raises when it asks for it.

@@ -147,7 +147,7 @@
         "description": "Twoje konto, jego sesje i ekran logowania."
       },
       "@timon/plugins": {
-        "label": "Galeria wtyczek",
+        "label": "Marketplace",
         "description": "Wymienia dołączone moduły i pakiety zewnętrzne oraz zapisuje ich stan wł./wył."
       },
       "@timon/secrets-vault": {
@@ -292,7 +292,7 @@
       },
       "@timon/marketplace": {
         "label": "Katalog wtyczek",
-        "description": "Przegląda podpisany przez Timon katalog wtyczek online na timon-ai.com i przechowuje go do użytku offline. Po wyłączeniu nic nie łączy się ze stroną, a galeria pokazuje tylko zainstalowane wtyczki."
+        "description": "Przegląda podpisany przez Timon katalog wtyczek online na timon-ai.com i przechowuje go do użytku offline. Po wyłączeniu nic nie łączy się ze stroną, a Marketplace pokazuje tylko zainstalowane wtyczki."
       },
       "@timon/telemetry": {
         "label": "Statystyki użycia",
@@ -506,7 +506,7 @@
       "pickTitle": "Już zainstalowane zespoły",
       "pickDescription": "Wybierz włączony pakiet zespołu. Nic nie zostanie zainstalowane przed ostatnim krokiem asystenta.",
       "pickEmpty": "Żaden pakiet zespołu nie jest włączony.",
-      "pickBrowse": "Znajdź go we wtyczkach",
+      "pickBrowse": "Znajdź go w Marketplace",
       "pickLine": "{count, plural, one {# agent} few {# agentów} many {# agentów} other {# agenta}} · {installed, plural, =0 {jeszcze nie zainstalowano} one {w # projekcie} few {w # projektach} many {w # projektach} other {w # projektu}}",
       "roles": "Role",
       "rolesHint": "ustawiane w nowym projekcie tworzonym przez zespół",

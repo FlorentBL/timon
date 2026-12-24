@@ -12,7 +12,7 @@ The `timon` field in `package.json` declares the plugin contract. The npm packag
 | `kind` | One kind or a nonempty list; inferred from slots when absent |
 | `label`, `description`, `author` | Optional nonempty display strings |
 | `cover` | Optional package-relative image path, not a remote URL: the banner at the head of the plugin's page, 1600 × 400 recommended ([The page's banner](#the-pages-banner)) |
-| `icon` | Optional package-relative SVG: the picto of the gallery card, painted as a mask in the theme's text colour (only its shape counts; a 24×24 line drawing reads best). Not a remote URL |
+| `icon` | Optional package-relative SVG: the picto of the Marketplace card, painted as a mask in the theme's text colour (only its shape counts; a 24×24 line drawing reads best). Not a remote URL |
 | `screenshots` | Additional package-relative images; default `[]` |
 | `title`, `summary`, `categories`, `keywords`, `homepage`, `repository`, `support` | Optional presentation of the plugin's page and of the catalogue's cards. Need `apiVersion: 37` to be checked ([below](#presentation)) |
 | `permissions` | Requested capabilities; default `[]` |
@@ -89,7 +89,7 @@ Declare a `palette` when the banner should use other colours than your tile.
 
 ### How the catalog shows your plugin
 
-In Timon's catalog (**Plugins → Discover**, see [Find and install plugins](../usage/find-and-install-plugins.md)):
+In Timon's catalog (**Marketplace → Discover**, see [Find and install plugins](../usage/find-and-install-plugins.md)):
 
 - the **card** shows your `label`, a short description, your publisher name and a trust badge. The badge (Official, Verified, Community) is given by the catalog's review, never by the manifest;
 - the **plugin's page** shows your package's `README.md`, the permissions your manifest asks for in plain words, its licence, its versions, and links to your `homepage`, `repository` and `support`;
@@ -164,10 +164,10 @@ If your host half needs a recent Node feature (`node:sqlite`, for example), decl
 
 Timon compares this range to the daemon's Node:
 
-- at install (`timon plugin add`, or **Install** on the Plugins page), a plugin the daemon's Node does not satisfy is refused, and the message names both versions;
+- at install (`timon plugin add`, or **Install** on the Marketplace page), a plugin the daemon's Node does not satisfy is refused, and the message names both versions;
 - an update to such a release leaves the installed one in place: `timon plugin add <name>` reads the new release's `engines.node` from the registry first, and when it cannot, it puts the previous release back;
 - a plugin brought by a bundle is named on the bundle's install sheet: it is installed with the bundle, but does not load, and nothing is asked for it;
-- a plugin already installed that no longer fits is not loaded, and the Plugins page shows the same reason;
+- a plugin already installed that no longer fits is not loaded, and the Marketplace page shows the same reason;
 - `timon plugin check` reports it as an error.
 
 The CLI asks the running daemon for its Node version. When no daemon answers, it can only compare with its own Node: `timon plugin add` then prints a warning instead of refusing, and the daemon checks again when it loads the plugin.

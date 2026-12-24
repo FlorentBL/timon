@@ -147,7 +147,7 @@
         "description": "Il tuo account, le sue sessioni e la schermata di accesso."
       },
       "@timon/plugins": {
-        "label": "Galleria dei plugin",
+        "label": "Marketplace",
         "description": "Elenca i moduli inclusi e i pacchetti di terze parti, e scrive il loro stato acceso/spento."
       },
       "@timon/secrets-vault": {
@@ -292,7 +292,7 @@
       },
       "@timon/marketplace": {
         "label": "Catalogo dei plugin",
-        "description": "Sfoglia il catalogo online dei plugin su timon-ai.com, firmato da Timon, e lo conserva per l'uso offline. Disattivato, nulla contatta il sito e la galleria elenca solo i plugin installati."
+        "description": "Sfoglia il catalogo online dei plugin su timon-ai.com, firmato da Timon, e lo conserva per l'uso offline. Disattivato, nulla contatta il sito e Marketplace elenca solo i plugin installati."
       },
       "@timon/telemetry": {
         "label": "Statistiche d’uso",
@@ -506,7 +506,7 @@
       "pickTitle": "Team già installati",
       "pickDescription": "Scegli un pacchetto team attivato. Nulla viene installato prima dell'ultimo passaggio dell'assistente.",
       "pickEmpty": "Nessun pacchetto team è attivato.",
-      "pickBrowse": "Trovane uno in Plugin",
+      "pickBrowse": "Trovane uno in Marketplace",
       "pickLine": "{count, plural, one {# agente} other {# agenti}} · {installed, plural, =0 {non ancora installato} one {in # progetto} other {in # progetti}}",
       "roles": "Ruoli",
       "rolesHint": "assegnati in un nuovo progetto creato dal team",

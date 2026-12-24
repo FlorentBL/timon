@@ -171,7 +171,7 @@
     },
     "plugin_spawn_requested": {
       "title": "Le plugin `{pluginId}` veut lancer des missions",
-      "body": "Il a appelé `{via}`, qui utilise les abonnements IA de cette machine. {unsigned, select, yes {Le plugin n’est pas signé. } other {}}Un superadmin peut examiner la demande dans Plugins."
+      "body": "Il a appelé `{via}`, qui utilise les abonnements IA de cette machine. {unsigned, select, yes {Le plugin n’est pas signé. } other {}}Un superadmin peut examiner la demande dans Marketplace."
     },
     "plugin_mcp_attach_requested": {
       "title": "Le plugin `{pluginId}` veut donner à l’agent `{agent}` le serveur MCP {server}",
@@ -210,11 +210,11 @@
     },
     "plugin_updates": {
       "title": "{count, plural, one {Une mise à jour de plugin est disponible} other {# mises à jour de plugins sont disponibles}}",
-      "body": "Ouvrez la galerie des plugins pour les examiner et les appliquer.\n{list}"
+      "body": "Ouvrez Marketplace pour les examiner et les appliquer.\n{list}"
     },
     "plugin_updates_applied": {
       "title": "{count, plural, one {Un plugin a été mis à jour} other {# plugins ont été mis à jour}}",
-      "body": "Leurs données et leurs réglages sont conservés. La galerie des plugins peut remettre la version précédente.\n{list}"
+      "body": "Leurs données et leurs réglages sont conservés. Marketplace peut remettre la version précédente.\n{list}"
     },
     "marketplace_revocations_stale": {
       "title": "La liste des plugins révoqués n’est plus à jour",
@@ -238,11 +238,11 @@
     },
     "account_connectors_blocked": {
       "title": "Les connecteurs claude.ai sont maintenant bloqués",
-      "body": "Timon bloque désormais les connecteurs de votre compte claude.ai ({count} trouvés) pour tous les agents. Pour les leur rendre, ouvrez Plugins → Connecteurs et activez « Autoriser » en bas de la page. En attendant, les agents, tâches et routines qui en demandaient un tournent sans lui."
+      "body": "Timon bloque désormais les connecteurs de votre compte claude.ai ({count} trouvés) pour tous les agents. Pour les leur rendre, ouvrez Marketplace → Connecteurs et activez « Autoriser » en bas de la page. En attendant, les agents, tâches et routines qui en demandaient un tournent sans lui."
     },
     "account_connectors_blocked_notes": {
       "title": "Les connecteurs claude.ai sont maintenant bloqués",
-      "body": "Timon bloque désormais les connecteurs de votre compte claude.ai ({count} trouvés) pour tous les agents. Pour les leur rendre, ouvrez Plugins → Connecteurs et activez « Autoriser » en bas de la page. En attendant, les agents, tâches et routines qui en demandaient un tournent sans lui. Votre connecteur de notes ({name}) en fait partie : les agents de tâche et le bibliothécaire ne l’ont plus."
+      "body": "Timon bloque désormais les connecteurs de votre compte claude.ai ({count} trouvés) pour tous les agents. Pour les leur rendre, ouvrez Marketplace → Connecteurs et activez « Autoriser » en bas de la page. En attendant, les agents, tâches et routines qui en demandaient un tournent sans lui. Votre connecteur de notes ({name}) en fait partie : les agents de tâche et le bibliothécaire ne l’ont plus."
     },
     "main_seat_empty": {
       "title": "Aucun orchestrateur principal",

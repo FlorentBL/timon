@@ -153,7 +153,7 @@
         "description": "管理你的账户、登录会话和登录界面。"
       },
       "@timon/plugins": {
-        "label": "插件库",
+        "label": "Marketplace",
         "description": "列出随应用提供的模块和第三方插件包，并保存其启用状态。"
       },
       "@timon/secrets-vault": {
@@ -516,7 +516,7 @@
       "pickTitle": "已安装的团队",
       "pickDescription": "选择一个已启用的团队包。在助手的最后一步之前不会安装任何内容。",
       "pickEmpty": "没有已启用的团队包。",
-      "pickBrowse": "在插件中查找",
+      "pickBrowse": "在 Marketplace 中查找",
       "pickLine": "{count, plural, other {# 个智能体}} · {installed, plural, =0 {尚未设置} other {在 # 个项目中}}",
       "roles": "角色",
       "rolesHint": "在团队新建的项目中设置",

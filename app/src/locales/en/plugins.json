@@ -241,7 +241,7 @@
         "description": "Your account, its sessions and the login screen."
       },
       "@timon/plugins": {
-        "label": "Plugin gallery",
+        "label": "Marketplace",
         "description": "Lets you see your plugins and modules, and turn them on or off."
       },
       "@timon/secrets-vault": {
@@ -834,7 +834,7 @@
       "pickTitle": "Teams already installed",
       "pickDescription": "Pick an enabled team pack. Nothing is installed before the assistant's last step.",
       "pickEmpty": "No team pack is enabled.",
-      "pickBrowse": "Find one in Plugins",
+      "pickBrowse": "Find one in Marketplace",
       "pickLine": "{count, plural, one {# agent} other {# agents}} · {installed, plural, =0 {not set up yet} one {in # project} other {in # projects}}",
       "roles": "Roles",
       "rolesHint": "set on a new project the team creates",

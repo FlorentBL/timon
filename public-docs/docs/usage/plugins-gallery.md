@@ -1,13 +1,13 @@
 ---
-title: Plugin gallery
+title: Marketplace
 sidebar_position: 6
 ---
 
-Open **Plugins** to see and manage extensions. Account administration is a plugin too: with **Multi-user** installed and on, its **Team** page appears in the menu to invite other people to your Timon, sort them into groups, give them permissions and read the activity log.
+Open **Marketplace** to see and manage extensions. Account administration is a plugin too: with **Multi-user** installed and on, its **Team** page appears in the menu to invite other people to your Timon, sort them into groups, give them permissions and read the activity log.
 
 ## Plugins, connectors and skills
 
-The **Plugins** menu entry opens one area in two parts, chosen with the two tabs at its top:
+The **Marketplace** menu entry opens one area in two parts, chosen with the two tabs at its top:
 
 - **Plugins and connectors**: the extensions of Timon, described on this page, and the services your agents can act in, your MCP servers included, see [Official connectors](connectors.md);
 - **Skills**: the instructions you give your agents, see [Skills](agents.md#skills).
@@ -82,7 +82,7 @@ When the plugin is on again, or the licence covers it again, its blocked tasks g
 
 A refused plugin displays its reason. An incompatible contract, invalid signature or missing licence cannot be repaired by toggling repeatedly. A Timon module your licence does not include says **Not included in your licence**, with its switch off. Core modules needed for the daemon have no usable off switch, and neither have the product theme and the product layout: without them the interface has no colours or no screen at all. Change either in Appearance instead.
 
-A built-in plugin can also run with part of it missing because this machine lacks a tool. Its row then says what is lost — for example the Kanban without Git refuses the code, review and merge tasks of a Git project. The **Git** plugin is the Branches, Graph and Publish widgets of the chat's [Git stack](git.md) and the branch shown above the message box, and works whether the Kanban is on or off. It needs Git on the machine, and its row in **Timon modules** shows whether your licence includes it. The **Files** widget plugin (`@timon/files-widget`) is the Files card of the chat, the agent's working folder; it relies on the built-in Agents module, and turning it off removes the card without touching the folder or the agent. The **Skills** (`@timon/skills-widget`) and **MCP** (`@timon/mcp-widget`) widget plugins are, likewise, the Skills and MCP cards of the chat: turning one off removes its card, while the agent's skills and MCP servers, and the skills and MCP connectors of **Plugins**, stay as they are.
+A built-in plugin can also run with part of it missing because this machine lacks a tool. Its row then says what is lost — for example the Kanban without Git refuses the code, review and merge tasks of a Git project. The **Git** plugin is the Branches, Graph and Publish widgets of the chat's [Git stack](git.md) and the branch shown above the message box, and works whether the Kanban is on or off. It needs Git on the machine, and its row in **Timon modules** shows whether your licence includes it. The **Files** widget plugin (`@timon/files-widget`) is the Files card of the chat, the agent's working folder; it relies on the built-in Agents module, and turning it off removes the card without touching the folder or the agent. The **Skills** (`@timon/skills-widget`) and **MCP** (`@timon/mcp-widget`) widget plugins are, likewise, the Skills and MCP cards of the chat: turning one off removes its card, while the agent's skills and MCP servers, and the skills and MCP connectors of **Marketplace**, stay as they are.
 
 A plugin from Timon's catalog can also be **revoked** (the reason in red, plugin stopped, data kept) or have an **update** waiting: see [Revoked plugins](find-and-install-plugins.md#revoked-plugins) and [Updates](find-and-install-plugins.md#updates).
 
@@ -94,7 +94,7 @@ A page plugin can offer to become an app of your computer: a window of its own, 
 
 ## Review a plugin permission request
 
-A signed-in superadmin can open the installed plugin's page in **Plugins**, go to its **Permissions** tab and choose **Allow** on a pending row under **Rights**. The notification of a refused mission opens that tab. For mission spawning and MCP attachment requests, **Allow** is also available on the notification. The dialog shows the plugin name and ID, its signature status, the scope, and the reason. An outbound HTTP request identifies the host or wildcard. An MCP attachment request identifies the agent and the exact server URL. When the plugin supplies a reason, the dialog labels it as text written by the plugin.
+A signed-in superadmin can open the installed plugin's page in **Marketplace**, go to its **Permissions** tab and choose **Allow** on a pending row under **Rights**. The notification of a refused mission opens that tab. For mission spawning and MCP attachment requests, **Allow** is also available on the notification. The dialog shows the plugin name and ID, its signature status, the scope, and the reason. An outbound HTTP request identifies the host or wildcard. An MCP attachment request identifies the agent and the exact server URL. When the plugin supplies a reason, the dialog labels it as text written by the plugin.
 
 Choose **Allow** in the dialog to save the permission and apply it immediately. Retry the original operation after approval. **Refuse** closes the request without changing the configuration. The refusal lasts until Timon restarts or the plugin is removed or replaced. **Cancel** leaves the request pending. See [Plugin permissions](../plugins/permissions.md#operator-policy) for the limits that still apply.
 
@@ -117,7 +117,7 @@ Some plugins ship with Timon itself and are already there, marked **Official** �
 
 ## Install a plugin from your computer
 
-A superadmin can drag a plugin's `.tgz` or `.zip` archive from the computer onto any part of **Plugins**, side column included: **Drop to install this plugin** covers the page, and the drop opens the plugin's sheet. Take one file at a time. A folder cannot be dropped: choose it with the button below. While a window is open over the page, the page takes no drop.
+A superadmin can drag a plugin's `.tgz` or `.zip` archive from the computer onto any part of **Marketplace**, side column included: **Drop to install this plugin** covers the page, and the drop opens the plugin's sheet. Take one file at a time. A folder cannot be dropped: choose it with the button below. While a window is open over the page, the page takes no drop.
 
 **Install a file**, at the bottom of the side column (under **+** on a narrow window), opens a window with a drop zone (**Drop a plugin here**) and these buttons:
 
@@ -143,9 +143,9 @@ Nothing is installed until you click **Install** on that sheet. Read the disclai
 
 To update a plugin, install the newer folder or archive the same way: Timon replaces the installed release, keeps its data and settings, and applies the hosts and secrets ticked on the sheet. An archive holding the very version already installed is refused as already installed; remove the plugin first to install that version again.
 
-The plugin appears in the gallery without restarting Timon. Its files are kept in the plugins folder (`~/.timon/plugins/` — on Windows `%USERPROFILE%\.timon\plugins\`), so you can delete the folder or archive you picked afterwards. Installing needs `npm`, which comes with Node.js, on the computer that runs Timon.
+The plugin appears in Marketplace without restarting Timon. Its files are kept in the plugins folder (`~/.timon/plugins/` — on Windows `%USERPROFILE%\.timon\plugins\`), so you can delete the folder or archive you picked afterwards. Installing needs `npm`, which comes with Node.js, on the computer that runs Timon.
 
-A bundle whose plugins sit in neighbouring folders (declared as `file:../name`) can be picked as a folder: the gallery copies those neighbours into the plugins folder too and installs them with the bundle. A dependency further away (`file:../../…`) is not copied, and a `.tgz` or `.zip` only carries its own folder: install such a bundle with `timon plugin add <folder>`.
+A bundle whose plugins sit in neighbouring folders (declared as `file:../name`) can be picked as a folder: Timon copies those neighbours into the plugins folder too and installs them with the bundle. A dependency further away (`file:../../…`) is not copied, and a `.tgz` or `.zip` only carries its own folder: install such a bundle with `timon plugin add <folder>`.
 
 ## When an install fails: ask an agent to fix it
 

@@ -107,6 +107,6 @@ Your parts leave the configurator. An agent that wore one keeps its id stored, a
 
 ## Test it
 
-Install the template on a test instance, open an agent's **Avatar** tab and pick **Mascot**: the group **Winter mascot pack** shows under each grid it fills. Pick the scarf, save, then disable the plugin in the gallery: the agent shows its default tool, and gets the scarf back when you enable it again. See [Testing](testing.md) and the [example cookbook](examples.md#mascot-pack).
+Install the template on a test instance, open an agent's **Avatar** tab and pick **Mascot**: the group **Winter mascot pack** shows under each grid it fills. Pick the scarf, save, then disable the plugin in Marketplace: the agent shows its default tool, and gets the scarf back when you enable it again. See [Testing](testing.md) and the [example cookbook](examples.md#mascot-pack).
 
 For a head you draw, install `examples/plugin-mascot-head`: **Ember head** shows under the skull grid. Pick it, save, and the agent's mascot is the ember everywhere; switch the mascot style between 2D and 3D and only the other agents change. Disable the plugin: the agent shows its role's skull. See the [cookbook entry](examples.md#mascot-head).
