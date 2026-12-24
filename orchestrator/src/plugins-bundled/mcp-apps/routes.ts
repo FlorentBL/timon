@@ -18,6 +18,8 @@ import { vaultEnabled } from '../../secrets/availability.js';
 import { createSecret, deleteSecret } from '../../secrets/store.js';
 import { rejectIfDenied, requireAuth } from '../../users/identity.js';
 import { isMissionToken } from '../../users/conversion-mission.js';
+import { rejectOverride } from '../../users/privileged-overrides.js';
+import { mcpGlobalRefusal } from '../../users/skills-mcp-guard.js';
 import { auditRequest } from '../../users/audit-actor.js';
 import { APP_CATALOG, appEntry, appServerId } from './catalog.js';
 import type { AppEntry } from './schema.js';
@@ -97,6 +99,11 @@ export function registerMcpAppsRoutes(router: Router): void {
       const reason = `An MCP server named ${id} already exists and was not added from Apps.`;
       res.status(409).json({ ...apiError('mcp_app_id_taken', reason, { id }), reason });
       return;
+    }
+    // Connected again, the server keeps its scope: the new key is the one every agent will use.
+    if (existing?.scope === 'all') {
+      const refused = mcpGlobalRefusal(req, id);
+      if (refused) { rejectOverride(req, res, 'mcp.write_denied', `mcp:${id}`, refused); return; }
     }
     const auth = entry.auth;
     const key = parsed.data.key;

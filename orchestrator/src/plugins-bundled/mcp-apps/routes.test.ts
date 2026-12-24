@@ -3,7 +3,7 @@
  * The refusals are asserted first: an anonymous caller, a mission, a person
  * without `mcp:manage`.
  */
-import { createTestAccount } from '../../../tests/helpers/accounts.js';
+import { createTestAccount, grantTestPermissions } from '../../../tests/helpers/accounts.js';
 import '../../test-home.js';
 import '../../../tests/helpers/paid-license.js';
 import { test } from 'node:test';
@@ -18,7 +18,7 @@ import { dbApi } from '../../db.js';
 import { issueMissionApiToken } from '../../users/api-tokens.js';
 import { hashSessionToken, SESSION_COOKIE } from '../../users/session.js';
 import { createDaemonAuthMiddleware } from '../http/auth.js';
-import { MCP_DIR, deleteMcp, getMcp, mcpRelayUpstream, resolveLaunchServers, upsertMcp } from '../../mcp.js';
+import { MCP_DIR, deleteMcp, getMcp, mcpRelayUpstream, resolveLaunchServers, setMcpScope, upsertMcp } from '../../mcp.js';
 import { getSecret } from '../../secrets/store.js';
 import { resolveMasterKey } from '../../secrets/key.js';
 import { registerMcpAppsRoutes } from './routes.js';
@@ -80,6 +80,22 @@ test('oauth: the server is created on the reviewed url, the consent comes next',
   assert.deepEqual(s?.transport, { type: 'http', url: 'https://mcp.linear.app/mcp' });
   const listed = (await call('admin', 'GET', '/api/mcp-apps')).json.apps as Array<{ slug: string; state: { connected: boolean } }>;
   assert.equal(listed.find((a) => a.slug === 'linear')?.state.connected, true);
+});
+
+test('connecting again an app given to every agent asks what giving it does', async () => {
+  setMcpScope('app-linear', 'all');
+  const manager = createTestAccount(dbApi, { email: 'apps-manager@example.test', name: 'Manager', passwordHash: 'unused' });
+  grantTestPermissions(dbApi, manager.id, ['mcp:manage', 'agents:manage']);
+  const session = randomUUID();
+  dbApi.createSession({ tokenHash: hashSessionToken(session), userId: manager.id, expiresAt: Date.now() + 60_000 });
+  const res = await fetch(`${base}/api/mcp-apps/linear/connect`, {
+    method: 'POST', headers: { 'content-type': 'application/json', cookie: `${SESSION_COOKIE}=${session}` }, body: '{}',
+  });
+  assert.equal(res.status, 403);
+  assert.match(String(((await res.json()) as { reason?: string }).reason), /agents:privileged-config/);
+  assert.equal((await call('admin', 'POST', '/api/mcp-apps/linear/connect', {})).status, 200);
+  assert.equal(getMcp('app-linear')?.scope, 'all');
+  setMcpScope('app-linear', 'agents');
 });
 
 test('the body cannot carry a url', async () => {

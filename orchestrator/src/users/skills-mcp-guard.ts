@@ -27,7 +27,9 @@ import type { McpServer } from '../mcp.js';
 import { SKILLS_DIR } from '../paths.js';
 import { FRONTMATTER_RE } from '../skill-registry.js';
 import { isSystemSkillId, SKILL_FRONTMATTER_RE } from '../skills.js';
-import { requestHasPermission } from './identity.js';
+import { agentVisibility } from './agent-access.js';
+import { carriesBrowserMetadata } from '../machines/relay-proof.js';
+import { isPersonAuth, requestHasPermission, viewerFromRequest } from './identity.js';
 import {
   bypassedRefusal, isAgentToken, isPrivilegedCaller, overrideAuthority, PRIVILEGED_CONFIG_PERMISSION, rejectOverride,
 } from './privileged-overrides.js';
@@ -414,6 +416,48 @@ export async function mcpDeclarationRefusal(
     }
   }
   return null;
+}
+
+/**
+ * Refusal reason for giving server `id` to every agent, or for rewriting one that
+ * already is, or null. It adds to `mcp:manage`, checked by the route.
+ *
+ * The rule is the strictest of what attaching it to each agent by hand asks,
+ * agents created later and agents of projects not yet shared included:
+ * `agents:manage`, `agents:privileged-config` (as any server an agent does not
+ * declare yet, `agentConfigRefusal`) and a view no project restricts. An agent's
+ * token never does it, whatever its account holds, outside bypassPermissions —
+ * the rule of a tool or a stdio server.
+ */
+export function mcpGlobalRefusal(req: Request, id: string): string | null {
+  if (isAgentToken(req)) {
+    const refusal = bypassedRefusal(req, 'a server given to every agent reaches agents nobody chose one by one: '
+      + 'an agent\'s token cannot do that, whatever its account holds, unless its mission runs in bypassPermissions. '
+      + 'A person does it from Plugins → Connectors in the app, or attach it to one agent with agent_update mcp_servers', `mcp:${id}`);
+    if (refusal) return refusal;
+  }
+  if (!requestHasPermission(req, 'agents:manage')) {
+    return 'giving a server to every agent changes every agent: it needs agents:manage';
+  }
+  if (!overrideAuthority(req).relaxed) {
+    return `giving a server to every agent attaches it to each of them: it needs ${PRIVILEGED_CONFIG_PERMISSION}`;
+  }
+  if (agentVisibility(viewerFromRequest(req)) !== null) {
+    return 'giving a server to every agent reaches the agents of projects you cannot see: a person who sees every project does it';
+  }
+  return null;
+}
+
+/**
+ * Refusal reason for a check of an unsaved server, or null. It connects, or runs
+ * a command, at once: a person at the screen, or the operator's CLI — never an
+ * agent's token, nor the daemon token carried by a browser.
+ */
+export function mcpCheckRefusal(req: Request): string | null {
+  const auth = req.auth;
+  if (auth && isPersonAuth(auth)) return null;
+  if (auth?.kind === 'daemon-token' && !carriesBrowserMetadata(req.headers) && !req.header('x-timon-mission')) return null;
+  return 'checking a server runs it at once: a person does it, from Plugins → Connectors in the app';
 }
 
 /** The host of `url` for an audit line: never the path, query or credentials, which may carry a secret. */

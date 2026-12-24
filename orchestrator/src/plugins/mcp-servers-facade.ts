@@ -34,7 +34,7 @@
 import { z } from 'zod';
 import {
   PLUGIN_ROUTE_PATH_MAX, deleteMcp, getMcp, isGoogleMcpServer, listVisibleMcp, McpManagedServerError, missionTransport,
-  pluginRoutePathRefusal, redactMcpServer, upsertMcp, upsertPluginRouteMcp, type McpHttpConfig, type McpServer,
+  pluginRoutePathRefusal, redactMcpServer, sameMcpTarget, upsertMcp, upsertPluginRouteMcp, type McpHttpConfig, type McpServer,
   type McpStdioConfig, type McpStoredServer,
 } from '../mcp.js';
 import { isHiddenAccountConnector } from '../account-connectors.js';
@@ -96,6 +96,8 @@ const InputSchema = z.object({
 const READ_ONLY_KEYS: readonly string[] = [
   'id', 'mine', 'createdBy', 'created_by', 'source', 'last_status', 'last_seen_at',
   'tools_cache', 'tools_cached_at', 'tools_cache_by_variant', 'tools_seen', 'public_only', 'app_slug',
+  // Who gets the server is a person's choice: a write keeps it.
+  'scope',
 ];
 
 /** Without the read-only keys. `oauth` is not one: forged tokens in a write stay refused, a plugin never declares that state. */
@@ -204,6 +206,10 @@ export function mcpServersFor(scope: McpServerCallerScope): ScopedMcpServers {
       // server still points at the same place, refuse to carry them elsewhere.
       const restored = missionTransport(existing, fields.transport as McpStdioConfig | McpHttpConfig);
       if ('refusal' in restored) throw new PluginMcpServerError('forbidden', restored.refusal);
+      // Every agent talks to it: where it points is not the plugin's to move.
+      if (existing?.scope === 'all' && !scope.superadmin && !sameMcpTarget(existing.transport, restored.transport)) {
+        throw new PluginMcpServerError('forbidden', `${serverId} is given to every agent: changing where it points needs a superadmin as the caller of the request`);
+      }
       let saved: McpServer;
       try {
         saved = upsertMcp({
