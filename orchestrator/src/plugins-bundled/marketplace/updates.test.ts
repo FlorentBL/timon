@@ -218,7 +218,7 @@ test('a manual update is staged on the gallery path; its confirmation lands it w
   assert.deepEqual(prepared.diff.added.permissions, ['http:public', 'notify']);
   assert.deepEqual(prepared.standing, { publisher: 'acme-tools', trust: 'verified', sensitive: ['http:public'] }, 'what the consent sheet says of who publishes it');
   assert.equal(prepared.preview.version, '1.2.0');
-  assert.deepEqual(prepared.preview.installed, { version: '1.0.0' });
+  assert.deepEqual(prepared.preview.installed, { version: '1.0.0', linked: false });
   assert.equal(h.installedVersion('acme-notes'), '1.0.0', 'nothing changes before the confirmation');
   await h.sources.installStaged(prepared.preview.token);
   assert.equal(h.installedVersion('acme-notes'), '1.2.0');
