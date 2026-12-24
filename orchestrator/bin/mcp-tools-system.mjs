@@ -89,7 +89,7 @@ export const tools = [
       'Searches the plugin catalog (marketplace) in the signed index this daemon holds (CLI `timon plugin search`). Read-only: ' +
       'nothing is installed, downloaded or bought, and the text never leaves the machine. Each item gives the id, version, ' +
       'publisher, trust level, permissions, and `refusal` when this Timon cannot install it (revoked, withdrawn, incompatible). ' +
-      'There is no tool to install or buy: to install, send the person to the Plugins page of the app, where they confirm, or give ' +
+      'There is no tool to install or buy: to install, send the person to the Marketplace page of the app, where they confirm, or give ' +
       'them `timon plugin install <id>` to run in their own terminal.',
     inputSchema: {
       type: 'object',

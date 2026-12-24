@@ -139,7 +139,7 @@ export function mcpServersFor(scope: McpServerCallerScope): ScopedMcpServers {
       ownsExisting: mine,
       who: 'a plugin',
       owner: 'this plugin',
-      need: 'that needs a superadmin as the caller of the request, or do it from Plugins → Connectors in the app',
+      need: 'that needs a superadmin as the caller of the request, or do it from Marketplace → Connectors in the app',
     });
     if (refusal) throw new PluginMcpServerError('forbidden', refusal);
   };

@@ -28,7 +28,7 @@ export function pluginUpdatesNotification(wave: UpdateWave): UpdatesNotification
       type: 'report',
       urgent: false,
       title: count === 1 ? 'A plugin was updated' : `${count} plugins were updated`,
-      body: 'Their data and settings are kept. The plugin gallery can put the previous version back.\n' + list,
+      body: 'Their data and settings are kept. The Marketplace can put the previous version back.\n' + list,
       source: null,
       message: daemonMessage('plugin_updates_applied', { count, list }),
     };
@@ -37,7 +37,7 @@ export function pluginUpdatesNotification(wave: UpdateWave): UpdatesNotification
     type: 'report',
     urgent: false,
     title: count === 1 ? 'A plugin update is available' : `${count} plugin updates are available`,
-    body: 'Open the plugin gallery to review and apply them.\n' + list,
+    body: 'Open the Marketplace to review and apply them.\n' + list,
     source: null,
     message: daemonMessage('plugin_updates', { count, list }),
   };
