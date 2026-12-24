@@ -394,7 +394,7 @@ test('changes requested: the fail transition, the comment as data in the next br
   assert.equal(childrenOf(second.id, 'code').length, 0, 'no third iteration');
   const blocked = dbApi.getTask(root.id)!;
   assert.equal(blocked.status, 'BLOCKED');
-  assert.deepEqual(decodeDaemonMessage(blocked.blocked_reason_code), { code: 'approval_cap_reached', params: { max: 2, step: 'review' } });
+  assert.deepEqual(decodeDaemonMessage(blocked.blocked_reason_code), { code: 'approval_cap_reached', params: { step: 'review', max: 2, bound: 'rounds', asked: 'review' } });
 });
 
 test('changes requested on a step with no fail transition: the chain waits and the pilot is told', async () => {

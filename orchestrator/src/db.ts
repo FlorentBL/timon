@@ -4,8 +4,9 @@ import { migrateSeriesLanding } from './series-landing-schema.js';
 import { builtinDefinitionFor, definitionFor, isBuiltinPipelineId, isSelfMergePipeline, setUserPipelineResolver } from './pipeline-modes.js';
 import type { PipelineDefinition, PipelineStep } from './pipeline-definition.js';
 import {
-  chainDefinitionOf, chainStepOf, freezePipelineCopy, isChainRoot, readPipelineCopy, type ChainDefinition, type FrozenPipelineCopy,
+  chainCountsOf, chainDefinitionOf, chainStepOf, freezePipelineCopy, isChainRoot, readPipelineCopy, type ChainDefinition, type FrozenPipelineCopy,
 } from './pipeline-chain.js';
+import type { ChainCounts } from './pipeline-evaluator.js';
 import { withPluginRecord } from './kanban-step-registry.js';
 import { repairSelfParentedMissions } from './mission-lineage-repair.js';
 import { landingRankSql, TODO_LANDING_RANK, type TodoIntegrationRow, type TodoLandingState } from './todo-landing.js';
@@ -7487,22 +7488,10 @@ export const dbApi = {
   chainStepOf(task: TaskRow, definition: PipelineDefinition, rootId: string | null): PipelineStep | undefined {
     return chainStepOf(task, definition, rootId, (id) => getTaskStmt.get(id) as TaskRow | undefined);
   },
-  /**
-   * How many tasks the chain rooted at `rootId` holds for each step of
-   * `definition` (the root counts for the entry step): what a step's visit
-   * budget is checked against (`nextStep`). A task the daemon already created
-   * after `after` (its successor, found by `parent_task_id`) is not counted:
-   * the visit `after`'s transition charges is that very task, and a replay of
-   * `after`'s chain must not charge it a second time.
-   */
-  chainVisitsOf(rootId: string, definition: PipelineDefinition, after?: string): (stepId: string) => number {
-    const counts = new Map<string, number>();
-    for (const task of dbApi.listChainSteps(rootId)) {
-      if (after !== undefined && task.parent_task_id === after) continue;
-      const step = dbApi.chainStepOf(task, definition, rootId);
-      if (step) counts.set(step.id, (counts.get(step.id) ?? 0) + 1);
-    }
-    return (stepId) => counts.get(stepId) ?? 0;
+  /** What the chain rooted at `rootId` already ran and sent back, for the
+   *  step `after` is about to lead to (`pipeline-chain.ts` `chainCountsOf`). */
+  chainCountsOf(rootId: string, definition: PipelineDefinition, after?: string): ChainCounts {
+    return chainCountsOf(dbApi.listChainSteps(rootId), definition, (task) => dbApi.chainStepOf(task, definition, rootId), after);
   },
   /**
    * Every task of the chain rooted at `rootId`, as a user pipeline's chain

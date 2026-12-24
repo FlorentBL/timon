@@ -9,10 +9,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { definitionFor, isCodeOnlyPipeline, PIPELINES } from './pipeline-modes.js';
-import type { PipelineDefinition } from './pipeline-definition.js';
+import { MAX_VISITS, type PipelineDefinition } from './pipeline-definition.js';
 import {
   docStepFor, documentsStep, entryStepOf, maxIterationsOf, nextStep, partStepById, partStepOf, reachedTerminal, spawnsNext,
-  stepOutcome, terminalStepOf,
+  stepOutcome, terminalStepOf, type ChainCounts,
 } from './pipeline-evaluator.js';
 
 const full = definitionFor('full');
@@ -123,6 +123,11 @@ test('a transition to a step missing from a frozen copy ends the chain', () => {
   assert.deepEqual(nextStep(broken, { step: 'code', outcome: 'pass', iteration: 1 }), { kind: 'ended', reason: 'no_transition' });
 });
 
+/** What a chain already ran and sent back, by step. */
+const counts = (visits: Record<string, number>, sentBack: Record<string, number> = {}): ChainCounts => ({
+  visits: (id) => visits[id] ?? 0, sentBack: (id) => sentBack[id] ?? 0,
+});
+
 /** `full` as an account would copy it, with a person approving `stepId`. */
 function approving(stepId: string, change?: (def: PipelineDefinition) => void): PipelineDefinition {
   const def = structuredClone({ ...full, id: 'approved', builtin: false }) as PipelineDefinition;
@@ -158,7 +163,7 @@ test('approval: changes requested take the fail transition, bounded by maxIterat
   const sent = nextStep(def, { step: 'review', outcome: 'pass', iteration: 1, approval: 'changes_requested' });
   assert.ok(spawnsNext(sent, 'code'));
   assert.equal(sent.iteration, 2);
-  const capped = nextStep(def, { step: 'review', outcome: 'pass', iteration: 3, approval: 'changes_requested' });
+  const capped = nextStep(def, { step: 'review', outcome: 'pass', iteration: 3, approval: 'changes_requested', counts: counts({}, { review: 2 }) });
   assert.equal(capped.kind === 'waiting' && capped.reason, 'max_iterations');
 });
 
@@ -215,9 +220,21 @@ test('steps: a backward pass is a loop, counted and bounded like a fail', () => 
   assert.ok(spawnsNext(back, 'review'));
   assert.equal(back.step.id, 'security');
   assert.equal(back.iteration, 2);
-  const capped = nextStep(def, { step: 'merge', outcome: 'pass', iteration: 3 });
+  const capped = nextStep(def, { step: 'merge', outcome: 'pass', iteration: 3, counts: counts({}, { merge: 2 }) });
   assert.equal(capped.kind === 'waiting' && capped.reason, 'max_iterations');
   assert.equal(capped.kind === 'waiting' && capped.max, 3);
+  assert.equal(capped.kind === 'waiting' && capped.by, 'rounds');
+});
+
+test('steps: a step stops at its own rounds, whatever round the chain reached', () => {
+  const def = twoReviews((d) => { for (const s of d.steps) if (s.kind === 'review') s.maxIterations = 2; });
+  // The first review looped once: the second one still has its round.
+  const refused = nextStep(def, { step: 'security', outcome: 'fail', iteration: 7, counts: counts({ code: 4 }, { review: 1 }) });
+  assert.ok(spawnsNext(refused, 'code'));
+  assert.equal(refused.iteration, 8, 'the chain numbers its rounds on');
+  const spent = nextStep(def, { step: 'security', outcome: 'fail', iteration: 1, counts: counts({}, { security: 1 }) });
+  assert.equal(spent.kind === 'waiting' && spent.bound?.id, 'security');
+  assert.equal(spent.kind === 'waiting' && spent.max, 2);
 });
 
 test('steps: a loop past the visit budget of the step it leads back to waits for the pilot', () => {
@@ -225,17 +242,17 @@ test('steps: a loop past the visit budget of the step it leads back to waits for
     d.steps.find((s) => s.id === 'code')!.maxVisits = 2;
     d.steps.find((s) => s.id === 'security')!.maxIterations = 5;
   });
-  const visits = (counts: Record<string, number>) => (id: string) => counts[id] ?? 0;
-  const once = nextStep(def, { step: 'security', outcome: 'fail', iteration: 1, visits: visits({ code: 1 }) });
+  const once = nextStep(def, { step: 'security', outcome: 'fail', iteration: 1, counts: counts({ code: 1 }, {}) });
   assert.ok(spawnsNext(once, 'code'));
-  const over = nextStep(def, { step: 'security', outcome: 'fail', iteration: 2, visits: visits({ code: 2 }) });
+  const over = nextStep(def, { step: 'security', outcome: 'fail', iteration: 2, counts: counts({ code: 2 }, { security: 1 }) });
   assert.equal(over.kind, 'waiting');
   assert.equal(over.kind === 'waiting' && over.reason, 'max_iterations');
   assert.equal(over.kind === 'waiting' && over.max, 2);
   assert.equal(over.kind === 'waiting' && over.bound?.id, 'code');
+  assert.equal(over.kind === 'waiting' && over.by, 'visits');
   assert.equal(over.kind === 'waiting' && over.step.id, 'security');
   // Within its budget, a forward transition spawns as always.
-  const forward = nextStep(def, { step: 'code', outcome: 'pass', iteration: 2, visits: visits({ review: 2 }) });
+  const forward = nextStep(def, { step: 'code', outcome: 'pass', iteration: 2, counts: counts({ review: 2 }) });
   assert.ok(spawnsNext(forward, 'review'));
 });
 
@@ -247,33 +264,31 @@ test('steps: a loop that re-enters a step through a forward arrow is bounded by 
     security.maxVisits = 1;
     security.on = { pass: 'merge', fail: 'review' };
   });
-  const visits = (counts: Record<string, number>) => (id: string) => counts[id] ?? 0;
-  const first = nextStep(def, { step: 'review', outcome: 'pass', iteration: 1, visits: visits({ code: 1, review: 1 }) });
+  const first = nextStep(def, { step: 'review', outcome: 'pass', iteration: 1, counts: counts({ code: 1, review: 1 }) });
   assert.ok(spawnsNext(first, 'review'));
   assert.equal(first.step.id, 'security');
-  const back = nextStep(def, { step: 'security', outcome: 'fail', iteration: 1, visits: visits({ code: 1, review: 1, security: 1 }) });
+  const back = nextStep(def, { step: 'security', outcome: 'fail', iteration: 1, counts: counts({ code: 1, review: 1, security: 1 }) });
   assert.equal(spawnsNext(back, 'review') && back.step.id, 'review');
   // Review passes again: a second visit of security, over its budget of one.
-  const again = nextStep(def, { step: 'review', outcome: 'pass', iteration: 2, visits: visits({ code: 1, review: 2, security: 1 }) });
+  const again = nextStep(def, { step: 'review', outcome: 'pass', iteration: 2, counts: counts({ code: 1, review: 2, security: 1 }, { security: 1 }) });
   assert.equal(again.kind, 'waiting');
   assert.equal(again.kind === 'waiting' && again.reason, 'max_iterations');
   assert.equal(again.kind === 'waiting' && again.bound?.id, 'security');
   assert.equal(again.kind === 'waiting' && again.max, 1);
 });
 
-test('steps: the visit budget defaults to maxIterations and never passes the ceiling', () => {
-  const def = twoReviews((d) => { d.steps.find((s) => s.id === 'security')!.maxIterations = 10; });
-  const visits = (n: number) => () => n;
-  // `code` declares no budget: its maxIterations (3) bounds it.
-  assert.ok(spawnsNext(nextStep(def, { step: 'security', outcome: 'fail', iteration: 1, visits: visits(2) }), 'code'));
-  assert.equal(nextStep(def, { step: 'security', outcome: 'fail', iteration: 1, visits: visits(3) }).kind, 'waiting');
+test('steps: a step with no visit budget runs up to the ceiling, whatever its own maxIterations', () => {
+  const def = twoReviews();
+  assert.equal(partStepById(def, 'code')?.maxIterations, 3);
+  const after = (code: number) => nextStep(def, { step: 'security', outcome: 'fail', iteration: 1, counts: counts({ code }) });
+  assert.ok(spawnsNext(after(MAX_VISITS - 1), 'code'));
+  assert.equal(after(MAX_VISITS).kind, 'waiting');
 });
 
-test('steps: the built-ins keep the iteration cap as their only effective bound', () => {
-  // Visits equal to the iterations a built-in chain holds never stop it earlier.
-  const visits = (n: number) => () => n;
-  assert.ok(spawnsNext(nextStep(full, { step: 'review', outcome: 'fail', iteration: 2, visits: visits(2) }), 'code'));
-  const capped = nextStep(full, { step: 'review', outcome: 'fail', iteration: 3, visits: visits(3) });
+test('steps: the built-ins keep the iteration cap as their only bound', () => {
+  assert.ok(spawnsNext(nextStep(full, { step: 'review', outcome: 'fail', iteration: 2 }), 'code'));
+  // Whatever else the chain holds: their iteration is the review's count.
+  const capped = nextStep(full, { step: 'review', outcome: 'fail', iteration: 3, counts: counts({}) });
   assert.equal(capped.kind === 'waiting' && capped.max, 3);
   assert.equal(capped.kind === 'waiting' && capped.bound?.id, 'review');
 });

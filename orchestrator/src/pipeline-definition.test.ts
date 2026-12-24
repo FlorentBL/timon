@@ -376,10 +376,10 @@ test('a pipeline that starts with its review is refused: nothing wrote the workt
   assert.match(message, /steps\.0\.kind: a step that reads the worktree reads what a step that writes it produced/);
 });
 
-test('visitBudgetOf: maxVisits, else maxIterations, never past the ceiling', () => {
-  assert.equal(visitBudgetOf({ maxIterations: 3 }), 3);
-  assert.equal(visitBudgetOf({ maxIterations: 3, maxVisits: 5 }), 5);
-  assert.equal(visitBudgetOf({ maxIterations: 10, maxVisits: 40 }), MAX_VISITS);
+test('visitBudgetOf: maxVisits, else the ceiling, never past it', () => {
+  assert.equal(visitBudgetOf({}), MAX_VISITS);
+  assert.equal(visitBudgetOf({ maxVisits: 5 }), 5);
+  assert.equal(visitBudgetOf({ maxVisits: 40 }), MAX_VISITS);
 });
 
 test('ids, names and versions are bounded', () => {

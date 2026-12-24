@@ -266,11 +266,13 @@ export const MAX_VISITS = 10;
 
 /**
  * How many times one chain may run a step, however it reaches it: its own
- * `maxVisits`, else its `maxIterations` (what bounded a loop before visit
- * budgets existed), never above `MAX_VISITS`.
+ * `maxVisits`, else `MAX_VISITS`, never above it. Not its `maxIterations`,
+ * which counts what the step itself sends back: a code step two reviews and a
+ * person send the work back to runs once more for each of them, and would
+ * stop a chain none of them has a reason to stop.
  */
-export function visitBudgetOf(step: { maxVisits?: number; maxIterations: number }): number {
-  return Math.min(step.maxVisits ?? step.maxIterations, MAX_VISITS);
+export function visitBudgetOf(step: { maxVisits?: number }): number {
+  return Math.min(step.maxVisits ?? MAX_VISITS, MAX_VISITS);
 }
 
 const slug = z.string().regex(/^[a-z][a-z0-9_-]{0,39}$/, 'lowercase letters, digits, "-" or "_", 40 characters at most');
@@ -495,11 +497,12 @@ export const pipelineStepSchema = z.strictObject({
     .default({}),
   proof: z.array(proofSchema).max(MAX_PROOFS).default([]),
   on: transitionsSchema.default({}),
-  /** Bound of the chain's rounds when this step sends the work back to an
-   *  earlier step: the iteration counter a loop increments. */
+  /** The step's own rounds: the chain stops the `maxIterations`-th time this
+   *  step sends the work back to an earlier one, whatever other steps sent
+   *  back. Says nothing of a step that never leads back. */
   maxIterations: z.number().int().min(1).max(10).default(DEFAULT_MAX_ITERATIONS),
   /** How many times one chain may run this step, forward visits included
-   *  (`visitBudgetOf`): absent reads as `maxIterations`. Optional rather than
+   *  (`visitBudgetOf`): absent reads as `MAX_VISITS`. Optional rather than
    *  defaulted, so a built-in's parsed form is unchanged. */
   maxVisits: z.number().int().min(1).max(MAX_VISITS).optional(),
   /** Reaching this step's completion releases the chain's dependents. */
@@ -646,7 +649,7 @@ function definitionIssues(def: z.output<typeof definitionShape>, ctx: z.Refineme
   def.steps.forEach((step, i) => {
     const at = (...rest: (string | number)[]) => ['steps', i, ...rest];
     // Any event may lead to any part step, an earlier one included: a loop is
-    // bounded by the steps' `maxIterations` and visit budgets (`nextStep`).
+    // bounded by its step's own rounds and by the visit budgets (`nextStep`).
     for (const [event, target] of Object.entries(step.on)) {
       if (target === undefined) continue;
       const targetIndex = indexOf.get(target);

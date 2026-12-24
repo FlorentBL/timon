@@ -1582,9 +1582,9 @@ function todoReturnFields(task: TaskRow): Pick<ReturnPayload, 'todo_closed' | 't
 }
 
 /** The review cap this closure stops the chain on, for the pilot. */
-function capReturnField(task: TaskRow): Pick<ReturnPayload, 'review_cap_reached'> {
+function capReturnField(task: TaskRow): Pick<ReturnPayload, 'review_cap_reached' | 'review_cap_why'> {
   const cap = reviewReachesCap(task);
-  return cap === null ? {} : { review_cap_reached: cap };
+  return cap === null ? {} : { review_cap_reached: cap.max, ...(cap.why ? { review_cap_why: cap.why } : {}) };
 }
 
 /**

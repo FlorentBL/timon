@@ -75,6 +75,8 @@ export type ReturnPayload = {
   /** Review rounds of the chain's cap, when this review's `changes_requested`
    *  stops the chain on it: the root goes BLOCKED until a person lifts it. */
   review_cap_reached?: number;
+  /** In a user pipeline, the step whose own limit stopped the chain. */
+  review_cap_why?: string;
   /** Final report of a mission WITHOUT a task (`mission_spawn` delegation):
    *  the last text written by the agent, already shortened by the producer. A
    *  task does not carry one — its `done_comment` says the same thing. */
@@ -248,7 +250,9 @@ function returnBody(p: ReturnPayload, share = Infinity, missionId: string | null
   // the last code round of a chain the cap had just stopped.
   if (p.review_cap_reached) {
     text(
-      `Review cap reached: this chain ran its ${p.review_cap_reached} review rounds and stops here. ` +
+      (p.review_cap_why
+        ? `Review cap reached: ${p.review_cap_why} The chain stops here. `
+        : `Review cap reached: this chain ran its ${p.review_cap_reached} review rounds and stops here. `) +
       `Its first task is BLOCKED until a person lifts the cap: do not requeue any task of the chain, ` +
       `tell the user the chain waits for them. They merge its branch and mark that first task as merged, ` +
       `or a new coding task takes over with the latest feedback.`,
