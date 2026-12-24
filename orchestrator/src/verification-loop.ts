@@ -239,6 +239,12 @@ function cwdOfTask(task: TaskRow): string | null {
   }
 }
 
+/** A chain is `strict_agent` when the task a step follows, or its root, is:
+ *  every task it creates then carries the flag, and seeds no agent. */
+export function isStrictChain(previous: TaskRow, root: TaskRow): boolean {
+  return previous.strict_agent === 1 || root.strict_agent === 1;
+}
+
 /**
  * Resolves the agent to assign to an auto-generated `review`/`merge` task, with
  * a sane default: the roles.json `<type>.agent` override if there is one,
@@ -253,6 +259,7 @@ export function roleAgentForProject(
   cwd: string | null,
   taskType: TaskType,
   root: TaskRow | null = null,
+  strict: boolean = root?.strict_agent === 1,
 ): string | null {
   if (!slug) return null;
   const role = roleForTaskType(taskType);
@@ -266,7 +273,7 @@ export function roleAgentForProject(
   // name is read without seeding anything, and a role nobody holds leaves the
   // child named on an agent that does not exist, which the dispatcher blocks
   // as unroutable until a person assigns it (TODO #1383).
-  if (root?.strict_agent === 1) return previewRoleAgent(slug, role, spec)?.agent ?? null;
+  if (strict) return previewRoleAgent(slug, role, spec)?.agent ?? null;
   // A reviewer or merger seeded here runs for the pilot that ordered the job:
   // on its backend, not on Claude by default (TIM-0082).
   const inherit = root ? inheritedLlm(root.creator_mission_id) : null;
@@ -281,7 +288,7 @@ export function roleAgentForProject(
  */
 function stepRunnerFor(
   definition: PipelineDefinition, step: PipelineStep | undefined, kind: 'review' | 'merge',
-  slug: string | null, cwd: string | null, root: TaskRow,
+  slug: string | null, cwd: string | null, root: TaskRow, strict: boolean,
 ): string | null {
   const runner = stepRunnerOf(definition, step, slug);
   if (runner) return runner;
@@ -289,7 +296,7 @@ function stepRunnerFor(
   // on the root's agent, never on (nor seeding) a post's; the dispatcher
   // blocks it with the reason until a person adds one.
   if (step?.agentType !== undefined && !definition.builtin) return root.agent_name;
-  return roleAgentForProject(slug, cwd, stepRoleOf(definition, step, kind), root);
+  return roleAgentForProject(slug, cwd, stepRoleOf(definition, step, kind), root, strict);
 }
 
 /**
@@ -334,7 +341,7 @@ function missionStart(task: TaskRow): number {
  * the built-ins' constant, or none for a user pipeline whose evaluator holds
  * its own bound (`maxIterations` of the step).
  */
-function reviewIteration(task: TaskRow, since: number, cap: number): number | null {
+function reviewIteration(task: TaskRow, since: number, cap: number, stepId: string | null): number | null {
   if (dbApi.hasChildTask(task.id, 'review', since)) return null;
 
   const rootId = task.verification_root_id ?? task.id;
@@ -359,6 +366,9 @@ function reviewIteration(task: TaskRow, since: number, cap: number): number | nu
 
   let iteration = task.iteration;
   for (const review of reviews) {
+    // Another review step of a user pipeline counts its own rounds. A review
+    // with no recorded step (by hand, older chains) still counts.
+    if (stepId && review.chain_step_id && review.chain_step_id !== stepId) continue;
     if (review.iteration < task.iteration) continue;
     if (review.created_at >= (since || task.created_at)) return null;
     // A refusal at the same iteration would still veto the new merge.
@@ -438,7 +448,8 @@ async function createReviewIfNeeded(task: TaskRow, resolved: ChainDefinition | u
 
   const since = missionStart(task);
   const roundCap = definition.builtin ? next.step.maxIterations : Number.POSITIVE_INFINITY;
-  if (reviewIteration(task, since, roundCap) === null) return;
+  const roundStep = definition.builtin ? null : next.step.id;
+  if (reviewIteration(task, since, roundCap, roundStep) === null) return;
   if (reconcile) console.warn(`[verification] reconcile: code ${task.id} DONE with no review → catch-up`);
 
   const diff = await diffSummary(task);
@@ -456,7 +467,7 @@ async function createReviewIfNeeded(task: TaskRow, resolved: ChainDefinition | u
   // same synchronous turn.
   const current = dbApi.getTask(task.id);
   if (current?.status !== 'DONE' || current.mission_id !== task.mission_id || current.merged_commit_sha) return;
-  const reviewed = reviewIteration(current, since, roundCap);
+  const reviewed = reviewIteration(current, since, roundCap, roundStep);
   if (reviewed === null) return;
   // The round the evaluator chose: the code step's own on a forward arrow (a
   // built-in's, unchanged), one more when a code step leads back to an earlier
@@ -465,15 +476,21 @@ async function createReviewIfNeeded(task: TaskRow, resolved: ChainDefinition | u
   const iteration = Math.max(next.iteration, reviewed);
 
   const project = projectOfTask(task);
-  // The project role the pipeline's review step declares (`review` for a built-in).
-  const reviewer = stepRunnerFor(definition, next.step, 'review', project, cwdOfTask(task), task);
-  if (!reviewer) {
-    console.warn(`[verification] code ${task.id}: project slug not found (agent=${task.agent_name}) — skip review`);
-    return;
-  }
-
   const rootId = task.verification_root_id ?? task.id;
   const root = dbApi.getTask(rootId) ?? task;
+  const strict = isStrictChain(task, root);
+  // The project role the pipeline's review step declares (`review` for a built-in).
+  const reviewer = stepRunnerFor(definition, next.step, 'review', project, cwdOfTask(task), task, strict);
+  if (!reviewer) {
+    console.warn(`[verification] code ${task.id}: project slug not found (agent=${task.agent_name}) — skip review`);
+    // A built-in keeps skipping, as it always did. A pipeline someone wrote
+    // asks for this review, so its chain says why it stops.
+    if (!definition.builtin) {
+      blockWithoutReview(root, next.step, task, 'no reviewer was found for this task\'s project',
+        daemonMessage('chain_review_no_reviewer', { step: next.step.id, taskId: task.id }));
+    }
+    return;
+  }
 
   const reviewId = randomUUID();
   const description = [
@@ -555,7 +572,7 @@ async function createReviewIfNeeded(task: TaskRow, resolved: ChainDefinition | u
     creatorMissionId: root.creator_mission_id,
     parentTaskId: task.id,
     chainStepId: next.step.id,
-    strictAgent: task.strict_agent === 1 || root.strict_agent === 1,
+    strictAgent: strict,
   });
   dbApi.setTaskVerificationMeta(reviewId, iteration, rootId);
   console.log(
@@ -603,7 +620,8 @@ export function spawnMergeStep(review: TaskRow, step: PipelineStep, iteration?: 
   // slug cannot be found (the root's cwd is the project root for the seed).
   // The project role the pipeline's merge step declares (`merge` for a built-in).
   const mergeDefinition = definitionOf(chain, root.pipeline);
-  const merger = stepRunnerFor(mergeDefinition, step, 'merge', project, cwdOfTask(root), root) ?? root.agent_name;
+  const strict = isStrictChain(review, root);
+  const merger = stepRunnerFor(mergeDefinition, step, 'merge', project, cwdOfTask(root), root, strict) ?? root.agent_name;
 
   const branch = chainBranchOf(root).branch_name ?? review.branch_name ?? '?';
   // Known base only: a null stays null so the dispatcher's fallback is the one
@@ -655,7 +673,7 @@ export function spawnMergeStep(review: TaskRow, step: PipelineStep, iteration?: 
     creatorMissionId: root.creator_mission_id,
     parentTaskId: review.id,
     chainStepId: step.id,
-    strictAgent: review.strict_agent === 1 || root.strict_agent === 1,
+    strictAgent: strict,
   });
   if (iteration !== undefined && !mergeDefinition.builtin) dbApi.setTaskIteration(mergeId, iteration);
   console.log(after
@@ -936,6 +954,7 @@ export function spawnAgentStep(
     creatorMissionId: root.creator_mission_id,
     parentTaskId: task.id,
     chainStepId: step.id,
+    strictAgent: isStrictChain(task, root),
   });
   dbApi.setTaskVerificationMeta(id, iteration, root.id);
   console.log(`[verification] ${task.type} ${task.id} → step ${step.id}: chore ${id} (agent type ${step.agentType ?? '?'}, runner=${runner})`);
@@ -1015,7 +1034,7 @@ export function spawnRepairIteration(
     seriesId: root.series_id,
     creatorMissionId: root.creator_mission_id,
     parentTaskId: task.id,
-    strictAgent: task.strict_agent === 1 || root.strict_agent === 1,
+    strictAgent: isStrictChain(task, root),
     // The LLM chosen for the job is part of the job, like its worktree: without
     // this, iter:2 silently fell back to the role/agent model mid-job (task
     // 1a25fadc, 2026-09-17). Review and merge children deliberately do NOT
@@ -1059,7 +1078,8 @@ export function spawnRepairIteration(
  * feedback). It depends on that code iteration and on `sentBack`, carries
  * `feedback` under the root's brief, and closes on its step's own contract
  * (`stepClosingRules`). Null when the chain has no code task to review or no
- * reviewer can be resolved. The caller has checked the loop's bound and that
+ * reviewer can be resolved: the chain cannot go on, so its root is then
+ * BLOCKED with the reason. The caller has checked the loop's bound and that
  * this round does not exist.
  */
 export function spawnReviewRound(
@@ -1074,11 +1094,17 @@ export function spawnReviewRound(
     .concat(root)
     .filter((t) => t.type === 'code' && t.status === 'DONE')
     .sort((a, b) => b.iteration - a.iteration)[0];
-  if (!code) return null;
+  if (!code) {
+    blockWithoutReview(root, step, sentBack, 'the chain has no finished code task to review',
+      daemonMessage('chain_review_no_code', { step: step.id, taskId: sentBack.id }));
+    return null;
+  }
   const definition = definitionOf(chain, root.pipeline);
-  const reviewer = stepRunnerFor(definition, step, 'review', projectOfTask(code), cwdOfTask(code), root);
+  const strict = isStrictChain(sentBack, root);
+  const reviewer = stepRunnerFor(definition, step, 'review', projectOfTask(code), cwdOfTask(code), root, strict);
   if (!reviewer) {
-    console.warn(`[verification] ${sentBack.type} ${sentBack.id} sent back: no reviewer resolved — no review round`);
+    blockWithoutReview(root, step, sentBack, 'no reviewer was found for this task\'s project',
+      daemonMessage('chain_review_no_reviewer', { step: step.id, taskId: sentBack.id }));
     return null;
   }
   const reviewId = randomUUID();
@@ -1115,12 +1141,27 @@ export function spawnReviewRound(
     // The step sent back: the dependency gate lets this round through it.
     parentTaskId: sentBack.id,
     chainStepId: step.id,
+    strictAgent: strict,
   });
   dbApi.setTaskVerificationMeta(reviewId, iteration, root.id);
   console.log(`[verification] ${sentBack.type} ${sentBack.id} sent back → review ${reviewId} (iter ${iteration})`);
   const created = dbApi.getTask(reviewId);
   if (created) warnSandboxCascadeAhead(created);
   return reviewId;
+}
+
+/**
+ * A review step that cannot be created: the chain's ROOT goes BLOCKED with the
+ * reason, so its pilot hears it instead of the chain stopping in silence.
+ */
+function blockWithoutReview(root: TaskRow, step: PipelineStep, previous: TaskRow, why: string, code: DaemonMessage): void {
+  if (root.status === 'BLOCKED') return;
+  dbApi.updateTaskStatus(root.id, 'BLOCKED', {
+    blockedReason: `Step ${step.id}: no review could be created after ${previous.type} ${previous.id}, ${why}. `
+      + 'Human intervention required.',
+    blockedReasonCode: code,
+  });
+  console.warn(`[verification] root ${root.id} → BLOCKED (step ${step.id}: ${why})`);
 }
 
 /**

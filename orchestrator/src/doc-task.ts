@@ -26,7 +26,7 @@ import { isCodeOnlyPipeline } from './pipeline-modes.js';
 import type { ChainDefinition } from './pipeline-chain.js';
 import { stepsLeadingToTerminal, type PipelineStep } from './pipeline-definition.js';
 import { docStepFor, documentsStep, type ChainNext } from './pipeline-evaluator.js';
-import { userChainNext } from './verification-loop.js';
+import { isStrictChain, userChainNext } from './verification-loop.js';
 import { listAgents, loadConfig } from './agent.js';
 import { taskProjectSlug } from './task-project.js';
 import { agentDir } from './paths.js';
@@ -35,7 +35,7 @@ import { pendingLanding } from './chain-landing.js';
 import { awaitsApproval } from './chain-approval.js';
 import { holdsForPerson } from './human-step.js';
 import { stepAgentOf } from './pipeline-step-runner.js';
-import { inheritedLlm, resolveRoleAgent, roleForTaskType } from './agent-seed.js';
+import { inheritedLlm, previewRoleAgent, resolveRoleAgent, roleForTaskType } from './agent-seed.js';
 import { readRoles, type TaskRole } from './projects.js';
 import { branchCommitMessages } from './code-gate.js';
 
@@ -265,12 +265,14 @@ function docStepRunnerOf(doc: PipelineStep | undefined, chain: ChainDefinition):
 /**
  * The agent that holds the project post `role` (pin, holder, naming default,
  * seeded when the project has a folder), as a review or merge step's post
- * resolves (`roleAgentForProject`). Null with no project.
+ * resolves (`roleAgentForProject`). Null with no project. A `strict_agent`
+ * chain names it without seeding anything.
  */
-function postAgentFor(slug: string | null, cwd: string | null, role: TaskRole, task: TaskRow): string | null {
+function postAgentFor(slug: string | null, cwd: string | null, role: TaskRole, task: TaskRow, strict: boolean): string | null {
   if (!slug) return null;
   let spec;
   try { spec = readRoles(slug.toLowerCase())[role]; } catch { spec = undefined; }
+  if (strict) return previewRoleAgent(slug, roleForTaskType(role), spec)?.agent ?? null;
   return resolveRoleAgent(slug, roleForTaskType(role), { cwd, spec, inherit: inheritedLlm(task.creator_mission_id) });
 }
 
@@ -413,15 +415,20 @@ function insertDocTask(task: TaskRow, chainDef: ChainDefinition, docStep: Pipeli
   const cfg = loadConfig(task.agent_name);
   const projectSlug = taskProjectSlug(task, cfg);
 
+  // Strict when the documented task or its chain's root is, as for every
+  // other task of a chain (`isStrictChain`).
+  const root = chainDef.rootId ? dbApi.getTask(chainDef.rootId) : undefined;
+  const strict = isStrictChain(task, root ?? task);
+
   // The agent a user pipeline's doc step names writes its doc, or the agent
   // of the other post it chose; otherwise the librarian, as always.
   const runner = docStepRunnerOf(docStep, chainDef);
   const librarian = runner && 'agent' in runner ? runner.agent
-    : runner ? postAgentFor(projectSlug, cfg.cwd ?? dbApi.getProjectRow((projectSlug ?? '').toLowerCase())?.cwd ?? null, runner.role, task)
-    : librarianFor(projectSlug, { strict: task.strict_agent === 1 });
+    : runner ? postAgentFor(projectSlug, cfg.cwd ?? dbApi.getProjectRow((projectSlug ?? '').toLowerCase())?.cwd ?? null, runner.role, task, strict)
+    : librarianFor(projectSlug, { strict });
   if (!librarian) {
     console.warn(runner ? '[doc-task] no agent holds the doc step\'s post — skip'
-      : task.strict_agent === 1
+      : strict
         ? `[doc-task] strict agent task: no agent of project ${projectSlug ?? '(none)'} holds the librarian role — skip`
         : `[doc-task] no agent holds the librarian role on project ${projectSlug ?? '(none)'} or across projects — skip`);
     return;
@@ -454,7 +461,7 @@ function insertDocTask(task: TaskRow, chainDef: ChainDefinition, docStep: Pipeli
     // the very thread the trigger kept out of it.
     silentReturn: task.silent_return === 1,
     chainStepId: docStep?.id ?? null,
-    strictAgent: task.strict_agent === 1,
+    strictAgent: strict,
   });
   if (iteration !== undefined && docStep && !chainDef.definition.builtin) dbApi.setTaskIteration(docTaskId, iteration);
 

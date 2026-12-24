@@ -244,6 +244,9 @@ function writeHumanStepTask(taskId: string, after: TaskRow, root: TaskRow, step:
     parentTaskId: after.id,
     silentReturn: root.silent_return === 1,
     chainStepId: step.id,
+    // Same rule as `isStrictChain`, not imported: `verification-loop.ts`
+    // imports this module.
+    strictAgent: after.strict_agent === 1 || root.strict_agent === 1,
     announce: false,
   });
 }
