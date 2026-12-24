@@ -13,6 +13,7 @@ import { t } from '@/lib/i18n';
 import { SlotSingle, useSlotEntries } from '@/lib/plugin-host/render';
 import { CONNECTORS_ACCESS_SLOT } from '@/lib/plugin-host/slots';
 import { cn } from '@/lib/utils';
+import { FaceRow } from '../face-row';
 import {
   ConnectorAccessProvider, useConnectorAccess,
   type ConnectorAccessAgent, type ConnectorAccessGroup, type ConnectorAccessValue,
@@ -117,7 +118,7 @@ export function ProductConnectorAccess(): ReactElement | null {
       >
         {modes.map((each) => {
           const on = mode === each;
-          const faces = (each === 'all' ? everyone : chosen).slice(0, 4);
+          const faces = each === 'all' ? everyone : chosen;
           const hint = each === 'all'
             ? t('connectorsSpace.access.allHint')
             : chosen.length > 0 && mode === 'some'
@@ -139,11 +140,9 @@ export function ProductConnectorAccess(): ReactElement | null {
               )}
             >
               <span className="flex h-[30px] items-center justify-between gap-2">
-                <span aria-hidden className="flex min-w-0 -space-x-2">
-                  {faces.length > 0
-                    ? faces.map((agent) => <span key={agent.name} className="flex rounded-full ring-2 ring-popover">{agent.face}</span>)
-                    : <span className="grid size-7 place-items-center rounded-full bg-popover text-muted-foreground"><Users className="size-3.5" /></span>}
-                </span>
+                {faces.length > 0
+                  ? <FaceRow faces={faces.map((agent) => <span key={agent.name} className="flex">{agent.face}</span>)} />
+                  : <span aria-hidden className="grid size-7 place-items-center rounded-full bg-popover text-muted-foreground"><Users className="size-3.5" /></span>}
                 <span aria-hidden className={cn('size-5 shrink-0 rounded-full ring-inset', on ? 'ring-[6px] ring-primary' : 'ring-2 ring-border')} />
               </span>
               <span className="min-w-0">

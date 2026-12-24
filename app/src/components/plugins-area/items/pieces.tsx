@@ -14,6 +14,7 @@ import { ITEMS_PAGE_SLOT, ITEMS_ROW_SLOT, ITEMS_TILE_SLOT } from '@/lib/plugin-h
 import { cn } from '@/lib/utils';
 import { CardShell, KindTag } from '../card-shell';
 import { HeadingBar, TileOnCover } from '../cover-heading';
+import { FaceRow } from '../face-row';
 import { itemLook } from '../icon-look';
 import { LOGO_TILE, Piece } from '../pieces';
 import { ProviderWords } from '../provided-by';
@@ -82,20 +83,20 @@ export function ItemTile({ value }: { value: ItemTileValue }): ReactElement {
 
 /** How many holders a card names before it counts them. */
 const NAMED_HOLDERS = 1;
-const SHOWN_INITIALS = 3;
 
 /** Who holds it, at the foot of a card: initials, then the name or how many. */
 function Holders({ agents }: { agents: AreaItem['usedBy'] }): ReactElement | null {
   if (agents.length === 0) return null;
   return (
     <span data-item-users title={agents.map((agent) => agent.name).join(', ')} className="flex min-w-0 items-center gap-2 text-[12.5px] text-muted-foreground">
-      <span aria-hidden className="flex shrink-0 -space-x-1.5">
-        {agents.slice(0, SHOWN_INITIALS).map((agent) => (
-          <span key={agent.id} className="grid size-6 place-items-center rounded-full bg-muted text-[11px] font-semibold text-foreground ring-2 ring-card">
+      <FaceRow
+        faces={agents.map((agent) => (
+          // A tint of the text, not `bg-muted`: the hovered card is that colour.
+          <span key={agent.id} className="grid size-6 place-items-center rounded-full bg-foreground/[0.08] text-[11px] font-semibold text-foreground">
             {agent.id === EVERY_AGENT ? <Users className="size-3.5" /> : glyphOf(agent.name)}
           </span>
         ))}
-      </span>
+      />
       <span className="truncate">
         {agents.length > NAMED_HOLDERS ? t('pluginsArea.items.agentCount', { count: agents.length }) : agents[0]!.name}
       </span>
