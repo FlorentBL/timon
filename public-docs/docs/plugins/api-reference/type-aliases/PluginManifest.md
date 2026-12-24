@@ -32,7 +32,7 @@ package omits it.
 
 > `optional` **categories?**: `string`[]
 
-API 37 — one to three lowercase slugs (`productivity`); the marketplace owns the list and files an unknown one under its default.
+API 38 — one to three lowercase slugs (`productivity`); the marketplace owns the list and files an unknown one under its default.
 
 ***
 
@@ -96,7 +96,7 @@ API 22 — the Google scopes `ctx.google` may ask for, and why. Requires `google
 
 > `optional` **homepage?**: `string`
 
-API 37 — the plugin's website, an `https://` address.
+API 38 — the plugin's website, an `https://` address.
 
 ***
 
@@ -122,7 +122,7 @@ API 37 — the plugin's website, an `https://` address.
 
 > `optional` **keywords?**: `string`[]
 
-API 37 — one to ten search words, at most 32 characters each.
+API 38 — one to ten search words, at most 32 characters each.
 
 ***
 
@@ -197,7 +197,7 @@ API 15 — folder of the package holding the migrations of `ctx.sql` (`NNN-name.
 
 > `optional` **palette?**: `string`[]
 
-API 37 — two to four `#rrggbb` colours of the banner on the plugin's page; an invalid list is ignored.
+API 38 — two to four `#rrggbb` colours of the banner on the plugin's page; an invalid list is ignored.
 
 ***
 
@@ -236,7 +236,7 @@ sign-in in. At most 16 for the whole plugin; more than 4 needs `apiVersion: 20`.
 
 > `optional` **repository?**: `string`
 
-API 37 — the plugin's source repository, an `https://` address (not npm's `{ type, url }` object).
+API 38 — the plugin's source repository, an `https://` address (not npm's `{ type, url }` object).
 
 ***
 
@@ -284,7 +284,7 @@ API 30 — `kind: page` only: the page installed as an app of the system.
 
 > `optional` **summary?**: `string`
 
-API 37 — one sentence for the marketplace's cards and search results, at most 200 characters.
+API 38 — one sentence for the marketplace's cards and search results, at most 200 characters.
 
 ***
 
@@ -292,7 +292,7 @@ API 37 — one sentence for the marketplace's cards and search results, at most 
 
 > `optional` **support?**: `string`
 
-API 37 — where a user asks for help: an `https://` address or an e-mail address.
+API 38 — where a user asks for help: an `https://` address or an e-mail address.
 
 ***
 
@@ -312,7 +312,7 @@ API 21 — `kind: team` only: the package file holding its `timon-agent-import` 
 
 > `optional` **title?**: `string`
 
-API 37 — long title of the plugin's page, one line of at most 100 characters; `label` stays the short name of cards.
+API 38 — long title of the plugin's page, one line of at most 100 characters; `label` stays the short name of cards.
 
 ***
 

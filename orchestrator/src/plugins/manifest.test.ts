@@ -391,7 +391,7 @@ test('a manifest written before the presentation fields reads the same', () => {
   assert.equal(res.manifest.label, 'Acme');
 });
 
-test('the presentation fields are read from contract 37', () => {
+test('the presentation fields are read from contract 38', () => {
   const res = readManifest(pkg({ apiVersion: PRESENTATION_API_VERSION, ...PRESENTATION }));
   assert.ok(res.ok, res.ok ? '' : res.message);
   assert.deepEqual(
@@ -403,7 +403,7 @@ test('the presentation fields are read from contract 37', () => {
   assert.equal(page.manifest.support, 'https://acme.test/help');
 });
 
-test('an invalid presentation field refuses a manifest of contract 37, with its path', () => {
+test('an invalid presentation field refuses a manifest of contract 38, with its path', () => {
   const invalid: Array<[string, unknown]> = [
     ['title', ''],
     ['title', 'two\nlines'],
@@ -435,8 +435,8 @@ test('an invalid presentation field refuses a manifest of contract 37, with its 
   }
 });
 
-test('below contract 37 an invalid presentation field is dropped, never a refusal', () => {
-  // A key the daemon ignored before 37 cannot start refusing a plugin already installed.
+test('below contract 38 an invalid presentation field is dropped, never a refusal', () => {
+  // A key the daemon ignored before 38 cannot start refusing a plugin already installed.
   const res = readManifest(pkg({
     apiVersion: PRESENTATION_API_VERSION - 1,
     repository: { type: 'git', url: 'git+https://github.com/acme/x.git' },
@@ -1042,34 +1042,34 @@ test('the agent folders slot opens in wave 20', () => {
   assert.equal(SLOT_API_VERSIONS['agent.folders'], 20);
 });
 
-test('the three marketplace slots open in wave 37', () => {
+test('the three marketplace slots open in wave 38', () => {
   // `useMarketplaceCard` and `useMarketplacePage` are missing from a host 36,
   // the last one published before them: a manifest naming one of the slots
-  // must declare 37, or its browser half would die there on a missing import.
+  // must declare 38, or its browser half would die there on a missing import.
   for (const slot of ['marketplace.card', 'marketplace.page', 'marketplace.plugin.section']) {
-    const message = refusal(pkg({ apiVersion: 36, client: { slots: [slot] } }));
-    assert.ok(message.includes(`names \`${slot}\`, which needs \`apiVersion: 37\``), message);
-    const res = readManifest(pkg({ apiVersion: 37, client: { slots: [slot] } }));
+    const message = refusal(pkg({ apiVersion: 37, client: { slots: [slot] } }));
+    assert.ok(message.includes(`names \`${slot}\`, which needs \`apiVersion: 38\``), message);
+    const res = readManifest(pkg({ apiVersion: 38, client: { slots: [slot] } }));
     assert.ok(res.ok, res.ok ? '' : res.message);
-    assert.equal(SLOT_API_VERSIONS[slot], 37);
+    assert.equal(SLOT_API_VERSIONS[slot], 38);
   }
 });
 
-test('the four shared pieces of the Plugins area open in wave 37', () => {
-  // Their hooks (`usePluginRow`…) are missing from a host 36: an occupant must declare 37.
+test('the four shared pieces of the Plugins area open in wave 38', () => {
+  // Their hooks (`usePluginRow`…) are missing from a host 36: an occupant must declare 38.
   for (const slot of ['plugins.tile', 'plugins.cover', 'plugins.row', 'plugins.install', 'plugins.empty', 'plugins.bento', 'items.tile', 'items.row', 'items.page']) {
-    const message = refusal(pkg({ apiVersion: 36, client: { slots: [slot] } }));
-    assert.ok(message.includes(`names \`${slot}\`, which needs \`apiVersion: 37\``), message);
-    const res = readManifest(pkg({ apiVersion: 37, client: { slots: [slot] } }));
+    const message = refusal(pkg({ apiVersion: 37, client: { slots: [slot] } }));
+    assert.ok(message.includes(`names \`${slot}\`, which needs \`apiVersion: 38\``), message);
+    const res = readManifest(pkg({ apiVersion: 38, client: { slots: [slot] } }));
     assert.ok(res.ok, res.ok ? '' : res.message);
   }
 });
 
-test('the two shared pieces of the skill screens open in wave 37', () => {
+test('the two shared pieces of the skill screens open in wave 38', () => {
   for (const slot of ['skills.recipients', 'skills.holders']) {
-    const message = refusal(pkg({ apiVersion: 36, client: { slots: [slot] } }));
-    assert.ok(message.includes(`names \`${slot}\`, which needs \`apiVersion: 37\``), message);
-    const res = readManifest(pkg({ apiVersion: 37, client: { slots: [slot] } }));
+    const message = refusal(pkg({ apiVersion: 37, client: { slots: [slot] } }));
+    assert.ok(message.includes(`names \`${slot}\`, which needs \`apiVersion: 38\``), message);
+    const res = readManifest(pkg({ apiVersion: 38, client: { slots: [slot] } }));
     assert.ok(res.ok, res.ok ? '' : res.message);
   }
 });

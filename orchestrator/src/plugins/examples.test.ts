@@ -438,7 +438,7 @@ test('plugin-pull-request-dialog: a browser-only replacement of `kanban.pull.dia
   });
 });
 
-test('plugin-marketplace-card: a browser-only replacement of `marketplace.card` loads at API 37', async () => {
+test('plugin-marketplace-card: a browser-only replacement of `marketplace.card` loads at API 38', async () => {
   await withExample('plugin-marketplace-card', '@timon-ai/plugin-marketplace-card', async (url) => {
     const gallery = await (await fetch(url('/api/plugins/example-marketplace-card'))).json() as {
       state: string; kind: string[]; client: { slots: string[] } | null;
@@ -449,7 +449,7 @@ test('plugin-marketplace-card: a browser-only replacement of `marketplace.card` 
   });
 });
 
-test('plugin-gallery-pieces: a browser-only replacement of the Plugins area pieces loads at API 37', async () => {
+test('plugin-gallery-pieces: a browser-only replacement of the Plugins area pieces loads at API 38', async () => {
   await withExample('plugin-gallery-pieces', '@timon-ai/plugin-gallery-pieces', async (url) => {
     const gallery = await (await fetch(url('/api/plugins/example-gallery-pieces'))).json() as {
       state: string; client: { slots: string[] } | null;

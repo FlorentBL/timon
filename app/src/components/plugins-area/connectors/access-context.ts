@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * What the occupant of `connectors.access` is painted for (client API 37):
+ * What the occupant of `connectors.access` is painted for (client API 38):
  * "Who can use it?", asked when a server is added, when a service is connected
  * and on a connector's page. The host keeps every read, write and access
  * check: an occupant places what it is handed.

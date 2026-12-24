@@ -42,7 +42,7 @@ type Snapshot = {
   dictationTypes?: Record<string, TypeEntry>;
   /** The `standalone` block of a page's manifest (API 30). */
   standaloneTypes?: Record<string, TypeEntry>;
-  /** What a package and the marketplace's worker are read against: the manifest, its presentation, the refusal reasons (API 37). */
+  /** What a package and the marketplace's worker are read against: the manifest, its presentation, the refusal reasons (API 38). */
   pluginTypes?: Record<string, TypeEntry>;
 };
 
@@ -127,7 +127,7 @@ const standaloneTypes = describeTypeExports(join(dirname(fileURLToPath(import.me
  * What a plugin's package is read against, by the daemon and by the
  * marketplace's worker: every field of the manifest, the presentation the
  * catalogue shows, and why a plugin is refused (`skipped:<code>`). Frozen from
- * API 37, when the marketplace started reading them from outside this
+ * API 38, when the marketplace started reading them from outside this
  * repository; `PluginManifest` itself dates from contract 1, so its fields grow
  * under that `since` and each says its own number in the SDK's JSDoc.
  */
@@ -421,8 +421,8 @@ test('the manifest, its presentation and the refusal reasons keep their shape an
   assert.ok(snapshot.pluginTypes, 'record them with TIMON_SURFACE_UPDATE=1, and read docs/SDK-COMPAT.md');
   assert.deepEqual(Object.keys(pluginTypes).sort(), [...PLUGIN_TYPE_NAMES].sort(), 'every plugin type is exported by the SDK');
   assert.deepEqual(Object.keys(snapshot.pluginTypes).sort(), [...PLUGIN_TYPE_NAMES].sort());
-  assert.equal(snapshot.pluginTypes['PluginPresentation']?.since, 37);
-  assert.equal(snapshot.pluginTypes['PluginSkipReason']?.since, 37);
+  assert.equal(snapshot.pluginTypes['PluginPresentation']?.since, 38);
+  assert.equal(snapshot.pluginTypes['PluginSkipReason']?.since, 38);
   for (const [name, entry] of Object.entries(snapshot.pluginTypes)) {
     assert.ok(entry.since >= 1 && entry.since <= PLUGIN_API_VERSION, `${name}: since`);
     const { since: _since, ...shape } = entry;

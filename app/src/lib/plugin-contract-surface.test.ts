@@ -456,17 +456,17 @@ test('useChatMission joins the browser contract at wave 24', () => {
   assert.ok(declarations.includes('export function useChatMission(): ChatMissionView | null;'));
 });
 
-test('the plugin catalog\'s card and page join the browser contract at wave 37', () => {
+test('the plugin catalog\'s card and page join the browser contract at wave 38', () => {
   // An occupant of `marketplace.card`, `marketplace.page` or
-  // `marketplace.plugin.section` reads these hooks: it declares 37, which
+  // `marketplace.plugin.section` reads these hooks: it declares 38, which
   // `SLOT_API_VERSIONS` enforces on the daemon side.
   const declarations = readFileSync(join(process.cwd(), '../packages/sdk/src/ui.d.ts'), 'utf8');
-  assert.ok(snapshot.apiVersion >= 37);
+  assert.ok(snapshot.apiVersion >= 38);
   assert.equal(UI_KIT.useMarketplaceCard, useMarketplaceCard);
   assert.equal(UI_KIT.useMarketplacePage, useMarketplacePage);
   for (const name of ['useMarketplaceCard', 'useMarketplacePage']) {
     assert.ok(platformModuleExports('ui.js').includes(name), name);
-    assert.equal(snapshot.modules['ui.js']?.[name]?.since, 37, name);
+    assert.equal(snapshot.modules['ui.js']?.[name]?.since, 38, name);
   }
   assert.ok(declarations.includes('export function useMarketplaceCard(): MarketplaceCardValue | null;'));
   assert.ok(declarations.includes('export function useMarketplacePage(): MarketplacePageValue | null;'));

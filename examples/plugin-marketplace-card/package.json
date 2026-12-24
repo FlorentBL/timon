@@ -7,11 +7,11 @@
   "exports": { "./client": "./lib/client.js" },
   "files": ["lib", "README.md", "SIGNATURE"],
   "devDependencies": {
-    "@timon-ai/sdk": "^0.37.0"
+    "@timon-ai/sdk": "^0.38.0"
   },
   "timon": {
     "id": "example-marketplace-card",
-    "apiVersion": 37,
+    "apiVersion": 38,
     "kind": "behavior",
     "label": "Compact catalog cards",
     "description": "Redraws the cards of the plugin catalog as one compact row each, and adds a block to a plugin's page that sums up what it asks for.",

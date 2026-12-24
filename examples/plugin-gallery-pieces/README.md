@@ -22,7 +22,7 @@ every screen at once:
 
 All are `single` slots declared at boot; Timon's own piece is the default
 occupant and comes back when the plugin is removed. The components take no
-props and read their hook from `@timon/ui` (client API 37). The host keeps
+props and read their hook from `@timon/ui` (client API 38). The host keeps
 every read and every gesture: `run()` opens Timon's consent sheet, `open()`
 leads to the plugin's page, and a replacement never calls the daemon. Rights
 stay with the host too: a holder's `control` comes drawn, and the recipients of

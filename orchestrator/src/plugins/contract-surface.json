@@ -1,5 +1,5 @@
 {
-  "apiVersion": 37,
+  "apiVersion": 38,
   "members": {
     "accountLinks": {
       "type": "object",
@@ -4614,7 +4614,7 @@
       }
     },
     "PluginPresentation": {
-      "since": 37,
+      "since": 38,
       "signature": "PluginPresentation",
       "members": {
         "label?": "string | undefined",
@@ -4634,7 +4634,7 @@
       }
     },
     "PluginSkipReason": {
-      "since": 37,
+      "since": 38,
       "signature": "PluginSkipReason",
       "members": {
         "|0": "\"skipped:api-version\"",

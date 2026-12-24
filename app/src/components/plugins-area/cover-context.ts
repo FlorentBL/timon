@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * What the occupant of `plugins.cover` (client API 37) is painted for: the
+ * What the occupant of `plugins.cover` (client API 38) is painted for: the
  * banner at the head of a plugin's, a connector's or a skill's page. The host
  * chooses the colours and the mark; the occupant takes no props and reads them.
  */

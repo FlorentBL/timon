@@ -663,7 +663,7 @@ export const CONFIRM_DIALOG_SLOT = 'confirm.dialog';
 export const APP_CARD_SLOT = 'apps.card';
 
 /**
- * Slot of a card of the plugin catalog (client API 37, CDC F-APP-7): every
+ * Slot of a card of the plugin catalog (client API 38, CDC F-APP-7): every
  * card of the gallery's Discover tab and of a publisher's page paints its
  * occupant, each with its own plugin, read through `useMarketplaceCard()`.
  * The product's occupant is the gallery's own `PluginCard`. A boot slot like
@@ -673,7 +673,7 @@ export const APP_CARD_SLOT = 'apps.card';
 export const MARKETPLACE_CARD_SLOT = 'marketplace.card';
 
 /**
- * Slot of a plugin's page in the app (client API 37): what the catalog says
+ * Slot of a plugin's page in the app (client API 38): what the catalog says
  * of it, its README, its permissions and the Install, Update or Revert
  * gesture, read through `useMarketplacePage()`. A boot slot like
  * `apps.card`: the product's page is the fallback.
@@ -681,7 +681,7 @@ export const MARKETPLACE_CARD_SLOT = 'marketplace.card';
 export const MARKETPLACE_PAGE_SLOT = 'marketplace.page';
 
 /**
- * Blocks a plugin adds to a plugin's page (client API 37), in the column
+ * Blocks a plugin adds to a plugin's page (client API 38), in the column
  * beside its README: each reads the page through `useMarketplacePage()`. A list
  * declared at boot, painted by the product's page; nothing shows while none
  * registers.
@@ -689,7 +689,7 @@ export const MARKETPLACE_PAGE_SLOT = 'marketplace.page';
 export const MARKETPLACE_SECTION_SLOT = 'marketplace.plugin.section';
 
 /**
- * Slots of the pieces the screens of the Plugins area share (client API 37):
+ * Slots of the pieces the screens of the Plugins area share (client API 38):
  * the tile of a plugin, its row in a list, the Install button with its steps
  * and the empty state. Each occupant reads its value through the hook of the
  * same name (`usePluginTile`…). Boot slots like `apps.card`: the product's
@@ -703,20 +703,20 @@ export const PLUGINS_EMPTY_SLOT = 'plugins.empty';
 export const PLUGINS_COVER_SLOT = 'plugins.cover';
 
 /**
- * Slot of the bento at the head of Discover (client API 37): the cards are
+ * Slot of the bento at the head of Discover (client API 38): the cards are
  * chosen by the host, the occupant reads them with `usePluginBento` and lays
  * them out. A boot slot like the pieces above.
  */
 export const PLUGINS_BENTO_SLOT = 'plugins.bento';
 
 /**
- * Slot of the type chips at the head of the area (client API 37), read with
+ * Slot of the type chips at the head of the area (client API 38), read with
  * `usePluginTypes`. A boot slot like the pieces above.
  */
 export const PLUGINS_TYPES_SLOT = 'plugins.types';
 
 /**
- * Slot of the call to Timon Pro (client API 37): the head of its offer, the
+ * Slot of the call to Timon Pro (client API 38): the head of its offer, the
  * band on Discover and the block on a Pro plugin's page, told apart by
  * `variant`. The host words it and picks the actions, the occupant reads them
  * with `usePluginPro`. A boot slot like the pieces above.
@@ -724,7 +724,7 @@ export const PLUGINS_TYPES_SLOT = 'plugins.types';
 export const PLUGINS_PRO_SLOT = 'plugins.pro';
 
 /**
- * Slots of the card connectors and skills share (client API 37): its tile, its
+ * Slots of the card connectors and skills share (client API 38): its tile, its
  * row in a list and its page. Each occupant reads its value through the hook of
  * the same name (`useItemTile`…). Boot slots like `apps.card`: the product's
  * piece is the fallback.
@@ -734,7 +734,7 @@ export const ITEMS_ROW_SLOT = 'items.row';
 export const ITEMS_PAGE_SLOT = 'items.page';
 
 /**
- * Slots of the two pieces several skill screens share (client API 37): who
+ * Slots of the two pieces several skill screens share (client API 38): who
  * receives a skill, and the agents it can be given to. Each occupant reads its
  * value through the hook of the same name (`useSkillRecipients`…). Boot slots
  * like `apps.card`: the product's piece is the fallback.
@@ -743,7 +743,7 @@ export const SKILLS_RECIPIENTS_SLOT = 'skills.recipients';
 export const SKILLS_HOLDERS_SLOT = 'skills.holders';
 
 /**
- * Slot of "Who can use it?" (client API 37): asked when an MCP server is added,
+ * Slot of "Who can use it?" (client API 38): asked when an MCP server is added,
  * when a service is connected and on a connector's page. The occupant reads
  * `useConnectorAccess`; a boot slot, the product's piece being the fallback.
  */

@@ -2,7 +2,7 @@
 
 /**
  * The card connectors and skills share, and what the occupants of its three
- * pieces are painted for (client API 37): the tile, the row and the page. The
+ * pieces are painted for (client API 38): the tile, the row and the page. The
  * three kinds of the area stay separate (storage, permissions, routes and
  * gesture); only their presentation is common. Plugins keep their own pieces
  * (`plugins.tile`, `plugins.row`).

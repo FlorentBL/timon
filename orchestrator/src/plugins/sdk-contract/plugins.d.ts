@@ -33,6 +33,6 @@ export type PluginInfo = {
  * - `unlicensed`: the licence does not cover it;
  * - `node-engine`: its `engines.node` excludes the Node Timon runs on;
  * - `migration`: its own database could not be brought to its version;
- * - `revoked` (API 37): the marketplace revoked it. It stays installed with its data, and never runs.
+ * - `revoked` (API 38): the marketplace revoked it. It stays installed with its data, and never runs.
  */
 export type PluginSkipReason = 'skipped:manifest' | 'skipped:api-version' | 'skipped:forbidden-inject' | 'skipped:import' | 'skipped:duplicate-id' | 'skipped:unsigned' | 'skipped:tampered' | 'skipped:unlicensed' | 'skipped:node-engine' | 'skipped:migration' | 'skipped:revoked';

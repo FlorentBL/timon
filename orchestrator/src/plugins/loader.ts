@@ -77,7 +77,7 @@ import { beginProviderSwap, HotUpdateRefusedError, inactiveProfiles, installedPr
  * the second is rejected, never merged. `node-engine`: the package's
  * `engines.node` excludes the Node the daemon runs on (TODO #763).
  * `migration`: the plugin's own database could not be brought to its version.
- * `revoked` (API 37): the marketplace's signed revocation list names the
+ * `revoked` (API 38): the marketplace's signed revocation list names the
  * package, its version, its publisher key or its hash; it stays installed and
  * keeps its data, it just never runs (`revocationSubject`, option `revocations`).
  *

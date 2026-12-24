@@ -2,7 +2,7 @@
 
 /**
  * What the occupants of the Plugins area's shared pieces are painted for
- * (client API 37): the tile, the row, the install button and the empty state.
+ * (client API 38): the tile, the row, the install button and the empty state.
  * A host puts one value in context and paints the slot's occupant, the
  * product's or a plugin's: the occupant takes no props and reads the hook.
  */

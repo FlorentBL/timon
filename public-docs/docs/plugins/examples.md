@@ -3,7 +3,7 @@ title: Example cookbook
 sidebar_position: 18
 ---
 
-55 supplied packages demonstrate the public contract. Commentary is written for this guide; code excerpts are copied verbatim from the named files. Some original strings are French. Regenerate excerpts with `node scripts/gen-examples.mjs`.
+57 supplied packages demonstrate the public contract. Commentary is written for this guide; code excerpts are copied verbatim from the named files. Some original strings are French. Regenerate excerpts with `node scripts/gen-examples.mjs`.
 
 The packages are in the [`examples`](https://github.com/ai-timon/timon/tree/main/examples) folder of the public repository, [github.com/ai-timon/timon](https://github.com/ai-timon/timon). They are unsigned: turn on developer mode first, as [Testing](testing.md) explains; Free is enough. Read a package before you install it, as you would any third-party code.
 
@@ -1144,9 +1144,9 @@ export function apply(ctx) {
 
 ## Redraw the catalog's cards {#marketplace-card}
 
-Source: `examples/plugin-marketplace-card`. Manifest ID: `example-marketplace-card`. Minimum API: **37**.
+Source: `examples/plugin-marketplace-card`. Manifest ID: `example-marketplace-card`. Minimum API: **38**.
 
-API 37. One registration in the single marketplace.card slot replaces every card of a publisher's page with one compact row per plugin; a second one in the list slot marketplace.plugin.section adds an at-a-glance section to every plugin page. The card reads useMarketplaceCard(): the catalog entry (title, summary, publisher, trust level, latest version, refusal), its state on this machine (available, installed, update, refused), open(), which shows the plugin's page, and install(), null when the person may not install or nothing is to install. The section reads useMarketplacePage(): the plugin on screen, its versions, its state and the update and revert gestures. Timon opens the consent sheet and makes every call: the card never calls the daemon and never loads the plugin's remote icon. Remove the plugin and Timon's own cards come back.
+API 38. One registration in the single marketplace.card slot replaces every card of a publisher's page with one compact row per plugin; a second one in the list slot marketplace.plugin.section adds an at-a-glance section to every plugin page. The card reads useMarketplaceCard(): the catalog entry (title, summary, publisher, trust level, latest version, refusal), its state on this machine (available, installed, update, refused), open(), which shows the plugin's page, and install(), null when the person may not install or nothing is to install. The section reads useMarketplacePage(): the plugin on screen, its versions, its state and the update and revert gestures. Timon opens the consent sheet and makes every call: the card never calls the daemon and never loads the plugin's remote icon. Remove the plugin and Timon's own cards come back.
 
 Permissions: none. Read the [related guide](slots.md).
 
@@ -1212,9 +1212,9 @@ export function apply(ctx) {
 
 ## Redraw the pieces of the Marketplace page {#gallery-pieces}
 
-Source: `examples/plugin-gallery-pieces`. Manifest ID: `example-gallery-pieces`. Minimum API: **37**.
+Source: `examples/plugin-gallery-pieces`. Manifest ID: `example-gallery-pieces`. Minimum API: **38**.
 
-API 37. Single slots replace the pieces every view of the Marketplace page shares, all at once: plugins.tile, plugins.cover, plugins.row, plugins.install, plugins.empty, plugins.bento, plugins.types and plugins.pro for plugins (the tile, the banner of a page, the list row, the Install button, the empty state, the cards at the head of Discover, the type filters and the call to Timon Pro), items.tile, items.row and items.page for the card connectors and skills share, and skills.holders and skills.recipients for the agents of a skill. Each component reads its value with its hook (usePluginTile, usePluginCover, usePluginRow, usePluginInstallButton, usePluginEmptyState, usePluginBento, usePluginTypes, usePluginPro, useItemTile, useItemRow, useItemPage, useSkillHolders, useSkillRecipients) and places the nodes Timon drew, the tile and the single action, as given. open() shows the page and run() opens Timon's consent sheet: the pieces never call the daemon, and the rights stay with Timon. Remove the plugin and Timon's own pieces come back.
+API 38. Single slots replace the pieces every view of the Marketplace page shares, all at once: plugins.tile, plugins.cover, plugins.row, plugins.install, plugins.empty, plugins.bento, plugins.types and plugins.pro for plugins (the tile, the banner of a page, the list row, the Install button, the empty state, the cards at the head of Discover, the type filters and the call to Timon Pro), items.tile, items.row and items.page for the card connectors and skills share, and skills.holders and skills.recipients for the agents of a skill. Each component reads its value with its hook (usePluginTile, usePluginCover, usePluginRow, usePluginInstallButton, usePluginEmptyState, usePluginBento, usePluginTypes, usePluginPro, useItemTile, useItemRow, useItemPage, useSkillHolders, useSkillRecipients) and places the nodes Timon drew, the tile and the single action, as given. open() shows the page and run() opens Timon's consent sheet: the pieces never call the daemon, and the rights stay with Timon. Remove the plugin and Timon's own pieces come back.
 
 Permissions: none. Read the [related guide](slots.md).
 

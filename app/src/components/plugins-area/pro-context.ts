@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * What the occupant of `plugins.pro` is painted for (client API 37): the call
+ * What the occupant of `plugins.pro` is painted for (client API 38): the call
  * to Timon Pro, at the head of its offer, on Discover, or on a Pro plugin's
  * page. The host words it and decides, by the licence and the viewer's rights,
  * which actions there are; the occupant only draws them.

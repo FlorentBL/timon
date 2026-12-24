@@ -227,7 +227,7 @@ import { classifyAddress } from './net-guard.js';
  * launcher). The block is strict, unlike the manifest around it: it names what
  * the desktop writes on the system, so a misspelt key is refused rather than
  * ignored. A manifest carrying it must declare 30. No release ships 29: the
- * marketplace wave that held it joined 37 (docs/SDK-COMPAT.md §164, §182).
+ * marketplace wave that held it joined 38 (docs/SDK-COMPAT.md §164, §182).
  *
  * 31 — a read-only mission (`missions.spawn({ readOnly: true })`: the `plan`
  * mode at every turn, no MCP server, no pre-allow, a backend that cannot
@@ -277,19 +277,19 @@ import { classifyAddress } from './net-guard.js';
  * name a `section` of its own. Not 25, the number their branch took: daemons
  * publishing 26 to 36 shipped without them and would accept such a plugin.
  *
- * 37 — the foundations of the plugin marketplace. The manifest's
+ * 38 — the foundations of the plugin marketplace. The manifest's
  * presentation fields (`title`, `summary`, `categories`, `keywords`,
  * `homepage`, `repository`, `support`), read by the daemon and by the
  * marketplace's worker, and the loader's `skipped:revoked` state, the refusal
  * of a plugin the marketplace revoked. Additive and not gated: an older Timon
- * drops the fields, and a manifest declaring less than 37 sees an invalid
+ * drops the fields, and a manifest declaring less than 38 sees an invalid
  * presentation field dropped rather than refused, so a plugin written before
  * them never breaks on a key it happened to carry (docs/SDK-COMPAT.md §162).
  * And the three slots of the app's catalog: `marketplace.card` (a card of the
  * Discover tab and of a publisher's page), `marketplace.page` (a plugin's
  * page) and `marketplace.plugin.section` (a block added to that page), read
  * through `useMarketplaceCard` / `useMarketplacePage`: a manifest naming one
- * must declare 37 (docs/SDK-COMPAT.md §163).
+ * must declare 38 (docs/SDK-COMPAT.md §163).
  * And the pieces the screens of the Plugins area share: `plugins.tile`,
  * `plugins.row`, `plugins.install` and `plugins.empty`, read through
  * `usePluginTile`, `usePluginRow`, `usePluginInstallButton` and
@@ -313,7 +313,7 @@ import { classifyAddress } from './net-guard.js';
  * And `scope` on the servers of `ctx.mcpServers`, read only: `all` when a
  * person gave the server to every agent.
  */
-export const PLUGIN_API_VERSION = 37;
+export const PLUGIN_API_VERSION = 38;
 
 /** First contract that knows `license.features` and `ctx.license.entitled`. */
 export const LICENSE_FEATURES_API_VERSION = 32;
@@ -325,7 +325,7 @@ const USER_CONNECTION_WRITES_API_VERSION = 33;
 export const STANDALONE_API_VERSION = 30;
 
 /** First contract that validates the presentation fields; a manifest declaring less sees an invalid one dropped. */
-export const PRESENTATION_API_VERSION = 37;
+export const PRESENTATION_API_VERSION = 38;
 
 /** First contract whose `registerProfile` refuses, rather than keeps inactive, a profile that could never launch. */
 export const PROFILE_LAUNCH_DIAGNOSTIC_API_VERSION = 28;
@@ -411,23 +411,23 @@ export const SLOT_API_VERSIONS: Readonly<Record<string, number>> = Object.freeze
   'agents.help.item': 23,
   'project.signal': 24,
   'kanban.pipeline.editor': 37,
-  'marketplace.card': 37,
-  'marketplace.page': 37,
-  'marketplace.plugin.section': 37,
-  'plugins.tile': 37,
-  'plugins.row': 37,
-  'plugins.install': 37,
-  'plugins.empty': 37,
-  'plugins.bento': 37,
-  'plugins.cover': 37,
-  'plugins.types': 37,
-  'plugins.pro': 37,
-  'items.tile': 37,
-  'items.row': 37,
-  'items.page': 37,
-  'skills.recipients': 37,
-  'skills.holders': 37,
-  'connectors.access': 37,
+  'marketplace.card': 38,
+  'marketplace.page': 38,
+  'marketplace.plugin.section': 38,
+  'plugins.tile': 38,
+  'plugins.row': 38,
+  'plugins.install': 38,
+  'plugins.empty': 38,
+  'plugins.bento': 38,
+  'plugins.cover': 38,
+  'plugins.types': 38,
+  'plugins.pro': 38,
+  'items.tile': 38,
+  'items.row': 38,
+  'items.page': 38,
+  'skills.recipients': 38,
+  'skills.holders': 38,
+  'connectors.access': 38,
 });
 
 /** A public path relative to the plugin prefix: lowercase segments or `:name` parameters, never a wildcard. */
@@ -932,7 +932,7 @@ const HttpsUrlSchema = z.string().trim().max(2048).refine(isHttpsUrl, 'expected 
 const EMAIL_RE = /^[^\s@<>()[\]\\,;:"]+@[^\s@<>()[\]\\,;:"]+\.[^\s@<>()[\]\\,;:"]+$/;
 
 /**
- * Presentation fields (API 37): what the marketplace and the plugin's page show
+ * Presentation fields (API 38): what the marketplace and the plugin's page show
  * about it, beside `label`, `description`, `author`, `cover`, `icon` and
  * `screenshots`. Read by the daemon and by the marketplace's worker, so they
  * live in the manifest; a price never does. All optional and not defaulted: a
@@ -968,10 +968,10 @@ export const PRESENTATION_FIELDS = {
 export type PluginPresentationField = keyof typeof PRESENTATION_FIELDS;
 
 /**
- * Before contract 37 these keys meant nothing to the daemon, and an unknown key
+ * Before contract 38 these keys meant nothing to the daemon, and an unknown key
  * is ignored (`PluginManifestSchema`). A plugin that declares less keeps that
  * promise: a presentation field it carries is kept when valid and dropped when
- * not, never a refusal. From 37 on, an invalid one refuses the manifest.
+ * not, never a refusal. From 38 on, an invalid one refuses the manifest.
  */
 function withoutInvalidPresentation(field: unknown): unknown {
   if (typeof field !== 'object' || field === null || Array.isArray(field)) return field;
@@ -1276,7 +1276,7 @@ export const PluginManifestSchema = z.object({
    * first, then these, de-duplicated.
    */
   screenshots: z.array(CoverSchema).default([]),
-  /** API 37 — presentation for the marketplace and the plugin's page; see `PRESENTATION_FIELDS`. */
+  /** API 38 — presentation for the marketplace and the plugin's page; see `PRESENTATION_FIELDS`. */
   title: PRESENTATION_FIELDS.title.optional(),
   summary: PRESENTATION_FIELDS.summary.optional(),
   categories: PRESENTATION_FIELDS.categories.optional(),

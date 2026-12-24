@@ -7,11 +7,11 @@
   "exports": { "./client": "./lib/client.js" },
   "files": ["lib", "README.md", "SIGNATURE"],
   "devDependencies": {
-    "@timon-ai/sdk": "^0.37.0"
+    "@timon-ai/sdk": "^0.38.0"
   },
   "timon": {
     "id": "example-gallery-pieces",
-    "apiVersion": 37,
+    "apiVersion": 38,
     "kind": "behavior",
     "categories": ["appearance"],
     "label": "Square plugin tiles",

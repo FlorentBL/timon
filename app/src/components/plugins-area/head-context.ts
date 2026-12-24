@@ -2,7 +2,7 @@
 
 /**
  * What the occupant of the type chips at the head of the area is painted for
- * (client API 37, `plugins.types`). The host decides what is there, what it
+ * (client API 38, `plugins.types`). The host decides what is there, what it
  * counts and where it leads, by the viewer's rights.
  */
 import { createContext, useContext } from 'react';
