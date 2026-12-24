@@ -295,6 +295,8 @@ import { classifyAddress } from './net-guard.js';
  * And the two pieces several skill screens share: `skills.recipients` and
  * `skills.holders`, read through `useSkillRecipients` and `useSkillHolders`
  * (docs/SDK-COMPAT.md §186).
+ * And "Who can use it?" of an MCP server, `connectors.access`, read through
+ * `useConnectorAccess` (docs/SDK-COMPAT.md §190).
  * And the banner at the head of the pages of the Plugins area, `plugins.cover`,
  * read through `usePluginCover`, with the `palette` it can be painted with and
  * the `cover` of the items' page value (`ItemPageValue.cover`).
@@ -407,6 +409,7 @@ export const SLOT_API_VERSIONS: Readonly<Record<string, number>> = Object.freeze
   'items.page': 37,
   'skills.recipients': 37,
   'skills.holders': 37,
+  'connectors.access': 37,
 });
 
 /** A public path relative to the plugin prefix: lowercase segments or `:name` parameters, never a wildcard. */

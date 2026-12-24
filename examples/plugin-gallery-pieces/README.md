@@ -19,6 +19,7 @@ every screen at once:
 | `items.page` | `useItemPage()` | the page of one connector or skill |
 | `skills.holders` | `useSkillHolders()` | the agents a skill can be given to |
 | `skills.recipients` | `useSkillRecipients()` | who receives a skill, at every scope |
+| `connectors.access` | `useConnectorAccess()` | who can use an MCP server: all of Timon, or some agents |
 
 All are `single` slots declared at boot; Timon's own piece is the default
 occupant and comes back when the plugin is removed. The components take no

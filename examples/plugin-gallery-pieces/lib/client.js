@@ -2,7 +2,7 @@ import React from 'react'
 import {
   BrandMark, Button, createTranslator, useItemPage, useItemRow, useItemTile,
   usePluginBento, usePluginCover, usePluginEmptyState, usePluginInstallButton, usePluginRow, usePluginTile,
-  usePluginPro, usePluginTypes, usePluginWorlds, useSkillHolders, useSkillRecipients,
+  usePluginPro, usePluginTypes, usePluginWorlds, useSkillHolders, useSkillRecipients, useConnectorAccess,
 } from '@timon/ui'
 
 // A plugin ships its own strings: the product's keys are not part of the contract.
@@ -15,6 +15,7 @@ const t = createTranslator({
     include: 'Listed', import: 'Pasted whole', exclude: 'Excluded',
     scope: 'Scope', target: 'Target', mode: 'Mode', modeOf: 'Mode for {name}', remove: 'Remove {name}',
     pick: 'Choose…', attach: 'Attach',
+    whoCanUse: 'Who can use it?', allOfTimon: 'All of Timon', someAgents: 'Some agents',
   },
   fr: {
     install: 'Obtenir', reading: 'Vérification…', update: 'Mettre à jour', installed: 'Installé', named: 'Obtenir {name}',
@@ -24,11 +25,12 @@ const t = createTranslator({
     include: 'Au catalogue', import: 'Collé en entier', exclude: 'Exclu',
     scope: 'Portée', target: 'Cible', mode: 'Mode', modeOf: 'Mode de {name}', remove: 'Retirer {name}',
     pick: 'Choisir…', attach: 'Rattacher',
+    whoCanUse: 'Qui peut s’en servir ?', allOfTimon: 'Tout Timon', someAgents: 'Certains agents',
   },
 })
 
 /**
- * The eleven `single` slots of the Plugins area and of the skill screens, each
+ * The `single` slots of the Plugins area and of the skill screens, each
  * declared at boot with Timon's own piece as its default occupant (`fallback`).
  * Registering one replaces it on every screen that paints it; removing the
  * plugin gives it back. No component receives props: each reads its value with
@@ -251,6 +253,38 @@ function PlainBento() {
 }
 
 /**
+ * `connectors.access`: who can use an MCP server. The host decides what may be
+ * chosen and writes it: offer "All of Timon" only when `offersAll`, grey what
+ * `disabled` says, and go through `setMode` and `check`.
+ */
+function PlainAccess() {
+  const access = useConnectorAccess()
+  if (!access) return null
+  const { mode, offersAll, groups, disabled } = access
+  const modes = offersAll || mode === 'all' ? ['all', 'some'] : ['some']
+  return React.createElement('fieldset', { 'data-plain-access': '', className: 'm-0 flex min-w-0 flex-col gap-2 border-0 p-0' },
+    React.createElement('legend', { className: 'p-0 text-sm font-semibold' }, t('whoCanUse')),
+    modes.map((each) => React.createElement('label', { key: each, className: 'flex items-center gap-2 text-sm' },
+      React.createElement('input', {
+        type: 'radio', name: 'plain-access', checked: mode === each, disabled,
+        onChange: () => access.setMode(each),
+      }),
+      t(each === 'all' ? 'allOfTimon' : 'someAgents'))),
+    access.failed && React.createElement('p', { className: 'm-0 text-sm text-destructive' }, t('failed')),
+    access.loading && React.createElement('p', { className: 'm-0 text-sm text-muted-foreground' }, t('loading')),
+    access.listed && React.createElement('div', { className: 'flex max-h-56 flex-col gap-1 overflow-y-auto' },
+      groups.map((group) => React.createElement('div', { key: group.id, className: 'flex flex-col gap-1' },
+        React.createElement('span', { className: 'text-xs font-medium text-muted-foreground' }, group.label),
+        group.agents.map((agent) => React.createElement('label', { key: agent.name, className: 'flex min-w-0 items-center gap-2 text-sm' },
+          React.createElement('input', {
+            type: 'checkbox', checked: agent.checked, disabled,
+            onChange: (event) => access.check([agent.name], event.target.checked),
+          }),
+          agent.face,
+          React.createElement('span', { className: 'truncate' }, agent.label)))))))
+}
+
+/**
  * `skills.holders`: the agents a skill can be given to. `control` is the box or
  * the switch Timon drew, with its rights: place it as given and label it.
  */
@@ -369,6 +403,7 @@ export function apply(ctx) {
     ctx.slots.register({ slot: 'items.page' }, PlainItemPage),
     ctx.slots.register({ slot: 'skills.holders' }, PlainHolders),
     ctx.slots.register({ slot: 'skills.recipients' }, PlainRecipients),
+    ctx.slots.register({ slot: 'connectors.access' }, PlainAccess),
   ]
   return () => { for (const dispose of disposers) dispose() }
 }
