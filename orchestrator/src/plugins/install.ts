@@ -15,7 +15,7 @@
 import { LicenseCapabilityError, assertCompositionMutable, fixedComposition, withCompositionWrite } from '../license/capabilities.js';
 import { mutationLicenseState } from '../license/runtime.js';
 import type { LicenseState } from '../license/license.js';
-import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve, win32 } from 'node:path';
 import { CONFIG_FILE, config, loadConfig, setConfig } from '../config/load.js';
 import { BRAND } from '../brand.js';
@@ -440,7 +440,10 @@ async function addPluginAdmitted(
   // the `@` and `/` of a scope): read it now, to tell an update from a
   // reinstall of the same release, and to find the package once npm is done.
   const archive = archivePackageOf(spec, root);
+  // A linked folder is a working copy, not that release, whatever version it
+  // names: npm swaps the link for the archive and leaves the folder alone.
   if (archive?.version && before.has(archive.name)
+    && !isLink(join(root, 'node_modules', archive.name))
     && versionOf(join(root, 'node_modules', archive.name)) === archive.version) {
     throw new PluginAlreadyInstalledError(archive.name, archive.version);
   }
@@ -542,6 +545,11 @@ function previousReleases(root: string, installed: ReadonlySet<string>): Map<str
     if (typeof spec === 'string' && version) out.set(pkg, { version, spec });
   }
   return out;
+}
+
+/** npm links a local folder (a junction on Windows, which `lstat` reports the same way). */
+function isLink(path: string): boolean {
+  return lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() === true;
 }
 
 /** `version` of a package folder, `null` if it is unreadable. */
