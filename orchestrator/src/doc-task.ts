@@ -21,6 +21,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
+import { chainBranchOf, userChainOfStep } from './chain-code.js';
 import { dbApi, isTaskType, type TaskRow } from './db.js';
 import { isCodeOnlyPipeline } from './pipeline-modes.js';
 import type { ChainDefinition } from './pipeline-chain.js';
@@ -131,11 +132,13 @@ function codeRootOf(id: string): TaskRow | undefined {
 }
 
 /**
- * The code chains a documented task carries: its own for a `code` task, the
- * one(s) it integrated for a `merge` (a chained merge hangs off a review, a
- * `code-group` merge off the code tasks).
+ * The code chains a documented task carries: its own for a `code` task and for
+ * any step of a user pipeline, the one(s) it integrated for another `merge` (a
+ * chained merge hangs off a review, a `code-group` merge off the code tasks).
  */
 function codeChainsOf(task: TaskRow): TaskRow[] {
+  const own = userChainOfStep(task);
+  if (own) return [own.root];
   const roots = new Map<string, TaskRow>();
   const add = (root: TaskRow | undefined) => { if (root) roots.set(root.id, root); };
   if (task.type === 'code') add(codeRootOf(task.id));
@@ -166,20 +169,21 @@ function chainSections(task: TaskRow): string[] {
   for (const root of codeChainsOf(task)) {
     const coders = dbApi.listVerificationChain(root.id)
       .filter((t) => t.type === 'code' && t.status === 'DONE' && t.done_comment && t.id !== task.id);
-    out.push(``, `## Code task \`${root.id}\` — ${root.title}`);
+    out.push(``, `## ${root.type === 'code' ? 'Code task' : 'Chain of task'} \`${root.id}\` — ${root.title}`);
     for (const c of coders) {
       const label = c.iteration > 1 ? ` (iteration ${c.iteration})` : '';
       out.push(``, `**What the coder reported${label}**:`, clip(c.done_comment!.trim(), MAX_REPORT_CHARS));
     }
     // A chain without git (no worktree, no branch) has no commits to quote.
-    if (!root.branch_name) continue;
-    const commits = branchCommitMessages(repoOfChain(root), root.branch_name, MAX_COMMITS);
+    const holder = chainBranchOf(root);
+    if (!holder.branch_name) continue;
+    const commits = branchCommitMessages(repoOfChain(holder), holder.branch_name, MAX_COMMITS);
     if (commits === null) {
-      out.push(``, `**Commits**: the branch \`${root.branch_name}\` can no longer be read; use the merged SHA above.`);
+      out.push(``, `**Commits**: the branch \`${holder.branch_name}\` can no longer be read; use the merged SHA above.`);
     } else if (commits.length === 0) {
-      out.push(``, `**Commits**: none of its own on \`${root.branch_name}\`.`);
+      out.push(``, `**Commits**: none of its own on \`${holder.branch_name}\`.`);
     } else {
-      out.push(``, `**Commits** (oldest first, on \`${root.branch_name}\`):`);
+      out.push(``, `**Commits** (oldest first, on \`${holder.branch_name}\`):`);
       for (const c of commits) {
         out.push(`- \`${c.sha.slice(0, 12)}\` ${c.subject}`);
         if (c.body) out.push(...clip(c.body, MAX_COMMIT_BODY_CHARS).split('\n').map((l) => (l ? `  ${l}` : '')));

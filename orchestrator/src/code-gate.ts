@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { getHost } from './host/index.js';
 import { contentLanded } from './squash-proof.js';
 import { loadConfig } from './agent-config.js';
+import { chainBranchOf, userChainOfStep } from './chain-code.js';
 import { integrationOfTask } from './chain-landing.js';
 import { localTargetOf } from './git-integration.js';
 import { db, dbApi, type TaskRow } from './db.js';
@@ -368,15 +369,21 @@ export function branchInBase(repoPath: string | null, branch: string | null, bas
 
 /**
  * The branches a `merge` task integrates: its coders' branches, never its own
- * `timon/merge/<id>`. A chained merge hangs off a review, which carries the
- * coder's branch once dispatched (else its chain root does); a `code-group`
- * merge hangs off the code tasks themselves.
+ * `timon/merge/<id>`. A user pipeline's merge step integrates its chain's
+ * branch, whatever step it follows. Any other chained merge hangs off a
+ * review, which carries the coder's branch once dispatched (else its chain
+ * root does); a `code-group` merge hangs off the code tasks themselves.
  */
 export function mergeSourceBranches(task: TaskRow): string[] {
   const branches = new Set<string>();
   const add = (branch: string | null | undefined) => {
     if (branch && branch !== task.branch_name) branches.add(branch);
   };
+  const own = userChainOfStep(task);
+  if (own) {
+    add(chainBranchOf(own.root).branch_name);
+    return [...branches];
+  }
   let deps: unknown;
   try { deps = JSON.parse(task.deps); } catch { return []; }
   if (!Array.isArray(deps)) return [];

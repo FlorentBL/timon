@@ -412,6 +412,8 @@ tasks. When the work lands, the idea is ticked done on its own:
 | `code` in `code-group` | Done when the group's final merge task is done |
 | `chore` or `doc` | Done when the task is done |
 | `research` | Tagged *analyzed*, left open |
+| Any task in a [custom pipeline](#custom-pipelines) that merges | Done when its merge step is done, whatever step comes before the merge |
+| Any task in a custom pipeline that merges nothing | Done when the terminal step passes, if the code the chain wrote is already in its base branch. Otherwise it stays open: mark the code task merged once you merge the branch (`timon task mark-merged`) |
 
 When several tasks carry the same idea, it closes with the last one to land:
 until then, each landing tags it *partial* and the work return counts the
