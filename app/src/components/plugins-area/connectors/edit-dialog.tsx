@@ -2,13 +2,14 @@
 
 /**
  * Changing a server: its name and state, who can use it, the values it holds
- * (masked, replaceable), the advanced settings, and removing it. A secret the
- * daemon holds comes back masked, and a save that sends the mask back keeps the
- * stored one. Nothing is written before "Save".
+ * (masked, replaceable), how it is reached, its details, and removing it. A
+ * secret the daemon holds comes back masked, and a save that sends the mask back
+ * keeps the stored one. Nothing is written before "Save".
  */
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
+import { Tabs } from '@/components/ui/tabs';
 import { BRAND } from '@/lib/brand';
 import { t } from '@/lib/i18n';
 import { draftOfStored, isIncomplete, transportOf, type McpDraft } from '@/lib/mcp-draft';
@@ -17,7 +18,9 @@ import { ConnectorAccess } from './access-piece';
 import {
   assignServer, excludeServer, fetchAgents, fetchServer, readVault, saveServer, setServerScope, type ServerDetail,
 } from './api';
-import { AdvancedToggle, AskedFields, ServerHead, TransportFields, type DraftChange } from './draft-fields';
+import {
+  askedHeight, AskedFields, ServerHead, ServerPanel, ServerTabList, TransportFields, type DraftChange, type ServerTab,
+} from './draft-fields';
 import { Busy, Field, FIELD, McpBody, McpButton, McpDialog, McpFooter, McpHead } from './mcp-dialog';
 import { assignable, holds, type AgentRef } from './model';
 import type { ConnectorEntry } from './source';
@@ -88,7 +91,7 @@ export function EditDialog({ id, entry, onClose, onCloseAutoFocus, onSaved, onSi
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [draft, setDraft] = useState<McpDraft | null>(null);
   const [description, setDescription] = useState('');
-  const [advanced, setAdvanced] = useState(false);
+  const [tab, setTab] = useState<ServerTab>('essential');
   const [saving, setSaving] = useState(false);
   const [vault, setVault] = useState(false);
   const [agents, setAgents] = useState<AgentRef[] | null>(null);
@@ -188,82 +191,94 @@ export function EditDialog({ id, entry, onClose, onCloseAutoFocus, onSaved, onSi
   return (
     <McpDialog
       testId={{ 'data-server-editor': id }}
+      tabbed={editable}
       onClose={onClose}
       onCloseAutoFocus={onCloseAutoFocus}
       // The first field is the name: focusing it would select it, one key from replacing it.
       onOpenAutoFocus={(event) => { event.preventDefault(); (event.currentTarget as HTMLElement).focus(); }}
     >
-      <McpBody>
-        <McpHead title={t('connectorsSpace.editor.title', { name })} spaced />
-        <ServerHead draft={draft} onName={(value) => change((current) => ({ ...current, name: value }))} />
-        {(state || canSignIn) && (
-          <div className="flex flex-wrap items-center justify-between gap-2.5" data-server-state={entry?.health}>
-            <p className="m-0 min-w-0 text-[13.5px] text-muted-foreground">{entry?.item.note ?? state}</p>
-            {canSignIn && (signIn !== 'none' || entry?.health === 'signin' || entry?.health === 'expired') && (
-              <McpButton variant="secondary" className="h-9 rounded-[11px] px-3.5 text-[13.5px]" onClick={() => onSignIn(id)}>{signInLabel}</McpButton>
-            )}
-          </div>
-        )}
-        {editable && <AskedFields draft={draft} onChange={change} vault={vault} />}
-        {rights.some && (
-          <ConnectorAccess
-            agents={choice ? agents : null}
-            failed={agentsFailed}
-            mode={choice?.mode ?? loaded.scope}
-            offersAll={offersAll}
-            listsInAll
-            onMode={(mode) => setChoice((current) => (current ? { ...current, mode } : current))}
-            checked={(agent) => (choice?.mode === 'all' ? !choice.excluded.has(agent.name) : choice?.chosen.has(agent.name) === true)}
-            onCheck={check}
-            disabled={saving}
-          />
-        )}
-        {plugin ? (
-          <p className="m-0 rounded-[20px] bg-muted px-4 py-3.5 text-[13.5px] text-muted-foreground">
-            {t('mcpPage.editor.pluginRoute', { plugin: plugin.id, path: plugin.path })}
-          </p>
-        ) : editable && (
-          <AdvancedToggle open={advanced} onToggle={() => setAdvanced((open) => !open)}>
-            <Field label={t('connectorsSpace.add.description')}>
-              <input value={description} onChange={(event) => setDescription(event.target.value)} placeholder={t('connectorsSpace.add.descriptionHint')} className={FIELD} />
-            </Field>
-            <TransportFields draft={draft} onChange={change} />
-            {canSignIn && (
-              <div className="rounded-[20px] bg-muted px-4 py-3.5">
-                <div className="flex flex-wrap items-center justify-between gap-2.5">
-                  <span className="text-[13.5px] font-medium">
-                    {t('mcpPage.oauth.title')}
-                    {signIn !== 'none' && <span className="ml-2 font-normal text-muted-foreground">{t(`mcpPage.oauth.${signIn}`)}</span>}
-                  </span>
+      <Tabs value={tab} onValueChange={(next) => setTab(next as ServerTab)} className="contents">
+        <McpBody className={editable ? 'min-h-0 flex-1 gap-4' : undefined}>
+          <McpHead title={t('connectorsSpace.editor.title', { name })} spaced />
+          {editable && <ServerTabList draft={draft} />}
+          {/* The first tab has no paste field here: its height goes to the list, less the state line. */}
+          <ServerPanel tab="essential" alone={!editable} taken={askedHeight(draft) - 16 + (choice?.mode === 'all' ? 30 : 0)}>
+            <ServerHead draft={draft} onName={(value) => change((current) => ({ ...current, name: value }))} />
+            {(state || canSignIn) && (
+              <div className="flex flex-wrap items-center justify-between gap-2.5" data-server-state={entry?.health}>
+                <p className="m-0 min-w-0 text-[13.5px] text-muted-foreground">{entry?.item.note ?? state}</p>
+                {canSignIn && (signIn !== 'none' || entry?.health === 'signin' || entry?.health === 'expired') && (
                   <McpButton variant="secondary" className="h-9 rounded-[11px] px-3.5 text-[13.5px]" onClick={() => onSignIn(id)}>{signInLabel}</McpButton>
-                </div>
-                <p className="m-0 mt-1.5 text-[12.5px] text-muted-foreground">{t('connectorsSpace.editor.oauthHint', { brand: BRAND.displayName })}</p>
+                )}
               </div>
             )}
-            <Field label={t('connectorsSpace.add.id')} hint={t('connectorsSpace.editor.idFixed')}>
-              <input value={id} disabled className={FIELD} />
-            </Field>
-          </AdvancedToggle>
-        )}
-        <McpFooter>
-          {canManage && (
-            <McpButton variant="ghost" className="mr-auto text-destructive hover:bg-destructive/10 hover:text-destructive" onClick={() => onRemove(id, name)}>
-              <Trash2 aria-hidden className="size-4" />
-              {t('confirmDialog.delete')}
-            </McpButton>
+            {editable && <AskedFields draft={draft} onChange={change} vault={vault} />}
+            {rights.some && (
+              <ConnectorAccess
+                agents={choice ? agents : null}
+                failed={agentsFailed}
+                mode={choice?.mode ?? loaded.scope}
+                offersAll={offersAll}
+                listsInAll
+                onMode={(mode) => setChoice((current) => (current ? { ...current, mode } : current))}
+                checked={(agent) => (choice?.mode === 'all' ? !choice.excluded.has(agent.name) : choice?.chosen.has(agent.name) === true)}
+                onCheck={check}
+                disabled={saving}
+              />
+            )}
+            {plugin && (
+              <p className="m-0 rounded-[20px] bg-muted px-4 py-3.5 text-[13.5px] text-muted-foreground">
+                {t('mcpPage.editor.pluginRoute', { plugin: plugin.id, path: plugin.path })}
+              </p>
+            )}
+          </ServerPanel>
+          {editable && (
+            <>
+              <ServerPanel tab="connection">
+                <TransportFields draft={draft} onChange={change} />
+                {canSignIn && (
+                  <div className="rounded-[20px] bg-muted px-4 py-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2.5">
+                      <span className="text-[13.5px] font-medium">
+                        {t('mcpPage.oauth.title')}
+                        {signIn !== 'none' && <span className="ml-2 font-normal text-muted-foreground">{t(`mcpPage.oauth.${signIn}`)}</span>}
+                      </span>
+                      <McpButton variant="secondary" className="h-9 rounded-[11px] px-3.5 text-[13.5px]" onClick={() => onSignIn(id)}>{signInLabel}</McpButton>
+                    </div>
+                    <p className="m-0 mt-1.5 text-[12.5px] text-muted-foreground">{t('connectorsSpace.editor.oauthHint', { brand: BRAND.displayName })}</p>
+                  </div>
+                )}
+              </ServerPanel>
+              <ServerPanel tab="details">
+                <Field label={t('connectorsSpace.add.description')}>
+                  <input value={description} onChange={(event) => setDescription(event.target.value)} placeholder={t('connectorsSpace.add.descriptionHint')} className={FIELD} />
+                </Field>
+                <Field label={t('connectorsSpace.add.id')} hint={t('connectorsSpace.editor.idFixed')}>
+                  <input value={id} disabled className={FIELD} />
+                </Field>
+              </ServerPanel>
+            </>
           )}
-          {/* One group, so that a narrow window never leaves "Save" alone on its line. */}
-          <span className="flex items-center gap-2.5">
-            <McpButton variant="ghost" onClick={onClose}>{t('common.cancel')}</McpButton>
-            {(editable || rights.some) && (
-              <McpButton disabled={saving || (editable && isIncomplete(draft))} onClick={() => void save()}>
-                {saving && <Busy />}
-                {t('common.save')}
+          <McpFooter>
+            {canManage && (
+              <McpButton variant="ghost" className="mr-auto text-destructive hover:bg-destructive/10 hover:text-destructive" onClick={() => onRemove(id, name)}>
+                <Trash2 aria-hidden className="size-4" />
+                {t('confirmDialog.delete')}
               </McpButton>
             )}
-          </span>
-        </McpFooter>
-      </McpBody>
+            {/* One group, so that a narrow window never leaves "Save" alone on its line. */}
+            <span className="flex items-center gap-2.5">
+              <McpButton variant="ghost" onClick={onClose}>{t('common.cancel')}</McpButton>
+              {(editable || rights.some) && (
+                <McpButton disabled={saving || (editable && isIncomplete(draft))} onClick={() => void save()}>
+                  {saving && <Busy />}
+                  {t('common.save')}
+                </McpButton>
+              )}
+            </span>
+          </McpFooter>
+        </McpBody>
+      </Tabs>
     </McpDialog>
   );
 }

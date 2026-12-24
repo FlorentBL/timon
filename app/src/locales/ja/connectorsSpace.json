@@ -154,7 +154,13 @@
       "kept": "保存済み：入力すると置き換わります",
       "pasteValue": "値を貼り付け",
       "folderOrFile": "フォルダーまたはファイル",
-      "advanced": "詳細設定",
+      "tabs": {
+        "label": "サーバーの設定",
+        "essential": "基本",
+        "connection": "接続",
+        "details": "詳細",
+        "missing": "未入力の値があります"
+      },
       "description": "説明",
       "descriptionHint": "このサーバーでできること",
       "address": "アドレス",

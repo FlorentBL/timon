@@ -2,11 +2,12 @@
 
 /**
  * The fields of a server's draft, shared by the window that adds one and the
- * window that changes one: the values asked for up front, and the advanced
- * settings behind their toggle.
+ * window that changes one: the tabs, the values asked for up front, and how the
+ * server is reached.
  */
-import { useState, type ReactElement, type ReactNode } from 'react';
-import { ChevronDown, ChevronUp, Cloud, Monitor, Plus, X } from 'lucide-react';
+import { useState, type CSSProperties, type ReactElement, type ReactNode } from 'react';
+import { Cloud, Monitor, Plus, X } from 'lucide-react';
+import { TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { t } from '@/lib/i18n';
 import {
   emptyPair, joinCommandLine, liveBlanks, splitCommandLine, type McpDraft, type McpPair,
@@ -105,22 +106,75 @@ export function AskedFields({ draft, onChange, vault }: { draft: McpDraft; onCha
   );
 }
 
-export function AdvancedToggle({ open, onToggle, children }: { open: boolean; onToggle: () => void; children: ReactNode }): ReactElement {
-  const Chevron = open ? ChevronUp : ChevronDown;
+export type ServerTab = 'essential' | 'connection' | 'details';
+
+const TABS: readonly ServerTab[] = ['essential', 'connection', 'details'];
+
+/** Fields the window cannot save without, counted by the tab that holds them. */
+function missingOn(draft: McpDraft): Record<ServerTab, boolean> {
+  return {
+    essential: draft.pairs.some((pair) => pair.ask && !pair.value && !pair.kept)
+      || liveBlanks(draft).some((blank) => !blank.value && !blank.kept),
+    connection: draft.type === 'http' ? !draft.url.trim() : !draft.command.trim(),
+    details: false,
+  };
+}
+
+/** The tabs of a server's window. A dot marks the one that keeps the main button grey. */
+export function ServerTabList({ draft }: { draft: McpDraft }): ReactElement {
+  const missing = missingOn(draft);
   return (
-    <div className="min-w-0">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={onToggle}
-        className="inline-flex items-center gap-1.5 rounded-lg text-[13.5px] text-muted-foreground hover:text-foreground"
-      >
-        {t('connectorsSpace.add.advanced')}
-        <Chevron aria-hidden className="size-4" />
-      </button>
-      {open && <div className="mt-3.5 flex flex-col gap-3.5">{children}</div>}
-    </div>
+    <TabsList aria-label={t('connectorsSpace.add.tabs.label')} className="h-auto shrink-0 justify-start gap-1 self-start bg-transparent p-0">
+      {TABS.map((tab) => (
+        <TabsTrigger
+          key={tab}
+          value={tab}
+          data-server-tab={tab}
+          className="h-8 gap-1.5 rounded-lg px-3.5 text-[13.5px] data-[state=active]:bg-muted data-[state=active]:shadow-none data-[state=inactive]:hover:bg-card data-[state=inactive]:hover:text-foreground"
+        >
+          {t(`connectorsSpace.add.tabs.${tab}`)}
+          {missing[tab] && (
+            <span data-tab-missing>
+              <span aria-hidden className="block size-1.5 rounded-full bg-warning" />
+              <span className="sr-only">{t('connectorsSpace.add.tabs.missing')}</span>
+            </span>
+          )}
+        </TabsTrigger>
+      ))}
+    </TabsList>
   );
+}
+
+/**
+ * One tab's content, the only part of the window that scrolls. It stays mounted
+ * while hidden, so what was typed there survives a change of tab. `alone`: the
+ * window has no tabs yet, and this is its plain content.
+ */
+export function ServerPanel({ tab, alone = false, taken = 0, children }: {
+  tab: ServerTab;
+  alone?: boolean;
+  /** Height, in pixels, that optional content takes from the list of agents. */
+  taken?: number;
+  children: ReactNode;
+}): ReactElement {
+  return (
+    <TabsContent
+      value={tab}
+      forceMount
+      {...(alone ? { role: undefined, 'aria-labelledby': undefined, tabIndex: -1 } : {})}
+      style={{ '--taken': `${taken}px` } as CSSProperties}
+      // The list of agents keeps its own scroll, and shrinks so that the panel
+      // around it has none to add. 820px is the height of the tabbed window.
+      className="-mx-1.5 mt-0 flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-1.5 py-0.5 ring-offset-0 [scrollbar-width:thin] focus-visible:ring-inset focus-visible:ring-offset-0 data-[state=inactive]:hidden [&>*]:shrink-0 [&_[data-connector-access]_.overflow-y-auto]:max-h-[clamp(88px,calc(min(820px,100dvh_-_24px)_-_612px_-_var(--taken)),212px)]"
+    >
+      {children}
+    </TabsContent>
+  );
+}
+
+/** What the values asked for take of the first tab's height, in pixels. */
+export function askedHeight(draft: McpDraft): number {
+  return (draft.pairs.filter((pair) => pair.ask).length + liveBlanks(draft).length) * 85;
 }
 
 /** The command and its arguments as one line: kept as typed while it is typed. */

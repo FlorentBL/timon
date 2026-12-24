@@ -14,8 +14,10 @@ import { cn } from '@/lib/utils';
 
 export const FIELD = 'h-11 w-full min-w-0 rounded-[13px] border-[1.5px] border-border bg-popover px-3.5 text-[14.5px] outline-none focus:border-primary disabled:opacity-60 [@media_(pointer:coarse)]:text-[16px]';
 
-export function McpDialog({ children, banner, testId, onClose, onCloseAutoFocus, onOpenAutoFocus }: {
+export function McpDialog({ children, banner, tabbed = false, testId, onClose, onCloseAutoFocus, onOpenAutoFocus }: {
   children: ReactNode;
+  /** One height whatever the tab: the content scrolls inside, never the window. */
+  tabbed?: boolean;
   /** Painted edge to edge above the content. */
   banner?: ReactNode;
   testId: Record<`data-${string}`, string>;
@@ -28,7 +30,10 @@ export function McpDialog({ children, banner, testId, onClose, onCloseAutoFocus,
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent
         hideClose
-        className="flex max-h-[calc(100dvh-24px)] w-[calc(100vw-24px)] max-w-[560px] flex-col gap-0 overflow-y-auto overflow-x-hidden rounded-[28px] p-0 outline-none [scrollbar-width:thin] focus-visible:outline-none sm:rounded-[28px]"
+        className={cn(
+          'flex max-h-[calc(100dvh-24px)] w-[calc(100vw-24px)] max-w-[560px] flex-col gap-0 overflow-y-auto overflow-x-hidden rounded-[28px] p-0 outline-none [scrollbar-width:thin] focus-visible:outline-none sm:rounded-[28px]',
+          tabbed && 'h-[min(820px,calc(100dvh-24px))] overflow-hidden',
+        )}
         onCloseAutoFocus={onCloseAutoFocus}
         onOpenAutoFocus={onOpenAutoFocus}
         {...testId}

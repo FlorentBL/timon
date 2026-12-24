@@ -154,7 +154,13 @@
       "kept": "Gespeichert: zum Ersetzen tippen",
       "pasteValue": "Wert einfügen",
       "folderOrFile": "Ordner oder Datei",
-      "advanced": "Erweiterte Einstellungen",
+      "tabs": {
+        "label": "Servereinstellungen",
+        "essential": "Wesentliches",
+        "connection": "Verbindung",
+        "details": "Details",
+        "missing": "Ein Wert fehlt"
+      },
       "description": "Beschreibung",
       "descriptionHint": "Was dieser Server ermöglicht",
       "address": "Adresse",

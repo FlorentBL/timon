@@ -154,7 +154,13 @@
       "kept": "Salvo: digite para substituir",
       "pasteValue": "Cole o valor",
       "folderOrFile": "Pasta ou arquivo",
-      "advanced": "Configurações avançadas",
+      "tabs": {
+        "label": "Configurações do servidor",
+        "essential": "Essencial",
+        "connection": "Conexão",
+        "details": "Detalhes",
+        "missing": "Falta um valor"
+      },
       "description": "Descrição",
       "descriptionHint": "O que este servidor permite fazer",
       "address": "Endereço",

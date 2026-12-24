@@ -154,7 +154,13 @@
       "kept": "Guardado: escribe para sustituirlo",
       "pasteValue": "Pega el valor",
       "folderOrFile": "Carpeta o archivo",
-      "advanced": "Ajustes avanzados",
+      "tabs": {
+        "label": "Ajustes del servidor",
+        "essential": "Esencial",
+        "connection": "Conexión",
+        "details": "Detalles",
+        "missing": "Falta un valor"
+      },
       "description": "Descripción",
       "descriptionHint": "Qué permite hacer este servidor",
       "address": "Dirección",
