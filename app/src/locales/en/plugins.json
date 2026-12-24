@@ -454,7 +454,8 @@
         "veil": "Drop to install this plugin",
         "many": "Drop a single file.",
         "format": "A plugin archive ends in .tgz or .zip.",
-        "folder": "A folder cannot be dropped: drop the plugin’s .tgz or .zip archive, or choose the folder."
+        "folder": "A folder cannot be dropped: drop the plugin’s .tgz or .zip archive, or choose the folder.",
+        "unreadable": "The dropped file could not be read. Choose it with “Install a file” instead."
       },
       "pickFolder": "Choose a plugin folder…",
       "pickArchive": "Choose a plugin archive (.tgz or .zip)…",
