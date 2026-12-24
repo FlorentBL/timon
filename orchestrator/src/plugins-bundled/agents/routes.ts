@@ -34,6 +34,7 @@ import { handleSpawn } from '../../http-helpers.js';
 import { defaultExcludedMcpIds, deleteMcp, getMcp, isGoogleMcpServer, McpManagedServerError, blockedNotesConnector, listVisibleMcp, mcpOAuthClient, missionTransport, presentMcpServer, redactMcpServer, resolveMcpDraft, setMcpOAuth, setMcpScope, mcpScopeUnsupported, type McpHttpConfig, type McpStdioConfig, upsertMcp, markMcpConnected } from '../../mcp.js';
 import { checkMcpServer } from '../../mcp-check.js';
 import { justReached, noteCheck } from '../../mcp-check-memory.js';
+import { readMcpScript } from '../../mcp-script.js';
 import { buildAuthorizeUrl, discoverOAuth, dynamicRegister, exchangeCode, OAUTH_CALLBACK_PATH, OAuthExchangeError, OAuthFlowError, oauthErrorCode, oauthFlowCompletion, oauthRedirectUri, oauthReturnPath, oauthState, pkcePair, putPending, settleState, takePending, usedState, type OAuthReturn } from '../../oauth.js';
 import { apiPort } from '../../api-url.js';
 import { accountConnectorsLocked, accountConnectorsPolicy, isHiddenAccountConnector } from '../../account-connectors.js';
@@ -105,6 +106,11 @@ const McpCheckBody = z.object({
     z.object({ type: z.literal('stdio'), command: z.string().min(1).max(1_024), args: z.array(z.string().max(8_192)).max(100).optional(), env: McpStrings.optional() }),
   ]),
 });
+
+/** `POST /api/mcp/script`. */
+const McpScriptBody = z.object({
+  url: z.string().max(2_048).refine((url) => URL.canParse(url) && new URL(url).protocol === 'https:'),
+}).strict();
 
 const skillWriteSchema = z.object({
   id: z.string().trim().regex(/^[a-z0-9._-]+$/).refine((id) => id !== '.' && id !== '..').optional(),
@@ -2345,6 +2351,33 @@ export function registerRoutes(app: express.IRouter): void {
       // Whatever failed here may quote what it was given: a generic word.
       console.warn(`[timon] mcp check failed: ${(err as Error).name}`);
       res.status(500).json(apiError('mcp_check_failed', 'the check could not be run'));
+    }
+  });
+
+  // The text of an install script, read and never run: the window looks in it
+  // for the server it declares. Only the address comes here, never the key
+  // pasted along with it (`.strict()` refuses anything else).
+  app.post('/api/mcp/script', async (req, res) => {
+    try {
+      if (!requireAuth(req, res)) return;
+      const refusal = mcpCheckRefusal(req);
+      if (refusal) {
+        rejectOverride(req, res, 'mcp.script_denied', 'mcp', refusal);
+        return;
+      }
+      if (rejectIfDenied(req, res, 'mcp:manage')) return;
+      const body = McpScriptBody.safeParse(req.body ?? {});
+      if (!body.success) {
+        res.status(400).json(apiError('mcp_script_invalid', 'a script is read from an https address'));
+        return;
+      }
+      const gone = new AbortController();
+      res.on('close', () => gone.abort());
+      auditRequest(req, 'mcp.script', `https ${mcpHostLabel(body.data.url)}`);
+      res.json(await readMcpScript({ url: body.data.url, signal: gone.signal }));
+    } catch (err) {
+      console.warn(`[timon] mcp script read failed: ${(err as Error).name}`);
+      res.status(500).json(apiError('mcp_script_failed', 'the script could not be read'));
     }
   });
 
