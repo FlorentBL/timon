@@ -2763,6 +2763,11 @@ if (!taskCols.includes('chain_step_id')) {
   db.exec(`ALTER TABLE tasks ADD COLUMN chain_step_id TEXT`);
   inferChainStepIds();
 }
+// The catch-up sweeps ask these every 120 s, on a table of thousands of rows.
+// Both conditions would otherwise walk the whole table, reading past each
+// row's long texts to reach the late columns.
+db.exec(`CREATE INDEX IF NOT EXISTS idx_tasks_chain_step ON tasks(chain_step_id, deps) WHERE chain_step_id IS NOT NULL`);
+db.exec(`CREATE INDEX IF NOT EXISTS idx_tasks_done_window ON tasks(type, updated_at) WHERE status = 'DONE'`);
 
 /**
  * The one-time inference of `chain_step_id` for chains with a frozen copy.
@@ -4684,6 +4689,23 @@ const listTaskDependentsStmt = db.prepare(
    ORDER BY created_at ASC`,
 );
 const isVerificationRootStmt = db.prepare(`SELECT 1 FROM tasks WHERE verification_root_id = ? LIMIT 1`);
+const DEPENDS_ON_SQL = `CASE WHEN json_valid(deps) AND json_type(deps) = 'array'
+  THEN EXISTS (SELECT 1 FROM json_each(deps) WHERE value = ?)
+  ELSE 0
+END`;
+const hasStepChildStmt = db.prepare(
+  `SELECT 1 FROM tasks WHERE chain_step_id = ? AND ${DEPENDS_ON_SQL} LIMIT 1`,
+);
+// The dependents that stand for a step, read among step tasks only.
+const listStepDependentsStmt = db.prepare(
+  `SELECT * FROM tasks WHERE chain_step_id IS NOT NULL AND ${DEPENDS_ON_SQL}
+   ORDER BY created_at ASC, rowid ASC`,
+);
+const countOpenTasksByAgentStmt = db.prepare(
+  `SELECT agent_name, COUNT(*) AS n FROM tasks
+    WHERE status IN ('PENDING', 'IN_PROGRESS') AND id IS NOT ?
+    GROUP BY agent_name`,
+);
 // A DONE task whose chain waits for a person's approval is still at work for
 // its group: the end-of-batch recap waits for the decision.
 const groupActiveCountStmt = db.prepare(
@@ -7154,6 +7176,14 @@ export const dbApi = {
   hasChildTask(taskId: string, type: 'review' | 'merge', since = 0): boolean {
     return hasChildTaskStmt.get(type, since, taskId) !== undefined;
   },
+  /** Does a task of step `stepId` depend on `taskId`? */
+  hasStepChild(taskId: string, stepId: string): boolean {
+    return hasStepChildStmt.get(stepId, taskId) !== undefined;
+  },
+  /** PENDING and IN_PROGRESS tasks per agent name, `exclude` not counted. */
+  countOpenTasksByAgent(exclude?: string): { agent_name: string; n: number }[] {
+    return countOpenTasksByAgentStmt.all(exclude ?? null) as { agent_name: string; n: number }[];
+  },
   /** Tasks eligible for dispatch: PENDING, deps satisfied (caller checks deps),
    *  scheduled_at in the past or unset. */
   listPendingReady(): TaskRow[] {
@@ -7528,7 +7558,7 @@ export const dbApi = {
     const frontier = [...chain.keys()];
     while (frontier.length > 0) {
       const id = frontier.pop()!;
-      for (const t of listTaskDependentsStmt.all(id) as TaskRow[]) {
+      for (const t of listStepDependentsStmt.all(id) as TaskRow[]) {
         if (chain.has(t.id) || !t.chain_step_id || t.landing) continue;
         if (t.verification_root_id && t.verification_root_id !== rootId) continue;
         chain.set(t.id, t);
