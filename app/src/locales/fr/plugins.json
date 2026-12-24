@@ -699,6 +699,8 @@
         "todos": "Lire ou modifier le carnet TO DO",
         "triggers": "Lire, modifier ou déclencher des déclencheurs",
         "routines": "Lire ou modifier des routines",
+        "kanbanPipelines": "Lire ou modifier les pipelines du Kanban, ou leur ajouter des étapes",
+        "approvals": "Voir les validations en attente sur ses propres tâches",
         "pipelines": "Lire, modifier ou lancer des pipelines",
         "notify": "Vous envoyer des notifications",
         "storage": "Garder ses propres données sur cet ordinateur",

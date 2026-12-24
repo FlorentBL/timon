@@ -699,6 +699,8 @@
         "todos": "Read or change the TO DO notebook",
         "triggers": "Read, change or fire triggers",
         "routines": "Read or change routines",
+        "kanbanPipelines": "Read or change Kanban pipelines, or add steps to them",
+        "approvals": "See the approvals waiting on its own tasks",
         "pipelines": "Read, change or run pipelines",
         "notify": "Send you notifications",
         "storage": "Keep its own data on this computer",

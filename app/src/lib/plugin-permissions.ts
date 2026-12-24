@@ -28,6 +28,7 @@ const OWN_LINE: Readonly<Record<string, string>> = {
 /** A family, by the first segment of the permission. Anything else keeps its raw id. */
 const FAMILIES: Readonly<Record<string, string>> = {
   missions: 'missions', kanban: 'kanban', todos: 'todos', triggers: 'triggers', routines: 'routines',
+  'kanban-pipelines': 'kanbanPipelines', approvals: 'approvals',
   pipelines: 'pipelines', notify: 'notify', storage: 'storage', settings: 'settings', secrets: 'secrets',
   accounts: 'accounts', plugins: 'plugins', system: 'system', backup: 'backup', browser: 'browser',
   docs: 'docs', license: 'license', users: 'users', events: 'events', realtime: 'realtime', usage: 'usage',
