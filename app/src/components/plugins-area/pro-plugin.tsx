@@ -44,7 +44,6 @@ export function proFace(id: string, view: PluginView | null, page: CatalogPlugin
     imageUrl: catalogMediaProxyUrl(view?.entry?.icon ?? null),
     coverUrl: view?.card.coverUrl ?? catalogMediaProxyUrl(page?.media.cover ?? null),
     palette: view?.installed?.palette ?? page?.page.palette ?? null,
-    bundled: false,
   };
 }
 

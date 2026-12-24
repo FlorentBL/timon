@@ -53,32 +53,30 @@ export const BRAND_ALIASES: Record<string, string> = {
   codex: 'openai', copilot: 'github', zai: 'zhipu', glm: 'zhipu', kimi: 'moonshot',
 };
 
-/** Hues of the providers' logos, where a brand has a colour of its own. */
-export const BRAND_HUES: Record<string, number> = {
-  anthropic: 45, claude: 45, openai: 170, xai: 270, grok: 270, github: 285, moonshot: 255,
-  zhipu: 250, qwen: 295, ollama: 80, opencode: 60, pi: 150, llmtr: 20,
-};
-
-/** The brands' own colours, for the banner of a provider's page. A logo in black stays black. */
+/**
+ * The brands' own colours, for a provider's tile (the first) and the banner of
+ * its page. A logo in black stays black. A further colour stays close to the
+ * first: a contrasting one would show on the banner and nowhere on the tile.
+ */
 export const BRAND_COLORS: Record<string, readonly string[]> = {
-  anthropic: ['#D97757', '#191919'],
+  anthropic: ['#D97757'],
   claude: ['#D97757', '#C15F3C'],
   openai: ['#000000'],
   xai: ['#000000'],
   grok: ['#000000'],
   ollama: ['#000000'],
-  moonshot: ['#16191E', '#1783FF'],
+  moonshot: ['#16191E'],
   deepseek: ['#4D6BFE'],
   mistral: ['#FA500F', '#FFAF00', '#E10500'],
   qwen: ['#615CED'],
-  gemini: ['#4285F4', '#9B72CB', '#D96570'],
+  gemini: ['#4285F4', '#9B72CB'],
   zhipu: ['#3859FF'],
   meta: ['#0866FF', '#0082FB'],
   github: ['#24292F', '#5E6369'],
   opencode: ['#131010', '#656363'],
   nous: ['#000000'],
   pi: ['#000000'],
-  llmtr: ['#0F172A', '#DC2626'],
+  llmtr: ['#0F172A'],
 };
 
 /** An image served by OUR upload route, or the SVG logo a provider declared

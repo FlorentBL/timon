@@ -23,6 +23,7 @@ import { SourceNotice } from '../../also-in';
 import { useAreaNav } from '../../area-nav';
 import { PluginCover } from '../../cover';
 import { ItemDetails } from '../../items/details';
+import { itemLook } from '../../icon-look';
 import { ORIGIN_HUES, openSkill, skillTile } from '../../items/entry-rows';
 import { ItemPage, ItemTile } from '../../items/pieces';
 import { PluginEmptyState } from '../../pieces';
@@ -169,7 +170,7 @@ function SkillSheet({ entry }: { entry: SkillEntry }): ReactElement {
           item: { ...item, usedBy },
           cover: (
             <PluginCover
-              source={{ kind: 'skill', id: skill.id, name: item.name, imageUrl: null, hue: ORIGIN_HUES[entry.origin], mark: <ScrollText className="size-full" strokeWidth={1.1} /> }}
+              source={{ kind: 'skill', id: skill.id, name: item.name, imageUrl: null, look: itemLook(null, ORIGIN_HUES[entry.origin]), mark: <ScrollText className="size-full" strokeWidth={1.1} /> }}
             />
           ),
           tile: <ItemTile value={skillTile(entry, 'lg')} />,

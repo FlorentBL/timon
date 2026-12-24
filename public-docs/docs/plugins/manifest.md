@@ -80,10 +80,12 @@ The page of a plugin opens on a banner, with the plugin's tile resting on its lo
 
 1. your `cover`, shown full width. It is not repeated among the screenshots. Make it 1600 × 400 (4:1) and keep what matters in the middle: the banner has a fixed height, so a narrow window crops the sides and a wide one the top and bottom. The image is never stretched. If it cannot be loaded, the banner falls back to the colours below;
 2. a gradient of your `palette`, two to four `#rrggbb` colours, the first one as the ground;
-3. a gradient of your logo's own colours: the colours written in the SVG of your picture or of your `icon` (a provider Timon knows has its brand's colours). A black, white or grey logo gives a black and grey banner;
-4. a gradient in the hue of your category.
+3. the colours of your tile, as it is drawn:
+   - the catalog's picture of your plugin: that picture's own colours, black and grey included;
+   - a provider Timon knows: its brand's colours;
+   - your `icon`, which the tile repaints in the hue of your category: that same hue, whatever colour the file is drawn in.
 
-Declare a `palette` when your logo does not say your brand: an `icon` drawn in plain black only for its shape, for instance, gives a grey banner.
+Declare a `palette` when the banner should use other colours than your tile.
 
 ### How the catalog shows your plugin
 

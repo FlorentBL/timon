@@ -5,10 +5,13 @@
  * `plugins.cover` occupant, the product's occupant, and what finds the colours.
  */
 import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
-import { coverPaint, readPalette, svgColors } from '@/lib/cover-art';
+import { coverPaint, readPalette } from '@/lib/cover-art';
+import { imageColors } from '@/lib/image-colors';
+import { CATEGORY_HUES } from '@/lib/plugin-categories';
 import { PLUGINS_COVER_SLOT } from '@/lib/plugin-host/slots';
 import { cn } from '@/lib/utils';
 import { PluginCoverProvider, usePluginCover, type PluginCoverValue } from './cover-context';
+import type { IconLook } from './icon-look';
 import { Piece } from './pieces';
 
 const BOX = 'h-[232px] w-full overflow-hidden rounded-[26px] max-[760px]:h-[168px] max-[760px]:rounded-[20px] max-[480px]:h-[128px]';
@@ -46,65 +49,38 @@ export type CoverSource = {
   imageUrl: string | null;
   /** As declared: validated here. */
   palette?: unknown;
-  /** The logo's colours, when they are already known. */
-  logo?: readonly string[];
-  /** Else SVGs to read them from, the first that names a colour. Addresses of the daemon or `data:` URLs. */
-  svgs?: readonly (string | null)[];
-  /** The category's or the origin's hue, the last resort. */
-  hue: number;
+  /** How the tile draws the icon: what the banner is painted from without a palette. */
+  look: IconLook;
   mark: ReactNode;
 };
 
-const SVG_MAX = 256 * 1024;
-const colorCache = new Map<string, Promise<string[]>>();
-
-async function fetchColors(url: string): Promise<string[]> {
-  if (url.startsWith('data:image/svg+xml,')) return svgColors(decodeURIComponent(url.slice(url.indexOf(',') + 1)));
-  // Nothing but what the daemon serves is ever asked for.
-  if (!url.startsWith('/api/')) return [];
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`GET ${url} → ${response.status}`);
-  if (!response.headers.get('content-type')?.includes('svg')) return [];
-  return svgColors((await response.text()).slice(0, SVG_MAX));
-}
-
-/** Never rejects: an unreadable picture has no colour, and is asked again next time. */
-function colorsOfSvg(url: string): Promise<string[]> {
-  let colors = colorCache.get(url);
-  if (!colors) {
-    colors = fetchColors(url).catch(() => { colorCache.delete(url); return []; });
-    colorCache.set(url, colors);
-  }
-  return colors;
-}
-
-/** The colours of the first SVG that names one; `null` while reading. */
-function useSvgColors(urls: readonly string[]): string[] | null {
-  const key = urls.join('\n');
-  const [found, setFound] = useState<{ key: string; colors: string[] } | null>(null);
+/** The colours of a picture; `null` while reading, none without one. */
+function useImageColors(url: string | null): string[] | null {
+  const [found, setFound] = useState<{ url: string; colors: string[] } | null>(null);
   useEffect(() => {
-    if (!key) return undefined;
+    if (!url) return undefined;
     let live = true;
-    void (async () => {
-      let colors: string[] = [];
-      for (const url of key.split('\n')) {
-        colors = await colorsOfSvg(url);
-        if (colors.length > 0) break;
-      }
-      if (live) setFound({ key, colors });
-    })();
+    void imageColors(url).then((colors) => { if (live) setFound({ url, colors }); });
     return () => { live = false; };
-  }, [key]);
-  if (!key) return [];
-  return found?.key === key ? found.colors : null;
+  }, [url]);
+  if (!url) return [];
+  return found?.url === url ? found.colors : null;
 }
 
-/** `null` while the logo is being read: a banner does not change colour under the eyes. */
+/** `null` while the icon is being read: a banner does not change colour under the eyes. */
 function useCoverValue(source: CoverSource): PluginCoverValue | null {
-  const known = readPalette(source.palette).length > 0 || (source.logo?.length ?? 0) > 0;
-  const read = useSvgColors(known ? [] : (source.svgs ?? []).filter((url): url is string => Boolean(url)));
+  const { look } = source;
+  const declared = readPalette(source.palette).length > 0;
+  const read = useImageColors(!declared && look.drawn === 'image' ? look.url : null);
   if (read === null) return null;
-  const { background, ink } = coverPaint({ seed: source.id, hue: source.hue, palette: source.palette, logo: source.logo?.length ? source.logo : read });
+  const shown = look.drawn !== 'image' ? look : read.length > 0 ? { drawn: 'logo' as const, colors: read } : look.otherwise;
+  const { background, ink } = coverPaint({
+    seed: source.id,
+    palette: source.palette,
+    logo: shown.drawn === 'logo' ? shown.colors : [],
+    // A logo without a single usable colour takes the hue of no category.
+    hue: shown.drawn === 'tinted' ? shown.hue : CATEGORY_HUES.other,
+  });
   return { kind: source.kind, id: source.id, name: source.name, imageUrl: source.imageUrl, background, ink, mark: source.mark };
 }
 

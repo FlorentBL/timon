@@ -14,6 +14,7 @@ import { t } from '@/lib/i18n';
 import { GOOGLE_CONNECTOR_ROUTE } from '@/plugins-client/google-connector/model';
 import { CARD_GRID } from '@/plugins-client/mcp-apps/connectors-section';
 import type { CoverSource } from '../cover';
+import { itemLook } from '../icon-look';
 import type { ItemTileValue } from '../items/context';
 import { ItemTile } from '../items/pieces';
 import { ProviderWords } from '../provided-by';
@@ -41,19 +42,15 @@ function connectorMark(entry: ConnectorEntry): ReactElement {
   return <Plug className="size-full" strokeWidth={1.1} />;
 }
 
-/** The banner of a connector's page: the catalogue's palette, else its mark's colours. */
+/** The banner of a connector's page: the catalogue's palette, else its tile's colours. */
 export function connectorCover(entry: ConnectorEntry): CoverSource {
-  const logo = entry.logo
-    ? [...(entry.logo.mark?.paths ?? []).flatMap((path) => (path.fill ? [path.fill] : [])), entry.logo.color]
-    : [];
   return {
     kind: 'connector',
     id: entry.item.id,
     name: entry.item.name,
     imageUrl: null,
     palette: entry.view?.palette,
-    logo,
-    hue: CONNECTOR_HUE,
+    look: itemLook(entry.logo, CONNECTOR_HUE),
     mark: connectorMark(entry),
   };
 }

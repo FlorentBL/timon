@@ -196,7 +196,7 @@ function PageGate({ view }: { view: PluginView | null }): ReactElement | null {
 function Header({ model, page, view, area }: Parameters<typeof Actions>[0]): ReactElement {
   return (
     <div>
-      <PluginCover source={pluginCoverSource({ ...model, bundled: view?.bundled === true })} />
+      <PluginCover source={pluginCoverSource(model)} />
       <HeadingBar>
         <TileOnCover>
           <PluginTile value={{ id: model.id, name: model.name, category: model.category, brand: model.brand, iconUrl: model.iconUrl, imageUrl: model.imageUrl, size: 'lg' }} />

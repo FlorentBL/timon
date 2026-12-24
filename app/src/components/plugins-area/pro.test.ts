@@ -117,12 +117,12 @@ test('the plugin page shows the shipped benefits ahead of the catalog’s README
 
 test('the offer and the plugin’s page paint the same banner from the catalog’s icon', () => {
   const [view] = pluginViews([], [LISTED]);
-  const fromPage = pluginCoverSource({ ...pageModel(null, view!, null), bundled: false });
+  const fromPage = pluginCoverSource(pageModel(null, view!, null));
   const fromOffer = pluginCoverSource(proFace('multi-user', view!, null));
-  for (const key of ['imageUrl', 'palette', 'logo', 'svgs', 'hue', 'mark'] as const) {
+  for (const key of ['imageUrl', 'palette', 'look', 'mark'] as const) {
     assert.deepEqual(fromOffer[key], fromPage[key], key);
   }
-  assert.ok(fromOffer.svgs?.[0], 'the catalog’s icon gives the colours');
+  assert.equal(fromOffer.look.drawn, 'image', 'the catalog’s icon gives the colours');
 });
 
 test('a Pro plugin not loaded for want of the licence leads to the offer, catalog or not', () => {

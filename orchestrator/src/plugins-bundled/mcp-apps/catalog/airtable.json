@@ -52,7 +52,6 @@
       "source": "https://simpleicons.org/?q=airtable"
     }
   },
-  "palette": ["#18BFFF", "#FCB400", "#F82B60"],
   "reviewed": {
     "on": "2026-11-04",
     "probe": "oauth: 401 then metadata and dynamic client registration accepted"

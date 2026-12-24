@@ -11,14 +11,15 @@ import { useState, type ComponentType, type CSSProperties, type ReactElement, ty
 import {
   Activity, AudioLines, Blocks, Check, CodeXml, Cpu, Loader2, MessageCircle, Palette, PenLine, Users, type LucideIcon,
 } from 'lucide-react';
-import { BRAND_HUES, BrandMark } from '@/components/brand-mark';
+import { BrandMark } from '@/components/brand-mark';
 import { Picto } from '@/components/picto';
 import { CatalogTrustBadge } from '@/components/plugin-install-catalog';
 import { Button } from '@/components/ui/button';
 import { t } from '@/lib/i18n';
-import { CATEGORY_HUES, type PluginCategory } from '@/lib/plugin-categories';
+import type { PluginCategory } from '@/lib/plugin-categories';
 import { SlotSingle, useSlotEntries } from '@/lib/plugin-host/render';
 import { CardShell, KindTag } from './card-shell';
+import { pluginLook } from './icon-look';
 import { ProBadge } from './pro-badge';
 import { Marked, RowShell } from './row-shell';
 import {
@@ -67,6 +68,9 @@ const TILE_SIZES: Record<PluginTileValue['size'], { box: string; glyph: string }
   lg: { box: 'h-[84px] w-[84px]', glyph: 'h-9 w-9' },
 };
 
+/** A tile in a logo's own colours; the ring keeps a white one, or a black one, visible. */
+export const LOGO_TILE = 'ring-1 ring-inset ring-black/[0.06] dark:ring-white/10';
+
 export function ProductPluginTile(): ReactElement | null {
   const tile = usePluginTile();
   // Keyed by address: a tile reused for another plugin tries that one's picture.
@@ -74,21 +78,21 @@ export function ProductPluginTile(): ReactElement | null {
   if (!tile) return null;
   const { box, glyph } = TILE_SIZES[tile.size];
   const Icon = CATEGORY_ICONS[tile.category];
-  const hue = (tile.brand ? BRAND_HUES[tile.brand] : undefined) ?? CATEGORY_HUES[tile.category];
-  const image = tile.imageUrl;
-  if (image && image !== broken) {
+  const look = pluginLook(tile);
+  if (look.drawn === 'image' && look.url !== broken) {
     return (
       <span aria-hidden data-plugin-tile={tile.id} className={cn('shrink-0 overflow-hidden rounded-[26%] bg-secondary', box)}>
-        <img src={image} alt="" className="size-full object-cover" onError={() => setBroken(image)} />
+        <img src={look.url} alt="" className="size-full object-cover" onError={() => setBroken(look.url)} />
       </span>
     );
   }
+  const own = look.drawn === 'image' ? look.otherwise : look;
   return (
     <span
       aria-hidden
       data-plugin-tile={tile.id}
-      className={cn('timon-plugin-tile grid shrink-0 place-items-center rounded-[26%]', box)}
-      style={{ '--tile-h': hue } as CSSProperties}
+      className={cn('grid shrink-0 place-items-center rounded-[26%]', own.drawn === 'logo' ? LOGO_TILE : 'timon-plugin-tile', box)}
+      style={own.drawn === 'logo' ? { backgroundColor: own.fill, color: own.ink } : { '--tile-h': own.hue } as CSSProperties}
     >
       {tile.brand
         ? <BrandMark brand={tile.brand} className={glyph} />
