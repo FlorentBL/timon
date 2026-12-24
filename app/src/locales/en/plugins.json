@@ -443,11 +443,21 @@
     },
     "install": {
       "sectionLabel": "Install a plugin",
-      "button": "Install a plugin",
       "reading": "Reading…",
+      "drop": {
+        "title": "Drop a plugin here",
+        "formats": "Folder, .tgz or .zip",
+        "chooseFolder": "Choose a folder",
+        "chooseArchive": "Choose an archive",
+        "sendArchive": "Send from this computer",
+        "reminder": "You will see its details before anything is installed",
+        "veil": "Drop to install this plugin",
+        "many": "Drop a single file.",
+        "format": "A plugin archive ends in .tgz or .zip.",
+        "folder": "A folder cannot be dropped: drop the plugin’s .tgz or .zip archive, or choose the folder."
+      },
       "pickFolder": "Choose a plugin folder…",
       "pickArchive": "Choose a plugin archive (.tgz or .zip)…",
-      "hintDesktop": "A plugin folder, or its .tgz or .zip archive. You will see its details before anything is installed.",
       "available": "Found in the plugins folder, not installed ({count})",
       "previewFailed": "Could not read this plugin",
       "pickerFailed": "The file picker could not open.",
@@ -580,8 +590,7 @@
       },
       "pickFolderRemote": "Choose a plugin folder on the connected machine…",
       "pickArchiveRemote": "Choose a plugin archive on the connected machine…",
-      "uploadArchive": "Send an archive from this computer…",
-      "hintRemote": "A plugin folder or its .tgz or .zip archive on the machine this window is connected to, or an archive sent from this computer. You will see its details before anything is installed."
+      "uploadArchive": "Send an archive from this computer…"
     },
     "uninstall": {
       "action": "Uninstall",

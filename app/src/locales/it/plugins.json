@@ -333,11 +333,9 @@
     },
     "install": {
       "sectionLabel": "Installa un plugin",
-      "button": "Installa un plugin",
       "reading": "Lettura…",
       "pickFolder": "Scegli una cartella di plugin…",
       "pickArchive": "Scegli un archivio di plugin (.tgz o .zip)…",
-      "hintDesktop": "Una cartella di plugin, o il suo archivio .tgz o .zip. Vedrai i dettagli prima che venga installato qualcosa.",
       "available": "Trovati nella cartella dei plugin, non installati ({count})",
       "previewFailed": "Impossibile leggere questo plugin",
       "pickerFailed": "Impossibile aprire il selettore di file.",
@@ -457,8 +455,7 @@
       },
       "pickFolderRemote": "Scegli una cartella di plugin sulla macchina connessa…",
       "pickArchiveRemote": "Scegli un archivio di plugin sulla macchina connessa…",
-      "uploadArchive": "Invia un archivio da questo computer…",
-      "hintRemote": "Una cartella di plugin o il suo archivio .tgz o .zip sulla macchina a cui è connessa questa finestra, oppure un archivio inviato da questo computer. Vedrai i dettagli prima che venga installato qualcosa."
+      "uploadArchive": "Invia un archivio da questo computer…"
     },
     "spawn": {
       "title": "Avviare missioni",

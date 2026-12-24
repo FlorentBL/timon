@@ -443,11 +443,21 @@
     },
     "install": {
       "sectionLabel": "Installer un plugin",
-      "button": "Installer un plugin",
       "reading": "Lecture…",
+      "drop": {
+        "title": "Déposez un plugin ici",
+        "formats": "Dossier, .tgz ou .zip",
+        "chooseFolder": "Choisir un dossier",
+        "chooseArchive": "Choisir une archive",
+        "sendArchive": "Envoyer depuis cet ordinateur",
+        "reminder": "Vous verrez sa fiche avant toute installation",
+        "veil": "Déposez pour installer ce plugin",
+        "many": "Déposez un seul fichier.",
+        "format": "Une archive de plugin se termine par .tgz ou .zip.",
+        "folder": "Un dossier ne peut pas être déposé : déposez l’archive .tgz ou .zip du plugin, ou choisissez le dossier."
+      },
       "pickFolder": "Choisir un dossier de plugin…",
       "pickArchive": "Choisir une archive de plugin (.tgz ou .zip)…",
-      "hintDesktop": "Un dossier de plugin, ou son archive .tgz ou .zip. Vous verrez sa fiche avant que quoi que ce soit ne soit installé.",
       "available": "Trouvés dans le dossier des plugins, non installés ({count})",
       "previewFailed": "Impossible de lire ce plugin",
       "pickerFailed": "Le sélecteur de fichiers n'a pas pu s'ouvrir.",
@@ -580,8 +590,7 @@
       },
       "pickFolderRemote": "Choisir un dossier de plugin sur la machine connectée…",
       "pickArchiveRemote": "Choisir une archive de plugin sur la machine connectée…",
-      "uploadArchive": "Envoyer une archive depuis cet ordinateur…",
-      "hintRemote": "Un dossier de plugin ou son archive .tgz ou .zip sur la machine à laquelle cette fenêtre est connectée, ou une archive envoyée depuis cet ordinateur. Vous verrez sa fiche avant que quoi que ce soit ne soit installé."
+      "uploadArchive": "Envoyer une archive depuis cet ordinateur…"
     },
     "uninstall": {
       "action": "Désinstaller",

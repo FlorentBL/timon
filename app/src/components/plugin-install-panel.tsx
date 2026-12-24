@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * "Install a plugin" in the local gallery (TODO #332): pick a folder, a
+ * "Install a plugin" in the local gallery (TODO #332): drop or pick a folder, a
  * `.tgz` or a `.zip` (TODO #345) on this computer, or one of the packages dropped in the plugins
  * folder and not installed yet. Every route opens the same sheet
  * (`usePluginInstall`), and only its Install button installs.
@@ -15,16 +15,10 @@
  * of this computer is sent with the file input.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Archive, Blocks, ChevronDown, FolderOpen, PackagePlus, Upload } from 'lucide-react';
+import { Archive, Blocks, FolderOpen, PackagePlus, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import { PluginKindBadge } from '@/components/plugin-kind-badge';
 import { Button } from '@/components/ui/button';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
 import { usePluginInstall } from '@/components/use-plugin-install';
 import {
   ARCHIVE_ACCEPT,
@@ -38,6 +32,8 @@ import { nativePickerReachesDaemon } from '@/lib/directory-pick';
 import { activeMachineId } from '@/lib/machines/machine-storage';
 import { sseOn } from '@/lib/sse-stream';
 import { t } from '@/lib/i18n';
+import { carriesFiles, pluginDropRefusal, readPluginDrop } from '@/lib/plugin-drop';
+import { cn } from '@/lib/utils';
 
 type NativePicker = (kind: 'folder' | 'archive') => Promise<string | null>;
 
@@ -56,8 +52,8 @@ function nativePicker(): NativePicker | null {
 export function PluginInstallPanel({ onInstalled }: { onInstalled: () => Promise<void> }): React.ReactElement {
   const [candidates, setCandidates] = useState<PluginCandidate[]>([]);
   const [picker, setPicker] = useState<NativePicker | null>(null);
+  const [over, setOver] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
-  const menuButton = useRef<HTMLButtonElement>(null);
   const daemonPicker = useDirectoryPicker();
 
   const loadCandidates = useCallback(async () => {
@@ -77,8 +73,7 @@ export function PluginInstallPanel({ onInstalled }: { onInstalled: () => Promise
 
   const pickNative = async (kind: 'folder' | 'archive'): Promise<void> => {
     if (!picker) return;
-    // The menu item is gone by the time the sheet closes: its button is the way back.
-    returnFocus.remember(menuButton.current);
+    returnFocus.remember();
     let path: string | null;
     try { path = await picker(kind); } catch {
       toast.error(t('pluginsPage.install.pickerFailed'));
@@ -88,7 +83,7 @@ export function PluginInstallPanel({ onInstalled }: { onInstalled: () => Promise
   };
 
   const pickOnDaemon = async (kind: 'folder' | 'archive'): Promise<void> => {
-    returnFocus.remember(menuButton.current);
+    returnFocus.remember();
     const pick = kind === 'folder' ? await daemonPicker.pick('') : await daemonPicker.pickFile('', ARCHIVE_ENDINGS);
     if (pick.status === 'chosen') await show(kind, () => stagePath(pick.path), { operation: 'stage', inputs: { path: pick.path } });
     else reportDirectoryPick(pick);
@@ -97,65 +92,96 @@ export function PluginInstallPanel({ onInstalled }: { onInstalled: () => Promise
   const onFile = async (event: React.ChangeEvent<HTMLInputElement>): Promise<void> => {
     const file = event.target.files?.[0];
     event.target.value = '';
-    returnFocus.remember(menuButton.current);
     if (file) await stageFile(file);
   };
 
+  const onDragOver = (event: React.DragEvent<HTMLDivElement>): void => {
+    if (!carriesFiles(event.dataTransfer)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = staging === null ? 'copy' : 'none';
+    setOver(staging === null);
+  };
+
+  const onDrop = (event: React.DragEvent<HTMLDivElement>): void => {
+    if (!carriesFiles(event.dataTransfer)) return;
+    event.preventDefault();
+    setOver(false);
+    if (staging !== null) return;
+    const drop = readPluginDrop(event.dataTransfer);
+    if (!drop) return;
+    if (!drop.ok) {
+      toast.error(pluginDropRefusal(drop.reason));
+      return;
+    }
+    returnFocus.remember();
+    void stageFile(drop.file);
+  };
+
+  const reading = staging !== null && !staging.startsWith('detected:');
+
   return (
-    <section className="mt-4 flex flex-col gap-3" aria-label={t('pluginsPage.install.sectionLabel')}>
-      <div className="flex flex-wrap items-center gap-2">
-        <input ref={fileInput} type="file" accept={ARCHIVE_ACCEPT} className="hidden" onChange={(e) => void onFile(e)} />
-        {picker
-          ? (
-            // Non-modal: its items end up opening the review dialog (TIM-0035).
-            <DropdownMenu modal={false}>
-              <DropdownMenuTrigger asChild>
-                <Button ref={menuButton} size="sm" disabled={staging !== null} className="gap-1.5">
-                  <PackagePlus className="h-4 w-4" aria-hidden />
-                  {staging ? t('pluginsPage.install.reading') : t('pluginsPage.install.button')}
-                  <ChevronDown className="h-3.5 w-3.5 opacity-70" aria-hidden />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start">
-                <DropdownMenuItem onSelect={() => void pickNative('folder')} className="gap-2">
-                  <FolderOpen className="h-4 w-4" aria-hidden />
-                  {t('pluginsPage.install.pickFolder')}
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => void pickNative('archive')} className="gap-2">
-                  <Archive className="h-4 w-4" aria-hidden />
-                  {t('pluginsPage.install.pickArchive')}
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          )
-          : (
-            <DropdownMenu modal={false}>
-              <DropdownMenuTrigger asChild>
-                <Button ref={menuButton} size="sm" disabled={staging !== null} className="gap-1.5">
-                  <PackagePlus className="h-4 w-4" aria-hidden />
-                  {staging ? t('pluginsPage.install.reading') : t('pluginsPage.install.button')}
-                  <ChevronDown className="h-3.5 w-3.5 opacity-70" aria-hidden />
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="start">
-                <DropdownMenuItem onSelect={() => void pickOnDaemon('folder')} className="gap-2">
-                  <FolderOpen className="h-4 w-4" aria-hidden />
-                  {t('pluginsPage.install.pickFolderRemote')}
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => void pickOnDaemon('archive')} className="gap-2">
-                  <Archive className="h-4 w-4" aria-hidden />
-                  {t('pluginsPage.install.pickArchiveRemote')}
-                </DropdownMenuItem>
-                <DropdownMenuItem onSelect={() => fileInput.current?.click()} className="gap-2">
-                  <Upload className="h-4 w-4" aria-hidden />
-                  {t('pluginsPage.install.uploadArchive')}
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
+    <section className="flex flex-col gap-4" aria-label={t('pluginsPage.install.sectionLabel')}>
+      <input ref={fileInput} type="file" accept={ARCHIVE_ACCEPT} className="hidden" onChange={(e) => void onFile(e)} />
+      <div
+        onDragEnter={onDragOver}
+        onDragOver={onDragOver}
+        // Moving onto a button of the zone is not leaving it.
+        onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false); }}
+        onDrop={onDrop}
+        data-plugin-drop=""
+        className={cn(
+          'flex flex-col items-center gap-4 rounded-xl border-2 border-dashed px-6 py-10 text-center transition-colors',
+          over ? 'border-primary bg-primary/10' : 'border-muted-foreground/30 bg-muted/30',
+        )}
+      >
+        <span className={cn('flex h-14 w-14 items-center justify-center rounded-full', over ? 'bg-primary/20 text-primary' : 'bg-muted text-muted-foreground')}>
+          <PackagePlus className="h-7 w-7" aria-hidden />
+        </span>
+        <div className="flex flex-col gap-1">
+          <p className="m-0 text-[15px] font-semibold" aria-live="polite">
+            {reading ? t('pluginsPage.install.reading') : t('pluginsPage.install.drop.title')}
+          </p>
+          <p className="m-0 text-[12px] text-muted-foreground">{t('pluginsPage.install.drop.formats')}</p>
+        </div>
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={staging !== null}
+            onClick={() => void (picker ? pickNative('folder') : pickOnDaemon('folder'))}
+            className="gap-1.5"
+            title={t(picker ? 'pluginsPage.install.pickFolder' : 'pluginsPage.install.pickFolderRemote')}
+          >
+            <FolderOpen className="h-4 w-4" aria-hidden />
+            {t('pluginsPage.install.drop.chooseFolder')}
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={staging !== null}
+            onClick={() => void (picker ? pickNative('archive') : pickOnDaemon('archive'))}
+            className="gap-1.5"
+            title={t(picker ? 'pluginsPage.install.pickArchive' : 'pluginsPage.install.pickArchiveRemote')}
+          >
+            <Archive className="h-4 w-4" aria-hidden />
+            {t('pluginsPage.install.drop.chooseArchive')}
+          </Button>
+          {/* Another machine or a browser: an archive of this computer is sent. */}
+          {!picker && (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={staging !== null}
+              onClick={() => { returnFocus.remember(); fileInput.current?.click(); }}
+              className="gap-1.5"
+              title={t('pluginsPage.install.uploadArchive')}
+            >
+              <Upload className="h-4 w-4" aria-hidden />
+              {t('pluginsPage.install.drop.sendArchive')}
+            </Button>
           )}
-        <p className="m-0 text-[12px] text-muted-foreground">
-          {t(picker ? 'pluginsPage.install.hintDesktop' : 'pluginsPage.install.hintRemote')}
-        </p>
+        </div>
+        <p className="m-0 text-[12px] text-muted-foreground">{t('pluginsPage.install.drop.reminder')}</p>
       </div>
 
       {candidates.length > 0 && (

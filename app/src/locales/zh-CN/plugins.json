@@ -343,11 +343,9 @@
     },
     "install": {
       "sectionLabel": "安装插件",
-      "button": "安装插件",
       "reading": "正在读取…",
       "pickFolder": "选择插件文件夹…",
       "pickArchive": "选择插件压缩包（.tgz 或 .zip）…",
-      "hintDesktop": "请选择插件文件夹，或其 .tgz 或 .zip 压缩包。安装前会显示插件详情。",
       "available": "在插件文件夹中找到的未安装插件（{count}）",
       "previewFailed": "无法读取此插件",
       "pickerFailed": "无法打开文件选择器。",
@@ -467,8 +465,7 @@
       },
       "pickFolderRemote": "在所连接的设备上选择插件文件夹…",
       "pickArchiveRemote": "在所连接的设备上选择插件压缩包…",
-      "uploadArchive": "从此电脑上传压缩包…",
-      "hintRemote": "可以在此窗口所连接的设备上选择插件文件夹或 .tgz、.zip 压缩包，也可以从此电脑上传压缩包。安装前会显示插件详情。"
+      "uploadArchive": "从此电脑上传压缩包…"
     },
     "spawn": {
       "title": "启动任务会话",
