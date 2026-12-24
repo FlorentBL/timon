@@ -31,8 +31,9 @@ import { rejectIfAgentDenied, rejectIfAgentPlacementDenied, rejectIfFolderOutOfR
 import { AgentNoCwdError, agentFileForDesktopOpen, browseAgentFiles, deleteAgentPath, mkdirAgentPath, moveAgentPath, openAgentFileRaw, openExternalFileRaw, readExternalFile, renameAgentPath, writeAgentFile, writeExternalFile } from '../../files.js';
 import { sendMedia } from '../../media-send.js';
 import { handleSpawn } from '../../http-helpers.js';
-import { defaultExcludedMcpIds, deleteMcp, getMcp, isGoogleMcpServer, McpManagedServerError, blockedNotesConnector, listVisibleMcp, mcpOAuthClient, missionTransport, presentMcpServer, redactMcpServer, resolveMcpDraft, setMcpOAuth, setMcpScope, mcpScopeUnsupported, type McpHttpConfig, type McpStdioConfig, upsertMcp } from '../../mcp.js';
+import { defaultExcludedMcpIds, deleteMcp, getMcp, isGoogleMcpServer, McpManagedServerError, blockedNotesConnector, listVisibleMcp, mcpOAuthClient, missionTransport, presentMcpServer, redactMcpServer, resolveMcpDraft, setMcpOAuth, setMcpScope, mcpScopeUnsupported, type McpHttpConfig, type McpStdioConfig, upsertMcp, markMcpConnected } from '../../mcp.js';
 import { checkMcpServer } from '../../mcp-check.js';
+import { justReached, noteCheck } from '../../mcp-check-memory.js';
 import { buildAuthorizeUrl, discoverOAuth, dynamicRegister, exchangeCode, OAUTH_CALLBACK_PATH, OAuthExchangeError, OAuthFlowError, oauthErrorCode, oauthFlowCompletion, oauthRedirectUri, oauthReturnPath, oauthState, pkcePair, putPending, settleState, takePending, usedState, type OAuthReturn } from '../../oauth.js';
 import { apiPort } from '../../api-url.js';
 import { accountConnectorsLocked, accountConnectorsPolicy, isHiddenAccountConnector } from '../../account-connectors.js';
@@ -2286,6 +2287,11 @@ export function registerRoutes(app: express.IRouter): void {
         const where = transport.type === 'http' ? mcpHostLabel(transport.url) : 'a host command';
         auditRequest(req, 'mcp.write', `mcp:${id} — ${missionActorLabel(req)} — ${transport.type} ${where}`);
       }
+      // Checked a moment ago with these very values: it shows as connected at once.
+      if (transport.type === 'stdio' || (transport.type === 'http' && !('google' in transport))) {
+        const tried = await resolveMcpDraft(saved.id, transport).catch(() => null);
+        if (tried && !('refusal' in tried) && justReached(tried.transport)) markMcpConnected(saved.id);
+      }
       // The saved server carries the secrets `missionTransport` just put back:
       // a mission must not read them from the response of its own write.
       res.json(mission ? redactMcpServer(saved) : presentMcpServer(saved));
@@ -2326,13 +2332,15 @@ export function registerRoutes(app: express.IRouter): void {
       const gone = new AbortController();
       res.on('close', () => gone.abort());
       auditRequest(req, 'mcp.check', draft.transport.type === 'http' ? `http ${mcpHostLabel(draft.transport.url)}` : 'a host command');
-      res.json(await checkMcpServer({
+      const result = await checkMcpServer({
         transport: draft.transport,
         secrets: draft.secrets,
         // What a person may save and reach anyway, else public addresses only.
         reach: overrideAuthority(req).relaxed ? 'any' : 'public',
         signal: gone.signal,
-      }));
+      });
+      noteCheck(draft.transport, result.ok);
+      res.json(result);
     } catch (err) {
       // Whatever failed here may quote what it was given: a generic word.
       console.warn(`[timon] mcp check failed: ${(err as Error).name}`);

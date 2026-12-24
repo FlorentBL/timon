@@ -491,6 +491,12 @@ export function getMcp(id: string): McpStoredServer | null {
   return readRaw(id);
 }
 
+/** The daemon has just reached this server itself (`mcp-check-memory.ts`). */
+export function markMcpConnected(id: string): void {
+  const stored = getMcp(id);
+  if (stored) writeRaw({ ...stored, last_status: 'connected', last_seen_at: Date.now() });
+}
+
 /** What a masked secret becomes for a caller who may not manage MCP servers. */
 const SECRET_MASK = '***';
 
