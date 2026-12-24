@@ -150,6 +150,18 @@ test('done_limit keeps unfinished tasks, the latest DONE and whole series', asyn
   assert.equal(unwindowed.tasks.length, dbApi.listTasks().length);
 });
 
+test('a closed task whose chain waits for an approval stays in the window, however old', async () => {
+  const waiting = randomUUID();
+  dbApi.createTask(waiting, 'awaits a decision', 'acme.bare', {});
+  dbApi.updateTaskStatus(waiting, 'DONE', { doneComment: 'ok' });
+  db.prepare('UPDATE tasks SET updated_at = 1 WHERE id = ?').run(waiting);
+  const listed = async () => (await get<{ tasks: Row[] }>('/api/tasks?done_limit=1')).tasks.some((t) => t.id === waiting);
+  assert.equal(await listed(), false, 'an old DONE is out of the window');
+
+  dbApi.createChainApproval({ id: randomUUID(), rootTaskId: waiting, taskId: waiting, stepId: 'review', iteration: 1 });
+  assert.equal(await listed(), true);
+});
+
 test('done_project windows the DONE tasks of one project, alone or with done_agent', async () => {
   for (const [name, cfg] of [['alpha.coder', { project: 'alpha' }], ['alpha.reviewer', { project: 'alpha' }], ['beta.coder', { project: 'beta' }]] as const) {
     mkdirSync(agentDir(name), { recursive: true });

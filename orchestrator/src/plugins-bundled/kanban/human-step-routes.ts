@@ -22,7 +22,8 @@ import { apiError } from '../../api-error.js';
 import { dbApi, type ChainHumanStepRow } from '../../db.js';
 import { closeHumanStepWith, humanStepView, mayCloseHumanStep } from '../../human-step.js';
 import { describeStepOutputIssues } from '../../pipeline-step-output.js';
-import { isSessionAuth } from '../../users/identity.js';
+import { isSessionAuth, viewerFromRequest } from '../../users/identity.js';
+import { scopedDb } from '../../users/scoped-db.js';
 import { person, type Person } from './approval-routes.js';
 
 const Params = z.object({ id: z.uuid() });
@@ -41,7 +42,14 @@ const WHAT = 'a person\'s step is closed';
  * the card shows "waiting for you" or "waiting for a person", and the form
  * itself is read through the routes below.
  */
-export type AwaitingPersonView = { id: string; step_id: string; deadline_at: number | null; can_answer: boolean };
+export type AwaitingPersonView = {
+  id: string;
+  step_id: string;
+  deadline_at: number | null;
+  can_answer: boolean;
+  /** The job the step belongs to, which names its card; null when the viewer cannot read its root. */
+  root_title: string | null;
+};
 
 /** The waiting person's steps by task id, read once per board list. */
 export function pendingHumanStepsByTask(): Map<string, ChainHumanStepRow> {
@@ -52,7 +60,13 @@ export function pendingHumanStepsByTask(): Map<string, ChainHumanStepRow> {
 export function awaitingPersonView(req: Request, row: ChainHumanStepRow): AwaitingPersonView {
   const auth = req.auth;
   const viewer = isSessionAuth(auth) && auth.user ? { id: auth.user.id, isSuperadmin: auth.isSuperadmin } : null;
-  return { id: row.id, step_id: row.step_id, deadline_at: row.deadline_at, can_answer: !!viewer && mayCloseHumanStep(viewer, row) };
+  return {
+    id: row.id,
+    step_id: row.step_id,
+    deadline_at: row.deadline_at,
+    can_answer: !!viewer && mayCloseHumanStep(viewer, row),
+    root_title: scopedDb(viewerFromRequest(req)).getTask(row.root_task_id)?.title ?? null,
+  };
 }
 
 /** What the task detail adds for a person's step task still waiting: its card's view. */

@@ -68,6 +68,8 @@ export type ApprovalView = {
   owner_name: string | null;
   /** The viewer may approve or request changes (a session that owns the chain, or a superadmin). */
   can_resolve: boolean;
+  /** The job the step belongs to, which names its card; null when the viewer cannot read its root. */
+  root_title: string | null;
 };
 
 /** The pending approvals by task id, read once for a whole board. */
@@ -91,6 +93,7 @@ export function approvalView(req: Request, row: ChainApprovalRow): ApprovalView 
     owner_user_id: ownerId,
     owner_name: ownerId ? dbApi.getUserById(ownerId)?.name ?? null : null,
     can_resolve: !!viewer && mayResolve(viewer, root),
+    root_title: root?.title ?? null,
   };
 }
 

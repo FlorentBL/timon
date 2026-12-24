@@ -459,11 +459,11 @@ test('the board marks a person\'s step: who may answer it, never who it waits fo
     ((await person(who, 'GET', '/api/tasks')).json.tasks as Card[]).find((t) => t.id === id);
   const mine = await waitingStep('Add the board pill', SIGNED);
   assert.deepEqual((await cardOf('owner', mine.task.id))?.awaiting_person,
-    { id: mine.stepId, step_id: 'sign-off', deadline_at: null, can_answer: true });
+    { id: mine.stepId, step_id: 'sign-off', deadline_at: null, can_answer: true, root_title: 'Add the board pill' });
   assert.equal((await cardOf('admin', mine.task.id))?.awaiting_person?.can_answer, true, 'a superadmin may answer any');
   const theirs = await waitingStep('Add the second pill', NAMED);
   const card = await cardOf('owner', theirs.task.id);
-  assert.deepEqual(card?.awaiting_person, { id: theirs.stepId, step_id: 'check', deadline_at: null, can_answer: false },
+  assert.deepEqual(card?.awaiting_person, { id: theirs.stepId, step_id: 'check', deadline_at: null, can_answer: false, root_title: 'Add the second pill' },
     'the chain\'s owner sees it waits, not for them, and not for whom');
   assert.equal(JSON.stringify(card).includes(other.id), false);
   const asToken = await fetch(`${agentApi}/api/tasks`, { headers: { Authorization: 'Bearer human-test' } });
@@ -471,7 +471,7 @@ test('the board marks a person\'s step: who may answer it, never who it waits fo
   assert.equal(tokenCard?.awaiting_person?.can_answer, false, 'a token never answers');
   // The task's detail carries the same, for its dialog.
   const detail = (await person('owner', 'GET', `/api/tasks/${mine.task.id}`)).json.task as Card;
-  assert.deepEqual(detail.awaiting_person, { id: mine.stepId, step_id: 'sign-off', deadline_at: null, can_answer: true });
+  assert.deepEqual(detail.awaiting_person, { id: mine.stepId, step_id: 'sign-off', deadline_at: null, can_answer: true, root_title: 'Add the board pill' });
   // Answered, it no longer waits.
   assert.equal((await person('owner', 'POST', `/api/kanban/human-steps/${mine.stepId}/close`, { output: { decision: 'ok' } })).status, 200);
   assert.equal((await cardOf('owner', mine.task.id))?.awaiting_person, undefined);
