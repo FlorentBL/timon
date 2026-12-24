@@ -4,14 +4,14 @@
     "subtitle": "How a job goes through the Kanban",
     "backToKanban": "Back to the Kanban",
     "loading": "Loading the pipelines…",
-    "empty": "No pipeline to show.",
+    "empty": "No pipelines to show.",
     "readOnly": "read-only",
-    "leavesWhen": "Leaves when",
+    "leavesWhen": "Done when",
     "stepTitle": "{kind} · {id}",
     "builtinName": {
       "full": "Code, review, merge, doc",
       "code-self": "Code and self-merge",
-      "code-group": "Code in parts, one grouped merge"
+      "code-group": "Code in parts, merge once"
     },
     "kind": {
       "code": "Code",
@@ -23,14 +23,14 @@
       "wait_checks": "Wait for checks",
       "wait_remote_review": "Wait for review",
       "wait_remote_merge": "Wait for merge",
-      "human": "Person's step",
+      "human": "Manual step",
       "plugin": "Plugin step"
     },
     "badge": {
       "builtin": "built-in",
       "mine": "mine",
       "oncePerJob": "once per job",
-      "visits": "{max, plural, one {runs # time at most per chain} other {runs # times at most per chain}}"
+      "visits": "{max, plural, one {runs at most # time per chain} other {runs at most # times per chain}}"
     },
     "list": {
       "label": "Pipelines",
@@ -48,33 +48,33 @@
     },
     "landing": {
       "title": "Integration",
-      "subtitle": "A setting of the pipeline, not of a step",
+      "subtitle": "Set for the whole pipeline, not for one step",
       "markerLabel": "Integration: {landing}",
       "sentence": {
-        "project": "As the project",
+        "project": "Same as the project",
         "target": "Directly in the target",
         "job_merge": "On a branch, merged into the target at the end",
-        "job_keep": "On a branch, kept",
-        "pullRequest": "On a branch, the step above opens the pull request"
+        "job_keep": "On a branch, left unmerged",
+        "pullRequest": "On a branch; the step above opens the pull request"
       },
       "choiceLabel": "How the work reaches the project",
       "choice": {
-        "project": "As the project",
+        "project": "Same as the project",
         "target": "Directly in the target",
         "job_merge": "On a branch, merged into the target at the end",
-        "job_keep": "On a branch, kept"
+        "job_keep": "On a branch, left unmerged"
       },
       "explain": {
-        "project": "The project's integration setting decides: a pull request, or a local merge.",
+        "project": "The project's integration setting chooses between a pull request and a local merge.",
         "target": "No shared branch: each part starts from the project's target and lands there.",
-        "job_merge": "The parts gather on one branch, merged into the target once the series is done.",
-        "job_keep": "The parts gather on one branch, which stays as it is until someone lands it."
+        "job_merge": "All parts share one branch, merged into the target when the series is done.",
+        "job_keep": "All parts share one branch, which stays as it is until someone lands it."
       },
       "pullRequest": "On a branch, then a pull request.",
       "hint": {
-        "job": "The planner can still change the branch or the end for one series.",
-        "pullRequest": "The “Open a pull request” step decides it. Remove it to choose something else.",
-        "builtin": "A built-in pipeline follows the project. Duplicate it to choose another integration."
+        "job": "The planner can still change the branch, or whether it gets merged, for a single series.",
+        "pullRequest": "The “Pull request” step sets this. Remove that step to choose another option.",
+        "builtin": "Built-in pipelines follow the project setting. Duplicate one to choose another integration."
       }
     },
     "legend": {
@@ -82,7 +82,7 @@
       "fail": "→ fail",
       "back": "⇢ back",
       "timeout": "⇢ timeout",
-      "declared": "faded: declared, not run yet"
+      "declared": "faded: declared, but Timon doesn't run it yet"
     },
     "arrow": {
       "max": "max {max}",
@@ -102,28 +102,28 @@
       "merged_sha": "the merged sha ({field}) is a real commit",
       "approved_by_human": "approved by you",
       "pr_opened": "the pull request is open",
-      "checks_green": "every check of the pull request passed",
+      "checks_green": "all pull request checks passed",
       "remote_review_approved": "the pull request is approved on GitHub",
       "pr_merged": "the pull request is merged",
-      "plugin": "{proof} holds on {field}"
+      "plugin": "{field} passes the {proof} check"
     },
     "behaviour": {
-      "ends_chain_without_changes": "Without changes on the branch, the chain ends here",
-      "only_with_changes": "Only when the branch has changes; otherwise the chain ends",
-      "git_only": "Only in a Git project",
+      "ends_chain_without_changes": "The chain ends here if the branch has no changes",
+      "only_with_changes": "Runs only if the branch has changes; otherwise the chain ends",
+      "git_only": "Runs only in Git projects",
       "unreadable_verdict_blocks": "An unreadable verdict blocks the review",
-      "only_with_librarian": "Only when an agent holds the librarian role",
-      "waits_for_every_part": "Waits for every part of the group; the pilot creates it",
+      "only_with_librarian": "Runs only if an agent has the librarian role",
+      "waits_for_every_part": "Waits for every part of the group. The pilot creates its task",
       "lands_through_pull_request": "The job lands through this pull request, even in a project that merges locally",
-      "daemon_pushes": "The daemon pushes and opens it, never an agent",
+      "daemon_pushes": "Timon pushes and opens it, never an agent",
       "github_only": "GitHub only for now",
-      "run_by_daemon": "Run by the daemon: no agent, no model, no instructions",
-      "run_by_person": "Run by a person: its assignee fills in a form made from its output",
-      "never_dispatched": "No agent ever picks it up; past its deadline it takes its timeout transition",
-      "leaves_on_remote_approval": "Leaves when a reviewer approves on GitHub",
-      "holds_dependents_until_merged": "The job’s dependents wait for the merge",
+      "run_by_daemon": "Timon runs it: no agent, model or instructions",
+      "run_by_person": "A person runs it: the assignee fills in a form built from the step's output",
+      "never_dispatched": "No agent ever picks it up. After its deadline, it takes its timeout path",
+      "leaves_on_remote_approval": "Done when a reviewer approves on GitHub",
+      "holds_dependents_until_merged": "Tasks that depend on this job wait for the merge",
       "plugin_runs_once_parts_complete": "Runs once, when every part of the job is complete",
-      "plugin_holds_dependents": "Holds the job's dependents until it passes"
+      "plugin_holds_dependents": "Tasks that depend on this job wait until this step passes"
     },
     "fieldType": {
       "enumOf": "Choice: {values}",
@@ -143,7 +143,7 @@
       "code": {
         "0": "The task brief from the planner",
         "1": "On a new round: the reviewer's suggested fixes",
-        "2": "The branch and its worktree; conflicts to solve first after a refresh"
+        "2": "The branch and its worktree; after a refresh, conflicts to resolve first"
       },
       "review": {
         "0": "The round, the branch, its base and the worktree",
@@ -163,43 +163,43 @@
       }
     },
     "workspace": {
-      "code": "Dependencies are shared with the main checkout: never install them in the worktree; run each package's own scripts. Solve refresh conflicts before anything else.",
+      "code": "Dependencies are shared with the main checkout: never install them in the worktree; run each package's own scripts. Resolve refresh conflicts before anything else.",
       "merge": "The base branch moves by reference only: never check out the base in the shared checkout."
     },
     "closing": {
-      "required": "Close with {fields}.",
-      "optional": "Optionally {fields}.",
-      "none": "Nothing is required at closing."
+      "required": "Required to close: {fields}.",
+      "optional": "Optional: {fields}.",
+      "none": "Nothing is required to close."
     },
     "inspector": {
       "label": "Selected step",
       "perPart": "per part",
       "oncePerJob": "once per job",
       "builtinBehaviour": "Built-in behaviour",
-      "builtinBehaviourNote": "Part of the step kind. Not editable.",
+      "builtinBehaviourNote": "Part of the step kind. You can't edit it.",
       "agent": "Agent",
-      "models": "Model, backend",
+      "models": "Model and backend",
       "modelFromAgent": "from the agent",
       "fallback": "Fallback",
       "fallbackNone": "never switches",
       "instructions": "Instructions for this step",
       "noInstructionsHint": "No step instructions: the agent works from its own instructions, the generated context and the closing rules.",
-      "fromDaemon": "from the daemon",
+      "fromDaemon": "from Timon",
       "generatedContext": "Generated context",
       "workspaceRules": "Workspace rules",
       "closingRules": "Closing rules",
       "handsOver": "Hands over",
       "handsOverEmpty": "Nothing.",
-      "handsOverNote": "What the next step receives, checked by the daemon at closing.",
+      "handsOverNote": "What the next step receives. Timon checks it when the step closes.",
       "required": "required",
       "optional": "optional",
-      "noProof": "No proof: the step passes once its contract is handed over.",
-      "otherwiseBack": "Otherwise: back to {step}, at most {max} rounds, then the chain's first code task is blocked",
+      "noProof": "No proof needed: the step passes once it hands over its contract.",
+      "otherwiseBack": "Otherwise: back to {step}, at most {max} rounds, then Timon blocks the chain's first code task",
       "otherwiseForward": "Otherwise: on to {step}",
-      "otherwiseEnd": "Otherwise: no repair round, the verification ends after this review (a doc step can still follow when the pipeline has one)",
-      "otherwiseDeclared": "Otherwise: no repair round, the verification ends after this review (a doc step can still follow when the pipeline has one). The step declares a way on to {step}, which the daemon does not run yet",
-      "otherwiseBlock": "Otherwise: the task is blocked",
-      "unreadableBlocks": "No readable verdict: the review is blocked",
+      "otherwiseEnd": "Otherwise: no repair round. Verification ends after this review, but a doc step can still follow if the pipeline has one",
+      "otherwiseDeclared": "Otherwise: no repair round. Verification ends after this review, but a doc step can still follow if the pipeline has one. The step declares a path to {step}, but Timon doesn't run it yet",
+      "otherwiseBlock": "Otherwise: Timon blocks the task",
+      "unreadableBlocks": "No readable verdict: Timon blocks the review",
       "then": "Then",
       "end": "end",
       "endOfChain": "end of the chain",
@@ -207,12 +207,12 @@
       "maxRounds": "max {max} rounds",
       "afterHours": "after {hours, plural, one {# hour} other {# hours}} without an answer",
       "declaredOnly": "declared, not run yet",
-      "terminalNote": "Reaching the end of this step releases the tasks that wait on the chain.",
-      "approvalBack": "If changes are requested: back to {step} with their comment, at most {max} rounds, then the chain's first code task is blocked",
-      "approvalForward": "If changes are requested: on to {step} with their comment",
-      "approvalWaits": "If changes are requested: the chain waits and its pilot is told, since the step has no way back to a code or review step",
+      "terminalNote": "When this step ends, tasks waiting on the chain can start.",
+      "approvalBack": "If they request changes: back to {step} with their comment, at most {max} rounds, then Timon blocks the chain's first code task",
+      "approvalForward": "If they request changes: on to {step} with their comment",
+      "approvalWaits": "If they request changes: the chain waits and Timon tells its pilot, since this step has no way back to a code or review step",
       "runs": "Runs",
-      "runByDaemon": "The daemon, with no agent"
+      "runByDaemon": "Timon, with no agent"
     },
     "proofKind": {
       "review_verdict": "Verdict",
@@ -220,13 +220,13 @@
       "approved_by_human": "Approved by you"
     },
     "proofHelp": {
-      "review_verdict": "The step leaves when a choice field it hands over has the expected value.",
-      "merged_sha": "The step leaves when the sha it hands over is a real commit of the base branch.",
+      "review_verdict": "The step is done when a choice field it hands over has the expected value.",
+      "merged_sha": "The step is done when the sha it hands over is a real commit of the base branch.",
       "approved_by_human": "Once the step's other proofs pass, its chain waits until a person approves it or requests changes. Nothing expires."
     },
     "leave": {
       "title": "Leave with unsaved changes?",
-      "description": "Changes to your pipelines that are not saved will be lost.",
+      "description": "You'll lose your unsaved pipeline changes.",
       "confirm": "Leave",
       "cancel": "Stay"
     },
@@ -244,14 +244,14 @@
       "save": "Save",
       "saving": "Saving…",
       "deleteTitle": "Delete the pipeline “{name}”?",
-      "deleteDescription": "Tasks already running keep the version they started with. New tasks can no longer use it.",
-      "deleteNewDescription": "It was never saved: its steps are lost.",
+      "deleteDescription": "Tasks already running keep the version they started with. New tasks can't use it.",
+      "deleteNewDescription": "You never saved it, so you'll lose its steps.",
       "cancel": "Cancel",
-      "cancelNewTitle": "Drop this new pipeline?",
-      "cancelNewConfirm": "Drop it",
-      "noRight": "You can look at the pipelines. Changing them needs the right to manage Kanban pipelines: ask an administrator.",
-      "builtinNote": "A built-in pipeline cannot be changed. Duplicate it to make your own version.",
-      "conflict": "This pipeline changed elsewhere since you opened it. Reload it to see the current version; your changes here will be dropped.",
+      "cancelNewTitle": "Discard this new pipeline?",
+      "cancelNewConfirm": "Discard",
+      "noRight": "You can view pipelines. To change them, you need permission to manage Kanban pipelines: ask an administrator.",
+      "builtinNote": "You can't change a built-in pipeline. Duplicate it to make your own version.",
+      "conflict": "This pipeline changed somewhere else since you opened it. Reload it to see the current version. You'll lose your changes here.",
       "reload": "Reload",
       "refused": "{count, plural, one {Not saved: # problem, shown on its step.} other {Not saved: # problems, shown on their steps.}}",
       "issueCount": "{count, plural, one {# problem} other {# problems}}",
@@ -261,10 +261,10 @@
       "fromLibrary": "From your step library",
       "newStepType": "Create a new step type…",
       "addFirstStep": "Add the first step",
-      "emptyHint": "This pipeline has no step yet. Pick the first one; each step then offers a + to add the next.",
-      "noSteps": "Add at least one step before saving: a pipeline with no step runs nothing.",
+      "emptyHint": "This pipeline has no steps yet. Pick the first one, then use + on a step to add the next.",
+      "noSteps": "Add at least one step before saving: a pipeline with no steps runs nothing.",
       "removeStep": "Remove the step {step}",
-      "modelFromAgentHint": "The model the agent of the role is set to",
+      "modelFromAgentHint": "The model set on the role's agent",
       "fallbackNever": "Never switch to another model when the quota runs out",
       "modelFromTemplate": "From the step template",
       "modelFromTemplateHint": "The model the step template sets",
@@ -279,70 +279,70 @@
       "fieldValuesHint": "Values, separated by commas",
       "fieldRemove": "Remove the field {field}",
       "fieldAdd": "Add a field",
-      "proofChecks": "What is checked",
+      "proofChecks": "What Timon checks",
       "proofField": "Field",
       "proofEquals": "Expected value",
       "proofOtherwise": "Otherwise",
       "proofRemove": "Remove",
-      "proofValidate": "Validate",
+      "proofValidate": "Done",
       "proofNeedsField": "A proof reads a choice or a git sha field: add one to the contract first.",
-      "templateLinked": "From the step template {template}: the fields and proofs it gives stay as they are. You can add your own.",
-      "templateGiven": "Given by the step template {template}. Detach the step from it to change this.",
+      "templateLinked": "From the step template {template}. You can't change its fields and proofs, but you can add your own.",
+      "templateGiven": "Set by the step template {template}. Detach the step from it to change this.",
       "templateDetach": "Detach from the template",
       "failTo": "On changes requested",
-      "failNone": "End the verification",
+      "failNone": "End verification",
       "maxIterations": "Max rounds",
       "goTo": "On to {step}",
       "failToHuman": "If the person refuses",
       "timeoutLabel": "When the deadline passes",
-      "timeoutNone": "No way on",
-      "timeoutNotRun": "Only a person's step with a deadline expires: this one is declared, not run.",
-      "maxIterationsHint": "Rounds a chain may go back from this step before its pilot takes over.",
+      "timeoutNone": "No next step",
+      "timeoutNotRun": "Only manual steps with a deadline expire. Timon doesn't run this path.",
+      "maxIterationsHint": "How many times a chain can go back from this step before its pilot takes over.",
       "maxVisits": "Visit budget",
-      "maxVisitsHint": "How many times one chain may run this step ({max} now, 10 at most), however it gets there; then its pilot takes over.",
+      "maxVisitsHint": "How many times one chain can run this step, however it gets there ({max} now, 10 at most). After that, its pilot takes over.",
       "passTo": "On pass",
       "passNext": "Go on to {step}",
       "passEnd": "End the chain here",
       "passBack": "Back to {step}",
-      "lineNote": "Each way out may lead to any other step, an earlier one included: a loop, which stops at the round bound and the visit budget of the steps it runs.",
+      "lineNote": "Each way out can lead to any other step, including an earlier one. A loop like that stops at the max rounds and visit budget of the steps it runs.",
       "proofAdd": "Add a proof: {proof}",
       "approvalWho": "Who can approve",
-      "approvalWhoText": "The task's owner, or an administrator, from the task on the board. Never an agent: a step cannot approve its own work.",
-      "approvalOtherwise": "If changes are requested",
+      "approvalWhoText": "The task's owner or an administrator, from the task on the board. Never an agent: a step can't approve its own work.",
+      "approvalOtherwise": "If they request changes",
       "addJobStep": "Add a step run once per job",
-      "addJobStepHint": "Run once per job, after every part"
+      "addJobStepHint": "Runs once per job, after every part"
     },
-    "runnerDaemon": "run by the daemon",
+    "runnerDaemon": "run by Timon",
     "kindHelp": {
-      "open_pr": "The job’s last task: the daemon pushes the job’s branch and opens its pull request, after its own checks.",
-      "wait_checks": "Watches the checks of the pull request on GitHub.",
+      "open_pr": "The job’s last task. After its own checks, Timon pushes the job’s branch and opens its pull request.",
+      "wait_checks": "Watches the pull request's checks on GitHub.",
       "wait_remote_review": "Waits for a reviewer to approve the pull request on GitHub.",
-      "wait_remote_merge": "Waits until the pull request is merged on GitHub. Without it, the job ends once the steps before are met."
+      "wait_remote_merge": "Waits until the pull request is merged on GitHub. Without it, the job ends once the earlier steps pass."
     },
     "remoteWrites": {
-      "title": "Writes on GitHub",
+      "title": "Writes to GitHub",
       "by": "Allowed by {name} on {date}",
       "byOperator": "Allowed by the operator on {date}",
-      "pending": "Not allowed yet: saving asks you to confirm.",
+      "pending": "Not allowed yet. When you save, Timon asks you to confirm.",
       "banner": "Pushes branches and opens pull requests on GitHub. {who}.",
       "confirmTitle": "This pipeline pushes and opens pull requests on GitHub",
-      "confirmDescription": "Every job that follows it pushes its branch and opens a pull request on GitHub, with the account of its project. You are recorded as the person who allowed it.",
+      "confirmDescription": "Every job that follows it pushes its branch and opens a pull request on GitHub, using its project's account. Timon records you as the person who allowed it.",
       "confirm": "Allow",
-      "pendingPlugin": "Not allowed yet: saving asks you to confirm.",
-      "confirmTitlePlugin": "This pipeline writes on a remote system",
-      "confirmDescriptionPlugin": "A plugin step of this pipeline writes on a remote system for every job that follows it. You are recorded as the person who allowed it."
+      "pendingPlugin": "Not allowed yet. When you save, Timon asks you to confirm.",
+      "confirmTitlePlugin": "This pipeline writes to a remote system",
+      "confirmDescriptionPlugin": "A plugin step of this pipeline writes to a remote system for every job that follows it. Timon records you as the person who allowed it."
     },
     "githubOtherwise": {
-      "open_pr": "Otherwise: the pull request task is blocked with the check that failed, and nothing is pushed",
+      "open_pr": "Otherwise: Timon blocks the pull request task, shows the failed check and pushes nothing",
       "ask": "Otherwise: a person asks for a repair from the board",
-      "repair": "Otherwise: the daemon asks for a repair on its own, at most {max} per job; past that, the job is yours to take over",
-      "wait_remote_merge": "Closed without a merge: nothing lands, and the pilot decides what comes next"
+      "repair": "Otherwise: Timon asks for a repair on its own, at most {max} per job. After that, you take over the job",
+      "wait_remote_merge": "Closed without merging: nothing lands, and the pilot decides what comes next"
     },
     "publication": {
-      "toggle": "Approved by you before pushing",
-      "hint": "The pull request task waits on the board until you approve it: nothing of the job is pushed or opened before.",
+      "toggle": "Approve before pushing",
+      "hint": "The pull request task waits on the board until you approve it. Until then, Timon doesn't push or open anything for the job.",
       "leaves": "approved by you before anything is pushed",
-      "otherwise": "If changes are requested: the pull request task is blocked with your comment, and nothing is pushed"
+      "otherwise": "If you request changes: Timon blocks the pull request task with your comment and pushes nothing"
     },
     "onFail": {
       "label": "On failure",
@@ -352,20 +352,20 @@
     "plugin": {
       "fromPlugins": "From plugins",
       "providedBy": "Provided by the plugin {plugin}",
-      "runner": "Run by the daemon: {label}",
+      "runner": "Run by Timon: {label}",
       "runBy": "{label}, from the plugin {plugin}",
       "version": "version {version}",
-      "missingShort": "No plugin provides this step now",
-      "missing": "The plugin {plugin} does not provide this step now: it is disabled, removed or changed. A job that reaches it waits, and its pilot and owner are told; it never runs a built-in step instead. Saving needs the plugin back.",
+      "missingShort": "No plugin provides this step right now",
+      "missing": "The plugin {plugin} doesn't provide this step right now: it was turned off, removed or changed. A job that reaches this step waits, and Timon tells its pilot and owner. It never runs a built-in step instead. To save, bring the plugin back.",
       "settings": "Settings",
       "noSettings": "This step has no settings.",
       "choose": "Choose…",
       "none": "None",
       "onePerLine": "One per line",
-      "handsOverNote": "What the plugin hands over is set by its step kind: the next plugin steps of the job read it.",
-      "proof": "{proof} holds on {field}",
+      "handsOverNote": "The step kind sets what the plugin hands over. The job's next plugin steps read it.",
+      "proof": "{field} passes the {proof} check",
       "passes": "The plugin reports a pass, and what it hands over meets its fields",
-      "otherwise": "Otherwise the step fails: the job's dependents wait, and its pilot and owner are told. Running a part again runs the plugin steps again."
+      "otherwise": "Otherwise the step fails: tasks that depend on the job wait, and Timon tells its pilot and owner. If you run a part again, the plugin steps run again too."
     },
     "agentType": {
       "label": "Run by",
@@ -374,9 +374,9 @@
       "personHint": "No agent: a person answers a form made from what the step hands over.",
       "hint": "The least busy {type} agent of the task's project runs it.",
       "manage": "Manage agent types",
-      "legacyPost": "Stored with the {role} post of the project. A step now names the agent type that runs it.",
-      "legacyAgent": "Stored with the agent {agent}. A step now names an agent type, never one agent.",
-      "convert": "Run it by the {type} type",
+      "legacyPost": "Saved with the project's {role} role. Steps now name the agent type that runs them.",
+      "legacyAgent": "Saved with the agent {agent}. Steps now name an agent type, not a specific agent.",
+      "convert": "Use the {type} type",
       "card": "run by a {type} agent",
       "role": {
         "coder": "Coder",
@@ -397,23 +397,23 @@
       },
       "help": {
         "none": "Works in the agent's folder, with no Git: writing, research, images.",
-        "reads_worktree": "Sees the chain's worktree and commits nothing, as a review does.",
+        "reads_worktree": "Reads the chain's worktree but commits nothing, like a review.",
         "writes_worktree": "Commits in the chain's worktree; the first such step creates it.",
-        "merges_branch": "Merges the chain's branch into its base and proves the merge commit."
+        "merges_branch": "Merges the chain's branch into its base and provides the merge commit as proof."
       }
     },
     "passWhen": {
       "label": "Passes when",
       "option": {
         "contract": "Its contract is met",
-        "decision": "A decision passes",
-        "decisionNeedsField": "A decision passes (add a choice field first)",
+        "decision": "A choice field has a passing value",
+        "decisionNeedsField": "A choice field has a passing value (add one first)",
         "approved_by_human": "A person approves"
       },
       "help": {
-        "contract": "The step passes once its required fields are handed over.",
-        "decision": "A choice field of its contract takes one of the passing values; any other value fails.",
-        "approved_by_human": "A person approves the work; a request for changes fails."
+        "contract": "The step passes once it hands over its required fields.",
+        "decision": "A choice field in its contract has one of the passing values. Any other value fails the step.",
+        "approved_by_human": "A person approves the work. If they request changes, the step fails."
       },
       "field": "Decision field",
       "passing": "Passing values"
@@ -426,11 +426,11 @@
       "change": "Change this project's default pipeline",
       "menuLabel": "Pipelines usable in this project",
       "clear": "None: follow my own default",
-      "hint": "New tasks and series of this project start in this pipeline, unless the pilot or you pick another.",
+      "hint": "New tasks and series in this project use this pipeline, unless you or the pilot pick another.",
       "refused": "Not applied for now ({reason}): new work follows your own default.",
-      "notFound": "it no longer exists, or your account cannot use it",
-      "grouped": "code-group gathers a whole job in one merge, it cannot be a default pipeline",
-      "noRight": "Changing it needs the right to manage projects.",
+      "notFound": "it no longer exists, or your account can't use it",
+      "grouped": "code-group merges a whole job at once, so it can't be a default pipeline",
+      "noRight": "To change it, you need permission to manage projects.",
       "defaultFor": "{count, plural, one {Default pipeline of the project {projects}} other {Default pipeline of the projects {projects}}}",
       "deleteFallsBack": "{count, plural, one {It is the default pipeline of {projects}: its new work will follow the next default.} other {It is the default pipeline of {projects}: their new work will follow the next default.}}"
     },
@@ -442,14 +442,14 @@
       "rowAdjusted": "{count, plural, one {# pipeline adjusted for this project} other {# pipelines adjusted for this project}}",
       "openPage": "Open the Pipelines page",      "open": "Adjust",
       "title": "Adjust a pipeline for this project",
-      "description": "What you change here applies to {project} only: the pipeline stays as it is everywhere else. Its steps, their arrows and who runs each one stay the pipeline's: duplicate it to change them.",
+      "description": "Your changes apply to {project} only. Everywhere else, the pipeline stays the same. You can't change its steps, arrows or who runs each step here: duplicate the pipeline to do that.",
       "none": "You have no pipeline of your own yet. Duplicate a built-in pipeline, then adjust the copy.",
       "pipeline": "Pipeline",
       "pipelineAdjusted": "{name} (adjusted)",
-      "noRight": "Read-only: adjusting needs the rights to manage Kanban pipelines and projects.",
+      "noRight": "Read-only: to adjust pipelines, you need permission to manage Kanban pipelines and projects.",
       "adjusted": "adjusted for this project",
-      "fixed": "Its place in the pipeline and who runs it stay the pipeline's.",
-      "notAdjustable": "A step run once per job is not adjusted per project: duplicate the pipeline to change it.",
+      "fixed": "The pipeline sets where this step goes and who runs it.",
+      "notAdjustable": "You can't adjust a once-per-job step for one project. Duplicate the pipeline to change it.",
       "pipelineValue": "Pipeline: {value}",
       "pipelineNone": "Pipeline: not set",
       "reset": "Reset",
@@ -477,30 +477,30 @@
     "runBy": {
       "card": {
         "agent": "run by {agent}",
-        "resolved": "run by {agent}, the {role} agent of the project",
-        "post": "run by the {role} agent of the project"
+        "resolved": "run by {agent}, the project's {role} agent",
+        "post": "run by the project's {role} agent"
       }
     },
     "tabs": {
       "label": "Pipelines and steps",
       "pipelines": "Pipelines",
       "steps": "Steps",
-      "pipelinesHint": "The chains a job follows on the Kanban, step after step: the built-in ones and your own.",
-      "stepsHint": "The step types the pipelines assemble: who runs each one, what it hands over and how it passes."
+      "pipelinesHint": "The chains of steps a job follows on the Kanban: built-in ones and your own.",
+      "stepsHint": "The step types you build pipelines from: who runs each one, what it hands over and how it passes."
     },
     "replace": {
       "action": "Replace with…",
       "title": "Replace {step} with",
       "menu": "Actions of the step {step}",
       "remove": "Remove the step",
-      "removedTitle": "Removed by the replacement:",
+      "removedTitle": "This replacement removes:",
       "removed": {
-        "pass": "the arrow when it passes, to {step}",
-        "fail": "the arrow when it fails, to {step}",
-        "timeout": "the arrow past its deadline, to {step}",
-        "passFrom": "the arrow from {from} when it passes, to {step}",
-        "failFrom": "the arrow from {from} when it fails, to {step}",
-        "timeoutFrom": "the arrow from {from} past its deadline, to {step}"
+        "pass": "the arrow to {step} when it passes",
+        "fail": "the arrow to {step} when it fails",
+        "timeout": "the arrow to {step} after its deadline",
+        "passFrom": "the arrow from {from} to {step} when it passes",
+        "failFrom": "the arrow from {from} to {step} when it fails",
+        "timeoutFrom": "the arrow from {from} to {step} after its deadline"
       }
     },
     "library": {
@@ -511,15 +511,15 @@
       "new": "New",
       "newName": "New step",
       "notSavedYet": "New step (not saved yet)",
-      "mineEmpty": "No step of your own yet. Duplicate a built-in, or start a new one.",
+      "mineEmpty": "No steps of your own yet. Duplicate a built-in one or create a new one.",
       "version": "version {version}",
       "loading": "Loading the step library…",
-      "empty": "No step to show.",
+      "empty": "No steps to show.",
       "name": "Step name",
       "description": "Description",
-      "descriptionHint": "What this step does, as the \"+\" of the canvas shows it",
+      "descriptionHint": "What this step does, shown in the canvas's \"+\" menu",
       "icon": "Icon",
-      "iconDefault": "The step's default",
+      "iconDefault": "Step default",
       "icons": {
         "code": "Code",
         "search-check": "Magnifier",
@@ -532,18 +532,18 @@
         "rocket": "Rocket"
       },
       "cancelNewType": "Cancel",
-      "newTypeNote": "Saving adds a step of this type to your pipeline, at the \"+\" you came from. Cancel goes back to the pipeline unchanged.",
-      "otherwise": "Where the chain goes otherwise is set by each pipeline that uses this step.",
-      "builtinNote": "A built-in step cannot be changed. Duplicate it to make your own version.",
-      "newNote": "Not saved yet. Once saved, it shows in the \"+\" of the canvas of your pipelines.",
-      "versionNote": "Version {version}. Each save writes a new version: the pipelines that name an earlier one keep it until they are saved again.",
-      "conflict": "This step changed elsewhere since you opened it. Reload it to see the current version; your changes here will be dropped.",
+      "newTypeNote": "When you save, Timon adds a step of this type to your pipeline, at the \"+\" you came from. Cancel takes you back without changing the pipeline.",
+      "otherwise": "Each pipeline that uses this step sets where the chain goes otherwise.",
+      "builtinNote": "You can't change a built-in step. Duplicate it to make your own version.",
+      "newNote": "Not saved yet. After you save it, you'll find it in the \"+\" menu of your pipelines.",
+      "versionNote": "Version {version}. Each save creates a new version. Pipelines that use an earlier version keep it until you save them again.",
+      "conflict": "This step changed somewhere else since you opened it. Reload it to see the current version. You'll lose your changes here.",
       "refused": "{count, plural, one {Not saved: # problem, shown on its field.} other {Not saved: # problems, shown on their fields.}}",
-      "leaveTitle": "Drop your changes to this step?",
-      "leaveDescription": "They are not saved. Opening another step drops them.",
-      "leaveConfirm": "Drop the changes",
+      "leaveTitle": "Discard your changes to this step?",
+      "leaveDescription": "You haven't saved them. If you open another step, you'll lose them.",
+      "leaveConfirm": "Discard changes",
       "deleteTitle": "Delete the step {name}?",
-      "deleteDescription": "Every version goes. A step a pipeline still uses cannot be deleted: change those pipelines first.",
+      "deleteDescription": "This deletes every version. You can't delete a step that a pipeline still uses: change those pipelines first.",
       "builtinName": {
         "code": "Code",
         "review": "Review",
@@ -553,7 +553,7 @@
       "builtinDescription": {
         "code": "An agent writes the change on the chain's own branch, in its worktree.",
         "review": "An agent reads the branch and passes it or requests changes.",
-        "merge": "An agent integrates the reviewed branch into its base and proves the merge commit.",
+        "merge": "An agent merges the reviewed branch into its base and provides the merge commit as proof.",
         "doc": "The project's librarian documents what the chain changed."
       }
     },
@@ -566,16 +566,16 @@
       "named": "{name}",
       "card": "answered by {who}",
       "ownerHint": "Whoever started the job answers it. An administrator can always answer it too.",
-      "namedHint": "Only this account answers it (and an administrator). It must still be able to sign in when the step opens.",
-      "accountId": "Account id",
-      "accountIdHint": "The id of an account of this instance: Timon checks it when you save.",
-      "notified": "The person is notified when the step opens, and answers from the task on the board.",
+      "namedHint": "Only this account and administrators can answer. The account must still be able to sign in when the step opens.",
+      "accountId": "Account ID",
+      "accountIdHint": "The ID of an account on this instance. Timon checks it when you save.",
+      "notified": "Timon notifies them when the step opens. They answer from the task on the board.",
       "instructions": "Instructions for the person",
       "instructionsHint": "What the person should look at before answering. Shown above the form.",
       "deadline": "Deadline",
-      "deadlinePlaceholder": "Hours, empty for none",
+      "deadlinePlaceholder": "Hours (leave empty for none)",
       "noDeadline": "No deadline: the step waits as long as it takes.",
-      "deadlineHint": "Past this many hours without an answer, the step takes its timeout way out, set under Then.",
+      "deadlineHint": "If there's no answer after this many hours, the step takes its timeout path, set under “Then”.",
       "deadlineHours": "{hours, plural, one {# hour, then its timeout} other {# hours, then its timeout}}",
       "formPreview": "The form the person fills in"
     },
@@ -599,13 +599,13 @@
       "previousReview": "Previous review",
       "openCodeTask": "Open the code task",
       "title": "Your answer to the step {step}",
-      "hint": "No agent runs this step: your answer decides where the chain goes. What you write is handed to the next step as data.",
+      "hint": "No agent runs this step: your answer decides where the chain goes. The next step receives what you write as data.",
       "waitingForSomeone": "The step {step} waits for a person",
       "notYours": "Its assignee answers it from their notification or the top of their board. You can follow it here.",
-      "deadline": "Without an answer by {date}, the chain takes the step's timeout.",
+      "deadline": "If there's no answer by {date}, the chain takes the step's timeout path.",
       "loading": "Loading the form…",
       "instructions": "Instructions",
-      "nothing": "Nothing to fill in: closing the step is the answer.",
+      "nothing": "There's nothing to fill in. Closing the step is your answer.",
       "optional": "optional",
       "decides": "decides the step",
       "passes": "the step passes",
@@ -615,52 +615,52 @@
       "linksHint": "One link per line (https://…)",
       "required": "Required.",
       "notANumber": "Not a number.",
-      "submit": "Send the answer",
+      "submit": "Send answer",
       "sending": "Sending…",
-      "sent": "Answer sent: the chain goes on.",
-      "noLongerWaits": "This step no longer waits: it was answered, its deadline passed, or its task was moved."
+      "sent": "Answer sent. The chain continues.",
+      "noLongerWaits": "This step isn't waiting anymore: someone answered it, its deadline passed, or its task was moved."
     },
     "proposal": {
       "badge": "proposal",
       "title": {
         "pipeline": {
           "create": "New pipeline “{name}”",
-          "update": "Change of the pipeline “{name}”"
+          "update": "Changes to the pipeline “{name}”"
         },
         "step": {
           "create": "New step “{name}”",
-          "update": "Change of the step “{name}”"
+          "update": "Changes to the step “{name}”"
         }
       },
       "create": "Create",
       "apply": "Apply",
       "openInEditor": "Open in the editor",
       "replaceTitle": "Replace your unsaved changes with the proposal?",
-      "replaceDescription": "Your changes here are not saved. Opening the agent's proposal drops them.",
+      "replaceDescription": "You haven't saved your changes. If you open the agent's proposal, you'll lose them.",
       "replaceConfirm": "Open the proposal",
       "dismiss": "Dismiss",
-      "applied": "Stored: it is in your pipelines now.",
-      "stateApplied": "Created",
-      "stale": "Not stored: {reasons}",
-      "forbidden": "Not stored: {reasons}. Ask an administrator for this permission.",
-      "expired": "This proposal expired: ask the agent to propose it again.",
+      "applied": "Saved. It's on the Pipelines page now.",
+      "stateApplied": "Saved",
+      "stale": "Not saved: {reasons}",
+      "forbidden": "Not saved: {reasons}. Ask an administrator for this permission.",
+      "expired": "This proposal expired. Ask the agent to propose it again.",
       "steps": "Steps",
       "models": "models: {models}",
-      "remoteWrites": "Writes on a remote through {steps}: once you create it, you are the person recorded as allowing it.",
-      "changes": "What changes from version {version}",
-      "renamed": "Renamed, from “{from}”",
+      "remoteWrites": "Writes to a remote through {steps}. If you go ahead, Timon records you as the person who allowed it.",
+      "changes": "Changes since version {version}",
+      "renamed": "Renamed from “{from}”",
       "added": "Steps added: {steps}",
       "removed": "Steps removed: {steps}",
       "changed": "Steps changed: {steps}",
       "stepsUnchanged": "The steps stay as they are.",
-      "landingChanged": "The landing changes.",
+      "landingChanged": "Integration changes.",
       "fieldsChanged": "Fields changed: {fields}",
       "fieldsUnchanged": "No field changes.",
       "fallback": "fallback: {models}",
       "fallbackNone": "fallback: never switches",
       "baseReplaced": {
-        "pipeline": "Not opened: the pipeline this change was proposed for was deleted and created again since. Ask the agent to propose it again from the current one.",
-        "step": "Not opened: the step this change was proposed for was deleted and created again since. Ask the agent to propose it again from the current one."
+        "pipeline": "Not opened: since the agent proposed this change, the pipeline was deleted and created again. Ask the agent to propose it again from the current one.",
+        "step": "Not opened: since the agent proposed this change, the step was deleted and created again. Ask the agent to propose it again from the current one."
       }
     }
   }

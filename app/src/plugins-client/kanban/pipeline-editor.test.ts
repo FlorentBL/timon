@@ -341,15 +341,15 @@ test('the page lists the built-ins then the account\'s own, and draws each built
     const stackText = document.querySelector('[data-part-stack]')!.textContent ?? '';
     assert.ok(stackText.includes('Per part') && stackText.includes('× N parts, in parallel'));
 
-    // The review card: who runs it (the project's agent), a built-in line, its "Leaves when" band; no instructions badge.
+    // The review card: who runs it (the project's agent), a built-in line, its "Done when" band; no instructions badge.
     const review = card('review')!;
-    assert.ok(review.textContent?.includes('run by acme.reviewer, the review agent of the project'));
+    assert.ok(review.textContent?.includes('run by acme.reviewer, the project\'s review agent'));
     assert.ok(!review.textContent?.includes('no instructions'), 'no instructions badge on a card');
-    assert.equal(review.querySelector('[data-behaviour-line]')?.textContent, 'Only when the branch has changes; otherwise the chain ends');
-    assert.equal(review.querySelector('[data-leaves-when]')?.textContent, 'Leaves whenverdict is pass');
+    assert.equal(review.querySelector('[data-behaviour-line]')?.textContent, 'Runs only if the branch has changes; otherwise the chain ends');
+    assert.equal(review.querySelector('[data-leaves-when]')?.textContent, 'Done whenverdict is pass');
     assert.ok(card('merge')!.querySelector('[data-leaves-when]')?.textContent?.includes('the merged sha (merged_sha) is a real commit'));
     // The doc step names the librarian the daemon resolves for the project.
-    assert.ok(card('doc')!.textContent?.includes('run by acme.books, the doc agent of the project'));
+    assert.ok(card('doc')!.textContent?.includes('run by acme.books, the project\'s doc agent'));
     assert.equal(card('merge')!.textContent?.includes('acme.'), false, 'a role the project does not resolve stays a role');
 
     // code-self: one card, no arrow.
@@ -385,8 +385,8 @@ test('clicking a step shows it in the read-only inspector, a user pipeline inclu
     assert.deepEqual(Array.from(inspector.querySelectorAll('[data-output-field]')).map((el) => el.getAttribute('data-output-field')),
       ['verdict', 'findings', 'suggested_fixes']);
     assert.ok(text.includes('Choice: pass · changes_requested'));
-    assert.ok(text.includes("Otherwise: back to Code, at most 3 rounds, then the chain's first code task is blocked"));
-    assert.equal(inspector.querySelector('[data-unreadable]')?.textContent, 'No readable verdict: the review is blocked');
+    assert.ok(text.includes("Otherwise: back to Code, at most 3 rounds, then Timon blocks the chain's first code task"));
+    assert.equal(inspector.querySelector('[data-unreadable]')?.textContent, 'No readable verdict: Timon blocks the review');
     assert.equal(inspector.querySelector('[data-then="loop"]')?.hasAttribute('data-declared'), false, 'the repair loop runs');
     assert.ok(text.includes('max 3 rounds'));
     assert.equal(inspector.querySelector('[data-then="loop"]')?.textContent, 'back');
@@ -452,7 +452,7 @@ test('a forward fail and a timeout to the same step are two outcomes: the fail r
     assert.ok(text.includes('declared, not run yet'));
     assert.equal(inspector.querySelector('[data-proof]')?.getAttribute('data-otherwise'), 'forward');
     assert.ok(text.includes('Otherwise: on to Doc'));
-    assert.equal(inspector.querySelector('[data-unreadable]')?.textContent, 'No readable verdict: the review is blocked');
+    assert.equal(inspector.querySelector('[data-unreadable]')?.textContent, 'No readable verdict: Timon blocks the review');
     assert.equal(errors.some((args) => String(args[0]).includes('same key')), false, 'each arrow has its own key');
   } finally {
     console.error = consoleError;
@@ -474,9 +474,9 @@ test('a review with no fail ends the chain on changes requested, and blocks only
     const proof = inspector.querySelector('[data-proof]')!;
     assert.equal(proof.getAttribute('data-otherwise'), 'end');
     const text = proof.textContent ?? '';
-    assert.ok(text.includes('Otherwise: no repair round, the verification ends after this review (a doc step can still follow when the pipeline has one)'));
-    assert.equal(text.includes('Otherwise: the task is blocked'), false, 'a readable changes_requested blocks nothing');
-    assert.equal(proof.querySelector('[data-unreadable]')?.textContent, 'No readable verdict: the review is blocked');
+    assert.ok(text.includes('Otherwise: no repair round. Verification ends after this review, but a doc step can still follow if the pipeline has one'));
+    assert.equal(text.includes('Otherwise: Timon blocks the task'), false, 'a readable changes_requested blocks nothing');
+    assert.equal(proof.querySelector('[data-unreadable]')?.textContent, 'No readable verdict: Timon blocks the review');
     assert.ok(!inspector.querySelector('[data-then="fail"], [data-then="loop"]'));
 
     // A merge without a real sha is blocked by the merge's own guard.
@@ -486,7 +486,7 @@ test('a review with no fail ends the chain on changes requested, and blocks only
     await m.until(() => !!document.querySelector('[data-pipeline-inspector="merge"]'), 'the merge in the inspector');
     const merge = document.querySelector('[data-pipeline-inspector="merge"] [data-proof]')!;
     assert.equal(merge.getAttribute('data-otherwise'), 'block');
-    assert.ok(merge.textContent?.includes('Otherwise: the task is blocked'));
+    assert.ok(merge.textContent?.includes('Otherwise: Timon blocks the task'));
     assert.ok(!merge.querySelector('[data-unreadable]'));
   } finally {
     await m.unmount();
@@ -501,7 +501,7 @@ test('a built-in shows its translated name, an account\'s pipeline the name its 
     const listName = (id: string) => document.querySelector(`[data-pipeline-item="${id}"] span`)?.textContent;
     assert.equal(listName('full'), 'Code, review, merge, doc');
     assert.equal(listName('code-self'), 'Code and self-merge');
-    assert.equal(listName('code-group'), 'Code in parts, one grouped merge');
+    assert.equal(listName('code-group'), 'Code in parts, merge once');
     assert.equal(listName('review-twice'), 'Review twice');
     assert.equal(document.querySelector('[data-pipeline-editor] h2')?.textContent, 'Code, review, merge, doc');
     assert.equal(document.body.textContent?.includes('daemon label'), false, 'the daemon\'s English label is never shown');
@@ -684,7 +684,7 @@ test('without kanban-pipelines:manage the editor stays read-only and says why', 
       assert.ok(!document.querySelector(`[data-pipeline-${action}]`), `no ${action}`);
     }
     assert.ok(!document.querySelector('[data-insert-after]'), 'no "+" on the arrows');
-    assert.ok(document.querySelector('[role="note"]')?.textContent?.includes('needs the right to manage Kanban pipelines'));
+    assert.ok(document.querySelector('[role="note"]')?.textContent?.includes('you need permission to manage Kanban pipelines'));
   } finally {
     await m.unmount();
   }
@@ -775,7 +775,7 @@ test('a pipeline changed elsewhere answers 409: the editor says so and reloads o
     await type(m, document.querySelector('[data-pipeline-name]'), 'Review twice, strictly');
     await m.click(document.querySelector('[data-pipeline-save]'));
     await m.until(() => !!document.querySelector('[data-pipeline-conflict]'), 'the conflict');
-    assert.ok(document.querySelector('[data-pipeline-conflict]')!.textContent!.includes('changed elsewhere'));
+    assert.ok(document.querySelector('[data-pipeline-conflict]')!.textContent!.includes('changed somewhere else'));
     assert.equal((document.querySelector('[data-pipeline-save]') as HTMLButtonElement).disabled, true);
     await m.click(document.querySelector('[data-pipeline-reload]'));
     await m.until(() => !document.querySelector('[data-pipeline-conflict]'), 'reloaded');
@@ -857,15 +857,15 @@ test('"Approved by you" is offered on any part step, once, and says who approves
     assert.match(row()?.textContent ?? '', /^Approved by you/);
     // The review loops back to its code step: a request for changes goes there, bounded.
     assert.equal(row()?.closest('[data-proof]')?.getAttribute('data-otherwise'), 'loop');
-    assert.match(row()?.textContent ?? '', /If changes are requested: back to .+ with their comment, at most 5 rounds/);
+    assert.match(row()?.textContent ?? '', /If they request changes: back to .+ with their comment, at most 5 rounds/);
     assert.match(card('review')?.querySelector('[data-leaves-when]')?.textContent ?? '', /approved by you/);
 
     await m.click(row());
     await m.until(() => !!document.querySelector('[data-proof-popover="approved_by_human"]'), 'the popover');
     const popover = document.querySelector('[data-proof-popover="approved_by_human"]')!;
     assert.ok(!popover.querySelector('[data-proof-field]'), 'the approval reads no field');
-    assert.match(popover.querySelector('[data-proof-approvers]')?.textContent ?? '', /owner, or an administrator.*Never an agent/);
-    assert.match(popover.textContent ?? '', /If changes are requested/);
+    assert.match(popover.querySelector('[data-proof-approvers]')?.textContent ?? '', /owner or an administrator.*Never an agent/);
+    assert.match(popover.textContent ?? '', /If they request changes/);
     assert.match(popover.textContent ?? '', /Nothing expires/);
     await m.click(popover.querySelector('[data-proof-validate]'));
     await m.until(() => !document.querySelector('[data-proof-popover]'), 'closed');
@@ -876,10 +876,10 @@ test('"Approved by you" is offered on any part step, once, and says who approves
     await m.click(code().querySelector('[data-proof-add="approved_by_human"]'));
     await m.until(() => !!code().querySelector('[data-proof="approved_by_human"]'), 'the approval on the code step');
     assert.equal(code().querySelector('[data-proof="approved_by_human"]')?.getAttribute('data-otherwise'), 'waits');
-    assert.match(code().textContent ?? '', /the chain waits and its pilot is told/);
+    assert.match(code().textContent ?? '', /the chain waits and Timon tells its pilot/);
     // The free graph: the request for changes may lead on to a later step, never back from the first one.
     assert.deepEqual(Array.from(code().querySelector<HTMLSelectElement>('[data-edit-fail]')!.options).map((o) => o.textContent),
-      ['End the verification', 'On to Review', 'On to Merge']);
+      ['End verification', 'On to Review', 'On to Merge']);
 
     // A merge a person approves may send the work back to the code step.
     await m.click(card('merge'));
@@ -1067,7 +1067,7 @@ test('a pipeline never saved offers Cancel, not Delete; Cancel asks only once it
     await m.until(() => stackCards().length === 1, 'the first step');
     await m.click(document.querySelector('[data-pipeline-cancel]'));
     await m.until(() => asked.length === 1, 'the question');
-    assert.equal(asked[0], 'Drop this new pipeline?');
+    assert.equal(asked[0], 'Discard this new pipeline?');
     assert.ok(document.querySelector('[data-pipeline-canvas=":new"]'), 'kept on "no"');
     answer = true;
     await m.click(document.querySelector('[data-pipeline-cancel]'));
@@ -1813,23 +1813,23 @@ test('the GitHub steps are drawn after the stack, in order, with what they leave
     await m.until(() => !!document.querySelector('[data-pipeline-canvas="to-forge"]'), 'the pipeline');
     assert.deepEqual(stackCards(), ['code', 'review', 'merge']);
     assert.deepEqual(allCards(), ['code', 'review', 'merge', 'pr', 'checks', 'merged'], 'after the stack, in order');
-    assert.match(card('pr')?.textContent ?? '', /Pull request.*run by the merge agent of the project.*once per job.*the pull request is open/);
-    assert.match(card('checks')?.textContent ?? '', /Wait for checks.*run by the daemon.*every check of the pull request passed/);
+    assert.match(card('pr')?.textContent ?? '', /Pull request.*run by the project's merge agent.*once per job.*the pull request is open/);
+    assert.match(card('checks')?.textContent ?? '', /Wait for checks.*run by Timon.*all pull request checks passed/);
     assert.match(card('merged')?.querySelector('[data-leaves-when]')?.textContent ?? '', /the pull request is merged/);
     assert.match(document.querySelector('[data-pipeline-remote-writes]')?.textContent ?? '', /Pushes branches and opens pull requests on GitHub\. Allowed by Ada Lovelace on/);
 
     await m.click(card('checks'));
     const inspector = document.querySelector('[data-pipeline-inspector="checks"]')!;
-    assert.match(inspector.textContent ?? '', /The daemon, with no agent/);
+    assert.match(inspector.textContent ?? '', /Timon, with no agent/);
     assert.ok(!inspector.querySelector('[data-edit-agent]'), 'no agent, model or instructions');
     assert.equal(inspector.querySelector('[data-proof="checks_green"]')?.getAttribute('data-otherwise'), 'repair');
-    assert.match(inspector.textContent ?? '', /the daemon asks for a repair on its own, at most 3 per job/);
+    assert.match(inspector.textContent ?? '', /Timon asks for a repair on its own, at most 3 per job/);
     assert.match(inspector.textContent ?? '', /On failure.*Repair automatically/);
 
     await m.click(card('pr'));
     const pr = document.querySelector('[data-pipeline-inspector="pr"]')!;
     assert.equal(pr.querySelector('[data-remote-writes]')?.getAttribute('data-remote-writes'), 'allowed');
-    assert.match(pr.textContent ?? '', /run by the merge agent of the project/);
+    assert.match(pr.textContent ?? '', /run by the project's merge agent/);
     assert.match(pr.textContent ?? '', /The job lands through this pull request, even in a project that merges locally/);
   } finally {
     await m.unmount();
@@ -1882,7 +1882,7 @@ test('the "+" after the stack adds the GitHub steps still missing; saving one as
     assert.ok(!pr().querySelector('[data-proof="approved_by_human"]'));
     await m.click(pr().querySelector('[data-edit-publication-approval] input'));
     await m.until(() => !!pr().querySelector('[data-proof="approved_by_human"]'), 'the approval line');
-    assert.match(pr().querySelector('[data-proof="approved_by_human"]')?.textContent ?? '', /approved by you before anything is pushed.*nothing is pushed/);
+    assert.match(pr().querySelector('[data-proof="approved_by_human"]')?.textContent ?? '', /approved by you before anything is pushed.*pushes nothing/);
 
     await m.click(document.querySelector('[data-pipeline-save]'));
     await m.until(() => asked.length === 1, 'the question');
@@ -1945,7 +1945,7 @@ test('the "+" after the stack lists the plugin kinds by label; the inspector dra
     await m.click(plugin);
     await m.until(() => !!card('post-summary'), 'the plugin step');
     assert.equal(card('post-summary')?.getAttribute('data-step-kind'), 'acme-notes:post_summary');
-    assert.match(card('post-summary')?.textContent ?? '', /Run by the daemon: Post a summary/);
+    assert.match(card('post-summary')?.textContent ?? '', /Run by Timon: Post a summary/);
 
     const inspector = () => document.querySelector('[data-pipeline-inspector="post-summary"]')!;
     assert.match(inspector().textContent ?? '', /Post a summary, from the plugin acme-notes/);
@@ -1955,7 +1955,7 @@ test('the "+" after the stack lists the plugin kinds by label; the inspector dra
     const tone = inspector().querySelector('select[data-plugin-config="tone"]') as HTMLSelectElement;
     assert.deepEqual(Array.from(tone.options).map((o) => o.value), ['', 'short', 'long']);
     assert.equal(inspector().querySelector('[data-plugin-config="tags"]')?.tagName, 'TEXTAREA');
-    assert.match(inspector().querySelector('[data-proof="acme-notes:is_true"]')?.textContent ?? '', /Is true holds on posted/);
+    assert.match(inspector().querySelector('[data-proof="acme-notes:is_true"]')?.textContent ?? '', /posted passes the Is true check/);
     await type(m, inspector().querySelector('input[data-plugin-config="title"]'), 'Weekly');
     await type(m, tone, 'short');
 
@@ -2003,9 +2003,9 @@ test('a plugin step whose plugin is gone says the job waits, and is still shown 
     await openUserPipeline(m);
     await m.click(card('summary'));
     const inspector = document.querySelector('[data-pipeline-inspector="summary"]')!;
-    assert.match(inspector.querySelector('[data-plugin-missing]')?.textContent ?? '', /The plugin acme-notes does not provide this step now.*never runs a built-in step instead/);
+    assert.match(inspector.querySelector('[data-plugin-missing]')?.textContent ?? '', /The plugin acme-notes doesn't provide this step right now.*never runs a built-in step instead/i);
     assert.match(inspector.querySelector('[data-plugin-setting="title"]')?.closest('div')?.textContent ?? '', /Weekly/);
-    assert.match(card('summary')?.textContent ?? '', /No plugin provides this step now/);
+    assert.match(card('summary')?.textContent ?? '', /No plugin provides this step right now/);
   } finally {
     await m.unmount();
   }
@@ -2131,7 +2131,7 @@ test('a pass may lead back to an earlier step, and the arrow is saved', async ()
       .map((o) => o.textContent), ['End the chain here', 'Go on to Review', 'Go on to Merge']);
     assert.equal(document.querySelector<HTMLSelectElement>('[data-pipeline-inspector="code"] [data-edit-pass]')!.value, 'review');
     // Every part step shows its visit budget, on a loop or not.
-    assert.equal(card('merge')?.querySelector('[data-visit-budget]')?.textContent, 'runs 3 times at most per chain');
+    assert.equal(card('merge')?.querySelector('[data-visit-budget]')?.textContent, 'runs at most 3 times per chain');
     assert.equal(card('merge')?.querySelector('[data-visit-budget]')?.hasAttribute('data-visit-looped'), false);
     await m.click(card('merge'));
     const inspector = () => document.querySelector('[data-pipeline-inspector="merge"]')!;
@@ -2139,7 +2139,7 @@ test('a pass may lead back to an earlier step, and the arrow is saved', async ()
     assert.deepEqual(Array.from(pass().options).map((o) => o.textContent), ['End the chain here', 'Back to Code', 'Back to Review']);
     await type(m, pass(), 'review');
     assert.equal(pass().value, 'review');
-    assert.match(inspector().textContent ?? '', /an earlier one included: a loop/);
+    assert.match(inspector().textContent ?? '', /including an earlier one\. A loop like that/);
     // The arrow back is drawn on the loop side, with its round bound, and both
     // steps on the loop say how many times a chain may run them.
     const arrow = document.querySelector('g[data-arrow="pass"][data-arrow-from="merge"][data-arrow-to="review"]');
@@ -2180,7 +2180,7 @@ test('a step stored with a named agent keeps running as written; the editor offe
     const inspector = () => document.querySelector('[data-pipeline-inspector="review"]')!;
     assert.match(card('review')!.textContent ?? '', /run by acme\.reviewer/, 'as written');
     await m.until(() => inspector().querySelector<HTMLSelectElement>('[data-edit-agent-type]')?.value === 'reviewer', 'the agent\'s role, read from the agents');
-    assert.match(inspector().querySelector('[data-legacy-runner="agent"]')?.textContent ?? '', /Stored with the agent acme\.reviewer/);
+    assert.match(inspector().querySelector('[data-legacy-runner="agent"]')?.textContent ?? '', /Saved with the agent acme\.reviewer/);
     await m.click(inspector().querySelector('[data-legacy-convert]'));
     assert.ok(!inspector().querySelector('[data-legacy-runner]'));
     assert.match(card('review')!.textContent ?? '', /run by a Reviewer agent/);
@@ -2227,7 +2227,7 @@ test('a person\'s step from the "+": its assignee, its deadline with a timeout w
     // A person's step proves one verdict, never an approval.
     assert.ok(!inspector().querySelector('[data-proof-add]'));
     assert.deepEqual(Array.from(inspector().querySelector<HTMLSelectElement>('[data-edit-fail]')!.options).map((o) => o.textContent),
-      ['End the verification', 'Back to Code', 'On to Review', 'On to Merge']);
+      ['End verification', 'Back to Code', 'On to Review', 'On to Merge']);
     await type(m, inspector().querySelector('[data-edit-fail]'), 'code');
 
     // A deadline brings its timeout way out, on to the next step; the person is named.
@@ -2416,7 +2416,7 @@ test('"Replace with…", from the step\'s menu or the inspector: the step keeps 
     const notice = document.querySelector('[data-replace-notice="review"]');
     assert.ok(notice, 'the notice under the step');
     assert.ok(notice!.querySelector('[data-replace-removed="review:fail"]'));
-    assert.match(notice!.textContent ?? '', /when it fails, to code/);
+    assert.match(notice!.textContent ?? '', /the arrow to code when it fails/);
     await type(m, document.querySelector('[data-edit-instructions]'), 'Next edit.');
     await m.until(() => !document.querySelector('[data-replace-notice]'), 'the notice gone with the next edit');
 
@@ -2507,8 +2507,8 @@ test('the landing of an own pipeline: one marker opens its panel, each of the fo
     await openUserPipeline(m);
     // One pill below the last step, none above the first; not a step card.
     assert.equal(document.querySelectorAll('[data-landing-marker]').length, 1);
-    assert.equal(marker()!.textContent, 'As the project');
-    assert.equal(marker()!.getAttribute('aria-label'), 'Integration: As the project');
+    assert.equal(marker()!.textContent, 'Same as the project');
+    assert.equal(marker()!.getAttribute('aria-label'), 'Integration: Same as the project');
     assert.equal(marker()!.hasAttribute('data-step-card'), false);
     const canvas = document.querySelector('[data-pipeline-canvas="review-twice"]')!;
     const order = Array.from(canvas.querySelectorAll('[data-landing-marker], [data-step-card]'))
@@ -2520,24 +2520,24 @@ test('the landing of an own pipeline: one marker opens its panel, each of the fo
     assert.ok(!document.querySelector('[data-pipeline-inspector="code"]'));
     assert.equal(marker()!.getAttribute('aria-pressed'), 'true');
     assert.equal(document.querySelectorAll('[data-step-card][aria-pressed="true"]').length, 0, 'no step stays selected');
-    assert.match(landingPanel()!.textContent!, /Integration.*A setting of the pipeline, not of a step/);
+    assert.match(landingPanel()!.textContent!, /Integration.*Set for the whole pipeline, not for one step/);
     assert.ok(!/Landing/.test(landingPanel()!.textContent!), 'the word a person reads is Integration');
     // One list of four choices, each with its line of explanation; the project's by default.
     assert.equal(document.querySelectorAll('[data-landing-choice]').length, 1, 'one control, not two');
     const options = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-landing-choice] button[role="radio"]'));
     assert.deepEqual(options.map((o) => o.dataset.value), ['project', 'target', 'job_merge', 'job_keep']);
-    assert.match(options[0]!.textContent!, /^As the project.*integration setting decides/);
+    assert.match(options[0]!.textContent!, /^Same as the project.*integration setting chooses/);
     assert.deepEqual(options.map((o) => o.firstElementChild!.textContent),
-      ['As the project', 'Directly in the target', 'On a branch, merged into the target at the end', 'On a branch, kept']);
-    assert.match(options[2]!.textContent!, /^On a branch, merged into the target at the end.*merged into the target once the series is done/);
+      ['Same as the project', 'Directly in the target', 'On a branch, merged into the target at the end', 'On a branch, left unmerged']);
+    assert.match(options[2]!.textContent!, /^On a branch, merged into the target at the end.*merged into the target when the series is done/);
     assert.equal(landingChoice('project')!.getAttribute('aria-checked'), 'true');
 
     // Each choice: the sentence on the marker, and the shape it saves.
     const cases: Array<[string, string, unknown]> = [
-      ['job_keep', 'On a branch, kept', { branch: 'job', finish: 'keep' }],
+      ['job_keep', 'On a branch, left unmerged', { branch: 'job', finish: 'keep' }],
       ['job_merge', 'On a branch, merged into the target at the end', { branch: 'job', finish: 'merge' }],
       ['target', 'Directly in the target', { branch: 'target' }],
-      ['project', 'As the project', null],
+      ['project', 'Same as the project', null],
     ];
     for (const [i, [choice, sentence, landing]] of cases.entries()) {
       await m.click(landingChoice(choice));
@@ -2577,16 +2577,16 @@ test('the landing reads only on a built-in and when open_pr decides; a pipeline 
     await m.until(() => !!document.querySelector('[data-pipeline-canvas="full"]'), 'full');
     await m.click(marker());
     assert.ok(!document.querySelector('[data-landing-choice]'), 'a built-in is read-only');
-    assert.match(landingPanel()!.textContent!, /read-only.*As the project.*integration setting decides.*Duplicate it to choose another integration/);
+    assert.match(landingPanel()!.textContent!, /read-only.*Same as the project.*integration setting chooses.*Duplicate one to choose another integration/);
 
     await m.click(document.querySelector('[data-pipeline-item="to-forge"]'));
     await m.until(() => !!document.querySelector('[data-pipeline-canvas="to-forge"]'), 'the forge pipeline');
     assert.ok(!landingPanel(), 'another pipeline opens on its step inspector');
-    assert.equal(marker()!.textContent, 'On a branch, the step above opens the pull request');
+    assert.equal(marker()!.textContent, 'On a branch; the step above opens the pull request');
     await m.click(marker());
     assert.equal(landingPanel()!.getAttribute('data-landing-panel'), 'pull_request');
     assert.ok(!document.querySelector('[data-landing-choice]'), 'the open_pr step decides');
-    assert.match(landingPanel()!.textContent!, /On a branch, then a pull request\..*Remove it to choose something else/);
+    assert.match(landingPanel()!.textContent!, /On a branch, then a pull request\..*Remove that step to choose another option/);
 
     // A job branch stored with no finish reads as merged at the end, as the daemon reads it.
     await m.click(document.querySelector('[data-pipeline-item="bare"]'));

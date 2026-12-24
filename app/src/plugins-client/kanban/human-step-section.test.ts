@@ -166,7 +166,7 @@ test('whoever may not answer reads that it waits for a person, and nothing is fe
     await m.render({ id: 'h-1', step_id: 'sign-off', deadline_at: Date.UTC(2026, 10, 5, 9, 30), can_answer: false });
     const text = document.querySelector('[data-human-step="h-1"]')?.textContent ?? '';
     assert.match(text, /The step sign-off waits for a person/);
-    assert.match(text, /Without an answer by /);
+    assert.match(text, /If there's no answer by /);
     assert.ok(!document.querySelector('[data-human-form]'));
     assert.deepEqual(m.sent, []);
   } finally {
@@ -202,7 +202,7 @@ test('a step that no longer waits closes the dialog with the reason', async () =
   try {
     await m.render({ id: 'h-1', step_id: 'sign-off', deadline_at: null, can_answer: true });
     await m.until(() => !!document.querySelector('[data-human-form="answer"]'), 'the form');
-    assert.match(document.querySelector('[data-human-form]')?.textContent ?? '', /Nothing to fill in: closing the step is the answer\./);
+    assert.match(document.querySelector('[data-human-form]')?.textContent ?? '', /There's nothing to fill in\. Closing the step is your answer\./);
     await m.click(document.querySelector('[data-human-submit]'));
     await m.until(() => m.closed() === 1, 'closed once the daemon says it no longer waits');
     assert.deepEqual(m.sent.find((s) => s.method === 'POST')?.body, { output: {} });
