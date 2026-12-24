@@ -21,6 +21,8 @@ export const PLUGINS_MODULES = '/plugins/modules';
 export const PLUGINS_SEARCH = '/plugins/search';
 /** The Timon Pro offer. */
 export const PLUGINS_PRO = '/plugins/pro';
+/** The page of a file being installed. It shows what the tab holds: reloaded, it leads home. */
+export const PLUGINS_INSTALL = '/plugins/install';
 
 export const TRUST_FILTERS = ['all', 'official', 'verified', 'community'] as const;
 export type TrustFilter = (typeof TRUST_FILTERS)[number];
@@ -189,6 +191,7 @@ export type PluginsLocation =
   | { view: 'modules' }
   | { view: 'search' }
   | { view: 'pro' }
+  | { view: 'install' }
   | { view: 'category'; category: BrowseDomain }
   | { view: 'publisher'; handle: string }
   | { view: 'plugin'; id: string };
@@ -200,6 +203,7 @@ export function pluginsLocation(pathname: string): PluginsLocation {
   if (first === 'modules') return { view: 'modules' };
   if (first === 'search') return { view: 'search' };
   if (first === 'pro') return { view: 'pro' };
+  if (first === 'install') return { view: 'install' };
   if (first === 'category' && rest[0] && isBrowseDomain(rest[0])) return { view: 'category', category: rest[0] };
   if (first === 'publishers' && rest[0]) return { view: 'publisher', handle: pluginIdFromSegments([rest[0]]) };
   if (first === 'catalog' && rest.length > 0) return { view: 'plugin', id: pluginIdFromSegments(rest) };
