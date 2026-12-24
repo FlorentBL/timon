@@ -39,7 +39,7 @@
  * makes the contract testable without spawning an agent and later allows a
  * plugin to run outside the daemon process without rewriting its surface.
  */
-import { createAccountLinksFacade } from './account-links-facade.js';
+import { assertMessagesHaveReader, createAccountLinksFacade } from './account-links-facade.js';
 import { isPluginAccountLinkEventKind, PLUGIN_ACCOUNT_LINK_EVENT_KINDS, subscribePluginAccountLinkEvent } from './account-link-events.js';
 import type { PluginAccountLinkEventKind, PluginAccountLinkEventMap } from './sdk-contract/account-links.js';
 import { createAccountProviderFacade } from './account-provider-facade.js';
@@ -156,7 +156,7 @@ import {
   agentsFor, type AgentCallerScope, type PluginAgent, type PluginAgentAvatar, type PluginAgentDeleteOptions, type PluginAgentInput, type PluginAgentPatch, type PluginTeam, type PluginTeamInput, type ScopedAgents,
 } from './agents-facade.js';
 import {
-  assertMayLaunchOn, assertMaySpawn, assertReadOnlySpawn, assertRemoteSpawn, assertSpawnOverrides, missionControlFor, parseSpawnImages,
+  assertMayLaunchOn, assertMaySpawn, assertReadOnlySpawn, assertRemoteSpawn, assertSpawnOverrides, missionControlFor, parseNewConversation, parseSpawnImages,
   PluginMissionError, type MissionControlCallerScope, type PluginMissionForkInput,
   type PluginMissionSearchFilter, type PluginStopScope, type PluginTraceOptions, type ScopedMissionControl,
 } from './missions-facade.js';
@@ -1124,6 +1124,11 @@ export function createPluginContext(
     }
     return who;
   };
+  const linkingPlugin = {
+    pluginId: id,
+    trusted: spec.builtin === true || spec.publisher?.trust === 'signed' || spec.publisher?.trust === 'builtin',
+    assert,
+  };
   const agentDocs = (write: boolean): ScopedAgentDocs => {
     const permission: PluginPermission = write ? 'agents:docs:write' : 'agents:docs:read';
     const who = caller(permission, write ? ['agents:manage'] : ['agents:read', 'agents:manage']);
@@ -1473,12 +1478,7 @@ export function createPluginContext(
       trusted: spec.builtin === true || spec.publisher?.trust === 'signed' || spec.publisher?.trust === 'builtin',
       onUnload: (fn) => { ctx.effect(() => fn); },
     }),
-    accountLinks: createAccountLinksFacade({
-      pluginId: id,
-      trusted: spec.builtin === true || spec.publisher?.trust === 'signed' || spec.publisher?.trust === 'builtin',
-      assert,
-      host,
-    }),
+    accountLinks: createAccountLinksFacade({ ...linkingPlugin, host }),
     sql: {
       // Checked at the call, like `storage.kv`: the facade itself is always there.
       prepare(sql: string) {
@@ -1614,11 +1614,18 @@ export function createPluginContext(
         assertMaySpawn(id, currentPluginViewer(id));
         const { images: rawImages, ...mission } = input;
         const images = parseSpawnImages(rawImages);
+        const newConversation = parseNewConversation(mission.newConversation);
         // Declaring `missions:spawn` says the plugin MAY spawn; the policy
         // says how often, and whether the operator ever agreed (audit #5). A
         // spawn burns the machine's AI subscription, so it is the one façade
         // where an unbounded loop costs real money.
-        await assertReadOnlySpawn(mission.agent, mission);
+        const readOnly = await assertReadOnlySpawn(mission.agent, mission);
+        // The mission writes to agents for the plugin: same permission and same caller's right as
+        // `ctx.messages.send`. Each send checks the account again (`read-only-messages.ts`).
+        if (typeof readOnly === 'object' && readOnly.agentMessages) {
+          mayCommunicate('messages:send', 'messages:send');
+          assertMessagesHaveReader(linkingPlugin, mission.agent, readOnly.agentMessages);
+        }
         assertMayLaunchOn(mission.agent, currentPluginViewer(id));
         assertSpawnOverrides(mission.agent, mission, currentPluginViewer(id));
         const remote = await assertRemoteSpawn(mission);
@@ -1634,10 +1641,13 @@ export function createPluginContext(
         try {
           return await host.missions.spawn({
             ...rest,
+            readOnly,
+            newConversation,
             ...(images ? { images } : {}),
             ...(remote ? { remote } : {}),
             channel: `plugin:${id}`,
-            ownerUserId: currentPluginOwnerUserId(id),
+            // Called by a mission of a plugin's job, it starts one that ends with that plugin too.
+            ownerUserId: currentPluginViewer(id)?.pluginOwner ?? currentPluginOwnerUserId(id),
             parentMissionId: currentPluginCallerMission(),
           });
         } catch (err) {
@@ -2451,16 +2461,19 @@ export function daemonHost(ctx: Context): PluginHost {
         // Checked by the facade (`assertRemoteSpawn`); `spawnAgent` drops any mark `meta` carries.
         // A plugin called by a remote mission starts remote work: the parent is filed after the launch.
         const remoteOrigin = input.remote ?? (input.parentMissionId ? dbApi.missionRemoteOrigin(input.parentMissionId) : null);
-        // Remote work may only read and notify: it never holds the operator's GitHub account to write issues.
+        // Remote work may only read and notify: it never holds the operator's GitHub account to write
+        // issues, nor writes to the operator's agents through an exception meant for local text.
         if (remoteOrigin && typeof input.readOnly === 'object') {
-          throw new PluginMissionError('invalid', 'a mission another machine causes takes no GitHub issue operations');
+          throw new PluginMissionError('invalid', 'a mission another machine causes takes no GitHub issue operations and no agent messages');
         }
         const missionId = await spawnAgent(input.agent, input.mission, { channel: input.channel, meta }, {
           ownerUserId: input.ownerUserId,
           remoteOrigin,
-          // A fresh conversation: off a request, every job of the plugin shares the owner `plugin:<id>`.
+          // A fresh conversation: off a request, every job of the plugin shares the owner `plugin:<id>`,
+          // so by default a spawn resumes the latest one the agent had for it.
+          ...(input.readOnly || input.newConversation ? { explicitResume: null } : {}),
           // Either form of `readOnly`: a scoped one is no less read-only.
-          ...(input.readOnly ? { permissionModeOverride: 'plan', explicitResume: null } : {}),
+          ...(input.readOnly ? { permissionModeOverride: 'plan' } : {}),
           modelOverride: input.model ?? null,
           backendOverride: input.backend ?? null,
           extraSkills: input.extraSkills,

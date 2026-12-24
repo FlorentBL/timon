@@ -62,7 +62,7 @@ To change a gateway's address, profile, key or *local network* setting, choose *
 ## What works
 
 - Replies stream into the chat, tool calls appear with a short preview of what they did, and sub-agents Hermes starts show as their own cards.
-- When Hermes asks to run a risky command, an **Allow / Deny** card appears. **Allow** lets that one command through; **Deny** blocks it and Hermes carries on without it. On an autonomous mission with nobody to answer, the card ends in a refusal after the usual delay.
+- When Hermes asks to run a risky command, an **Allow / Deny** card appears, with Hermes 0.21 as with Hermes 1.x. **Allow** lets that one command through; **Deny** blocks it and Hermes carries on without it. On an autonomous mission with nobody to answer, the card ends in a refusal after the usual delay.
 - **Stop** ends the current answer on the gateway too; the conversation goes on.
 - The conversation lives in Hermes: a mission that resumes reopens the same Hermes session, and Timon asks Hermes to keep a separate memory for each Timon account.
 - **Timon restarts** (an update, a reboot) do not lose an answer in progress: the mission picks the Hermes run up again, and an approval card that was open is shown again.

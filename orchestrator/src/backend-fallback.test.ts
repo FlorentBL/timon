@@ -13,7 +13,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -28,6 +28,12 @@ process.env.TIMON_FALLBACK_COOLDOWN_MS = '3600000';
 // and passed only on a shell that happened to carry the real key: neither a
 // mission nor CI does. A dummy value is enough, nothing is ever called.
 process.env.OLLAMA_API_KEY ??= 'test-key';
+// The expected models come from the frozen profile lists. A Timon mission exports
+// its own CODEX_HOME, whose `models_cache.json` the Codex provider would read
+// instead: point it at an empty folder.
+const CODEX_HOME = mkdtempSync(join(tmpdir(), 'timon-fallback-codex-'));
+process.env.CODEX_HOME = CODEX_HOME;
+process.on('exit', () => rmSync(CODEX_HOME, { recursive: true, force: true }));
 
 const { dbApi } = await import('./db.js');
 const { mountOfficialProviders, stubCliBinaries } = await import('../tests/helpers/official-providers.js');
@@ -37,10 +43,12 @@ const {
   noteBackendRateLimit,
   clearBackendCooldown,
   isBackendCoolingDown,
+  isBackendCoolingDownFor,
   fallbackFor,
   redirectIfExhausted,
   cooldownReason,
 } = await import('./backend-fallback.js');
+const { rememberQuotaGroups, forgetQuotaGroups } = await import('./backends/quota-groups.js');
 const { setBackendBinaryAvailabilityForTest } = await import('./backends/binary-check.js');
 // The cascade skips a backend whose CLI is missing: these tests must not
 // depend on the CLIs installed on the machine that runs them.
@@ -495,6 +503,83 @@ test('only a reported limit is called a quota; a breaker cooldown is named as su
     assert.match(cooldownReason('codex'), /^sidelined after an authentication failure until /);
   } finally {
     clearBackendCooldown('codex');
+  }
+});
+
+test('a usage limit on a model with a known quota group sidelines that group only, the account stays up', () => {
+  clearBackendCooldown('claude');
+  rememberQuotaGroups('claude', {
+    windows: {},
+    extra: null,
+    modelGroups: { 'claude-opus-5-5': 'claude', 'gpt-5.6-sol': 'gpt' },
+  });
+  try {
+    noteBackendRateLimit('claude', hit({ resetsAt: Date.now() + 3600_000 }), 'claude-opus-5-5');
+    assert.equal(dbApi.getBackendCooldown('claude'), undefined, 'the whole backend stays up');
+    assert.ok(dbApi.getBackendGroupCooldown('claude', 'claude'), 'the dry group is sidelined');
+    assert.equal(dbApi.getBackendGroupCooldown('claude', 'gpt'), undefined, 'the other group is untouched');
+  } finally {
+    forgetQuotaGroups();
+    clearBackendCooldown('claude');
+  }
+});
+
+test('a usage limit on a model with no known group blocks the whole backend, as before', () => {
+  clearBackendCooldown('claude');
+  rememberQuotaGroups('claude', {
+    windows: {},
+    extra: null,
+    modelGroups: { 'claude-opus-5-5': 'claude' },
+  });
+  try {
+    noteBackendRateLimit('claude', hit(), 'claude-haiku');
+    assert.ok(dbApi.getBackendCooldown('claude'), 'unknown group → whole backend');
+    assert.equal(dbApi.getBackendGroupCooldown('claude', 'claude'), undefined);
+  } finally {
+    forgetQuotaGroups();
+    clearBackendCooldown('claude');
+  }
+});
+
+test('isBackendCoolingDownFor reads the model group, and a successful turn lifts that group only', () => {
+  clearBackendCooldown('claude');
+  rememberQuotaGroups('claude', {
+    windows: {},
+    extra: null,
+    modelGroups: { 'claude-opus-5-5': 'claude', 'gpt-5.6-sol': 'gpt' },
+  });
+  try {
+    noteBackendRateLimit('claude', hit(), 'claude-opus-5-5');
+    assert.equal(isBackendCoolingDownFor('claude', 'claude-opus-5-5'), true);
+    assert.equal(isBackendCoolingDownFor('claude', 'gpt-5.6-sol'), false, 'the other group serves');
+    clearBackendCooldown('claude', 'claude-opus-5-5');
+    assert.equal(isBackendCoolingDownFor('claude', 'claude-opus-5-5'), false);
+    assert.equal(dbApi.getBackendGroupCooldown('claude', 'claude'), undefined);
+  } finally {
+    forgetQuotaGroups();
+    clearBackendCooldown('claude');
+  }
+});
+
+test('a dry group redirects its model, an open group of the same account does not', () => {
+  clearBackendCooldown('claude');
+  clearBackendCooldown('codex');
+  clearBackendCooldown('grok');
+  rememberQuotaGroups('claude', {
+    windows: {},
+    extra: null,
+    modelGroups: { 'claude-opus-5-5': 'claude', 'gpt-5.6-sol': 'gpt' },
+  });
+  const scope = (fromModel: string) => ({ seriesId: null, scope: 'orchestrator' as const, fromModel });
+  try {
+    noteBackendRateLimit('claude', hit(), 'claude-opus-5-5');
+    assert.ok(redirectIfExhausted('claude', scope('claude-opus-5-5')), 'the dry group falls back');
+    assert.equal(redirectIfExhausted('claude', scope('gpt-5.6-sol')), null, 'the open group keeps serving');
+  } finally {
+    forgetQuotaGroups();
+    clearBackendCooldown('claude');
+    clearBackendCooldown('codex');
+    clearBackendCooldown('grok');
   }
 });
 

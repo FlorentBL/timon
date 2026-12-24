@@ -94,7 +94,7 @@ const InputSchema = z.object({
  */
 const READ_ONLY_KEYS: readonly string[] = [
   'id', 'mine', 'createdBy', 'created_by', 'source', 'last_status', 'last_seen_at',
-  'tools_cache', 'tools_cached_at', 'public_only', 'app_slug',
+  'tools_cache', 'tools_cached_at', 'tools_cache_by_variant', 'tools_seen', 'public_only', 'app_slug',
 ];
 
 /** Without the read-only keys. `oauth` is not one: forged tokens in a write stay refused, a plugin never declares that state. */

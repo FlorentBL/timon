@@ -1,7 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import { AlertCircle, AppWindow, Archive, ArchiveRestore, Check, ChevronDown, Copy, Filter, GitFork, PanelLeft, PanelRight, Pencil, PictureInPicture2, Pin, PinOff, Search, Square, SquarePen, TerminalSquare, Trash2, X, type LucideIcon } from 'lucide-react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { AlertCircle, AppWindow, Archive, ArchiveRestore, Check, ChevronDown, Copy, Filter, GitFork, PanelLeft, PanelRight, Pencil, PictureInPicture2, Pin, PinOff, Search, Share2, Square, SquarePen, TerminalSquare, Trash2, X, type LucideIcon } from 'lucide-react';
 import * as Dropdown from '@radix-ui/react-dropdown-menu';
 import { toast } from 'sonner';
 
@@ -41,6 +41,9 @@ import { archiveExplainerSkipped, archivedMissionsQuery, setMissionArchived, ski
 import { mayPurgeMission, purgeMission } from '@/lib/mission-purge';
 import { setMissionPinned } from '@/lib/mission-pin';
 import { forkMission, forkSourceOf } from '@/lib/mission-fork';
+import { useLicense } from '@/lib/license';
+import { sharingAvailable } from '@/lib/mission-sharing';
+import { MissionShareSlot } from './mission-share';
 
 /** Picto of each button of the menu's "Open" row; `center` is the single choice below 768 px. */
 const OPEN_ICONS: Partial<Record<string, LucideIcon>> = {
@@ -66,8 +69,11 @@ const OPEN_CHILD_FILL = 'bg-card bg-[linear-gradient(hsl(var(--foreground)/0.04)
  * places in a widget zone (§10.12). A toolbar says the filter in effect and
  * opens it (role, automated missions, grouping by orchestrator, avatar); the
  * rows come from `lib/mission-rail-groups.ts`.
+ *
+ * Memoised: the page around it renders for every fragment of a voice call and
+ * every step of a turn, and its hundreds of rows only follow its own props.
  */
-export function MissionRail({
+export const MissionRail = memo(function MissionRail({
   agentId,
   missions,
   ancestors,
@@ -141,6 +147,10 @@ export function MissionRail({
   const [searchMenu, setSearchMenu] = useState<{ result: MissionSearchResult; x: number; y: number } | null>(null);
   /** The mission whose archive explanation is open. */
   const [archiveAsk, setArchiveAsk] = useState<{ id: string; title: string } | null>(null);
+  /** The conversation whose share dialog is open (`mission.share`). */
+  const [shareAsk, setShareAsk] = useState<{ id: string; title: string } | null>(null);
+  const closeShare = useCallback(() => setShareAsk(null), []);
+  const sharingOffered = sharingAvailable(useLicense());
   /** Missions deleted here, kept out of the list until the chat's next read drops them. */
   const [justDeleted, setJustDeleted] = useState<ReadonlySet<string>>(() => new Set());
   /** The mission whose "delete for good" warning is open. */
@@ -428,6 +438,17 @@ export function MissionRail({
           icon: <GitFork className="size-3.5" />,
           onSelect: () => { void doFork(menuMission); },
         },
+        // Pro: only the owner shares, and only where several accounts exist.
+        // The routes check both again; this keeps an entry that could only
+        // be refused out of the menu.
+        ...(sharingOffered && viewer && menuMission.owner?.id === viewer.id
+          ? [{
+              key: 'share',
+              label: i18n('missionSharing.menu'),
+              icon: <Share2 className="size-3.5" />,
+              onSelect: () => setShareAsk({ id: menuMission.id, title: titleOf(menuMission) }),
+            }]
+          : []),
       ]
     : [];
   const copySection: FileMenuItem[] = menuMission
@@ -889,6 +910,7 @@ export function MissionRail({
       {searchMenu && (
         <FileContextMenu x={searchMenu.x} y={searchMenu.y} label={searchHitTitle} items={searchMenuItems} onClose={() => setSearchMenu(null)} />
       )}
+      {shareAsk && <MissionShareSlot missionId={shareAsk.id} title={shareAsk.title} onClose={closeShare} />}
       {archiveAsk && (
         <MissionRemovalDialog
           open
@@ -1003,7 +1025,7 @@ export function MissionRail({
       </div>
     </div>
   );
-}
+});
 
 /**
  * The search field, in the toolbar row while open: Escape clears it, Escape on

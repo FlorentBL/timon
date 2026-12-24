@@ -45,7 +45,8 @@
  *
  * The tests never inherit the address, credential or identity of the live
  * daemon (`withoutDaemonEnv`): a suite run from a mission's shell would
- * otherwise talk to the operator's daemon as that mission (TODO #606).
+ * otherwise talk to the operator's daemon as that mission (TODO #606). Nor do
+ * they inherit where an agent CLI keeps its configuration (`withoutCliHomes`).
  *
  * The run also gets a tsx compile cache of its own, removed at the end
  * (`runCacheDir`): each test file is a fresh process that loads tsx, and the
@@ -65,7 +66,7 @@ import { totalmem, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { ensureRoot, ROOT_NAME } from './test-tmp.mjs';
+import { ensureRoot, neutralTmpdir, ROOT_NAME } from './test-tmp.mjs';
 
 const MIN = 60_000;
 const RSS_PRELOAD = join(dirname(fileURLToPath(import.meta.url)), 'test-rss-preload.mjs');
@@ -208,15 +209,43 @@ export const DAEMON_ENV_KEYS = [
   'TIMON_PROJECT',
 ];
 
-/** `env` without DAEMON_ENV_KEYS, whatever their casing: a Windows env is
+/** Where an agent CLI keeps its configuration, sign-in and model catalog. A
+ *  mission's shell points some of them at its own folders, so a test reading
+ *  one without setting it gave a result that depended on who ran it (TODO
+ *  #1459). A test that needs one sets it itself. */
+export const CLI_HOME_ENV_KEYS = [
+  'CLAUDE_CONFIG_DIR',
+  'CLAUDE_SECURESTORAGE_CONFIG_DIR',
+  'CODEX_HOME',
+  'CODEX_AUTH_DIR',
+  'COPILOT_HOME',
+  'GH_CONFIG_DIR',
+  'GROK_HOME',
+  'GROK_AUTH_DIR',
+  'HERMES_HOME',
+  'KIMI_CODE_HOME',
+  'OPENCODE_CONFIG',
+  'OPENCODE_CONFIG_DIR',
+  'PI_CODING_AGENT_DIR',
+];
+
+/** `env` without `keys`, whatever their casing: a Windows env is
  *  case-insensitive, so `Timon_Api` would reach the child as TIMON_API. */
-export function withoutDaemonEnv(env) {
-  const banned = new Set(DAEMON_ENV_KEYS);
+function without(env, keys) {
+  const banned = new Set(keys);
   const out = {};
   for (const [k, v] of Object.entries(env)) {
     if (!banned.has(k.toUpperCase())) out[k] = v;
   }
   return out;
+}
+
+export function withoutDaemonEnv(env) {
+  return without(env, DAEMON_ENV_KEYS);
+}
+
+export function withoutCliHomes(env) {
+  return without(env, CLI_HOME_ENV_KEYS);
 }
 
 function removeDir(dir) {
@@ -274,7 +303,8 @@ function main() {
   const idleMs = envInt('TIMON_TEST_IDLE_TIMEOUT_MS', 5 * MIN);
   const rssMb = envInt('TIMON_TEST_MAX_RSS_MB', defaultRssMb());
   const rssDir = mkdtempSync(join(tmpdir(), 'timon-test-rss-'));
-  const realTmp = tmpdir();
+  // A mission's TMPDIR sits in the hidden Timon home: scratch goes elsewhere.
+  const realTmp = neutralTmpdir();
   const cacheDir = runCacheDir(realTmp);
 
   const args = [
@@ -290,7 +320,7 @@ function main() {
   ];
 
   const env = {
-    ...withTmpDir(withoutDaemonEnv(process.env), cacheDir, realTmp),
+    ...withTmpDir(withoutCliHomes(withoutDaemonEnv(process.env)), cacheDir, realTmp),
     // NODE_OPTIONS preloads run before the argv ones: the reporter watches
     // the loading of tsx and the test files too.
     NODE_OPTIONS: withRssPreload(withHeapCeiling(process.env.NODE_OPTIONS, heapMb), pathToFileURL(RSS_PRELOAD).href),

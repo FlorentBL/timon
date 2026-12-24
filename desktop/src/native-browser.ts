@@ -26,7 +26,7 @@ import {
   type AnnotationThumbnail, type CdpProperty,
 } from './native-browser-annotator.js';
 import { credentialScript } from './native-browser-credentials.js';
-import { describeCookieJar, persistentCopyOf } from './native-browser-cookies.js';
+import { describeCookieJar, SessionCookieMirror } from './native-browser-cookies.js';
 import { ChromeSignin } from './native-browser-chrome-signin.js';
 import {
   chromeVersion, desktopUserAgent, identityForUrl, identityHeaders, identityOverride, isGoogleSigninUrl, isSigninRequest, mobileUserAgent, userAgentMetadata,
@@ -41,6 +41,8 @@ import { AnnotationOverlay } from './native-browser-annotation-overlay.js';
 import { clickHoldMs, glideParams, playPointerPath, pointerMode, pointerPath, type PointerMode, type PointerPoint } from './native-browser-pointer.js';
 import { beginBrowserCdp, noteBrowserQueueExit, timeBrowserCommand } from './native-browser-click-timing.js';
 import { BrowserGesture } from './native-browser-gesture.js';
+import { BrowserLaneQueue } from './native-browser-lane-queue.js';
+import { LaneDriving } from './native-browser-driving.js';
 import { CHROME_SHIM_SOURCE } from './native-browser-chrome-shim.js';
 import { BrowserAccessibility } from './native-browser-accessibility.js';
 import { BrowserWaits } from './native-browser-wait.js';
@@ -110,6 +112,8 @@ interface ProfileSession {
   downloads: Map<string, BrowserDownload>;
   storageFlush: ReturnType<typeof setInterval> | null;
   cookieFlush: ReturnType<typeof setTimeout> | null;
+  /** Copies session cookies as persistent ones, outside any cookie event (TIM-0075, TODO #1435). */
+  mirror: SessionCookieMirror;
   /** In memory only: collected by recordStop or returned by `stop`, dropped when the app quits. */
   recording: RecordingSession | null;
   recordingTimer: ReturnType<typeof setTimeout> | null;
@@ -132,7 +136,6 @@ interface ProfileSession {
   /** The capture ids the PWA draws pins for (its queue, its open bubble), set by `annotatePins`. */
   pwaFollowed: string[];
 }
-interface LaneQueue { tail: Promise<unknown> }
 interface PwaPin { tabId: string; anchor: string; rect: AnnotationRect | null }
 /** The preload remembers as many elements; past it, the oldest the PWA no longer follows is forgotten. */
 const PWA_PINS_MAX = 64;
@@ -204,7 +207,12 @@ const MAIN_LANE_COMMANDS = new Set([
 const CRASH_RELOADS = 3;
 const CRASH_WINDOW_MS = 60_000;
 // Chromium commits cookies on its own roughly every 30 s; a kill inside that window loses a fresh sign-in.
-const COOKIE_FLUSH_DELAY_MS = 2_000;
+// A flush per burst of changes (2 s) kept the Windows cookie store busy while a restored sign-in settled (TODO #1435).
+const COOKIE_FLUSH_DELAY_MS = 15_000;
+/** The session cookies are copied once nothing changed for this long, never in the middle of a burst. */
+const COOKIE_QUIET_MS = 5_000;
+/** The first read of a profile's store, before its tabs load: past it the tabs load anyway and the log says why. */
+const COOKIE_PROBE_MS = 3_000;
 const STORAGE_FLUSH_MS = 30_000;
 const VIEWPORT_SETTLE_MS = 1_000;
 const IMMEDIATE_COMMANDS = new Set(['status', 'wait', 'dialogRespond', 'permissionRespond', 'revokePresentation',
@@ -306,7 +314,9 @@ const ANNOTATION_HIGHLIGHT = { color: { r: 59, g: 130, b: 246, a: 0.12 }, outlin
 
 export class NativeBrowserEngine {
   private readonly profiles = new Map<string, ProfileSession>();
-  private readonly queues = new Map<string, LaneQueue>();
+  private readonly queues = new Map<string, BrowserLaneQueue>();
+  /** Who drives each lane; it goes with the lane. */
+  private readonly driving = new WeakMap<Lane, LaneDriving>();
   private readonly tickets = new BrowserPresentationTickets();
   private readonly configuredSessions = new WeakSet<Session>();
   private readonly presentations = new Map<string, Presentation>();
@@ -965,28 +975,39 @@ export class NativeBrowserEngine {
     const run = async () => {
       noteBrowserQueueExit();
       const current = this.laneOf(this.profiles.get(profileId), laneId);
-      try { return await gesture.run(() => this.execute(profileId, laneId, body, gesture, signal)); }
-      finally { if (current && !current.stopping) current.lastActivity = Date.now(); }
+      const driving = current && this.drivingOf(current);
+      const epoch = driving?.humanEpoch ?? 0;
+      try {
+        const result = await gesture.run(() => this.execute(profileId, laneId, body, gesture, signal));
+        if (body.commandActor !== 'human' && (action === 'snapshot' || action === 'screenshot')) driving?.observed(epoch);
+        return result;
+      } finally { if (current && !current.stopping) current.lastActivity = Date.now(); }
     };
     // Responding to a modal must never wait behind the gesture/evaluation it suspended.
     if (IMMEDIATE_COMMANDS.has(action) || action === 'laneClose') return run();
     const key = `${profileId}:${laneId}`;
-    const queue = this.queues.get(key) ?? { tail: Promise.resolve() };
-    const previous = queue.tail.catch(() => {});
-    const admitted = gesture.wait(() => previous);
-    const next = previous.then(() => admitted).then(() => {
-      // A lane can close while work waits here. A new lane with the same ID cannot inherit it.
-      if (this.queues.get(key) !== queue) throw new BrowserCommandError('The browser lane was closed.', 404);
-      if (this.closing) throw new BrowserCommandError('Browser provider is shutting down.', 503);
-      return run();
-    });
-    queue.tail = next;
+    const queue = this.queues.get(key) ?? new BrowserLaneQueue();
     this.queues.set(key, queue);
-    void next.finally(() => {
-      if (this.queues.get(key) === queue && queue.tail === next) this.queues.delete(key);
-    }).catch(() => {});
-    // Let a cancelled waiter leave immediately without letting its successor jump the queue.
-    return admitted.then(() => next);
+    // The user's commands go ahead of an agent's waiting ones: the page is theirs first.
+    const turn = queue.enter(() => {
+      const current = this.laneOf(this.profiles.get(profileId), laneId);
+      return current ? this.drivingOf(current).rank(body) : 0;
+    });
+    return (async () => {
+      try {
+        // A cancelled waiter leaves at once; the running command keeps the lane to itself.
+        await gesture.wait(() => turn.granted);
+        // A lane can close while work waits here. A new lane with the same ID cannot inherit it.
+        if (this.queues.get(key) !== queue) throw new BrowserCommandError('The browser lane was closed.', 404);
+        if (this.closing) throw new BrowserCommandError('Browser provider is shutting down.', 503);
+        return await run();
+      } finally { this.leaveQueue(key, queue, turn.done); }
+    })();
+  }
+
+  private leaveQueue(key: string, queue: BrowserLaneQueue, done: () => void): void {
+    done();
+    if (this.queues.get(key) === queue && queue.idle) this.queues.delete(key);
   }
 
   private assertCommandAllows(profileId: string, laneId: string, lane: Lane | undefined, body: Record<string, unknown>): void {
@@ -995,6 +1016,13 @@ export class NativeBrowserEngine {
       throw new BrowserCommandError('This browser command requires the main lane.', 403);
     }
     this.assertDialogAllows(lane, body.action);
+    if (lane) this.drivingOf(lane).assertAllows(body);
+  }
+
+  private drivingOf(lane: Lane): LaneDriving {
+    let driving = this.driving.get(lane);
+    if (!driving) this.driving.set(lane, driving = new LaneDriving());
+    return driving;
   }
 
   private status(profileId: string, laneId = MAIN_BROWSER_LANE): Record<string, unknown> {
@@ -1018,6 +1046,7 @@ export class NativeBrowserEngine {
       contextMenu: lane?.contextMenu ?? null,
       audioMuted: lane?.audioMuted ?? true,
       agentPointer: lane?.agentPointer && lane.agentPointer.tabId === lane.activeTabId ? { x: lane.agentPointer.x, y: lane.agentPointer.y } : null,
+      humanEpoch: lane ? this.drivingOf(lane).humanEpoch : 0,
       recording: this.recordingStatus(main),
       annotation: this.annotationStatus(main),
       // Every lane of the profile, for its owner's panel: the daemon drops the list for anyone else.
@@ -1108,8 +1137,14 @@ export class NativeBrowserEngine {
     }
     const profile = this.requireProfile(profileId);
     if (!lane) throw new BrowserCommandError('The requested browser lane is not open.', 404);
+    // A person acts on the tab they see: an agent may have switched it under them.
+    if (body.action === 'input' && body.commandActor === 'human' && body.tabId !== undefined && body.tabId !== lane.activeTabId) {
+      throw new BrowserCommandError('The active tab changed before this input arrived. Check the tab shown, then try again.',
+        409, 'browser_tab_changed');
+    }
     const tab = this.active(lane);
     const contents = tab.view.webContents;
+    this.drivingOf(lane).note(body);
     let warning: string | undefined;
     switch (body.action) {
       case 'audio': {
@@ -1415,12 +1450,10 @@ export class NativeBrowserEngine {
       browserSession.cookies.on('changed', (_event, cookie, _cause, removed) => {
         const current = this.profiles.get(profileId);
         if (!current) return;
-        if (!current.stopping) this.scheduleCookieFlush(current);
-        if (removed) return;
-        const copy = persistentCopyOf(cookie);
-        if (copy) browserSession.cookies.set(copy).catch((error: Error) => {
-          console.error(`[native-browser] Could not keep session cookie ${cookie.name}: ${error.message}`);
-        });
+        // Never write to the store from here: a set made inside its own change event re-entered it on every
+        // change and froze the network service on Windows (TODO #1435). The mirror copies from a timer or at stop.
+        const fromPage = current.mirror.noteChange(cookie, removed);
+        if (fromPage && !current.stopping) this.scheduleCookieFlush(current);
       });
       this.presentAsChrome(browserSession);
       this.configuredSessions.add(browserSession);
@@ -1430,18 +1463,24 @@ export class NativeBrowserEngine {
       id: profileId, session: browserSession, directory, main, lanes: new Map(), starting: true, stopping: false,
       grantedPermissions: new Set(), downloads: new Map(),
       storageFlush: null, cookieFlush: null, recording: null, recordingTimer: null,
+      mirror: new SessionCookieMirror(browserSession.cookies, {
+        log: (line) => console.log(line), verbose: process.env.TIMON_BROWSER_COOKIE_LOG === '1',
+      }),
       annotation: null, annotationTimer: null, annotationPicks: [], annotationCapturing: 0, annotationWork: Promise.resolve(),
       annotationWaiters: new Map(), bubble: null, overlay: null, bubbleAnchors: new Map(), pwaPins: new Map(), pwaFollowed: [],
     };
     this.profiles.set(profileId, profile);
     profile.storageFlush = setInterval(() => {
-      this.flushProfile(profile);
+      this.keepSessionCookies(profile, 'idle');
       this.reapIdleLanes(profile, Date.now());
     }, STORAGE_FLUSH_MS);
-    browserSession.cookies.get({}).then((cookies) => {
+    // The persistent copies made by earlier passes are loaded by the store itself, before any tab: one timed
+    // read here, ahead of the tabs, shows a store that does not answer in the log instead of in a frozen shell.
+    const jar = await profile.mirror.probe(COOKIE_PROBE_MS);
+    if (jar) {
       console.log(`[native-browser] Profile ${profileId} ${reused ? 'reopened' : 'created'}: `
-        + describeCookieJar(cookies, process.env.TIMON_BROWSER_COOKIE_LOG === '1'));
-    }).catch(() => { /* Diagnostics only. */ });
+        + describeCookieJar(jar, process.env.TIMON_BROWSER_COOKIE_LOG === '1'));
+    }
     let urls = ['about:blank'];
     let activeIndex = 0;
     try {
@@ -1599,9 +1638,12 @@ export class NativeBrowserEngine {
           // rewrite gives them the sign-in identity already when they head for Google.
           if (isGoogleSigninUrl(url)) this.googleSigninContents.add(popup.view.webContents.id);
           // Finish an in-flight remote gesture before hiding its originating tab.
-          void (this.queues.get(`${profile.id}:${lane.id}`)?.tail ?? Promise.resolve()).catch(() => {}).then(() => {
+          const key = `${profile.id}:${lane.id}`;
+          const queue = this.queues.get(key);
+          const turn = queue?.enter(() => 0);
+          void (turn?.granted ?? Promise.resolve()).then(() => {
             if (!lane.stopping && lane.tabs.has(popup.id)) this.activate(profile, lane, popup.id);
-          }).catch(() => {});
+          }).catch(() => {}).finally(() => { if (queue && turn) this.leaveQueue(key, queue, turn.done); });
           // Not registered any earlier: DevTools misses the popup's first document then, and the
           // runImmediately of this registration would no longer reach it. The preload gives that
           // document's main frame the window.chrome shim before its own scripts (smoke-tested).
@@ -2345,12 +2387,23 @@ ${CHROME_SHIM_SOURCE}`, runImmediately: true,
   }
 
   /** Covers a crash or a killed shell: stopProfile's flush never runs then. */
-  private flushProfile(profile: ProfileSession): void {
+  private flushProfile(profile: ProfileSession, reason = 'interval'): void {
     if (profile.stopping) return;
     profile.session.flushStorageData();
-    profile.session.cookies.flushStore().catch((error: Error) => {
-      console.error(`[native-browser] Could not flush cookies of profile ${profile.id}: ${error.message}`);
-    });
+    // Timed and bounded by the mirror, which logs a failure and a store that does not answer.
+    void profile.mirror.flush(reason);
+  }
+
+  /**
+   * The idle pass: once session cookies changed and settled, they are copied as persistent ones and flushed.
+   * Always sequential and never from a cookie event.
+   */
+  private keepSessionCookies(profile: ProfileSession, reason: string): void {
+    if (profile.stopping) return;
+    if (!profile.mirror.settled(COOKIE_QUIET_MS)) { this.flushProfile(profile); return; }
+    void profile.mirror.snapshot(reason)
+      .catch((error: unknown) => console.error('[native-browser] Could not keep the session cookies', error))
+      .finally(() => this.flushProfile(profile, 'after-copy'));
   }
 
   private releaseDialogs(lane: Lane): void {
@@ -2407,8 +2460,11 @@ ${CHROME_SHIM_SOURCE}`, runImmediately: true,
     this.tickets.revoke(profileId);
     this.profiles.delete(profileId);
     try {
+      // The session cookies become persistent copies first, so the flush below writes them: a sign-in survives the restart.
+      // Both steps are bounded: a cookie store that stopped answering must not hold the quit.
+      await profile.mirror.snapshot('stop');
       profile.session.flushStorageData();
-      await profile.session.cookies.flushStore();
+      await profile.mirror.flush('stop');
     } finally {
       rmSync(join(profile.directory, 'timon-uploads'), { recursive: true, force: true });
     }
@@ -2422,7 +2478,7 @@ ${CHROME_SHIM_SOURCE}`, runImmediately: true,
       for (const laneId of profile.lanes.keys()) this.closeLane(profile, laneId);
       this.releaseDialogs(profile.main);
     }
-    await Promise.allSettled([...this.queues.values()].map(({ tail }) => tail));
+    await Promise.all([...this.queues.values()].map((queue) => queue.drained()));
     this.detach();
     const results = await Promise.allSettled([...this.profiles.keys()].map((profileId) => this.stopProfile(profileId)));
     for (const result of results) {

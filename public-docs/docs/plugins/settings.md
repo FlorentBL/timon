@@ -34,6 +34,7 @@ When both a custom category and manifest fields exist, the custom occupant wins:
 | --- | --- |
 | Missions | `settings.missions` |
 | LLM fallback | `settings.llmfallback` |
+| Local LLM | `settings.localllm` |
 | Resources | `settings.resources` |
 | Reaper | `settings.reaper` |
 | Worktrees | `settings.worktrees` |

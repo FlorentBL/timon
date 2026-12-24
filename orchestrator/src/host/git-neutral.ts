@@ -93,14 +93,18 @@ const NEUTRAL_ALTERNATE_REFS_COMMAND = `git --git-dir="$1" for-each-ref --format
  *  cannot be trusted, wherever the filter itself is set. */
 const LFS_PROGRAM_KEY = /^lfs\.(customtransfer\..+\.path|extension\..+\.(clean|smudge))$/;
 
+/** A credential helper given by name alone: no path, no `!command`, no option. */
+const BARE_HELPER_NAME = /^[A-Za-z][\w-]*$/;
+
 type KeyRule = {
   match: RegExp;
   /** The value to pass when no trusted scope sets one. */
   neutral: (key: string, value: string | null) => string;
-  /** A value safe to keep even from a scope a mission writes. */
-  keep?: (key: string, value: string | null) => boolean;
-  /** Multi-valued key: an empty value resets the list, trusted values follow. */
-  list?: true;
+  /** A value safe to keep even from a scope that is not trusted. */
+  keep?: (key: string, value: string | null, scope: string) => boolean;
+  /** One list git fills from every key the rule matches: the pair that empties
+   *  it. The values kept, of all those keys, follow in the order git read them. */
+  reset?: string;
   /** No value is known to be harmless: a scope a mission writes setting it
    *  refuses the call. */
   refuse?: true;
@@ -163,7 +167,19 @@ const KEY_RULES: readonly KeyRule[] = [
     neutral: () => NEUTRAL_MERGE_DRIVER,
     keep: (_key, value) => value === 'true' || value === 'false',
   },
-  { match: /^credential\.(.+\.)?helper$/, neutral: () => '', list: true },
+  {
+    match: /^credential\.(.+\.)?helper$/,
+    neutral: () => '',
+    reset: 'credential.helper=',
+    // Apple's git reads one more file, the developer tools' own, which sets
+    // `osxkeychain` and which `--show-scope` calls `unknown`. No mission gives
+    // a value that scope: its files are `local` or `worktree`, their includes
+    // too. A bare name only: git runs `git credential-<name>`, looked up in its
+    // own folder then in the filtered PATH, never a path or a shell command.
+    // Not from `local`: a planted `store` is a bare name as well, and git hands
+    // every helper the credential that worked, which `store` writes in clear.
+    keep: (_key, value, scope) => scope === 'unknown' && value !== null && BARE_HELPER_NAME.test(value),
+  },
   { match: /^gpg\.program$/, neutral: () => 'gpg' },
   { match: /^gpg\.openpgp\.program$/, neutral: () => 'gpg' },
   { match: /^gpg\.x509\.program$/, neutral: () => 'gpgsm' },
@@ -263,6 +279,15 @@ export function fixedGitConfig(): string[] {
   ];
 }
 
+/** The daemon has no terminal: git fails at once, in clear words, rather than
+ *  prompt for a password there. The helpers and `core.askPass` still answer,
+ *  and Git Credential Manager keeps its own sign-in window: it is not a
+ *  terminal prompt, and on Windows it is how an expired token is renewed.
+ *  Whoever set the variable keeps it. */
+const PROMPT_FREE_ENV: Readonly<Record<string, string>> = Object.freeze({
+  GIT_TERMINAL_PROMPT: '0',
+});
+
 function fixedGitArgs(): string[] {
   return ['--no-pager', ...fixedGitConfig().flatMap((pair) => ['-c', pair])];
 }
@@ -339,13 +364,14 @@ export function parseSubmoduleNames(outputs: readonly string[]): string[] {
 }
 
 /** `git config --list -z [--show-scope]`: `[scope NUL] key LF value NUL`, or
- *  `key NUL` for a key written without a value. */
+ *  `key NUL` for a key written without a value. A listing without scopes gives
+ *  `unscoped`, never git's own `unknown`: a mission may have written any of it. */
 export function parseGitConfigList(raw: string, scoped: boolean): GitConfigEntry[] {
   const fields = raw.split('\0');
   if (fields[fields.length - 1] === '') fields.pop();
   const out: GitConfigEntry[] = [];
   for (let i = 0; i < fields.length; i++) {
-    const scope = scoped ? fields[i++] ?? '' : 'unknown';
+    const scope = scoped ? fields[i++] ?? '' : 'unscoped';
     const field = fields[i];
     if (field === undefined) break;
     const newline = field.indexOf('\n');
@@ -396,13 +422,21 @@ export function scannedGitConfig(entries: readonly GitConfigEntry[]): ScannedGit
     }
     const rule = KEY_RULES.find((r) => r.match.test(key));
     if (!rule) continue;
-    const untrusted = list.filter((e) => !TRUSTED_SCOPES.has(e.scope) && !rule.keep?.(key, e.value));
+    const kept = (e: GitConfigEntry) => TRUSTED_SCOPES.has(e.scope) || !!rule.keep?.(e.key, e.value, e.scope);
+    const untrusted = list.filter((e) => !kept(e));
     if (untrusted.length === 0) continue;
     if (rule.refuse || key.includes('=')) return { config: [], env: {}, refused: key };
-    const trusted = list.filter((e) => TRUSTED_SCOPES.has(e.scope));
-    if (rule.list) {
-      config.push(`${key}=`, ...trusted.map((e) => `${key}=${e.value ?? ''}`));
+    if (rule.reset) {
+      // git keeps ONE list of helpers, whatever URL their key names: emptying
+      // it for a planted one drops the user's own, so all of those are given
+      // again, each under its key to stay limited to its URL. One whose URL
+      // holds a `=` cannot be (`-c` would split it there): it is left out.
+      if (config.includes(rule.reset)) continue;
+      config.push(rule.reset, ...entries
+        .filter((e) => rule.match.test(e.key) && kept(e) && !e.key.includes('='))
+        .map((e) => `${e.key}=${e.value ?? ''}`));
     } else {
+      const trusted = list.filter((e) => TRUSTED_SCOPES.has(e.scope));
       const last = trusted[trusted.length - 1];
       config.push(`${key}=${last ? last.value ?? 'true' : rule.neutral(key, untrusted[0]!.value)}`);
     }
@@ -727,8 +761,10 @@ export function neutralGitCall(
   for (const key of Object.keys(env)) {
     if ((options.platform ?? process.platform) === 'win32' ? key.toUpperCase() === 'GIT_ALLOW_PROTOCOL' : key === 'GIT_ALLOW_PROTOCOL') delete env[key];
   }
-  for (const [key, value] of Object.entries(scanned.env)) {
-    if (env[key] === undefined) env[key] = value;
+  const windows = (options.platform ?? process.platform) === 'win32';
+  const isSet = (name: string) => Object.keys(env).some((key) => env[key] !== undefined && (windows ? key.toUpperCase() : key) === name);
+  for (const [key, value] of Object.entries({ ...PROMPT_FREE_ENV, ...scanned.env })) {
+    if (!isSet(key)) env[key] = value;
   }
   return { args: ['--no-pager', ...config, ...out], env };
 }

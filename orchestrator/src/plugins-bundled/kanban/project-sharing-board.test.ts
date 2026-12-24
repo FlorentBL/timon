@@ -23,7 +23,7 @@ const { createTestAccount, grantTestPermissions } = await import('../../../tests
 const { dbApi } = await import('../../db.js');
 const { agentDir } = await import('../../paths.js');
 const { createProject } = await import('../../projects.js');
-const { registerRoutes } = await import('./routes.js');
+const { registerRoutes, CLOSED_TASK_STOP_DELAY_MS } = await import('./routes.js');
 const { registerRoutes: registerTodoRoutes } = await import('./project-todo-routes.js');
 const { registerAttachmentRoutes } = await import('./attachment-routes.js');
 const { registerProjectMembershipSource } = await import('../../users/project-access.js');
@@ -319,6 +319,29 @@ test('promoting an idea of X into Y is refused: the task would start on Y', asyn
     assert.equal(res.status, 404);
     assert.equal(dbApi.getProjectTodo(I.aliceX)?.status, 'open');
   });
+});
+
+test('a deferred stop respects loss of access to the closed card', async () => {
+  const taskId = card(alice.id, 'x');
+  const missionId = randomUUID();
+  dbApi.createMission(missionId, 'helper', 'Shared task');
+  dbApi.assignTaskMission(taskId, missionId);
+  const previous = memberships[bob.id]!;
+  try {
+    await withServer(async (call) => {
+      const res = await call('POST', '/api/tasks/close', 'bob', { id: taskId, outcome: 'failed', reason: 'Waiting' });
+      assert.equal(res.status, 200, JSON.stringify(res.json));
+      memberships[bob.id] = [];
+      handle.invalidate(bob.id);
+      assert.equal((await call('GET', `/api/tasks/${taskId}`, 'bob')).status, 404);
+      await new Promise((resolve) => setTimeout(resolve, CLOSED_TASK_STOP_DELAY_MS + 100));
+      assert.equal(dbApi.getTask(taskId)?.status, 'BLOCKED');
+      assert.equal(dbApi.getMission(missionId)?.status, 'running');
+    });
+  } finally {
+    memberships[bob.id] = previous;
+    handle.invalidate(bob.id);
+  }
 });
 
 test('removed from X, Bob loses its cards and ideas, his own included; Y stays his', async () => {

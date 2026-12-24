@@ -7,15 +7,21 @@
  * mission's own agent (its backend, tools, cwd, history) stays the brain; the
  * voice model never replaces it.
  *
- * The daemon's share is small on purpose: it holds the API key (read from the
- * secrets vault, never sent to the browser) and trades the browser's WebRTC
- * offer for OpenAI's answer. Audio then flows browser ↔ OpenAI directly.
+ * The session is opened by the Codex CLI on the caller's ChatGPT sign-in
+ * (`codex/`): the daemon holds one `codex app-server` process for the length of
+ * the call and trades the browser's WebRTC offer for its answer. Audio then
+ * flows browser ↔ OpenAI directly.
  *
- * Off by default (`TIMON_GPT_LIVE_ENABLED`): it is the only feature billed per
- * minute on an API key rather than on a CLI subscription.
+ * Experimental and off by default (`TIMON_GPT_LIVE_ENABLED`).
  */
 import type { Context } from '@deepseek-ai/cordis';
+import { join } from 'node:path';
 import type { ModuleManifest } from '../../kernel/registry.js';
+import { TIMON_HOME } from '../../paths.js';
+import { followTurnEnds } from './codex/answer.js';
+import { createCodexVoice, hostCodexLauncher } from './codex/calls.js';
+import { codexAuthFile } from './codex/home.js';
+import { registerCodexRoutes } from './codex/routes.js';
 import { registerRoutes } from './routes.js';
 
 export const manifest: ModuleManifest = {
@@ -28,5 +34,16 @@ export const name = manifest.name;
 export const inject = manifest.inject;
 
 export function apply(ctx: Context): void {
-  registerRoutes(ctx.http.router());
+  const router = ctx.http.router();
+  registerRoutes(router);
+  const voice = createCodexVoice({
+    launcher: hostCodexLauncher(),
+    authFile: codexAuthFile,
+    homeRoot: join(TIMON_HOME, 'voice-runs'),
+  });
+  registerCodexRoutes(router, voice);
+  // Module turned off or daemon stopping: no call keeps its process.
+  ctx.effect(() => () => voice.dispose());
+  // The end of a turn takes its answer to a voice call that waits for it.
+  ctx.effect(() => followTurnEnds(voice));
 }

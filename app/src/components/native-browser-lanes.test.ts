@@ -70,7 +70,7 @@ type Panel = {
  * The real panel in jsdom, against a fake daemon: one profile, the user's tabs (`main`) and the
  * mission's lane `LANE`, open or not. `missionLane` is what the daemon's resolve names.
  */
-async function withPanel(options: { missionLane?: string; laneOpen: boolean; mission?: string }, body: (panel: Panel) => Promise<void>): Promise<void> {
+async function withPanel(options: { missionLane?: string; laneOpen: boolean; mission?: string; laneHolder?: 'you'; inputRefusal?: string }, body: (panel: Panel) => Promise<void>): Promise<void> {
   const { JSDOM } = await import('jsdom');
   const dom = new JSDOM('<div id="root"></div>', { url: 'http://localhost/chat?agent=orphan', pretendToBeVisual: true });
   const saved = new Map<string, PropertyDescriptor | undefined>();
@@ -117,7 +117,7 @@ async function withPanel(options: { missionLane?: string; laneOpen: boolean; mis
   ];
   const state = (laneId?: string) => laneId
     ? { profileId: profile.id, laneId, running: laneOpen, tabs: laneOpen ? [{ id: 'lane-tab', url: 'https://shop.example/cart', title: 'Cart' }] : [],
-      activeTabId: laneOpen ? 'lane-tab' : null, width: 1366, height: 768, control: { holder: null, kind: null }, lanes: lanes(), agentPointer: laneOpen ? pointer : null }
+      activeTabId: laneOpen ? 'lane-tab' : null, width: 1366, height: 768, control: { holder: options.laneHolder ?? null, kind: options.laneHolder ? 'human' : null }, lanes: lanes(), agentPointer: laneOpen ? pointer : null }
     : { profileId: profile.id, running: true, tabs: [{ id: 'tab-1', url: 'https://shop.example/', title: 'Shop' }], activeTabId: 'tab-1',
       width: 300, height: 600, control: { holder: 'you', kind: 'human' }, lanes: lanes(), agentPointer: null };
   globalThis.fetch = async (input, init) => {
@@ -133,6 +133,7 @@ async function withPanel(options: { missionLane?: string; laneOpen: boolean; mis
     const laneId = typeof body.laneId === 'string' ? body.laneId : undefined;
     if (body.action === 'claimControl' || body.action === 'releaseControl') return Response.json({ result: { control: state(laneId).control } });
     if (body.action === 'screenshot') return Response.json({ result: { data: 'AAAA', mimeType: 'image/jpeg', width: 1366, height: 768 } });
+    if (body.action === 'input' && options.inputRefusal) return Response.json({ error: 'The active tab changed', code: options.inputRefusal }, { status: 409 });
     // An older desktop: the stream refuses, and the panel goes on with captures.
     if (String(body.action).startsWith('media')) return Response.json({ error: 'no video here' }, { status: 503 });
     return Response.json({ result: state(laneId) });
@@ -264,5 +265,21 @@ test('the panel never turns to the agent under the user\'s hand', async () => {
     assert.equal(laneStatusesSince(opened).length, 0, 'the panel waits for the user\'s hand to leave');
     await until(() => laneStatusesSince(opened).length > 0, 'the agent\'s tabs once the user is quiet', 8000);
     assert.ok(Date.now() - typedAt >= 3900, 'not before the quiet time');
+  });
+});
+
+test('what the user types on an agent\'s page names the tab they see, and a tab switched under their hand drops it without an alert', async () => {
+  await withPanel({ missionLane: LANE, laneOpen: true, mission: 'mission-1', laneHolder: 'you', inputRefusal: 'browser_tab_changed' }, async ({ commands, until, act }) => {
+    const surface = () => document.querySelector<HTMLElement>('[aria-label="Browser page"]');
+    await until(() => commands.some((call) => call.action === 'screenshot' && call.laneId === LANE) && surface()?.tabIndex === 0, 'the agent\'s page, ready for input', 8000);
+    await act(() => { surface()!.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'a', bubbles: true })); });
+    await until(() => commands.some((call) => call.action === 'input'), 'the key to reach the daemon');
+    const input = commands.find((call) => call.action === 'input')!;
+    assert.equal(input.tabId, 'lane-tab');
+    assert.equal(input.laneId, LANE);
+    assert.deepEqual(input.event, { type: 'text', text: 'a' }, 'the tab is beside the event, not in it');
+    const mark = commands.length;
+    await until(() => commands.slice(mark).some((call) => call.action === 'status'), 'the panel to look again');
+    assert.ok(!document.querySelector('[role="alert"]'), 'a dropped gesture is not an error on screen');
   });
 });

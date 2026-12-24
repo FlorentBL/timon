@@ -37,6 +37,7 @@ import { backendCapabilities, getBackend } from './backends/index.js';
 import { DEFAULT_BACKEND_CAPABILITIES } from './backends/types.js';
 import { agentConfig, agentDir, GLOBAL_INSTRUCTIONS_FILE, skillFile } from './paths.js';
 import { readGlobalInstructions } from './global-instructions.js';
+import { storedPreambleMode } from './preamble-mode.js';
 import { redactText } from './secrets/redact.js';
 import { estimateTokens } from './summary.js';
 import { isReadOnlySource, READ_ONLY_PERMISSION_MODE } from './read-only-mission.js';
@@ -287,6 +288,8 @@ export type MissionOverrides = {
   permission_mode_override?: string | null;
   /** Carries the read-only mark (`read-only-mission.ts`), which changes mode and prompt. */
   source_meta?: string | null;
+  /** The preamble the mission was launched with (`preamble-mode.ts`): the view shows what it was sent. */
+  preamble?: string | null;
 };
 
 /**
@@ -311,7 +314,9 @@ export function buildInjections(
   // A display, not a launch: an agent whose provider is gone still shows its prompt.
   let backend: ReturnType<typeof getBackend>;
   try { backend = getBackend(cfg.backend); } catch { backend = getBackend(undefined); }
-  const segments = buildPromptSegments(agent, cfg, backend, missionText, parseExtraSkills(mission?.extra_skills), {}, { readOnly });
+  const segments = buildPromptSegments(agent, cfg, backend, missionText, parseExtraSkills(mission?.extra_skills), {}, {
+    readOnly, preamble: storedPreambleMode(mission?.preamble),
+  });
   const drafts = [...segments.flatMap((s) => draftsFor(agent, s)), ...projectFileDrafts(cfg.cwd)];
   const blocks = drafts.map((d, i): InjectionBlock => {
     const shown = mask(d.raw);

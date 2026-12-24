@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import {
   NSIS_SILENT_ARGS, cliLauncherIn, defaultPackageRoot, installPackage, installedPackageVersion,
   packageFormatOf, packageInstallPlan, packageRootOf, shellQuote,
-  type InstallDeps, type PackageInstallPlan, type SystemCommand,
+  type CommandResult, type InstallDeps, type PackageInstallPlan, type SystemCommand,
 } from './system-package.js';
 
 const DEB = '/home/ann smith/.timon/updates/0.1.16/timon_0.1.16_amd64.deb';
@@ -61,9 +61,14 @@ test('an AppImage is replaced by hand', () => {
   assert.equal(plan.kind, 'manual');
 });
 
-function deps(result: { code: number | null; stderr: string }, calls: Array<[SystemCommand, boolean]> = []): InstallDeps {
+function deps(result: CommandResult | CommandResult[], calls: Array<[SystemCommand, boolean]> = []): InstallDeps {
   return {
-    run: async (command, interactive) => { calls.push([command, interactive]); return result; },
+    run: async (command, interactive) => {
+      calls.push([command, interactive]);
+      const next = Array.isArray(result) ? result.shift() : result;
+      assert.ok(next, 'unexpected extra command');
+      return next;
+    },
     launchDetached: async (command) => { calls.push([command, false]); },
   };
 }
@@ -83,6 +88,57 @@ test('the outcome: installed, a password nobody can type, a failure with the las
   assert.match((failed as { reason: string }).reason, /exit 100\): E: Unable to locate package/);
   // A wrong password typed in a terminal is a failure, not a command to hand over.
   assert.equal((await installPackage(sudoPlan(true), true, deps({ code: 1, stderr: 'sudo: a password is required' }))).status, 'failed');
+});
+
+const unmet = { code: 100, stderr: 'E: Unmet dependencies\n' };
+const success = { code: 0, stderr: '' };
+const password = { code: 1, stderr: 'sudo: a password is required\n' };
+
+test('apt dependency details on stdout trigger one refresh and reinstall as root', async () => {
+  const plan = packageInstallPlan({ platform: 'linux', format: 'deb', file: DEB, isRoot: true, interactive: true, exists: all });
+  const calls: Array<[SystemCommand, boolean]> = [];
+  const failure = {
+    code: 100, stdout: ' timon : Depends: libgtk-3-0 but it is not installable\n',
+    stderr: 'E: Unable to correct problems, you have held broken packages.\n',
+  };
+  assert.deepEqual(await installPackage(plan, true, deps([failure, success, success], calls)), { status: 'installed' });
+  const install = { file: '/usr/bin/apt-get', args: ['install', '-y', DEB] };
+  assert.deepEqual(calls.map(([command]) => command), [install, { file: '/usr/bin/apt-get', args: ['update'] }, install]);
+});
+
+test('apt recovery through sudo never asks for another password, even in a terminal', async () => {
+  for (const interactive of [true, false]) {
+    const calls: Array<[SystemCommand, boolean]> = [];
+    assert.deepEqual(await installPackage(sudoPlan(interactive), interactive, deps([unmet, success, success], calls)), { status: 'installed' });
+    const sudo = (...args: string[]) => ({ file: '/usr/bin/sudo', args: ['-n', '/usr/bin/apt-get', ...args] });
+    assert.deepEqual(calls.slice(1).map(([command]) => command), [sudo('update'), sudo('install', '-y', DEB)]);
+  }
+});
+
+test('a failed refresh or second install keeps the original apt exit code and stderr', async () => {
+  const failed = { code: 1, stderr: 'E: repository unavailable' };
+  for (const results of [[unmet, failed], [unmet, success, { code: 100, stderr: 'Depends: libfoo but it is not installable' }]]) {
+    assert.deepEqual(await installPackage(sudoPlan(false), false, deps(results)), {
+      status: 'failed', code: 100, reason: 'The package was not installed (exit 100): E: Unmet dependencies.',
+    });
+    assert.equal(results.length, 0);
+  }
+});
+
+test('sudo can require privileges before installation, during refresh or on retry', async () => {
+  for (const results of [[password], [unmet, password], [unmet, success, password]]) {
+    const prefix = results.length === 2 ? 'sudo apt-get update && ' : '';
+    const outcome = await installPackage(sudoPlan(false), false, deps(results));
+    assert.deepEqual(outcome, { status: 'needs_privileges', command: `${prefix}sudo apt-get install -y '${DEB}'` });
+    assert.equal(results.length, 0);
+  }
+});
+
+test('a lock error, an interrupted command and dpkg dependency errors never trigger apt recovery', async () => {
+  const dpkg = packageInstallPlan({ platform: 'linux', format: 'deb', file: DEB, isRoot: true, interactive: false, exists: only('/usr/bin/dpkg') });
+  assert.equal((await installPackage(dpkg, false, deps([unmet]))).status, 'failed');
+  assert.equal((await installPackage(sudoPlan(true), true, deps([{ ...unmet, code: null }]))).status, 'failed');
+  assert.equal((await installPackage(sudoPlan(false), false, deps([{ code: 100, stderr: 'E: Could not get lock' }]))).status, 'failed');
 });
 
 test('Windows hands over; a manual plan never runs anything', async () => {

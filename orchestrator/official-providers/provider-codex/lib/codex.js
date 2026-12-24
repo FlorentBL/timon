@@ -649,6 +649,10 @@ export function createCodexProvider(services, log) {
                     args.push('--output-schema', scratch.resolve('output-schema.json'));
                 }
             }
+            // The user's own context is already out: CODEX_HOME (config, global AGENTS.md, memories, rules)
+            // is the mission's. What is left is the project's AGENTS.md, which the CLI reads from the cwd.
+            if (opts.userContext === false && !opts.minimalContext)
+                args.push('-c', 'project_doc_max_bytes=0');
             // exec-level options: they must come before the `resume` subcommand.
             if (opts.readOnlyTools) {
                 // No shell, no write and no file read, whatever the agent's mode: the read-only sandbox

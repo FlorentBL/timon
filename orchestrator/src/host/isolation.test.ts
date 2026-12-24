@@ -576,9 +576,19 @@ test('fence: a handed-over path never opens a whole zone of the Timon home', { s
     if (zone !== 'skills') assert.equal(access(policy, `${TH}/${zone}/someone-else/x`), 'none', `${zone}/… must stay refused`);
   }
   // A folder that lists a kind of entry is no better than the zone root.
-  for (const path of [`${TH}/uploads/chat`, `${TH}/plugins/node_modules`]) {
+  for (const path of [`${TH}/uploads/chat`, `${TH}/uploads/todos`, `${TH}/plugins/node_modules`]) {
     const policy = resolveFence(cfg(), fullTarget({ timonRead: [path], pluginDirs: [path] }));
     assert.ok(policy.ignored.some((i) => i.path === path), `${path} must be dropped`);
+  }
+});
+
+test('fence: an idea\'s attachments folder handed over opens that idea only, read-only', { skip: POSIX_FIXTURES }, () => {
+  const policy = resolveFence(cfg(), fullTarget({ timonRead: [`${TH}/uploads/todos/42`] }));
+  const file = `${TH}/uploads/todos/42/0b6c7a7e-1111-4222-8333-444455556666/mockup.png`;
+  assert.equal(access(policy, file), 'r');
+  assert.equal(access(policy, `${TH}/uploads/todos/43/0b6c7a7e-1111-4222-8333-444455556666/other.png`), 'none');
+  for (const victim of [`${TH}/uploads/tasks/task-2/x/a.png`, `${TH}/uploads/chat/conv-2/a.png`, `${TH}/timon.db`, `${TH}/daemon-token`]) {
+    assert.equal(access(policy, victim), 'none', `${victim} must stay refused`);
   }
 });
 
@@ -947,6 +957,126 @@ test('fence: an ACP agent version that a link leads elsewhere in the Timon home 
   const linked = resolveFence(cfg(), linkTarget({ installedProgram: join(agents, 'mistral-vibe', '3.1.3', 'vibe-acp') }));
   assert.equal(access(linked, join(LTH, 'backend-accounts', 'acc-other', 'vibe-acp')), 'none');
   assert.ok(linked.ignored.length > 0);
+});
+
+/* ── A CLI installed inside its own state folder (`FenceTarget.launchProgram`) ── */
+
+const { cliPackageOf, CLI_PACKAGE_ROOTS } = await import('./isolation.js');
+
+const CODEX_DIR = `${FAKE_HOME}/.codex`;
+const CODEX_PACKAGE = `${CODEX_DIR}/packages/standalone`;
+const CODEX_RELEASE = `${CODEX_PACKAGE}/releases/0.177.3-aarch64-apple-darwin`;
+const CODEX_LAUNCHER = `${FAKE_HOME}/.local/bin/codex`;
+// The standalone script's links: the launcher, then `current`, lead to one release.
+const codexRealpath = (path: string): string => {
+  if (path === CODEX_LAUNCHER) return `${CODEX_RELEASE}/bin/codex`;
+  const current = `${CODEX_PACKAGE}/current`;
+  return path === current || path.startsWith(`${current}/`) ? `${CODEX_RELEASE}${path.slice(current.length)}` : path;
+};
+// A person's Codex-dialect profile (a compatible endpoint): `~/.codex` is not its state folder, it is refused.
+const codexTarget = (over: Record<string, unknown> = {}) => fullTarget({
+  backend: 'my-local-codex', launchProgram: CODEX_LAUNCHER, realpath: codexRealpath, ...over,
+});
+const CODEX_CREDENTIALS = [`${CODEX_DIR}/auth.json`, `${CODEX_DIR}/config.toml`, `${CODEX_DIR}/sessions/2026/12/x.jsonl`, `${CODEX_DIR}/history.jsonl`, CODEX_DIR];
+
+test('fence: a Codex installed by the standalone script runs where ~/.codex is refused, its sign-in files stay refused', { skip: POSIX_FIXTURES }, () => {
+  const policy = resolveFence(cfg(), codexTarget());
+  assert.ok(policy.ro.includes(CODEX_PACKAGE));
+  assert.ok(policy.exec.includes(CODEX_PACKAGE));
+  assert.ok(!policy.rw.some((path) => path.startsWith(CODEX_DIR)));
+  for (const path of [`${CODEX_RELEASE}/bin/codex`, `${CODEX_RELEASE}/bin/codex-exec-server`, `${CODEX_RELEASE}/codex-resources/x`, `${CODEX_PACKAGE}/current/bin/codex`]) {
+    assert.equal(access(policy, path), 'rx', path);
+  }
+  for (const path of [...CODEX_CREDENTIALS, `${CODEX_DIR}/packages`, `${CODEX_DIR}/packages/app-server-daemon/releases/1/bin/x`]) {
+    assert.equal(access(policy, path), 'none', path);
+  }
+  assert.ok(policy.deny.includes(CODEX_DIR));
+  assert.equal(policy.ignored.length, 0, JSON.stringify(policy.ignored));
+  // Without the launched program, nothing of `~/.codex` opens.
+  assert.equal(access(resolveFence(cfg(), codexTarget({ launchProgram: undefined })), `${CODEX_RELEASE}/bin/codex`), 'none');
+});
+
+test('fence: the package opens whatever backend launches it, with or without an account', { skip: POSIX_FIXTURES }, () => {
+  for (const [backend, account] of [['my-local-codex', undefined], ['my-local-codex', 'acc-mine'], ['claude', 'acc-mine']] as const) {
+    const policy = resolveFence(cfg(), codexTarget({ backend, account }));
+    assert.equal(access(policy, `${CODEX_RELEASE}/bin/codex`), 'rx', backend);
+    assert.equal(access(policy, `${CODEX_DIR}/auth.json`), 'none', backend);
+  }
+});
+
+test('fence: under the codex backend, ~/.codex keeps the access it had, the launched program changes nothing', { skip: POSIX_FIXTURES }, () => {
+  for (const account of ['acc-mine', undefined]) {
+    const policy = resolveFence(cfg(), codexTarget({ backend: 'codex', account }));
+    const bare = resolveFence(cfg(), codexTarget({ backend: 'codex', account, launchProgram: undefined }));
+    assert.deepEqual(policy.ro, bare.ro, String(account));
+    assert.deepEqual(policy.exec, bare.exec, String(account));
+    assert.deepEqual(policy.deny, bare.deny, String(account));
+    assert.equal(access(policy, `${CODEX_RELEASE}/bin/codex`), account ? 'rx' : 'rw', String(account));
+  }
+});
+
+test('fence: a program elsewhere in a refused state folder opens nothing and says why', { skip: POSIX_FIXTURES }, () => {
+  const bare = resolveFence(cfg(), codexTarget({ launchProgram: undefined }));
+  for (const real of [`${CODEX_DIR}/codex`, `${CODEX_DIR}/bin/codex`, `${CODEX_DIR}/packages/codex`, `${FAKE_HOME}/.ssh/codex`]) {
+    const policy = resolveFence(cfg(), codexTarget({ realpath: (path: string) => (path === CODEX_LAUNCHER ? real : path) }));
+    assert.deepEqual(policy.ro, bare.ro, real);
+    assert.deepEqual(policy.exec, bare.exec, real);
+    assert.equal(access(policy, `${CODEX_DIR}/auth.json`), 'none', real);
+    assert.ok(policy.ignored.some((i) => i.path === CODEX_LAUNCHER && /credentials/.test(i.reason)), real);
+  }
+  // A program on the system, or one that does not resolve, needs nothing and is not reported.
+  for (const launchProgram of ['/usr/local/bin/codex', 'codex', `${FAKE_HOME}/missing/codex`]) {
+    const policy = resolveFence(cfg(), codexTarget({ launchProgram, realpath: (path: string) => path }));
+    assert.deepEqual(policy.ro, bare.ro, launchProgram);
+    assert.deepEqual(policy.ignored, bare.ignored, launchProgram);
+  }
+});
+
+test('fence: unguarded, the credential folders are open as a whole: the launched program changes nothing', { skip: POSIX_FIXTURES }, () => {
+  const unguarded = resolveFence(cfg(), codexTarget({ unguarded: true }));
+  const bare = resolveFence(cfg(), codexTarget({ unguarded: true, launchProgram: undefined }));
+  assert.deepEqual(unguarded.ro, bare.ro);
+  assert.deepEqual(unguarded.rw, bare.rw);
+});
+
+test('fence: a confined mission on the codex backend runs the standalone Codex without a credentials warning', { skip: POSIX_FIXTURES }, () => {
+  const policy = resolveFence(cfg(), codexTarget({ backend: 'codex', confined: true, toolchain: [CODEX_LAUNCHER], otherProjects: [] }));
+  assert.equal(access(policy, `${CODEX_RELEASE}/bin/codex`), 'rx');
+  for (const path of CODEX_CREDENTIALS) assert.equal(access(policy, path), 'none', path);
+  assert.equal(policy.ignored.some((i) => i.path === CODEX_LAUNCHER), false, JSON.stringify(policy.ignored));
+});
+
+test('fence: the standalone Codex through real links, as the official script lays it out', { skip: linkSkip }, () => {
+  const home = join(LINKS, 'codex-home');
+  const release = join(home, '.codex', 'packages', 'standalone', 'releases', '1.0.0');
+  mkdirSync(join(release, 'bin'), { recursive: true });
+  mkdirSync(join(home, '.local', 'bin'), { recursive: true });
+  writeFileSync(join(release, 'bin', 'codex'), '');
+  writeFileSync(join(home, '.codex', 'auth.json'), '{}');
+  symlinkSync(release, join(home, '.codex', 'packages', 'standalone', 'current'), 'dir');
+  symlinkSync(join(home, '.codex', 'packages', 'standalone', 'current', 'bin', 'codex'), join(home, '.local', 'bin', 'codex'));
+  const policy = resolveFence(cfg(), linkTarget({ home, backend: 'my-local-codex', launchProgram: join(home, '.local', 'bin', 'codex') }));
+  assert.ok(policy.ro.includes(join(home, '.codex', 'packages', 'standalone')));
+  assert.equal(access(policy, join(release, 'bin', 'codex')), 'rx');
+  assert.equal(access(policy, join(home, '.codex', 'auth.json')), 'none');
+  assert.ok(!policy.ignored.some((i) => i.path.startsWith(home)), JSON.stringify(policy.ignored));
+});
+
+test('cliPackageOf: the package folder right below a package root, the program strictly inside it', () => {
+  const roots = CLI_PACKAGE_ROOTS.map((root) => resolve(FAKE_HOME, root));
+  const packages = resolve(FAKE_HOME, '.codex', 'packages');
+  assert.equal(cliPackageOf(roots, join(packages, 'standalone', 'releases', '1', 'bin', 'codex')), join(packages, 'standalone'));
+  assert.equal(cliPackageOf(roots, join(packages, 'standalone', 'codex')), join(packages, 'standalone'));
+  assert.equal(cliPackageOf(roots, join(packages, 'standalone')), null);
+  assert.equal(cliPackageOf(roots, join(packages, 'codex')), null);
+  assert.equal(cliPackageOf(roots, packages), null);
+  assert.equal(cliPackageOf(roots, resolve(FAKE_HOME, '.codex', 'auth.json')), null);
+  assert.equal(cliPackageOf(roots, resolve(FAKE_HOME, '.codex', 'packagesx', 'a', 'b')), null);
+  assert.equal(cliPackageOf(roots, resolve('/usr/local/bin/codex')), null);
+  // Without case, as on macOS: returned in the program's own spelling.
+  const upper = join(resolve(FAKE_HOME, '.Codex', 'Packages'), 'Standalone', 'bin', 'codex');
+  assert.equal(cliPackageOf(roots, upper, (p) => p.toLowerCase()), join(resolve(FAKE_HOME, '.Codex', 'Packages'), 'Standalone'));
+  assert.equal(cliPackageOf(roots, upper), null);
 });
 
 /* ── The `workspace` folder itself, as setup made it an agent's folder ──────── */

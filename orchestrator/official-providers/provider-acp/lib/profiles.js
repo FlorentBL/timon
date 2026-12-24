@@ -27,7 +27,9 @@
  *  - antigravity: the vendor's own installers (antigravity.google/docs/getting-started, CLI tab):
  *    `install.sh` writes `~/.local/bin/agy` on Linux and macOS, which every binary already gets;
  *    `install.ps1` writes `%LOCALAPPDATA%\agy\bin\agy.exe` and does not touch the PATH, hence
- *    `searchDirs`. No `updateCheck`: `agy` updates itself. `credentialDirs` is `agy`'s own folder,
+ *    `searchDirs`. `updateCheck: {}` with no `latest`: `agy` updates itself and its vendor
+ *    publishes a per-platform JSON manifest, neither npm nor plain text, so the card shows the
+ *    installed version (`agy --version` prints `1.5.23`) and never an update. `credentialDirs` is `agy`'s own folder,
  *    not the whole `.gemini`: `~/.gemini/antigravity-acp` holds the sign-in of the ACP registry's
  *    Antigravity agent, and masking it from that backend's missions would sign it out. The sign-in
  *    itself lives in the system keychain, or in that folder when the keychain could not be reached

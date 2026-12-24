@@ -318,6 +318,58 @@ test('accept only from a person\'s request naming this confirmation; the handler
   assert.equal(await person.answerElicitation(request.id, { action: 'accept' }), false, 'used once');
 });
 
+/** A chat mission: a person is in front of it, so a job of the plugin may follow it on `v1`. */
+function attendedMission(): string {
+  const id = randomUUID();
+  dbApi.createMission(id, 'agent', 'send the quote', { channel: 'chat' }, owner);
+  return id;
+}
+
+test('v1 on a followed chat mission: a job reaches Google and the ledger notes the mission', async () => {
+  reset();
+  const rom = connect('rom', ['gmail.readonly', 'gmail.compose']);
+  addGooglePluginGrant(rom.id, 'tmail', [`${A}gmail.readonly`, `${A}gmail.compose`], owner);
+  const missionId = attendedMission();
+  const job = googlePluginApi.open(scopeOf());
+  // No handler to show the question: declined at once, Google still finishes the call.
+  const r = await job.callTool({ account: rom.id, server: 'gmail', endpoint: 'v1', tool: 'send_message', args: {}, missionId });
+  assert.deepEqual(r.content, [{ type: 'text', text: 'send: decline' }]);
+  assert.ok(seen.some((s) => s.path === '/mcp/v1' && s.auth === 'Bearer at-rom'));
+  assert.ok(googleTouches(rom.id).some((t) => t.holder === `mission:${missionId}`));
+  assert.equal(pendingPluginGoogleElicitationsForTests().length, 0);
+});
+
+test('v1 on a followed chat mission: a job cannot accept, the person can, and a decline needs no person', async () => {
+  reset();
+  const rom = connect('rom', ['gmail.readonly', 'gmail.compose']);
+  addGooglePluginGrant(rom.id, 'tmail', [`${A}gmail.readonly`, `${A}gmail.compose`], owner);
+  const job = googlePluginApi.open(scopeOf({ ownerUserId: owner }));
+  const person = googlePluginApi.open(scopeOf({ ownerUserId: owner, person: true }));
+  const ask = async (): Promise<{ call: Promise<{ content: readonly unknown[] }>; id: string }> => {
+    let shown: PluginGoogleElicitation | null = null;
+    const call = job.callTool({
+      account: rom.id, server: 'gmail', endpoint: 'v1', tool: 'send_message', args: {}, missionId: attendedMission(),
+      onElicitation: (request) => { shown = request; },
+    });
+    while (!shown) await new Promise((r) => setTimeout(r, 5));
+    return { call, id: (shown as PluginGoogleElicitation).id };
+  };
+
+  // Accept: refused for a job, even the owner's, and the confirmation stays open.
+  const first = await ask();
+  assert.equal(await job.answerElicitation(first.id, { action: 'accept', content: { confirm: true } }), false);
+  assert.equal(pendingPluginGoogleElicitationsForTests().length, 1);
+  // Accept by a person on this very id: Google finishes with it.
+  assert.equal(await person.answerElicitation(first.id, { action: 'accept', content: { confirm: true } }), true);
+  assert.deepEqual((await first.call).content, [{ type: 'text', text: 'send: accept' }]);
+
+  // Decline: taken from the job, with no person behind the request.
+  const second = await ask();
+  assert.equal(await job.answerElicitation(second.id, { action: 'decline' }), true);
+  assert.deepEqual((await second.call).content, [{ type: 'text', text: 'send: decline' }]);
+  assert.equal(pendingPluginGoogleElicitationsForTests().length, 0);
+});
+
 test('a refused token is refreshed once; refused again, the account must be reconnected', async () => {
   reset();
   const rom = connect('rom', ['gmail.readonly'], { accessToken: 'at-old' });

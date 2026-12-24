@@ -59,7 +59,7 @@ After MCP approval, new missions for the selected agent can use the remote serve
 
 ## A plugin that asks to act for you
 
-A signed plugin can ask to act for your account: answer your missions' questions, send messages to them, stop them, start missions or create tasks in your name. The request reaches you, and only you, as a notification with **Review**. The dialog is Timon's own: it shows the plugin and its signature, what the link is for (and the other machine it serves, if any), each action in plain words, how many days it lasts once you accept, its limits per hour, and the plugin's reason as a quote it wrote itself. **Allow** starts the link; **Refuse** ends the request. A request you leave unanswered lapses after a day. An administrator can ask on your behalf, but only you can answer.
+A signed plugin can ask to act for your account: answer your missions' questions, send messages to them, stop them, start missions, create tasks or leave messages for your agents in your name. The request reaches you, and only you, as a notification with **Review**. The dialog is Timon's own: it shows the plugin and its signature, what the link is for (and the other machine it serves, if any), each action in plain words, the agents it could leave messages for, how many days it lasts once you accept, its limits per hour, and the plugin's reason as a quote it wrote itself. **Allow** starts the link; **Refuse** ends the request. A request you leave unanswered lapses after a day. An administrator can ask on your behalf, but only you can answer.
 
 **Settings → Security → Linked plugins** lists your links, one row per link, with its state and when it ends; a request still waiting for your answer comes first, and its count shows next to **Security** in the column. Choose a row for the detail, or the unlink button to revoke it at once. A link is suspended while its plugin is turned off, and resumes when it is turned back on; removing the plugin ends all its links.
 
@@ -134,7 +134,7 @@ Drop a plugin folder or `.tgz` archive into the plugins folder and it is listed 
 timon plugin add ./my-plugin
 ```
 
-`timon plugin add` takes a folder, a `.tgz` or `.zip` archive, or an npm package name, and asks for confirmation before activating. A plugin that starts missions gets a second question, **Allow it to start missions?**; `--approve-spawn` answers yes from a script, and `--yes` alone never does. Host plugins run inside the daemon process. See [Testing and installation](../plugins/testing.md) for signature and developer-mode requirements.
+`timon plugin add` takes a folder, a `.tgz` or `.zip` archive, or an npm package name, and asks for confirmation before activating. A plugin that starts missions gets a second question, **Allow it to start missions?**; `--approve-spawn` answers yes from a script, and `--yes` alone never does. The missions the plugin starts in the background then act with your rights in Timon, as if you had started them; withdrawing the approval, or switching the plugin off, ends that at once. Host plugins run inside the daemon process. See [Testing and installation](../plugins/testing.md) for signature and developer-mode requirements.
 
 Removing a widget from a layout is different from disabling its plugin: the widget palette can restore a removed card, while an unavailable plugin cannot render it. Themes must also be selected in Appearance before their palette is used.
 

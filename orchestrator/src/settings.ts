@@ -25,6 +25,7 @@
  */
 import { dbApi } from './db.js';
 import { config } from './config/load.js';
+import { poolSettingError } from './backend-pool-config.js';
 import { memoryPresetSettings, resourceMemoryInfo } from './resource-memory-presets.js';
 import { BROWSER_HOST_SETTING } from './host/browser-host-service.js';
 import {
@@ -74,6 +75,8 @@ export type SettingDef = {
    * table is skipped as unreadable, so the next source down applies.
    */
   options?: readonly string[];
+  /** Why a string value is refused on write, or null. For a structured value. */
+  check?: (raw: string) => string | null;
 };
 
 export type SettingSource = 'env' | 'config' | 'db' | 'default';
@@ -149,6 +152,11 @@ export const SETTINGS: SettingDef[] = [
   { key: 'TIMON_MAX_PARALLEL', type: 'int', default: 8, group: 'Missions',
     label: 'Kanban tasks dispatched in parallel',
     description: "Number of Kanban tasks dispatched at the same time. The global live-mission cap bounds the rest." },
+  { key: 'TIMON_MCP_BRIDGE_MAX', type: 'int', default: 0, group: 'Missions', min: 0, max: 10_000, advanced: true,
+    label: 'Bridged MCP servers (limit)',
+    description: "Most stdio MCP servers with variables the daemon runs at once, one process per mission and server. "
+      + "0 = automatic: parallel tasks × the bridged servers you declared, never under 48. "
+      + "Past it, a mission starts without the server that did not fit." },
   { key: 'TIMON_MAX_STEPS_PER_TURN', type: 'int', default: 0, group: 'Missions', unit: 'calls',
     label: 'Tool calls per turn (limit)',
     description: "0 disables it (default). Ceiling on the tool calls one turn may make. At 80 % the agent is warned in its running turn; at the limit the mission is stopped with the cause \"tool call limit reached\", and its Kanban task is not replayed automatically. The count starts again at each turn." },
@@ -183,6 +191,27 @@ export const SETTINGS: SettingDef[] = [
       + "its first turn. Past this delay the call is killed and the mission keeps the first "
       + "message as its label; nothing is retried.",
     advanced: true },
+  { key: 'TIMON_LOCAL_LLM_PRESET', type: 'string', default: 'compact', group: 'Local LLM',
+    label: 'Memory profile', options: ['compact', 'balanced', 'wide'],
+    description: "Sets the defaults below: compact for 32 GB, balanced for 64 GB, wide for 128 GB. Auto follows it." },
+  { key: 'TIMON_LOCAL_LLM_FAMILIES', type: 'string', default: 'auto', group: 'Local LLM',
+    label: 'Timon tools at start', options: ['auto', 'none', 'few', 'many', 'all'],
+    description: "How many of Timon's tools the agent sees at once; it can open the others with tool_get." },
+  { key: 'TIMON_LOCAL_LLM_NOTE', type: 'string', default: 'auto', group: 'Local LLM',
+    label: 'Short Timon intro', options: ['auto', 'on', 'off'],
+    description: "Three lines telling the agent it runs in Timon and where to find tools and docs." },
+  { key: 'TIMON_LOCAL_LLM_BROWSER', type: 'string', default: 'auto', group: 'Local LLM',
+    label: 'Browser', options: ['auto', 'on', 'off'],
+    description: "The 31 tools of the built-in browser." },
+  { key: 'TIMON_LOCAL_LLM_FORMS', type: 'string', default: 'auto', group: 'Local LLM',
+    label: 'Question forms', options: ['auto', 'on', 'off'],
+    description: "The question and plan-form tools, about 2,000 tokens." },
+  { key: 'TIMON_LOCAL_LLM_PI_CONTEXT', type: 'string', default: 'auto', group: 'Local LLM',
+    label: 'Pi skills and AGENTS.md', options: ['auto', 'on', 'off'],
+    description: "The skills and instruction files Pi finds on this machine." },
+  { key: 'TIMON_LOCAL_LLM_TITLES', type: 'string', default: 'auto', group: 'Local LLM',
+    label: 'Conversation titles', options: ['auto', 'on', 'off'],
+    description: "A generated title costs one more request on the local model." },
   { key: 'TIMON_SUMMARY_TIMEOUT_MS', type: 'int', default: 300_000, group: 'Missions', unit: 'ms',
     label: 'Summariser timeout',
     description: "Compacting a transcript spawns a one-shot CLI that no reaper watches: "
@@ -207,6 +236,10 @@ export const SETTINGS: SettingDef[] = [
   { key: 'TIMON_PREFERRED_BACKEND', type: 'string', default: '', group: 'LLM fallback',
     label: 'Preferred provider',
     description: "Provider a new agent, mission or chat runs on when nothing else names one, as long as it is active and signed in. Empty (default) = the first active provider that is signed in." },
+  { key: 'TIMON_LLM_POOL', type: 'string', default: '', group: 'LLM fallback',
+    label: 'Model pool',
+    description: "Connections and models Timon may move work to when the planned one is unavailable, as JSON lists per kind of work. At each launch it takes a usable one of the same level with the most quota left, and never leaves the list. Empty (default) = the single fallback below.",
+    check: poolSettingError },
   { key: 'TIMON_FALLBACK_BACKEND', type: 'string', default: '', group: 'LLM fallback',
     label: 'Fallback backend (last resort)',
     description: "Fallback used LAST, when neither the task, nor the series, nor the model-equivalence matrix proposed a workable target. Must be the id of a provider that is installed and active (claude, codex, a provider plugin…). Empty (default) = stop at equivalence: nothing assumes a given provider exists." },
@@ -703,7 +736,11 @@ export const SETTINGS: SettingDef[] = [
     description: "Empty = the local TTS service (container) is used." },
   { key: 'TIMON_GPT_LIVE_ENABLED', type: 'bool', default: false, group: 'Voice', owner: '@timon/gpt-live',
     label: 'GPT-Live conversation mode',
-    description: "Adds a live voice conversation button to the chat composer. Uses the OPENAI_GPT_LIVE_API_KEY secret, billed per minute by OpenAI." },
+    description: "Adds a live voice conversation button to the chat composer. Experimental: it runs on the ChatGPT sign-in of the Codex CLI, on your subscription." },
+  { key: 'TIMON_GPT_LIVE_PACE', type: 'string', default: 'normal', group: 'Voice', owner: '@timon/gpt-live',
+    options: ['calm', 'normal', 'fast'],
+    label: 'Voice speaking pace',
+    description: "How quickly the voice talks in a live conversation. It is asked of the voice model when a call opens, so it applies from the next call." },
 ];
 
 const BY_KEY = new Map(SETTINGS.map((d) => [d.key, d]));
@@ -875,6 +912,8 @@ export function setSetting(key: string, raw: string | null): { ok: true } | { ok
   }
   const range = outOfRange(def, parsed);
   if (range) return { ok: false, error: range };
+  const refused = def.check?.(raw);
+  if (refused) return { ok: false, error: refused };
   dbApi.setSetting(key, raw);
   invalidateSettingsCache();
   return { ok: true };

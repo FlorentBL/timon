@@ -115,6 +115,23 @@ After saving, Timon checks that the remote answers. An unreachable remote is sti
 
 Adding, changing or removing a remote needs the **Create, update and delete projects** permission: a remote decides where the code goes.
 
+### When a push over HTTPS cannot sign in
+
+Timon runs Git in the background, where nobody can type a password: Git takes the credentials from your credential helper, or the push fails with *Git could not get credentials for this HTTPS remote*. The same goes for **Fetch**. To fix it:
+
+1. In a terminal, under the account Timon runs as, set a helper up. With GitHub, on any system:
+
+   ```bash
+   gh auth login
+   gh auth setup-git
+   ```
+
+   On macOS, Git also reads the keychain without any setup, once a password or token for the server is saved in it. On Windows, Git Credential Manager comes with Git: when it needs you to sign in again, its window opens on the machine Timon runs on.
+2. Check that the helper answers: `git ls-remote https://github.com/owner/repo.git` on a private repository must list its branches without asking for anything.
+3. Push again from Timon.
+
+Set the helper in your own Git configuration (`git config --global`), as `gh auth setup-git` does. Timon's own pushes and fetches ignore a helper written in a repository's `.git/config`, because agents can write that file. If no helper suits you, change the remote's URL to SSH in **Remotes…**.
+
 ## Pull requests
 
 In a project set to land through pull requests ([Land a job through a pull request](pull-requests.md)), **Pull requests** lists the pull requests open on the project's repository, yours and contributors' ones alike. In an agent's chat it shows the agent's project; elsewhere, pick the project once: **Pull requests** and **Jobs** share the choice. Filter the list by author when several people contribute.
@@ -166,6 +183,8 @@ To allow it, open the project's window: under **Integrations**, the **Contributo
 Each row gives the job's title (its pull request's, or its branch until there is one), its branch, and where it stands: **Not pushed**, **PR #n**, **Merged**, **Landed** once Timon has closed the job's tasks and ideas, or **Closed**. While the pull request is open, the row also shows the failing or running checks (or how many passed when none fails), a conflict, a draft and an approval or a request for changes.
 
 A kept job reads **Kept on feat/…**, with the job's first TO DO idea as its title, how many of its ideas still wait for the landing, and when a task was last merged into the branch (its commit in the tooltip; the row is read again every minute while a kept job is listed). Its button lands it after a short confirmation that says how many commits will land: **Merge into main** in a project that merges locally (**Merge feat/… into main?**); **Open the PR** in a project that lands through pull requests, under a title made from the branch name (`feat/add-csv-export` gives "Add csv export"), shown in the confirmation. To write the title yourself first, choose **Preview** in the row's menu: the job's window holds the same gesture at its foot, with the title to edit. When the job's pull request was closed without being merged, the row stays in **Needs action** and its button reads **Open a new PR**: it opens a new pull request under the closed one's title. It is greyed, with the reason in its tooltip, when your account cannot manage projects or while a task of the job still runs. When Timon refuses, a message says why: a conflict lists its files, a target branch checked out with uncommitted changes asks you to commit or stash them first. Once landed, the row moves to **Landed** and the job's ideas close.
+
+When the pull request is open and the job's branch holds commits it does not have (a task merged into the branch after the pull request opened), the row shows how many next to its checks, and its button reads **Push N new commits to the pull request**: after a confirmation, Timon pushes the branch forward to the pull request, never forced and under the checks of the opening, without closing it (see [Add commits to an open pull request](pull-requests.md#add-commits-to-an-open-pull-request)). It is greyed, with the reason in its tooltip, when your account cannot manage projects or while a task of the job still runs. A failing check or a conflict keeps the main button for its repair, and the push then waits in the row's menu. The list is read again every minute while an open pull request is listed, so the count follows the branch.
 
 The row's button is otherwise the repair the pull request calls for, when one may start (below); otherwise **Preview** while the job has something to land, and **Open the pull request** once it is merged or closed. Its menu (**…**) holds the other repairs the pull request calls for, **Preview** or **Open the pull request**, **Show the TO DO (#n)** for each idea the job carries, **Open the job** for the conversation of the mission that pilots it, and **Refresh the checks**. A row marked **to approve** has a comment waiting for you in [Publish on GitHub](#publish-on-github): click the mark to read it. In an agent's chat the widget lists the jobs of the conversation's project; elsewhere, the project picked for **Pull requests**, or every project.
 

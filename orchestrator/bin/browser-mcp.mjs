@@ -19,11 +19,19 @@ const GESTURE_BUDGET_MS = 45_000;
 const COMMAND_TIMEOUT_NOTE = 'The browser command took too long or was cancelled. Check the page before continuing.';
 const active = new Map();
 const requests = new AsyncLocalStorage();
+/** Why the page must be observed again before anything changes it; a new object each time it is set. */
 let observationRequired;
+const observationError = ({ code, message }) => Object.assign(new Error(message), { code });
 function unknownResult() {
-  observationRequired = Symbol();
-  return Object.assign(new Error('The action may have taken effect. Use take_snapshot or take_screenshot to verify the outcome before continuing. Never repeat an unconfirmed action.'),
-    { code: 'browser_result_unknown' });
+  observationRequired = { code: 'browser_result_unknown', message: 'The action may have taken effect. Use take_snapshot or take_screenshot to verify the outcome before continuing. Never repeat an unconfirmed action.' };
+  return observationError(observationRequired);
+}
+const USER_DRIVING_NOTE = 'The user is driving this tab, or used it since you last looked. Use take_snapshot or take_screenshot and continue from what you see; never repeat your last action blindly. If it is refused again, wait a few seconds.';
+function userDriving() {
+  const refusal = { code: 'browser_user_driving', message: USER_DRIVING_NOTE };
+  // An unconfirmed gesture stays the stronger warning.
+  observationRequired ??= refusal;
+  return observationError(refusal);
 }
 const FILE_CHUNK_BYTES = 128 * 1024;
 const MAX_FILE_BYTES = 100 * 1024 * 1024;
@@ -76,37 +84,37 @@ const tools = [
 ];
 /** The short descriptions of the compact catalogue (`mcp-compact.mjs`). */
 const COMPACT = {
-  list_pages: 'List tabs, dialogs, choosers, downloads.',
-  navigate_page: 'Navigate the active tab.',
-  new_page: 'Open a tab.',
-  select_page: 'Select a tab.',
-  choose_navigation: 'Suggest an unclear public link. Recheck before acting.',
-  close_page: 'Close a tab.',
-  take_screenshot: 'Screenshot the page.',
-  take_snapshot: 'Read text and uids. Use since for a diff.',
-  click: 'Click a uid, or x and y.',
-  fill: 'Fill an input by uid.',
-  press_key: 'Press a key.',
-  scroll_page: 'Scroll the page.',
-  evaluate_script: 'Run page JS.',
-  resize_page: 'Resize the viewport.',
-  list_credentials: 'Saved logins.',
-  fill_credential: 'Fill a saved login by id.',
-  handle_dialog: 'Answer a JS dialog.',
-  upload_file: 'Upload to a file chooser.',
-  hover: 'Hover a uid.',
-  drag: 'Drag a uid onto another.',
-  fill_form: 'Fill elements [{uid,value}].',
+  list_pages: 'Tabs/dialogs/choosers/downloads',
+  navigate_page: 'Navigate active tab',
+  new_page: 'Open tab',
+  select_page: 'Pick tab',
+  choose_navigation: 'Suggest unclear public link. Recheck first',
+  close_page: 'Close tab',
+  take_screenshot: 'Capture page',
+  take_snapshot: 'Text/uids, since for diff',
+  click: 'Click uid or x,y',
+  fill: 'Fill by uid',
+  press_key: 'Key press',
+  scroll_page: 'Scroll',
+  evaluate_script: 'Run page JS',
+  resize_page: 'Set viewport',
+  list_credentials: 'Saved logins',
+  fill_credential: 'Fill saved login by id',
+  handle_dialog: 'Answer JS dialog',
+  upload_file: 'File chooser',
+  hover: 'Hover uid',
+  drag: 'Drag uid to uid',
+  fill_form: 'Fill [{uid,value}]',
   run_sequence: RUN_SEQUENCE_COMPACT,
-  wait_for: 'Wait for a page condition.',
-  list_console_messages: 'Console messages.',
-  get_console_message: 'One console message.',
-  list_network_requests: 'Network requests.',
-  get_network_request: 'One network request.',
-  emulate: 'Throttle network or CPU.',
-  performance_start_trace: 'Start a trace.',
-  performance_stop_trace: 'Stop the trace.',
-  download_file: 'Save a download.',
+  wait_for: 'Page condition',
+  list_console_messages: 'Console log',
+  get_console_message: 'Log entry',
+  list_network_requests: 'Requests',
+  get_network_request: 'One request',
+  emulate: 'Throttle net/CPU',
+  performance_start_trace: 'Start trace',
+  performance_stop_trace: 'Stop trace',
+  download_file: 'Save file',
 };
 /** Tools whose short description spells out their list items: the nested schema would not fit the budget. */
 const COMPACT_SHALLOW = new Set(['fill_form', RUN_SEQUENCE_TOOL.name]);
@@ -148,7 +156,7 @@ async function command(action, extra = {}, timing) {
   if (remaining <= 0 || signal.aborted) throw new Error(COMMAND_TIMEOUT_NOTE);
   const gesture = extra.operation === 'click' || extra.operation === 'drag' || extra.operation === 'fill'
     || extra.event?.type === 'click' || extra.event?.type === 'key';
-  if (observationRequired && !['start', 'status', 'snapshot', 'screenshot', 'dialogRespond'].includes(action)) throw unknownResult();
+  if (observationRequired && !['start', 'status', 'snapshot', 'screenshot', 'dialogRespond'].includes(action)) throw observationError(observationRequired);
   const observation = observationRequired;
   const started = timing && performance.now();
   let answered = false;
@@ -164,6 +172,7 @@ async function command(action, extra = {}, timing) {
     const body = await response.json();
     answered = response.ok ? Object.hasOwn(body, 'result') : response.status < 500 || body.code === 'browser_command_timeout';
     if (body.code === 'browser_result_unknown') throw unknownResult();
+    if (body.code === 'browser_user_driving') throw userDriving();
     if (gesture && !answered) throw unknownResult();
     if (!response.ok) {
       throw Object.assign(new Error(body.error || `Browser request failed (${response.status}).`), typeof body.code === 'string' ? { code: body.code } : {});
@@ -374,8 +383,8 @@ lines.on('line', async line => {
     ok = true;
   } catch(error) {
     if (silentOnCancel?.aborted) return;
-    const structuredContent = error.code === 'browser_result_unknown'
-      ? { code: error.code, outcome: 'unknown', requiresObservation: true, message: error.message } : undefined;
+    const outcome = { browser_result_unknown: 'unknown', browser_user_driving: 'refused' }[error.code];
+    const structuredContent = outcome ? { code: error.code, outcome, requiresObservation: true, message: error.message } : undefined;
     send({jsonrpc:'2.0',id:msg.id,result:{isError:true,structuredContent,
       content:[{type:'text',text:structuredContent ? JSON.stringify(structuredContent) : error.message}]}});
   }

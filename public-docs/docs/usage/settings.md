@@ -149,7 +149,7 @@ Use the live backend catalogue (`timon backends`) rather than copying model IDs 
 
 Open a provider in **Settings → AI models → Providers**: its **Program** section shows the command-line tool Timon runs for it on this computer (`claude`, `codex`, `grok`, `copilot`…). Only a superadmin, or an account with full access to the Providers screen, signed in to the app sees it. A provider reached over the network has no program, and no such section.
 
-- A **Version** row: the installed version, and the newer one when there is one (`v2.1.322 · 2.1.325 available`), or what stands in the way — **Not found on this computer**, **The path you set cannot be run**. Its **…** menu opens **Advanced settings**, which shows the one path Timon launches; when that path is a link, **About this path** shows the file it points to.
+- A **Version** row: the installed version, and the newer one when there is one (`v2.1.322 · 2.1.325 available`), or what stands in the way — **Not found on this computer**, **The path you set cannot be run**. Antigravity updates itself, so its row shows the installed version and never a newer one. Its **…** menu opens **Advanced settings**, which shows the one path Timon launches; when that path is a link, **About this path** shows the file it points to.
 - **Install** runs the vendor's official installer when the tool is missing (Claude Code, Codex, Grok, Copilot CLI, Pi, Antigravity; opencode on macOS and Linux); **Update** runs it again when the vendor has published a newer version. When the copy Timon runs was installed globally with npm, **Update** updates that copy with npm (`npm install -g --prefix <its folder> <package>@latest`) rather than installing a second one beside it. If a newer copy of the tool is elsewhere on the computer and Timon does not run it, the card says which copy missions run and where the newer one is, and no longer offers an update that would not reach the copy missions run: uninstall the older copy, or set the newer one as the path under **Advanced settings**. The command being run and the installer's own output appear while it works; **Run it yourself** shows the same command to paste into a terminal. Hermes, and opencode on Windows, link to their vendor's installation page instead. Pi's installer needs Node.js 22.19 or newer and npm already installed. Timon supports opencode 1: with opencode 2 installed, it says so and offers neither install nor update, which would replace it.
 - Timon looks for new versions shortly after it starts and then every 12 hours. To stop these checks, turn off the **Check for CLI updates** setting (`TIMON_CLI_UPDATE_CHECK`); `TIMON_CLI_UPDATE_INTERVAL_HOURS` sets the interval, one hour at the least. Turned off, Timon asks the vendors for nothing and still shows the installed version.
 - **Check again**, in the row's **…** menu, looks for the tool once more, and for a newer version — after you installed one while Timon was running, or after you edited `host.binaries` in `timon.config.json` by hand — without restarting.
@@ -176,6 +176,22 @@ Choose a provider in **Settings → AI models → Providers** to open its page. 
 
 - **Connection** has a **This computer** row saying whether this computer is signed in to the provider (**Signed in on this computer** or **Not signed in**). When it is not but one of your subscription accounts is, the row says missions use your subscription accounts: nothing to fix. **Connect** types the provider's sign-in command in Timon's terminal, or copies it when no terminal is open, then shows the command and its steps under the row; sign in through your browser, then click **Try again**. **Try again** and **Show the sign-in command** are also in the row's **…** menu. On the Claude and Codex pages, no terminal is needed: **Sign in** opens a dialog that walks you through the sign-in in your browser, and Timon keeps that sign-in in a folder of its own rather than in `~/.claude` or `~/.codex`. For Claude, the dialog gives the sign-in page to open and a field for the code that page shows at the end. For Codex, it gives the OpenAI page to open and a one-time code to enter there; the dialog notices by itself when you have approved it, with nothing to paste back. The row then reads **Signed in with Timon as** _your email_; its **…** menu signs in again, or **Use the terminal session instead** goes back to the sign-in of the provider's command-line tool in your terminal. A computer already signed in from a terminal (`~/.codex/auth.json` for Codex) keeps using it as is, and its menu offers **Sign in with the browser instead**. On macOS with missions fenced, a Claude sign-in made in a terminal cannot be renewed by a mission and can end up revoked: create the long-lived token (below) or sign in with the browser (see [Troubleshooting](../installation/troubleshooting.md#macos-the-claude-sign-in-of-the-terminal-is-revoked)). When the provider takes several subscriptions, each account is a row below, with the gestures described in [Subscription accounts](#subscription-accounts).
 - **API key** says whether the key the provider expects is in the vault (**Key saved** or **No key**). **Add a key** or **Replace** opens a dialog to paste it. The key is reserved to that provider and never shown again: a saved key can only be replaced. **Open Secrets**, in the row's **…** menu, leads to the vault for anything else, such as sharing the key or deleting it.
+
+### Model pool
+
+**Settings → AI models → Auto switch → Model pool** lists the accounts and models Timon may use when the planned one is unavailable: quota used up, account signed out or deleted, model at capacity or refused. Give each entry a level (**Large**, **Medium**, **Small**). At each launch, Timon keeps the entries that work at that moment, then takes:
+
+1. one of the same level as the planned model, otherwise one level below, otherwise a stronger one;
+2. inside a level, the one with the most quota left; the order of the list settles a tie. An account whose usage cannot be read counts as half full.
+
+- An **Urgent** task, or one that carries a **critical** idea, never moves to a weaker model: it waits.
+- An entry that has just failed on a task, before answering anything, is not offered to that task again for an hour.
+- Timon never uses anything outside the list. When nothing in it works, the task waits and starts on its own once an entry, or its planned model, is back.
+- The menu at the top right gives one kind of work (code, review, orchestrators and chats…) its own list. Without one, it uses the list for all work.
+- A fallback set on a task or a series is tried first, and a refusal to fall back stays a refusal. A [strict task](kanban.md) only follows a fallback set on it or on its series.
+- An account is only used for work whose owner may use it.
+
+Once the pool has an entry, the single **Fallback model** and the automatic matching no longer apply. With an empty pool, nothing changes.
 
 ## Subscription accounts
 
@@ -348,22 +364,36 @@ The vault disc and its calendar, mission history and statistics, chat empty stat
 
 For dictation in the chat and the cockpit's voice mode, see [Voice dictation](voice-dictation.md).
 
-**Settings → Interface → Voice dictation** can turn on a live voice conversation with your missions, powered by OpenAI GPT-Live. It is off by default.
+**Settings → Interface → Voice dictation** can turn on a live voice conversation with your missions, powered by OpenAI GPT-Live. It is off by default. It runs on your ChatGPT subscription, through the voice session of the Codex CLI. This is experimental and may stop working when Codex changes.
 
-1. Paste an OpenAI API key with access to GPT-Live and choose **Save to the vault**. The key is stored in the secrets vault as `OPENAI_GPT_LIVE_API_KEY`. Only Timon reads it, no agent receives it, and it is never shown again.
-2. Turn on **Enable conversation mode**.
+1. Install the [Codex CLI](https://developers.openai.com/codex/cli) (0.179.0 or later) on the computer that runs Timon, and sign in to it with ChatGPT.
+2. Turn on **Enable conversation mode**. The line below says whether Codex is ready, or what it lacks.
+
+Timon uses the Codex account your Codex missions would use. The voice session cannot read your project files and does no work of its own: your requests go to the mission, whatever its backend. It counts within the limits of your ChatGPT plan. One conversation runs per person, for 30 minutes at most, and it ends when you close the page. You need to be signed in with an account allowed to start missions.
 
 A conversation button then appears next to the mic in the chat composer. Click it and speak: GPT-Live handles the voice, with natural turn-taking and interruptions. It answers small talk and general questions itself, and hands everything that touches your projects, files, code, notes or memory, every action, and every fact worth checking to the mission. The mission's own agent does that work with its usual model, tools and project, writes its answer in the chat, and GPT-Live says it aloud. Long answers and code are cut short in speech, but they stay complete in the chat.
 
 While the conversation runs:
 
-- A sphere in the background shows whether GPT-Live is listening, speaking or waiting for the agent, with live captions of both of you above the composer. The chat stays usable underneath.
+- A small sun in the background, in the colours of your theme, shows whether GPT-Live is listening, speaking or waiting for the agent. It moves with the sound of whoever is talking, you or GPT-Live, and looks the same on a phone as on a computer; if your system asks for reduced motion, only its light answers. While you talk, the message box fades back behind it and the conversation stays fully readable. The box returns in full when you point at it, type in it or reach it with the keyboard; the button that ends the conversation never fades.
 - The whole spoken exchange is written into the conversation as it happens, in bubbles tagged **voice**: your words as transcribed, and what GPT-Live said. They stay in the mission's history and come back when you reopen it.
 - When GPT-Live hands a request over, the agent also receives the recent spoken exchanges, so it knows what "that" refers to. GPT-Live in turn starts each conversation with the latest messages of the chat.
 
 Click the button again, or the cross next to the status, to end the conversation. The microphone is released as soon as it ends.
 
-OpenAI bills voice time on your key (about $0.05 per minute at the time of writing). The mission itself keeps running on its usual backend.
+The voice speaks for the agent of the mission: it does not do the work itself. Ask it who is working and it names the agent, its backend and its model as they were when the conversation opened.
+
+On a phone, the screen stays on during a conversation where the browser allows it. Do not lock it: with the screen locked, the voice may stop reaching the phone, which is what happened when we tried on Android. It can be heard again once the phone is unlocked, and the agent's written answers are in the chat. A call left in the background without a sign ends after 10 minutes, and Timon says so when you come back to a call that ended. Timon also announces the call to the system, with a hang-up button where the phone shows one.
+
+If the voice arrives but the device does not play it, **Tap to hear the voice** appears above the composer.
+
+:::tip No sound on Android: check the call volume
+While the microphone is open, a phone can treat the conversation as a phone call. On Android, **call volume** is often a separate setting from **media volume**: turn it up in the phone's sound settings, or with the volume buttons during the conversation. The sound may also go to a connected Bluetooth or wired headset.
+:::
+
+Timon writes in its log (`[gpt-live] playback:`) what the player did, how smoothly the sun was drawn, and what kept arriving while the page was off screen, with no word of the conversation.
+
+**Speaking pace** sets how quickly the voice talks: **Calm**, **Normal** (natural and lively, the default) or **Fast**, for its own remarks as well as when it reads the agent's answers. The voice model is asked for that pace when a call opens, so a change applies from the next call, and it follows it more or less closely.
 
 ## Remote access
 

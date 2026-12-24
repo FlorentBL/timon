@@ -56,13 +56,15 @@ test('credentials that are not a mission token are refused', () => {
   assert.equal(authenticateMissionToken(a.id, a.token), true, 'issuing the API token left the proxy credential alone');
 });
 
-test("a finished mission's token, or a re-issued one's predecessor, no longer passes", () => {
+test("a re-issue keeps the earlier credential while the mission runs; a finished mission's no longer passes", () => {
   const a = runningMission();
   const first = a.token;
   const second = issueMissionEgressToken(a.id);
-  assert.equal(authenticateMissionToken(a.id, first), false);
+  // A background job of the previous launch still goes through the proxy.
+  assert.equal(authenticateMissionToken(a.id, first), true);
   assert.equal(authenticateMissionToken(a.id, second), true);
   dbApi.finishMission(a.id, 'completed', 0);
+  assert.equal(authenticateMissionToken(a.id, first), false);
   assert.equal(authenticateMissionToken(a.id, second), false);
 });
 

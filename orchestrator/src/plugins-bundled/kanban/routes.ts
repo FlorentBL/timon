@@ -7,7 +7,8 @@
  */
 import express, { type Router } from 'express';
 import { z } from 'zod';
-import { AgentConfig, isRunning, killAgent, listAgents } from '../../agent.js';
+import { AgentConfig, isRunning, killAgent, listAgents, missionTurnActive } from '../../agent.js';
+import { bus, type BusEvent } from '../../bus.js';
 import { backendIdForModel, catalogClaimsModel } from '../../backends/catalog.js';
 import { asBackendName, backendCatalog } from '../../backends/index.js';
 import { codeCloseRefusal, effectiveMergeSha, evaluateCodeDone, inspectGitBranch, mergeCloseRefusal, pullRequestCloseRefusal, shaInBase, taskRepo } from '../../code-gate.js';
@@ -43,7 +44,7 @@ import { concludeMerged, type Notify } from '../../integration-poller.js';
 import { applyTodoClosure } from '../../todo-closure.js';
 import { checkScheduledAtPlausibility, validateScheduledAt } from '../../task-guards.js';
 import { delegatingAgent, delegationRefusal } from '../../delegation-guard.js';
-import { chainCapHold } from '../../verification-loop.js';
+import { CAP_WAY_OUT, chainCapHold } from '../../verification-loop.js';
 import { agentRequeueDelayMs, agentRequeueRefusal, isCorrection } from '../../crash-loop.js';
 import { loadConfig } from '../../agent-config.js';
 import { readSkillsAllowedTools } from '../../skills.js';
@@ -52,6 +53,7 @@ import {
   canonicalizePermissionMode, isPrivilegedCaller, llmChoiceRefusal, overrideAuthority, pipelineLlmRefusal, rejectOverride, spawnWideningDenied, taskOverrideRefusal,
   type TaskOverrides,
 } from '../../users/privileged-overrides.js';
+import { preambleRefusal, preambleToStore, storedPreambleMode, type PreambleMode } from '../../preamble-mode.js';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { gitTaskRefusal, isPlausibleGitRef } from '../../task-git.js';
@@ -216,7 +218,9 @@ export function taskExecution(
 ): { backend: string; model: string | null; runner: TaskRunner | null } {
   const mission = task.mission_id && task.status !== 'PENDING' ? lookup(task.mission_id) : undefined;
   if (mission) return { ...missionLlm(mission, cache), runner: missionRunner(task, mission) };
-  const key = `${task.agent_name}\u0000${task.type}\u0000${task.project ?? ''}\u0000${task.creator_mission_id ?? ''}`;
+  // The routine and the strict flag change who runs a task named on an orchestrator.
+  const key = `${task.agent_name}\u0000${task.type}\u0000${task.project ?? ''}\u0000${task.creator_mission_id ?? ''}` +
+    `\u0000${task.routine_id ?? ''}\u0000${task.strict_agent}`;
   let routing = cache?.routing?.get(key);
   if (!routing) {
     routing = previewTaskRouting(task);
@@ -486,7 +490,7 @@ function rejectCappedRequeue(req: express.Request, res: express.Response, task: 
   auditRequest(req, 'task.requeue_refused', task.id);
   const reason = hold.rootId === task.id
     ? hold.reason
-    : `Chain root ${hold.rootId} reached the review cap. A person must move that root off BLOCKED before retrying this task.`;
+    : `Chain root ${hold.rootId} reached the review cap: no round of this chain can be queued. ${CAP_WAY_OUT}`;
   res.status(409).json(apiError('verification_cap_held', `task refused: ${reason}`));
   return true;
 }
@@ -503,12 +507,15 @@ function rejectUnprovenClose(res: express.Response, task: TaskRow, sha: string |
   return false;
 }
 
+type ScopedTaskReader = ReturnType<typeof scopedDb>['getTask'];
+
 export function closeTask(
-  taskId: string,
+  getTask: ScopedTaskReader,
   task: TaskRow,
   status: 'DONE' | 'BLOCKED',
   opts: { doneComment?: string; blockedReason?: string; summary?: string; byPerson?: boolean },
 ): void {
+  const taskId = task.id;
   // A person's step is closed by its settlement alone (`human-step.ts`): the
   // callers refuse it with a status of their own first; this holds if a new
   // path forgets to.
@@ -538,7 +545,7 @@ export function closeTask(
   // pipeline does not start. So its process is terminated cleanly. killAgent
   // is idempotent (no-op if already dead). ONLY the missions of a dispatched task
   // are touched — never the interactive chat missions, persistent by design.
-  if (task.mission_id) stopClosedTaskMission(task.mission_id, `task ${taskId} ${status}`);
+  if (task.mission_id) stopClosedTaskMission(getTask, task.mission_id, taskId, `task ${taskId} ${status}`);
 }
 
 /**
@@ -549,24 +556,70 @@ export function closeTask(
  * close for a failure and retried on a task already DONE.
  */
 export const CLOSED_TASK_STOP_DELAY_MS = 1_000;
+/** Ceiling on the wait for the turn to end: a turn that never finishes must not
+ *  keep a closed task's process alive for ever. */
+export const CLOSED_TASK_TURN_WAIT_MAX_MS = 10 * 60_000;
 const pendingStops = new Set<string>();
 
-/** Non-blocking and idempotent: one stop per mission however many closes race. */
-function stopClosedTaskMission(missionId: string, detail: string): void {
+/**
+ * Non-blocking and idempotent: one stop per mission however many closes race.
+ *
+ * The agent closes its task from inside its turn (the MCP call is part of it),
+ * and still writes its final answer afterwards. Stopping a fixed second later
+ * cut that answer short on every backend whose turn lasts longer than that
+ * (issue #161: Pi, "the session is closed"). So the stop waits for the turn to
+ * end (`turn_complete`), then keeps the short grace period above. A task
+ * reopened meanwhile is left running; an explicit Stop still interrupts at once
+ * (it does not go through here).
+ */
+function stopClosedTaskMission(getTask: ScopedTaskReader, missionId: string, taskId: string, detail: string): void {
   if (pendingStops.has(missionId)) return;
   pendingStops.add(missionId);
-  const timer = setTimeout(() => {
+  let grace: NodeJS.Timeout | undefined;
+  let ceiling: NodeJS.Timeout | undefined;
+  const settle = (): void => {
+    clearTimeout(grace);
+    clearTimeout(ceiling);
+    bus.off('event', onEvent);
     pendingStops.delete(missionId);
+  };
+  const stop = (): void => {
+    settle();
+    // The closing caller may have lost access to the project during the turn.
+    const status = getTask(taskId)?.status;
+    if (status !== 'DONE' && status !== 'BLOCKED') return;
     killAgent(missionId, { source: 'kanban: task closed', detail });
-  }, CLOSED_TASK_STOP_DELAY_MS);
-  // A pending stop must not hold a shutting-down daemon open: its exit stops
-  // the process anyway.
-  timer.unref();
+  };
+  const armGrace = (): void => {
+    clearTimeout(grace);
+    grace = setTimeout(() => {
+      // A cancelled turn (steer) is followed by a new one: keep waiting.
+      if (missionTurnActive(missionId)) return;
+      stop();
+    }, CLOSED_TASK_STOP_DELAY_MS);
+    // A pending stop must not hold a shutting-down daemon open: its exit stops
+    // the process anyway.
+    grace.unref();
+  };
+  const onEvent = (ev: BusEvent): void => {
+    if (!('missionId' in ev) || ev.missionId !== missionId) return;
+    if (ev.kind === 'turn_complete') armGrace();
+    // The process is already gone: nothing left to stop.
+    else if (ev.kind === 'mission_complete') settle();
+  };
+  bus.on('event', onEvent);
+  ceiling = setTimeout(stop, CLOSED_TASK_TURN_WAIT_MAX_MS);
+  ceiling.unref();
+  if (!missionTurnActive(missionId)) armGrace();
 }
 
 export type { TaskCreateBody } from './task-create-body.js';
 
-type TaskUpdateOverrides = TaskOverrides & { clear_fallback?: boolean; clear_permission_mode?: boolean };
+type TaskUpdateOverrides = TaskOverrides & {
+  clear_fallback?: boolean;
+  clear_permission_mode?: boolean;
+  preamble?: PreambleMode | null;
+};
 
 /**
  * A task carries the overrides a spawn would (permission level, backend, model,
@@ -590,6 +643,15 @@ function taskOverrideDenied(
   reassigned: TaskRow | null = null,
   current: TaskRow | null = null,
 ): string | null {
+  // Before the privileged exemption: `none` is the right to set the agent's system prompt, which a
+  // mission token has only within the prompt-rewrite guard, a superadmin owner's included. A task
+  // handed to another agent is judged again, with the preamble it already carries.
+  const wantedPreamble = body.preamble ?? (reassigned ? storedPreambleMode(reassigned.preamble) : null);
+  const preambleDenied = preambleRefusal(req, wantedPreamble, agentName);
+  if (preambleDenied) {
+    auditRequest(req, 'task.override_denied', `agent:${agentName} — ${preambleDenied}`);
+    return preambleDenied;
+  }
   const target = (() => { try { return loadConfig(agentName); } catch { return null; } })();
   // Extra tools, a skill that pre-authorises tools or a stdio MCP server need a
   // person, whatever an agent's token holds: before the privileged exemption,
@@ -845,6 +907,7 @@ function pilotLlmDefault(
     const preview = previewRoleAgent(slug, roleForTaskType(taskType), spec, {
       named: body.agent_name,
       avoid: [creatorAgent],
+      orchestratorRuns: body.strict_agent === true,
     });
     if (preview) executor = preview.agent;
   }
@@ -1036,6 +1099,7 @@ export function createTaskFromBody(
     fallbackModelOverride: body.fallback_model_override ?? null,
     reasoningEffort: body.reasoning_effort ?? null,
     permissionModeOverride: body.permission_mode_override ?? null,
+    preamble: preambleToStore(body.preamble),
     groupId: body.group_id ?? null,
     planGroup: planGroup.ok ? planGroup.value : null,
     // Lineage: the calling mission is the pilot of the work. The header is
@@ -1205,7 +1269,7 @@ async function markIntegrationMerged(
   if (task.status === 'BLOCKED') {
     dbApi.setTaskMergedSha(task.id, sha);
     task.merged_commit_sha = sha;
-    closeTask(task.id, task, 'DONE', { doneComment: report });
+    closeTask(scope.getTask, task, 'DONE', { doneComment: report });
   } else {
     // A DONE task keeps the sha of its merge into the integration branch;
     // one without any gets the target's, as in a local chain.
@@ -1697,7 +1761,7 @@ export function registerRoutes(app: Router, deps: KanbanRouteDeps = {}): void {
         res.status(400).json(apiError('task_reason_required', 'reason is required to mark a task as failed'));
         return;
       }
-      closeTask(taskId, task, 'BLOCKED', { blockedReason: reason, byPerson: isPersonAuth(req.auth) });
+      closeTask(scope.getTask, task, 'BLOCKED', { blockedReason: reason, byPerson: isPersonAuth(req.auth) });
       res.json({ task: scope.getTask(taskId) });
       return;
     }
@@ -1754,7 +1818,7 @@ export function registerRoutes(app: Router, deps: KanbanRouteDeps = {}): void {
         : comment;
     // Stored before the status, like the sha: `task_done` readers find it.
     if (accepted) dbApi.setTaskStepOutput(taskId, accepted.stepId, accepted.output);
-    closeTask(taskId, task, 'DONE', { doneComment, summary: parseSummary(body.summary) });
+    closeTask(scope.getTask, task, 'DONE', { doneComment, summary: parseSummary(body.summary) });
     res.json({ task: scope.getTask(taskId) });
   });
 
@@ -1835,7 +1899,7 @@ export function registerRoutes(app: Router, deps: KanbanRouteDeps = {}): void {
         console.error(`[kanban] TO DO closure failed for ${task.id}: ${(err as Error).message}`);
       }
     } else {
-      closeTask(task.id, task, 'DONE', { doneComment: report });
+      closeTask(scope.getTask, task, 'DONE', { doneComment: report });
     }
     auditRequest(req, 'task.mark_merged', `${task.id} ${sha}`);
     res.json({ task: scope.getTask(task.id), verified: found === 'contained' });
@@ -2194,7 +2258,7 @@ export function registerRoutes(app: Router, deps: KanbanRouteDeps = {}): void {
           const doneComment = nextStatus === 'DONE' && accepted
             ? withVerdictLine(body.done_comment ?? task.done_comment ?? '', accepted.verdict) || undefined
             : body.done_comment ?? undefined;
-          closeTask(req.params.id, task, nextStatus, {
+          closeTask(scope.getTask, task, nextStatus, {
             doneComment,
             blockedReason: body.blocked_reason ?? undefined,
             summary: parseSummary(body.done_summary),
@@ -2216,7 +2280,7 @@ export function registerRoutes(app: Router, deps: KanbanRouteDeps = {}): void {
           body.extra_skills !== undefined || body.extra_mcp_servers !== undefined ||
           body.extra_allowed_tools !== undefined || type !== undefined ||
           'backend_override' in body || 'model_override' in body || 'permission_mode_override' in body ||
-          'fallback_backend_override' in body || 'fallback_model_override' in body) {
+          'fallback_backend_override' in body || 'fallback_model_override' in body || 'preamble' in body) {
         dbApi.updateTask(req.params.id, {
           title: body.title,
           description: body.description,
@@ -2236,6 +2300,8 @@ export function registerRoutes(app: Router, deps: KanbanRouteDeps = {}): void {
           clearFallback: body.clear_fallback === true,
           permissionModeOverride: body.permission_mode_override,
           clearPermissionMode: body.clear_permission_mode === true,
+          // `null` puts the full preamble back, the default is stored as nothing.
+          ...('preamble' in body ? { preamble: preambleToStore(body.preamble) } : {}),
         });
       }
       // After `updateTask`, so a `scheduled_at` in the same body cannot bring an

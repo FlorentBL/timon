@@ -77,7 +77,7 @@ import { presentInboxDigest, isUrgentReturn, returnPayloadOf, type ReturnPayload
 import type { PipelineDefinition } from './pipeline-definition.js';
 import { planTodoClosure } from './todo-closure.js';
 import { originOfDigest, type UserEventOrigin } from './user-origin.js';
-import { completeRequestReplies, latestRequestMission, reconcileRequestReplies, requestDeliveryBatch } from './agent-request-replies.js';
+import { askedBy, completeRequestReplies, latestRequestMission, reconcileRequestReplies, requestDeliveryBatch } from './agent-request-replies.js';
 import { awaitChainBarriers } from './chain-barrier.js';
 import {
   canResumeForeignSession,
@@ -92,8 +92,10 @@ import {
   sendToAgent,
   spawnAgent,
   switchMissionBackend,
+  taskWorktreeReclaimed,
   loadConfig,
 } from './agent.js';
+import { CwdUnusableError } from './cwd-check.js';
 import { discardLegacyWorkflowReturns, enqueueMissionReturn } from './mission-return.js';
 import { cooldownReason, redirectIfStillDry } from './backend-fallback.js';
 import { agentDir } from './paths.js';
@@ -112,6 +114,8 @@ import { readStoredRemoteOrigin, type RemoteOrigin } from './remote-origin.js';
 import { integrationOfTask } from './chain-landing.js';
 import { approvalUnsettled, awaitsApproval } from './chain-approval.js';
 import { integrationTargetLabel, usesIntegrationBranch } from './git-integration.js';
+import { pluginActivity, type PluginActivity } from './plugins/plugin-activity.js';
+import { isPluginOwner, PLUGIN_OWNER_PREFIX } from './users/api-tokens.js';
 
 /** Aggregation window before a wake — absorbs bursts of task completions.
  *  Short (1 s) to keep the SLA "every inbox processed within a minute" while
@@ -358,6 +362,11 @@ const blockedWakes = new Map<string, { count: number; lastAt: number }>();
  *  be reset by the other one's deliveries and the fallback would never fire).
  *  Purged on delivery or fallback. */
 const routeDeferrals = new Map<string, number>();
+/** A pinned exchange whose target mission refused its launch folder, but not for
+ *  good (a user's own folder that may come back): the sweep waits this long
+ *  before trying that mission again instead of writing a `spawn_failed` event
+ *  every 30 s. Purged on delivery. */
+const routeCwdRefusals = new Map<string, { tries: number; retryAfter: number }>();
 
 function stateFor(agent: string): WakeState {
   let st = wakeStates.get(agent);
@@ -435,6 +444,7 @@ function deliverablePending(agent: string): AgentMessageRow[] {
         m.from_agent !== HUMAN_ESCALATION_SENDER &&
         !m.id.startsWith('workflow-report:') &&
         callsForTurn(m) &&
+        !waitsForPlugin(m) &&
         (m.created_at >= cutoff || ownerMissionOf(m, agent) !== null),
     )
     .map((m) => {
@@ -443,6 +453,28 @@ function deliverablePending(agent: string): AgentMessageRow[] {
       const remote = dbApi.missionRemoteOrigin(m.from_mission);
       return remote ? { ...m, remote_origin: JSON.stringify(remote) } : m;
     });
+}
+
+function pluginStateOf(owner: string | null | undefined): PluginActivity | null {
+  return isPluginOwner(owner) ? pluginActivity(owner.slice(PLUGIN_OWNER_PREFIX.length)) : null;
+}
+
+/**
+ * Whether nothing can be done with a message yet, because of a plugin: the
+ * plugin it belongs to is switched off (a wake would start again the work its
+ * stop ended), or its mission is one of a plugin the daemon is still loading,
+ * which would read as gone. It stays pending: a later sweep finds it.
+ */
+function waitsForPlugin(msg: AgentMessageRow): boolean {
+  const own = pluginStateOf(msg.owner_user_id);
+  if (own === 'inactive' || own === 'loading') return true;
+  return Boolean(msg.to_mission) && pluginStateOf(dbApi.getMission(msg.to_mission!)?.owner_user_id) === 'loading';
+}
+
+/** A mission may take `msg` as a turn: it works for the message's account, and
+ *  is not one a switched-off plugin left. */
+function takesMessagesOf(mission: MissionRow, msg: AgentMessageRow): boolean {
+  return pluginStateOf(mission.owner_user_id) !== 'inactive' && dbApi.missionWorksFor(mission, msg.owner_user_id);
 }
 
 /** Destination mission of a message, if it is routable: `to_mission` is set,
@@ -461,7 +493,7 @@ function ownerMissionOf(msg: AgentMessageRow, agent: string): string | null {
   }
   if (isPinnedExchange(msg)) {
     const target = dbApi.getMission(msg.to_mission!);
-    return target && sameAgent(target.agent_name, agent) && target.owner_user_id === msg.owner_user_id
+    return target && sameAgent(target.agent_name, agent) && takesMessagesOf(target, msg)
       ? target.id : null;
   }
   // The SERIES PILOT takes precedence over `to_mission`. `to_mission` is frozen at
@@ -475,7 +507,7 @@ function ownerMissionOf(msg: AgentMessageRow, agent: string): string | null {
   if (pilot) return pilot;
   if (msg.to_mission) {
     const m = dbApi.getMission(msg.to_mission);
-    if (m && sameAgent(m.agent_name, agent) && m.owner_user_id === msg.owner_user_id) return m.id;
+    if (m && sameAgent(m.agent_name, agent) && takesMessagesOf(m, msg)) return m.id;
   }
   return null;
 }
@@ -557,11 +589,13 @@ function workSeriesOf(
  * from a task mission is meant for THAT agent, not for whoever pilots the
  * series — it is never redirected. Two orchestrators running side by side are
  * unaffected: each series names its own pilot. And the owner must match, as on
- * the `to_mission` path, so a return never crosses users.
+ * the `to_mission` path, so a return never crosses users. A pilot left by a
+ * switched-off plugin serves nobody.
  */
 function pilotServes(msg: AgentMessageRow, agent: string, pilot: MissionRow): boolean {
+  if (pluginStateOf(pilot.owner_user_id) === 'inactive') return false;
   if (sameAgent(pilot.agent_name, agent)) return true;
-  return isWorkReturn(msg) && pilot.owner_user_id === msg.owner_user_id;
+  return isWorkReturn(msg) && dbApi.missionWorksFor(pilot, msg.owner_user_id);
 }
 
 /** A task or mission return (`task_closed`, `mission_complete`), or a recap
@@ -641,6 +675,14 @@ function resumablePilot(pilotMissionId: string | null): string | null {
     return null;
   }
   return m.id;
+}
+
+/** The mission's task worktree is gone and its task is closed: no later sweep
+ *  can resume it, whatever it is sent. A user's own folder that went missing is
+ *  not (`taskWorktreeReclaimed` only recognises a worktree Timon disposed). */
+function worktreeGoneForGood(missionId: string): boolean {
+  const cwd = dbApi.getMission(missionId)?.cwd_override;
+  return Boolean(cwd) && !existsSync(cwd!) && taskWorktreeReclaimed(missionId, cwd!);
 }
 
 /**
@@ -739,9 +781,38 @@ async function routeToOwnerMissions(
     unrouted.push(...msgs);
   };
 
+  // The launch folder of this mission is refused. Gone for good (a task
+  // worktree disposed once its task closed) → the pinned exchange can never be
+  // read: settle it, and let anything that is not pinned fall back to a wake
+  // mission as usual. Otherwise keep it pending, but back off.
+  const onCwdRefused = (missionId: string, msgs: AgentMessageRow[], exactReply: boolean): void => {
+    if (worktreeGoneForGood(missionId)) {
+      const pinned = msgs.filter(isPinnedExchange);
+      const n = dbApi.expirePendingMessages(pinned.map((m) => m.id));
+      routeCwdRefusals.delete(missionId);
+      console.warn(
+        `[wake] ${agent}: mission ${missionId.slice(0, 8)} can never be resumed (worktree removed, task closed)` +
+        (n > 0 ? ` — ${n} pinned message(s) expired` : ''),
+      );
+      unrouted.push(...msgs.filter((m) => !isPinnedExchange(m)));
+      return;
+    }
+    if (!exactReply) {
+      unrouted.push(...msgs);
+      return;
+    }
+    const tries = (routeCwdRefusals.get(missionId)?.tries ?? 0) + 1;
+    routeCwdRefusals.set(missionId, { tries, retryAfter: Date.now() + spawnRetryDelayMs(tries) });
+    console.warn(
+      `[wake] ${agent}: mission ${missionId.slice(0, 8)} launch folder unusable — reply remains pending ` +
+      `(attempt ${tries}, next retry in ${Math.round(spawnRetryDelayMs(tries) / 1000)}s)`,
+    );
+  };
+
   for (const [missionId, batch] of byMission) {
     const msgs = requestDeliveryBatch(batch);
     const exactReply = msgs.some(isPinnedExchange);
+    if (exactReply && Date.now() < (routeCwdRefusals.get(missionId)?.retryAfter ?? 0)) continue;
     // Turn in progress: injecting now would clobber the turn accounting
     // (turnActive/turnSince), the very one the hung and turn budget reaps read.
     if (getTurnState(missionId)?.turnActive) {
@@ -792,6 +863,12 @@ async function routeToOwnerMissions(
           defer(missionId, msgs, exactReply, 'turn in flight');
           continue;
         }
+        // `sendToAgent` already recorded the refusal: resuming would only
+        // refuse again and write the same `spawn_failed` a second time.
+        if (sent === 'cwd_unusable') {
+          onCwdRefused(missionId, msgs, exactReply);
+          continue;
+        }
         delivered = sent === 'delivered';
       }
       if (!delivered) {
@@ -816,10 +893,17 @@ async function routeToOwnerMissions(
       }
       for (const m of msgs) dbApi.pickMessage(m.id);
       routeDeferrals.delete(missionId);
+      routeCwdRefusals.delete(missionId);
       console.log(
         `[wake] ${agent}: ${msgs.length} msg(s) delivered into mission ${missionId.slice(0, 8)}`,
       );
     } catch (err) {
+      // `respawnWithResume` throws a refused folder (its `spawn_failed` is
+      // already written): a persistent backend never reaches `sendToAgent`'s own check.
+      if (err instanceof CwdUnusableError) {
+        onCwdRefused(missionId, msgs, exactReply);
+        continue;
+      }
       console.error(
         `[wake] ${agent}: delivery to ${missionId.slice(0, 8)} : ` +
         `${(err as Error).message} — ${exactReply ? 'reply remains pending in its original mission' : 'falling back to a wake mission'}`,
@@ -1113,8 +1197,10 @@ async function flushWakeInner(agent: string, st: WakeState): Promise<void> {
     // nothing and the turn is lost (codex crashes in ~200 ms "no rollout
     // found" — that is what prevented ANY wake of TIMON.main). With the content
     // injected into the prompt, a fresh session loses nothing essential.
+    // Never for a plugin (c): its missions all share one owner, and the latest
+    // session may belong to an unrelated one it asked to keep apart (`newConversation`).
     const session =
-      !remoteOrigin && !deliverable.some((m) => m.kind === 'request') && !isAgentLive(agent) && canResumeForeignSession(agent)
+      !remoteOrigin && !isPluginOwner(ownerUserId) && !deliverable.some((m) => m.kind === 'request') && !isAgentLive(agent) && canResumeForeignSession(agent)
         ? dbApi.getLatestSessionForAgent(agent, ownerUserId)
         : null;
     // Agent backend exhausted: the wake would be born dead. Spawn it on the
@@ -1194,7 +1280,7 @@ function requestSenderMission(batch: AgentMessageRow[]): string | null {
   const [request] = batch;
   if (batch.length !== 1 || !request || request.kind !== 'request' || request.from_agent === WAKE_SENDER) return null;
   const sender = dbApi.getMission(request.from_mission);
-  return sender && sender.source_channel !== 'system' && sender.owner_user_id === request.owner_user_id ? sender.id : null;
+  return sender && sender.source_channel !== 'system' && askedBy(request, sender) ? sender.id : null;
 }
 
 function agentExists(agent: string): boolean {
@@ -2136,6 +2222,7 @@ export function startWake(): () => void {
     wakeStates.clear();
     wakeMissions.clear();
     routeDeferrals.clear();
+    routeCwdRefusals.clear();
     clearAgentPairs();
   };
 }

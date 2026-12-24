@@ -159,7 +159,7 @@ export default function MainAgentSetupPage() {
 
   if (stage.kind === 'chat') {
     return (
-      <div data-setup-chat className="relative flex h-[var(--timon-vvh,100dvh)] w-full flex-col bg-background">
+      <div data-setup-chat className="relative top-[var(--timon-vvt,0px)] flex h-[var(--timon-vvh,100dvh)] w-full flex-col bg-background">
         {/* What the person is about to get: drawn, not clickable. The real top
             bar, which also places the menu rail under it. Not faded: a faded
             chrome no longer matches the opaque backdrop around the island. */}

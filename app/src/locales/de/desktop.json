@@ -70,6 +70,8 @@
       "portTakenDetail": "Unter dieser Adresse antwortet etwas, gibt sich aber nicht als dieses {app}-Datenverzeichnis zu erkennen.\n\nSetze daemon.listen.port (und app.listen.port) in {config} auf freie Ports, dann {reopen}.",
       "silent": "Der {app}-Daemon antwortet nicht.",
       "silentDetail": "Erwartet unter {origin}, überwacht von {supervisor}; innerhalb von {seconds} s hat nichts geantwortet. Vielleicht startet er noch (ein erster Start nach einem Update prüft die Installation und die Anbieter), oder er ist fehlgeschlagen: {reopen}, und wenn er stumm bleibt, lies sein Log.\n\n{logHint} Deine Daten wurden bewahrt.",
+      "dpapiLocked": "Windows blockiert den Hintergrunddienst.",
+      "dpapiLockedDetail": "Der Windows-Datenschutz (DPAPI) ist in deiner Sitzung gesperrt, daher kann der Dienst nicht starten. Melde dich von Windows ab und wieder an: Der Dienst startet dann von selbst, und du kannst {reopen}. Den Dienst zurückzusetzen oder neu zu installieren hilft nicht.\n\n{logHint} Deine Daten bleiben erhalten.",
       "logSupervisor": "Prüfe den für diese Installation konfigurierten Daemon-Überwacher.",
       "logFile": "Sieh dir sein Log in {path} an.",
       "logMissingWindows": "Er hat noch kein Log geschrieben: Prüfe in der Aufgabenplanung, ob die Aufgabe {task} existiert und aktiviert ist.",
@@ -133,6 +135,15 @@
       "detail": "Ein geöffnetes Dokument hat ungespeicherte Änderungen. Sie gehen verloren, wenn du fortfährst.",
       "leave": "Ohne Speichern verlassen",
       "stay": "Bleiben"
+    },
+    "pageHealth": {
+      "hangMessage": "Dieses Fenster reagiert nicht.",
+      "hangDetail": "Die Seite antwortet nicht mehr. Warte ab oder lade sie neu. Nicht gespeicherte Änderungen darin gehen verloren.",
+      "goneMessage": "Dieses Fenster funktioniert nicht mehr.",
+      "goneDetail": "Sein Prozess wurde unerwartet beendet ({reason}). Lade die Seite neu, um fortzufahren.",
+      "reload": "Neu laden",
+      "wait": "Weiter warten",
+      "dismiss": "Nicht jetzt"
     },
     "backup": {
       "partial": "Timon hat deine Daten vor dem Update gesichert, aber nicht deine Plugins.",

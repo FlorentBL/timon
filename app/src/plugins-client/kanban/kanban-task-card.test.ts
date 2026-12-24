@@ -219,6 +219,22 @@ test('a blocked or interrupted task says why in the context zone, and a finished
   }
 });
 
+test('a blocked card says for how long, no other card does (#589)', async () => {
+  const m = await mount();
+  try {
+    await m.render(task({ status: 'BLOCKED', blocked_reason: 'Waits for a review', status_changed_at: NOW - 2 * 60 * 60_000 }));
+    assert.match(m.text('meta'), /Blocked for 2h/);
+    await m.render(task({ status: 'BLOCKED', blocked_reason: 'Waits for a review', status_changed_at: null, updated_at: NOW - 5 * 60_000 }));
+    assert.match(m.text('meta'), /Blocked for 5m/, 'a row from before the column falls back to its last edit');
+    for (const status of ['PENDING', 'DONE'] as const) {
+      await m.render(task({ status, status_changed_at: NOW - 2 * 60 * 60_000 }));
+      assert.doesNotMatch(m.card().textContent ?? '', /Blocked for/, status);
+    }
+  } finally {
+    await m.unmount();
+  }
+});
+
 test('a blocked task that started a mission keeps the button to open it', async () => {
   const m = await mount();
   try {

@@ -9,16 +9,17 @@ import express from 'express';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { createRole, deleteRole, isSafeRoleIconSvg, listRoles, getRole, resetRoleDirectives, updateRole } from '../../agent-roles.js';
-import { canonicalAgentName, createEphemeralAgent, deleteAgent, getActivityBadge, getAgent, restoreAgent, setAgentOrchestrates, teamVisibleAgents, clientTurnState, getTurnState, isAutonomousMission, listAgents, missionTurnActive, loadConfig, patchAgentConfig, renamedTriggerReason, restartAgentSparingCaller, spawnAgent, upsertAgent } from '../../agent.js';
+import { applyAgentChangeToMissions, canonicalAgentName, createEphemeralAgent, deleteAgent, getActivityBadge, getAgent, restoreAgent, setAgentOrchestrates, teamVisibleAgents, clientTurnState, getTurnState, isAutonomousMission, listAgents, missionTurnActive, loadConfig, patchAgentConfig, renamedTriggerReason, spawnAgent, upsertAgent } from '../../agent.js';
 import { config } from '../../config/load.js';
 import { dropTrashedAgentBrowserProfiles, resolveBrowserProfile } from '../../browser-profiles.js';
 import { resolveBrowserProject } from '../../browser-project.js';
 import { dropTrashedAgentMemory } from '../../agent-memory-trash.js';
 import { db, dbApi } from '../../db.js';
-import { forbidden, isSessionAuth, rejectIfDenied, rejectIfNotDaemonToken, rejectUnlessAny, requestHasPermission, viewerFromRequest } from '../../users/identity.js';
+import { forbidden, isSessionAuth, rejectIfDenied, rejectIfNotDaemonToken, rejectUnlessAny, requestHasPermission, spawnOwnerOf, viewerFromRequest } from '../../users/identity.js';
 import { agentAvatarSchema, applyAgentAvatar } from '../../agent-avatar.js';
 import { recordWriteOrigin } from '../../write-origin.js';
 import { GLOBAL_INSTRUCTIONS_FILE } from '../../paths.js';
+import { requestedSourceMeta } from '../../read-only-mission.js';
 import { GLOBAL_INSTRUCTIONS_MAX_CHARS, readGlobalInstructions, writeGlobalInstructions } from '../../global-instructions.js';
 import { agentConfigRefusal, agentWideningDenied, canonicalizePermissionMode, isPrivilegedCaller, overrideAuthority, personOnlyComputerDenied, PRIVILEGED_CONFIG_PERMISSION, promptRewriteRefusal, rejectOverride, screenWideningBypassed, skillWideningDenied } from '../../users/privileged-overrides.js';
 import { recordComputerUseGranted } from '../../computer-use-granted.js';
@@ -169,6 +170,14 @@ function displayNameRefusal(value: unknown): ReturnType<typeof apiError> | null 
   return apiError('agent_display_name_refused', agentDisplayNameRefusal(reason), { reason });
 }
 
+/** `no_account_connectors` is a switch: anything but a boolean would be stored and then read as "on" or "off" by accident. */
+const noAccountConnectorsSchema = z.boolean();
+
+function noAccountConnectorsRefusal(value: unknown): ReturnType<typeof apiError> | null {
+  if (noAccountConnectorsSchema.safeParse(value).success) return null;
+  return apiError('agent_no_account_connectors_refused', 'no_account_connectors must be true or false');
+}
+
 const ICON_URL_REFUSAL = 'icon_url must be a picture served by Timon (/api/uploads/…); upload it with PUT /api/agents/:name/avatar';
 
 /** One literal code per import failure: the locale guard reads each one, and the values predate `apiError`. */
@@ -228,7 +237,8 @@ function validateBrowserAssignment(req: express.Request, name: string, cfg: impo
     const mission = scopedDb(viewerFromRequest(req)).getMission(req.auth.missionId);
     if (!mission?.browser_profile_resolved || cfg.browser_profile_id !== mission.browser_profile_id) throw new Error('a mission cannot change its browser profile assignment');
   }
-  resolveBrowserProfile({ ownerUserId: req.auth?.user?.id ?? req.auth?.actorId ?? null,
+  // A plugin's mission browses with the plugin's own profiles, never the person's sign-ins.
+  resolveBrowserProfile({ ownerUserId: spawnOwnerOf(req.auth) ?? req.auth?.actorId ?? null,
     agentName: name, project: resolveBrowserProject({ agentProject: cfg.project, agentCwd: cfg.cwd }), selection: cfg.browser_profile_id });
 }
 
@@ -434,6 +444,15 @@ function callerMissionId(req: express.Request): string | null {
   return req.auth?.kind === 'api-token' ? req.auth.missionId ?? null : null;
 }
 
+const RESTART_MISSIONS_REFUSAL = 'restart_missions must be true or false';
+
+/** `restart_missions` of a write: true stops the agent's running missions now, absent or false leaves them be. A non-boolean is refused (null). */
+function restartMissionsOf(body: Record<string, unknown>): boolean | null {
+  const v = body.restart_missions;
+  if (v === undefined) return false;
+  return typeof v === 'boolean' ? v : null;
+}
+
 /**
  * The team of the agent a mission-bound caller runs, or null. Agents belong to
  * no user: the team is their only boundary, so the trash keeps the one
@@ -593,7 +612,7 @@ export function ephemeralOwner(req: Pick<express.Request, 'auth'>, sourceMeta: u
     const mission = scopedDb(viewerFromRequest(req)).getMission(parent);
     if (mission) return mission.owner_user_id ?? null;
   }
-  return req.auth?.user?.id ?? null;
+  return spawnOwnerOf(req.auth);
 }
 
 export function registerRoutes(app: express.IRouter): void {
@@ -1134,11 +1153,14 @@ export function registerRoutes(app: express.IRouter): void {
       name?: string;
       system_prompt?: string;
       config?: import('../../agent.js').AgentConfig;
+      restart_missions?: boolean;
     };
     if (!body.name || typeof body.name !== 'string' || typeof body.system_prompt !== 'string') {
       res.status(400).json(apiError('agent_fields_required', 'name and system_prompt required'));
       return;
     }
+    const restartMissionsRequested = restartMissionsOf(body as Record<string, unknown>);
+    if (restartMissionsRequested === null) { res.status(400).json(apiError('agent_save_refused', RESTART_MISSIONS_REFUSAL, { detail: RESTART_MISSIONS_REFUSAL })); return; }
     body.name = normalizeAgentName(body.name);
     // An upsert under `foo` next to `Foo` would write a second agent on Linux
     // and overwrite the first one on Windows and macOS.
@@ -1156,6 +1178,10 @@ export function registerRoutes(app: express.IRouter): void {
     }
     if (body.config && 'display_name' in body.config) {
       const refused = displayNameRefusal(body.config.display_name);
+      if (refused) { res.status(400).json(refused); return; }
+    }
+    if (body.config && 'no_account_connectors' in body.config) {
+      const refused = noAccountConnectorsRefusal(body.config.no_account_connectors);
       if (refused) { res.status(400).json(refused); return; }
     }
     // Project sharing: an existing agent is the gate's only under its own
@@ -1253,18 +1279,18 @@ export function registerRoutes(app: express.IRouter): void {
       });
       journalAllAppsChange(body.name, existing, agent.computer_use_all_apps);
       if (screenGranted) recordBypassScreenGrant(req, body.name, existing, agent);
-      // After an explicit Save through the agent editor, kill any
-      // currently-running process for that agent so the next user turn
-      // re-spawns with the updated args (model, permission_mode, skills,
-      // MCP set, …). The session_id is preserved on the mission row, so
-      // --resume restores the conversation context against the new
-      // command line. PATCH /api/agents/:name/config already does this
-      // for partial updates; the POST path used to skip it which is why
-      // changing the model mid-chat didn't take effect.
-      // A mission saving its own agent is spared: it waits for this answer.
-      const { killed, spared } = restartAgentSparingCaller(body.name, callerMissionId(req));
+      // After an explicit Save through the agent editor, the running processes
+      // of the agent must respawn with the updated args (model, permission_mode,
+      // skills, MCP set, …) or changing the model mid-chat would not take
+      // effect. The session_id is kept on the mission row, so --resume restores
+      // the conversation against the new command line. PATCH
+      // /api/agents/:name/config does the same for partial updates.
+      // Running missions are not stopped unless `restart_missions: true`: they
+      // pick the save up at their next start. A mission saving its own agent
+      // is spared either way: it waits for this answer.
+      const { killed, spared, deferred } = applyAgentChangeToMissions(body.name, callerMissionId(req), restartMissionsRequested);
       const notices = agentConfigNotices(body.name, agent);
-      res.json({ ...agent, _killed: killed, _restart_pending: spared, ...(notices.warnings.length ? notices : {}) });
+      res.json({ ...agent, _killed: killed, _restart_pending: spared, _deferred: deferred, ...(notices.warnings.length ? notices : {}) });
     } catch (err) {
       res.status(400).json(apiError('agent_save_refused', (err as Error).message, { detail: (err as Error).message }));
     }
@@ -1299,8 +1325,8 @@ export function registerRoutes(app: express.IRouter): void {
         config: body.config,
       });
       const source = body.source_channel
-        ? { channel: body.source_channel, meta: body.source_meta }
-        : { channel: 'agent', meta: body.source_meta };
+        ? { channel: body.source_channel, meta: requestedSourceMeta(body.source_meta) }
+        : { channel: 'agent', meta: requestedSourceMeta(body.source_meta) };
       const missionId = await spawnAgent(agent.name, body.mission, source, {
         traceId: body.trace_id ?? null,
         ownerUserId: ephemeralOwner(req, body.source_meta),
@@ -1436,14 +1462,16 @@ export function registerRoutes(app: express.IRouter): void {
     if (rejectIfDenied(req, res, 'agents:manage')) return;
     try {
       const body = (req.body ?? {}) as Record<string, unknown>;
+      const restartMissionsRequested = restartMissionsOf(body);
+      if (restartMissionsRequested === null) { res.status(400).json(apiError('agent_update_refused', RESTART_MISSIONS_REFUSAL, { detail: RESTART_MISSIONS_REFUSAL })); return; }
       // Allow-list the patchable fields to keep arbitrary payloads from
       // sneaking unexpected keys into config.json.
       const allowed: (keyof import('../../agent.js').AgentConfig)[] = [
         'backend', 'cwd', 'model', 'permission_mode',
         'allowed_tools', 'disallowed_tools',
-        'skills', 'mcp_servers', 'excluded_mcp_servers', 'project',
+        'skills', 'mcp_servers', 'excluded_mcp_servers', 'no_account_connectors', 'project',
         'emoji', 'color', 'icon_url', 'look', 'avatar', 'display_name',
-        'role', 'directives', 'global_context', 'browser_profile_id', 'computer_use', 'computer_use_apps', 'computer_use_mode', 'computer_use_machine',
+        'role', 'directives', 'global_context', 'prompt_mode', 'browser_profile_id', 'computer_use', 'computer_use_apps', 'computer_use_mode', 'computer_use_machine',
         'computer_use_all_apps', 'computer_use_excluded_apps',
         'team', 'reports_to', 'memory_scope', 'reasoningEffort',
       ];
@@ -1468,6 +1496,10 @@ export function registerRoutes(app: express.IRouter): void {
       }
       if ('memory_scope' in patch && !['NONE', 'SESSION', 'AGENT', 'GLOBAL'].includes(patch.memory_scope as string)) {
         res.status(400).json(apiError('memory_scope_invalid', 'memory_scope must be NONE, SESSION, AGENT or GLOBAL'));
+        return;
+      }
+      if ('prompt_mode' in patch && patch.prompt_mode !== null && patch.prompt_mode !== 'full' && patch.prompt_mode !== 'bare') {
+        res.status(400).json(apiError('prompt_mode_invalid', "prompt_mode must be 'full' or 'bare'"));
         return;
       }
       // Checked against the pair the agent runs on once patched: a level the
@@ -1498,6 +1530,10 @@ export function registerRoutes(app: express.IRouter): void {
       }
       if ('display_name' in patch) {
         const refused = displayNameRefusal(patch.display_name);
+        if (refused) { res.status(400).json(refused); return; }
+      }
+      if ('no_account_connectors' in patch) {
+        const refused = noAccountConnectorsRefusal(patch.no_account_connectors);
         if (refused) { res.status(400).json(refused); return; }
       }
       if ('cwd' in patch) validateCwd(patch.cwd);
@@ -1548,19 +1584,21 @@ export function registerRoutes(app: express.IRouter): void {
       // a respawn with the updated config on the next user turn. The claude
       // session_id survives in the DB, so --resume preserves history.
       const respawnTriggers = [
-        'skills', 'mcp_servers', 'excluded_mcp_servers',
+        'skills', 'mcp_servers', 'excluded_mcp_servers', 'no_account_connectors',
         'allowed_tools', 'disallowed_tools', 'model', 'permission_mode',
-        'role', 'directives', 'browser_profile_id', 'computer_use', 'computer_use_apps', 'computer_use_mode', 'computer_use_machine',
+        'role', 'directives', 'prompt_mode', 'browser_profile_id', 'computer_use', 'computer_use_apps', 'computer_use_mode', 'computer_use_machine',
         'computer_use_all_apps', 'computer_use_excluded_apps', 'memory_scope', 'reasoningEffort',
       ] as const;
       const needsRespawn = respawnTriggers.some((k) => k in patch);
-      // A mission updating its own agent is spared: it waits for this answer,
-      // and picks the change up on its next turn.
-      const { killed, spared } = needsRespawn
-        ? restartAgentSparingCaller(req.params.name, callerMissionId(req))
-        : { killed: 0, spared: 0 };
+      // Running missions keep running (a 20-minute task is not worth a model
+      // swap) and pick the change up at their next start; `restart_missions:
+      // true` stops them now. A mission updating its own agent is spared
+      // either way: it waits for this answer.
+      const { killed, spared, deferred } = needsRespawn
+        ? applyAgentChangeToMissions(req.params.name, callerMissionId(req), restartMissionsRequested)
+        : { killed: 0, spared: 0, deferred: 0 };
       const notices = agentConfigNotices(req.params.name, next);
-      res.json({ ...next, _killed: killed, _restart_pending: spared, ...(notices.warnings.length ? notices : {}) });
+      res.json({ ...next, _killed: killed, _restart_pending: spared, _deferred: deferred, ...(notices.warnings.length ? notices : {}) });
     } catch (err) {
       const msg = (err as Error).message;
       if (msg.startsWith('agent not found')) {

@@ -71,6 +71,8 @@
       "portTakenDetail": "Quelque chose répond à cette adresse mais ne se présente pas comme ce dossier de données {app}.\n\nDans {config}, réglez daemon.listen.port (et app.listen.port) sur des ports libres, puis {reopen}.",
       "silent": "Le daemon {app} ne répond pas.",
       "silentDetail": "Attendu sur {origin}, supervisé par {supervisor} ; rien n’a répondu en {seconds} s. Il démarre peut-être encore (un premier lancement après une mise à jour vérifie l’installation et les fournisseurs), ou il a peut-être échoué : {reopen}, et s’il reste muet, lisez son journal.\n\n{logHint} Vos données ont été préservées.",
+      "dpapiLocked": "Windows bloque le service d’arrière-plan.",
+      "dpapiLockedDetail": "La protection des données de Windows (DPAPI) est verrouillée dans votre session : le service ne peut pas démarrer. Fermez votre session Windows puis rouvrez-la : le service démarre alors tout seul, et vous pouvez {reopen}. Réinitialiser ou réinstaller le service n’y change rien.\n\n{logHint} Vos données sont préservées.",
       "logSupervisor": "Vérifiez le superviseur du daemon configuré pour cette installation.",
       "logFile": "Consultez son journal dans {path}.",
       "logMissingWindows": "Il n’a encore écrit aucun journal : vérifiez que la tâche {task} existe et qu’elle est activée dans le Planificateur de tâches.",
@@ -136,6 +138,15 @@
       "detail": "Un document ouvert a des modifications non enregistrées. Si vous continuez, elles seront perdues.",
       "leave": "Quitter sans enregistrer",
       "stay": "Rester"
+    },
+    "pageHealth": {
+      "hangMessage": "Cette fenêtre ne répond plus.",
+      "hangDetail": "La page ne répond plus. Attendez-la ou rechargez-la. Ce qui n’y est pas enregistré sera perdu.",
+      "goneMessage": "Cette fenêtre a cessé de fonctionner.",
+      "goneDetail": "Son processus s’est arrêté de façon inattendue ({reason}). Rechargez la page pour continuer.",
+      "reload": "Recharger",
+      "wait": "Continuer à attendre",
+      "dismiss": "Pas maintenant"
     },
     "backup": {
       "partial": "Timon a sauvegardé vos données avant la mise à jour, mais pas vos plugins.",

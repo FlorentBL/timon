@@ -144,27 +144,31 @@ export function assertSpawnOverrides(agent: string, o: PluginMissionSpawnOverrid
  * `readOnly` (API 31): never combined with what widens a mission
  * (`extraMcp`, `allow`), on a backend that can keep it read-only. Checked before
  * the spawn so the plugin hears why; `spawnTurn` checks the backend again at
- * every turn, a quota fallback included.
+ * every turn, a quota fallback included. Returns the value as checked, a copy the
+ * plugin can no longer change before the launch reads it.
  */
-export async function assertReadOnlySpawn(agent: string, o: PluginMissionSpawnOverrides): Promise<void> {
-  if (o.readOnly === undefined || o.readOnly === false) return;
+export async function assertReadOnlySpawn(agent: string, o: PluginMissionSpawnOverrides): Promise<PluginMissionSpawnOverrides['readOnly']> {
+  const given = o.readOnly;
+  if (given === undefined || given === false) return given;
   const { ReadOnlyOptions, readOnlyBackendRefusal } = await import('../read-only-mission.js');
-  if (o.readOnly !== true && !ReadOnlyOptions.safeParse(o.readOnly).success) {
-    throw new PluginMissionError('invalid', '`readOnly` must be a boolean or a valid GitHub issue tool scope');
+  const readOnly = given === true ? true : ReadOnlyOptions.safeParse(given).data;
+  if (!readOnly) {
+    throw new PluginMissionError('invalid', '`readOnly` must be a boolean or a valid set of exceptions (`githubIssues`, `agentMessages`)');
   }
   if (o.extraMcp?.length || o.allow?.length) {
     throw new PluginMissionError('invalid', 'a read-only mission takes no `extraMcp` and no `allow`');
   }
   let backend: string | undefined = typeof o.backend === 'string' && o.backend.trim() ? o.backend : undefined;
   if (!backend) {
-    try { backend = loadConfig(agent).backend; } catch { /* unknown agent: the spawn itself refuses it */ return; }
+    try { backend = loadConfig(agent).backend; } catch { /* unknown agent: the spawn itself refuses it */ return readOnly; }
   }
   // On demand, like `daemonHost()`: loading a plugin must not pull the backends' graph.
   const { defaultBackendName } = await import('../backends/index.js');
   let resolved: string;
   try { resolved = backend ?? defaultBackendName(); } catch { throw new PluginMissionError('override_denied', 'no backend is available to run a read-only mission'); }
-  const refusal = readOnlyBackendRefusal(resolved, o.readOnly !== true);
+  const refusal = readOnlyBackendRefusal(resolved, readOnly !== true);
   if (refusal) throw new PluginMissionError('override_denied', refusal);
+  return readOnly;
 }
 
 /**
@@ -204,15 +208,29 @@ export function assertMayLaunchOn(agent: string, viewer: DbViewer | null): void 
   }
 }
 
+/** The plugin's own job, or a mission a job of it started (`DbViewer.pluginOwner`). */
+function actsForPlugin(pluginId: string, viewer: DbViewer | null): boolean {
+  const owner = `${PLUGIN_OWNER_PREFIX}${pluginId}`;
+  return viewer !== null && (viewer.id === owner || viewer.pluginOwner === owner);
+}
+
+/** `newConversation` (API 36): checked, so a truthy string never decides which conversation a mission reads. */
+export function parseNewConversation(input: unknown): boolean {
+  if (input === undefined) return false;
+  if (typeof input !== 'boolean') throw new PluginMissionError('invalid', '`newConversation` must be a boolean');
+  return input;
+}
+
 /**
  * In a request, `ctx.missions.spawn` needs `missions:spawn` on the caller's
  * account, as `POST /api/missions` does: the manifest says the plugin MAY spawn,
  * never that its caller may. A mission's token lacks it by design (its cap),
  * and an anonymous request has no account to answer for. A job acts as the
- * plugin (`plugin:<id>`) and stays bounded by the spawn policy.
+ * plugin (`plugin:<id>`) and stays bounded by the spawn policy, and so does a
+ * mission one of its jobs started when it calls the plugin back.
  */
 export function assertMaySpawn(pluginId: string, viewer: DbViewer | null): void {
-  if (viewer?.id === `${PLUGIN_OWNER_PREFIX}${pluginId}`) return;
+  if (actsForPlugin(pluginId, viewer)) return;
   if (!viewer) throw new PluginMissionError('forbidden', 'an authenticated caller is required');
   if (!pluginCallerAllows(viewer, 'missions:spawn')) {
     throw new PluginMissionError('forbidden', 'the caller lacks `missions:spawn`');
@@ -234,7 +252,7 @@ function timeBound(raw: string | number | undefined, key: string): number | unde
 
 export function missionControlFor(scope: MissionControlCallerScope): ScopedMissionControl {
   const { pluginId, viewer } = scope;
-  const job = viewer?.id === `${PLUGIN_OWNER_PREFIX}${pluginId}`;
+  const job = actsForPlugin(pluginId, viewer);
   const db = () => scopedDb(viewer);
 
   const visible = (missionId: unknown) => {

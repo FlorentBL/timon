@@ -10,14 +10,23 @@
  *
  * Shells read `var(--timon-vvh, 100dvh)`: before the first measure, or with
  * no `visualViewport`, they keep the `dvh` they always had.
+ *
+ * With the keyboard open, iOS does not move the page: it pans the visual
+ * viewport down inside the (taller) layout viewport to keep the focused field
+ * in view, which is `visualViewport.offsetTop`. A shell that only took the
+ * height stays at the top of the layout viewport and the pan carries it out of
+ * sight, composer included. `--timon-vvt` is that offset: shells shift by it so
+ * their top edge sits on the visible top edge.
  */
 
 export const VIEWPORT_HEIGHT_VAR = '--timon-vvh';
+export const VIEWPORT_TOP_VAR = '--timon-vvt';
 
 /** The slice of `VisualViewport` the measure reads. */
 export interface VisualViewportLike {
   height: number;
   scale: number;
+  offsetTop: number;
 }
 
 /**
@@ -34,9 +43,15 @@ export function visibleViewportHeight(vv: VisualViewportLike | null | undefined)
   return Math.round(vv.height);
 }
 
+/** Pan of the visual viewport inside the layout viewport, in px (0 when none). */
+export function viewportOffsetTop(vv: VisualViewportLike | null | undefined): number {
+  if (!vv || !Number.isFinite(vv.offsetTop) || vv.offsetTop <= 0) return 0;
+  return Math.round(vv.offsetTop);
+}
+
 /**
- * Writes `--timon-vvh` on `root` now and on every viewport change; returns the
- * stop function, which also removes the variable so `dvh` takes over again.
+ * Writes `--timon-vvh` and `--timon-vvt` on `root` now and on every viewport change; returns the
+ * stop function, which also removes the variables so `dvh` takes over again.
  */
 export function trackViewportHeight(
   root: HTMLElement,
@@ -46,17 +61,23 @@ export function trackViewportHeight(
   if (!vv) return () => {};
   const write = () => {
     const height = visibleViewportHeight(vv);
-    if (height !== null) root.style.setProperty(VIEWPORT_HEIGHT_VAR, `${height}px`);
+    if (height === null) return;
+    root.style.setProperty(VIEWPORT_HEIGHT_VAR, `${height}px`);
+    root.style.setProperty(VIEWPORT_TOP_VAR, `${viewportOffsetTop(vv)}px`);
   };
   write();
   vv.addEventListener('resize', write);
+  // The keyboard pans the visual viewport without resizing it again.
+  vv.addEventListener('scroll', write);
   // Rotation changes the height without always firing a visualViewport resize.
   win.addEventListener('orientationchange', write);
   win.addEventListener('resize', write);
   return () => {
     vv.removeEventListener('resize', write);
+    vv.removeEventListener('scroll', write);
     win.removeEventListener('orientationchange', write);
     win.removeEventListener('resize', write);
     root.style.removeProperty(VIEWPORT_HEIGHT_VAR);
+    root.style.removeProperty(VIEWPORT_TOP_VAR);
   };
 }

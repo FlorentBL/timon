@@ -30,6 +30,10 @@ test('only a link as the core describes it is kept: an unknown action or status 
   assert.equal(isAccountLink({ ...link, limits: { spawnsPerHour: 20 } }), false);
   assert.equal(isAccountLink({ ...link, id: 'x' }), false);
   assert.equal(isAccountLink(null), false);
+  assert.ok(isAccountLink({ ...link, actions: ['messages.send'], agents: ['acme.support'] }));
+  for (const agents of [undefined, [], [''], 'acme.support']) {
+    assert.equal(isAccountLink({ ...link, actions: ['messages.send'], agents }), false, 'never shown without the agents it writes to');
+  }
 });
 
 test('requests come first, then links in force, then the ended ones', () => {

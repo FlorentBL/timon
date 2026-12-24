@@ -364,7 +364,9 @@ test('the same variable is accepted in a pack and refused in a user file — at 
 test('the same variable is accepted in a pack and refused in a user file — at activation', () => {
   // The registry rechecks by ORIGIN too: a pack entry is not held to the
   // dialect's allowlist, a user file is, whatever it looks like.
-  const shape = { dialect: 'claude', label: 'Cross', models: [], defaultModel: null, env: { ACME_API_KEY: NO_KEY_PLACEHOLDER } };
+  // A dialect that runs a program of its own: a pack entry on `claude` or `codex` is judged by the managed path instead.
+  const offDialect = registerDialect('test-plugin', 'cross-dialect', { ...claude, id: 'cross-dialect', defaultCmd: 'cross-cli' });
+  const shape = { dialect: 'cross-dialect', label: 'Cross', models: [], defaultModel: null, env: { ACME_API_KEY: NO_KEY_PLACEHOLDER } };
   const offPack = registerPackProfile('cross-pack', { ...shape, id: 'cross-pack' });
   const offFile = registerFileProfile('local-file', { ...shape, id: 'cross-file' });
   try {
@@ -374,6 +376,7 @@ test('the same variable is accepted in a pack and refused in a user file — at 
   } finally {
     offPack();
     offFile();
+    offDialect();
   }
 });
 

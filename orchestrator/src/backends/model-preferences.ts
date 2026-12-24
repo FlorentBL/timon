@@ -31,6 +31,10 @@ export function modelPreferences(id: string): ModelPreferences | null {
   try { return modelPreferencesSchema.parse(JSON.parse(raw)); } catch { return null; }
 }
 
+function definedFields(model: CatalogModel | undefined): Partial<CatalogModel> {
+  return model ? Object.fromEntries(Object.entries(model).filter(([, value]) => value !== undefined)) : {};
+}
+
 /** Discovery owns upstream existence; explicit local additions and metadata survive it. */
 export function mergeModelPreferences(
   base: readonly CatalogModel[], discovered: readonly CatalogModel[] | null,
@@ -39,9 +43,13 @@ export function mergeModelPreferences(
   const gone = new Set(removed);
   const known = new Map(base.map((model) => [model.slug, model]));
   const available = (discovered ?? base).filter((model) => !gone.has(model.slug));
-  const merged = new Map(available.map((model) => [model.slug, { ...model, ...known.get(model.slug) }]));
+  // A key the profile or a saved preference leaves undefined must not erase what discovery found
+  // (thinking levels, window): spreading it as is would.
+  const merged = new Map(available.map((model) => [model.slug, { ...model, ...definedFields(known.get(model.slug)) }]));
+  // A local addition only stands in for a model discovery does not list: one it does list already
+  // carries the addition's fields (above) on top of its own capabilities.
   for (const model of base) {
-    if (model.addedAt !== undefined && !gone.has(model.slug)) merged.set(model.slug, model);
+    if (model.addedAt !== undefined && !gone.has(model.slug) && !merged.has(model.slug)) merged.set(model.slug, model);
   }
   const local = preferences ?? [];
   const result: CatalogModel[] = [];

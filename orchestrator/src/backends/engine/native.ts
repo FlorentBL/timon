@@ -36,6 +36,7 @@ export function dialectFromDefinition(def: NativeProviderDefinition): AnyDialect
     permissionModel: def.permission.model,
     rateLimitReporting: def.limits.reporting,
     hostedConnectors: declares.hostedConnectors ?? false,
+    ...(declares.hostedConnectorsFor ? { hostedConnectorsFor: declares.hostedConnectorsFor } : {}),
     ...(declares.browserToolsHint ? { browserToolsHint: declares.browserToolsHint } : {}),
     ...(declares.permissionsHint ? { permissionsHint: declares.permissionsHint } : {}),
     ...(def.reasoning ? { thinkingControls: def.reasoning.controls } : {}),

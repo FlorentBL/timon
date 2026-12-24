@@ -117,9 +117,10 @@ export type PluginTraceOptions = {
     /** Span payloads (tool inputs and outputs); only honoured with `missions:transcript`. */
     payload?: boolean;
 };
-/** API 32 — a read-only mission's explicit exception for GitHub CLI issue operations. */
+/** A read-only mission's explicit exceptions: at least one. */
 export type PluginReadOnlyMissionOptions = {
-    githubIssues: {
+    /** API 32 — GitHub CLI issue operations on one repository, as one account. */
+    githubIssues?: {
         /** A GitHub.com repository in owner/name form. The model cannot change it. */
         repository: string;
         operations: readonly ('list' | 'view' | 'create' | 'comment')[];
@@ -127,6 +128,34 @@ export type PluginReadOnlyMissionOptions = {
         configDir: string;
         /** Only this GitHub account may run the commands. */
         login: string;
+    };
+    /**
+     * API 35 — one tool that leaves a message in the inbox of a listed agent.
+     * Needs the `messages:send` permission in the manifest, and in a request the
+     * caller's own right to write to agents: the list restricts that right, it
+     * grants none. The message is a `msg`: it wakes nobody and has no answer the
+     * mission could read. Timon wraps the text in a header that names your
+     * plugin and the mission and marks it as untrusted data.
+     *
+     * An agent only reads the messages of the account it works for, so each
+     * message belongs to one: the caller's in a request, the one that accepted
+     * `accountLink` in a job. Without either, the spawn is refused with
+     * `forbidden`.
+     */
+    agentMessages?: {
+        /** Exact names of the agents the mission may write to: 1 to 20, no duplicate. */
+        to: readonly string[];
+        /** Messages the whole mission may send, resumes included: 1 to 5. */
+        max: number;
+        /**
+         * The id of an active link of this plugin (`ctx.accountLinks`) that
+         * carries `messages.send` for every agent of `to`: the messages then
+         * belong to the link's account. The mission stays the plugin's. Timon
+         * checks the link at the spawn, which fails with a
+         * `PluginAccountLinkError`, and again at each send: a revocation stops
+         * the next message. Needs `accounts:act-for`.
+         */
+        accountLink?: string;
     };
 };
 /** Overrides a plugin may ask `missions.spawn` for, beyond agent and brief. */
@@ -145,13 +174,25 @@ export type PluginMissionSpawnOverrides = {
      * unguarded, a remote agent, a third-party dialect) is refused with
      * `override_denied`, never run writable instead. Not combinable with
      * `extraMcp` or `allow` (`invalid`). Meant for a mission that reads text
-     * nobody vouches for. From API 32, the object form exposes only the listed
-     * GitHub issue operations as structured tools. Other commands and file
-     * writes remain unavailable. A backend without support for this exception
+     * nobody vouches for. The object form exposes only the exceptions it names,
+     * as structured tools: the listed GitHub issue operations (API 32), a
+     * message to one of the listed agents (API 35). Other commands and file
+     * writes remain unavailable. A backend without support for these exceptions
      * refuses the spawn, and so does a mission another machine causes
      * (`invalid`).
      */
     readOnly?: boolean | PluginReadOnlyMissionOptions;
+    /**
+     * API 36 — `true` starts the mission in a conversation of its own. By
+     * default a mission resumes the latest conversation its agent had for the
+     * same owner, and every job of a plugin shares one owner: two unrelated
+     * requests handled by the same agent would then read each other. Set it
+     * whenever a mission answers someone who must not see what came before. A
+     * later `ctx.missions.send` still continues this conversation, and a
+     * `readOnly` mission always starts a new one. Anything but a boolean is
+     * refused (`invalid`).
+     */
+    newConversation?: boolean;
 };
 export type PluginMissionEventKind = 'mission_started' | 'turn_complete' | 'mission_title_changed' | 'event' | 'event_delta';
 /** Who caused the mission: `user` (account id), `plugin` (plugin id), or the spawn channel (`agent`, `fork`, `routine`…). */

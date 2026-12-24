@@ -77,6 +77,10 @@ export function realCuaEnvironment(): CuaEnvironment {
  * links ~/.local/bin/cua-driver to its versioned package; Windows uses a junction under
  * %LOCALAPPDATA%\Programs\Cua\cua-driver\bin (the pre-0.2.14 `trycua\cua-driver-rs` layout is kept as a
  * legacy candidate). `TIMON_CUA_DRIVER` is an explicit override (a development build, a non-standard install).
+ * A Windows install made with `CUA_DRIVER_RS_INSTALL_DIR` puts the program straight in that folder (it replaces
+ * `...\Cua\cua-driver\bin`); a `bin\` below it is read too for a hand-copied one. The installer is per-user
+ * and has no machine-wide folder. Behind the junction, the package sits in `%USERPROFILE%\.cua-driver\packages\current`
+ * (`CUA_DRIVER_RS_HOME` moves that root; `.cua-driver-rs` is its pre-0.2.14 name).
  */
 export function cuaBinaryCandidates(e: Pick<CuaEnvironment, 'platform' | 'home' | 'env'>): string[] {
   const out: string[] = [];
@@ -85,7 +89,12 @@ export function cuaBinaryCandidates(e: Pick<CuaEnvironment, 'platform' | 'home' 
     out.push('/Applications/CuaDriver.app/Contents/MacOS/cua-driver', join(e.home, 'Applications', 'CuaDriver.app', 'Contents', 'MacOS', 'cua-driver'), join(e.home, '.local', 'bin', 'cua-driver'));
   } else if (e.platform === 'win32') {
     const local = e.env.LOCALAPPDATA ?? join(e.home, 'AppData', 'Local');
+    const custom = e.env.CUA_DRIVER_RS_INSTALL_DIR?.trim();
+    if (custom) out.push(join(custom, 'cua-driver.exe'), join(custom, 'bin', 'cua-driver.exe'));
     out.push(join(local, 'Programs', 'Cua', 'cua-driver', 'bin', 'cua-driver.exe'), join(local, 'Programs', 'trycua', 'cua-driver-rs', 'bin', 'cua-driver.exe'));
+    // The package the junction above points at: the same program, still there when the junction was removed or never made.
+    const packages = e.env.CUA_DRIVER_RS_HOME?.trim() || join(e.env.USERPROFILE?.trim() || e.home, '.cua-driver');
+    out.push(join(packages, 'packages', 'current', 'cua-driver.exe'), join(e.env.USERPROFILE?.trim() || e.home, '.cua-driver-rs', 'packages', 'current', 'cua-driver.exe'));
   } else {
     out.push(join(e.home, '.local', 'bin', 'cua-driver'), '/usr/local/bin/cua-driver', '/usr/bin/cua-driver');
   }

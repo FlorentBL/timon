@@ -39,6 +39,7 @@ import { agentDir } from './paths.js';
 import { notifyUser } from './notify.js';
 import { daemonMessage, type DaemonMessage } from './daemon-message.js';
 import { accountBlock, accountHolds } from './users/account-access.js';
+import { isPluginOwner } from './users/api-tokens.js';
 import { pluginActivity } from './plugins/plugin-activity.js';
 import { pluginInactiveRefusal, pluginOfTask } from './plugins/plugin-standby-store.js';
 import { projectWorkRefusal } from './users/project-work.js';
@@ -79,10 +80,13 @@ import { worktreeIsDetaching } from './worktree-service.js';
 import {
   backendResumeRoute, cooldownReason, fallbackFor, interruptionForCooldown, noteBackendRateLimit, redirectTaskSpawn, switchSeriesToFallback,
 } from './backend-fallback.js';
+import { hasPoolMiss, llmPool, notePoolMiss } from './backend-pool.js';
+import { BackendAccountError, launchObstacle } from './backends/account-launch.js';
 import { isRequestErrorEvent } from './backend-breaker.js';
 import { chainCapHold } from './verification-loop.js';
 import { resultFailureText } from './turn-retry.js';
 import { seriesLlmChoice } from './series-service.js';
+import { storedPreambleMode } from './preamble-mode.js';
 import { DispatchWaitTick, clearDispatchWait, setDispatchWaitInterval, type DispatchHold } from './dispatch-wait.js';
 
 export { inheritedBase, inheritedIntegration, plannedLanding, projectLanding, type ProjectLanding } from './task-landing.js';
@@ -231,9 +235,12 @@ function routeTask(task: TaskRow, seed: boolean): TaskRouting {
   // The pilot that assigns work to ITSELF is the case the role system
   // catches, not a choice of agent.
   const avoid = [creator?.agent_name];
+  // A routine names its own agent, an orchestrator included: it is no pilot
+  // assigning work to itself, so it is not rerouted to the role's holder.
+  const orchestratorRuns = !!task.routine_id;
   const canonical = seed
-    ? resolveRoleAgentPreview(slug, role, { cwd, spec, named: task.agent_name, avoid, inherit: inheritedLlm(task.creator_mission_id) })
-    : previewRoleAgent(slug, role, spec, { named: task.agent_name, avoid });
+    ? resolveRoleAgentPreview(slug, role, { cwd, spec, named: task.agent_name, avoid, orchestratorRuns, inherit: inheritedLlm(task.creator_mission_id) })
+    : previewRoleAgent(slug, role, spec, { named: task.agent_name, avoid, orchestratorRuns });
   if (!canonical) return asNamed;
   // Seeding needs a folder: without one the dispatcher falls back on the named
   // agent, unless that agent works outside the project.
@@ -268,7 +275,20 @@ function routeTask(task: TaskRow, seed: boolean): TaskRouting {
  * orchestrator nor the holder of another role); otherwise the task is
  * unroutable and waits for a person to assign it to one.
  */
-function strictRouting(task: TaskRow, slug: string | null): TaskRouting {
+type StrictTask = Pick<TaskRow, 'agent_name' | 'type' | 'project' | 'creator_mission_id'>;
+
+/**
+ * Why a `strict_agent` task shaped like `task` would be blocked at dispatch,
+ * or null when its agent would run it. A routine asks it when it is saved and
+ * at each tick, so a refusal reaches whoever set it up instead of leaving one
+ * BLOCKED task per occurrence.
+ */
+export function strictAgentRefusal(task: StrictTask): string | null {
+  const slug = taskProjectSlug(task, loadConfig(task.agent_name));
+  return strictRouting(task, slug).unroutable ?? null;
+}
+
+function strictRouting(task: StrictTask, slug: string | null): TaskRouting {
   const asNamed: TaskRouting = { agent: task.agent_name, source: 'as_named' };
   const fix = slug
     ? `Assign it to an existing agent of project "${slug}" that can run a ${task.type} task, then retry the task.`
@@ -279,7 +299,8 @@ function strictRouting(task: TaskRow, slug: string | null): TaskRouting {
   const role = roleFromTaskType(task.type);
   if (!slug || !CONVENTION_ROLES.has(role)) return asNamed;
   const creator = task.creator_mission_id ? dbApi.getMission(task.creator_mission_id) : undefined;
-  const verdict = judgeNamedAgent(slug, role, task.agent_name, [creator?.agent_name]);
+  // Its author chose the agent, an orchestrator of the project included.
+  const verdict = judgeNamedAgent(slug, role, task.agent_name, [creator?.agent_name], true);
   if ('agent' in verdict) return asNamed;
   const why = verdict.refusal === 'other_project' ? `it does not belong to project "${slug}"`
     : verdict.refusal === 'orchestrator' ? 'it is an orchestrator or the task\'s creator'
@@ -1781,9 +1802,12 @@ export function blockIfExtrasWiden(task: TaskRow, agentName: string): boolean {
   const reason = `The extras of this task would give agent "${agentName}", which runs it, more than it holds: ${refusal}. `
     + `Remove these extras from the task, or grant them to "${agentName}" first, then retry the task.`;
   console.warn(`[dispatcher] task ${task.id} → BLOCKED: ${reason}`);
+  const creatorOwner = task.creator_mission_id ? dbApi.missionOwnerId(task.creator_mission_id) : null;
   dbApi.insertAuditLog({
-    userId: task.creator_mission_id ? dbApi.missionOwnerId(task.creator_mission_id) : task.owner_user_id ?? null,
-    actor: 'api-token',
+    userId: task.creator_mission_id
+      ? dbApi.missionAccount(task.creator_mission_id)?.id ?? creatorOwner
+      : task.owner_user_id ?? null,
+    actor: isPluginOwner(creatorOwner) ? `api-token:${creatorOwner}` : 'api-token',
     action: 'task.override_denied',
     target: `task:${task.id} agent:${agentName} — ${refusal}`,
   });
@@ -2297,8 +2321,9 @@ async function dispatchTick(tick: DispatchWaitTick): Promise<void> {
       // limit. The redirect isn't persisted on the task — the cooldown
       // expires, and a task that kept the fallback carved in stone would
       // stay on it well after the quota returns.
+      const planned = spec.backend ?? loadConfig(effectiveAgentName).backend ?? defaultBackendName();
       const redirect = await redirectTaskSpawn(
-        spec.backend ?? loadConfig(effectiveAgentName).backend,
+        planned,
         // The scope is the task's TYPE: a long project may want its
         // coder to fall back to another big model while its reviews
         // settle for a small one.
@@ -2309,6 +2334,8 @@ async function dispatchTick(tick: DispatchWaitTick): Promise<void> {
           fromModel: spec.model ?? loadConfig(effectiveAgentName).model ?? null,
           ownerUserId: task.owner_user_id ?? null,
           declaredOnly: task.strict_agent === 1,
+          taskId,
+          critical: isCriticalTask(task),
         },
         // Fallback set explicitly on THIS task at creation — takes
         // priority over the series rule and the global setting (cf.
@@ -2324,8 +2351,15 @@ async function dispatchTick(tick: DispatchWaitTick): Promise<void> {
       if (redirect) {
         console.warn(
           `[dispatcher] task ${taskId} redirected to ${redirect.backend} ` +
-          `(planned backend ${cooldownReason(spec.backend ?? loadConfig(effectiveAgentName).backend)})`,
+          `(planned backend ${hasPoolMiss(taskId, planned, spec.model ?? loadConfig(effectiveAgentName).model) ? 'failed on this task' : cooldownReason(planned)})`,
         );
+      }
+      // Nothing can take it and the account would refuse it: said here, before a
+      // mission exists, instead of one empty conversation per attempt.
+      const obstacle = redirect ? null : launchObstacle(planned, task.owner_user_id ?? null);
+      if (obstacle) {
+        blockOnUnusableAccount(task, planned, obstacle);
+        continue;
       }
       // Routing and redirect settled: the agent that runs it, not the one it
       // names, must work in the task's project. Before the worktree exists.
@@ -2449,6 +2483,7 @@ async function dispatchTick(tick: DispatchWaitTick): Promise<void> {
           backendOverride: backend,
           modelOverride: model,
           permissionModeOverride: permissionMode,
+          preamble: task.preamble ? storedPreambleMode(task.preamble) : null,
           explicitResume: null,
           ownerUserId: task.owner_user_id ?? null,
           // The task names its mission (`preset`): the list reads the title
@@ -2496,6 +2531,12 @@ async function dispatchTick(tick: DispatchWaitTick): Promise<void> {
       if (err instanceof BackendExhaustedError) {
         spawnFailures.delete(taskId);
         blockOnRefusedSpawn(task, err.backend);
+        continue;
+      }
+      // Signed out or removed between the check above and the launch.
+      if (err instanceof BackendAccountError) {
+        spawnFailures.delete(taskId);
+        blockOnUnusableAccount(task, null, err);
         continue;
       }
       // The agent's folder is gone (TIM-0148): every replay and every backend would
@@ -2590,6 +2631,36 @@ export function blockOnRemoteExecutionRefusal(task: TaskRow, err: MissionRemoteE
   });
 }
 
+/** Critical work waits for a model of its level rather than run on a weaker one:
+ *  an Urgent task, or one that carries a critical idea. */
+function isCriticalTask(task: TaskRow): boolean {
+  if (task.priority >= 5) return true;
+  return task.todo_id != null && dbApi.getProjectTodo(task.todo_id)?.urgency === 'critical';
+}
+
+const ACCOUNT_ALERT_GAP_MS = 6 * 60 * 60_000;
+/** Last alert per refused account and owner: ten tasks waiting on it are one problem. */
+const accountAlerts = new Map<string, number>();
+
+/** The wait an account that refuses the launch leads to. A backend outage, so no
+ *  requeue budget is spent and `requeueBackendBlockedTasks` starts the task again
+ *  once the account is back or another connection can take it. */
+function blockOnUnusableAccount(task: TaskRow, backend: string | null, err: BackendAccountError): void {
+  const message = daemonMessage('task_account_unusable', { cause: err.code, backend: backend ?? 'none' });
+  const outcome = dbApi.setTaskInterrupted(
+    task.id,
+    'backend_unavailable',
+    `${err.message} The mission was not started: the task starts again by itself once this account works or another connection can take it.`,
+    null,
+    message,
+  );
+  reportInterruptionOutcome(task, 'backend_unavailable', outcome, `account refused the launch: ${err.message}`);
+  const key = `${err.code}\u0000${backend ?? err.message}\u0000${task.owner_user_id ?? ''}`;
+  if (Date.now() - (accountAlerts.get(key) ?? 0) < ACCOUNT_ALERT_GAP_MS) return;
+  accountAlerts.set(key, Date.now());
+  notifyUser(`Tasks waiting: ${backend ?? 'an account'} cannot be used`, err.message, { taskId: task.id, message });
+}
+
 /** The block a spawn refused by the quota guard leads to. Leaves the same way as a
  *  mission that died of it: `requeueBackendBlockedTasks`, or the series moving. */
 function blockOnRefusedSpawn(task: TaskRow, backend: string): void {
@@ -2642,6 +2713,7 @@ function moveOverloadedTask(task: TaskRow): void {
     {
       seriesId: task.series_id, scope: task.type, planGroup: task.plan_group, fromModel: spec.model ?? config.model ?? null,
       ownerUserId: task.owner_user_id ?? null, declaredOnly: task.strict_agent === 1,
+      taskId: task.id, critical: isCriticalTask(task),
     },
     taskFallbackOf(task, userStepLlmOf(task)),
   );
@@ -2655,6 +2727,16 @@ function moveOverloadedTask(task: TaskRow): void {
       `${target.backend}${target.model ? `/${target.model}` : ''}, replayed now`,
     );
   }
+}
+
+/** A model that was full, or that died before writing a word (an unknown slug, a
+ *  CLI that refuses it), is not offered to this task again for a while. */
+function notePoolDeath(task: TaskRow, missionId: string, reason: InterruptionReason): void {
+  if (reason !== 'overloaded' && reason !== 'crash') return;
+  const mission = dbApi.getMission(missionId);
+  if (!mission?.backend_override) return;
+  if (reason === 'crash' && (mission.tokens_out ?? 0) > 0) return;
+  notePoolMiss(task.id, mission.backend_override, mission.model_override);
 }
 
 function reportInterruptionOutcome(
@@ -2810,8 +2892,11 @@ function qualifyMissionDeath(
   const signal = dbApi.detectMissionDeathSignal(missionId);
   const quota = signal?.reason === 'rate_limit' ? signal : undefined;
   let backend: string | null | undefined;
+  let model: string | null = null;
   try {
-    backend = dbApi.getMission(missionId)?.backend_override ?? loadConfig(task.agent_name).backend;
+    const mission = dbApi.getMission(missionId);
+    backend = mission?.backend_override ?? loadConfig(task.agent_name).backend;
+    model = mission ? missionModel(loadConfig(task.agent_name), mission) : loadConfig(task.agent_name).model ?? null;
   } catch {
     backend = null;
   }
@@ -2821,7 +2906,7 @@ function qualifyMissionDeath(
   if (quota?.pending) {
     noteBackendRateLimit(backend, {
       kind: 'rate_limit', window: quota.rateLimitType, resetsAt: quota.resetsAt, source: 'event', pending: false,
-    });
+    }, model);
   }
   const row = backend ? dbApi.getBackendCooldown(backend) : undefined;
   const sidelined = row?.kind === 'rate_limit' && row.until > Date.now();
@@ -3005,7 +3090,9 @@ export function watchMissionComplete(): () => void {
         interruptionCode(ev.missionId, reason, detail),
       );
       reportInterruptionOutcome(task, reason, outcome, `mission ${ev.missionId}`);
-      if (reason === 'overloaded' && outcome === 'requeued') moveOverloadedTask(task);
+      notePoolDeath(task, ev.missionId, reason);
+      // With a pool the next launch chooses again: nothing to write on the task.
+      if (reason === 'overloaded' && outcome === 'requeued' && !llmPool(task.type).length) moveOverloadedTask(task);
       // Quota exhausted, or backend structurally unavailable (circuit
       // breaker): the task didn't fail, its backend shut down. It's the
       // WHOLE project that needs moving — orchestrator included,
@@ -3266,6 +3353,8 @@ export function requeueBackendBlockedTasks(now = Date.now()): number {
           fromModel: spec.model ?? cfg.model ?? null,
           ownerUserId: task.owner_user_id ?? null,
           declaredOnly: task.strict_agent === 1,
+          taskId: task.id,
+          critical: isCriticalTask(task),
         },
         taskFallbackOf(task, userStepLlmOf(task)),
         reopened ? reopensAt : null,

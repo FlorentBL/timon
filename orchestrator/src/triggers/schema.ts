@@ -78,6 +78,12 @@ const taskAction = z.object({
    * orchestrator's thread is left alone. Off by default.
    */
   silent_return: z.boolean().optional(),
+  /**
+   * The task runs on `agent` or not at all (`tasks.strict_agent`, TODO #1383):
+   * the trigger's author chose that agent, so roles.json never hands the task
+   * to the role's holder nor seeds one for it. Off by default.
+   */
+  strict_agent: z.boolean().optional(),
 }).strict();
 
 const notifyAction = z.object({

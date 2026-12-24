@@ -12,6 +12,7 @@ import { permissionsFromSource } from './users/permission-source.js';
 import { emitAccountChange } from './users/account-changes.js';
 import { closeUserConnections } from './users/live-connections.js';
 import { pluginActive } from './plugins/plugin-activity.js';
+import { isReadOnlySource } from './read-only-mark.js';
 import Database from 'better-sqlite3';
 import { mutationLicenseState } from './license/runtime.js';
 import { assertAccountWrite } from './license/capabilities.js';
@@ -21,7 +22,9 @@ import {
   LastSuperadminError,
 } from './users/errors.js';
 import { isDeveloperAccount } from './users/agent-permissions.js';
-import { EGRESS_PROXY_TOKEN_SCOPE, intersectMissionTokenPermissions, REMOTE_MCP_USER_TOKEN_SCOPE } from './users/permissions.js';
+import {
+  EGRESS_PROXY_TOKEN_SCOPE, intersectMissionTokenPermissions, REMOTE_MCP_USER_TOKEN_SCOPE, SINGLE_DOOR_TOKEN_SCOPES,
+} from './users/permissions.js';
 import {
   capRemoteMissionPermissions, readStoredRemoteOrigin, remoteOriginOfSourceMeta, type RemoteOrigin,
 } from './remote-origin.js';
@@ -137,6 +140,17 @@ db.pragma('foreign_keys = ON');
   const memory = sqliteMemoryPragmas({ env: process.env, configSettings: readConfigFileSettings(join(TIMON_HOME, 'timon.config.json')) });
   db.pragma(`cache_size = ${memory.cacheSize}`);
   db.pragma(`mmap_size = ${memory.mmapSize}`);
+}
+
+/**
+ * The person a plugin's missions act for, or `null`. Installed by
+ * `plugins/spawn-approver.ts`, which holds the approvals and sits above this
+ * module. Until then nobody is named, and a plugin's mission holds no right.
+ */
+let pluginMissionAccount: (pluginId: string) => UserRow | null = () => null;
+
+export function setPluginMissionAccount(fn: ((pluginId: string) => UserRow | null) | null): void {
+  pluginMissionAccount = fn ?? (() => null);
 }
 
 /**
@@ -1284,6 +1298,8 @@ if (!taskCols.includes('pipeline')) db.exec(`ALTER TABLE tasks ADD COLUMN pipeli
 if (!taskCols.includes('backend_override')) db.exec(`ALTER TABLE tasks ADD COLUMN backend_override TEXT`);
 if (!taskCols.includes('model_override')) db.exec(`ALTER TABLE tasks ADD COLUMN model_override TEXT`);
 if (!taskCols.includes('permission_mode_override')) db.exec(`ALTER TABLE tasks ADD COLUMN permission_mode_override TEXT`);
+// Preamble the task's mission is launched with (`preamble-mode.ts`): `minimal` or `none`. NULL = full.
+if (!taskCols.includes('preamble')) db.exec(`ALTER TABLE tasks ADD COLUMN preamble TEXT`);
 // group Any other value (or null) =
 // full pipeline: the degraded mode must be the SAFE mode, never the reverse. EXPLICIT
 // fallback set on THIS task at creation, distinct from `backend_override` (which
@@ -1473,6 +1489,20 @@ if (!cooldownCols.includes('exact')) {
 if (!cooldownCols.includes('kind')) {
   db.exec(`ALTER TABLE backend_cooldowns ADD COLUMN kind TEXT NOT NULL DEFAULT 'rate_limit'`);
 }
+
+// A usage limit hit by a model whose quota group is known excludes that group only
+// (`UsageWindow.group`): the account's other groups keep serving. A table of its own,
+// because `backend_cooldowns` has the backend as its key and every other reader of that
+// table — the breaker, a 402, the account states — means the whole backend.
+db.exec(`CREATE TABLE IF NOT EXISTS backend_group_cooldowns (
+  backend TEXT NOT NULL,
+  quota_group TEXT NOT NULL,
+  until INTEGER NOT NULL,
+  quota_window TEXT,
+  noted_at INTEGER NOT NULL,
+  exact INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (backend, quota_group)
+)`);
 
 // fallback everywhere: the coder runs on a large model and must fall back to another
 // large model, whereas a review can make do with a small one. And the orchestrator has
@@ -1697,6 +1727,9 @@ if (!cols.includes('mcp_servers_override')) db.exec(`ALTER TABLE missions ADD CO
 // superseded (replaced, kept for history) | archived tier : core (foundational, ALWAYS
 if (!cols.includes('interrupted_reason')) db.exec(`ALTER TABLE missions ADD COLUMN interrupted_reason TEXT`);
 if (!cols.includes('reasoning_effort')) db.exec(`ALTER TABLE missions ADD COLUMN reasoning_effort TEXT`);
+// How much of Timon's preamble the mission was launched with (`preamble-mode.ts`): `minimal` or `none`.
+// NULL = the full preamble, what every mission launched before this column got.
+if (!cols.includes('preamble')) db.exec(`ALTER TABLE missions ADD COLUMN preamble TEXT`);
 // Work return already delivered to the pilot for THIS TURN of the mission, the
 // mission-level counterpart of `tasks.return_notified`. A mission WITHOUT a task
 // (`mission_spawn` delegation) reports at the END OF ITS TURN (wake.ts,
@@ -2119,8 +2152,9 @@ if (!(db.prepare(`PRAGMA table_info(computer_journal)`).all() as { name: string 
 db.exec(`CREATE INDEX IF NOT EXISTS idx_computer_journal_mission ON computer_journal(mission_id, id)`);
 
 // secu-9 — who acted when it was not a person: 'daemon' (daemon-token, i.e.
-// the CLI or the dispatcher), 'api-token' (a spawned agent), NULL (a browser
-// session). Added late, hence the ALTER: existing rows keep NULL.
+// the CLI or the dispatcher), 'api-token' (a spawned agent, followed by
+// `:plugin:<id>` when a plugin's job spawned it), NULL (a browser session).
+// Added late, hence the ALTER: existing rows keep NULL.
 {
   const cols = (db.prepare(`PRAGMA table_info(audit_log)`).all() as { name: string }[]).map((c) => c.name);
   if (!cols.includes('actor')) db.exec(`ALTER TABLE audit_log ADD COLUMN actor TEXT`);
@@ -2293,6 +2327,13 @@ if (!triggerLaterCols.includes('script_pins')) db.exec(`ALTER TABLE triggers ADD
 // trigger contract.
 for (const col of ['extra_skills', 'extra_mcp_servers', 'extra_allowed_tools']) {
   if (!triggerLaterCols.includes(col)) db.exec(`ALTER TABLE triggers ADD COLUMN ${col} TEXT`);
+}
+// A routine whose tasks run on the agent it names or not at all (`tasks.strict_agent`):
+// a chore routine aimed at the project orchestrator is otherwise rerouted to
+// the agent roles.json pins chore to. Read on routine rows only, a column for
+// the same reason as the extras above. 0 on every row saved before.
+if (!triggerLaterCols.includes('strict_agent')) {
+  db.exec(`ALTER TABLE triggers ADD COLUMN strict_agent INTEGER NOT NULL DEFAULT 0`);
 }
 // Pipelines and their runs gain an owner for `ctx.pipelines` (a plugin sees what
 // it created, a user what is theirs). Earlier pipelines stay NULL: shared system
@@ -2594,6 +2635,36 @@ if (!taskCols.includes('started_at')) {
   db.exec(`UPDATE tasks SET started_at = updated_at
            WHERE started_at IS NULL AND (status <> 'PENDING' OR mission_id IS NOT NULL OR requeue_count > 0)`);
 }
+// When the task last changed status (TODO #589): the board's "blocked for" line and
+// the task dialog's "in this state" row. `updated_at` cannot say it, any edit moves
+// it. Rows that exist before this column take their last move as the best estimate;
+// the value is exact from then on.
+//
+// A trigger writes it rather than each of the places that set `status`: there are
+// a dozen of them (dispatcher, close, block, requeue, scope stop, API), and a
+// writer added later must not be able to forget it. It takes the statement's own
+// `updated_at` when that moved (the same instant, and a test's fake clock is
+// honoured), the wall clock otherwise. The inner UPDATE does not touch `status`,
+// so it cannot fire the trigger again.
+if (!taskCols.includes('status_changed_at')) {
+  db.exec(`ALTER TABLE tasks ADD COLUMN status_changed_at INTEGER`);
+  db.exec(`UPDATE tasks SET status_changed_at = updated_at WHERE status_changed_at IS NULL`);
+}
+db.exec(`
+CREATE TRIGGER IF NOT EXISTS tasks_status_changed_ai AFTER INSERT ON tasks
+WHEN NEW.status_changed_at IS NULL
+BEGIN
+  UPDATE tasks SET status_changed_at = NEW.created_at WHERE id = NEW.id;
+END;
+CREATE TRIGGER IF NOT EXISTS tasks_status_changed_au AFTER UPDATE OF status ON tasks
+WHEN OLD.status IS NOT NEW.status
+BEGIN
+  UPDATE tasks SET status_changed_at = CASE
+    WHEN NEW.updated_at IS NOT OLD.updated_at THEN NEW.updated_at
+    ELSE CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)
+  END WHERE id = NEW.id;
+END;
+`);
 // Task the orchestrator created in reaction to another (review, merge, doc,
 // repair iteration): the start of such a follow-up is not announced.
 if (!taskCols.includes('parent_task_id')) db.exec(`ALTER TABLE tasks ADD COLUMN parent_task_id TEXT`);
@@ -3388,6 +3459,8 @@ export type TaskRow = {
   fallback_backend_override: string | null;
   fallback_model_override: string | null;
   permission_mode_override: string | null;
+  /** `minimal` or `none`: the preamble the task's mission is launched with; null is the full one (`preamble-mode.ts`). */
+  preamble: string | null;
   routine_id: string | null;
   /** Native trigger that created the task (TODO #216), null otherwise. */
   trigger_id: string | null;
@@ -3449,6 +3522,8 @@ export type TaskRow = {
   done_summary: string | null;
   /** First dispatch (see migration). NULL = never started. */
   started_at: number | null;
+  /** Last status change (see migration). */
+  status_changed_at: number | null;
   /** Task this one follows, when the orchestrator created it (see migration). */
   parent_task_id: string | null;
   /** Step of its chain's pipeline the daemon created it for (see migration). */
@@ -3659,6 +3734,8 @@ export type MissionRow = {
   extra_allowed_tools: string | null;
   cwd_override: string | null;
   permission_mode_override: string | null;
+  /** `minimal` or `none`: the preamble of every turn; null is the full one (`preamble-mode.ts`). */
+  preamble: string | null;
   parent_mission_id: string | null;
   parent_agent: string | null;
   task_id: string | null;
@@ -4120,6 +4197,9 @@ export type RoutineRow = {
   extra_skills: string | null;
   extra_mcp_servers: string | null;
   extra_allowed_tools: string | null;
+  /** 1 = every task it opens is `strict_agent`: it runs on `agent_name` or
+   *  not at all, never rerouted to a role's holder. */
+  strict_agent: number;
   last_run_at: number | null;
   next_run_at: number | null;
   created_at: number;
@@ -4147,7 +4227,7 @@ const ROUTINE_VIEW = `SELECT id, name,
   enabled,
   json_extract(actions, '$[0].project') AS project,
   owner_user_id,
-  extra_skills, extra_mcp_servers, extra_allowed_tools,
+  extra_skills, extra_mcp_servers, extra_allowed_tools, strict_agent,
   last_run_at, next_run_at, created_at, updated_at
   FROM triggers WHERE created_by = 'routine'`;
 
@@ -4644,6 +4724,8 @@ const markTaskSilentReturnStmt = db.prepare(
   `UPDATE tasks SET silent_return = 1, return_notified = 1 WHERE id = ?`,
 );
 const markTaskStrictAgentStmt = db.prepare(`UPDATE tasks SET strict_agent = 1 WHERE id = ?`);
+const setTaskPreambleStmt = db.prepare(`UPDATE tasks SET preamble = ? WHERE id = ?`);
+const setMissionPreambleStmt = db.prepare(`UPDATE missions SET preamble = ? WHERE id = ?`);
 const markMissionReturnNotifiedStmt = db.prepare(
   `UPDATE missions SET return_notified = ? WHERE id = ?`,
 );
@@ -4741,6 +4823,17 @@ function codeTaskNeedsSha(task: TaskRow): boolean {
   return step?.proof.some((p) => p.id === 'merged_sha') ?? false;
 }
 
+/** First hex run that looks like an abbreviated sha (7 to 39 hex). Task ids are
+ *  UUIDs and a comment routinely quotes the branch `timon/task/<uuid>`: their hex
+ *  groups (`9a4a1ac9`) are not shas and must not trip the guard (incident
+ *  2026-12-19: a merged branch stayed BLOCKED on its own name). */
+function findAbbreviatedSha(text: string | null | undefined): string | undefined {
+  const withoutIds = (text ?? '')
+    .replace(/\btimon\/(?:task|merge)\/[0-9a-f-]+/gi, ' ')
+    .replace(/\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi, ' ');
+  return /\b[0-9a-f]{7,39}\b/i.exec(withoutIds)?.[0];
+}
+
 function guardMergeDone(
   prev: TaskRow | undefined,
   status: TaskStatus,
@@ -4764,7 +4857,7 @@ function guardMergeDone(
     // say what is wrong: it goes looking for a merge already done.
     // Three agents exhausted themselves on this on one series (2026-08-20). So we name
     // the problem and give the command that solves it.
-    const short = /\b[0-9a-f]{7,39}\b/i.exec(text ?? '')?.[0];
+    const short = findAbbreviatedSha(text);
     const guard = prev?.type === 'code' ? 'code_self' : 'merge';
     return {
       status: 'BLOCKED',
@@ -6357,6 +6450,31 @@ function resolveMissionOwner(missionId: string): string | null {
   return null;
 }
 
+/** The mission a fork continues, from its source meta: `forked_from` is only written after its launch. */
+function forkSourceOf(mission: MissionRow): string | null {
+  if (mission.forked_from) return mission.forked_from;
+  if (mission.source_channel !== 'fork' || !mission.source_meta) return null;
+  try {
+    const from = (JSON.parse(mission.source_meta) as Record<string, unknown> | null)?.from;
+    return typeof from === 'string' ? from : null;
+  } catch {
+    return null;
+  }
+}
+
+/** A read-only mission, or a fork of one at any depth. A mission that is gone reads as one: it lends no right. */
+function comesFromReadOnly(missionId: string): boolean {
+  const seen = new Set<string>();
+  let current: string | null = missionId;
+  while (current && !seen.has(current)) {
+    seen.add(current);
+    const mission = getMissionStmt.get(current) as MissionRow | undefined;
+    if (!mission || isReadOnlySource(mission.source_meta)) return true;
+    current = forkSourceOf(mission);
+  }
+  return false;
+}
+
 const setBackendCooldownStmt = db.prepare(
   `INSERT INTO backend_cooldowns (backend, until, quota_window, noted_at, exact, kind)
    VALUES (?, ?, ?, ?, ?, ?)
@@ -6367,6 +6485,16 @@ const setBackendCooldownStmt = db.prepare(
 const getBackendCooldownStmt = db.prepare(`SELECT * FROM backend_cooldowns WHERE backend = ?`);
 const listBackendCooldownsStmt = db.prepare(`SELECT * FROM backend_cooldowns ORDER BY until DESC`);
 const clearBackendCooldownStmt = db.prepare(`DELETE FROM backend_cooldowns WHERE backend = ?`);
+const setBackendGroupCooldownStmt = db.prepare(
+  `INSERT INTO backend_group_cooldowns (backend, quota_group, until, quota_window, noted_at, exact)
+   VALUES (?, ?, ?, ?, ?, ?)
+   ON CONFLICT(backend, quota_group) DO UPDATE SET until = excluded.until,
+     quota_window = excluded.quota_window, noted_at = excluded.noted_at, exact = excluded.exact`,
+);
+const getBackendGroupCooldownStmt = db.prepare(`SELECT * FROM backend_group_cooldowns WHERE backend = ? AND quota_group = ?`);
+const listBackendGroupCooldownsStmt = db.prepare(`SELECT * FROM backend_group_cooldowns ORDER BY until DESC`);
+const clearBackendGroupCooldownStmt = db.prepare(`DELETE FROM backend_group_cooldowns WHERE backend = ? AND quota_group = ?`);
+const clearBackendGroupCooldownsStmt = db.prepare(`DELETE FROM backend_group_cooldowns WHERE backend = ?`);
 
 /** Scope of a fallback rule within a series. `'*'` applies to every task type not
  *  named explicitly; `'orchestrator'` targets the pilot mission and NEVER inherits
@@ -6418,6 +6546,17 @@ export type BackendCooldownRow = {
   /** Cf. `BackendCooldownKind`. Kept as a free `string`: an old row written
    *  before a kind existed must stay readable. */
   kind: string;
+};
+
+/** A usage limit on ONE quota group of a backend's account, always a quota window. */
+export type BackendGroupCooldownRow = {
+  backend: string;
+  quota_group: string;
+  until: number;
+  quota_window: string | null;
+  noted_at: number;
+  /** 1 when `until` comes from the provider, 0 when it is estimated. */
+  exact: number;
 };
 
 /** A `secrets` row, exactly as stored — `value_enc` is sealed, never plaintext. */
@@ -6594,12 +6733,17 @@ export type LiveApiToken = {
    * `token.mission_id` is set; absent otherwise. Never contains `:all`.
    */
   permissions?: readonly string[];
+  /**
+   * `plugin:<id>` for a mission of a plugin's job (or one of its descendants):
+   * `user` is then the person it acts as, never the mission's owner.
+   */
+  pluginOwner?: string;
 };
 
 export type AuditLogRow = {
   id: string;
   user_id: string | null;
-  /** 'daemon' | 'api-token' | null (a user session). See `users/audit-actor.ts`. */
+  /** 'daemon' | 'api-token' | 'api-token:plugin:<id>' | null (a user session). See `users/audit-actor.ts`. */
   actor: string | null;
   action: string;
   target: string | null;
@@ -6919,6 +7063,9 @@ export const dbApi = {
       /** Runs on the agent it names or not at all (see `strict_agent`). The
        *  chain's own children pass their parent's. Fixed at creation. */
       strictAgent?: boolean;
+      /** `minimal` or `none`: the preamble the task's mission is launched with (`preamble-mode.ts`).
+       *  Not inherited by the chain's children. Absent is the full preamble. */
+      preamble?: string | null;
       /** Inert image of an external ticket (see the `mirror` migration). */
       mirror?: boolean;
       /** Group of volets in the series plan (see the `plan_group` migration).
@@ -6975,6 +7122,7 @@ export const dbApi = {
     );
     if (opts.silentReturn) markTaskSilentReturnStmt.run(id);
     if (opts.strictAgent) markTaskStrictAgentStmt.run(id);
+    if (opts.preamble) setTaskPreambleStmt.run(opts.preamble, id);
     if (opts.baseBranch) setTaskBaseBranchStmt.run(opts.baseBranch, now, id);
     if (opts.integrationMode || opts.baseRef) {
       setTaskIntegrationStmt.run(opts.integrationMode ?? null, opts.baseRef ?? null, now, id);
@@ -7556,6 +7704,8 @@ export const dbApi = {
       permissionModeOverride?: string | null;
       /** Restore the agent's mode; `permissionModeOverride: null` stays a no-op. */
       clearPermissionMode?: boolean;
+      /** `undefined` keeps the task's preamble, `null` puts the full one back (`preamble-mode.ts`). */
+      preamble?: string | null;
     },
   ): void {
     const prev = getTaskStmt.get(id) as TaskRow | undefined;
@@ -7584,6 +7734,8 @@ export const dbApi = {
       Date.now(),
       id,
     );
+    // `undefined` keeps the preamble, `null` puts the full one back.
+    if (fields.preamble !== undefined) setTaskPreambleStmt.run(fields.preamble, id);
     // Requalifying a BLOCKED task gives it a new set of guards: the old type's reason
     // no longer describes it (see `clearBlockedReasonsStmt`).
     if (prev?.status === 'BLOCKED' && fields.type && fields.type !== prev.type) {
@@ -8590,6 +8742,28 @@ export const dbApi = {
   clearBackendCooldown(backend: string): void {
     clearBackendCooldownStmt.run(backend);
   },
+  setBackendGroupCooldown(
+    backend: string,
+    quotaGroup: string,
+    until: number,
+    quotaWindow: string | null,
+    exact = false,
+  ): void {
+    setBackendGroupCooldownStmt.run(backend, quotaGroup, until, quotaWindow, Date.now(), exact ? 1 : 0);
+  },
+  getBackendGroupCooldown(backend: string, quotaGroup: string): BackendGroupCooldownRow | undefined {
+    return getBackendGroupCooldownStmt.get(backend, quotaGroup) as BackendGroupCooldownRow | undefined;
+  },
+  listBackendGroupCooldowns(): BackendGroupCooldownRow[] {
+    return listBackendGroupCooldownsStmt.all() as BackendGroupCooldownRow[];
+  },
+  clearBackendGroupCooldown(backend: string, quotaGroup: string): void {
+    clearBackendGroupCooldownStmt.run(backend, quotaGroup);
+  },
+  /** Every group exclusion of one backend: a sign-in or a manual reset speaks for the whole account. */
+  clearBackendGroupCooldowns(backend: string): void {
+    clearBackendGroupCooldownsStmt.run(backend);
+  },
 
   // ── missions ───────────────────────────────────────────────────────────────
   /** `traceId`: causal root imposed by the caller (workflow run, TIMON_TRACE_ID).
@@ -8870,9 +9044,37 @@ export const dbApi = {
     const user = this.getUserById(ownerUserId);
     return user ? { id: user.id, name: user.name, avatar_url: user.avatar_url } : null;
   },
-  /** Account a mission acts as: its own owner, else the owner of its lineage. */
+  /** Owner of a mission (an account, or `plugin:<id>`): its own, else its lineage's. */
   missionOwnerId(missionId: string): string | null {
     return resolveMissionOwner(missionId);
+  },
+  /**
+   * The account a mission acts for right now. A person's mission: its owner's
+   * row, whatever its status (each caller judges it). A plugin's: the person who
+   * allowed the plugin, only while the plugin is active, that approval stands and
+   * the account is active, and never for a read-only mission, which acts for
+   * nobody (`read-only-mission.ts`), nor for a fork of one, seeded with its text.
+   */
+  missionAccount(missionId: string): UserRow | undefined {
+    const ownerId = resolveMissionOwner(missionId);
+    if (!ownerId) return undefined;
+    if (!ownerId.startsWith('plugin:')) return this.getUserById(ownerId);
+    const pluginId = ownerId.slice('plugin:'.length);
+    if (!pluginActive(pluginId) || comesFromReadOnly(missionId)) return undefined;
+    const account = pluginMissionAccount(pluginId);
+    return account?.status === 'active' ? account : undefined;
+  },
+  /**
+   * Whose rows a mission's work is filed under (its messages above all): the
+   * person a plugin's mission acts for, else the mission's own owner.
+   */
+  missionWorkOwnerId(mission: Pick<MissionRow, 'id' | 'owner_user_id'>): string | null {
+    if (!mission.owner_user_id?.startsWith('plugin:')) return mission.owner_user_id;
+    return this.missionAccount(mission.id)?.id ?? mission.owner_user_id;
+  },
+  /** Whether a mission works for `ownerId`: it owns it, or the mission's plugin acts for that person. */
+  missionWorksFor(mission: Pick<MissionRow, 'id' | 'owner_user_id'>, ownerId: string | null): boolean {
+    return mission.owner_user_id === ownerId || this.missionWorkOwnerId(mission) === ownerId;
   },
   insertEvent(missionId: string, type: string, payload: unknown): EventRow {
     const ts = Date.now();
@@ -9655,6 +9857,14 @@ export const dbApi = {
       row.backend_override, row.model_override, row.session_id, row.status, row.ended_at,
       row.exit_code, row.interrupted_reason, row.return_notified, row.id,
     );
+  },
+  /** The preamble a mission is launched with (`preamble-mode.ts`); null is the full one. */
+  setMissionPreamble(id: string, preamble: string | null): void {
+    setMissionPreambleStmt.run(preamble, id);
+  },
+  /** The preamble a task's mission will be launched with, changed after creation; null is the full one. */
+  setTaskPreamble(id: string, preamble: string | null): void {
+    setTaskPreambleStmt.run(preamble, id);
   },
   /** Set or clear the per-mission reasoning effort. Pass null to use the
    *  model's default. */
@@ -10455,14 +10665,14 @@ export const dbApi = {
   // every reader (graph, backup, workflows import, /api/routines) is unchanged.
   // Update semantics are the historical COALESCE ones: a null keeps the value.
   createRoutine(
-    r: Omit<RoutineRow, 'created_at' | 'updated_at' | 'last_run_at' | 'owner_user_id' | keyof RoutineExtras>
-      & { last_run_at?: number | null; owner_user_id?: string | null } & RoutineExtras,
+    r: Omit<RoutineRow, 'created_at' | 'updated_at' | 'last_run_at' | 'owner_user_id' | 'strict_agent' | keyof RoutineExtras>
+      & { last_run_at?: number | null; owner_user_id?: string | null; strict_agent?: boolean } & RoutineExtras,
   ): void {
     const now = Date.now();
     db.prepare(
       `INSERT INTO triggers (id, name, source, enabled, config, actions, created_by, owner_user_id,
-         extra_skills, extra_mcp_servers, extra_allowed_tools, last_run_at, next_run_at, created_at, updated_at)
-       VALUES (?, ?, 'schedule', ?, ?, ?, 'routine', ?, ?, ?, ?, ?, ?, ?, ?)`,
+         extra_skills, extra_mcp_servers, extra_allowed_tools, strict_agent, last_run_at, next_run_at, created_at, updated_at)
+       VALUES (?, ?, 'schedule', ?, ?, ?, 'routine', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).run(
       r.id, r.name,
       r.enabled ? 1 : 0,
@@ -10472,6 +10682,7 @@ export const dbApi = {
       storedList(r.extra_skills),
       storedList(r.extra_mcp_servers),
       storedList(r.extra_allowed_tools),
+      r.strict_agent ? 1 : 0,
       r.last_run_at ?? null,
       r.next_run_at ?? null,
       now, now,
@@ -10500,6 +10711,7 @@ export const dbApi = {
       enabled?: boolean;
       project?: string | null;
       next_run_at?: number | null;
+      strict_agent?: boolean;
     } & RoutineExtras,
   ): void {
     const current = this.getRoutine(id);
@@ -10523,6 +10735,7 @@ export const dbApi = {
          extra_skills = ?,
          extra_mcp_servers = ?,
          extra_allowed_tools = ?,
+         strict_agent = COALESCE(?, strict_agent),
          updated_at = ?
        WHERE id = ? AND created_by = 'routine'`,
     ).run(
@@ -10534,6 +10747,7 @@ export const dbApi = {
       extra('extra_skills'),
       extra('extra_mcp_servers'),
       extra('extra_allowed_tools'),
+      fields.strict_agent === undefined ? null : (fields.strict_agent ? 1 : 0),
       Date.now(),
       id,
     );
@@ -10614,6 +10828,11 @@ export const dbApi = {
       fromMission: row.from_mission,
     });
     return row;
+  },
+  /** Plain messages a mission has sent, whatever became of them: what caps a read-only mission over its whole life. */
+  countMessagesSentBy(missionId: string): number {
+    return (db.prepare(`SELECT COUNT(*) AS n FROM agent_messages WHERE from_mission = ? AND kind = 'msg'`)
+      .get(missionId) as { n: number }).n;
   },
   getMessage(id: string, viewer?: DbViewer | null): AgentMessageRow | undefined {
     return messageRowVisible(
@@ -13210,14 +13429,15 @@ export const dbApi = {
 
   /**
    * Live token: not expired, mission still running when bound, owner still
-   * `active` when it is a user. Plugin/system tokens have no user row.
+   * `active` when it is a user. A plugin job's token has no user on its row: the
+   * person it acts as is resolved here, at each call (`missionAccount`).
    */
   getLiveApiToken(tokenHash: string, now: number = Date.now()): LiveApiToken | undefined {
     const token = this.getApiTokenByHash(tokenHash);
     if (!token) return undefined;
-    // An egress proxy credential is no API identity: resolved, a mission-bound
-    // row with no user would inherit its owner's grants below (TODO #590).
-    if (token.scope === EGRESS_PROXY_TOKEN_SCOPE) return undefined;
+    // An egress proxy or read-only message credential is no API identity: resolved,
+    // a mission-bound row with no user would inherit its owner's grants below (TODO #590).
+    if (SINGLE_DOOR_TOKEN_SCOPES.includes(token.scope)) return undefined;
     if (token.expires_at != null && token.expires_at <= now) return undefined;
     if (token.mission_id) {
       const mission = getMissionStmt.get(token.mission_id) as { status: string } | undefined;
@@ -13265,7 +13485,17 @@ export const dbApi = {
       // Resolve the owner by lineage first so a fork/child of an owned mission
       // acts as that owner (not as the empty `system` identity); only a
       // genuinely unattributed mission stays system with no grants.
-      const ownerId = token.scope.startsWith('plugin:') ? null : resolveMissionOwner(token.mission_id);
+      const ownerId = token.scope.startsWith('plugin:') ? token.scope : resolveMissionOwner(token.mission_id);
+      if (ownerId?.startsWith('plugin:') && this.countUsers() > 0) {
+        // The mission stays the plugin's and acts as the person who allowed the
+        // plugin, read again at every request: an approval withdrawn, an account
+        // deactivated or a plugin switched off ends it here. Nobody named: no grant.
+        if (!pluginActive(ownerId.slice('plugin:'.length))) return undefined;
+        const account = this.missionAccount(token.mission_id);
+        return account
+          ? { ...asMissionActor(account), pluginOwner: ownerId }
+          : capped({ token, user: null, actorId, isSuperadmin: false, permissions: [], pluginOwner: ownerId });
+      }
       if (ownerId) {
         const user = this.getUserById(ownerId);
         if (user && user.status === 'active') return asMissionActor(user);
@@ -13328,7 +13558,7 @@ export const dbApi = {
   // ── audit_log (Phase M.6) ─────────────────────────────────────────────────
   insertAuditLog(input: {
     userId?: string | null;
-    /** Non-human caller behind the row: 'daemon', 'api-token', or null. */
+    /** Non-human caller behind the row: 'daemon', 'api-token', 'api-token:plugin:<id>', or null. */
     actor?: string | null;
     action: string;
     target?: string | null;

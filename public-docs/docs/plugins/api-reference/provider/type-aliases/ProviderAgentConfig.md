@@ -64,6 +64,14 @@ Model the mission was resolved to (task override, role, agent default).
 
 ***
 
+### no\_account\_connectors?
+
+> `optional` **no\_account\_connectors?**: `boolean`
+
+Hides every claude.ai account connector, whether or not Timon has discovered it.
+
+***
+
 ### permission\_mode?
 
 > `optional` **permission\_mode?**: `string`

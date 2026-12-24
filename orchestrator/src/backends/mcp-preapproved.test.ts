@@ -21,11 +21,10 @@ test('claude passes the module’s list, plus the ask-form tools, to --allowedTo
   assert.ok(flag >= 0);
   const passed = spawn.args[flag + 1]!.split(',');
   assert.deepEqual(passed, ['Read', ...claudeAskToolNames(), ...PRE_APPROVED_MCP_TOOLS]);
-  // 99 of the `timon` servers (the 47 names PROVIDERS-SDK S1 counts, plus setup_create_tim, computer_use_propose,
-  // kanban_retry, secret_list, the two closing tools, the 32 reads of 09/12/2026, the 11 reads held to the
-  // account and the team, TODO #1330, and kanban_pipeline_propose, kanban_step_propose and kanban_proposal_get)
-  // and the 18 of the `chrome` server.
-  assert.equal(passed.length - 1, 99 + 18);
+  // 101 of the `timon` servers (the 47 names PROVIDERS-SDK S1 counts, plus setup_create_tim, computer_use_propose,
+  // kanban_retry, secret_list, the two closing tools, the 32 reads of 09/12/2026 and the 11 reads held to the
+  // account and the team, TODO #1330, and the two discovery tools of the lean toolset, and the three Kanban proposal tools) and the 18 of the `chrome` server.
+  assert.equal(passed.length - 1, 101 + 18);
   for (const name of ['kanban_pipeline_propose', 'kanban_step_propose', 'kanban_proposal_get']) {
     assert.ok(PRE_APPROVED_MCP_TOOLS.includes(`mcp__timon__${name}`), `${name}: the card is the guard`);
   }

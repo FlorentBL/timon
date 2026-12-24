@@ -16,7 +16,7 @@ import { cn } from '@/lib/utils';
 import { t } from '@/lib/i18n';
 import { prepareSkillWrite } from '@/lib/skill-save';
 import { onSkillsChanged, openSkillIsland } from '@/lib/skill-island-content';
-import { type Skill, type SkillSource } from '@/lib/skill-sources';
+import { dedupeSkills, skillRowKey, type Skill, type SkillSource } from '@/lib/skill-sources';
 import { formatRelativeTime } from '@/lib/intl';
 import { PageTocLayout } from '@/components/page-toc/page-toc';
 import { skillReachesMissions } from '@/lib/skill-import';
@@ -55,7 +55,7 @@ export function SkillsClient({ leading }: { leading?: ReactNode } = {}) {
     try {
       const r = await fetch('/api/ui/skills', { cache: 'no-store' });
       const j = r.ok ? await r.json() : { skills: [] };
-      setSkills(j.skills || []);
+      setSkills(dedupeSkills(j.skills || []));
     } catch {
       setSkills([]);
     }
@@ -129,7 +129,7 @@ export function SkillsClient({ leading }: { leading?: ReactNode } = {}) {
                   </h2>
                   <p className="m-0 mb-1.5 mt-0.5 text-[12px] text-muted-foreground">{t(`skillsPage.${sec.key}Hint`, brand)}</p>
                   <div className="grid grid-cols-1 gap-x-8 gap-y-0.5 xl:grid-cols-2">
-                    {sec.items.map((s) => <SkillRow key={s.source + ':' + s.id} skill={s} />)}
+                    {sec.items.map((s) => <SkillRow key={skillRowKey(s)} skill={s} />)}
                   </div>
                 </section>
               );

@@ -30,20 +30,23 @@ type ToolsetModule = {
   TOOLSET_ENV: string;
   CORE_TASK: readonly string[];
   CORE_CHAT: readonly string[];
+  CORE_LOCAL: readonly string[];
   FAMILIES: ReadonlyArray<{ id: string }>;
   TOOL_LIST: Tool;
   TOOL_GET: Tool;
   OPENED_NOTE: string;
   familyOf(name: string): string | null;
-  toolsetRequested(env: Record<string, string | undefined>): 'task' | 'chat' | null;
+  familiesRequested(env: Record<string, string | undefined>): string[];
+  toolsetRequested(env: Record<string, string | undefined>): 'task' | 'chat' | 'local' | null;
   createToolset(input: {
     tools: readonly Tool[];
-    profile: 'task' | 'chat';
+    profile: 'task' | 'chat' | 'local';
     table: Record<string, unknown>;
     readAccess: () => Promise<Access>;
     listedForm?: (tool: Tool) => Tool;
     readSaved?: () => Promise<string[] | null>;
     save?: (names: string[]) => Promise<void>;
+    families?: readonly string[];
   }): Toolset;
 };
 
@@ -300,7 +303,8 @@ test('tool_list: the catalogue by family, a family, or a word of a name or line,
   assert.equal(all, await make('task').list(), 'the same for every mission of the profile');
   for (const tool of TOOLS) assert.ok(all.includes(`- ${tool.name}`), tool.name);
   assert.match(all, /- kanban_get \(open\): /);
-  assert.match(all, /- kanban_add: Create a Kanban task/);
+  // The short line is trimmed to fit the compact catalogue's byte budget: pin the tool and its subject, not the verb.
+  assert.match(all, /- kanban_add: \w+ a Kanban task/);
   assert.ok(all.indexOf('kanban:') < all.indexOf('todo:') && all.indexOf('todo:') < all.indexOf('docs:'), 'families in their order');
 
   const family = await set.list({ keyword: 'Memory' });
@@ -486,4 +490,34 @@ test('the server: core + compact lists the short core, and without the variable 
   } finally {
     daemon.close();
   }
+});
+
+test('the local profile, a bare agent\'s, is a handful of real tools, inside the task core, and far smaller', async () => {
+  assert.equal(toolset.toolsetRequested({ TIMON_MCP_TOOLSET: 'local' }), 'local');
+  const all = new Set(names(TOOLS));
+  for (const name of toolset.CORE_LOCAL) {
+    assert.ok(all.has(name), `${name} is not a tool of the catalogue`);
+    assert.ok(toolset.CORE_TASK.includes(name), `${name} is not in the task core`);
+  }
+  assert.ok(toolset.CORE_LOCAL.includes('docs_search') && toolset.CORE_LOCAL.includes('docs_read'), 'the documentation stays at hand');
+  const local = await make('local', undefined, true).listed();
+  assert.deepEqual(names(local), ['tool_list', 'tool_get', ...catalogueOrder(toolset.CORE_LOCAL)]);
+  const task = await make('task', undefined, true).listed();
+  console.log(`local core: ${bytes(local)} B (${toolset.CORE_LOCAL.length + 2} tools), compact task core: ${bytes(task)} B`);
+  assert.ok(bytes(local) <= 5 * 1024, `local core: ${bytes(local)} B`);
+  assert.ok(bytes(local) * 2 < bytes(task), 'the local core is under half of the task core');
+});
+
+test('a local profile lists the families the operator opened, after the core, in catalogue order', async () => {
+  assert.deepEqual(toolset.familiesRequested({ TIMON_MCP_LOCAL_FAMILIES: 'todo, bogus,docs' }), ['todo', 'docs']);
+  assert.deepEqual(toolset.familiesRequested({}), []);
+  const plain = await make('local', undefined, true).listed();
+  const wide = await toolset.createToolset({
+    tools: TOOLS, profile: 'local', table: {}, readAccess: async () => ({ granted: [], denied: [] }), families: ['todo'],
+  }).listed();
+  const todo = names(TOOLS).filter((name) => toolset.familyOf(name) === 'todo');
+  assert.ok(todo.length > 0);
+  for (const name of todo) assert.ok(names(wide).includes(name), name);
+  assert.ok(names(wide).length > names(plain).length);
+  assert.deepEqual(names(plain), names(await make('local', undefined, true).listed()), 'no family, no change');
 });

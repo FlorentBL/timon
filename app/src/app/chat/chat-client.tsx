@@ -62,6 +62,7 @@ import type { SwitchContextChoice } from '@/components/chat/llm-menu';
 import type { SeriesPlanFormPayload } from '@/components/series-plan-form';
 import { Button } from '@/components/ui/button';
 import { AskUserForm } from '@/components/chat/ask-user-form';
+import { useNoAccountConnectorsToggle } from '@/components/chat/use-no-account-connectors-toggle';
 import { PermissionCountdown } from '@/components/chat/permission-countdown';
 import { clearAskDraft, loadAskDraft, saveAskDraft, sessionDraftStorage } from '@/lib/ask-user-draft';
 import { toast } from 'sonner';
@@ -251,8 +252,10 @@ import {
 } from '@/lib/chat-history-page';
 import { turnText, type VoiceSpeaker, type VoiceTurn } from '@/lib/gpt-live/bridge';
 import { delegationAnswer, relayStep, type RelayReader, type UndelegatedWatch } from '@/lib/gpt-live/relay';
+import { voiceBubble, withJournaled, withLiveTurns, withoutDelegated } from '@/lib/gpt-live/thread';
 import { useGptLiveStatus } from '@/lib/gpt-live/status';
 import { useGptLive, type LiveHistoryMessage } from '@/lib/gpt-live/use-gpt-live';
+import { GptLiveSilent } from '@/components/chat/gpt-live-silent';
 import { GptLiveStage } from '@/components/chat/gpt-live-stage';
 import { openAgentEditor } from '@/components/agent-editor/agent-editor-modal';
 import { HumanFace, humanSpeaker, parseMissionOwner } from '@/components/chat/human-speaker';
@@ -305,6 +308,8 @@ import {
   stripTaskIdPreamble,
 } from '@/components/chat/chat-format';
 import { ChatComposerSlot } from '@/components/chat/composer';
+import { ChatReadOnlySlot } from '@/components/chat/read-only-chat';
+import { isOwnerOnlyCard, missionAccessOf, type MissionAccess } from '@/lib/mission-sharing';
 import { ChatEditProvider, ComposerReplyProvider, MessageActionBar, MessageEditor, RewindMarker, mountMessageActionSlot, useEditingMessage, type ChatEditApi, type ComposerReply } from '@/components/chat/message-actions';
 import { ReplyQuote } from '@/components/chat/reply-quote';
 import type { SetupAvatarRequest } from '@/components/chat/setup-avatar-card';
@@ -325,7 +330,7 @@ import { sseOn, streamClientQuery } from '@/lib/sse-stream';
 import { RAIL_FALLBACK_POLL_MS, RAIL_FRAMES, RAIL_REFRESH_DEBOUNCE_MS, railFrameMatters } from '@/lib/mission-rail-refresh';
 import { fetchLatestMission } from '@/lib/latest-mission';
 import { applyMissionTitleChange, parseMissionTitleChange } from '@/lib/mission-title';
-import { nextHeaderScrollState } from '@/lib/header-scroll';
+import { isThreadEnd, nextHeaderScrollState, threadUpTravel } from '@/lib/header-scroll';
 import { projectSlugOf } from '@/lib/project-slug';
 import { planReceiptOf, type PlanReceipt } from '@/lib/series-plan-blocs';
 import {
@@ -518,6 +523,8 @@ type ChatCacheState = {
   missionCwd: string | null;
   missionReasoningEffort: string | null;
   missionOwner: { missionId: string; owner: MissionOwner | null } | null;
+  /** Absent from a copy cached before sharing existed: read as the person's own. */
+  missionAccess?: { missionId: string; access: MissionAccess } | null;
   missionAgent: string | null;
   currentSessionId: string | null;
   historyCursor: HistoryCursor;
@@ -1728,6 +1735,10 @@ export function ChatClient({
   // switch never shows the previous conversation's notice.
   const [historyPurge, setHistoryPurge] = useState<{ missionId: string; days: number | null } | null>(null);
   const shownOwner = missionOwner && missionOwner.missionId === currentMissionId ? missionOwner.owner : null;
+  // Keyed by mission like the owner. `read`: shared with the person, who reads it
+  // and does nothing else in it (the daemon refuses every other gesture).
+  const [missionAccess, setMissionAccess] = useState<{ missionId: string; access: MissionAccess } | null>(null);
+  const readOnly = Boolean(currentMissionId && missionAccess?.missionId === currentMissionId && missionAccess.access === 'read');
   /** The bound mission is a chat a person started (not a task, a routine or a
    *  sub-mission): the only kind a rewind is offered on. */
   const [interactiveMission, setInteractiveMission] = useState<string | null>(null);
@@ -2171,6 +2182,7 @@ export function ChatClient({
             skills: a.skills ?? [],
             mcp_servers: a.mcp_servers ?? [],
             excluded_mcp_servers: a.excluded_mcp_servers ?? [],
+            no_account_connectors: a.no_account_connectors === true,
             emoji: a.emoji ?? null,
             color: a.color ?? null,
             icon_url: a.icon_url ?? null,
@@ -2458,17 +2470,23 @@ export function ChatClient({
       // A measurement, not a decision: it is taken even during the windows
       // the header logic below ignores. A programmatic autoscroll lands at
       // the bottom, which is exactly what this must then record.
-      stickToBottom.current = el.scrollHeight - top - el.clientHeight <= FOLLOW_SLACK;
-      // Programmatic autoscroll window: we touch nothing (the agent just
-      // scrolled, it's not the user).
-      if (now < programmaticUntil.current) return;
-      // CSS transition window: we let the DOM settle before listening
-      // again. This is the fix that removes the flicker for good.
-      if (now < headerTransitionUntil.current) return;
+      const fromEnd = el.scrollHeight - top - el.clientHeight;
+      stickToBottom.current = fromEnd <= FOLLOW_SLACK;
+      // Programmatic autoscroll window: no decision (the agent just scrolled,
+      // it's not the user). CSS transition window: we let the DOM settle
+      // before listening again, the fix that removes the flicker for good.
+      // Only the end is recorded there: the next gesture is measured from it.
+      if (now < programmaticUntil.current || now < headerTransitionUntil.current) {
+        if (isThreadEnd(fromEnd)) {
+          lastScrollTop.current = top;
+          upTravel.current = 0;
+        }
+        return;
+      }
       const delta = top - lastScrollTop.current;
       lastScrollTop.current = top;
       // Cumulative per direction: any reversal starts back from zero.
-      upTravel.current = delta < 0 ? upTravel.current - delta : 0;
+      upTravel.current = threadUpTravel(upTravel.current, delta, fromEnd);
       const pulledUp = upTravel.current >= REVEAL_TRAVEL;
       setHeaderCollapsed((prev) => {
         if (prev && (top <= EXPAND_AT || pulledUp)) {
@@ -2795,6 +2813,7 @@ export function ChatClient({
     skills?: string[];
     mcp_servers?: string[];
     excluded_mcp_servers?: string[];
+    no_account_connectors?: boolean;
   }) {
     // Optimistic update so the chip flips immediately; rollback on failure.
     const prev = agent;
@@ -2811,7 +2830,7 @@ export function ChatClient({
         setAgent(prev);
       } else {
         const j = await r.json().catch(() => ({}));
-        if (j._killed > 0) {
+        if (j._killed > 0 || j._deferred > 0) {
           toast.success(i18n('chatSurface.configSavedRespawn'));
         }
       }
@@ -2857,6 +2876,10 @@ export function ChatClient({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [agent.mcp_servers, agent.excluded_mcp_servers, allMcp]);
+
+  // patchAgentConfig is rebuilt each render around the agent on screen: the
+  // hook calls the latest one, so a click never saves to the previous agent.
+  const toggleNoAccountConnectors = useNoAccountConnectorsToggle(patchAgentConfig);
 
   useEffect(() => {
     return () => {
@@ -3026,7 +3049,7 @@ export function ChatClient({
       seenSize: seenEvents.current.size,
       state: {
         messages, stats, liveStats, agentTodos, subagentRuns, missionBackend, missionModel, missionCwd,
-        missionReasoningEffort, missionOwner, missionAgent, currentSessionId,
+        missionReasoningEffort, missionOwner, missionAccess, missionAgent, currentSessionId,
       },
     };
   });
@@ -3067,6 +3090,7 @@ export function ChatClient({
     setMissionCwd(typeof detail.cwd_override === 'string' && detail.cwd_override ? detail.cwd_override : null);
     setMissionReasoningEffort(typeof detail.reasoning_effort === 'string' ? detail.reasoning_effort : null);
     setMissionOwner({ missionId, owner: parseMissionOwner(detail.owner) });
+    setMissionAccess({ missionId, access: missionAccessOf(detail) });
     // shortcut: the daemon's list of autonomous channels is not mirrored here;
     // a chat this misses gets a 403 toast from the route.
     const started = (key: string) => detail[key] !== null && detail[key] !== undefined;
@@ -3106,6 +3130,7 @@ export function ChatClient({
     setMissionCwd(state.missionCwd);
     setMissionReasoningEffort(state.missionReasoningEffort);
     setMissionOwner(state.missionOwner);
+    setMissionAccess(state.missionAccess ?? null);
     setMissionAgent(state.missionAgent);
     setCurrentSessionId(state.currentSessionId);
     historyCursor.current = state.historyCursor;
@@ -3914,16 +3939,7 @@ export function ChatClient({
       const speaker: VoiceSpeaker = p.role;
       const id = typeof p.client_id === 'string' && p.client_id ? p.client_id : crypto.randomUUID();
       const content = voiceBubbleHtml(p.text);
-      setMessages((m) => {
-        if (m.some((msg) => msg.id === id)) return m.map((msg) => (msg.id === id ? { ...msg, content } : msg));
-        return [...m, {
-          id,
-          role: speaker === 'user' ? 'user' : 'agent',
-          voice: speaker,
-          t: fmtTimeAt(meta.timestamp),
-          content,
-        }];
-      });
+      setMessages((m) => withJournaled(m, id, content, () => ({ ...voiceBubble(id, speaker, content), t: fmtTimeAt(meta.timestamp) })));
       return;
     }
     // The provider retries on its own (TODO #459): the turn goes on, one line
@@ -6090,7 +6106,7 @@ export function ChatClient({
   }, []);
 
   const gptLive = useGptLive({
-    onDelegation: ({ id, request, context, consumed }) => {
+    onDelegation: ({ id, request, context, consumed, over }) => {
       // Before the chat can send, `send` would drop the turn while the
       // delegation stayed queued, and the next typed turn's answer would be
       // read aloud as its reply: GPT-Live is told at once instead.
@@ -6103,8 +6119,7 @@ export function ChatClient({
       }
       // The request becomes the mission's user message: its live bubbles go,
       // or the thread would show the same words twice.
-      const gone = new Set(consumed.map((turn) => turn.id));
-      if (gone.size > 0) setMessages((m) => m.filter((message) => !gone.has(message.id)));
+      setMessages((m) => withoutDelegated(m, { consumed, over }));
       undelegatedTurn.current = null;
       liveDelegations.current.push({
         id,
@@ -6113,7 +6128,7 @@ export function ChatClient({
       });
       voiceTurnText.current = request;
       voiceTurnContext.current = context;
-      void sendRef.current();
+      return sendRef.current();
     },
     onJournal: (turns) => {
       const thread = liveThread.current;
@@ -6121,41 +6136,27 @@ export function ChatClient({
       journalQueue.current.push(...turns.map((turn) => ({ turn, thread })));
       void flushJournal();
     },
+    // Live bubbles: every turn still open or held is drawn in the thread as it
+    // is heard, at the place it began; the journal echo lands on the same id.
+    onTurns: (visible) => setMessages((m) => withLiveTurns(m, visible, voiceBubbleHtml,
+      (bubble) => ({ ...bubble, t: fmtTimeAt(Date.now()) }))),
     history: liveHistory,
+    // Only an explicit model is stated, and the backend's own name rather than
+    // the account's label.
+    facts: () => ({
+      agent: agentShown,
+      backend: backendLabel(backendCatalog, asBackend(effBackend.split('@')[0])),
+      model: (currentMissionId ? missionModel : pendingModelOverride) ?? agent.model ?? undefined,
+    }),
   });
-  const { reply: gptLiveReply, inform: gptLiveInform, state: gptLiveState, start: gptLiveStart, stop: gptLiveStop, turns: gptLiveTurns } = gptLive;
+  const { reply: gptLiveReply, inform: gptLiveInform, expect: gptLiveExpect, state: gptLiveState, start: gptLiveStart, stop: gptLiveStop, turns: gptLiveTurns } = gptLive;
   gptLiveStopRef.current = gptLiveStop;
 
-  // Live bubbles: every turn still open or held is drawn in the thread as it
-  // is heard, at the place it began; the journal echo lands on the same id.
   useEffect(() => {
-    if (gptLiveTurns.visible.length === 0) return;
-    setMessages((m) => {
-      let next = m;
-      for (const turn of gptLiveTurns.visible) {
-        // Read-aloud agent answer: the written bubble above already says it.
-        if (turn.relay) continue;
-        const content = voiceBubbleHtml(turn.text);
-        if (!turnText(turn)) continue;
-        const at = next.findIndex((message) => message.id === turn.id);
-        if (at >= 0) {
-          if (next[at]!.content === content) continue;
-          next = next.map((message, i) => (i === at ? { ...message, content } : message));
-        } else {
-          next = [...next, {
-            id: turn.id,
-            role: turn.speaker === 'user' ? 'user' : 'agent',
-            voice: turn.speaker,
-            t: fmtTimeAt(Date.now()),
-            content,
-          }];
-        }
-      }
-      return next;
-    });
-  }, [gptLiveTurns]);
-
-  useEffect(() => {
+    // The daemon is named the mission at once: a locked phone may freeze this
+    // page before the answer, and the daemon then takes it to the voice.
+    const mission = activeMissionId.current;
+    if (mission) for (const item of liveDelegations.current) gptLiveExpect(item.id, mission, i18n('chatSurface.noWrittenAnswer'));
     const head = liveDelegations.current[0];
     if (!head) return;
     if (thinking) { head.started = true; return; }
@@ -6164,7 +6165,7 @@ export function ChatClient({
     undelegatedTurn.current = null;
     const text = delegationAnswer(messages, head.before, LIVE_RELAY_READER);
     gptLiveReply(head.id, text || i18n('chatSurface.noWrittenAnswer'), !!text);
-  }, [thinking, messages, gptLiveReply]);
+  }, [thinking, messages, currentMissionId, gptLiveReply, gptLiveExpect]);
 
   useEffect(() => {
     const step = relayStep(undelegatedTurn.current, {
@@ -6189,7 +6190,8 @@ export function ChatClient({
     void gptLiveStart();
   }, [gptLiveState, gptLiveStop, gptLiveStart]);
 
-  const composerGptLive = gptLiveStatus?.enabled && gptLiveStatus.hasKey
+  // What a call lacks on this computer, the click says.
+  const composerGptLive = gptLiveStatus?.enabled
     ? { state: gptLiveState, toggle: toggleGptLive }
     : null;
 
@@ -6373,10 +6375,11 @@ export function ChatClient({
       allMcp,
       mcpRead,
       onToggleMcp: toggleMcp,
+      onToggleNoAccountConnectors: toggleNoAccountConnectors,
       onSkillsShown,
       onMcpShown,
     }),
-    [currentSessionId, stats, effBackend, effModel, agentTodos, allSkills, skillsRead, toggleSkill, allMcp, mcpRead, toggleMcp, onSkillsShown, onMcpShown],
+    [currentSessionId, stats, effBackend, effModel, agentTodos, allSkills, skillsRead, toggleSkill, allMcp, mcpRead, toggleMcp, toggleNoAccountConnectors, onSkillsShown, onMcpShown],
   );
   useLayoutEffect(() => {
     if (!chrome) return;
@@ -6887,7 +6890,7 @@ export function ChatClient({
                     : loadingOlderHistory ? i18n('chatPage.loadingOlderMessages') : i18n('chatPage.loadOlderMessages')}
                 </button>
               )}
-              {messages.slice(threadStart).filter((m) => !(setup && m.id === firstUserId)).map((m) => (
+              {messages.slice(threadStart).filter((m) => !(setup && m.id === firstUserId) && !(readOnly && isOwnerOnlyCard(m))).map((m) => (
                 <Message
                   key={m.id}
                   msg={m}
@@ -6977,6 +6980,8 @@ export function ChatClient({
 
 
 
+          {gptLive.silent && <GptLiveSilent onHear={gptLive.hear} />}
+
           {gptLiveState !== 'idle' && (
             <GptLiveStage
               turns={gptLiveTurns}
@@ -6992,6 +6997,11 @@ export function ChatClient({
               like the rail cards. */}
           {/* The composer is the occupant of the `chat.composer` slot: the
               page mounts the slot, not the input. */}
+          {/* A conversation shared with the person read-only: nothing to write
+              with, so no composer; its place says whose it is. */}
+          {readOnly && currentMissionId ? (
+            <ChatReadOnlySlot missionId={currentMissionId} owner={shownOwner} onLeft={() => { newConversation(); reloadMissions(); }} />
+          ) : (
           <ChatComposerSlot
             variant={setup ? 'setup' : undefined}
             value={{
@@ -7086,6 +7096,7 @@ export function ChatClient({
               } : null,
             }}
           />
+          )}
         </div>
 
       </div>
@@ -7598,7 +7609,7 @@ export function ChatClient({
         // Full page: no clip, the topbar reaches over a docked window
         // (topbar.tsx). The content below clips itself. The height is the
         // visible viewport (`--timon-vvh`): `100dvh` overshoots on iOS standalone.
-        compact || inIsland ? "h-full overflow-hidden" : "h-[var(--timon-vvh,100dvh)]",
+        compact || inIsland ? "h-full overflow-hidden" : "top-[var(--timon-vvt,0px)] h-[var(--timon-vvh,100dvh)]",
       )}
     >
       {body}

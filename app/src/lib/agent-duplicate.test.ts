@@ -99,6 +99,13 @@ test('an empty exclusion list is still sent, so the copy does not get the connec
   assert.deepEqual(config.excluded_mcp_servers, []);
 });
 
+test('a source sealed against account connectors gives a sealed copy', () => {
+  const sealed = duplicateBody({ system_prompt: '', no_account_connectors: true }, 'x');
+  assert.equal(sealed.config.no_account_connectors, true);
+  assert.equal('no_account_connectors' in duplicateBody({ system_prompt: '' }, 'x').config, false);
+  assert.equal('no_account_connectors' in duplicateBody({ system_prompt: '', no_account_connectors: false }, 'x').config, false);
+});
+
 test('duplicateAgent reads the source then posts the copy', async () => {
   const { fetcher, calls } = fakeApi();
   assert.deepEqual(await duplicateAgent('alice.coder', ' alice.copy ', fetcher), { ok: true, name: 'alice.copy' });
@@ -164,4 +171,10 @@ test('the copy keeps the source\'s face: its mascot look and its picked head', (
   assert.equal(body.config.emoji, '🦊');
   const plain = duplicateBody({ look: null, avatar: null }, 'nova-3');
   assert.ok(!('look' in plain.config) && !('avatar' in plain.config), 'nothing written without them');
+});
+
+test('a copy of a local-LLM agent keeps the bare prompt mode', () => {
+  const { config } = duplicateBody({ system_prompt: '', prompt_mode: 'bare' }, 'x');
+  assert.equal(config.prompt_mode, 'bare');
+  assert.equal(duplicateBody({ system_prompt: '' }, 'x').config.prompt_mode, undefined);
 });

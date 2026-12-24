@@ -43,6 +43,8 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { loadConfig } from '../agent-config.js';
+import { accountMessageProblem, accountReachesAgent, accountSeesAgent, MessageRecipients } from '../agent-message-account.js';
+import { messageLink } from './account-link-messages.js';
 import { dbApi, type DbViewer, type UserRow } from '../db.js';
 import { parseRemoteOrigin } from '../remote-origin.js';
 import { userAllows } from '../users/permissions.js';
@@ -51,8 +53,8 @@ import {
 } from './als.js';
 import {
   ACCOUNT_LINK_ACTIONS, ACCOUNT_LINK_LIMITS, ACCOUNT_LINK_MAX_DAYS, ACCOUNT_LINK_QUOTA_WINDOW_MS,
-  accountLinkAccountProblem, accountLinkStatus, actionsOf, countAccountLinkOps, dropAccountLinkOp, findAccountLinkOp,
-  getAccountLinkRow, insertAccountLinkRequest, limitsOf, listAccountLinkRows, liveAccountLinkMissions,
+  accountLinkAccountProblem, accountLinkActor, assertAccountLinkMaySend, countAccountLinkOps, dropAccountLinkOp,
+  findAccountLinkOp, getAccountLinkRow, insertAccountLinkRequest, limitsOf, listAccountLinkRows, liveAccountLinkMissions,
   PluginAccountLinkError, projectAccountLink, remoteOf, reserveAccountLinkOp, revokeAccountLink, settleAccountLinkOp,
   type AccountLinkRow,
 } from './account-links-store.js';
@@ -85,6 +87,7 @@ const MANIFEST_PERMISSION: Record<PluginAccountLinkAction, PluginPermission> = {
   'missions.kill': 'missions:control',
   'missions.spawn': 'missions:spawn',
   'kanban.add': 'kanban:write',
+  'messages.send': 'messages:send',
 };
 
 /** The account's right the matching route asks for; the others are bounded by ownership alone, as on the routes. */
@@ -119,6 +122,11 @@ const requestSchema = z.strictObject({
     sendsPerHour: z.number().int().min(1).max(ACCOUNT_LINK_LIMITS.sendsPerHour).optional(),
     runningMissions: z.number().int().min(1).max(ACCOUNT_LINK_LIMITS.runningMissions).optional(),
   }).optional(),
+  agents: MessageRecipients.optional(),
+}).refine((r) => r.actions.includes('messages.send') === (r.agents !== undefined), {
+  path: ['agents'], message: 'goes with the action `messages.send`, which needs it',
+}).refine((r) => r.agents === undefined || r.remote === undefined, {
+  path: ['agents'], message: 'cannot be combined with `remote`',
 });
 
 const optionsSchema = z.strictObject({
@@ -172,21 +180,62 @@ export type AccountLinkHost = {
   missionControl?: { open(scope: MissionControlCallerScope): ScopedMissionControl };
 };
 
-export function createAccountLinksFacade(opts: {
+type LinkingPlugin = {
   pluginId: string;
   /** Signed or shipped with the product: an unsigned plugin never acts for an account. */
   trusted: boolean;
   /** The manifest check every facade starts with (composition included). */
   assert(permission: PluginPermission): void;
-  host: AccountLinkHost;
-}): PluginAccountLinks {
+};
+
+function assertMayLink(plugin: LinkingPlugin): void {
+  plugin.assert('accounts:act-for');
+  if (!plugin.trusted) throw new PluginAccountLinkError('forbidden', 'only a signed plugin may act for an account');
+}
+
+/** Who acts for whom: the caller lends nothing, but may not turn one account's link against another. */
+function assertCallerMayUse(pluginId: string, link: AccountLinkRow): void {
+  const caller = currentPluginCaller();
+  if (caller?.kind === 'mission' || caller?.kind === 'service') {
+    throw new PluginAccountLinkError('forbidden', 'a mission\'s token or the daemon token never acts through an account link');
+  }
+  const owner = currentPluginOwnerUserId(pluginId);
+  if (owner && owner !== `plugin:${pluginId}` && owner !== link.user_id) {
+    throw new PluginAccountLinkError('forbidden', 'this call is made for another account');
+  }
+}
+
+/**
+ * The account the messages of a read-only mission will belong to, settled before
+ * the mission exists (`readOnly: { agentMessages }`, API 35): the link's, else
+ * the caller's. A job without a link is refused: an agent reads the messages of
+ * the account it works for, and no account would hold these. `sender` is the
+ * agent that runs the mission: an account that may not see it reads nothing of it.
+ */
+export function assertMessagesHaveReader(
+  plugin: LinkingPlugin, sender: string, messages: { to: readonly string[]; accountLink?: string },
+): void {
+  let account = currentPluginOwnerUserId(plugin.pluginId);
+  if (messages.accountLink !== undefined) {
+    assertMayLink(plugin);
+    const link = messageLink(plugin.pluginId, messages.accountLink, messages.to);
+    assertCallerMayUse(plugin.pluginId, link);
+    account = link.user_id;
+  }
+  if (!account || account.startsWith('plugin:')) {
+    throw new PluginMissionError('forbidden',
+      'no account would hold the messages of this mission: name an `accountLink` that carries `messages.send`, or spawn it from a person\'s request');
+  }
+  if (!accountSeesAgent(account, sender)) {
+    throw new PluginMissionError('forbidden', `the account the messages are for does not see the agent ${sender}`);
+  }
+}
+
+export function createAccountLinksFacade(opts: LinkingPlugin & { host: AccountLinkHost }): PluginAccountLinks {
   const { pluginId, host } = opts;
   const actor = `plugin:${pluginId}`;
 
-  const enter = (): void => {
-    opts.assert('accounts:act-for');
-    if (!opts.trusted) throw new PluginAccountLinkError('forbidden', 'only a signed plugin may act for an account');
-  };
+  const enter = (): void => assertMayLink(opts);
 
   const row = (linkId: unknown): AccountLinkRow | undefined => {
     if (!LINK_ID.safeParse(linkId).success) return undefined;
@@ -194,17 +243,7 @@ export function createAccountLinksFacade(opts: {
     return found?.plugin_id === pluginId ? found : undefined;
   };
 
-  /** Who acts for whom: the caller lends nothing, but may not turn one account's link against another. */
-  const callerMayUse = (link: AccountLinkRow): void => {
-    const caller = currentPluginCaller();
-    if (caller?.kind === 'mission' || caller?.kind === 'service') {
-      throw new PluginAccountLinkError('forbidden', 'a mission\'s token or the daemon token never acts through an account link');
-    }
-    const owner = currentPluginOwnerUserId(pluginId);
-    if (owner && owner !== actor && owner !== link.user_id) {
-      throw new PluginAccountLinkError('forbidden', 'this call is made for another account');
-    }
-  };
+  const callerMayUse = (link: AccountLinkRow): void => assertCallerMayUse(pluginId, link);
 
   /** The link, accepted, live and carrying `action`, and the account behind it as the facades must see it. */
   const resolve = (linkId: string, action: PluginAccountLinkAction): { link: AccountLinkRow; user: UserRow; viewer: DbViewer } => {
@@ -213,17 +252,7 @@ export function createAccountLinksFacade(opts: {
     const link = row(linkId);
     if (!link) throw new PluginAccountLinkError('link_not_found', 'no link of this plugin has this id');
     callerMayUse(link);
-    const { status, reasonCode } = accountLinkStatus(link);
-    if (status === 'revoked') throw new PluginAccountLinkError('link_revoked', 'the link was revoked');
-    if (status === 'expired') throw new PluginAccountLinkError('link_expired', 'the link expired: the plugin must ask again');
-    if (status === 'pending') throw new PluginAccountLinkError('link_pending', 'the account\'s holder has not accepted the link');
-    if (status === 'suspended' && reasonCode === 'plugin_inactive') {
-      throw new PluginAccountLinkError('link_suspended', 'the link is suspended while the plugin is inactive');
-    }
-    if (!actionsOf(link).includes(action)) throw new PluginAccountLinkError('action_not_granted', `the link does not allow \`${action}\``);
-    const user = dbApi.getUserById(link.user_id);
-    const problem = accountLinkAccountProblem(user, pluginId);
-    if (problem || !user) throw new PluginAccountLinkError('account_inactive', problem?.text ?? 'the account no longer exists');
+    const user = accountLinkActor(link, action);
     const grants = dbApi.listPermissionsForUser(user.id);
     const right = ACCOUNT_RIGHT[action];
     if (right && !userAllows(user, grants, right)) {
@@ -272,12 +301,7 @@ export function createAccountLinksFacade(opts: {
   const overCeiling = (link: AccountLinkRow, action: PluginAccountLinkAction, now: number): void => {
     const limits = limitsOf(link);
     const since = now - ACCOUNT_LINK_QUOTA_WINDOW_MS;
-    if (action === 'missions.send') {
-      if (countAccountLinkOps(link.id, ['missions.send'], since) >= limits.sendsPerHour) {
-        throw new PluginAccountLinkError('quota_exceeded', `this link sends at most ${limits.sendsPerHour} messages per hour`);
-      }
-      return;
-    }
+    if (action === 'missions.send') return assertAccountLinkMaySend(link, now);
     if (countAccountLinkOps(link.id, ['missions.spawn', 'kanban.add'], since) >= limits.spawnsPerHour) {
       throw new PluginAccountLinkError('quota_exceeded', `this link starts at most ${limits.spawnsPerHour} missions or tasks per hour`);
     }
@@ -470,10 +494,18 @@ export function createAccountLinksFacade(opts: {
       }
       const problem = accountLinkAccountProblem(dbApi.getUserById(clean.userId), pluginId);
       if (problem) throw new PluginAccountLinkError('account_inactive', problem.text);
+      if (clean.agents) {
+        // The holder must be shown agents that exist and that they know, never a name to be filled later.
+        const unreachable = clean.agents.filter((name) => !accountReachesAgent(clean.userId, name));
+        if (unreachable.length) throw new PluginAccountLinkError('invalid', `the account reaches no agent named ${unreachable.join(', ')}`);
+        const barred = accountMessageProblem(clean.userId);
+        if (barred) throw new PluginAccountLinkError('account_right_missing', barred);
+      }
       const created = insertAccountLinkRequest({
         pluginId, userId: clean.userId, subject: clean.subject, actions: clean.actions, days: clean.days,
         reason: clean.reason ?? null, requestedBy: requester.id,
         remote: clean.remote ? parseRemoteOrigin(clean.remote) : null, limits: clean.limits ?? null,
+        agents: clean.agents ?? null,
       });
       audit(requester.id, 'plugin.account_link.request', `link:${created.id} user:${clean.userId}`);
       return projectAccountLink(created);

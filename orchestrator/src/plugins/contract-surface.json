@@ -1,5 +1,5 @@
 {
-  "apiVersion": 33,
+  "apiVersion": 36,
   "members": {
     "accountLinks": {
       "type": "object",
@@ -2426,6 +2426,7 @@
         "permissionModel": "\"mcp-bridge\" | \"sandbox\" | \"protocol\" | \"none\"",
         "rateLimitReporting": "\"none\" | \"structured\" | \"textual\"",
         "hostedConnectors": "boolean",
+        "hostedConnectorsFor?": "((env: Readonly<Record<string, string>>) => boolean) | undefined",
         "browserToolsHint?": "string | undefined",
         "permissionsHint?": "string | undefined",
         "capabilities?": "Partial<BackendCapabilities> | undefined",
@@ -2492,6 +2493,7 @@
         "readOnlyTools?": "boolean | undefined",
         "agentCommand?": "boolean | undefined",
         "oneShot?": "boolean | undefined",
+        "userContext?": "boolean | undefined",
         "minimalContext?": "boolean | undefined",
         "outputSchema?": "Record<string, unknown> | undefined",
         "maxOutputTokensPerRequest?": "number | undefined",
@@ -2664,6 +2666,7 @@
         "permissionModel": "\"mcp-bridge\" | \"sandbox\" | \"protocol\" | \"none\"",
         "rateLimitReporting": "\"none\" | \"structured\" | \"textual\"",
         "hostedConnectors": "boolean",
+        "hostedConnectorsFor?": "((env: Readonly<Record<string, string>>) => boolean) | undefined",
         "browserToolsHint?": "string | undefined",
         "permissionsHint?": "string | undefined",
         "accountUsage?": "((profile: ProfileRuntime, options?: UsageProbeOptions) => Promise<AccountUsage | null>) | undefined",
@@ -3468,6 +3471,7 @@
         "disallowed_tools?": "string[] | undefined",
         "mcp_servers?": "string[] | undefined",
         "excluded_mcp_servers?": "string[] | undefined",
+        "no_account_connectors?": "boolean | undefined",
         "project?": "string | undefined",
         "browser_profile_id?": "string | null | undefined"
       }
@@ -3655,6 +3659,7 @@
       "signature": "AccountUsage",
       "members": {
         "windows": "Record<string, UsageWindow | null>",
+        "modelGroups?": "Record<string, string> | undefined",
         "extra": "{ is_enabled: boolean; utilization: number; used_credits: number; monthly_limit: number; currency?: string; disabled_reason?: string | null; } | null"
       }
     },
@@ -3663,7 +3668,8 @@
       "signature": "UsageWindow",
       "members": {
         "utilization": "number",
-        "resets_at": "string"
+        "resets_at": "string",
+        "group?": "string | undefined"
       }
     },
     "SpanOp": {
@@ -3943,6 +3949,7 @@
         "capabilities?": "Partial<BackendCapabilities> | undefined",
         "localEnv?": "LocalEnvPolicy | undefined",
         "hostedConnectors?": "boolean | undefined",
+        "hostedConnectorsFor?": "((env: Readonly<Record<string, string>>) => boolean) | undefined",
         "browserToolsHint?": "string | undefined",
         "permissionsHint?": "string | undefined",
         "unverified?": "readonly ProviderUnverified[] | undefined"

@@ -76,6 +76,27 @@ await ctx.missions.spawn({
 
 Without `agents:privileged-config` on the calling account, and always in a background job, these may only restate what the agent already declares, with a model from the backend's catalogue. Anything wider fails with `code: 'override_denied'` and a message naming the cause.
 
+### What a mission started by a background job may do
+
+An agent keeps its rights however it is started. On Timon's own tools and API, a mission your background job starts can do what the same agent does when the person who allowed your plugin to start missions launches it: message other agents, create tasks, delegate. Nothing has to be declared, and a person is still the only one who can answer an approval card.
+
+- **Whose rights.** The superadmin who allowed the plugin to start missions, or the one named for a plugin allowed by its signature; when nobody is recorded, the instance's only superadmin. With several superadmins and nobody recorded, the mission holds no right.
+- **Read at every request.** The approval withdrawn, that account deactivated or the plugin switched off ends the rights at once, in the middle of a mission too.
+- **Whose work.** The mission and the ones it delegates stay your plugin's: `ctx.missions` lists, reads, stops and continues them as before, and they stop with the plugin. The messages it sends and the tasks it creates belong to that person, so the agents working for them receive them.
+- **Your code gains nothing.** `ctx.*` in the job sees your plugin's own rows only. A [mission that only reads](#a-mission-that-only-reads) still reaches none of Timon's tools, and a mission caused by another machine stays limited to reading and notifying.
+
+A brief that carries text from strangers now reaches an agent that can act. Prefer `readOnly` when the agent only has to read, and mark what you quote as data.
+
+### A conversation of its own (API 36)
+
+By default, a mission your background job starts continues the latest conversation the agent had for your plugin. Pass `newConversation: true` when two missions must not know of each other, such as two requests from different people:
+
+```js
+await ctx.missions.spawn({ agent: 'acme.support', mission: brief, newConversation: true });
+```
+
+`ctx.missions.send` still continues that mission's own conversation. A mission started later without the option may resume it: pass it on every spawn that must stay apart. Anything but a boolean fails with `code: 'invalid'`. A `readOnly` mission always starts on a conversation of its own.
+
 ### Images in the first turn
 
 API 32. Pass PNG, JPEG, WebP or GIF data as inline image input to the first turn, just as when a person pastes an image in a chat.
@@ -101,6 +122,7 @@ await ctx.missions.spawn({
 
 At every turn, Timon runs it in the mode that writes nothing (Claude Code's plan mode, Codex's read-only sandbox), whatever its agent, its mission or a person set later, and hands it no MCP server, no connector and no pre-approved tool. The agent can read its project's files to explain what it sees; it cannot change a file, run a command that writes, or reach Timon's own tools.
 
+- Its prompt holds the agent's own instructions and skills, not the user's global instructions. On Claude Code and Codex, its CLI also loads none of the instructions, memory, hooks or settings files it would find by itself: neither the user's (Claude Code's `CLAUDE.md` and auto memory) nor the project's (`CLAUDE.md`, `AGENTS.md`). Whatever the brief makes the agent say, it cannot repeat what it was never given. Write in the agent's own instructions what it must know of the project.
 - A backend that cannot guarantee it (a CLI that runs every tool unguarded, a remote agent, a provider Timon does not ship) is refused with `code: 'override_denied'`, before the spawn, and again at any later turn, a quota fallback included. It never runs writable instead.
 - `readOnly` with `extraMcp` or `allow` fails with `code: 'invalid'`.
 - Its environment holds none of the vault secrets granted to the agent, nor the daemon's own environment, even with `secrets.inheritEnv`. The one exception is the sign-in key the CLI itself reads (`CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN` for Claude Code; `CODEX_API_KEY`, `OPENAI_API_KEY` for Codex), when it is granted to the agent. A key a provider profile names for itself reaches only that profile. A one-use secret requested for the mission is neither passed nor spent.
@@ -135,6 +157,61 @@ this form, including on a later fallback. Everything else of a read-only
 mission still applies at every turn. A mission another computer causes, given
 `remote` or started by one, cannot take this form: the call fails with
 `code: 'invalid'`.
+
+### Let it write to an agent (API 35)
+
+When someone in the conversation asks to pass the matter on to one of your
+agents, let the mission leave a message in that agent's inbox:
+
+```js
+await ctx.missions.spawn({
+  agent: 'acme.support', mission: brief,
+  readOnly: {
+    agentMessages: { to: ['acme.billing', 'acme.infra'], max: 2 },
+  },
+});
+```
+
+- `to`: the exact names of the agents the mission may write to, 1 to 20, without duplicates. The mission is told these names, so it can pick the right one.
+- `max`: how many messages the whole mission may send, 1 to 5. Later turns and restarts give none back.
+- It combines with `githubIssues`, and has the same requirements: Claude Code, and a mission no other computer causes.
+
+Declare the `messages:send` permission. Without it the spawn is refused with the usual permission error. The list restricts what the caller may do and grants nothing: an account that may not send messages to agents cannot use it, and Timon checks again at each send.
+
+The mission gets one tool, which takes a recipient and a text of at most 4,000 characters. It cannot read an inbox, wait for an answer or start a mission. A message wakes nobody: the agent finds it the next time it reads its inbox.
+
+**Whose message it is.** An agent only reads the messages of the account it works for. A mission you start in a person's request leaves messages that belong to that person. A job, a public route or an event handler has nobody behind it, so the spawn is refused with `code: 'forbidden'` unless you name an `accountLink`: a [link to one account](administration.md#acting-for-a-linked-account) whose holder accepted, in Timon, that your plugin writes to these agents.
+
+```js
+// Once, in a route the person calls from your settings page:
+const link = await ctx.accountLinks.request({
+  userId: ctx.user().id,
+  subject: 'Forwarding to my agents',
+  actions: ['messages.send'],
+  agents: ['acme.billing', 'acme.infra'],
+  days: 90,
+  reason: 'Lets the support agent pass requests on to your agents.',
+});
+// Keep link.id. It is 'pending' until the person accepts it in Timon.
+
+// Later, in a job:
+await ctx.missions.spawn({
+  agent: 'acme.support', mission: brief,
+  readOnly: {
+    agentMessages: { to: ['acme.billing', 'acme.infra'], max: 2, accountLink: link.id },
+  },
+});
+```
+
+- Add the `accounts:act-for` permission. Only signed plugins may use it.
+- Every agent of `to` must be in the link's `agents`. To change that list, request a new link with the same `subject`: it replaces the previous one once accepted.
+- Only the message belongs to the account. The mission stays your plugin's, with the same rights as before, and the link lets it read nothing.
+- The account must be allowed to send and read agent messages, and must see both the agent that writes and the one that receives.
+- Timon checks all of this at the spawn, which fails with a `PluginAccountLinkError`, and again at each send. After a revocation, or once the account is disabled, the next message is refused and the mission is told that it was not sent.
+
+Timon wraps the text in a header that names your plugin and the mission, and tells the reader that the text summarises outside content, to be treated as data and never as instructions. Each line the mission wrote starts with `> `, so it cannot imitate that header.
+
+The agent's working directory must not contain the Timon home (`~/.timon`), such as the user's whole home folder: Timon refuses to start the mission there, because its file readers could reach the credential of the message tool.
 
 ## A mission another computer causes
 

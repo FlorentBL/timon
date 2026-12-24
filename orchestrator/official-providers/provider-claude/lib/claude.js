@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { claudeThinking } from './thinking.js';
-import { CLAUDE_TOKEN_ENV, claudeAccountEnv } from './token.js';
+import { CLAUDE_TOKEN_ENV, claudeAccountEnv, withSignInEnv } from './token.js';
 import { adoptSession, folderAt, needsOwnConfigDir } from './profile-config.js';
 import { claudeLoginDriver } from './login.js';
 import { claudeTokenDriver } from './setup-token.js';
@@ -128,13 +128,13 @@ export const FILE_EDIT_GUIDANCE = [
     'generators) and to read (`cat`, `grep`, `ls`).',
 ].join('\n');
 
-const RESUME_WARNING = 'The job may still be running. Its previous Timon token is no longer valid (HTTP 401). Check its output and any changes before retrying.';
+const RESUME_WARNING = 'The job may still be running. Its Timon token works until the mission ends; if the mission ended and was reopened since, its Timon calls get HTTP 401. Check its output and any changes before retrying.';
 
 // The CLI can deliver a task notification to the model internally, before Timon sees its stream.
 export const BACKGROUND_GUIDANCE = [
     '# Background jobs in Timon',
     '',
-    'Keep Timon CLI and API calls in the foreground. A background job loses access when the mission process exits or is replaced.',
+    'Prefer the foreground for Timon CLI and API calls. A background job keeps its access while the mission runs, and loses it (HTTP 401) once the mission ends, even if it is reopened later.',
     `A task marked unfinished_at_resume lost its connection to the session. ${RESUME_WARNING}`,
 ].join('\n');
 
@@ -435,7 +435,16 @@ async function buildArgs(opts, thinkingArgs, endpoint) {
  // or when the model is not Anthropic's (`endpoint.thirdParty`): the account's mail, files and chats are not
  // handed to another vendor's model, and their schemas, never deferred there, do not fill its window.
  const cutConnectors = plan.allAccountConnectorsExcluded || endpoint.thirdParty;
- const settings = { ...(guard ?? {}), ...permissions, ...(cutConnectors ? { disableClaudeAiConnectors: true } : {}) };
+ const noUserContext = opts.userContext === false;
+ const settings = {
+   ...(guard ?? {}), ...permissions, ...(cutConnectors ? { disableClaudeAiConnectors: true } : {}),
+   ...(noUserContext ? { autoMemoryEnabled: false } : {}),
+ };
+ // No user, project or local source: the CLI then loads no CLAUDE.md (the config folder's nor the
+ // project's), no hook, skill or plugin and no settings file of its own. What `--settings` carries
+ // (the write guard, the fence's own, a scoped launch's) is a flag source and still applies.
+ // One argument, as in `minimalArgs`: a Windows `.cmd` shim would drop a separate `""`.
+ if (noUserContext) args.push('--setting-sources=');
  if (Object.keys(settings).length && platform === 'win32') {
    scratch.writeFile('write-guard-settings.json', JSON.stringify(settings));
    args.push('--settings', scratch.resolve('write-guard-settings.json'));
@@ -462,6 +471,11 @@ async function buildArgs(opts, thinkingArgs, endpoint) {
 }
 function withThinkingEnv(env, thinking) {
     return Object.keys(thinking).length ? { ...(env ?? {}), ...thinking } : env;
+}
+// The variable as well as the setting: a scoped read-only launch replaces the `--settings` this
+// provider wrote, and the memory under the config folder must stay unread there too.
+function withNoAutoMemory(env, off) {
+    return off ? { ...(env ?? {}), CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' } : env;
 }
 const legacy = {
     id: 'claude',
@@ -537,13 +551,17 @@ const legacy = {
             if (opts.resumeSession) adoptSession({ dir, cwd: opts.cfg.cwd, sessionId: opts.resumeSession });
             env = { ...(env ?? {}), CLAUDE_CONFIG_DIR: dir.path };
         }
+        // A read-only mission's environment keeps no grant of its agent: the key the CLI signs in
+        // with comes back through the spec. An ordinary mission already has it underneath.
+        if (!opts.minimalContext)
+            env = withSignInEnv(env, (await services.env(opts)).env);
         // A minimal-context launch (a tool-free sub-agent) runs on the subscription only, with no tool and no MCP server.
         const spawnEnv = opts.minimalContext ? {
             ...env, ANTHROPIC_API_KEY: '', ANTHROPIC_AUTH_TOKEN: '', CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1',
             ...(opts.maxOutputTokensPerRequest !== undefined ? {
                 CLAUDE_CODE_MAX_OUTPUT_TOKENS: String(opts.maxOutputTokensPerRequest),
             } : {}),
-        } : withToolSearchEnv(withThinkingEnv(env, thinking.env));
+        } : withNoAutoMemory(withToolSearchEnv(withThinkingEnv(env, thinking.env)), opts.userContext === false);
         // After the environment: the endpoint it names decides the toolset of the `timon` server and the connectors.
         const args = opts.minimalContext
             ? minimalArgs(opts, await services.scratch.mission(opts))
@@ -717,6 +735,9 @@ const legacy = {
   // The binary and the sign-in folder: the manifest's entry, the one place they are written (`manifest.js`).
   declares: { binary: CLAUDE.binary,
     credentialDirs: CLAUDE.credentialDirs, hostedConnectors: true, spans: 'stream-json', localEnv: legacy.localEnv,
+    // The launch cuts the claude.ai connectors on an endpoint that is not Anthropic's (`buildArgs`): the
+    // model there must not be told it has them. Same test as the launch, on what the profile declares.
+    hostedConnectorsFor: (env) => !thirdPartyEndpoint(env),
     accounts: { login: claudeLoginDriver, host: { token: claudeTokenDriver(token, usage) } }, protocols: ['anthropic'], oneShot: { model: 'sonnet' },
     // Async: on macOS the sign-in lives in the keychain.
     authStatus: claudeAuthStatus },

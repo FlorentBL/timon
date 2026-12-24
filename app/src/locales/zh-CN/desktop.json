@@ -62,6 +62,8 @@
       "portTakenDetail": "该地址有响应，但响应的服务未表明它使用的是此 {app} 数据目录。\n\n请在 {config} 中将 daemon.listen.port（以及 app.listen.port）设为空闲端口，然后{reopen}。",
       "silent": "{app} 守护进程未响应。",
       "silentDetail": "守护进程应在 {origin} 监听，由 {supervisor} 管理，但在 {seconds} 秒内没有响应。它可能仍在启动（更新后的首次启动会检查安装和提供商），也可能已启动失败。请{reopen}，如果仍未响应，请查看日志。\n\n{logHint} 你的数据已保留。",
+      "dpapiLocked": "Windows 正在阻止后台服务。",
+      "dpapiLockedDetail": "你的会话中 Windows 数据保护 (DPAPI) 已被锁定，服务无法启动。请注销 Windows 后重新登录：服务会自动启动，之后你可以{reopen}。重置或重新安装服务无济于事。\n\n{logHint} 你的数据已保留。",
       "logSupervisor": "请检查当前安装配置的守护进程管理器。",
       "logFile": "请查看 {path} 中的日志。",
       "logMissingWindows": "守护进程尚未写入日志：请在任务计划程序中检查 {task} 任务是否存在且已启用。",
@@ -125,6 +127,15 @@
       "detail": "你打开的文档有未保存的更改。继续操作将丢失这些更改。",
       "leave": "不保存并离开",
       "stay": "留在此处"
+    },
+    "pageHealth": {
+      "hangMessage": "此窗口没有响应。",
+      "hangDetail": "页面不再响应。你可以等待，或重新加载。其中未保存的内容将会丢失。",
+      "goneMessage": "此窗口已停止工作。",
+      "goneDetail": "它的进程意外结束（{reason}）。请重新加载页面以继续。",
+      "reload": "重新加载",
+      "wait": "继续等待",
+      "dismiss": "暂不"
     },
     "backup": {
       "partial": "Timon 在更新数据前备份了数据，但未备份插件。",

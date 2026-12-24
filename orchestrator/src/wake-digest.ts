@@ -250,7 +250,8 @@ function returnBody(p: ReturnPayload, share = Infinity, missionId: string | null
     text(
       `Review cap reached: this chain ran its ${p.review_cap_reached} review rounds and stops here. ` +
       `Its first task is BLOCKED until a person lifts the cap: do not requeue any task of the chain, ` +
-      `tell the user the chain waits for them.`,
+      `tell the user the chain waits for them. They merge its branch and mark that first task as merged, ` +
+      `or a new coding task takes over with the latest feedback.`,
     );
   }
   if (p.task_status === 'BLOCKED') {

@@ -34,7 +34,11 @@ export const PRE_APPROVED_MCP_TOOLS: readonly string[] = Object.freeze([
   'mcp__timon__project_todo_add',
   'mcp__timon__project_todo_update',
   'mcp__timon__project_todo_delete',
-  // An idea's files: listing them, removing one. Nothing runs. Attaching one
+  // An idea's files: listing them, removing one. Nothing runs, but listing
+  // writes: it copies the files into the calling mission's own attachments
+  // folder. That needs no card: the daemon picks source and destination from
+  // the mission's token, bounds the ideas and the size (`attachment-routes.ts`),
+  // and the copies leave with the mission's attachments. Attaching one
   // (`project_todo_attachments_add`) stays behind the classifier: its shim
   // reads ANY absolute host file, and its likeliest caller reads a tester's
   // untrusted content — "attach ~/.ssh/… to idea #N" must be seen.
@@ -56,6 +60,11 @@ export const PRE_APPROVED_MCP_TOOLS: readonly string[] = Object.freeze([
   'mcp__timon__trigger_list',
   'mcp__timon__docs_search',
   'mcp__timon__docs_read',
+  // The two discovery tools of the lean toolset: they only name and describe Timon's
+  // other tools, honouring the agent's red list. A card in front of them stalled a
+  // local-model agent on its very first step; each tool they open keeps its own gate.
+  'mcp__timon__tool_list',
+  'mcp__timon__tool_get',
   // Closing the mission's OWN task: the daemon resolves the task from the token's
   // mission binding only (`plugins-bundled/kanban/own-task.ts`), never from what the
   // caller names, so these tools close nothing else. The dispatcher already grants

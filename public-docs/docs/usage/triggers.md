@@ -27,6 +27,10 @@ If Timon was not running at a scheduled time, that occurrence runs once when Tim
 
 A Kanban task starts with no MCP server: only those of its project role and those it names itself. An agent outside any project role therefore has none of its tools when a routine opens its task. In the routine's editor, under **MCP servers for each task**, pick the servers the agent needs: every task the routine opens carries them. The agent's own configuration is never copied on its own. From the CLI or an agent's tools, the same lists are `--extra-mcp`, `--extra-skills` and `--allow` (`extra_mcp_servers`, `extra_skills`, `extra_allowed_tools`). An agent can only pass on servers, skills and tools the routine's agent already holds: a stdio server it does not hold, or a new tool, takes you.
 
+Testing a routine with **Really run the actions** (`timon trigger test <id> --execute`) opens the same task as its schedule, with these lists; without it, the preview shows them. The same rule applies to an agent that runs the test of a routine that is switched off.
+
+A routine's task normally goes to whoever holds its type's role in the project: a chore routine aimed at one agent runs on the agent the project assigns chores to. To make every task of a routine run on the agent it names, and on no other, tick **Only this agent runs its tasks** under the agent in the routine's editor, create it with `--strict-agent` from the CLI (`timon routine update <id> --strict-agent false` lifts it), or `strict_agent: true` from an agent's tools (the same [strict agent](#strict-agent) rule as a trigger's task). The project's orchestrator is accepted. On an agent whose role no task type maps to (the orchestrator, an agent without a role or with a role of your own), the task type no longer decides anything, so the editor hides it while the option is ticked and keeps the type you chose for when you untick it. An agent of another project, or one that holds another role, is refused when you save the routine. If it changes afterwards, the run fails, with the reason in the routine's journal, and no task is created; a test with **Really run the actions** is refused the same way.
+
 ### Webhooks
 
 A webhook gives an outside service an address to call. Each one has a readable route name, for example `discord-bugs`, and an address ending in `/api/triggers/hooks/discord-bugs`. Copy the full address from the trigger's sheet.
@@ -139,6 +143,10 @@ When a trigger creates a TO DO idea and then an agent task, the task is linked t
 ### Silent return
 
 By default, when a task created by a trigger is done, its result goes back to your orchestrator, like any delegated work, and lands in the conversation of its latest mission. For work that reports on its own, such as the investigation of a ticket that writes its findings into the idea, that return is noise in an unrelated thread. **Silent return** (`silent_return: true` from the MCP tools and the command line) turns it off for that task action: the task runs, closes and updates its idea as usual, and nothing is sent to the orchestrator, even if the task is retried. A task that ends **blocked** is still reported, so a failure never goes unnoticed. It is off unless you tick it.
+
+### Strict agent
+
+A project's `roles.json` can hand a task to the agent that holds its role rather than to the one you named. To keep a trigger's task on the agent you picked, tick **Only this agent runs the task** under the agent of the task action in the trigger's editor, or set **strict agent** on the task action (`strict_agent: true` from the MCP tools and `--action` JSON, or `--strict-agent` with the `--task-agent` shortcut of `timon trigger create`). The task then follows the [strict agent rule](kanban.md#which-agent-and-model-run-a-task) of any task: it runs on that agent or not at all, and an orchestrator of the project may be named. As in the routine editor, the task type is hidden while the option is ticked on an agent whose role no type maps to, and kept for when you untick it. When the agent does not exist, belongs to another project or holds another role, the task is blocked until you assign it to an agent of the project. It is off unless you set it.
 
 ### Templates
 
@@ -271,7 +279,9 @@ The same pattern works for any service that can send an HTTP request: a monitori
 
 Timon listens only on your own computer by default. A webhook address works out of the box for senders on the same machine; a service on the internet (GitHub, a hosted bot, n8n cloud) cannot reach it until you choose to expose it.
 
-To receive calls from outside, put a tunnel or a reverse proxy in front of the address of the Timon app (the one you open in your browser), for example Cloudflare Tunnel, Tailscale Funnel, ngrok or Caddy. Where your tool allows it, expose only the path `/api/triggers/hooks/`, not the whole app. The webhook address to give the sender is then the public address of the tunnel followed by `/api/triggers/hooks/<route>`.
+To receive calls from outside, put a tunnel or a reverse proxy in front of the address of the Timon app (the one you open in your browser), for example Cloudflare Tunnel, ngrok or Caddy. Where your tool allows it, expose only the path `/api/triggers/hooks/`, not the whole app. The webhook address to give the sender is then the public address of the tunnel followed by `/api/triggers/hooks/<route>`.
+
+Tailscale Funnel does not carry webhooks: Timon answers `404` to every request that arrives through Funnel except the [MCP address of an AI connector](../installation/remote-access.md) and its sign-in steps.
 
 Never expose a route that uses the `none` scheme. Timon refuses those calls when they arrive through the app, through a proxy (such as `tailscale serve` or Caddy, even one running on the same computer) or from another machine, and while `daemon.behindTlsProxy` is set: `none` is only meant for a script on the same computer calling Timon's background service directly.
 

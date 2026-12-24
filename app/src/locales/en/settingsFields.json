@@ -83,6 +83,10 @@
       "label": "Preferred provider",
       "description": "Provider a new agent, mission or chat runs on when nothing else names one, as long as it is active and signed in. Empty (default) = the first active provider that is signed in."
     },
+    "TIMON_LLM_POOL": {
+      "label": "Model pool",
+      "description": "Connections and models Timon may move work to when the planned one is unavailable, as JSON lists per kind of work. At each launch it takes a usable one of the same level with the most quota left, and never leaves the list. Empty (default) = the single fallback below."
+    },
     "TIMON_FALLBACK_BACKEND": {
       "label": "Fallback backend (last resort)",
       "description": "Fallback used LAST, when neither the task, nor the series, nor the model-equivalence matrix proposed a workable target. Must be the id of a provider that is installed and active (claude, codex, a provider plugin…). Empty (default) = stop at equivalence: nothing assumes a given provider exists."
@@ -227,6 +231,10 @@
       "label": "Silent turn before reap",
       "description": "45 min by default. A running turn is stopped as hung once its agent has produced nothing for this long — no output, no tool progress, no event. A long turn that keeps working is left alone (see the turn budget below). Also the implicit ceiling of an automatic permission timeout: a longer one is pointless.",
       "unit": "ms"
+    },
+    "TIMON_MCP_BRIDGE_MAX": {
+      "label": "Bridged MCP servers (limit)",
+      "description": "Most stdio MCP servers with variables the daemon runs at once, one process per mission and server. 0 = automatic: parallel tasks × the bridged servers you declared, never under 48. Past it, a mission starts without the server that did not fit."
     },
     "TIMON_MAX_STEPS_PER_TURN": {
       "label": "Tool calls per turn (limit)",
@@ -673,7 +681,11 @@
     },
     "TIMON_GPT_LIVE_ENABLED": {
       "label": "GPT-Live conversation mode",
-      "description": "Adds a live voice conversation button to the chat composer. Uses the OPENAI_GPT_LIVE_API_KEY secret, billed per minute by OpenAI."
+      "description": "Adds a live voice conversation button to the chat composer. Experimental: it runs on the ChatGPT sign-in of the Codex CLI, on your subscription."
+    },
+    "TIMON_GPT_LIVE_PACE": {
+      "label": "Voice speaking pace",
+      "description": "How quickly the voice talks in a live conversation. It is asked of the voice model when a call opens, so it applies from the next call."
     }
   }
 }

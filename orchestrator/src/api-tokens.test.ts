@@ -107,14 +107,46 @@ test('mission token grants are the cap intersected with the launcher, never wide
   assert.deepEqual(intersectMissionTokenPermissions(null, ['*']), []);
 });
 
-test('re-issuing for the same mission revokes the previous secret', () => {
+test('a later launch keeps the token an earlier one handed out, until the mission ends', () => {
   const missionId = randomUUID();
   dbApi.createMission(missionId, 'ada.agent', 'again', undefined, ada.id);
+  // The first launch's background job holds `first` when a second launch replaces the process.
   const first = issueMissionApiToken(missionId);
   const second = issueMissionApiToken(missionId);
   assert.notEqual(first, second);
+  assert.equal(dbApi.getLiveApiToken(hashApiToken(first))?.actorId, ada.id);
+  assert.equal(dbApi.getLiveApiToken(hashApiToken(second))?.actorId, ada.id);
+  dbApi.finishMission(missionId, 'completed', 0);
   assert.equal(dbApi.getLiveApiToken(hashApiToken(first)), undefined);
-  assert.ok(dbApi.getLiveApiToken(hashApiToken(second)));
+  assert.equal(dbApi.getLiveApiToken(hashApiToken(second)), undefined);
+});
+
+test('an ended mission refuses every token it held, even once a reopen issued a fresh one', async () => {
+  const missionId = randomUUID();
+  dbApi.createMission(missionId, 'ada.agent', 'reopened', undefined, ada.id);
+  const before = issueMissionApiToken(missionId);
+  dbApi.finishMission(missionId, 'completed', 0);
+  dbApi.reopenMission(missionId);
+  const after = issueMissionApiToken(missionId);
+  assert.equal(dbApi.getLiveApiToken(hashApiToken(before)), undefined);
+  assert.ok(dbApi.getLiveApiToken(hashApiToken(after)));
+
+  // Over HTTP: the ended mission's token is refused, the running one's passes.
+  const app = express();
+  app.use(createDaemonAuthMiddleware({ token: 'daemon-token-for-test', required: true }));
+  app.get('/api/whoami', (_req, res) => { res.json({ ok: true }); });
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  try {
+    const { port } = server.address() as AddressInfo;
+    const call = (token: string) => fetch(`http://127.0.0.1:${port}/api/whoami`, { headers: { authorization: `Bearer ${token}` } });
+    assert.equal((await call(before)).status, 401);
+    assert.equal((await call(after)).status, 200);
+    dbApi.finishMission(missionId, 'completed', 0);
+    assert.equal((await call(after)).status, 401);
+  } finally {
+    server.close();
+  }
 });
 
 test('finishMission revokes the mission token', () => {

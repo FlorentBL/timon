@@ -650,6 +650,12 @@ export class AcpTransport {
     return asRecord(await this.request('session/set_config_option', { sessionId, configId, value })) ?? {};
   }
 
+  /** Ends a session and lets the agent drop it (`session/close`), for an agent that
+   *  announced `sessionCapabilities.close`. Never during a turn. */
+  async closeSession(sessionId: string, timeoutMs?: number): Promise<void> {
+    await this.request('session/close', { sessionId }, timeoutMs);
+  }
+
   /* ── End of life ─────────────────────────────────────────────────────── */
 
   private streamClosed(): void {

@@ -85,6 +85,26 @@ test('the merge guard names its case: no sha, or an abbreviated one', () => {
   assert.deepEqual(codeOf(short), { code: 'merge_sha_abbreviated', params: { guard: 'merge', short: 'fe2dd84' } });
 });
 
+test('the merge guard ignores the hex of a quoted task branch, not a real short sha', () => {
+  const uuid = randomUUID();
+  const full = 'fe2cccc4a' + '0123456789abcdef0123456789abcde';
+
+  const merge = mkTask('merge');
+  dbApi.updateTaskStatus(merge, 'DONE', { doneComment: `branch timon/task/${uuid} merged as ${full}` });
+  assert.equal(dbApi.getTask(merge)?.status, 'DONE');
+  assert.equal(dbApi.getTask(merge)?.merged_commit_sha, full);
+
+  // A branch name alone is no abbreviated sha: the block says the sha is missing.
+  const onlyBranch = mkTask('merge');
+  dbApi.updateTaskStatus(onlyBranch, 'DONE', { doneComment: `merged timon/task/${uuid} (id ${uuid})` });
+  assert.deepEqual(codeOf(onlyBranch), { code: 'merge_sha_missing', params: { guard: 'merge' } });
+
+  // The branch plus a real 7-char sha is still flagged as abbreviated.
+  const branchAndShort = mkTask('merge');
+  dbApi.updateTaskStatus(branchAndShort, 'DONE', { doneComment: `timon/task/${uuid} merged as fe2cccc` });
+  assert.deepEqual(codeOf(branchAndShort), { code: 'merge_sha_abbreviated', params: { guard: 'merge', short: 'fe2cccc' } });
+});
+
 test('an interruption names its cause, its quota window and its reopening', () => {
   const at = new Date(2026, 10, 17, 3, 5).getTime();
   const message = interruptionMessage('rate_limit', at, { rateLimitType: 'five_hour', resetsAt: at + 3_600_000 });

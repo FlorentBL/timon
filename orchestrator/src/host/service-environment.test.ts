@@ -7,7 +7,7 @@ import { applyEnvOverrides } from '../config/load.js';
 import { TimonConfigSchema } from '../config/schema.js';
 import { installWithRuntime, uninstallWithRuntime } from './packaged-install.js';
 import { agentBinDirs, markPackagedCli, serviceOptsForPlatform } from './service-environment.js';
-import { renderMacLauncher, renderWindowsLauncherConfig, type ServiceOpts } from './service-install.js';
+import { renderMacLauncher, renderPlist, renderWindowsLauncherConfig, type ServiceOpts } from './service-install.js';
 
 const DESKTOP_KEYS = ['TIMON_DESKTOP_EMBEDDED', 'TIMON_DESKTOP_SERVICE', 'TIMON_DESKTOP_VERSION', 'TIMON_DESKTOP_UPGRADE'];
 
@@ -62,9 +62,9 @@ function base(platform: NodeJS.Platform): ServiceOpts {
 }
 
 /** What `timon service install` builds, from the packaged CLI launcher. */
-function cliOptions(platform: NodeJS.Platform, versions: NodeJS.ProcessVersions): ServiceOpts {
+function cliOptions(platform: NodeJS.Platform, versions: NodeJS.ProcessVersions, home: string = configuredHome()): ServiceOpts {
   const env: NodeJS.ProcessEnv = { ELECTRON_RUN_AS_NODE: '1' };
-  markPackagedCli(env, versions, '0.1.3', configuredHome());
+  markPackagedCli(env, versions, '0.1.3', home);
   return withProcessEnv(env, () => serviceOptsForPlatform(base(platform), env, EXECUTABLES[platform]!, 3110));
 }
 
@@ -146,6 +146,36 @@ test('TODO #206: the Linux unit and the Windows task of the packaged CLI are mar
   const { env } = JSON.parse(renderWindowsLauncherConfig(cliOptions('win32', electron))) as { env: Record<string, string> };
   assert.equal(env.ELECTRON_RUN_AS_NODE, '1');
   assert.equal(env.TIMON_DESKTOP_SERVICE, '1');
+});
+
+test('a first install, before any config, writes the web app flag and the desktop\'s app port on every OS', () => {
+  const fresh = mkdtempSync(join(tmpdir(), 'timon-cli-'));
+  const win = JSON.parse(renderWindowsLauncherConfig(cliOptions('win32', electron, fresh))) as { env: Record<string, string> };
+  assert.equal(win.env.PORT, '3010');
+  assert.equal(win.env.TIMON_APP_ENABLED, '1');
+  assert.equal(win.env.TIMON_APP_PORT, '3110');
+
+  const plist = renderPlist(cliOptions('darwin', electron, fresh));
+  assert.match(plist, /<key>TIMON_APP_ENABLED<\/key><string>1<\/string>/);
+  assert.match(plist, /<key>TIMON_APP_PORT<\/key><string>3110<\/string>/);
+  const launcher = renderMacLauncher(cliOptions('darwin', electron, fresh));
+  assert.match(launcher, /^export TIMON_APP_ENABLED='1'$/m);
+  assert.match(launcher, /^export TIMON_APP_PORT='3110'$/m);
+
+  const unit = cliOptions('linux', electron, fresh).unitContent ?? '';
+  assert.match(unit, /Environment="TIMON_APP_ENABLED=1"/);
+  assert.match(unit, /Environment="TIMON_APP_PORT=3110"/);
+
+  // Ports the desktop moved because 3010 was taken: the service follows them.
+  writeFileSync(join(fresh, 'desktop-bootstrap.json'), JSON.stringify({ daemonPort: 3020, appPort: 3120 }));
+  const moved = JSON.parse(renderWindowsLauncherConfig(cliOptions('win32', electron, fresh))) as { env: Record<string, string> };
+  assert.equal(moved.env.TIMON_APP_PORT, '3120');
+});
+
+test('an install over an existing config leaves the web app to that config on Windows', () => {
+  const { env } = JSON.parse(renderWindowsLauncherConfig(cliOptions('win32', electron))) as { env: Record<string, string> };
+  assert.equal(env.TIMON_APP_ENABLED, undefined);
+  assert.equal(env.TIMON_APP_PORT, undefined);
 });
 
 test('installWithRuntime: a source checkout installs without staging anything', async () => {

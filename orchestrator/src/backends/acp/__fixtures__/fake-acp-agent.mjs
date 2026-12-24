@@ -9,6 +9,7 @@
  *   permform  asks permission for a tool titled `ask_user` (a form card), reports the answer
  *   permslow  asks permission, then waits for the answer AND a cancel
  *   slow      streams a chunk, then waits for session/cancel → cancelled
+ *   late      streams a chunk, waits 1.5 s, streams `final fragment`, then end_turn
  *   hang      never answers the prompt
  *   die       one chunk, then exits with code 3 in the middle of the turn
  *   fs        asks fs/read_text_file and terminal/create, reports the errors
@@ -266,6 +267,11 @@ async function prompt(id, sessionId, text) {
       chunk(sessionId, 'working');
       await cancelled;
       return out({ id, result: { stopReason: 'cancelled' } });
+    case 'late':
+      chunk(sessionId, 'working');
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      chunk(sessionId, 'final fragment');
+      return out({ id, result: { stopReason: 'end_turn' } });
     case 'hang':
       return undefined;
     case 'die':

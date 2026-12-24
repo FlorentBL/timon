@@ -205,6 +205,27 @@ test('opencode keeps its cache and state in the profile\'s folder, which the fen
   }
 });
 
+test('Hermes keeps its Python bytecode cache in the profile\'s folder, which the fence lets its missions write', async () => {
+  const { TIMON_HOME } = await import('../paths.js');
+  const { resolveFence, fenceAccess } = await import('../host/isolation.js');
+  const { config } = await import('../config/load.js');
+  const cfg = config();
+  const o = opts();
+  const spawn = await buildUnderSeal('hermes', o);
+  const folder = join(TIMON_HOME, 'provider-cache', 'provider-acp', 'profiles', 'hermes');
+  assert.equal(spawn.env?.PYTHONPYCACHEPREFIX, join(folder, 'pycache'));
+  assert.equal(spawn.env?.XDG_CACHE_HOME, undefined, 'only the bytecode cache moves');
+  assert.equal(spawn.env?.PYTHONDONTWRITEBYTECODE, undefined, 'the cache stays on, in a writable place');
+  const policy = resolveFence(
+    { ...cfg, host: { ...cfg.host, isolation: { ...cfg.host.isolation, filesystem: 'enforce' } } },
+    { timonHome: TIMON_HOME, cwd: o.cfg.cwd, backend: 'hermes', missionId: o.missionId, providerPlugin: 'provider-acp', providerProfile: 'hermes' },
+  );
+  assert.equal(fenceAccess(policy, join(spawn.env?.PYTHONPYCACHEPREFIX ?? '/', 'Users', 'x', 'module.cpython-314.pyc')).write, true, 'writable under the fence');
+  for (const id of ['opencode', 'antigravity'] as const) {
+    assert.equal((await buildUnderSeal(id, opts())).env?.PYTHONPYCACHEPREFIX, undefined, id);
+  }
+});
+
 test('a daemon one-shot on opencode carries the deny config; a mission, and the agents without the lever, do not', async () => {
   const oneShot = await buildUnderSeal('opencode', opts({ oneShot: true }));
   const config = JSON.parse(oneShot.env?.OPENCODE_CONFIG_CONTENT ?? '{}') as { permission?: Record<string, unknown> };

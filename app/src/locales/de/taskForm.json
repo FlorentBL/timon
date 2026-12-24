@@ -96,7 +96,7 @@
     },
     "permission": "Berechtigung",
     "permissionModes": {
-      "default": "Vom Agenten geerbt",
+      "default": "Projektrolle oder Agent",
       "acceptEdits": "acceptEdits",
       "plan": "plan",
       "bypassPermissions": "bypassPermissions"

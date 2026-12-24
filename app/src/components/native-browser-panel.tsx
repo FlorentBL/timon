@@ -264,7 +264,11 @@ export function NativeBrowserView({ agent, visible, available, capabilityError, 
     if (media.phase === 'connecting') streamTriedOn.current = lane;
     else if (media.phase === 'error' && watchingLane && streamTriedOn.current === lane) setLaneStreamFailed(lane);
   }, [watchingLane, media.phase, lane]);
-  const queuedInput = useMemo(() => browserInputQueue((event) => execute('input', { event }), (err) => setError((err as Error).message)), [execute]);
+  const queuedInput = useMemo(() => browserInputQueue(({ tabId, ...event }) => execute('input', tabId ? { event, tabId } : { event }), (err) => {
+    // The agent switched tabs under the user's hand: the gesture is dropped, and
+    // the next status shows the tab that is there now.
+    if ((err as { code?: string }).code !== 'browser_tab_changed') setError((err as Error).message);
+  }), [execute]);
   useEffect(() => () => queuedInput.cancel(), [queuedInput]);
 
   useEffect(() => {
@@ -499,7 +503,12 @@ export function NativeBrowserView({ agent, visible, available, capabilityError, 
     lastGesture.current = Date.now();
     if (holder === 'other' && status?.running) void command('claimControl');
   };
-  const sendInput = useCallback((event: RemoteInput) => { if (controlled) queuedInput.push(event); }, [queuedInput, controlled]);
+  // Input names the tab the user aims at. A hover and a release go to the tab
+  // that is there: neither acts on its own, and a held button must come up.
+  const aimedTabId = status?.activeTabId;
+  const sendInput = useCallback((event: RemoteInput) => {
+    if (controlled) queuedInput.push(event.type === 'move' || event.type === 'up' ? event : { ...event, tabId: aimedTabId });
+  }, [queuedInput, controlled, aimedTabId]);
   const runAction = useCallback<BrowserCommand>(async <T,>(action: string, data: Record<string, unknown> = {}): Promise<T> => {
     const result = await execute<T>(action, data);
     if (action === 'fileUploadBegin' || action === 'fileUploadChunk') return result;

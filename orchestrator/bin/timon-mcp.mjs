@@ -72,7 +72,7 @@
 import readline from 'node:readline';
 import { TOOLS, runTool, stdioContext, TextResult } from './timon-mcp-catalog.mjs';
 import { compactRequested, compactTool, compactTools, TIMON_COMPACT, TOOL_HELP, toolHelp } from './mcp-compact.mjs';
-import { createToolset, toolsetRequested } from './mcp-toolset.mjs';
+import { createToolset, familiesRequested, toolsetRequested } from './mcp-toolset.mjs';
 
 // A CLI with a small budget of tool schemas gets every tool in short (`mcp-compact.mjs`), plus `tool_help`.
 const COMPACT = compactRequested();
@@ -86,6 +86,7 @@ const TOOLSET = PROFILE ? createToolset({
   readAccess: readToolAccess,
   readSaved: readSavedToolset,
   save: saveToolset,
+  families: PROFILE === 'local' ? familiesRequested() : [],
   ...(COMPACT ? { listedForm: (tool) => compactTool(tool, TIMON_COMPACT[tool.name]) } : {}),
 }) : null;
 // Shallow only here: `tool_help` reads back what it leaves out. The profile's core above is not shallow, `tool_get` opens a tool whole.

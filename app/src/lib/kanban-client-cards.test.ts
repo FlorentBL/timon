@@ -84,7 +84,7 @@ test('a card shows its agent, model, idea tags, schedule and dependency counts',
     // Agent: its own picture, its sheet's role, the running dot and time.
     const running = card('base-aaaaaa')!;
     assert.equal(running.querySelector('img')?.getAttribute('src'), '/api/uploads/coder.png', 'the agent\'s real avatar');
-    assert.match(text('base-aaaaaa'), /coder · 26 min/, 'role from the agent\'s sheet, then the running time');
+    assert.match(text('base-aaaaaa'), /coder · 26m/, 'role from the agent\'s sheet, then the running time');
     assert.ok(running.querySelector('[aria-label="Running"]'), 'the running dot');
     assert.ok(!card('next-bbbbbb')!.querySelector('[aria-label="Running"]'), 'no dot on a queued task');
 

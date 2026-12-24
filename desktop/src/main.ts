@@ -20,7 +20,7 @@ import { join, resolve } from 'node:path';
 import { hostname } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import {
-  controlDesktopService, daemonLogHint, forgetMissingWindowsService, forgetServiceStopped, hasDesktopService, repairSessionWitness,
+  controlDesktopService, DPAPI_LOCKED_CHECK_AFTER_MS, daemonLogHint, forgetMissingWindowsService, forgetServiceStopped, hasDesktopService, repairSessionWitness,
   restartDesktopService, serviceStoppedByUser, startDesktopService, startStoppedServiceFailureMessage, stopServiceCopy, stopServiceFailureMessage,
   endWindowsLauncher, serviceHeldOutSince, windowsRestartSeams, windowsServiceRefusedFile, windowsTaskRunning,
   readWindowsTask, disableWindowsTask, type WindowsTaskReading,
@@ -48,6 +48,7 @@ import {
 import { queueAppImageRelaunch } from './appimage-restart.js';
 import { LEAVE as UNLOAD_LEAVE, unloadPrompt } from './unload-prompt.js';
 import { daemonEnvOverrides, loadDesktopConfig, originOf, packagedFirstRun, resolveTimonHome, type DesktopConfig } from './config.js';
+import { liftConnectionLimit } from './connection-limit.js';
 import { confirmForeign, isTimon, probeHealth, unidentified, waitForHealth, type HealthResult } from './health.js';
 import {
   daemonEntryOf,
@@ -131,6 +132,8 @@ import { appMenuTemplate, newWindowCopy, newWindowShortcut } from './app-menu.js
 import { contextMenuTemplate, type LinkActions } from './context-menu.js';
 import { launchedOtherBuild, shellBuild, staleShellCopy, type LaunchData } from './shell-build.js';
 import { shellLocalesDir, shellText, useShellLocales } from './shell-i18n.js';
+import { COOKIE_WATCHDOG_RELAUNCHED_ENV, startCookieWatchdog } from './cookie-watchdog.js';
+import { pageHealth } from './page-health.js';
 import { REINSTALL_URL, checkRuntime, describeRuntimeProblem, incompleteInstallDialog, runtimeDir, type RuntimeProblem } from './runtime-integrity.js';
 import { LOCALE_COOKIE, ShellLocale } from './shell-locale.js';
 import { devShellName } from './linux-desktop.js';
@@ -794,8 +797,21 @@ function createPage(record: AppWindow, machineId: string | null, url: string): P
   contents.on('did-fail-load', (_event, errorCode, _desc, _url, isMainFrame) => {
     if (isMainFrame && isTransientLoadError(errorCode)) void startup.retry();
   });
+  // A page that freezes or whose renderer dies says so and offers a reload, instead of staying frozen or blank (TODO #1435).
+  const health = pageHealth({
+    t: () => shellText(uiLocale()),
+    title: DISPLAY_NAME,
+    log: (line) => console.log(`${line} (page ${id})`),
+    ask: (box) => w.isDestroyed() ? Promise.resolve({ response: box.cancelId }) : dialog.showMessageBox(w, box),
+    reload: () => { if (!contents.isDestroyed()) contents.reload(); },
+    ignoring: () => quitInProgress || uninstalling || record.closing || contents.isDestroyed() || w.isDestroyed(),
+  });
+  contents.on('unresponsive', health.unresponsive);
+  contents.on('responsive', health.responsive);
+  contents.on('render-process-gone', (_event, details) => health.renderProcessGone(details));
   // Everything the shell kept of the page goes with it: its listeners went with its webContents.
   contents.once('destroyed', () => {
+    health.dispose();
     record.pages.forget(id);
     if (!w.isDestroyed()) w.contentView.removeChildView(view);
     detachBrowser(id);
@@ -1662,6 +1678,27 @@ function offerServiceInstall(cfg: DesktopConfig): void {
 }
 
 /**
+ * Windows: the session's DPAPI refuses the session witness, and sealing it
+ * again (above) refused too: the service's launcher keeps waiting and nothing
+ * but a Windows sign-out and sign-in unlocks it (#446). Said at once, with that
+ * fix, instead of the generic "does not answer" after the full wait. The
+ * launcher starts the daemon by itself once DPAPI opens.
+ */
+function offerDpapiLocked(cfg: DesktopConfig): void {
+  failStartup();
+  const locale = uiLocale();
+  const t = startupText(locale);
+  void reportProblem({
+    type: 'warning',
+    message: t('startup.dpapiLocked'),
+    detail: t('startup.dpapiLockedDetail', {
+      reopen: reopenHint(locale, tray !== null, DISPLAY_NAME),
+      logHint: daemonLogHint(locale, cfg.home, hasDesktopService(cfg.home)),
+    }),
+  });
+}
+
+/**
  * Windows: the boot task is gone (an uninstall deleted it, a reinstall did not
  * write it back). Before any daemon starts, so the runner finds the port free;
  * the same runner as an update registers it and removes it again if its
@@ -2125,10 +2162,14 @@ async function main(): Promise<void> {
   // The session witness the launcher waits on can go stale (password reset):
   // sealed again here, in the user's own session. Not awaited, the launcher
   // retries every 10 s whatever this answers.
+  // The verdict is read again below: a locked DPAPI ends the wait for the service early (#446).
+  let witnessVerdict: Promise<Awaited<ReturnType<typeof repairSessionWitness>>> | null = null;
   if (winService && serviceInstalled) {
-    void repairSessionWitness(cfg.home)
-      .then(result => console.log(`[desktop] session witness: ${result}`))
-      .catch((error: unknown) => console.error('[desktop] session witness check failed', error));
+    witnessVerdict = repairSessionWitness(cfg.home).catch((error: unknown) => {
+      console.error('[desktop] session witness check failed', error);
+      return 'skipped' as const;
+    });
+    void witnessVerdict.then(result => console.log(`[desktop] session witness: ${result}`));
   }
   let serviceUnusable = false;
   const upgradeNeeded = serviceUpgradeNeeded(cfg.home, app.getVersion(), {
@@ -2287,12 +2328,25 @@ async function main(): Promise<void> {
       // Windows ran the task this time: kept, the marker would keep the setup
       // on the portable mode and the repair offer silent (TODO #342).
       clearServiceRefused(cfg.home);
-      const serviceHealth = await waitForHealth(daemonOrigin, SERVICE_BOOT_BUDGET_MS);
+      // A daemon that answers within the first seconds wins whatever the witness says;
+      // only a silent one is asked whether the session's DPAPI is locked, so the
+      // happy path loses nothing and a locked session does not wait the full budget.
+      let waitedMs = witnessVerdict ? DPAPI_LOCKED_CHECK_AFTER_MS : SERVICE_BOOT_BUDGET_MS;
+      let serviceHealth = await waitForHealth(daemonOrigin, waitedMs);
+      let dpapiLocked = false;
+      if (!serviceHealth.ok && witnessVerdict) {
+        dpapiLocked = (await witnessVerdict) === 'locked';
+        if (!dpapiLocked) {
+          serviceHealth = await waitForHealth(daemonOrigin, SERVICE_BOOT_BUDGET_MS - waitedMs);
+          waitedMs = SERVICE_BOOT_BUDGET_MS;
+        }
+      }
       daemonUp = isTimon(serviceHealth, cfg.home);
       noteDesktopOpened(cfg);
-      console.log(`[desktop] service health after ${SERVICE_BOOT_BUDGET_MS / 1000}s: ${describeHealth(serviceHealth, cfg.home)}`);
+      console.log(`[desktop] service health after ${waitedMs / 1000}s: ${describeHealth(serviceHealth, cfg.home)}`);
       refreshTray(cfg, uiUrl);
       if (daemonUp) { await completeApprovedUpdate(cfg); showWindow(uiUrl); }
+      else if (dpapiLocked) offerDpapiLocked(cfg);
       else offerServiceInstall(cfg);
     }
   } else if (cfg.daemon.supervisor === 'none' || app.isPackaged) {
@@ -2357,6 +2411,8 @@ const configuredAtLaunch = existsSync(join(desktopHome, 'timon.config.json'));
 // Also inherited by app.relaunch: never create or select another instance.
 process.env.TIMON_HOME = desktopHome;
 app.setPath('userData', shellUserData(desktopHome));
+// Here, at the top level: the switch counts only if set before any session exists.
+liftConnectionLimit(app.commandLine, originOf(loadDesktopConfig(desktopHome, { packaged: app.isPackaged }).app.listen));
 layoutKeeper = new WindowLayoutKeeper(readWindowLayout(desktopHome), {
   snapshot: () => liveWindows().map(savedWindow),
   write: (layout) => writeWindowLayout(desktopHome, layout),
@@ -2594,6 +2650,25 @@ function startShell(): void {
     log: (line) => console.log(`[desktop] late handover: ${line}`),
   });
   app.once('before-quit', () => lateAdoption.stop());
+  // Windows only, where the network service was seen to stop answering (TODO #1435): a store that misses two probes
+  // in a row relaunches the shell once. A quit also stops the browser profiles, whose cookies are copied first.
+  if (process.platform === 'win32') {
+    startCookieWatchdog({
+      probe: () => session.defaultSession.cookies.get({ name: 'timon-watchdog-probe' }),
+      relaunch: () => {
+        // Inherited by the relaunched shell: a store still stuck there is reported, not relaunched again.
+        process.env[COOKIE_WATCHDOG_RELAUNCHED_ENV] = '1';
+        const options = relaunchOptions(process.platform, process.env, process.argv);
+        if (options.execPath) queueAppImageRelaunch(options.execPath, options.args, desktopHome); else app.relaunch(options);
+        app.quit();
+        // A quit held by a stuck store must not keep the frozen shell alive: the relaunch is already queued.
+        setTimeout(() => app.exit(0), 20_000).unref();
+      },
+      log: (line) => console.log(line),
+      paused: () => quitInProgress || uninstalling || updateApproved,
+      alreadyRelaunched: process.env[COOKIE_WATCHDOG_RELAUNCHED_ENV] === '1',
+    });
+  }
   ipcMain.handle(SELECT_DIRECTORY_CHANNEL, async (event, defaultPath: unknown) => {
     const parent = senderWindow(event)?.window;
     return selectDirectory(senderOf(event), senderOrigin(event), defaultPath, (options) => dialog.showOpenDialog(parent!, options));
