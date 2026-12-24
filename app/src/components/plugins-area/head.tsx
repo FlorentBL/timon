@@ -4,9 +4,10 @@
  * The head of the area's homes and lists: the two worlds (plugins with their
  * MCP connectors, and skills), then the types as filters. Each is a host that
  * paints its slot's occupant, the product's while no plugin took it. An item's
- * page has neither.
+ * page has neither. Under 900 px the area's head (`mobile-head.tsx`) says both
+ * itself from the same values: only a plugin's occupant stays painted here.
  */
-import { useEffect, useRef, type ReactElement } from 'react';
+import type { ReactElement } from 'react';
 import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { Blocks, Cpu, LayoutGrid, Palette, Plug, ScrollText, type LucideIcon } from 'lucide-react';
@@ -26,7 +27,7 @@ import {
   PluginTypesProvider, PluginWorldsProvider, usePluginTypes, usePluginWorlds,
   type PluginTypeChip, type PluginTypesValue, type PluginWorld, type PluginWorldsValue,
 } from './head-context';
-import { Piece } from './pieces';
+import { Piece, useClaimed } from './pieces';
 import { searchSkills } from './skills/source';
 import { useAreaSources } from './sources';
 
@@ -40,7 +41,7 @@ export function ProductPluginWorlds(): ReactElement | null {
   const value = usePluginWorlds();
   if (!value) return null;
   return (
-    <nav aria-label={t('pluginsArea.worlds.label')} className="grid grid-cols-2 gap-2 rounded-3xl bg-chrome p-2 max-[520px]:gap-1 max-[520px]:p-1">
+    <nav aria-label={t('pluginsArea.worlds.label')} className="grid grid-cols-2 gap-2 rounded-3xl bg-chrome p-2">
       {value.worlds.map((world) => {
         const Icon = WORLD_ICONS[world.id];
         return (
@@ -50,20 +51,20 @@ export function ProductPluginWorlds(): ReactElement | null {
             aria-current={world.current ? 'page' : undefined}
             data-world={world.id}
             className={cn(
-              'group flex min-w-0 items-center gap-3.5 rounded-[17px] px-4 py-3.5 text-left text-muted-foreground transition-colors max-[680px]:gap-2.5 max-[680px]:px-2.5 max-[680px]:py-2.5',
+              'group flex min-w-0 items-center gap-3.5 rounded-[17px] px-4 py-3.5 text-left text-muted-foreground transition-colors',
               'hover:bg-card/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
               'aria-[current=page]:bg-card aria-[current=page]:text-foreground aria-[current=page]:shadow-sm',
             )}
           >
-            <span className="grid size-11 shrink-0 place-items-center rounded-[13px] bg-foreground/[0.08] group-aria-[current=page]:bg-primary group-aria-[current=page]:text-primary-foreground max-[680px]:size-8 max-[680px]:rounded-[10px]">
-              <Icon className="size-5 max-[680px]:size-4" aria-hidden />
+            <span className="grid size-11 shrink-0 place-items-center rounded-[13px] bg-foreground/[0.08] group-aria-[current=page]:bg-primary group-aria-[current=page]:text-primary-foreground">
+              <Icon className="size-5" aria-hidden />
             </span>
             <span className="min-w-0">
-              <span className="block text-[17px] font-semibold -tracking-[0.01em] max-[680px]:text-[14px]">
+              <span className="block text-[17px] font-semibold -tracking-[0.01em]">
                 {world.name}
-                {world.count !== null && <span className="ml-1.5 text-[14px] font-normal tabular-nums text-muted-foreground max-[680px]:hidden">{world.count}</span>}
+                {world.count !== null && <span className="ml-1.5 text-[14px] font-normal tabular-nums text-muted-foreground">{world.count}</span>}
               </span>
-              <span className="block text-[13px] leading-snug text-muted-foreground max-[680px]:hidden">{world.text}</span>
+              <span className="block text-[13px] leading-snug text-muted-foreground">{world.text}</span>
             </span>
           </Link>
         );
@@ -74,23 +75,9 @@ export function ProductPluginWorlds(): ReactElement | null {
 
 export function ProductPluginTypes(): ReactElement | null {
   const value = usePluginTypes();
-  const row = useRef<HTMLElement>(null);
-  // Counts arriving change the widths as much as another type being shown.
-  const layout = value?.types.map((chip) => `${chip.id}:${chip.count}:${chip.current}`).join();
-  // On a narrow screen the row scrolls: the type on screen is brought into it,
-  // by moving the row alone and never the page.
-  useEffect(() => {
-    const nav = row.current;
-    const chip = nav?.querySelector('[aria-current="page"]');
-    if (!nav || !chip) return;
-    const box = nav.getBoundingClientRect();
-    const { left, right } = chip.getBoundingClientRect();
-    if (right > box.right) nav.scrollLeft += right - box.right;
-    else if (left < box.left) nav.scrollLeft -= box.left - left;
-  }, [layout]);
   if (!value) return null;
   return (
-    <nav ref={row} aria-label={t('pluginsArea.types.label')} className="mt-3.5 flex flex-wrap gap-2 max-[680px]:flex-nowrap max-[680px]:overflow-x-auto max-[680px]:[scrollbar-width:none]">
+    <nav aria-label={t('pluginsArea.types.label')} className="mt-3.5 flex flex-wrap gap-2">
       {value.types.map((chip) => {
         const Icon = TYPE_ICONS[chip.id];
         return (
@@ -151,7 +138,11 @@ export function headOf(pathname: string, catalogOn: boolean): { worlds: boolean;
   };
 }
 
-export function AreaHead(): ReactElement | null {
+/**
+ * What the two pieces are painted with. `everywhere`: whatever the view, for
+ * the narrow screen's head, which stays up from a view to another.
+ */
+export function useHeadValues(everywhere = false): { worlds: PluginWorld[]; types: PluginTypeChip[] } {
   const pathname = usePathname();
   const params = useSearchParams();
   const rights = useWorldRights();
@@ -163,7 +154,8 @@ export function AreaHead(): ReactElement | null {
   const space = spaceOfPath(pathname);
   const state = space === 'skills'
     ? { type: null, domain: null, q: skillsLocation(pathname).view === 'search' ? params.get('q') ?? '' : '' }
-    : browseState(pathname, params);
+    // A view that lists nothing to filter holds no type nor domain.
+    : everywhere && !shown.types ? { type: null, domain: null, q: '' } : browseState(pathname, params);
   const { q, domain, type } = state;
   const read = (status: string): boolean => status === 'ready' || status === 'failed';
   const listed = (!rights.plugins || installed !== null) && (!rights.connectors || read(sources.connectors.status));
@@ -171,7 +163,7 @@ export function AreaHead(): ReactElement | null {
 
   const mainWorld = rights.plugins || rights.connectors;
   const worlds: PluginWorld[] = [];
-  if (shown.worlds && mainWorld && rights.skills) {
+  if ((everywhere || shown.worlds) && mainWorld && rights.skills) {
     const terms = searchTerms(q);
     worlds.push({
       id: 'plugins',
@@ -196,7 +188,7 @@ export function AreaHead(): ReactElement | null {
   // Connectors alone are one type: nothing to filter.
   const allowed = rights.plugins ? BROWSE_TYPES.filter((id) => id !== 'mcp' || rights.connectors) : [];
   const counts = typeCounts(found.filter((entry) => inScope(entry, { type: null, domain })));
-  const types: PluginTypeChip[] = shown.types && allowed.length > 0
+  const types: PluginTypeChip[] = (everywhere ? space !== 'skills' : shown.types) && allowed.length > 0
     ? [
       { id: 'all', label: t('pluginsArea.types.all'), count: null, href: browseHref({ type: null, domain, q }), current: type === null },
       ...allowed.map((id): PluginTypeChip => ({
@@ -209,11 +201,24 @@ export function AreaHead(): ReactElement | null {
     ]
     : [];
 
+  return { worlds, types };
+}
+
+export function AreaHead(): ReactElement | null {
+  const { worlds, types } = useHeadValues();
+  const ownWorlds = useClaimed(PLUGINS_WORLDS_SLOT);
+  const ownTypes = useClaimed(PLUGINS_TYPES_SLOT);
   if (worlds.length === 0 && types.length === 0) return null;
+  // Narrow, Timon's own pieces are said by the area's head: a plugin's stay.
+  const kept = (ownWorlds && worlds.length > 0) || (ownTypes && types.length > 0);
   return (
-    <div className={cn(CATALOG_COLUMN, 'pt-[22px] max-[680px]:pt-4')} data-testid="area-head">
-      {worlds.length > 0 && <PluginWorlds value={{ worlds }} />}
-      {types.length > 0 && <PluginTypes value={{ types }} />}
+    <div className={cn(CATALOG_COLUMN, 'pt-[22px]', kept ? 'max-[900px]:pt-3' : 'max-[900px]:hidden')} data-testid="area-head">
+      {worlds.length > 0 && (
+        <div className={ownWorlds ? undefined : 'max-[900px]:hidden'}><PluginWorlds value={{ worlds }} /></div>
+      )}
+      {types.length > 0 && (
+        <div className={ownTypes ? undefined : 'max-[900px]:hidden'}><PluginTypes value={{ types }} /></div>
+      )}
     </div>
   );
 }

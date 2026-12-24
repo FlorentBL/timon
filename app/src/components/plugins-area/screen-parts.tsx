@@ -12,7 +12,7 @@ import { CATALOG_COLUMN, READING_COLUMN } from './column';
 /** `reading`: the page of one item, in its narrower column. */
 export function Screen({ children, testId, reading = false }: { children: ReactNode; testId: string; reading?: boolean }): ReactElement {
   return (
-    <div className={cn(reading ? READING_COLUMN : CATALOG_COLUMN, 'pb-16 pt-[30px] max-[680px]:pt-5')} data-testid={testId}>
+    <div className={cn(reading ? READING_COLUMN : CATALOG_COLUMN, 'pb-16 pt-[30px] max-[900px]:pt-3')} data-testid={testId}>
       {children}
     </div>
   );

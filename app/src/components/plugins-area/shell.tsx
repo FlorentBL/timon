@@ -3,7 +3,8 @@
 /**
  * The frame of `/plugins`: the sidebar's island and the content's. The content
  * island is the one scroll of the area: each address keeps its position, given
- * back when the reader comes back to it.
+ * back when the reader comes back to it. Under 900 px the sidebar gives way to
+ * a head stuck on top of that scroll (`data-tight` while going down).
  */
 import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
@@ -14,6 +15,7 @@ import { AreaNavProvider, type AreaNav } from './area-nav';
 import { AREA_SCROLL } from './column';
 import { AreaFileDrop } from './file-drop';
 import { AreaHead } from './head';
+import { HEAD_FIRST_LINE, PluginsMobileHead } from './mobile-head';
 import { AreaPending } from './pending';
 import { visit, type Trail } from './trail';
 import { PluginsSidebar } from './sidebar';
@@ -29,6 +31,8 @@ export function PluginsShell({ children }: { children: ReactNode }): ReactElemen
   // The next address was reached with the browser's back or forward.
   const popped = useRef(false);
   const trail = useRef<Trail>([pathname]);
+  // Where the content stood at the last scroll: which way the reader goes.
+  const at = useRef(0);
   const [previous, setPrevious] = useState<string | null>(null);
 
   useEffect(() => {
@@ -48,11 +52,17 @@ export function PluginsShell({ children }: { children: ReactNode }): ReactElemen
     if (!node) return;
     const target = popped.current ? positions.current.get(address) ?? 0 : 0;
     popped.current = false;
-    node.scrollTop = target;
+    // A position given back is not the reader going down: the head stays whole.
+    const restore = (): void => {
+      node.scrollTop = target;
+      at.current = node.scrollTop;
+      node.removeAttribute('data-tight');
+    };
+    restore();
     if (target === 0 || Math.abs(node.scrollTop - target) < 1) return;
     // The view is not tall enough yet (a page still being read): again as it grows.
     const observer = new ResizeObserver(() => {
-      node.scrollTop = target;
+      restore();
       if (Math.abs(node.scrollTop - target) < 1) observer.disconnect();
     });
     for (const child of Array.from(node.children)) observer.observe(child);
@@ -79,15 +89,24 @@ export function PluginsShell({ children }: { children: ReactNode }): ReactElemen
 
   return (
     <AreaNavProvider value={nav}>
-      <div className="timon-island-backdrop relative z-[1] flex h-full min-h-0 gap-[var(--timon-island-gap)] max-[900px]:flex-col">
+      <div className="timon-island-backdrop relative z-[1] flex h-full min-h-0 gap-[var(--timon-island-gap)]">
         <PluginsSidebar />
         <AreaFileDrop />
         <div
           ref={content}
-          onScroll={(event) => { positions.current.set(shown.current, event.currentTarget.scrollTop); }}
-          className={`timon-island min-h-0 min-w-0 flex-1 ${AREA_SCROLL}`}
+          onScroll={(event) => {
+            const node = event.currentTarget;
+            positions.current.set(shown.current, node.scrollTop);
+            // A bounce past either end is not a change of direction.
+            const y = Math.max(0, Math.min(node.scrollTop, node.scrollHeight - node.clientHeight));
+            if (Math.abs(y - at.current) < 6) return;
+            node.toggleAttribute('data-tight', y > at.current && y > HEAD_FIRST_LINE);
+            at.current = y;
+          }}
+          className={`group/scroll timon-island min-h-0 min-w-0 flex-1 ${AREA_SCROLL}`}
           data-testid="plugins-content"
         >
+          <PluginsMobileHead />
           <AreaHead />
           {/* One element whatever the view holds, so the scroll restoration
               above sees it grow once a pending view arrives. */}

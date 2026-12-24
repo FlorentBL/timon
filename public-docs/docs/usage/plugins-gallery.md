@@ -38,7 +38,7 @@ The side column leads to:
 - **Timon modules**, the parts shipped with Timon, updated with it, which you can turn off when you do not use them;
 - **Install a file**, to [install a plugin from your computer](#install-a-plugin-from-your-computer), and **Add an MCP server**.
 
-With the **Plugin catalog** plugin off, there is no **Discover**, the subjects list your installed plugins and the MCP connectors only, and nothing contacts the catalog. On a narrow window the column becomes a band at the top. Press `/` to start a search; each view has its own address, which **Back** returns to where you left it.
+With the **Plugin catalog** plugin off, there is no **Discover**, the subjects list your installed plugins and the MCP connectors only, and nothing contacts the catalog. On a phone or a narrow window there is no column: the head of the page holds on two lines, **Plugins** and **Skills** with the search and **+** (add an MCP server, install a plugin file, open the Timon modules, or create and import skills), then the views and **Filters**, which opens the types and subjects from the bottom. The filters in use show under it: tap one to remove it. The first line slides away while you scroll down, unless your system asks for reduced motion. Press `/` to start a search; each view has its own address, which **Back** returns to where you left it.
 
 A row shows the plugin's name, description and version, with one action. A disabled plugin stays listed so it can be enabled again. A plugin from the catalog carries its trust level (**Official**, **Verified** or **Community**, see [Find and install plugins](find-and-install-plugins.md)); a package without a signature says **Unsigned**. Click a row for [the plugin's page](find-and-install-plugins.md#a-plugins-page): its **Settings**, **Permissions** and **Versions** tabs, and [**Uninstall**](find-and-install-plugins.md#uninstall-a-plugin).
 
@@ -119,7 +119,7 @@ Some plugins ship with Timon itself and are already there, marked **Official** â
 
 A superadmin can drag a plugin's `.tgz` or `.zip` archive from the computer onto any part of **Plugins**, side column included: **Drop to install this plugin** covers the page, and the drop opens the plugin's sheet. Take one file at a time. A folder cannot be dropped: choose it with the button below. While a window is open over the page, the page takes no drop.
 
-**Install a file**, at the bottom of the side column, opens a window with a drop zone (**Drop a plugin here**) and these buttons:
+**Install a file**, at the bottom of the side column (under **+** on a narrow window), opens a window with a drop zone (**Drop a plugin here**) and these buttons:
 
 - In the desktop app, **Choose a folder** (an unpacked plugin) or **Choose an archive**.
 - Connected to another machine, or in a browser, **Choose a folder** and **Choose an archive** list what is already on that machine; **Send from this computer** sends it an archive of yours.
