@@ -3,7 +3,8 @@
 /**
  * Adding an MCP server: paste what the service's documentation gives, say who
  * can use it, and Timon tries it before saving it. The text is read here, by
- * `lib/mcp-paste.ts`: pasting runs and sends nothing.
+ * `lib/mcp-paste.ts`: pasting runs and sends nothing. An install script is
+ * downloaded, never run, once the person asks for it (`install-script.tsx`).
  */
 import { useEffect, useRef, useState, type ClipboardEvent, type ReactElement } from 'react';
 import { CircleAlert } from 'lucide-react';
@@ -14,7 +15,7 @@ import { hasKey, t } from '@/lib/i18n';
 import {
   emptyDraft, freeId, ID_PATTERN, isIncomplete, transportOf, type McpDraft, type McpTransportBody,
 } from '@/lib/mcp-draft';
-import { readMcpPaste, redactPaste, restorePaste } from '@/lib/mcp-paste';
+import { readInstallScript, readMcpPaste, redactPaste, restorePaste } from '@/lib/mcp-paste';
 import { cn } from '@/lib/utils';
 import { useAccessChoice } from './access-state';
 import { ConnectorAccess } from './access-piece';
@@ -22,6 +23,7 @@ import { checkServer, listServerIds, readVault, saveServer, startSignIn, type Ch
 import {
   askedHeight, AskedFields, ServerHead, ServerPanel, ServerTabList, TransportFields, type DraftChange, type ServerTab,
 } from './draft-fields';
+import { InstallScriptNotice } from './install-script';
 import {
   Busy, ConsentWait, DoneScreen, Field, FIELD, McpBody, McpButton, McpDialog, McpFooter, McpHead, useConsentAnswer, whoSentence,
 } from './mcp-dialog';
@@ -86,8 +88,11 @@ export function AddDialog({ reserved, onClose, onCloseAutoFocus, onConsent }: {
   }, []);
 
   const read = (next: { shown: string; kept: string[] }): void => {
-    const drafts = readMcpPaste(restorePaste(next.shown, next.kept));
     setPaste(next);
+    show(readMcpPaste(restorePaste(next.shown, next.kept)));
+  };
+
+  const show = (drafts: McpDraft[]): void => {
     setFound(drafts);
     setDraft(drafts[0] ?? null);
     setTypedId(null);
@@ -205,7 +210,8 @@ export function AddDialog({ reserved, onClose, onCloseAutoFocus, onConsent }: {
       .then((tools) => setStep({ at: 'done', id: waiting.id, tools }));
   });
 
-  const unread = paste.shown.trim() !== '' && !draft;
+  const install = draft ? null : readInstallScript(restorePaste(paste.shown, paste.kept));
+  const unread = paste.shown.trim() !== '' && !draft && !install;
   const checking = step.at === 'checking';
 
   return (
@@ -260,6 +266,7 @@ export function AddDialog({ reserved, onClose, onCloseAutoFocus, onConsent }: {
                     draft ? 'max-h-[92px] min-h-[52px] text-[13px] text-muted-foreground focus:max-h-[190px]' : 'max-h-[190px] min-h-[92px] text-[14.5px]',
                   )}
                 />
+                {install && <InstallScriptNotice key={install.url} install={install} onFound={show} onByHand={byHand} />}
                 {unread && (
                   <div className="mt-2.5 text-[13.5px]">
                     <p role="status" className="m-0 flex gap-2 text-warning">
