@@ -29,6 +29,7 @@ import { proofText } from './pipeline-editor-model';
 import type { PipelineEditorValue } from './pipeline-editor-context';
 import { MAX_PROOFS } from './pipeline-edit-model';
 import { useLeaveGuard } from './pipeline-leave-guard';
+import { ListPane } from './list-pane';
 import {
   AddProof, AgentFields, agentTypeLabel, AssigneeField, assigneeText, ContractFields, HumanInstructionsField, IssueLines, Labelled, LegacyRunner,
   PassWhenField, PERSON, ProofRow, RepositoryField, RunnerField,
@@ -90,9 +91,13 @@ function TemplateTile({ tpl, size = 'sm' }: { tpl: TileTemplate; size?: 'sm' | '
 
 // ─── List ────────────────────────────────────────────────────────────────
 
-function LibraryList({ templates, selectedId, dirtyNew, canEdit, onSelect, onCreate }: {
+function LibraryList({ templates, selectedId, current, shown, dirty, dirtyNew, canEdit, onSelect, onCreate }: {
   templates: readonly StepTemplateView[];
   selectedId: string | null;
+  /** The name and picture of the template shown, for the folded list. */
+  current: string;
+  shown: TileTemplate | null;
+  dirty: boolean;
   dirtyNew: boolean;
   canEdit: boolean;
   onSelect: (id: string) => void;
@@ -106,8 +111,8 @@ function LibraryList({ templates, selectedId, dirtyNew, canEdit, onSelect, onCre
           selectedId === tpl.id ? 'bg-primary/10' : 'hover:bg-muted/60')}>
         <TemplateTile tpl={tpl} />
         <span className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate text-[13px] font-semibold">{nameOf(tpl)}</span>
-          <span className="truncate text-[11.5px] text-muted-foreground">
+          <span className="text-[13px] font-semibold [overflow-wrap:anywhere] pane-wide:truncate">{nameOf(tpl)}</span>
+          <span className="text-[11.5px] text-muted-foreground [overflow-wrap:anywhere] pane-wide:truncate">
             {executorText(tpl)}{tpl.builtin ? '' : ` · ${t('kanbanPipelines.library.version', { version: tpl.version })}`}
           </span>
         </span>
@@ -115,7 +120,7 @@ function LibraryList({ templates, selectedId, dirtyNew, canEdit, onSelect, onCre
     </li>
   );
   return (
-    <nav aria-label={t('kanbanPipelines.library.label')} className="timon-island flex max-h-64 w-full flex-none flex-col gap-4 overflow-y-auto p-3 lg:max-h-none lg:w-64">
+    <ListPane label={t('kanbanPipelines.library.label')} current={current} dirty={dirty} icon={shown && <TemplateTile tpl={shown} />}>
       <div className="flex flex-col gap-1">
         <h3 className="m-0 px-3 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{t('kanbanPipelines.library.builtin')}</h3>
         <ul className="m-0 flex list-none flex-col gap-0.5 p-0">{builtin.map(item)}</ul>
@@ -145,7 +150,7 @@ function LibraryList({ templates, selectedId, dirtyNew, canEdit, onSelect, onCre
           </ul>
         ) : <p className="m-0 px-3 text-[12px] text-muted-foreground">{t('kanbanPipelines.library.mineEmpty')}</p>}
       </div>
-    </nav>
+    </ListPane>
   );
 }
 
@@ -546,29 +551,33 @@ export function StepLibrary(): ReactElement {
   const shownTemplate = body ?? null;
 
   return (
-    <div data-step-library className="timon-island-backdrop flex min-h-0 flex-1 flex-col gap-[var(--timon-island-gap)] overflow-y-auto rounded-[var(--timon-island-radius)] p-[var(--timon-island-gap)] lg:flex-row lg:overflow-hidden">
+    // The container `pane-wide:` measures.
+    <div className="flex min-h-0 flex-1 flex-col [container-type:inline-size]">
+    <div data-step-library className="timon-island-backdrop flex min-h-0 flex-1 flex-col gap-[var(--timon-island-gap)] overflow-y-auto rounded-[var(--timon-island-radius)] p-1 pane-wide:flex-row pane-wide:overflow-hidden pane-wide:p-[var(--timon-island-gap)]">
       <LibraryList templates={templates} selectedId={isNew ? NEW_TEMPLATE_ID : selected?.id ?? null} dirtyNew={draft?.id === NEW_TEMPLATE_ID}
+        current={isNew ? shownTemplate?.name ?? '' : selected ? nameOf(selected) : t('kanbanPipelines.library.label')} shown={shownTemplate} dirty={dirty}
         canEdit={canEdit} onSelect={(id) => void select(id)} onCreate={() => void create()} />
       {/* The same layout as the pipelines: one header bar (name and badges
           on the left, actions on the right), the template's fields below. */}
-      <div data-template-workspace className="flex min-w-0 flex-none flex-col gap-[var(--timon-island-gap)] lg:min-h-0 lg:flex-1">
+      <div data-template-workspace className="flex min-w-0 flex-none flex-col gap-[var(--timon-island-gap)] pane-wide:min-h-0 pane-wide:flex-1">
         {shownTemplate && !error && (
-          <div data-template-header className="timon-island flex flex-none flex-col gap-2 px-4 py-3">
-                <header className="flex flex-wrap items-center gap-3 lg:flex-nowrap">
-                  <span className="flex min-w-0 flex-1 items-center gap-2">
-                    <TemplateTile tpl={shownTemplate} />
+          <div data-template-header className="timon-island flex flex-none flex-col gap-2 px-3 py-3 pane-wide:px-4">
+                <header className="flex flex-wrap items-center gap-3 pane-wide:flex-nowrap">
+                  <span className="flex min-w-0 flex-auto flex-wrap items-center gap-2 pane-wide:flex-1 pane-wide:flex-nowrap">
+                    {/* Narrow, the list's button above shows the picture and the name. */}
+                    <span className="hidden pane-wide:contents"><TemplateTile tpl={shownTemplate} /></span>
                     {readOnly ? (
-                      <h2 className="m-0 min-w-0 truncate text-[16px] font-semibold">{selected ? nameOf(selected) : shownTemplate.name}</h2>
+                      <h2 className="sr-only m-0 min-w-0 text-[16px] font-semibold pane-wide:not-sr-only pane-wide:truncate">{selected ? nameOf(selected) : shownTemplate.name}</h2>
                     ) : (
                       <Input data-template-name aria-label={t('kanbanPipelines.library.name')} value={shownTemplate.name} maxLength={120}
                         disabled={saving} onChange={(e) => change({ ...shownTemplate, name: e.target.value })}
-                        className={cn('h-8 w-64 min-w-0 max-w-full text-[15px] font-semibold', nameIssues.length && 'ring-1 ring-destructive')} />
+                        className={cn('h-8 w-full min-w-0 max-w-full text-[15px] font-semibold pane-wide:w-64', nameIssues.length && 'ring-1 ring-destructive')} />
                     )}
                     {!isNew && selected && <Chip>{t(selected.builtin ? 'kanbanPipelines.badge.builtin' : 'kanbanPipelines.badge.mine')}</Chip>}
                     {readOnly && <Chip>{t('kanbanPipelines.readOnly')}</Chip>}
                     {dirty && <Chip tone="accent">{t(isNew ? 'kanbanPipelines.edit.notSavedYet' : 'kanbanPipelines.edit.unsaved')}</Chip>}
                   </span>
-                  <span className="flex flex-none flex-wrap items-center gap-1.5">
+                  <span className="flex flex-wrap items-center gap-1.5 pane-wide:flex-none">
                     {isNew && pendingType && (
                       <Button type="button" size="sm" variant="ghost" data-template-cancel-new-type disabled={saving} onClick={cancelNewType}>
                         {t('kanbanPipelines.library.cancelNewType')}
@@ -628,11 +637,11 @@ export function StepLibrary(): ReactElement {
                 <IssueLines issues={placed.header} />
           </div>
         )}
-        <section aria-label={t('kanbanPipelines.library.editor')} className="timon-island flex min-w-0 flex-none flex-col overflow-y-auto lg:min-h-0 lg:flex-1">
+        <section aria-label={t('kanbanPipelines.library.editor')} className="timon-island flex min-w-0 flex-none flex-col overflow-y-auto pane-wide:min-h-0 pane-wide:flex-1">
           {error ? <p role="alert" className="m-auto p-6 text-[13px] text-destructive">{error}</p>
             : !shownTemplate ? <p className="m-auto p-6 text-[13px] text-muted-foreground">{t(loading ? 'kanbanPipelines.library.loading' : 'kanbanPipelines.library.empty')}</p>
               : (
-              <div data-template-editor={isNew ? NEW_TEMPLATE_ID : selected?.id} className="mx-auto flex w-full max-w-xl flex-col gap-4 p-5">
+              <div data-template-editor={isNew ? NEW_TEMPLATE_ID : selected?.id} className="mx-auto flex w-full max-w-xl flex-col gap-4 p-3 pane-wide:p-5">
                 {readOnly ? (
                   <p className="m-0 text-[12.5px]">{selected ? descriptionOf(selected) : shownTemplate.description}</p>
                 ) : (
@@ -657,6 +666,7 @@ export function StepLibrary(): ReactElement {
             )}
         </section>
       </div>
+    </div>
     </div>
   );
 }

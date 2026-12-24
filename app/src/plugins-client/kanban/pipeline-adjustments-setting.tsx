@@ -100,7 +100,7 @@ function AdjustmentInspector({ editor, pipeline, base, steps, onSteps, readOnly 
   const ruled = (id: string) => step.agentType !== undefined && (id === 'review_verdict' || id === 'approved_by_human');
   return (
     <aside data-adjustment-inspector={step.id} aria-label={t('kanbanPipelines.inspector.label')}
-      className="flex w-full flex-none flex-col gap-4 rounded-xl bg-card p-4 lg:w-80 lg:overflow-y-auto">
+      className="flex w-full flex-none flex-col gap-4 rounded-xl bg-card p-3 pane-wide:w-80 pane-wide:overflow-y-auto pane-wide:p-4">
       <fieldset disabled={editor.saving} className="contents">
         <header className="flex flex-col gap-0.5">
           <span className="text-[14px] font-semibold">{stepTitle(step)}</span>
@@ -230,7 +230,8 @@ function AdjustmentsDialog({ project, pipelines, stored, canWrite, onClose, onSa
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
-      <DialogContent data-pipeline-adjustments-dialog={project} className="flex max-h-[90vh] w-[min(1100px,95vw)] max-w-none flex-col gap-3 overflow-hidden">
+      <DialogContent data-pipeline-adjustments-dialog={project}
+        className="flex max-h-[90vh] w-[min(1100px,95vw)] max-w-none flex-col gap-3 overflow-hidden p-3 [container-type:inline-size] sm:p-6">
         <DialogTitle>{t('kanbanPipelines.adjust.title')}</DialogTitle>
         <DialogDescription>{t('kanbanPipelines.adjust.description', { project })}</DialogDescription>
         {!pipelines.length ? (
@@ -249,8 +250,8 @@ function AdjustmentsDialog({ project, pipelines, stored, canWrite, onClose, onSa
             {error && <p role="alert" data-adjust-error className="m-0 rounded-lg bg-destructive/10 px-3 py-2 text-[12.5px] text-destructive">{error}</p>}
             <IssueLines issues={issues.filter((i) => i.path[0] !== 'steps')} />
             {shown && editor && canvasEditor && (
-              <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto rounded-xl bg-muted/40 p-3 lg:flex-row lg:overflow-hidden">
-                <div className="min-w-0 flex-1 overflow-auto">
+              <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto rounded-xl bg-muted/40 p-1.5 pane-wide:flex-row pane-wide:overflow-hidden pane-wide:p-3">
+                <div className="min-w-0 flex-none pane-wide:flex-1 pane-wide:overflow-auto">
                   <Canvas pipeline={shown} editor={canvasEditor} adjusted={adjustedStepIds(steps)} />
                 </div>
                 <AdjustmentInspector editor={editor} pipeline={shown} base={base!} steps={steps} onSteps={setSteps} readOnly={readOnly} />

@@ -514,21 +514,61 @@ test('a built-in shows its translated name, an account\'s pipeline the name its 
   }
 });
 
-test('narrower than lg, the list, canvas and inspector stack and the editor scrolls', async () => {
+test('in a narrow pane, the list, canvas and inspector stack and the editor scrolls', async () => {
   const m = await mount();
   try {
     await m.render();
     await m.until(() => !!document.querySelector('[data-pipeline-inspector]'), 'the editor');
     const classes = (el: Element | null) => new Set((el?.getAttribute('class') ?? '').split(/\s+/));
     const editor = classes(document.querySelector('[data-pipeline-editor]'));
-    for (const c of ['flex-col', 'overflow-y-auto', 'lg:flex-row', 'lg:overflow-hidden']) assert.ok(editor.has(c), c);
-    // No fixed width below lg: each area takes the width of the screen.
+    // Side by side only in a wide pane (`pane-wide:`), measured on the editor's
+    // own width: a narrow island in a wide window stacks too.
+    assert.ok(classes(document.querySelector('[data-pipeline-editor]')!.parentElement).has('[container-type:inline-size]'));
+    for (const c of ['flex-col', 'overflow-y-auto', 'pane-wide:flex-row', 'pane-wide:overflow-hidden']) assert.ok(editor.has(c), c);
+    // No fixed width otherwise: each area takes the width of the pane.
     const list = classes(document.querySelector('nav[aria-label]'));
-    assert.ok(list.has('w-full') && list.has('lg:w-64') && !list.has('w-64'));
+    assert.ok(list.has('w-full') && list.has('pane-wide:w-64') && !list.has('w-64'));
+    // The list never scrolls on its own there: the editor holds the only scroll.
+    assert.equal([...list].some((c) => c === 'overflow-y-auto' || c.startsWith('max-h-')), false);
     const inspector = classes(document.querySelector('[data-pipeline-inspector]'));
-    assert.ok(inspector.has('w-full') && inspector.has('lg:w-80') && !inspector.has('w-80'));
+    assert.ok(inspector.has('w-full') && inspector.has('pane-wide:w-80') && !inspector.has('w-80'));
+    const drawing = classes(document.querySelector('[data-pipeline-canvas]'));
+    assert.ok(drawing.has('w-full') && drawing.has('pane-wide:w-fit') && !drawing.has('w-fit'), 'the drawing fits a narrow pane');
+    const card = classes(document.querySelector('[data-step-card]')!.parentElement);
+    assert.ok(card.has('w-full') && card.has('pane-wide:w-60') && !card.has('w-60'));
     const canvas = classes(document.querySelector('[data-pipeline-canvas]')!.parentElement);
-    assert.ok(canvas.has('flex-none') && canvas.has('overflow-x-auto') && canvas.has('lg:flex-1'), 'the canvas keeps its height and scrolls sideways');
+    assert.ok(canvas.has('flex-none') && canvas.has('overflow-x-auto') && canvas.has('pane-wide:flex-1'), 'the canvas keeps its height');
+  } finally {
+    await m.unmount();
+  }
+});
+
+test('in a narrow pane the list folds behind a button naming the pipeline, and a choice folds it back', async () => {
+  const m = await mount([], { can: true });
+  try {
+    await m.render();
+    await m.until(() => !!document.querySelector('[data-pipeline-canvas="full"]'), 'the editor');
+    const toggle = () => document.querySelector<HTMLButtonElement>('[data-list-toggle]')!;
+    const list = () => document.querySelector('nav[aria-label]')!;
+    const folded = () => list().classList.contains('hidden');
+    assert.equal(toggle().getAttribute('aria-controls'), list().id);
+    assert.ok(toggle().textContent?.includes('Code, review, merge, doc'), 'the button names what is shown');
+    assert.ok(toggle().classList.contains('pane-wide:hidden') && list().classList.contains('pane-wide:flex'), 'a wide pane keeps the list');
+    assert.deepEqual([folded(), toggle().getAttribute('aria-expanded')], [true, 'false']);
+
+    await m.click(toggle());
+    assert.deepEqual([folded(), toggle().getAttribute('aria-expanded')], [false, 'true']);
+    assert.ok(list().querySelector('[data-pipeline-create]'), '"New" stays reachable');
+
+    await m.click(document.querySelector('[data-pipeline-item="review-twice"]'));
+    await m.until(() => !!document.querySelector('[data-pipeline-canvas="review-twice"]'), 'the chosen pipeline');
+    assert.equal(folded(), true);
+    assert.ok(toggle().textContent?.includes('Review twice'));
+    assert.equal(document.activeElement, toggle(), 'the focus is not lost with the folded list');
+
+    await m.click(toggle());
+    await m.React.act(async () => { list().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+    assert.equal(folded(), true);
   } finally {
     await m.unmount();
   }
@@ -2007,13 +2047,16 @@ test('one header bar spans the canvas and the inspector; the list runs the full 
     assert.equal(workspace.firstElementChild, header, 'the bar comes first, over the canvas and the inspector');
     assert.ok(workspace.querySelector('[data-pipeline-inspector]'), 'the inspector sits under the same bar');
     const bar = header.querySelector('header')!;
-    assert.match(bar.className, /lg:flex-nowrap/, 'one line');
+    assert.match(bar.className, /pane-wide:flex-nowrap/, 'one line in a wide pane');
     const [left, right] = Array.from(bar.children);
     assert.ok(left!.querySelector('[data-pipeline-name]'), 'the name and its badges on the left');
     assert.ok(right!.querySelector('[data-pipeline-delete]') && right!.querySelector('[data-pipeline-save]'), 'Delete and Save on the right');
     const canvas = document.querySelector('[data-pipeline-canvas]')!;
     assert.equal(canvas.parentElement!.firstElementChild, canvas, 'the canvas starts directly with the steps');
-    assert.equal(document.querySelector('[data-pipeline-editor]')!.firstElementChild?.tagName, 'NAV', 'the list, from the top');
+    // Its button first, painted in a narrow pane only.
+    const [toggle, list] = Array.from(document.querySelector('[data-pipeline-editor]')!.children);
+    assert.ok(toggle!.matches('[data-list-toggle]') && toggle!.classList.contains('pane-wide:hidden'));
+    assert.equal(list!.tagName, 'NAV', 'the list, from the top');
   } finally {
     await m.unmount();
   }

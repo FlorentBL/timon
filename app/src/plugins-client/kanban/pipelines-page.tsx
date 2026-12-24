@@ -45,7 +45,9 @@ export function KanbanPipelinesPage(): ReactElement {
     </button>
   );
   return (
-    <div className="relative z-[1] flex h-full min-h-0 flex-col px-3 pb-4 pt-3 sm:px-6">
+    // The page can be a narrow island in a wide window: its margins follow its own width.
+    <div className="h-full min-h-0 [container-type:inline-size]">
+    <div className="relative z-[1] flex h-full min-h-0 flex-col px-2 pb-2 pt-3 pane-wide:px-6 pane-wide:pb-4">
       <header className="flex flex-wrap items-center gap-3 pb-3">
         <Link
           href="/kanban"
@@ -69,6 +71,7 @@ export function KanbanPipelinesPage(): ReactElement {
       <div role="tabpanel" id={`kanban-pipelines-panel-${tab}`} aria-labelledby={`kanban-pipelines-tab-${tab}`} className="flex min-h-0 flex-1 flex-col">
         {tab === 'steps' ? <StepLibrary /> : <PipelineEditorHost />}
       </div>
+    </div>
     </div>
   );
 }

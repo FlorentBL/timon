@@ -97,7 +97,7 @@ export function PipelineProposalPreview({ proposal }: { proposal: PipelinePropos
     <div data-kanban-proposal="pipeline" className="flex min-w-0 flex-col gap-3 text-[13px]">
       <PipelineChanges proposal={proposal} />
       {/* The editor's canvas, read-only: it scrolls inside the card rather than widening the conversation. */}
-      <div data-proposal-canvas className="max-h-[440px] overflow-auto rounded-lg bg-muted/30">
+      <div data-proposal-canvas className="max-h-[440px] overflow-auto rounded-lg bg-muted/30 [container-type:inline-size]">
         <Canvas pipeline={pipeline} editor={readOnlyEditor(pipeline)} />
       </div>
       <Block title={t('kanbanPipelines.proposal.steps')}>
