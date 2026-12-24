@@ -117,10 +117,12 @@ Some plugins ship with Timon itself and are already there, marked **Official** �
 
 ## Install a plugin from your computer
 
-A superadmin sees **Install a file** at the bottom of the side column of **Marketplace**. It opens a window with **Install a plugin**:
+A superadmin can drag a plugin's `.tgz` or `.zip` archive from the computer onto any part of **Marketplace**, side column included: **Drop to install this plugin** covers the page, and the drop opens the plugin's sheet. Take one file at a time. A folder cannot be dropped: choose it with the button below. While a window is open over the page, the page takes no drop.
 
-- In the desktop app, choose **Choose a plugin folder…** (an unpacked plugin) or **Choose a plugin archive (.tgz or .zip)…**.
-- Connected to another machine, or in a browser, pick a plugin folder or archive that is already on that machine (**Choose a plugin folder on the connected machine…**, **Choose a plugin archive on the connected machine…**), or **Send an archive from this computer…**.
+**Install a file**, at the bottom of the side column (under **+** on a narrow window), opens a window with a drop zone (**Drop a plugin here**) and these buttons:
+
+- In the desktop app, **Choose a folder** (an unpacked plugin) or **Choose an archive**.
+- Connected to another machine, or in a browser, **Choose a folder** and **Choose an archive** list what is already on that machine; **Send from this computer** sends it an archive of yours.
 
 An archive can be:
 
@@ -172,7 +174,7 @@ For any other unsigned package, clicking **Install** first asks you to confirm: 
 
 ## Plugins found in the plugins folder
 
-Drop a plugin folder or `.tgz` archive into the plugins folder and **Install a file** lists it under **Found in the plugins folder, not installed**. Click it to open the same sheet and install it. A plugin you remove with `timon plugin remove` keeps its files there and reappears in this list. A `.zip` is not listed there: pick it with **Install a plugin** instead.
+Drop a plugin folder or `.tgz` archive into the plugins folder and **Install a file** lists it under **Found in the plugins folder, not installed**. Click it to open the same sheet and install it. A plugin you remove with `timon plugin remove` keeps its files there and reappears in this list. A `.zip` is not listed there: drop it on the page or use **Choose an archive** instead.
 
 ## Install from the command line
 

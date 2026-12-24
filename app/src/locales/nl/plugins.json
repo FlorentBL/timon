@@ -333,11 +333,9 @@
     },
     "install": {
       "sectionLabel": "Plug-in installeren",
-      "button": "Plug-in installeren",
       "reading": "Lezen…",
       "pickFolder": "Plug-inmap kiezen…",
       "pickArchive": "Een plug-inarchief kiezen (.tgz of .zip)…",
-      "hintDesktop": "Een plug-inmap, of het .tgz- of .zip-archief ervan. Je ziet de details voordat er iets wordt geïnstalleerd.",
       "available": "Gevonden in de plug-inmap, niet geïnstalleerd ({count})",
       "previewFailed": "Kan deze plug-in niet lezen",
       "pickerFailed": "De bestandskiezer kon niet worden geopend.",
@@ -457,8 +455,7 @@
       },
       "pickFolderRemote": "Een plug-inmap kiezen op de verbonden machine…",
       "pickArchiveRemote": "Een plug-inarchief kiezen op de verbonden machine…",
-      "uploadArchive": "Een archief versturen vanaf deze computer…",
-      "hintRemote": "Een plug-inmap of het .tgz- of .zip-archief ervan op de machine waarmee dit venster is verbonden, of een archief verstuurd vanaf deze computer. Je ziet de details voordat er iets wordt geïnstalleerd."
+      "uploadArchive": "Een archief versturen vanaf deze computer…"
     },
     "spawn": {
       "title": "Missies starten",
