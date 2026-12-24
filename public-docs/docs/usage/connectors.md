@@ -35,6 +35,23 @@ Agents running on a backend that only loads local MCP servers do not receive con
 
 If Linear showed **Connected** but your agent saw no tools and reported `-32001`, try a new conversation after updating Timon. Existing sign-ins work with the corrected authorization header. If the error persists, check its `error.data.reason`. For `oauth_refresh_failed` or `oauth_refresh_unavailable`, sign in again. For `upstream_unauthorized`, check the account or key with the publisher.
 
+## Give a server to all of Timon
+
+A server can be given to all of Timon instead of agent by agent. Every agent then gets it the next time it starts, agents you create later included, and a conversation already open takes it before its next message. No agent's settings are written.
+
+- An agent that must not have it names it in `excluded_mcp_servers`, which wins.
+- A mission that only reads and the conversion of a browser recording get no server, this one included.
+- Giving it back to chosen agents leaves their own lists as they were.
+- Connectors of a claude.ai account, the servers Timon adds itself and a Google account's server cannot be given to everyone.
+
+From a terminal, the scope is one field of the server: `all`, or `agents` (the default). A write without it keeps the current one.
+
+```bash
+echo '{ "scope": "all", "transport": { "type": "http", "url": "https://mcp.example.com/mcp" } }' | timon mcp put acme
+```
+
+Giving a server to all of Timon, or changing one that already is, asks for what attaching it to every agent would: the permissions to manage MCP servers and agents, to set privileged agent settings, and to see every project. An agent cannot do it, unless its mission runs with no guardrails.
+
 ## Connectors of your claude.ai account
 
 If you sign Claude in with a claude.ai account, the connectors you set up on claude.ai (Gmail, Asana, Box…) come with it. **Timon blocks them by default**: no agent loads them, in a chat, a task or a routine, whatever its own settings, and a connector you add on claude.ai later is blocked too. They are not listed among your connectors and do not count as connected.

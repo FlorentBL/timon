@@ -210,6 +210,8 @@
     "mcp_not_found": "MCP server not found.",
     "mcp_managed": "This MCP server is managed by the Google connector: change or remove the Google account from its page instead.",
     "mcp_fields_required": "An MCP server needs an id and a transport.",
+    "mcp_scope_invalid": "Give this server to all of Timon or to chosen agents.",
+    "mcp_scope_unsupported": "You can’t give this server to all of Timon: {reason}.",
     "mcp_refused": "This MCP server request was refused: {detail}",
     "mcp_oauth_http_only": "Sign-in only applies to an MCP server reached over HTTP.",
     "mcp_oauth_failed": "The sign-in could not start: {detail}",

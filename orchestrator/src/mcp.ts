@@ -49,10 +49,10 @@ import {
 } from './mcp-oauth-store.js';
 import type { OAuthClient } from './plugins/sdk-contract/mcp-servers.js';
 import type {
-  McpExternalConfig, McpServer, McpSummary, McpHttpConfig, McpPluginConfig, McpSource, McpStdioConfig, OAuthStatus, OAuthTokens,
+  McpExternalConfig, McpScope, McpServer, McpSummary, McpHttpConfig, McpPluginConfig, McpSource, McpStdioConfig, OAuthStatus, OAuthTokens,
 } from './plugins/sdk-contract/mcp-servers.js';
 export type {
-  McpServer, McpSummary, McpExternalConfig, McpHttpConfig, McpPluginConfig, McpSource, McpStdioConfig, McpTransport, OAuthStatus,
+  McpScope, McpServer, McpSummary, McpExternalConfig, McpHttpConfig, McpPluginConfig, McpSource, McpStdioConfig, McpTransport, OAuthStatus,
 } from './plugins/sdk-contract/mcp-servers.js';
 
 /** A header whose value the vault holds: the secret's id, and what goes before its value (`Bearer `). */
@@ -159,6 +159,58 @@ function readFileRecord(id: string): McpStoredServer | null {
 function writeFileRecord(server: McpStoredServer): void {
   mkdirSync(MCP_DIR, { recursive: true });
   writeFileSync(fpath(server.id), JSON.stringify(server, null, 2) + '\n');
+}
+
+/**
+ * Why `server` cannot be given to every agent, or null. What the harness loads
+ * itself and what Timon injects are not Timon's to hand out, and a Google
+ * account's server is granted by a person on one agent at a time.
+ */
+export function mcpScopeUnsupported(server: McpStoredServer): string | null {
+  if (server.transport.type === 'external' || isDiscoveredMcp(server)) return 'an account connector is loaded by the harness itself';
+  if ([server.id, server.name ?? ''].some((key) => key !== '' && (isInjectedMcpServer(key) || isInjectedMcpStubId(key)))) {
+    return 'Timon adds this server to sessions itself';
+  }
+  if (googleBindingOf(server)) return 'a Google account\'s server is given to one agent at a time';
+  return null;
+}
+
+/**
+ * The servers every agent gets (`McpServer.scope: 'all'`). The one place that
+ * reads the scope: a mission's set is composed from it (`mission-mcp-servers.ts`).
+ */
+export function globalMcpServerIds(): string[] {
+  if (!existsSync(MCP_DIR)) return [];
+  return readdirSync(MCP_DIR).flatMap((f) => {
+    if (!f.endsWith('.json')) return [];
+    const id = f.slice(0, -'.json'.length);
+    if (!ID_RE.test(id)) return [];
+    const server = readFileRecord(id);
+    return server?.scope === 'all' && !mcpScopeUnsupported(server) ? [id] : [];
+  }).sort((a, b) => a.localeCompare(b));
+}
+
+const globalListeners = new Set<() => void>();
+
+/** Told when what every agent gets changes, whoever wrote it: a route, a plugin, the Apps page. */
+export function onGlobalMcpChange(listener: () => void): () => void {
+  globalListeners.add(listener);
+  return () => { globalListeners.delete(listener); };
+}
+
+/** What a launch reads of a server: its observed state (status, tools) does not count. */
+function launchShape(server: McpStoredServer | null): string {
+  return server ? JSON.stringify([server.name, server.scope, server.public_only, server.transport]) : '';
+}
+
+function announceGlobalChange(before: McpStoredServer | null, after: McpStoredServer | null): void {
+  if (before?.scope !== 'all' && after?.scope !== 'all') return;
+  if (launchShape(before) === launchShape(after)) return;
+  for (const listener of globalListeners) {
+    try { listener(); } catch (err) {
+      console.warn(`[timon] mcp: a change of the servers of every agent was not applied: ${(err as Error).message}`);
+    }
+  }
 }
 
 /** The tokens a record still carries in its file: written before the vault held them. */
@@ -591,6 +643,11 @@ function sameStdioTarget(stored: McpStoredServer['transport'] | null, incoming: 
     && JSON.stringify(publicArgs(stored)) === JSON.stringify(maskSecretArgs(incoming.args));
 }
 
+/** Whether `incoming` points where `stored` does: the same url, or the same command and arguments. */
+export function sameMcpTarget(stored: McpStoredServer['transport'], incoming: McpStdioConfig | McpHttpConfig): boolean {
+  return incoming.type === 'http' ? stored.type === 'http' && stored.url === incoming.url : sameStdioTarget(stored, incoming);
+}
+
 /** Why a masked credential argument cannot keep its stored value; `null` when it can. */
 function maskedArgGap(stored: McpStoredServer['transport'] | null, incoming: Pick<McpStdioConfig, 'command' | 'args'>, index: number, prefix: string): string | null {
   if (!sameStdioTarget(stored, incoming)) return stored?.type === 'stdio' ? 'command or args changed' : 'no stored value';
@@ -654,6 +711,10 @@ export type UpsertMcpInput = {
   headerSecrets?: McpStoredHttpConfig['header_secrets'];
   /** The Apps catalogue entry this server was connected from (`McpServer.app_slug`). */
   appSlug?: string;
+  /** `McpServer.scope`. Absent keeps the stored one: a write of the transport
+   *  never takes a server from the agents, nor gives it to them. The caller has
+   *  judged who may (`mcpGlobalRefusal`). */
+  scope?: McpScope;
 };
 
 export function upsertMcp(input: UpsertMcpInput): McpStoredServer {
@@ -744,7 +805,16 @@ export function upsertMcp(input: UpsertMcpInput): McpStoredServer {
     ...(input.createdBy ? { created_by: input.createdBy } : {}),
     ...(transport.type === 'http' && (input.publicOnly || input.createdBy) ? { public_only: !!input.publicOnly } : {}),
     ...(appSlug ? { app_slug: appSlug } : {}),
+    ...((input.scope ?? existing?.scope) === 'all' ? { scope: 'all' as const } : {}),
   };
+  if (merged.scope === 'all') {
+    const unsupported = mcpScopeUnsupported(merged);
+    if (unsupported) {
+      deleteRefs(sealed);
+      deleteRefs(sealedArgs);
+      throw new Error(`mcp ${input.id} cannot be given to every agent: ${unsupported}`);
+    }
+  }
   try {
     writeRaw(merged);
   } catch (err) {
@@ -756,7 +826,28 @@ export function upsertMcp(input: UpsertMcpInput): McpStoredServer {
   // Only once the new record is written: a failed write leaves the server
   // as it was, keys included.
   forgetUnreferencedKeys(input.id, existing, merged);
+  announceGlobalChange(existing, merged);
   return merged;
+}
+
+/**
+ * Gives a stored server to every agent, or back to those that list it, without
+ * rewriting anything else of it. `null` when there is no such server; throws
+ * when it is one that cannot be shared. The caller has judged who may.
+ */
+export function setMcpScope(id: string, scope: McpScope): McpStoredServer | null {
+  validId(id);
+  const existing = readRaw(id);
+  if (!existing) return null;
+  if (scope === 'all') {
+    const unsupported = mcpScopeUnsupported(existing);
+    if (unsupported) throw new Error(`mcp ${id} cannot be given to every agent: ${unsupported}`);
+  }
+  const { scope: _before, ...rest } = existing;
+  const next: McpStoredServer = scope === 'all' ? { ...rest, scope } : rest;
+  writeRaw(next);
+  announceGlobalChange(existing, next);
+  return next;
 }
 
 /** The keys the daemon set itself (an Apps connector's): kept across a save that does not name them. */
@@ -1172,6 +1263,7 @@ export function deleteMcp(id: string): boolean {
   forgetUnreferencedKeys(id, s, null);
   forgetMcpOAuthTokens(id);
   forgetOAuthFlows(id);
+  announceGlobalChange(s, null);
   return true;
 }
 
@@ -1524,11 +1616,14 @@ export function upsertPluginRouteMcp(input: UpsertPluginRouteMcpInput): McpStore
     tools_cached_at: existing?.tools_cached_at,
     source: 'timon',
     ...(input.createdBy ? { created_by: input.createdBy } : {}),
+    // A person's choice survives the plugin declaring its route again.
+    ...(existing?.scope === 'all' ? { scope: 'all' as const } : {}),
   };
   writeRaw(merged);
   // What the former transport kept in the vault (headers, variables, tokens) has no use left.
   forgetUnreferencedKeys(input.id, existing, merged);
   if (existing?.transport.type === 'http' && existing.transport.oauth) forgetMcpOAuthTokens(input.id);
+  announceGlobalChange(existing, merged);
   return merged;
 }
 

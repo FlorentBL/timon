@@ -31,7 +31,7 @@ import { rejectIfAgentDenied, rejectIfAgentPlacementDenied, rejectIfFolderOutOfR
 import { AgentNoCwdError, agentFileForDesktopOpen, browseAgentFiles, deleteAgentPath, mkdirAgentPath, moveAgentPath, openAgentFileRaw, openExternalFileRaw, readExternalFile, renameAgentPath, writeAgentFile, writeExternalFile } from '../../files.js';
 import { sendMedia } from '../../media-send.js';
 import { handleSpawn } from '../../http-helpers.js';
-import { defaultExcludedMcpIds, deleteMcp, getMcp, isGoogleMcpServer, McpManagedServerError, blockedNotesConnector, listVisibleMcp, mcpOAuthClient, missionTransport, presentMcpServer, redactMcpServer, setMcpOAuth, type McpHttpConfig, type McpStdioConfig, upsertMcp } from '../../mcp.js';
+import { defaultExcludedMcpIds, deleteMcp, getMcp, isGoogleMcpServer, McpManagedServerError, blockedNotesConnector, listVisibleMcp, mcpOAuthClient, missionTransport, presentMcpServer, redactMcpServer, setMcpOAuth, setMcpScope, mcpScopeUnsupported, type McpHttpConfig, type McpStdioConfig, upsertMcp } from '../../mcp.js';
 import { buildAuthorizeUrl, discoverOAuth, dynamicRegister, exchangeCode, OAUTH_CALLBACK_PATH, OAuthExchangeError, OAuthFlowError, oauthErrorCode, oauthFlowCompletion, oauthRedirectUri, oauthReturnPath, oauthState, pkcePair, putPending, settleState, takePending, usedState, type OAuthReturn } from '../../oauth.js';
 import { apiPort } from '../../api-url.js';
 import { accountConnectorsLocked, accountConnectorsPolicy, isHiddenAccountConnector } from '../../account-connectors.js';
@@ -60,7 +60,7 @@ import { isSystemSkillId, SkillExistsError, upsertSkill } from '../../skills.js'
 import { REDACTION_PLACEHOLDER, redactDeep, redactText } from '../../secrets/redact.js';
 import { recordBrowserRecordingSkill } from '../../browser-recordings.js';
 import {
-  conversionMissionOf, isMissionToken, isPlainSkillSegment, mcpHostLabel, mcpWriteRefusal, missionActorLabel, missionBoundToPublicUrls, missionCreatedBy,
+  conversionMissionOf, isMissionToken, isPlainSkillSegment, mcpGlobalRefusal, mcpHostLabel, mcpWriteRefusal, missionActorLabel, missionBoundToPublicUrls, missionCreatedBy,
   rejectMissionMcpOAuth, skillWriteRefusal,
 } from '../../users/skills-mcp-guard.js';
 import { AGENT_ICON_URL_PREFIX, isServedIconUrl, readAgentIcon } from '../../uploads.js';
@@ -91,6 +91,10 @@ import { launchErrorStatus, missionLaunchErrorBody } from '../../resources.js';
  *                  agent waiting)
  * - done         : no running missions but one ended within RECENT_MS
  */
+const McpScopeSchema = z.enum(['all', 'agents']);
+const McpScopeBody = z.object({ scope: McpScopeSchema }).strict();
+const MCP_SCOPE_INVALID = 'the scope of an MCP server is all or agents';
+
 const skillWriteSchema = z.object({
   id: z.string().trim().regex(/^[a-z0-9._-]+$/).refine((id) => id !== '.' && id !== '..').optional(),
   path: z.string().min(1).optional(),
@@ -2213,10 +2217,12 @@ export function registerRoutes(app: express.IRouter): void {
       name?: unknown;
       description?: unknown;
       transport?: unknown;
+      scope?: unknown;
     };
     try {
       const mission = isMissionToken(req);
       const id = typeof body.id === 'string' ? body.id : '';
+      const scope = McpScopeSchema.optional().safeParse(body.scope);
       // A mission's refusal runs before the permission check so that the agent
       // reads WHY (the MCP catalogue relays `reason`), not a bare 403.
       const existing = id && mission ? getMcp(id) : null;
@@ -2231,6 +2237,18 @@ export function registerRoutes(app: express.IRouter): void {
       if (!id || !body.transport || typeof body.transport !== 'object') {
         res.status(400).json(apiError('mcp_fields_required', 'id and transport are required'));
         return;
+      }
+      if (!scope.success) {
+        res.status(400).json(apiError('mcp_scope_invalid', MCP_SCOPE_INVALID));
+        return;
+      }
+      // An absent scope keeps the stored one: rewriting a server every agent has is judged too.
+      if ((scope.data ?? getMcp(id)?.scope) === 'all') {
+        const refused = mcpGlobalRefusal(req, id);
+        if (refused) {
+          rejectOverride(req, res, 'mcp.write_denied', `mcp:${id}`, refused);
+          return;
+        }
       }
       let transport = body.transport as McpStdioConfig | McpHttpConfig;
       if (mission) {
@@ -2252,6 +2270,7 @@ export function registerRoutes(app: express.IRouter): void {
         // must not hand an agent's missions a server a human declared.
         createdBy: mission ? (existing ? existing.created_by : missionCreatedBy(req)) ?? undefined : undefined,
         publicOnly: missionBoundToPublicUrls(req),
+        scope: scope.data,
       });
       if (mission) {
         const where = transport.type === 'http' ? mcpHostLabel(transport.url) : 'a host command';
@@ -2259,6 +2278,54 @@ export function registerRoutes(app: express.IRouter): void {
       }
       // The saved server carries the secrets `missionTransport` just put back:
       // a mission must not read them from the response of its own write.
+      res.json(mission ? redactMcpServer(saved) : presentMcpServer(saved));
+    } catch (err) {
+      res.status(400).json(apiError('mcp_refused', (err as Error).message, { detail: (err as Error).message }));
+    }
+  });
+
+  // Who gets the server, changed on its own: nothing of the declaration is sent
+  // back, so no secret has to travel to say it.
+  app.put('/api/mcp/:id/scope', async (req, res) => {
+    try {
+      const mission = isMissionToken(req);
+      const id = req.params.id;
+      const stored = getMcp(id);
+      const existing = stored && !isHiddenAccountConnector(stored) ? stored : null;
+      const body = McpScopeBody.safeParse(req.body ?? {});
+      const refusal = mission ? await mcpWriteRefusal(req, { id, existing }) : null;
+      if (refusal) {
+        rejectOverride(req, res, 'mcp.write_denied', `mcp:${id}`, refusal);
+        return;
+      }
+      if (rejectIfDenied(req, res, 'mcp:manage')) return;
+      if (!body.success) {
+        res.status(400).json(apiError('mcp_scope_invalid', MCP_SCOPE_INVALID));
+        return;
+      }
+      if (!existing) {
+        res.status(404).json(apiError('mcp_not_found', 'mcp not found'));
+        return;
+      }
+      const { scope } = body.data;
+      if (scope === 'all') {
+        const unsupported = mcpScopeUnsupported(existing);
+        if (unsupported) {
+          res.status(409).json(apiError('mcp_scope_unsupported', `this server cannot be given to every agent: ${unsupported}`, { reason: unsupported }));
+          return;
+        }
+        const refused = mcpGlobalRefusal(req, id);
+        if (refused) {
+          rejectOverride(req, res, 'mcp.write_denied', `mcp:${id}`, refused);
+          return;
+        }
+      }
+      const saved = setMcpScope(id, scope);
+      if (!saved) {
+        res.status(404).json(apiError('mcp_not_found', 'mcp not found'));
+        return;
+      }
+      auditRequest(req, 'mcp.scope', `mcp:${id} — ${scope}${mission ? ` — ${missionActorLabel(req)}` : ''}`);
       res.json(mission ? redactMcpServer(saved) : presentMcpServer(saved));
     } catch (err) {
       res.status(400).json(apiError('mcp_refused', (err as Error).message, { detail: (err as Error).message }));

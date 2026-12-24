@@ -298,6 +298,8 @@ import { classifyAddress } from './net-guard.js';
  * And the banner at the head of the pages of the Plugins area, `plugins.cover`,
  * read through `usePluginCover`, with the `palette` it can be painted with and
  * the `cover` of the items' page value (`ItemPageValue.cover`).
+ * And `scope` on the servers of `ctx.mcpServers`, read only: `all` when a
+ * person gave the server to every agent.
  */
 export const PLUGIN_API_VERSION = 37;
 

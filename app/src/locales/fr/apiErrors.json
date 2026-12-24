@@ -207,6 +207,8 @@
     "mcp_not_found": "Serveur MCP introuvable.",
     "mcp_managed": "Ce serveur MCP est géré par le connecteur Google : modifiez ou retirez le compte Google depuis sa page.",
     "mcp_fields_required": "Un serveur MCP a besoin d'un identifiant et d'un transport.",
+    "mcp_scope_invalid": "Donnez ce serveur à tout Timon ou à des agents choisis.",
+    "mcp_scope_unsupported": "Ce serveur ne peut pas être donné à tout Timon : {reason}.",
     "mcp_refused": "Cette demande sur le serveur MCP a été refusée : {detail}",
     "mcp_oauth_http_only": "La connexion ne s'applique qu'à un serveur MCP joint en HTTP.",
     "mcp_oauth_failed": "La connexion n'a pas pu démarrer : {detail}",

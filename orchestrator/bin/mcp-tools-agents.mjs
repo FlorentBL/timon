@@ -418,7 +418,7 @@ export const tools = [
   {
     name: 'mcp_server_list',
     title: 'List MCP servers',
-    description: 'Lists the MCP servers declared in Timon (CLI `timon mcp list`), the ones agents can attach.',
+    description: 'Lists the MCP servers declared in Timon (CLI `timon mcp list`), the ones agents can attach. A server with `scope: "all"` is already given to every agent.',
     inputSchema: { type: 'object', properties: {} },
   },
   {
@@ -432,7 +432,11 @@ export const tools = [
     title: 'Declare an MCP server',
     description:
       'Creates or replaces an MCP server declaration (CLI `timon mcp put`). `config` is ' +
-      '`{ name?, description?, transport }`, transport being a stdio or http transport object. ' +
+      '`{ name?, description?, transport, scope? }`, transport being a stdio or http transport object. ' +
+      '`scope` is `agents` (default: each agent attaches it) or `all` (every agent gets it at its next launch, ' +
+      'except one naming it in `excluded_mcp_servers`); absent keeps the stored one. ' +
+      'A mission cannot set or keep `all` unless it runs in bypassPermissions with `agents:privileged-config`: ' +
+      'otherwise the user does it in the app. ' +
       'Attach it to an agent with agent_update `mcp_servers`. From a mission it needs `mcp:manage`; ' +
       'an http server (public http(s) url) is accepted; a stdio server (a command on the host) is never ' +
       'declared or changed from a mission, the user does it from Plugins → Connectors; ' +
@@ -441,7 +445,7 @@ export const tools = [
       '(`***`): send them back as is to keep the stored value.',
     inputSchema: {
       type: 'object',
-      properties: { id: { type: 'string' }, config: { type: 'object', description: '{ name?, description?, transport }' } },
+      properties: { id: { type: 'string' }, config: { type: 'object', description: '{ name?, description?, transport, scope? }' } },
       required: ['id', 'config'],
     },
   },
