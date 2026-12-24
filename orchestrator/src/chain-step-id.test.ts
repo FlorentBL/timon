@@ -166,11 +166,11 @@ test('chainStepOf reads the recorded step first, the entry step for the root', (
   assert.equal(dbApi.chainStepOf(dbApi.getTask(ids.review2)!, chain.definition, chain.rootId), undefined);
 });
 
-test('chainVisitsOf counts the tasks of each step, the root for the entry step', () => {
+test('chainCountsOf counts the tasks of each step, the root for the entry step', () => {
   const ids = legacyChain(ROUND);
   inferChainStepIds();
   const root = dbApi.getTask(ids.code)!;
-  const visits = dbApi.chainVisitsOf(ids.code, dbApi.chainDefinitionOf(root).definition);
+  const { visits } = dbApi.chainCountsOf(ids.code, dbApi.chainDefinitionOf(root).definition);
   assert.equal(visits('build'), 2);
   assert.equal(visits('check'), 2);
   assert.equal(visits('land'), 1);

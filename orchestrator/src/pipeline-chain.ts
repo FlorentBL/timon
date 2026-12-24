@@ -15,7 +15,7 @@
 import {
   storedPipelineDefinitionSchema, withLegacyDocTransition, type PipelineDefinition, type PipelineStep,
 } from './pipeline-definition.js';
-import { entryStepOf, hasPartStepOfKind, partStepById, partStepOf } from './pipeline-evaluator.js';
+import { entryStepOf, hasPartStepOfKind, partStepById, partStepOf, type ChainCounts } from './pipeline-evaluator.js';
 import { builtinDefinitionFor, isBuiltinPipelineId } from './pipeline-modes.js';
 
 /** The columns of a task the resolution reads. */
@@ -205,4 +205,35 @@ export function chainStepOf<T extends ChainStepLike>(
   const mergesAfterCode = !hasPartStepOfKind(definition, 'review');
   if (!isDaemonChainStep(task, rootId, mergesAfterCode, getTask)) return undefined;
   return partStepOf(definition, task.type);
+}
+
+/**
+ * What the evaluator's bounds are checked against (`nextStep`), read from the
+ * tasks of a chain:
+ *  - `visits`: the tasks that stand for a step, the root for the entry step;
+ *  - `sentBack`: the times a step sent the work back, one per task created
+ *    after a task of that step and standing for an earlier one.
+ * A task created after `after` is counted in neither: it is the very answer
+ * `after`'s transition gives, and a replay of `after` must not charge it again.
+ */
+export function chainCountsOf<T extends { id: string; parent_task_id: string | null }>(
+  tasks: readonly T[],
+  definition: PipelineDefinition,
+  stepOf: (task: T) => PipelineStep | undefined,
+  after?: string,
+): ChainCounts {
+  const stepIndex = new Map(definition.steps.map((step, i) => [step.id, i]));
+  const stepIds = new Map(tasks.map((task) => [task.id, stepOf(task)?.id]));
+  const visits = new Map<string, number>();
+  const sentBack = new Map<string, number>();
+  const add = (counts: Map<string, number>, id: string): void => { counts.set(id, (counts.get(id) ?? 0) + 1); };
+  for (const task of tasks) {
+    if (after !== undefined && task.parent_task_id === after) continue;
+    const step = stepIds.get(task.id);
+    if (step === undefined) continue;
+    add(visits, step);
+    const from = task.parent_task_id ? stepIds.get(task.parent_task_id) : undefined;
+    if (from !== undefined && stepIndex.get(step)! < stepIndex.get(from)!) add(sentBack, from);
+  }
+  return { visits: (id) => visits.get(id) ?? 0, sentBack: (id) => sentBack.get(id) ?? 0 };
 }

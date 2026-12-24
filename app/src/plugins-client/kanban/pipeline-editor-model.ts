@@ -127,9 +127,10 @@ export function stepEvents(step: PipelineStepView): ('pass' | 'fail' | 'timeout'
 }
 
 /** How many times one chain may run the step (`visitBudgetOf` of the daemon):
- *  its `maxVisits`, else its `maxIterations`, never above the ceiling. */
-export function visitBudget(step: Pick<PipelineStepView, 'maxVisits' | 'maxIterations'>): number {
-  return Math.min(step.maxVisits ?? step.maxIterations, MAX_VISITS);
+ *  its `maxVisits`, else the ceiling. Its `maxIterations` says nothing of it:
+ *  that one counts what the step itself sends back. */
+export function visitBudget(step: Pick<PipelineStepView, 'maxVisits'>): number {
+  return Math.min(step.maxVisits ?? MAX_VISITS, MAX_VISITS);
 }
 
 /**

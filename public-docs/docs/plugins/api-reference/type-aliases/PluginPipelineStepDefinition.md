@@ -87,13 +87,15 @@ A person's step only: hours before it takes its `timeout` transition (1 to 2160)
 
 > `optional` **maxIterations?**: `number`
 
+The step's own rounds (1 to 10, 3 by default): the chain stops the `maxIterations`-th time this step sends the work back to an earlier one, whatever other steps sent back.
+
 ***
 
 ### maxVisits?
 
 > `optional` **maxVisits?**: `number`
 
-How many times one chain may run this part step, however it reaches it (1 to 10); absent reads as `maxIterations`.
+How many times one chain may run this part step, however it reaches it (1 to 10); absent reads as 10.
 
 ***
 

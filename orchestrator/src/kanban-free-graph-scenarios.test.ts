@@ -368,7 +368,7 @@ test('a backward pass from the merge starts another code round, then stops at th
   const blocked = dbApi.getTask(root.id)!;
   assert.equal(blocked.status, 'BLOCKED');
   assert.deepEqual(decodeDaemonMessage(blocked.blocked_reason_code), {
-    code: 'chain_loop_bound_reached', params: { step: 'code', max: 2, taskId: merge2.id },
+    code: 'chain_loop_bound_reached', params: { step: 'code', max: 2, bound: 'visits', taskId: merge2.id },
   });
   const hold = chainCapHold(dbApi.getTask(round.id)!);
   assert.equal(hold?.code.code, 'chain_loop_bound_reached');
@@ -443,7 +443,7 @@ test('a forward arrow re-entering a step is bounded by its visit budget', async 
   const blocked = dbApi.getTask(root.id)!;
   assert.equal(blocked.status, 'BLOCKED');
   assert.deepEqual(decodeDaemonMessage(blocked.blocked_reason_code), {
-    code: 'chain_loop_bound_reached', params: { step: 'security', max: 1, taskId: review2.id },
+    code: 'chain_loop_bound_reached', params: { step: 'security', max: 1, bound: 'visits', taskId: review2.id },
   });
 });
 
@@ -611,13 +611,13 @@ test('a loop of two merges counts its rounds: the terminal merge\'s bound stops 
   assert.equal(land2.iteration, 2);
   await close(land2.id, { comment: 'landed again', merged_sha: integrate('land 2') });
 
-  // Round 3 is past the terminal merge's maxIterations (2); each step was
+  // The terminal merge led back once already (maxIterations 2); each step was
   // visited twice of its five.
   assert.equal(childrenOf(land2.id, 'merge').length, 0, 'no third round');
   const blocked = dbApi.getTask(root.id)!;
   assert.equal(blocked.status, 'BLOCKED');
   assert.deepEqual(decodeDaemonMessage(blocked.blocked_reason_code), {
-    code: 'chain_loop_bound_reached', params: { step: 'land', max: 2, taskId: land2.id },
+    code: 'chain_loop_bound_reached', params: { step: 'land', max: 2, bound: 'rounds', taskId: land2.id },
   });
 });
 
@@ -643,13 +643,13 @@ test('a code step leading back to a review records the round on it: the code ste
   commitWork(root.wt, 'onboarding polish 2');
   await close(polish2.id, { comment: 'polished again' });
 
-  // Round 3 is past polish's maxIterations (2), well before any visit budget
-  // (5): the round bound of the step that loops back stops it.
+  // Polish led back once already (maxIterations 2), well before any visit
+  // budget (5): the rounds of the step that loops back stop it.
   assert.equal(childrenOf(polish2.id, 'review').length, 0, 'no third round');
   const blocked = dbApi.getTask(root.id)!;
   assert.equal(blocked.status, 'BLOCKED');
   assert.deepEqual(decodeDaemonMessage(blocked.blocked_reason_code), {
-    code: 'chain_loop_bound_reached', params: { step: 'polish', max: 2, taskId: polish2.id },
+    code: 'chain_loop_bound_reached', params: { step: 'polish', max: 2, bound: 'rounds', taskId: polish2.id },
   });
   // The pilot meets the same hold as at the review cap if it requeues polish.
   assert.ok(chainCapHold(dbApi.getTask(polish2.id)!));

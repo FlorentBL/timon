@@ -45,7 +45,7 @@ const KANBAN_PIPELINE_STEPS_SCHEMA = {
   description: 'The steps, in order. Each: { id, agentType (the agent role that runs it, e.g. coder, reviewer, merger, or a custom ' +
     'role; the least busy agent of that role in the project runs it) or kind: human for a person\'s step, repository? ' +
     '(none|reads_worktree|writes_worktree|merges_branch), passWhen?, instructions?, output?, proof?, on?: { pass?, fail?, timeout? }, ' +
-    'maxIterations? (1-10, bound of a fail loop), terminal?, backend?, model?, fallbackBackend?, fallbackModel? }. ' +
+    'maxIterations? (1-10, this step\'s own rounds), terminal?, backend?, model?, fallbackBackend?, fallbackModel? }. ' +
     'After every other step, once each and in this order, the job steps open_pr (role merge, scope job, createdBy pilot), ' +
     'then wait_checks, wait_remote_review, wait_remote_merge (scope job, no role, onFail?: ask|repair on the first two); ' +
     'a pipeline with open_pr lands its job through a pull request; proof [{ id: "approved_by_human" }] on open_pr makes a person approve before anything is pushed. ' +

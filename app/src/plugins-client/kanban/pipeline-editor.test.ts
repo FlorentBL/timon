@@ -314,7 +314,8 @@ test('the model draws the three built-ins exactly as the daemon defines them', a
     { from: 'merge', to: 'code', kind: 'pass', adjacent: false, max: 3, back: true },
   ]);
   assert.deepEqual([...model.stepsInLoops(back)].sort(), ['code', 'merge', 'sign-off']);
-  assert.deepEqual(back.steps.map((s) => model.visitBudget(s)), [3, 2, 3]);
+  // Its own `maxVisits`, else the ceiling: never its `maxIterations`.
+  assert.deepEqual(back.steps.map((s) => model.visitBudget(s)), [10, 2, 10]);
   assert.deepEqual([...model.stepsInLoops(full)].sort(), ['code', 'review']);
   assert.deepEqual([...model.stepsInLoops(skip)], [], 'a forward fail loops nowhere');
   const once = noRepairPipeline();
@@ -2027,7 +2028,7 @@ test('the inspector shows each setting\'s label above its control', async () => 
     }
     // What the runner means is a muted line under the control.
     const runner = inspector.querySelector('[data-edit-runner] [data-labelled]')!;
-    assert.equal(runner.querySelector('[data-labelled-aside]')?.textContent, 'The least busy Reviewer agent of the task\'s project runs it.');
+    assert.equal(runner.querySelector('[data-labelled-aside]')?.textContent, 'Run by the Reviewer agent chosen for the task, else the one pinned on the project, else the least busy.');
     // One label per setting: no heading repeats the label of the field under it.
     const labels = new Set(labelled.map((el) => el.firstElementChild!.textContent!.toLowerCase()));
     for (const heading of Array.from(inspector.querySelectorAll('h3'))) {
@@ -2131,7 +2132,7 @@ test('a pass may lead back to an earlier step, and the arrow is saved', async ()
       .map((o) => o.textContent), ['End the chain here', 'Go on to Review', 'Go on to Merge']);
     assert.equal(document.querySelector<HTMLSelectElement>('[data-pipeline-inspector="code"] [data-edit-pass]')!.value, 'review');
     // Every part step shows its visit budget, on a loop or not.
-    assert.equal(card('merge')?.querySelector('[data-visit-budget]')?.textContent, 'runs at most 3 times per chain');
+    assert.equal(card('merge')?.querySelector('[data-visit-budget]')?.textContent, 'runs at most 10 times per chain');
     assert.equal(card('merge')?.querySelector('[data-visit-budget]')?.hasAttribute('data-visit-looped'), false);
     await m.click(card('merge'));
     const inspector = () => document.querySelector('[data-pipeline-inspector="merge"]')!;

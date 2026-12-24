@@ -555,7 +555,7 @@ test('a person\'s step counts its visits: past its budget the chain stops and th
   assert.equal(childrenOf(repair.id, 'chore').length, 0, 'no second visit of the step');
   const blocked = dbApi.getTask(root.id)!;
   assert.equal(blocked.status, 'BLOCKED');
-  assert.deepEqual(decodeDaemonMessage(blocked.blocked_reason_code)?.params, { step: 'sign-off', max: 1, taskId: repair.id });
+  assert.deepEqual(decodeDaemonMessage(blocked.blocked_reason_code)?.params, { step: 'sign-off', max: 1, bound: 'visits', taskId: repair.id });
 });
 
 test('a terminal person\'s step holds the chain\'s dependents until it passes', async () => {

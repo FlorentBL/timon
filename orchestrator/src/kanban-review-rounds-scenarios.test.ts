@@ -6,7 +6,12 @@
  *   - two code steps and two reviews: each review step counts its own rounds;
  *   - a `strict_agent` chain with two reviews and a person's step keeps the
  *     flag on every task it creates, and seeds no agent;
- *   - a review that cannot be created blocks the chain's root with the reason.
+ *   - a review that cannot be created blocks the chain's root with the reason;
+ *   - `maxIterations` counts the times a step itself sent the work back: a
+ *     review, a person's step, an agent's step and an approval each block the
+ *     chain at their own limit, whatever round the chain reached;
+ *   - a merge counts its own repairs, whatever round it was created in;
+ *   - a chain the former rule stopped goes on once a person lifts the block.
  *
  * `npm test -- src/kanban-review-rounds-scenarios.test.ts`
  */
@@ -23,10 +28,14 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import express from 'express';
-import { CHAIN_DONE, dbApi, type TaskRow } from './db.js';
+import { CHAIN_DONE, db, dbApi, type TaskRow } from './db.js';
 import { writeRoles } from './projects.js';
-import { startTaskChain } from './task-chain.js';
-import { decodeDaemonMessage } from './daemon-message.js';
+import { bus } from './bus.js';
+import { recordApprovalDecision } from './chain-approval-flow.js';
+import { startMergeIntegrityCheck } from './merge-integrity.js';
+import { runTaskChain, startTaskChain } from './task-chain.js';
+import { chainCapHold, reconcileMissingUserSteps, reviewReachesCap } from './verification-loop.js';
+import { daemonMessage, decodeDaemonMessage } from './daemon-message.js';
 import { closeHumanStepWith } from './human-step.js';
 import { createKanbanPipeline } from './kanban-pipelines.js';
 import { agentDir } from './paths.js';
@@ -39,7 +48,8 @@ await import('../tests/helpers/claude-provider.js');
 const REPO = realpathSync.native(mkdtempSync(join(tmpdir(), 'timon-rounds-')));
 const WT_ROOT = realpathSync.native(mkdtempSync(join(tmpdir(), 'timon-rounds-wt-')));
 git(REPO, 'init', '-q', '-b', 'main');
-writeFileSync(join(REPO, 'README.md'), 'rounds\n');
+// The other files are there for a merge to erase.
+for (const file of ['README.md', 'one.txt', 'two.txt', 'three.txt']) writeFileSync(join(REPO, file), 'rounds\n');
 git(REPO, 'add', '-A');
 git(REPO, 'commit', '-qm', 'base');
 git(REPO, 'checkout', '-q', '--detach');
@@ -55,6 +65,7 @@ mkAgent('duo.ghost', REPO, 'coder', 'duo');
 mkAgent('lost.coder', REPO, 'coder', null);
 mkAgent('duo.reviewer', REPO, 'reviewer', 'duo');
 mkAgent('duo.merger', REPO, 'merger', 'duo');
+mkAgent('duo.researcher', REPO, 'researcher', 'duo');
 
 // Nobody holds `ops` here: a strict chain must not seed it.
 mkAgent('solo.coder', REPO, 'coder', 'solo');
@@ -112,6 +123,38 @@ const DOUBLE = createKanbanPipeline({
   ],
 }, null, noCatalogue).definition.id;
 
+// code → security → review → ux (a person) → merge: each of the three may send
+// the work back once, its second time blocks the chain.
+const REGARD = createKanbanPipeline({
+  id: 'regard', name: 'Two reviews, then a person',
+  steps: [
+    { id: 'code', kind: 'code', role: 'code', on: { pass: 'security' } },
+    review('security', { pass: 'review', fail: 'code' }),
+    review('review', { pass: 'ux', fail: 'code' }),
+    {
+      id: 'ux', kind: 'human', maxIterations: 2, output: { decision: { type: 'enum', values: ['ok', 'redo'] } },
+      proof: [{ id: 'review_verdict', field: 'decision', equals: 'ok' }], on: { pass: 'merge', fail: 'code' },
+    },
+    MERGE,
+  ],
+}, null, noCatalogue).definition.id;
+
+// code → review → audit (an agent that decides) → sealed (approved) → merge.
+const SEALED = createKanbanPipeline({
+  id: 'sealed', name: 'An agent decides, a person approves',
+  steps: [
+    { id: 'code', kind: 'code', role: 'code', on: { pass: 'review' } },
+    review('review', { pass: 'audit', fail: 'code' }),
+    {
+      id: 'audit', agentType: 'research', repository: 'none', maxIterations: 2,
+      output: { call: { type: 'enum', values: ['ship', 'redo'] } },
+      passWhen: { rule: 'decision', field: 'call', passing: ['ship'] }, on: { pass: 'sealed', fail: 'code' },
+    },
+    { ...review('sealed', { pass: 'merge', fail: 'code' }), proof: [...verdictProof, { id: 'approved_by_human' }] },
+    MERGE,
+  ],
+}, null, noCatalogue).definition.id;
+
 const app = express();
 app.use((_req, res, next) => { res.setHeader('connection', 'close'); next(); });
 app.use(express.json());
@@ -122,7 +165,8 @@ await once(server, 'listening');
 const api = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
 
 const stopChain = startTaskChain();
-after(() => { stopChain(); server.close(); });
+const stopIntegrity = startMergeIntegrityCheck();
+after(() => { stopChain(); stopIntegrity(); server.close(); });
 
 const settle = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
@@ -184,10 +228,13 @@ function commitWork(wt: string, label: string): void {
   git(wt, 'commit', '-qm', `work: ${label}`);
 }
 
-function landOnMain(branch: string): string {
+/** Merges `branch` into main; `erase`: a file the merge takes away on the way. */
+function landOnMain(branch: string, erase?: string): string {
   const wt = join(WT_ROOT, `merge-${randomUUID()}`);
   git(REPO, 'worktree', 'add', '-q', '--detach', wt, 'main');
-  git(wt, 'merge', '-q', '--no-ff', '-m', 'merge: integrate the task branch into main', branch);
+  git(wt, 'merge', '-q', '--no-ff', '--no-commit', branch);
+  if (erase) git(wt, 'rm', '-q', erase);
+  git(wt, 'commit', '-qm', 'merge: integrate the task branch into main');
   git(wt, 'push', '-q', '.', 'HEAD:refs/heads/main');
   return git(REPO, 'rev-parse', 'main');
 }
@@ -293,4 +340,203 @@ test('a first review with no reviewer to resolve blocks the root too', async () 
   const blocked = dbApi.getTask(root.id)!;
   assert.equal(blocked.status, 'BLOCKED');
   assert.deepEqual(decodeDaemonMessage(blocked.blocked_reason_code)?.params, { step: 'review', taskId: root.id });
+});
+
+// ── A step counts its own rounds ─────────────────────────────────────────
+
+type Root = { id: string; wt: string; branch: string };
+
+/** The one task that follows `id` in its chain, standing for `step`. */
+const follows = (id: string, type: TaskRow['type'], step: string): TaskRow =>
+  only(childrenOf(id, type).filter((t) => t.chain_step_id === step && t.parent_task_id === id), step);
+
+async function answer(id: string, decision: 'ok' | 'redo'): Promise<void> {
+  assert.deepEqual(closeHumanStepWith(dbApi.humanStepOfTask(id)!, owner.id, { decision }), { ok: true });
+  await chained(id);
+}
+
+/** Closes a code round of `regard` with work; returns its security review. */
+async function coded(root: Root, codeId: string, label: string): Promise<TaskRow> {
+  commitWork(root.wt, label);
+  await close(codeId, { comment: `${label} done` });
+  return follows(codeId, 'review', 'security');
+}
+
+/** The code round a step sent the work back to, at `round` of the chain. */
+function repairOf(root: Root, id: string, round: number): TaskRow {
+  assert.notEqual(dbApi.getTask(root.id)?.status, 'BLOCKED', `round ${round}: the chain is not blocked`);
+  const repair = follows(id, 'code', 'code');
+  assert.equal(repair.iteration, round, 'the chain numbers its rounds on');
+  return repair;
+}
+
+function blockedAt(root: Root, after: string, step: string, max: number): void {
+  assert.equal(childrenOf(after, 'code').length, 0, 'no further round');
+  const blocked = dbApi.getTask(root.id)!;
+  assert.equal(blocked.status, 'BLOCKED');
+  const params = decodeDaemonMessage(blocked.blocked_reason_code)?.params;
+  assert.deepEqual([params?.step, params?.max, params?.bound], [step, max, 'rounds'], blocked.blocked_reason ?? '');
+  assert.match(blocked.blocked_reason ?? '', new RegExp(`Step ${step} sent the work back ${max} times`));
+}
+
+const passSecurity = async (security: TaskRow): Promise<TaskRow> => {
+  await approve(security.id);
+  return follows(security.id, 'review', 'review');
+};
+const passReview = async (second: TaskRow): Promise<TaskRow> => {
+  await approve(second.id);
+  return follows(second.id, 'chore', 'ux');
+};
+
+/** Both reviews sent the work back once: the person's step opens at round 3. */
+async function bothLooped(root: Root): Promise<TaskRow> {
+  const first = await coded(root, root.id, 'first');
+  await refuse(first.id);
+  const second = await passSecurity(await coded(root, repairOf(root, first.id, 2).id, 'safer'));
+  await refuse(second.id);
+  return passReview(await passSecurity(await coded(root, repairOf(root, second.id, 3).id, 'clearer')));
+}
+
+test('a first review that looped takes no round from the second one', async () => {
+  const root = mkCode('Add the shelf', REGARD, { project: 'duo' });
+  const security = await coded(root, root.id, 'shelf');
+  await refuse(security.id);
+  const review1 = await passSecurity(await coded(root, repairOf(root, security.id, 2).id, 'shelf, safer'));
+  assert.equal(review1.iteration, 2);
+  await refuse(review1.id);
+  assert.equal(reviewReachesCap(dbApi.getTask(review1.id)!), null, 'the pilot is not told of a cap');
+
+  const review2 = await passSecurity(await coded(root, repairOf(root, review1.id, 3).id, 'shelf, clearer'));
+  await refuse(review2.id);
+  blockedAt(root, review2.id, 'review', 2);
+  assert.equal(reviewReachesCap(dbApi.getTask(review2.id)!)?.max, 2);
+  assert.ok(chainCapHold(dbApi.getTask(root.id)!), 'and the root is not replayed');
+});
+
+test('a step that passes counts no round: only what it sent back does', async () => {
+  const root = mkCode('Add the drawer', REGARD, { project: 'duo' });
+  const review1 = await passSecurity(await coded(root, root.id, 'drawer'));
+  await refuse(review1.id);
+  const ux = await passReview(await passSecurity(await coded(root, repairOf(root, review1.id, 2).id, 'drawer 2')));
+  await answer(ux.id, 'redo');
+  // Third run of security, the first time it refuses.
+  const security = await coded(root, repairOf(root, ux.id, 3).id, 'drawer 3');
+  await refuse(security.id);
+  const again = await coded(root, repairOf(root, security.id, 4).id, 'drawer 4');
+  await refuse(again.id);
+  blockedAt(root, again.id, 'security', 2);
+});
+
+test('a person refuses after two reviews that looped: a new round, then the limit is theirs', async () => {
+  const root = mkCode('Add the cabinet', REGARD, { project: 'duo' });
+  const ux = await bothLooped(root);
+  assert.equal(ux.iteration, 3);
+  await answer(ux.id, 'redo');
+  const again = await passReview(await passSecurity(await coded(root, repairOf(root, ux.id, 4).id, 'cabinet 4')));
+  await answer(again.id, 'redo');
+  blockedAt(root, again.id, 'ux', 2);
+});
+
+test('an agent that decides and an approval each keep their own count', async () => {
+  const root = mkCode('Add the wardrobe', SEALED, { project: 'duo' });
+  const sendBack = async (sealed: TaskRow): Promise<void> => {
+    await approve(sealed.id);
+    assert.equal(recordApprovalDecision(dbApi.chainApprovalOfTask(sealed.id)!, 'changes_requested', owner.id, 'Wider.'), true);
+    await runTaskChain(sealed.id);
+  };
+  const toAudit = async (codeId: string, label: string): Promise<TaskRow> => {
+    commitWork(root.wt, label);
+    await close(codeId, { comment: `${label} done` });
+    const first = follows(codeId, 'review', 'review');
+    await approve(first.id);
+    return follows(first.id, 'chore', 'audit');
+  };
+  const toSealed = async (audit: TaskRow): Promise<TaskRow> => {
+    await close(audit.id, { comment: 'ship it', output: { call: 'ship' } });
+    return follows(audit.id, 'review', 'sealed');
+  };
+  commitWork(root.wt, 'wardrobe');
+  await close(root.id, { comment: 'wardrobe done' });
+  const first = follows(root.id, 'review', 'review');
+  await refuse(first.id);
+  const audit = await toAudit(repairOf(root, first.id, 2).id, 'wardrobe 2');
+  await close(audit.id, { comment: 'again', output: { call: 'redo' } });
+  const sealed = await toSealed(await toAudit(repairOf(root, audit.id, 3).id, 'wardrobe 3'));
+  await sendBack(sealed);
+  const again = await toSealed(await toAudit(repairOf(root, sealed.id, 4).id, 'wardrobe 4'));
+  await sendBack(again);
+  blockedAt(root, again.id, 'sealed', 2);
+});
+
+test('an agent that decides blocks the chain at its own limit', async () => {
+  const root = mkCode('Add the mirror', SEALED, { project: 'duo' });
+  let codeId = root.id;
+  for (const round of [1, 2]) {
+    commitWork(root.wt, `mirror ${round}`);
+    await close(codeId, { comment: 'done' });
+    const first = follows(codeId, 'review', 'review');
+    await approve(first.id);
+    const audit = follows(first.id, 'chore', 'audit');
+    await close(audit.id, { comment: 'again', output: { call: 'redo' } });
+    if (round === 2) blockedAt(root, audit.id, 'audit', 2);
+    else codeId = repairOf(root, audit.id, 2).id;
+  }
+});
+
+/** Closes the merge on a commit that erases `file`, then its mission ends. */
+async function mergeErasing(root: Root, mergeId: string, file: string): Promise<void> {
+  commitWork(root.wt, `before ${file}`);
+  await close(mergeId, { comment: 'merged', merged_sha: landOnMain(root.branch, file) });
+  const missionId = dbApi.getTask(mergeId)!.mission_id!;
+  dbApi.setMissionLineage(missionId, { taskId: mergeId });
+  bus.publish({ kind: 'mission_complete', missionId, status: 'completed', exitCode: 0 });
+}
+
+async function requeued(mergeId: string, attempt: string): Promise<void> {
+  const end = Date.now() + 10_000;
+  while (dbApi.getTask(mergeId)?.status !== 'PENDING' && Date.now() < end) await settle(20);
+  const merge = dbApi.getTask(mergeId)!;
+  assert.equal(merge.status, 'PENDING', `requeued for attempt ${attempt}`);
+  assert.ok(merge.description?.includes(`Merge to repair (attempt ${attempt})`), merge.description ?? '');
+}
+
+test('a merge at a high round has its own repairs, then stops', async () => {
+  const root = mkCode('Add the ladder', REGARD, { project: 'duo' });
+  const ux = await bothLooped(root);
+  await answer(ux.id, 'ok');
+  const merge = follows(ux.id, 'merge', 'merge');
+  assert.equal(merge.iteration, 3);
+
+  await mergeErasing(root, merge.id, 'one.txt');
+  await requeued(merge.id, '2/3');
+  await mergeErasing(root, merge.id, 'two.txt');
+  await requeued(merge.id, '3/3');
+  await mergeErasing(root, merge.id, 'three.txt');
+  await settle(500);
+  assert.equal(dbApi.getTask(merge.id)?.status, 'DONE', 'no fourth attempt');
+});
+
+test('a chain the former rule blocked goes on once a person lifts the block', async () => {
+  const root = mkCode('Add the bench', REGARD, { project: 'duo' });
+  const security = await coded(root, root.id, 'bench');
+  await refuse(security.id);
+  const second = await passSecurity(await coded(root, repairOf(root, security.id, 2).id, 'bench 2'));
+  await refuse(second.id);
+  // What the daemon left before: no round 3, and the root blocked. The row
+  // only: the repair shares its worktree with the root.
+  for (const t of childrenOf(second.id, 'code')) db.prepare('DELETE FROM tasks WHERE id = ?').run(t.id);
+  dbApi.updateTaskStatus(root.id, 'BLOCKED', {
+    blockedReason: 'Verification loop: cap of 2 iterations reached',
+    blockedReasonCode: daemonMessage('verification_cap_reached', { max: 2, reviewId: second.id, feedback: 'none' }),
+  });
+  await reconcileMissingUserSteps();
+  assert.equal(childrenOf(second.id, 'code').length, 0, 'a blocked root is left alone');
+
+  dbApi.setTaskStatusOnly(root.id, 'DONE');
+  await reconcileMissingUserSteps();
+  const repair = follows(second.id, 'code', 'code');
+  assert.equal(repair.iteration, 3);
+  const ux = await passReview(await passSecurity(await coded(root, repair.id, 'bench 3')));
+  await answer(ux.id, 'ok');
+  follows(ux.id, 'merge', 'merge');
 });

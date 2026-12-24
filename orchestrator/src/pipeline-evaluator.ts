@@ -11,8 +11,8 @@
  *  - `spawned`: the definition names the next step and the daemon creates it;
  *  - `waiting`: the chain goes on, but not through the daemon now: the
  *    step's output cannot be read (an unreadable review verdict), a loop
- *    reached its bound (the finished step's `maxIterations`, or the visit
- *    budget of the step it leads back to), it waits for a person's approval
+ *    reached its bound (the finished step sent the work back `maxIterations`
+ *    times, or the step it leads to spent its visit budget), it waits for a person's approval
  *    (`approved_by_human`), or that person asked for changes the step has no
  *    `fail` transition for; a person or the pilot decides;
  *  - `ended`: the definition has nothing after this step (its terminal step,
@@ -54,6 +54,23 @@ export const HUMAN_STEP_TIMEOUT_LINE = 'timeout: the step\'s deadline passed bef
  *  absent until the chain asks for one. */
 export type ApprovalState = 'pending' | 'approved' | 'changes_requested';
 
+/**
+ * What a user pipeline's chain already holds, read from its tasks
+ * (`chainCountsOf` in `pipeline-chain.ts`), never counting a task that already
+ * follows the finished step: a replay must not charge it twice.
+ */
+export type ChainCounts = {
+  /** How many times the chain ran the step, however it reached it. */
+  visits: (stepId: string) => number;
+  /** How many times the step itself sent the work back to an earlier step:
+   *  its own rounds, whatever other steps sent back. */
+  sentBack: (stepId: string) => number;
+};
+
+/** Which bound stopped a loop: the `rounds` of the step that sends the work
+ *  back, or the `visits` of the step it leads to. */
+export type LoopBound = 'rounds' | 'visits';
+
 export type ChainNext =
   | {
       kind: 'spawned';
@@ -68,7 +85,7 @@ export type ChainNext =
       /** `awaiting_approval`: the step passed its other proofs and waits for
        *  a person. `changes_requested`: that person asked for changes and the
        *  step has no `fail` transition to send them to. `max_iterations`: a
-       *  loop reached its bound (`max`, `bound`). */
+       *  loop reached its bound (`max`, `bound`, `by`). */
       reason: 'unreadable_output' | 'max_iterations' | 'awaiting_approval' | 'changes_requested';
       /** The finished step. */
       step: PipelineStep;
@@ -77,6 +94,7 @@ export type ChainNext =
        *  loop leads back to (its visit budget). */
       max?: number;
       bound?: PipelineStep;
+      by?: LoopBound;
     }
   | { kind: 'ended'; reason: 'terminal' | 'no_transition' | 'not_in_definition' };
 
@@ -131,16 +149,21 @@ export function terminalStepOf(def: PipelineDefinition): PipelineStep | undefine
  * anyone. Approved, it takes its `pass` transition; sent back, its `fail`
  * transition, bounded like any loop.
  *
- * A loop is a transition to a step written before the finished one (every
- * cycle of the graph holds one, so every cycle is bounded): it counts
- * one more iteration, bounded by the finished step's `maxIterations` (what
- * bounded the review loop before steps had budgets). Every transition, a
- * loop or not, is one more visit of the step it leads to, bounded by that
- * step's visit budget (`visitBudgetOf`). `visits` says how many tasks the
- * chain already created for a step, not counting one that already follows
- * the finished step (a replay must not charge the visit twice); without it
- * only the iteration bound applies. Past either bound the chain waits for a
- * person or the pilot.
+ * A loop is a transition to a step written before the finished one: the step
+ * it leads to belongs to one more iteration of the chain, the round every
+ * task of it is numbered with. Two bounds stop a user pipeline's chain, both
+ * read from its tasks (`counts`):
+ *  - the rounds of the finished step: the `maxIterations`-th time IT sends the
+ *    work back, the chain stops. The chain's iteration says nothing about it:
+ *    another step may have started those rounds;
+ *  - the visits of the step the transition leads to, a loop or not
+ *    (`visitBudgetOf`): the global bound. Every task of a chain is a visit and
+ *    every budget is finite, so every chain ends whatever its graph.
+ * Without `counts` neither is checked: the answer is where the transition
+ * leads, for a caller that creates nothing on it.
+ *
+ * A built-in has one step that loops: its iteration is that step's count, and
+ * stays its only bound. Past a bound the chain waits for a person or the pilot.
  */
 export function nextStep(
   def: PipelineDefinition,
@@ -149,7 +172,7 @@ export function nextStep(
     outcome: StepOutcome;
     iteration: number;
     approval?: ApprovalState | null;
-    visits?: (stepId: string) => number;
+    counts?: ChainCounts;
   },
 ): ChainNext {
   // Read back by id: the caller's step object may come from another read of
@@ -175,15 +198,19 @@ export function nextStep(
   // copy that slipped past it ends the chain rather than inventing a step.
   if (!next || to === from) return { kind: 'ended', reason: 'no_transition' };
   const iteration = to < from ? finished.iteration + 1 : finished.iteration;
-  if (to < from && iteration > step.maxIterations) {
-    return { kind: 'waiting', reason: 'max_iterations', step, max: step.maxIterations, bound: step };
+  if (to < from) {
+    // The rounds this step had, the one it starts now included.
+    const rounds = def.builtin ? finished.iteration : finished.counts ? finished.counts.sentBack(step.id) + 1 : 0;
+    if (rounds >= step.maxIterations) {
+      return { kind: 'waiting', reason: 'max_iterations', step, max: step.maxIterations, bound: step, by: 'rounds' };
+    }
   }
   // Every visit counts against the budget of the step it reaches, forward
   // ones included: a loop may re-enter a step through a forward arrow
   // (review A → review B → review A runs review B again).
   const budget = visitBudgetOf(next);
-  if (finished.visits && finished.visits(next.id) + 1 > budget) {
-    return { kind: 'waiting', reason: 'max_iterations', step, max: budget, bound: next };
+  if (finished.counts && finished.counts.visits(next.id) + 1 > budget) {
+    return { kind: 'waiting', reason: 'max_iterations', step, max: budget, bound: next, by: 'visits' };
   }
   return { kind: 'spawned', step: next, iteration };
 }

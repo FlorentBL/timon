@@ -29,6 +29,7 @@ import { notifyUser } from './notify.js';
 import { daemonMessage } from './daemon-message.js';
 import { loadConfig } from './agent.js';
 import { taskRepoAgentOf } from './user-pipeline-step.js';
+import { mergeRepairsOf } from './verification-loop.js';
 import { execFileHost } from './host/index.js';
 
 const exec = execFileHost;
@@ -149,7 +150,9 @@ function repairBrief(deleted: string[], mergeSha: string, attempt: number): stri
  * human intervention is needed as long as the agent makes progress.
  */
 function requeueForRepair(task: TaskRow, report: { deleted: string[] }, mergeSha: string): void {
-  const attempt = (task.iteration ?? 1) + 1;
+  // The merge itself was the first attempt. Its own repairs, not its
+  // `iteration`: a user pipeline creates its merge at the round of its chain.
+  const attempt = mergeRepairsOf(task) + 2;
   if (attempt > MAX_REPAIRS) {
     notifyUser(
       `Merge to repair by hand: ${task.title}`,
@@ -189,7 +192,7 @@ function requeueForRepair(task: TaskRow, report: { deleted: string[] }, mergeSha
     // The merge step of a user pipeline: named the root of a chain of its own,
     // it would leave the one it closes, and wait for that one's terminal step,
     // which it is.
-    dbApi.setTaskIteration(task.id, attempt);
+    dbApi.setTaskIteration(task.id, task.iteration + 1);
   } else {
     dbApi.setTaskVerificationMeta(task.id, attempt, task.verification_root_id ?? task.id);
   }

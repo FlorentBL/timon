@@ -531,7 +531,7 @@ while the board shows one project, it names that project's agents:
   back to an earlier step, whatever its outcome (a fail in red, a pass in
   green, a timeout in grey), is dashed on the left of the stack with its
   maximum of rounds (**max 3**). Each step a loop can run again says how many
-  times a chain may run it (**runs 3 times at most per chain**). An arrow the
+  times a chain may run it (**runs at most 10 times per chain**). An arrow the
   daemon does not run (a timeout on a step that never expires) is drawn faded,
   **not run**.
 
@@ -987,8 +987,8 @@ Each step has these fields:
 | `on` | Where the chain goes next on `pass`, `fail` and `timeout`: any part step, forward or back to an earlier one (a loop), never the step itself. Only a person's step with a deadline leaves on `timeout` |
 | `assignee` | A person's step only: who it waits for, `owner` (the chain's owner, the default) or `{ "user": "<account id>" }` |
 | `deadlineHours` | A person's step only, optional: after this many hours (1 to 2160) it takes its `timeout` transition, which it then needs. Without it, the step never expires |
-| `maxIterations` | How many rounds a loop leaving this step may start, from 1 to 10 (3 by default): **Max rounds** in the editor |
-| `maxVisits` | Optional: how many times one chain may run this step, from 1 to 10; without it, its `maxIterations` ([Loops and visit budgets](#loops-and-visit-budgets)) |
+| `maxIterations` | This step's own rounds, from 1 to 10 (3 by default): with 2, the second time this step sends the work back, the chain stops, whatever other steps sent back. **Max rounds** in the editor |
+| `maxVisits` | Optional: how many times one chain may run this step, from 1 to 10; without it, 10 ([Loops and visit budgets](#loops-and-visit-budgets)) |
 | `terminal` | The step whose completion ends the chain and releases the tasks waiting on it |
 | `instructions` | Text for the agent that runs the step |
 | `output` | The contract: the fields the step's agent hands over (**Hands over**), each typed and required or not |
@@ -1054,13 +1054,22 @@ back to the code step (the review loop), a `pass` from a merge back to a code
 step for another round, a second review that sends the work back to the first.
 Every loop is bounded twice:
 
-- the step it leaves counts the rounds: past its `maxIterations`, the loop
-  stops. Every step the loop runs again belongs to the new round, whatever its
-  kind: a loop between two merges counts its rounds as a review loop does;
+- each step counts its own rounds, the times it sends the work back itself:
+  with a `maxIterations` of 2, the second time it does, the chain stops. The
+  rounds other steps started do not count. With a security review, then a UX
+  review, both at 2, the security review may refuse once and accept the
+  rework, and the UX review still has its two rounds. This holds for any step
+  that sends work back: a review, an agent's decision, a person's step or an
+  approval;
 - every step counts its visits, however the chain reaches it, a forward
   transition included (a loop from a second review back to the first runs the
-  second one again on the way forward): past its `maxVisits` (or, when it sets
-  none, its `maxIterations`), the chain stops before running it again.
+  second one again on the way forward): past its `maxVisits` (10 when it sets
+  none, which is also the most it can set), the chain stops before running it
+  again. This is the overall limit: whatever its loops, a chain always ends.
+
+The `maxIterations` of a code step only counts what that step sends back: it
+does not limit how often reviews ask it for a rework. To limit that, set its
+`maxVisits`.
 
 When a loop stops, the chain's first code task is blocked and its pilot is
 told, as when a review loop reaches its cap: nothing more runs until a person

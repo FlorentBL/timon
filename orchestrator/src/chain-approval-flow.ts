@@ -12,8 +12,8 @@
  *   approve its own work). The decision re-arms the step's chain, which runs
  *   again and reads it: approved, the step's `pass` transition; changes
  *   requested, its `fail` transition with the person's comment handed to the
- *   next round, bounded by `maxIterations`, or a wait the pilot is told about
- *   when the step has none.
+ *   next round, bounded by the step's own `maxIterations`, or a wait the
+ *   pilot is told about when the step has none.
  *
  * Nothing expires: a request waits as long as nobody decides, across
  * restarts (the row is in the database, and the chain run that finds it
@@ -27,7 +27,9 @@ import { createNotification } from './notifications.js';
 import { notifyUser } from './notify.js';
 import { nextStep } from './pipeline-evaluator.js';
 import { approvalGateOf, type ApprovalGate } from './chain-approval.js';
-import { chainRoundOf, findNextIteration, spawnMergeStep, spawnRepairIteration, spawnReviewRound } from './verification-loop.js';
+import {
+  chainRoundOf, findNextIteration, loopBoundOf, loopBoundText, spawnMergeStep, spawnRepairIteration, spawnReviewRound,
+} from './verification-loop.js';
 import { recipientForTask } from './wake.js';
 import { createDocStepAfter } from './doc-task.js';
 import { openHumanStep } from './human-step.js';
@@ -108,13 +110,13 @@ function commentBlock(step: string, comment: string | null): string {
  */
 function applyChangesRequested(task: TaskRow, gate: ApprovalGate, approval: ChainApprovalRow): boolean {
   // The step as of the round the person judged, recorded when they were
-  // asked: the loop counts rounds of the work whatever kind of step sent it
+  // asked: a round is numbered on the work, whatever kind of step sent it
   // back, and a replay reads the same round even once the repair this very
   // decision created has become the chain's latest.
   const step: TaskRow = { ...task, iteration: approval.iteration };
   const next = nextStep(gate.definition, {
     step: gate.step, outcome: 'pass', iteration: step.iteration, approval: 'changes_requested',
-    visits: dbApi.chainVisitsOf(gate.rootId, gate.definition, task.id),
+    counts: dbApi.chainCountsOf(gate.rootId, gate.definition, task.id),
   });
   const root = dbApi.getTask(gate.rootId);
   if (!root) {
@@ -159,12 +161,12 @@ function applyChangesRequested(task: TaskRow, gate: ApprovalGate, approval: Chai
   }
   if (next.kind === 'waiting' && next.reason === 'max_iterations') {
     if (root.status === 'BLOCKED') return true;
-    const max = next.max ?? next.step.maxIterations;
+    const { step: bound, max, by } = loopBoundOf(next);
     dbApi.updateTaskStatus(root.id, 'BLOCKED', {
-      blockedReason: `Step ${gate.step.id}: cap of ${max} iterations reached, and a person asked for changes again. Human intervention required.`,
-      blockedReasonCode: daemonMessage('approval_cap_reached', { max, step: gate.step.id }),
+      blockedReason: `A person asked for changes again on step ${gate.step.id}. ${loopBoundText(next)} Human intervention required.`,
+      blockedReasonCode: daemonMessage('approval_cap_reached', { step: bound, max, bound: by, asked: gate.step.id }),
     });
-    console.warn(`[approval] root ${root.id} → BLOCKED (cap ${max} reached on step ${gate.step.id})`);
+    console.warn(`[approval] root ${root.id} → BLOCKED (${by} of step ${bound}: ${max}, after step ${gate.step.id})`);
     return true;
   }
   // A step with no `fail` transition, or one leading to a step this decision
