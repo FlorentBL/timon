@@ -539,7 +539,8 @@ export function BlockedReasonField({ reason, reasonCode, interruptedReason }: {
           text={text}
           clampClass="line-clamp-5"
           likelyOverflows={isLongBlockedReason(text)}
-          className="whitespace-pre-wrap select-text break-words rounded-lg bg-destructive/10 px-3.5 py-2.5 text-[13px] leading-relaxed text-destructive"
+          className="whitespace-pre-wrap select-text break-words text-[13px] leading-relaxed text-destructive"
+          boxClassName="rounded-lg bg-destructive/10 px-3.5 py-2.5"
           textProps={{ 'data-task-blocked-reason': '' }}
           toggleProps={{ 'data-blocked-reason-toggle': '' }}
         />

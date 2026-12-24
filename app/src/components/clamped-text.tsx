@@ -12,7 +12,7 @@ type DataAttributes = Record<`data-${string}`, string>;
  * overflows. Renders the paragraph and its toggle as siblings: the caller lays
  * them out.
  */
-export function ClampedText({ text, children, resetKey = text, clampClass, likelyOverflows, className, expandedClassName, textProps, toggleProps }: {
+export function ClampedText({ text, children, resetKey = text, clampClass, likelyOverflows, className, boxClassName, expandedClassName, textProps, toggleProps }: {
   text: string;
   /** What is painted when it is more than the bare `text`. */
   children?: ReactNode;
@@ -23,6 +23,9 @@ export function ClampedText({ text, children, resetKey = text, clampClass, likel
   /** The answer when layout cannot be measured (SSR, jsdom, hidden element). */
   likelyOverflows: boolean;
   className?: string;
+  /** A padded surface around the text: padding on the clamped box itself would
+   *  show the top of its next line. */
+  boxClassName?: string;
   /** Bounds the unfolded text, which then scrolls on its own. */
   expandedClassName?: string;
   textProps?: DataAttributes;
@@ -54,24 +57,25 @@ export function ClampedText({ text, children, resetKey = text, clampClass, likel
   }, [text, expanded]);
 
   const expandable = text ? (measuredOverflow ?? likelyOverflows) : false;
+  const paragraph = (
+    <p
+      ref={textRef}
+      {...textProps}
+      // A scrolling box must be reachable to be scrolled from the keyboard.
+      tabIndex={expanded && expandedClassName ? 0 : undefined}
+      className={cn(
+        className,
+        !expanded && clampClass,
+        expanded && expandedClassName && [expandedClassName, 'rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'],
+      )}
+    >
+      {children ?? text}
+    </p>
+  );
 
   return (
     <>
-      {text && (
-        <p
-          ref={textRef}
-          {...textProps}
-          // A scrolling box must be reachable to be scrolled from the keyboard.
-          tabIndex={expanded && expandedClassName ? 0 : undefined}
-          className={cn(
-            className,
-            !expanded && clampClass,
-            expanded && expandedClassName && [expandedClassName, 'rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'],
-          )}
-        >
-          {children ?? text}
-        </p>
-      )}
+      {text && (boxClassName ? <div className={boxClassName}>{paragraph}</div> : paragraph)}
       {expandable && (
         <button
           type="button"
