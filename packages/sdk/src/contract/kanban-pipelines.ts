@@ -37,7 +37,7 @@ export type PluginPipelineStepDefinition = {
   id: string;
   /** `chore`: a step run by an agent type that touches no repository; a step that names its agent type takes the kind its `repository` gives, and may leave it out on write. */
   kind: 'code' | 'review' | 'merge' | 'doc' | 'chore' | 'open_pr' | 'wait_checks' | 'wait_remote_review' | 'wait_remote_merge' | 'human' | `${string}:${string}`;
-  /** The agent type (an agent role id) whose least busy agent in the task's project runs a part step, instead of a role or a named agent. */
+  /** The agent type (an agent role id) one of whose agents in the task's project runs a part step, instead of a role or a named agent. */
   agentType?: string;
   /** A step run by an agent type: what it does to the chain's Git work. */
   repository?: 'none' | 'reads_worktree' | 'writes_worktree' | 'merges_branch';

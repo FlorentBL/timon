@@ -25,7 +25,7 @@ import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -39,7 +39,9 @@ import { createDaemonAuthMiddleware } from './plugins-bundled/http/auth.js';
 import { pendingRootDefinitionOf, taskStepAgentOf, userPipelineStepOf } from './user-pipeline-step.js';
 import { blockIfStepAgentUnavailable, openPersonEntry, previewTaskRouting, resolveWorktree } from './dispatcher.js';
 import { closeHumanStepWith, holdsForPerson } from './human-step.js';
-import { leastBusyAgentOf, pipelineUnavailable, describePipelineUnavailable } from './pipeline-step-runner.js';
+import { agentOfType, pipelineUnavailable, describePipelineUnavailable, stepRunnerOf, whyNotNamed } from './pipeline-step-runner.js';
+import { pipelineCrew } from './pipeline-crew.js';
+import { setRole } from './projects.js';
 import { decodeDaemonMessage } from './daemon-message.js';
 import { seriesPlanCommands } from './series-plan.js';
 import { childrenOf, git, mkAgent } from '../tests/helpers/kanban-chain.js';
@@ -152,6 +154,8 @@ async function createTask(body: Record<string, unknown>): Promise<{ status: numb
   return { status: r.status, json: await r.json() as Record<string, unknown> };
 }
 
+const RESEARCH = { agentType: 'research', kind: 'chore' };
+
 const only = (rows: TaskRow[], label: string): TaskRow => {
   assert.equal(rows.length, 1, `exactly one ${label}`);
   return rows[0]!;
@@ -240,15 +244,88 @@ test('a person\'s entry: the root waits for them, then a coder writes, a second 
 });
 
 test('the least busy agent of the type runs the step, ties broken by name', () => {
-  assert.equal(leastBusyAgentOf('research', NOTES), 'notes.writer-a', 'a tie goes to the first name');
+  assert.equal(agentOfType(RESEARCH, NOTES), 'notes.writer-a', 'a tie goes to the first name');
   const busy = randomUUID();
   dbApi.createTask(busy, 'Busy work', 'notes.writer-a', { type: 'chore', project: NOTES });
-  assert.equal(leastBusyAgentOf('research', NOTES), 'notes.writer-b');
+  assert.equal(agentOfType(RESEARCH, NOTES), 'notes.writer-b');
   // The task being dispatched never counts against its own agent.
-  assert.equal(leastBusyAgentOf('research', NOTES, busy), 'notes.writer-a');
-  assert.equal(leastBusyAgentOf('research', SHOP), null);
-  assert.equal(leastBusyAgentOf('research', null), null);
+  assert.equal(agentOfType(RESEARCH, NOTES, { exclude: busy }), 'notes.writer-a');
+  assert.equal(agentOfType(RESEARCH, SHOP), null);
+  assert.equal(agentOfType(RESEARCH, null), null);
   dbApi.updateTaskStatus(busy, 'DONE', { doneComment: 'done' });
+});
+
+// ── A project with several agents of a type, for who takes the step ─────────
+const DESK = 'desk';
+const DESK_DIR = realpathSync.native(mkdtempSync(join(tmpdir(), 'timon-agent-type-desk-')));
+dbApi.upsertProject(DESK, { cwd: DESK_DIR });
+mkAgent('desk.writer-a', DESK_DIR, 'research', DESK);
+mkAgent('desk.writer-b', DESK_DIR, 'research', DESK);
+mkAgent('desk.lead', DESK_DIR, 'ops', DESK);
+
+/** A root of ARTICLE created on `agent`, as the API answers it. */
+async function article(agent: string): Promise<{ root: TaskRow; warnings: string[] }> {
+  const created = await createTask({ title: 'A note', agent_name: agent, project: DESK, pipeline: ARTICLE.id });
+  assert.equal(created.status, 201, JSON.stringify(created.json));
+  const id = String((created.json.task as { id: string }).id);
+  return { root: dbApi.getTask(id)!, warnings: (created.json.warnings as string[] | undefined) ?? [] };
+}
+
+test('the agent chosen for the task runs its entry step, and runs it again when it is sent back', async () => {
+  const { root, warnings } = await article('desk.writer-b');
+  assert.equal(taskStepAgentOf(root), 'desk.writer-b', 'over the first name of a tie');
+  assert.deepEqual(warnings, []);
+  setRole(DESK, 'research', { agent: 'desk.writer-a' });
+  assert.equal(taskStepAgentOf(root), 'desk.writer-b', 'over the pin');
+
+  await close(root.id, { comment: 'drafted', output: { summary: 'A draft.' } });
+  const edit = only(childrenOf(root.id, 'chore'), 'edit step');
+  assert.equal(edit.agent_name, 'desk.writer-a', 'another step than the entry goes to the pinned agent');
+  await close(edit.id, { comment: 'again', output: { call: 'redo' } });
+  assert.equal(only(childrenOf(edit.id, 'chore'), 'second draft').agent_name, 'desk.writer-b');
+  setRole(DESK, 'research', null);
+});
+
+test('with no agent of the type chosen, the pinned one runs the step, and the warning says why', async () => {
+  setRole(DESK, 'research', { agent: 'desk.writer-b' });
+  const { root, warnings } = await article('desk.lead');
+  assert.equal(taskStepAgentOf(root), 'desk.writer-b');
+  assert.match(warnings.join('\n'), /will be run by desk\.writer-b, not desk\.lead: desk\.lead is not a research agent of the task's project/);
+  assert.deepEqual(pipelineCrew(ARTICLE, DESK).map((s) => s.agents), [['desk.writer-b'], ['desk.writer-b']]);
+  setRole(DESK, 'research', null);
+  assert.deepEqual(pipelineCrew(ARTICLE, DESK)[0]!.agents, ['desk.writer-a', 'desk.writer-b']);
+});
+
+test('the post of a product role is read for its agent type, and a later code round keeps the chosen agent', () => {
+  mkAgent('desk.bench', DESK_DIR, 'coder', DESK);
+  mkAgent('desk.zed', DESK_DIR, 'coder', DESK);
+  setRole(DESK, 'code', { agent: 'desk.zed' });
+  assert.equal(agentOfType({ agentType: 'coder', kind: 'code' }, DESK), 'desk.zed');
+  const polish = BRIEFED.steps.find((s) => s.id === 'polish')!;
+  const choice = { chosen: 'desk.bench' };
+  assert.equal(stepRunnerOf(BRIEFED, polish, DESK, { ...choice, iteration: 1 }), 'desk.zed', 'not the entry step, first round');
+  assert.equal(stepRunnerOf(BRIEFED, polish, DESK, { ...choice, iteration: 2 }), 'desk.bench');
+  const read = BRIEFED.steps.find((s) => s.id === 'read')!;
+  mkAgent('desk.reader-a', DESK_DIR, 'reviewer', DESK);
+  mkAgent('desk.reader-b', DESK_DIR, 'reviewer', DESK);
+  assert.equal(stepRunnerOf(BRIEFED, read, DESK, { chosen: 'desk.reader-b', iteration: 2 }), 'desk.reader-a', 'a review takes no choice');
+  setRole(DESK, 'code', null);
+});
+
+test('an agent whose folder is gone runs nothing while another of the type can', async () => {
+  const gone = realpathSync.native(mkdtempSync(join(tmpdir(), 'timon-agent-type-gone-')));
+  // First by name and with no task: the one the old rule picked.
+  mkAgent('desk.ab-gone', gone, 'merger', DESK);
+  rmSync(gone, { recursive: true, force: true });
+  const merger = { agentType: 'merger', kind: 'merge' };
+  assert.equal(agentOfType(merger, DESK), 'desk.ab-gone', 'alone of its type, it keeps the step');
+  mkAgent('desk.merger', DESK_DIR, 'merger', DESK);
+  assert.equal(agentOfType(merger, DESK), 'desk.merger');
+  assert.equal(agentOfType(merger, DESK, { chosen: 'desk.ab-gone' }), 'desk.merger', 'even chosen');
+  setRole(DESK, 'merge', { agent: 'desk.ab-gone' });
+  assert.equal(agentOfType(merger, DESK), 'desk.merger', 'even pinned');
+  assert.equal(whyNotNamed('desk.ab-gone', merger, DESK, 'desk.merger'), 'the folder of desk.ab-gone no longer exists');
+  setRole(DESK, 'merge', null);
 });
 
 test('no agent of the step\'s type in the project: unavailable at creation, BLOCKED with the reason at dispatch', async () => {

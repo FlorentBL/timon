@@ -20,6 +20,7 @@
  */
 import { existsSync, readdirSync } from 'node:fs';
 import { loadConfig } from './agent-config.js';
+import { checkCwd } from './cwd-check.js';
 import { repositoryOfSync } from './git.js';
 import { previewRoleAgent, roleForTaskType } from './agent-seed.js';
 import { agentNameKey, isValidAgentName } from './agent-name.js';
@@ -65,17 +66,61 @@ export function agentsOfType(agentType: string, project: string): string[] {
   return out.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
-/**
- * The agent of `agentType` in `project` that runs a step's task: the least
- * busy one (fewest PENDING and IN_PROGRESS tasks assigned to it, `exclude`
- * the task being dispatched, which would count against the agent it was
- * created on), ties broken by name. Null when the project has no agent of
- * that type: the dispatcher blocks the task with the reason
- * (`stepAgentRefusal`), never runs it on another type.
- */
-export function leastBusyAgentOf(agentType: string, project: string | null, exclude?: string): string | null {
-  if (!project) return null;
-  const agents = agentsOfType(agentType, project);
+/** A step run by an agent type, as far as choosing its agent goes. */
+export type AgentTypeStep = { agentType: string; kind: string };
+
+/** The roles.json post each agent role of the product runs. A role of the
+ *  user's own has none: its step's post is the only one to read. */
+const POST_OF_AGENT_TYPE: Partial<Record<string, TaskRole>> = {
+  coder: 'code', reviewer: 'review', merger: 'merge', ops: 'chore', librarian: 'doc', research: 'research',
+};
+
+/** Is the agent's configured folder no longer on disk? A folder the OS only
+ *  refuses to show (a protected one on macOS) is still there. */
+function folderGone(name: string): boolean {
+  let cwd: string | undefined;
+  try { cwd = loadConfig(name).cwd; } catch { return false; }
+  if (!cwd) return false;
+  const check = checkCwd(cwd);
+  return !check.ok && check.error !== 'denied';
+}
+
+/** The agents of the type a task may go to: those whose folder is still
+ *  there, or every one of them when none is (the dispatch then says why). */
+function usableAgentsOfType(agentType: string, project: string): string[] {
+  const all = agentsOfType(agentType, project);
+  const there = all.filter((a) => !folderGone(a));
+  return there.length ? there : all;
+}
+
+function agentIn(pool: readonly string[], name: string | null | undefined): string | undefined {
+  return name ? pool.find((a) => agentNameKey(a) === agentNameKey(name)) : undefined;
+}
+
+/** The agent of `pool` that roles.json pins to the post of the step's agent
+ *  type, else to the post of the step's own kind. */
+function pinnedIn(pool: readonly string[], step: AgentTypeStep, project: string): { agent: string; post: TaskRole } | null {
+  let roles;
+  try { roles = readRoles(project.toLowerCase()); } catch { return null; }
+  for (const post of [POST_OF_AGENT_TYPE[step.agentType], step.kind]) {
+    if (!post || !isTaskType(post)) continue;
+    const agent = agentIn(pool, roles[post]?.agent?.trim());
+    if (agent) return { agent, post };
+  }
+  return null;
+}
+
+/** The agents a step run by an agent type may go to when the task chose none:
+ *  the pinned one alone, else every usable agent of the type. */
+export function agentTypeCandidates(step: AgentTypeStep, project: string): string[] {
+  const pool = usableAgentsOfType(step.agentType, project);
+  const pin = pinnedIn(pool, step, project);
+  return pin ? [pin.agent] : pool;
+}
+
+/** The fewest PENDING and IN_PROGRESS tasks, `exclude` aside: the task being
+ *  dispatched would count against the agent it was created on. */
+function leastBusy(agents: readonly string[], exclude?: string): string | null {
   if (agents.length <= 1) return agents[0] ?? null;
   const load = new Map<string, number>(agents.map((a) => [agentNameKey(a), 0]));
   for (const { agent_name, n } of dbApi.countOpenTasksByAgent(exclude)) {
@@ -88,17 +133,57 @@ export function leastBusyAgentOf(agentType: string, project: string | null, excl
 }
 
 /**
+ * The agent of the step's type in `project` that runs a step's task: the one
+ * chosen for the task, else the one pinned to the post, else the least busy,
+ * ties broken by name. An agent whose folder is gone is passed over while
+ * another of the type can work. Null when the project has no agent of that
+ * type: the dispatcher blocks the task with the reason (`stepAgentRefusal`),
+ * never runs it on another type.
+ */
+export function agentOfType(
+  step: AgentTypeStep, project: string | null, choice: { chosen?: string | null; exclude?: string } = {},
+): string | null {
+  if (!project) return null;
+  return agentIn(usableAgentsOfType(step.agentType, project), choice.chosen)
+    ?? leastBusy(agentTypeCandidates(step, project), choice.exclude);
+}
+
+/** Why `runner`, not the agent `named` on the task, runs a step of an agent type. */
+export function whyNotNamed(named: string, step: AgentTypeStep, project: string, runner: string): string {
+  if (!agentIn(agentsOfType(step.agentType, project), named)) return `${named} is not a ${step.agentType} agent of the task's project`;
+  if (folderGone(named)) return `the folder of ${named} no longer exists`;
+  const pin = pinnedIn(usableAgentsOfType(step.agentType, project), step, project);
+  return pin?.agent === runner
+    ? `the ${pin.post} role is pinned to ${runner} in roles.json`
+    : `${runner} is the least busy ${step.agentType} agent`;
+}
+
+/** What a task brings to the choice of its step's agent. */
+export type RunnerChoice = {
+  /** The agent the person chose for the task. */
+  chosen?: string | null;
+  iteration?: number;
+  exclude?: string;
+};
+
+/**
  * Who runs `step` in a chain of `project`: the agent it names, else, for a
- * step run by an agent type, the least busy agent of that type there
- * (`leastBusyAgentOf`), else null (the step runs on its post, resolved by
- * the caller as always).
+ * step run by an agent type, the agent of that type `agentOfType` picks, else
+ * null (the step runs on its post, resolved by the caller as always). The
+ * task's chosen agent counts for the entry step and for a later round of a
+ * code step, never for the review or the merge that judges its work.
  */
 export function stepRunnerOf(
-  definition: PipelineDefinition, step: PipelineStep | undefined, project: string | null, exclude?: string,
+  definition: PipelineDefinition, step: PipelineStep | undefined, project: string | null, choice: RunnerChoice = {},
 ): string | null {
   if (definition.builtin || !step) return null;
   if (step.agent !== undefined) return step.agent;
-  return step.agentType !== undefined ? leastBusyAgentOf(step.agentType, project, exclude) : null;
+  if (step.agentType === undefined) return null;
+  const takesChoice = step.id === entryStepOf(definition)?.id || (step.kind === 'code' && (choice.iteration ?? 1) > 1);
+  return agentOfType(
+    { agentType: step.agentType, kind: step.kind }, project,
+    { chosen: takesChoice ? choice.chosen : null, exclude: choice.exclude },
+  );
 }
 
 /** Does the agent exist? A name that is not one path segment does not. */
@@ -257,7 +342,7 @@ export function pipelineUnavailable(
   const outside = (agent: string) => repository === null || agentRepositoryOf(agent) !== repository;
   for (const step of agentRunSteps(definition)) {
     // A step run by an agent type needs one agent of that type in the
-    // project: the least busy one runs it, chosen at dispatch.
+    // project: `agentOfType` chooses which at dispatch.
     if (step.agentType !== undefined) {
       if (!project || agentsOfType(step.agentType, project).length === 0) {
         return { step: step.id, kind: step.kind, reason: 'no_agent_type', agentType: step.agentType };

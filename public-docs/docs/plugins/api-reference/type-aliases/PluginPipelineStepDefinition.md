@@ -21,7 +21,7 @@ A named agent that runs a part step instead of the role's agent; the pipeline is
 
 > `optional` **agentType?**: `string`
 
-The agent type (an agent role id) whose least busy agent in the task's project runs a part step, instead of a role or a named agent.
+The agent type (an agent role id) one of whose agents in the task's project runs a part step, instead of a role or a named agent.
 
 ***
 
