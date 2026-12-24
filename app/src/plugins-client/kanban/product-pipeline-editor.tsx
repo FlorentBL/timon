@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactElement, type ReactNode } from 'react';
 import {
   BookOpen, Code2, Copy, Flag, GitMerge, GitPullRequest, ListChecks, Lock, MoreHorizontal, Plus, Puzzle, Replace, SearchCheck, Shapes, Trash2, User, UserCheck,
   type LucideIcon,
@@ -12,6 +12,7 @@ import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import { hasKey, t } from '@/lib/i18n';
 import { formatDate } from '@/lib/intl';
+import { ListPane } from './list-pane';
 import { usePipelineEditor, type PipelineEditorValue } from './pipeline-editor-context';
 import {
   canRemoveStep, needsRemoteWriteConfirmation, NEW_PIPELINE_ID, pipelineIssues, pluginKindOf, removeStep, stepIssues, writesOnForge,
@@ -130,7 +131,7 @@ function ListItem({ pipeline, active, dirty, onSelect }: { pipeline: KanbanPipel
         )}
       >
         <span className="flex w-full items-center gap-1.5">
-          <span className="min-w-0 flex-1 truncate text-[13px] font-semibold">{pipelineName(pipeline) || t('kanbanPipelines.edit.untitled')}</span>
+          <span className="min-w-0 flex-1 text-[13px] font-semibold [overflow-wrap:anywhere] pane-wide:truncate">{pipelineName(pipeline) || t('kanbanPipelines.edit.untitled')}</span>
           {dirty && (
             <span data-unsaved-dot title={t('kanbanPipelines.edit.unsaved')} className="size-2 flex-none rounded-full bg-warning">
               <span className="sr-only">{t('kanbanPipelines.edit.unsaved')}</span>
@@ -170,10 +171,11 @@ function PipelineList({ editor }: { editor: PipelineEditorValue }): ReactElement
     </button>
   ) : undefined;
   return (
-    <nav aria-label={t('kanbanPipelines.list.label')} className="timon-island flex max-h-64 w-full flex-none flex-col gap-4 overflow-y-auto p-3 lg:max-h-none lg:w-64">
+    <ListPane label={t('kanbanPipelines.list.label')} dirty={editor.dirtyIds.length > 0}
+      current={editor.selected ? pipelineName(editor.selected) || t('kanbanPipelines.edit.untitled') : t('kanbanPipelines.list.label')}>
       {section(t('kanbanPipelines.list.builtin'), builtin, null)}
       {section(t('kanbanPipelines.list.mine'), mine, t('kanbanPipelines.list.mineEmpty'), create)}
-    </nav>
+    </ListPane>
   );
 }
 
@@ -237,7 +239,7 @@ function ReplaceNoticeLines({ step, pipeline }: { step: PipelineStepView; pipeli
   const removed = replaceNoticeFor(notice, pipeline.id, step.id, pipeline.steps);
   if (!removed.length) return null;
   return (
-    <div data-replace-notice={step.id} role="status" className="mt-1.5 flex w-60 flex-col gap-0.5 rounded-md bg-warning/10 px-2.5 py-2 text-[11.5px]">
+    <div data-replace-notice={step.id} role="status" className="mt-1.5 flex w-full flex-col gap-0.5 rounded-md bg-warning/10 px-2.5 py-2 text-[11.5px]">
       <span className="font-medium">{t('kanbanPipelines.replace.removedTitle')}</span>
       {removed.map((r, i) => <span key={i} data-replace-removed={`${r.step}:${r.event}`} className="text-muted-foreground">{replaceRemovalText(r, step.id)}</span>)}
     </div>
@@ -253,7 +255,7 @@ function StepCard({ step, editor, pipeline, looped = false, adjusted = false }: 
 }): ReactElement {
   const menu = canReplaceStep(editor, step);
   return (
-    <div className="relative flex flex-col items-center">
+    <div className="relative flex w-full max-w-[22rem] flex-col items-center pane-wide:w-60 pane-wide:max-w-none">
       <StepCardFace step={step} editor={editor} pipeline={pipeline} looped={looped} adjusted={adjusted} menu={menu} />
       {menu && <StepMenu step={step} editor={editor} pipeline={pipeline} />}
       <ReplaceNoticeLines step={step} pipeline={pipeline} />
@@ -280,21 +282,21 @@ function StepCardFace({ step, editor, pipeline, looped, adjusted, menu }: {
       aria-pressed={selected}
       onClick={() => editor.selectStep(step.id)}
       className={cn(
-        'relative flex w-60 flex-col overflow-hidden rounded-xl bg-card text-left shadow-sm transition-shadow',
+        'relative flex w-full flex-col overflow-hidden rounded-xl bg-card text-left shadow-sm transition-shadow',
         selected ? 'ring-2 ring-primary' : issues ? 'ring-2 ring-destructive' : 'hover:shadow-md',
       )}
     >
       <span className={cn('flex items-center gap-2.5 py-2.5 pl-3', menu ? 'pr-10' : 'pr-3')}>
         <KindTile kind={step.kind} />
         <span className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate text-[13px] font-semibold">{stepTitle(step)}</span>
-          <span className="truncate text-[11.5px] text-muted-foreground">
+          <span className="text-[13px] font-semibold [overflow-wrap:anywhere] pane-wide:truncate">{stepTitle(step)}</span>
+          <span className="text-[11.5px] text-muted-foreground [overflow-wrap:anywhere] pane-wide:truncate">
             {isPluginStepKind(step.kind) ? pluginRunnerText(step, editor)
               : step.kind === 'human' ? <AssigneeName assignee={step.assignee} card />
                 : runnerText(step, editor.agents)}
           </span>
           {issues > 0 && (
-            <span className="truncate text-[11.5px] font-medium text-destructive">{t('kanbanPipelines.edit.issueCount', { count: issues })}</span>
+            <span className="text-[11.5px] font-medium text-destructive pane-wide:truncate">{t('kanbanPipelines.edit.issueCount', { count: issues })}</span>
           )}
         </span>
         {step.scope === 'job' && <Chip>{t('kanbanPipelines.badge.oncePerJob')}</Chip>}
@@ -355,15 +357,40 @@ type Box = { top: number; bottom: number; left: number; right: number };
 /** The word on a forward arc: the outcome it stands for (a pass needs none). */
 const ARC_LABEL: Partial<Record<CanvasArrowKind, string>> = { fail: 'kanbanPipelines.arrow.fail', timeout: 'kanbanPipelines.arrow.timeout' };
 
+/** Arrows going back take the left side of the column, the others the right. */
+const isBackArc = (arrow: CanvasArrow): boolean => arrow.kind === 'loop' || arrow.back === true;
+
+/** Width of one lane of a narrow canvas: the line and its word turned along it. */
+const NARROW_LANE = 14;
+
+/** The room a narrow canvas keeps beside its cards for `lanes` arrows. */
+const narrowGutter = (lanes: number, least: number): number => Math.max(least, lanes * NARROW_LANE + 2);
+
+/**
+ * A narrow canvas's arrow: out of the card, straight along its lane, back in.
+ * A curve would cut into the cards' text, the gutter being a few lanes wide.
+ * `side` is -1 on the left, 1 on the right.
+ */
+function lanePath(ax: number, ay: number, bx: number, by: number, lane: number, side: -1 | 1): string {
+  const down = by > ay ? 1 : -1;
+  const r = 6;
+  return `M${ax} ${ay} H${lane - side * r} Q${lane} ${ay},${lane} ${ay + down * r} V${by - down * r} Q${lane} ${by},${lane - side * r} ${by} H${bx}`;
+}
+
 /**
  * The arrows that do not join two neighbours — a loop back, a pass that skips
  * a card, a forward fail, a timeout — drawn as arcs beside the column. Laid over the canvas
  * from the cards' measured boxes; each arc keeps its own lane so two loops do
- * not overlap. The labels are always in the drawing, measured or not.
+ * not overlap. The labels are always in the drawing, measured or not. `narrow`:
+ * tight lanes with their words turned along them, to stay off the cards.
  */
-function Arcs({ arrows, boxes }: { arrows: CanvasArrow[]; boxes: ReadonlyMap<string, Box> }): ReactElement {
+function Arcs({ arrows, boxes, narrow }: { arrows: CanvasArrow[]; boxes: ReadonlyMap<string, Box>; narrow: boolean }): ReactElement {
   let left = 0;
   let right = 0;
+  const lefts = arrows.filter(isBackArc).length;
+  const rights = arrows.length - lefts;
+  /** Arrows leaving one card side by side in a narrow canvas, not on one line. */
+  const spread = (lane: number, lanes: number) => (lane - (lanes + 1) / 2) * 6;
   return (
     <svg aria-hidden className="pointer-events-none absolute inset-0 size-full overflow-visible">
       <defs>
@@ -388,17 +415,21 @@ function Arcs({ arrows, boxes }: { arrows: CanvasArrow[]; boxes: ReadonlyMap<str
           'data-declared': declared ? 'true' : undefined, opacity: declared ? 0.5 : undefined };
         // Every arrow back, whatever its event, takes the loop side of the
         // column, dashed, with its round bound; its colour says its event.
-        if (arrow.kind === 'loop' || arrow.back) {
+        if (isBackArc(arrow)) {
           left += 1;
           const ax = a?.left ?? 0;
           const bx = b?.left ?? 0;
-          const lx = Math.min(ax, bx) - 18 - left * 16;
+          const lx = Math.min(ax, bx) - (narrow ? 10 + (left - 1) * NARROW_LANE : 18 + left * 16);
+          const shift = narrow ? spread(left, lefts) : 0;
           const word = arrow.kind === 'timeout' ? `${t('kanbanPipelines.arrow.timeout')} · ` : '';
+          const at = narrow
+            ? { transform: `translate(${lx - 3} ${(ay + by) / 2 + shift}) rotate(-90)`, fontSize: '10', textAnchor: 'middle' as const }
+            : { x: lx - 4, y: (ay + by) / 2 + 4, fontSize: '10.5', textAnchor: 'end' as const };
           return (
             <g key={key} {...look} data-arrow-back={arrow.back ? 'true' : undefined}>
-              <path d={`M${ax} ${ay} C${lx} ${ay},${lx} ${by},${bx - 2} ${by}`} stroke={ARROW_TINT[arrow.kind]} strokeWidth="1.4"
-                strokeDasharray="5 3" fill="none" markerEnd={`url(#kp-arrow-${arrow.kind})`} />
-              <text x={lx - 4} y={(ay + by) / 2 + 4} fill={ARROW_TINT[arrow.kind]} fontSize="10.5" textAnchor="end">
+              <path d={narrow ? lanePath(ax, ay + shift, bx - 2, by + shift, lx, -1) : `M${ax} ${ay} C${lx} ${ay},${lx} ${by},${bx - 2} ${by}`}
+                stroke={ARROW_TINT[arrow.kind]} strokeWidth="1.4" strokeDasharray="5 3" fill="none" markerEnd={`url(#kp-arrow-${arrow.kind})`} />
+              <text {...at} fill={ARROW_TINT[arrow.kind]}>
                 {word}{t('kanbanPipelines.arrow.max', { max: arrow.max ?? 0 })}{notRun}
               </text>
             </g>
@@ -407,15 +438,18 @@ function Arcs({ arrows, boxes }: { arrows: CanvasArrow[]; boxes: ReadonlyMap<str
         right += 1;
         const ax = a?.right ?? 0;
         const bx = b?.right ?? 0;
-        const rx = Math.max(ax, bx) + 18 + right * 16;
+        const rx = Math.max(ax, bx) + (narrow ? 10 + (right - 1) * NARROW_LANE : 18 + right * 16);
+        const shift = narrow ? spread(right, rights) : 0;
         const label = ARC_LABEL[arrow.kind];
+        const at = narrow
+          ? { transform: `translate(${rx + 11} ${(ay + by) / 2 + shift}) rotate(-90)`, fontSize: '10', textAnchor: 'middle' as const }
+          : { x: rx + 4, y: (ay + by) / 2 + 4, fontSize: '10.5' };
         return (
           <g key={key} {...look}>
-            <path d={`M${ax} ${ay} C${rx} ${ay},${rx} ${by},${bx + 2} ${by}`} stroke={ARROW_TINT[arrow.kind]} strokeWidth="1.4"
+            <path d={narrow ? lanePath(ax, ay + shift, bx + 2, by + shift, rx, 1) : `M${ax} ${ay} C${rx} ${ay},${rx} ${by},${bx + 2} ${by}`}
+              stroke={ARROW_TINT[arrow.kind]} strokeWidth="1.4"
               strokeDasharray={arrow.kind === 'timeout' || declared ? '2 3' : undefined} fill="none" markerEnd={`url(#kp-arrow-${arrow.kind})`} />
-            {label && (
-              <text x={rx + 4} y={(ay + by) / 2 + 4} fill={ARROW_TINT[arrow.kind]} fontSize="10.5">{t(label)}{notRun}</text>
-            )}
+            {label && <text {...at} fill={ARROW_TINT[arrow.kind]}>{t(label)}{notRun}</text>}
           </g>
         );
       })}
@@ -462,10 +496,10 @@ function LandingMarker({ view, markers, refused }: {
   const content = (
     <>
       <Flag aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-      <span className="truncate">{sentence}</span>
+      <span className="min-w-0 [overflow-wrap:anywhere] pane-wide:truncate">{sentence}</span>
     </>
   );
-  const look = 'flex max-w-[26rem] items-center gap-2 rounded-full bg-muted/70 px-3.5 py-1.5 text-[12px]';
+  const look = 'flex max-w-full items-center gap-2 rounded-xl bg-muted/70 px-3.5 py-1.5 text-[12px] pane-wide:max-w-[26rem] pane-wide:rounded-full';
   const label = t('kanbanPipelines.landing.markerLabel', { landing: sentence });
   if (!markers) return <span data-landing-marker title={label} className={look}>{content}</span>;
   const selected = markers.open;
@@ -512,6 +546,14 @@ function StepsCanvas({ pipeline, editor, adjusted, landing }: {
   const area = useRef<HTMLDivElement>(null);
   // By step id in a `Map`: a step named `constructor` must not read `Object.prototype`.
   const [boxes, setBoxes] = useState<ReadonlyMap<string, Box>>(() => new Map());
+  // Said by the stylesheet (`--kp-lanes`), so the arrows and the cards switch together.
+  const [narrow, setNarrow] = useState(false);
+  const lefts = arcs.filter(isBackArc).length;
+  const gutters = {
+    '--kp-left': `${narrowGutter(lefts, 4)}px`,
+    // At least the two layers drawn behind the stack.
+    '--kp-right': `${narrowGutter(arcs.length - lefts, 16)}px`,
+  } as CSSProperties;
 
   const measure = useCallback(() => {
     const root = area.current;
@@ -523,6 +565,7 @@ function StepsCanvas({ pipeline, editor, adjusted, landing }: {
       next.set(el.dataset.stepCard!, { top: r.top - origin.top, bottom: r.bottom - origin.top, left: r.left - origin.left, right: r.right - origin.left });
     });
     setBoxes(next);
+    setNarrow(root.ownerDocument.defaultView?.getComputedStyle(root).getPropertyValue('--kp-lanes').trim() === 'narrow');
   }, []);
 
   useLayoutEffect(() => {
@@ -530,18 +573,20 @@ function StepsCanvas({ pipeline, editor, adjusted, landing }: {
     const root = area.current;
     if (!root || typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(measure);
-    observer.observe(root);
+    // The border box: a change of the canvas's padding alone moves every card.
+    observer.observe(root, { box: 'border-box' });
     return () => observer.disconnect();
   }, [measure, pipeline]);
 
   return (
-    <div ref={area} data-pipeline-canvas={pipeline.id} className="relative mx-auto flex w-fit flex-col items-center px-16 py-6 sm:px-24">
-      <div data-part-stack className="relative">
+    <div ref={area} data-pipeline-canvas={pipeline.id} style={gutters}
+      className="relative mx-auto flex w-full flex-col items-center py-3 pl-[var(--kp-left)] pr-[var(--kp-right)] [--kp-lanes:narrow] pane-wide:w-fit pane-wide:px-24 pane-wide:py-6 pane-wide:[--kp-lanes:wide]">
+      <div data-part-stack className="relative w-full">
         {/* Two offset layers behind the stack say "one chain per part" at a glance. */}
         <div aria-hidden className="absolute inset-0 translate-x-3.5 translate-y-3.5 rounded-2xl bg-muted/25" />
         <div aria-hidden className="absolute inset-0 translate-x-[7px] translate-y-[7px] rounded-2xl bg-muted/40" />
-        <div className="relative flex flex-col items-center rounded-2xl bg-muted/60 px-10 pb-6 pt-3">
-          <div className="mb-3 flex w-full items-center justify-between gap-6 text-[11px] text-muted-foreground">
+        <div className="relative flex flex-col items-center rounded-2xl bg-muted/60 px-2 pb-4 pt-3 pane-wide:px-10 pane-wide:pb-6">
+          <div className="mb-3 flex w-full flex-wrap items-center justify-between gap-x-6 gap-y-1 text-[11px] text-muted-foreground">
             <span className="font-semibold uppercase tracking-wide">{t('kanbanPipelines.stack.perPart')}</span>
             <span>{t('kanbanPipelines.stack.parallel')}</span>
           </div>
@@ -552,7 +597,7 @@ function StepsCanvas({ pipeline, editor, adjusted, landing }: {
             // below the last step, where the line can grow).
             const insert = <InsertStepButton editor={editor} pipeline={pipeline} afterId={step.id} kindLabel={kindLabel} />;
             return (
-              <div key={step.id} className="flex flex-col items-center">
+              <div key={step.id} className="flex w-full flex-col items-center">
                 <StepCard step={step} editor={editor} pipeline={pipeline} looped={looped.has(step.id)} adjusted={adjusted?.has(step.id)} />
                 {next ? (
                   <div className="relative flex flex-col items-center">
@@ -568,7 +613,8 @@ function StepsCanvas({ pipeline, editor, adjusted, landing }: {
         </div>
       </div>
       {job.map((step) => (
-        <div key={step.id} className="flex flex-col items-center">
+        // Narrow, as wide as the cards of the stack, which has its own margin.
+        <div key={step.id} className="flex w-full flex-col items-center px-2 pane-wide:px-0">
           {/* Not a transition: the step waits for every part (a wait step,
               for the pull request), then runs once for the job. */}
           <div className="h-3.5" aria-hidden />
@@ -583,12 +629,12 @@ function StepsCanvas({ pipeline, editor, adjusted, landing }: {
         </div>
       )}
       {landed.kind !== 'none' && (
-        <div className="flex flex-col items-center">
+        <div className="flex max-w-full flex-col items-center">
           <Connector tint={ARROW_TINT.timeout} dashed />
           <LandingMarker view={landed} markers={landing} refused={landingRefused} />
         </div>
       )}
-      <Arcs arrows={arcs} boxes={boxes} />
+      <Arcs arrows={arcs} boxes={boxes} narrow={narrow} />
     </div>
   );
 }
@@ -898,7 +944,7 @@ function Inspector({ pipeline, editor }: { pipeline: KanbanPipelineView; editor:
 
   return (
     <aside data-pipeline-inspector={step.id} aria-label={t('kanbanPipelines.inspector.label')}
-      className="timon-island flex w-full flex-none flex-col gap-4 p-4 lg:w-80 lg:overflow-y-auto">
+      className="timon-island flex w-full flex-none flex-col gap-4 p-3 pane-wide:w-80 pane-wide:overflow-y-auto pane-wide:p-4">
       {/* While a save is in flight its draft stays as it was sent. */}
       <fieldset disabled={editor.saving} className="contents">
         <header className="flex items-center gap-3">
@@ -1126,7 +1172,7 @@ function LandingInspector({ pipeline, editor }: { pipeline: KanbanPipelineView; 
   return (
     <aside data-pipeline-inspector="landing" data-landing-panel={choice ?? view.kind}
       aria-label={t('kanbanPipelines.landing.title')}
-      className="timon-island flex w-full flex-none flex-col gap-4 p-4 lg:w-80 lg:overflow-y-auto">
+      className="timon-island flex w-full flex-none flex-col gap-4 p-3 pane-wide:w-80 pane-wide:overflow-y-auto pane-wide:p-4">
       <fieldset disabled={editor.saving} className="contents">
         <header className="flex flex-col">
           <span className="text-[14px] font-semibold">{t('kanbanPipelines.landing.title')}</span>
@@ -1248,9 +1294,11 @@ function PipelineHeader({ pipeline, editor, onEmptySave }: {
   return (
     // One bar over the canvas and the inspector: the name and its badges on
     // the left, the actions on the right, on one line; what the save said below.
-    <div data-pipeline-header className="timon-island flex flex-none flex-col gap-2 px-4 py-3">
-      <header className="flex flex-wrap items-center gap-3 lg:flex-nowrap">
-        <span className="flex min-w-0 flex-1 items-center gap-2">
+    // Narrow, badges and actions wrap, and the list's button above already
+    // names a pipeline nobody edits.
+    <div data-pipeline-header className="timon-island flex flex-none flex-col gap-2 px-3 py-3 pane-wide:px-4">
+      <header className="flex flex-wrap items-center gap-3 pane-wide:flex-nowrap">
+        <span className="flex min-w-0 flex-auto flex-wrap items-center gap-2 pane-wide:flex-1 pane-wide:flex-nowrap">
           {editing ? (
             <Input
               data-pipeline-name
@@ -1260,16 +1308,16 @@ function PipelineHeader({ pipeline, editor, onEmptySave }: {
               placeholder={t('kanbanPipelines.edit.untitled')}
               disabled={editor.saving}
               onChange={(e) => editor.edit({ name: e.target.value, steps: pipeline.steps })}
-              className={cn('h-8 w-64 min-w-0 max-w-full text-[15px] font-semibold', nameIssues.length && 'ring-1 ring-destructive')}
+              className={cn('h-8 w-full min-w-0 max-w-full text-[15px] font-semibold pane-wide:w-64', nameIssues.length && 'ring-1 ring-destructive')}
             />
           ) : (
-            <h2 className="m-0 min-w-0 truncate text-[16px] font-semibold">{pipelineName(pipeline)}</h2>
+            <h2 className="sr-only m-0 min-w-0 text-[16px] font-semibold pane-wide:not-sr-only pane-wide:truncate">{pipelineName(pipeline)}</h2>
           )}
           <Chip>{t(pipeline.builtin ? 'kanbanPipelines.badge.builtin' : 'kanbanPipelines.badge.mine')}</Chip>
           {!editing && <Chip>{t('kanbanPipelines.readOnly')}</Chip>}
           {editor.dirty && <Chip tone="accent">{t(isNew ? 'kanbanPipelines.edit.notSavedYet' : 'kanbanPipelines.edit.unsaved')}</Chip>}
         </span>
-        <span className="flex flex-none flex-wrap items-center gap-1.5">
+        <span className="flex flex-wrap items-center gap-1.5 pane-wide:flex-none">
           {editor.canEdit && !isNew && (
             <Button type="button" size="sm" variant={pipeline.builtin ? 'default' : 'ghost'} data-pipeline-duplicate
               disabled={editor.saving} onClick={() => void duplicate()}>
@@ -1360,36 +1408,38 @@ export function ProductPipelineEditor(): ReactElement | null {
     ? { open: shown, onOpen: () => setLandingOpen(pipelineId) }
     : undefined;
   return (
-    // Narrower than `lg`, the three areas no longer fit side by side: they
-    // stack (list, canvas, inspector) and the editor scrolls as a whole, the
-    // canvas scrolling sideways on its own when its drawing is wider.
-    <div
-      data-pipeline-editor
-      className="timon-island-backdrop flex min-h-0 flex-1 flex-col gap-[var(--timon-island-gap)] overflow-y-auto rounded-[var(--timon-island-radius)] p-[var(--timon-island-gap)] lg:flex-row lg:overflow-hidden"
-    >
-      {/* The list runs the full height; the header bar spans the canvas and
-          the inspector, and the canvas starts directly with the steps. */}
-      <PipelineList editor={editor} />
-      <div data-pipeline-workspace className="flex min-w-0 flex-none flex-col gap-[var(--timon-island-gap)] lg:min-h-0 lg:flex-1">
-        {pipeline && !editor.error && <PipelineHeader pipeline={pipeline} editor={editor} onEmptySave={() => setEmptySaved(pipeline.id)} />}
-        <div className="flex min-w-0 flex-none flex-col gap-[var(--timon-island-gap)] lg:min-h-0 lg:flex-1 lg:flex-row">
-          <section aria-label={t('kanbanPipelines.canvas.label')} className="timon-island flex min-w-0 flex-none flex-col overflow-x-auto lg:flex-1 lg:overflow-auto">
-            {editor.error ? (
-              <p role="alert" className="m-auto p-6 text-[13px] text-destructive">{editor.error}</p>
-            ) : !pipeline ? (
-              <p className="m-auto p-6 text-[13px] text-muted-foreground">
-                {t(editor.loading ? 'kanbanPipelines.loading' : 'kanbanPipelines.empty')}
-              </p>
-            ) : (
-              <>
-                <Canvas pipeline={pipeline} editor={canvasEditor} emptyRefused={emptySaved === pipeline.id} landing={markers} />
-                <div className="flex px-5 pb-4"><Legend pipeline={pipeline} /></div>
-              </>
-            )}
-          </section>
-          {pipeline && !editor.error && (shown
-            ? <LandingInspector pipeline={pipeline} editor={editor} />
-            : <Inspector pipeline={pipeline} editor={canvasEditor} />)}
+    // The container `pane-wide:` measures. Narrower, the three areas no longer
+    // fit side by side: they stack (list, canvas, inspector) and the editor
+    // scrolls as a whole, its only scroll.
+    <div className="flex min-h-0 flex-1 flex-col [container-type:inline-size]">
+      <div
+        data-pipeline-editor
+        className="timon-island-backdrop flex min-h-0 flex-1 flex-col gap-[var(--timon-island-gap)] overflow-y-auto rounded-[var(--timon-island-radius)] p-1 pane-wide:flex-row pane-wide:overflow-hidden pane-wide:p-[var(--timon-island-gap)]"
+      >
+        {/* The list runs the full height; the header bar spans the canvas and
+            the inspector, and the canvas starts directly with the steps. */}
+        <PipelineList editor={editor} />
+        <div data-pipeline-workspace className="flex min-w-0 flex-none flex-col gap-[var(--timon-island-gap)] pane-wide:min-h-0 pane-wide:flex-1">
+          {pipeline && !editor.error && <PipelineHeader pipeline={pipeline} editor={editor} onEmptySave={() => setEmptySaved(pipeline.id)} />}
+          <div className="flex min-w-0 flex-none flex-col gap-[var(--timon-island-gap)] pane-wide:min-h-0 pane-wide:flex-1 pane-wide:flex-row">
+            <section aria-label={t('kanbanPipelines.canvas.label')} className="timon-island flex min-w-0 flex-none flex-col overflow-x-auto pane-wide:flex-1 pane-wide:overflow-auto">
+              {editor.error ? (
+                <p role="alert" className="m-auto p-6 text-[13px] text-destructive">{editor.error}</p>
+              ) : !pipeline ? (
+                <p className="m-auto p-6 text-[13px] text-muted-foreground">
+                  {t(editor.loading ? 'kanbanPipelines.loading' : 'kanbanPipelines.empty')}
+                </p>
+              ) : (
+                <>
+                  <Canvas pipeline={pipeline} editor={canvasEditor} emptyRefused={emptySaved === pipeline.id} landing={markers} />
+                  <div className="flex px-3 pb-3 pane-wide:px-5 pane-wide:pb-4"><Legend pipeline={pipeline} /></div>
+                </>
+              )}
+            </section>
+            {pipeline && !editor.error && (shown
+              ? <LandingInspector pipeline={pipeline} editor={editor} />
+              : <Inspector pipeline={pipeline} editor={canvasEditor} />)}
+          </div>
         </div>
       </div>
     </div>
