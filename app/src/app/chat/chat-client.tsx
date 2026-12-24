@@ -4,6 +4,7 @@ import dynamic from 'next/dynamic';
 import { ChatIslandHost, ChatIslandUnderlay } from '@/components/chat/chat-island-host';
 import { useChatChrome, WithoutChatChrome } from './chat-chrome';
 import { IslandRoutePrimary, useIslandRouteFocused } from '@/components/islands/island-workspace';
+import { toggledMcp } from '@/lib/mcp-grant';
 import { chatPin, fetchAgentDetails, missionOwnerAgent, requestedChatMission } from '@/lib/chat-entry';
 import { missionDetailUrl, takePreloadedChatMission } from '@/lib/chat-mission-preload';
 import { parseHistoryPurgedDays, purgeNotice } from '@/lib/mission-history-purge';
@@ -2866,16 +2867,7 @@ export function ChatClient({
   }, [agent.skills, allSkills]);
   const toggleMcp = useCallback((id: string) => {
     const item = allMcp.find((m) => m.id === id);
-    const isExternal = item?.source === 'claude_ai' || item?.transport_type === 'external';
-    if (isExternal) {
-      const ex = new Set(agent.excluded_mcp_servers || []);
-      if (ex.has(id)) ex.delete(id); else ex.add(id);
-      patchAgentConfig({ excluded_mcp_servers: [...ex] });
-    } else {
-      const cur = new Set(agent.mcp_servers || []);
-      if (cur.has(id)) cur.delete(id); else cur.add(id);
-      patchAgentConfig({ mcp_servers: [...cur] });
-    }
+    if (item) patchAgentConfig(toggledMcp(item, agent));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [agent.mcp_servers, agent.excluded_mcp_servers, allMcp]);
 

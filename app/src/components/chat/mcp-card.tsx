@@ -7,6 +7,7 @@ import { cn } from '@/lib/utils';
 import { t as i18n } from '@/lib/i18n';
 import { widgetButtonClass } from '@/components/widget-toolbar';
 import { accountConnectorsBlocked, type AccountConnectorsState } from '@/lib/account-connectors';
+import { mcpGiven } from '@/lib/mcp-grant';
 import { Switch } from '@/components/ui/switch';
 import type { Agent, McpItem } from './chat-types';
 
@@ -33,8 +34,6 @@ export function McpCard({
   onToggleMcp: (id: string) => void;
   onToggleNoAccountConnectors: (next: boolean) => void;
 }) {
-  const activeMcp = new Set(agent.mcp_servers || []);
-  const excludedMcp = new Set(agent.excluded_mcp_servers || []);
   const blocked = accountConnectorsBlocked(account);
   const sealed = blocked || agent.no_account_connectors === true;
 
@@ -81,11 +80,8 @@ export function McpCard({
         <div className="flex flex-wrap gap-1.5">
           {allMcp.map((m) => {
             const isExternal = m.source === 'claude_ai' || m.transport_type === 'external';
-            // Externals are enabled by default; "on" means not in the
-            // exclusion set. TIMON-managed are off by default; "on" means
-            // explicitly listed in mcp_servers.
             const sealedOff = sealed && m.source === 'claude_ai';
-            const on = isExternal ? !sealedOff && !excludedMcp.has(m.id) : activeMcp.has(m.id);
+            const on = !sealedOff && mcpGiven(m, agent);
             return (
               <button
                 key={m.id}
@@ -106,6 +102,9 @@ export function McpCard({
                 )}
               >
                 {m.name || m.id}
+                {m.scope === 'all' && (
+                  <span className="ml-1.5 text-[9.5px] opacity-70">{i18n('connectorsSpace.access.all')}</span>
+                )}
                 <span className="ml-1.5 text-[9.5px] opacity-70">
                   ({m.tools_count})
                 </span>

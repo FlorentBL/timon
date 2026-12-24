@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Package, TriangleAlert, X } from 'lucide-react';
 import { ProjectBadge } from '@/components/project-badge';
+import { mcpGiven, toggledMcp } from '@/lib/mcp-grant';
 import { agentToOpen } from '@/lib/main-agent';
 import { RoleManager } from '@/components/role-manager';
 import { Button } from '@/components/ui/button';
@@ -201,6 +202,8 @@ type McpSummary = {
    *  Other/undefined = TIMON-managed (stdio/http defined in /mcp), opt-in
    *   via mcp_servers. */
   source?: string;
+  /** 'all' = given to all of Timon: on unless excluded, like the externals. */
+  scope?: 'all' | 'agents';
 };
 
 type Draft = {
@@ -914,25 +917,12 @@ export function AgentEditor({ agent, isNew, onClose, onDirtyChange, initialTab }
     updateDraft(list, next);
   }
 
-  /** Generic toggle for an MCP server. Externals (claude.ai) are enabled
-   *  by default → flipped in excludedMcp (opt-out). Internals
-   *  (TIMON-managed) are disabled by default → flipped in mcpServers
-   *  (opt-in). Mirrors the same logic in chat-client.tsx toggleMcp(). */
   function toggleMcp(id: string) {
-    if (!draft) return;
     const m = mcpServers.find((x) => x.id === id);
-    const external = m?.source === 'claude_ai' || m?.transport_type === 'external';
-    if (external) {
-      const ex = draft.excludedMcp.includes(id)
-        ? draft.excludedMcp.filter((x) => x !== id)
-        : [...draft.excludedMcp, id];
-      updateDraft('excludedMcp', ex);
-    } else {
-      const cur = draft.mcpServers.includes(id)
-        ? draft.mcpServers.filter((x) => x !== id)
-        : [...draft.mcpServers, id];
-      updateDraft('mcpServers', cur);
-    }
+    if (!draft || !m) return;
+    const next = toggledMcp(m, { mcp_servers: draft.mcpServers, excluded_mcp_servers: draft.excludedMcp });
+    if (next.mcp_servers) updateDraft('mcpServers', next.mcp_servers);
+    if (next.excluded_mcp_servers) updateDraft('excludedMcp', next.excluded_mcp_servers);
   }
 
   async function save() {
@@ -1860,12 +1850,8 @@ export function AgentEditor({ agent, isNew, onClose, onDirtyChange, initialTab }
                     <p className="basis-full text-[11.5px] text-muted-foreground">{t('editPage.mcpAccountConnectorsBlocked')}</p>
                   )}
                   {mcpServers.map((s) => {
-                    const external = s.source === 'claude_ai' || s.transport_type === 'external';
                     const sealedOff = connectorsBlocked && s.source === 'claude_ai';
-                    // Externals: ON = not in excludedMcp. Internals: ON = in mcpServers.
-                    const on = external
-                      ? !sealedOff && !draft.excludedMcp.includes(s.id)
-                      : draft.mcpServers.includes(s.id);
+                    const on = !sealedOff && mcpGiven(s, { mcp_servers: draft.mcpServers, excluded_mcp_servers: draft.excludedMcp });
                     return (
                       <button
                         key={s.id}
@@ -1881,6 +1867,9 @@ export function AgentEditor({ agent, isNew, onClose, onDirtyChange, initialTab }
                         )}
                       >
                         {s.name || s.id}
+                        {s.scope === 'all' && (
+                          <span className="ml-1.5 text-[10px] opacity-70">{t('connectorsSpace.access.all')}</span>
+                        )}
                         <span className="ml-1.5 text-[10px] opacity-70">
                           ({s.tools_count})
                         </span>
