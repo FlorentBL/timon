@@ -13,6 +13,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type Com
 import { Check, ChevronDown, Copy, Eye, Pencil, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import { AnchoredPopover } from '@/components/anchored-popover';
+import { ClampedText } from '@/components/clamped-text';
 import { daemonMessageText } from '@/lib/api-error';
 import { copyToClipboard } from '@/lib/clipboard';
 import { interruptionLabel } from '@/lib/interruption-labels';
@@ -500,34 +501,8 @@ export function BlockedReasonField({ reason, reasonCode, interruptedReason }: {
   interruptedReason?: string | null;
 }) {
   const text = reason ? daemonMessageText(reasonCode, reason) : '';
-  const [expanded, setExpanded] = useState(false);
-  const [measuredOverflow, setMeasuredOverflow] = useState<boolean | null>(null);
-  const [prevText, setPrevText] = useState(text);
-  const textRef = useRef<HTMLParagraphElement | null>(null);
-
-  if (prevText !== text) {
-    setPrevText(text);
-    setExpanded(false);
-    setMeasuredOverflow(null);
-  }
-
-  useEffect(() => {
-    if (!text || expanded) return;
-    const el = textRef.current;
-    if (!el) return;
-    const measure = () => {
-      if (el.clientHeight > 0) setMeasuredOverflow(el.scrollHeight > el.clientHeight + 1);
-    };
-    measure();
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [text, expanded]);
 
   if (!text && !interruptedReason) return null;
-
-  const expandable = text ? (measuredOverflow ?? isLongBlockedReason(text)) : false;
 
   const handleCopy = async (e: MouseEvent<HTMLButtonElement>) => {
     e.preventDefault();
@@ -560,30 +535,15 @@ export function BlockedReasonField({ reason, reasonCode, interruptedReason }: {
             <span className="text-muted-foreground">· {interruptionLabel(interruptedReason)}</span>
           </div>
         )}
-        {text && (
-          <p
-            ref={textRef}
-            data-task-blocked-reason=""
-            className={cn(
-              'whitespace-pre-wrap select-text break-words rounded-lg bg-destructive/10 px-3.5 py-2.5 text-[13px] leading-relaxed text-destructive',
-              !expanded && 'line-clamp-5',
-            )}
-          >
-            {text}
-          </p>
-        )}
-        {expandable && (
-          <button
-            type="button"
-            data-blocked-reason-toggle=""
-            aria-expanded={expanded}
-            onClick={() => setExpanded((v) => !v)}
-            className="inline-flex items-center gap-1 self-start rounded text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <ChevronDown className={cn('size-3.5 transition-transform', expanded && 'rotate-180')} aria-hidden="true" />
-            {expanded ? t('notifications.showLess') : t('notifications.showMore')}
-          </button>
-        )}
+        <ClampedText
+          text={text}
+          clampClass="line-clamp-5"
+          likelyOverflows={isLongBlockedReason(text)}
+          className="whitespace-pre-wrap select-text break-words text-[13px] leading-relaxed text-destructive"
+          boxClassName="rounded-lg bg-destructive/10 px-3.5 py-2.5"
+          textProps={{ 'data-task-blocked-reason': '' }}
+          toggleProps={{ 'data-blocked-reason-toggle': '' }}
+        />
       </div>
     </Field>
   );

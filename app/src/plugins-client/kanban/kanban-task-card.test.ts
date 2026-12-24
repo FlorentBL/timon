@@ -219,6 +219,39 @@ test('a blocked or interrupted task says why in the context zone, and a finished
   }
 });
 
+test('a long blocked reason is folded to three lines and unfolds without opening or dragging the card', async () => {
+  const m = await mount();
+  const reason = Array.from({ length: 12 }, (_, i) => `Line ${i + 1}: the check failed`).join('\n');
+  try {
+    await m.render(task({ status: 'BLOCKED', blocked_reason: reason }));
+    const text = () => m.zone('context')!.querySelector<HTMLElement>('[data-blocked-reason] p')!;
+    const toggle = () => m.zone('context')!.querySelector<HTMLButtonElement>('[data-blocked-reason] button');
+    assert.equal(text().textContent, reason);
+    assert.match(text().className, /line-clamp-3/);
+    assert.match(text().className, /whitespace-pre-wrap/, 'line breaks kept');
+    assert.equal(toggle()?.getAttribute('aria-expanded'), 'false');
+    assert.equal(toggle()?.textContent, 'Show more');
+
+    await m.click(toggle());
+    assert.equal(toggle()?.getAttribute('aria-expanded'), 'true');
+    assert.doesNotMatch(text().className, /line-clamp/);
+    assert.match(text().className, /max-h-48 overflow-y-auto/, 'unfolded, it scrolls inside the card');
+    assert.equal(text().getAttribute('tabindex'), '0', 'and the keyboard reaches the scroll');
+    await m.click(toggle());
+    assert.match(text().className, /line-clamp-3/);
+
+    const drag = new window.Event('dragstart', { bubbles: true, cancelable: true });
+    toggle()!.dispatchEvent(drag);
+    assert.equal(drag.defaultPrevented, true);
+    assert.deepEqual(m.gestures, [], 'the toggle neither opens nor drags the card');
+
+    await m.render(task({ status: 'BLOCKED', blocked_reason: 'Waits for a review' }));
+    assert.equal(toggle(), null, 'a short reason has no toggle');
+  } finally {
+    await m.unmount();
+  }
+});
+
 test('a blocked card says for how long, no other card does (#589)', async () => {
   const m = await mount();
   try {
