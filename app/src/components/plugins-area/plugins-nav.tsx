@@ -9,7 +9,7 @@ import type { ReactElement } from 'react';
 import { usePathname, useSearchParams } from 'next/navigation';
 import {
   Activity, AudioLines, Blocks, Briefcase, CodeXml, Compass, CreditCard, Database, MessageCircle, PackageCheck,
-  Palette, PenLine, Plus, Users, type LucideIcon,
+  Palette, PenLine, Plug, Plus, Users, type LucideIcon,
 } from 'lucide-react';
 import { t } from '@/lib/i18n';
 import { domainCounts, type BrowseDomain } from '@/lib/plugin-browse';
@@ -20,12 +20,11 @@ import {
 import { usePluginsArea } from './area-data';
 import { useBrowseEntries, useWorldRights } from './browse';
 import { useMayManageConnectors } from './connectors/access';
-import { InstallFileEntry } from './install-entry';
-import { ModulesEntry } from './modules-entry';
-import { ProEntry } from './pro-entry';
-import { SidebarLink } from './sidebar-link';
+import { useInstallFile } from './install-entry';
+import { useModulesGesture } from './modules-entry';
+import { proEntry } from './pro-entry';
 import { useAreaSources } from './sources';
-import { SpaceNav } from './space-nav';
+import { SpaceNav, type SpaceEntry, type SpaceGesture, type SpaceModel } from './space-nav';
 
 const DOMAIN_ICONS: Record<BrowseDomain, LucideIcon> = {
   communication: MessageCircle,
@@ -41,7 +40,18 @@ const DOMAIN_ICONS: Record<BrowseDomain, LucideIcon> = {
   other: Blocks,
 };
 
+/** The column's navigation of this world. */
 export function PluginsNav(): ReactElement {
+  const install = useInstallFile();
+  return (
+    <>
+      <SpaceNav model={usePluginsNav(install.gesture)} />
+      {install.dialog}
+    </>
+  );
+}
+
+export function usePluginsNav(installFile: SpaceGesture | null): SpaceModel {
   const pathname = usePathname();
   const params = useSearchParams();
   const rights = useWorldRights();
@@ -53,6 +63,7 @@ export function PluginsNav(): ReactElement {
   const space = spaceOfPath(pathname);
   const plugins = pluginsLocation(pathname);
   const mcp = connectorsLocation(pathname);
+  const modules = useModulesGesture(space === 'plugins' && plugins.view === 'modules');
   const updates = rights.plugins ? views.filter((view) => view.update).length : 0;
   const waiting = rights.connectors ? connectors.filter((entry) => entry.item.state === 'attention').length : 0;
   const onDiscover = space === 'connectors' ? mcp.view === 'home' : plugins.view === 'home';
@@ -67,63 +78,55 @@ export function PluginsNav(): ReactElement {
       ? entries.find((entry) => entry.key === `plugin:${plugins.id}`)?.domain ?? null
       : browseState(pathname, params).domain;
   const hrefOf = (id: BrowseDomain): string => (rights.plugins ? listHref(id) : browseHref({ type: 'mcp', domain: id, q: '' }));
-  const sections = domainCounts(entries);
 
-  return (
-    <SpaceNav
-      views={(
-        <>
-          {(!rights.plugins || catalogOn) && (
-            <SidebarLink
-              href={rights.plugins ? PLUGINS_HOME : CONNECTORS_HOME}
-              current={onDiscover && !onInstalled}
-              icon={<Compass className="h-4 w-4" aria-hidden />}
-            >
-              {t('pluginsArea.sidebar.discover')}
-            </SidebarLink>
-          )}
-          <SidebarLink
-            href={rights.plugins ? PLUGINS_INSTALLED : CONNECTORS_CONNECTED}
-            current={onInstalled}
-            icon={<PackageCheck className="h-4 w-4" aria-hidden />}
-            count={updates + waiting || null}
-            hot
-          >
-            {t(rights.plugins ? 'pluginsArea.sidebar.installed' : 'pluginsArea.connectors.connected')}
-          </SidebarLink>
-          {rights.plugins && <ProEntry current={space === 'plugins' && plugins.view === 'pro'} />}
-        </>
-      )}
-      sectionLabel={t('pluginsArea.sidebar.categories')}
-      sections={sections.length > 0 && sections.map((entry) => {
-        const Icon = DOMAIN_ICONS[entry.domain];
-        return (
-          <SidebarLink
-            key={entry.domain}
-            href={hrefOf(entry.domain)}
-            current={domain === entry.domain}
-            icon={<Icon className="h-4 w-4" aria-hidden />}
-            count={entry.count}
-          >
-            {t(`pluginsArea.categories.${entry.domain}.name`)}
-          </SidebarLink>
-        );
-      })}
-      footer={(
-        <>
-          {rights.plugins && (
-            <>
-              <ModulesEntry current={space === 'plugins' && plugins.view === 'modules'} />
-              <InstallFileEntry />
-            </>
-          )}
-          {rights.connectors && mayManage && (
-            <SidebarLink href={`${CONNECTORS_HOME}?new=1`} current={false} icon={<Plus className="h-4 w-4" aria-hidden />}>
-              {t('pluginsArea.connectors.add')}
-            </SidebarLink>
-          )}
-        </>
-      )}
-    />
-  );
+  const spaceViews: SpaceEntry[] = [];
+  if (!rights.plugins || catalogOn) {
+    spaceViews.push({
+      id: 'discover',
+      href: rights.plugins ? PLUGINS_HOME : CONNECTORS_HOME,
+      current: onDiscover && !onInstalled,
+      icon: Compass,
+      label: t('pluginsArea.sidebar.discover'),
+    });
+  }
+  spaceViews.push({
+    id: 'installed',
+    href: rights.plugins ? PLUGINS_INSTALLED : CONNECTORS_CONNECTED,
+    current: onInstalled,
+    icon: PackageCheck,
+    label: t(rights.plugins ? 'pluginsArea.sidebar.installed' : 'pluginsArea.connectors.connected'),
+    count: updates + waiting || null,
+    hot: true,
+  });
+  if (rights.plugins) spaceViews.push(proEntry(space === 'plugins' && plugins.view === 'pro'));
+
+  const gestures: SpaceGesture[] = [];
+  if (rights.plugins) {
+    gestures.push(modules);
+    if (installFile) gestures.push(installFile);
+  }
+  if (rights.connectors && mayManage) {
+    gestures.push({
+      id: 'add-server',
+      href: `${CONNECTORS_HOME}?new=1`,
+      current: false,
+      icon: Plus,
+      label: t('pluginsArea.connectors.add'),
+      sheet: { icon: Plug, title: t('pluginsArea.mobile.server.title'), text: t('pluginsArea.mobile.server.text'), rank: 1 },
+    });
+  }
+
+  return {
+    views: spaceViews,
+    sectionLabel: t('pluginsArea.sidebar.categories'),
+    sections: domainCounts(entries).map((entry) => ({
+      id: entry.domain,
+      href: hrefOf(entry.domain),
+      current: domain === entry.domain,
+      icon: DOMAIN_ICONS[entry.domain],
+      label: t(`pluginsArea.categories.${entry.domain}.name`),
+      count: entry.count,
+    })),
+    gestures,
+  };
 }
