@@ -261,6 +261,7 @@ function PlainAccess() {
   const access = useConnectorAccess()
   if (!access) return null
   const { mode, offersAll, groups, disabled } = access
+  /** @type {Array<typeof mode>} */
   const modes = offersAll || mode === 'all' ? ['all', 'some'] : ['some']
   return React.createElement('fieldset', { 'data-plain-access': '', className: 'm-0 flex min-w-0 flex-col gap-2 border-0 p-0' },
     React.createElement('legend', { className: 'p-0 text-sm font-semibold' }, t('whoCanUse')),
