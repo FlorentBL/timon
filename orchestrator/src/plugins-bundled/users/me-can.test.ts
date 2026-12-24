@@ -21,6 +21,7 @@ const { registerRoutes } = await import('./routes.js');
 const { dbApi } = await import('../../db.js');
 const { SESSION_COOKIE } = await import('../../users/session.js');
 const { issuePairingCode, redeemPairingCode } = await import('../../users/devices.js');
+const { PROJECT_SHARING_SETTING, resetProjectSharingCacheForTests } = await import('../../users/project-access.js');
 
 const TOKEN = 'witness-daemon-token';
 
@@ -242,4 +243,23 @@ test('GET /api/auth/me follows the publish route: wildcards grant forge:publish,
   if (paired.kind !== 'ok') return;
   // Every right of its superadmin, except the one that speaks for the project on GitHub.
   assert.deepEqual(await canOf({ bearer: paired.token }), { ...ALL, 'forge:publish': false });
+});
+
+// The MCP windows offer "all of Timon" only to who sees every agent.
+test('GET /api/auth/me says when projects are hidden from the account', async () => {
+  const hidden = async (opts: { cookie?: string }) => ((await call('GET', '/api/auth/me', opts)).json as { hiddenProjects?: boolean }).hiddenProjects;
+  assert.equal(await hidden({ cookie: adaCookie }), undefined, 'nothing is shared by project yet');
+  dbApi.setSetting(PROJECT_SHARING_SETTING, '1');
+  resetProjectSharingCacheForTests();
+  try {
+    assert.equal(await hidden({ cookie: adaCookie }), true);
+    assert.equal(await hidden({ cookie: adminCookie }), undefined);
+    assert.equal(await hidden({}), undefined);
+    grantTestPermissions(dbApi, adaId, ['projects:access:all']);
+    assert.equal(await hidden({ cookie: adaCookie }), undefined);
+  } finally {
+    grantTestPermissions(dbApi, adaId, []);
+    dbApi.setSetting(PROJECT_SHARING_SETTING, '0');
+    resetProjectSharingCacheForTests();
+  }
 });
