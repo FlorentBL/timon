@@ -11,7 +11,7 @@
 import { useContext, useEffect, useState, type ReactElement, type ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
-import { ArrowLeft, CloudOff, ExternalLink, Loader2, TriangleAlert } from 'lucide-react';
+import { ArrowLeft, Loader2 } from 'lucide-react';
 import { VoiceDestinationLines } from '@/components/dictation/voice-destination-lines';
 import type { MarketplacePageValue } from '@/components/marketplace/marketplace-context';
 import { CatalogPermissionLines, CatalogTrustBadge } from '@/components/plugin-install-catalog';
@@ -46,6 +46,7 @@ import { cn } from '@/lib/utils';
 import { PluginMediaContext, PluginViewContext } from './context';
 import { Gallery } from './gallery';
 import { pageModel, primaryAction, type PageModel } from './model';
+import { Fact, Identifiers, Island, Note, OutLink } from './parts';
 import { PermissionsTab } from './permissions-tab';
 import { pluginPlaces } from './places';
 import { SettingsTab } from './settings-tab';
@@ -72,30 +73,6 @@ function useTab(): [PageTab, (tab: PageTab) => void] {
     setTab(next);
     if (pathname) replaceAddress(next === 'overview' ? pathname : `${pathname}?tab=${next}`);
   }];
-}
-
-function Note({ children, tone = 'amber', testId, ...data }: {
-  children: ReactNode;
-  tone?: 'amber' | 'red' | 'plain';
-  testId?: string;
-  title?: string;
-  'data-code'?: string;
-}): ReactElement {
-  const Icon = testId === 'page-stale' ? CloudOff : TriangleAlert;
-  return (
-    <p
-      className={cn(
-        'm-0 flex gap-2.5 rounded-2xl px-3.5 py-3 text-[13.5px]',
-        tone === 'red' ? 'bg-destructive/10 text-destructive' : tone === 'amber' ? 'bg-amber-500/10 text-amber-700 dark:text-amber-400' : 'bg-card text-muted-foreground',
-      )}
-      role="status"
-      data-testid={testId}
-      {...data}
-    >
-      <Icon className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-      <span className="min-w-0">{children}</span>
-    </p>
-  );
 }
 
 /** Community code, a missing signature, a refusal, a copy kept offline. */
@@ -222,44 +199,6 @@ function Header({ model, page, view, area }: Parameters<typeof Actions>[0]): Rea
         </div>
       </HeadingBar>
     </div>
-  );
-}
-
-function Island({ label, children, testId }: { label: string; children: ReactNode; testId?: string }): ReactElement {
-  return (
-    <section className="flex flex-col gap-2" data-testid={testId}>
-      <h2 className="m-0 text-[12px] font-medium text-muted-foreground">{label}</h2>
-      <div className="rounded-xl bg-card px-4 py-3">{children}</div>
-    </section>
-  );
-}
-
-function Fact({ label, children }: { label: string; children: ReactNode }): ReactElement {
-  return (
-    <div className="flex items-baseline justify-between gap-3 py-1 text-[12.5px]">
-      <span className="shrink-0 text-muted-foreground">{label}</span>
-      <span className="min-w-0 break-words text-right tabular-nums">{children}</span>
-    </div>
-  );
-}
-
-function OutLink({ href, children }: { href: string; children: ReactNode }): ReactElement {
-  return (
-    <a href={href} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-[12.5px] text-primary underline-offset-4 hover:underline">
-      {children}
-      <ExternalLink className="h-3 w-3" aria-hidden />
-    </a>
-  );
-}
-
-/** Manifest words: slot names, places a plugin declares. */
-function Identifiers({ values }: { values: readonly string[] }): ReactElement {
-  return (
-    <span className="flex flex-wrap justify-end gap-1">
-      {values.map((value) => (
-        <span /* code-font: manifest identifier */ key={value} className="break-all rounded bg-muted px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">{value}</span>
-      ))}
-    </span>
   );
 }
 
