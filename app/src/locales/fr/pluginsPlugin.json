@@ -60,7 +60,7 @@
       "kanban": { "name": "Le Kanban", "text": "Sur les tâches du tableau" },
       "agents": { "name": "Les agents", "text": "Dans les écrans des agents" },
       "projects": { "name": "Les projets", "text": "Dans les écrans des projets" },
-      "plugins": { "name": "Les plugins", "text": "Dans les écrans Plugins" },
+      "plugins": { "name": "Marketplace", "text": "Dans les écrans Marketplace" },
       "apps": { "name": "Les applications", "text": "Dans la liste des applications" },
       "dialogs": { "name": "Les fenêtres", "text": "Les fenêtres de confirmation et de choix de dossier" },
       "settings": { "name": "Les réglages", "text": "Une section dans les réglages de Timon" },

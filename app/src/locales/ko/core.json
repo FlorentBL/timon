@@ -144,7 +144,7 @@
   "skillMission": {
     "unavailable": "미션에서 사용할 수 없음",
     "unavailableHint": "미션은 ~/.claude를 불러오지 않습니다. 에이전트에 연결하려면 이 스킬을 {brand}(으)로 가져오세요.",
-    "notAttachable": "미션에서 사용할 수 없음: 연결하려면 플러그인 → 스킬에서 {brand}(으)로 가져오세요",
+    "notAttachable": "미션에서 사용할 수 없음: 연결하려면 Marketplace → 스킬에서 {brand}(으)로 가져오세요",
     "import": "{brand}(으)로 가져오기",
     "importTitle": "/{id}을(를) {brand}(으)로 가져오기",
     "importHint": "스킬 폴더를 {path}에 복사합니다. 복사본은 에이전트에 연결할 수 있는 {brand} 스킬이 되며, 원본은 그대로 남습니다.",
@@ -324,7 +324,7 @@
     "browser": "브라우저",
     "darkTheme": "어두운 테마",
     "lightTheme": "밝은 테마",
-    "plugins": "플러그인",
+    "plugins": "Marketplace",
     "customize": "메뉴 맞춤 설정",
     "customizeDone": "완료",
     "reorder": "{page} 이동: 드래그하거나 스페이스를 누르고 화살표 키를 사용하세요",
@@ -1294,9 +1294,9 @@
       "title": "다른 컴퓨터의 코드 입력",
       "lead": "다른 컴퓨터에 표시된 코드는 {path} → 컴퓨터 추가(머신 플러그인의 섹션)에 입력합니다.",
       "licence": "머신이 라이선스에 포함되지 않아 이 컴퓨터에서 실행되지 않습니다.",
-      "off": "이 컴퓨터에서 머신이 꺼져 있습니다. 플러그인의 카드에서 켜세요.",
+      "off": "이 컴퓨터에서 머신이 꺼져 있습니다. Marketplace의 카드에서 켜세요.",
       "other": "이 컴퓨터에서 머신이 실행되지 않습니다: {reason}",
-      "open": "플러그인에서 머신 열기"
+      "open": "Marketplace에서 머신 열기"
     },
     "codeTitle": "페어링 코드",
     "codeHint": "이 컴퓨터를 조작할 컴퓨터에서 {path} → 컴퓨터 추가를 열고(그쪽에서 머신 플러그인이 켜져 있어야 함), 이 컴퓨터의 주소와 함께 이 코드를 입력하세요. 코드는 한 번만 쓸 수 있습니다.",
@@ -2429,7 +2429,7 @@
     }
   },
   "editPage": {
-    "mcpAccountConnectorsBlocked": "계정 커넥터는 모든 에이전트에서 차단되어 있습니다. 플러그인 → 커넥터 맨 아래에서 바꿀 수 있습니다.",
+    "mcpAccountConnectorsBlocked": "계정 커넥터는 모든 에이전트에서 차단되어 있습니다. Marketplace → 커넥터 맨 아래에서 바꿀 수 있습니다.",
     "name": "이름",
     "nameHint": "그래프와 콘솔에 표시",
     "directoryPickerUnavailable": "폴더를 탐색하려면 최신 Timon 데스크톱 앱을 사용하세요. 경로를 직접 입력할 수도 있습니다.",
@@ -2511,8 +2511,8 @@
     "unknown": "{path}에 등록된 페이지가 없습니다.",
     "loading": "플러그인 불러오는 중…",
     "pluginOff": "이 플러그인은 꺼져 있습니다.",
-    "pluginOffHint": "{path}을(를) 사용하려면 플러그인 갤러리에서 켜세요.",
-    "openPlugins": "플러그인 열기",
+    "pluginOffHint": "{path}을(를) 사용하려면 Marketplace에서 켜세요.",
+    "openPlugins": "Marketplace 열기",
     "forbiddenTitle": "접근 거부됨",
     "forbidden": "이 페이지를 볼 권한이 없습니다."
   },

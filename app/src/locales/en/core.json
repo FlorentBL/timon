@@ -8,7 +8,7 @@
   "dateTimePicker": {"clear": "Clear the date", "time": "Time", "done": "Done"},
   "skillIsland": {"notFound": "Skill /{id} not found.", "loadFailed": "Unable to load the skill.", "saved": "Saved /{id}", "pathCopied": "Path copied", "copyFailed": "Unable to copy the path.", "copyPath": "Copy the path", "delete": "Delete the skill", "deleteConfirm": "Delete “{name}”?", "deleted": "Deleted /{id}", "deleteFailed": "Unable to delete the skill.", "command": "command", "skill": "skill", "readOnly": "read-only", "storedAt": "Stored at {path}", "deleteHolders": "Agents that will lose it ({count}): {agents}.", "deleteNoHolder": "No agent has it.", "deleteHoldersUnknown": "The agents that have it could not be read."},
   "skillAttach": {"title": "Who receives this skill", "hint": "The narrowest attachment decides: an agent's own wins over its role, its role over its project, its project over every agent. A change takes effect the next time the agents it reaches start.", "needsManage": "Changing who receives this skill needs the agents:manage permission. Ask an administrator.", "needsPrivileged": "Attaching this skill to every agent, a project or a role needs the agents:privileged-config permission. Ask an administrator. You can still attach it to one agent.", "loading": "Loading…", "loadFailed": "Unable to read who receives this skill.", "empty": "No agent receives this skill yet.", "everyAgent": "All agents", "scope": {"global": "Every agent", "project": "Project", "role": "Agent role", "agent": "Agent"}, "kind": {"include": "In the catalogue", "import": "Imported whole", "exclude": "Excluded"}, "kindOf": "Mode for {target}", "remove": "Remove the attachment of {target}", "scopeLabel": "Scope", "targetLabel": "Target", "kindLabel": "Mode", "targetPlaceholder": "Choose…", "noTarget": "Nothing left to choose", "globalTaken": "Already attached to every agent: change its mode in the list.", "add": "Attach", "adding": "Saving…", "saved": "/{id} attached. Takes effect the next time the agents start.", "removed": "Attachment of /{id} removed. Takes effect the next time the agents start.", "error": {"unauthorized": "Sign in again to change who receives this skill.", "forbidden": "Your account cannot change this attachment.", "forbiddenReason": "Refused: {reason}", "notFound": {"project": "The project “{target}” does not exist. The list was refreshed: pick another one.", "role": "The agent role “{target}” does not exist. The list was refreshed: pick another one.", "agent": "The agent “{target}” does not exist. The list was refreshed: pick another one.", "skill": "This skill no longer exists.", "attachment": "This attachment no longer exists. The list was refreshed.", "unknown": "Not found."}, "invalid": "This attachment is not valid.", "failed": "Unable to save the attachment. Try again.", "network": "Cannot reach {brand}. Check your connection and try again."}},
-  "skillMission": {"unavailable": "Not available in missions", "unavailableHint": "Missions do not load ~/.claude. Import this skill into {brand} to attach it to an agent.", "notAttachable": "Not available in missions: import it into {brand} from Plugins → Skills to attach it", "import": "Import into {brand}", "importTitle": "Import /{id} into {brand}", "importHint": "Copies the skill's folder to {path}. The copy is a {brand} skill you can attach to an agent; the original stays where it is.", "importPluginHint": "Only this skill is copied, never the plugin's hooks or MCP servers.", "idLabel": "ID of the copy", "importing": "Importing…", "imported": "Imported as /{id}", "cancel": "Cancel", "idError": "Enter an ID using lowercase letters, digits, '.', '_' or '-', starting with a letter or a digit.", "exists": "A {brand} skill with this ID already exists. Pick another ID.", "needsPrivileged": "This skill pre-authorises tools: importing it needs the agents:privileged-config permission.", "forbidden": "Your account cannot manage skills.", "unauthorized": "Sign in again to import this skill.", "tooLarge": "This skill's folder is too large to import.", "notFound": "This skill no longer exists.", "failed": "Unable to import the skill.", "network": "Cannot reach {brand}. Check your connection and try again."},
+  "skillMission": {"unavailable": "Not available in missions", "unavailableHint": "Missions do not load ~/.claude. Import this skill into {brand} to attach it to an agent.", "notAttachable": "Not available in missions: import it into {brand} from Marketplace → Skills to attach it", "import": "Import into {brand}", "importTitle": "Import /{id} into {brand}", "importHint": "Copies the skill's folder to {path}. The copy is a {brand} skill you can attach to an agent; the original stays where it is.", "importPluginHint": "Only this skill is copied, never the plugin's hooks or MCP servers.", "idLabel": "ID of the copy", "importing": "Importing…", "imported": "Imported as /{id}", "cancel": "Cancel", "idError": "Enter an ID using lowercase letters, digits, '.', '_' or '-', starting with a letter or a digit.", "exists": "A {brand} skill with this ID already exists. Pick another ID.", "needsPrivileged": "This skill pre-authorises tools: importing it needs the agents:privileged-config permission.", "forbidden": "Your account cannot manage skills.", "unauthorized": "Sign in again to import this skill.", "tooLarge": "This skill's folder is too large to import.", "notFound": "This skill no longer exists.", "failed": "Unable to import the skill.", "network": "Cannot reach {brand}. Check your connection and try again."},
   "skillsPage": {"source": {"claude-user": "global", "project": "project", "plugin": "plugin"}, "sectionTimon": "{brand} skills", "sectionTimonHint": "~/.timon/skills — attachable to an agent, in its catalogue or imported whole", "sectionUser": "Global Claude skills", "sectionUserHint": "~/.claude/skills & ~/.claude/commands — not loaded by missions, import one into {brand} to attach it", "sectionProject": "Project skills", "sectionProjectHint": "<project>/.claude — loaded natively only by a Claude Code agent working in this project", "sectionPlugin": "Plugins", "sectionPluginHint": "provided by installed plugins — read-only, not loaded by missions", "shadowed": "shadowed", "readOnly": "Read-only", "createTitle": "New {brand} skill", "createHint": "Stored at {path}. It opens in the editor once created.", "create": "Create", "cancel": "Cancel", "creating": "Creating…", "exists": "A {brand} skill with this ID already exists.", "noWorkspace": "Open a page that has a workspace to show this skill.", "template": "# {id}\n\nWrite the instructions the agent must follow when this skill is active.\n" },
   "kanbanDelete": {
     "confirm": "Delete this task? This cannot be undone.",
@@ -155,7 +155,7 @@
     "browser": "Browser",
     "darkTheme": "Dark theme",
     "lightTheme": "Light theme",
-    "plugins": "Plugins",
+    "plugins": "Marketplace",
     "customize": "Customize the menu",
     "customizeDone": "Done",
     "reorder": "Move {page}: drag it, or press space and use the arrow keys",
@@ -1109,9 +1109,9 @@
       "title": "Enter a code from another machine",
       "lead": "The code another machine shows is entered in {path} → Add a machine, a section of the Machines plugin.",
       "licence": "Machines is not included in your licence, so it does not run on this computer.",
-      "off": "Machines is turned off on this computer: turn it on from its card in Plugins.",
+      "off": "Machines is turned off on this computer: turn it on from its card in Marketplace.",
       "other": "Machines does not run on this computer: {reason}",
-      "open": "Open Machines in Plugins"
+      "open": "Open Machines in Marketplace"
     },
     "codeTitle": "Pairing code",
     "codeHint": "On the computer that will drive this machine, open {path} → Add a machine (the Machines plugin must be on there), and enter this code with this machine's address. It works once.",
@@ -2359,7 +2359,7 @@
     }
   },
   "editPage": {
-    "mcpAccountConnectorsBlocked": "Account connectors are blocked for every agent. Change it at the bottom of Plugins → Connectors.",
+    "mcpAccountConnectorsBlocked": "Account connectors are blocked for every agent. Change it at the bottom of Marketplace → Connectors.",
     "newAgent": "New agent",
     "nameRequired": "Give the agent a name.",
     "identifierPending": "Taken from the name",
@@ -2477,8 +2477,8 @@
     "unknown": "No page is registered for {path}.",
     "loading": "Loading plugins…",
     "pluginOff": "This plugin is off.",
-    "pluginOffHint": "Turn it on from the Plugins gallery to use {path}.",
-    "openPlugins": "Open Plugins",
+    "pluginOffHint": "Turn it on from the Marketplace to use {path}.",
+    "openPlugins": "Open Marketplace",
     "forbiddenTitle": "Access denied",
     "forbidden": "You do not have permission to see this page."
   },

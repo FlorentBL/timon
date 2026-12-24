@@ -241,7 +241,7 @@
         "description": "Votre compte, ses sessions et l'écran de connexion."
       },
       "@timon/plugins": {
-        "label": "Galerie de plugins",
+        "label": "Marketplace",
         "description": "Permet de voir vos plugins et vos modules, et de les activer ou non."
       },
       "@timon/secrets-vault": {
@@ -825,7 +825,7 @@
       "pickTitle": "Équipes déjà installées",
       "pickDescription": "Choisissez un pack d'équipe activé. Rien n'est installé avant la dernière étape de l'assistant.",
       "pickEmpty": "Aucun pack d'équipe n'est activé.",
-      "pickBrowse": "En trouver un dans Plugins",
+      "pickBrowse": "En trouver un dans Marketplace",
       "pickLine": "{count, plural, one {# agent} other {# agents}} · {installed, plural, =0 {pas encore installé} one {dans # projet} other {dans # projets}}",
       "roles": "Rôles",
       "rolesHint": "attribués dans un nouveau projet créé par l'équipe",

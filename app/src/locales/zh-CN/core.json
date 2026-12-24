@@ -153,7 +153,7 @@
   "skillMission": {
     "unavailable": "在任务会话中不可用",
     "unavailableHint": "任务会话不会加载 ~/.claude。请先将此技能导入 {brand}，再分配给智能体。",
-    "notAttachable": "在任务会话中不可用：请先从「插件」→「技能」将其导入 {brand}，再进行分配",
+    "notAttachable": "在任务会话中不可用：请先从「Marketplace」→「技能」将其导入 {brand}，再进行分配",
     "import": "导入 {brand}",
     "importTitle": "将 /{id} 导入 {brand}",
     "importHint": "将技能文件夹复制到 {path}。副本会成为可分配给智能体的 {brand} 技能，原文件夹保留不动。",
@@ -335,7 +335,7 @@
     "browser": "浏览器",
     "darkTheme": "深色主题",
     "lightTheme": "浅色主题",
-    "plugins": "插件",
+    "plugins": "Marketplace",
     "customize": "自定义菜单",
     "customizeDone": "完成",
     "reorder": "移动 {page}：拖动该项，或按空格键后使用方向键移动",
@@ -1321,9 +1321,9 @@
       "title": "输入另一台计算机的代码",
       "lead": "请在 Machines 插件的 {path} → 添加计算机中，输入另一台计算机显示的代码。",
       "licence": "你的许可证不包含 Machines 插件，因此此计算机未运行该插件。",
-      "off": "此计算机上的 Machines 插件已关闭，请在「插件」中通过对应卡片启用。",
+      "off": "此计算机上的 Machines 插件已关闭，请在「Marketplace」中通过对应卡片启用。",
       "other": "此计算机未运行 Machines 插件：{reason}",
-      "open": "在「插件」中打开 Machines"
+      "open": "在「Marketplace」中打开 Machines"
     },
     "codeTitle": "配对码",
     "codeHint": "在用于控制此计算机的另一台计算机上，打开 {path} → 添加计算机（须先启用 Machines 插件），然后输入此配对码和此计算机的地址。配对码仅可使用一次。",
@@ -2456,7 +2456,7 @@
     }
   },
   "editPage": {
-    "mcpAccountConnectorsBlocked": "账户连接器对所有代理均已屏蔽。可在“插件 → 连接器”页面底部更改。",
+    "mcpAccountConnectorsBlocked": "账户连接器对所有代理均已屏蔽。可在“Marketplace → 连接器”页面底部更改。",
     "tabs": {
       "label": "智能体设置",
       "avatar": "头像",
@@ -2570,8 +2570,8 @@
     "unknown": "没有为 {path} 注册页面。",
     "loading": "正在加载插件…",
     "pluginOff": "此插件已关闭。",
-    "pluginOffHint": "请在插件库中启用此插件后再使用 {path}。",
-    "openPlugins": "打开插件库",
+    "pluginOffHint": "请在 Marketplace 中启用此插件后再使用 {path}。",
+    "openPlugins": "打开 Marketplace",
     "forbiddenTitle": "访问被拒绝",
     "forbidden": "你没有权限查看此页面。"
   },

@@ -147,7 +147,7 @@
         "description": "Je account, de sessies en het inlogscherm."
       },
       "@timon/plugins": {
-        "label": "Plug-ingalerij",
+        "label": "Marketplace",
         "description": "Toont meegeleverde modules en pakketten van derden, en schrijft hun aan/uit-toestand."
       },
       "@timon/secrets-vault": {
@@ -292,7 +292,7 @@
       },
       "@timon/marketplace": {
         "label": "Plugincatalogus",
-        "description": "Doorzoekt de online catalogus van plugins op timon-ai.com, ondertekend door Timon, en bewaart die voor offline gebruik. Uitgeschakeld maakt niets contact met de site en toont de galerie alleen de geïnstalleerde plugins."
+        "description": "Doorzoekt de online catalogus van plugins op timon-ai.com, ondertekend door Timon, en bewaart die voor offline gebruik. Uitgeschakeld maakt niets contact met de site en toont Marketplace alleen de geïnstalleerde plugins."
       },
       "@timon/telemetry": {
         "label": "Gebruiksstatistieken",
@@ -509,7 +509,7 @@
       "pickTitle": "Al geïnstalleerde teams",
       "pickDescription": "Kies een ingeschakeld teampakket. Er wordt niets geïnstalleerd vóór de laatste stap van de assistent.",
       "pickEmpty": "Er is geen teampakket ingeschakeld.",
-      "pickBrowse": "Zoek er een in Plugins",
+      "pickBrowse": "Zoek er een in Marketplace",
       "pickLine": "{count, plural, one {# agent} other {# agents}} · {installed, plural, =0 {nog niet ingesteld} one {in # project} other {in # projecten}}",
       "roles": "Rollen",
       "rolesHint": "ingesteld in een nieuw project dat het team aanmaakt",

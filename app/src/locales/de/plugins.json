@@ -147,7 +147,7 @@
         "description": "Dein Konto, seine Sitzungen und der Anmeldebildschirm."
       },
       "@timon/plugins": {
-        "label": "Plugin-Galerie",
+        "label": "Marketplace",
         "description": "Listet mitgelieferte Module und Pakete Dritter auf und schreibt ihren An/Aus-Zustand."
       },
       "@timon/secrets-vault": {
@@ -292,7 +292,7 @@
       },
       "@timon/marketplace": {
         "label": "Plugin-Katalog",
-        "description": "Durchsucht den von Timon signierten Online-Katalog der Plugins auf timon-ai.com und hält ihn offline bereit. Ausgeschaltet kontaktiert nichts die Website, und die Galerie zeigt nur die installierten Plugins."
+        "description": "Durchsucht den von Timon signierten Online-Katalog der Plugins auf timon-ai.com und hält ihn offline bereit. Ausgeschaltet kontaktiert nichts die Website, und der Marketplace zeigt nur die installierten Plugins."
       },
       "@timon/telemetry": {
         "label": "Nutzungsstatistik",
@@ -509,7 +509,7 @@
       "pickTitle": "Bereits installierte Teams",
       "pickDescription": "Wählen Sie ein aktiviertes Team-Paket. Vor dem letzten Schritt des Assistenten wird nichts installiert.",
       "pickEmpty": "Kein Team-Paket ist aktiviert.",
-      "pickBrowse": "Eines in Plugins finden",
+      "pickBrowse": "Eines im Marketplace finden",
       "pickLine": "{count, plural, one {# Agent} other {# Agenten}} · {installed, plural, =0 {noch nicht eingerichtet} one {in # Projekt} other {in # Projekten}}",
       "roles": "Rollen",
       "rolesHint": "in einem neuen Projekt gesetzt, das das Team anlegt",

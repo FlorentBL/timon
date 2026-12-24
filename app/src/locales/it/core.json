@@ -144,7 +144,7 @@
   "skillMission": {
     "unavailable": "Non disponibile nelle missioni",
     "unavailableHint": "Le missioni non caricano ~/.claude. Importa questa skill in {brand} per assegnarla a un agente.",
-    "notAttachable": "Non disponibile nelle missioni: importala in {brand} da Plugin → Skill per assegnarla",
+    "notAttachable": "Non disponibile nelle missioni: importala in {brand} da Marketplace → Skill per assegnarla",
     "import": "Importa in {brand}",
     "importTitle": "Importa /{id} in {brand}",
     "importHint": "Copia la cartella della skill in {path}. La copia è una skill di {brand} che puoi assegnare a un agente; l’originale resta dov’è.",
@@ -324,7 +324,7 @@
     "browser": "Browser",
     "darkTheme": "Tema scuro",
     "lightTheme": "Tema chiaro",
-    "plugins": "Plugin",
+    "plugins": "Marketplace",
     "customize": "Personalizza il menu",
     "customizeDone": "Fatto",
     "reorder": "Sposta {page}: trascinala, oppure premi spazio e usa i tasti freccia",
@@ -1294,9 +1294,9 @@
       "title": "Inserisci un codice da un’altra macchina",
       "lead": "Il codice mostrato dall’altra macchina si inserisce in {path} → Add a machine, una sezione del plugin Machines.",
       "licence": "Machines non è incluso nella tua licenza, quindi non è in esecuzione su questo computer.",
-      "off": "Machines è disattivato su questo computer: attivalo dalla sua scheda in Plugins.",
+      "off": "Machines è disattivato su questo computer: attivalo dalla sua scheda in Marketplace.",
       "other": "Machines non è in esecuzione su questo computer: {reason}",
-      "open": "Apri Machines in Plugins"
+      "open": "Apri Machines in Marketplace"
     },
     "codeTitle": "Codice di abbinamento",
     "codeHint": "Sul computer che controllerà questa macchina, apri {path} → Add a machine (il plugin Machines deve essere attivo), e inserisci questo codice insieme all’indirizzo di questa macchina. Funziona una sola volta.",
@@ -2429,7 +2429,7 @@
     }
   },
   "editPage": {
-    "mcpAccountConnectorsBlocked": "I connettori dell’account sono bloccati per tutti gli agenti. Si cambia in fondo a Plugin → Connettori.",
+    "mcpAccountConnectorsBlocked": "I connettori dell’account sono bloccati per tutti gli agenti. Si cambia in fondo a Marketplace → Connettori.",
     "name": "Nome",
     "nameHint": "mostrato nel grafo + console",
     "directoryPickerUnavailable": "Per sfogliare le cartelle, usa un’app desktop di Timon aggiornata. Puoi anche digitare direttamente il percorso.",
@@ -2511,8 +2511,8 @@
     "unknown": "Nessuna pagina è registrata per {path}.",
     "loading": "Caricamento dei plugin…",
     "pluginOff": "Questo plugin è disattivato.",
-    "pluginOffHint": "Attivalo dalla galleria Plugins per usare {path}.",
-    "openPlugins": "Apri Plugins",
+    "pluginOffHint": "Attivalo da Marketplace per usare {path}.",
+    "openPlugins": "Apri Marketplace",
     "forbiddenTitle": "Accesso negato",
     "forbidden": "Non hai il permesso di vedere questa pagina."
   },

@@ -144,7 +144,7 @@
   "skillMission": {
     "unavailable": "Niedostępna w misjach",
     "unavailableHint": "Misje nie wczytują ~/.claude. Zaimportuj tę umiejętność do {brand}, aby dołączyć ją do agenta.",
-    "notAttachable": "Niedostępna w misjach: zaimportuj ją do {brand} z Wtyczki → Umiejętności, aby ją dołączyć",
+    "notAttachable": "Niedostępna w misjach: zaimportuj ją do {brand} z Marketplace → Umiejętności, aby ją dołączyć",
     "import": "Importuj do {brand}",
     "importTitle": "Importuj /{id} do {brand}",
     "importHint": "Kopiuje folder umiejętności do {path}. Kopia jest umiejętnością {brand}, którą możesz dołączyć do agenta; oryginał zostaje na miejscu.",
@@ -324,7 +324,7 @@
     "browser": "Przeglądarka",
     "darkTheme": "Ciemny motyw",
     "lightTheme": "Jasny motyw",
-    "plugins": "Wtyczki",
+    "plugins": "Marketplace",
     "customize": "Dostosuj menu",
     "customizeDone": "Gotowe",
     "reorder": "Przenieś {page}: przeciągnij lub naciśnij spację i użyj strzałek",
@@ -1294,9 +1294,9 @@
       "title": "Wpisz kod z innej maszyny",
       "lead": "Kod wyświetlany przez inną maszynę wpisuje się w {path} → Dodaj maszynę, sekcji wtyczki Maszyny.",
       "licence": "Wtyczka Maszyny nie jest objęta twoją licencją, więc nie działa na tym komputerze.",
-      "off": "Wtyczka Maszyny jest wyłączona na tym komputerze: włącz ją na jej karcie we Wtyczkach.",
+      "off": "Wtyczka Maszyny jest wyłączona na tym komputerze: włącz ją na jej karcie w Marketplace.",
       "other": "Wtyczka Maszyny nie działa na tym komputerze: {reason}",
-      "open": "Otwórz Maszyny we Wtyczkach"
+      "open": "Otwórz Maszyny w Marketplace"
     },
     "codeTitle": "Kod parowania",
     "codeHint": "Na komputerze, który będzie sterować tą maszyną, otwórz {path} → Dodaj maszynę (musi tam być włączona wtyczka Maszyny) i wpisz ten kod wraz z adresem tej maszyny. Działa jednorazowo.",
@@ -2429,7 +2429,7 @@
     }
   },
   "editPage": {
-    "mcpAccountConnectorsBlocked": "Łączniki konta są zablokowane dla wszystkich agentów. Zmienisz to na dole strony Wtyczki → Łączniki.",
+    "mcpAccountConnectorsBlocked": "Łączniki konta są zablokowane dla wszystkich agentów. Zmienisz to na dole strony Marketplace → Łączniki.",
     "name": "Nazwa",
     "nameHint": "widoczna w grafie i konsoli",
     "directoryPickerUnavailable": "Aby przeglądać foldery, użyj aktualnej aplikacji desktopowej Timon. Możesz też wpisać ścieżkę bezpośrednio.",
@@ -2511,8 +2511,8 @@
     "unknown": "Dla {path} nie zarejestrowano żadnej strony.",
     "loading": "Wczytywanie wtyczek…",
     "pluginOff": "Ta wtyczka jest wyłączona.",
-    "pluginOffHint": "Włącz ją w galerii Wtyczki, aby używać {path}.",
-    "openPlugins": "Otwórz Wtyczki",
+    "pluginOffHint": "Włącz ją w Marketplace, aby używać {path}.",
+    "openPlugins": "Otwórz Marketplace",
     "forbiddenTitle": "Odmowa dostępu",
     "forbidden": "Nie masz uprawnień do wyświetlenia tej strony."
   },

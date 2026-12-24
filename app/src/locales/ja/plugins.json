@@ -147,7 +147,7 @@
         "description": "あなたのアカウント、そのセッション、ログイン画面。"
       },
       "@timon/plugins": {
-        "label": "プラグインギャラリー",
+        "label": "Marketplace",
         "description": "同梱のモジュールとサードパーティのパッケージを一覧表示し、オン/オフの状態を書き込みます。"
       },
       "@timon/secrets-vault": {
@@ -292,7 +292,7 @@
       },
       "@timon/marketplace": {
         "label": "プラグインカタログ",
-        "description": "timon-ai.com にある Timon 署名済みのオンラインプラグインカタログを閲覧し、オフラインでも使えるよう保存します。オフにすると、サイトには一切接続せず、ギャラリーにはインストール済みのプラグインだけが表示されます。"
+        "description": "timon-ai.com にある Timon 署名済みのオンラインプラグインカタログを閲覧し、オフラインでも使えるよう保存します。オフにすると、サイトには一切接続せず、Marketplace にはインストール済みのプラグインだけが表示されます。"
       },
       "@timon/telemetry": {
         "label": "使用状況統計",
@@ -509,7 +509,7 @@
       "pickTitle": "インストール済みのチーム",
       "pickDescription": "有効なチームパックを選んでください。アシスタントの最後のステップまで何もインストールされません。",
       "pickEmpty": "有効なチームパックはありません。",
-      "pickBrowse": "プラグインで探す",
+      "pickBrowse": "Marketplace で探す",
       "pickLine": "{count, plural, other {# エージェント}} · {installed, plural, =0 {未設定} other {# プロジェクト}}",
       "roles": "ロール",
       "rolesHint": "チームが作成する新しいプロジェクトで設定",
