@@ -20,6 +20,8 @@ export type TaskApproval = {
   owner_name: string | null;
   /** The viewer may approve or request changes: the buttons show only then. */
   can_resolve: boolean;
+  /** The job's title, which names its card. Absent from an older daemon. */
+  root_title?: string | null;
 };
 
 /** The longest comment the daemon keeps with a decision. */

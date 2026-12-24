@@ -307,40 +307,52 @@ test('a ready task the dispatcher holds says why and since when, and loses it on
   }
 });
 
-test('a done step whose chain waits for a person carries the approval pill, worded for who reads it', async () => {
+test('a step whose chain waits for an approval gets the waiting tile, worded for who reads it', async () => {
   const m = await mount();
   const approval = {
     id: 'a-1', step_id: 'review', iteration: 1, status: 'pending' as const, requested_at: NOW,
-    owner_user_id: 'u-1', owner_name: 'Olivia', can_resolve: true,
+    owner_user_id: 'u-1', owner_name: 'Olivia', can_resolve: true, root_title: 'Add the inbox',
   };
+  const answer = () => m.card().querySelector('[data-needs-you-answer]');
   try {
     await m.render(task({ status: 'DONE', type: 'review', awaiting_approval: approval }));
-    const pill = () => m.zone('context')?.querySelector('[data-awaiting-approval="a-1"]');
-    assert.equal(pill()?.textContent, 'Waiting for your approval');
+    assert.equal(m.card().getAttribute('data-awaiting-approval'), 'a-1');
+    assert.equal(m.card().querySelector('[data-card-title]')?.textContent, 'Add the inbox', 'named after the job');
+    assert.match(m.text('context'), /Step review.*Waiting for your approval/);
+    assert.equal(m.zone('identity'), null, 'no agent');
+    await m.click(answer());
+    assert.deepEqual(m.gestures, ['open'], 'the task\'s window holds the decision');
     await m.render(task({ status: 'DONE', type: 'review', awaiting_approval: { ...approval, can_resolve: false } }));
-    assert.equal(pill()?.textContent, "Waiting for Olivia's approval");
+    assert.match(m.text('context'), /Waiting for Olivia's approval/);
+    assert.ok(!answer(), 'no button for someone else');
     await m.render(task({ status: 'DONE', type: 'review', awaiting_approval: { ...approval, can_resolve: false, owner_name: null } }));
-    assert.equal(pill()?.textContent, "Waiting for its owner's approval");
+    assert.match(m.text('context'), /Waiting for its owner's approval/);
     await m.render(task({ status: 'DONE', type: 'review' }));
-    assert.equal(m.zone('context'), null, 'no approval, no pill');
+    assert.equal(m.zone('context'), null, 'decided, the ordinary tile');
   } finally {
     await m.unmount();
   }
 });
 
-test('a person\'s step waiting for its answer says for whom, until when, and opens the task', async () => {
+test('a person\'s step says for whom and until when; a blocked one keeps its pill in its own column', async () => {
   const m = await mount();
   const person = { id: 'h-1', step_id: 'sign-off', deadline_at: null, can_answer: true };
+  const answer = () => m.card().querySelector('[data-needs-you-answer]');
   try {
     await m.render(task({ type: 'chore', awaiting_person: person }));
-    const pill = () => m.zone('context')?.querySelector<HTMLElement>('[data-awaiting-person="h-1"]');
-    assert.equal(pill()?.textContent, 'Waiting for your answer');
-    assert.equal(pill()?.getAttribute('data-can-answer'), 'true');
-    await m.click(pill());
-    assert.deepEqual(m.gestures, ['open'], 'the pill opens the task, where the form is');
+    assert.equal(m.card().getAttribute('data-awaiting-person'), 'h-1');
+    assert.equal(m.card().querySelector('[data-card-title]')?.textContent, 'Lay the tile out', 'an older daemon names no job');
+    assert.match(m.text('context'), /Step sign-off.*Waiting for your answer/);
+    await m.click(answer());
+    assert.deepEqual(m.gestures, ['open'], 'outside the board, the button opens the task, where the form is');
     await m.render(task({ type: 'chore', awaiting_person: { ...person, can_answer: false, deadline_at: Date.UTC(2026, 10, 5, 9, 30) } }));
-    assert.match(pill()?.textContent ?? '', /^Waiting for a person · until /);
-    assert.equal(pill()?.getAttribute('data-can-answer'), null);
+    assert.match(m.text('context'), /Waiting for a person · until /);
+    assert.ok(!answer());
+
+    await m.render(task({ type: 'chore', status: 'BLOCKED', awaiting_person: person }));
+    const pill = m.zone('context')?.querySelector<HTMLElement>('[data-awaiting-person="h-1"]');
+    assert.equal(pill?.textContent, 'Waiting for your answer');
+    assert.ok(!m.card().hasAttribute('data-needs-you-card'));
     await m.render(task({ type: 'chore' }));
     assert.equal(m.zone('context'), null, 'answered, no pill');
   } finally {

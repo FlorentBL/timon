@@ -69,7 +69,7 @@ const EGRESS_ANCHOR = /^egress:(.+)$/;
 
 /**
  * A person's step waiting for its assignee (`human-step:<id>`): the card
- * opens the step's form over the board (`HumanStepInbox`), read through the
+ * opens the step's form over the board (`HumanStepDialog`), read through the
  * session-only step routes. Never the step's task: a named assignee may not
  * read the chain's tasks.
  */

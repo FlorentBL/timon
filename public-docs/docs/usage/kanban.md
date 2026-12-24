@@ -40,6 +40,21 @@ project. Counts include every matching task, even when the widget limits the
 cards shown. A running task opens its linked mission in the runner's chat;
 a task without a linked mission opens the runner's chat.
 
+### Needs you
+
+While a chain is stopped until a person answers, the board shows one more
+column, **Needs you**, before the status columns (first on a narrow screen). It
+holds the [person's steps](#a-persons-step) waiting for an answer and the tasks
+waiting for [an approval](#wait-for-your-approval). Such a task leaves its
+status column, so it is never shown twice; its status does not change. The
+column disappears once nothing waits. Nothing is dragged into it or out of it:
+only an answer moves a card.
+
+Each card is named after the job, not after the step's own task, and gives the
+step it is stopped at, who it waits for and the deadline. **Answer** is there
+when you may answer; a card waiting for someone else has none. The board's
+filters never hide what waits for you.
+
 ### Read a card
 
 Each card opens with the agent that runs the task: its avatar, its name and the
@@ -1226,19 +1241,24 @@ one adds a **When the deadline passes** way out to the next step, clearing it
 takes that away) and **The form the person fills in**, drawn from the contract
 as it stands, the choice that passes marked.
 
-On the board, the step's task says **Waiting for your answer** to the person
-who may answer it (with its deadline, when it has one) and **Waiting for a
-person** to anyone else, without naming them. Open the task: the step's
-instructions and its form are at the top, and **Send the answer** closes the
-step. A required field left empty, or one the contract refuses, is said on the
-field; a step that no longer waits (answered, past its deadline, its task
-moved) closes the dialog and says so.
+On the board, the step's card sits in the [Needs you](#needs-you) column. It
+says **Waiting for your answer** to the person who may answer it (with its
+deadline, when it has one) and **Waiting for a person** to anyone else,
+without naming them. **Answer** opens the step's instructions and its form,
+and **Send the answer** closes the step. A required field left empty, or one
+the contract refuses, is said on the field; a step that no longer waits
+(answered, past its deadline, its task moved) closes the dialog and says so.
 
-The steps waiting for you are also listed at the top of the board, under
-**A step waits for your answer**, and the notification opens the step's form
-directly. This is how a named person answers a step in a chain that is not
-theirs: they need no access to the chain's tasks, which stay their owner's,
-and they see the step's instructions and form, nothing else of the chain.
+To judge without searching, the form also shows **What was done**, the closing
+comment of the chain's last code task, and **Previous review**, the comment of
+the review that followed it, each folded to three lines. **Open the code task**
+shows when you can read that task.
+
+The notification opens the step's form directly. This is how a named person
+answers a step in a chain that is not theirs: they need no access to the
+chain's tasks, which stay their owner's. The step has its card on their board,
+and they see its instructions, its form and those two closing comments,
+nothing else of the chain.
 
 ### Wait for your approval
 
@@ -1258,8 +1278,9 @@ written, the tasks that depend on the step, or on a chain whose terminal step
 it is, stay on hold, and a restart of Timon keeps the request. Nothing
 expires.
 
-You get a notification, and the task's card reads **Waiting for your
-approval**. Open the task to see **What the step handed over**, then:
+You get a notification, and the task's card moves to the [Needs
+you](#needs-you) column, reading **Waiting for your approval**. **Answer**
+opens the task, where you see **What the step handed over**, then:
 
 - **Approve**: the chain goes on with the step's next step, or ends there and
   releases its dependents when the step is terminal;

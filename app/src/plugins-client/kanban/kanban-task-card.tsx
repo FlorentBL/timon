@@ -1,7 +1,7 @@
 'use client';
 
-import { Clock, GitMerge, Hourglass, Network, Paperclip, ShieldAlert, Square, SquareArrowOutUpRight, UserCheck, UserRound } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { Clock, GitMerge, Hourglass, Network, Paperclip, ShieldAlert, Square, SquareArrowOutUpRight, UserRound } from 'lucide-react';
+import { useContext, type ReactNode } from 'react';
 import { ClampedText } from '@/components/clamped-text';
 import { formatDateTime } from '@/lib/intl';
 import { BoardCard } from '@/components/board-card';
@@ -25,6 +25,7 @@ import {
   waitingOnCount,
   type PriorityTone,
 } from '@/lib/kanban-card';
+import { waitsForPerson } from '@/lib/kanban-columns';
 import { canMarkMerged } from '@/lib/mark-merged';
 import { approvalPill } from '@/lib/task-approval';
 import { effectiveProgress } from '@/lib/project-todo-tags';
@@ -33,6 +34,7 @@ import { taskRunAgent } from '@/lib/task-runner';
 import { useAgentLabels } from '@/lib/agent-label';
 import { cn } from '@/lib/utils';
 import type { CatalogTarget } from '@/components/model-picker';
+import { AnswerStepContext, NeedsYouCard } from './needs-you-card';
 import { MetaBadge, ProgressBadge, UrgencyBadge } from './project-todo-tag-chips';
 import type { ProjectTodo } from './project-todo-types';
 import { TaskLinksBadge } from './task-links-badge';
@@ -102,6 +104,28 @@ export function KanbanTaskCard({
   onDragEnd: () => void;
 }) {
   const labelOf = useAgentLabels();
+  const answerStep = useContext(AnswerStepContext);
+  // Stopped until a person answers: the board lists it apart, with its own tile.
+  if (waitsForPerson(t)) {
+    const person = t.awaiting_person ?? null;
+    const approval = t.awaiting_approval ?? null;
+    const canAnswer = approval ? approval.can_resolve : !!person?.can_answer;
+    return (
+      <NeedsYouCard
+        data-task-card={t.id}
+        data-awaiting-person={person?.id}
+        data-awaiting-approval={approval?.id}
+        title={(approval?.root_title ?? person?.root_title) || t.title}
+        step={approval?.step_id ?? person?.step_id ?? ''}
+        who={approval ? approvalPill(approval)
+          : i18n(person?.can_answer ? 'kanbanPipelines.boardCard.personYours' : 'kanbanPipelines.boardCard.personOther')}
+        deadlineAt={approval ? null : person?.deadline_at ?? null}
+        onOpen={onOpen}
+        // An approval is decided from the task's window, which opens on it.
+        onAnswer={!canAnswer ? null : !approval && person && answerStep ? () => answerStep(person.id) : onOpen}
+      />
+    );
+  }
   const running = t.status === 'IN_PROGRESS';
   const deps = parseDeps(t.deps);
   const waits = waitingOnCount(deps, byId);
@@ -165,9 +189,9 @@ export function KanbanTaskCard({
   const interrupted = t.interrupted_reason ? interruptionLabel(t.interrupted_reason) : null;
   const blocked = t.blocked_reason ? daemonMessageText(t.blocked_reason_code, t.blocked_reason) : null;
   const validation = running && needsAction && !waiting;
-  const approval = t.awaiting_approval ?? null;
+  // Only a step that is not queued is left here: a waiting one has its own tile.
   const person = t.awaiting_person ?? null;
-  const context = (waiting || held || validation || approval || person || t.interrupted_reason || t.blocked_reason) ? (
+  const context = (waiting || held || validation || person || t.interrupted_reason || t.blocked_reason) ? (
     <>
       {person && (
         // A person's step: no agent picks it up; its assignee answers its form
@@ -206,15 +230,6 @@ export function KanbanTaskCard({
               <span className="whitespace-nowrap"> · {held.since}</span>
             </CardText>
           </div>
-        </div>
-      )}
-      {approval && (
-        <div
-          data-awaiting-approval={approval.id}
-          className="flex min-w-0 items-center gap-1 rounded-md bg-warning/10 px-1.5 py-0.5 text-[11px] font-semibold text-warning"
-        >
-          <UserCheck className="size-3.5 flex-none" aria-hidden />
-          <span className="min-w-0 truncate">{approvalPill(approval)}</span>
         </div>
       )}
       {waiting && (

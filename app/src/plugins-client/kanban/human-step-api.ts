@@ -8,8 +8,12 @@ import { apiErrorMessage } from '@/lib/api-error';
 import type { HumanVerdict } from './human-step-form-model';
 import type { PipelineOutputField } from './pipeline-types';
 
-/** What the board's card and the task detail say of a person's step task. */
-export type AwaitingPerson = { id: string; step_id: string; deadline_at: number | null; can_answer: boolean };
+/** What the board's card and the task detail say of a person's step task.
+ *  `root_title` is absent from an older daemon. */
+export type AwaitingPerson = { id: string; step_id: string; deadline_at: number | null; can_answer: boolean; root_title?: string | null };
+
+/** A closing comment of the chain; `task_id` only when the viewer can open the task. */
+export type PreviousClosing = { task_id: string | null; comment: string };
 
 /** A person's step as its assignee reads it (`HumanStepView` of the daemon). */
 export type HumanStepView = {
@@ -30,6 +34,8 @@ export type HumanStepView = {
   instructions: string;
   fields: Record<string, PipelineOutputField>;
   verdict: HumanVerdict | null;
+  /** The code and review closings that led to the step; on a single step's read only. */
+  previous?: { code: PreviousClosing | null; review: PreviousClosing | null };
 };
 
 /** A refusal of the form: a field the daemon names, never its value. */

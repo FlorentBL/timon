@@ -9,12 +9,14 @@
  * is refused there whatever this screen shows.
  */
 import { useEffect, useState, type ReactElement } from 'react';
+import Link from 'next/link';
 import { toast } from 'sonner';
 import { UserRound } from 'lucide-react';
+import { ClampedText } from '@/components/clamped-text';
 import { Button } from '@/components/ui/button';
 import { t } from '@/lib/i18n';
 import { formatDateTime } from '@/lib/intl';
-import { closeHumanStep, readHumanStep, type AwaitingPerson, type HumanStepView } from './human-step-api';
+import { closeHumanStep, readHumanStep, type AwaitingPerson, type HumanStepView, type PreviousClosing } from './human-step-api';
 import { formOutput, type HumanFormValues } from './human-step-form-model';
 import { HumanStepForm } from './human-step-form';
 
@@ -22,6 +24,28 @@ import { HumanStepForm } from './human-step-form';
 function fieldOf(path: readonly (string | number)[], fields: Readonly<Record<string, unknown>>): string | null {
   for (const part of path) if (typeof part === 'string' && Object.prototype.hasOwnProperty.call(fields, part)) return part;
   return null;
+}
+
+/** A closing comment of the chain, folded, so the person judges without looking for it. */
+function PreviousBlock({ kind, label, closing }: { kind: 'code' | 'review'; label: string; closing: PreviousClosing }): ReactElement {
+  return (
+    <div data-human-previous={kind} className="flex flex-col gap-0.5">
+      <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{label}</div>
+      <ClampedText
+        text={closing.comment}
+        clampClass="line-clamp-3"
+        likelyOverflows={closing.comment.split('\n').length > 3 || closing.comment.length > 220}
+        boxClassName="rounded-md bg-card/70 px-2.5 py-2"
+        className="m-0 whitespace-pre-wrap break-words text-[12.5px]"
+        expandedClassName="max-h-60 overflow-y-auto"
+      />
+      {kind === 'code' && closing.task_id && (
+        <Link href={`/kanban?task=${encodeURIComponent(closing.task_id)}`} className="self-start text-xs text-primary hover:underline">
+          {t('kanbanPipelines.humanForm.openCodeTask')}
+        </Link>
+      )}
+    </div>
+  );
 }
 
 export function HumanStepSection({ awaiting, onClosed }: { awaiting: AwaitingPerson; onClosed: () => void }): ReactElement {
@@ -117,6 +141,12 @@ export function HumanStepSection({ awaiting, onClosed }: { awaiting: AwaitingPer
               <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{t('kanbanPipelines.humanForm.instructions')}</div>
               <p data-human-instructions className="m-0 whitespace-pre-wrap rounded-md bg-card/70 px-2.5 py-2 text-[12.5px]">{step.instructions}</p>
             </div>
+          )}
+          {step.previous?.code && (
+            <PreviousBlock kind="code" label={t('kanbanPipelines.humanForm.previousCode')} closing={step.previous.code} />
+          )}
+          {step.previous?.review && (
+            <PreviousBlock kind="review" label={t('kanbanPipelines.humanForm.previousReview')} closing={step.previous.review} />
           )}
           <fieldset disabled={busy} className="contents">
             <HumanStepForm fields={step.fields} verdict={step.verdict} values={values} onChange={setValues} errors={errors} />
