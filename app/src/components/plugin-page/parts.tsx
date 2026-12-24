@@ -10,6 +10,7 @@ export function Note({ children, tone = 'amber', testId, ...data }: {
   tone?: 'amber' | 'red' | 'plain';
   testId?: string;
   title?: string;
+  role?: 'status' | 'alert';
   'data-code'?: string;
 }): ReactElement {
   const Icon = testId === 'page-stale' ? CloudOff : TriangleAlert;

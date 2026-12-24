@@ -41,7 +41,8 @@ export type PageModel = {
   route: string | null;
   contains: string[];
   modifies: string[];
-  declares: Record<string, 'single' | 'list' | 'keyed'>;
+  /** Place it opens to others, by name: `single`, `list` or `keyed`. */
+  declares: Record<string, string>;
   permissions: string[];
   sensitive: string[];
   hosts: string[];

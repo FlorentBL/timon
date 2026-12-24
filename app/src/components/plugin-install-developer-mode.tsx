@@ -22,7 +22,7 @@ export function PluginInstallDeveloperMode({ state, busy, onEnable, onOpenSettin
 }): ReactElement {
   const blocked = state ? developerModeBlockedText(state) : null;
   return (
-    <div className="flex gap-2.5 rounded-md bg-amber-500/10 px-3 py-2.5 text-[12px] leading-relaxed text-amber-900 dark:text-amber-200" data-testid="unsigned-developer-mode">
+    <div className="flex gap-2.5 rounded-2xl bg-amber-500/10 px-4 py-3.5 text-[13px] leading-relaxed text-amber-900 dark:text-amber-200" data-testid="unsigned-developer-mode">
       <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
       <div className="min-w-0 space-y-2">
         <p className="m-0 font-semibold">{t('pluginsPage.install.developerMode.title')}</p>

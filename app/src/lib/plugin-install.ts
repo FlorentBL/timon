@@ -15,7 +15,11 @@ import { settingsPath } from '@/lib/settings-path';
 import type { SpawnApproval } from '@/lib/plugin-spawn';
 
 export type InstallSignature =
-  | { state: 'signed'; keyId: string }
+  /**
+   * `signer`: whose key it is, by the daemon's own key list: the maintainers, or
+   * the catalog, which also signs what it only checked. Absent from older daemons.
+   */
+  | { state: 'signed'; keyId: string; signer?: 'timon' | 'catalog' }
   | { state: 'unsigned'; loads: boolean }
   | { state: 'tampered' };
 
@@ -43,6 +47,9 @@ export type TeamPreview = {
   pipelines?: Array<{ name: string; steps: number }>;
   warnings: string[];
 };
+
+/** A text file of the package as its author wrote it (Markdown). `truncated`: only its beginning. */
+export type PreviewText = { text: string; truncated: boolean };
 
 export type PluginPreview = {
   token: string;
@@ -78,11 +85,28 @@ export type PluginPreview = {
   /** `data:` URLs built by the daemon from files the manifest names. */
   icon: string | null;
   cover: string | null;
+  // What the page of the plugin shows, read from the package. Absent from older
+  // daemons; stills and texts are empty for a package of the catalog.
+  screenshots?: string[];
+  readme?: PreviewText | null;
+  changelog?: PreviewText | null;
+  /** Of `permissions`, the sensitive ones. */
+  sensitive?: string[];
+  categories?: string[];
+  palette?: string[] | null;
+  homepage?: string | null;
+  repository?: string | null;
+  /** An address or an e-mail address. */
+  support?: string | null;
+  /** The `license` of its `package.json`. */
+  packageLicense?: string | null;
+  requires?: { apiVersion: number; daemonApiVersion: number; node: string | null } | null;
   signature: InstallSignature;
   manifestError: string | null;
   /** `engines.node` excludes the Node the daemon runs plugins on (TODO #763). Absent from older daemons. */
   engineError?: string | null;
-  installed: { version: string } | null;
+  /** `linked`: this package runs from a folder of its developer, outside the plugins folder. Absent from older daemons. */
+  installed: { version: string; linked?: boolean } | null;
   /** npm name of the package gone from this id, whose grants go when this one lands. Absent from older daemons. */
   replaces?: string | null;
   /** This signed package updates an unsigned copy of itself: data, settings and grants kept. Absent from older daemons. */
@@ -534,9 +558,63 @@ export function discardPreviewGroup(preview: PluginPreview): void {
  * sheet itself, or in Settings).
  */
 export function signatureSummary(signature: InstallSignature, unsignedLoads?: boolean): { tone: 'ok' | 'warn' | 'danger'; text: string } {
-  if (signature.state === 'signed') return { tone: 'ok', text: t('pluginsPage.install.signed') };
+  if (signature.state === 'signed') {
+    return { tone: 'ok', text: signature.signer ? t(`pluginsPage.install.signedBy.${signature.signer}.title`) : t('pluginsPage.install.signed') };
+  }
   if (signature.state === 'tampered') return { tone: 'danger', text: t('pluginsPage.install.tampered') };
   return { tone: 'warn', text: t((unsignedLoads ?? signature.loads) ? 'pluginsPage.install.unsignedLoads' : 'pluginsPage.install.unsignedBlocked') };
+}
+
+/**
+ * What becomes of the copy this install takes the place of; `null` without one.
+ * A picked folder is linked in its turn, so only an archive leaves a linked folder.
+ */
+export function replacedCopyText(preview: PluginPreview): string | null {
+  const { installed, updatesUnsigned } = preview;
+  if (!installed) return updatesUnsigned ? t('pluginsPage.install.replaced.signedAfterUnsigned') : null;
+  const { version } = installed;
+  if (installed.linked && preview.format === 'archive') {
+    return t(updatesUnsigned ? 'pluginsPage.install.replaced.signedOverFolder' : 'pluginsPage.install.replaced.overFolder', { version });
+  }
+  return updatesUnsigned
+    ? t('pluginsPage.install.replaced.signedOverCopy', { version })
+    : t('pluginsPage.install.alreadyInstalled', { version });
+}
+
+type Release = { core: number[]; pre: string[] };
+
+function releaseOf(version: string): Release | null {
+  const match = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+.*)?$/.exec(version.trim());
+  if (!match) return null;
+  return { core: [Number(match[1]), Number(match[2]), Number(match[3])], pre: match[4]?.split('.') ?? [] };
+}
+
+/** Semver order of two pre-release words: a number stands before a word. */
+function comparePre(a: string, b: string): number {
+  const numeric = [a, b].map((word) => /^\d+$/.test(word));
+  if (numeric[0] && numeric[1]) return Number(a) - Number(b);
+  if (numeric[0] !== numeric[1]) return numeric[0] ? -1 : 1;
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+function isNewer(next: string, current: string): boolean {
+  const a = releaseOf(next);
+  const b = releaseOf(current);
+  if (!a || !b) return false;
+  for (let i = 0; i < 3; i += 1) if (a.core[i] !== b.core[i]) return a.core[i]! > b.core[i]!;
+  if (a.pre.length === 0 || b.pre.length === 0) return a.pre.length === 0 && b.pre.length > 0;
+  for (let i = 0; i < Math.min(a.pre.length, b.pre.length); i += 1) {
+    const order = comparePre(a.pre[i]!, b.pre[i]!);
+    if (order !== 0) return order > 0;
+  }
+  return a.pre.length > b.pre.length;
+}
+
+/** The word of the one main action, from what is installed here: going back to an older version is neither an update nor the same again. */
+export function installActionLabel(preview: PluginPreview): string {
+  if (!preview.installed) return t('pluginsPage.install.confirm');
+  if (preview.installed.version === preview.version) return t('pluginsPage.install.sameAgain');
+  return t(isNewer(preview.version, preview.installed.version) ? 'pluginsPage.install.update' : 'pluginsPage.install.reinstall');
 }
 
 /** `data:` URLs only: the preview must never make the browser fetch an address. */

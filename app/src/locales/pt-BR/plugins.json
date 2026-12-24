@@ -360,7 +360,6 @@
       },
       "alreadyInstalled": "A versão {version} já está instalada. Instalar a substitui.",
       "replacesPackage": "Este id pertencia a {pkg}, um pacote diferente que não está mais instalado. Instalar este retira o que foi concedido a {pkg}: segredos do cofre, hosts abertos, aprovações. Suas configurações e dados armazenados são excluídos (as configurações secretas devem ser digitadas de novo) e a pasta de dados dele vai para a lixeira. As conexões dos usuários voltam a exigir aprovação e suas chaves são excluídas.",
-      "updatesUnsigned": "Atualização a partir de uma cópia sem assinatura deste pacote: seus dados, configurações e concessões são mantidos.",
       "childReplacesPackage": "{id}, trazido por este pacote, usa um id que pertencia a {pkg}, um pacote diferente que não está mais instalado. Instalá-lo retira o que foi concedido a {pkg}: segredos do cofre, hosts abertos, aprovações. Suas configurações e dados armazenados são excluídos (as configurações secretas devem ser digitadas de novo) e a pasta de dados dele vai para a lixeira. As conexões dos usuários voltam a exigir aprovação e suas chaves são excluídas.",
       "childrenAccess": {
         "title": "Os plugins que este pacote traz",
