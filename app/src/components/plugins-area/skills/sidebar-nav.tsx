@@ -8,9 +8,8 @@ import { t } from '@/lib/i18n';
 import {
   SKILL_ORIGINS, SKILLS_HOME, SKILLS_IMPORT, skillsLocation, skillsOriginHref, type SkillOrigin,
 } from '@/lib/plugins-routes';
-import { SidebarLink } from '../sidebar-link';
 import { useAreaSources } from '../sources';
-import { SpaceNav } from '../space-nav';
+import { SpaceNav, type SpaceModel } from '../space-nav';
 import { originLabel } from './source';
 
 const ORIGIN_ICONS: Record<SkillOrigin, LucideIcon> = {
@@ -19,7 +18,12 @@ const ORIGIN_ICONS: Record<SkillOrigin, LucideIcon> = {
   plugin: Blocks,
 };
 
+/** The column's navigation of this world. */
 export function SkillsNav(): ReactElement {
+  return <SpaceNav model={useSkillsNav()} />;
+}
+
+export function useSkillsNav(): SpaceModel {
   const location = skillsLocation(usePathname());
   const { items, status } = useAreaSources().skills;
   // A skill's page lights the origin it is filed under.
@@ -27,39 +31,36 @@ export function SkillsNav(): ReactElement {
     : location.view === 'item' ? items.find((entry) => entry.item.id === location.id)?.origin ?? null
     : null;
 
-  return (
-    <SpaceNav
-      views={(
-        <SidebarLink href={SKILLS_HOME} current={location.view === 'home'} icon={<Compass className="h-4 w-4" aria-hidden />}>
-          {t('pluginsArea.sidebar.discover')}
-        </SidebarLink>
-      )}
-      sectionLabel={t('pluginsArea.skills.originLabel')}
-      sections={SKILL_ORIGINS.map((id) => {
-        const Icon = ORIGIN_ICONS[id];
-        const count = items.filter((entry) => entry.origin === id).length;
-        return (
-          <SidebarLink
-            key={id}
-            href={skillsOriginHref(id)}
-            current={origin === id}
-            icon={<Icon className="h-4 w-4" aria-hidden />}
-            count={status === 'ready' ? count : null}
-          >
-            {originLabel(id)}
-          </SidebarLink>
-        );
-      })}
-      footer={(
-        <>
-          <SidebarLink href={`${SKILLS_HOME}?new=1`} current={false} icon={<Plus className="h-4 w-4" aria-hidden />}>
-            {t('pluginsArea.skills.create')}
-          </SidebarLink>
-          <SidebarLink href={SKILLS_IMPORT} current={location.view === 'import'} icon={<Download className="h-4 w-4" aria-hidden />}>
-            {t('pluginsArea.skills.import')}
-          </SidebarLink>
-        </>
-      )}
-    />
-  );
+  return {
+    views: [
+      { id: 'discover', href: SKILLS_HOME, current: location.view === 'home', icon: Compass, label: t('pluginsArea.sidebar.discover') },
+    ],
+    sectionLabel: t('pluginsArea.skills.originLabel'),
+    sections: SKILL_ORIGINS.map((id) => ({
+      id,
+      href: skillsOriginHref(id),
+      current: origin === id,
+      icon: ORIGIN_ICONS[id],
+      label: originLabel(id),
+      count: status === 'ready' ? items.filter((entry) => entry.origin === id).length : null,
+    })),
+    gestures: [
+      {
+        id: 'create-skill',
+        href: `${SKILLS_HOME}?new=1`,
+        current: false,
+        icon: Plus,
+        label: t('pluginsArea.skills.create'),
+        sheet: { icon: Plus, title: t('pluginsArea.mobile.skill.title'), text: t('pluginsArea.mobile.skill.text'), rank: 1 },
+      },
+      {
+        id: 'import-skills',
+        href: SKILLS_IMPORT,
+        current: location.view === 'import',
+        icon: Download,
+        label: t('pluginsArea.skills.import'),
+        sheet: { icon: Download, title: t('pluginsArea.mobile.import.title'), text: t('pluginsArea.mobile.import.text'), rank: 2 },
+      },
+    ],
+  };
 }
