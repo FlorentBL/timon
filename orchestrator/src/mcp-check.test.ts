@@ -125,8 +125,11 @@ test.after(() => {
 type Caller = Record<string, string>;
 type Result = { status: number; json: Record<string, unknown> & { error?: unknown; tools?: Array<{ name: string; description?: string }> } };
 
-async function check(caller: Caller, body: unknown): Promise<Result> {
-  const res = await fetch(`${base}/api/mcp/check`, {
+const check = (caller: Caller, body: unknown): Promise<Result> => post('/api/mcp/check', caller, body);
+const script = (caller: Caller, body: unknown): Promise<Result> => post('/api/mcp/script', caller, body);
+
+async function post(path: string, caller: Caller, body: unknown): Promise<Result> {
+  const res = await fetch(`${base}${path}`, {
     method: 'POST', headers: { 'content-type': 'application/json', ...caller }, body: JSON.stringify(body),
   });
   const text = await res.text();
@@ -350,4 +353,30 @@ test('a package runner is given the time a download takes', () => {
   assert.equal(isPackageRunner('uv', ['tool', 'run', 'pkg']), true);
   assert.equal(isPackageRunner('node', ['server.js']), false);
   assert.equal(isPackageRunner('pnpm', ['start']), false);
+});
+
+/* ── `POST /api/mcp/script` ── */
+
+test('an install script is read for a person only: nobody, a member without the right, a mission and a browser holding the daemon token are refused', async () => {
+  const wanted = { url: 'https://127.0.0.1/install.sh' };
+  assert.equal((await script({}, wanted)).status, 401);
+  assert.equal((await script(vic, wanted)).status, 403);
+  assert.equal((await script(mission, wanted)).status, 403);
+  assert.equal((await script({ ...operator, 'sec-fetch-site': 'same-origin' }, wanted)).status, 403);
+  assert.equal((await script({ ...operator, 'x-timon-mission': missionId }, wanted)).status, 403);
+});
+
+test('an install script is read from a public https address only, whoever asks, and the refusal never repeats it', async () => {
+  const hits = seen.length;
+  for (const url of [`https://127.0.0.1:${port}/ok?key=hidden`, 'https://169.254.169.254/latest?key=hidden', 'https://192.168.1.1/a.sh?key=hidden', 'https://[::1]/a.sh?key=hidden']) {
+    for (const caller of [admin, eve, operator]) {
+      const res = await script(caller, { url });
+      assert.equal(codeOf(res), 'address_refused', url);
+      assert.doesNotMatch(JSON.stringify(res.json), /hidden/);
+    }
+  }
+  for (const body of [{ url: at('/ok') }, { url: 'file:///etc/passwd' }, { url: 'install.sh' }, {}, { url: 'https://example.com/a.sh', key: 'pasted' }]) {
+    assert.equal((await script(admin, body)).status, 400, JSON.stringify(body));
+  }
+  assert.equal(seen.length, hits, 'nothing was contacted');
 });

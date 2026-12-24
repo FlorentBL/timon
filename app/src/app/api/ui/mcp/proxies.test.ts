@@ -1,5 +1,5 @@
 /**
- * The check and scope proxies: what reaches the daemon is the browser's own
+ * The check, script and scope proxies: what reaches the daemon is the browser's own
  * request, never the daemon token the app process may hold.
  */
 import assert from 'node:assert/strict';
@@ -23,6 +23,7 @@ const server = createServer((req, res) => {
 });
 
 let check!: (req: Request) => Promise<Response>;
+let script!: (req: Request) => Promise<Response>;
 let scope!: (req: Request, props: { params: Promise<{ id: string }> }) => Promise<Response>;
 
 test.before(async () => {
@@ -30,6 +31,7 @@ test.before(async () => {
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', () => done()));
   process.env.ORCHESTRATOR_URL = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   ({ POST: check } = await import('./check/route'));
+  ({ POST: script } = await import('./script/route'));
   ({ PUT: scope } = await import('./[id]/scope/route'));
 });
 
@@ -49,6 +51,15 @@ test('an anonymous check reaches the daemon with no credential, and its refusal 
   assert.equal(seen[0]!.method, 'POST');
   assert.equal(seen[0]!.url, '/api/mcp/check');
   assert.deepEqual(JSON.parse(seen[0]!.body), draft);
+  assert.equal(seen[0]!.headers.authorization, undefined);
+});
+
+test('an anonymous script read reaches the daemon with no credential, and its refusal comes back', async () => {
+  seen.length = 0;
+  const res = await script(json('http://localhost/api/ui/mcp/script', 'POST', { url: 'https://example.com/install.sh' }));
+  assert.equal(res.status, 401);
+  assert.equal(seen[0]!.url, '/api/mcp/script');
+  assert.deepEqual(JSON.parse(seen[0]!.body), { url: 'https://example.com/install.sh' });
   assert.equal(seen[0]!.headers.authorization, undefined);
 });
 
