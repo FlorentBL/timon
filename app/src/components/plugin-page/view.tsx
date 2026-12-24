@@ -170,7 +170,8 @@ function PageGate({ view }: { view: PluginView | null }): ReactElement | null {
   return <ProGate standing={useProStanding()} refused={view?.installed?.reason === 'skipped:unlicensed'} />;
 }
 
-function Header({ model, page, view, area }: Parameters<typeof Actions>[0]): ReactElement {
+/** The head of the page of a plugin: `meta` under its name, `actions` where its one main action stands. */
+export function PageHeader({ model, meta, actions }: { model: PageModel; meta: ReactNode; actions: ReactNode }): ReactElement {
   return (
     <div>
       <PluginCover source={pluginCoverSource(model)} />
@@ -184,40 +185,51 @@ function Header({ model, page, view, area }: Parameters<typeof Actions>[0]): Rea
             {model.name}
             {model.pro && <ProBadge />}
           </h1>
-          <p className="m-0 mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13.5px] text-muted-foreground">
-            {model.publisher && (model.publisherHref
-              ? <Link href={model.publisherHref} className="text-foreground underline-offset-4 hover:underline">{t('pluginsPage.catalog.publisher', { publisher: model.publisher })}</Link>
-              : <span>{t('pluginsPage.catalog.publisher', { publisher: model.publisher })}</span>)}
-            {model.trust && <CatalogTrustBadge trust={model.trust} plain />}
-            {model.installs !== null && <span className="tabular-nums">{t('pluginsArea.pieces.installs', { count: model.installs })}</span>}
-          </p>
+          <p className="m-0 mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13.5px] text-muted-foreground">{meta}</p>
         </div>
-        <div className="pt-11 max-[680px]:w-full max-[680px]:pt-0">
-          {model.pro && !model.present
-            ? <ProActions model={model} page={page} view={view} area={area} />
-            : <Actions model={model} page={page} view={view} area={area} />}
-        </div>
+        <div className="pt-11 max-[680px]:w-full max-[680px]:pt-0">{actions}</div>
       </HeadingBar>
     </div>
   );
 }
 
-function Aside({ model, page, view, tab, onTab }: {
+function Header({ model, page, view, area }: Parameters<typeof Actions>[0]): ReactElement {
+  return (
+    <PageHeader
+      model={model}
+      meta={(
+        <>
+          {model.publisher && (model.publisherHref
+            ? <Link href={model.publisherHref} className="text-foreground underline-offset-4 hover:underline">{t('pluginsPage.catalog.publisher', { publisher: model.publisher })}</Link>
+            : <span>{t('pluginsPage.catalog.publisher', { publisher: model.publisher })}</span>)}
+          {model.trust && <CatalogTrustBadge trust={model.trust} plain />}
+          {model.installs !== null && <span className="tabular-nums">{t('pluginsArea.pieces.installs', { count: model.installs })}</span>}
+        </>
+      )}
+      actions={model.pro && !model.present
+        ? <ProActions model={model} page={page} view={view} area={area} />
+        : <Actions model={model} page={page} view={view} area={area} />}
+    />
+  );
+}
+
+/** `facts`: lines of the details only this page has. Without `onTab`, the permissions are said elsewhere on the page. */
+export function PageAside({ model, page, view, tab, onTab, facts }: {
   model: PageModel;
   page: MarketplacePageValue | null;
   view: PluginView | null;
   tab: PageTab;
-  onTab: (tab: PageTab) => void;
+  onTab?: (tab: PageTab) => void;
+  facts?: ReactNode;
 }): ReactElement {
   const sections = useSlotEntries(MARKETPLACE_SECTION_SLOT);
-  const plugin = page?.plugin ?? null;
   const entry = page?.entry ?? view?.entry ?? null;
   const declares = Object.entries(model.declares).map(([name, mode]) => `${name} (${mode})`);
   const inserts = [...model.slots, ...(model.route ? [model.route] : [])];
   return (
     <aside className="flex min-w-0 flex-col gap-5">
       {/* A module of the product asks nothing: its card is not there at all. */}
-      {tab !== 'permissions' && !view?.bundled && (
+      {onTab && tab !== 'permissions' && !view?.bundled && (
         <Island label={t('pluginsPlugin.permissions.summary')} testId="page-permissions">
           <CatalogPermissionLines permissions={model.permissions} sensitive={model.sensitive} />
           {model.permissions.length > 0 && (
@@ -232,7 +244,7 @@ function Aside({ model, page, view, tab, onTab }: {
         {model.installedVersion && <Fact label={t('pluginsPage.discover.installedLabel')}>{model.installedVersion}</Fact>}
         {entry && <Fact label={t('pluginsPage.discover.published')}>{formatDate(entry.publishedAt)}</Fact>}
         {entry && <Fact label={t('pluginsPage.discover.size')}>{formatBytes(entry.size)}</Fact>}
-        {plugin?.license && <Fact label={t('pluginsPage.discover.license')}>{plugin.license}</Fact>}
+        {model.license && <Fact label={t('pluginsPage.discover.license')}>{model.license}</Fact>}
         {!view?.bundled && (
           <Fact label={t('pluginsPlugin.category')}>
             <Link href={categoryHref(model.category)} className="text-primary underline-offset-4 hover:underline">{t(`pluginsArea.categories.${model.category}.name`)}</Link>
@@ -242,6 +254,7 @@ function Aside({ model, page, view, tab, onTab }: {
         {inserts.length > 0 && <Fact label={t('pluginsPage.inserts')}><Identifiers values={inserts} /></Fact>}
         {declares.length > 0 && <Fact label={t('pluginsPage.declares')}><Identifiers values={declares} /></Fact>}
         {model.modifies.length > 0 && <Fact label={t('pluginsPage.modifies')}><Identifiers values={model.modifies} /></Fact>}
+        {facts}
         {(model.kinds.length > 0 || view?.card.tier) && (
           <div className="flex flex-wrap gap-1.5 pt-2">
             {model.kinds.map((kind) => <PluginKindBadge key={kind} kind={kind} />)}
@@ -249,13 +262,13 @@ function Aside({ model, page, view, tab, onTab }: {
           </div>
         )}
       </Island>
-      {(model.publisherHref || plugin?.homepage || plugin?.repository || plugin?.support) && (
+      {(model.publisherHref || model.homepage || model.repository || model.support) && (
         <Island label={t('pluginsPlugin.publisher')}>
           <div className="flex flex-col items-start gap-1.5">
             {model.publisherHref && <Link href={model.publisherHref} className="text-[12.5px] text-primary underline-offset-4 hover:underline">{t('pluginsPlugin.publisherAll')}</Link>}
-            {plugin?.homepage && <OutLink href={plugin.homepage}>{t('pluginsPage.discover.homepage')}</OutLink>}
-            {plugin?.repository && <OutLink href={plugin.repository}>{t('pluginsPage.discover.repository')}</OutLink>}
-            {plugin?.support && <OutLink href={plugin.support}>{t('pluginsPage.discover.support')}</OutLink>}
+            {model.homepage && <OutLink href={model.homepage}>{t('pluginsPage.discover.homepage')}</OutLink>}
+            {model.repository && <OutLink href={model.repository}>{t('pluginsPage.discover.repository')}</OutLink>}
+            {model.support && <OutLink href={model.support}>{t('pluginsPage.discover.support')}</OutLink>}
           </div>
         </Island>
       )}
@@ -303,12 +316,35 @@ function Similar({ model, area }: { model: PageModel; area: PluginsArea }): Reac
   );
 }
 
+/** A text of the plugin's author, already sanitised: it loads nothing from elsewhere. */
+export function AuthorText({ html, testId }: { html: string; testId: string }): ReactElement {
+  return (
+    <div
+      data-testid={testId}
+      className="chat-bubble rounded-xl bg-card px-6 py-5 text-[13.5px] [&_a]:break-words [&_pre]:max-w-full [&_pre]:overflow-x-auto"
+      dangerouslySetInnerHTML={{ __html: html }}
+    />
+  );
+}
+
+/** What the plugin looks like, says of itself (`text`) and where it shows. */
+export function Showcase({ model, text }: { model: PageModel; text: ReactNode }): ReactElement {
+  const places = pluginPlaces({ kinds: model.kinds, slots: model.slots, route: model.route });
+  const where = places.length > 0 && <WhereItAppears places={places} route={model.route} />;
+  return (
+    <>
+      <Gallery key={model.id} slides={model.slides} name={model.name} />
+      {model.slides.length === 0 && where}
+      {text}
+      {model.slides.length > 0 && where}
+    </>
+  );
+}
+
 function Overview({ model, page, view }: { model: PageModel; page: MarketplacePageValue | null; view: PluginView | null }): ReactElement {
   const area = useOptionalPluginsArea();
   const isTeam = model.kinds.includes('team');
   const agents = useTeamAgents(model.id, isTeam && view?.card.enabled === true);
-  const places = pluginPlaces({ kinds: model.kinds, slots: model.slots, route: model.route });
-  const where = places.length > 0 && <WhereItAppears places={places} route={model.route} />;
   return (
     <div className="flex flex-col gap-7" data-testid="page-tab-overview">
       {/* In the reader's language, ahead of the catalog's README. */}
@@ -318,19 +354,13 @@ function Overview({ model, page, view }: { model: PageModel; page: MarketplacePa
           <ProBenefits id={model.id} />
         </section>
       )}
-      <Gallery key={model.id} slides={model.slides} name={model.name} />
-      {model.slides.length === 0 && where}
-      {page && (page.readme
-        ? (
-          <div
-            data-testid="page-readme"
-            className="chat-bubble rounded-xl bg-card px-6 py-5 text-[13.5px] [&_a]:break-words [&_pre]:max-w-full [&_pre]:overflow-x-auto"
-            // Sanitised twice: by the site, then here (`readmeHtml`), which loads nothing from elsewhere.
-            dangerouslySetInnerHTML={{ __html: page.readme.html }}
-          />
-        )
-        : <p className="m-0 rounded-xl bg-card px-6 py-5 text-sm text-muted-foreground">{t('pluginsPage.discover.noReadme')}</p>)}
-      {model.slides.length > 0 && where}
+      <Showcase
+        model={model}
+        text={page && (page.readme
+          // Sanitised twice: by the site, then here (`readmeHtml`).
+          ? <AuthorText html={page.readme.html} testId="page-readme" />
+          : <p className="m-0 rounded-xl bg-card px-6 py-5 text-sm text-muted-foreground">{t('pluginsPage.discover.noReadme')}</p>)}
+      />
       {view?.installed && <PluginBrings ids={[model.id, ...model.contains]} />}
       {area && <Contained ids={model.contains} area={area} />}
       {isTeam && <PluginTeamMembers agents={agents} />}
@@ -416,7 +446,7 @@ export function PluginPageView({ page }: { page: MarketplacePageValue | null }):
                   />
                 </TabsContent>
               </div>
-              <Aside model={model} page={local} view={view} tab={shown} onTab={setTab} />
+              <PageAside model={model} page={local} view={view} tab={shown} onTab={setTab} />
             </div>
           </Tabs>
         </div>

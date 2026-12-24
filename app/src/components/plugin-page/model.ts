@@ -48,6 +48,11 @@ export type PageModel = {
   /** What the waiting update asks for that is not granted to the installed version. */
   addedPermissions: string[];
   slides: string[];
+  license: string | null;
+  /** Addresses a click opens. */
+  homepage: string | null;
+  repository: string | null;
+  support: string | null;
 };
 
 function added(next: readonly string[], now: readonly string[]): string[] {
@@ -120,6 +125,10 @@ export function pageModel(
     hosts: installed?.httpHosts ?? [],
     addedPermissions,
     slides: installedStills.length > 0 ? installedStills : catalogStills,
+    license: plugin?.license ?? null,
+    homepage: plugin?.homepage ?? null,
+    repository: plugin?.repository ?? null,
+    support: plugin?.support ?? null,
   };
 }
 
