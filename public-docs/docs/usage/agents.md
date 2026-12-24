@@ -20,7 +20,7 @@ An account whose role may see the former **Projects** page but not the **Agents*
 
 What you had arranged on the former **Projects** page follows you once: if you had not placed the cards of the **Agents** page yet, it takes the cards of **Projects** the first time you open it, and the arrangements you had saved under a name on **Projects** join those of the **Agents** page in the appearance menu (one with the same name already there is kept instead).
 
-The **Projects** view can be switched off on its own in **Plugins**; a plugin can add a view of its own to the selector (see [Slots](../plugins/slots.md#special-surfaces)).
+The **Projects** view can be switched off on its own in **Marketplace**; a plugin can add a view of its own to the selector (see [Slots](../plugins/slots.md#special-surfaces)).
 
 A notice card at the bottom left stacks above the canvas's arrangement buttons.
 
@@ -400,15 +400,17 @@ Until you change it, the list is inherited — the agents that report to it, or 
 
 Skills are `SKILL.md` instruction packages attached to an agent; [Skills](#skills) below explains how they reach it. MCP servers expose tools. Attach the ones the agent actually needs; a backend's hosted account connectors and Timon's configured MCP servers are different sources of tools.
 
-On the MCP servers page, a server Claude Code loads by itself is read-only and badged **claude.ai** when it is a connector of your claude.ai account, or **claude (local config)** when it comes from Claude Code's own configuration on the machine (`~/.claude.json`, a project's `.mcp.json`, a plugin). Turn either off per agent from the chat sidebar.
+Under **Marketplace → MCP connectors → Connected**, a server Claude Code loads from its own configuration on the machine (`~/.claude.json`, a project's `.mcp.json`, a plugin) is read-only and marked **From your local Claude setup**. Turn it off per agent from the chat sidebar.
 
-To cut every claude.ai connector at once, turn on **Block all account connectors** on the MCP servers card of the chat sidebar. Unlike turning connectors off one by one, it also covers a connector Timon has not discovered yet. While it is on, the connector buttons of that card stay off. The same setting is `no_account_connectors` in `agent_update` and `timon agent update --no-account-connectors true`.
+The connectors of your claude.ai account are [blocked for every agent by default](connectors.md#connectors-of-your-claudeai-account). While they are blocked, their switches in the chat sidebar and the agent's settings stay off; once they are removed from Timon, they are not shown at all. The rest of this section applies when you allow them.
+
+To cut every claude.ai connector for one agent, turn on **Block all account connectors** on the MCP servers card of the chat sidebar. Unlike turning connectors off one by one, it also covers a connector Timon has not discovered yet. While it is on, the connector buttons of that card stay off. The same setting is `no_account_connectors` in `agent_update` and `timon agent update --no-account-connectors true`.
 
 From the first turn of a Kanban task, Timon blocks known claude.ai connectors unless the project role or the task requests them, or you keep one for notes. A connector you turned off for the agent stays off. These task restrictions leave the agent's regular chats unchanged.
 
 Two advanced settings control access and approval separately.
 
-- **Notes connector kept for task agents** (**Settings → Memory → Obsidian**) names one connector, by its id on the MCP servers page, that every task agent and the librarian keep. It is meant for the connector that serves your notes.
+- **Notes connector kept for task agents** (**Settings → Memory → Obsidian**) names one connector, by the identifier its page in **Marketplace → MCP connectors** shows, that every task agent and the librarian keep. It is meant for the connector that serves your notes. A connector of your claude.ai account is kept only while those are allowed.
 - **MCP tools allowed without asking** (**Settings → Missions → Permissions**) lists tool names (`mcp__server__tool`, comma-separated) that any agent may call without a permission card. List read tools only: a tool that writes should stay behind a decision.
 
 Every agent also gets Timon's own tools without any setup — the Kanban, missions, and the forms it uses to ask you a question or to plan work. [Tools Timon gives agents](agent-tools.md) lists them.
@@ -510,7 +512,9 @@ Use [Projects](projects.md) to share role defaults across a project and [Mission
 
 ## Skills
 
-A skill is a folder holding a `SKILL.md` file: a short header, then the instructions the agent follows. Timon keeps its skills in the `skills` folder of the Timon home and lists them in the **Skills** tab of **Capabilities**, one row per skill, grouped by where it comes from (Timon, your global Claude skills, the project, plugins); on a wide screen, a column on the left jumps to a group. A `SKILL.md` follows the standard Agent Skills format, so the same file works in other tools; Timon adds nothing to it, and which agents receive a skill is stored by Timon, not in the file.
+A skill is a folder holding a `SKILL.md` file: a short header, then the instructions the agent follows. Timon keeps its skills in the `skills` folder of the Timon home and lists them in **Marketplace**, under the **Skills** type at the top of the page, one card per skill with what it is for and the agents that hold it. The cards are filed by origin: **Timon** (your Timon skills, imported copies and the ones shipped with Timon), **Global** (your global Claude skills), **Project** and **Plugins** (the ones a plugin brought). The page shows the first six cards of each origin and **See all** leads to the origin's own page, which holds them all; the side column (**Filters** on a narrow window) leads there too, with the number of skills in each. A skill a plugin created says **Provided by** and the plugin's name, which leads to the plugin's page. A `SKILL.md` follows the standard Agent Skills format, so the same file works in other tools; Timon adds nothing to it, and which agents receive a skill is stored by Timon, not in the file.
+
+Select a card to open the skill's page: **Overview** shows the instructions as the agent reads them, the tools the skill asks for and where its file is, and **Agents** lists who has it.
 
 ### How a skill reaches the agent
 
@@ -533,11 +537,13 @@ A Timon skill can reach agents at four scopes:
 | Agent role | Agents with the chosen role, such as coder or reviewer, across projects |
 | Agent | One named agent |
 
-On the **Skills** page, open a Timon skill, then expand **Who receives this skill** below its header. This section lists its attachments by scope. Choose a scope, a target and **Catalogue**, **Import** or **Exclude**, then **Add**. Each existing attachment lets you change the mode or remove it. Global attachments offer Catalogue and Import only: there is no wider scope to exclude.
+To give a skill to some agents, choose **Give to an agent** on its card or its page: **Who can use it?** lists your agents, and you tick those who may. The **Agents** tab of the page does the same with one switch per agent, saved at once. Ticking an agent that lacks a tool the skill asks for tells you so before you save. Unticking an agent that has the skill from every agent, its project or its role excludes it for that agent only.
+
+For a whole project, a role or every agent, open **Who receives this skill**, below the list of agents. It lists the attachments by scope: choose a scope, a target and **Catalogue**, **Import** or **Exclude**, then **Add**. Each existing attachment lets you change the mode or remove it. Global attachments offer Catalogue and Import only: there is no wider scope to exclude.
 
 The narrowest attachment decides, from widest to narrowest: every agent, project, agent role, agent. An **Exclude** attachment removes a skill inherited from a wider scope for that target. A more specific Catalogue or Import attachment can include it again. Removing an attachment reveals the choice from the wider scopes; removing an exclusion can therefore bring the skill back. Skills Timon adds specifically for a mission are always imported and cannot be removed by an exclusion.
 
-In the agent editor's **Skills** tab, **Inherited** lists skills received from every agent, the project or the role. Click a skill to open **Who receives this skill** on its Timon copy. From the editor popup, opening it closes the editor, with a warning if you have unsaved changes. **Exclude for this agent** saves an agent-only exclusion immediately, preserving the other fields you are editing and refreshing the prompt estimate. Save a new agent before excluding a skill for it. To restore an excluded skill, open it from the Skills page and remove its agent exclusion.
+In the agent editor's **Skills** tab, **Inherited** lists skills received from every agent, the project or the role. Click a skill to open **Who receives this skill** on its Timon copy. From the editor popup, opening it closes the editor, with a warning if you have unsaved changes. **Exclude for this agent** saves an agent-only exclusion immediately, preserving the other fields you are editing and refreshing the prompt estimate. Save a new agent before excluding a skill for it. To restore an excluded skill, open it from **Marketplace → Skills** and remove its agent exclusion.
 
 Attachment edits and exclusions are saved immediately and apply at the **next launch** of the affected agents; they do not change instructions already sent to a running turn. Changes to the editor's checked skills and Catalogue / Import choices still require **Save**. An agent-only attachment change can interrupt that agent's running process so that its next turn starts with the new instructions. Changes for every agent, a project or a role let running processes finish. When an agent changes its own skills or settings (`skill_attach`, `skill_detach`, `agent_update`), the conversation that made the change is not interrupted: it gets the answer, finishes its turn, and runs with the change from its next turn; the agent's other running conversations restart as above.
 
@@ -575,12 +581,14 @@ A procedure the agent must follow on every task, whatever the request says, belo
 
 ### Create a skill
 
-Open **Skills** and choose **New Timon skill**, then enter an ID: lowercase
-letters, digits, dots, underscores and hyphens; `.` and `..` alone are not
-valid IDs, and an ID already used by a Timon skill is refused. Timon creates
-the skill from a short template and opens its `SKILL.md` in the editor: write
-the instructions, then **Save** (or Ctrl+S / Cmd+S). Saving with no
-instructions is refused, and your text stays in the editor until it is saved.
+At the top of **Marketplace → Skills**, **Create with an agent** opens a
+conversation that writes the skill with you, and **Write it yourself** asks for
+an ID: lowercase letters, digits, dots, underscores and hyphens; `.` and `..`
+alone are not valid IDs, and an ID already used by a Timon skill is refused.
+Timon creates the skill from a short template and opens its `SKILL.md` in the
+editor: write the instructions, then **Save** (or Ctrl+S / Cmd+S). Saving with
+no instructions is refused, and your text stays in the editor until it is
+saved.
 
 The header holds the standard fields:
 
@@ -613,16 +621,17 @@ account holds `agents:privileged-config`.
 
 ### Read or edit a skill
 
-Select a skill card to open its `SKILL.md` in a popup, rendered as Markdown.
-The eye and pencil buttons switch between the preview and the editor. Above
-them, the skill shows where it comes from, where its file is stored (with a
-button to copy the path) and, when you may change it, a button to delete it.
-Skills provided by plugins open read-only. The popup belongs to the page's
-workspace, like a file opened from the Files panel.
+The page of a skill renders its `SKILL.md`. Next to its main action, the icons
+edit it, open it in a window and delete it; deleting asks first and names the
+agents that will lose it. The window switches between the preview and the
+editor with its eye and pencil buttons, shows where the file is stored (with a
+button to copy the path), and belongs to the page's workspace, like a file
+opened from the Files panel. Skills brought by a plugin are read-only, and so
+are those shipped with Timon, except for the superadmin.
 
 ### Skills from Claude Code
 
-The Skills page also lists Claude Code's own skills and commands
+**Marketplace → Skills** also lists Claude Code's own skills and commands
 (`~/.claude/skills`, `~/.claude/commands`) and those of the Claude Code plugins
 installed on the computer. Agents do not see them: a mission runs with its own
 Claude Code configuration, not yours, so these cards are marked **Not available
@@ -641,7 +650,7 @@ folder path comes first alphabetically is used and the other is shown as
 shadowed. In a message, `/review` can stand for `code-review:review` when no
 other plugin has a skill called `review`; when several do, type the full name.
 
-To use one of them in missions, open it and choose **Import into Timon**. Pick
+To use one of them in missions, choose **Import into Timon** on its card, its page or under **Import** in the side column. Pick
 the ID of the copy (the original ID by default, with a plugin's prefix joined
 by a hyphen, as in `code-review-review`), then **Import**. Timon copies the
 skill's folder into its own skills, where you can edit it and attach it to an

@@ -10,11 +10,12 @@
   },
   "files": ["lib", "README.md", "SIGNATURE"],
   "devDependencies": {
-    "@timon-ai/sdk": "^0.37.0"
+    "@timon-ai/sdk": "^0.38.0"
   },
   "timon": {
     "id": "todo-connector-discord",
     "apiVersion": 15,
+    "categories": ["communication"],
     "kind": ["behavior"],
     "label": "Discord connector",
     "description": "Keeps the TO DO notebook and the Discord bot's tickets and suggestions in step: a ticket opens an idea and an investigation, an outcome or a closure goes back to the bot. Written with the public SDK only.",

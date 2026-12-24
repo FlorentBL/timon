@@ -9,6 +9,12 @@ export const PluginSignatureSchema = z.object({
   keyId: z.string().min(1),
   hash: z.string().regex(/^[a-f0-9]{64}$/),
   sig: z.string().min(1),
+  /**
+   * The publisher's own signature, which the marketplace keeps in the file it
+   * re-signs (CDC F-SIG-2). Only its `keyId` is read here, for a revocation of
+   * that publisher key; admission never depends on it.
+   */
+  publisher: z.looseObject({ keyId: z.string().min(1) }).optional().catch(undefined),
 });
 export type PluginSignature = z.infer<typeof PluginSignatureSchema>;
 

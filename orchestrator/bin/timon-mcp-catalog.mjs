@@ -162,7 +162,7 @@ const TOOLS = [
   {
     name: 'agent_list',
     title: 'List agents',
-    description: 'Lists agents in this Timon instance with their exact names, the name people read on screen (`display_name`, null when the agent only has its identifier), reporting lines, profile picture (`icon_url`, null when none) and mascot look (`look`, null when none). Call before contacting an agent; address it by `name`, verbatim, never by `display_name` and never by a guessed short name or prefix.',
+    description: 'Lists agents in this Timon instance with their exact names, the name people read on screen (`display_name`, null when the agent only has its identifier), reporting lines, profile picture (`icon_url`, null when none), mascot look (`look`, null when none) and, when it has any, the MCP servers it receives from all of Timon (`mcp_servers_global`). Call before contacting an agent; address it by `name`, verbatim, never by `display_name` and never by a guessed short name or prefix.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
   {
@@ -1812,7 +1812,7 @@ async function runTool(rawName, args, ctx) {
     }
     case 'agent_list': {
       const r = await call('GET', '/api/agents');
-      return { agents: r.agents.map(({ name, display_name, role, reports_to, orchestrator, icon_url, look }) => ({ name, display_name: display_name ?? null, role, reports_to, orchestrator, icon_url: icon_url ?? null, look: look ?? null })) };
+      return { agents: r.agents.map(({ name, display_name, role, reports_to, orchestrator, icon_url, look, mcp_servers_global }) => ({ name, display_name: display_name ?? null, role, reports_to, orchestrator, icon_url: icon_url ?? null, look: look ?? null, ...(mcp_servers_global?.length ? { mcp_servers_global } : {}) })) };
     }
     case 'agent_set_avatar': {
       const given = [args.file, args.data_url, args.clear === true ? true : undefined].filter((v) => v !== undefined);

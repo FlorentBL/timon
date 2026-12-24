@@ -4,6 +4,7 @@ import dynamic from 'next/dynamic';
 import { ChatIslandHost, ChatIslandUnderlay } from '@/components/chat/chat-island-host';
 import { useChatChrome, WithoutChatChrome } from './chat-chrome';
 import { IslandRoutePrimary, useIslandRouteFocused } from '@/components/islands/island-workspace';
+import { toggledMcp } from '@/lib/mcp-grant';
 import { chatPin, fetchAgentDetails, missionOwnerAgent, requestedChatMission } from '@/lib/chat-entry';
 import { missionDetailUrl, takePreloadedChatMission } from '@/lib/chat-mission-preload';
 import { parseHistoryPurgedDays, purgeNotice } from '@/lib/mission-history-purge';
@@ -63,6 +64,7 @@ import type { SeriesPlanFormPayload } from '@/components/series-plan-form';
 import { Button } from '@/components/ui/button';
 import { AskUserForm } from '@/components/chat/ask-user-form';
 import { useNoAccountConnectorsToggle } from '@/components/chat/use-no-account-connectors-toggle';
+import type { AccountConnectorsState } from '@/lib/account-connectors';
 import { PermissionCountdown } from '@/components/chat/permission-countdown';
 import { clearAskDraft, loadAskDraft, saveAskDraft, sessionDraftStorage } from '@/lib/ask-user-draft';
 import { toast } from 'sonner';
@@ -2328,6 +2330,7 @@ export function ChatClient({
   // Available skills + MCP servers for the side-panel pickers.
   const [allSkills, setAllSkills] = useState<SkillItem[]>([]);
   const [allMcp, setAllMcp] = useState<McpItem[]>([]);
+  const [accountConnectors, setAccountConnectors] = useState<AccountConnectorsState>();
   // Both are read on demand: until a read has finished, an empty list is
   // "not read yet" and the cards say they are loading, not that there is none.
   const [skillsRead, setSkillsRead] = useState(false);
@@ -2802,7 +2805,10 @@ export function ChatClient({
     let cancelled = false;
     void sharedGet('/api/ui/mcp').then(async (r) => {
       const payload = r.ok ? await r.json() : { servers: [] };
-      if (!cancelled) setAllMcp(payload.servers || []);
+      if (!cancelled) {
+        setAllMcp(payload.servers || []);
+        setAccountConnectors(payload.account_connectors);
+      }
     }).catch(() => {}).finally(() => {
       if (!cancelled) setMcpRead(true);
     });
@@ -2864,16 +2870,7 @@ export function ChatClient({
   }, [agent.skills, allSkills]);
   const toggleMcp = useCallback((id: string) => {
     const item = allMcp.find((m) => m.id === id);
-    const isExternal = item?.source === 'claude_ai' || item?.transport_type === 'external';
-    if (isExternal) {
-      const ex = new Set(agent.excluded_mcp_servers || []);
-      if (ex.has(id)) ex.delete(id); else ex.add(id);
-      patchAgentConfig({ excluded_mcp_servers: [...ex] });
-    } else {
-      const cur = new Set(agent.mcp_servers || []);
-      if (cur.has(id)) cur.delete(id); else cur.add(id);
-      patchAgentConfig({ mcp_servers: [...cur] });
-    }
+    if (item) patchAgentConfig(toggledMcp(item, agent));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [agent.mcp_servers, agent.excluded_mcp_servers, allMcp]);
 
@@ -6373,13 +6370,14 @@ export function ChatClient({
       skillsRead,
       onToggleSkill: toggleSkill,
       allMcp,
+      accountConnectors,
       mcpRead,
       onToggleMcp: toggleMcp,
       onToggleNoAccountConnectors: toggleNoAccountConnectors,
       onSkillsShown,
       onMcpShown,
     }),
-    [currentSessionId, stats, effBackend, effModel, agentTodos, allSkills, skillsRead, toggleSkill, allMcp, mcpRead, toggleMcp, toggleNoAccountConnectors, onSkillsShown, onMcpShown],
+    [currentSessionId, stats, effBackend, effModel, agentTodos, allSkills, skillsRead, toggleSkill, allMcp, accountConnectors, mcpRead, toggleMcp, toggleNoAccountConnectors, onSkillsShown, onMcpShown],
   );
   useLayoutEffect(() => {
     if (!chrome) return;

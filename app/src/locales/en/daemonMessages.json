@@ -177,7 +177,7 @@
     },
     "plugin_spawn_requested": {
       "title": "Plugin `{pluginId}` wants to spawn missions",
-      "body": "It called `{via}`, which uses this machine’s AI subscriptions. {unsigned, select, yes {The plugin is unsigned. } other {}}A superadmin can review the request in Plugins."
+      "body": "It called `{via}`, which uses this machine’s AI subscriptions. {unsigned, select, yes {The plugin is unsigned. } other {}}A superadmin can review the request in Marketplace."
     },
     "plugin_mcp_attach_requested": {
       "title": "Plugin `{pluginId}` wants to give agent `{agent}` the MCP server {server}",
@@ -210,6 +210,22 @@
     "plugin_failed": {
       "title": "Plugin {id} failed"
     },
+    "plugins_revoked": {
+      "title": "{count, plural, one {A plugin was revoked by Timon} other {# plugins were revoked by Timon}}",
+      "body": "They no longer run, and their data is kept. To uninstall one, run the command shown next to it.\n{list}"
+    },
+    "plugin_updates": {
+      "title": "{count, plural, one {A plugin update is available} other {# plugin updates are available}}",
+      "body": "Open the Marketplace to review and apply them.\n{list}"
+    },
+    "plugin_updates_applied": {
+      "title": "{count, plural, one {A plugin was updated} other {# plugins were updated}}",
+      "body": "Their data and settings are kept. The Marketplace can put the previous version back.\n{list}"
+    },
+    "marketplace_revocations_stale": {
+      "title": "The plugin revocation list is out of date",
+      "body": "Timon has not received a current list of revoked plugins since {since} ({days, plural, one {# day} other {# days}}). The last list stays applied. Check that this machine can reach the marketplace."
+    },
     "plugin_async_failure": {
       "title": "Plugin {pluginId}: an asynchronous operation failed",
       "body": "Timon kept running. The plugin left an error unhandled; the daemon log has the details. Update or disable the plugin if it repeats."
@@ -225,6 +241,14 @@
     "secret_expiry_ended": {
       "title": "Secret {name} has ended",
       "body": "Since {at, date, long}, no mission, plugin or call made by Timon receives {name}. Open **Secrets** to extend it, or delete it if it is no longer needed."
+    },
+    "account_connectors_blocked": {
+      "title": "claude.ai connectors are now blocked",
+      "body": "Timon now blocks the connectors of your claude.ai account ({count} found) for every agent. To give them back, open Marketplace → MCP connectors and switch Allow on at the bottom of the page. Until then, agents, tasks and routines that listed one run without it."
+    },
+    "account_connectors_blocked_notes": {
+      "title": "claude.ai connectors are now blocked",
+      "body": "Timon now blocks the connectors of your claude.ai account ({count} found) for every agent. To give them back, open Marketplace → MCP connectors and switch Allow on at the bottom of the page. Until then, agents, tasks and routines that listed one run without it. Your notes connector ({name}) is one of them: task agents and the librarian no longer have it."
     },
     "main_seat_empty": {
       "title": "No main orchestrator",

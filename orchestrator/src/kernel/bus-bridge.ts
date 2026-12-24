@@ -71,6 +71,7 @@ declare module '@deepseek-ai/cordis' {
     'timon/backend_fallback'(ev: Extract<BusEvent, { kind: 'backend_fallback' }>): void;
     'timon/license_changed'(ev: Extract<BusEvent, { kind: 'license_changed' }>): void;
     'timon/update_available'(ev: Extract<BusEvent, { kind: 'update_available' }>): void;
+    'timon/marketplace_changed'(ev: Extract<BusEvent, { kind: 'marketplace_changed' }>): void;
   }
 }
 

@@ -1,35 +1,17 @@
 {
   "apps": {
-    "title": "공식 커넥터",
-    "subtitle": "에이전트가 함께 쓰는 서비스의 MCP 서버를 한 번에 연결하세요.",
     "loadFailed": "커넥터를 불러올 수 없습니다. Timon이 실행 중인지 확인한 뒤 페이지를 새로 고치세요.",
-    "footer": "각 커넥터는 게시자가 호스팅하는 원격 MCP 서버이며, 에이전트가 보내는 내용을 받습니다. 연결해도 아직 에이전트에 제공되지는 않습니다. 에이전트의 MCP 서버에서 추가하세요. 로컬 MCP 서버만 불러오는 백엔드의 에이전트는 원격 커넥터를 건너뜁니다.",
-    "category": {
-      "code": "코드",
-      "data": "데이터",
-      "design": "디자인",
-      "productivity": "생산성",
-      "business": "결제"
-    },
+    "footer": "각 커넥터는 게시자가 호스팅하는 원격 MCP 서버이며, 에이전트가 보내는 내용을 받습니다. 선택한 에이전트만 사용할 수 있습니다. 로컬 MCP 서버만 불러오는 백엔드의 에이전트는 원격 커넥터를 건너뜁니다.",
     "status": {
       "connected": "연결됨",
       "blocked": "이름 사용 중"
     },
     "action": {
-      "connect": "연결",
-      "finishSignIn": "로그인 완료",
-      "disconnect": "연결 해제"
-    },
-    "card": {
-      "open": "{name} 열기"
+      "connect": "연결",      "disconnect": "연결 해제"
     },
     "details": {
       "status": {
-        "available": "연결 안 됨",
-        "connecting": "연결 중…",
-        "consent": "로그인 대기 중",
-        "connected": "연결됨",
-        "blocked": "같은 이름의 MCP 서버가 있습니다"
+        "available": "연결 안 됨"
       },
       "examples": "요청할 수 있는 것",
       "keyKept": "키는 Timon의 시크릿 보관소에 보관되며 이 커넥터에만 전송됩니다.",
@@ -37,27 +19,21 @@
       "getKey": "키 받기",
       "consentPending": "열린 페이지에서 로그인한 뒤 여기로 돌아오세요.",
       "openConsent": "로그인 페이지 다시 열기",
-      "attachHint": "MCP 서버 {id}(으)로 연결됨: 에이전트의 MCP 서버에서 추가하세요.",
-      "blockedHint": "{id}(이)라는 MCP 서버가 직접 추가되어 있습니다. 이 커넥터를 쓰려면 '내 MCP 서버'에서 이름을 바꾸거나 삭제하세요.",
       "remoteOnly": "로컬 MCP 서버만 불러오는 백엔드의 에이전트는 이 커넥터를 받지 않습니다.",
       "website": "웹사이트",
       "privacy": "개인정보 처리방침",
       "terms": "이용 약관",
-      "endpoint": "MCP 엔드포인트:",
       "connection": "연결",
       "info": "정보",
       "developer": "개발자",
       "category": "카테고리",
       "signInWith": "브라우저에서 {name} 계정으로 로그인하세요.",
-      "noAccount": "계정이 필요 없습니다.",
-      "read": "보기"
+      "noAccount": "계정이 필요 없습니다."
     },
     "confirm": {
-      "disconnect": "{name}의 연결을 해제하시겠습니까?",
-      "disconnectDetail": "MCP 서버가 제거되며, 키가 있으면 키도 함께 제거됩니다. 이를 사용하던 에이전트는 다음 시작 시 해당 도구를 잃습니다."
+      "disconnect": "{name}의 연결을 해제하시겠습니까?"
     },
     "toast": {
-      "connected": "{name} 연결됨",
       "consentOpened": "{name}: 열린 페이지에서 로그인을 완료하세요.",
       "connectFailed": "{name}을(를) 연결하지 못했습니다: {error}",
       "disconnected": "{name} 연결 해제됨",
@@ -105,13 +81,16 @@
     "copyFailed": "경로를 복사할 수 없습니다.",
     "copyPath": "경로 복사",
     "delete": "스킬 삭제",
-    "deleteConfirm": "/{id}을(를) 삭제하시겠습니까?\n{path}",
+    "deleteConfirm": "“{name}”을(를) 삭제하시겠습니까?",
     "deleted": "/{id} 삭제됨",
     "deleteFailed": "스킬을 삭제할 수 없습니다.",
     "command": "명령",
     "skill": "스킬",
     "readOnly": "읽기 전용",
-    "storedAt": "저장 위치: {path}"
+    "storedAt": "저장 위치: {path}",
+    "deleteHolders": "이 스킬을 잃는 에이전트({count}): {agents}.",
+    "deleteNoHolder": "이 스킬을 가진 에이전트가 없습니다.",
+    "deleteHoldersUnknown": "어떤 에이전트가 이 스킬을 가졌는지 읽을 수 없습니다."
   },
   "skillAttach": {
     "title": "이 스킬을 받는 대상",
@@ -165,7 +144,7 @@
   "skillMission": {
     "unavailable": "미션에서 사용할 수 없음",
     "unavailableHint": "미션은 ~/.claude를 불러오지 않습니다. 에이전트에 연결하려면 이 스킬을 {brand}(으)로 가져오세요.",
-    "notAttachable": "미션에서 사용할 수 없음: 연결하려면 스킬 페이지에서 {brand}(으)로 가져오세요",
+    "notAttachable": "미션에서 사용할 수 없음: 연결하려면 Marketplace → 스킬에서 {brand}(으)로 가져오세요",
     "import": "{brand}(으)로 가져오기",
     "importTitle": "/{id}을(를) {brand}(으)로 가져오기",
     "importHint": "스킬 폴더를 {path}에 복사합니다. 복사본은 에이전트에 연결할 수 있는 {brand} 스킬이 되며, 원본은 그대로 남습니다.",
@@ -198,10 +177,6 @@
     "sectionProjectHint": "<project>/.claude — 이 프로젝트에서 작업하는 Claude Code 에이전트만 기본으로 불러옴",
     "sectionPlugin": "플러그인",
     "sectionPluginHint": "설치된 플러그인이 제공 — 읽기 전용, 미션에서 불러오지 않음",
-    "search": "ID, 제목 또는 설명으로 검색…",
-    "count": "사용 가능한 스킬 {count}개",
-    "newSkill": "새 {brand} 스킬",
-    "empty": "아직 스킬이 없습니다. “새 {brand} 스킬”로 만드세요. {path}에 저장됩니다.",
     "shadowed": "가려짐",
     "readOnly": "읽기 전용",
     "createTitle": "새 {brand} 스킬",
@@ -211,10 +186,7 @@
     "creating": "만드는 중…",
     "exists": "이 ID의 {brand} 스킬이 이미 있습니다.",
     "noWorkspace": "이 스킬을 표시하려면 워크스페이스가 있는 페이지를 여세요.",
-    "template": "# {id}\n\n이 스킬이 활성화되었을 때 에이전트가 따라야 할 지침을 작성하세요.\n",
-    "title": "스킬 카탈로그",
-    "lead": "재사용 가능한 지침 파일입니다. 에이전트에 연결하는 곳:",
-    "leadLink": "에이전트 설정 편집"
+    "template": "# {id}\n\n이 스킬이 활성화되었을 때 에이전트가 따라야 할 지침을 작성하세요.\n"
   },
   "kanbanDelete": {
     "confirm": "이 작업을 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.",
@@ -338,7 +310,6 @@
     "stats": "통계",
     "missions": "미션",
     "inbox": "받은편지함",
-    "capabilities": "기능",
     "terminal": "터미널",
     "activity": "활동",
     "skills": "스킬",
@@ -353,7 +324,7 @@
     "browser": "브라우저",
     "darkTheme": "어두운 테마",
     "lightTheme": "밝은 테마",
-    "plugins": "플러그인",
+    "plugins": "Marketplace",
     "customize": "메뉴 맞춤 설정",
     "customizeDone": "완료",
     "reorder": "{page} 이동: 드래그하거나 스페이스를 누르고 화살표 키를 사용하세요",
@@ -1323,9 +1294,9 @@
       "title": "다른 컴퓨터의 코드 입력",
       "lead": "다른 컴퓨터에 표시된 코드는 {path} → 컴퓨터 추가(머신 플러그인의 섹션)에 입력합니다.",
       "licence": "머신이 라이선스에 포함되지 않아 이 컴퓨터에서 실행되지 않습니다.",
-      "off": "이 컴퓨터에서 머신이 꺼져 있습니다. 플러그인의 카드에서 켜세요.",
+      "off": "이 컴퓨터에서 머신이 꺼져 있습니다. Marketplace의 카드에서 켜세요.",
       "other": "이 컴퓨터에서 머신이 실행되지 않습니다: {reason}",
-      "open": "플러그인에서 머신 열기"
+      "open": "Marketplace에서 머신 열기"
     },
     "codeTitle": "페어링 코드",
     "codeHint": "이 컴퓨터를 조작할 컴퓨터에서 {path} → 컴퓨터 추가를 열고(그쪽에서 머신 플러그인이 켜져 있어야 함), 이 컴퓨터의 주소와 함께 이 코드를 입력하세요. 코드는 한 번만 쓸 수 있습니다.",
@@ -2458,6 +2429,7 @@
     }
   },
   "editPage": {
+    "mcpAccountConnectorsBlocked": "계정 커넥터는 모든 에이전트에서 차단되어 있습니다. Marketplace → 커넥터 맨 아래에서 바꿀 수 있습니다.",
     "name": "이름",
     "nameHint": "그래프와 콘솔에 표시",
     "directoryPickerUnavailable": "폴더를 탐색하려면 최신 Timon 데스크톱 앱을 사용하세요. 경로를 직접 입력할 수도 있습니다.",
@@ -2539,8 +2511,8 @@
     "unknown": "{path}에 등록된 페이지가 없습니다.",
     "loading": "플러그인 불러오는 중…",
     "pluginOff": "이 플러그인은 꺼져 있습니다.",
-    "pluginOffHint": "{path}을(를) 사용하려면 플러그인 갤러리에서 켜세요.",
-    "openPlugins": "플러그인 열기",
+    "pluginOffHint": "{path}을(를) 사용하려면 Marketplace에서 켜세요.",
+    "openPlugins": "Marketplace 열기",
     "forbiddenTitle": "접근 거부됨",
     "forbidden": "이 페이지를 볼 권한이 없습니다."
   },
@@ -2928,12 +2900,11 @@
     "title": "이 컴퓨터에 설치된 플러그인",
     "subtitle": "연결 여부와 관계없이 여기에 설치된 모든 것. 꺼도 설정과 함께 디스크에 남습니다.",
     "inserts": "연결 위치",
-    "insertsNone": "없음 (호스트 쪽만)",
     "modifies": "변경 대상",
     "contains": "설치 항목",
-    "enable": "{name} 사용",
-    "disable": "{name} 사용 안 함",
     "notInLicence": "라이선스에 포함되지 않음",
+    "revoked": "Timon이 취소했습니다. 더 이상 실행되지 않으며 데이터는 유지됩니다.",
+    "revokedReason": "Timon이 취소했습니다({reason}). 더 이상 실행되지 않으며 데이터는 유지됩니다.",
     "coreLocked": "핵심 모듈 — 이것 없이는 데몬이 실행되지 않습니다.",
     "themeLocked": "모든 색상 토큰을 담고 있습니다 — 끄면 앱에 팔레트가 없어집니다. 테마는 모양에서 바꾸세요.",
     "layoutLocked": "인터페이스 전체를 그립니다 — 끄면 앱이 빈 화면이 됩니다. 레이아웃은 모양에서 바꾸세요.",
@@ -4518,9 +4489,6 @@
       "allInstallers": "모든 설치 프로그램",
       "progress": "다운로드 진행률"
     }
-  },
-  "mcpTab": {
-    "yourServers": "내 MCP 서버"
   },
   "agencyOffer": {"label": "파트너", "title": "파트너 프로그램", "status": {"none": "아직 신청하지 않음", "sent": "신청서 보냄", "sentOn": "{date}에 신청서 보냄", "pending": "신청서 전송 대기 중", "withdrawing": "철회 전송 대기 중", "invalid": "신청 거부됨: 확인 후 다시 신청하세요", "refused": "신청서가 전송되지 않음: 다시 신청하세요"}, "apply": "신청", "update": "신청서 수정", "withdraw": "신청 철회", "more": "더 보기", "loadFailed": "파트너 프로그램 신청 정보를 읽지 못했습니다.", "failed": "요청을 기록하지 못했습니다. 다시 시도하세요.", "withdrawn": "신청을 철회했습니다.", "recorded": "신청서를 기록했습니다."},
   "agencyApplication": {"title": "파트너 프로그램 신청", "description": "에이전시에 대해 알려 주세요. Timon 팀이 이메일로 답변드립니다.", "agencyName": "에이전시 이름", "firstName": "이름", "lastName": "성", "email": "이메일 주소", "phone": "전화번호", "country": "국가", "countryPlaceholder": "국가 선택", "message": "메시지", "optional": "선택 사항", "consent": "Timon이 신청서 처리를 위해 이 정보를 사용하는 데 동의합니다.", "privacyLink": "개인정보 처리방침", "submit": "신청서 보내기", "sending": "보내는 중…", "cancel": "취소", "failed": "신청서를 기록하지 못했습니다. 다시 시도하세요.", "rejected": "신청이 거부되었습니다. 입력 내용을 확인하고 다시 시도하세요.", "error": {"required": "필수 항목입니다.", "tooLong": "최대 {max}자까지 입력할 수 있습니다.", "singleLine": "한 줄로 입력하세요.", "email": "올바른 이메일 주소를 입력하세요.", "phone": "숫자, 공백, + ( ) . -만 사용할 수 있습니다.", "country": "국가를 선택하세요.", "consent": "신청하려면 체크하세요."}}

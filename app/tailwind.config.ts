@@ -2,6 +2,10 @@ import type { Config } from 'tailwindcss';
 import animate from 'tailwindcss-animate';
 import plugin from 'tailwindcss/plugin';
 
+/** A theme token with a fallback, both of them and the opacity overridable. */
+const tintable = (token: string, fallback: string): string =>
+  `hsl(var(${token}, var(${fallback})) / var(${token}-alpha, <alpha-value>))`;
+
 const config: Config = {
   darkMode: 'class',
   content: ['./src/**/*.{ts,tsx}'],
@@ -61,6 +65,20 @@ const config: Config = {
         },
         // The frame (topbar + rail), borderless: its own colour is its edge.
         chrome: 'hsl(var(--chrome))',
+        // Surfaces a theme may turn opaque (the Timon light theme makes them
+        // white). Unset, each is exactly the tint it replaces: the modifier of
+        // the class still applies (`bg-panel/40` paints muted at 40 %).
+        field: {
+          DEFAULT: tintable('--field', '--muted'),
+          page: tintable('--field', '--background'),
+          ink: tintable('--field', '--foreground'),
+        },
+        panel: {
+          DEFAULT: tintable('--panel', '--muted'),
+          card: tintable('--panel', '--card'),
+        },
+        // The page inside a large window whose sections are panels.
+        sheet: tintable('--sheet', '--card'),
         success: 'hsl(var(--success))',
         warning: 'hsl(var(--warning))',
         info: 'hsl(var(--info))',

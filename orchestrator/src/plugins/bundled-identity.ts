@@ -151,7 +151,8 @@ export const BUNDLED_IDENTITY: Readonly<Record<string, BundledIdentity>> = Objec
   '@timon/settings': page('/settings', ['nav.item', 'settings.resources', 'directory.picker', 'confirm.dialog', 'notices', 'notices.card']),
   '@timon/http': page('/dashboard'),
   '@timon/users': identity('behavior'),
-  '@timon/plugins': page('/plugins'),
+  // The shared pieces of the Plugins area are its own fallbacks.
+  '@timon/plugins': page('/plugins', ['nav.item', 'plugins.tile', 'plugins.row', 'plugins.install', 'plugins.empty', 'plugins.bento', 'plugins.types', 'plugins.pro']),
   '@timon/secrets-vault': page('/secrets', ['nav.item', 'chat.secret']),
   // The layout also paints the cockpit clock.
   '@timon/ui-layout': identity(['layout', 'widget'], { slots: ['root', 'cockpit.widget'], declares: LAYOUT_DECLARES }),
@@ -167,7 +168,9 @@ export const BUNDLED_IDENTITY: Readonly<Record<string, BundledIdentity>> = Objec
     // `agent.folders`: an agent's or a project's extra folders, same footing.
     // `agents.view`: the canvas, the view `/agents` opens on.
     // `agents.node.card`: the card of a canvas node, its fallback occupant.
-    slots: ['nav.item', 'cockpit.widget', 'settings.agenttrash', 'agent.mascot', 'agent.lookstyler', 'agent.folders', 'agents.view', 'agents.canvas.style', 'agents.action.menu', 'agents.workspace.selector', 'agents.node.card'],
+    // `items.*`: the card of the connectors and skills of the Plugins area.
+    // `skills.*`: who receives a skill, and the agents it can be given to.
+    slots: ['nav.item', 'cockpit.widget', 'settings.agenttrash', 'agent.mascot', 'agent.lookstyler', 'agent.folders', 'agents.view', 'agents.canvas.style', 'agents.action.menu', 'agents.workspace.selector', 'agents.node.card', 'items.tile', 'items.row', 'items.page', 'skills.recipients', 'skills.holders', 'connectors.access'],
   }),
   '@timon/company': page('/company', ['page', 'agents.view']),
   // The Projects view of `/agents`, picked in the page's view selector.
@@ -247,6 +250,8 @@ export const BUNDLED_IDENTITY: Readonly<Record<string, BundledIdentity>> = Objec
   // Its client half is a source of `notices`: a newer version and the end of this build, as one card;
   // and the default occupant of `updates.dialog`, the update window that card opens.
   '@timon/updates': identity('behavior', { slots: ['notices', 'updates.dialog'] }),
+  // Its client half is the default occupant of a catalog card and of a plugin's page in the app.
+  '@timon/marketplace': identity('behavior', { slots: ['marketplace.card', 'marketplace.page'] }),
   // Its client half paints the Privacy pane of the settings.
   '@timon/telemetry': identity('behavior', { slots: ['settings.section'] }),
   // Host half only for now: the settings page and the switcher come with its client half (P3d).

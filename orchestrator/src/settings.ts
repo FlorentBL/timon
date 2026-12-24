@@ -32,6 +32,7 @@ import {
   SQLITE_CACHE_BOUNDS, SQLITE_CACHE_DEFAULT_MB, SQLITE_CACHE_SETTING,
   SQLITE_MMAP_BOUNDS, SQLITE_MMAP_DEFAULT_MB, SQLITE_MMAP_SETTING,
 } from './sqlite-memory.js';
+import { BRAND } from './brand.js';
 
 export type SettingType = 'bool' | 'int' | 'float' | 'string';
 
@@ -140,6 +141,37 @@ export const SETTINGS: SettingDef[] = [
       + "instead of timon-ai.com's: https, or http on a loopback host (an SSH tunnel to a local file server), which "
       + "its installers may then use too. The signature, the version rules and the installer checks stay. "
       + "Empty: timon-ai.com." },
+
+  // ── Marketplace kill switch (no owner: it stays on with the marketplace module off, decision 8) ──
+  { key: 'TIMON_MARKETPLACE_REVOCATION_STALE_DAYS', type: 'int', default: 30, group: 'Misc', hidden: true,
+    unit: 'days', min: 1, max: 365,
+    label: 'Revocation list warning delay',
+    description: "Days after the expiry of the last marketplace revocation list Timon could fetch before it warns "
+      + "that the list is out of date. The list stays applied either way: an old list never unblocks a revoked "
+      + "plugin, nor blocks the others." },
+
+  // ── Plugin catalog (filed under @timon/marketplace) ───────────────────
+  // Hidden: pointing the daemon at another host is an operator's decision,
+  // taken in `timon.config.json` or the environment, never from a toggle.
+  { key: 'TIMON_MARKETPLACE_URL', type: 'string', default: BRAND.catalogUrl, group: 'Misc', owner: '@timon/marketplace',
+    hidden: true,
+    label: 'Plugin catalog address',
+    description: "Origin of the plugin catalog the gallery reads (https, no path beyond the origin's own prefix). "
+      + "An enterprise catalog replaces the official one here. Whatever the address, only a catalog signed by a "
+      + "marketplace key this build knows is shown." },
+  { key: 'TIMON_MARKETPLACE_CHANNEL', type: 'string', default: 'stable', group: 'Misc', owner: '@timon/marketplace',
+    options: ['stable', 'beta'],
+    label: 'Plugin update channel',
+    description: "Which catalog versions the plugin update check offers. stable: released versions only; beta: "
+      + "pre-releases as well, as soon as their publisher publishes them. A version this Timon cannot run is "
+      + "never offered." },
+  // Hidden for the same reason, and because it covers the catalog alone so
+  // far: the update check and the usage statistics keep their own switches.
+  { key: 'TIMON_OFFLINE', type: 'bool', default: false, group: 'Misc',
+    hidden: true,
+    label: 'Offline',
+    description: "Keeps Timon from reaching the online plugin catalog: the gallery shows the last catalog fetched, "
+      + "and nothing is requested. The update check and the usage statistics keep their own switches." },
 
   // ── Missions & concurrency ────────────────────────────────────────────
   { key: 'TIMON_MAX_LIVE_MISSIONS', type: 'int', default: 12, group: 'Missions',
@@ -617,7 +649,13 @@ export const SETTINGS: SettingDef[] = [
     description: "On: every agent may write in the vault folder without asking, like in its own project. Off: a write there asks first, or is refused on a mission nobody watches." },
   { key: 'TIMON_VAULT_MCP_SERVER', type: 'string', default: '', group: 'Misc', advanced: true,
     label: 'Notes connector kept for task agents',
-    description: "Id of one external MCP server, as the MCP page lists it (for example the account connector that serves your notes). Task agents and the librarian keep it; every other account connector stays off for them. Empty = none." },
+    description: "Id of one external MCP server, as Marketplace → MCP connectors lists it (for example the account connector that serves your notes). Task agents and the librarian keep it; every other account connector stays off for them. An account connector of claude.ai works only while those are allowed (Marketplace → MCP connectors). Empty = none." },
+  // The connectors of the Claude account (`account-connectors.ts`). Changed from
+  // Marketplace → MCP connectors and the Claude provider page, under `mcp:manage`.
+  { key: 'TIMON_ACCOUNT_CONNECTORS', type: 'string', default: 'blocked', group: 'Misc',
+    options: ['blocked', 'allowed', 'removed'],
+    label: 'claude.ai account connectors',
+    description: "The connectors your Claude account brings on its own (Gmail, Drive…). blocked: no agent can use them. allowed: Claude agents use them, subject to each agent's own settings. removed: blocked, and they no longer appear anywhere in Timon. Nothing is changed on your Claude account." },
   { key: 'TIMON_PREAPPROVED_MCP_TOOLS', type: 'string', default: '', group: 'Misc', advanced: true,
     label: 'MCP tools allowed without asking',
     description: "Comma-separated tool names (mcp__server__tool) any agent may call without an Allow/Deny card. List read-only tools only: a write stays behind a decision." },
@@ -657,7 +695,7 @@ export const SETTINGS: SettingDef[] = [
   // would offer a feature that does not work yet (`remote-mcp/switch.ts`).
   { key: 'TIMON_REMOTE_MCP', type: 'bool', default: false, group: 'Infra', hidden: true,
     label: 'MCP access for outside AI apps',
-    description: "Experimental, off by default, env or config only. Serves /mcp and its OAuth 2.1 server so an outside AI app connects with one address, and shows that address on the MCP page. Off: those routes answer 404 and the section is not shown. The remote MCP tokens plugins hand their missions keep working either way." },
+    description: "Experimental, off by default, env or config only. Serves /mcp and its OAuth 2.1 server so an outside AI app connects with one address, and shows that address in Marketplace → MCP connectors. Off: those routes answer 404 and the section is not shown. The remote MCP tokens plugins hand their missions keep working either way." },
   // Hidden: `db.ts` reads them before the database opens (`sqlite-memory.ts`),
   // so a value saved in the table could never be the one in force.
   { key: SQLITE_CACHE_SETTING, type: 'int', default: SQLITE_CACHE_DEFAULT_MB, group: 'Infra', hidden: true,

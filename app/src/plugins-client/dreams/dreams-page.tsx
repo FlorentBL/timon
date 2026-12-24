@@ -170,7 +170,7 @@ export function DreamsClient() {
               onClick={() => setTab(t)}
               className={cn(
                 'rounded px-2.5 py-1 text-[12px] font-medium transition-colors',
-                tab === t ? 'bg-background shadow-sm' : 'text-muted-foreground hover:text-foreground',
+                tab === t ? 'bg-field-page shadow-sm' : 'text-muted-foreground hover:text-foreground',
               )}
             >
               {TAB_LABELS[t]}

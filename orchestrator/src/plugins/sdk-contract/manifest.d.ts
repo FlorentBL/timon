@@ -7,7 +7,7 @@ import type { PluginPermission } from './permissions.js';
  * `apiVersion` is `<=` its own. The minor of `@timon-ai/sdk`'s version is this
  * number.
  */
-export declare const PLUGIN_API_VERSION = 37;
+export declare const PLUGIN_API_VERSION = 38;
 /**
  * What a plugin is; spelled out from `PLUGIN_KINDS`. Not exported by the SDK:
  * `@inline` writes its values out where the reference uses it.
@@ -180,6 +180,22 @@ export type PluginManifest = {
     cover?: string | undefined;
     icon?: string | undefined;
     screenshots: string[];
+    /** API 38 — long title of the plugin's page, one line of at most 100 characters; `label` stays the short name of cards. */
+    title?: string | undefined;
+    /** API 38 — one sentence for the marketplace's cards and search results, at most 200 characters. */
+    summary?: string | undefined;
+    /** API 38 — one to three lowercase slugs (`productivity`); the marketplace owns the list and files an unknown one under its default. */
+    categories?: string[] | undefined;
+    /** API 38 — one to ten search words, at most 32 characters each. */
+    keywords?: string[] | undefined;
+    /** API 38 — the plugin's website, an `https://` address. */
+    homepage?: string | undefined;
+    /** API 38 — the plugin's source repository, an `https://` address (not npm's `{ type, url }` object). */
+    repository?: string | undefined;
+    /** API 38 — where a user asks for help: an `https://` address or an e-mail address. */
+    support?: string | undefined;
+    /** API 38 — two to four `#rrggbb` colours of the banner on the plugin's page; an invalid list is ignored. */
+    palette?: string[] | undefined;
     permissions: PluginPermission[];
     client?: {
         slots: string[];
@@ -225,4 +241,11 @@ export type PluginManifest = {
         features?: string[] | undefined;
     };
 };
+/**
+ * API 38 — what the marketplace and a plugin's page show about it, read from its
+ * manifest: names, texts, pictures, colours and links. Files (`cover`, `icon`,
+ * `screenshots`) are paths inside the package, never URLs. The price is never
+ * part of it.
+ */
+export type PluginPresentation = Pick<PluginManifest, 'label' | 'title' | 'summary' | 'description' | 'author' | 'cover' | 'icon' | 'screenshots' | 'categories' | 'keywords' | 'homepage' | 'repository' | 'support' | 'palette'>;
 export {};

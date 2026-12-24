@@ -48,7 +48,7 @@ export function notificationHref(n: NotificationLinkFields, viewer: Notification
   return null;
 }
 
-/** The gallery with one plugin's sheet open (`PluginsClient` reads `plugin`). */
+/** A plugin's page with its sheet open (`legacyTarget` reads `plugin`). */
 export function pluginSheetHref(pluginId: string): string {
   return `/plugins?plugin=${encodeURIComponent(pluginId)}`;
 }

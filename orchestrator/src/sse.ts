@@ -469,6 +469,13 @@ export function sseHandler(req: Request, res: Response): void {
       writeEvent('update_available', ev, true);
       return;
     }
+    // marketplace_changed: global stream only, like update_available. A
+    // public sequence number; the catalog stays behind its routes.
+    if (ev.kind === 'marketplace_changed') {
+      if (filter) return;
+      writeEvent('marketplace_changed', { kind: ev.kind, seq: ev.seq });
+      return;
+    }
     // A task closure reaches the global stream only, and only for a viewer
     // who can read the task. The body is the id alone: the blocking reason
     // stays behind the task route, the sound and badge clients need nothing

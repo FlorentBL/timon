@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import {
   GALLERY_PROVENANCES,
   GALLERY_TYPES,
-  containedEntries, countByProvenance, coverProxyUrl, filterGallery, groupBySource, iconProxyUrl, kindLabel,
+  blockedTone, containedEntries, countByProvenance, coverProxyUrl, filterGallery, groupBySource, iconProxyUrl, kindLabel,
   mediaSlides, splitSettingLabel, stillProxyUrl,
   provenanceOf, sortForGallery, toCardData, type PluginPublic,
 } from './plugin-gallery';
@@ -66,6 +66,25 @@ test('a daemon refusal greys out the toggle and shows its reason', () => {
   assert.equal(toCardData(plugin({ state: 'skipped', reason: 'skipped:unlicensed', error: null })).blockedReason, 'skipped:unlicensed');
 });
 
+test('a revoked plugin says Timon revoked it and that its data is kept', () => {
+  const locale = getLocale();
+  try {
+    setLocale('en');
+    const card = toCardData(plugin({ state: 'skipped', reason: 'skipped:revoked', error: 'malware found in 1.2.0' }));
+    assert.equal(card.blockedReason, 'Revoked by Timon (malware found in 1.2.0): it no longer runs, and its data is kept.');
+    assert.equal(card.enabled, false);
+    const bare = toCardData(plugin({ state: 'skipped', reason: 'skipped:revoked', error: null }));
+    assert.equal(bare.blockedReason, 'Revoked by Timon: it no longer runs, and its data is kept.');
+    assert.equal(card.revoked, true);
+    assert.match(blockedTone(card), /destructive/, 'a revocation reads in red');
+    const unsigned = toCardData(plugin({ state: 'skipped', reason: 'skipped:unsigned', error: 'SIGNATURE absent' }));
+    assert.equal(unsigned.revoked, false);
+    assert.match(blockedTone(unsigned), /amber/, 'any other refusal stays amber');
+  } finally {
+    setLocale(locale);
+  }
+});
+
 test('the label falls back to the id, never to nothing', () => {
   assert.equal(toCardData(plugin({ label: null })).label, 'acme');
 });
@@ -110,7 +129,7 @@ test('the product modules form their own half of the gallery', () => {
   assert.deepEqual(thirdParty.map((p) => p.id), ['acme']);
   const card = toCardData(bundled({}));
   assert.equal(card.label, 'Vault');
-  assert.match(card.description ?? '', /cockpit/);
+  assert.match(card.description ?? '', /Obsidian/);
   assert.equal(card.author, 'Timon');
   assert.deepEqual(card.kinds, ['widget']);
   assert.equal(card.version, null);

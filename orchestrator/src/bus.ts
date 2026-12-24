@@ -339,7 +339,13 @@ export type BusEvent =
    * than the installed one, for the first time since the daemon started.
    * Global stream only: the UI reads `GET /api/updates` again.
    */
-  | { kind: 'update_available'; version: string; channel: 'beta' | 'stable' };
+  | { kind: 'update_available'; version: string; channel: 'beta' | 'stable' }
+  /**
+   * `@timon/marketplace` accepted a newer signed catalog index. Global stream
+   * only, the index's public sequence number and nothing more: the gallery
+   * reads `GET /api/marketplace/plugins` again.
+   */
+  | { kind: 'marketplace_changed'; seq: number };
 
 class Bus extends EventEmitter {
   publish(ev: BusEvent): void {

@@ -1,0 +1,62 @@
+{
+  "pluginsDiscover": {
+    "title": "Que voulez-vous ajouter à Timon ?",
+    "featured": "À la une",
+    "popular": "Les plus installés",
+    "community": "Par la communauté",
+    "all": "Tout voir",
+    "soon": "Bientôt disponible",
+    "catalogUnavailable": "Catalogue indisponible pour le moment",
+    "view": "Voir le plugin",
+    "count": "{count, plural, one {# plugin} other {# plugins}}",
+    "featuredText": {
+      "mail": "Vos boîtes au même endroit. Vos agents trient, préparent les réponses, et vous gardez la main sur l’envoi.",
+      "growth": "Vos posts, de l’idée à la publication."
+    },
+    "cards": {
+      "connectors": {
+        "title": "Connectez vos outils",
+        "text": "Notion, GitHub, Stripe : vos agents y travaillent avec votre compte."
+      },
+      "subscriptions": {
+        "title": "Vos abonnements d’IA",
+        "text": "Utilisez ceux que vous payez déjà."
+      },
+      "skills": {
+        "title": "Apprenez-leur votre métier",
+        "text": "Un skill, c’est votre façon de faire, écrite une fois."
+      },
+      "voice": {
+        "title": "Parlez au lieu de taper",
+        "text": "Des plugins pour dicter et pour entendre vos agents."
+      }
+    },
+    "skillExamples": {
+      "transcribe": "Transcrire une vidéo",
+      "release": "Mettre en production",
+      "quote": "Relancer un devis"
+    },
+    "mailPreview": {
+      "folders": {
+        "inbox": "Réception",
+        "studio": "Studio",
+        "shop": "Boutique",
+        "toReview": "À relire"
+      },
+      "senders": {
+        "orders": "Boutique",
+        "invoice": "Hébergeur"
+      },
+      "subjects": {
+        "quote": "Devis signé, on démarre lundi ?",
+        "mockups": "Les maquettes de la page d’accueil",
+        "orders": "Trois commandes à expédier",
+        "invoice": "Votre facture de décembre"
+      },
+      "tags": {
+        "replyReady": "Réponse prête",
+        "sorted": "Trié par Nora"
+      }
+    }
+  }
+}

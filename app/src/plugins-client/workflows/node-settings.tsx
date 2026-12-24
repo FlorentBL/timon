@@ -25,6 +25,7 @@ import { useBackendCatalog, type BackendCatalog } from '@/lib/backends';
 import { taskModelPick } from '@/lib/task-model-pick';
 import { thinkingBarFor, thinkingValues } from '@/lib/thinking-bar';
 import { cn } from '@/lib/utils';
+import { pickableServers, type AccountConnectorsState } from '@/lib/account-connectors';
 import { CATEGORY_TONE, nodeTypeLabel, presentationFor, type FieldSpec } from './node-catalog';
 import { PipelineBlockSettings } from './pipeline-block-settings';
 import { formatRelative, outPortsFor, removeEdges, updateEdge, updateNode, type NodeType, type Workflow, type WorkflowDefinition, type WorkflowEdge, type WorkflowNode, type WorkflowNativeTrigger, type WorkflowTrigger } from './types';
@@ -38,7 +39,7 @@ const CRON_PRESETS: { key: string; expr: string }[] = [
 ];
 
 const INPUT = 'h-8 text-xs';
-const SELECT = 'h-8 w-full rounded-md border border-input bg-background px-2 text-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring [@media_(pointer:coarse)]:text-[16px]';
+const SELECT = 'h-8 w-full rounded-md border border-input bg-field-page px-2 text-xs focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring [@media_(pointer:coarse)]:text-[16px]';
 
 function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
@@ -152,7 +153,13 @@ function ChipSelect({ options, value, onChange, empty }: { options: { id: string
 
 /* ── Agent identity ──────────────────────────────────────────────────────── */
 
-type Catalogues = { agents: { name: string; project?: string | null }[]; skills: { id: string; name?: string }[]; mcp: { id: string; name?: string }[] };
+type CatalogueServer = { id: string; name?: string; source?: string };
+type Catalogues = {
+  agents: { name: string; project?: string | null }[];
+  skills: { id: string; name?: string }[];
+  mcp: CatalogueServer[];
+  accountConnectors?: AccountConnectorsState;
+};
 let cataloguesCache: Catalogues | null = null;
 
 function useCatalogues(): Catalogues {
@@ -166,7 +173,8 @@ function useCatalogues(): Catalogues {
       const next: Catalogues = {
         agents: Array.isArray(agents.agents) ? (agents.agents as { name: string; project?: string | null }[]) : [],
         skills: Array.isArray(skills.skills) ? (skills.skills as { id: string; name?: string }[]) : [],
-        mcp: Array.isArray(mcp.servers) ? (mcp.servers as { id: string; name?: string }[]) : [],
+        mcp: Array.isArray(mcp.servers) ? (mcp.servers as CatalogueServer[]) : [],
+        accountConnectors: mcp.account_connectors as AccountConnectorsState | undefined,
       };
       cataloguesCache = next;
       if (!cancelled) setValue(next);
@@ -267,7 +275,7 @@ function AgentIdentity({ config, onChange }: { config: Record<string, unknown>; 
         <ChipSelect options={catalogues.skills.map((skill) => ({ id: skill.id, label: skill.name }))} value={strList(config.skills)} onChange={(skills) => set({ skills })} empty={t('workflows.noCatalogue')} />
       </Field>
       <Field label={t('workflows.mcpServers')}>
-        <ChipSelect options={catalogues.mcp.map((server) => ({ id: server.id, label: server.name }))} value={strList(config.mcpServers)} onChange={(mcpServers) => set({ mcpServers })} empty={t('workflows.noCatalogue')} />
+        <ChipSelect options={pickableServers({ servers: catalogues.mcp, account_connectors: catalogues.accountConnectors }, strList(config.mcpServers)).map((server) => ({ id: server.id, label: server.name }))} value={strList(config.mcpServers)} onChange={(mcpServers) => set({ mcpServers })} empty={t('workflows.noCatalogue')} />
       </Field>
       <Field label={t('workflows.allowedTools')} hint={t('workflows.allowedToolsHint')}>
         {/* code-font: tool patterns such as mcp__notes__*, read by the CLI as typed; i18n-exempt: sample tool names */}

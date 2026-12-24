@@ -38,11 +38,13 @@ export type ActingAccount = {
   /** The light/dark mode that account chose there: each machine keeps its
    *  own, like its primary colour. Absent when that machine did not say. */
   scheme?: ColorScheme;
+  /** Some projects of that machine are hidden from it (`AuthMe.hiddenProjects`). */
+  hiddenProjects?: boolean;
 };
 
 const PERMISSIONS: readonly MePermission[] = [
   'projects:manage', 'agents:manage', 'agents:privileged-config', 'providers:manage', 'providers:accounts',
-  'settings:write', 'forge:publish', 'kanban-pipelines:manage',
+  'settings:write', 'forge:publish', 'mcp:manage', 'kanban-pipelines:manage',
 ];
 const ID_MAX = 128;
 const TEXT_MAX = 320;
@@ -96,7 +98,7 @@ export function parseActingAccount(raw: unknown): ActingAccount | null {
   if (!machine) return null;
   const user = parseActingUser(body.user);
   const scheme = user ? parseScheme(body.scheme) : null;
-  return { machine, user, can: parseCan(body.can), ...(scheme ? { scheme } : {}) };
+  return { machine, user, can: parseCan(body.can), ...(scheme ? { scheme } : {}), ...(body.hiddenProjects === true ? { hiddenProjects: true } : {}) };
 }
 
 /**

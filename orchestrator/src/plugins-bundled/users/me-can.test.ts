@@ -21,6 +21,7 @@ const { registerRoutes } = await import('./routes.js');
 const { dbApi } = await import('../../db.js');
 const { SESSION_COOKIE } = await import('../../users/session.js');
 const { issuePairingCode, redeemPairingCode } = await import('../../users/devices.js');
+const { PROJECT_SHARING_SETTING, resetProjectSharingCacheForTests } = await import('../../users/project-access.js');
 
 const TOKEN = 'witness-daemon-token';
 
@@ -85,8 +86,8 @@ assert.ok(adaCookie);
 
 // TODO #560: the UI greys the Git buttons on `can`, so it must say no to an
 // account without the grant, and follow the grant both ways.
-const NONE = { 'projects:manage': false, 'agents:manage': false, 'agents:privileged-config': false, 'providers:manage': false, 'providers:accounts': false, 'settings:write': false, 'forge:publish': false, 'kanban-pipelines:manage': false };
-const ALL = { 'projects:manage': true, 'agents:manage': true, 'agents:privileged-config': true, 'providers:manage': true, 'providers:accounts': true, 'settings:write': true, 'forge:publish': true, 'kanban-pipelines:manage': true };
+const NONE = { 'projects:manage': false, 'kanban-pipelines:manage': false, 'agents:manage': false, 'agents:privileged-config': false, 'providers:manage': false, 'providers:accounts': false, 'settings:write': false, 'forge:publish': false, 'mcp:manage': false };
+const ALL = { 'projects:manage': true, 'kanban-pipelines:manage': true, 'agents:manage': true, 'agents:privileged-config': true, 'providers:manage': true, 'providers:accounts': true, 'settings:write': true, 'forge:publish': true, 'mcp:manage': true };
 const canOf = async (opts: { cookie?: string; bearer?: string }) =>
   ((await call('GET', '/api/auth/me', opts)).json as { can: Record<string, boolean> }).can;
 
@@ -204,6 +205,18 @@ test('GET /api/auth/me says whether the caller holds forge:publish, which projec
   }
 });
 
+// The Connectors space paints its gestures on it (POST and DELETE /api/mcp…).
+test('GET /api/auth/me says whether the caller holds mcp:manage', async () => {
+  assert.equal((await canOf({}))['mcp:manage'], false);
+  grantTestPermissions(dbApi, adaId, ['mcp:manage']);
+  try {
+    assert.deepEqual(await canOf({ cookie: adaCookie }), { ...NONE, 'mcp:manage': true });
+  } finally {
+    grantTestPermissions(dbApi, adaId, []);
+  }
+  assert.deepEqual(await canOf({ cookie: adaCookie }), NONE);
+});
+
 // The route (`forge-proposal-routes.ts`) and `can` read the same rule,
 // `sessionHoldsPermission`: a wildcard grants, an explicit deny wins, and only
 // a session of its own holds it.
@@ -230,6 +243,25 @@ test('GET /api/auth/me follows the publish route: wildcards grant forge:publish,
   if (paired.kind !== 'ok') return;
   // Every right of its superadmin, except the one that speaks for the project on GitHub.
   assert.deepEqual(await canOf({ bearer: paired.token }), { ...ALL, 'forge:publish': false });
+});
+
+// The MCP windows offer "all of Timon" only to who sees every agent.
+test('GET /api/auth/me says when projects are hidden from the account', async () => {
+  const hidden = async (opts: { cookie?: string }) => ((await call('GET', '/api/auth/me', opts)).json as { hiddenProjects?: boolean }).hiddenProjects;
+  assert.equal(await hidden({ cookie: adaCookie }), undefined, 'nothing is shared by project yet');
+  dbApi.setSetting(PROJECT_SHARING_SETTING, '1');
+  resetProjectSharingCacheForTests();
+  try {
+    assert.equal(await hidden({ cookie: adaCookie }), true);
+    assert.equal(await hidden({ cookie: adminCookie }), undefined);
+    assert.equal(await hidden({}), undefined);
+    grantTestPermissions(dbApi, adaId, ['projects:access:all']);
+    assert.equal(await hidden({ cookie: adaCookie }), undefined);
+  } finally {
+    grantTestPermissions(dbApi, adaId, []);
+    dbApi.setSetting(PROJECT_SHARING_SETTING, '0');
+    resetProjectSharingCacheForTests();
+  }
 });
 
 // The pipelines editor opens for writing on it, read-only without it; the

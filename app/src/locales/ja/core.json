@@ -1,35 +1,17 @@
 {
   "apps": {
-    "title": "公式コネクタ",
-    "subtitle": "エージェントが使うサービスの MCP サーバーを、ワンクリックで接続します。",
     "loadFailed": "コネクタを読み込めませんでした。Timon が実行中か確認してから、ページを再読み込みしてください。",
-    "footer": "各コネクタは提供元がホストするリモート MCP サーバーで、エージェントが送信した内容を受け取ります。接続しただけではエージェントには渡されません。エージェントの MCP サーバーから追加してください。ローカル MCP サーバーしか読み込まないバックエンドのエージェントは、リモートコネクタを使用しません。",
-    "category": {
-      "code": "コード",
-      "data": "データ",
-      "design": "デザイン",
-      "productivity": "生産性",
-      "business": "決済"
-    },
+    "footer": "各コネクタは提供元がホストするリモート MCP サーバーで、エージェントが送る内容を受け取ります。使えるのは選んだエージェントだけです。ローカルの MCP サーバーしか読み込まないバックエンドのエージェントは、リモートコネクタを使いません。",
     "status": {
       "connected": "接続済み",
       "blocked": "名前が使用済み"
     },
     "action": {
-      "connect": "接続",
-      "finishSignIn": "サインインを完了",
-      "disconnect": "切断"
-    },
-    "card": {
-      "open": "{name} を開く"
+      "connect": "接続",      "disconnect": "切断"
     },
     "details": {
       "status": {
-        "available": "未接続",
-        "connecting": "接続中…",
-        "consent": "サインインを待っています",
-        "connected": "接続済み",
-        "blocked": "同じ名前の MCP サーバーが存在します"
+        "available": "未接続"
       },
       "examples": "依頼できること",
       "keyKept": "キーは Timon のシークレット保管庫に保存され、このコネクタにのみ送信されます。",
@@ -37,27 +19,21 @@
       "getKey": "キーを取得",
       "consentPending": "開いたページでサインインしてから、ここに戻ってください。",
       "openConsent": "サインインページを再度開く",
-      "attachHint": "MCP サーバー {id} として接続済みです。エージェントの MCP サーバーから追加してください。",
-      "blockedHint": "{id} という名前の MCP サーバーが手動で追加されています。このコネクタを使うには、「自分の MCP サーバー」で名前を変更するか削除してください。",
       "remoteOnly": "ローカル MCP サーバーしか読み込まないバックエンドのエージェントは、このコネクタを受け取りません。",
       "website": "Web サイト",
       "privacy": "プライバシーポリシー",
       "terms": "利用規約",
-      "endpoint": "MCP エンドポイント:",
       "connection": "接続",
       "info": "情報",
       "developer": "開発元",
       "category": "カテゴリ",
       "signInWith": "ブラウザで {name} アカウントにサインインします。",
-      "noAccount": "アカウントは不要です。",
-      "read": "表示"
+      "noAccount": "アカウントは不要です。"
     },
     "confirm": {
-      "disconnect": "{name} を切断しますか？",
-      "disconnectDetail": "MCP サーバーが削除されます。キーがあればキーも削除されます。これを使っていたエージェントは、次回起動時にそのツールを失います。"
+      "disconnect": "{name} を切断しますか？"
     },
     "toast": {
-      "connected": "{name} を接続しました",
       "consentOpened": "{name}: 開いたページでサインインを完了してください。",
       "connectFailed": "{name} を接続できませんでした: {error}",
       "disconnected": "{name} を切断しました",
@@ -105,13 +81,16 @@
     "copyFailed": "パスをコピーできません。",
     "copyPath": "パスをコピー",
     "delete": "スキルを削除",
-    "deleteConfirm": "/{id} を削除しますか？\n{path}",
+    "deleteConfirm": "「{name}」を削除しますか？",
     "deleted": "/{id} を削除しました",
     "deleteFailed": "スキルを削除できません。",
     "command": "コマンド",
     "skill": "スキル",
     "readOnly": "読み取り専用",
-    "storedAt": "保存場所: {path}"
+    "storedAt": "保存場所: {path}",
+    "deleteHolders": "このスキルを失うエージェント（{count}）：{agents}。",
+    "deleteNoHolder": "このスキルを持つエージェントはいません。",
+    "deleteHoldersUnknown": "このスキルを持つエージェントを読み取れませんでした。"
   },
   "skillAttach": {
     "title": "このスキルを受け取るエージェント",
@@ -165,7 +144,7 @@
   "skillMission": {
     "unavailable": "ミッションでは利用不可",
     "unavailableHint": "ミッションは ~/.claude を読み込みません。エージェントに割り当てるには、このスキルを {brand} にインポートしてください。",
-    "notAttachable": "ミッションでは利用できません。割り当てるには「スキル」ページから {brand} にインポートしてください",
+    "notAttachable": "ミッションでは利用できません。割り当てるには「Marketplace」→「スキル」から {brand} にインポートしてください",
     "import": "{brand} にインポート",
     "importTitle": "/{id} を {brand} にインポート",
     "importHint": "スキルのフォルダーを {path} にコピーします。コピーはエージェントに割り当てられる {brand} スキルになり、元のスキルはそのまま残ります。",
@@ -198,10 +177,6 @@
     "sectionProjectHint": "<project>/.claude — このプロジェクトで作業する Claude Code エージェントだけがネイティブに読み込みます",
     "sectionPlugin": "プラグイン",
     "sectionPluginHint": "インストール済みプラグインが提供 — 読み取り専用、ミッションでは読み込まれません",
-    "search": "ID、タイトル、説明で検索…",
-    "count": "利用可能なスキル {count} 個",
-    "newSkill": "新しい {brand} スキル",
-    "empty": "スキルはまだありません。「新しい {brand} スキル」で作成してください。{path} に保存されます。",
     "shadowed": "上書きされています",
     "readOnly": "読み取り専用",
     "createTitle": "新しい {brand} スキル",
@@ -211,10 +186,7 @@
     "creating": "作成中…",
     "exists": "この ID の {brand} スキルはすでに存在します。",
     "noWorkspace": "このスキルを表示するには、ワークスペースのあるページを開いてください。",
-    "template": "# {id}\n\nこのスキルが有効なときにエージェントが従う指示を書いてください。\n",
-    "title": "スキルカタログ",
-    "lead": "再利用できる指示ファイルです。エージェントへの割り当てはこちらから:",
-    "leadLink": "エージェント設定を編集"
+    "template": "# {id}\n\nこのスキルが有効なときにエージェントが従う指示を書いてください。\n"
   },
   "kanbanDelete": {
     "confirm": "このタスクを削除しますか？この操作は元に戻せません。",
@@ -338,7 +310,6 @@
     "stats": "統計",
     "missions": "ミッション",
     "inbox": "受信箱",
-    "capabilities": "機能",
     "terminal": "ターミナル",
     "activity": "アクティビティ",
     "skills": "スキル",
@@ -353,7 +324,7 @@
     "browser": "ブラウザー",
     "darkTheme": "ダークテーマ",
     "lightTheme": "ライトテーマ",
-    "plugins": "プラグイン",
+    "plugins": "Marketplace",
     "customize": "メニューをカスタマイズ",
     "customizeDone": "完了",
     "reorder": "{page} を移動: ドラッグするか、スペースを押して矢印キーを使います",
@@ -1323,9 +1294,9 @@
       "title": "別のマシンのコードを入力",
       "lead": "別のマシンに表示されたコードは、{path} → マシンを追加 (マシンプラグインのセクション) で入力します。",
       "licence": "マシンはライセンスに含まれていないため、このコンピューターでは動作しません。",
-      "off": "このコンピューターではマシンがオフになっています。「プラグイン」のカードからオンにしてください。",
+      "off": "このコンピューターではマシンがオフになっています。「Marketplace」のカードからオンにしてください。",
       "other": "このコンピューターではマシンが動作していません: {reason}",
-      "open": "プラグインでマシンを開く"
+      "open": "Marketplace でマシンを開く"
     },
     "codeTitle": "ペアリングコード",
     "codeHint": "このマシンを操作するコンピューターで {path} → マシンを追加 を開き (そちらでマシンプラグインがオンになっている必要があります)、このマシンのアドレスとともにこのコードを入力してください。コードは 1 回だけ使えます。",
@@ -2458,6 +2429,7 @@
     }
   },
   "editPage": {
+    "mcpAccountConnectorsBlocked": "アカウントのコネクタはすべてのエージェントでブロックされています。Marketplace → コネクタの一番下で変更できます。",
     "name": "名前",
     "nameHint": "グラフとコンソールに表示",
     "directoryPickerUnavailable": "フォルダーを参照するには、最新の Timon デスクトップアプリを使用してください。パスを直接入力することもできます。",
@@ -2539,8 +2511,8 @@
     "unknown": "{path} に登録されたページはありません。",
     "loading": "プラグインを読み込み中…",
     "pluginOff": "このプラグインはオフです。",
-    "pluginOffHint": "{path} を使うには、プラグインギャラリーでオンにしてください。",
-    "openPlugins": "プラグインを開く",
+    "pluginOffHint": "{path} を使うには、Marketplace でオンにしてください。",
+    "openPlugins": "Marketplace を開く",
     "forbiddenTitle": "アクセス拒否",
     "forbidden": "このページを表示する権限がありません。"
   },
@@ -2928,12 +2900,11 @@
     "title": "このマシンにインストールされたプラグイン",
     "subtitle": "ここにインストールされたすべてのもの (接続の有無を問わず)。オフにしても、設定とともにディスクに残ります。",
     "inserts": "接続先",
-    "insertsNone": "なし (ホスト側のみ)",
     "modifies": "変更内容",
     "contains": "インストール内容",
-    "enable": "{name} を有効にする",
-    "disable": "{name} を無効にする",
     "notInLicence": "ライセンスに含まれていません",
+    "revoked": "Timon により取り消されました。実行されなくなりましたが、データは保持されます。",
+    "revokedReason": "Timon により取り消されました（{reason}）。実行されなくなりましたが、データは保持されます。",
     "coreLocked": "コアモジュール — これがないとデーモンは動作しません。",
     "themeLocked": "すべての色トークンを持っています — オフにするとアプリにパレットがなくなります。テーマは「外観」で変更してください。",
     "layoutLocked": "インターフェース全体を描画します — オフにするとアプリが空白になります。レイアウトは「外観」で変更してください。",
@@ -4518,9 +4489,6 @@
       "allInstallers": "すべてのインストーラー",
       "progress": "ダウンロードの進行状況"
     }
-  },
-  "mcpTab": {
-    "yourServers": "自分の MCP サーバー"
   },
   "agencyOffer": {"label": "パートナー", "title": "パートナープログラム", "status": {"none": "まだ応募していません", "sent": "応募を送信済み", "sentOn": "{date} に応募を送信", "pending": "応募は送信待ちです", "withdrawing": "取り下げは送信待ちです", "invalid": "応募が受け付けられませんでした。確認して再度応募してください", "refused": "応募は送信されていません。再度応募してください"}, "apply": "応募する", "update": "応募内容を更新", "withdraw": "応募を取り下げる", "more": "その他", "loadFailed": "パートナープログラムの応募を読み込めませんでした。", "failed": "リクエストを記録できませんでした。もう一度お試しください。", "withdrawn": "応募を取り下げました。", "recorded": "応募を記録しました。"},
   "agencyApplication": {"title": "パートナープログラムに応募", "description": "エージェンシーについて教えてください。Timonチームからメールでご連絡します。", "agencyName": "エージェンシー名", "firstName": "名", "lastName": "姓", "email": "メールアドレス", "phone": "電話番号", "country": "国", "countryPlaceholder": "国を選択", "message": "メッセージ", "optional": "任意", "consent": "応募の処理のためにTimonがこの情報を使用することに同意します。", "privacyLink": "プライバシーポリシー", "submit": "応募を送信", "sending": "送信中…", "cancel": "キャンセル", "failed": "応募を記録できませんでした。もう一度お試しください。", "rejected": "応募は受け付けられませんでした。入力内容を確認して、もう一度お試しください。", "error": {"required": "必須項目です。", "tooLong": "{max}文字以内で入力してください。", "singleLine": "1行で入力してください。", "email": "有効なメールアドレスを入力してください。", "phone": "数字、スペース、+ ( ) . - のみ使用できます。", "country": "国を選択してください。", "consent": "応募するにはチェックを入れてください。"}}

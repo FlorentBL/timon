@@ -66,6 +66,7 @@ Whatever the `timon` command does in a terminal, a tool of the same name does fo
 | Read or edit an agent's identity docs (`SOUL.md`…): its own, or those of an agent it orchestrates | `agent_doc_list`, `agent_doc_get`, `agent_doc_put`, `agent_doc_rm` |
 | List an agent's extra folders, or add, change and remove one (changes need `agents:privileged-config`, never on its own agent) | `agent_extra_dirs` |
 | Manage the skills and MCP servers an agent can use | `skill_list`, `skill_get`, `skill_put`, `skill_rm`, `skill_attach`, `skill_detach`, `skill_attachment_list`, `skill_resolve`, `skill_reads`, `mcp_server_list`, `mcp_server_get`, `mcp_server_put`, `mcp_server_rm` |
+| Read whether agents get the [connectors of your claude.ai account](connectors.md#connectors-of-your-claudeai-account) (only you change it) | `mcp_account_connectors` |
 | Create or edit a project, list the workspaces and the project's roles | `project_create`, `project_update`, `workspace_list`, `project_list`, `project_roles`, `project_set_role` |
 | Read or change how a project's Kanban jobs land (local merge or pull request) and check which GitHub account gh signs in as | `project_integration_get`, `project_integration_set` |
 | Open the pull request of a job that lands through one, after Timon's checks ([Land a job through a pull request](pull-requests.md)) | `pr_open` |
@@ -87,6 +88,7 @@ Whatever the `timon` command does in a terminal, a tool of the same name does fo
 | Create, inspect and dispose the worktree of a task | `worktree_info`, `worktree_create`, `worktree_dispose` |
 | Notify you | `notify` |
 | Check the machine | `doctor`, `health`, `plugin_list`, `plugin_set_enabled`, `backup_status`, `backup_enable` (the backup tools are a superadmin's and an agent is refused them, even an agent you started as superadmin: `timon backup` does the same from a terminal) |
+| Search the plugin marketplace and read a plugin's page; read-only, an agent never installs, updates or buys a plugin ([Find and install plugins](find-and-install-plugins.md#install-a-plugin)) | `marketplace_search`, `marketplace_get` |
 | Look up past missions (`trace_get` returns the latest 500 spans of a trace and says when more exist) | `mission_search`, `trace_get` |
 | Read back the whole message you replied to, by the event id of its `<reply-to>` header, once it has left the agent's context ([Replying to a message](missions.md#replying-to-a-message)) | `mission_message_get` |
 | Read the outbound connections a mission made, and the hosts it was the first of its project to reach; the record is off by default ([What your agents connect to](network-activity.md)) | `mission_egress` |

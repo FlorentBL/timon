@@ -39,6 +39,7 @@ import { PRESERVED_ON_REWRITE } from './mcp-tools-agents.mjs';
 import { cmdDevice } from './cli-device.mjs';
 import { cmdUpgrade } from './cli-upgrade.mjs';
 import { secretExecLaunch } from './cli-secret-exec.mjs';
+import { CATALOG_SUBCOMMANDS, cmdPluginCatalog } from './cli-marketplace.mjs';
 import { cmdAgentExport, cmdAgentExportSkill, cmdAgentImport, cmdTeam } from './cli-agent-transfer.mjs';
 import { backendProfilesReport, cmdBackend, formatBackendProfiles } from './cli-backend.mjs';
 import { PROMPT_CANCELLED, readHiddenLine } from './cli-prompt.mjs';
@@ -983,6 +984,9 @@ MCP servers (~/.timon/mcp/<id>.json):
   timon mcp put <id> [--file PATH]        upsert; JSON from --file or stdin
                                          (shape: {name?, description?, transport})
   timon mcp rm <id>                       delete
+  timon mcp account-connectors [blocked|allowed|removed]
+                                          the connectors of the claude.ai account: read, or change
+                                          (blocked by default; removed also hides them everywhere)
 
 Tasks (Kanban backlog):
   timon task list [--status PENDING|IN_PROGRESS|DONE|BLOCKED]   (TODO = deprecated alias of PENDING)
@@ -1387,6 +1391,18 @@ Third-party plugins (hot-loaded, no daemon restart):
   timon plugin sign <dir>                    signs with ~/.timon-signing/plugins.key
   timon plugin verify <id>                   verifies without loading the plugin
 
+Plugin catalog (through the daemon; installs and updates need this machine's terminal or the app):
+  timon plugin search [<text>] [--channel stable|beta] [--limit N] [--json]
+                                             searches the signed catalog index the daemon holds
+  timon plugin info <id> [--json]            the plugin's page: publisher, permissions, versions
+  timon plugin install <id>[@<version>] [--channel beta] [--yes] [--accept-unreviewed]
+                                             downloads, checks against the signed index, asks, installs;
+                                             an unreviewed plugin's sensitive permissions need
+                                             --accept-unreviewed with --yes
+  timon plugin outdated [--json]             updates offered for the plugins installed from the catalog
+  timon plugin update <id> | --all [--yes]   updates; a version that asks for more is always asked
+  timon plugin rollback <id> [--yes]         puts back the version the last update replaced
+
 Web app served by the daemon (NEVER an orchestrator restart):
   timon app status [--json]                  module active? app built? child alive?
   timon app restart                          signals the web-app child (or rearms a supervisor that gave up)
@@ -1721,9 +1737,23 @@ async function cmdMcpRm(argv) {
   process.stdout.write(JSON.stringify(j) + '\n');
 }
 
+async function cmdMcpAccountConnectors(argv) {
+  const [state] = argv;
+  if (state !== undefined && !['blocked', 'allowed', 'removed'].includes(state)) {
+    process.stderr.write('usage: timon mcp account-connectors [blocked|allowed|removed]\n');
+    process.exit(64);
+  }
+  if (state !== undefined) await http('PUT', '/api/settings/TIMON_ACCOUNT_CONNECTORS', { value: state });
+  const j = await http('GET', '/api/mcp');
+  const connectors = (j.servers || []).filter((s) => s.source === 'claude_ai').map((s) => ({ id: s.id, name: s.name }));
+  process.stdout.write(JSON.stringify({ ...j.account_connectors, connectors }, null, 2) + '\n');
+}
+
 async function cmdMcp(argv) {
   const [sub, ...rest] = argv;
   switch (sub) {
+    case 'account-connectors':
+      return cmdMcpAccountConnectors(rest);
     case 'list':
       return cmdMcpList();
     case 'get':
@@ -1734,7 +1764,7 @@ async function cmdMcp(argv) {
     case 'delete':
       return cmdMcpRm(rest);
     default:
-      process.stderr.write('usage: timon mcp <list|get|put|rm> …\n');
+      process.stderr.write('usage: timon mcp <list|get|put|rm|account-connectors> …\n');
       process.exit(64);
   }
 }
@@ -5912,7 +5942,7 @@ async function approvePluginSpawn(result, rest, approverSpec) {
   if (!approve) {
     return {
       state: 'none',
-      text: 'missions: NOT allowed — its first mission will be refused. Allow it from its sheet in Plugins, '
+      text: 'missions: NOT allowed — its first mission will be refused. Allow it from its sheet in Marketplace, '
         + 'or add it to pluginPolicy.spawn.approved in timon.config.json',
     };
   }
@@ -5928,7 +5958,7 @@ async function approvePluginSpawn(result, rest, approverSpec) {
     return {
       state: 'none',
       text: `missions: NOT allowed — this instance has several superadmins (${who.emails.join(', ')}): `
-        + 'name whose subscription its missions use with --approver <email>, or allow it from its sheet in Plugins',
+        + 'name whose subscription its missions use with --approver <email>, or allow it from its sheet in Marketplace',
     };
   }
   if (who.kind === 'unknown') {
@@ -5945,7 +5975,7 @@ async function approvePluginSpawn(result, rest, approverSpec) {
     ...(who.kind === 'named' ? { approver: who.email } : {}),
     text: `missions: allowed (pluginPolicy.spawn.approved), ${quota}`
       + (who.kind === 'named' ? `, on the subscription of ${who.email}` : '')
-      + '. A daemon already running applies it after its restart; allowing it from its sheet in Plugins applies it at once',
+      + '. A daemon already running applies it after its restart; allowing it from its sheet in Marketplace applies it at once',
   };
 }
 
@@ -5954,6 +5984,17 @@ async function cmdPlugin(argv) {
   const json = rest.includes('--json') || argv.includes('--json');
   // Before the install module: a check reads a folder, nothing of ~/.timon/plugins.
   if (sub === 'check') return cmdPluginCheck(rest);
+  // The catalog is the daemon's: these talk to it, and never write the plugins folder themselves.
+  if (CATALOG_SUBCOMMANDS.has(sub)) {
+    return cmdPluginCatalog(sub, rest, {
+      httpRaw,
+      confirm,
+      api: API,
+      out: (text) => process.stdout.write(text),
+      err: (text) => process.stderr.write(text),
+      exit: (code) => process.exit(code),
+    });
+  }
   const mod = await loadDist('plugins/install');
 
   switch (sub) {
@@ -6118,7 +6159,7 @@ async function cmdPlugin(argv) {
         process.stderr.write('usage: timon plugin remove <id>\n');
         process.exit(64);
       }
-      const { pkg, children, agents, automations, webhooks, httpHosts, secretGrants, spawnApprovals, kanbanProjects, connections, connectionsFailed, mcpServers, accountLinks, accountLinksFailed } = await mod.removePlugin(id);
+      const { pkg, children, agents, automations, webhooks, httpHosts, secretGrants, spawnApprovals, kanbanProjects, connections, connectionsFailed, mcpServers, accountLinks, accountLinksFailed, googleGrants, autoUpdates } = await mod.removePlugin(id);
       process.stdout.write(`${pkg} uninstalled (data and settings kept)\n`);
       // Not kept, unlike settings: a package republished under the same id must not inherit them.
       if (webhooks?.length) process.stdout.write(`webhook secrets deleted: ${webhooks.join(', ')} (a reinstall needs new ones)\n`);
@@ -6132,6 +6173,8 @@ async function cmdPlugin(argv) {
       // Same reason: an approved connection opens its address to whoever holds the id.
       if (connections?.length) process.stdout.write(`user connections sent back to approval, their keys deleted: ${connections.join(', ')} (after a reinstall: approve them again, their owners re-enter their keys)\n`);
       if (mcpServers?.length) process.stdout.write(`consented MCP servers detached and removed: ${mcpServers.join(', ')}\n`);
+      if (googleGrants?.length) process.stdout.write(`access to Google accounts withdrawn: ${googleGrants.join(', ')} (a reinstall must be allowed again)\n`);
+      if (autoUpdates?.length) process.stdout.write(`automatic updates switched off: ${autoUpdates.join(', ')}\n`);
       // Same reason: an account's holder accepted this package acting for them, not whatever comes next under its id.
       if (accountLinks?.length) process.stdout.write(`account links revoked: ${accountLinks.join(', ')} (after a reinstall: the plugin asks again, the holders accept again)\n`);
       // The package is gone, so this command cannot be run again to finish the job.

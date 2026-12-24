@@ -114,6 +114,13 @@ export function getGooglePluginConsent(id: string): GooglePluginConsentRequest |
   return parsed;
 }
 
+/** Drops a plugin's waiting requests: an "Allow" click would grant whatever holds its id next. */
+export function dropGooglePluginConsentsOf(plugin: string): void {
+  for (const row of dbApi.pluginKvList(GOOGLE_PLUGIN_CONSENTS_STORE)) {
+    if (parse(row.key, row.value)?.plugin === plugin) dbApi.pluginKvDelete(GOOGLE_PLUGIN_CONSENTS_STORE, row.key);
+  }
+}
+
 /** Answers a request: it is used once, whatever the answer. */
 export function closeGooglePluginConsent(id: string): void {
   if (PLUGIN_CONSENT_ID.test(id)) dbApi.pluginKvDelete(GOOGLE_PLUGIN_CONSENTS_STORE, id);

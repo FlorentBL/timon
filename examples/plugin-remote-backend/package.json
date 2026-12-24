@@ -7,12 +7,13 @@
   "main": "lib/index.js",
   "files": ["lib", "README.md", "SIGNATURE"],
   "devDependencies": {
-    "@timon-ai/provider-testing": "^0.37.0",
-    "@timon-ai/sdk": "^0.37.0"
+    "@timon-ai/provider-testing": "^0.38.0",
+    "@timon-ai/sdk": "^0.38.0"
   },
   "timon": {
     "id": "remote-backend-example",
     "apiVersion": 12,
+    "categories": ["ai"],
     "kind": "provider",
     "label": "Example remote backend",
     "description": "Drives an agent with no local process: a session driver that a real plugin would point at an HTTP or WebSocket API.",

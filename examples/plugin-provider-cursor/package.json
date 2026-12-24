@@ -7,12 +7,13 @@
   "main": "lib/index.js",
   "files": ["lib", "README.md", "SIGNATURE"],
   "devDependencies": {
-    "@timon-ai/provider-testing": "^0.37.0",
-    "@timon-ai/sdk": "^0.37.0"
+    "@timon-ai/provider-testing": "^0.38.0",
+    "@timon-ai/sdk": "^0.38.0"
   },
   "timon": {
     "id": "provider-cursor",
     "apiVersion": 12,
+    "categories": ["ai"],
     "kind": "provider",
     "label": "Cursor",
     "description": "Runs missions on Cursor's agent over the Agent Client Protocol (cursor-agent acp), with your Cursor sign-in. A third-party provider written on the SDK alone.",

@@ -17,6 +17,7 @@ import { randomUUID } from 'node:crypto';
 import { loadGlobalInstructions } from './global-instructions.js';
 import { configuredVaultMcpServer, configuredVaultRoot } from './vault-root.js';
 import { externalConnectorsToCut } from './mcp-least-privilege.js';
+import { accountConnectorsBlocked } from './account-connectors.js';
 import { join, sep } from 'node:path';
 import { loadavg, cpus, homedir } from 'node:os';
 import { agentTrashEnabled, restoreAgentDir, setTrashedAgentRefs, trashAgentDir, type AgentTrashRefs, type AgentTrashRestore } from './agent-trash.js';
@@ -62,7 +63,7 @@ import {
   restoreAgentSkillAttachments, setAgentSkills,
   type AgentSkillsDraft, type AgentSkillsWrite, type ResolvedSkill, type SkillMode, type SkillVia,
 } from './skill-attachments.js';
-import { getMcp, googleHiddenToolRules, refreshToolsCacheFromInit, listMcp } from './mcp.js';
+import { getMcp, googleHiddenToolRules, refreshToolsCacheFromInit, listMcp, blockedNotesConnector, globalMcpServerIds, onGlobalMcpChange } from './mcp.js';
 import { ensureChatAttachmentsDir } from './chat-attachments.js';
 import { taskAttachmentDirs, todoAttachmentDirs } from './attachments.js';
 import { installedProgramOf, pluginPackageDirs, removeAgentPackageCache, worktreeGitDirs } from './mission-fence-target.js';
@@ -1580,7 +1581,7 @@ function backendContextBlock(backend: Backend, model: string | null, mode: strin
     none:
       "- **No permission guard**: nothing arbitrates your tool uses, caution is on you.",
   };
-  const connectors = backend.hostedConnectors
+  const connectors = backend.hostedConnectors && !accountConnectorsBlocked()
     ? "- **Account connectors** (Gmail, Drive…) available besides the Timon MCPs."
     : "- **No account connectors.**"
       + (vault ? ` The vault is a local folder: \`grep\` / \`Read\` on \`${vault}\`.` : '');
@@ -3070,6 +3071,8 @@ async function spawnTurn(args: {
     const externalsToExclude = externalConnectorsToCut(listMcp(), {
       wanted, kept: configuredVaultMcpServer(), readOnly: readOnlyTools || Boolean(readOnlyMission),
     });
+    const notes = blockedNotesConnector();
+    if (notes) console.warn(`[spawn] the notes connector "${notes}" is an account connector of claude.ai, which are blocked: this launch runs without it (Marketplace → MCP connectors to allow them)`);
     if (externalsToExclude.length) {
       cfg.excluded_mcp_servers = [...new Set([...(cfg.excluded_mcp_servers ?? []), ...externalsToExclude])];
       const what = missionTaskId ? `task ${missionTaskId.slice(0, 8)}` : `${readOnlyMission ? 'read-only mission' : 'conversion'} ${missionId.slice(0, 8)}`;
@@ -3929,6 +3932,27 @@ export function relaunchBeforeNextMessage(missionId: string): boolean {
   live.relaunchPending = true;
   return true;
 }
+
+/**
+ * A live process keeps the account connectors it loaded at its launch: each one
+ * that brings them is relaunched before its next message, so a change of the
+ * global switch reaches the conversations already open.
+ */
+export function relaunchForAccountConnectors(): void {
+  for (const live of running.values()) {
+    if (live.backend.hostedConnectors) relaunchBeforeNextMessage(live.missionId);
+  }
+}
+
+/**
+ * A server given to every agent, or taken back from them: a live process keeps
+ * the MCP set of its launch, so each one is relaunched before its next message.
+ */
+export function relaunchForGlobalMcpServers(): void {
+  for (const live of running.values()) relaunchBeforeNextMessage(live.missionId);
+}
+
+onGlobalMcpChange(relaunchForGlobalMcpServers);
 
 /**
  * Relaunches an idle persistent CLI on its own session so that the message it
@@ -6266,6 +6290,8 @@ export type AgentSummary = {
   disallowed_tools: string[];
   skills: string[];
   mcp_servers: string[];
+  /** Servers it receives because they are given to all of Timon, its exclusions applied; absent when none. */
+  mcp_servers_global?: string[];
   excluded_mcp_servers: string[];
   /** The whole claude.ai connector family is sealed for this agent. */
   no_account_connectors: boolean;
@@ -6323,6 +6349,12 @@ export type AgentSummary = {
 
 export type AgentDetails = AgentSummary & { system_prompt: string };
 
+/** Absent rather than empty: an install that gives nothing to everyone answers as before. */
+function globalServersOf(cfg: AgentConfig, everyAgent: string[]): Pick<AgentSummary, 'mcp_servers_global'> {
+  const received = everyAgent.filter((id) => !(cfg.excluded_mcp_servers ?? []).includes(id));
+  return received.length ? { mcp_servers_global: received } : {};
+}
+
 
 /** The fields of `getAgent` the activity strip shows, resolved the same way
  *  (same config lookup, same project inference), without reading the system
@@ -6362,6 +6394,7 @@ export function getAgent(name: string): AgentDetails | null {
     disallowed_tools: cfg.disallowed_tools ?? [],
     skills: ownAgentSkills(name),
     mcp_servers: cfg.mcp_servers ?? [],
+    ...globalServersOf(cfg, globalMcpServerIds()),
     excluded_mcp_servers: cfg.excluded_mcp_servers ?? [],
     no_account_connectors: cfg.no_account_connectors === true,
     has_system_prompt: existsSync(agentSystemPrompt(name)),
@@ -7434,6 +7467,7 @@ export function agentBackendCounts(): Map<string, number> {
 export function listAgents(): AgentSummary[] {
   const entries = listedAgentFolders();
   const skills = ownAgentSkillsByName(entries);
+  const everyAgentServers = globalMcpServerIds();
   const out: AgentSummary[] = [];
   // One catalogue read per backend, not per agent: the lookup rebuilds every entry.
   const supportedModes = new Map<string, readonly string[] | undefined>();
@@ -7457,6 +7491,7 @@ export function listAgents(): AgentSummary[] {
       disallowed_tools: cfg.disallowed_tools ?? [],
       skills: skills.get(name) ?? [],
       mcp_servers: cfg.mcp_servers ?? [],
+      ...globalServersOf(cfg, everyAgentServers),
       excluded_mcp_servers: cfg.excluded_mcp_servers ?? [],
       no_account_connectors: cfg.no_account_connectors === true,
       has_system_prompt: existsSync(agentSystemPrompt(name)),

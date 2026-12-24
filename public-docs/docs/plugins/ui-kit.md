@@ -48,7 +48,23 @@ Timon serves these modules to the browser; nothing installs them. To type-check 
 | `useConfirmDialog` | The `confirm.dialog` occupant's host: `title`, `description`, `confirmLabel`, `cancelLabel`, `destructive`, `confirm`, `cancel` (API 15; see [Slots](slots.md#special-surfaces)) |
 | `useUpdateStatus` | Deprecated since API 17: answers `null`, the `updates.banner` slot is no longer painted (see [Slots](slots.md#special-surfaces)) |
 | `useAppCard` | The `apps.card` occupant's host: `app`, `status`, `consentUrl`, `vaultOff`, `connect`, `disconnect` (API 15; see [Slots](slots.md#special-surfaces)) |
-| `useMcpTab` | The Connectors tab around an `mcp.featured` section: `{ query }`, its search (API 15; see [Slots](slots.md#special-surfaces)) |
+| `useMarketplaceCard` | The `marketplace.card` occupant's host: `entry`, `card`, `state`, `installedVersion`, `href`, `publisherHref`, `open`, `install` (or `null`), `installing` (API 38; see [Slots](slots.md#special-surfaces)) |
+| `useMarketplacePage` | The plugin page a `marketplace.page` or `marketplace.plugin.section` occupant is painted for: `plugin`, `entry`, `readme`, `versions`, `state`, `update`, `rollback`, `canManage`, `busy`, `install`, `updateNow`, `revert`, `back` (API 38; see [Slots](slots.md#special-surfaces)) |
+| `usePluginTile` | The `plugins.tile` occupant's host: `id`, `name`, `category`, `brand`, `iconUrl`, `imageUrl`, `size` (API 38; see [Slots](slots.md#special-surfaces)) |
+| `usePluginRow` | The `plugins.row` occupant's host: `plugin`, `tile`, `meta`, `dense`, `href`, `open`, `action` (API 38; see [Slots](slots.md#special-surfaces)) |
+| `usePluginInstallButton` | The `plugins.install` occupant's host: `id`, `name`, `step`, `run` (or `null`), `size` (API 38; see [Slots](slots.md#special-surfaces)) |
+| `usePluginEmptyState` | The `plugins.empty` occupant's host: `title`, `text`, `action` (API 38; see [Slots](slots.md#special-surfaces)) |
+| `usePluginCover` | The `plugins.cover` occupant's host: `kind`, `id`, `name`, `imageUrl`, `background`, `ink`, `mark` (API 38; see [Slots](slots.md#special-surfaces)) |
+| `usePluginBento` | The `plugins.bento` occupant's host: `cards`, each with its words, `href`, `status`, `action`, `art` and place (API 38; see [Slots](slots.md#special-surfaces)) |
+| `usePluginTypes` | The `plugins.types` occupant's host: `types`, each with `label`, `count`, `href`, `current` (API 38; see [Slots](slots.md#special-surfaces)) |
+| `usePluginPro` | The `plugins.pro` occupant's host: `variant`, `title`, `text`, `status`, `actions` (API 38; see [Slots](slots.md#special-surfaces)) |
+| `useSkillHolders` | The `skills.holders` occupant's host: `skill`, `agents`, each with `held`, `note`, `adds`, `lacks`, `control` and `controlId` (API 38; see [Slots](slots.md#special-surfaces)) |
+| `useConnectorAccess` | The `connectors.access` occupant's host: `mode`, `offersAll`, `setMode`, `listed`, `groups`, `disabled`, `check` (API 38; see [Slots](slots.md#special-surfaces)) |
+| `useSkillRecipients` | The `skills.recipients` occupant's host: `open`, `toggle`, `count`, `groups`, `scopes`, `locked`, `add`, `change`, `remove` (API 38; see [Slots](slots.md#special-surfaces)) |
+| `useItemTile` | The `items.tile` occupant's host: `kind`, `id`, `name`, `logo`, `hue`, `size` (API 38; see [Slots](slots.md#special-surfaces)) |
+| `useItemRow` | The `items.row` occupant's host: `item`, `tile`, `meta`, `highlight`, `href`, `open`, `action` (API 38; see [Slots](slots.md#special-surfaces)) |
+| `useItemPage` | The `items.page` occupant's host: `item`, `cover`, `tile`, `back`, `action`, `tabs`, `tab`, `selectTab`, `body`, `aside` (API 38; see [Slots](slots.md#special-surfaces)) |
+| `useMcpTab` | The MCP connectors page around an `mcp.featured` section: `{ query, category, connectedOnly }`, what the view shows (API 15; see [Slots](slots.md#special-surfaces)) |
 | `usePageToc` | The `page.toc` occupant's host: `entries` (`id`, `label`, `level`, `count`), `active`, `go(id)` (API 15; see [Slots](slots.md#special-surfaces)) |
 | `useAgentMascot` | The `agent.mascot` occupant's host: `look` (`shape`, `color`, `eyes`, `acc`), `size`, `live`, `state`, `fit`, `shadow`, `label`, `reducedMotion` (API 15; see [Slots](slots.md#special-surfaces)) |
 | `useEmailCode` | The `email.code` occupant's host: `purpose`, `email`, `length`, `digits`, `input`, `state`, `attemptsLeft`, `message`, `resendIn`, `resending`, `resend`, `changeEmail` (API 15; see [Slots](slots.md#special-surfaces)) |

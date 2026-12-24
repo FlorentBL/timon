@@ -357,7 +357,7 @@ function SwitchTile({ slug, brand, icon, label, dim }: {
     <div
       className={cn(
         'flex min-w-0 flex-1 items-center gap-1.5 rounded px-1.5 py-1',
-        dim ? 'bg-muted/40' : 'bg-background shadow-sm',
+        dim ? 'bg-muted/40' : 'bg-field-page shadow-sm',
       )}
     >
       <BrandMark slug={slug} fallbackIcon={icon} fallbackBrand={brand} className={cn('size-3.5', dim && 'opacity-60')} />

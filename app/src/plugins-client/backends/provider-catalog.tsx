@@ -111,7 +111,7 @@ export function ProviderCatalog({ onOpen }: {
         <p className="m-0 text-[13px] text-muted-foreground">{t('providersSettings.acp.noMatch', { query: query.trim() })}</p>
       )}
       {agents.length > 0 && (
-        <ul className="m-0 flex list-none flex-col gap-0.5 rounded-xl bg-muted p-1">
+        <ul className="m-0 flex list-none flex-col gap-0.5 rounded-xl bg-panel p-1">
           {agents.map((agent) => (
             <CatalogRow
               key={agent.id}

@@ -1,5 +1,5 @@
 {
-  "apiVersion": 37,
+  "apiVersion": 38,
   "clientContext": {
     "api": {
       "type": "function",
@@ -828,6 +828,70 @@
       "useStandaloneApp": {
         "type": "export",
         "since": 30
+      },
+      "useItemPage": {
+        "type": "export",
+        "since": 38
+      },
+      "useItemRow": {
+        "type": "export",
+        "since": 38
+      },
+      "useItemTile": {
+        "type": "export",
+        "since": 38
+      },
+      "useMarketplaceCard": {
+        "type": "export",
+        "since": 38
+      },
+      "useMarketplacePage": {
+        "type": "export",
+        "since": 38
+      },
+      "usePluginBento": {
+        "type": "export",
+        "since": 38
+      },
+      "usePluginEmptyState": {
+        "type": "export",
+        "since": 38
+      },
+      "usePluginInstallButton": {
+        "type": "export",
+        "since": 38
+      },
+      "usePluginRow": {
+        "type": "export",
+        "since": 38
+      },
+      "usePluginTile": {
+        "type": "export",
+        "since": 38
+      },
+      "useSkillHolders": {
+        "type": "export",
+        "since": 38
+      },
+      "useSkillRecipients": {
+        "type": "export",
+        "since": 38
+      },
+      "useConnectorAccess": {
+        "type": "export",
+        "since": 38
+      },
+      "usePluginTypes": {
+        "type": "export",
+        "since": 38
+      },
+      "usePluginCover": {
+        "type": "export",
+        "since": 38
+      },
+      "usePluginPro": {
+        "type": "export",
+        "since": 38
       }
     },
     "api.js": {

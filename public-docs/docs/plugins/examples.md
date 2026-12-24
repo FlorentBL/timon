@@ -3,7 +3,7 @@ title: Example cookbook
 sidebar_position: 18
 ---
 
-55 supplied packages demonstrate the public contract. Commentary is written for this guide; code excerpts are copied verbatim from the named files. Some original strings are French. Regenerate excerpts with `node scripts/gen-examples.mjs`.
+57 supplied packages demonstrate the public contract. Commentary is written for this guide; code excerpts are copied verbatim from the named files. Some original strings are French. Regenerate excerpts with `node scripts/gen-examples.mjs`.
 
 The packages are in the [`examples`](https://github.com/ai-timon/timon/tree/main/examples) folder of the public repository, [github.com/ai-timon/timon](https://github.com/ai-timon/timon). They are unsigned: turn on developer mode first, as [Testing](testing.md) explains; Free is enough. Read a package before you install it, as you would any third-party code.
 
@@ -467,6 +467,7 @@ From `examples/plugin-team/package.json`, line 1:
   "timon": {
     "id": "example-team",
     "apiVersion": 21,
+    "categories": ["agents"],
     "kind": "team",
     "label": "Writing team",
     "description": "An editor, a writer and a proofreader who turn a brief into a finished article.",
@@ -541,6 +542,7 @@ From `examples/plugin-provider-pack/package.json`, line 1:
   "timon": {
     "id": "provider-pack-example",
     "apiVersion": 2,
+    "categories": ["ai"],
     "kind": "provider",
     "label": "Example provider pack",
     "description": "A declarative provider on the Codex provider's OpenAI Responses path.",
@@ -611,6 +613,7 @@ From `examples/plugin-provider-openrouter/package.json`, line 1:
   "timon": {
     "id": "provider-openrouter-example",
     "apiVersion": 2,
+    "categories": ["ai"],
     "kind": "provider",
     "label": "OpenRouter",
     "description": "OpenRouter through its OpenAI Responses endpoint, with its live model list.",
@@ -1084,7 +1087,7 @@ export function apply(ctx) {
 
 Source: `examples/plugin-app-card`. Manifest ID: `example-app-card`. Minimum API: **15**.
 
-API 15. One registration in the single apps.card slot replaces every card of the official connectors (Connectors tab of Capabilities) with one compact row per connector, drawing the publisher's logo from its path data. The component reads its app from useAppCard(): the texts already in the user's language, the sign-in type, the links, the state (available, connecting, consent, connected, blocked), and two actions, connect and disconnect. Timon creates the MCP server on the reviewed address, opens the publisher's sign-in page and keeps a key in the vault; the card never calls the daemon and never chooses an address. An app that needs a key gets a masked field, whose value goes to connect(key). Remove the plugin and Timon's own cards come back.
+API 15. One registration in the single apps.card slot replaces every card of the official connectors (MCP connectors in Marketplace) with one compact row per connector, drawing the publisher's logo from its path data. The component reads its app from useAppCard(): the texts already in the user's language, the sign-in type, the links, the state (available, connecting, consent, connected, blocked), and two actions, connect and disconnect. Timon creates the MCP server on the reviewed address, opens the publisher's sign-in page and keeps a key in the vault; the card never calls the daemon and never chooses an address. An app that needs a key gets a masked field, whose value goes to connect(key). Remove the plugin and Timon's own cards come back.
 
 Permissions: none. Read the [related guide](slots.md).
 
@@ -1137,6 +1140,111 @@ function CompactAppCard() {
 export function apply(ctx) {
   return ctx.slots.register({ slot: 'apps.card' }, CompactAppCard)
 }
+```
+
+## Redraw the catalog's cards {#marketplace-card}
+
+Source: `examples/plugin-marketplace-card`. Manifest ID: `example-marketplace-card`. Minimum API: **38**.
+
+API 38. One registration in the single marketplace.card slot replaces every card of a publisher's page with one compact row per plugin; a second one in the list slot marketplace.plugin.section adds an at-a-glance section to every plugin page. The card reads useMarketplaceCard(): the catalog entry (title, summary, publisher, trust level, latest version, refusal), its state on this machine (available, installed, update, refused), open(), which shows the plugin's page, and install(), null when the person may not install or nothing is to install. The section reads useMarketplacePage(): the plugin on screen, its versions, its state and the update and revert gestures. Timon opens the consent sheet and makes every call: the card never calls the daemon and never loads the plugin's remote icon. Remove the plugin and Timon's own cards come back.
+
+Permissions: none. Read the [related guide](slots.md).
+
+`timon plugin add ./examples/plugin-marketplace-card` installs this package on the target instance.
+
+From `examples/plugin-marketplace-card/lib/client.js`, line 42 (excerpt):
+
+```js
+function CompactCatalogCard() {
+  const host = useMarketplaceCard()
+  if (!host) return null
+  const { card, state } = host
+  const status = state === 'update' && card.update
+    ? t('update', { version: card.update.version })
+    : state === 'installed' ? t('installed') : state === 'refused' ? (card.blockedReason ?? t('refused')) : card.version
+  return React.createElement('div', {
+    'data-marketplace-card': card.id,
+    className: 'flex items-center gap-3 rounded-lg bg-card px-3 py-2',
+  },
+    React.createElement('button', {
+      type: 'button',
+      onClick: host.open,
+      className: 'flex min-w-0 flex-1 flex-col text-left',
+    },
+      React.createElement('span', { className: 'truncate text-sm font-medium' }, card.label),
+      React.createElement('span', {
+        className: state === 'refused' && card.revoked ? 'truncate text-xs text-destructive' : 'truncate text-xs text-muted-foreground',
+      }, status)),
+    host.install && React.createElement(Button, {
+      type: 'button',
+      size: 'sm',
+      variant: 'ghost',
+      disabled: host.installing,
+      onClick: host.install,
+      'aria-label': t('install', { name: card.label }),
+      title: t('install', { name: card.label }),
+      'data-marketplace-card-action': 'install',
+    }, '↓'))
+}
+
+/**
+ * A block of a plugin's page (`marketplace.plugin.section`, a list): it reads
+ * the page with `useMarketplacePage()`, as the page itself does. Nothing is
+ * painted before the page is read.
+ */
+function AtAGlance() {
+  const page = useMarketplacePage()
+  if (!page || !page.plugin) return null
+  const permissions = page.entry ? page.entry.permissions : page.plugin.permissions
+  return React.createElement('section', { 'data-marketplace-section': 'at-a-glance', className: 'flex flex-col gap-2' },
+    React.createElement('h2', { className: 'm-0 text-xs font-medium text-muted-foreground' }, t('title')),
+    React.createElement('p', { className: 'm-0 rounded-xl bg-card px-4 py-3 text-sm' }, t('asks', { count: permissions.length })))
+}
+
+export function apply(ctx) {
+  const disposers = [
+    ctx.slots.register({ slot: 'marketplace.card' }, CompactCatalogCard),
+    ctx.slots.register({ slot: 'marketplace.plugin.section', key: 'at-a-glance' }, AtAGlance),
+  ]
+  return () => { for (const dispose of disposers) dispose() }
+}
+```
+
+## Redraw the pieces of the Marketplace page {#gallery-pieces}
+
+Source: `examples/plugin-gallery-pieces`. Manifest ID: `example-gallery-pieces`. Minimum API: **38**.
+
+API 38. Single slots replace the pieces every view of the Marketplace page shares, all at once: plugins.tile, plugins.cover, plugins.row, plugins.install, plugins.empty, plugins.bento, plugins.types and plugins.pro for plugins (the tile, the banner of a page, the list row, the Install button, the empty state, the cards at the head of Discover, the type filters and the call to Timon Pro), items.tile, items.row and items.page for the card connectors and skills share, and skills.holders and skills.recipients for the agents of a skill. Each component reads its value with its hook (usePluginTile, usePluginCover, usePluginRow, usePluginInstallButton, usePluginEmptyState, usePluginBento, usePluginTypes, usePluginPro, useItemTile, useItemRow, useItemPage, useSkillHolders, useSkillRecipients) and places the nodes Timon drew, the tile and the single action, as given. open() shows the page and run() opens Timon's consent sheet: the pieces never call the daemon, and the rights stay with Timon. Remove the plugin and Timon's own pieces come back.
+
+Permissions: none. Read the [related guide](slots.md).
+
+`timon plugin add ./examples/plugin-gallery-pieces` installs this package on the target instance.
+
+From `examples/plugin-gallery-pieces/lib/client.js`, line 66 (excerpt):
+
+```js
+function CardRow() {
+  const row = usePluginRow()
+  if (!row) return null
+  const { plugin } = row
+  return React.createElement('div', {
+    'data-card-row': plugin.id,
+    className: 'flex min-w-0 items-center gap-3 rounded-xl bg-card px-3 py-2',
+  },
+    row.tile,
+    React.createElement('a', {
+      href: row.href,
+      onClick: (event) => { event.preventDefault(); row.open() },
+      className: 'flex min-w-0 flex-1 flex-col',
+    },
+      React.createElement('span', { className: 'truncate text-sm font-medium' }, plugin.name),
+      React.createElement('span', { className: 'truncate text-xs text-muted-foreground' },
+        // A list that mixes types says which one this is: MCP stays written.
+        plugin.refusal ?? [row.kindTag?.label, ...row.meta].filter(Boolean).join(' · '))),
+    row.action)
+}
+
+/** `plugins.install`: `run()` opens Timon's consent sheet; never call the daemon from here. */
 ```
 
 ## Replace the update window {#update-dialog}
@@ -1375,7 +1483,7 @@ export function apply(ctx) {
 
 Source: `examples/plugin-page-toc`. Manifest ID: `example-page-toc`. Minimum API: **15**.
 
-API 15. One registration in the single page.toc slot replaces the table of contents of the long list pages (the Skills and Connectors tabs of Capabilities) with a numbered list, sub-sections numbered under their section. The component reads usePageToc(): the entries in reading order with their level and count, the section in view, and go(id), which scrolls the page; the table never scrolls by itself. Remove the plugin and Timon's own table comes back.
+API 15. One registration in the single page.toc slot replaces the table of contents of the long list pages (the skills and MCP connectors of Marketplace) with a numbered list, sub-sections numbered under their section. The component reads usePageToc(): the entries in reading order with their level and count, the section in view, and go(id), which scrolls the page; the table never scrolls by itself. Remove the plugin and Timon's own table comes back.
 
 Permissions: none. Read the [related guide](slots.md).
 
@@ -1458,7 +1566,7 @@ Permissions: none. Read the [related guide](mascot-pack.md).
 
 `timon plugin add ./examples/plugin-mascot-pack` installs this package on the target instance.
 
-From `examples/plugin-mascot-pack/package.json`, line 21 (excerpt):
+From `examples/plugin-mascot-pack/package.json`, line 22 (excerpt):
 
 ```json
 "mascot": {

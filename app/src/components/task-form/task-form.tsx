@@ -19,6 +19,7 @@ import { ShieldAlert, ShieldCheck, Shuffle, Trash2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { t } from '@/lib/i18n';
+import { pickableServers, type AccountConnectorsState } from '@/lib/account-connectors';
 import { resolveRole } from '@/lib/roles';
 import {
   asBackend, capabilitiesFor, defaultModelFor, supportedPermissionModesFor, useBackendCatalog, type BackendCatalog,
@@ -55,7 +56,7 @@ import {
 } from './task-form-parts';
 
 type SkillSummary = { id: string };
-type McpSummary = { id: string; name?: string };
+type McpSummary = { id: string; name?: string; source?: string };
 
 /** What the screen passed, completed by the daemon's list (role, avatar, the agent's own model). */
 function mergeAgents(given: readonly TaskFormAgent[], read: readonly TaskFormAgent[]): TaskFormAgent[] {
@@ -91,7 +92,7 @@ function TaskForm({ host }: { host: TaskFormValue }): ReactElement {
   const [readAgents, setReadAgents] = useState<TaskFormAgent[]>([]);
   const agents = useMemo(() => mergeAgents(host.agents, readAgents), [host.agents, readAgents]);
   const [skills, setSkills] = useState<SkillSummary[]>([]);
-  const [mcps, setMcps] = useState<McpSummary[]>([]);
+  const [mcps, setMcps] = useState<{ servers?: McpSummary[]; account_connectors?: AccountConnectorsState }>({});
   const [existingTasks, setExistingTasks] = useState<DepCandidate[]>([]);
   /** The account's Kanban pipelines, offered after the built-ins. */
   const [pipelines, setPipelines] = useState<TaskPipelineListed[]>([]);
@@ -127,7 +128,7 @@ function TaskForm({ host }: { host: TaskFormValue }): ReactElement {
       const list = ar.agents ?? [];
       setReadAgents(list);
       setSkills(sr.skills ?? []);
-      setMcps(mr.servers ?? []);
+      setMcps(mr);
       setExistingTasks((tr.tasks ?? []).map((x) => ({ id: x.id, title: x.title, status: x.status })));
       // The agent list may land after the first paint, with no agent chosen yet.
       setForm((f) => (f.agent_name ? f : { ...f, agent_name: host.defaultAgent ?? firstHostAgent ?? list[0]?.name ?? '' }));
@@ -588,7 +589,7 @@ function TaskForm({ host }: { host: TaskFormValue }): ReactElement {
                   onKeyDown={onTabKey}
                   className={cn(
                     'inline-flex h-7 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                    active ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
+                    active ? 'bg-field-page text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground',
                   )}
                 >
                   {t(`taskForm.tabs.${key}`)}
@@ -689,7 +690,7 @@ function TaskForm({ host }: { host: TaskFormValue }): ReactElement {
             >
               <ChipToggles
                 label={t('taskForm.mcpServers')}
-                options={mcps}
+                options={pickableServers(mcps, form.extra_mcp_servers)}
                 values={form.extra_mcp_servers}
                 onToggle={(v) => toggleInList('extra_mcp_servers', v)}
                 empty={t('taskForm.noMcpServers')}

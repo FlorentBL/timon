@@ -942,7 +942,7 @@ export function skillWideningRefusal(
       if (toolCovered(tool, granted)) continue;
       const whom = opts.reach ? `the agents ${opts.reach}` : 'an agent';
       return `${label} adds skill ${id}, which pre-authorises ${tool}: an agent's token cannot give ${whom} a tool through a skill, `
-        + 'whatever its account holds, unless its mission runs in bypassPermissions. A person attaches it from the Agents or Skills page of the app. '
+        + 'whatever its account holds, unless its mission runs in bypassPermissions. A person attaches it from the Agents page or from Marketplace → Skills in the app. '
         + 'A skill that declares no allowed-tools can be attached; removing a skill, or sending the list unchanged, is accepted';
     }
   }

@@ -16,6 +16,11 @@ export function pluginAgentOrigin(pluginId: string): string {
   return `plugin:${pluginId}`;
 }
 
+/** The plugin id a `plugin:<id>` origin names, or `null` for any other origin. */
+export function pluginOfOrigin(origin: string | null): string | null {
+  return origin?.startsWith('plugin:') ? origin.slice('plugin:'.length) || null : null;
+}
+
 /**
  * Writes the mark. The one door for this protected key: `upsertAgent` and
  * `patchAgentConfig` strip it from any payload, so neither a request nor a

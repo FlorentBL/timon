@@ -60,7 +60,7 @@ When the device is paired, a **New device connected** notification appears here.
 
 ## Enter a code from another machine
 
-**Settings → Access & network → Devices** → **Enter a code from another machine** is the other half: it is for the computer that drives other machines. It opens **Settings → Plugins → Machines** with its **Add a machine** form, since the [Machines](machines.md) plugin is what takes the code. When Machines does not run on this computer, the button says why instead (turned off, or not included in your licence) and links to its card in **Plugins**.
+**Settings → Access & network → Devices** → **Enter a code from another machine** is the other half: it is for the computer that drives other machines. It opens **Settings → Plugins → Machines** with its **Add a machine** form, since the [Machines](machines.md) plugin is what takes the code. When Machines does not run on this computer, the button says why instead (turned off, or not included in your licence) and links to its card in **Marketplace**.
 
 ## What a device can do
 

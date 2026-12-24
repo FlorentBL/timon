@@ -15,7 +15,7 @@
 import { LicenseCapabilityError, assertCompositionMutable, fixedComposition, withCompositionWrite } from '../license/capabilities.js';
 import { mutationLicenseState } from '../license/runtime.js';
 import type { LicenseState } from '../license/license.js';
-import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve, win32 } from 'node:path';
 import { CONFIG_FILE, config, loadConfig, setConfig } from '../config/load.js';
 import { BRAND } from '../brand.js';
@@ -24,7 +24,9 @@ import { applyBuildPolicy } from '../license/build-policy.js';
 import { bootLicenseState } from '../license/refresh.js';
 import { licenseFeaturesRefusal, missingLicenseFeatures, requestsRoot, whiteLabelRefusal } from './loader.js';
 import { getHost } from '../host/index.js';
-import { PLUGINS_DIR } from '../paths.js';
+import { PLUGINS_DIR, TIMON_HOME } from '../paths.js';
+import { marketplaceCacheDir } from './marketplace/store.js';
+import { UpdateStore } from './marketplace/update-store.js';
 import { discoverPlugins, engineRefusal, hasHostHalf, installedPackages, isPureTeamPack } from './loader.js';
 import { readManifest, type PluginManifest, type PluginPermission } from './manifest.js';
 import { PLUGIN_PUBLIC_KEYS, unsignedPluginsAllowed, type PluginPublicKey } from './pubkey.js';
@@ -40,6 +42,8 @@ import { closePluginLaunchCard } from '../backends/launch-card.js';
 import { closePluginSpawnCards, narrowLivePluginGrants } from './policy.js';
 import { withdrawPluginUserConnections } from './user-connections-host.js';
 import { revokePluginAccountLinks } from './account-links-store.js';
+import { dropGooglePluginConsentsOf } from '../plugins-bundled/google-connector/plugin-consents.js';
+import { dropGooglePluginGrantsOf } from '../plugins-bundled/google-connector/plugin-grants.js';
 import { DEFAULT_TAR_LIMITS, readTarGz } from './tar-reader.js';
 
 /** A line of `timon plugin list`. Built offline, without a daemon. */
@@ -436,7 +440,10 @@ async function addPluginAdmitted(
   // the `@` and `/` of a scope): read it now, to tell an update from a
   // reinstall of the same release, and to find the package once npm is done.
   const archive = archivePackageOf(spec, root);
+  // A linked folder is a working copy, not that release, whatever version it
+  // names: npm swaps the link for the archive and leaves the folder alone.
   if (archive?.version && before.has(archive.name)
+    && !isLink(join(root, 'node_modules', archive.name))
     && versionOf(join(root, 'node_modules', archive.name)) === archive.version) {
     throw new PluginAlreadyInstalledError(archive.name, archive.version);
   }
@@ -538,6 +545,11 @@ function previousReleases(root: string, installed: ReadonlySet<string>): Map<str
     if (typeof spec === 'string' && version) out.set(pkg, { version, spec });
   }
   return out;
+}
+
+/** npm links a local folder (a junction on Windows, which `lstat` reports the same way). */
+function isLink(path: string): boolean {
+  return lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() === true;
 }
 
 /** `version` of a package folder, `null` if it is unreadable. */
@@ -820,13 +832,21 @@ async function expandBundle(
   return out;
 }
 
-/** Resolves a manifest id (or an npm name) to the installed package name. */
+/**
+ * Resolves an npm name (or a manifest id) to the installed package name. The
+ * npm name wins: a package whose manifest takes another's npm name as its id
+ * must not be the one removed when that other package is asked for by name.
+ */
 export function resolvePackage(idOrPkg: string, root: string = PLUGINS_DIR): string | null {
-  for (const d of discoverPlugins(root)) {
-    if (d.pkg === idOrPkg) return d.pkg;
-    if (!('refusal' in d) && d.manifest.id === idOrPkg) return d.pkg;
-  }
-  return null;
+  const found = discoverPlugins(root);
+  const hit = found.find((d) => d.pkg === idOrPkg) ?? found.find((d) => !('refusal' in d) && d.manifest.id === idOrPkg);
+  return hit?.pkg ?? null;
+}
+
+/** The package holding a manifest id, else the one of that npm name: what a screen or a `contains` list names. */
+export function packageOfId(id: string, root: string = PLUGINS_DIR): string | null {
+  const holder = discoverPlugins(root).find((d) => !('refusal' in d) && d.manifest.id === id);
+  return holder?.pkg ?? resolvePackage(id, root);
 }
 
 export type RemoveResult = {
@@ -859,7 +879,17 @@ export type RemoveResult = {
   accountLinks: string[];
   /** `<plugin id>: <reason>` when its account links could not be reached: they may still stand. */
   accountLinksFailed: string[];
+  /** Ids whose access to people's Google accounts was withdrawn. */
+  googleGrants: string[];
+  /** Ids whose automatic updates were on, now off. */
+  autoUpdates: string[];
 };
+
+/** Ids of the children a removal of this bundle takes with it: those it brought (`installedBy`). */
+export function bundleChildIds(manifest: PluginManifest | null, configFile: string = CONFIG_FILE): string[] {
+  if (!manifest?.kind.includes('bundle')) return [];
+  return manifest.contains.filter((id) => pluginProvenance(id, configFile) === manifest.id);
+}
 
 /** `timon plugin remove <id>`. The data folder and the `plugin_kv` keys
  *  SURVIVE: reinstalling a plugin finds its settings again, and an uninstallation
@@ -930,9 +960,6 @@ async function removePluginAdmitted(
   const connectionsFailed: string[] = [];
   const forgetConnections = (id: string) => {
     try {
-      // A user copy of a built-in: the built-in keeps serving these connections,
-      // and no other package can load under its id.
-      if (builtinNamed(id, opts.builtins ?? resolveBuiltins())) return;
       for (const connection of withdrawPluginUserConnections(id)) connections.push(`${id}/${connection}`);
     } catch (error) {
       // The package has already left: throwing would lose the rest of this cleanup,
@@ -944,8 +971,6 @@ async function removePluginAdmitted(
   const accountLinksFailed: string[] = [];
   const forgetAccountLinks = (id: string) => {
     try {
-      // A user copy of a built-in: the built-in keeps the id, and the links the holders accepted for it.
-      if (builtinNamed(id, opts.builtins ?? resolveBuiltins())) return;
       // A reinstallation starts with none: no acceptance acts for a package its holder never saw.
       for (const link of revokePluginAccountLinks(id)) accountLinks.push(`${id}/${link}`);
     } catch (error) {
@@ -953,40 +978,48 @@ async function removePluginAdmitted(
       accountLinksFailed.push(`${id}: ${error instanceof Error ? error.message : 'unknown error'}`);
     }
   };
-  if (manifest?.kind.includes('bundle')) {
-    for (const id of manifest.contains) {
-      if (pluginProvenance(id, configFile) !== manifest.id) continue;
-      const childPkg = resolvePackage(id, root);
-      if (childPkg) await run(['uninstall', '--prefix', root, '--no-audit', '--no-fund', childPkg], root);
-      // The config entry is removed because the bundle is the one that had
-      // written it: leaving it would outlive what it describes.
-      forgetPlugin(id, configFile);
-      forgetWebhooks(id);
-      forgetHosts(id);
-      forgetGrants(id);
-      forgetConnections(id);
-      forgetAccountLinks(id);
-      await closePluginSecretCards(id);
-      await forgetPolicy(id);
-      children.push(id);
-    }
+  const googleGrants: string[] = [];
+  const forgetGoogle = (id: string) => {
+    if (dropGooglePluginGrantsOf(id) > 0) googleGrants.push(id);
+    dropGooglePluginConsentsOf(id);
+  };
+  const autoUpdates: string[] = [];
+  const forgetUpdates = (id: string) => {
+    if (new UpdateStore(marketplaceCacheDir(TIMON_HOME)).forget(id)) autoUpdates.push(id);
+  };
+  // A user copy of a built-in: the built-in keeps the id, serves what was granted
+  // to it, and no other package can load under it. Nothing to withdraw.
+  const heldByBuiltin = (id: string) => builtinNamed(id, opts.builtins ?? resolveBuiltins()) !== null;
+  const withdraw = async (id: string) => {
+    if (heldByBuiltin(id)) return;
+    forgetWebhooks(id);
+    forgetHosts(id);
+    forgetGrants(id);
+    forgetConnections(id);
+    forgetAccountLinks(id);
+    forgetGoogle(id);
+    await closePluginSecretCards(id);
+    await forgetPolicy(id);
+    forgetUpdates(id);
+  };
+  for (const id of bundleChildIds(manifest, configFile)) {
+    const childPkg = packageOfId(id, root);
+    if (childPkg) await run(['uninstall', '--prefix', root, '--no-audit', '--no-fund', childPkg], root);
+    // The config entry is removed because the bundle is the one that had
+    // written it: leaving it would outlive what it describes.
+    forgetPlugin(id, configFile);
+    await withdraw(id);
+    children.push(id);
   }
 
   await run(['uninstall', '--prefix', root, '--no-audit', '--no-fund', pkg], root);
-  if (manifest) {
-    forgetWebhooks(manifest.id);
-    forgetHosts(manifest.id);
-    forgetGrants(manifest.id);
-    forgetConnections(manifest.id);
-    forgetAccountLinks(manifest.id);
-    await closePluginSecretCards(manifest.id);
-    await forgetPolicy(manifest.id);
-  }
+  const ownId = manifest && !heldByBuiltin(manifest.id) ? manifest.id : null;
+  if (ownId) await withdraw(ownId);
   return {
     pkg, children, webhooks, httpHosts, secretGrants, spawnApprovals, kanbanProjects, connections, connectionsFailed, mcpServers,
-    accountLinks, accountLinksFailed,
-    agents: manifest ? agentsCreatedBy(pluginAgentOrigin(manifest.id)) : [],
-    automations: manifest ? disablePluginAutomations(manifest.id) : { routines: [], triggers: [], pipelines: [] },
+    accountLinks, accountLinksFailed, googleGrants, autoUpdates,
+    agents: ownId ? agentsCreatedBy(pluginAgentOrigin(ownId)) : [],
+    automations: ownId ? disablePluginAutomations(ownId) : { routines: [], triggers: [], pipelines: [] },
   };
 }
 

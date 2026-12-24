@@ -5,36 +5,18 @@
     "devLogo": "显示开发版标志"
   },
   "apps": {
-    "title": "官方连接器",
-    "subtitle": "一键连接智能体所用服务的 MCP 服务器。",
     "loadFailed": "无法加载连接器。请确认 Timon 正在运行，然后重新加载页面。",
-    "footer": "每个连接器都是由发布者托管的远程 MCP 服务器，会接收智能体发送的数据。建立连接后，还需在智能体的 MCP 服务器设置中添加该连接器。仅加载本地 MCP 服务器的后端会跳过远程连接器。",
-    "category": {
-      "code": "代码",
-      "data": "数据",
-      "design": "设计",
-      "productivity": "效率工具",
-      "business": "支付"
-    },
+    "footer": "每个连接器都是由发布方托管的远程 MCP 服务器，会接收你的智能体发送的内容。只有你选择的智能体能使用它。仅加载本地 MCP 服务器的后端上的智能体会跳过远程连接器。",
     "status": {
       "connected": "已连接",
       "blocked": "名称已占用"
     },
     "action": {
-      "connect": "连接",
-      "finishSignIn": "完成登录",
-      "disconnect": "断开连接"
-    },
-    "card": {
-      "open": "打开 {name}"
+      "connect": "连接",      "disconnect": "断开连接"
     },
     "details": {
       "status": {
-        "available": "未连接",
-        "connecting": "正在连接…",
-        "consent": "等待你登录",
-        "connected": "已连接",
-        "blocked": "已存在同名的 MCP 服务器"
+        "available": "未连接"
       },
       "examples": "你可以这样问",
       "keyKept": "密钥保存在 Timon 的密钥库中，只会发送给此连接器。",
@@ -42,27 +24,21 @@
       "getKey": "获取密钥",
       "consentPending": "请在打开的页面上登录，然后返回这里。",
       "openConsent": "重新打开登录页面",
-      "attachHint": "已连接为 MCP 服务器 {id}。请在智能体的 MCP 服务器设置中添加它。",
-      "blockedHint": "名为 {id} 的 MCP 服务器是手动添加的。要使用此连接器，请在「你的 MCP 服务器」中重命名或删除该服务器。",
       "remoteOnly": "如果后端仅加载本地 MCP 服务器，其智能体将无法使用此连接器。",
       "website": "网站",
       "privacy": "隐私政策",
       "terms": "使用条款",
-      "endpoint": "MCP 端点：",
       "connection": "连接",
       "info": "信息",
       "developer": "开发者",
       "category": "类别",
       "signInWith": "在浏览器中使用你的 {name} 账号登录。",
-      "noAccount": "无需账号。",
-      "read": "读取"
+      "noAccount": "无需账号。"
     },
     "confirm": {
-      "disconnect": "要断开与 {name} 的连接吗？",
-      "disconnectDetail": "这将移除对应的 MCP 服务器及其密钥（如有）。使用该服务器的智能体下次启动时将无法再使用其工具。"
+      "disconnect": "要断开与 {name} 的连接吗？"
     },
     "toast": {
-      "connected": "已连接 {name}",
       "consentOpened": "{name}：请在打开的页面上完成登录。",
       "connectFailed": "无法连接 {name}：{error}",
       "disconnected": "已断开与 {name} 的连接",
@@ -72,9 +48,6 @@
   "pageToc": {
     "title": "本页目录",
     "label": "本页各节"
-  },
-  "mcpTab": {
-    "yourServers": "你的 MCP 服务器"
   },
   "roles": {
     "modified": "已修改",
@@ -117,13 +90,16 @@
     "copyFailed": "无法复制路径。",
     "copyPath": "复制路径",
     "delete": "删除技能",
-    "deleteConfirm": "要删除 /{id} 吗？\n{path}",
+    "deleteConfirm": "要删除“{name}”吗？",
     "deleted": "已删除 /{id}",
     "deleteFailed": "无法删除技能。",
     "command": "命令",
     "skill": "技能",
     "readOnly": "只读",
-    "storedAt": "存储位置：{path}"
+    "storedAt": "存储位置：{path}",
+    "deleteHolders": "将失去它的智能体（{count}）：{agents}。",
+    "deleteNoHolder": "没有智能体拥有它。",
+    "deleteHoldersUnknown": "无法读取哪些智能体拥有它。"
   },
   "skillAttach": {
     "title": "此技能的分配范围",
@@ -177,7 +153,7 @@
   "skillMission": {
     "unavailable": "在任务会话中不可用",
     "unavailableHint": "任务会话不会加载 ~/.claude。请先将此技能导入 {brand}，再分配给智能体。",
-    "notAttachable": "在任务会话中不可用：请先从「技能」页面将其导入 {brand}，再进行分配",
+    "notAttachable": "在任务会话中不可用：请先从「Marketplace」→「技能」将其导入 {brand}，再进行分配",
     "import": "导入 {brand}",
     "importTitle": "将 /{id} 导入 {brand}",
     "importHint": "将技能文件夹复制到 {path}。副本会成为可分配给智能体的 {brand} 技能，原文件夹保留不动。",
@@ -210,10 +186,6 @@
     "sectionProjectHint": "<project>/.claude — 只有在此项目中工作的 Claude Code 智能体才会原生加载",
     "sectionPlugin": "插件",
     "sectionPluginHint": "由已安装的插件提供，只读，任务会话不会加载",
-    "search": "按 ID、标题或描述搜索…",
-    "count": "{count} 项技能可用",
-    "newSkill": "新建 {brand} 技能",
-    "empty": "尚无技能。点击「新建 {brand} 技能」创建，技能将保存在 {path}。",
     "shadowed": "已被同名技能覆盖",
     "readOnly": "只读",
     "createTitle": "新建 {brand} 技能",
@@ -223,10 +195,7 @@
     "creating": "正在创建…",
     "exists": "此 ID 已被其他 {brand} 技能使用。",
     "noWorkspace": "请打开带有工作区的页面来查看此技能。",
-    "template": "# {id}\n\n请在此编写技能启用时智能体必须遵循的指令。\n",
-    "title": "技能目录",
-    "lead": "技能是可复用的指令文件。要将技能分配给智能体，请前往",
-    "leadLink": "编辑智能体配置"
+    "template": "# {id}\n\n请在此编写技能启用时智能体必须遵循的指令。\n"
   },
   "kanbanDelete": {
     "confirm": "要删除此任务吗？此操作无法撤销。",
@@ -352,7 +321,6 @@
     "stats": "统计",
     "missions": "任务会话",
     "inbox": "收件箱",
-    "capabilities": "能力",
     "terminal": "终端",
     "activity": "活动",
     "skills": "技能",
@@ -367,7 +335,7 @@
     "browser": "浏览器",
     "darkTheme": "深色主题",
     "lightTheme": "浅色主题",
-    "plugins": "插件",
+    "plugins": "Marketplace",
     "customize": "自定义菜单",
     "customizeDone": "完成",
     "reorder": "移动 {page}：拖动该项，或按空格键后使用方向键移动",
@@ -1353,9 +1321,9 @@
       "title": "输入另一台计算机的代码",
       "lead": "请在 Machines 插件的 {path} → 添加计算机中，输入另一台计算机显示的代码。",
       "licence": "你的许可证不包含 Machines 插件，因此此计算机未运行该插件。",
-      "off": "此计算机上的 Machines 插件已关闭，请在「插件」中通过对应卡片启用。",
+      "off": "此计算机上的 Machines 插件已关闭，请在「Marketplace」中通过对应卡片启用。",
       "other": "此计算机未运行 Machines 插件：{reason}",
-      "open": "在「插件」中打开 Machines"
+      "open": "在「Marketplace」中打开 Machines"
     },
     "codeTitle": "配对码",
     "codeHint": "在用于控制此计算机的另一台计算机上，打开 {path} → 添加计算机（须先启用 Machines 插件），然后输入此配对码和此计算机的地址。配对码仅可使用一次。",
@@ -2488,6 +2456,7 @@
     }
   },
   "editPage": {
+    "mcpAccountConnectorsBlocked": "账户连接器对所有代理均已屏蔽。可在“Marketplace → 连接器”页面底部更改。",
     "tabs": {
       "label": "智能体设置",
       "avatar": "头像",
@@ -2601,8 +2570,8 @@
     "unknown": "没有为 {path} 注册页面。",
     "loading": "正在加载插件…",
     "pluginOff": "此插件已关闭。",
-    "pluginOffHint": "请在插件库中启用此插件后再使用 {path}。",
-    "openPlugins": "打开插件库",
+    "pluginOffHint": "请在 Marketplace 中启用此插件后再使用 {path}。",
+    "openPlugins": "打开 Marketplace",
     "forbiddenTitle": "访问被拒绝",
     "forbidden": "你没有权限查看此页面。"
   },
@@ -2990,12 +2959,11 @@
     "title": "此设备上安装的插件",
     "subtitle": "查看此设备上安装的所有插件，包括未启用的插件。停用插件不会删除本地文件或设置。",
     "inserts": "接入位置",
-    "insertsNone": "无（仅主机端）",
     "modifies": "修改项",
     "contains": "安装内容",
-    "enable": "启用 {name}",
-    "disable": "停用 {name}",
     "notInLicence": "不在你的许可证范围内",
+    "revoked": "已被 Timon 撤销：不再运行，其数据会保留。",
+    "revokedReason": "已被 Timon 撤销（{reason}）：不再运行，其数据会保留。",
     "coreLocked": "核心模块，守护进程必须依赖它才能运行。",
     "themeLocked": "此模块提供所有颜色变量，停用后应用将没有配色。请在「外观」中更换主题。",
     "layoutLocked": "此模块绘制整个界面，停用后应用将一片空白。请在「外观」中更换布局。",

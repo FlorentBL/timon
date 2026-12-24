@@ -2,23 +2,21 @@
 
 /**
  * The official connectors: the remote MCP servers of their publishers,
- * connected in one click (docs/MCP-APPS.md), as the first section of the MCP
- * tab of Capabilities (`mcp.featured` slot). They are MCP servers like the
- * others, set apart only because they need no form. The section is the host
- * of every card: it lists the catalogue, connects (MCP server, then the
- * publisher's consent page or the key into the vault) and disconnects; each
- * card is painted by the `apps.card` slot. Its headings carry `data-toc`: the
- * tab's table of contents (`page.toc`) lists the section and its categories.
+ * connected in one click (docs/MCP-APPS.md), one group of cards per category
+ * in the Connectors space of Plugins (`mcp.featured` slot). They are MCP
+ * servers like the others, set apart only because they need no form. The
+ * space holds the gestures (`connectors/actions.tsx`); each card is painted by
+ * the `apps.card` slot.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from 'react';
-import { toast } from 'sonner';
 import { useMcpTab } from '@/lib/mcp-tab-context';
 import { AppCardHost } from '@/components/app-card/app-card';
-import type { AppCardApp, AppCardCategory, AppCardLogo, AppCardStatus, AppCardValue } from '@/components/app-card/app-card-context';
-import { confirmAction } from '@/components/confirm-dialog/confirm-dialog-context';
-import { apiErrorMessage } from '@/lib/api-error';
+import type { AppCardApp, AppCardCategory, AppCardLogo, AppCardStatus } from '@/components/app-card/app-card-context';
+import { useConnectorActions } from '@/components/plugins-area/connectors/actions-context';
+import { CONNECTORS_CHANGED } from '@/components/plugins-area/connectors/source';
 import { getLocale, t } from '@/lib/i18n';
+import { connectorCategoriesInOrder, connectorDomainKey } from '@/lib/plugin-browse';
 
 type Localized = { en: string; fr: string };
 
@@ -35,15 +33,19 @@ export type AppView = {
   auth: { type: 'oauth' } | { type: 'none' } | { type: 'key'; help_url: string; label: Localized };
   links: { website: string; privacy: string; terms: string };
   icon: { monogram: string; color: string; logo?: AppCardLogo & { source: string } };
+  /** The colours of the page's banner, where the mark's own do not say the brand. */
+  palette?: string[];
   state: {
     connected: boolean;
     blocked: boolean;
     mcp_id: string;
     oauth_status: 'none' | 'pending' | 'authorized' | 'expired' | null;
+    last_status?: string | null;
   };
 };
 
-export const APP_CATEGORY_ORDER: readonly AppCardCategory[] = ['code', 'data', 'design', 'productivity', 'business'];
+/** The grid of the space's cards. */
+export const CARD_GRID = 'grid grid-cols-[repeat(auto-fill,minmax(min(258px,100%),1fr))] gap-3';
 
 /** The catalogue's texts exist in English and French: any other language reads English. */
 function catalogueLanguage(locale: string): 'en' | 'fr' {
@@ -78,7 +80,8 @@ export function appStatus(view: AppView, busy: boolean): AppCardStatus {
   if (busy) return 'connecting';
   if (view.state.blocked) return 'blocked';
   if (!view.state.connected) return 'available';
-  if (view.auth.type === 'oauth' && view.state.oauth_status !== 'authorized') return 'consent';
+  // A grant the publisher now refuses is a sign-in to do again, too.
+  if (view.auth.type === 'oauth' && (view.state.oauth_status !== 'authorized' || view.state.last_status === 'needs-auth')) return 'consent';
   return 'connected';
 }
 
@@ -87,27 +90,26 @@ export function connectorsInOrder(views: readonly AppView[]): AppView[] {
   return [...views].sort((a, b) => Number(b.state.connected) - Number(a.state.connected));
 }
 
-/** Search over what the card shows, accents and case ignored. */
-export function appMatches(app: AppCardApp, query: string, categoryLabel: string): boolean {
-  const fold = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-  const q = fold(query.trim());
-  if (!q) return true;
-  return [app.name, app.publisher, app.tagline, app.description, categoryLabel].some((field) => fold(field).includes(q));
-}
-
-async function readError(r: Response): Promise<string> {
-  const j = (await r.json().catch(() => ({}))) as { reason?: string; error?: string };
-  // A known code reads translated; otherwise the daemon's `reason` is the more precise sentence.
-  return apiErrorMessage({ ...j, error: j.reason || j.error }, r.statusText || { status: r.status }).slice(0, 160);
+/**
+ * The cards of one view. The home lists what is left to connect (the connected
+ * ones head the page), a category lists all of it, and the view of what is
+ * connected is the space's own list.
+ */
+export function sectionViews(apps: readonly AppView[], view: { category?: AppCardCategory; inSpace: boolean }): AppView[] {
+  if (view.category) return connectorsInOrder(apps.filter((app) => app.category === view.category));
+  return view.inSpace ? apps.filter((app) => !app.state.connected) : connectorsInOrder(apps);
 }
 
 export function ConnectorsSection(): ReactElement | null {
-  const query = useMcpTab()?.query ?? '';
+  const tab = useMcpTab();
+  const actions = useConnectorActions();
+  const category = tab?.category;
+  // A view of what is connected, or of a search, already lists these as rows.
+  const listedElsewhere = tab?.connectedOnly === true || (tab?.query ?? '') !== '';
+  const inSpace = tab !== null;
   const [apps, setApps] = useState<AppView[] | null>(null);
   const [vaultOff, setVaultOff] = useState(false);
   const [failed, setFailed] = useState(false);
-  const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
-  const [consentUrls, setConsentUrls] = useState<Readonly<Record<string, string>>>({});
   const locale = getLocale();
   const mounted = useRef(true);
 
@@ -128,150 +130,48 @@ export function ConnectorsSection(): ReactElement | null {
   useEffect(() => {
     mounted.current = true;
     void refresh();
-    // The consent ends in another tab, or in the system browser on the desktop
-    // app, where the broadcast below never arrives: a light poll catches it.
-    // The tab around this section already says how the consent ended (toast
-    // on the broadcast and on `?oauth=`): this one only reads the state again.
-    const timer = setInterval(() => { void refresh(); }, 10_000);
-    let channel: BroadcastChannel | null = null;
-    try {
-      channel = new BroadcastChannel('timon-mcp-oauth');
-      channel.onmessage = () => { void refresh(); };
-    } catch { /* no BroadcastChannel: the poll covers it */ }
-    return () => { mounted.current = false; clearInterval(timer); channel?.close(); };
-  }, [refresh]);
-
-  const setSlugBusy = (slug: string, on: boolean) => setBusy((prev) => {
-    const next = new Set(prev);
-    if (on) next.add(slug); else next.delete(slug);
-    return next;
-  });
-
-  const connect = useCallback(async (view: AppView, key?: string): Promise<boolean> => {
-    setSlugBusy(view.slug, true);
-    try {
-      const r = await fetch(`/api/ui/mcp-apps/${encodeURIComponent(view.slug)}/connect`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(key ? { key } : {}),
-      });
-      if (!r.ok) {
-        toast.error(t('apps.toast.connectFailed', { name: view.name, error: await readError(r) }));
-        return false;
-      }
-      const j = (await r.json()) as { next: 'oauth' | null };
-      if (j.next !== 'oauth') {
-        toast.success(t('apps.toast.connected', { name: view.name }));
-        return true;
-      }
-      // `/apps` is a closed return path of the daemon: it redirects to this tab with the outcome.
-      const start = await fetch(`/api/ui/mcp/${encodeURIComponent(view.state.mcp_id)}/oauth/start`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ return_path: '/apps' }),
-      });
-      const s = (await start.json().catch(() => ({}))) as { authorize_url?: string; error?: string };
-      if (!start.ok || !s.authorize_url) {
-        toast.error(t('apps.toast.connectFailed', { name: view.name, error: apiErrorMessage(s, start.statusText || { status: start.status }).slice(0, 160) }));
-        return false;
-      }
-      const authorizeUrl = s.authorize_url;
-      setConsentUrls((prev) => ({ ...prev, [view.slug]: authorizeUrl }));
-      // `noopener` makes `window.open` return null even when the tab opened, so
-      // its result says nothing: the card keeps a link to the page instead.
-      window.open(authorizeUrl, '_blank', 'noopener,noreferrer');
-      toast.info(t('apps.toast.consentOpened', { name: view.name }));
-      return true;
-    } catch (e) {
-      toast.error(t('apps.toast.connectFailed', { name: view.name, error: String((e as Error).message || e).slice(0, 160) }));
-      return false;
-    } finally {
-      setSlugBusy(view.slug, false);
-      void refresh();
-    }
-  }, [refresh]);
-
-  const disconnect = useCallback(async (view: AppView): Promise<boolean> => {
-    const ok = await confirmAction({
-      title: t('apps.confirm.disconnect', { name: view.name }),
-      description: t('apps.confirm.disconnectDetail'),
-      confirmLabel: t('apps.action.disconnect'),
-      destructive: true,
-    });
-    if (!ok) return false;
-    setSlugBusy(view.slug, true);
-    try {
-      const r = await fetch(`/api/ui/mcp-apps/${encodeURIComponent(view.slug)}`, { method: 'DELETE' });
-      if (!r.ok) {
-        toast.error(t('apps.toast.disconnectFailed', { name: view.name, error: await readError(r) }));
-        return false;
-      }
-      setConsentUrls((prev) => { const next = { ...prev }; delete next[view.slug]; return next; });
-      toast.success(t('apps.toast.disconnected', { name: view.name }));
-      return true;
-    } finally {
-      setSlugBusy(view.slug, false);
-      void refresh();
-    }
+    // The space says when a server changed, and polls while a consent runs elsewhere.
+    const again = (): void => { void refresh(); };
+    window.addEventListener(CONNECTORS_CHANGED, again);
+    return () => { mounted.current = false; window.removeEventListener(CONNECTORS_CHANGED, again); };
   }, [refresh]);
 
   const groups = useMemo(() => {
     const out = new Map<AppCardCategory, { view: AppView; app: AppCardApp }[]>();
-    for (const view of connectorsInOrder(apps ?? [])) {
+    for (const view of sectionViews(apps ?? [], { category, inSpace })) {
       const app = appCardApp(view, locale);
-      if (!appMatches(app, query, t(`apps.category.${view.category}`))) continue;
       const list = out.get(view.category) ?? [];
       list.push({ view, app });
       out.set(view.category, list);
     }
-    return APP_CATEGORY_ORDER.filter((c) => out.has(c)).map((c) => ({ category: c, items: out.get(c)! }));
-  }, [apps, query, locale]);
+    return connectorCategoriesInOrder().filter((c) => out.has(c)).map((c) => ({ category: c, items: out.get(c)! }));
+  }, [apps, locale, category, inSpace]);
 
+  if (listedElsewhere) return null;
   if (failed && !apps) return <p className="mb-2 text-[12.5px] text-muted-foreground">{t('apps.loadFailed')}</p>;
-  if (!apps || apps.length === 0) return null;
-  // A search that finds no connector leaves the tab to the user's own servers.
   if (groups.length === 0) return null;
 
   return (
-    <section aria-labelledby="mcp-connectors" className="mb-4">
-      <h2
-        id="mcp-connectors"
-        data-toc={t('apps.title')}
-        data-toc-count={groups.reduce((n, g) => n + g.items.length, 0)}
-        className="m-0 text-[18px] font-semibold -tracking-[0.01em]"
-      >
-        {t('apps.title')}
-      </h2>
-      <p className="m-0 mt-0.5 text-[13px] text-muted-foreground">{t('apps.subtitle')}</p>
-      <div className="mt-5 flex flex-col gap-6">
-        {groups.map(({ category, items }) => (
-          <div key={category} role="group" aria-labelledby={`mcp-connectors-${category}`}>
-            <h3
+    <div className="mb-8 flex flex-col gap-8" data-connectors-section>
+      {groups.map(({ category, items }) => (
+        <section key={category} aria-label={t(connectorDomainKey(category))}>
+          {/* The category's own view is already headed by its name. */}
+          {!tab?.category && (
+            <h2
               id={`mcp-connectors-${category}`}
-              data-toc={t(`apps.category.${category}`)}
-              data-toc-level="2"
+              data-toc={t(connectorDomainKey(category))}
               data-toc-count={items.length}
-              className="m-0 mb-1.5 text-[13px] font-semibold"
+              className="m-0 mb-3 text-[18px] font-semibold -tracking-[0.01em]"
             >
-              {t(`apps.category.${category}`)} <span className="ml-1 font-normal tabular-nums text-muted-foreground">{items.length}</span>
-            </h3>
-            <div className="grid grid-cols-1 gap-x-8 gap-y-0.5 xl:grid-cols-2">
-              {items.map(({ view, app }) => {
-                const value: AppCardValue = {
-                  app,
-                  status: appStatus(view, busy.has(view.slug)),
-                  consentUrl: consentUrls[view.slug] ?? null,
-                  vaultOff,
-                  connect: (key) => connect(view, key),
-                  disconnect: () => disconnect(view),
-                };
-                return <AppCardHost key={view.slug} value={value} />;
-              })}
-            </div>
+              {t(connectorDomainKey(category))} <span className="ml-1 font-normal tabular-nums text-muted-foreground">{items.length}</span>
+            </h2>
+          )}
+          <div className={CARD_GRID}>
+            {items.map(({ view }) => <AppCardHost key={view.slug} value={actions.cardValue(view, vaultOff)} />)}
           </div>
-        ))}
-      </div>
-      <p className="m-0 mt-4 max-w-[760px] text-[11.5px] leading-relaxed text-muted-foreground">{t('apps.footer')}</p>
-    </section>
+        </section>
+      ))}
+      <p className="m-0 max-w-[760px] text-[12px] leading-relaxed text-muted-foreground">{t('apps.footer')}</p>
+    </div>
   );
 }

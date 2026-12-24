@@ -1,35 +1,17 @@
 {
   "apps": {
-    "title": "Oficjalne konektory",
-    "subtitle": "Serwery MCP usług, z którymi pracują twoi agenci, połączone jednym kliknięciem.",
     "loadFailed": "Nie udało się wczytać konektorów. Sprawdź, czy Timon działa, i odśwież stronę.",
-    "footer": "Każdy konektor to zdalny serwer MCP hostowany przez jego wydawcę, który otrzymuje to, co wysyłają mu twoi agenci. Połączenie konektora nie udostępnia go jeszcze agentowi: dodaj go w serwerach MCP agenta. Agenci na backendzie, który wczytuje tylko lokalne serwery MCP, pomijają zdalne konektory.",
-    "category": {
-      "code": "Kod",
-      "data": "Dane",
-      "design": "Projektowanie",
-      "productivity": "Produktywność",
-      "business": "Płatności"
-    },
+    "footer": "Każde złącze to zdalny serwer MCP prowadzony przez wydawcę, który otrzymuje to, co wysyłają mu agenci. Dostają go tylko wybrani przez Ciebie agenci. Agenci na backendzie, który ładuje tylko lokalne serwery MCP, pomijają zdalne złącza.",
     "status": {
       "connected": "Połączono",
       "blocked": "Nazwa zajęta"
     },
     "action": {
-      "connect": "Połącz",
-      "finishSignIn": "Dokończ logowanie",
-      "disconnect": "Rozłącz"
-    },
-    "card": {
-      "open": "Otwórz {name}"
+      "connect": "Połącz",      "disconnect": "Rozłącz"
     },
     "details": {
       "status": {
-        "available": "Niepołączono",
-        "connecting": "Łączenie…",
-        "consent": "Czeka na twoje logowanie",
-        "connected": "Połączono",
-        "blocked": "Istnieje serwer MCP o tej samej nazwie"
+        "available": "Niepołączono"
       },
       "examples": "O co możesz poprosić",
       "keyKept": "Klucz jest przechowywany w sejfie sekretów Timon i wysyłany tylko do tego konektora.",
@@ -37,27 +19,21 @@
       "getKey": "Uzyskaj klucz",
       "consentPending": "Zaloguj się na otwartej stronie, a potem wróć tutaj.",
       "openConsent": "Otwórz ponownie stronę logowania",
-      "attachHint": "Połączono jako serwer MCP {id}: dodaj go agentowi w jego serwerach MCP.",
-      "blockedHint": "Serwer MCP o nazwie {id} został dodany ręcznie. Zmień jego nazwę lub usuń go w sekcji Twoje serwery MCP, aby użyć tego konektora.",
       "remoteOnly": "Agenci na backendzie, który wczytuje tylko lokalne serwery MCP, nie otrzymują tego konektora.",
       "website": "Strona internetowa",
       "privacy": "Polityka prywatności",
       "terms": "Warunki korzystania",
-      "endpoint": "Punkt końcowy MCP:",
       "connection": "Połączenie",
       "info": "Informacje",
       "developer": "Twórca",
       "category": "Kategoria",
       "signInWith": "Zaloguj się w przeglądarce na swoje konto {name}.",
-      "noAccount": "Konto nie jest potrzebne.",
-      "read": "Czytaj"
+      "noAccount": "Konto nie jest potrzebne."
     },
     "confirm": {
-      "disconnect": "Rozłączyć {name}?",
-      "disconnectDetail": "Jej serwer MCP zostanie usunięty, wraz z kluczem, jeśli go ma. Agenci, którzy go używali, stracą jego narzędzia przy następnym uruchomieniu."
+      "disconnect": "Rozłączyć {name}?"
     },
     "toast": {
-      "connected": "Połączono {name}",
       "consentOpened": "{name}: dokończ logowanie na otwartej stronie.",
       "connectFailed": "Nie udało się połączyć {name}: {error}",
       "disconnected": "Rozłączono {name}",
@@ -105,13 +81,16 @@
     "copyFailed": "Nie udało się skopiować ścieżki.",
     "copyPath": "Kopiuj ścieżkę",
     "delete": "Usuń umiejętność",
-    "deleteConfirm": "Usunąć /{id}?\n{path}",
+    "deleteConfirm": "Usunąć „{name}”?",
     "deleted": "Usunięto /{id}",
     "deleteFailed": "Nie udało się usunąć umiejętności.",
     "command": "polecenie",
     "skill": "umiejętność",
     "readOnly": "tylko odczyt",
-    "storedAt": "Zapisano w {path}"
+    "storedAt": "Zapisano w {path}",
+    "deleteHolders": "Agenci, którzy ją stracą ({count}): {agents}.",
+    "deleteNoHolder": "Żaden agent jej nie ma.",
+    "deleteHoldersUnknown": "Nie udało się odczytać, którzy agenci ją mają."
   },
   "skillAttach": {
     "title": "Kto otrzymuje tę umiejętność",
@@ -165,7 +144,7 @@
   "skillMission": {
     "unavailable": "Niedostępna w misjach",
     "unavailableHint": "Misje nie wczytują ~/.claude. Zaimportuj tę umiejętność do {brand}, aby dołączyć ją do agenta.",
-    "notAttachable": "Niedostępna w misjach: zaimportuj ją do {brand} ze strony Umiejętności, aby ją dołączyć",
+    "notAttachable": "Niedostępna w misjach: zaimportuj ją do {brand} z Marketplace → Umiejętności, aby ją dołączyć",
     "import": "Importuj do {brand}",
     "importTitle": "Importuj /{id} do {brand}",
     "importHint": "Kopiuje folder umiejętności do {path}. Kopia jest umiejętnością {brand}, którą możesz dołączyć do agenta; oryginał zostaje na miejscu.",
@@ -198,10 +177,6 @@
     "sectionProjectHint": "<project>/.claude — wczytywane natywnie tylko przez agenta Claude Code pracującego w tym projekcie",
     "sectionPlugin": "Wtyczki",
     "sectionPluginHint": "dostarczane przez zainstalowane wtyczki — tylko do odczytu, niewczytywane przez misje",
-    "search": "Szukaj po id, tytule lub opisie…",
-    "count": "Dostępne umiejętności: {count}",
-    "newSkill": "Nowa umiejętność {brand}",
-    "empty": "Brak umiejętności. Utwórz ją przyciskiem „Nowa umiejętność {brand}”: zostanie zapisana w {path}.",
     "shadowed": "przesłonięta",
     "readOnly": "Tylko odczyt",
     "createTitle": "Nowa umiejętność {brand}",
@@ -211,10 +186,7 @@
     "creating": "Tworzenie…",
     "exists": "Umiejętność {brand} o tym ID już istnieje.",
     "noWorkspace": "Otwórz stronę z obszarem roboczym, aby pokazać tę umiejętność.",
-    "template": "# {id}\n\nNapisz instrukcje, których agent musi przestrzegać, gdy ta umiejętność jest aktywna.\n",
-    "title": "Katalog umiejętności",
-    "lead": "Pliki instrukcji wielokrotnego użytku. Dołączaj je do agenta z",
-    "leadLink": "Konfiguracja agenta"
+    "template": "# {id}\n\nNapisz instrukcje, których agent musi przestrzegać, gdy ta umiejętność jest aktywna.\n"
   },
   "kanbanDelete": {
     "confirm": "Usunąć to zadanie? Tego nie można cofnąć.",
@@ -338,7 +310,6 @@
     "stats": "Statystyki",
     "missions": "Misje",
     "inbox": "Skrzynka",
-    "capabilities": "Możliwości",
     "terminal": "Terminal",
     "activity": "Aktywność",
     "skills": "Umiejętności",
@@ -353,7 +324,7 @@
     "browser": "Przeglądarka",
     "darkTheme": "Ciemny motyw",
     "lightTheme": "Jasny motyw",
-    "plugins": "Wtyczki",
+    "plugins": "Marketplace",
     "customize": "Dostosuj menu",
     "customizeDone": "Gotowe",
     "reorder": "Przenieś {page}: przeciągnij lub naciśnij spację i użyj strzałek",
@@ -1323,9 +1294,9 @@
       "title": "Wpisz kod z innej maszyny",
       "lead": "Kod wyświetlany przez inną maszynę wpisuje się w {path} → Dodaj maszynę, sekcji wtyczki Maszyny.",
       "licence": "Wtyczka Maszyny nie jest objęta twoją licencją, więc nie działa na tym komputerze.",
-      "off": "Wtyczka Maszyny jest wyłączona na tym komputerze: włącz ją na jej karcie we Wtyczkach.",
+      "off": "Wtyczka Maszyny jest wyłączona na tym komputerze: włącz ją na jej karcie w Marketplace.",
       "other": "Wtyczka Maszyny nie działa na tym komputerze: {reason}",
-      "open": "Otwórz Maszyny we Wtyczkach"
+      "open": "Otwórz Maszyny w Marketplace"
     },
     "codeTitle": "Kod parowania",
     "codeHint": "Na komputerze, który będzie sterować tą maszyną, otwórz {path} → Dodaj maszynę (musi tam być włączona wtyczka Maszyny) i wpisz ten kod wraz z adresem tej maszyny. Działa jednorazowo.",
@@ -2458,6 +2429,7 @@
     }
   },
   "editPage": {
+    "mcpAccountConnectorsBlocked": "Łączniki konta są zablokowane dla wszystkich agentów. Zmienisz to na dole strony Marketplace → Łączniki.",
     "name": "Nazwa",
     "nameHint": "widoczna w grafie i konsoli",
     "directoryPickerUnavailable": "Aby przeglądać foldery, użyj aktualnej aplikacji desktopowej Timon. Możesz też wpisać ścieżkę bezpośrednio.",
@@ -2539,8 +2511,8 @@
     "unknown": "Dla {path} nie zarejestrowano żadnej strony.",
     "loading": "Wczytywanie wtyczek…",
     "pluginOff": "Ta wtyczka jest wyłączona.",
-    "pluginOffHint": "Włącz ją w galerii Wtyczki, aby używać {path}.",
-    "openPlugins": "Otwórz Wtyczki",
+    "pluginOffHint": "Włącz ją w Marketplace, aby używać {path}.",
+    "openPlugins": "Otwórz Marketplace",
     "forbiddenTitle": "Odmowa dostępu",
     "forbidden": "Nie masz uprawnień do wyświetlenia tej strony."
   },
@@ -2928,12 +2900,11 @@
     "title": "Wtyczki zainstalowane na tej maszynie",
     "subtitle": "Wszystko, co tu zainstalowano, podłączone czy nie. Wyłączenie wtyczki zostawia ją na dysku wraz z ustawieniami.",
     "inserts": "Podłącza się do",
-    "insertsNone": "nic (tylko połowa hosta)",
     "modifies": "Zmienia",
     "contains": "Instaluje",
-    "enable": "Włącz {name}",
-    "disable": "Wyłącz {name}",
     "notInLicence": "Nie obejmuje tego twoja licencja",
+    "revoked": "Wycofana przez Timon: już się nie uruchamia, a jej dane są zachowane.",
+    "revokedReason": "Wycofana przez Timon ({reason}): już się nie uruchamia, a jej dane są zachowane.",
     "coreLocked": "Moduł rdzenia — demon bez niego nie działa.",
     "themeLocked": "Zawiera wszystkie tokeny kolorów — wyłączenie go zostawiłoby aplikację bez palety. Zmień motyw w sekcji Wygląd.",
     "layoutLocked": "Rysuje cały interfejs — wyłączenie go zostawiłoby pustą aplikację. Zmień układ w sekcji Wygląd.",
@@ -4518,9 +4489,6 @@
       "allInstallers": "Wszystkie instalatory",
       "progress": "Postęp pobierania"
     }
-  },
-  "mcpTab": {
-    "yourServers": "Twoje serwery MCP"
   },
   "agencyOffer": {"label": "Partnerzy", "title": "Program partnerski", "status": {"none": "Brak zgłoszenia", "sent": "Zgłoszenie wysłane", "sentOn": "Zgłoszenie wysłane {date}", "pending": "Zgłoszenie czeka na wysłanie", "withdrawing": "Wycofanie czeka na wysłanie", "invalid": "Zgłoszenie odrzucone: sprawdź je i zgłoś się ponownie", "refused": "Zgłoszenie niewysłane: zgłoś się ponownie"}, "apply": "Zgłoś się", "update": "Zaktualizuj zgłoszenie", "withdraw": "Wycofaj zgłoszenie", "more": "Więcej", "loadFailed": "Nie udało się odczytać zgłoszenia do programu partnerskiego.", "failed": "Nie udało się zapisać prośby. Spróbuj ponownie.", "withdrawn": "Zgłoszenie wycofane.", "recorded": "Zgłoszenie zapisane."},
   "agencyApplication": {"title": "Zgłoś się do programu partnerskiego", "description": "Opowiedz nam o swojej agencji. Zespół Timona odpowie e-mailem.", "agencyName": "Nazwa agencji", "firstName": "Imię", "lastName": "Nazwisko", "email": "Adres e-mail", "phone": "Telefon", "country": "Kraj", "countryPlaceholder": "Wybierz kraj", "message": "Wiadomość", "optional": "Opcjonalnie", "consent": "Zgadzam się, aby Timon wykorzystał te informacje do rozpatrzenia mojego zgłoszenia.", "privacyLink": "Polityka prywatności", "submit": "Wyślij zgłoszenie", "sending": "Wysyłanie…", "cancel": "Anuluj", "failed": "Nie udało się zapisać zgłoszenia. Spróbuj ponownie.", "rejected": "Zgłoszenie zostało odrzucone. Sprawdź pola i spróbuj ponownie.", "error": {"required": "Pole wymagane.", "tooLong": "Maksymalnie {max} znaków.", "singleLine": "Tylko jeden wiersz.", "email": "Wpisz prawidłowy adres e-mail.", "phone": "Tylko cyfry, spacje i + ( ) . -", "country": "Wybierz kraj.", "consent": "Zaznacz pole, aby się zgłosić."}}

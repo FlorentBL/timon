@@ -80,7 +80,7 @@ export function ModelPoolSettings({ setting, busy, onSave }: {
         </Select>
       </div>
 
-      <div className="space-y-1 rounded-xl bg-muted/40 p-2">
+      <div className="space-y-1 rounded-xl bg-panel/40 p-2">
         {entries.length === 0 && (
           <p className="px-2 py-2 text-[12px] text-muted-foreground">
             {scope === 'default' ? t('modelPool.empty') : t('modelPool.inherits')}

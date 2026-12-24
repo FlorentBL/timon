@@ -9,7 +9,7 @@ An app's launcher is written by Timon's **desktop app**. In a web browser Timon 
 
 ## Install an app
 
-1. Open **Plugins** and click the plugin to open its sheet. A plugin that offers an app shows an **App** row, for example *Opens in its own window, as Acme Mail*. A plugin that is turned off says so: turn it on first.
+1. Open **Marketplace**, click the plugin, then its **Settings** tab. A plugin that offers an app shows an **App** row, for example *Opens in its own window, as Acme Mail*. A plugin that is turned off says so: turn it on first.
 2. Click **Install**. The dialog asks for a name and a logo, and shows a preview.
 3. Click **Install** at the bottom of the dialog. The button shows *Installing…* while Timon adds the app to your account and writes its launcher on this computer, in one go. The dialog then confirms, for example *Acme Mail is installed*: click **Open** to start the app, or **Close**.
 
@@ -51,7 +51,7 @@ The **Preview** shows the icon at 16, 32 and 128 pixels on a light and on a dark
 
 ## Use the app
 
-- **Open it** from its launcher, or from the plugin's sheet in Timon with **Open**. If Timon is not running, it starts first; only the app's window opens, not Timon's main window. Opening the app again brings its window back rather than opening a second one.
+- **Open it** from its launcher, or from the **App** row of the plugin's **Settings** tab, with **Manage** then **Open**. If Timon is not running, it starts first; only the app's window opens, not Timon's main window. Opening the app again brings its window back rather than opening a second one.
 - **Close its window** when you are done: Timon keeps running, in the notification area or the menu bar. The window remembers its size and place. On macOS and Linux the app runs apart from Timon: quitting Timon leaves the app's window open.
 - **Badge and notifications**: if the plugin uses them, a count appears on the app's icon (on Linux, in docks that show counts, such as the Ubuntu dock and KDE's task manager), and the app can show system notifications under its name. The first time, Timon asks *Allow the app to show notifications?*; your answer is kept for this app until you uninstall it. Clicking a notification opens the app.
 - **Tray icon**: an app whose plugin asks for one shows an icon in the system tray while its window is open, with **Open** and **Close** in its menu.
@@ -61,7 +61,7 @@ The **Preview** shows the icon at 16, 32 and 128 pixels on a light and on a dark
 
 ## Update an app
 
-Open the plugin's sheet and click **Manage** on the **App** row. The dialog shows **Open**, **Update** and **Uninstall**. Change the name or the logo, then click **Update**: Timon rewrites the launcher with the new name and icon. On macOS the old `.app` disappears and the new one takes its place in **Timon Apps**.
+Open the **Settings** tab of the plugin's page and click **Manage** on the **App** row. The dialog shows **Open**, **Update** and **Uninstall**. Change the name or the logo, then click **Update**: Timon rewrites the launcher with the new name and icon. On macOS the old `.app` disappears and the new one takes its place in **Timon Apps**.
 
 When you update Timon itself, nothing is needed. On macOS each app is rebuilt for the new version of Timon the next time you open it, or when Timon starts.
 
@@ -71,7 +71,7 @@ If a launcher was removed from this computer, the line above the dialog's button
 
 ## Uninstall an app
 
-Open the plugin's sheet, click **Manage**, then **Uninstall**, and confirm with **Confirm uninstall**. Timon closes the app's window, removes its launcher, its icons and, on macOS, its `.app`, gives the email links back if the app had them, and removes the app from your account. The **Timon Apps** folder goes too once it is empty. Timon never removes a file it did not write: a copy of a shortcut you made yourself stays.
+Open the **Settings** tab of the plugin's page, click **Manage** on the **App** row, then **Uninstall**, and confirm with **Confirm uninstall**. Timon closes the app's window, removes its launcher, its icons and, on macOS, its `.app`, gives the email links back if the app had them, and removes the app from your account. The **Timon Apps** folder goes too once it is empty. Timon never removes a file it did not write: a copy of a shortcut you made yourself stays.
 
 An app uninstalled from another of your computers loses its launcher on this one the next time Timon starts here.
 
@@ -81,15 +81,15 @@ Turning off or uninstalling the plugin does not uninstall the app: its launcher 
 
 On a phone or a tablet that reaches your Timon in its browser (for example through Tailscale, see [Remote access](../installation/remote-access.md)), an app goes on the home screen with its own name and logo, apart from Timon's icon. Opened from there, it fills the screen without the browser's bars.
 
-1. Open **Plugins**, then the plugin's sheet, and tap **Install** (or **Manage** if the app is already in your account). The line above the button says *On this phone, it goes on the home screen with its name and logo*.
+1. Open **Marketplace**, then the plugin's page and its **Settings** tab, and tap **Install** (or **Manage** if the app is already in your account) on the **App** row. The line above the button says *On this phone, it goes on the home screen with its name and logo*.
 2. Tap **Install**, then **Add to home screen**. The tab becomes the app's window.
 3. In the app's window:
    - **Android** (Chrome, Edge, Brave…): tap **Add to home screen** in the line under the app's title, then confirm in the browser's dialog.
    - **iPhone and iPad**: tap **Share**, then **Add to Home Screen**, as the line under the app's title says. Every browser of iOS works; Safari is the usual one.
 
-The line under the title can be closed with its cross: it stays closed for this app, until you come back from the plugin's sheet with **Add to home screen**. On Android, it only shows once the browser says the page can be installed; if it never appears, use the browser's menu, **Add to home screen** or **Install app**, from the app's window. The icon is the app's logo: a PNG logo is cut at the sizes the phone asks for, an SVG logo is used as it is (and drawn by the browser for the iPhone's icon), and an app without a logo gets its initial badge. On the icons Android shapes itself, and on the iPhone, the logo stands on a white plate.
+The line under the title can be closed with its cross: it stays closed for this app, until you come back from the plugin's page with **Add to home screen**. On Android, it only shows once the browser says the page can be installed; if it never appears, use the browser's menu, **Add to home screen** or **Install app**, from the app's window. The icon is the app's logo: a PNG logo is cut at the sizes the phone asks for, an SVG logo is used as it is (and drawn by the browser for the iPhone's icon), and an app without a logo gets its initial badge. On the icons Android shapes itself, and on the iPhone, the logo stands on a white plate.
 
-To change the name or the logo, update the app from the plugin's sheet, then remove the icon from the home screen and add it again: iOS never refreshes an icon already added, and Android does it in its own time. Removing the icon from the home screen does not uninstall the app from your account.
+To change the name or the logo, update the app from the plugin's page, then remove the icon from the home screen and add it again: iOS never refreshes an icon already added, and Android does it in its own time. Removing the icon from the home screen does not uninstall the app from your account.
 
 **Badge and notifications on a phone**:
 

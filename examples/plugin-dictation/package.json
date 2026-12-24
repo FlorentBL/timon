@@ -8,12 +8,13 @@
   "exports": { "./client": "./lib/client.js" },
   "files": ["lib", "dictation-models.json", "README.md", "SIGNATURE"],
   "devDependencies": {
-    "@timon-ai/provider-testing": "^0.37.0",
-    "@timon-ai/sdk": "^0.37.0"
+    "@timon-ai/provider-testing": "^0.38.0",
+    "@timon-ai/sdk": "^0.38.0"
   },
   "timon": {
     "id": "example-dictation",
     "apiVersion": 14,
+    "categories": ["voice"],
     "kind": "dictation",
     "label": "Dictation engine example",
     "description": "Two stand-in speech-to-text engines: one runs in the page, one sends blocks of audio to the plugin's own daemon routes. They recognise nothing; replace the marked parts with your model or service.",

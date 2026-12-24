@@ -63,6 +63,7 @@ import { SkillsCard } from './skills-card';
 import { McpCard } from './mcp-card';
 import { AgentTodosCard } from './agent-todos-card';
 import type { Agent, AgentTodo, McpItem, MissionSummary, SkillItem } from './chat-types';
+import type { AccountConnectorsState } from '@/lib/account-connectors';
 import type { Delegation } from '@/hooks/use-delegations';
 import type { BackendName } from '@/lib/backends';
 import type { NewMissionOptions } from './new-mission-menu';
@@ -173,6 +174,8 @@ export type ChatInfoValue = {
   skillsRead: boolean;
   onToggleSkill: (id: string) => void;
   allMcp: McpItem[];
+  /** The global switch over the claude.ai account connectors, read with them. */
+  accountConnectors?: AccountConnectorsState;
   /** A read of the MCP servers has finished, as `skillsRead`. */
   mcpRead: boolean;
   onToggleMcp: (id: string) => void;
@@ -307,7 +310,7 @@ function McpWidget() {
   const shown = info?.onMcpShown;
   useEffect(() => { shown?.(); }, [shown]);
   if (!chat || !info) return null;
-  return <McpCard agent={chat.agent} allMcp={info.allMcp} read={info.mcpRead} onToggleMcp={info.onToggleMcp} onToggleNoAccountConnectors={info.onToggleNoAccountConnectors} />;
+  return <McpCard agent={chat.agent} allMcp={info.allMcp} account={info.accountConnectors} read={info.mcpRead} onToggleMcp={info.onToggleMcp} onToggleNoAccountConnectors={info.onToggleNoAccountConnectors} />;
 }
 
 /** The agent's todo list: the client half of `@timon/missions` (it is
@@ -1518,7 +1521,7 @@ function TabButton({
           : cn(
             'h-5 rounded-md px-2 text-[11px] font-medium transition-colors',
             active
-              ? 'bg-background text-foreground shadow-sm'
+              ? 'bg-field-page text-foreground shadow-sm'
               : 'bg-background/30 hover:bg-background/60',
             target && 'bg-background/50',
             hovered && 'bg-primary/15 text-foreground',

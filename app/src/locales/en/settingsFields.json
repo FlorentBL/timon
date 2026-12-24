@@ -567,7 +567,7 @@
     },
     "TIMON_VAULT_MCP_SERVER": {
       "label": "Notes connector kept for task agents",
-      "description": "Id of one external MCP server, as the MCP page lists it (for example the account connector that serves your notes). Task agents and the librarian keep it; every other account connector stays off for them. Empty = none."
+      "description": "Id of one external MCP server, as Marketplace → MCP connectors lists it (for example the account connector that serves your notes). Task agents and the librarian keep it; every other account connector stays off for them. Empty = none."
     },
     "TIMON_PREAPPROVED_MCP_TOOLS": {
       "label": "MCP tools allowed without asking",

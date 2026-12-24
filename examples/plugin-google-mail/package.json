@@ -7,11 +7,12 @@
   "main": "lib/index.js",
   "files": ["lib", "README.md", "SIGNATURE"],
   "devDependencies": {
-    "@timon-ai/sdk": "^0.37.0"
+    "@timon-ai/sdk": "^0.38.0"
   },
   "timon": {
     "id": "google-mail-example",
     "apiVersion": 22,
+    "categories": ["communication"],
     "kind": ["behavior"],
     "label": "Unread Gmail threads (template)",
     "description": "Template: lists the unread threads of a Gmail account granted to the plugin, through ctx.google. No token: Timon calls Google's MCP server for the plugin. Copy it, rename it, adapt lib/index.js.",

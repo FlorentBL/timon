@@ -7,11 +7,12 @@
   "exports": { "./client": "./lib/client.js" },
   "files": ["lib", "README.md", "SIGNATURE"],
   "devDependencies": {
-    "@timon-ai/sdk": "^0.37.0"
+    "@timon-ai/sdk": "^0.38.0"
   },
   "timon": {
     "id": "example-agents-view",
     "apiVersion": 23,
+    "categories": ["agents"],
     "kind": "behavior",
     "label": "Orbit view",
     "description": "Adds a view to the Agents page, picked in its view selector beside Canvas and Projects, and an entry to a workspace's menu on the canvas that opens it: the starting point of a view of your own (a 3D scene, a table, a timeline).",

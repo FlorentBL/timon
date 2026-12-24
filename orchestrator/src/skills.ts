@@ -21,6 +21,19 @@ function validId(id: string): void {
   if (!ID_RE.test(id) || id === '.' || id === '..') throw new Error(`invalid skill id: ${id}`);
 }
 
+/** Beside `SKILL.md`: who created the skill. The skill loader reads that file only. */
+export const SKILL_CREATOR_MARK = '.created-by';
+
+/** The `created_by` origin marked beside a Timon skill (`plugin:<id>`), or `null`. */
+export function skillCreator(id: string): string | null {
+  try {
+    const mark = join(skillDir(id), SKILL_CREATOR_MARK);
+    return existsSync(mark) ? readFileSync(mark, 'utf8').trim() || null : null;
+  } catch {
+    return null;
+  }
+}
+
 function parseTitle(content: string, fallback: string): string {
   const m = content.match(/^#\s+(.+)$/m);
   return m ? m[1]!.trim() : fallback;
@@ -778,7 +791,8 @@ retrofitting a plugin written for one person costs more than writing it well.
    agent picked or created, settings filled, optional services connected,
    \`pluginPolicy\` lines to add listed for the operator.
 9. **Package hygiene.** Own npm scope, semver \`version\`, \`files\`, local \`icon\`,
-   \`cover\`, \`screenshots\`; a README with purpose, each permission and why,
+   \`cover\`, \`screenshots\`, a \`palette\` when the logo's colours do not say the
+   brand; a README with purpose, each permission and why,
    settings, binaries, domains, secrets, what stops when disabled. Nothing
    dev-only in the build (render harness, \`__xxxBoot\` hooks, fixtures, \`state/\`,
    \`.env\`, databases, logs). Delete superseded plugins instead of keeping them

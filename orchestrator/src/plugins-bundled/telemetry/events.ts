@@ -25,7 +25,18 @@ import {
   MILESTONES, PAGE_SECTIONS, PREVIOUS_EXITS, RAM_CLASSES, UPGRADE_ACTIONS, WAIT_BUCKETS,
 } from './features.js';
 
-export const EVENT_SCHEMA_VERSION = 6;
+export const EVENT_SCHEMA_VERSION = 7;
+
+/**
+ * Events that leave without the installation's identity: no `profileId`, no
+ * account rank, no install age. They count installs of a catalog plugin
+ * (CDC decision 14); tying them to an installation would turn a public
+ * counter into a list of what each installation runs.
+ */
+export const ANONYMOUS_EVENTS: ReadonlySet<string> = new Set(['plugin_installed', 'plugin_uninstalled']);
+
+/** A plugin id as the marketplace catalog publishes it (`contract.ts`). */
+const CATALOG_PLUGIN_ID = /^[a-z0-9-]{3,40}$/;
 
 /**
  * Backends of the product's own providers, as their official manifests declare
@@ -171,6 +182,13 @@ export const EVENT_SCHEMAS = {
     plugin: pluginRef,
     source: z.enum(['bundled', 'builtin', 'third_party']),
   }).strict(),
+  /**
+   * v7: a plugin the marketplace signed appeared in, or left, the gallery.
+   * Its id and version are public (the signed catalog index lists them);
+   * a package installed from a file or a folder never reaches these events.
+   */
+  plugin_installed: z.object({ id: z.string().regex(CATALOG_PLUGIN_ID), version }).strict(),
+  plugin_uninstalled: z.object({ id: z.string().regex(CATALOG_PLUGIN_ID), version }).strict(),
   license_action: z.object({
     action: z.enum(['activated', 'expired', 'refreshed']),
     reason: z.enum(LICENSE_REASONS),

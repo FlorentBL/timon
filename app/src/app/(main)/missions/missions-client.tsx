@@ -647,7 +647,7 @@ export function MissionsClient() {
             </SelectContent>
           </Select>
         </FilterField>
-        <div className="flex items-center gap-1.5 rounded-lg border border-transparent bg-foreground/[0.05] px-2.5 py-1.5 text-[12.5px] focus-within:border-ring/60">
+        <div className="flex items-center gap-1.5 rounded-lg border border-transparent bg-field-ink/[0.05] px-2.5 py-1.5 text-[12.5px] focus-within:border-ring/60">
           <Search className="size-3.5 text-muted-foreground" />
           <input
             value={filters.search}

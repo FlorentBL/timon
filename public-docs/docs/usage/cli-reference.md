@@ -173,6 +173,9 @@ MCP servers (~/.timon/mcp/<id>.json):
   timon mcp put <id> [--file PATH]        upsert; JSON from --file or stdin
                                          (shape: {name?, description?, transport})
   timon mcp rm <id>                       delete
+  timon mcp account-connectors [blocked|allowed|removed]
+                                          the connectors of the claude.ai account: read, or change
+                                          (blocked by default; removed also hides them everywhere)
 
 Tasks (Kanban backlog):
   timon task list [--status PENDING|IN_PROGRESS|DONE|BLOCKED]   (TODO = deprecated alias of PENDING)
@@ -576,6 +579,18 @@ Third-party plugins (hot-loaded, no daemon restart):
   timon plugin sign <dir>                    signs with ~/.timon-signing/plugins.key
   timon plugin verify <id>                   verifies without loading the plugin
 
+Plugin catalog (through the daemon; installs and updates need this machine's terminal or the app):
+  timon plugin search [<text>] [--channel stable|beta] [--limit N] [--json]
+                                             searches the signed catalog index the daemon holds
+  timon plugin info <id> [--json]            the plugin's page: publisher, permissions, versions
+  timon plugin install <id>[@<version>] [--channel beta] [--yes] [--accept-unreviewed]
+                                             downloads, checks against the signed index, asks, installs;
+                                             an unreviewed plugin's sensitive permissions need
+                                             --accept-unreviewed with --yes
+  timon plugin outdated [--json]             updates offered for the plugins installed from the catalog
+  timon plugin update <id> | --all [--yes]   updates; a version that asks for more is always asked
+  timon plugin rollback <id> [--yes]         puts back the version the last update replaced
+
 Web app served by the daemon (NEVER an orchestrator restart):
   timon app status [--json]                  module active? app built? child alive?
   timon app restart                          signals the web-app child (or rearms a supervisor that gave up)
@@ -751,10 +766,16 @@ usage: timon mcp put <id> [--file PATH]  (or pipe JSON on stdin)
 usage: timon mcp rm <id>
 ```
 
-### timon mcp list|get|put|rm …
+### timon mcp account-connectors [blocked|allowed|removed]
 
 ```text
-usage: timon mcp <list|get|put|rm> …
+usage: timon mcp account-connectors [blocked|allowed|removed]
+```
+
+### timon mcp list|get|put|rm|account-connectors …
+
+```text
+usage: timon mcp <list|get|put|rm|account-connectors> …
 ```
 
 ### timon agent create name [--prompt-file PATH] [--backend …] [--model …] …

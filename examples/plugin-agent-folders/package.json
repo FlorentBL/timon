@@ -7,11 +7,12 @@
   "exports": { "./client": "./lib/client.js" },
   "files": ["lib", "README.md", "SIGNATURE"],
   "devDependencies": {
-    "@timon-ai/sdk": "^0.37.0"
+    "@timon-ai/sdk": "^0.38.0"
   },
   "timon": {
     "id": "example-agent-folders",
     "apiVersion": 20,
+    "categories": ["agents"],
     "kind": "behavior",
     "label": "Folders grouped by owner",
     "description": "Replaces the extra folders of the agent's page and of the project's settings with one list per owner and a read/write switch on each folder.",

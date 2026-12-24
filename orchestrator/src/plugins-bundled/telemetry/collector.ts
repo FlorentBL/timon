@@ -39,6 +39,11 @@ export type CollectorDeps = {
   milestone?(milestone: Milestone): void;
   /** Who the installation's first account uses Timon for, `null` when unanswered. */
   usageKind?(): UsageKind | null;
+  /**
+   * Whether a gallery entry is a plugin the marketplace signed. Only those are
+   * counted by id (`plugin_installed`, `plugin_uninstalled`); absent, none is.
+   */
+  fromCatalog?(plugin: PluginPublic): boolean;
 };
 
 /** The account an event is about, when a person is behind it; the runtime turns it into a rank. */
@@ -70,6 +75,14 @@ function promptKindOf(payload: Record<string, unknown>): PendingPrompt['kind'] {
 }
 
 type OpenTurn = { startedAt: number; tools: Map<string, number> };
+
+/** A gallery entry as the collector remembers it; `catalog` only for a plugin the marketplace signed. */
+type PluginRow = {
+  state: string;
+  source: 'bundled' | 'builtin' | 'third_party';
+  id: string;
+  catalog: { id: string; version: string } | null;
+};
 
 /** The facts a mission had when the collector first met it. */
 export function missionFactsFrom(
@@ -105,7 +118,7 @@ function contentBlocks(payload: unknown): unknown[] {
 export class TelemetryCollector {
   private readonly turns = new Map<string, OpenTurn>();
   private readonly facts = new Map<string, MissionFacts | null>();
-  private plugins: Map<string, { state: string; source: 'bundled' | 'builtin' | 'third_party'; id: string }> | null = null;
+  private plugins: Map<string, PluginRow> | null = null;
   private licenseValid: boolean | null = null;
   private readonly prompts = new Map<string, PendingPrompt>();
   private readonly quotaReported = new Map<string, number>();
@@ -323,22 +336,26 @@ export class TelemetryCollector {
    * the bundled ones: only packages can have been removed from it.
    */
   private onPlugins(list: readonly PluginPublic[]): void {
-    type Row = { state: string; source: 'bundled' | 'builtin' | 'third_party'; id: string };
-    const next = new Map<string, Row>();
+    const next = new Map<string, PluginRow>();
     for (const p of list) {
       const source = p.source === 'bundled' ? 'bundled' : p.builtin ? 'builtin' : 'third_party';
       // A third-party id is a name someone chose: it never leaves, whatever it looks like.
-      next.set(p.id, { state: p.state, source, id: source === 'third_party' ? 'third_party' : p.id });
+      // A plugin the marketplace signed is the exception: the catalog already publishes its id.
+      const catalog = source === 'third_party' && this.deps.fromCatalog?.(p) ? { id: p.id, version: p.version } : null;
+      next.set(p.id, { state: p.state, source, id: source === 'third_party' ? 'third_party' : p.id, catalog });
     }
     const whole = list.some((p) => p.source === 'bundled');
     const previous = this.plugins;
-    const merged = new Map<string, Row>(whole || !previous ? [] : [...previous].filter(([, row]) => row.source === 'bundled'));
+    const merged = new Map<string, PluginRow>(whole || !previous ? [] : [...previous].filter(([, row]) => row.source === 'bundled'));
     for (const [key, row] of next) merged.set(key, row);
     this.plugins = merged;
     // The first list after start is the baseline, not a wave of installs.
     if (!previous) return;
     for (const [key, cur] of next) {
       const before = previous.get(key);
+      // An update keeps the id: it is neither an install nor an uninstall.
+      if (cur.catalog && !before?.catalog) this.emit('plugin_installed', { ...cur.catalog });
+      if (!cur.catalog && before?.catalog) this.emit('plugin_uninstalled', { ...before.catalog });
       if (!before) { this.emit('plugin_action', { action: 'install', plugin: cur.id, source: cur.source }); continue; }
       const wasOn = before.state === 'active';
       const isOn = cur.state === 'active';
@@ -347,6 +364,7 @@ export class TelemetryCollector {
     }
     for (const [key, before] of previous) {
       if (next.has(key) || (!whole && before.source === 'bundled')) continue;
+      if (before.catalog) this.emit('plugin_uninstalled', { ...before.catalog });
       this.emit('plugin_action', { action: 'remove', plugin: before.id, source: before.source });
     }
   }

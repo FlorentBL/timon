@@ -7,11 +7,12 @@
   "exports": { "./client": "./lib/client.js" },
   "files": ["lib", "README.md", "SIGNATURE"],
   "devDependencies": {
-    "@timon-ai/sdk": "^0.37.0"
+    "@timon-ai/sdk": "^0.38.0"
   },
   "timon": {
     "id": "example-theme",
     "apiVersion": 1,
+    "categories": ["appearance"],
     "kind": "theme",
     "label": "Example theme",
     "description": "A \"lagoon\" palette (teal / indigo) in place of the product's salmon.",

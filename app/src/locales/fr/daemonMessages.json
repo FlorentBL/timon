@@ -177,7 +177,7 @@
     },
     "plugin_spawn_requested": {
       "title": "Le plugin `{pluginId}` veut lancer des missions",
-      "body": "Il a appelé `{via}`, qui utilise les abonnements IA de cette machine. {unsigned, select, yes {Le plugin n’est pas signé. } other {}}Un superadmin peut examiner la demande dans Plugins."
+      "body": "Il a appelé `{via}`, qui utilise les abonnements IA de cette machine. {unsigned, select, yes {Le plugin n’est pas signé. } other {}}Un superadmin peut examiner la demande dans Marketplace."
     },
     "plugin_mcp_attach_requested": {
       "title": "Le plugin `{pluginId}` veut donner à l’agent `{agent}` le serveur MCP {server}",
@@ -210,6 +210,22 @@
     "plugin_failed": {
       "title": "Échec du plugin {id}"
     },
+    "plugins_revoked": {
+      "title": "{count, plural, one {Un plugin a été révoqué par Timon} other {# plugins ont été révoqués par Timon}}",
+      "body": "Ils ne s’exécutent plus, et leurs données sont conservées. Pour en désinstaller un, lancez la commande indiquée à côté.\n{list}"
+    },
+    "plugin_updates": {
+      "title": "{count, plural, one {Une mise à jour de plugin est disponible} other {# mises à jour de plugins sont disponibles}}",
+      "body": "Ouvrez Marketplace pour les examiner et les appliquer.\n{list}"
+    },
+    "plugin_updates_applied": {
+      "title": "{count, plural, one {Un plugin a été mis à jour} other {# plugins ont été mis à jour}}",
+      "body": "Leurs données et leurs réglages sont conservés. Marketplace peut remettre la version précédente.\n{list}"
+    },
+    "marketplace_revocations_stale": {
+      "title": "La liste des plugins révoqués n’est plus à jour",
+      "body": "Timon n’a pas reçu de liste à jour des plugins révoqués depuis le {since} ({days, plural, one {# jour} other {# jours}}). La dernière liste reste appliquée. Vérifiez que cette machine peut joindre la marketplace."
+    },
     "plugin_async_failure": {
       "title": "Plugin {pluginId} : une opération asynchrone a échoué",
       "body": "Timon a continué de tourner. Le plugin a laissé une erreur non gérée ; le journal du daemon en donne le détail. Mettez à jour ou désactivez le plugin si cela se répète."
@@ -225,6 +241,14 @@
     "secret_expiry_ended": {
       "title": "Le secret {name} a expiré",
       "body": "Depuis le {at, date, long}, aucune mission, aucun plugin ni aucun appel fait par Timon ne reçoit {name}. Ouvrez **Secrets** pour le prolonger, ou supprimez-le s’il ne sert plus."
+    },
+    "account_connectors_blocked": {
+      "title": "Les connecteurs claude.ai sont maintenant bloqués",
+      "body": "Timon bloque désormais les connecteurs de votre compte claude.ai ({count} trouvés) pour tous les agents. Pour les leur rendre, ouvrez Marketplace → Connecteurs MCP et activez « Autoriser » en bas de la page. En attendant, les agents, tâches et routines qui en demandaient un tournent sans lui."
+    },
+    "account_connectors_blocked_notes": {
+      "title": "Les connecteurs claude.ai sont maintenant bloqués",
+      "body": "Timon bloque désormais les connecteurs de votre compte claude.ai ({count} trouvés) pour tous les agents. Pour les leur rendre, ouvrez Marketplace → Connecteurs MCP et activez « Autoriser » en bas de la page. En attendant, les agents, tâches et routines qui en demandaient un tournent sans lui. Votre connecteur de notes ({name}) en fait partie : les agents de tâche et le bibliothécaire ne l’ont plus."
     },
     "main_seat_empty": {
       "title": "Aucun orchestrateur principal",

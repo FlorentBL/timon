@@ -1,0 +1,76 @@
+{
+  "pluginsPro": {
+    "name": "Timon Pro",
+    "badge": "Pro",
+    "band": "Your team in the same Timon: shared accounts, rights and projects.",
+    "active": "Licence active",
+    "haveLicence": "I have a licence",
+    "upgrade": "Upgrade to Timon Pro",
+    "comingSoon": "Coming soon",
+    "discover": "Discover",
+    "discoverNamed": "Discover {name}",
+    "discoverOffer": "Discover the offer",
+    "details": "All the details",
+    "adds": "What it adds",
+    "pluginsTitle": "The plugins of the offer",
+    "actions": {
+      "plans": "See the plans",
+      "activate": "I already have a licence",
+      "offer": "See what the offer holds"
+    },
+    "hero": {
+      "title": "Timon, as a team",
+      "text": "Keep everything you already have, and open it to your team on the same installation."
+    },
+    "gate": {
+      "title": "Included in Timon Pro",
+      "locked": "Everything is presented here. Downloading opens with an active licence.",
+      "ended": "The licence has ended: team accounts are suspended, never deleted, and their data is kept.",
+      "notCovered": "Your licence does not include this plugin."
+    },
+    "refusal": {
+      "license_required": "This plugin is part of Timon Pro. Activate a licence to download it.",
+      "license_invalid": "The plugin catalog did not accept this licence. Activate it again with your key.",
+      "license_inactive": "This licence is no longer active. Renew it, then try again.",
+      "not_entitled": "Your licence does not include this plugin.",
+      "not_configured": "The plugin catalog cannot deliver Pro plugins at the moment. Try again later.",
+      "license_unreachable": "Timon could not reach the licensing service to refresh your licence. Check the connection, then try again."
+    },
+    "gesture": {
+      "activate": "Activate",
+      "renew": "Renew",
+      "plans": "See the plans"
+    },
+    "ends": {
+      "title": "If the licence stops",
+      "text": "Team accounts are suspended, never deleted. Their data is kept, and everything comes back unchanged when the licence resumes."
+    },
+    "compare": {
+      "title": "What changes",
+      "free": "Free",
+      "pro": "Pro",
+      "included": "Included",
+      "justYou": "Just you",
+      "several": "As many as your licence allows",
+      "rows": {
+        "agents": "Agents, missions, Kanban, voice",
+        "plugins": "Free plugins, connectors, skills",
+        "accounts": "Accounts",
+        "groups": "Groups, permissions, shared projects",
+        "log": "Activity log of accounts and rights"
+      }
+    },
+    "plugins": {
+      "multi-user": {
+        "name": "Multi-user",
+        "description": "Invite your team: accounts, groups, permissions and shared projects.",
+        "benefits": {
+          "invitations": "Invite by link: each person has their own account.",
+          "groups": "Groups and permission sets decide who sees what and who runs what.",
+          "projects": "Share a project with readers, contributors or managers.",
+          "log": "A log says what was done to accounts, groups and rights, and by whom."
+        }
+      }
+    }
+  }
+}

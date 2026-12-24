@@ -1,7 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { NextRequest } from 'next/server';
+import { proxy } from '../../proxy';
 import { isMcpClientRequest, MCP_CLIENT_HOST_HEADER, mcpRelayRewrite, relayDaemonPath, relayHeaders } from './mcp-client-paths';
 import { isMcpClientPath, loginReturnPath, pageRequiresLogin } from '../auth';
+import { legacyAreaTarget } from '../plugins-routes';
+import { SESSION_COOKIE } from './proxy-auth';
 
 function req(method: string, headers: Record<string, string> = {}) {
   return { method, headers: new Headers(headers) };
@@ -44,6 +48,20 @@ test('the relay never passes the session cookie, and names the host the client u
   // Across the proxy's rewrite of `/mcp`, the client's host wins over Next's own.
   const rewritten = relayHeaders(new Headers({ host: 'localhost:3100', [MCP_CLIENT_HOST_HEADER]: 'box.tail1.ts.net' }));
   assert.equal(rewritten.get('x-forwarded-host'), 'box.tail1.ts.net');
+});
+
+test('the MCP page moved, the MCP endpoint did not', async () => {
+  const call = (method: string, accept: string) => proxy(new NextRequest('http://localhost:3100/mcp', { method, headers: { accept } }));
+  for (const [method, accept] of [['POST', 'application/json, text/event-stream'], ['GET', 'text/event-stream'], ['DELETE', '*/*']] as const) {
+    assert.match(call(method, accept).headers.get('x-middleware-rewrite') ?? '', /\/api\/mcp-relay$/, method);
+  }
+  // A browser goes on to the page, which forwards it with its parameters.
+  const browser = new NextRequest('http://localhost:3100/mcp?oauth=success', { headers: { accept: 'text/html', cookie: `${SESSION_COOKIE}=s` } });
+  assert.equal(proxy(browser).headers.get('x-middleware-rewrite'), null);
+  assert.equal(legacyAreaTarget('mcp', browser.nextUrl.searchParams), '/plugins/connectors?oauth=success');
+  for (const path of ['/plugins/connectors', '/plugins/connectors/connected', '/plugins/connectors/item/mcp']) {
+    assert.equal(mcpRelayRewrite(req('POST'), path), null, path);
+  }
 });
 
 test("a client's OAuth steps never redirect to the sign-in page, the consent page does", () => {

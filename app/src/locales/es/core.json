@@ -1,35 +1,17 @@
 {
   "apps": {
-    "title": "Conectores oficiales",
-    "subtitle": "Los servidores MCP de los servicios con los que trabajan tus agentes, conectados con un clic.",
     "loadFailed": "No se pudieron cargar los conectores. Comprueba que Timon esté en ejecución y recarga la página.",
-    "footer": "Cada conector es un servidor MCP remoto alojado por su editor, que recibe lo que le envían tus agentes. Conectarlo todavía no se lo da a un agente: añádelo desde los servidores MCP del agente. Los agentes con un backend que solo carga servidores MCP locales omiten los conectores remotos.",
-    "category": {
-      "code": "Código",
-      "data": "Datos",
-      "design": "Diseño",
-      "productivity": "Productividad",
-      "business": "Pagos"
-    },
+    "footer": "Cada conector es un servidor MCP remoto alojado por su editor, que recibe lo que tus agentes le envían. Solo lo reciben los agentes que elijas. Los agentes de un backend que solo carga servidores MCP locales omiten los conectores remotos.",
     "status": {
       "connected": "Conectado",
       "blocked": "Nombre en uso"
     },
     "action": {
-      "connect": "Conectar",
-      "finishSignIn": "Terminar el inicio de sesión",
-      "disconnect": "Desconectar"
-    },
-    "card": {
-      "open": "Abrir {name}"
+      "connect": "Conectar",      "disconnect": "Desconectar"
     },
     "details": {
       "status": {
-        "available": "No conectado",
-        "connecting": "Conectando…",
-        "consent": "Esperando tu inicio de sesión",
-        "connected": "Conectado",
-        "blocked": "Ya existe un servidor MCP con el mismo nombre"
+        "available": "No conectado"
       },
       "examples": "Qué puedes pedir",
       "keyKept": "La clave se guarda en el almacén de secretos de Timon y solo se envía a este conector.",
@@ -37,27 +19,21 @@
       "getKey": "Obtener una clave",
       "consentPending": "Inicia sesión en la página que se abrió y vuelve aquí.",
       "openConsent": "Abrir de nuevo la página de inicio de sesión",
-      "attachHint": "Conectado como servidor MCP {id}: añádelo a un agente desde sus servidores MCP.",
-      "blockedHint": "Se añadió a mano un servidor MCP llamado {id}. Renómbralo o elimínalo en Tus servidores MCP para usar este conector.",
       "remoteOnly": "Los agentes con un backend que solo carga servidores MCP locales no reciben este conector.",
       "website": "Sitio web",
       "privacy": "Política de privacidad",
       "terms": "Términos de uso",
-      "endpoint": "Endpoint MCP:",
       "connection": "Conexión",
       "info": "Información",
       "developer": "Desarrollador",
       "category": "Categoría",
       "signInWith": "Inicia sesión con tu cuenta de {name} en el navegador.",
-      "noAccount": "No se necesita cuenta.",
-      "read": "Leer"
+      "noAccount": "No se necesita cuenta."
     },
     "confirm": {
-      "disconnect": "¿Desconectar {name}?",
-      "disconnectDetail": "Se elimina su servidor MCP, junto con su clave si la tiene. Los agentes que lo usaban pierden sus herramientas en su próximo inicio."
+      "disconnect": "¿Desconectar {name}?"
     },
     "toast": {
-      "connected": "{name} conectado",
       "consentOpened": "{name}: termina de iniciar sesión en la página que se abrió.",
       "connectFailed": "No se pudo conectar {name}: {error}",
       "disconnected": "{name} desconectado",
@@ -105,13 +81,16 @@
     "copyFailed": "No se pudo copiar la ruta.",
     "copyPath": "Copiar la ruta",
     "delete": "Eliminar la skill",
-    "deleteConfirm": "¿Eliminar /{id}?\n{path}",
+    "deleteConfirm": "¿Eliminar «{name}»?",
     "deleted": "/{id} eliminada",
     "deleteFailed": "No se pudo eliminar la skill.",
     "command": "comando",
     "skill": "skill",
     "readOnly": "solo lectura",
-    "storedAt": "Guardada en {path}"
+    "storedAt": "Guardada en {path}",
+    "deleteHolders": "Agentes que la perderán ({count}): {agents}.",
+    "deleteNoHolder": "Ningún agente la tiene.",
+    "deleteHoldersUnknown": "No se ha podido leer qué agentes la tienen."
   },
   "skillAttach": {
     "title": "Quién recibe esta skill",
@@ -165,7 +144,7 @@
   "skillMission": {
     "unavailable": "No disponible en misiones",
     "unavailableHint": "Las misiones no cargan ~/.claude. Importa esta skill en {brand} para asignarla a un agente.",
-    "notAttachable": "No disponible en misiones: impórtala en {brand} desde la página Skills para asignarla",
+    "notAttachable": "No disponible en misiones: impórtala en {brand} desde Marketplace → Skills para asignarla",
     "import": "Importar en {brand}",
     "importTitle": "Importar /{id} en {brand}",
     "importHint": "Copia la carpeta de la skill en {path}. La copia es una skill de {brand} que puedes asignar a un agente; el original se queda donde está.",
@@ -198,10 +177,6 @@
     "sectionProjectHint": "<project>/.claude: solo las carga de forma nativa un agente de Claude Code que trabaje en este proyecto",
     "sectionPlugin": "Plugins",
     "sectionPluginHint": "aportadas por los plugins instalados: solo lectura, las misiones no las cargan",
-    "search": "Buscar por id, título o descripción…",
-    "count": "{count, plural, one {# skill disponible} other {# skills disponibles}}",
-    "newSkill": "Nueva skill de {brand}",
-    "empty": "Aún no hay skills. Crea una con “Nueva skill de {brand}”: se guarda en {path}.",
     "shadowed": "eclipsada",
     "readOnly": "Solo lectura",
     "createTitle": "Nueva skill de {brand}",
@@ -211,10 +186,7 @@
     "creating": "Creando…",
     "exists": "Ya existe una skill de {brand} con este ID.",
     "noWorkspace": "Abre una página que tenga un espacio de trabajo para mostrar esta skill.",
-    "template": "# {id}\n\nEscribe las instrucciones que el agente debe seguir cuando esta skill esté activa.\n",
-    "title": "Catálogo de skills",
-    "lead": "Archivos de instrucciones reutilizables. Asígnalos a un agente desde",
-    "leadLink": "Editar configuración del agente"
+    "template": "# {id}\n\nEscribe las instrucciones que el agente debe seguir cuando esta skill esté activa.\n"
   },
   "kanbanDelete": {
     "confirm": "¿Eliminar esta tarea? No se puede deshacer.",
@@ -338,7 +310,6 @@
     "stats": "Estadísticas",
     "missions": "Misiones",
     "inbox": "Bandeja de entrada",
-    "capabilities": "Capacidades",
     "terminal": "Terminal",
     "activity": "Actividad",
     "skills": "Skills",
@@ -353,7 +324,7 @@
     "browser": "Navegador",
     "darkTheme": "Tema oscuro",
     "lightTheme": "Tema claro",
-    "plugins": "Plugins",
+    "plugins": "Marketplace",
     "customize": "Personalizar el menú",
     "customizeDone": "Listo",
     "reorder": "Mover {page}: arrástrala o pulsa espacio y usa las flechas",
@@ -1323,9 +1294,9 @@
       "title": "Introducir un código de otro equipo",
       "lead": "El código que muestra el otro equipo se introduce en {path} → Añadir un equipo, una sección del plugin Machines.",
       "licence": "Machines no está incluido en tu licencia, así que no se ejecuta en este ordenador.",
-      "off": "Machines está desactivado en este ordenador: actívalo desde su tarjeta en Plugins.",
+      "off": "Machines está desactivado en este ordenador: actívalo desde su tarjeta en Marketplace.",
       "other": "Machines no se ejecuta en este ordenador: {reason}",
-      "open": "Abrir Machines en Plugins"
+      "open": "Abrir Machines en Marketplace"
     },
     "codeTitle": "Código de emparejamiento",
     "codeHint": "En el ordenador que va a controlar este equipo, abre {path} → Añadir un equipo (el plugin Machines debe estar activado allí) e introduce este código junto con la dirección de este equipo. Solo funciona una vez.",
@@ -2458,6 +2429,7 @@
     }
   },
   "editPage": {
+    "mcpAccountConnectorsBlocked": "Los conectores de la cuenta están bloqueados para todos los agentes. Se cambia al final de Marketplace → Conectores.",
     "name": "Nombre",
     "nameHint": "se muestra en el grafo y en la consola",
     "directoryPickerUnavailable": "Para explorar carpetas, usa una aplicación de escritorio de Timon actualizada. También puedes escribir la ruta directamente.",
@@ -2539,8 +2511,8 @@
     "unknown": "No hay ninguna página registrada para {path}.",
     "loading": "Cargando plugins…",
     "pluginOff": "Este plugin está desactivado.",
-    "pluginOffHint": "Actívalo desde la galería de Plugins para usar {path}.",
-    "openPlugins": "Abrir Plugins",
+    "pluginOffHint": "Actívalo desde Marketplace para usar {path}.",
+    "openPlugins": "Abrir Marketplace",
     "forbiddenTitle": "Acceso denegado",
     "forbidden": "No tienes permiso para ver esta página."
   },
@@ -2928,12 +2900,11 @@
     "title": "Plugins instalados en este equipo",
     "subtitle": "Todo lo instalado aquí, conectado o no. Desactivar uno lo conserva en disco con su configuración.",
     "inserts": "Se conecta a",
-    "insertsNone": "nada (solo la parte del host)",
     "modifies": "Modifica",
     "contains": "Instala",
-    "enable": "Activar {name}",
-    "disable": "Desactivar {name}",
     "notInLicence": "No incluido en tu licencia",
+    "revoked": "Revocado por Timon: ya no se ejecuta y sus datos se conservan.",
+    "revokedReason": "Revocado por Timon ({reason}): ya no se ejecuta y sus datos se conservan.",
     "coreLocked": "Módulo del núcleo: el daemon no funciona sin él.",
     "themeLocked": "Contiene todos los tokens de color: desactivarlo dejaría la aplicación sin paleta. Cambia el tema en Apariencia.",
     "layoutLocked": "Dibuja toda la interfaz: desactivarlo dejaría la aplicación en blanco. Cambia el diseño en Apariencia.",
@@ -4518,9 +4489,6 @@
       "allInstallers": "Todos los instaladores",
       "progress": "Progreso de la descarga"
     }
-  },
-  "mcpTab": {
-    "yourServers": "Tus servidores MCP"
   },
   "agencyOffer": {"label": "Partners", "title": "Programa de partners", "status": {"none": "Aún sin solicitud", "sent": "Solicitud enviada", "sentOn": "Solicitud enviada el {date}", "pending": "Solicitud pendiente de envío", "withdrawing": "Retirada pendiente de envío", "invalid": "Solicitud rechazada: revísala y vuelve a enviarla", "refused": "Solicitud no enviada: vuelve a enviarla"}, "apply": "Solicitar", "update": "Actualizar la solicitud", "withdraw": "Retirar la solicitud", "more": "Más", "loadFailed": "No se ha podido leer la solicitud al programa de partners.", "failed": "No se ha podido registrar la solicitud. Vuelve a intentarlo.", "withdrawn": "Solicitud retirada.", "recorded": "Solicitud registrada."},
   "agencyApplication": {"title": "Solicitar el programa de partners", "description": "Cuéntanos sobre tu agencia. El equipo de Timon te responde por correo.", "agencyName": "Nombre de la agencia", "firstName": "Nombre", "lastName": "Apellidos", "email": "Dirección de correo", "phone": "Teléfono", "country": "País", "countryPlaceholder": "Elige un país", "message": "Mensaje", "optional": "Opcional", "consent": "Acepto que Timon use esta información para tramitar mi solicitud.", "privacyLink": "Política de privacidad", "submit": "Enviar la solicitud", "sending": "Enviando…", "cancel": "Cancelar", "failed": "No se ha podido registrar la solicitud. Vuelve a intentarlo.", "rejected": "La solicitud ha sido rechazada. Revisa los campos y vuelve a intentarlo.", "error": {"required": "Obligatorio.", "tooLong": "{max} caracteres como máximo.", "singleLine": "Una sola línea.", "email": "Introduce una dirección de correo válida.", "phone": "Solo cifras, espacios y + ( ) . -", "country": "Elige un país.", "consent": "Marca la casilla para enviar la solicitud."}}

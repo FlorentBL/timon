@@ -108,6 +108,8 @@ const CASES: Array<[string, Record<string, unknown>, string, Record<string, unkn
   ['browser_annotations_resolve', { id: 'ba-1', status: 'dismissed', reason: 'no' }, 'POST /api/native-browser/annotations/ba-1/resolve', { status: 'dismissed', reason: 'no' }],
   ['plugin_list', {}, 'GET /api/plugins'],
   ['plugin_set_enabled', { id: '@timon/x', enabled: false }, 'POST /api/plugins/%40timon%2Fx/enabled', { enabled: false }],
+  ['marketplace_search', { query: 'kanban', channel: 'beta', limit: 5 }, 'GET /api/marketplace/plugins?q=kanban&channel=beta&limit=5'],
+  ['marketplace_get', { id: 'kanban-stats' }, 'GET /api/marketplace/plugins/kanban-stats'],
   ['doctor', {}, 'GET /api/doctor'],
   ['health', {}, 'GET /api/health/resources'],
   ['backup_status', {}, 'GET /api/backup/status'],

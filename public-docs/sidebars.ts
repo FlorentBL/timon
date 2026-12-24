@@ -59,6 +59,7 @@ const sidebars: SidebarsConfig = {
         "usage/git",
         "usage/projects",
         "usage/plugins-gallery",
+        "usage/find-and-install-plugins",
         "usage/standalone-apps",
         "usage/cli",
         "usage/settings",

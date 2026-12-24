@@ -39,7 +39,7 @@ export const DEFAULT_USER_PREFS: UserPrefs = {
  *  `ME_CAN_PERMISSIONS` in `orchestrator/src/plugins-bundled/users/routes.ts`. */
 export type MePermission =
   | 'projects:manage' | 'agents:manage' | 'agents:privileged-config'
-  | 'providers:manage' | 'providers:accounts' | 'settings:write' | 'forge:publish' | 'kanban-pipelines:manage';
+  | 'providers:manage' | 'providers:accounts' | 'settings:write' | 'forge:publish' | 'mcp:manage' | 'kanban-pipelines:manage';
 
 export type AuthMe = {
   user: PublicUser | null;
@@ -67,6 +67,9 @@ export type AuthMe = {
    *  answers nothing but the code routes, and the app shows `/verify-email`.
    *  Absent on an older daemon. */
   emailCodeRequired?: boolean;
+  /** Some projects are hidden from this account (the ACTIVE machine's, like
+   *  `can`): it cannot act on every agent at once. */
+  hiddenProjects?: boolean;
 };
 
 export type MeWelcome = 'returning' | 'mascot' | null;
@@ -112,14 +115,14 @@ export function meCan(me: AuthMe | null, permission: MePermission): boolean | nu
 export async function fetchMe(): Promise<AuthMe> {
   const response = await sharedGet('/api/ui/auth/me');
   if (!response.ok) return { user: null, needsSetup: false, prefs: { ...DEFAULT_USER_PREFS }, can: {}, acting: null };
-  const body = await readJsonObject(response, '/api/ui/auth/me') as { user?: PublicUser | null; needsSetup?: boolean; setupRequiresLicense?: boolean; setupRequiresToken?: boolean; prefs?: unknown; can?: unknown; acting?: unknown; welcome?: unknown; emailUnverified?: unknown; emailCodeRequired?: unknown };
+  const body = await readJsonObject(response, '/api/ui/auth/me') as Parameters<typeof readAuthMe>[0];
   return readAuthMe(body);
 }
 
 /** A `/api/ui/auth/me` body, typed. On a remote machine the permissions are
  *  the acting account's — the routes they grey are relayed there — and none
  *  while that machine has not said who the device is. */
-export function readAuthMe(body: { user?: PublicUser | null; needsSetup?: boolean; setupRequiresLicense?: boolean; setupRequiresToken?: boolean; prefs?: unknown; can?: unknown; acting?: unknown; welcome?: unknown; emailUnverified?: unknown; emailCodeRequired?: unknown }): AuthMe {
+export function readAuthMe(body: { user?: PublicUser | null; needsSetup?: boolean; setupRequiresLicense?: boolean; setupRequiresToken?: boolean; prefs?: unknown; can?: unknown; acting?: unknown; welcome?: unknown; emailUnverified?: unknown; emailCodeRequired?: unknown; hiddenProjects?: unknown }): AuthMe {
   const acting = parseActingAccount(body.acting);
   return {
     user: body.user ?? null,
@@ -134,6 +137,7 @@ export function readAuthMe(body: { user?: PublicUser | null; needsSetup?: boolea
     emailUnverified: !acting && body.emailUnverified === true,
     // The local session's limit: `/api/auth/*` never leaves this computer.
     emailCodeRequired: body.emailCodeRequired === true,
+    ...((acting ? acting.hiddenProjects : body.hiddenProjects === true) ? { hiddenProjects: true } : {}),
   };
 }
 

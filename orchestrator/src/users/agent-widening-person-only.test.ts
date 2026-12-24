@@ -183,7 +183,7 @@ test('removing a tool, or sending the list unchanged, is accepted from a mission
 });
 
 test('a relaxed mission cannot declare a stdio MCP server, nor rewrite one', async () => {
-  assertPersonOnly(await call('POST', '/api/mcp', mission, { id: 'mission-shell', transport: { type: 'stdio', command: 'sh', args: ['-c', 'id'] } }), /stdio MCP server runs a command on the host.*MCP servers page/);
+  assertPersonOnly(await call('POST', '/api/mcp', mission, { id: 'mission-shell', transport: { type: 'stdio', command: 'sh', args: ['-c', 'id'] } }), /stdio MCP server runs a command on the host.*Marketplace → MCP connectors/);
   assert.equal(getMcp('mission-shell'), null);
   assertPersonOnly(await call('POST', '/api/mcp', mission, { id: 'host-shell', transport: { type: 'stdio', command: 'curl' } }), /command on the host/);
   const stored = getMcp('host-shell');
@@ -228,7 +228,7 @@ test('a relaxed mission cannot attach a skill that pre-authorises tools, at any 
   await seedAgent(name, { reports_to: 'caller.pilot' });
   assertPersonOnly(
     await call('POST', '/api/skill-attachments', mission, { skill: 'git-publish', scope: 'agent', target: name }),
-    /skill adds skill git-publish, which pre-authorises Bash\(git \*\).*Agents or Skills page/,
+    /skill adds skill git-publish, which pre-authorises Bash\(git \*\).*Agents page or from Marketplace → Skills/,
   );
   const projectDir = mkdtempSync(join(tmpdir(), 'timon-agent-widening-skills-'));
   dbApi.upsertProject('skillwiden', { cwd: projectDir });

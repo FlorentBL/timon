@@ -7,11 +7,12 @@
   "exports": { "./client": "./lib/client.js" },
   "files": ["lib", "README.md", "SIGNATURE"],
   "devDependencies": {
-    "@timon-ai/sdk": "^0.37.0"
+    "@timon-ai/sdk": "^0.38.0"
   },
   "timon": {
     "id": "example-publish-dialog",
     "apiVersion": 19,
+    "categories": ["publishing"],
     "kind": "behavior",
     "label": "Plain Publish on GitHub window",
     "description": "Replaces the Publish on GitHub window with a plain one: the text to post, editable, where it goes and as which account, then Publish or Do not publish.",

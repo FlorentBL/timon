@@ -49,7 +49,7 @@ Shipped with the product: can be disabled, never uninstalled.
 
 > **reason**: `string` \| `null`
 
-Why it is not running, when it is not.
+Why it is not running, when it is not: a [PluginSkipReason](PluginSkipReason.md) when `state` is `skipped`.
 
 ***
 

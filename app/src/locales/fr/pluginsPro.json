@@ -1,0 +1,76 @@
+{
+  "pluginsPro": {
+    "name": "Timon Pro",
+    "badge": "Pro",
+    "band": "Votre équipe dans le même Timon : comptes, droits et projets partagés.",
+    "active": "Licence active",
+    "haveLicence": "J’ai une licence",
+    "upgrade": "Passer à Timon Pro",
+    "comingSoon": "Bientôt disponible",
+    "discover": "Découvrir",
+    "discoverNamed": "Découvrir {name}",
+    "discoverOffer": "Découvrir l’offre",
+    "details": "Tous les détails",
+    "adds": "Ce que ça ajoute",
+    "pluginsTitle": "Les plugins de l’offre",
+    "actions": {
+      "plans": "Voir les offres",
+      "activate": "J’ai déjà une licence",
+      "offer": "Voir ce que contient l’offre"
+    },
+    "hero": {
+      "title": "Timon, à plusieurs",
+      "text": "Gardez tout ce que vous avez déjà, et ouvrez-le à votre équipe sur la même installation."
+    },
+    "gate": {
+      "title": "Compris dans Timon Pro",
+      "locked": "Tout est présenté ici. Le téléchargement s’ouvre avec une licence active.",
+      "ended": "La licence est terminée : les comptes de l’équipe sont suspendus, jamais supprimés, et leurs données sont gardées.",
+      "notCovered": "Votre licence ne comprend pas ce plugin."
+    },
+    "refusal": {
+      "license_required": "Ce plugin fait partie de Timon Pro. Activez une licence pour le télécharger.",
+      "license_invalid": "Le catalogue de plugins n’a pas accepté cette licence. Activez-la de nouveau avec votre clé.",
+      "license_inactive": "Cette licence n’est plus active. Renouvelez-la, puis réessayez.",
+      "not_entitled": "Votre licence ne comprend pas ce plugin.",
+      "not_configured": "Le catalogue de plugins ne peut pas livrer les plugins Pro pour le moment. Réessayez plus tard.",
+      "license_unreachable": "Timon n’a pas pu joindre le service de licences pour rafraîchir votre licence. Vérifiez la connexion, puis réessayez."
+    },
+    "gesture": {
+      "activate": "Activer",
+      "renew": "Renouveler",
+      "plans": "Voir les offres"
+    },
+    "ends": {
+      "title": "Si la licence s’arrête",
+      "text": "Les comptes de l’équipe sont suspendus, jamais supprimés. Leurs données sont gardées, et tout revient à l’identique quand la licence reprend."
+    },
+    "compare": {
+      "title": "Ce qui change",
+      "free": "Gratuit",
+      "pro": "Pro",
+      "included": "Inclus",
+      "justYou": "Vous seul",
+      "several": "Autant que votre licence en permet",
+      "rows": {
+        "agents": "Agents, missions, Kanban, voix",
+        "plugins": "Plugins gratuits, connecteurs, skills",
+        "accounts": "Comptes",
+        "groups": "Groupes, permissions, projets partagés",
+        "log": "Journal des comptes et des droits"
+      }
+    },
+    "plugins": {
+      "multi-user": {
+        "name": "Multi-utilisateur",
+        "description": "Invitez votre équipe : comptes, groupes, permissions et projets partagés.",
+        "benefits": {
+          "invitations": "Invitez par lien : chaque personne a son propre compte.",
+          "groups": "Des groupes et des jeux de permissions décident qui voit quoi et qui lance quoi.",
+          "projects": "Partagez un projet avec des lecteurs, des contributeurs ou des gestionnaires.",
+          "log": "Un journal dit ce qui a été fait sur les comptes, les groupes et les droits, et par qui."
+        }
+      }
+    }
+  }
+}

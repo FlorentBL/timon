@@ -7,11 +7,12 @@
   "main": "lib/index.js",
   "files": ["lib", "README.md", "SIGNATURE"],
   "devDependencies": {
-    "@timon-ai/sdk": "^0.37.0"
+    "@timon-ai/sdk": "^0.38.0"
   },
   "timon": {
     "id": "agent-sync-example",
     "apiVersion": 7,
+    "categories": ["agents"],
     "kind": "behavior",
     "label": "Agent sync example",
     "description": "One Timon agent per profile of an external system, created or refreshed in one call, through ctx.agents.",

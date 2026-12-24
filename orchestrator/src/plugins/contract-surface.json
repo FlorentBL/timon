@@ -1,5 +1,5 @@
 {
-  "apiVersion": 37,
+  "apiVersion": 38,
   "members": {
     "accountLinks": {
       "type": "object",
@@ -4564,6 +4564,90 @@
         "|1": "\"badge\"",
         "|2": "\"notifications\"",
         "|3": "\"tray\""
+      }
+    }
+  },
+  "pluginTypes": {
+    "PluginManifest": {
+      "since": 1,
+      "signature": "PluginManifest",
+      "members": {
+        "id": "string",
+        "apiVersion": "number",
+        "kind": "PluginKind[]",
+        "label?": "string | undefined",
+        "description?": "string | undefined",
+        "author?": "string | undefined",
+        "cover?": "string | undefined",
+        "icon?": "string | undefined",
+        "screenshots": "string[]",
+        "title?": "string | undefined",
+        "summary?": "string | undefined",
+        "categories?": "string[] | undefined",
+        "keywords?": "string[] | undefined",
+        "homepage?": "string | undefined",
+        "repository?": "string | undefined",
+        "support?": "string | undefined",
+        "palette?": "string[] | undefined",
+        "permissions": "PluginPermission[]",
+        "client?": "{ slots: string[]; external: string[]; mode: \"esm\" | \"iframe\"; } | undefined",
+        "declares": "Record<string, \"single\" | \"list\" | \"keyed\">",
+        "route?": "string | undefined",
+        "modifies": "string[]",
+        "contains": "string[]",
+        "settings": "PluginSetting[]",
+        "webhooks?": "PluginWebhookDecl[] | undefined",
+        "backends?": "unknown[] | undefined",
+        "provider?": "PluginProviderDecl | undefined",
+        "dictation?": "{ engines: { id: string; runtime: \"page\" | \"daemon\"; egress: \"daemon\" | \"none\" | string[]; }[]; models?: string | undefined; } | undefined",
+        "mascot?": "PluginMascotDecl | undefined",
+        "team?": "{ manifest: string; } | undefined",
+        "standalone?": "PluginStandaloneDecl | undefined",
+        "secrets?": "PluginSecretDecl[] | undefined",
+        "http?": "PluginHttpDecl | undefined",
+        "mcpServers?": "PluginMcpServerDecl[] | undefined",
+        "migrations?": "string | undefined",
+        "listens?": "string[] | undefined",
+        "google?": "PluginGoogleDecl | undefined",
+        "routes?": "PluginRoutesDecl | undefined",
+        "license": "{ required: boolean; features?: string[] | undefined; }"
+      }
+    },
+    "PluginPresentation": {
+      "since": 38,
+      "signature": "PluginPresentation",
+      "members": {
+        "label?": "string | undefined",
+        "title?": "string | undefined",
+        "summary?": "string | undefined",
+        "description?": "string | undefined",
+        "author?": "string | undefined",
+        "cover?": "string | undefined",
+        "icon?": "string | undefined",
+        "screenshots": "string[]",
+        "categories?": "string[] | undefined",
+        "keywords?": "string[] | undefined",
+        "homepage?": "string | undefined",
+        "repository?": "string | undefined",
+        "support?": "string | undefined",
+        "palette?": "string[] | undefined"
+      }
+    },
+    "PluginSkipReason": {
+      "since": 38,
+      "signature": "PluginSkipReason",
+      "members": {
+        "|0": "\"skipped:api-version\"",
+        "|1": "\"skipped:duplicate-id\"",
+        "|2": "\"skipped:forbidden-inject\"",
+        "|3": "\"skipped:import\"",
+        "|4": "\"skipped:manifest\"",
+        "|5": "\"skipped:migration\"",
+        "|6": "\"skipped:node-engine\"",
+        "|7": "\"skipped:revoked\"",
+        "|8": "\"skipped:tampered\"",
+        "|9": "\"skipped:unlicensed\"",
+        "|10": "\"skipped:unsigned\""
       }
     }
   }

@@ -42,7 +42,8 @@ const TITLED = [
   'memory_show', 'notify', 'agent_reply',
   // mcp-tools-system.mjs
   'browser_recording_get',
-  'browser_annotations_get', 'browser_annotations_resolve', 'plugin_list', 'plugin_set_enabled', 'doctor',
+  'browser_annotations_get', 'browser_annotations_resolve', 'plugin_list', 'plugin_set_enabled',
+  'marketplace_search', 'marketplace_get', 'doctor',
   'health', 'backup_status', 'backup_enable',
   // mcp-tools-widgets.mjs
   'widgets_get', 'widgets_propose', 'widgets_preset_save',

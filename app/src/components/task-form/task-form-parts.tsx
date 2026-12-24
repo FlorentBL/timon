@@ -33,7 +33,7 @@ export { Field, PAPER_CLASS } from '@/components/form-field';
 export { AttachmentsField, type AttachmentItem } from '@/components/attachments-field';
 
 export const INPUT_CLASS =
-  'w-full rounded-lg bg-muted/50 px-3 py-1.5 text-[13px] text-foreground placeholder:text-muted-foreground/70 outline-none transition-colors hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 [@media_(pointer:coarse)]:text-[16px]';
+  'w-full rounded-lg bg-field/50 px-3 py-1.5 text-[13px] text-foreground placeholder:text-muted-foreground/70 outline-none transition-colors hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 [@media_(pointer:coarse)]:text-[16px]';
 
 /** A control of the right column: white on the block's tint in the light theme, a shade darker on hover. */
 export const FIELD_PAPER_CLASS = 'bg-white hover:bg-white/60 dark:bg-muted/50 dark:hover:bg-muted/80';
@@ -232,7 +232,7 @@ export function ChoiceSelect<V extends string | number>({ id, label, value, opti
         aria-label={`${label}: ${current?.label ?? ''}`}
         onClick={() => setOpen((o) => !o)}
         className={cn(
-          'inline-flex h-7 min-w-0 max-w-full cursor-pointer items-center gap-1.5 rounded-md bg-muted/50 px-2 text-[13px] text-foreground transition-colors hover:bg-muted/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+          'inline-flex h-7 min-w-0 max-w-full cursor-pointer items-center gap-1.5 rounded-md bg-field/50 px-2 text-[13px] text-foreground transition-colors hover:bg-muted/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
           className,
         )}
       >

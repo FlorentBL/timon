@@ -1,0 +1,218 @@
+{
+  "connectorsSpace": {
+    "account": {
+      "title": "Da sua conta do claude.ai",
+      "found": "{count, plural, one {# conector encontrado} other {# conectores encontrados}}",
+      "allowed": "Seus agentes Claude podem usá-los.",
+      "blocked": "Bloqueados: nenhum agente pode usá-los.",
+      "showList": "Ver a lista",
+      "hideList": "Ocultar a lista",
+      "remove": "Remover do Timon",
+      "removedToast": "Removidos do Timon. Para trazê-los de volta: a página do provedor Anthropic.",
+      "allow": "Permitir",
+      "allowLabel": "Permitir os conectores do claude.ai",
+      "notes": "Seu conector de notas ({name}) é um deles: os agentes de tarefa e o bibliotecário não o têm.",
+      "locked": "Definido pelo ambiente ou pelo arquivo de configuração."
+    },
+    "state": {
+      "unchecked": "Ainda não verificado",
+      "available": "Não conectado",
+      "signin": "Login necessário",
+      "expired": "Entre novamente",
+      "failed": "Sem resposta",
+      "held": "Precisa do cofre",
+      "signinNote": "Você ainda não fez login, então os agentes não podem usá-lo.",
+      "expiredNote": "O login expirou ou foi recusado. Entre novamente para restaurar o acesso.",
+      "failedNote": "Não respondeu na última tentativa do Timon.",
+      "claudeSignIn": "Faça login pelo Claude: o Timon não pode fazer isso por você.",
+      "connected": "Conectado"
+    },
+    "origin": {
+      "catalog": "Conector oficial",
+      "manual": "Adicionado neste computador",
+      "plugin": "Trazido por um plugin",
+      "google": "Conector do Google",
+      "claude_ai": "Da sua conta claude.ai",
+      "claude_cli": "Da sua configuração local do Claude",
+      "agent": "Adicionado pelo agente {agent}"
+    },
+    "remove": {
+      "unknown": "Os agentes que o usam perdem as ferramentas na próxima inicialização.",
+      "nobody": "Nenhum agente o usa.",
+      "losers": "Estes agentes perdem as ferramentas na próxima inicialização: {agents}.",
+      "disconnect": "O Timon remove o servidor, com a chave, se houver.",
+      "all": "Todos os seus agentes perdem as ferramentas na próxima inicialização."
+    },
+    "agents": {
+      "loadFailed": "O Timon não conseguiu carregar seus agentes. Você pode escolhê-los depois.",
+      "none": "Você ainda não tem um agente para recebê-lo.",
+      "failed": "Não foi possível atualizar alguns agentes: {error}",
+      "count": "{count, plural, one {# agente} other {# agentes}}"
+    },
+    "connect": {
+      "title": "Conectar {name}",
+      "oauth": "Você entra em {publisher}: o Timon nunca vê sua senha.",
+      "continue": "Continuar em {publisher}",
+      "retry": "Tentar de novo"
+    },
+    "repair": {
+      "secrets": "Abrir Segredos",
+      "google": "Ajustes do Google",
+      "signin": "Entrar",
+      "reconnect": "Reconectar",
+      "plugin": "Abrir o plugin",
+      "key": "Substituir a chave",
+      "edit": "Revisar os ajustes",
+      "named": "{action}: {name}"
+    },
+    "edit": "Editar",
+    "editNamed": "Editar {name}",
+    "deleteNamed": "Excluir {name}",
+    "card": {
+      "connectNamed": "Conectar {name}",
+      "reconnectNamed": "Reconectar {name}"
+    },
+    "home": {
+      "title": "Seus agentes trabalham nas suas ferramentas",
+      "manage": "Gerenciar",
+      "nothing": "Nada conectado ainda. Escolha um serviço abaixo ou adicione seu próprio servidor MCP.",
+      "nothingReadOnly": "Nada conectado ainda. Peça a um administrador que conecte um serviço."
+    },
+    "bento": {
+      "label": "Para que servem os conectores",
+      "see": "Ver {name}",
+      "askTitle": "Peça, e ele vai buscar",
+      "askText": "Depois que você conecta um serviço, seus agentes leem e agem nele quando você pede."
+    },
+    "connected": {
+      "empty": "Nada conectado ainda"
+    },
+    "outcome": {
+      "done": "{name} está conectado.",
+      "failed": "Não foi possível entrar em {name}: {error}"
+    },
+    "page": {
+      "overview": "Visão geral",
+      "agents": "Agentes",
+      "tools": "Ferramentas",
+      "usedBy": "Quem usa",
+      "usedByNobody": "Nenhum agente ainda",
+      "lastSeen": "Última resposta",
+      "endpoint": "Endpoint MCP",
+      "google": "Você gerencia este servidor pelo conector do Google.",
+      "env": "Variáveis de ambiente: {names}. Os valores ficam ocultos.",
+      "headers": "Cabeçalhos: {names}. Os valores ficam ocultos.",
+      "shadows": "Este servidor usa o ID do conector oficial {name}. Exclua-o para conectar o oficial.",
+      "agentsClaude": "O Claude o ativa para os agentes que rodam no Claude. Você pode desativá-lo para cada agente na barra lateral do chat.",
+      "agentsFirst": "Conecte primeiro e depois escolha quem pode usar.",
+      "agentsUnknown": "Sua conta não pode ver quais agentes o usam.",
+      "agentsReadOnly": "Só quem gerencia agentes pode mudar isso.",
+      "agentsNextStart": "As mudanças valem a partir da próxima inicialização de um agente."
+    },
+    "copy": "Copiar",
+    "copyNamed": "Copiar: {name}",
+    "copied": "Copiado",
+    "copyFailed": "Não foi possível copiar",
+    "access": {
+      "title": "Quem pode usar?",
+      "all": "Todo o Timon",
+      "allHint": "Todos os seus agentes, e os que você criar depois.",
+      "some": "Alguns agentes",
+      "someHint": "Você escolhe quais.",
+      "chosen": "{count, plural, one {# escolhido} other {# escolhidos}}",
+      "search": "Buscar um agente ou um projeto",
+      "wholeProject": "Projeto inteiro",
+      "removeProject": "Remover",
+      "wholeProjectNamed": "Dar ao projeto {name} inteiro",
+      "removeProjectNamed": "Remover do projeto {name}",
+      "noMatch": "Nenhum agente com esse nome.",
+      "leaveOut": "Desmarque um agente para deixá-lo de fora.",
+      "noProject": "Sem projeto"
+    },
+    "add": {
+      "title": "Adicionar um servidor MCP",
+      "intro": "Cole o que a documentação do serviço fornece. O Timon reconhece o resto.",
+      "pasteLabel": "Endereço, comando ou configuração",
+      "pasteHere": "Um endereço, um comando ou um bloco de configuração",
+      "unread": "O Timon não reconhece este texto. Ele espera um endereço https, um comando como npx ou um bloco JSON.",
+      "byHand": "Preencher à mão",
+      "tryWith": "Experimentar com",
+      "example": {
+        "address": "Um endereço",
+        "command": "Um comando",
+        "config": "Uma configuração"
+      },
+      "several": "{count, plural, one {# servidor neste bloco} other {Este bloco descreve # servidores. Escolha um.}}",
+      "nameLabel": "Nome do servidor",
+      "namePlaceholder": "Dê um nome ao servidor",
+      "localCommand": "Programa executado neste computador · {command}",
+      "local": "Programa neste computador",
+      "onlineHost": "Serviço online · {host}",
+      "online": "Serviço online",
+      "kind": "Tipo de servidor",
+      "inVault": "Guardada no cofre",
+      "kept": "Salvo: digite para substituir",
+      "pasteValue": "Cole o valor",
+      "folderOrFile": "Pasta ou arquivo",
+      "tabs": {
+        "label": "Configurações do servidor",
+        "essential": "Essencial",
+        "connection": "Conexão",
+        "details": "Detalhes",
+        "missing": "Falta um valor"
+      },
+      "description": "Descrição",
+      "descriptionHint": "O que este servidor permite fazer",
+      "address": "Endereço",
+      "command": "Comando",
+      "headers": "Cabeçalhos",
+      "variables": "Variáveis",
+      "optional": "Opcional",
+      "pairName": "Nome",
+      "pairValue": "Valor",
+      "removePair": "Remover {name}",
+      "addHeader": "Adicionar um cabeçalho",
+      "addVariable": "Adicionar uma variável",
+      "id": "Identificador",
+      "idHint": "Calculado a partir do nome",
+      "badId": "O identificador aceita apenas letras minúsculas, números, pontos, hifens e sublinhados.",
+      "takenId": "Outro servidor já usa este identificador. Escolha outro.",
+      "submit": "Verificar e adicionar",
+      "checking": "Verificando…",
+      "checkingNote": "A primeira execução com npx pode baixar o programa e levar até dois minutos.",
+      "failedTitle": "{name} não passou na verificação",
+      "stricter": "A verificação executa o programa com mais restrições que uma missão: pode falhar aqui e funcionar para seus agentes.",
+      "anyway": "Adicionar mesmo assim",
+      "fix": "Corrigir",
+      "untried": "Adicionado sem passar na verificação."
+    },
+    "check": {
+      "unreachable": "O Timon não conseguiu alcançá-lo. Confira o endereço ou o comando.",
+      "command_not_found": "O programa do comando não está instalado neste computador.",
+      "key_refused": "O serviço recusou a chave.",
+      "timeout": "Demorou demais para responder.",
+      "not_mcp": "Respondeu, mas não como um servidor MCP.",
+      "address_refused": "Sua conta não pode verificar endereços deste computador nem da rede local.",
+      "launch_refused": "O Timon não iniciou o programa: a verificação não é permitida."
+    },
+    "done": {
+      "title": "{name} está pronto",
+      "everyone": "Todos os seus agentes podem usá-lo.",
+      "one": "{name} pode usá-lo.",
+      "many": "{count, plural, one {# agente pode usá-lo.} other {# agentes podem usá-lo.}}",
+      "tools": "{count, plural, one {# ferramenta encontrada} other {# ferramentas encontradas}}",
+      "close": "Concluir"
+    },
+    "wait": {
+      "title": "Conclua em {publisher}",
+      "text": "Uma página de login foi aberta. Depois volte aqui: esta janela se atualiza sozinha.",
+      "pending": "Aguardando sua autorização",
+      "reopen": "Reabrir a página"
+    },
+    "editor": {
+      "title": "Editar {name}",
+      "oauthHint": "Se o servidor pedir login, autorize aqui: o {brand} guarda os tokens neste computador e os envia por você, sem colar um cabeçalho Authorization.",
+      "idFixed": "Não pode ser alterado"
+    }
+  }
+}

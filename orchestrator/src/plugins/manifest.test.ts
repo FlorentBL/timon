@@ -16,6 +16,7 @@ import {
   readManifest, PLUGIN_API_VERSION, SLOT_API_VERSIONS, ALLOWED_INJECT, PLUGIN_PERMISSIONS, SENSITIVE_PLUGIN_PERMISSIONS, ORDINARY_PLUGIN_PERMISSIONS,
   dictationEgressLines, PluginManifestSchema, PLUGIN_KINDS,
   PROVIDER_CREDENTIAL_DIRS_MAX, PROVIDER_CREDENTIAL_DIRS_LEGACY_MAX, PROVIDER_CREDENTIAL_DIRS_API_VERSION,
+  PRESENTATION_API_VERSION, PRESENTATION_FIELDS,
 } from './manifest.js';
 
 /** A plugin `package.json`, overriding only what the test observes. */
@@ -348,6 +349,115 @@ test('icon is an SVG of the package, never a URL nor a raster', () => {
     assert.ok(!res.ok, `icon \`${icon}\` should have been refused`);
     assert.match(res.message, /icon/);
   }
+});
+
+/** Every presentation field, valid. */
+const PRESENTATION = {
+  title: 'Acme CRM sync — your contacts in every agent',
+  summary: 'Keeps the Acme CRM contacts a mission reads up to date.',
+  categories: ['productivity', 'crm'],
+  keywords: ['crm', 'contacts', 'Acme'],
+  homepage: 'https://acme.test/timon',
+  repository: 'https://github.com/acme/timon-crm-sync',
+  support: 'help@acme.test',
+  palette: ['#24292F', '#f38020'],
+};
+
+test('an invalid palette is ignored at every contract, never a refusal', () => {
+  const invalid = [
+    ['#24292F'],
+    ['#111111', '#222222', '#333333', '#444444', '#555555'],
+    ['#24292F', 'rebeccapurple'],
+    ['#24292F', '#abc'],
+    ['#24292F', '#000000;background:url(https://evil.test)'],
+    '#24292F',
+    42,
+  ];
+  for (const apiVersion of [PRESENTATION_API_VERSION - 1, PRESENTATION_API_VERSION]) {
+    for (const palette of invalid) {
+      const res = readManifest(pkg({ apiVersion, palette }));
+      assert.ok(res.ok, `${apiVersion} ${JSON.stringify(palette)}: ${res.ok ? '' : res.message}`);
+      assert.equal(res.manifest.palette, undefined, JSON.stringify(palette));
+    }
+  }
+});
+
+test('a manifest written before the presentation fields reads the same', () => {
+  const res = readManifest(pkg({ apiVersion: 1, label: 'Acme', description: 'Sync.', author: 'Acme' }));
+  assert.ok(res.ok, res.ok ? '' : res.message);
+  for (const key of Object.keys(PRESENTATION)) {
+    assert.equal(key in res.manifest, false, `${key} stays absent, not defaulted`);
+  }
+  assert.equal(res.manifest.label, 'Acme');
+});
+
+test('the presentation fields are read from contract 38', () => {
+  const res = readManifest(pkg({ apiVersion: PRESENTATION_API_VERSION, ...PRESENTATION }));
+  assert.ok(res.ok, res.ok ? '' : res.message);
+  assert.deepEqual(
+    Object.fromEntries(Object.keys(PRESENTATION).map((key) => [key, res.manifest[key as keyof typeof PRESENTATION]])),
+    PRESENTATION,
+  );
+  const page = readManifest(pkg({ support: 'https://acme.test/help' }));
+  assert.ok(page.ok, page.ok ? '' : page.message);
+  assert.equal(page.manifest.support, 'https://acme.test/help');
+});
+
+test('an invalid presentation field refuses a manifest of contract 38, with its path', () => {
+  const invalid: Array<[string, unknown]> = [
+    ['title', ''],
+    ['title', 'two\nlines'],
+    ['title', 'x'.repeat(101)],
+    ['summary', 'x'.repeat(201)],
+    ['summary', 42],
+    ['categories', []],
+    ['categories', ['Productivity']],
+    ['categories', ['a', 'bb', 'cc', 'dd'].map((c) => `cat-${c}`)],
+    ['categories', ['crm', 'crm']],
+    ['keywords', ['x'.repeat(33)]],
+    ['keywords', Array.from({ length: 11 }, (_, i) => `k${i}`)],
+    ['keywords', ['CRM', 'crm']],
+    ['homepage', 'http://acme.test'],
+    ['homepage', 'javascript:alert(1)'],
+    ['homepage', 'https://user:secret@acme.test'],
+    ['homepage', 'acme.test'],
+    ['repository', { type: 'git', url: 'git+https://github.com/acme/x.git' }],
+    ['repository', 'git+https://github.com/acme/x.git'],
+    ['support', 'not an address'],
+    ['support', 'mailto:help@acme.test'],
+    ['support', 'ftp://acme.test'],
+  ];
+  for (const [key, value] of invalid) {
+    const res = readManifest(pkg({ apiVersion: PRESENTATION_API_VERSION, [key]: value }));
+    assert.ok(!res.ok, `${key}: ${JSON.stringify(value)} must be refused`);
+    assert.equal(res.code, 'manifest');
+    assert.match(res.message, new RegExp(`${key}`), `the refusal names \`${key}\``);
+  }
+});
+
+test('below contract 38 an invalid presentation field is dropped, never a refusal', () => {
+  // A key the daemon ignored before 38 cannot start refusing a plugin already installed.
+  const res = readManifest(pkg({
+    apiVersion: PRESENTATION_API_VERSION - 1,
+    repository: { type: 'git', url: 'git+https://github.com/acme/x.git' },
+    title: '',
+    summary: PRESENTATION.summary,
+  }));
+  assert.ok(res.ok, res.ok ? '' : res.message);
+  assert.equal('repository' in res.manifest, false);
+  assert.equal('title' in res.manifest, false);
+  assert.equal(res.manifest.summary, PRESENTATION.summary, 'a valid one is kept');
+  // The rest of the manifest is judged as before.
+  const broken = readManifest(pkg({ apiVersion: 10, repository: 42, icon: 'icon.png' }));
+  assert.ok(!broken.ok);
+  assert.match(broken.message, /icon/);
+  assert.doesNotMatch(broken.message, /repository/);
+});
+
+test('the presentation fields are listed once, for the manifest and for its leniency', () => {
+  const schemaKeys = Object.keys(PluginManifestSchema.shape);
+  for (const key of Object.keys(PRESENTATION_FIELDS)) assert.ok(schemaKeys.includes(key), key);
+  assert.deepEqual(Object.keys(PRESENTATION_FIELDS).sort(), Object.keys(PRESENTATION).sort());
 });
 
 test('the `examples/plugin-*` templates are accepted by the schema', async () => {
@@ -930,6 +1040,38 @@ test('the agent folders slot opens in wave 20', () => {
   const res = readManifest(pkg({ apiVersion: 20, client: { slots: ['agent.folders'] } }));
   assert.ok(res.ok, res.ok ? '' : res.message);
   assert.equal(SLOT_API_VERSIONS['agent.folders'], 20);
+});
+
+test('the three marketplace slots open in wave 38', () => {
+  // `useMarketplaceCard` and `useMarketplacePage` are missing from a host 36,
+  // the last one published before them: a manifest naming one of the slots
+  // must declare 38, or its browser half would die there on a missing import.
+  for (const slot of ['marketplace.card', 'marketplace.page', 'marketplace.plugin.section']) {
+    const message = refusal(pkg({ apiVersion: 37, client: { slots: [slot] } }));
+    assert.ok(message.includes(`names \`${slot}\`, which needs \`apiVersion: 38\``), message);
+    const res = readManifest(pkg({ apiVersion: 38, client: { slots: [slot] } }));
+    assert.ok(res.ok, res.ok ? '' : res.message);
+    assert.equal(SLOT_API_VERSIONS[slot], 38);
+  }
+});
+
+test('the four shared pieces of the Plugins area open in wave 38', () => {
+  // Their hooks (`usePluginRow`…) are missing from a host 36: an occupant must declare 38.
+  for (const slot of ['plugins.tile', 'plugins.cover', 'plugins.row', 'plugins.install', 'plugins.empty', 'plugins.bento', 'items.tile', 'items.row', 'items.page']) {
+    const message = refusal(pkg({ apiVersion: 37, client: { slots: [slot] } }));
+    assert.ok(message.includes(`names \`${slot}\`, which needs \`apiVersion: 38\``), message);
+    const res = readManifest(pkg({ apiVersion: 38, client: { slots: [slot] } }));
+    assert.ok(res.ok, res.ok ? '' : res.message);
+  }
+});
+
+test('the two shared pieces of the skill screens open in wave 38', () => {
+  for (const slot of ['skills.recipients', 'skills.holders']) {
+    const message = refusal(pkg({ apiVersion: 37, client: { slots: [slot] } }));
+    assert.ok(message.includes(`names \`${slot}\`, which needs \`apiVersion: 38\``), message);
+    const res = readManifest(pkg({ apiVersion: 38, client: { slots: [slot] } }));
+    assert.ok(res.ok, res.ok ? '' : res.message);
+  }
 });
 
 test('the pull request window slot opens in wave 20', () => {

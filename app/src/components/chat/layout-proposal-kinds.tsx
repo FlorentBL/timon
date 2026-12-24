@@ -15,6 +15,7 @@ import { t } from '@/lib/i18n';
 import { loadLayout, saveLayout } from '@/lib/ui-layout-store';
 import { sharedNavScope, workspaceScope } from '@/lib/workspace-scope';
 import { NAV_PROPOSAL_KIND, parseNavProposal, withHidden } from '@/lib/nav-hidden';
+import { mergedNavRow } from '@/lib/nav-merged';
 import { NAV_SEPARATOR, navLayoutOf, proposedNavLayout, withNavLayout } from '@/lib/nav-order';
 import { slotEntries } from '@/lib/plugin-host/slots';
 import {
@@ -300,7 +301,7 @@ async function applyNav(payload: unknown, ctx: ApplyContext): Promise<ApplyResul
   const scope = await sharedNavScope(ctx.owner);
   const loaded = await loadLayout({ scope, storage: null });
   if (!loaded.ok) return { ok: false, missing: [] };
-  let row: unknown = loaded.raw;
+  let row: unknown = mergedNavRow(loaded.raw);
   if (proposal.hidden) row = withHidden(row, proposal.hidden);
   if (proposal.order || proposal.footer) {
     const keys = slotEntries('nav.item').map((e) => e.key);

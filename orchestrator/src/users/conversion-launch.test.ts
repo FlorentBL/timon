@@ -41,6 +41,11 @@ const { callerFromRequest } = await import('../plugins-bundled/secrets-vault/cal
 const { dbApi } = await import('../db.js');
 const { CONVERSION_BACKEND_REFUSAL, conversionAgentRefusal } = await import('./conversion-mission.js');
 const { refreshToolsCacheFromInit } = await import('../mcp.js');
+const { setSetting } = await import('../settings.js');
+
+// What a conversion cuts is under test against a mission that keeps them: the global switch allows.
+delete process.env.TIMON_ACCOUNT_CONNECTORS;
+setSetting('TIMON_ACCOUNT_CONNECTORS', 'allowed');
 
 // Two account connectors claude reported, the notes connector among them (the one kept for every task mission).
 refreshToolsCacheFromInit({ tools: [], mcp_servers: [{ name: 'claude.ai Notes', status: 'connected' }, { name: 'claude.ai Gmail', status: 'connected' }] });

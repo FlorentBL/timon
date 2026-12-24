@@ -7,11 +7,12 @@
   "exports": { "./client": "./lib/client.js" },
   "files": ["lib", "README.md", "SIGNATURE"],
   "devDependencies": {
-    "@timon-ai/sdk": "^0.37.0"
+    "@timon-ai/sdk": "^0.38.0"
   },
   "timon": {
     "id": "example-pull-request-dialog",
     "apiVersion": 20,
+    "categories": ["development"],
     "kind": "behavior",
     "label": "Compact pull request window",
     "description": "Replaces a pull request's detail window with a compact one: where it stands, its checks one line each with the log of a failure, and its gestures.",

@@ -1,0 +1,70 @@
+{
+  "pluginsPlugin": {
+    "back": "Retour",
+    "unknown": "Ce plugin n'est pas ici",
+    "open": "Ouvrir {name}",
+    "active": "Actif",
+    "category": "Catégorie",
+    "identifier": "Identifiant",
+    "publisher": "Éditeur",
+    "publisherAll": "Tous ses plugins",
+    "similar": "Dans la même catégorie",
+    "shot": "Capture {number} de {name}",
+    "shotPick": "Capture {number}",
+    "tabs": {
+      "overview": "Présentation",
+      "settings": "Réglages",
+      "permissions": "Autorisations",
+      "versions": "Versions"
+    },
+    "permissions": {
+      "summary": "Ce qu'il peut faire",
+      "all": "Voir toutes les autorisations",
+      "contacts": "Il contacte {hosts}.",
+      "added": "La version {version} demande en plus",
+      "consent": "Une mise à jour qui en demande plus attend toujours votre accord."
+    },
+    "settings": {
+      "section": "Réglages",
+      "set": "Renseigné",
+      "notSet": "Non renseigné",
+      "on": "Activé",
+      "off": "Désactivé",
+      "change": "Modifier",
+      "changeNamed": "Modifier {name}",
+      "own": "Page de réglages de {name}",
+      "provider": "Comptes et modèles",
+      "open": "Ouvrir",
+      "nothing": "Rien à régler",
+      "nothingHint": "Il fonctionne tel quel."
+    },
+    "uninstall": {
+      "title": "Désinstaller {name}",
+      "hint": "Ses données et ses réglages sont gardés."
+    },
+    "warnings": {
+      "unsigned": "Timon n'a pas pu vérifier de signature pour ce paquet : rien ne dit qui l'a publié ni qu'il n'a pas été modifié."
+    },
+    "where": {
+      "title": "Où il apparaît",
+      "everywhere": { "name": "Partout", "text": "Les couleurs de toute l'interface" },
+      "page": { "name": "Une page", "text": "Avec son entrée dans la navigation", "at": "Avec son entrée dans la navigation : {route}" },
+      "nav": { "name": "La navigation", "text": "Une entrée dans la barre de gauche" },
+      "widget": { "name": "Un widget", "text": "À placer dans le cockpit ou à côté d'un chat" },
+      "island": { "name": "Un îlot", "text": "Ouvert à côté d'une conversation" },
+      "conversation": { "name": "Les conversations", "text": "Dans les messages d'un chat" },
+      "composer": { "name": "La zone de saisie", "text": "Là où vous écrivez ou dictez" },
+      "model": { "name": "Le choix du modèle", "text": "Dans la zone de saisie et chez chaque agent" },
+      "overlay": { "name": "Par-dessus l'écran", "text": "Une pastille flottante, à déplacer" },
+      "notices": { "name": "Les avis", "text": "Les bandeaux et fenêtres qui vous préviennent" },
+      "kanban": { "name": "Le Kanban", "text": "Sur les tâches du tableau" },
+      "agents": { "name": "Les agents", "text": "Dans les écrans des agents" },
+      "projects": { "name": "Les projets", "text": "Dans les écrans des projets" },
+      "plugins": { "name": "Marketplace", "text": "Dans les écrans Marketplace" },
+      "apps": { "name": "Les applications", "text": "Dans la liste des applications" },
+      "dialogs": { "name": "Les fenêtres", "text": "Les fenêtres de confirmation et de choix de dossier" },
+      "settings": { "name": "Les réglages", "text": "Une section dans les réglages de Timon" },
+      "providers": { "name": "Les fournisseurs", "text": "Dans les réglages de vos fournisseurs d'IA" }
+    }
+  }
+}

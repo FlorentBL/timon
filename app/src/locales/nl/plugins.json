@@ -147,7 +147,7 @@
         "description": "Je account, de sessies en het inlogscherm."
       },
       "@timon/plugins": {
-        "label": "Plug-ingalerij",
+        "label": "Marketplace",
         "description": "Toont meegeleverde modules en pakketten van derden, en schrijft hun aan/uit-toestand."
       },
       "@timon/secrets-vault": {
@@ -290,6 +290,10 @@
         "label": "Videofabriek",
         "description": "Rendert video's uit een stilstaand beeld en een prompt."
       },
+      "@timon/marketplace": {
+        "label": "Plugincatalogus",
+        "description": "Doorzoekt de online catalogus van plugins op timon-ai.com, ondertekend door Timon, en bewaart die voor offline gebruik. Uitgeschakeld maakt niets contact met de site en toont Marketplace alleen de geïnstalleerde plugins."
+      },
       "@timon/telemetry": {
         "label": "Gebruiksstatistieken",
         "description": "Stuurt anonieme gebruiksstatistieken naar het Timon-team: welke functies worden gebruikt, hoe beurten verlopen, waar de configuratie stokt. Nooit je inhoud, namen of paden. Kan worden uitgezet in de privacyinstellingen."
@@ -329,11 +333,9 @@
     },
     "install": {
       "sectionLabel": "Plug-in installeren",
-      "button": "Plug-in installeren",
       "reading": "Lezen…",
       "pickFolder": "Plug-inmap kiezen…",
       "pickArchive": "Een plug-inarchief kiezen (.tgz of .zip)…",
-      "hintDesktop": "Een plug-inmap, of het .tgz- of .zip-archief ervan. Je ziet de details voordat er iets wordt geïnstalleerd.",
       "available": "Gevonden in de plug-inmap, niet geïnstalleerd ({count})",
       "previewFailed": "Kan deze plug-in niet lezen",
       "pickerFailed": "De bestandskiezer kon niet worden geopend.",
@@ -358,7 +360,6 @@
       },
       "alreadyInstalled": "Versie {version} is al geïnstalleerd. Installeren vervangt haar.",
       "replacesPackage": "Deze id hoorde bij {pkg}, een ander pakket dat niet meer is geïnstalleerd. Dit pakket installeren trekt in wat aan {pkg} was toegekend: kluisgeheimen, geopende hosts, goedkeuringen. De instellingen en opgeslagen gegevens worden verwijderd (geheime instellingen moeten opnieuw worden ingevoerd) en de gegevensmap gaat naar de prullenbak. Gebruikersverbindingen gaan terug naar goedkeuring en hun sleutels worden verwijderd.",
-      "updatesUnsigned": "Update vanaf een niet-ondertekende kopie van dit pakket: gegevens, instellingen en toekenningen blijven behouden.",
       "childReplacesPackage": "{id}, meegebracht door deze bundel, neemt een id over die hoorde bij {pkg}, een ander pakket dat niet meer is geïnstalleerd. Installeren trekt in wat aan {pkg} was toegekend: kluisgeheimen, geopende hosts, goedkeuringen. De instellingen en opgeslagen gegevens worden verwijderd (geheime instellingen moeten opnieuw worden ingevoerd) en de gegevensmap gaat naar de prullenbak. Gebruikersverbindingen gaan terug naar goedkeuring en hun sleutels worden verwijderd.",
       "childrenAccess": {
         "title": "De plug-ins die deze bundel meebrengt",
@@ -448,12 +449,12 @@
         "refused": "Dit programma mag nooit door een plug-in worden uitgevoerd.",
         "not-provider": "Deze plug-in is geen provider.",
         "not-grantable": "Een aangevinkt geheim kan niet via dit blad worden toegekend.",
-        "conflict": "De kluis weigerde de toekenning: een geheim met deze naam is daar al toegekend. Los het op via de pagina Geheimen."
+        "conflict": "De kluis weigerde de toekenning: een geheim met deze naam is daar al toegekend. Los het op via de pagina Geheimen.",
+        "unreviewed-acknowledgement-required": "Niemand heeft deze plug-in nagekeken en hij vraagt gevoelige rechten: accepteer ze eerst op het installatievenster."
       },
       "pickFolderRemote": "Een plug-inmap kiezen op de verbonden machine…",
       "pickArchiveRemote": "Een plug-inarchief kiezen op de verbonden machine…",
-      "uploadArchive": "Een archief versturen vanaf deze computer…",
-      "hintRemote": "Een plug-inmap of het .tgz- of .zip-archief ervan op de machine waarmee dit venster is verbonden, of een archief verstuurd vanaf deze computer. Je ziet de details voordat er iets wordt geïnstalleerd."
+      "uploadArchive": "Een archief versturen vanaf deze computer…"
     },
     "spawn": {
       "title": "Missies starten",
@@ -497,7 +498,6 @@
       "removeFailed": "De installatie kon niet worden verwijderd: {reason}",
       "trashFailed": "{count, plural, one {Deze agent kon} other {Deze agents konden}} niet naar de prullenbak: {names}",
       "members": "Team",
-      "insertsNone": "niets: een teampakket maakt alleen agents",
       "cardLine": "{names} · {count, plural, =0 {nog niet ingesteld} one {in # project} other {in # projecten}}",
       "from": "Uit {name} {version}",
       "fromDetail": "door {name} · geïnstalleerd op {date}",
@@ -505,7 +505,7 @@
       "pickTitle": "Al geïnstalleerde teams",
       "pickDescription": "Kies een ingeschakeld teampakket. Er wordt niets geïnstalleerd vóór de laatste stap van de assistent.",
       "pickEmpty": "Er is geen teampakket ingeschakeld.",
-      "pickBrowse": "Zoek er een in Plugins",
+      "pickBrowse": "Zoek er een in Marketplace",
       "pickLine": "{count, plural, one {# agent} other {# agents}} · {installed, plural, =0 {nog niet ingesteld} one {in # project} other {in # projecten}}",
       "roles": "Rollen",
       "rolesHint": "ingesteld in een nieuw project dat het team aanmaakt",
@@ -520,6 +520,95 @@
         "doc": "Documentatie",
         "chore": "Klusjes"
       }
+    },
+    "catalog": {
+      "publisher": "Gepubliceerd door {publisher}",
+      "trust": {
+        "official": "Officieel",
+        "verified": "Geverifieerd",
+        "community": "Community"
+      },
+      "trustHint": {
+        "official": "Gemaakt door het Timon-team.",
+        "verified": "Iemand heeft de code gelezen en de identiteit van de uitgever is gecontroleerd.",
+        "community": "Alleen automatische controles: niemand heeft de code al gelezen."
+      },
+      "disclaimerTitle": {
+        "official": "Plug-in van Timon",
+        "verified": "Plug-in van derden, nagekeken",
+        "community": "Niet geverifieerd"
+      },
+      "disclaimer": {
+        "official": "Gemaakt door het Timon-team. Na installatie draait hij in Timon met de rechten van je account.",
+        "verified": "Iemand heeft deze plug-in nagekeken voordat hij in de catalogus kwam, maar Timon garandeert niet wat hij doet. Na installatie draait hij in Timon met de rechten van je account.",
+        "community": "Timon heeft deze plug-in automatisch gecontroleerd en ondertekend, maar niemand bij Timon heeft de code nagekeken. Na installatie draait hij in Timon met de rechten van je account. Installeer alleen plug-ins van auteurs die je vertrouwt."
+      },
+      "unverifiedChild": "Een plug-in die deze bundel meebrengt is niet geverifieerd: automatisch gecontroleerd en ondertekend door Timon, maar door niemand nagekeken.",
+      "unreviewedRisk": {
+        "title": "Gevoelige rechten die niemand heeft nagekeken",
+        "body": "Niemand bij Timon heeft deze code nagekeken, en toch vraagt hij rechten die op je werk inwerken in plaats van het alleen te lezen:",
+        "accept": "Ik heb deze rechten gelezen en geef ze aan een plug-in die niemand heeft nagekeken"
+      },
+      "permissionsTitle": "Wat hij mag doen",
+      "permissionsNone": "Niets buiten zijn eigen onderdeel.",
+      "sensitive": "(gevoelig)",
+      "permission": {
+        "httpOutbound": "Toegang tot internet",
+        "httpPublic": "Pagina’s openen die iedereen kan bereiken, zonder aanmelden",
+        "httpPublicImages": "Afbeeldingen van openbare adressen tonen",
+        "hostExec": "Programma’s op deze computer uitvoeren",
+        "mcpIssue": "Agents toegang geven tot de tools van Timon",
+        "mcpAttach": "Vragen om zijn MCP-servers met je agents te verbinden",
+        "accountsActFor": "Handelen namens een account dat dit accepteert, ook als niemand is aangemeld",
+        "membershipSource": "Bepalen wie elk project kan bereiken",
+        "missions": "Agentmissies starten, lezen of bijsturen",
+        "kanban": "Kanban-taken lezen of wijzigen",
+        "todos": "De TO DO-lijst lezen of wijzigen",
+        "triggers": "Triggers lezen, wijzigen of activeren",
+        "routines": "Routines lezen of wijzigen",
+        "pipelines": "Pipelines lezen, wijzigen of uitvoeren",
+        "notify": "Je meldingen sturen",
+        "storage": "Eigen gegevens op deze computer bewaren",
+        "settings": "Eigen instellingen hebben",
+        "secrets": "Geheimen uit de kluis gebruiken",
+        "accounts": "Accounts lezen of beheren",
+        "plugins": "Andere plug-ins lezen of beheren",
+        "system": "De status en logboeken van Timon lezen",
+        "backup": "Back-ups lezen of beheren",
+        "browser": "De ingebouwde browser gebruiken",
+        "docs": "De documentatie van Timon lezen",
+        "license": "De licentie lezen",
+        "users": "De lijst met gebruikers lezen",
+        "events": "Gebeurtenissen van Timon ontvangen of publiceren",
+        "realtime": "Live-updates naar de interface sturen",
+        "usage": "Verbruik lezen of registreren",
+        "backends": "AI-aanbieders lezen of toevoegen",
+        "workflows": "Workflows lezen of uitvoeren",
+        "transports": "Een manier toevoegen om berichten te vervoeren",
+        "connections": "Verbindingen met externe diensten lezen of beheren",
+        "webhooks": "Oproepen van externe diensten ontvangen",
+        "agents": "Agents lezen of beheren",
+        "messages": "Berichten tussen agents lezen of sturen",
+        "skills": "Skills lezen of wijzigen",
+        "mcpServers": "MCP-servers lezen of wijzigen",
+        "uiDocuments": "Documenten in de chat lezen of tonen",
+        "questions": "Vragen lezen of beantwoorden",
+        "notifications": "Meldingen lezen of wijzigen",
+        "memory": "Het geheugen van de agents lezen of wijzigen",
+        "projects": "Projecten lezen of beheren",
+        "series": "Taakreeksen lezen of beheren",
+        "worktrees": "Worktrees lezen of beheren",
+        "layout": "Indelingen van de interface lezen of voorstellen",
+        "chat": "Media of opdrachten aan de chat toevoegen",
+        "onboarding": "Je antwoorden bij de eerste start lezen",
+        "dictation": "Een dicteerengine leveren",
+        "forge": "Wijzigingen op codeplatforms lezen of voorstellen",
+        "google": "Je Google-verbinding gebruiken"
+      }
+    },
+    "discover": {
+      "updateAdds": "Update van {from} naar {to}. Deze versie vraagt meer dan wat is toegestaan: {list}.",
+      "updateAddsNothing": "Update van {from} naar {to}. Hij vraagt niets meer dan wat is toegestaan."
     }
   },
   "providersSettings": {

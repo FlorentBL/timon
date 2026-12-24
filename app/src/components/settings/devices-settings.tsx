@@ -31,6 +31,7 @@ import { requestAddMachine } from '@/lib/machines/add-request';
 import { MACHINES_MODULE, machinesSettingsPath } from '@/lib/machines/fleet';
 import { LOCAL_MACHINE_ID } from '@/lib/machines/machine-id';
 import { activeMachineId } from '@/lib/machines/machine-storage';
+import { modulesHref } from '@/lib/plugins-routes';
 import { machinesModuleHere, type MachinesHere } from '@/lib/machines/module-here';
 import { useSettingsNavigation } from '@/lib/settings-navigation';
 import { cn } from '@/lib/utils';
@@ -178,7 +179,7 @@ function PairingCodeCard({ code, onRenew, onDismiss, busy, canPublish }: {
   };
 
   return (
-    <section aria-live="polite" className="space-y-2 rounded-md bg-muted/30 px-4 py-3">
+    <section aria-live="polite" className="space-y-2 rounded-md bg-panel/30 px-4 py-3">
       <h3 className="text-[13px] font-medium">{t('devicesSettings.codeTitle')}</h3>
       {left > 0 ? (
         <>
@@ -226,8 +227,8 @@ function PairingCodeCard({ code, onRenew, onDismiss, busy, canPublish }: {
   );
 }
 
-/** Its card in the gallery: the search matches the module id and nothing else. */
-const MACHINES_CARD_HREF = `/plugins?q=${encodeURIComponent(MACHINES_MODULE)}`;
+/** Its card among Timon's modules: the search matches the module id and nothing else. */
+const MACHINES_CARD_HREF = modulesHref(MACHINES_MODULE);
 
 function machinesOffCause(here: Extract<MachinesHere, { on: false }>): string {
   if (here.cause === 'licence') return t('devicesSettings.enterCodeOff.licence');
@@ -238,7 +239,7 @@ function machinesOffCause(here: Extract<MachinesHere, { on: false }>): string {
 /** Why a code cannot be entered on this computer, and where to change that. */
 function EnterCodeHelp({ here, onClose }: { here: Extract<MachinesHere, { on: false }>; onClose: () => void }): ReactElement {
   return (
-    <section role="status" className="space-y-2 rounded-md bg-muted/30 px-4 py-3">
+    <section role="status" className="space-y-2 rounded-md bg-panel/30 px-4 py-3">
       <h3 className="text-[13px] font-medium">{t('devicesSettings.enterCodeOff.title')}</h3>
       <p className="max-w-[65ch] text-[12px] leading-snug text-muted-foreground">
         {t('devicesSettings.enterCodeOff.lead', { path: machinesSettingsPath() })}
@@ -275,7 +276,7 @@ function RenameForm({ device, onDone }: { device: PairedDevice; onDone: (renamed
     <form onSubmit={(event) => void submit(event)} className="flex flex-wrap items-center gap-2">
       <input
         aria-label={t('devicesSettings.renameLabel')}
-        className="h-7 min-w-0 flex-1 rounded-md border border-border bg-background px-2 text-[12px] [@media_(pointer:coarse)]:text-[16px]"
+        className="h-7 min-w-0 flex-1 rounded-md border border-border bg-field-page px-2 text-[12px] [@media_(pointer:coarse)]:text-[16px]"
         value={name}
         maxLength={DEVICE_NAME_MAX}
         autoFocus
@@ -308,7 +309,7 @@ function DeviceRow({ device, ownerId, onChanged }: {
 
   const live = device.status !== 'revoked';
   return (
-    <li className="space-y-2 rounded-md bg-muted/30 px-3 py-2">
+    <li className="space-y-2 rounded-md bg-panel/30 px-3 py-2">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0 space-y-0.5">
           {mode === 'rename' ? (

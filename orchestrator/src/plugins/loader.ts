@@ -41,6 +41,7 @@ import { z } from 'zod';
 import { CONFIG_FILE } from '../config/load.js';
 import { ModuleSettingSchema, type ModuleSetting } from '../config/schema.js';
 import { PLUGINS_DIR } from '../paths.js';
+import type { Assert } from '../type-equality.js';
 import { fixedComposition, withCompositionWrite } from '../license/capabilities.js';
 import { licenseState } from '../license/runtime.js';
 import { BundleRegistry } from './bundles.js';
@@ -57,7 +58,9 @@ import type { PluginInactiveCause } from './plugin-standby.js';
 import { closePluginMcpAttachRequests, reconcilePluginMcpConsents } from './mcp-attach.js';
 import { currentNodeRuntime, nodeEngineProblem, nodeEngineRange, type NodeRuntimeFacts } from './node-engine.js';
 import { PLUGIN_PUBLIC_KEYS, type PluginPublicKey } from './pubkey.js';
-import { verifyPluginDirectory } from './signature.js';
+import { verifyPluginDirectory, type PluginSignature } from './signature.js';
+import { marketplaceKeys } from './marketplace/envelope.js';
+import type { RevocationSubject, RevocationVerdict } from './marketplace/revocation.js';
 import type { BuiltinTrust, ResolvedBuiltin } from './builtin.js';
 import { mountProviderPack, type PackProfileStatus } from './provider-pack.js';
 import { entryUrl, evictRequireCache, treeStamp } from './hot-reload.js';
@@ -73,8 +76,20 @@ import { beginProviderSwap, HotUpdateRefusedError, inactiveProfiles, installedPr
  * `id`, so two packages claiming the same id would silently trample each other;
  * the second is rejected, never merged. `node-engine`: the package's
  * `engines.node` excludes the Node the daemon runs on (TODO #763).
+ * `migration`: the plugin's own database could not be brought to its version.
+ * `revoked` (API 38): the marketplace's signed revocation list names the
+ * package, its version, its publisher key or its hash; it stays installed and
+ * keeps its data, it just never runs (`revocationSubject`, option `revocations`).
+ *
+ * The SDK publishes these as `PluginSkipReason`, held equal at compilation
+ * (`manifest-contract-guards.ts`): renaming one changes `/api/capabilities`.
  */
-export type PluginSkipCode = ManifestErrorCode | 'import' | 'duplicate-id' | 'unsigned' | 'tampered' | 'unlicensed' | 'node-engine';
+export const PLUGIN_SKIP_CODES = [
+  'manifest', 'api-version', 'forbidden-inject', 'import', 'duplicate-id', 'unsigned', 'tampered', 'unlicensed',
+  'node-engine', 'migration', 'revoked',
+] as const;
+export type PluginSkipCode = (typeof PLUGIN_SKIP_CODES)[number];
+type _ManifestCodesAreSkipCodes = Assert<ManifestErrorCode extends PluginSkipCode ? true : false>;
 
 export type PluginState = 'active' | 'failed' | 'disabled' | 'skipped';
 
@@ -435,6 +450,49 @@ function settingOf(v: ModuleSetting | undefined, offByDefault = false): { enable
   return { enabled: offByDefault ? enabled === true : enabled !== false, config: rest };
 }
 
+/** What the loader asks of the revocation list in force (`marketplace/revocation-watch.ts`). */
+export type RevocationChecker = { isRevoked(subject: RevocationSubject): RevocationVerdict };
+
+/**
+ * What the marketplace revocation list can name of an installed package
+ * (CDC F-UPD-6, F-UPD-7), from the signature its admission verified; `null`
+ * for a package without one, which no entry can reach.
+ *
+ * The content hash and the keys are read whatever the package came through
+ * (a file, a folder): they designate exactly what the marketplace signed. The
+ * id and version only count for a package a marketplace key signed: ids are
+ * not reserved outside the marketplace, and a `(id, *)` entry must never
+ * switch off the private plugin of someone who happened to pick the same id.
+ */
+export function revocationSubject(
+  id: string,
+  version: string,
+  signature: PluginSignature | null,
+  keys: readonly PluginPublicKey[],
+): RevocationSubject | null {
+  if (!signature) return null;
+  return {
+    contentHash: signature.hash,
+    keyId: signature.keyId,
+    ...(signature.publisher ? { publisherKeyId: signature.publisher.keyId } : {}),
+    ...(isMarketplaceKey(signature.keyId, keys) ? { id, version } : {}),
+  };
+}
+
+/** A key of the registry flagged `marketplace: true`. */
+export function isMarketplaceKey(keyId: string, keys: readonly PluginPublicKey[]): boolean {
+  return marketplaceKeys(keys).some((key) => key.keyId === keyId);
+}
+
+/**
+ * Whether an installed package came from the marketplace: its admitted
+ * signature is a marketplace key's. A revoked one still counts — the list
+ * must keep being read for its revocation to be lifted (decision 8).
+ */
+export function fromMarketplace(record: Pick<PluginStatus, 'signature' | 'builtin'>, keys: readonly PluginPublicKey[]): boolean {
+  return record.builtin !== true && record.signature !== null && isMarketplaceKey(record.signature.keyId, keys);
+}
+
 /** The package loaded under an id. Trust as this pass judged it, not as a list shows it. */
 export type PluginPackageIdentity = PluginWebhookPublisher & { secretSettings: string[] };
 
@@ -486,6 +544,12 @@ export type PluginLoaderOptions = {
   settlePackage?: (id: string, pkg: PluginPackageIdentity) => void;
   /** Injectable keys for tests and rotation. */
   publicKeys?: readonly PluginPublicKey[];
+  /**
+   * The marketplace revocation list in force, re-read on every update: a
+   * package it names is `skipped:revoked`, unmounted like a disabled one and
+   * left installed with its data. Absent or `null`: nothing is revoked.
+   */
+  revocations?: () => RevocationChecker | null;
   /** Re-read on every update so developer mode follows the config. */
   allowUnsigned?: () => boolean;
   /** Allowlist from the license verified before boot. */
@@ -612,6 +676,9 @@ export class PluginLoader {
       return [dir, treeStamp(dir)] as const;
     }));
     const discovered = discoverPlugins(this.dir, this.opts.builtins?.() ?? []);
+    const keys = this.opts.publicKeys ?? PLUGIN_PUBLIC_KEYS;
+    // Read once: every package of a pass is judged against the same list.
+    const revocations = this.opts.revocations?.() ?? null;
     // Rebuilt by this pass: a plugin disabled, removed or skipped while its
     // update waited must not keep the retry timer alive.
     this.deferred.clear();
@@ -641,7 +708,7 @@ export class PluginLoader {
       // Admission before the license gate so `signed` is known even on an
       // unlicensed skip — the gallery's Verified tab is about the signature,
       // not about whether this install may run the plugin.
-      const admission = verifyPluginDirectory(d.dir, this.opts.publicKeys ?? PLUGIN_PUBLIC_KEYS);
+      const admission = verifyPluginDirectory(d.dir, keys);
       const base: PluginStatus = {
         id, pkg: d.pkg, dir: d.dir, version: d.version,
         state: 'active', reason: null, error: null,
@@ -656,6 +723,19 @@ export class PluginLoader {
       // any installed package goes through.
       const trusted = d.builtin?.ok === true;
       const untrusted = d.builtin && !d.builtin.ok ? `built-in plugin not vouched for by the release (${d.builtin.message}); ` : '';
+
+      // First of the refusals: whatever else holds the package back, the card
+      // must say Timon revoked it. A built-in ships with the release, which a
+      // new release replaces; the list does not reach it. Nothing is settled
+      // and nothing is deleted: its data waits for a lifted revocation.
+      const subject = trusted ? null : revocationSubject(id, d.version, admission.ok ? admission.signature : null, keys);
+      const verdict = subject && revocations ? revocations.isRevoked(subject) : null;
+      if (verdict?.revoked) {
+        await this.unmount(id);
+        records.push({ ...base, state: 'skipped', reason: 'skipped:revoked', error: verdict.message });
+        console.warn(`[plugins] ${id}@${d.version} revoked by the marketplace (${verdict.entryId}, ${verdict.reason}): ${verdict.message}`);
+        continue;
+      }
 
       if (!trusted && fixedComposition(licenseState())) {
         await this.unmount(id);

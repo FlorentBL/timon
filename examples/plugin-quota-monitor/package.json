@@ -10,11 +10,12 @@
   },
   "files": ["lib", "icon.svg", "README.md", "SIGNATURE"],
   "devDependencies": {
-    "@timon-ai/sdk": "^0.37.0"
+    "@timon-ai/sdk": "^0.38.0"
   },
   "timon": {
     "id": "quota-monitor",
     "apiVersion": 17,
+    "categories": ["monitoring"],
     "kind": ["widget"],
     "label": "LLM quota monitor",
     "description": "Usage of your LLM accounts: a movable widget — rings in the top bar or a sidebar, details on click, a tile in a wide zone — with history and thresholds. Written entirely with the SDK — not one line in the daemon.",
