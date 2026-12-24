@@ -131,10 +131,11 @@ export type PipelineStepView = {
   output: Record<string, PipelineOutputField>;
   proof: PipelineStepProof[];
   on: PipelineTransitions;
-  /** Bound of the chain's rounds when this step sends the work back. */
+  /** The step's own rounds: the chain stops the `maxIterations`-th time this
+   *  step sends the work back, whatever other steps sent back. */
   maxIterations: number;
   /** How many times one chain may run this step, however it is reached
-   *  (absent: `maxIterations`, capped by the daemon's ceiling). Part steps only. */
+   *  (absent: the daemon's ceiling). Part steps only. */
   maxVisits?: number;
   /** A person's step: who it waits for (absent: the chain root's owner). */
   assignee?: PipelineStepAssignee;
