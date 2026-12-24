@@ -43,7 +43,7 @@ import { createKanbanPipeline } from './kanban-pipelines.js';
 import { evaluateDeps } from './merge-gate.js';
 import { registerRoutes } from './plugins-bundled/kanban/routes.js';
 import { createDaemonAuthMiddleware } from './plugins-bundled/http/auth.js';
-import { childrenOf, depsOf, git, mkAgent } from '../tests/helpers/kanban-chain.js';
+import { assertCanStart, childrenOf, depsOf, git, mkAgent } from '../tests/helpers/kanban-chain.js';
 await import('../tests/helpers/claude-provider.js');
 
 const PROJECT = 'shop';
@@ -151,6 +151,7 @@ async function chained(id: string): Promise<TaskRow> {
 
 /** Closes DONE as an agent does, asserts it was accepted, waits for its chain. */
 async function close(id: string, body: CloseBody): Promise<TaskRow> {
+  assertCanStart(id);
   const r = await post(id, body);
   assert.equal(r.status, 200, `close of ${id} refused: ${String(r.json.error ?? '')}`);
   return chained(id);

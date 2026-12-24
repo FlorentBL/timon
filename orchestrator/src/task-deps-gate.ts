@@ -8,7 +8,7 @@ import { depApprovalOf } from './chain-approval.js';
 import { chainLanding, integrationOfTask } from './chain-landing.js';
 import { dbApi, type TaskRow } from './db.js';
 import { releasedBeforeLanding } from './job-github-steps.js';
-import { evaluateDeps, type DepGate } from './merge-gate.js';
+import { evaluateDeps, ownChainOf, type DepGate, type UserChainLookup } from './merge-gate.js';
 import { chainStepOutcome } from './human-step.js';
 import { pluginJobHold } from './plugin-job-state.js';
 
@@ -23,7 +23,12 @@ import { pluginJobHold } from './plugin-job-state.js';
 export function taskDepsGate(task: TaskRow): DepGate {
   const parts = partsDepsGate(task);
   if (!parts.ok) return parts;
+  // A step of a chain is what its job's plugin steps wait for: they start once
+  // the chain reached its terminal step. A merge or a doc carries no root of
+  // its own (`verification_root_id`), so `inPluginJob` cannot tell.
+  const ownRoot = ownChainOf(task, (id) => dbApi.getTask(id), depApprovalOf, userChainOf, chainStepOutcome)?.rootId;
   for (const depId of depIds(task)) {
+    if (depId === ownRoot) continue;
     const dep = dbApi.getTask(depId);
     const waitingFor = dep ? pluginJobHold(dep, task) : null;
     if (waitingFor) return { ok: false, blockedReason: null, waitingFor };
@@ -39,6 +44,14 @@ function depIds(task: Pick<TaskRow, 'deps'>): string[] {
     return [];
   }
 }
+
+/** The user pipeline chain a task stands in, on its root's frozen copy. */
+const userChainOf: UserChainLookup = (dep) => {
+  const row = dbApi.getTask(dep.id);
+  const chain = row ? dbApi.chainDefinitionOf(row) : null;
+  if (!chain || chain.source !== 'frozen' || chain.definition.builtin || !chain.rootId) return null;
+  return { definition: chain.definition, rootId: chain.rootId };
+};
 
 /** The gate of the parts alone, without their job's plugin steps: what a
  *  job's plugin steps wait for before they run (`plugin-job-steps.ts`). */
@@ -64,12 +77,7 @@ export function partsDepsGate(task: Pick<TaskRow, 'type' | 'deps'> & Partial<Tas
     },
     (dep) => dbApi.gateDefinitionOf(dep),
     (dep) => depApprovalOf(dep),
-    (dep) => {
-      const row = dbApi.getTask(dep.id);
-      const chain = row ? dbApi.chainDefinitionOf(row) : null;
-      if (!chain || chain.source !== 'frozen' || chain.definition.builtin || !chain.rootId) return null;
-      return { definition: chain.definition, rootId: chain.rootId };
-    },
+    userChainOf,
     // A person's step is read from its settlement, never from its comment.
     chainStepOutcome,
   );

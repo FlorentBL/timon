@@ -244,6 +244,39 @@ test('a chain with a person\'s step holds every dependent from outside it until 
   }
 });
 
+test('a second review in a chain with a person\'s step reads the code task without waiting for the chain; anything not led there by its parent waits', () => {
+  const signed = definition([
+    { id: 'code', kind: 'code', role: 'code', on: { pass: 'security' } },
+    { id: 'security', kind: 'review', role: 'review', output: verdict, proof: reviewProof, on: { pass: 'review', fail: 'code' } },
+    { id: 'review', kind: 'review', role: 'review', output: verdict, proof: reviewProof, on: { pass: 'ux', fail: 'code' } },
+    { id: 'ux', kind: 'human', on: { pass: 'merge' } },
+    { id: 'merge', kind: 'merge', role: 'merge', output: sha, proof: shaProof, terminal: true },
+  ]);
+  const security = {
+    id: 'r1', type: 'review', status: 'DONE' as const, done_comment: 'verdict: pass', verification_root_id: 'c1', iteration: 1,
+    deps: '["c1"]', parent_task_id: 'c1', chain_step_id: 'security',
+  };
+  const second: GatedRow = { type: 'review', deps: '["c1","r1"]', parent_task_id: 'r1', verification_root_id: 'c1', chain_step_id: 'review' };
+  assert.deepEqual(stepGate(second, [code, security], signed), { ok: true });
+
+  // Each field alone, or a step the parent does not lead to, is a dependent.
+  const plain: GatedRow = { type: 'review', deps: '["c1","r1"]' };
+  for (const [label, task] of [
+    ['made by hand', plain],
+    ['the step alone', { ...plain, chain_step_id: 'review' }],
+    ['the parent alone', { ...plain, parent_task_id: 'r1' }],
+    ['the root alone', { ...plain, verification_root_id: 'c1' }],
+    ['a step its parent does not lead to', { ...second, chain_step_id: 'merge' }],
+    ['a parent it does not depend on', { ...second, deps: '["c1"]' }],
+    ['the root of another chain', { ...second, verification_root_id: 'c9' }],
+  ] as [string, GatedRow][]) {
+    assert.equal(stepGate(task, [code, security], signed).ok, false, label);
+  }
+  // The outcome of its parent selects the step: refused, the chain went to a
+  // repair round, and this review is not on its path.
+  assert.equal(stepGate(second, [code, { ...security, done_comment: 'verdict: changes_requested' }], signed).ok, false);
+});
+
 test('without a definition lookup, a user pipeline dependency is held like full, as before', () => {
   const rows = new Map([[code.id, code]]);
   const held = evaluateDeps({ type: 'code', deps: '["c1"]' }, (id) => rows.get(id), () => [code], () => [code]);

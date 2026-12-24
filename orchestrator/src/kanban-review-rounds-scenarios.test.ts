@@ -33,7 +33,7 @@ import { agentDir } from './paths.js';
 import { registerRoutes } from './plugins-bundled/kanban/routes.js';
 import { createDaemonAuthMiddleware } from './plugins-bundled/http/auth.js';
 import { createTestAccount } from '../tests/helpers/accounts.js';
-import { childrenOf, git, mkAgent } from '../tests/helpers/kanban-chain.js';
+import { assertCanStart, childrenOf, git, mkAgent } from '../tests/helpers/kanban-chain.js';
 await import('../tests/helpers/claude-provider.js');
 
 const REPO = realpathSync.native(mkdtempSync(join(tmpdir(), 'timon-rounds-')));
@@ -142,8 +142,11 @@ function ranMission(taskId: string): void {
   dbApi.assignTaskMission(taskId, missionId);
 }
 
-/** Closes DONE as an agent does, asserts it was accepted, waits for its chain. */
-async function close(id: string, body: Record<string, unknown>): Promise<TaskRow> {
+/** Closes DONE as an agent does, asserts it was accepted, waits for its chain.
+ *  `alreadyRunning`: it started before the scenario moved what it depends on,
+ *  so its gate has nothing left to say. */
+async function close(id: string, body: Record<string, unknown>, alreadyRunning = false): Promise<TaskRow> {
+  if (!alreadyRunning) assertCanStart(id);
   ranMission(id);
   const r = await fetch(`${api}/api/tasks/close`, {
     method: 'POST',
@@ -253,9 +256,10 @@ test('a review with no finished code task to read blocks the root with the reaso
   commitWork(root.wt, 'receipt');
   await close(root.id, { comment: 'receipt added' });
   const first = only(childrenOf(root.id, 'review'), 'review');
+  assertCanStart(first.id);
   // Put back in the queue by hand while its review runs.
   dbApi.updateTaskStatus(root.id, 'PENDING', {});
-  await approve(first.id);
+  await close(first.id, { comment: 'fine', output: { verdict: 'pass' } }, true);
 
   assert.equal(childrenOf(first.id, 'review').length, 0);
   const blocked = dbApi.getTask(root.id)!;

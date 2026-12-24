@@ -16,6 +16,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { dbApi, type TaskRow } from '../../src/db.js';
 import { agentDir } from '../../src/paths.js';
+import { taskDepsGate } from '../../src/task-deps-gate.js';
 
 /** Expected texts of the brief snapshots, next to the suites that read them. */
 const SNAPSHOT_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'src', '__fixtures__', 'kanban-briefs');
@@ -108,6 +109,23 @@ export function mkAgent(name: string, cwd: string, role: string, project: string
 
 export function depsOf(task: TaskRow): string[] {
   try { return JSON.parse(task.deps) as string[]; } catch { return []; }
+}
+
+/**
+ * What the scenarios ask of every task they close as an agent: had the
+ * dispatcher been running, it would have started it. A step the daemon
+ * created that its own dependency gate holds is a chain waiting for itself,
+ * which a test closing its task straight away never sees.
+ *
+ * Not asked of a task no chain created (a root, a task made by hand): a
+ * scenario may close those in any order. A person's step never comes here:
+ * no dispatcher starts it, its assignee answers a form.
+ */
+export function assertCanStart(taskId: string): void {
+  const task = dbApi.getTask(taskId);
+  assert.ok(task, `task ${taskId} exists`);
+  if (!task.chain_step_id && !task.parent_task_id) return;
+  assert.deepEqual(taskDepsGate(task), { ok: true }, `the dispatcher starts ${task.type} ${task.chain_step_id ?? ''} before it closes`);
 }
 
 /** Tasks of `type` that depend on `taskId`. */

@@ -666,7 +666,7 @@ export function spawnMergeStep(review: TaskRow, step: PipelineStep, iteration?: 
   });
   if (iteration !== undefined && !mergeDefinition.builtin) dbApi.setTaskIteration(mergeId, iteration);
   console.log(after
-    ? `[verification] code ${review.id} DONE → merge ${mergeId} (merger=${merger}, no review in its pipeline)`
+    ? `[verification] ${review.type} ${review.id} DONE → merge ${mergeId} (merger=${merger}, no review right before it)`
     : `[verification] review ${review.id} pass → merge ${mergeId} (merger=${merger})`);
   const created = dbApi.getTask(mergeId);
   if (created) warnSandboxCascadeAhead(created);
@@ -1054,19 +1054,34 @@ export function spawnRepairIteration(
   if (holder.worktree_path && holder.branch_name && holder.base_branch) {
     dbApi.setTaskWorktree(codeId, holder.worktree_path, holder.branch_name, holder.base_branch);
   }
-  console.log(
-    `[verification] review ${task.id} changes_requested → code ${codeId} (iter ${nextIter})`,
-  );
+  console.log(`[verification] ${task.type} ${task.id} ${leftAs(task, definitionOf(chain, root.pipeline), chain)} → code ${codeId} (iter ${nextIter})`);
   return codeId;
+}
+
+/** How a finished step left, for the log and the next brief. Read from its
+ *  outcome, never from the feedback it hands over: a person's step hands over
+ *  what they wrote whether they agreed or not. */
+function leftAs(
+  task: TaskRow, definition: PipelineDefinition, chain: ChainDefinition,
+): 'passed' | 'timed out' | 'changes_requested' | 'sent back' | 'finished' {
+  if (approvalStateOf(task) === 'changes_requested') return 'sent back';
+  const step = stepOfTask(task, definition, chain);
+  if (!step) return 'finished';
+  switch (chainStepOutcome(step.kind, task, step)) {
+    case 'pass': return 'passed';
+    case 'timeout': return 'timed out';
+    case 'fail': return task.type === 'review' ? 'changes_requested' : 'sent back';
+    default: return 'finished';
+  }
 }
 
 /**
  * A new review of a chain's latest code iteration, at `iteration`, for the
- * review step `step`, created after `sentBack`: a later step sent back to the
+ * review step `step`, created after `previous`: a later step sent back to the
  * review step (a merge whose `fail` transition leads there, with the
  * person's or reviewer's `feedback`), or, in a user pipeline, any step whose
  * transition leads to a review (a review after a passing review, no
- * feedback). It depends on that code iteration and on `sentBack`, carries
+ * feedback). It depends on that code iteration and on `previous`, carries
  * `feedback` under the root's brief, and closes on its step's own contract
  * (`stepClosingRules`). Null when the chain has no code task to review or no
  * reviewer can be resolved: the chain cannot go on, so its root is then
@@ -1074,7 +1089,7 @@ export function spawnRepairIteration(
  * this round does not exist.
  */
 export function spawnReviewRound(
-  sentBack: TaskRow,
+  previous: TaskRow,
   root: TaskRow,
   chain: ChainDefinition,
   iteration: number,
@@ -1086,23 +1101,24 @@ export function spawnReviewRound(
     .filter((t) => t.type === 'code' && t.status === 'DONE')
     .sort((a, b) => b.iteration - a.iteration)[0];
   if (!code) {
-    blockWithoutReview(root, step, sentBack, 'the chain has no finished code task to review',
-      daemonMessage('chain_review_no_code', { step: step.id, taskId: sentBack.id }));
+    blockWithoutReview(root, step, previous, 'the chain has no finished code task to review',
+      daemonMessage('chain_review_no_code', { step: step.id, taskId: previous.id }));
     return null;
   }
   const definition = definitionOf(chain, root.pipeline);
-  const strict = isStrictChain(sentBack, root);
+  const strict = isStrictChain(previous, root);
   const reviewer = stepRunnerFor(definition, step, 'review', projectOfTask(code), cwdOfTask(code), root, strict);
   if (!reviewer) {
-    blockWithoutReview(root, step, sentBack, 'no reviewer was found for this task\'s project',
-      daemonMessage('chain_review_no_reviewer', { step: step.id, taskId: sentBack.id }));
+    blockWithoutReview(root, step, previous, 'no reviewer was found for this task\'s project',
+      daemonMessage('chain_review_no_reviewer', { step: step.id, taskId: previous.id }));
     return null;
   }
+  const left = leftAs(previous, definition, chain);
   const reviewId = randomUUID();
   const description = [
-    feedback
+    left === 'changes_requested' || left === 'sent back'
       ? `Review of code task [${code.id}] again (iteration ${iteration}): a later step of the chain was sent back to this review.`
-      : `Review of code task [${code.id}] (iteration ${iteration}): the ${sentBack.type} step before this one, task [${sentBack.id}], finished.`,
+      : `Review of code task [${code.id}] (iteration ${iteration}): the ${previous.type} step before this one, task [${previous.id}], finished.`,
     ``,
     `Branch: \`${code.branch_name ?? root.branch_name ?? '?'}\` (base \`${code.base_branch ?? root.base_branch ?? '?'}\`)`,
     `Worktree: \`${code.worktree_path ?? root.worktree_path ?? '?'}\``,
@@ -1119,7 +1135,7 @@ export function spawnReviewRound(
   dbApi.createTask(reviewId, `review iter:${iteration} — ${root.title}`, reviewer, {
     description,
     priority: Math.max(root.priority, 4),
-    deps: [code.id, sentBack.id],
+    deps: [code.id, previous.id],
     type: 'review',
     project: root.project,
     baseBranch: code.base_branch ?? root.base_branch,
@@ -1129,13 +1145,14 @@ export function spawnReviewRound(
     planGroup: root.plan_group,
     groupId: root.group_id,
     creatorMissionId: root.creator_mission_id,
-    // The step sent back: the dependency gate lets this round through it.
-    parentTaskId: sentBack.id,
+    // The step it follows: the dependency gate reads from it that this round
+    // is the chain's own, whatever else it depends on (`ownChainOf`).
+    parentTaskId: previous.id,
     chainStepId: step.id,
     strictAgent: strict,
   });
   dbApi.setTaskVerificationMeta(reviewId, iteration, root.id);
-  console.log(`[verification] ${sentBack.type} ${sentBack.id} sent back → review ${reviewId} (iter ${iteration})`);
+  console.log(`[verification] ${previous.type} ${previous.id} ${left} → review ${reviewId} (step ${step.id}, iter ${iteration})`);
   const created = dbApi.getTask(reviewId);
   if (created) warnSandboxCascadeAhead(created);
   return reviewId;

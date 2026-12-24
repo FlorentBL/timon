@@ -53,7 +53,7 @@ import { notificationHref } from './plugins-bundled/web-push/push.js';
 import { createDaemonAuthMiddleware } from './plugins-bundled/http/auth.js';
 import type { RequestAuth } from './users/identity.js';
 import { createTestAccount } from '../tests/helpers/accounts.js';
-import { childrenOf, git, mkAgent } from '../tests/helpers/kanban-chain.js';
+import { assertCanStart, childrenOf, git, mkAgent } from '../tests/helpers/kanban-chain.js';
 await import('../tests/helpers/claude-provider.js');
 
 const PROJECT = 'atelier';
@@ -232,6 +232,7 @@ async function agentClose(id: string, body: Record<string, unknown>): Promise<Re
 }
 
 async function close(id: string, body: Record<string, unknown>): Promise<TaskRow> {
+  assertCanStart(id);
   ranMission(id);
   const r = await agentClose(id, body);
   assert.equal(r.status, 200, `close of ${id} refused: ${await r.text()}`);
