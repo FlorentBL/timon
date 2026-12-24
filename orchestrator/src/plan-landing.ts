@@ -19,7 +19,7 @@
  * the `branch` integration mode: the branch is cut from the project's local
  * target, the job's ideas wait in `partial`, and the last task merges the
  * branch into that target on this machine (`--landing local`), or nothing does.
- * What was chosen is recorded for the job's branch (`series_landing`, one row
+ * What was chosen is recorded for the job's branch (`series_branch_landing`, one row
  * per branch of the series): the dispatcher and `timon pr branch` read it.
  * Without a choice, a project that merges locally gets null: the plan stays
  * what it was. A plan whose pipelines land differently resolves one landing
