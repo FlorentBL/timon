@@ -53,7 +53,7 @@ export function ProScreen(): ReactElement {
   const ids = [...new Set([...SHIPPED_PRO_PLUGINS, ...listed.map((view) => view.id)])];
 
   return (
-    <Screen testId="plugins-pro" className="max-w-[1080px]">
+    <Screen testId="plugins-pro">
       <ProBanner
         value={{
           variant: 'hero',

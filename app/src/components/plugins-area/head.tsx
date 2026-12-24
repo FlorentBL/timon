@@ -21,6 +21,7 @@ import {
 import { cn } from '@/lib/utils';
 import { usePluginsArea } from './area-data';
 import { searchEntries, useBrowseEntries, useWorldRights } from './browse';
+import { CATALOG_COLUMN } from './column';
 import {
   PluginTypesProvider, PluginWorldsProvider, usePluginTypes, usePluginWorlds,
   type PluginTypeChip, type PluginTypesValue, type PluginWorld, type PluginWorldsValue,
@@ -209,9 +210,8 @@ export function AreaHead(): ReactElement | null {
     : [];
 
   if (worlds.length === 0 && types.length === 0) return null;
-  const wide = space === 'plugins' && pluginsLocation(pathname).view === 'home' && catalogOn;
   return (
-    <div className={cn('mx-auto w-full px-8 pt-[22px] max-[680px]:px-4 max-[680px]:pt-4', wide ? 'max-w-[1240px]' : 'max-w-[1080px]')} data-testid="area-head">
+    <div className={cn(CATALOG_COLUMN, 'pt-[22px] max-[680px]:pt-4')} data-testid="area-head">
       {worlds.length > 0 && <PluginWorlds value={{ worlds }} />}
       {types.length > 0 && <PluginTypes value={{ types }} />}
     </div>

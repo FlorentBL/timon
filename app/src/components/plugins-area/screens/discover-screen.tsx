@@ -26,7 +26,7 @@ export function DiscoverScreen(): ReactElement {
   const community = listed ? communityViews(views, above) : [];
 
   return (
-    <Screen testId="plugins-discover" className="max-w-[1240px]">
+    <Screen testId="plugins-discover">
       <h1 className="m-0 text-balance text-[30px] font-semibold leading-tight -tracking-[0.018em] max-[680px]:text-[24px]">
         {t('pluginsDiscover.title')}
       </h1>

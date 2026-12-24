@@ -319,7 +319,7 @@ export function ConnectorItemScreen(): ReactElement {
   if (!entry) {
     const loading = source.status === 'idle' || source.status === 'loading';
     return (
-      <Screen testId="connectors-item">
+      <Screen testId="connectors-item" reading>
         <SourceNotice space="connectors" standing={source} />
         {loading && <Loading />}
         {source.status === 'ready' && <PluginEmptyState title={t('pluginsArea.items.noConnector')} />}
@@ -329,7 +329,7 @@ export function ConnectorItemScreen(): ReactElement {
 
   const holders = entry.holders;
   return (
-    <Screen testId="connectors-item">
+    <Screen testId="connectors-item" reading>
       {outcome && (outcome.id === null || outcome.id === id) && (
         <div className="mb-4">
           <OutcomeBanner outcome={outcome} name={entry.item.name} />
