@@ -13,6 +13,7 @@ import { Button } from '@/components/ui/button';
 import { BRAND } from '@/lib/brand';
 import { t } from '@/lib/i18n';
 import { SKILLS_IMPORT, skillsOriginHref } from '@/lib/plugins-routes';
+import { SHIPPED_SKILL_IDS } from '@/lib/shipped-skills';
 import { isImportableSource } from '@/lib/skill-import';
 import { cn } from '@/lib/utils';
 import { askAgentFor } from '../../ask-agent';
@@ -34,8 +35,8 @@ function other(entries: readonly SkillEntry[]): { kind: 'plugin' | 'global' | 's
   if (plugin.length > 0) return { kind: 'plugin', href: skillsOriginHref('plugin'), entries: plugin };
   const global = entries.filter((entry) => isImportableSource(entry.skill.source));
   if (global.length > 0) return { kind: 'global', href: SKILLS_IMPORT, entries: global };
-  const shipped = entries.filter((entry) => entry.origin === 'shipped');
-  if (shipped.length > 0) return { kind: 'shipped', href: skillsOriginHref('shipped'), entries: shipped };
+  const shipped = entries.filter((entry) => entry.origin === 'timon' && SHIPPED_SKILL_IDS.has(entry.skill.id));
+  if (shipped.length > 0) return { kind: 'shipped', href: skillsOriginHref('timon'), entries: shipped };
   return null;
 }
 

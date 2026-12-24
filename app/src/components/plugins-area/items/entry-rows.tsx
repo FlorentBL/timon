@@ -15,7 +15,7 @@ import { RowList } from '../pieces';
 import type { ItemTileValue } from './context';
 import { ItemRow, ItemTile } from './pieces';
 
-export const ORIGIN_HUES: Record<SkillOrigin, number> = { you: 250, shipped: 285, plugin: 70 };
+export const ORIGIN_HUES: Record<SkillOrigin, number> = { timon: 285, global: 250, project: 160, plugin: 70 };
 
 export function skillTile(entry: SkillEntry, size: ItemTileValue['size']): ItemTileValue {
   return { kind: 'skill', id: entry.item.id, name: entry.item.name, logo: null, hue: ORIGIN_HUES[entry.origin], size };

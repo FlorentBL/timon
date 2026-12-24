@@ -23,12 +23,15 @@ import { SORTS, TRUST_FILTERS, type ListFilters, type PluginSort } from '@/lib/p
 import { cn } from '@/lib/utils';
 import { usePluginsArea } from '../area-data';
 import { askAgentFor } from '../ask-agent';
-import { connectorBrowseEntry, pluginEntry, sortEntries } from '../browse';
+import { connectorBrowseEntry, pluginEntry, skillBrowseEntry, sortEntries } from '../browse';
 import { CARD_COLUMNS } from '../card-shell';
 import type { ConnectorEntry } from '../connectors/source';
 import { ConnectorEntryRow } from '../items/entry-rows';
 import { PluginEmptyState, RowList } from '../pieces';
 import { Loading } from '../screen-parts';
+import { useSkillGestures } from '../skills/gestures';
+import { SkillEntryRow } from '../skills/lists';
+import type { SkillEntry } from '../skills/source';
 import { DirectoryAction, rowMeta, ViewRow } from '../view-row';
 
 function Chip({ on, onClick, children, role }: { on: boolean; onClick: () => void; children: ReactNode; role?: 'radio' }): ReactElement {
@@ -50,6 +53,20 @@ function Chip({ on, onClick, children, role }: { on: boolean; onClick: () => voi
 }
 
 const NO_CONNECTORS: readonly ConnectorEntry[] = [];
+const NO_SKILLS: readonly SkillEntry[] = [];
+
+type SkillLineProps = { entry: SkillEntry; highlight?: string[]; layout?: 'card' };
+
+/** A skill among the results. Its own gestures: they read the area's skills, which a list without any does not ask for. */
+function SkillLine({ entry, highlight, layout }: SkillLineProps): ReactElement {
+  const gestures = useSkillGestures();
+  return (
+    <>
+      <SkillEntryRow entry={entry} layout={layout ?? 'row'} highlight={highlight} gestures={gestures} tagged />
+      {gestures.dialogs}
+    </>
+  );
+}
 
 function ResultList({ layout, children }: { layout?: 'card'; children: ReactNode }): ReactElement {
   return layout === 'card' ? <ul className={CARD_COLUMNS}>{children}</ul> : <RowList>{children}</RowList>;
@@ -81,11 +98,12 @@ export function useAskAgent(wanted: string): { label: string; run: () => void; p
   return { label: t('pluginsList.ask.action'), run, primary: true };
 }
 
-export function PluginResults({ found, connectors = NO_CONNECTORS, filters, write, showCategory, wanted, nothing, layout, reading = false, connectorsOnly = false }: {
+export function PluginResults({ found, connectors = NO_CONNECTORS, skills = NO_SKILLS, filters, write, showCategory, wanted, nothing, layout, reading = false, noPlugins = false }: {
   /** The screen's plugins that answer the search, before the chips. */
   found: PluginView[];
-  /** The MCP connectors that answer it too, listed with them. */
+  /** The MCP connectors and the skills that answer it too, listed with them. */
   connectors?: readonly ConnectorEntry[];
+  skills?: readonly SkillEntry[];
   filters: ListFilters;
   write: (next: Partial<ListFilters>) => void;
   showCategory: boolean;
@@ -95,10 +113,10 @@ export function PluginResults({ found, connectors = NO_CONNECTORS, filters, writ
   nothing?: string;
   /** `card`: a grid of cards, each saying its type. A list of lines by default. */
   layout?: 'card';
-  /** The connectors are still being read. */
+  /** The connectors or the skills are still being read. */
   reading?: boolean;
   /** This list holds no plugin for this viewer: nothing to wait for there. */
-  connectorsOnly?: boolean;
+  noPlugins?: boolean;
 }): ReactElement {
   const { catalogOn } = usePluginsArea();
   const { pending, known } = useCatalogRead();
@@ -112,15 +130,18 @@ export function PluginResults({ found, connectors = NO_CONNECTORS, filters, writ
   const counted = found.some((view) => view.installs !== null);
   const sorts = SORTS.filter((sort) => (sort !== 'relevance' || terms.length > 0) && (sort !== 'installs' || counted));
   const sort: PluginSort = sorts.includes(filters.sort) ? filters.sort : sorts[0]!;
-  // A connector has no publisher signature: the trust filter is about plugins only.
+  // A skill is already there: it is no answer to "not installed".
+  const offeredSkills = only === 'available' ? NO_SKILLS : skills;
+  // Neither has a publisher signature: the trust filter is about plugins only.
+  const unsigned = [...offered.map(connectorBrowseEntry), ...offeredSkills.map(skillBrowseEntry)];
   const shown = sortEntries([
     ...filterViews(narrowed, { trust }).map(pluginEntry),
-    ...(trust === 'all' ? offered.map(connectorBrowseEntry) : []),
+    ...(trust === 'all' ? unsigned : []),
   ], sort, filters.q);
   const trustShown = catalogOn && found.length > 0;
 
-  if (found.length === 0 && connectors.length === 0) {
-    if ((pending && !connectorsOnly) || reading) return <Loading />;
+  if (found.length === 0 && connectors.length === 0 && skills.length === 0) {
+    if ((pending && !noPlugins) || reading) return <Loading />;
     if (nothing) return <PluginEmptyState title={nothing} />;
     return (
       <PluginEmptyState
@@ -137,7 +158,7 @@ export function PluginResults({ found, connectors = NO_CONNECTORS, filters, writ
         {trustShown && (
           <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label={t('pluginsPage.discover.trustLabel')}>
             {TRUST_FILTERS.map((value) => {
-              const count = filterViews(narrowed, { trust: value }).length + (value === 'all' ? offered.length : 0);
+              const count = filterViews(narrowed, { trust: value }).length + (value === 'all' ? unsigned.length : 0);
               if (count === 0 && value !== 'all' && value !== trust) return null;
               return (
                 <Chip key={value} role="radio" on={trust === value} onClick={() => write({ trust: value })}>
@@ -181,6 +202,13 @@ export function PluginResults({ found, connectors = NO_CONNECTORS, filters, writ
             return (
               <li key={entry.key} className="min-w-0">
                 <ConnectorEntryRow entry={entry.connector} highlight={highlight} layout={layout} />
+              </li>
+            );
+          }
+          if (entry.kind === 'skill') {
+            return (
+              <li key={entry.key} className="min-w-0">
+                <SkillLine entry={entry.skill} highlight={highlight} layout={layout} />
               </li>
             );
           }

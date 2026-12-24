@@ -115,7 +115,7 @@ async function mount(ctx: TestContext, opts: Options = {}) {
     const screens = {
       home: (await import('./screens/home-screen')).SkillsHomeScreen,
       origin: (await import('./screens/origin-screen')).SkillsOriginScreen,
-      nav: (await import('./sidebar-nav')).SkillsNav,
+      nav: (await import('../plugins-nav')).PluginsNav,
       item: (await import('./screens/item-screen')).SkillItemScreen,
       import: (await import('./screens/import-screen')).SkillsImportScreen,
     };

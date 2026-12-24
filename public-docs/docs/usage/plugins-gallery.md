@@ -7,38 +7,41 @@ Open **Marketplace** to see and manage extensions. Account administration is a p
 
 ## Plugins, connectors and skills
 
-The **Marketplace** menu entry opens one area in two parts, chosen with the two tabs at its top:
+The **Marketplace** menu entry opens one area that holds three kinds of things:
 
-- **Plugins and connectors**: the extensions of Timon, described on this page, and the services your agents can act in, your MCP servers included, see [Official connectors](connectors.md);
-- **Skills**: the instructions you give your agents, see [Skills](agents.md#skills).
+- plugins, the extensions of Timon, described on this page;
+- MCP connectors, the services your agents can act in, your MCP servers included, see [Official connectors](connectors.md);
+- skills, the instructions you give your agents, see [Skills](agents.md#skills).
 
-Under the tabs, the types (**All**, **Applications**, **MCP connectors**, **AI providers**, **Appearance**) filter the first part. You see only what your account may open: an account limited to skills sees no plugin, one limited to connectors sees those alone. **Search everywhere**, at the top of the side column, lists plugins and MCP connectors together, then what the skills answer under **Also in Skills**.
+The types at the top of the page (**All**, **Applications**, **MCP connectors**, **Skills**, **AI providers**, **Appearance**) filter them, each with its count. You see only what your account may open: an account limited to skills, or to connectors, sees those alone, with no types to choose from.
+
+The area has one search, at the top of the side column (**Search everywhere**): it lists plugins, connectors and skills together. On **Installed**, **Connected**, **Timon modules** and a skill origin, it narrows the list on screen instead, and says so in the field; when nothing matches there, **Search the whole marketplace** looks everywhere for the same words.
 
 Each view has its own address, so you can bookmark it or share it:
 
 | View | Address |
 | --- | --- |
 | Discover, Installed, Timon modules, Timon Pro | `/plugins`, `/plugins/installed`, `/plugins/modules`, `/plugins/pro` |
-| Search, a subject, a type, a plugin, a publisher | `/plugins/search?q=…`, `/plugins/category/<subject>`, `?type=<app\|mcp\|ai\|look>` on both, `/plugins/catalog/<id>`, `/plugins/publishers/<handle>` |
+| Search, a subject, a type, a plugin, a publisher | `/plugins/search?q=…`, `/plugins/category/<subject>`, `?type=<app\|mcp\|skill\|ai\|look>` on both, `/plugins/catalog/<id>`, `/plugins/publishers/<handle>` |
 | Connectors: home, Connected, a category, search, a connector or server | `/plugins/connectors`, then `/connected`, `/category/<category>`, `/search?q=…`, `/item/<id>` |
 | Add or edit an MCP server | `/plugins/connectors?new=1`, `/plugins/connectors?edit=<id>` |
-| Skills: home, an origin, Import, search, a skill | `/plugins/skills`, then `/origin/<you\|shipped\|plugin>`, `/import`, `/search?q=…`, `/item/<id>` |
+| Skills: home, an origin, Import, search, a skill | `/plugins/skills`, then `/origin/<timon\|global\|project\|plugin>`, `/import`, `/search?q=…`, `/item/<id>` |
 | Create a skill | `/plugins/skills?new=1` |
 
 Addresses from earlier versions still work: `/capabilities` (with `?tab=skills` or `?tab=mcp`), `/skills` and `/mcp` take you to the matching part, keeping their parameters, and the former `ai` and `appearance` categories lead to their type. `/mcp` also stays the address [other AI tools connect to](connect-ai-tools.md): only a browser opening it is sent to the MCP connectors.
 
-## Plugins and connectors
+## Around the area
 
-The side column leads to:
+The side column, the same everywhere, leads to:
 
 - **Discover**, Timon's online catalog, see [Find and install plugins](find-and-install-plugins.md);
-- **Installed**, what you added to this computer, grouped into what needs a look, what has an update, what is on and what is off, then your connected MCP connectors;
+- **Installed**, what you added to this computer, grouped into what needs a look, what has an update, what is on and what is off, then your connected MCP connectors and your skills;
 - **Timon Pro**, the plugins that need a paid licence, see [Timon Pro](find-and-install-plugins.md#timon-pro);
-- **What for**: the subjects that hold something, such as **Communication** or **Development**, plugins and MCP connectors together;
+- **What for**: the subjects that hold something, such as **Communication** or **Development**, plugins and MCP connectors together. A skill says no subject, so it is in none; with the **Skills** type on, **Origin** takes this place: **Timon**, **Global**, **Project** and **Plugins**;
 - **Timon modules**, the parts shipped with Timon, updated with it, which you can turn off when you do not use them;
-- **Install a file**, to [install a plugin from your computer](#install-a-plugin-from-your-computer), and **Add an MCP server**.
+- **Install a file**, to [install a plugin from your computer](#install-a-plugin-from-your-computer), **Add an MCP server**, **Create a skill** and **Import** (the skills of your other tools).
 
-With the **Plugin catalog** plugin off, there is no **Discover**, the subjects list your installed plugins and the MCP connectors only, and nothing contacts the catalog. On a phone or a narrow window there is no column: the head of the page holds on two lines, **Plugins** and **Skills** with the search and **+** (add an MCP server, install a plugin file, open the Timon modules, or create and import skills), then the views and **Filters**, which opens the types and subjects from the bottom. The filters in use show under it: tap one to remove it. The first line slides away while you scroll down, unless your system asks for reduced motion. Press `/` to start a search; each view has its own address, which **Back** returns to where you left it.
+With the **Plugin catalog** plugin off, there is no **Discover**, the subjects list your installed plugins and the MCP connectors only, and nothing contacts the catalog. On a phone or a narrow window there is no column: the head of the page holds on two lines, the search with **+** (add an MCP server, create or import a skill, install a plugin file, open the Timon modules), then the views and **Filters**, which opens the types, then the subjects (the origins for skills) from the bottom. The filters in use show under it: tap one to remove it. The first line slides away while you scroll down, unless your system asks for reduced motion. Press `/` to start a search; each view has its own address, which **Back** returns to where you left it.
 
 A row shows the plugin's name, description and version, with one action. A disabled plugin stays listed so it can be enabled again. A plugin from the catalog carries its trust level (**Official**, **Verified** or **Community**, see [Find and install plugins](find-and-install-plugins.md)); a package without a signature says **Unsigned**. Click a row for [the plugin's page](find-and-install-plugins.md#a-plugins-page): its **Settings**, **Permissions** and **Versions** tabs, and [**Uninstall**](find-and-install-plugins.md#uninstall-a-plugin).
 
@@ -50,7 +53,9 @@ A row shows the plugin's name, description and version, with one action. A disab
 - **To update**: the installed and the new version, with the first line of what changed. **Update** shows what the version asks for before installing it. **Update all** applies, one after the other, only the updates that ask for nothing new. The others stay listed with **Needs your approval**: give it one by one. An update that fails says why on its row and does not stop the following ones.
 - **On** and **Off**, each with its switch. An unsigned plugin that runs in developer mode is listed here like any other, marked **Unsigned**.
 
-The **Filter** field searches the names. When no installed plugin matches, you can search the catalog for the same words.
+Under the plugins come your connected MCP connectors, then the skills: **Timon skills**, all of them, and **Other skills** (global, project and plugin ones), six at most with **See the N skills** for the rest.
+
+The area's search narrows the list by name. When nothing matches, **Search the whole marketplace** looks everywhere for the same words.
 
 ### Timon modules
 

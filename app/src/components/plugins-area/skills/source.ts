@@ -23,13 +23,19 @@ export type SkillEntry = {
 };
 
 /**
- * Every source has its origin. A skill of another tool on this computer and a
- * project's skill are the person's own; an imported copy is a plain Timon skill
- * that nothing tells apart, so it has no origin of its own.
+ * Every source has its origin. A skill a plugin brought is the plugin's,
+ * wherever it was written; an imported copy is a plain Timon skill that nothing
+ * tells apart, so it has no origin of its own.
  */
-export function skillOrigin(skill: Pick<Skill, 'source' | 'id' | 'provided_by'>): SkillOrigin {
+export function skillOrigin(skill: Pick<Skill, 'source' | 'provided_by'>): SkillOrigin {
   if (skill.source === 'plugin' || skill.provided_by) return 'plugin';
-  return skill.source === 'timon' && SHIPPED_SKILL_IDS.has(skill.id) ? 'shipped' : 'you';
+  if (skill.source === 'claude-user') return 'global';
+  return skill.source === 'project' ? 'project' : 'timon';
+}
+
+/** Several files may share an id: source and path tell them apart. */
+export function skillKey(entry: SkillEntry): string {
+  return `${entry.skill.source}:${entry.skill.id}:${entry.skill.path}`;
 }
 
 export function originLabel(origin: SkillOrigin): string {
@@ -49,7 +55,7 @@ export function skillAuthor(skill: Pick<Skill, 'source' | 'id' | 'provided_by'>)
   if (skill.source === 'claude-user') return t('pluginsArea.skills.by.global');
   if (skill.source === 'project') return t('pluginsArea.skills.by.project');
   if (skill.source === 'plugin') return originLabel('plugin');
-  return t(`pluginsArea.skills.by.${skillOrigin(skill) === 'shipped' ? 'shipped' : 'you'}`, { brand });
+  return t(`pluginsArea.skills.by.${SHIPPED_SKILL_IDS.has(skill.id) ? 'shipped' : 'you'}`, { brand });
 }
 
 function skillNotes(skill: Skill): string[] {

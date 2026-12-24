@@ -6,6 +6,7 @@
       "searchLabels": { "plugins": "Search plugins", "connectors": "Search connectors", "skills": "Search skills" },
       "searchEverywhere": "Search everywhere",
       "searchEverywhereLabel": "Search plugins, connectors and skills",
+      "searchIn": { "installed": "Search installed", "modules": "Search modules", "connected": "Search connected", "origin": "Search these skills" },
       "clear": "Clear the search",
       "discover": "Discover",
       "installed": "Installed",
@@ -15,11 +16,8 @@
       "results": "Results"
     },
     "mobile": {
-      "plugins": "Plugins",
       "pro": "Pro",
       "views": "Views",
-      "search": "Search",
-      "closeSearch": "Close the search",
       "add": "Add",
       "filters": "Filters",
       "removeFilter": "Remove the filter {name}",
@@ -65,19 +63,15 @@
       "noMatch": "No plugin matches these filters",
       "clearFilters": "Remove the filters"
     },
-    "worlds": {
-      "label": "Plugins, connectors and skills",
-      "plugins": { "name": "Plugins and connectors", "text": "What Timon can do: apps, services, models, themes" },
-      "skills": { "name": "Skills", "text": "What your agents know how to do: your methods, written once" }
-    },
     "types": {
       "label": "Type",
       "all": "All",
       "app": "Applications",
       "mcp": "MCP connectors",
+      "skill": "Skills",
       "ai": "AI providers",
       "look": "Appearance",
-      "one": { "app": "Application", "mcp": "MCP connector", "ai": "AI provider", "look": "Appearance" }
+      "one": { "app": "Application", "mcp": "MCP connector", "skill": "Skill", "ai": "AI provider", "look": "Appearance" }
     },
     "connectors": {
       "subtitle": "Your agents act in Notion, GitHub or Stripe with your account. MCP is the standard that links these services to AI.",
@@ -97,9 +91,10 @@
       "noneHere": "No skill here yet.",
       "originLabel": "Origin",
       "origin": {
-        "you": "Yours",
-        "shipped": "Shipped with {brand}",
-        "plugin": "Brought by a plugin"
+        "timon": "{brand}",
+        "global": "Global",
+        "project": "Project",
+        "plugin": "Plugins"
       },
       "by": {
         "you": "Your {brand} skill",
@@ -149,7 +144,6 @@
         "shipped": "Shipped with {brand}",
         "shippedText": "Ready to give to your agents."
       },
-      "shippedHint": "{brand} writes these into its skills folder. Only an administrator changes them.",
       "timonPlugins": "Brought by {brand} plugins",
       "timonPluginsHint": "Plugins created these in the {brand} skills folder. They stay when a plugin is removed.",
       "seeAll": "See all",
@@ -168,6 +162,8 @@
     "search": {
       "skills": "{count, plural, one {# skill} other {# skills}} for “{query}”",
       "noSkill": "No skill with that name",
+      "noConnected": "No connector by that name",
+      "everywhere": "Search the whole marketplace",
       "alsoIn": "Also in {space}",
       "seeAll": "See all {count}",
       "failed": "{space} could not be searched.",

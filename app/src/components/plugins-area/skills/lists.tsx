@@ -1,6 +1,6 @@
 'use client';
 
-/** Skills as the common card: the rows of the search, the cards of the space, and the cards filed by origin. */
+/** Skills as the common card: the lines and cards of the area's lists, and the cards filed by origin. */
 import type { ReactElement, ReactNode } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -12,19 +12,21 @@ import { PluginBoundary } from '@/lib/plugin-host/plugin-boundary';
 import { useSlotEntries } from '@/lib/plugin-host/render';
 import { PAGE_TOC_SLOT } from '@/lib/plugin-host/slots';
 import type { SkillSource } from '@/lib/skill-sources';
+import { CARD_COLUMNS } from '../card-shell';
 import { skillTile } from '../items/entry-rows';
 import { ItemRow, ItemTile } from '../items/pieces';
 import { RowList } from '../pieces';
 import { useSkillGestures, type SkillGestures } from './gestures';
-import { originLabel, type SkillEntry } from './source';
+import { originLabel, skillKey, type SkillEntry } from './source';
 
-const entryKey = (entry: SkillEntry): string => `${entry.skill.source}:${entry.skill.id}:${entry.skill.path}`;
-
-function Entry({ entry, layout, highlight, gestures }: {
+/** One skill, as a line of a list or as a card of a grid; the list item and the dialogs are the caller's. */
+export function SkillEntryRow({ entry, layout, highlight, gestures, tagged = false }: {
   entry: SkillEntry;
   layout: 'row' | 'card';
   highlight?: string[];
   gestures: SkillGestures;
+  /** The card says its type: it stands among other things than skills. */
+  tagged?: boolean;
 }): ReactElement {
   const router = useRouter();
   return (
@@ -39,37 +41,42 @@ function Entry({ entry, layout, highlight, gestures }: {
           open: () => router.push(entry.href),
           action: gestures.action(entry),
           layout,
+          kindTag: tagged ? { type: 'skill', label: t('pluginsArea.types.one.skill') } : undefined,
         }}
       />
     </PluginBoundary>
   );
 }
 
-export function SkillRows({ entries, highlight }: { entries: readonly SkillEntry[]; highlight?: string[] }): ReactElement {
+export function SkillRows({ entries, highlight, columns }: {
+  entries: readonly SkillEntry[];
+  highlight?: string[];
+  columns?: 1 | 2;
+}): ReactElement {
   const gestures = useSkillGestures();
   return (
     <>
-      <RowList>
-        {entries.map((entry) => <li key={entryKey(entry)}><Entry entry={entry} layout="row" highlight={highlight} gestures={gestures} /></li>)}
+      <RowList columns={columns}>
+        {entries.map((entry) => <li key={skillKey(entry)}><SkillEntryRow entry={entry} layout="row" highlight={highlight} gestures={gestures} /></li>)}
       </RowList>
       {gestures.dialogs}
     </>
   );
 }
 
-function Cards({ entries, gestures }: { entries: readonly SkillEntry[]; gestures: SkillGestures }): ReactElement {
+function Cards({ entries, gestures, tagged }: { entries: readonly SkillEntry[]; gestures: SkillGestures; tagged?: boolean }): ReactElement {
   return (
-    <ul className="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(min(258px,100%),1fr))] gap-3 p-0">
-      {entries.map((entry) => <li key={entryKey(entry)} className="min-w-0"><Entry entry={entry} layout="card" gestures={gestures} /></li>)}
+    <ul className={CARD_COLUMNS}>
+      {entries.map((entry) => <li key={skillKey(entry)} className="min-w-0"><SkillEntryRow entry={entry} layout="card" gestures={gestures} tagged={tagged} /></li>)}
     </ul>
   );
 }
 
-export function SkillCards({ entries }: { entries: readonly SkillEntry[] }): ReactElement {
+export function SkillCards({ entries, tagged }: { entries: readonly SkillEntry[]; tagged?: boolean }): ReactElement {
   const gestures = useSkillGestures();
   return (
     <>
-      <Cards entries={entries} gestures={gestures} />
+      <Cards entries={entries} gestures={gestures} tagged={tagged} />
       {gestures.dialogs}
     </>
   );
@@ -143,8 +150,8 @@ export function SkillPreviews({ entries }: { entries: readonly SkillEntry[] }): 
 }
 
 /**
- * Every skill of one origin, under the screen's own title; "yours" says apart
- * what lives in the Timon folder, in another tool's and in a project.
+ * Every skill of one origin, under the screen's own title; "plugins" says apart
+ * what a plugin wrote in the Timon folder and what one holds in its own.
  */
 export function SkillSections({ entries, origin }: { entries: readonly SkillEntry[]; origin: SkillOrigin }): ReactElement {
   const gestures = useSkillGestures();
@@ -153,8 +160,7 @@ export function SkillSections({ entries, origin }: { entries: readonly SkillEntr
   const bySource = SOURCES.map((s) => ({ ...s, entries: group.filter((entry) => entry.skill.source === s.source) }))
     .filter((s) => s.entries.length > 0);
   const split = bySource.length > 1;
-  const hint = origin === 'shipped' ? t('pluginsArea.skills.shippedHint', brand)
-    : split || !bySource[0] ? null : sourceWords(origin, bySource[0], brand).hint;
+  const hint = split || !bySource[0] ? null : sourceWords(origin, bySource[0], brand).hint;
 
   return (
     <>

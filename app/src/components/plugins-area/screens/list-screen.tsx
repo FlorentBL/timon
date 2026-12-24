@@ -1,9 +1,9 @@
 'use client';
 
 /**
- * The search, a domain's page and a type's: plugins and MCP connectors as one
- * grid, its filters and its order in the address. Each is read apart: the one
- * that fails says so and leaves the other's answer on screen.
+ * The search, a domain's page and a type's: plugins, MCP connectors and skills
+ * as one grid, its filters and its order in the address. Each is read apart:
+ * the one that fails says so and leaves the others' answer on screen.
  */
 import { useMemo, type ReactElement } from 'react';
 import Link from 'next/link';
@@ -15,22 +15,22 @@ import { directoryViews, filterViews } from '@/lib/plugin-view';
 import { MCP_FEATURED_SLOT, McpTabProvider } from '@/lib/mcp-tab-context';
 import { Slot } from '@/lib/plugin-host/render';
 import { browseState, filtersHref, listHref, readFilters, spaceOfPath, type ListFilters } from '@/lib/plugins-routes';
-import { AlsoIn, SourceNotice, useStandings } from '../also-in';
+import { AlsoIn, SourceNotice } from '../also-in';
 import { usePluginsArea } from '../area-data';
-import { connectorBrowseEntry, pluginEntry, useWorldRights } from '../browse';
+import { connectorBrowseEntry, pluginEntry, useSpaceRights } from '../browse';
 import { CatalogNotice } from '../catalog-notice';
 import { searchConnectors } from '../connectors/source';
 import { AreaNotices, replaceAddress, Screen, ScreenHead } from '../screen-parts';
+import { searchSkills } from '../skills/source';
 import { useAreaSources } from '../sources';
 import { PluginResults, useCatalogRead } from './plugin-results';
 
 export function ListScreen(): ReactElement {
   const params = useSearchParams();
   const pathname = usePathname();
-  const rights = useWorldRights();
+  const rights = useSpaceRights();
   const { views } = usePluginsArea();
-  const connectors = useAreaSources().connectors.items;
-  const standing = useStandings().connectors;
+  const sources = useAreaSources();
   const { type, domain, q } = browseState(pathname, params);
   // The connectors' search keeps its own address, the type already said by it.
   const onConnectors = spaceOfPath(pathname) === 'connectors';
@@ -45,13 +45,19 @@ export function ListScreen(): ReactElement {
   );
   const withConnectors = rights.connectors && (type === null || type === 'mcp');
   const inDomain = withConnectors
-    ? connectors.filter((entry) => inScope(connectorBrowseEntry(entry), { type, domain }))
+    ? sources.connectors.items.filter((entry) => inScope(connectorBrowseEntry(entry), { type, domain }))
     : [];
   const foundConnectors = q ? searchConnectors(inDomain, searchTerms(q)) : inDomain;
-  const reading = withConnectors && (standing.status === 'idle' || standing.status === 'loading');
+  // A skill says no domain: none is in a category. Without the plugins there is
+  // no mixed list, so the connectors' own results hold connectors only.
+  const withSkills = rights.plugins && rights.skills && domain === null && (type === null || type === 'skill');
+  const skills = withSkills ? sources.skills.items : [];
+  const foundSkills = q ? searchSkills(skills, searchTerms(q)) : skills;
+  const read = (status: string): boolean => status === 'ready' || status === 'failed';
+  const reading = (withConnectors && !read(sources.connectors.status)) || (withSkills && !read(sources.skills.status));
   const domainName = domain ? t(`pluginsArea.categories.${domain}.name`) : null;
   const typeName = type ? t(`pluginsArea.types.${type}`) : null;
-  const total = found.length + foundConnectors.length;
+  const total = found.length + foundConnectors.length + foundSkills.length;
   const tab = useMemo(() => ({ query: q }), [q]);
 
   // No count while a list is still being read: "0 results" would be a guess.
@@ -59,7 +65,8 @@ export function ListScreen(): ReactElement {
   const unread = (pending && rights.plugins) || reading;
   const title = q && !(unread && total === 0)
     ? t('pluginsList.results', { count: total, query: q })
-    : domainName ?? typeName ?? (withConnectors ? t('pluginsArea.worlds.plugins.name') : t('pluginsList.all'));
+    : domainName ?? typeName ?? (withConnectors || withSkills ? t('pluginsArea.types.all') : t('pluginsList.all'));
+  const noPlugins = !rights.plugins || type === 'mcp' || type === 'skill';
 
   return (
     <Screen testId="plugins-list">
@@ -72,18 +79,20 @@ export function ListScreen(): ReactElement {
           </Link>
         </p>
       )}
-      {withConnectors && <SourceNotice space="connectors" standing={standing} />}
-      {rights.plugins && type !== 'mcp' && <CatalogNotice />}
+      {withConnectors && <SourceNotice space="connectors" standing={sources.connectors} />}
+      {withSkills && <SourceNotice space="skills" standing={sources.skills} />}
+      {!noPlugins && <CatalogNotice />}
       {rights.plugins && <AreaNotices />}
       <PluginResults
         found={found}
         connectors={foundConnectors}
+        skills={foundSkills}
         filters={filters}
         write={write}
         showCategory={false}
         layout="card"
         reading={reading}
-        connectorsOnly={!rights.plugins || type === 'mcp'}
+        noPlugins={noPlugins}
         wanted={q || domainName || ''}
       />
       {/* A plugin's section of the connectors' page filters with the words typed. */}
@@ -94,8 +103,7 @@ export function ListScreen(): ReactElement {
           </McpTabProvider>
         </div>
       )}
-      {/* A domain is a place of this world: only a search reaches the skills. */}
-      {!domain && <AlsoIn space={onConnectors ? 'connectors' : 'plugins'} only={['skills']} />}
+      {onConnectors && <AlsoIn space="connectors" />}
     </Screen>
   );
 }

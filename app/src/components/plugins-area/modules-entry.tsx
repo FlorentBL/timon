@@ -20,6 +20,6 @@ export function useModulesGesture(current: boolean): SpaceGesture {
     icon: Boxes,
     label: t('pluginsArea.sidebar.modules'),
     count: count || null,
-    sheet: { icon: Boxes, title: t('pluginsArea.mobile.modules.title'), text: t('pluginsArea.mobile.modules.text'), rank: 3 },
+    sheet: { icon: Boxes, title: t('pluginsArea.mobile.modules.title'), text: t('pluginsArea.mobile.modules.text'), rank: 5 },
   };
 }

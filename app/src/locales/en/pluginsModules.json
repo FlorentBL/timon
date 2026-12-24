@@ -2,7 +2,6 @@
   "pluginsModules": {
     "title": "Timon modules",
     "subtitle": "Shipped with Timon and updated with it. Turn off the ones you do not use.",
-    "filter": "Filter",
     "noMatch": "No module matches",
     "alwaysOnHint": "Timon needs it to work",
     "group": {

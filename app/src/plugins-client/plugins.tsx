@@ -5,7 +5,7 @@ import { Store } from 'lucide-react';
 import { offeredSpaces } from '@/lib/area-spaces';
 import {
   PLUGINS_BENTO_SLOT, PLUGINS_EMPTY_SLOT, PLUGINS_INSTALL_SLOT, PLUGINS_ROW_SLOT, PLUGINS_TILE_SLOT,
-  PLUGINS_PRO_SLOT, PLUGINS_TYPES_SLOT, PLUGINS_WORLDS_SLOT,
+  PLUGINS_PRO_SLOT, PLUGINS_TYPES_SLOT,
 } from '@/lib/plugin-host/slots';
 import { registerNavItem } from './nav';
 import type { BundledClientPlugin } from './types';
@@ -18,7 +18,6 @@ const ProductPluginEmptyState = dynamic(() => import('@/components/plugins-area/
 
 const ProductPluginBento = dynamic(() => import('@/components/plugins-area/bento').then((m) => m.ProductPluginBento), { ssr: false });
 
-const ProductPluginWorlds = dynamic(() => import('@/components/plugins-area/head').then((m) => m.ProductPluginWorlds), { ssr: false });
 const ProductPluginTypes = dynamic(() => import('@/components/plugins-area/head').then((m) => m.ProductPluginTypes), { ssr: false });
 const ProductPluginPro = dynamic(() => import('@/components/plugins-area/pro-banner').then((m) => m.ProductPluginPro), { ssr: false });
 
@@ -38,7 +37,6 @@ export const corePluginsClient: BundledClientPlugin = {
     ctx.register({ slot: PLUGINS_INSTALL_SLOT, fallback: true }, ProductPluginInstallButton);
     ctx.register({ slot: PLUGINS_EMPTY_SLOT, fallback: true }, ProductPluginEmptyState);
     ctx.register({ slot: PLUGINS_BENTO_SLOT, fallback: true }, ProductPluginBento);
-    ctx.register({ slot: PLUGINS_WORLDS_SLOT, fallback: true }, ProductPluginWorlds);
     ctx.register({ slot: PLUGINS_TYPES_SLOT, fallback: true }, ProductPluginTypes);
     ctx.register({ slot: PLUGINS_PRO_SLOT, fallback: true }, ProductPluginPro);
   },

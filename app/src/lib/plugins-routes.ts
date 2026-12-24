@@ -2,9 +2,10 @@
  * The addresses of the Plugins area: one per view, shareable, and the ones the
  * area had before it kept working (notifications, settings links, bookmarks).
  *
- * The area holds three spaces. Connectors and Skills live under
- * `/plugins/connectors` and `/plugins/skills`: no plugin page can collide, they
- * are under `/plugins/catalog`, and `plugins` is a route no plugin may claim.
+ * The area holds three spaces, each with its own rights. Connectors and Skills
+ * live under `/plugins/connectors` and `/plugins/skills`: no plugin page can
+ * collide, they are under `/plugins/catalog`, and `plugins` is a route no
+ * plugin may claim.
  */
 import type { AppCardCategory } from '@/components/app-card/app-card-context';
 import type { AreaSpace } from './area-spaces';
@@ -82,10 +83,12 @@ export function legacyCategoryTarget(category: string, params: Params): string |
 }
 
 /**
- * The address of a type, a domain and words together. MCP connectors keep the
- * addresses their space has had; everything else is a list of the area.
+ * The address of a type, a domain and words together. MCP connectors and skills
+ * keep the addresses their spaces have had; everything else is a list of the
+ * area. A domain says nothing of a skill: its address drops it.
  */
 export function browseHref({ type, domain, q = '' }: { type: BrowseType | null; domain: BrowseDomain | null; q?: string }): string {
+  if (type === 'skill') return q ? spaceSearchHref('skills', q) : SKILLS_HOME;
   if (type === 'mcp') {
     const category = domain ? connectorCategoryOf(domain) : null;
     if (!q && !domain) return CONNECTORS_HOME;
@@ -96,9 +99,13 @@ export function browseHref({ type, domain, q = '' }: { type: BrowseType | null; 
   return listHref(domain, { type, q });
 }
 
-/** The type, the domain and the words an address of the plugins and connectors shows. */
+/** The type, the domain and the words an address of the area shows. */
 export function browseState(pathname: string, params: Params): { type: BrowseType | null; domain: BrowseDomain | null; q: string } {
   const space = spaceOfPath(pathname);
+  if (space === 'skills') {
+    const { view } = skillsLocation(pathname);
+    return { type: 'skill', domain: null, q: view === 'search' || view === 'origin' ? params.get('q') ?? '' : '' };
+  }
   if (space === 'connectors') {
     const location = connectorsLocation(pathname);
     return {
@@ -212,8 +219,8 @@ export const SPACE_HOMES: Readonly<Record<AreaSpace, string>> = {
   skills: SKILLS_HOME,
 };
 
-/** Where a skill comes from, as the Skills space files it. */
-export const SKILL_ORIGINS = ['you', 'shipped', 'plugin'] as const;
+/** Where a skill comes from: the filters under the Skills type. */
+export const SKILL_ORIGINS = ['timon', 'global', 'project', 'plugin'] as const;
 export type SkillOrigin = (typeof SKILL_ORIGINS)[number];
 
 export function isSkillOrigin(value: string): value is SkillOrigin {
@@ -239,8 +246,19 @@ export function connectorHref(id: string): string {
   return `${CONNECTORS_HOME}/item/${encodeURIComponent(id)}`;
 }
 
-export function skillsOriginHref(origin: SkillOrigin): string {
-  return `${SKILLS_HOME}/origin/${origin}`;
+export function skillsOriginHref(origin: SkillOrigin, q = ''): string {
+  return withQuery(`${SKILLS_HOME}/origin/${origin}`, [['q', q]]);
+}
+
+/** Where the origins the addresses had before lead; `null` for any other word. */
+export function legacyOriginTarget(origin: string): string | null {
+  // "Yours" spanned three of today's origins: the whole list holds them all.
+  if (origin === 'you') return SKILLS_HOME;
+  return origin === 'shipped' ? skillsOriginHref('timon') : null;
+}
+
+export function connectedHref(q = ''): string {
+  return withQuery(CONNECTORS_CONNECTED, [['q', q]]);
 }
 
 /** `source` and `format` name one entry when several share an id. */

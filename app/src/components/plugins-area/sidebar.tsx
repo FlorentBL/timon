@@ -1,21 +1,16 @@
 'use client';
 
 /**
- * The Plugins sidebar: the one search, then the navigation of the world on
- * screen (plugins with their MCP connectors, or skills). Under 900 px the head
- * of the content takes its place (`mobile-head.tsx`).
+ * The area's sidebar, the same everywhere: the one search, then the navigation.
+ * Under 900 px the head of the content takes its place (`mobile-head.tsx`).
  */
 import type { ReactElement } from 'react';
-import { usePathname } from 'next/navigation';
 import { t } from '@/lib/i18n';
-import { spaceOfPath } from '@/lib/plugins-routes';
 import { PluginsNav } from './plugins-nav';
 import { SidebarSearch } from './sidebar-search';
-import { SkillsNav } from './skills/sidebar-nav';
 import { useNarrow } from './use-narrow';
 
 export function PluginsSidebar(): ReactElement {
-  const Nav = spaceOfPath(usePathname()) === 'skills' ? SkillsNav : PluginsNav;
   const narrow = useNarrow();
   return (
     <aside
@@ -26,7 +21,7 @@ export function PluginsSidebar(): ReactElement {
       {narrow !== true && (
         <>
           <SidebarSearch />
-          <Nav />
+          <PluginsNav />
         </>
       )}
     </aside>

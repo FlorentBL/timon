@@ -56,7 +56,6 @@ Timon serves these modules to the browser; nothing installs them. To type-check 
 | `usePluginEmptyState` | The `plugins.empty` occupant's host: `title`, `text`, `action` (API 37; see [Slots](slots.md#special-surfaces)) |
 | `usePluginCover` | The `plugins.cover` occupant's host: `kind`, `id`, `name`, `imageUrl`, `background`, `ink`, `mark` (API 37; see [Slots](slots.md#special-surfaces)) |
 | `usePluginBento` | The `plugins.bento` occupant's host: `cards`, each with its words, `href`, `status`, `action`, `art` and place (API 37; see [Slots](slots.md#special-surfaces)) |
-| `usePluginWorlds` | The `plugins.worlds` occupant's host: `worlds`, each with `name`, `text`, `count`, `href`, `current` (API 37; see [Slots](slots.md#special-surfaces)) |
 | `usePluginTypes` | The `plugins.types` occupant's host: `types`, each with `label`, `count`, `href`, `current` (API 37; see [Slots](slots.md#special-surfaces)) |
 | `usePluginPro` | The `plugins.pro` occupant's host: `variant`, `title`, `text`, `status`, `actions` (API 37; see [Slots](slots.md#special-surfaces)) |
 | `useSkillHolders` | The `skills.holders` occupant's host: `skill`, `agents`, each with `held`, `note`, `adds`, `lacks`, `control` and `controlId` (API 37; see [Slots](slots.md#special-surfaces)) |
