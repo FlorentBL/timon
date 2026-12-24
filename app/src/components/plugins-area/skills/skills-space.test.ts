@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import test, { type TestContext } from 'node:test';
 import type { Skill } from '@/lib/skill-sources';
+import type { PluginsArea } from '../area-data';
 
 type Call = { url: string; method: string; body: unknown };
 
@@ -90,6 +91,7 @@ async function mount(ctx: TestContext, opts: Options = {}) {
   const { refreshMe } = await import('@/hooks/use-me');
   const { AreaSourcesProvider } = await import('../sources');
   const { AreaNavProvider } = await import('../area-nav');
+  const { PluginsAreaProvider } = await import('../area-data');
   const { loadSkills } = await import('./source');
   resetSlotsForTests();
   setLocale('en');
@@ -119,13 +121,15 @@ async function mount(ctx: TestContext, opts: Options = {}) {
       item: (await import('./screens/item-screen')).SkillItemScreen,
       import: (await import('./screens/import-screen')).SkillsImportScreen,
     };
+    const area = { installed: [], views: [], catalogOn: true, canInstall: false, fixed: false, failure: null } as unknown as PluginsArea;
     const sources = { offered: ['skills' as const], connectors: empty, skills: { ...read, status: 'ready' as const, slow: false, retry: () => {} } };
     await act(() => root.render(
       React.createElement(AppRouterContext.Provider, { value: router },
         React.createElement(PathnameContext.Provider, { value: pathname },
           React.createElement(SearchParamsContext.Provider, { value: new URLSearchParams() },
             React.createElement(AreaNavProvider, { value: { previous: null, back: () => {} } },
-              React.createElement(AreaSourcesProvider, { value: sources }, React.createElement(screens[screen]))))))),
+              React.createElement(PluginsAreaProvider, { value: area },
+                React.createElement(AreaSourcesProvider, { value: sources }, React.createElement(screens[screen])))))))),
     );
     await flush();
   }
@@ -146,10 +150,10 @@ test('every source has an origin the sidebar lists; nothing tells an imported co
   const { skillOrigin } = await import('./source');
   const { SKILL_ORIGINS, skillsLocation } = await import('@/lib/plugins-routes');
   assert.deepEqual(SKILLS.map((s) => [s.id, skillOrigin(s)]), [
-    ['follow-up', 'you'], ['timon-task', 'shipped'], ['bare', 'you'], ['seo', 'you'], ['repo', 'you'], ['mail:triage', 'plugin'],
+    ['follow-up', 'timon'], ['timon-task', 'timon'], ['bare', 'timon'], ['seo', 'global'], ['repo', 'project'], ['mail:triage', 'plugin'],
   ]);
   for (const s of SKILLS) assert.ok(SKILL_ORIGINS.includes(skillOrigin(s)), s.id);
-  assert.deepEqual(SKILL_ORIGINS, ['you', 'shipped', 'plugin']);
+  assert.deepEqual(SKILL_ORIGINS, ['timon', 'global', 'project', 'plugin']);
   assert.deepEqual(skillsLocation('/plugins/skills/origin/imported'), { view: 'home' });
 });
 
@@ -177,9 +181,9 @@ test('a read of the attachments that breaks is said, the skills are still there'
 test('Discover files the cards by origin, each with what can be done with it', async (t) => {
   const w = await mount(t);
   await w.show('home', '/plugins/skills');
-  assert.deepEqual(Array.from(document.querySelectorAll('[data-origin]')).map((s) => s.getAttribute('data-origin')), ['you', 'shipped', 'plugin']);
+  assert.deepEqual(Array.from(document.querySelectorAll('[data-origin]')).map((s) => s.getAttribute('data-origin')), ['timon', 'global', 'project', 'plugin']);
   assert.ok(!document.querySelector('[data-source]'), 'the sources are told apart on the origin\'s page');
-  assert.ok(!document.querySelector('a[href="/plugins/skills/origin/you"]'), 'nothing more to see there');
+  assert.ok(!document.querySelector('a[href="/plugins/skills/origin/timon"]'), 'nothing more to see there');
   assert.ok(w.card('follow-up')?.querySelector('[data-skill-give]'));
   assert.match(w.card('follow-up')?.textContent ?? '', /2 agents/);
   assert.ok(w.card('seo')?.querySelector('[data-skill-import]'));
@@ -195,13 +199,13 @@ const MANY = Array.from({ length: 8 }, (_, i) => skill(`rule-${i + 1}`));
 test('Discover shows six cards of an origin, its page holds them all', async (t) => {
   const w = await mount(t, { skills: [...MANY, ...SKILLS] });
   await w.show('home', '/plugins/skills');
-  const yours = () => document.querySelectorAll('[data-origin="you"] [data-item-row]').length;
-  assert.equal(yours(), 6);
-  assert.equal(document.querySelector('[data-origin="you"] a[href="/plugins/skills/origin/you"]')?.textContent, 'See all');
+  const own = () => document.querySelectorAll('[data-origin="timon"] [data-item-row]').length;
+  assert.equal(own(), 6);
+  assert.equal(document.querySelector('[data-origin="timon"] a[href="/plugins/skills/origin/timon"]')?.textContent, 'See all');
   assert.ok(!document.querySelector('[data-page-toc]'));
-  await w.show('origin', '/plugins/skills/origin/you');
-  assert.equal(yours(), MANY.length + 4);
-  assert.deepEqual(Array.from(document.querySelectorAll('[data-source]')).map((s) => s.getAttribute('data-source')), ['timon', 'claude-user', 'project']);
+  await w.show('origin', '/plugins/skills/origin/timon');
+  assert.equal(own(), MANY.length + 3);
+  assert.equal(document.querySelectorAll('[data-source]').length, 0, 'one source: nothing to tell apart');
 });
 
 test('closing the form of a new skill gives the keyboard back to its button', async (t) => {
@@ -221,7 +225,7 @@ test('the sidebar counts every origin, an empty one included', async (t) => {
   const w = await mount(t, { skills: [skill('follow-up')] });
   await w.show('nav', '/plugins/skills');
   const entry = document.querySelector('a[href="/plugins/skills/origin/plugin"]');
-  assert.equal(entry?.textContent, 'Brought by a plugin0');
+  assert.equal(entry?.textContent, 'Plugins0');
 });
 
 test('a skill a Timon plugin created says so and leads nowhere once the plugin is gone', async (t) => {

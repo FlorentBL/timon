@@ -37,6 +37,6 @@ test('type and domain combine, and each count keeps only what is there', () => {
   ] as const;
   assert.deepEqual(entries.map((entry) => inScope(entry, { type: null, domain: 'development' })), [true, true, false, false]);
   assert.deepEqual(entries.map((entry) => inScope(entry, { type: 'mcp', domain: 'development' })), [false, true, false, false]);
-  assert.deepEqual(typeCounts(entries), { app: 1, mcp: 2, ai: 1, look: 0 });
+  assert.deepEqual(typeCounts(entries), { app: 1, mcp: 2, skill: 0, ai: 1, look: 0 });
   assert.deepEqual(domainCounts(entries), [{ domain: 'development', count: 2 }]);
 });

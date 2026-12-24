@@ -1,6 +1,6 @@
 /**
- * The one search of the area: the counts of the two worlds, plugins and MCP
- * connectors in one list then what the skills answer, each type and each right,
+ * The one search of the area: plugins, MCP connectors and skills in one
+ * list, the count of each type, what each right leaves out,
  * and a source that fails or drags saying so without holding the others back.
  */
 import assert from 'node:assert/strict';
@@ -76,37 +76,31 @@ function paint(Component: () => ReactElement | null, value: AreaSources, options
   );
 }
 
-const world = (html: string, id: string): string | null => html.match(new RegExp(`<a[^>]*data-world="${id}"[^>]*>.*?</a>`))?.[0] ?? null;
+const chip = (html: string, id: string): string => html.match(new RegExp(`<a[^>]*data-type="${id}"[^>]*>.*?</a>`))?.[0] ?? '';
 const chips = (html: string): string[] => [...html.matchAll(/data-type="([a-z]+)"/g)].map((match) => match[1]!);
 
-test('the two worlds count what answers the words, each leading to its own results', () => {
+test('the types: each counts what answers the words and leads to its own results, the words kept', () => {
   const html = paint(AreaHead, sources());
-  assert.match(world(html, 'plugins')!, /href="\/plugins\/search\?q=notes"/);
-  assert.match(world(html, 'plugins')!, /aria-current="page"/);
-  assert.match(world(html, 'plugins')!, />2<\/span>/, 'one plugin and one connector');
-  assert.match(world(html, 'skills')!, /href="\/plugins\/skills\/search\?q=notes"/);
-  assert.match(world(html, 'skills')!, />1<\/span>/);
-});
-
-test('the types: each counted, MCP always written, a chip keeping the words', () => {
-  const html = paint(AreaHead, sources());
-  assert.deepEqual(chips(html), ['all', 'app', 'mcp', 'ai', 'look']);
-  assert.match(html, /data-type="mcp"[^>]*href="\/plugins\/connectors\/search\?q=notes"[^>]*>.*?MCP connectors/);
-  assert.match(html, /href="\/plugins\/search\?q=notes&amp;type=ai"/);
+  assert.deepEqual(chips(html), ['all', 'app', 'mcp', 'skill', 'ai', 'look']);
+  assert.match(chip(html, 'all'), /aria-current="page"/);
+  assert.match(chip(html, 'app'), />1<\/span>/);
+  assert.match(chip(html, 'mcp'), /href="\/plugins\/connectors\/search\?q=notes"[^>]*>.*?MCP connectors.*>1<\/span>/);
+  assert.match(chip(html, 'skill'), />1<\/span>/);
+  assert.match(chip(html, 'ai'), /href="\/plugins\/search\?q=notes&amp;type=ai"/);
 });
 
 test('neither on a plugin\'s page', () => {
   assert.equal(paint(AreaHead, sources(), { pathname: '/plugins/catalog/acme-notes', query: '' }), '');
 });
 
-test('one list for plugins and connectors, then what the skills answer', () => {
+test('one list for plugins, connectors and skills', () => {
   const html = paint(ListScreen, sources());
   assert.match(html, /data-plugin-row="acme-notes"/);
   assert.match(html, /data-item-row="notes-server"/);
   assert.match(html, />MCP connector</);
   assert.doesNotMatch(html, /data-item-row="mail"/);
-  assert.match(html, /data-also-in="skills"/);
-  assert.doesNotMatch(html, /data-also-in="(plugins|connectors)"/);
+  assert.match(html, /data-item-row="notes-writer"/);
+  assert.doesNotMatch(html, /data-also-in=/, 'nothing is left elsewhere');
 });
 
 test('a type narrows the one list', () => {
@@ -135,27 +129,28 @@ test('a slow source says it is slow', () => {
 test('an account limited to skills sees no plugin nor connector', () => {
   const value = sources({ offered: ['skills'] });
   const head = paint(AreaHead, value, { pathname: '/plugins/skills', query: '' });
-  assert.equal(head, '', 'one world only: no tabs');
+  assert.equal(head, '', 'one type only: nothing to choose');
 });
 
-test('an account limited to connectors sees no plugin, no type to choose, no modules', () => {
+test('an account without the plugins sees connectors and skills, no plugin, no modules', () => {
   const value = sources({ offered: ['connectors', 'skills'] });
   const at = { pathname: '/plugins/connectors', query: '' };
   const head = paint(AreaHead, value, at);
-  assert.match(world(head, 'plugins')!, /href="\/plugins\/connectors"/);
-  assert.match(world(head, 'plugins')!, />2<\/span>/, 'the connectors alone');
-  assert.deepEqual(chips(head), []);
+  assert.deepEqual(chips(head), ['mcp', 'skill'], 'no mixed list, so no "All"');
+  assert.match(chip(head, 'mcp'), /href="\/plugins\/connectors"/);
+  assert.match(chip(head, 'mcp'), />2<\/span>/);
   const sidebar = paint(PluginsSidebar, value, at);
   assert.match(sidebar, /href="\/plugins\/connectors\/connected"/);
   assert.doesNotMatch(sidebar, /href="\/plugins\/(installed|modules)"/);
   const list = paint(ListScreen, value, { pathname: '/plugins/connectors/search', query: 'q=notes' });
   assert.match(list, /data-item-row="notes-server"/);
   assert.doesNotMatch(list, /data-plugin-row/);
+  assert.match(list, /data-also-in="skills"/, 'what the skills answer comes under it');
 });
 
 test('an account without the connectors sees none, and no MCP chip', () => {
   const value = sources({ offered: ['plugins', 'skills'] });
-  assert.deepEqual(chips(paint(AreaHead, value)), ['all', 'app', 'ai', 'look']);
+  assert.deepEqual(chips(paint(AreaHead, value)), ['all', 'app', 'skill', 'ai', 'look']);
   assert.doesNotMatch(paint(ListScreen, value), /data-item-row="notes-server"/);
 });
 

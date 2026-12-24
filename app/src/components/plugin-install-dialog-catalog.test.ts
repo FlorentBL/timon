@@ -75,7 +75,7 @@ test('catalog sheet: publisher, trust, checks, plain permissions, bundle childre
     assert.equal(lines[1]?.textContent, 'Read or record usage', 'then in the plugin\'s order');
     assert.equal(lines[2]?.textContent, 'Start, read or steer agent missions');
     assert.equal(lines[2]?.getAttribute('title'), 'missions:spawn, missions:read', 'the raw ids stay at hand');
-    assert.doesNotMatch(text, /Asks for/, 'the raw row gives way to the plain lines');
+    assert.doesNotMatch(text, /What it can do/, 'the permissions are said once');
 
     const children = dialog().querySelector('[data-testid="catalog-children"]')!;
     assert.match(children.querySelector('[data-child="acme-child"]')?.textContent ?? '', /Acme child.*Verified.*Send you notifications.*Nothing is granted to it on this click/);
@@ -94,7 +94,7 @@ test('catalog sheet: publisher, trust, checks, plain permissions, bundle childre
     // Outside the catalog, the sheet is the one it always was.
     await render({ ...base, origin: 'upload', catalog: undefined, catalogChildren: undefined });
     assert.ok(!dialog().querySelector('[data-testid="catalog-consent"]'));
-    assert.match(dialog().textContent ?? '', /Asks for/);
+    assert.match(dialog().textContent ?? '', /What it can do.*Run programs on this computer/, 'the same plain lines, without the publisher');
   } finally {
     await React.act(async () => root.unmount());
     await new Promise((done) => setTimeout(done, 50));

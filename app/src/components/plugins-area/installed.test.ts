@@ -124,17 +124,18 @@ test('to check is only what does not run although wanted: refused, or waiting fo
   assert.deepEqual(groupInstalled([{ ...awaiting, state: 'disabled' }]).map((entry) => entry.group), ['disabled']);
 });
 
-test('the filter reads names, and a name nobody has offers the catalog', () => {
+test('the filter reads names, and a name nobody has offers the wider search', () => {
   const [view] = pluginViews([{ ...installedPlugin('agenda', '1.0.0'), label: 'Éphéméride' }], []); // french-ok: accent folding needs an accented name
   assert.equal(matchesName(view!, 'ephe'), true);
   assert.equal(matchesName(view!, 'weather'), false);
   const installed = [installedPlugin('acme-notes', '1.0.0')];
   const html = paint(InstalledScreen, area(installed), 'q=weather');
-  assert.match(html, />No plugin by that name</);
-  assert.match(html, />Search for “weather”</);
+  assert.match(html, />Nothing by that name among the installed</);
+  assert.match(html, />It may be in the marketplace\.</);
+  assert.match(html, />Search the whole marketplace</);
   const off = paint(InstalledScreen, area(installed, { catalogOn: false }), 'q=weather');
-  assert.doesNotMatch(off, />Search for/);
-  assert.match(off, />Remove the filters</);
+  assert.match(off, />Nothing by that name among the installed</);
+  assert.doesNotMatch(off, />It may be in the marketplace/, 'no promise of a catalog that is off');
 });
 
 test('a version\'s notes in one plain line', () => {

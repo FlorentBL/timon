@@ -6,8 +6,8 @@ import { AsyncLocalStorage } from 'node:async_hooks';
  * A `community` plugin of the catalog is signed by Timon after automated
  * checks only. Its sheet says "Unverified"; when it (or a child its bundle
  * brings) asks for a sensitive permission, those permissions are listed with a
- * box of their own, Install stays off until it is ticked, and the click tells
- * the daemon they were acknowledged. `official` and `verified` get none of it.
+ * box of their own, Install installs nothing until it is ticked and says what is
+ * missing, and the click then tells the daemon they were acknowledged. `official` and `verified` get none of it.
  */
 test('unverified catalog plugin: warning, sensitive permissions and their own box', async () => {
   const { JSDOM } = await import('jsdom');
@@ -20,6 +20,8 @@ test('unverified catalog plugin: warning, sensitive permissions and their own bo
   for (const key of ['window', 'document', 'navigator', 'HTMLElement', 'HTMLInputElement', 'Element', 'Node', 'NodeFilter', 'MutationObserver', 'CustomEvent', 'Event', 'FocusEvent', 'MouseEvent', 'KeyboardEvent', 'getComputedStyle', 'DocumentFragment']) {
     install(key, Reflect.get(dom.window, key));
   }
+  // jsdom lays nothing out: the scroll to the box is a no-op, the focus is what is checked.
+  dom.window.Element.prototype.scrollIntoView = () => {};
   install('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
   install('AsyncLocalStorage', AsyncLocalStorage);
   install('IS_REACT_ACT_ENVIRONMENT', true);
@@ -55,6 +57,7 @@ test('unverified catalog plugin: warning, sensitive permissions and their own bo
   const dialog = () => document.querySelector('[role="dialog"]')!;
   const installButton = () => Array.from(dialog().querySelectorAll('button')).find((b) => b.textContent === 'Install') as HTMLButtonElement;
   const disclaimer = () => dialog().querySelector('[data-testid="install-disclaimer"]')!;
+  const missing = () => dialog().querySelector('[data-testid="install-missing"]');
   const riskBlock = () => dialog().querySelector('[data-testid="unreviewed-risk"]');
   try {
     // Community with a sensitive permission: warned, listed, and a box to tick before Install.
@@ -65,13 +68,15 @@ test('unverified catalog plugin: warning, sensitive permissions and their own bo
     assert.ok(riskBlock(), 'the sensitive permissions get a block of their own');
     assert.match(riskBlock()!.textContent ?? '', /Sensitive permissions nobody reviewed/);
     assert.match(riskBlock()!.textContent ?? '', /Run programs on this computer/);
-    assert.equal(installButton().disabled, true, 'Install waits for the box');
+    assert.equal(missing(), null, 'nothing is asked before the click');
     await React.act(async () => installButton().click());
-    assert.equal(installs.length, 0);
-
+    assert.equal(installs.length, 0, 'Install waits for the box');
+    assert.match(missing()?.textContent ?? '', /Accept the sensitive permissions/);
     const box = dialog().querySelector('[data-testid="accept-unreviewed"]') as HTMLInputElement;
+    assert.ok(document.activeElement === box, 'the click leads to the box');
+
     await React.act(async () => box.click());
-    assert.equal(installButton().disabled, false);
+    assert.equal(missing(), null);
     await React.act(async () => installButton().click());
     assert.equal(installs.length, 1);
     assert.equal(installs[0]?.[5], false, 'acknowledging permissions is not allowing missions to start');
@@ -79,15 +84,17 @@ test('unverified catalog plugin: warning, sensitive permissions and their own bo
 
     // A new preview starts unticked.
     await render({ ...base, token: 'c'.repeat(48) });
-    assert.equal(installButton().disabled, true);
+    installs.length = 0;
+    await React.act(async () => installButton().click());
+    assert.equal(installs.length, 0, 'the box of the previous preview does not count');
 
     // Community without a sensitive permission: the warning, and a plain click.
     installs.length = 0;
     await render({ ...base, token: 'd'.repeat(48), catalog: facts({ permissions: ['usage:read'], sensitive: [] }) });
     assert.match(disclaimer().textContent ?? '', /^Unverified/);
     assert.equal(riskBlock(), null);
-    assert.equal(installButton().disabled, false);
     await React.act(async () => installButton().click());
+    assert.equal(installs.length, 1);
     assert.equal(installs[0]?.[6], false);
 
     // Verified and official: their own words, no unverified warning, no box, even with a sensitive permission.
@@ -96,7 +103,9 @@ test('unverified catalog plugin: warning, sensitive permissions and their own bo
       assert.equal(disclaimer().getAttribute('data-unverified'), null);
       assert.doesNotMatch(dialog().textContent ?? '', /Unverified|nobody reviewed/);
       assert.equal(riskBlock(), null);
-      assert.equal(installButton().disabled, false);
+      installs.length = 0;
+      await React.act(async () => installButton().click());
+      assert.equal(installs.length, 1, 'a plain click installs');
     }
 
     // A verified bundle bringing an unreviewed child: the child's sensitive permissions need the box too.
@@ -106,7 +115,9 @@ test('unverified catalog plugin: warning, sensitive permissions and their own bo
     await render(bundle);
     assert.match(disclaimer().textContent ?? '', /A plugin this bundle brings is unverified/);
     assert.ok(riskBlock());
-    assert.equal(installButton().disabled, true);
+    installs.length = 0;
+    await React.act(async () => installButton().click());
+    assert.equal(installs.length, 0);
   } finally {
     await React.act(async () => root.unmount());
     await new Promise((done) => setTimeout(done, 50));
