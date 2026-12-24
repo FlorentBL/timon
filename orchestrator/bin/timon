@@ -5360,7 +5360,7 @@ async function approvePluginSpawn(result, rest, approverSpec) {
   if (!approve) {
     return {
       state: 'none',
-      text: 'missions: NOT allowed — its first mission will be refused. Allow it from its sheet in Plugins, '
+      text: 'missions: NOT allowed — its first mission will be refused. Allow it from its sheet in Marketplace, '
         + 'or add it to pluginPolicy.spawn.approved in timon.config.json',
     };
   }
@@ -5376,7 +5376,7 @@ async function approvePluginSpawn(result, rest, approverSpec) {
     return {
       state: 'none',
       text: `missions: NOT allowed — this instance has several superadmins (${who.emails.join(', ')}): `
-        + 'name whose subscription its missions use with --approver <email>, or allow it from its sheet in Plugins',
+        + 'name whose subscription its missions use with --approver <email>, or allow it from its sheet in Marketplace',
     };
   }
   if (who.kind === 'unknown') {
@@ -5393,7 +5393,7 @@ async function approvePluginSpawn(result, rest, approverSpec) {
     ...(who.kind === 'named' ? { approver: who.email } : {}),
     text: `missions: allowed (pluginPolicy.spawn.approved), ${quota}`
       + (who.kind === 'named' ? `, on the subscription of ${who.email}` : '')
-      + '. A daemon already running applies it after its restart; allowing it from its sheet in Plugins applies it at once',
+      + '. A daemon already running applies it after its restart; allowing it from its sheet in Marketplace applies it at once',
   };
 }
 

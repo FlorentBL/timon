@@ -3052,7 +3052,7 @@ async function spawnTurn(args: {
       wanted, kept: configuredVaultMcpServer(), readOnly: readOnlyTools || Boolean(readOnlyMission),
     });
     const notes = blockedNotesConnector();
-    if (notes) console.warn(`[spawn] the notes connector "${notes}" is an account connector of claude.ai, which are blocked: this launch runs without it (Marketplace → Connectors to allow them)`);
+    if (notes) console.warn(`[spawn] the notes connector "${notes}" is an account connector of claude.ai, which are blocked: this launch runs without it (Marketplace → MCP connectors to allow them)`);
     if (externalsToExclude.length) {
       cfg.excluded_mcp_servers = [...new Set([...(cfg.excluded_mcp_servers ?? []), ...externalsToExclude])];
       const what = missionTaskId ? `task ${missionTaskId.slice(0, 8)}` : `${readOnlyMission ? 'read-only mission' : 'conversion'} ${missionId.slice(0, 8)}`;

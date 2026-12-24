@@ -251,7 +251,7 @@ test('an approver who no longer has an active account is not replaced by someone
   try {
     refusal(() => resolveLaunchBackend(`claude@${adaClaude.id}`, 'plugin:orphan'), 'forbidden');
     assert.match(message(() => resolveLaunchBackend(`claude@${adaClaude.id}`, 'plugin:orphan')),
-      /no longer has an active account: allow the plugin again from its sheet in Plugins/);
+      /no longer has an active account: allow the plugin again from its sheet in Marketplace/);
   } finally {
     forgetPluginSpawnApprover('orphan');
     approve('orphan', false);
@@ -263,8 +263,8 @@ test('with several superadmins and no recorded approver, a plugin job is refused
   user('admin2@example.com', true);
   refusal(() => resolveLaunchBackend(`claude@${adaClaude.id}`, 'plugin:solo'), 'forbidden');
   assert.match(message(() => resolveLaunchBackend(`claude@${adaClaude.id}`, 'plugin:solo')),
-    /cannot tell who that is: allow the plugin from its sheet in Plugins/);
-  assert.match(String(accountInstanceRefusal(`claude@${adaClaude.id}`, 'plugin:solo')), /allow the plugin from its sheet in Plugins/);
+    /cannot tell who that is: allow the plugin from its sheet in Marketplace/);
+  assert.match(String(accountInstanceRefusal(`claude@${adaClaude.id}`, 'plugin:solo')), /allow the plugin from its sheet in Marketplace/);
 
   approve('acme', true);
   recordPluginSpawnApprover('acme', admin.id);

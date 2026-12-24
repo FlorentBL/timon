@@ -439,7 +439,7 @@ export const tools = [
       'otherwise the user does it in the app. ' +
       'Attach it to an agent with agent_update `mcp_servers`. From a mission it needs `mcp:manage`; ' +
       'an http server (public http(s) url) is accepted; a stdio server (a command on the host) is never ' +
-      'declared or changed from a mission, the user does it from Marketplace → Connectors; ' +
+      'declared or changed from a mission, the user does it from Marketplace → MCP connectors; ' +
       'the change of a server this agent did not declare needs `agents:privileged-config`, and ' +
       'servers Timon injects or account connectors are never writable. Secrets read back masked ' +
       '(`***`): send them back as is to keep the stored value.',
@@ -461,7 +461,7 @@ export const tools = [
     description:
       'Reads the switch over the connectors the Claude account brings on its own (CLI `timon mcp account-connectors`): ' +
       '`blocked` (default, no agent loads them), `allowed` or `removed` (blocked and listed nowhere), with the ones known. ' +
-      '`state` changes it: never from a mission, the user does it in Marketplace → Connectors.',
+      '`state` changes it: never from a mission, the user does it in Marketplace → MCP connectors.',
     inputSchema: {
       type: 'object',
       properties: { state: { type: 'string', enum: ['blocked', 'allowed', 'removed'] } },

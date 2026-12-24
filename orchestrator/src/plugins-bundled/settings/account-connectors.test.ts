@@ -137,5 +137,5 @@ test('an existing install is told once, with what leaned on a connector', () => 
   announceBlockedAccountConnectors();
   assert.equal(notices().length, 1);
   assert.match(notices()[0]!.body ?? '', /claude\.ai Notion/);
-  assert.match(notices()[0]!.body ?? '', /Plugins → Connectors/);
+  assert.match(notices()[0]!.body ?? '', /Marketplace → MCP connectors/);
 });

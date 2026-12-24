@@ -231,7 +231,7 @@ function notConnectedFor(res: ServerResponse, method: string, rpcId: string | nu
     id: rpcId,
     error: {
       code: -32001,
-      message: detail?.refusal ?? `MCP server ${serverId} is not connected, or refused its credentials: check it in Timon, under Marketplace → Connectors.`,
+      message: detail?.refusal ?? `MCP server ${serverId} is not connected, or refused its credentials: check it in Timon, under Marketplace → MCP connectors.`,
       data: { reason: detail?.reason ?? 'upstream_unavailable' },
     },
   }));

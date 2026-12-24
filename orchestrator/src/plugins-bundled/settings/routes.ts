@@ -42,7 +42,7 @@ function refuseAccountConnectorsWrite(req: Request, res: Response): boolean {
     return forbidden(req, res, {
       kind: 'scope',
       reason: 'only a person changes which account connectors agents get',
-      hint: 'Ask the user to change it in Marketplace → Connectors, at the bottom of the page.',
+      hint: 'Ask the user to change it in Marketplace → MCP connectors, at the bottom of the page.',
     });
   }
   return rejectIfDenied(req, res, 'mcp:manage');
