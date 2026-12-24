@@ -165,19 +165,19 @@ test('a proposed pipeline: the read-only canvas, each step\'s runner, models and
   assert.equal(document.querySelectorAll('[data-proposal-canvas] [data-insert-after], [data-proposal-canvas] [data-insert-github]').length, 0, 'nothing to insert: read-only');
   assert.ok(document.querySelector('[data-arrow-from="review"][data-arrow-to="code"]'), 'the arrow back from the review');
   assert.match(document.querySelector('[data-proposal-step="code"]')?.textContent ?? '', /claude · big-model/);
-  assert.match(document.querySelector('[data-proposal-step="review"]')?.textContent ?? '', /2 times at most/);
+  assert.match(document.querySelector('[data-proposal-step="review"]')?.textContent ?? '', /at most 2 times/);
   assert.match(document.querySelector('[data-proposal-remote]')?.textContent ?? '', /pr/);
   assert.deepEqual(w.buttons(), [['applied', 'Create'], ['secondary', 'Open in the editor'], ['dismissed', 'Dismiss']]);
   await w.click('applied', () => w.buttons().length === 0, 'Create to be recorded');
   const claims = w.calls.filter((c) => c.method === 'POST');
   assert.deepEqual(claims.map((c) => c.url), ['/api/ui/layout/proposals/p1/resolve'], 'the daemon stores it: the browser only claims');
-  assert.match(document.body.textContent ?? '', /Created/);
+  assert.match(document.body.textContent ?? '', /Saved/);
 });
 
 test('Open in the editor hands the draft to the pipelines page and settles nothing', async (t) => {
   const w = await mount(t);
   await w.render(card(pipelinePayload({ op: 'update', id: 'careful', baseVersion: 3, before: { id: 'careful', name: 'Old', version: 3, steps: STEPS.slice(0, 3) } })));
-  assert.match(document.body.textContent ?? '', /Change of the pipeline “Careful”/);
+  assert.match(document.body.textContent ?? '', /Changes to the pipeline “Careful”/);
   assert.match(document.querySelector('[data-proposal-diff="renamed"]')?.textContent ?? '', /Old/);
   assert.match(document.querySelector('[data-proposal-diff="added"]')?.textContent ?? '', /pr/);
   assert.equal(w.buttons()[0]![1], 'Apply');
@@ -195,7 +195,7 @@ test('a proposed change of a step template: its fields, what differs, and an exp
   const w = await mount(t);
   await w.render(card(templatePayload({ expiresAt: Date.now() - 1 })));
   const text = document.body.textContent ?? '';
-  assert.match(text, /Change of the step “Audit”/);
+  assert.match(text, /Changes to the step “Audit”/);
   assert.match(document.querySelector('[data-proposal-diff="fields"]')?.textContent ?? '', /instructions/);
   assert.match(text, /Secrets and tokens\./);
   assert.ok(document.querySelector('[data-proof="review_verdict"]'));

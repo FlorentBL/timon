@@ -126,7 +126,7 @@ test('the project\'s row: the default with its steps and crew, a menu of the usa
     const row = document.querySelector('[data-project-default-pipeline="acme"]')!;
     assert.match(row.textContent ?? '', /Default pipeline/);
     assert.equal(document.querySelector('[data-project-default-name]')!.textContent, 'Careful · Code → Review');
-    assert.match(row.textContent ?? '', /New tasks and series of this project start in this pipeline, unless the pilot or you pick another\./);
+    assert.match(row.textContent ?? '', /New tasks and series in this project use this pipeline, unless you or the pilot pick another\./);
     // Who runs it there, as the planner card shows a bloc's crew.
     assert.deepEqual(Array.from(row.querySelectorAll('[data-crew-member]')).map((m) => m.getAttribute('data-crew-member')),
       ['agent:acme.coder', 'agent:acme.reviewer']);
