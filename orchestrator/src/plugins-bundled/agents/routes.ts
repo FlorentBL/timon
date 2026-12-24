@@ -15,7 +15,7 @@ import { dropTrashedAgentBrowserProfiles, resolveBrowserProfile } from '../../br
 import { resolveBrowserProject } from '../../browser-project.js';
 import { dropTrashedAgentMemory } from '../../agent-memory-trash.js';
 import { db, dbApi } from '../../db.js';
-import { forbidden, isSessionAuth, rejectIfDenied, rejectIfNotDaemonToken, rejectUnlessAny, requestHasPermission, spawnOwnerOf, viewerFromRequest } from '../../users/identity.js';
+import { forbidden, isSessionAuth, rejectIfDenied, rejectIfNotDaemonToken, rejectUnlessAny, requestHasPermission, requireAuth, spawnOwnerOf, viewerFromRequest } from '../../users/identity.js';
 import { agentAvatarSchema, applyAgentAvatar } from '../../agent-avatar.js';
 import { recordWriteOrigin } from '../../write-origin.js';
 import { GLOBAL_INSTRUCTIONS_FILE } from '../../paths.js';
@@ -31,7 +31,8 @@ import { rejectIfAgentDenied, rejectIfAgentPlacementDenied, rejectIfFolderOutOfR
 import { AgentNoCwdError, agentFileForDesktopOpen, browseAgentFiles, deleteAgentPath, mkdirAgentPath, moveAgentPath, openAgentFileRaw, openExternalFileRaw, readExternalFile, renameAgentPath, writeAgentFile, writeExternalFile } from '../../files.js';
 import { sendMedia } from '../../media-send.js';
 import { handleSpawn } from '../../http-helpers.js';
-import { defaultExcludedMcpIds, deleteMcp, getMcp, isGoogleMcpServer, McpManagedServerError, blockedNotesConnector, listVisibleMcp, mcpOAuthClient, missionTransport, presentMcpServer, redactMcpServer, setMcpOAuth, setMcpScope, mcpScopeUnsupported, type McpHttpConfig, type McpStdioConfig, upsertMcp } from '../../mcp.js';
+import { defaultExcludedMcpIds, deleteMcp, getMcp, isGoogleMcpServer, McpManagedServerError, blockedNotesConnector, listVisibleMcp, mcpOAuthClient, missionTransport, presentMcpServer, redactMcpServer, resolveMcpDraft, setMcpOAuth, setMcpScope, mcpScopeUnsupported, type McpHttpConfig, type McpStdioConfig, upsertMcp } from '../../mcp.js';
+import { checkMcpServer } from '../../mcp-check.js';
 import { buildAuthorizeUrl, discoverOAuth, dynamicRegister, exchangeCode, OAUTH_CALLBACK_PATH, OAuthExchangeError, OAuthFlowError, oauthErrorCode, oauthFlowCompletion, oauthRedirectUri, oauthReturnPath, oauthState, pkcePair, putPending, settleState, takePending, usedState, type OAuthReturn } from '../../oauth.js';
 import { apiPort } from '../../api-url.js';
 import { accountConnectorsLocked, accountConnectorsPolicy, isHiddenAccountConnector } from '../../account-connectors.js';
@@ -60,7 +61,7 @@ import { isSystemSkillId, SkillExistsError, upsertSkill } from '../../skills.js'
 import { REDACTION_PLACEHOLDER, redactDeep, redactText } from '../../secrets/redact.js';
 import { recordBrowserRecordingSkill } from '../../browser-recordings.js';
 import {
-  conversionMissionOf, isMissionToken, isPlainSkillSegment, mcpGlobalRefusal, mcpHostLabel, mcpWriteRefusal, missionActorLabel, missionBoundToPublicUrls, missionCreatedBy,
+  conversionMissionOf, isMissionToken, isPlainSkillSegment, mcpCheckRefusal, mcpGlobalRefusal, mcpHostLabel, mcpWriteRefusal, missionActorLabel, missionBoundToPublicUrls, missionCreatedBy,
   rejectMissionMcpOAuth, skillWriteRefusal,
 } from '../../users/skills-mcp-guard.js';
 import { AGENT_ICON_URL_PREFIX, isServedIconUrl, readAgentIcon } from '../../uploads.js';
@@ -94,6 +95,15 @@ import { launchErrorStatus, missionLaunchErrorBody } from '../../resources.js';
 const McpScopeSchema = z.enum(['all', 'agents']);
 const McpScopeBody = z.object({ scope: McpScopeSchema }).strict();
 const MCP_SCOPE_INVALID = 'the scope of an MCP server is all or agents';
+const McpStrings = z.record(z.string().max(200), z.string().max(8_192));
+/** `POST /api/mcp/check`: `id` names the saved server whose `***` values the draft keeps. */
+const McpCheckBody = z.object({
+  id: z.string().regex(/^[a-z0-9._-]+$/).max(128).optional(),
+  transport: z.discriminatedUnion('type', [
+    z.object({ type: z.literal('http'), url: z.string().min(1).max(2_048), headers: McpStrings.optional() }),
+    z.object({ type: z.literal('stdio'), command: z.string().min(1).max(1_024), args: z.array(z.string().max(8_192)).max(100).optional(), env: McpStrings.optional() }),
+  ]),
+});
 
 const skillWriteSchema = z.object({
   id: z.string().trim().regex(/^[a-z0-9._-]+$/).refine((id) => id !== '.' && id !== '..').optional(),
@@ -2281,6 +2291,52 @@ export function registerRoutes(app: express.IRouter): void {
       res.json(mission ? redactMcpServer(saved) : presentMcpServer(saved));
     } catch (err) {
       res.status(400).json(apiError('mcp_refused', (err as Error).message, { detail: (err as Error).message }));
+    }
+  });
+
+  // A draft, not saved: connect, `initialize`, `tools/list`. The answer says
+  // whether it works; saving does not depend on it.
+  app.post('/api/mcp/check', async (req, res) => {
+    try {
+      // Nobody is refused even on an install that has no account yet: it runs a command.
+      if (!requireAuth(req, res)) return;
+      const refusal = mcpCheckRefusal(req);
+      if (refusal) {
+        rejectOverride(req, res, 'mcp.check_denied', 'mcp', refusal);
+        return;
+      }
+      if (rejectIfDenied(req, res, 'mcp:manage')) return;
+      const body = McpCheckBody.safeParse(req.body ?? {});
+      if (!body.success) {
+        const detail = body.error.issues.map((issue) => `${issue.path.join('.')}: ${issue.message}`).join('; ');
+        res.status(400).json(apiError('mcp_check_invalid', `invalid server: ${detail}`, { detail }));
+        return;
+      }
+      const draft = await resolveMcpDraft(body.data.id, body.data.transport);
+      if ('refusal' in draft) {
+        if (draft.unreadable?.startsWith('oauth') || draft.unreadable === 'upstream_unauthorized') {
+          res.json({ timeout_ms: 0, package_runner: false, ok: false, error: { code: 'oauth_required', message: 'the sign-in of this server must be done again' } });
+        } else if (draft.unreadable) {
+          res.status(409).json(apiError('mcp_check_secret_unavailable', draft.refusal));
+        } else {
+          res.status(400).json(apiError('mcp_check_masked', draft.refusal, { detail: draft.refusal }));
+        }
+        return;
+      }
+      const gone = new AbortController();
+      res.on('close', () => gone.abort());
+      auditRequest(req, 'mcp.check', draft.transport.type === 'http' ? `http ${mcpHostLabel(draft.transport.url)}` : 'a host command');
+      res.json(await checkMcpServer({
+        transport: draft.transport,
+        secrets: draft.secrets,
+        // What a person may save and reach anyway, else public addresses only.
+        reach: overrideAuthority(req).relaxed ? 'any' : 'public',
+        signal: gone.signal,
+      }));
+    } catch (err) {
+      // Whatever failed here may quote what it was given: a generic word.
+      console.warn(`[timon] mcp check failed: ${(err as Error).name}`);
+      res.status(500).json(apiError('mcp_check_failed', 'the check could not be run'));
     }
   });
 

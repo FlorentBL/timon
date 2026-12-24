@@ -619,6 +619,66 @@ export function missionTransport(
   return { transport: rest };
 }
 
+export type McpDraft =
+  | { transport: McpStdioConfig | McpHttpConfig; secrets: string[] }
+  /** `unreadable`: the stored value exists and the daemon cannot read it (vault, sign-in). */
+  | { refusal: string; unreadable?: string };
+
+/**
+ * A draft that is not saved yet, with the values its `***` stand for, under the
+ * rules of a save (`missionTransport`): a stored secret goes only where it was
+ * stored for. `secrets` are the values no answer may quote. Never leaves the daemon.
+ */
+export async function resolveMcpDraft(id: string | undefined, draft: McpStdioConfig | McpHttpConfig): Promise<McpDraft> {
+  const existing = id ? getMcp(id) : null;
+  const checked = missionTransport(existing, draft);
+  if ('refusal' in checked) return checked;
+  const transport = checked.transport;
+  if (transport.type === 'stdio') {
+    const stored = existing?.transport.type === 'stdio' && sameStdioTarget(existing.transport, transport) ? existing.transport : null;
+    const env = { ...(transport.env ?? {}) };
+    const args = [...(transport.args ?? [])];
+    const maskedKeys = Object.keys(env).filter((key) => env[key] === SECRET_MASK);
+    const maskedAt = maskedArgs(transport);
+    if (maskedKeys.length || maskedAt.length) {
+      const storedEnv = stored && stdioEnv(existing!.id, stored);
+      const storedArgs = stored && stdioArgs(existing!.id, stored);
+      if (!storedEnv || !storedArgs) return { refusal: 'the stored value cannot be read', unreadable: 'vault' };
+      for (const key of maskedKeys) env[key] = storedEnv[key]!;
+      for (const { index } of maskedAt) args[index] = storedArgs[index]!;
+    }
+    const argSecrets = args.flatMap((arg, i) => {
+      const spot = secretArgSpot(args, i);
+      return spot ? [arg.slice(spot.prefix.length)] : [];
+    });
+    return { transport: { type: 'stdio', command: transport.command, args, env }, secrets: [...Object.values(env), ...argSecrets] };
+  }
+  const typed = transport.headers ?? {};
+  const http = existing?.transport.type === 'http' && existing.transport.url === transport.url ? existing.transport : null;
+  let stored: Record<string, string> = {};
+  // A Google account's token is bound to the agent that calls: a check has none.
+  if (http && !http.google) {
+    if (relayedServer(existing!)) {
+      const upstream = await mcpRelayUpstream(existing!.id);
+      if (upstream && !('headers' in upstream)) return { refusal: 'the stored credentials cannot be used', unreadable: upstream.reason };
+      stored = upstream?.headers ?? {};
+    } else stored = http.headers ?? {};
+  }
+  const headers: Record<string, string> = {};
+  for (const [key, value] of Object.entries(typed)) {
+    const real = value === SECRET_MASK ? stored[key] : value;
+    if (real === undefined) return { refusal: maskedRefusal('headers', key, 'no stored value') };
+    headers[key] = real;
+  }
+  // What the daemon adds on its own for this server: the sign-in's bearer, an app's key.
+  const named = new Set(Object.keys(typed).map((key) => key.toLowerCase()));
+  for (const [key, value] of Object.entries(stored)) {
+    const own = (key.toLowerCase() === 'authorization' && http?.oauth) || (http?.header_secrets?.[key] && !http.header_secrets[key].typed);
+    if (own && !named.has(key.toLowerCase())) headers[key] = value;
+  }
+  return { transport: { type: 'http', url: transport.url, headers }, secrets: Object.values(headers) };
+}
+
 /** Why a masked header cannot keep its stored value at `url`; `null` when it can. */
 function maskedHeaderGap(stored: McpStoredServer['transport'] | null, url: string, header: string): string | null {
   if (stored?.type !== 'http' || stored.url !== url) return stored?.type === 'http' ? 'url changed' : 'no stored value';

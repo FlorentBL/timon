@@ -28,7 +28,8 @@ import { SKILLS_DIR } from '../paths.js';
 import { FRONTMATTER_RE } from '../skill-registry.js';
 import { isSystemSkillId, SKILL_FRONTMATTER_RE } from '../skills.js';
 import { agentVisibility } from './agent-access.js';
-import { requestHasPermission, viewerFromRequest } from './identity.js';
+import { carriesBrowserMetadata } from '../machines/relay-proof.js';
+import { isPersonAuth, requestHasPermission, viewerFromRequest } from './identity.js';
 import {
   bypassedRefusal, isAgentToken, isPrivilegedCaller, overrideAuthority, PRIVILEGED_CONFIG_PERMISSION, rejectOverride,
 } from './privileged-overrides.js';
@@ -445,6 +446,18 @@ export function mcpGlobalRefusal(req: Request, id: string): string | null {
     return 'giving a server to every agent reaches the agents of projects you cannot see: a person who sees every project does it';
   }
   return null;
+}
+
+/**
+ * Refusal reason for a check of an unsaved server, or null. It connects, or runs
+ * a command, at once: a person at the screen, or the operator's CLI — never an
+ * agent's token, nor the daemon token carried by a browser.
+ */
+export function mcpCheckRefusal(req: Request): string | null {
+  const auth = req.auth;
+  if (auth && isPersonAuth(auth)) return null;
+  if (auth?.kind === 'daemon-token' && !carriesBrowserMetadata(req.headers) && !req.header('x-timon-mission')) return null;
+  return 'checking a server runs it at once: a person does it, from Plugins → Connectors in the app';
 }
 
 /** The host of `url` for an audit line: never the path, query or credentials, which may carry a secret. */
