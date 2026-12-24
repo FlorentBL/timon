@@ -1,5 +1,13 @@
 import { migrateTodoOutcomeColumns } from './todo-outcome-migration.js';
 import { backfillWakeParentsOnce } from './wake-parent-backfill.js';
+import { migrateSeriesLanding } from './series-landing-schema.js';
+import { builtinDefinitionFor, definitionFor, isBuiltinPipelineId, isSelfMergePipeline, setUserPipelineResolver } from './pipeline-modes.js';
+import type { PipelineDefinition, PipelineStep } from './pipeline-definition.js';
+import {
+  chainCountsOf, chainDefinitionOf, chainStepOf, freezePipelineCopy, isChainRoot, readPipelineCopy, type ChainDefinition, type FrozenPipelineCopy,
+} from './pipeline-chain.js';
+import type { ChainCounts } from './pipeline-evaluator.js';
+import { withPluginRecord } from './kanban-step-registry.js';
 import { repairSelfParentedMissions } from './mission-lineage-repair.js';
 import { landingRankSql, TODO_LANDING_RANK, type TodoIntegrationRow, type TodoLandingState } from './todo-landing.js';
 import { permissionsFromSource } from './users/permission-source.js';
@@ -2284,6 +2292,9 @@ if (!projectCols.includes('integration')) db.exec(`ALTER TABLE projects ADD COLU
 // `extra_dirs` = the folders outside their working directories every mission of
 // the project may read, or read and write (`project-extra-dirs.ts`): JSON, NULL = none.
 if (!projectCols.includes('extra_dirs')) db.exec(`ALTER TABLE projects ADD COLUMN extra_dirs TEXT`);
+// `default_pipeline` = the Kanban pipeline the project's new tasks and series
+// start in when nobody names one (`project-default-pipeline.ts`); NULL = none.
+if (!projectCols.includes('default_pipeline')) db.exec(`ALTER TABLE projects ADD COLUMN default_pipeline TEXT`);
 // `card_timeout_ms` = this project's delay before an autonomous mission's
 // Allow / Deny card is auto-denied (`project-card-timeout.ts`); NULL = the
 // global setting, 0 = never auto-deny.
@@ -2677,6 +2688,239 @@ if (!taskCols.includes('base_ref')) db.exec(`ALTER TABLE tasks ADD COLUMN base_r
 // of merging a task branch into it (`docs/KANBAN-PR-PIPELINE.md` §2.4). Set at
 // creation, never inherited by another task. NULL = an ordinary task.
 if (!taskCols.includes('landing')) db.exec(`ALTER TABLE tasks ADD COLUMN landing TEXT`);
+// The pipeline definition a code chain follows, frozen when its root code task
+// starts (`pipeline-chain.ts`): editing or removing a definition later never
+// changes a chain in flight. A side table rather than a column, so task rows,
+// their events and the task API stay exactly as they were. Written once per
+// root (`INSERT OR IGNORE`); a chain started before this table existed has no
+// row and resolves from `tasks.pipeline`. Goes with its root task.
+db.exec(`
+CREATE TABLE IF NOT EXISTS chain_pipelines (
+  root_task_id TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+  pipeline_id TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  definition TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+)`);
+// The output a task of a user pipeline step handed over, as its contract
+// accepted it (`pipeline-step-output.ts`). A side table, like the chain's
+// frozen copy, so task rows and the task API stay as they were. Rewritten at
+// each accepted close of the task; goes with the task.
+db.exec(`
+CREATE TABLE IF NOT EXISTS task_step_outputs (
+  task_id TEXT PRIMARY KEY REFERENCES tasks(id) ON DELETE CASCADE,
+  step_id TEXT NOT NULL,
+  output TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+)`);
+// A person's approval a chain waits for after a user pipeline step carrying
+// `approved_by_human` (`chain-approval.ts`). Not a task status: the step's
+// task stays DONE, what waits is its chain. One row per closing of the task
+// (a re-dispatch clears it: a decision is about the output it was asked on);
+// nothing expires. `comment` is bounded by the route that writes it.
+db.exec(`
+CREATE TABLE IF NOT EXISTS chain_approvals (
+  id TEXT PRIMARY KEY,
+  root_task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  task_id TEXT NOT NULL UNIQUE REFERENCES tasks(id) ON DELETE CASCADE,
+  step_id TEXT NOT NULL,
+  iteration INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'pending',
+  requested_at INTEGER NOT NULL,
+  resolved_by TEXT,
+  resolved_at INTEGER,
+  comment TEXT
+)`);
+// A person's step of a user pipeline (`human-step.ts`): the step's task is
+// never dispatched; this row says who it waits for and until when. The
+// assignee is resolved when the step opens (the chain root's owner, or the
+// account the step names); null when there is none (a root with no owner),
+// which leaves it to a superadmin. `deadline_at` null: it never expires.
+// `status`: `pending`, `done` (closed through its form) or `timed_out` (the
+// deadline passed). Goes with its task.
+db.exec(`
+CREATE TABLE IF NOT EXISTS chain_human_steps (
+  id TEXT PRIMARY KEY,
+  root_task_id TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  task_id TEXT NOT NULL UNIQUE REFERENCES tasks(id) ON DELETE CASCADE,
+  step_id TEXT NOT NULL,
+  iteration INTEGER NOT NULL,
+  assignee_user_id TEXT,
+  status TEXT NOT NULL DEFAULT 'pending',
+  opened_at INTEGER NOT NULL,
+  deadline_at INTEGER,
+  closed_by TEXT,
+  closed_at INTEGER
+)`);
+db.exec(`CREATE INDEX IF NOT EXISTS idx_chain_human_steps_status ON chain_human_steps(status)`);
+// The step of its chain's pipeline a task stands for (`pipeline-chain.ts`
+// `chainStepOf`), written by the daemon on every chain task it creates. The
+// root carries none: it stands for the entry step. The chain engine follows
+// it, never the task's type, so a part may hold two steps of one kind. Chains
+// in flight when the column appears get it once, inferred from their frozen
+// copy and each task's type: a part then held one step per kind, so the
+// inference is unambiguous. NULL = no step (a task outside any chain, or
+// created by hand).
+if (!taskCols.includes('chain_step_id')) {
+  db.exec(`ALTER TABLE tasks ADD COLUMN chain_step_id TEXT`);
+  inferChainStepIds();
+}
+// The catch-up sweeps ask these every 120 s, on a table of thousands of rows.
+// Both conditions would otherwise walk the whole table, reading past each
+// row's long texts to reach the late columns.
+db.exec(`CREATE INDEX IF NOT EXISTS idx_tasks_chain_step ON tasks(chain_step_id, deps) WHERE chain_step_id IS NOT NULL`);
+db.exec(`CREATE INDEX IF NOT EXISTS idx_tasks_done_window ON tasks(type, updated_at) WHERE status = 'DONE'`);
+
+/**
+ * The one-time inference of `chain_step_id` for chains with a frozen copy.
+ * Only stamps a task that has none: running it again changes nothing. A merge
+ * or doc step of a user pipeline also gets the round it was created in (the
+ * chain's latest code or review round before it), which the daemon records
+ * on such a step since (`chainRoundOf`); a built-in's rows keep theirs.
+ */
+export function inferChainStepIds(): void {
+  const getRow = db.prepare(`SELECT * FROM tasks WHERE id = ?`);
+  const tagged = db.prepare(`SELECT * FROM tasks WHERE verification_root_id = ?`);
+  const dependents = db.prepare(
+    `SELECT * FROM tasks WHERE type IN ('review', 'merge', 'doc')
+       AND EXISTS (SELECT 1 FROM json_each(tasks.deps) WHERE value = ?)`,
+  );
+  const stamp = db.prepare(`UPDATE tasks SET chain_step_id = ? WHERE id = ? AND chain_step_id IS NULL`);
+  const stampRound = db.prepare(`UPDATE tasks SET iteration = ? WHERE id = ?`);
+  const copies = db.prepare(`SELECT root_task_id, pipeline_id, version, definition FROM chain_pipelines`)
+    .all() as (FrozenPipelineCopy & { root_task_id: string })[];
+  const getTask = (id: string) => getRow.get(id) as TaskRow | undefined;
+  db.transaction(() => {
+    for (const copy of copies) {
+      const definition = readPipelineCopy(copy);
+      if (!definition) continue;
+      const rootId = copy.root_task_id;
+      const chain = new Map<string, TaskRow>();
+      for (const t of tagged.all(rootId) as TaskRow[]) chain.set(t.id, t);
+      const frontier = [rootId, ...chain.keys()];
+      while (frontier.length > 0) {
+        const id = frontier.pop() as string;
+        for (const t of dependents.all(id) as TaskRow[]) {
+          if (chain.has(t.id) || t.id === rootId) continue;
+          chain.set(t.id, t);
+          frontier.push(t.id);
+        }
+      }
+      const root = getTask(rootId);
+      const rounds = [...chain.values(), ...(root ? [root] : [])].filter((t) => t.type === 'code' || t.type === 'review');
+      for (const task of chain.values()) {
+        if (task.chain_step_id) continue;
+        const step = chainStepOf(task, definition, rootId, getTask);
+        if (!step) continue;
+        stamp.run(step.id, task.id);
+        if (definition.builtin || (task.type !== 'merge' && task.type !== 'doc')) continue;
+        const before = rounds.filter((t) => t.created_at <= task.created_at).map((t) => t.iteration);
+        stampRound.run(Math.max(1, task.iteration, ...before), task.id);
+      }
+    }
+  })();
+}
+db.exec(`CREATE INDEX IF NOT EXISTS idx_chain_approvals_status ON chain_approvals(status)`);
+db.exec(`CREATE INDEX IF NOT EXISTS idx_chain_approvals_root ON chain_approvals(root_task_id, step_id)`);
+// 'step': a closed step of a part's chain waits for the decision (above).
+// 'publish': a job's pull request task waits for it before it is dispatched,
+// and nothing of the job is pushed before it (`publication-approval.ts`, an
+// `open_pr` step that carries `approved_by_human`). A publication approval
+// is about the job, not about one run of its task: a re-dispatch keeps it.
+const chainApprovalCols = (db.prepare(`PRAGMA table_info(chain_approvals)`).all() as { name: string }[]).map((c) => c.name);
+if (!chainApprovalCols.includes('kind')) db.exec(`ALTER TABLE chain_approvals ADD COLUMN kind TEXT NOT NULL DEFAULT 'step'`);
+// The plugin steps of a job (`plugin-job-steps.ts`): one row per step the
+// daemon ran or tried, keyed by the job (its code roots' group, or its single
+// root) and the step id. `status`: running, passed, failed, or waiting (its
+// plugin is gone: `reason` = plugin_missing). `output` is what the plugin's
+// run handed over, checked against its declared fields. `notified`: the
+// pilot and the owner were told of a failure or a wait, once. The rows of a
+// job are dropped when one of its parts runs again: the steps run anew.
+db.exec(`
+CREATE TABLE IF NOT EXISTS plugin_job_steps (
+  job_id TEXT NOT NULL,
+  step_id TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  status TEXT NOT NULL,
+  reason TEXT,
+  output TEXT,
+  plugin_id TEXT,
+  plugin_version TEXT,
+  notified INTEGER NOT NULL DEFAULT 0,
+  started_at INTEGER,
+  finished_at INTEGER,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (job_id, step_id)
+)`);
+// What the Kanban planner decided for one job's pull request, keyed by the
+// job's branch (`job-landing-policy.ts`): written when a person answers a
+// plan whose pipeline opens a pull request (`open_pr`). `forced` = the
+// project merges locally and the pipeline lands this job through a pull
+// request anyway (what `pr-open.ts` and the dispatcher read, for this branch
+// only, whatever the series plans next); `github_steps` = the job's GitHub
+// steps, frozen once for the whole job (JSON array of pipeline steps), so the
+// order its groups' code roots start in never changes them.
+db.exec(`
+CREATE TABLE IF NOT EXISTS job_pull_request_plans (
+  project TEXT NOT NULL,
+  branch TEXT NOT NULL,
+  repo TEXT,
+  series_id TEXT,
+  base_ref TEXT NOT NULL,
+  forced INTEGER NOT NULL,
+  github_steps TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (project, branch)
+)`);
+// Kanban pipelines written by an account (`kanban-pipelines.ts`). The
+// built-ins stay in code and are never stored here. `definition` is the whole
+// definition as it passed the schema; `name` and `version` repeat it so a list
+// needs no parse. Unrelated to the legacy `pipelines` table (task templates
+// run by hand). Not foreign-keyed to anything: a chain that follows one
+// carries its own frozen copy in `chain_pipelines`, so deleting a row never
+// touches a chain in flight.
+db.exec(`
+CREATE TABLE IF NOT EXISTS kanban_pipelines (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  owner_user_id TEXT,
+  definition TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+)`);
+// Reusable Kanban step templates written by an account (`kanban-step-templates.ts`):
+// one row per VERSION, since a pipeline step names the version it was
+// resolved from (`<id>@<version>`) and an edit must not change what a saved
+// pipeline means. The built-ins (`code`, `review`, `merge`, `doc`) stay in
+// code. `owner_user_id` and `created_at` repeat the first version's; a delete
+// removes every version.
+db.exec(`
+CREATE TABLE IF NOT EXISTS kanban_step_templates (
+  id TEXT NOT NULL,
+  version INTEGER NOT NULL,
+  name TEXT NOT NULL,
+  owner_user_id TEXT,
+  definition TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (id, version)
+)`);
+// What a project changes in a Kanban pipeline for itself
+// (`kanban-pipeline-adjustments.ts`): `steps` is a JSON object of step id →
+// the fields that project sets, only the changed ones. The pipeline stays one
+// row; a chain root of that project freezes the pipeline with this patch on
+// it. Removed with its pipeline.
+db.exec(`
+CREATE TABLE IF NOT EXISTS kanban_pipeline_adjustments (
+  project TEXT NOT NULL,
+  pipeline_id TEXT NOT NULL,
+  steps TEXT NOT NULL,
+  updated_by TEXT,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (project, pipeline_id)
+)`);
 // JSON `{ machine }` when another machine placed the task (`remote-origin.ts`):
 // its missions, and the chain's after it through `parent_task_id`, run as
 // remote missions. Written by the plugin facade alone, at creation; no route
@@ -2741,6 +2985,10 @@ if (!integrationCols.includes('cleaned_at')) db.exec(`ALTER TABLE integrations A
 // over.
 if (!integrationCols.includes('cleanup_started_at')) db.exec(`ALTER TABLE integrations ADD COLUMN cleanup_started_at INTEGER`);
 if (!integrationCols.includes('cleanup_token')) db.exec(`ALTER TABLE integrations ADD COLUMN cleanup_token TEXT`);
+// When a job whose pipeline repairs its pull request on its own (`onFail:
+// repair`) used every repair and its pilot and owner were told the job is
+// theirs to take over (`job-github-steps.ts`): once, across restarts.
+if (!integrationCols.includes('auto_repairs_exhausted_at')) db.exec(`ALTER TABLE integrations ADD COLUMN auto_repairs_exhausted_at INTEGER`);
 // The relecture of a contributor's pull request (`external-pr-review.ts`): one
 // row per pull request, the latest one. 'draft' holds the brief the person
 // reads before sending it; 'running' names the reviewer's mission; 'done' or
@@ -2850,25 +3098,34 @@ CREATE INDEX IF NOT EXISTS forge_conflicts_pull ON forge_conflicts(project, repo
 // planner (`kanban_plan`, `resolves_issues`): the job resolves them entirely,
 // so its pull request says `Fixes` even for an idea carried by several jobs
 // (`issue-closing.ts`). Keyed by the series; absent = not said.
-db.exec(`
-CREATE TABLE IF NOT EXISTS series_landing (
-  series_id TEXT PRIMARY KEY,
-  resolves_issues INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL
-);
-`);
-// The branch and the destination the planner chose for the job
-// (`plan-landing.ts`): the dispatcher and `timon pr branch` read them to cut,
-// or find, the job's branch, so a project that merges locally can still work
-// on a branch of its own. `mode` is the tasks' `integration_mode` ('pr' or
+//
+// The branch and the destination the planner chose for each job branch of
+// the series (`plan-landing.ts`): the dispatcher and `timon pr branch` read
+// them to cut, or find, the job's branch, so a project that merges locally can
+// still work on a branch of its own. A series sends its blocs into several
+// pipelines, each with its own branch (slice 13), so `series_branch_landing`
+// holds one row per series and branch, and every reader finds its row by the
+// branch it already knows. `mode` is the tasks' `integration_mode` ('pr' or
 // 'branch'), `base_ref` what a new branch is cut from (`origin/main`, or
 // `refs/heads/main` for a local target), `branch_kind` 'new' or 'existing'
-// (NULL: the earlier bare name, checked as before), `finish` 'merge' or 'keep'.
-// NULL branch = the planner chose nothing.
-const seriesLandingCols = (db.prepare(`PRAGMA table_info(series_landing)`).all() as { name: string }[]).map((c) => c.name);
-for (const col of ['project', 'repo', 'branch', 'branch_kind', 'mode', 'base_ref', 'finish']) {
-  if (!seriesLandingCols.includes(col)) db.exec(`ALTER TABLE series_landing ADD COLUMN ${col} TEXT`);
-}
+// (NULL: the earlier bare name, checked as before), `finish` 'merge' or 'keep',
+// `pipeline` the pipeline whose tasks work on the branch.
+migrateSeriesLanding(db);
+// Each answered Kanban planner card of a series is a round (slice 12): a later
+// `kanban_plan` of the same pilot is round 2, 3…, and its card says so. The
+// row keeps what the card sent (`receipt`, JSON), and its `created_at` marks
+// where the series' planned tasks start: the finishing task of a later round
+// depends on every task created since round 1.
+db.exec(`
+CREATE TABLE IF NOT EXISTS series_plan_rounds (
+  series_id TEXT NOT NULL,
+  round INTEGER NOT NULL,
+  mission_id TEXT NOT NULL,
+  receipt TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (series_id, round)
+);
+`);
 // A repair a person asked for on the open pull request of one of our jobs
 // (`landing-repair.ts`): failing checks, review comments or a conflict with
 // the target, each one a `code` task on the job's branch. 'running' until the
@@ -3129,10 +3386,9 @@ export function isTaskType(v: unknown): v is TaskType {
   return typeof v === 'string' && (TASK_TYPES as readonly string[]).includes(v);
 }
 
-/** Accepted values for `tasks.pipeline` (null = 'full'). Validated at the API
- *  boundary: an unknown value that slipped through would silently disable the
- *  review. */
-export const PIPELINES = ['full', 'code-self', 'code-group'] as const;
+/** Pipeline modes live in a pure module so the SQLite-free gates share them;
+ *  re-exported here so existing `db.js` imports keep working. */
+export { PIPELINES, isCodeOnlyPipeline, isSelfMergePipeline } from './pipeline-modes.js';
 
 /** Accepted values for `tasks.landing` (null = an ordinary task). Only a
  *  `merge` task carries one: `pr` opens the job's pull request, `local`
@@ -3235,6 +3491,8 @@ export type TaskRow = {
   status_changed_at: number | null;
   /** Task this one follows, when the orchestrator created it (see migration). */
   parent_task_id: string | null;
+  /** Step of its chain's pipeline the daemon created it for (see migration). */
+  chain_step_id?: string | null;
   /** How the chain lands (see migration): null | 'local' | 'branch' | 'pr'. */
   integration_mode?: string | null;
   /** Remote-tracking ref the integration branch was cut from (`origin/main`). */
@@ -3245,6 +3503,67 @@ export type TaskRow = {
   remote_origin?: string | null;
   /** see migration: JSON `{ account_link, plugin }` on a task an account link opened. */
   source_meta?: string | null;
+};
+
+/** A person's approval a chain waits for (`chain_approvals`). */
+export type ChainApprovalRow = {
+  id: string;
+  root_task_id: string;
+  task_id: string;
+  step_id: string;
+  iteration: number;
+  status: 'pending' | 'approved' | 'changes_requested';
+  requested_at: number;
+  resolved_by: string | null;
+  resolved_at: number | null;
+  comment: string | null;
+  /** 'step' (a closed chain step) or 'publish' (a job's pull request); see the `kind` migration. */
+  kind?: 'step' | 'publish';
+};
+
+/** A person's step of a chain (`chain_human_steps`). */
+export type ChainHumanStepRow = {
+  id: string;
+  root_task_id: string;
+  task_id: string;
+  step_id: string;
+  iteration: number;
+  assignee_user_id: string | null;
+  status: 'pending' | 'done' | 'timed_out';
+  opened_at: number;
+  deadline_at: number | null;
+  closed_by: string | null;
+  closed_at: number | null;
+};
+
+/** A plugin step of a job, as the daemon ran it (`plugin_job_steps`). */
+export type PluginJobStepRow = {
+  job_id: string;
+  step_id: string;
+  kind: string;
+  status: 'running' | 'passed' | 'failed' | 'waiting';
+  reason: string | null;
+  /** JSON of what the plugin's run handed over. */
+  output: string | null;
+  plugin_id: string | null;
+  plugin_version: string | null;
+  notified: number;
+  started_at: number | null;
+  finished_at: number | null;
+  updated_at: number;
+};
+
+/** What the planner decided for one job's pull request (`job_pull_request_plans`). */
+export type JobPullRequestPlanRow = {
+  project: string;
+  branch: string;
+  repo: string | null;
+  series_id: string | null;
+  base_ref: string;
+  forced: number;
+  github_steps: string;
+  created_at: number;
+  updated_at: number;
 };
 
 /** What a job's pilot is told of its integration: its pull request opened,
@@ -3278,6 +3597,9 @@ export type IntegrationRow = {
   /** The cleanup's reservation (see the `cleanup_started_at` migration). */
   cleanup_started_at?: number | null;
   cleanup_token?: string | null;
+  /** When the pilot and owner were told its pipeline ran out of automatic
+   *  repairs (see the `auto_repairs_exhausted_at` migration). */
+  auto_repairs_exhausted_at?: number | null;
   created_at: number;
   updated_at: number;
 };
@@ -3345,20 +3667,6 @@ export type TaskDeleteOutcome = {
 };
 
 export type TaskInterruptionOutcome = 'requeued' | 'blocked' | 'escalated' | 'noop';
-
-/** "Code-only" pipelines: no auto review, no auto doc. Any other value —
- *  including null, 'full' and any typo — falls back to the full pipeline.
- *  Fail-safe: a guard is only disabled on an explicitly recognised value. */
-export function isCodeOnlyPipeline(pipeline: string | null | undefined): boolean {
-  return pipeline === 'code-self' || pipeline === 'code-group';
-}
-
-/** The coder integrates their own branch: the `merged_commit_sha` guard applies
- *  to the `code` task itself (otherwise nothing detects a never-merged branch —
- *  see incident 2026-05-25). */
-export function isSelfMergePipeline(pipeline: string | null | undefined): boolean {
-  return pipeline === 'code-self';
-}
 
 /** Who ran a task's mission and on what: the board's read (#1109). */
 export type MissionRunnerRow = Pick<MissionRow, 'agent_name' | 'source_meta' | 'backend_override' | 'model_override'>;
@@ -3600,6 +3908,42 @@ export type PipelineRow = {
   created_at: number;
   updated_at: number;
 };
+/** A Kanban pipeline written by an account (`kanban_pipelines`). */
+export type KanbanPipelineRow = {
+  id: string;
+  name: string;
+  /** The account that created it; NULL = created by an internal, unscoped caller. */
+  owner_user_id: string | null;
+  /** The definition as JSON, as it passed the schema. */
+  definition: string;
+  version: number;
+  created_at: number;
+  updated_at: number;
+};
+/** A project's adjustment of a Kanban pipeline (`kanban_pipeline_adjustments`). */
+export type KanbanPipelineAdjustmentRow = {
+  project: string;
+  pipeline_id: string;
+  /** JSON: step id → the fields the project sets for that step. */
+  steps: string;
+  /** The account that last wrote it; NULL = the operator. */
+  updated_by: string | null;
+  updated_at: number;
+};
+/** One version of a Kanban step template written by an account (`kanban_step_templates`). */
+export type KanbanStepTemplateRow = {
+  id: string;
+  version: number;
+  name: string;
+  /** The account that created it; NULL = created by an internal, unscoped caller. */
+  owner_user_id: string | null;
+  /** The template as JSON, as it passed the schema. */
+  definition: string;
+  /** When its first version was written. */
+  created_at: number;
+  /** When this version was written. */
+  updated_at: number;
+};
 export type PipelineRunRow = {
   id: string;
   pipeline_id: string;
@@ -3616,7 +3960,7 @@ export type PipelineRunStepRow = {
   task_id: string;
 };
 
-/** What the planner chose for a series' branch (`series_landing`). */
+/** What the planner chose for a series' branch (`series_branch_landing`). */
 export type SeriesPlanLandingRecord = {
   project: string | null;
   repo: string | null;
@@ -3629,6 +3973,9 @@ export type SeriesPlanLandingRecord = {
   base_ref: string;
   /** 'merge' | 'keep'. */
   finish: string | null;
+  /** The pipeline whose tasks work on the branch; absent: the whole series
+   *  (a plan with one job branch, or one recorded before slice 13). */
+  pipeline?: string | null;
 };
 
 export type WorkflowRow = { id: string; slug: string; name: string; description: string | null; project: string | null; owner_user_id: string | null; draft: string; published_version: number | null; enabled: number; created_at: number; updated_at: number; agent_name: string | null };
@@ -4046,6 +4393,7 @@ const setTaskRoutineStmt = db.prepare(
 const setTaskVerificationMetaStmt = db.prepare(
   `UPDATE tasks SET iteration = ?, verification_root_id = ?, updated_at = ? WHERE id = ?`,
 );
+const setTaskIterationStmt = db.prepare(`UPDATE tasks SET iteration = ?, updated_at = ? WHERE id = ?`);
 // Variant of updateTaskStatusStmt that touches ONLY the status. Used by the
 // mission_complete watcher: if the agent already closed its task via `timon task done
 // --comment` just before exit, we do not want to clobber its done_comment with NULL.
@@ -4116,6 +4464,12 @@ const listRecentIntegrationsStmt = db.prepare(
 // What the forge last said of the pull request (JSON, `integration-preview.ts`).
 // Never moves the state: the poller alone concludes a merge or a closing.
 const setIntegrationChecksStmt = db.prepare(`UPDATE integrations SET checks = ? WHERE id = ?`);
+// The forge's reading of one pull request at one head: a reading that started
+// before a repair pushed (or a new pull request replaced the closed one) is
+// dropped, never written over the cleared copy.
+const setIntegrationChecksForHeadStmt = db.prepare(
+  `UPDATE integrations SET checks = ? WHERE id = ? AND state = 'open' AND pr_number = ? AND head_sha IS ?`,
+);
 // Only from 'branch': a pull request recorded once is never replaced by another.
 const markIntegrationOpenStmt = db.prepare(`
   UPDATE integrations SET state = 'open', pr_number = ?, pr_url = ?, head_sha = ?, project = COALESCE(project, ?), updated_at = ?
@@ -4205,6 +4559,9 @@ const claimIntegrationNoticeStmt = db.prepare(`
   UPDATE integrations SET notified_state = ?, updated_at = ?
   WHERE id = ? AND state = ? AND (notified_state IS NULL OR notified_state != ?)
 `);
+const claimAutoRepairsExhaustedStmt = db.prepare(
+  `UPDATE integrations SET auto_repairs_exhausted_at = ?, updated_at = ? WHERE id = ? AND auto_repairs_exhausted_at IS NULL`,
+);
 const releaseIntegrationNoticeStmt = db.prepare(
   `UPDATE integrations SET notified_state = NULL, updated_at = ? WHERE id = ? AND notified_state = ?`,
 );
@@ -4292,8 +4649,28 @@ const listTaskDependentsStmt = db.prepare(
    ORDER BY created_at ASC`,
 );
 const isVerificationRootStmt = db.prepare(`SELECT 1 FROM tasks WHERE verification_root_id = ? LIMIT 1`);
+const DEPENDS_ON_SQL = `CASE WHEN json_valid(deps) AND json_type(deps) = 'array'
+  THEN EXISTS (SELECT 1 FROM json_each(deps) WHERE value = ?)
+  ELSE 0
+END`;
+const hasStepChildStmt = db.prepare(
+  `SELECT 1 FROM tasks WHERE chain_step_id = ? AND ${DEPENDS_ON_SQL} LIMIT 1`,
+);
+// The dependents that stand for a step, read among step tasks only.
+const listStepDependentsStmt = db.prepare(
+  `SELECT * FROM tasks WHERE chain_step_id IS NOT NULL AND ${DEPENDS_ON_SQL}
+   ORDER BY created_at ASC, rowid ASC`,
+);
+const countOpenTasksByAgentStmt = db.prepare(
+  `SELECT agent_name, COUNT(*) AS n FROM tasks
+    WHERE status IN ('PENDING', 'IN_PROGRESS') AND id IS NOT ?
+    GROUP BY agent_name`,
+);
+// A DONE task whose chain waits for a person's approval is still at work for
+// its group: the end-of-batch recap waits for the decision.
 const groupActiveCountStmt = db.prepare(
-  `SELECT COUNT(*) as n FROM tasks WHERE group_id = ? AND status IN ('PENDING', 'IN_PROGRESS')`,
+  `SELECT COUNT(*) as n FROM tasks WHERE group_id = ?
+     AND (status IN ('PENDING', 'IN_PROGRESS') OR id IN (SELECT task_id FROM chain_approvals WHERE status = 'pending'))`,
 );
 const markReturnNotifiedStmt = db.prepare(
   `UPDATE tasks SET return_notified = ? WHERE id = ?`,
@@ -4302,8 +4679,29 @@ const rearmReturnNotifiedStmt = db.prepare(
   `UPDATE tasks SET return_notified = silent_return WHERE id = ?`,
 );
 const setTaskParentStmt = db.prepare(`UPDATE tasks SET parent_task_id = ? WHERE id = ?`);
+const setTaskChainStepStmt = db.prepare(`UPDATE tasks SET chain_step_id = ? WHERE id = ?`);
 // Only the first dispatch writes: `changes` says whether this one was it.
 const markTaskStartedStmt = db.prepare(`UPDATE tasks SET started_at = ? WHERE id = ? AND started_at IS NULL`);
+// Once per chain root: a requeue or a re-dispatch of the root keeps the copy
+// its chain started with.
+const insertChainPipelineStmt = db.prepare(
+  `INSERT OR IGNORE INTO chain_pipelines (root_task_id, pipeline_id, version, definition, created_at)
+   VALUES (?, ?, ?, ?, ?)`,
+);
+const getChainPipelineStmt = db.prepare(
+  `SELECT pipeline_id, version, definition FROM chain_pipelines WHERE root_task_id = ?`,
+);
+const getKanbanPipelineStmt = db.prepare(`SELECT * FROM kanban_pipelines WHERE id = ?`);
+// `definitionFor` resolves a user pipeline through this lookup (built-ins are
+// matched before it, so no row can shadow one). A row whose stored definition
+// no longer passes the schema, or names another id, or claims to be a
+// built-in, is not trusted: it resolves like an unknown id.
+setUserPipelineResolver((id) => {
+  const row = getKanbanPipelineStmt.get(id) as KanbanPipelineRow | undefined;
+  if (!row) return undefined;
+  const def = readPipelineCopy({ pipeline_id: row.id, version: row.version, definition: row.definition });
+  return def && def.id === row.id && !def.builtin ? def : undefined;
+});
 const markTaskSilentReturnStmt = db.prepare(
   `UPDATE tasks SET silent_return = 1, return_notified = 1 WHERE id = ?`,
 );
@@ -4388,6 +4786,25 @@ function extractGitSha(text: string | null | undefined): string | null {
   return m ? m[0].toLowerCase() : null;
 }
 
+/**
+ * Whether closing this `code` task needs its own merge sha. A chain that
+ * started carries a frozen copy of its pipeline, and the verification loop
+ * follows that copy: the guard must ask the same question, or a root whose
+ * `pipeline` was edited after it started would be refused a close its frozen
+ * definition expects (full → code-self), or closed without the sha its frozen
+ * definition requires (code-self → full). Historical chains with no copy keep
+ * reading the row, as they always did.
+ */
+function codeTaskNeedsSha(task: TaskRow): boolean {
+  const chain = chainDefinitionOf(task, {
+    getTask: (id) => getTaskStmt.get(id) as TaskRow | undefined,
+    getCopy: (rootId) => getChainPipelineStmt.get(rootId) as FrozenPipelineCopy | undefined,
+  });
+  if (chain.source !== 'frozen') return isSelfMergePipeline(task.pipeline);
+  const step = chainStepOf(task, chain.definition, chain.rootId, (id) => getTaskStmt.get(id) as TaskRow | undefined);
+  return step?.proof.some((p) => p.id === 'merged_sha') ?? false;
+}
+
 /** First hex run that looks like an abbreviated sha (7 to 39 hex). Task ids are
  *  UUIDs and a comment routinely quotes the branch `timon/task/<uuid>`: their hex
  *  groups (`9a4a1ac9`) are not shas and must not trip the guard (incident
@@ -4408,7 +4825,7 @@ function guardMergeDone(
 ): { status: TaskStatus; blockedReason: string | null; blockedReasonCode: DaemonMessage | null; mergedSha?: string } {
   const needsSha =
     prev?.type === 'merge' ||
-    (prev?.type === 'code' && isSelfMergePipeline(prev.pipeline));
+    (prev?.type === 'code' && status === 'DONE' && codeTaskNeedsSha(prev));
   if (status === 'DONE' && needsSha && !prev?.merged_commit_sha) {
     // Robust fallback: recover the sha from the comment (new or existing) before
     // blocking. A branch that was actually merged whose sha is in the prose must not
@@ -5527,6 +5944,7 @@ export type ProjectRow = {
   created_by: string | null; // `plugin:<id>` for a project a plugin registered
   integration: string | null; // JSON of `project-integration.ts`; NULL = local merge
   extra_dirs: string | null; // JSON of `project-extra-dirs.ts`; NULL = none
+  default_pipeline: string | null; // id of `project-default-pipeline.ts`; NULL = none
   card_timeout_ms: number | null; // `project-card-timeout.ts`; NULL = the global delay
   owner_user_id: string | null; // account that registered it; NULL = no owner (`users/project-access.ts`)
   created_at: number;
@@ -6644,6 +7062,12 @@ export const dbApi = {
       /** 'pr' for the task that opens the job's pull request (see the `landing`
        *  migration). Never passed to the chain's children. */
       landing?: string | null;
+      /** The step of its chain's pipeline the daemon creates the task for
+       *  (see the `chain_step_id` migration). Only the daemon's chain passes it. */
+      chainStepId?: string | null;
+      /** false: the caller writes more of the task in the same transaction
+       *  and publishes `task_created` itself once it committed. */
+      announce?: boolean;
     } = {},
   ): void {
     const now = Date.now();
@@ -6687,7 +7111,8 @@ export const dbApi = {
     }
     if (opts.landing) setTaskLandingStmt.run(opts.landing, now, id);
     if (opts.parentTaskId) setTaskParentStmt.run(opts.parentTaskId, id);
-    bus.publish({ kind: 'task_created', taskId: id });
+    if (opts.chainStepId) setTaskChainStepStmt.run(opts.chainStepId, id);
+    if (opts.announce !== false) bus.publish({ kind: 'task_created', taskId: id });
   },
   getTask(id: string, viewer?: DbViewer | null): TaskRow | undefined {
     return taskRowVisible(getTaskStmt.get(id) as TaskRow | undefined, viewer);
@@ -6710,6 +7135,14 @@ export const dbApi = {
   },
   hasChildTask(taskId: string, type: 'review' | 'merge', since = 0): boolean {
     return hasChildTaskStmt.get(type, since, taskId) !== undefined;
+  },
+  /** Does a task of step `stepId` depend on `taskId`? */
+  hasStepChild(taskId: string, stepId: string): boolean {
+    return hasStepChildStmt.get(stepId, taskId) !== undefined;
+  },
+  /** PENDING and IN_PROGRESS tasks per agent name, `exclude` not counted. */
+  countOpenTasksByAgent(exclude?: string): { agent_name: string; n: number }[] {
+    return countOpenTasksByAgentStmt.all(exclude ?? null) as { agent_name: string; n: number }[];
   },
   /** Tasks eligible for dispatch: PENDING, deps satisfied (caller checks deps),
    *  scheduled_at in the past or unset. */
@@ -6795,8 +7228,12 @@ export const dbApi = {
     return releaseTaskClaimStmt.run(Date.now(), claimed.id, claimed.mission_id ?? null).changes === 1;
   },
   /** `claimed`: the row `claimTaskForDispatch` returned, so the change readers
-   *  see is the PENDING → IN_PROGRESS the reservation made silently. */
-  assignTaskMission(id: string, missionId: string, claimed?: TaskRow): void {
+   *  see is the PENDING → IN_PROGRESS the reservation made silently.
+   *  `rootDefinition`: the definition the dispatcher read and judged for this
+   *  launch (`pendingRootDefinitionOf`), frozen as is, so the chain closes and
+   *  chains on the very copy its first prompt was written from. Absent, the
+   *  stored definition is read here (callers that launch no prompt). */
+  assignTaskMission(id: string, missionId: string, claimed?: TaskRow, rootDefinition?: PipelineDefinition | null): void {
     const prev = claimed ?? getTaskStmt.get(id) as TaskRow | undefined;
     assignTaskMissionStmt.run(missionId, Date.now(), id);
     // execution = new reporting cycle: the
@@ -6809,9 +7246,287 @@ export const dbApi = {
     // fresh attempt counter, including after an abandon in CHAIN_FAILED: re-dispatch is
     // precisely how to replay a permanently abandoned chain.
     resetChainStmt.run(id);
-    const firstStart = markTaskStartedStmt.run(Date.now(), id).changes === 1;
+    // A person's approval is about the output it was asked on: the new run
+    // closes with another, which asks again.
+    // A publication approval is about the job: it outlives a run of its task.
+    db.prepare(`DELETE FROM chain_approvals WHERE task_id = ? AND kind = 'step'`).run(id);
+    // A root code task freezes the definition its whole chain will follow, at
+    // its first start only: a root that already started before copies existed
+    // (`started_at` set, no copy) keeps the legacy fallback when re-dispatched.
+    // Repair iterations carry `verification_root_id`: they are not roots.
+    // One transaction, so the start stamp never lands without its copy.
+    const firstStart = db.transaction((): boolean => {
+      const now = Date.now();
+      const started = markTaskStartedStmt.run(now, id).changes === 1;
+      // A chore root (a pipeline that starts with a step touching no
+      // repository) freezes only the definition its dispatch read.
+      if (started && prev && !prev.verification_root_id && (prev.type === 'code' || (isChainRoot(prev) && rootDefinition))) {
+        // The copy records which plugin, at which version, provides each
+        // plugin kind or proof it names (`kanban-step-registry.ts`).
+        const copy = freezePipelineCopy(withPluginRecord(rootDefinition ?? definitionFor(prev.pipeline)));
+        insertChainPipelineStmt.run(id, copy.pipeline_id, copy.version, copy.definition, now);
+      }
+      return started;
+    })();
     publishTaskDiff(prev);
     if (firstStart) bus.publish({ kind: 'task_started', taskId: id, followUp: !!prev?.parent_task_id });
+  },
+  /** Records what a user pipeline step's task handed over (its contract checked). */
+  setTaskStepOutput(taskId: string, stepId: string, output: Record<string, unknown>): void {
+    db.prepare(
+      `INSERT INTO task_step_outputs (task_id, step_id, output, updated_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT(task_id) DO UPDATE SET step_id = excluded.step_id, output = excluded.output, updated_at = excluded.updated_at`,
+    ).run(taskId, stepId, JSON.stringify(output), Date.now());
+  },
+  /** What a user pipeline step's task handed over, if it closed through its contract. */
+  getTaskStepOutput(taskId: string): { step_id: string; output: Record<string, unknown> } | undefined {
+    const row = db.prepare(`SELECT step_id, output FROM task_step_outputs WHERE task_id = ?`).get(taskId) as
+      { step_id: string; output: string } | undefined;
+    if (!row) return undefined;
+    try {
+      return { step_id: row.step_id, output: JSON.parse(row.output) as Record<string, unknown> };
+    } catch {
+      return undefined;
+    }
+  },
+  /** Asks for a person's approval of a finished step. Once per closing of
+   *  the task: false when the task already has its row. */
+  createChainApproval(a: { id: string; rootTaskId: string; taskId: string; stepId: string; iteration: number }): boolean {
+    return db.prepare(
+      `INSERT OR IGNORE INTO chain_approvals (id, root_task_id, task_id, step_id, iteration, status, requested_at)
+       VALUES (?, ?, ?, ?, ?, 'pending', ?)`,
+    ).run(a.id, a.rootTaskId, a.taskId, a.stepId, a.iteration, Date.now()).changes === 1;
+  },
+  getChainApproval(id: string): ChainApprovalRow | undefined {
+    return db.prepare(`SELECT * FROM chain_approvals WHERE id = ?`).get(id) as ChainApprovalRow | undefined;
+  },
+  /** The approval a task's closing asked for, if any. */
+  chainApprovalOfTask(taskId: string): ChainApprovalRow | undefined {
+    return db.prepare(`SELECT * FROM chain_approvals WHERE task_id = ? AND kind = 'step'`).get(taskId) as ChainApprovalRow | undefined;
+  },
+  /** Asks a person to approve the publication of a job, on its pull request
+   *  task. Once per task: false when it already has its row. */
+  createPublicationApproval(a: { id: string; taskId: string; stepId: string }): boolean {
+    return db.prepare(
+      `INSERT OR IGNORE INTO chain_approvals (id, root_task_id, task_id, step_id, iteration, status, requested_at, kind)
+       VALUES (?, ?, ?, ?, 1, 'pending', ?, 'publish')`,
+    ).run(a.id, a.taskId, a.taskId, a.stepId, Date.now()).changes === 1;
+  },
+  /** The publication approval of a job's pull request task, if any. */
+  publicationApprovalOfTask(taskId: string): ChainApprovalRow | undefined {
+    return db.prepare(`SELECT * FROM chain_approvals WHERE task_id = ? AND kind = 'publish'`).get(taskId) as ChainApprovalRow | undefined;
+  },
+  /** Forgets a publication approval a person refused: a retry of the task asks again. */
+  deletePublicationApproval(id: string): void {
+    db.prepare(`DELETE FROM chain_approvals WHERE id = ? AND kind = 'publish'`).run(id);
+  },
+  /** The latest approval asked on one step of a chain, every iteration together. */
+  latestChainApproval(rootTaskId: string, stepId: string): ChainApprovalRow | undefined {
+    return db.prepare(
+      `SELECT * FROM chain_approvals WHERE root_task_id = ? AND step_id = ? AND kind = 'step' ORDER BY requested_at DESC, rowid DESC LIMIT 1`,
+    ).get(rootTaskId, stepId) as ChainApprovalRow | undefined;
+  },
+  listPendingChainApprovals(): ChainApprovalRow[] {
+    return db.prepare(`SELECT * FROM chain_approvals WHERE status = 'pending' ORDER BY requested_at ASC`).all() as ChainApprovalRow[];
+  },
+  /** Resolved approvals whose task's chain has not run since (a daemon that
+   *  stopped between a decision and the chain it resumes). */
+  listResolvedApprovalsAwaitingChain(): ChainApprovalRow[] {
+    return db.prepare(
+      `SELECT a.* FROM chain_approvals a JOIN tasks t ON t.id = a.task_id
+        WHERE a.status != 'pending' AND a.kind = 'step' AND t.status = 'DONE' AND t.chain_ran NOT IN (2, 3)`,
+    ).all() as ChainApprovalRow[];
+  },
+  /** Records a person's decision and re-arms the chain of its task, in one
+   *  transaction: a daemon stopped right after finds both or neither, so the
+   *  decision is never final with no chain left to carry it out (the
+   *  reconcile replays a re-armed one). False when the approval is no longer
+   *  pending (resolved already, or gone): only the first decision counts. */
+  resolveChainApproval(id: string, status: 'approved' | 'changes_requested', userId: string, comment: string | null): boolean {
+    return db.transaction((): boolean => {
+      const row = db.prepare(`SELECT task_id FROM chain_approvals WHERE id = ? AND status = 'pending'`).get(id) as { task_id: string } | undefined;
+      if (!row) return false;
+      db.prepare(
+        `UPDATE chain_approvals SET status = ?, resolved_by = ?, resolved_at = ?, comment = ? WHERE id = ? AND status = 'pending'`,
+      ).run(status, userId, Date.now(), comment, id);
+      resetChainStmt.run(row.task_id);
+      return true;
+    }).immediate();
+  },
+  /** Opens a person's step on its task. Once per task: false when the task
+   *  already has its row (a replay of the chain that created it). */
+  createHumanStep(h: Pick<ChainHumanStepRow, 'id' | 'root_task_id' | 'task_id' | 'step_id' | 'iteration' | 'assignee_user_id' | 'opened_at' | 'deadline_at'>): boolean {
+    return db.prepare(
+      `INSERT OR IGNORE INTO chain_human_steps (id, root_task_id, task_id, step_id, iteration, assignee_user_id, status, opened_at, deadline_at)
+       VALUES (@id, @root_task_id, @task_id, @step_id, @iteration, @assignee_user_id, 'pending', @opened_at, @deadline_at)`,
+    ).run(h).changes === 1;
+  },
+  /**
+   * Starts a chain whose entry step is a person's, on its root task itself:
+   * the definition its dispatch read is frozen, the root stands for the entry
+   * step, and the person's row opens, in one transaction, so the root never
+   * waits for a person without its copy. No mission runs it. False when the
+   * root already started (a replay).
+   */
+  openHumanEntry(
+    rootId: string, definition: PipelineDefinition,
+    h: Pick<ChainHumanStepRow, 'id' | 'step_id' | 'assignee_user_id' | 'opened_at' | 'deadline_at'>,
+  ): boolean {
+    return db.transaction((): boolean => {
+      if (markTaskStartedStmt.run(h.opened_at, rootId).changes !== 1) return false;
+      const copy = freezePipelineCopy(withPluginRecord(definition));
+      insertChainPipelineStmt.run(rootId, copy.pipeline_id, copy.version, copy.definition, h.opened_at);
+      setTaskChainStepStmt.run(h.step_id, rootId);
+      db.prepare(
+        `INSERT OR IGNORE INTO chain_human_steps (id, root_task_id, task_id, step_id, iteration, assignee_user_id, status, opened_at, deadline_at)
+         VALUES (@id, @root_task_id, @task_id, @step_id, 1, @assignee_user_id, 'pending', @opened_at, @deadline_at)`,
+      ).run({ ...h, root_task_id: rootId, task_id: rootId });
+      return true;
+    }).immediate();
+  },
+  getHumanStep(id: string): ChainHumanStepRow | undefined {
+    return db.prepare(`SELECT * FROM chain_human_steps WHERE id = ?`).get(id) as ChainHumanStepRow | undefined;
+  },
+  /** The person's step a task stands for, if it is one. */
+  humanStepOfTask(taskId: string): ChainHumanStepRow | undefined {
+    return db.prepare(`SELECT * FROM chain_human_steps WHERE task_id = ?`).get(taskId) as ChainHumanStepRow | undefined;
+  },
+  /** Every person's step still waiting, oldest first. */
+  listPendingHumanSteps(): ChainHumanStepRow[] {
+    return db.prepare(`SELECT * FROM chain_human_steps WHERE status = 'pending' ORDER BY opened_at ASC, rowid ASC`).all() as ChainHumanStepRow[];
+  },
+  /**
+   * Records that a person closed their step with `output` (its contract
+   * checked), in one transaction: the row and the output together, or
+   * neither. False when it no longer waits (closed or expired already): only
+   * the first closing counts. Past its deadline it is expired instead, in
+   * the same transaction, and false: an answer that comes late never beats
+   * the `timeout` the sweep would have read. The caller then closes the task.
+   */
+  closeHumanStep(id: string, userId: string, output: Record<string, unknown>, now = Date.now()): boolean {
+    return db.transaction((): boolean => {
+      const row = db.prepare(`SELECT task_id, step_id, deadline_at FROM chain_human_steps WHERE id = ? AND status = 'pending'`).get(id) as
+        { task_id: string; step_id: string; deadline_at: number | null } | undefined;
+      if (!row) return false;
+      if (row.deadline_at !== null && row.deadline_at <= now) {
+        db.prepare(`UPDATE chain_human_steps SET status = 'timed_out', closed_at = ? WHERE id = ? AND status = 'pending'`).run(now, id);
+        return false;
+      }
+      db.prepare(`UPDATE chain_human_steps SET status = 'done', closed_by = ?, closed_at = ? WHERE id = ? AND status = 'pending'`)
+        .run(userId, now, id);
+      dbApi.setTaskStepOutput(row.task_id, row.step_id, output);
+      return true;
+    }).immediate();
+  },
+  /** Marks a person's step expired once its deadline passed. False when it
+   *  no longer waits, or its deadline has not passed at `now`. */
+  expireHumanStep(id: string, now: number): boolean {
+    return db.prepare(
+      `UPDATE chain_human_steps SET status = 'timed_out', closed_at = ?
+        WHERE id = ? AND status = 'pending' AND deadline_at IS NOT NULL AND deadline_at <= ?`,
+    ).run(now, id, now).changes === 1;
+  },
+  /** Persons' steps settled (closed or expired) whose task is not DONE yet:
+   *  a daemon stopped between the two writes. */
+  listSettledHumanStepsAwaitingTask(): ChainHumanStepRow[] {
+    return db.prepare(
+      `SELECT h.* FROM chain_human_steps h JOIN tasks t ON t.id = h.task_id
+        WHERE h.status != 'pending' AND t.status = 'PENDING'`,
+    ).all() as ChainHumanStepRow[];
+  },
+  /** The plugin steps a job ran or tried, in no order (the definition orders them). */
+  listPluginJobSteps(jobId: string): PluginJobStepRow[] {
+    return db.prepare(`SELECT * FROM plugin_job_steps WHERE job_id = ?`).all(jobId) as PluginJobStepRow[];
+  },
+  /** Records where one plugin step of a job stands, replacing what it was. */
+  putPluginJobStep(row: Omit<PluginJobStepRow, 'updated_at'>): void {
+    db.prepare(
+      `INSERT INTO plugin_job_steps (job_id, step_id, kind, status, reason, output, plugin_id, plugin_version, notified, started_at, finished_at, updated_at)
+       VALUES (@job_id, @step_id, @kind, @status, @reason, @output, @plugin_id, @plugin_version, @notified, @started_at, @finished_at, @updated_at)
+       ON CONFLICT(job_id, step_id) DO UPDATE SET kind = excluded.kind, status = excluded.status, reason = excluded.reason,
+         output = excluded.output, plugin_id = excluded.plugin_id, plugin_version = excluded.plugin_version,
+         notified = excluded.notified, started_at = excluded.started_at, finished_at = excluded.finished_at,
+         updated_at = excluded.updated_at`,
+    ).run({ ...row, updated_at: Date.now() });
+  },
+  /** Forgets a job's plugin steps: one of its parts runs again. */
+  deletePluginJobSteps(jobId: string): void {
+    db.prepare(`DELETE FROM plugin_job_steps WHERE job_id = ?`).run(jobId);
+  },
+  /**
+   * The code roots whose frozen copy names a plugin extension (its plugin
+   * record), DONE or not: the jobs the plugin step runner looks at.
+   */
+  listPluginChainRoots(): TaskRow[] {
+    return db.prepare(
+      `SELECT t.* FROM chain_pipelines cp JOIN tasks t ON t.id = cp.root_task_id
+        WHERE cp.pipeline_id NOT IN ('full', 'code-self', 'code-group') AND cp.definition LIKE '%"plugins":{%'
+        ORDER BY t.created_at ASC`,
+    ).all() as TaskRow[];
+  },
+  /** The chain roots whose frozen copy is a user pipeline, not a built-in. */
+  listUserChainRoots(): Set<string> {
+    const rows = db.prepare(
+      `SELECT root_task_id FROM chain_pipelines WHERE pipeline_id NOT IN ('full', 'code-self', 'code-group')`,
+    ).all() as { root_task_id: string }[];
+    return new Set(rows.map((r) => r.root_task_id));
+  },
+  /** The frozen pipeline copy a chain root carries, if it started since copies exist. */
+  getChainPipeline(rootId: string): FrozenPipelineCopy | undefined {
+    return getChainPipelineStmt.get(rootId) as FrozenPipelineCopy | undefined;
+  },
+  /** The pipeline definition a task follows, read from its chain root
+   *  (`pipeline-chain.ts`): the root's frozen copy, else its `pipeline`. */
+  chainDefinitionOf(task: TaskRow): ChainDefinition {
+    return chainDefinitionOf(task, {
+      getTask: (taskId) => getTaskStmt.get(taskId) as TaskRow | undefined,
+      getCopy: (rootId) => getChainPipelineStmt.get(rootId) as FrozenPipelineCopy | undefined,
+    });
+  },
+  /** The step of `definition` a task of the chain rooted at `rootId` stands
+   *  for (`pipeline-chain.ts` `chainStepOf`). */
+  chainStepOf(task: TaskRow, definition: PipelineDefinition, rootId: string | null): PipelineStep | undefined {
+    return chainStepOf(task, definition, rootId, (id) => getTaskStmt.get(id) as TaskRow | undefined);
+  },
+  /** What the chain rooted at `rootId` already ran and sent back, for the
+   *  step `after` is about to lead to (`pipeline-chain.ts` `chainCountsOf`). */
+  chainCountsOf(rootId: string, definition: PipelineDefinition, after?: string): ChainCounts {
+    return chainCountsOf(dbApi.listChainSteps(rootId), definition, (task) => dbApi.chainStepOf(task, definition, rootId), after);
+  },
+  /**
+   * Every task of the chain rooted at `rootId`, as a user pipeline's chain
+   * holds them: `listVerificationChain` (the root, its code, review and merge
+   * tasks), plus the steps the daemon created after them that it does not
+   * follow (a doc step, and whatever a doc step leads to). Those carry the
+   * step the daemon recorded, no `verification_root_id`, or this root's.
+   * Oldest first.
+   */
+  listChainSteps(rootId: string): TaskRow[] {
+    const chain = new Map(dbApi.listVerificationChain(rootId).map((t) => [t.id, t]));
+    const frontier = [...chain.keys()];
+    while (frontier.length > 0) {
+      const id = frontier.pop()!;
+      for (const t of listStepDependentsStmt.all(id) as TaskRow[]) {
+        if (chain.has(t.id) || !t.chain_step_id || t.landing) continue;
+        if (t.verification_root_id && t.verification_root_id !== rootId) continue;
+        chain.set(t.id, t);
+        frontier.push(t.id);
+      }
+    }
+    return [...chain.values()].sort((a, b) => a.created_at - b.created_at);
+  },
+  /**
+   * The definition the dependency gate judges a `code` dependency on
+   * (`merge-gate.ts`): its own row's built-in, as the gate always read it, or,
+   * for a row naming a user pipeline, its chain's frozen copy. A user
+   * pipeline's chain without a copy (deleted before its root started) runs as
+   * `full`, and is judged as `full`.
+   */
+  gateDefinitionOf(dep: { id: string; pipeline?: string | null }): PipelineDefinition {
+    if (dep.pipeline == null || isBuiltinPipelineId(dep.pipeline)) return builtinDefinitionFor(dep.pipeline);
+    const row = getTaskStmt.get(dep.id) as TaskRow | undefined;
+    const chain = row ? dbApi.chainDefinitionOf(row) : null;
+    return chain?.source === 'frozen' ? chain.definition : builtinDefinitionFor(dep.pipeline);
   },
   /** Rename every reference to an agent (the name is the identity key).
    *  Called by renameAgent (agent.ts) after moving the directory. Returns what
@@ -7139,6 +7854,11 @@ export const dbApi = {
   setTaskVerificationMeta(id: string, iteration: number, rootId: string | null): void {
     setTaskVerificationMetaStmt.run(iteration, rootId, Date.now(), id);
   },
+  /** The round of its chain a merge or doc step of a user pipeline was
+   *  created in, as the evaluator chose it (`chainRoundOf` reads it back). */
+  setTaskIteration(id: string, iteration: number): void {
+    setTaskIterationStmt.run(iteration, Date.now(), id);
+  },
   /**
    * Handle SYSTEM DEATH of a task's mission (the agent never had a chance to
    * close). Reserved to the orchestrator: a business block goes through
@@ -7436,6 +8156,16 @@ export const dbApi = {
     setIntegrationChecksStmt.run(checks, id);
     if (checksSignature(before.checks) !== checksSignature(checks)) publishIntegrationChange(id, ['checks']);
   },
+  /** Stores the forge's reading of the open pull request `prNumber` read
+   *  while the job's recorded head was `headSha`; false, and nothing written,
+   *  once either moved (a repair pushed, another pull request, a closing). */
+  setIntegrationChecksForHead(id: string, checks: string, expect: { prNumber: number; headSha: string | null }): boolean {
+    const before = getIntegrationByIdStmt.get(id) as IntegrationRow | undefined;
+    if (!before) return false;
+    const written = setIntegrationChecksForHeadStmt.run(checks, id, expect.prNumber, expect.headSha).changes === 1;
+    if (written && checksSignature(before.checks) !== checksSignature(checks)) publishIntegrationChange(id, ['checks']);
+    return written;
+  },
   /** Records the pull request opened for an integration branch; false when
    *  the row is gone or already past the 'branch' state. */
   markIntegrationOpen(id: string, pr: { number: number; url: string; headSha: string; project?: string | null }): boolean {
@@ -7526,6 +8256,11 @@ export const dbApi = {
    *  caller only, and only while the row is in that state. */
   claimIntegrationNotice(id: string, state: IntegrationNotice): boolean {
     return claimIntegrationNoticeStmt.run(state, Date.now(), id, state, state).changes === 1;
+  },
+  /** Claims the one notice that a job ran out of automatic repairs; false when it was given already. */
+  claimAutoRepairsExhausted(id: string): boolean {
+    const now = Date.now();
+    return claimAutoRepairsExhaustedStmt.run(now, now, id).changes === 1;
   },
   /** Hands back a notice that could not be sent. */
   releaseIntegrationNotice(id: string, state: IntegrationNotice): void {
@@ -7683,34 +8418,119 @@ export const dbApi = {
    * otherwise takes the "spawn a new mission" path, i.e. exactly the dispersion we
    * want to eliminate.
    */
-  /** Records what the planner's answer said of the series' issues. */
-  setSeriesResolvesIssues(seriesId: string, resolves: boolean): void {
+  /** Records what the planner's answer said of the series' issues: for the
+   *  whole series, or for the job on `branch` alone. */
+  setSeriesResolvesIssues(seriesId: string, resolves: boolean, branch = ''): void {
+    if (branch) {
+      db.prepare(
+        `INSERT INTO series_branch_landing (series_id, branch, resolves_issues, updated_at) VALUES (?, ?, ?, ?)
+         ON CONFLICT (series_id, branch) DO UPDATE SET resolves_issues = excluded.resolves_issues, updated_at = excluded.updated_at`,
+      ).run(seriesId, branch, resolves ? 1 : 0, Date.now());
+      return;
+    }
     db.prepare(
       `INSERT INTO series_landing (series_id, resolves_issues, updated_at) VALUES (?, ?, ?)
        ON CONFLICT (series_id) DO UPDATE SET resolves_issues = excluded.resolves_issues, updated_at = excluded.updated_at`,
     ).run(seriesId, resolves ? 1 : 0, Date.now());
   },
-  /** Records the branch and destination the planner chose for the series. */
+  /** Records the branch and destination the planner chose for one job branch
+   *  of the series; a series holds one row per branch. `series_landing` keeps
+   *  the latest one, which is what a rolled back version reads. */
   setSeriesPlanLanding(seriesId: string, plan: SeriesPlanLandingRecord): void {
-    db.prepare(
-      `INSERT INTO series_landing (series_id, resolves_issues, updated_at, project, repo, branch, branch_kind, mode, base_ref, finish)
-       VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT (series_id) DO UPDATE SET updated_at = excluded.updated_at, project = excluded.project,
-         repo = excluded.repo, branch = excluded.branch, branch_kind = excluded.branch_kind, mode = excluded.mode,
-         base_ref = excluded.base_ref, finish = excluded.finish`,
-    ).run(seriesId, Date.now(), plan.project, plan.repo, plan.branch, plan.branch_kind, plan.mode, plan.base_ref, plan.finish);
+    const now = Date.now();
+    db.transaction(() => {
+      db.prepare(
+        `INSERT INTO series_branch_landing (series_id, branch, resolves_issues, updated_at, project, repo, branch_kind, mode, base_ref, finish, pipeline)
+         VALUES (?, ?, -1, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (series_id, branch) DO UPDATE SET updated_at = excluded.updated_at, project = excluded.project,
+           repo = excluded.repo, branch_kind = excluded.branch_kind, mode = excluded.mode,
+           base_ref = excluded.base_ref, finish = excluded.finish, pipeline = excluded.pipeline`,
+      ).run(
+        seriesId, plan.branch, now, plan.project, plan.repo, plan.branch_kind, plan.mode, plan.base_ref, plan.finish,
+        plan.pipeline ?? null,
+      );
+      db.prepare(
+        `INSERT INTO series_landing (series_id, resolves_issues, updated_at, project, repo, branch, branch_kind, mode, base_ref, finish)
+         VALUES (?, 0, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (series_id) DO UPDATE SET updated_at = excluded.updated_at, project = excluded.project,
+           repo = excluded.repo, branch = excluded.branch, branch_kind = excluded.branch_kind, mode = excluded.mode,
+           base_ref = excluded.base_ref, finish = excluded.finish`,
+      ).run(seriesId, now, plan.project, plan.repo, plan.branch, plan.branch_kind, plan.mode, plan.base_ref, plan.finish);
+    })();
   },
-  /** The branch and destination the planner chose for the series, if it chose one. */
-  getSeriesPlanLanding(seriesId: string): SeriesPlanLandingRecord | undefined {
+  /** Records an answered planner card as the series' next round; returns its
+   *  number (1 for the first). One statement, so two answers never share one. */
+  addSeriesPlanRound(seriesId: string, missionId: string, receipt: unknown): number {
     const row = db.prepare(
-      `SELECT project, repo, branch, branch_kind, mode, base_ref, finish FROM series_landing
-       WHERE series_id = ? AND branch IS NOT NULL AND mode IS NOT NULL AND base_ref IS NOT NULL`,
-    ).get(seriesId) as SeriesPlanLandingRecord | undefined;
-    return row;
+      `INSERT INTO series_plan_rounds (series_id, round, mission_id, receipt, created_at)
+       SELECT ?, COALESCE(MAX(round), 0) + 1, ?, ?, ? FROM series_plan_rounds WHERE series_id = ?
+       RETURNING round`,
+    ).get(seriesId, missionId, JSON.stringify(receipt), Date.now(), seriesId) as { round: number };
+    return row.round;
   },
-  /** The series resolves its issues entirely: true only when the planner said so. */
-  seriesResolvesIssues(seriesId: string): boolean {
-    const row = db.prepare(`SELECT resolves_issues FROM series_landing WHERE series_id = ?`).get(seriesId) as { resolves_issues: number } | undefined;
+  /** The series' answered planner rounds, oldest first. */
+  listSeriesPlanRounds(seriesId: string): { round: number; mission_id: string; receipt: string; created_at: number }[] {
+    return db.prepare(
+      `SELECT round, mission_id, receipt, created_at FROM series_plan_rounds WHERE series_id = ? ORDER BY round ASC`,
+    ).all(seriesId) as { round: number; mission_id: string; receipt: string; created_at: number }[];
+  },
+  /** The branch and destination the planner chose for the job on `branch` of
+   *  the series. Without `branch`, the latest one the series recorded: only a
+   *  series with one job branch can be read so. */
+  getSeriesPlanLanding(seriesId: string, branch?: string): SeriesPlanLandingRecord | undefined {
+    const rows = dbApi.listSeriesPlanLandings(seriesId);
+    return branch === undefined ? rows[0] : rows.find((r) => r.branch === branch);
+  },
+  /** The job branch the series' plan puts a task that names no base on: the
+   *  branch of the task's pipeline, else the series' latest plan when it was
+   *  made for the whole series (as before a series held several). Undefined:
+   *  the plan gave that pipeline no job branch. */
+  seriesPlanLandingForPipeline(seriesId: string, pipeline: string | null | undefined): SeriesPlanLandingRecord | undefined {
+    const rows = dbApi.listSeriesPlanLandings(seriesId);
+    const own = rows.find((r) => r.pipeline === (pipeline ?? 'full'));
+    if (own) return own;
+    const latest = rows[0];
+    return latest && !latest.pipeline ? latest : undefined;
+  },
+  /** Every job branch the planner chose for the series, the latest first. */
+  listSeriesPlanLandings(seriesId: string): SeriesPlanLandingRecord[] {
+    const rows = db.prepare(
+      `SELECT project, repo, branch, branch_kind, mode, base_ref, finish, pipeline FROM series_branch_landing
+       WHERE series_id = ? AND mode IS NOT NULL AND base_ref IS NOT NULL
+       ORDER BY updated_at DESC, rowid DESC`,
+    ).all(seriesId) as SeriesPlanLandingRecord[];
+    // A row from before the pipeline column reads as it always did.
+    return rows.map((r) => (r.pipeline === null ? (({ pipeline: _p, ...rest }) => rest)(r) : r));
+  },
+  /** Records what the planner decided for one job's pull request; a plan of the
+   *  same job again (same project and branch) replaces it. */
+  setJobPullRequestPlan(plan: Omit<JobPullRequestPlanRow, 'created_at' | 'updated_at'>): void {
+    const now = Date.now();
+    db.prepare(
+      `INSERT INTO job_pull_request_plans (project, branch, repo, series_id, base_ref, forced, github_steps, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (project, branch) DO UPDATE SET repo = excluded.repo, series_id = excluded.series_id,
+         base_ref = excluded.base_ref, forced = excluded.forced, github_steps = excluded.github_steps, updated_at = excluded.updated_at`,
+    ).run(plan.project, plan.branch, plan.repo, plan.series_id, plan.base_ref, plan.forced, plan.github_steps, now, now);
+  },
+  /** What the planner decided for the job on `branch`, found by its project or,
+   *  for a row that names none, its repository. */
+  getJobPullRequestPlan(project: string | null, repo: string | null, branch: string): JobPullRequestPlanRow | undefined {
+    return db.prepare(
+      `SELECT * FROM job_pull_request_plans WHERE branch = ? AND (project = ? OR (repo IS NOT NULL AND repo = ?))
+       ORDER BY (project = ?) DESC, updated_at DESC LIMIT 1`,
+    ).get(branch, project, repo, project) as JobPullRequestPlanRow | undefined;
+  },
+  /** The series' job on `branch` resolves its issues entirely: true only when
+   *  the planner said so, for that branch, else for the whole series. */
+  seriesResolvesIssues(seriesId: string, branch?: string): boolean {
+    const own = branch
+      ? db.prepare(
+        `SELECT resolves_issues FROM series_branch_landing WHERE series_id = ? AND branch = ? AND resolves_issues >= 0`,
+      ).get(seriesId, branch) as { resolves_issues: number } | undefined
+      : undefined;
+    const row = own ?? db.prepare(`SELECT resolves_issues FROM series_landing WHERE series_id = ?`)
+      .get(seriesId) as { resolves_issues: number } | undefined;
     return row?.resolves_issues === 1;
   },
   /** The mission piloting this series now, or null when none of its tasks names one. */
@@ -10187,6 +11007,80 @@ export const dbApi = {
       db.prepare(`DELETE FROM pipelines WHERE id = ?`).run(id);
     })();
   },
+  getKanbanPipeline(id: string): KanbanPipelineRow | undefined {
+    return getKanbanPipelineStmt.get(id) as KanbanPipelineRow | undefined;
+  },
+  listKanbanPipelines(): KanbanPipelineRow[] {
+    return db.prepare(`SELECT * FROM kanban_pipelines ORDER BY created_at, id`).all() as KanbanPipelineRow[];
+  },
+  /** False when the id is already taken (the caller reports the conflict). */
+  insertKanbanPipeline(row: KanbanPipelineRow): boolean {
+    return db.prepare(
+      `INSERT OR IGNORE INTO kanban_pipelines (id, name, owner_user_id, definition, version, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    ).run(row.id, row.name, row.owner_user_id, row.definition, row.version, row.created_at, row.updated_at).changes === 1;
+  },
+  /** Writes a new version only over the version it was computed from: false
+   *  when another write got there first, or the row is gone. */
+  updateKanbanPipeline(id: string, fromVersion: number, fields: Pick<KanbanPipelineRow, 'name' | 'definition' | 'version' | 'updated_at'>): boolean {
+    return db.prepare(
+      `UPDATE kanban_pipelines SET name = ?, definition = ?, version = ?, updated_at = ? WHERE id = ? AND version = ?`,
+    ).run(fields.name, fields.definition, fields.version, fields.updated_at, id, fromVersion).changes === 1;
+  },
+  /** Removes the pipeline and every project's adjustment of it: a pipeline
+   *  created again under the id starts with none. */
+  deleteKanbanPipeline(id: string): boolean {
+    return db.transaction(() => {
+      db.prepare(`DELETE FROM kanban_pipeline_adjustments WHERE pipeline_id = ?`).run(id);
+      return db.prepare(`DELETE FROM kanban_pipelines WHERE id = ?`).run(id).changes === 1;
+    })();
+  },
+  getKanbanPipelineAdjustment(project: string, pipelineId: string): KanbanPipelineAdjustmentRow | undefined {
+    return db.prepare(`SELECT * FROM kanban_pipeline_adjustments WHERE project = ? AND pipeline_id = ?`)
+      .get(project, pipelineId) as KanbanPipelineAdjustmentRow | undefined;
+  },
+  /** The adjustments of a project, or of a pipeline, in id order. */
+  listKanbanPipelineAdjustments(where: { project: string } | { pipelineId: string }): KanbanPipelineAdjustmentRow[] {
+    return 'project' in where
+      ? db.prepare(`SELECT * FROM kanban_pipeline_adjustments WHERE project = ? ORDER BY pipeline_id`).all(where.project) as KanbanPipelineAdjustmentRow[]
+      : db.prepare(`SELECT * FROM kanban_pipeline_adjustments WHERE pipeline_id = ? ORDER BY project`).all(where.pipelineId) as KanbanPipelineAdjustmentRow[];
+  },
+  putKanbanPipelineAdjustment(row: KanbanPipelineAdjustmentRow): void {
+    db.prepare(
+      `INSERT INTO kanban_pipeline_adjustments (project, pipeline_id, steps, updated_by, updated_at) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(project, pipeline_id) DO UPDATE SET steps = excluded.steps, updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
+    ).run(row.project, row.pipeline_id, row.steps, row.updated_by, row.updated_at);
+  },
+  deleteKanbanPipelineAdjustment(project: string, pipelineId: string): boolean {
+    return db.prepare(`DELETE FROM kanban_pipeline_adjustments WHERE project = ? AND pipeline_id = ?`).run(project, pipelineId).changes === 1;
+  },
+  /** The latest version of every step template, oldest template first. */
+  listKanbanStepTemplates(): KanbanStepTemplateRow[] {
+    return db.prepare(
+      `SELECT t.* FROM kanban_step_templates t
+        WHERE t.version = (SELECT MAX(v.version) FROM kanban_step_templates v WHERE v.id = t.id)
+        ORDER BY t.created_at, t.id`,
+    ).all() as KanbanStepTemplateRow[];
+  },
+  /** One version of a step template; its latest when `version` is null. */
+  getKanbanStepTemplate(id: string, version: number | null = null): KanbanStepTemplateRow | undefined {
+    if (version !== null) {
+      return db.prepare(`SELECT * FROM kanban_step_templates WHERE id = ? AND version = ?`).get(id, version) as KanbanStepTemplateRow | undefined;
+    }
+    return db.prepare(`SELECT * FROM kanban_step_templates WHERE id = ? ORDER BY version DESC LIMIT 1`).get(id) as KanbanStepTemplateRow | undefined;
+  },
+  /** Writes one version; false when that version of the id already exists
+   *  (the id is taken, or another write made this version first). */
+  insertKanbanStepTemplate(row: KanbanStepTemplateRow): boolean {
+    return db.prepare(
+      `INSERT OR IGNORE INTO kanban_step_templates (id, version, name, owner_user_id, definition, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    ).run(row.id, row.version, row.name, row.owner_user_id, row.definition, row.created_at, row.updated_at).changes === 1;
+  },
+  /** Removes every version of a step template. */
+  deleteKanbanStepTemplate(id: string): boolean {
+    return db.prepare(`DELETE FROM kanban_step_templates WHERE id = ?`).run(id).changes > 0;
+  },
   insertPipelineRun(run: PipelineRunRow): void {
     db.prepare(
       `INSERT INTO pipeline_runs (id, pipeline_id, input_payload, owner_user_id, plugin_id, started_at) VALUES (?, ?, ?, ?, ?, ?)`,
@@ -10343,6 +11237,12 @@ export const dbApi = {
     return db.prepare(`UPDATE projects SET extra_dirs = ?, updated_at = ? WHERE slug = ?`)
       .run(json, Date.now(), slug).changes > 0;
   },
+  /** The one door for `default_pipeline`: `upsertProject` never writes it, so a
+   *  meta edit cannot set a pipeline nobody judged. False = no such project. */
+  setProjectDefaultPipeline(slug: string, pipeline: string | null): boolean {
+    return db.prepare(`UPDATE projects SET default_pipeline = ?, updated_at = ? WHERE slug = ?`)
+      .run(pipeline, Date.now(), slug).changes > 0;
+  },
   /** The one door for `card_timeout_ms`: `upsertProject` never writes it. False = no such project. */
   setProjectCardTimeout(slug: string, ms: number | null): boolean {
     return db.prepare(`UPDATE projects SET card_timeout_ms = ?, updated_at = ? WHERE slug = ?`)
@@ -10354,7 +11254,7 @@ export const dbApi = {
   /** Partial upsert: only defined fields are written (merge with the existing). */
   upsertProject(
     slug: string,
-    fields: Partial<Omit<ProjectRow, 'slug' | 'created_at' | 'updated_at' | 'created_by' | 'integration' | 'extra_dirs' | 'card_timeout_ms' | 'owner_user_id'>> = {},
+    fields: Partial<Omit<ProjectRow, 'slug' | 'created_at' | 'updated_at' | 'created_by' | 'integration' | 'extra_dirs' | 'default_pipeline' | 'card_timeout_ms' | 'owner_user_id'>> = {},
   ): void {
     const now = Date.now();
     const cur = this.getProjectRow(slug);

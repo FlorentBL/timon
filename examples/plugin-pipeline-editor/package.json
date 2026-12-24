@@ -1,0 +1,27 @@
+{
+  "name": "@timon-ai/plugin-pipeline-editor",
+  "version": "0.1.0",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "exports": { "./client": "./lib/client.js" },
+  "files": ["lib", "README.md", "SIGNATURE"],
+  "devDependencies": {
+    "@timon-ai/sdk": "^0.37.0"
+  },
+  "timon": {
+    "id": "example-pipeline-editor",
+    "apiVersion": 37,
+    "kind": "behavior",
+    "label": "Plain Kanban pipelines editor",
+    "description": "Replaces the Kanban pipelines editor with a plain list: each pipeline's steps one line each, and for an own pipeline its name and each step's instructions to change and save.",
+    "permissions": [],
+    "client": {
+      "slots": ["kanban.pipeline.editor"],
+      "external": ["react", "@timon/ui"],
+      "mode": "esm"
+    },
+    "settings": [],
+    "license": { "required": false }
+  }
+}

@@ -12,7 +12,7 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { checkCwd, cwdProblem } from './cwd-check.js';
 import { basename, join, normalize, resolve, sep } from 'node:path';
 import { agentDir } from './paths.js';
-import { execFileHost } from './host/index.js';
+import { execFileHost, getHost } from './host/index.js';
 import { apiError } from './api-error.js';
 import { GitReadCache, invalidateGitReads } from './git-read-cache.js';
 
@@ -183,6 +183,27 @@ async function readGitInfo(cwd: string | null, projectCwd: string | null | undef
       || canonical(resolve(cwd, commonDir)) !== canonical(resolve(projectCwd, projectCommonDir));
   }
   return info;
+}
+
+/**
+ * The repository `cwd` belongs to, as one comparable path: its
+ * `--git-common-dir`, the same for the main checkout, a linked worktree and a
+ * subfolder of either, made canonical (`canonical()`). Null when the folder is
+ * missing, is no repository, or git cannot say. Synchronous: the Kanban
+ * pipeline availability (`pipeline-step-runner.ts`) is judged in request
+ * handlers and in the dispatcher's tick, which are synchronous there.
+ */
+export function repositoryOfSync(cwd: string | null | undefined): string | null {
+  if (!cwd || !checkCwd(cwd).ok) return null;
+  try {
+    const r = getHost().exec('git', ['rev-parse', '--path-format=absolute', '--git-common-dir'], {
+      cwd, timeout: GIT_READ_TIMEOUT_MS, stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    const dir = r.code === 0 ? r.stdout.trim() : '';
+    return dir ? canonical(resolve(cwd, dir)) : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Sums `git diff --numstat`: `added<TAB>removed<TAB>path` per file, `-`

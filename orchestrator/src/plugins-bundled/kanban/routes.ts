@@ -14,7 +14,10 @@ import { asBackendName, backendCatalog } from '../../backends/index.js';
 import { codeCloseRefusal, effectiveMergeSha, evaluateCodeDone, inspectGitBranch, mergeCloseRefusal, pullRequestCloseRefusal, shaInBase, taskRepo } from '../../code-gate.js';
 export { codeCloseRefusal, effectiveMergeSha, mergeCloseRefusal, pullRequestCloseRefusal } from '../../code-gate.js';
 import { config } from '../../config/load.js';
-import { FALLBACK_SCOPES, TASK_TYPES, db, dbApi, isCodeOnlyPipeline, isFallbackScope, isTaskType, normalizeTaskStatusInput, rowVisible, taskProjectOf, type MissionRunnerRow, type TaskDeleteOutcome, type TaskDeleteResult, type TaskRow, type TaskStatus, type TaskType } from '../../db.js';
+import { FALLBACK_SCOPES, TASK_TYPES, db, dbApi, isFallbackScope, isTaskType, normalizeTaskStatusInput, rowVisible, taskProjectOf, type MissionRunnerRow, type TaskDeleteOutcome, type TaskDeleteResult, type TaskRow, type TaskStatus, type TaskType } from '../../db.js';
+import { isBuiltinPipelineId, isCodeOnlyPipeline } from '../../pipeline-modes.js';
+import { getKanbanPipeline } from '../../kanban-pipelines.js';
+import { rootTaskTypeOf } from '../../pipeline-definition.js';
 import { forbidden, forbiddenBody, isPersonAuth, rejectIfDenied, requireAuth, viewerFromRequest, type ForbiddenBody } from '../../users/identity.js';
 import { scopedDb } from '../../users/scoped-db.js';
 import { describeRouting, missionLlm, previewTaskRouting, resolveTaskLlm, type SeriesLlmChoice, type TaskLlmCache, type TaskRouting } from '../../dispatcher.js';
@@ -29,7 +32,12 @@ import { createPipeline, deletePipeline, getPipeline, getRunStatus, listPipeline
 import { readRoles, type RoleSpec, type TaskRole } from '../../projects.js';
 import { isTemplateBackend, llmOfMission, previewRoleAgent, roleForTaskType } from '../../agent-seed.js';
 import { taskProjectSlug } from '../../task-project.js';
+import { describePipelineUnavailable, taskPipelineAvailability } from '../../pipeline-step-runner.js';
+import { projectDefaultPipeline, viewerPipelineLookup } from '../../project-default-pipeline.js';
 import { codeAwaitsMerge } from '../../merge-gate.js';
+import { humanStepCloseRefusal } from '../../human-step.js';
+import { approvalDetail, approvalView, pendingApprovalsByTask, type ApprovalView } from './approval-routes.js';
+import { awaitingPersonView, pendingHumanStepsByTask, personDetail, type AwaitingPersonView } from './human-step-routes.js';
 import { integrationTargetLabel, usesIntegrationBranch } from '../../git-integration.js';
 import { chainLanding, integrationOfTask } from '../../chain-landing.js';
 import { concludeMerged, type Notify } from '../../integration-poller.js';
@@ -42,7 +50,7 @@ import { loadConfig } from '../../agent-config.js';
 import { readSkillsAllowedTools } from '../../skills.js';
 import { auditRequest } from '../../users/audit-actor.js';
 import {
-  canonicalizePermissionMode, isPrivilegedCaller, llmChoiceRefusal, overrideAuthority, rejectOverride, spawnWideningDenied, taskOverrideRefusal,
+  canonicalizePermissionMode, isPrivilegedCaller, llmChoiceRefusal, overrideAuthority, pipelineLlmRefusal, rejectOverride, spawnWideningDenied, taskOverrideRefusal,
   type TaskOverrides,
 } from '../../users/privileged-overrides.js';
 import { preambleRefusal, preambleToStore, storedPreambleMode, type PreambleMode } from '../../preamble-mode.js';
@@ -52,7 +60,8 @@ import { gitTaskRefusal, isPlausibleGitRef } from '../../task-git.js';
 import { taskBaseInUse, taskIntegrationBaseRefusal } from '../../task-landing.js';
 import { taskWorkspaceRefusal } from '../../task-workspace.js';
 import { taskOriginFromRequest, withTaskOrigin } from '../../task-origin.js';
-import { backendRefusal, landingRefusal, pipelineRefusal, planGroupRefusal, projectRefusal } from './task-field-guards.js';
+import { backendRefusal, landingRefusal, planGroupRefusal, projectRefusal, taskPipelineRefusal } from './task-field-guards.js';
+import { checkStepClose, stepCloseErrorBody, withVerdictLine } from './step-output-close.js';
 import { isClosingOnly, parseTaskUpdateBody } from './task-update-body.js';
 import { parseAttachSeriesBody, parseMarkMergedBody, parseTaskCloseBody, parseTaskRetryBody } from './task-write-bodies.js';
 import { parsePipelineCreateBody, parsePipelineRunBody, parsePipelineUpdateBody } from './pipeline-body.js';
@@ -507,6 +516,13 @@ export function closeTask(
   opts: { doneComment?: string; blockedReason?: string; summary?: string; byPerson?: boolean },
 ): void {
   const taskId = task.id;
+  // A person's step is closed by its settlement alone (`human-step.ts`): the
+  // callers refuse it with a status of their own first; this holds if a new
+  // path forgets to.
+  if (status === 'DONE') {
+    const refusal = humanStepCloseRefusal(task);
+    if (refusal) throw new Error(refusal);
+  }
   let doneComment = opts.doneComment;
   // Before the transition, like the merge sha: `task_done` builds the return
   // from the stored row. Rewritten on every close so a reopened task never
@@ -689,6 +705,94 @@ function pipelineWideningDenied(req: express.Request, definition: PipelineDefini
 }
 
 /**
+ * A task that chooses a user Kanban pipeline runs its steps on the backends
+ * they name, a deferred spawn like a `backend_override`: a caller the override
+ * gate would refuse one of them is refused the pipeline (audited the same
+ * way). Called once the pipeline is known to be visible to the caller.
+ */
+function pipelineSelectionDenied(req: express.Request, pipeline: string | null | undefined): string | null {
+  if (pipeline == null || isBuiltinPipelineId(pipeline) || isPrivilegedCaller(req)) return null;
+  const chosen = getKanbanPipeline(pipeline, viewerFromRequest(req));
+  if (!chosen) return null;
+  const refusal = pipelineLlmRefusal(chosen.definition.steps, overrideAuthority(req));
+  if (refusal) auditRequest(req, 'task.override_denied', `pipeline:${pipeline} — ${refusal}`);
+  return refusal ? `the chosen Kanban pipeline: ${refusal}` : null;
+}
+
+/**
+ * Where a task that chooses a user Kanban pipeline runs, and whether the
+ * pipeline can run there (`pipeline-step-runner.ts`): `refusal` names the
+ * first step no agent of that project can run, from the stored pipeline,
+ * never the request. `project`: what the task records when a step names an
+ * agent and the request named no project, so the dispatcher judges the
+ * chain against the project it was created for, not one an agent moved to.
+ */
+function pipelineAvailability(
+  req: express.Request, body: Pick<TaskCreateBody, 'pipeline' | 'project' | 'agent_name'>,
+): { refusal: string | null; project: string | null } {
+  const pipeline = body.pipeline;
+  if (pipeline == null || isBuiltinPipelineId(pipeline)) return { refusal: null, project: null };
+  const chosen = getKanbanPipeline(pipeline, viewerFromRequest(req))?.definition;
+  if (!chosen) return { refusal: null, project: null };
+  const { project, unavailable } = taskPipelineAvailability(chosen, body.project || null, body.agent_name || null);
+  if (unavailable) return { refusal: describePipelineUnavailable(unavailable), project: null };
+  const names = chosen.steps.some((s) => s.agent !== undefined);
+  return { refusal: null, project: names && !body.project ? project : null };
+}
+
+/** The type of the root task the user pipeline `pipeline` starts with
+ *  (`rootTaskTypeOf`), or null for a built-in, none, or one not visible. */
+function pipelineRootType(req: express.Request, pipeline: string | null | undefined): 'code' | 'chore' | null {
+  if (pipeline == null || isBuiltinPipelineId(pipeline)) return null;
+  const chosen = getKanbanPipeline(pipeline, viewerFromRequest(req))?.definition;
+  return chosen ? rootTaskTypeOf(chosen) : null;
+}
+
+/**
+ * Why the caller may not choose `pipeline` for a task: an agent one of its
+ * steps names is one the caller does not orchestrate. Choosing the pipeline
+ * hands that agent its step, so the delegation list the task's own agent is
+ * judged by applies to it too (a scoped mission included). Read from the
+ * stored pipeline the caller sees, never the request; null when it may.
+ */
+function pipelineRunnersDenied(req: express.Request, pipeline: string | null | undefined): string | null {
+  if (pipeline == null || isBuiltinPipelineId(pipeline)) return null;
+  const chosen = getKanbanPipeline(pipeline, viewerFromRequest(req))?.definition;
+  if (!chosen) return null;
+  for (const step of chosen.steps) {
+    if (step.agent === undefined) continue;
+    const refusal = delegationRefusal(req, step.agent);
+    if (refusal) return `the chosen Kanban pipeline: step ${step.id}: ${refusal}`;
+  }
+  return null;
+}
+
+/**
+ * The project's default pipeline for a root task created without one
+ * (`project-default-pipeline.ts`), or null to keep today's behaviour. Only a
+ * task whose type, given, is the one the pipeline's root task has: a task
+ * typed nothing stays the plain chore it always was, and a review, merge,
+ * doc or finishing task is never a root. Judged as a named pipeline would be
+ * (the caller sees it, may hand its steps over, and it can run there), but
+ * silently: a default that does not fit this task is skipped, not refused,
+ * and the next fallback (no pipeline: `full`) applies.
+ */
+function projectDefaultForTask(req: express.Request, body: TaskCreateBody, agent: string): string | null {
+  if (body.pipeline != null || body.landing || (body.type !== 'code' && body.type !== 'chore')) return null;
+  let own = body.project || null;
+  if (!own) { try { own = taskProjectSlug({}, loadConfig(agent)); } catch { own = null; } }
+  const viewer = viewerFromRequest(req);
+  const { pipeline } = projectDefaultPipeline(own, viewerPipelineLookup(viewer));
+  if (!pipeline) return null;
+  if (isBuiltinPipelineId(pipeline)) return body.type === 'code' ? pipeline : null;
+  const chosen = getKanbanPipeline(pipeline, viewer)?.definition;
+  if (!chosen || rootTaskTypeOf(chosen) !== body.type) return null;
+  if (pipelineRunnersDenied(req, pipeline)) return null;
+  if (!isPrivilegedCaller(req) && pipelineLlmRefusal(chosen.steps, overrideAuthority(req))) return null;
+  return taskPipelineAvailability(chosen, body.project || null, agent).unavailable ? null : pipeline;
+}
+
+/**
  * The agent's config plus the extras `task` already carries: what an edit of
  * that task keeps. Its extra skills count by the tools they pre-authorise.
  */
@@ -847,6 +951,9 @@ function pilotMissionOf(
 export function createTaskFromBody(
   req: express.Request,
   body: TaskCreateBody,
+  // In-process callers only, never the wire: a workflow's Pipeline block
+  // follows its chain itself, so nothing of it goes up to a pilot.
+  opts: { silentReturn?: boolean } = {},
 ): { status: number; json: Record<string, unknown> } {
   if (!body.title || !body.agent_name) {
     return { status: 400, json: { ...apiError('task_fields_required', 'title and agent_name required') } };
@@ -857,6 +964,14 @@ export function createTaskFromBody(
   if (refusal) {
     return { status: 403, json: { ...apiError('orchestration_denied', `task refused: ${refusal}`, { detail: refusal }) } };
   }
+  // No pipeline named: the project's default, when it fits this task.
+  const projectDefault = projectDefaultForTask(req, body, body.agent_name);
+  if (projectDefault) body.pipeline = projectDefault;
+  // The same list for every agent the chosen pipeline's steps name.
+  const runnerRefusal = pipelineRunnersDenied(req, body.pipeline);
+  if (runnerRefusal) {
+    return { status: 403, json: { ...apiError('orchestration_denied', `task refused: ${runnerRefusal}`, { detail: runnerRefusal }) } };
+  }
   const overrideRefusal = taskOverrideDenied(req, body, body.agent_name);
   if (overrideRefusal) {
     // `taskOverrideDenied` audited the refusal already (`task.override_denied`).
@@ -864,13 +979,24 @@ export function createTaskFromBody(
   }
   // Strict validation: an unknown value would silently disable
   // the review if it were let through. Reject instead of guessing.
-  const fieldRefusal = pipelineRefusal(body.pipeline) ?? backendRefusal(body) ?? projectRefusal(body.project, viewerFromRequest(req))
+  const fieldRefusal = taskPipelineRefusal(body.pipeline, viewerFromRequest(req)) ?? backendRefusal(body) ?? projectRefusal(body.project, viewerFromRequest(req))
     ?? planGroupRefusal(body.plan_group);
   if (fieldRefusal) return { status: 400, json: { ...apiError('task_field_invalid', fieldRefusal, { detail: fieldRefusal }) } };
   // A card is work the dispatcher starts: `launch` on the project it names AND
   // on its agent's, where the work runs.
   const roleRefusal = taskLaunchRefusal(req, body.project, body.agent_name);
   if (roleRefusal) return { status: roleRefusal.status, json: { ...roleRefusal.json } };
+  // Choosing a Kanban pipeline selects the backends its steps name: judged
+  // like this task's own overrides, against the creator (the dispatcher
+  // judges the copy it freezes again, against the task's owner).
+  const pipelineLlm = pipelineSelectionDenied(req, body.pipeline);
+  if (pipelineLlm) return { status: 403, json: { ...forbiddenBody(req, { kind: 'override', reason: pipelineLlm }) } };
+  // A pipeline a step of which no agent of the task's project can run.
+  const availability = pipelineAvailability(req, body);
+  if (availability.refusal) {
+    const detail = `the chosen Kanban pipeline is ${availability.refusal}`;
+    return { status: 400, json: { ...apiError('kanban_pipeline_unavailable', detail, { detail }) } };
+  }
   const planGroup = parsePlanGroup(body.plan_group);
   // Same discipline: a `scheduled_at` as an ISO string was stored as is,
   // then compared numerically at dispatch → the task never left (or
@@ -887,6 +1013,15 @@ export function createTaskFromBody(
       return { status: 400, json: { ...apiError('task_type_invalid', `invalid type "${body.type}"`, { type: String(body.type) }) } };
     }
     type = body.type;
+  }
+  // The root task of a Kanban pipeline follows its entry step: a chore when
+  // that step touches no repository or is a person's, a code task otherwise.
+  // Left out, the type is the entry step's; given, it must be.
+  const rootType = pipelineRootType(req, body.pipeline);
+  if (rootType && type === undefined) type = rootType;
+  else if (rootType && (type === 'code' || type === 'chore') && type !== rootType) {
+    const detail = `the chosen Kanban pipeline starts with a step whose root task is a ${rootType} task: create the task with type ${rootType}`;
+    return { status: 400, json: { ...apiError('task_field_invalid', detail, { detail }) } };
   }
   const landing = landingRefusal(body.landing, type);
   if (landing) return { status: 400, json: { ...apiError('task_field_invalid', landing, { detail: landing }) } };
@@ -976,10 +1111,11 @@ export function createTaskFromBody(
     // without the plan. This line is what attaches a series to ONE pilot.
     creatorMissionId: creatorMission,
     pipeline: body.pipeline ?? null,
-    project: body.project || null,
+    project: body.project || availability.project || null,
     baseBranch: base,
     traceId: typeof body.trace_id === 'string' ? body.trace_id : null,
     landing: body.landing || null,
+    silentReturn: opts.silentReturn === true,
     strictAgent: body.strict_agent === true,
   });
   if (todo.value) dbApi.setTaskTodoId(id, todo.value);
@@ -1154,6 +1290,9 @@ async function markIntegrationMerged(
   });
 }
 
+/** Where the `/api/pipelines*` deprecation points: Kanban pipelines replace them. */
+export const LEGACY_PIPELINES_SUCCESSOR_DOCS = 'https://docs.timon-ai.com/usage/kanban#custom-pipelines';
+
 export function registerRoutes(app: Router, deps: KanbanRouteDeps = {}): void {
   // Project sharing reads a task's project from its agent when it has none.
   installTaskProjectResolver();
@@ -1161,6 +1300,16 @@ export function registerRoutes(app: Router, deps: KanbanRouteDeps = {}): void {
   // events carry: without it a change made from the board would read as the
   // daemon's, and a sync plugin could not tell it from its own echo.
   app.use('/api/tasks', (req, _res, next) => withTaskOrigin(taskOriginFromRequest(req), next));
+
+  // The legacy templates answer as before; the headers only tell a client that
+  // Kanban pipelines replace them (RFC 9745 `Deprecation`, RFC 8288 `Link`).
+  // Set before any handler runs, so a refusal carries them too, and no access
+  // check moves.
+  app.use('/api/pipelines', (_req, res, next) => {
+    res.setHeader('Deprecation', 'true');
+    res.setHeader('Link', `<${LEGACY_PIPELINES_SUCCESSOR_DOCS}>; rel="deprecation"; type="text/html"`);
+    next();
+  });
 
   app.get('/api/pipelines', (req, res) => {
     const viewer = viewerFromRequest(req);
@@ -1424,6 +1573,18 @@ export function registerRoutes(app: Router, deps: KanbanRouteDeps = {}): void {
     // list: a todo_id or project filter must not hide a task's dependents.
     const rows = withDependents(tasks, listLinkRows(viewer, storedStatus, tasks.map((t) => t.id)));
     const pending = readablePendingPermissions(rows, scope);
+    // A chain waiting for a person's approval: the card's pill, read once.
+    const approvals = pendingApprovalsByTask();
+    const approvalOf = (id: string): { awaiting_approval?: ApprovalView } => {
+      const row = approvals.get(id);
+      return row ? { awaiting_approval: approvalView(req, row) } : {};
+    };
+    // A person's step waiting for its answer: the card says for whom.
+    const people = pendingHumanStepsByTask();
+    const personOf = (id: string): { awaiting_person?: AwaitingPersonView } => {
+      const row = people.get(id);
+      return row ? { awaiting_person: awaitingPersonView(req, row) } : {};
+    };
     const withLlm = rows.map((t) => {
       const { backend, model, runner } = taskExecution(t, cache);
       const row = full ? t : boardTaskRow(t);
@@ -1435,7 +1596,11 @@ export function registerRoutes(app: Router, deps: KanbanRouteDeps = {}): void {
         ...(runner ? { run_by: runner } : {}),
         ...withPendingPermission(t, pending),
         ...withDispatchWait(t),
-        ...(codeAwaitsMerge(t, listChain) ? { awaiting_merge: true } : {}),
+        // A user pipeline's merge may follow a doc step, which `listChain` does not walk through.
+        ...(codeAwaitsMerge(t, (root) => (dbApi.gateDefinitionOf(t).builtin ? listChain(root) : dbApi.listChainSteps(root)),
+          (dep) => dbApi.gateDefinitionOf(dep)) ? { awaiting_merge: true } : {}),
+        ...approvalOf(t.id),
+        ...personOf(t.id),
         // Only on a chain merged into an integration branch: 'integrated'
         // until that branch lands, then 'landed' (or 'closed').
         ...(usesIntegrationBranch(t.integration_mode) ? { landing: chainLanding(t) } : {}),
@@ -1608,37 +1773,53 @@ export function registerRoutes(app: Router, deps: KanbanRouteDeps = {}): void {
       res.status(400).json(apiError('task_comment_required', 'comment is required to mark a task as done'));
       return;
     }
+    // A user pipeline step's contract first: it may carry the verdict and the
+    // sha, which then go through the same checks as the closing's own.
+    const step = checkStepClose(req, task, {
+      output: body.output,
+      comment,
+      verdict: typeof body.verdict === 'string' ? body.verdict : null,
+      mergedSha: typeof body.merged_sha === 'string' ? body.merged_sha : task.merged_commit_sha,
+    });
+    if (!step.ok) { res.status(step.error.status).json(stepCloseErrorBody(step.error)); return; }
+    const accepted = step.accepted;
     let verdict: 'pass' | 'changes_requested' | null = null;
-    if (body.verdict !== undefined && body.verdict !== null) {
+    // A checked contract judged the verdict against the step's own values.
+    if (!accepted && body.verdict !== undefined && body.verdict !== null) {
       if (body.verdict !== 'pass' && body.verdict !== 'changes_requested') {
         res.status(400).json(apiError('task_verdict_invalid', `invalid verdict "${String(body.verdict)}" (expected: pass | changes_requested)`));
         return;
       }
       verdict = body.verdict;
     }
-    if (body.merged_sha !== undefined) {
-      if (typeof body.merged_sha !== 'string' || !MERGED_SHA_RE.test(body.merged_sha)) {
+    const mergedShaIn: unknown = accepted?.mergedSha && accepted.mergedSha !== task.merged_commit_sha ? accepted.mergedSha : body.merged_sha;
+    if (mergedShaIn !== undefined) {
+      if (typeof mergedShaIn !== 'string' || !MERGED_SHA_RE.test(mergedShaIn)) {
         res.status(400).json(apiError('sha_invalid', 'merged_sha must be 7-40 hex chars'));
         return;
       }
-      const shaRefusal = mergedShaRefusal(task, body.merged_sha);
-      if (shaRefusal) { res.status(409).json(apiError('sha_not_in_base', shaRefusal, { sha: body.merged_sha, base: task.base_branch ?? '' })); return; }
+      const shaRefusal = mergedShaRefusal(task, mergedShaIn);
+      if (shaRefusal) { res.status(409).json(apiError('sha_not_in_base', shaRefusal, { sha: mergedShaIn, base: task.base_branch ?? '' })); return; }
     }
-    const declaredSha = typeof body.merged_sha === 'string' ? body.merged_sha : null;
+    const declaredSha = typeof mergedShaIn === 'string' ? mergedShaIn : null;
     if (rejectUnprovenClose(res, task, effectiveMergeSha(task, declaredSha, comment))) return;
-    if (body.merged_sha !== undefined) {
+    if (typeof mergedShaIn === 'string') {
       // Set BEFORE the status: the merge guard refuses DONE on a
       // type='merge' task without a sha, and the reverse order degrades the transition into BLOCKED.
-      dbApi.setTaskMergedSha(taskId, body.merged_sha);
+      dbApi.setTaskMergedSha(taskId, mergedShaIn);
       // The gate must inspect the SHA just persisted, not the earlier snapshot.
-      task.merged_commit_sha = body.merged_sha;
+      task.merged_commit_sha = mergedShaIn;
     }
     // Plain 1st line: it is the contract of `parseReviewVerdict`, which survives
     // the truncation of everything that follows. It is not doubled if the agent has
-    // already written it itself.
-    const doneComment = verdict && !/^verdict\s*[:=]/i.test(comment)
-      ? `verdict: ${verdict}\n\n${comment}`
-      : comment;
+    // already written it itself. A checked review states the verdict its proof read.
+    const doneComment = accepted
+      ? withVerdictLine(comment, accepted.verdict)
+      : verdict && !/^verdict\s*[:=]/i.test(comment)
+        ? `verdict: ${verdict}\n\n${comment}`
+        : comment;
+    // Stored before the status, like the sha: `task_done` readers find it.
+    if (accepted) dbApi.setTaskStepOutput(taskId, accepted.stepId, accepted.output);
     closeTask(scope.getTask, task, 'DONE', { doneComment, summary: parseSummary(body.summary) });
     res.json({ task: scope.getTask(taskId) });
   });
@@ -1881,6 +2062,8 @@ export function registerRoutes(app: Router, deps: KanbanRouteDeps = {}): void {
       ...task, effective_backend: backend, effective_model: model, attachments,
       ...(runner ? { run_by: runner } : {}),
       ...withPendingPermission(task, readablePendingPermissions([task], scope)),
+      ...approvalDetail(req, task.id),
+      ...personDetail(req, task.id),
       ...withDispatchWait(task),
     } });
   });
@@ -1981,7 +2164,7 @@ export function registerRoutes(app: Router, deps: KanbanRouteDeps = {}): void {
     }
     // The merge sha's shape and base, checked with the rest: every refusal
     // comes before the first write, so a 400 or 409 leaves the task untouched.
-    const sha = typeof body.merged_commit_sha === 'string' ? body.merged_commit_sha : null;
+    let sha = typeof body.merged_commit_sha === 'string' ? body.merged_commit_sha : null;
     if (sha !== null) {
       if (!/^[0-9a-f]{7,40}$/i.test(sha)) {
         res.status(400).json(apiError('sha_invalid', 'merged_commit_sha must be 7-40 hex chars'));
@@ -1990,8 +2173,35 @@ export function registerRoutes(app: Router, deps: KanbanRouteDeps = {}): void {
       const shaRefusal = mergedShaRefusal(task, sha);
       if (shaRefusal) { res.status(409).json(apiError('sha_not_in_base', shaRefusal, { sha, base: task.base_branch ?? '' })); return; }
     }
-    if (normalizeTaskStatusInput(body.status) === 'DONE' && task.status !== 'DONE'
-      && rejectUnprovenClose(res, task, effectiveMergeSha(task, sha, body.done_comment))) return;
+    // A user pipeline step's contract, on the closing to DONE only: the sha it
+    // hands over goes through the checks above as if the body had sent it.
+    const closingDone = normalizeTaskStatusInput(body.status) === 'DONE' && task.status !== 'DONE';
+    let accepted: Extract<ReturnType<typeof checkStepClose>, { ok: true }>['accepted'] = null;
+    if (body.output !== undefined && !closingDone) {
+      const detail = 'output is only read when the call closes the task as DONE';
+      res.status(400).json(apiError('step_output_unexpected', detail, { detail }));
+      return;
+    }
+    if (closingDone) {
+      const step = checkStepClose(req, task, {
+        output: body.output,
+        comment: body.done_comment ?? task.done_comment,
+        verdict: null,
+        mergedSha: sha ?? task.merged_commit_sha,
+      });
+      if (!step.ok) { res.status(step.error.status).json(stepCloseErrorBody(step.error)); return; }
+      accepted = step.accepted;
+      if (accepted?.mergedSha && accepted.mergedSha !== task.merged_commit_sha && sha === null) {
+        if (!/^[0-9a-f]{7,40}$/i.test(accepted.mergedSha)) {
+          res.status(400).json(apiError('sha_invalid', 'merged_commit_sha must be 7-40 hex chars'));
+          return;
+        }
+        const shaRefusal = mergedShaRefusal(task, accepted.mergedSha);
+        if (shaRefusal) { res.status(409).json(apiError('sha_not_in_base', shaRefusal, { sha: accepted.mergedSha, base: task.base_branch ?? '' })); return; }
+        sha = accepted.mergedSha;
+      }
+    }
+    if (closingDone && rejectUnprovenClose(res, task, effectiveMergeSha(task, sha, body.done_comment))) return;
     // See creation: a non-numeric scheduled_at would go into the database as is.
     const sched = validateScheduledAt(body.scheduled_at);
     if (!sched.ok) {
@@ -2041,8 +2251,17 @@ export function registerRoutes(app: Router, deps: KanbanRouteDeps = {}): void {
         // (code gate, transition, process stop). The non-terminal statuses
         // have neither a gate nor a process to stop.
         if (nextStatus === 'DONE' || nextStatus === 'BLOCKED') {
+          // A checked review states the verdict its proof read; its output is
+          // stored before the status, like the sha.
+          if (nextStatus === 'DONE' && accepted) dbApi.setTaskStepOutput(req.params.id, accepted.stepId, accepted.output);
+          // Whatever the call carries a comment or not (`timon task done
+          // --output-file` with none): the evaluator and the dependency gate
+          // read the verdict from the comment alone.
+          const doneComment = nextStatus === 'DONE' && accepted
+            ? withVerdictLine(body.done_comment ?? task.done_comment ?? '', accepted.verdict) || undefined
+            : body.done_comment ?? undefined;
           closeTask(scope.getTask, task, nextStatus, {
-            doneComment: body.done_comment ?? undefined,
+            doneComment,
             blockedReason: body.blocked_reason ?? undefined,
             summary: parseSummary(body.done_summary),
             // Only a browser session: an agent, the CLI or a plugin blocking a

@@ -425,15 +425,20 @@ merge into the target branch (\`main\`) on this machine:
 Never \`git push\`, never \`gh\`, never a merge into the target yourself. A
 task based on the target itself is refused at dispatch.
 
-### The branch the planner chose, and where it ends
+### The branch a pipeline works on, and where it ends
 
-The person answering the planner may start the job from a branch the
-repository **already has**, and may **keep** the work on its branch: the
-plan's \`commands\` then have no last task, nothing is merged or pushed, and
-the job's TO DO ideas stay \`partial\` until the branch lands. Run the
-commands as given; never add the last task yourself.
+Each Kanban pipeline lands its own work: on a branch of the job, merged into
+the target at the end or **kept** there, or directly on the target. A pipeline
+that says nothing follows the project's setting. In one plan, each pipeline
+that works on a branch gets its own branch and its own finishing task; the
+person answering the planner may still change a pipeline's branch (a new name,
+or one the repository **already has**) or its end, for that series. A job kept
+on its branch has no last task in the plan's \`commands\`: nothing is merged
+or pushed, and the job's TO DO ideas stay \`partial\` until the branch lands.
+Run the commands as given, each task on its own \`--base\`; never add a last
+task yourself.
 
-In a project that merges locally, a job the planner put on a branch of its own
+In a project that merges locally, a job on a branch of its own
 works the same way: every task starts from that branch (cut from the project's
 local target, or taken as it is), and the job ends on a \`merge\` task created
 with \`--landing local\` (or on nothing when the work is kept on the branch).

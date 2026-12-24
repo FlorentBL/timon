@@ -85,8 +85,8 @@ assert.ok(adaCookie);
 
 // TODO #560: the UI greys the Git buttons on `can`, so it must say no to an
 // account without the grant, and follow the grant both ways.
-const NONE = { 'projects:manage': false, 'agents:manage': false, 'agents:privileged-config': false, 'providers:manage': false, 'providers:accounts': false, 'settings:write': false, 'forge:publish': false };
-const ALL = { 'projects:manage': true, 'agents:manage': true, 'agents:privileged-config': true, 'providers:manage': true, 'providers:accounts': true, 'settings:write': true, 'forge:publish': true };
+const NONE = { 'projects:manage': false, 'agents:manage': false, 'agents:privileged-config': false, 'providers:manage': false, 'providers:accounts': false, 'settings:write': false, 'forge:publish': false, 'kanban-pipelines:manage': false };
+const ALL = { 'projects:manage': true, 'agents:manage': true, 'agents:privileged-config': true, 'providers:manage': true, 'providers:accounts': true, 'settings:write': true, 'forge:publish': true, 'kanban-pipelines:manage': true };
 const canOf = async (opts: { cookie?: string; bearer?: string }) =>
   ((await call('GET', '/api/auth/me', opts)).json as { can: Record<string, boolean> }).can;
 
@@ -230,4 +230,24 @@ test('GET /api/auth/me follows the publish route: wildcards grant forge:publish,
   if (paired.kind !== 'ok') return;
   // Every right of its superadmin, except the one that speaks for the project on GitHub.
   assert.deepEqual(await canOf({ bearer: paired.token }), { ...ALL, 'forge:publish': false });
+});
+
+// The pipelines editor opens for writing on it, read-only without it; the
+// route refuses every mission, a superadmin's included, and so does `can`.
+test('GET /api/auth/me says whether the caller holds kanban-pipelines:manage, never for a mission', async () => {
+  assert.equal((await canOf({}))['kanban-pipelines:manage'], false);
+  grantTestPermissions(dbApi, adaId, ['kanban-pipelines:manage']);
+  try {
+    assert.deepEqual(await canOf({ cookie: adaCookie }), { ...NONE, 'kanban-pipelines:manage': true });
+  } finally {
+    grantTestPermissions(dbApi, adaId, []);
+  }
+  assert.equal((await canOf({ cookie: adaCookie }))['kanban-pipelines:manage'], false);
+  assert.equal((await canOf({ cookie: adminCookie }))['kanban-pipelines:manage'], true);
+
+  const { issueMissionApiToken } = await import('../../users/api-tokens.js');
+  const adminId = (setup.json as { user: { id: string } }).user.id;
+  const missionId = `witness-mission-${Date.now()}`;
+  dbApi.createMission(missionId, 'witness.agent', 'brief', undefined, adminId);
+  assert.equal((await canOf({ bearer: issueMissionApiToken(missionId) }))['kanban-pipelines:manage'], false);
 });

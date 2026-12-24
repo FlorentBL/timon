@@ -43,7 +43,7 @@
  * Choose the cadence with care — see `ReconcileCadence`.
  */
 import { reconcileOrphanedTasks, auditMergedTasksWithoutSha } from './dispatcher.js';
-import { reconcileLandedIntegrations, reconcileUnchainedTasks } from './task-chain.js';
+import { expireHumanSteps, reconcileLandedIntegrations, reconcileUnchainedTasks } from './task-chain.js';
 import { createWorktreeGcRunner } from './worktree-gc.js';
 
 /**
@@ -90,6 +90,15 @@ const RULES: ReconcileRule[] = [
     // runs yet.
     cadence: 'both',
     run: () => reconcileOrphanedTasks(bootDone ? ORPHAN_GRACE_MS : 0),
+  },
+  {
+    name: 'human-step-deadlines',
+    invariant: 'A person\'s step past its deadline is closed as timed out, and a settled one has its task closed.',
+    // `both`: a deadline passes while the orchestrator runs, or while it was
+    // stopped; the boot pass also closes a task whose step was settled just
+    // before a stop. Before the chain catch-up below, which then runs on.
+    cadence: 'both',
+    run: () => expireHumanSteps(),
   },
   {
     name: 'unchained-tasks',

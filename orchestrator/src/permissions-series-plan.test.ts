@@ -110,6 +110,25 @@ test('a group the form never showed is refused; a known one yields --group comma
   assert.match(resumed, /- group `easy`, code: \? \/ haiku — fallback codex/);
 });
 
+test('a late answer that launched nothing tells the pilot so, with the picks and notes, and nothing to apply', async () => {
+  const { buildContinuation } = await import('./permissions.js');
+  const resumed = buildContinuation({ tool_name: 'ask_user', mission_id: 'fb-pilot' } as never, {
+    behavior: 'allow',
+    updatedInput: {
+      plan: { mode: 'kanban-full', roles: {}, launch: false }, commands: [], launched: false, note: 'Split the card',
+      blocs: [
+        { bloc: 'Docs', destination: { kind: 'pipeline', pipeline: 'full-copy' } },
+        { bloc: 'Models', destination: { kind: 'wait', note: 'One per bloc' } },
+      ],
+    },
+  });
+  assert.match(resumed, /without launching anything/);
+  assert.match(resumed, /Note: Split the card/);
+  assert.match(resumed, /Bloc `Docs`: pipeline `full-copy`/);
+  assert.match(resumed, /Bloc `Models`: not ready; the user answered: One per bloc/);
+  assert.doesNotMatch(resumed, /Apply this plan/);
+});
+
 /* Kanban → pull request, step 8: the planner reads the project of the agent that opened it. */
 test('a project that lands through pull requests: the plan gives the job branch and the pull request task', async () => {
   const { mkdirSync, writeFileSync } = await import('node:fs');

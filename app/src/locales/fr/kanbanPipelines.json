@@ -1,0 +1,667 @@
+{
+  "kanbanPipelines": {
+    "title": "Pipelines",
+    "subtitle": "Le parcours d'un chantier dans le Kanban",
+    "backToKanban": "Retour au Kanban",
+    "loading": "Chargement des pipelines…",
+    "empty": "Aucun pipeline à afficher.",
+    "readOnly": "lecture seule",
+    "leavesWhen": "Sort quand",
+    "stepTitle": "{kind} · {id}",
+    "builtinName": {
+      "full": "Code, relecture, fusion, doc",
+      "code-self": "Code et fusion par l'agent",
+      "code-group": "Code en parties, une fusion groupée"
+    },
+    "kind": {
+      "code": "Code",
+      "review": "Relecture",
+      "merge": "Fusion",
+      "doc": "Doc",
+      "chore": "Étape",
+      "open_pr": "Pull request",
+      "wait_checks": "Attente des vérifications",
+      "wait_remote_review": "Attente de la relecture",
+      "wait_remote_merge": "Attente de la fusion",
+      "human": "Étape d'une personne",
+      "plugin": "Étape d'un plugin"
+    },
+    "badge": {
+      "builtin": "intégré",
+      "mine": "à moi",
+      "oncePerJob": "une fois par chantier",
+      "visits": "{max, plural, one {exécutée # fois au plus par chaîne} other {exécutée # fois au plus par chaîne}}"
+    },
+    "list": {
+      "label": "Pipelines",
+      "builtin": "Intégrés",
+      "mine": "Les miens",
+      "mineEmpty": "Aucun pour l'instant.",
+      "chainWithJob": "{part}, puis {job} une fois par chantier"
+    },
+    "canvas": {
+      "label": "Étapes du pipeline"
+    },
+    "stack": {
+      "perPart": "Par partie",
+      "parallel": "× N parties, en parallèle"
+    },
+    "landing": {
+      "title": "Intégration",
+      "subtitle": "Réglage du pipeline, pas d'une étape",
+      "markerLabel": "Intégration : {landing}",
+      "sentence": {
+        "project": "Comme le projet",
+        "target": "Directement dans la cible",
+        "job_merge": "Sur une branche, fusionnée dans la cible à la fin",
+        "job_keep": "Sur une branche, gardée",
+        "pullRequest": "Sur une branche, l'étape au-dessus ouvre la pull request"
+      },
+      "choiceLabel": "Comment le travail arrive dans le projet",
+      "choice": {
+        "project": "Comme le projet",
+        "target": "Directement dans la cible",
+        "job_merge": "Sur une branche, fusionnée dans la cible à la fin",
+        "job_keep": "Sur une branche, gardée"
+      },
+      "explain": {
+        "project": "Le réglage d'intégration du projet décide : pull request ou fusion locale.",
+        "target": "Pas de branche commune : chaque partie part de la cible du projet et y revient.",
+        "job_merge": "Les parties se regroupent sur une branche, fusionnée dans la cible une fois la série finie.",
+        "job_keep": "Les parties se regroupent sur une branche, qui reste telle quelle jusqu'à ce que quelqu'un la fasse atterrir."
+      },
+      "pullRequest": "Sur une branche, puis une pull request.",
+      "hint": {
+        "job": "Le planificateur peut encore changer la branche ou la fin pour une série.",
+        "pullRequest": "C'est l'étape « Ouvrir une pull request » qui le décide. Retire-la pour choisir autre chose.",
+        "builtin": "Un pipeline intégré suit le projet. Duplique-le pour choisir une autre intégration."
+      }
+    },
+    "legend": {
+      "pass": "→ réussite",
+      "fail": "→ échec",
+      "back": "⇢ retour",
+      "timeout": "⇢ expiration",
+      "declared": "estompé : déclaré, pas encore exécuté"
+    },
+    "arrow": {
+      "max": "max {max}",
+      "fail": "échec",
+      "timeout": "expiration",
+      "notRun": "non exécuté"
+    },
+    "port": {
+      "pass": "réussite",
+      "passBack": "réussite, retour",
+      "back": "retour",
+      "fail": "échec",
+      "timeout": "expiration"
+    },
+    "proof": {
+      "review_verdict": "{field} vaut {value}",
+      "merged_sha": "le sha fusionné ({field}) est un vrai commit",
+      "approved_by_human": "approuvée par vous",
+      "pr_opened": "la pull request est ouverte",
+      "checks_green": "toutes les vérifications de la pull request sont passées",
+      "remote_review_approved": "la pull request est approuvée sur GitHub",
+      "pr_merged": "la pull request est fusionnée",
+      "plugin": "{proof} est vérifiée sur {field}"
+    },
+    "behaviour": {
+      "ends_chain_without_changes": "Sans changement sur la branche, la chaîne s'arrête ici",
+      "only_with_changes": "Seulement quand la branche a des changements ; sinon la chaîne s'arrête",
+      "git_only": "Seulement dans un projet Git",
+      "unreadable_verdict_blocks": "Un verdict illisible bloque la relecture",
+      "only_with_librarian": "Seulement quand un agent tient le rôle de bibliothécaire",
+      "waits_for_every_part": "Attend toutes les parties du groupe ; le pilote la crée",
+      "lands_through_pull_request": "Le chantier aboutit par cette pull request, même dans un projet qui fusionne en local",
+      "daemon_pushes": "Le démon pousse et l'ouvre, jamais un agent",
+      "github_only": "GitHub uniquement pour l'instant",
+      "run_by_daemon": "Menée par le démon : ni agent, ni modèle, ni consignes",
+      "run_by_person": "Menée par une personne : la personne désignée remplit un formulaire tiré de ce que l'étape doit fournir",
+      "never_dispatched": "Aucun agent ne la prend ; passé son délai, elle suit sa transition d'expiration",
+      "leaves_on_remote_approval": "Sort quand un relecteur approuve sur GitHub",
+      "holds_dependents_until_merged": "Ce qui dépend du chantier attend la fusion",
+      "plugin_runs_once_parts_complete": "S'exécute une fois, quand toutes les parties du chantier sont terminées",
+      "plugin_holds_dependents": "Retient ce qui dépend du chantier jusqu'à sa réussite"
+    },
+    "fieldType": {
+      "enumOf": "Choix : {values}",
+      "enum": "Choix",
+      "text": "Texte",
+      "markdown": "Markdown",
+      "list": "Liste",
+      "boolean": "Oui ou non",
+      "number": "Nombre",
+      "git_sha": "Sha Git",
+      "url": "Lien",
+      "file_list": "Liste de fichiers",
+      "link_list": "Liste de liens"
+    },
+    "context": {
+      "asData": "Les sorties précédentes arrivent comme données, jamais comme consignes.",
+      "code": {
+        "0": "Le cahier des charges de la tâche, du planificateur",
+        "1": "À un nouveau tour : les corrections proposées par le relecteur",
+        "2": "La branche et son worktree ; les conflits à résoudre d'abord après une mise à jour"
+      },
+      "review": {
+        "0": "Le tour, la branche, sa base et le worktree",
+        "1": "Le diff, ou les commits du codeur quand ils sont déjà fusionnés",
+        "2": "La mission d'origine (la tâche racine)",
+        "3": "Le résumé du codeur"
+      },
+      "merge": {
+        "0": "La branche relue et sa base",
+        "1": "Le verdict de la relecture"
+      },
+      "doc": {
+        "0": "Le changement fusionné et le résumé du codeur"
+      },
+      "chore": {
+        "0": "Le cahier des charges de la tâche, et ce que les étapes précédentes ont fourni"
+      }
+    },
+    "workspace": {
+      "code": "Les dépendances sont partagées avec le dépôt principal : ne les installez jamais dans le worktree ; lancez les scripts propres à chaque paquet. Résolvez les conflits de mise à jour avant tout le reste.",
+      "merge": "La branche de base ne bouge que par référence : ne l'extrayez jamais dans le dépôt partagé."
+    },
+    "closing": {
+      "required": "Clore avec {fields}.",
+      "optional": "Éventuellement {fields}.",
+      "none": "Rien n'est exigé à la clôture."
+    },
+    "inspector": {
+      "label": "Étape sélectionnée",
+      "perPart": "par partie",
+      "oncePerJob": "une fois par chantier",
+      "builtinBehaviour": "Comportement intégré",
+      "builtinBehaviourNote": "Propre au type d'étape. Non modifiable.",
+      "agent": "Agent",
+      "models": "Modèle, backend",
+      "modelFromAgent": "celui de l'agent",
+      "fallback": "Secours",
+      "fallbackNone": "ne bascule jamais",
+      "instructions": "Consignes de cette étape",
+      "noInstructionsHint": "Pas de consignes d'étape : l'agent travaille à partir de ses propres consignes, du contexte généré et des règles de clôture.",
+      "fromDaemon": "du démon",
+      "generatedContext": "Contexte généré",
+      "workspaceRules": "Règles du workspace",
+      "closingRules": "Règles de clôture",
+      "handsOver": "Fournit",
+      "handsOverEmpty": "Rien.",
+      "handsOverNote": "Ce que reçoit l'étape suivante, vérifié par le démon à la clôture.",
+      "required": "obligatoire",
+      "optional": "facultatif",
+      "noProof": "Aucune preuve : l'étape réussit une fois son contrat fourni.",
+      "otherwiseBack": "Sinon : retour à {step}, {max} tours au plus, puis la première tâche de code de la chaîne est bloquée",
+      "otherwiseForward": "Sinon : vers {step}",
+      "otherwiseEnd": "Sinon : pas de tour de réparation, la vérification s'arrête après cette relecture (une étape de doc peut encore suivre quand le pipeline en a une)",
+      "otherwiseDeclared": "Sinon : pas de tour de réparation, la vérification s'arrête après cette relecture (une étape de doc peut encore suivre quand le pipeline en a une). L'étape déclare une suite vers {step}, que le démon n'exécute pas encore",
+      "otherwiseBlock": "Sinon : la tâche est bloquée",
+      "unreadableBlocks": "Pas de verdict lisible : la relecture est bloquée",
+      "then": "Ensuite",
+      "end": "fin",
+      "endOfChain": "fin de la chaîne",
+      "endOfJob": "fin du chantier",
+      "maxRounds": "{max} tours au plus",
+      "afterHours": "après {hours, plural, one {# heure} other {# heures}} sans réponse",
+      "declaredOnly": "déclaré, pas encore exécuté",
+      "terminalNote": "Arriver au bout de cette étape libère les tâches qui attendent la chaîne.",
+      "approvalBack": "Si des changements sont demandés : retour à {step} avec leur commentaire, {max} tours au plus, puis la première tâche de code de la chaîne est bloquée",
+      "approvalForward": "Si des changements sont demandés : vers {step} avec leur commentaire",
+      "approvalWaits": "Si des changements sont demandés : la chaîne attend et son pilote est prévenu, car l'étape n'a pas de retour vers une étape de code ou de relecture",
+      "runs": "Menée par",
+      "runByDaemon": "Le démon, sans agent"
+    },
+    "proofKind": {
+      "review_verdict": "Verdict",
+      "merged_sha": "Commit fusionné",
+      "approved_by_human": "Approuvée par vous"
+    },
+    "proofHelp": {
+      "review_verdict": "L'étape sort quand un champ de choix qu'elle fournit a la valeur attendue.",
+      "merged_sha": "L'étape sort quand le sha qu'elle fournit est un vrai commit de la branche de base.",
+      "approved_by_human": "Une fois les autres preuves de l'étape vérifiées, sa chaîne attend qu'une personne l'approuve ou demande des changements. Rien n'expire."
+    },
+    "leave": {
+      "title": "Partir avec des modifications non enregistrées ?",
+      "description": "Les modifications de vos pipelines qui ne sont pas enregistrées seront perdues.",
+      "confirm": "Partir",
+      "cancel": "Rester"
+    },
+    "edit": {
+      "new": "Nouveau",
+      "newName": "Nouveau pipeline",
+      "untitled": "Pipeline sans nom",
+      "name": "Nom du pipeline",
+      "unsaved": "modifications non enregistrées",
+      "notSavedYet": "pas encore enregistré",
+      "duplicate": "Dupliquer",
+      "duplicateToEdit": "Dupliquer pour modifier",
+      "delete": "Supprimer",
+      "discard": "Annuler les modifications",
+      "save": "Enregistrer",
+      "saving": "Enregistrement…",
+      "deleteTitle": "Supprimer le pipeline « {name} » ?",
+      "deleteDescription": "Les tâches déjà en cours gardent la version avec laquelle elles ont commencé. Les nouvelles tâches ne peuvent plus l'utiliser.",
+      "deleteNewDescription": "Il n'a jamais été enregistré : ses étapes sont perdues.",
+      "cancel": "Annuler",
+      "cancelNewTitle": "Abandonner ce nouveau pipeline ?",
+      "cancelNewConfirm": "Abandonner",
+      "noRight": "Vous pouvez consulter les pipelines. Les modifier demande le droit de gérer les pipelines Kanban : demandez-le à un administrateur.",
+      "builtinNote": "Un pipeline intégré ne peut pas être modifié. Dupliquez-le pour en faire votre version.",
+      "conflict": "Ce pipeline a changé ailleurs depuis que vous l'avez ouvert. Rechargez-le pour voir la version actuelle ; vos modifications ici seront perdues.",
+      "reload": "Recharger",
+      "refused": "{count, plural, one {Non enregistré : # problème, affiché sur son étape.} other {Non enregistré : # problèmes, affichés sur leurs étapes.}}",
+      "issueCount": "{count, plural, one {# problème} other {# problèmes}}",
+      "insertAfter": "Insérer une étape après {step}",
+      "insertTitle": "Insérer une étape",
+      "insertPersonHint": "Une personne remplit un formulaire ; aucun agent ne la mène",
+      "fromLibrary": "Depuis votre bibliothèque d'étapes",
+      "newStepType": "Créer un nouveau type d'étape…",
+      "addFirstStep": "Ajouter la première étape",
+      "emptyHint": "Ce pipeline n'a pas encore d'étape. Choisissez la première ; chaque étape propose ensuite un + pour ajouter la suivante.",
+      "noSteps": "Ajoutez au moins une étape avant d'enregistrer : un pipeline sans étape ne lance rien.",
+      "removeStep": "Retirer l'étape {step}",
+      "modelFromAgentHint": "Le modèle réglé sur l'agent du rôle",
+      "fallbackNever": "Ne jamais basculer vers un autre modèle quand le quota est épuisé",
+      "modelFromTemplate": "Celui du modèle d'étape",
+      "modelFromTemplateHint": "Le modèle d'IA que fixe le modèle d'étape",
+      "modelIsTemplate": "Le modèle d'IA du modèle d'étape",
+      "fallbackNeverTemplate": "Le modèle d'étape ne bascule jamais. Choisissez un modèle de secours pour basculer quand même, ou détachez l'étape de son modèle.",
+      "modelAgentNeedsDetach": "Le modèle d'étape fixe un modèle d'IA : pour utiliser celui de l'agent, détachez l'étape de son modèle.",
+      "instructionsCount": "{count} / {max}",
+      "fieldName": "Nom du champ",
+      "fieldNameTaken": "Cette étape a déjà un champ nommé {field}.",
+      "fieldType": "Type du champ",
+      "fieldValues": "Valeurs",
+      "fieldValuesHint": "Valeurs, séparées par des virgules",
+      "fieldRemove": "Retirer le champ {field}",
+      "fieldAdd": "Ajouter un champ",
+      "proofChecks": "Ce qui est vérifié",
+      "proofField": "Champ",
+      "proofEquals": "Valeur attendue",
+      "proofOtherwise": "Sinon",
+      "proofRemove": "Retirer",
+      "proofValidate": "Valider",
+      "proofNeedsField": "Une preuve lit un champ de choix ou un sha Git : ajoutez-en d'abord un au contrat.",
+      "templateLinked": "Issue du modèle d'étape {template} : les champs et preuves qu'il donne restent tels quels. Vous pouvez ajouter les vôtres.",
+      "templateGiven": "Donné par le modèle d'étape {template}. Détachez l'étape du modèle pour le modifier.",
+      "templateDetach": "Détacher du modèle",
+      "failTo": "Si des changements sont demandés",
+      "failNone": "Terminer la vérification",
+      "maxIterations": "Tours au plus",
+      "goTo": "Vers {step}",
+      "failToHuman": "Si la personne refuse",
+      "timeoutLabel": "Une fois le délai passé",
+      "timeoutNone": "Aucune suite",
+      "timeoutNotRun": "Seule l'étape d'une personne avec un délai expire : celle-ci est déclarée, pas exécutée.",
+      "maxIterationsHint": "Tours de cette étape seule : avec 2, la deuxième fois qu'elle renvoie le travail, le pilote de la chaîne reprend la main. Les tours lancés par d'autres étapes ne comptent pas.",
+      "maxVisits": "Passages permis",
+      "maxVisitsHint": "Combien de fois une chaîne peut exécuter cette étape ({max} actuellement, 10 au plus), quel que soit le chemin ; ensuite son pilote reprend la main.",
+      "passTo": "En cas de réussite",
+      "passNext": "Continuer vers {step}",
+      "passEnd": "Terminer la chaîne ici",
+      "passBack": "Revenir à {step}",
+      "lineNote": "Chaque sortie peut mener à n'importe quelle autre étape, antérieure comprise : une boucle, qui s'arrête à la limite de tours et au nombre de passages permis des étapes qu'elle parcourt.",
+      "proofAdd": "Ajouter une preuve : {proof}",
+      "approvalWho": "Qui peut approuver",
+      "approvalWhoText": "Le propriétaire de la tâche, ou un administrateur, depuis la tâche sur le tableau. Jamais un agent : une étape ne peut pas approuver son propre travail.",
+      "approvalOtherwise": "Si des changements sont demandés",
+      "addJobStep": "Ajouter une étape exécutée une fois par chantier",
+      "addJobStepHint": "Exécutée une fois par chantier, après toutes les parties"
+    },
+    "runnerDaemon": "menée par le démon",
+    "kindHelp": {
+      "open_pr": "La dernière tâche du chantier : le démon pousse la branche du chantier et ouvre sa pull request, après ses propres vérifications.",
+      "wait_checks": "Surveille les vérifications de la pull request sur GitHub.",
+      "wait_remote_review": "Attend qu'un relecteur approuve la pull request sur GitHub.",
+      "wait_remote_merge": "Attend que la pull request soit fusionnée sur GitHub. Sans elle, le chantier se termine une fois les étapes précédentes remplies."
+    },
+    "remoteWrites": {
+      "title": "Écrit sur GitHub",
+      "by": "Autorisé par {name} le {date}",
+      "byOperator": "Autorisé par l'opérateur le {date}",
+      "pending": "Pas encore autorisé : l'enregistrement vous demande de confirmer.",
+      "banner": "Pousse des branches et ouvre des pull requests sur GitHub. {who}.",
+      "confirmTitle": "Ce pipeline pousse et ouvre des pull requests sur GitHub",
+      "confirmDescription": "Chaque chantier qui le suit pousse sa branche et ouvre une pull request sur GitHub, avec le compte de son projet. Vous êtes enregistré comme la personne qui l'a autorisé.",
+      "confirm": "Autoriser",
+      "pendingPlugin": "Pas encore autorisé : l'enregistrement vous demande de confirmer.",
+      "confirmTitlePlugin": "Ce pipeline écrit sur un système distant",
+      "confirmDescriptionPlugin": "Une étape de plugin de ce pipeline écrit sur un système distant pour chaque chantier qui le suit. Vous êtes enregistré comme la personne qui l'a autorisé."
+    },
+    "githubOtherwise": {
+      "open_pr": "Sinon : la tâche de pull request est bloquée avec la vérification qui a échoué, et rien n'est poussé",
+      "ask": "Sinon : une personne demande une réparation depuis le tableau",
+      "repair": "Sinon : le démon demande lui-même une réparation, {max} au plus par chantier ; au-delà, c'est à vous de reprendre le chantier",
+      "wait_remote_merge": "Fermée sans fusion : rien n'aboutit, et le pilote décide de la suite"
+    },
+    "publication": {
+      "toggle": "Approuvée par vous avant de pousser",
+      "hint": "La tâche de pull request attend sur le tableau que vous l'approuviez : rien du chantier n'est poussé ni ouvert avant.",
+      "leaves": "approuvée par vous avant que rien ne soit poussé",
+      "otherwise": "Si des changements sont demandés : la tâche de pull request est bloquée avec votre commentaire, et rien n'est poussé"
+    },
+    "onFail": {
+      "label": "En cas d'échec",
+      "ask": "Demander à une personne",
+      "repair": "Réparer automatiquement"
+    },
+    "plugin": {
+      "fromPlugins": "Depuis les plugins",
+      "providedBy": "Fournie par le plugin {plugin}",
+      "runner": "Menée par le démon : {label}",
+      "runBy": "{label}, du plugin {plugin}",
+      "version": "version {version}",
+      "missingShort": "Aucun plugin ne fournit cette étape actuellement",
+      "missing": "Le plugin {plugin} ne fournit pas cette étape actuellement : il est désactivé, retiré ou modifié. Un chantier qui l'atteint attend, et son pilote et son propriétaire sont prévenus ; il n'exécute jamais une étape intégrée à la place. L'enregistrement demande que le plugin revienne.",
+      "settings": "Réglages",
+      "noSettings": "Cette étape n'a pas de réglages.",
+      "choose": "Choisir…",
+      "none": "Aucun",
+      "onePerLine": "Un par ligne",
+      "handsOverNote": "Ce que fournit le plugin est fixé par son type d'étape : les étapes de plugin suivantes du chantier le lisent.",
+      "proof": "{proof} est vérifiée sur {field}",
+      "passes": "Le plugin signale une réussite, et ce qu'il fournit respecte ses champs",
+      "otherwise": "Sinon l'étape échoue : ce qui dépend du chantier attend, et son pilote et son propriétaire sont prévenus. Relancer une partie relance les étapes de plugin."
+    },
+    "agentType": {
+      "label": "Menée par",
+      "choose": "Choisir un type d'agent",
+      "person": "Une personne",
+      "personHint": "Aucun agent : une personne remplit un formulaire tiré de ce que l'étape doit fournir.",
+      "hint": "Menée par l'agent {type} choisi pour la tâche, sinon par celui épinglé sur le projet, sinon par le moins occupé.",
+      "manage": "Gérer les types d'agent",
+      "legacyPost": "Enregistrée avec le poste {role} du projet. Une étape nomme désormais le type d'agent qui la mène.",
+      "legacyAgent": "Enregistrée avec l'agent {agent}. Une étape nomme désormais un type d'agent, jamais un agent précis.",
+      "convert": "La confier au type {type}",
+      "card": "menée par un agent {type}",
+      "role": {
+        "coder": "Codeur",
+        "reviewer": "Relecteur",
+        "merger": "Intégrateur",
+        "librarian": "Bibliothécaire",
+        "ops": "Ops",
+        "research": "Recherche"
+      }
+    },
+    "repository": {
+      "label": "Dépôt",
+      "option": {
+        "none": "Sans Git",
+        "reads_worktree": "Lit le travail de la chaîne",
+        "writes_worktree": "Commite dans le worktree de la chaîne",
+        "merges_branch": "Fait aboutir la branche"
+      },
+      "help": {
+        "none": "Travaille dans le dossier de l'agent, sans Git : écriture, recherche, images.",
+        "reads_worktree": "Voit le worktree de la chaîne et ne commite rien, comme une relecture.",
+        "writes_worktree": "Commite dans le worktree de la chaîne ; la première étape de ce genre le crée.",
+        "merges_branch": "Fusionne la branche de la chaîne dans sa base et prouve le commit de fusion."
+      }
+    },
+    "passWhen": {
+      "label": "Réussit quand",
+      "option": {
+        "contract": "Son contrat est rempli",
+        "decision": "Une décision la valide",
+        "decisionNeedsField": "Une décision la valide (ajoutez d'abord un champ de choix)",
+        "approved_by_human": "Une personne l'approuve"
+      },
+      "help": {
+        "contract": "L'étape réussit une fois ses champs obligatoires fournis.",
+        "decision": "Un champ de choix de son contrat prend l'une des valeurs de réussite ; toute autre valeur est un échec.",
+        "approved_by_human": "Une personne approuve le travail ; une demande de changements est un échec."
+      },
+      "field": "Champ de la décision",
+      "passing": "Valeurs de réussite"
+    },
+    "projectSection": "Pipelines",
+    "projectDefault": {
+      "rowTitle": "Pipeline par défaut",
+      "none": "Aucun",
+      "choose": "Choisir",
+      "change": "Changer le pipeline par défaut de ce projet",
+      "menuLabel": "Pipelines utilisables dans ce projet",
+      "clear": "Aucun : suivre mon réglage par défaut",
+      "hint": "Les nouvelles tâches et séries de ce projet partent dans ce pipeline, sauf si le pilote ou vous en choisissez un autre.",
+      "refused": "Pas appliqué pour l’instant ({reason}) : le nouveau travail suit votre réglage par défaut.",
+      "notFound": "il n’existe plus, ou votre compte ne peut pas l’utiliser",
+      "grouped": "code-group réunit tout un chantier en une fusion, il ne peut pas être un pipeline par défaut",
+      "noRight": "Le changer demande le droit de gérer les projets.",
+      "defaultFor": "{count, plural, one {Pipeline par défaut du projet {projects}} other {Pipeline par défaut des projets {projects}}}",
+      "deleteFallsBack": "{count, plural, one {C’est le pipeline par défaut de {projects} : son nouveau travail suivra le réglage suivant.} other {C’est le pipeline par défaut de {projects} : leur nouveau travail suivra le réglage suivant.}}"
+    },
+    "adjust": {
+      "rowTitle": "Ajustements pour ce projet",
+      "rowNone": "Chaque pipeline s'exécute tel qu'il est écrit",
+      "rowDefaultAdjusted": "Le pipeline par défaut, {name}, est ajusté ici",
+      "rowDefaultAsWritten": "Le pipeline par défaut, {name}, s'exécute ici tel qu'il est écrit",
+      "rowAdjusted": "{count, plural, one {# pipeline ajusté pour ce projet} other {# pipelines ajustés pour ce projet}}",
+      "openPage": "Ouvrir la page Pipelines",      "open": "Ajuster",
+      "title": "Ajuster un pipeline pour ce projet",
+      "description": "Ce que vous changez ici ne vaut que pour {project} : le pipeline reste tel quel partout ailleurs. Ses étapes, leurs flèches et qui mène chacune restent celles du pipeline : dupliquez-le pour les changer.",
+      "none": "Vous n'avez pas encore de pipeline à vous. Dupliquez un pipeline intégré, puis ajustez la copie.",
+      "pipeline": "Pipeline",
+      "pipelineAdjusted": "{name} (ajusté)",
+      "noRight": "Lecture seule : ajuster demande les droits de gérer les pipelines Kanban et les projets.",
+      "adjusted": "ajustée pour ce projet",
+      "fixed": "Sa place dans le pipeline et qui la mène restent ceux du pipeline.",
+      "notAdjustable": "Une étape exécutée une fois par chantier ne s'ajuste pas par projet : dupliquez le pipeline pour la changer.",
+      "pipelineValue": "Pipeline : {value}",
+      "pipelineNone": "Pipeline : non défini",
+      "reset": "Rétablir",
+      "resetField": "Rétablir {field} à la valeur du pipeline",
+      "resetAll": "Suivre à nouveau le pipeline",
+      "close": "Fermer",
+      "field": {
+        "instructions": "Consignes",
+        "output": "Fournit",
+        "proof": "Preuves",
+        "passWhen": "Réussit quand",
+        "repository": "Dépôt",
+        "maxIterations": "Tours au plus",
+        "maxVisits": "Passages permis",
+        "backend": "Backend",
+        "model": "Modèle",
+        "fallbackBackend": "Backend de secours",
+        "fallbackModel": "Modèle de secours",
+        "onFail": "En cas d'échec",
+        "config": "Réglages",
+        "assignee": "Confiée à",
+        "deadlineHours": "Délai"
+      }
+    },
+    "runBy": {
+      "card": {
+        "agent": "menée par {agent}",
+        "resolved": "menée par {agent}, l'agent {role} du projet",
+        "post": "menée par l'agent {role} du projet"
+      }
+    },
+    "tabs": {
+      "label": "Pipelines et étapes",
+      "pipelines": "Pipelines",
+      "steps": "Étapes",
+      "pipelinesHint": "Les chaînes qu'un job suit sur le Kanban, étape après étape : celles intégrées et les vôtres.",
+      "stepsHint": "Les types d'étapes que les pipelines assemblent : qui mène chacune, ce qu'elle transmet et comment elle passe."
+    },
+    "replace": {
+      "action": "Remplacer par…",
+      "title": "Remplacer {step} par",
+      "menu": "Actions de l'étape {step}",
+      "remove": "Retirer l'étape",
+      "removedTitle": "Retiré par le remplacement :",
+      "removed": {
+        "pass": "la flèche quand elle passe, vers {step}",
+        "fail": "la flèche quand elle échoue, vers {step}",
+        "timeout": "la flèche après son échéance, vers {step}",
+        "passFrom": "la flèche de {from} quand elle passe, vers {step}",
+        "failFrom": "la flèche de {from} quand elle échoue, vers {step}",
+        "timeoutFrom": "la flèche de {from} après son échéance, vers {step}"
+      }
+    },
+    "library": {
+      "label": "Bibliothèque d'étapes",
+      "editor": "Modèle d'étape",
+      "builtin": "Intégrées",
+      "mine": "Les miennes",
+      "new": "Nouvelle",
+      "newName": "Nouvelle étape",
+      "notSavedYet": "Nouvelle étape (pas encore enregistrée)",
+      "mineEmpty": "Aucune étape à vous pour l'instant. Dupliquez une étape intégrée, ou créez-en une.",
+      "version": "version {version}",
+      "loading": "Chargement de la bibliothèque d'étapes…",
+      "empty": "Aucune étape à afficher.",
+      "name": "Nom de l'étape",
+      "description": "Description",
+      "descriptionHint": "Ce que fait cette étape, tel que le « + » du canevas l'affiche",
+      "icon": "Icône",
+      "iconDefault": "Celle de l'étape par défaut",
+      "icons": {
+        "code": "Code",
+        "search-check": "Loupe",
+        "git-merge": "Fusion",
+        "book-open": "Livre",
+        "user": "Personne",
+        "shield-check": "Bouclier",
+        "file-text": "Document",
+        "bug": "Bogue",
+        "rocket": "Fusée"
+      },
+      "cancelNewType": "Annuler",
+      "newTypeNote": "L'enregistrement ajoute une étape de ce type à votre pipeline, au « + » d'où vous venez. Annuler ramène au pipeline sans changement.",
+      "otherwise": "La suite en cas d'échec est fixée par chaque pipeline qui utilise cette étape.",
+      "builtinNote": "Une étape intégrée ne peut pas être modifiée. Dupliquez-la pour en faire votre version.",
+      "newNote": "Pas encore enregistrée. Une fois enregistrée, elle apparaît dans le « + » du canevas de vos pipelines.",
+      "versionNote": "Version {version}. Chaque enregistrement écrit une nouvelle version : les pipelines qui en nomment une plus ancienne la gardent jusqu'à leur prochain enregistrement.",
+      "conflict": "Cette étape a changé ailleurs depuis que vous l'avez ouverte. Rechargez-la pour voir la version actuelle ; vos modifications ici seront perdues.",
+      "refused": "{count, plural, one {Non enregistrée : # problème, affiché sur son champ.} other {Non enregistrée : # problèmes, affichés sur leurs champs.}}",
+      "leaveTitle": "Abandonner vos modifications de cette étape ?",
+      "leaveDescription": "Elles ne sont pas enregistrées. Ouvrir une autre étape les abandonne.",
+      "leaveConfirm": "Abandonner les modifications",
+      "deleteTitle": "Supprimer l'étape {name} ?",
+      "deleteDescription": "Toutes ses versions disparaissent. Une étape encore utilisée par un pipeline ne peut pas être supprimée : modifiez d'abord ces pipelines.",
+      "builtinName": {
+        "code": "Code",
+        "review": "Relecture",
+        "merge": "Fusion",
+        "doc": "Doc"
+      },
+      "builtinDescription": {
+        "code": "Un agent écrit le changement sur la branche propre à la chaîne, dans son worktree.",
+        "review": "Un agent lit la branche et la valide ou demande des changements.",
+        "merge": "Un agent intègre la branche relue dans sa base et prouve le commit de fusion.",
+        "doc": "Le bibliothécaire du projet documente ce que la chaîne a changé."
+      }
+    },
+    "human": {
+      "who": "Qui répond",
+      "assignee": "Confiée à",
+      "owner": "Le propriétaire de la chaîne",
+      "someone": "Une personne précise…",
+      "person": "Personne",
+      "named": "{name}",
+      "card": "répondue par {who}",
+      "ownerHint": "La personne qui a lancé le chantier y répond. Un administrateur peut toujours y répondre aussi.",
+      "namedHint": "Seul ce compte y répond (et un administrateur). Il doit encore pouvoir se connecter quand l'étape s'ouvre.",
+      "accountId": "Identifiant du compte",
+      "accountIdHint": "L'identifiant d'un compte de cette instance : Timon le vérifie à l'enregistrement.",
+      "notified": "La personne est notifiée quand l'étape s'ouvre, et répond depuis la tâche sur le tableau.",
+      "instructions": "Consignes pour la personne",
+      "instructionsHint": "Ce que la personne doit regarder avant de répondre. Affiché au-dessus du formulaire.",
+      "deadline": "Délai",
+      "deadlinePlaceholder": "En heures, vide pour aucun",
+      "noDeadline": "Aucun délai : l'étape attend le temps qu'il faut.",
+      "deadlineHint": "Passé ce nombre d'heures sans réponse, l'étape suit sa sortie d'expiration, réglée sous Ensuite.",
+      "deadlineHours": "{hours, plural, one {# heure, puis son expiration} other {# heures, puis son expiration}}",
+      "formPreview": "Le formulaire que remplit la personne"
+    },
+    "humanInbox": {
+      "title": "{count, plural, one {Une étape attend votre réponse} other {# étapes attendent votre réponse}}",
+      "item": "{title} · {step}",
+      "dialogTitle": "Une étape attend votre réponse"
+    },
+    "boardCard": {
+      "personYours": "Attend votre réponse",
+      "personOther": "Attend une personne",
+      "personDeadline": "jusqu'au {date}"
+    },
+    "needsYou": {
+      "column": "À valider",
+      "step": "Étape {step}",
+      "answer": "Répondre"
+    },
+    "humanForm": {
+      "previousCode": "Ce qui a été fait",
+      "previousReview": "Relecture précédente",
+      "openCodeTask": "Voir la tâche de code",
+      "title": "Votre réponse à l'étape {step}",
+      "hint": "Aucun agent ne mène cette étape : votre réponse décide de la suite de la chaîne. Ce que vous écrivez est transmis à l'étape suivante comme données.",
+      "waitingForSomeone": "L'étape {step} attend une personne",
+      "notYours": "La personne désignée y répond depuis sa notification ou le haut de son tableau. Vous pouvez la suivre ici.",
+      "deadline": "Sans réponse avant le {date}, la chaîne suit la transition d'expiration de l'étape.",
+      "loading": "Chargement du formulaire…",
+      "instructions": "Consignes",
+      "nothing": "Rien à remplir : clore l'étape est la réponse.",
+      "optional": "facultatif",
+      "decides": "décide de l'étape",
+      "passes": "l'étape réussit",
+      "fails": "renvoie le travail",
+      "listHint": "Un élément par ligne",
+      "filesHint": "Un chemin de fichier par ligne",
+      "linksHint": "Un lien par ligne (https://…)",
+      "required": "Obligatoire.",
+      "notANumber": "Ce n'est pas un nombre.",
+      "submit": "Envoyer la réponse",
+      "sending": "Envoi…",
+      "sent": "Réponse envoyée : la chaîne continue.",
+      "noLongerWaits": "Cette étape n'attend plus : elle a reçu sa réponse, son délai est passé, ou sa tâche a été déplacée."
+    },
+    "proposal": {
+      "badge": "proposition",
+      "title": {
+        "pipeline": {
+          "create": "Nouveau pipeline « {name} »",
+          "update": "Modification du pipeline « {name} »"
+        },
+        "step": {
+          "create": "Nouvelle étape « {name} »",
+          "update": "Modification de l'étape « {name} »"
+        }
+      },
+      "create": "Créer",
+      "apply": "Appliquer",
+      "openInEditor": "Ouvrir dans l'éditeur",
+      "replaceTitle": "Remplacer vos modifications non enregistrées par la proposition ?",
+      "replaceDescription": "Vos modifications ici ne sont pas enregistrées. Ouvrir la proposition de l'agent les abandonne.",
+      "replaceConfirm": "Ouvrir la proposition",
+      "dismiss": "Écarter",
+      "applied": "Enregistré : il est dans vos pipelines.",
+      "stateApplied": "Créé",
+      "stale": "Non enregistré : {reasons}",
+      "forbidden": "Non enregistré : {reasons}. Demandez cette permission à un administrateur.",
+      "expired": "Cette proposition a expiré : demandez à l'agent de la proposer à nouveau.",
+      "steps": "Étapes",
+      "models": "modèles : {models}",
+      "remoteWrites": "Écrit sur un dépôt distant via {steps} : en le créant, c'est vous qui êtes enregistré comme l'ayant autorisé.",
+      "changes": "Ce qui change depuis la version {version}",
+      "renamed": "Renommé, depuis « {from} »",
+      "added": "Étapes ajoutées : {steps}",
+      "removed": "Étapes retirées : {steps}",
+      "changed": "Étapes modifiées : {steps}",
+      "stepsUnchanged": "Les étapes restent telles quelles.",
+      "landingChanged": "L'atterrissage change.",
+      "fieldsChanged": "Champs modifiés : {fields}",
+      "fieldsUnchanged": "Aucun champ ne change.",
+      "fallback": "repli : {models}",
+      "fallbackNone": "repli : ne bascule jamais",
+      "baseReplaced": {
+        "pipeline": "Non ouvert : le pipeline visé par ce changement a été supprimé puis recréé depuis. Demandez à l'agent de le proposer à nouveau à partir de l'actuel.",
+        "step": "Non ouvert : l'étape visée par ce changement a été supprimée puis recréée depuis. Demandez à l'agent de la proposer à nouveau à partir de l'actuelle."
+      }
+    }
+  }
+}

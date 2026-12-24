@@ -31,6 +31,9 @@ export const parseTaskCloseBody = strictParser({
   merged_sha: z.unknown().optional(),
   /** Clamped or ignored by `parseSummary`: a closing never fails on its summary. */
   summary: z.unknown().optional(),
+  /** What a Kanban pipeline step hands over: checked against the step's
+   *  output contract by the route (`step-output-close.ts`). */
+  output: z.unknown().optional(),
 });
 
 /** `POST /api/tasks/:id/mark-merged` — the board's "Merged outside Timon". */

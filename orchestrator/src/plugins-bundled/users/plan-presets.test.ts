@@ -195,3 +195,26 @@ test('a malformed stored value reads as an empty list, a malformed preset is ski
     [{ id: 'a', name: 'A', roles: { code: { backend: 'claude', model: 'opus' } }, updatedAt: 3 }],
   );
 });
+
+test('a preset keeps the pipeline it was saved for, and an older preset reads as it always did', async () => {
+  const eve = createTestAccount(dbApi, { email: 'eve@example.com', name: 'Eve', passwordHash: 'x', isSuperadmin: false });
+  const cookie = sessionFor(eve.id);
+  const flow = { id: 'p-flow', name: 'Flow', roles: { research: { backend: 'codex', model: 'gpt-5.5' } }, pipeline: 'ui-flow' };
+  const put = await call('PUT', { cookie, body: { presets: [flow, NIGHT] } });
+  assert.equal(put.status, 200);
+  const [savedFlow, savedNight] = put.json.presets ?? [];
+  assert.deepEqual({ ...savedFlow, updatedAt: 0 }, { ...flow, updatedAt: 0 });
+  assert.equal('pipeline' in savedNight!, false, 'a preset saved without one gets no field');
+
+  // Changing only the pipeline is a change: stamped again.
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  const moved = await call('PUT', { cookie, body: { presets: [{ ...savedFlow, pipeline: 'full' }, savedNight] } });
+  assert.ok((moved.json.presets?.[0]?.updatedAt ?? 0) > savedFlow!.updatedAt);
+  assert.equal(moved.json.presets?.[1]?.updatedAt, savedNight!.updatedAt);
+
+  assert.equal((await call('PUT', { cookie, body: { presets: [{ ...flow, pipeline: 'Not An Id' }] } })).status, 400);
+
+  // A stored list from before the field parses to the same bytes.
+  const older = JSON.stringify([{ id: 'a', name: 'A', roles: { code: { backend: 'claude', model: 'opus' } }, updatedAt: 3 }]);
+  assert.equal(JSON.stringify(parseStoredPlanPresets(older)), older);
+});

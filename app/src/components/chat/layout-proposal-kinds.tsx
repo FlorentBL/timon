@@ -30,6 +30,7 @@ import { applyIslands, checkIslands, IslandsClosingsElsewhere, IslandsPreview, p
 import { TRIGGER_PROPOSAL_KIND, TRIGGER_PROPOSAL_RENDERER } from './trigger-proposal-kind';
 import { COMPUTER_USE_PROPOSAL_KIND, COMPUTER_USE_PROPOSAL_RENDERER } from './computer-use-proposal-kind';
 import { ISLAND_ARRANGEMENT_PROPOSAL_KIND, ISLAND_ARRANGEMENT_PROPOSAL_RENDERER } from './island-arrangement-proposal-kind';
+import { KANBAN_PIPELINE_PROPOSAL_KIND, KANBAN_PROPOSAL_RENDERER, KANBAN_STEP_PROPOSAL_KIND } from './kanban-proposal-kind';
 
 /** What applying needs from the page: whose rows, and what this browser can place. */
 export type ApplyContext = {
@@ -65,6 +66,14 @@ export type ProposalKindRenderer = {
   prepare?: (payload: unknown, ctx: ApplyContext) => Promise<ReadonlyMap<string, () => void> | string>;
   /** i18n key of the Apply button when "Apply this arrangement" is not the right verb. */
   applyLabel?: string;
+  /** The same, when the verb depends on what is proposed ("Create" a new one, "Apply" a change). */
+  applyLabelOf?: (payload: unknown) => string;
+  /**
+   * A third button beside Apply and Dismiss, shown while the card is pending:
+   * it settles nothing (an agent's pipeline opened in the editor, unsaved).
+   * `label` is an i18n key; `navigate` pushes an address of the app.
+   */
+  secondary?: { label: string; run: (payload: unknown, navigate: (href: string) => void) => void };
   /**
    * Several ways to apply it (a computer-use card's scopes): one Apply button each, in this order,
    * the choice sent with the claim. Null or absent: the single Apply button.
@@ -77,6 +86,8 @@ export type ProposalKindRenderer = {
   /** i18n keys of the card's words, for a kind that is not a screen arrangement (a trigger). */
   labels?: {
     badge?: string; title?: string; titleFrom?: string; applied?: string; stateApplied?: string; dismiss?: string; stale?: string;
+    /** A refusal of the person's rights (403) the daemon words, `{reasons}` given. */
+    forbidden?: string;
   };
 };
 
@@ -353,4 +364,7 @@ export const PROPOSAL_KINDS: Record<string, ProposalKindRenderer> = {
   [TRIGGER_PROPOSAL_KIND]: TRIGGER_PROPOSAL_RENDERER,
   // Computer-use access for an agent (`computer_use_propose`): the daemon writes the agent's config on Allow.
   [COMPUTER_USE_PROPOSAL_KIND]: COMPUTER_USE_PROPOSAL_RENDERER,
+  // A Kanban pipeline or step template (`kanban_pipeline_propose`, `kanban_step_propose`): the daemon stores it on Create.
+  [KANBAN_PIPELINE_PROPOSAL_KIND]: KANBAN_PROPOSAL_RENDERER,
+  [KANBAN_STEP_PROPOSAL_KIND]: KANBAN_PROPOSAL_RENDERER,
 };

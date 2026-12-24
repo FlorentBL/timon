@@ -39,6 +39,32 @@ type RpcReply = {
   result?: { tools?: ListedTool[]; isError?: boolean; content?: { text: string }[] };
 };
 
+/** What the planner hands back when the plan picked a pipeline (`permissions.ts`). */
+const PIPELINES_SUMMARY = {
+  series: { id: 'ui-flow', roles: [{ role: 'code', steps: [{ kind: 'code' }] }, { role: 'merge', steps: [{ kind: 'review', model: 'opus' }] }] },
+  groups: { simple: { id: 'code-self', roles: [{ role: 'code', steps: [{ kind: 'code' }] }] } },
+};
+
+/** What the planner hands back when two pipelines each work on a job branch. */
+const INTEGRATIONS = [
+  { pipeline: 'full', mode: 'pr', branch: 'feat/two-branches', base_ref: 'origin/main', note: 'first' },
+  { pipeline: 'careful', mode: 'pr', branch: 'feat/two-branches-careful', base_ref: 'origin/main', note: 'second' },
+];
+
+/** What the planner hands back for an answer that launched nothing (`launch: false`). */
+const FEEDBACK_BLOCS = [
+  { bloc: 'Docs', volets: ['Docs'], destination: { kind: 'pipeline', pipeline: 'full-copy' } },
+  { bloc: 'Models', volets: ['Models'], destination: { kind: 'wait', note: 'One setting per bloc' }, missing: 'Allow it?' },
+];
+const FEEDBACK_ANSWER = {
+  plan: { mode: 'kanban-full', roles: {}, launch: false, note: 'Split the card in two' },
+  commands: [],
+  launched: false,
+  note: 'Split the card in two',
+  blocs: FEEDBACK_BLOCS,
+  receipt: { round: 2, earlier_tasks: 6, launched: false, blocs: FEEDBACK_BLOCS },
+};
+
 /** Witness daemon: records every card request, answers as the route does once
  *  the human submitted the form. */
 function startWitness(): Promise<{ url: string; seen: Posted[]; close: () => Promise<void> }> {
@@ -49,8 +75,22 @@ function startWitness(): Promise<{ url: string; seen: Posted[]; close: () => Pro
     req.on('end', () => {
       const body = JSON.parse(raw || '{}') as Posted;
       seen.push(body);
-      const updatedInput = body.input.form
-        ? { plan: { mode: 'kanban-full', roles: {} }, commands: ['timon task create …'] }
+      const form = body.input.form as { pipeline?: string; chantier?: string } | undefined;
+      if (form?.chantier === 'Answer only') {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ behavior: 'allow', updatedInput: FEEDBACK_ANSWER }));
+        return;
+      }
+      // A form that proposes a pipeline is answered as the planner answers a
+      // plan that picked one: with the roles and step models of each. The
+      // chantier `Two branches` lands on two pipelines' branches.
+      const updatedInput = form
+        ? {
+          plan: { mode: 'kanban-full', roles: {}, ...(form.pipeline ? { pipeline: form.pipeline } : {}) },
+          commands: ['timon task create …'],
+          ...(form.pipeline ? { pipelines: PIPELINES_SUMMARY } : {}),
+          ...(form.chantier === 'Two branches' ? { integrations: INTEGRATIONS } : {}),
+        }
         : { answers: { 'Which?': 'a' } };
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(JSON.stringify({ behavior: 'allow', updatedInput }));
@@ -225,11 +265,75 @@ test('a volet declares its optional `group`, and the planner says when to propos
   assert.equal(volet.properties.group?.maxLength, 60, 'same bound as MAX_GROUP_NAME_CHARS in series-plan.ts');
   assert.equal(volet.properties.group?.minLength, 1);
   assert.deepEqual(volet.required, ['title'], 'a volet without `group` stays valid');
-  // Groups are for volets of unequal difficulty — and the agent still never
-  // names a model, that is the whole point of the form.
-  assert.match(plan.description, /differ in difficulty/);
-  assert.match(plan.description, /`group`/);
+  // A group names a bloc (slice 12), proposed with a reason and a destination,
+  // held back with what is missing — and the agent still never names a model,
+  // that is the whole point of the form.
+  assert.match(plan.description, /a volet `group` names its bloc/);
+  assert.match(plan.description, /`reason`/);
+  assert.match(plan.description, /`ready: false` with what is `missing`/);
+  assert.match(plan.description, /call kanban_plan again/);
+  assert.match(plan.description, /Still no model names from you/);
   assert.match(plan.description, /groups\?:/);
+});
+
+test('the planner forwards the proposed pipelines, and hands back the roles and step models of the ones picked', async () => {
+  const witness = await startWitness();
+  try {
+    const args = { ...CHANTIER, pipeline: 'ui-flow', group_pipelines: { simple: 'code-self' } };
+    const reply = await rpc('tools/call', { name: ASK_TOOL_KANBAN_PLAN, arguments: args }, { TIMON_ORCH_URL: witness.url });
+    assert.deepEqual(witness.seen[0]!.input, {
+      form: { kind: 'series_plan', ...CHANTIER, pipeline: 'ui-flow', group_pipelines: { simple: 'code-self' } },
+    });
+    assert.notEqual(reply.result?.isError, true);
+    const payload = JSON.parse(reply.result!.content![0]!.text) as Record<string, unknown>;
+    assert.deepEqual(payload.pipelines, PIPELINES_SUMMARY, 'the agent reads the roles and models, not only ids in commands');
+    assert.deepEqual(payload.plan, { mode: 'kanban-full', roles: {}, pipeline: 'ui-flow' });
+
+    // A plan without a pipeline reads as it always did: no `pipelines` key.
+    const plain = await rpc('tools/call', { name: ASK_TOOL_KANBAN_PLAN, arguments: CHANTIER }, { TIMON_ORCH_URL: witness.url });
+    assert.equal('pipelines' in (JSON.parse(plain.result!.content![0]!.text) as object), false);
+  } finally {
+    await witness.close();
+  }
+  const tools = await listTools() as Array<ListedTool & { inputSchema: { properties: Record<string, { type: string; pattern?: string; description?: string }>; required: string[] } }>;
+  const plan = tools.find((t) => t.name === ASK_TOOL_KANBAN_PLAN)!;
+  assert.equal(plan.inputSchema.properties.pipeline?.type, 'string');
+  // Its ids come from the Kanban pipelines tool, not the legacy workflow `pipeline_list`.
+  const pipelineHelp = plan.inputSchema.properties.pipeline!.description!;
+  assert.match(pipelineHelp, /\(`kanban_pipeline_list`\)/);
+  assert.doesNotMatch(pipelineHelp, /`pipeline_list`/);
+  assert.equal(plan.inputSchema.properties.group_pipelines?.type, 'object');
+  assert.deepEqual(plan.inputSchema.required, ['chantier', 'volets'], 'both stay optional');
+  assert.match(plan.description, /pipelines\?:/);
+});
+
+test('the planner hands back one integration per pipeline branch', async () => {
+  const witness = await startWitness();
+  try {
+    const args = { ...CHANTIER, chantier: 'Two branches' };
+    const reply = await rpc('tools/call', { name: ASK_TOOL_KANBAN_PLAN, arguments: args }, { TIMON_ORCH_URL: witness.url });
+    const payload = JSON.parse(reply.result!.content![0]!.text) as Record<string, unknown>;
+    assert.deepEqual(payload.integrations, INTEGRATIONS, 'the agent reads each pipeline\'s branch, not only the commands');
+    assert.equal('integration' in payload, false);
+  } finally {
+    await witness.close();
+  }
+});
+
+test('an answer that launched nothing reaches the agent whole: launched, blocs and receipt', async () => {
+  const witness = await startWitness();
+  try {
+    const args = { ...CHANTIER, chantier: 'Answer only' };
+    const reply = await rpc('tools/call', { name: ASK_TOOL_KANBAN_PLAN, arguments: args }, { TIMON_ORCH_URL: witness.url });
+    assert.notEqual(reply.result?.isError, true);
+    const payload = JSON.parse(reply.result!.content![0]!.text) as Record<string, unknown>;
+    assert.deepEqual(payload, FEEDBACK_ANSWER, 'nothing the daemon built for the pilot is left out');
+    // A launched plan carries no `launched` key: the field only says "nothing left".
+    const launched = await rpc('tools/call', { name: ASK_TOOL_KANBAN_PLAN, arguments: CHANTIER }, { TIMON_ORCH_URL: witness.url });
+    assert.equal('launched' in (JSON.parse(launched.result!.content![0]!.text) as object), false);
+  } finally {
+    await witness.close();
+  }
 });
 
 test('a name that was never a tool is refused', async () => {

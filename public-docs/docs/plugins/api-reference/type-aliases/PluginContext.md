@@ -309,6 +309,17 @@ The picture's URL, or `null` once removed.
 
 ***
 
+### approvals
+
+> **approvals**: [`PluginApprovals`](PluginApprovals.md)
+
+The approvals waiting on the caller's chains (API 37), `approvals:read`.
+Deciding stays a person's gesture in the app: there is no `resolve`. The
+events are `approval_pending` / `approval_resolved` (`events:subscribe`
++ `approvals:read`).
+
+***
+
 ### backendAccounts
 
 > **backendAccounts**: `object`
@@ -1056,6 +1067,8 @@ this plugin made carries `{ kind: 'plugin', id: ctx.id }`. Needs
 `events:subscribe` and a read permission of the entity (`routines:read`,
 `triggers:read`, `pipelines:read`, `workflows:read`; the write/run ones
 count). The final status of a workflow run is the `workflow_run` event.
+The four `pipeline_*` kinds are deprecated with `ctx.pipelines`: they
+still fire for the legacy templates, Kanban pipelines replace them.
 
 ###### Type Parameters
 
@@ -1145,6 +1158,36 @@ only for the accounts granted to this plugin. They run as the plugin itself.
 ###### K
 
 `K` *extends* [`PluginGoogleEventKind`](PluginGoogleEventKind.md)
+
+###### Parameters
+
+###### kind
+
+`K`
+
+###### handler
+
+(`ev`) => `void` \| `Promise`\<`void`\>
+
+###### Returns
+
+() => `void`
+
+##### Call Signature
+
+> **on**\<`K`\>(`kind`, `handler`): () => `void`
+
+API 37: `kanban_pipeline_created|updated|deleted` also need
+`kanban-pipelines:read` (or `:write`) and concern the pipelines THIS
+plugin owns, whoever writes them (`origin`). `approval_pending` /
+`approval_resolved` also need `approvals:read` and reach the plugin as a
+read of the chain's root task would.
+
+###### Type Parameters
+
+###### K
+
+`K` *extends* [`PluginKanbanPipelineEventKind`](PluginKanbanPipelineEventKind.md) \| [`PluginApprovalEventKind`](PluginApprovalEventKind.md)
 
 ###### Parameters
 
@@ -1523,6 +1566,21 @@ never dispatched, its closure starts nothing. Every write carries
 `origin: { kind: 'plugin', id }` on the events it causes
 (`task_created`, `task_updated`, `task_assigned`, `task_deleted`,
 `task_unblocked` via `ctx.events.on`), so a sync drops its own echo.
+
+#### pipelines
+
+> **pipelines**: [`PluginKanbanPipelines`](PluginKanbanPipelines.md)
+
+Kanban pipelines (API 37), `kanban-pipelines:read` / `kanban-pipelines:write`
+/ `kanban-pipelines:extend` — never implied by the legacy `pipelines:*`.
+A plugin reads the built-ins and the pipelines it owns (owner
+`plugin:<id>`) and writes only those; in a request, writing also needs the
+account's `kanban-pipelines:manage`. A step's LLM is a person's choice:
+a definition that sets one is refused (`denied`). Errors carry a `code`
+and `issues` (path and step id, never a value) like the REST routes.
+`registerStepKind` / `registerProof` contribute a daemon-run job step and
+a proof, named `<plugin-id>:<id>`; both go when the plugin unloads, and a
+chain that needs them then waits (`plugin_missing`).
 
 #### refs
 
@@ -2341,7 +2399,7 @@ API 15 — answers which rights an account holds. Requires the sensitive `accoun
 
 ***
 
-### pipelines
+### ~~pipelines~~
 
 > **pipelines**: `object`
 
@@ -2358,7 +2416,7 @@ in a job, and `runStatus` reads only those runs. A run with nobody in front
 refused, `code: 'forbidden'` and no step opens. Errors carry a `code`
 (`PluginAutomationErrorCode`).
 
-#### create()
+#### ~~create()~~
 
 > **create**(`input`): `Promise`\<[`PluginOwnPipeline`](PluginOwnPipeline.md)\>
 
@@ -2372,7 +2430,11 @@ refused, `code: 'forbidden'` and no step opens. Errors carry a `code`
 
 `Promise`\<[`PluginOwnPipeline`](PluginOwnPipeline.md)\>
 
-#### delete()
+##### Deprecated
+
+Write Kanban pipelines instead (`ctx.kanban.pipelines`).
+
+#### ~~delete()~~
 
 > **delete**(`pipelineId`): `Promise`\<`boolean`\>
 
@@ -2388,7 +2450,11 @@ refused, `code: 'forbidden'` and no step opens. Errors carry a `code`
 
 `Promise`\<`boolean`\>
 
-#### get()
+##### Deprecated
+
+Write Kanban pipelines instead (`ctx.kanban.pipelines`).
+
+#### ~~get()~~
 
 > **get**(`pipelineId`): `Promise`\<[`PluginPipeline`](PluginPipeline.md) \| [`PluginOwnPipeline`](PluginOwnPipeline.md) \| `undefined`\>
 
@@ -2402,7 +2468,11 @@ refused, `code: 'forbidden'` and no step opens. Errors carry a `code`
 
 `Promise`\<[`PluginPipeline`](PluginPipeline.md) \| [`PluginOwnPipeline`](PluginOwnPipeline.md) \| `undefined`\>
 
-#### list()
+##### Deprecated
+
+Read Kanban pipelines instead (`ctx.kanban.pipelines`).
+
+#### ~~list()~~
 
 > **list**(): `Promise`\<([`PluginPipeline`](PluginPipeline.md) \| [`PluginOwnPipeline`](PluginOwnPipeline.md))[]\>
 
@@ -2410,7 +2480,11 @@ refused, `code: 'forbidden'` and no step opens. Errors carry a `code`
 
 `Promise`\<([`PluginPipeline`](PluginPipeline.md) \| [`PluginOwnPipeline`](PluginOwnPipeline.md))[]\>
 
-#### run()
+##### Deprecated
+
+Read Kanban pipelines instead (`ctx.kanban.pipelines`).
+
+#### ~~run()~~
 
 > **run**(`pipelineId`, `input?`): `Promise`\<[`PluginPipelineRun`](PluginPipelineRun.md)\>
 
@@ -2428,7 +2502,11 @@ refused, `code: 'forbidden'` and no step opens. Errors carry a `code`
 
 `Promise`\<[`PluginPipelineRun`](PluginPipelineRun.md)\>
 
-#### runStatus()
+##### Deprecated
+
+A task follows its Kanban pipeline on its own (`ctx.kanban.pipelines`).
+
+#### ~~runStatus()~~
 
 > **runStatus**(`runId`): `Promise`\<[`PluginPipelineRunStatus`](PluginPipelineRunStatus.md) \| `undefined`\>
 
@@ -2443,6 +2521,16 @@ refused, `code: 'forbidden'` and no step opens. Errors carry a `code`
 ##### Returns
 
 `Promise`\<[`PluginPipelineRunStatus`](PluginPipelineRunStatus.md) \| `undefined`\>
+
+##### Deprecated
+
+A task follows its Kanban pipeline on its own (`ctx.kanban.pipelines`).
+
+#### Deprecated
+
+Legacy templates, kept working unchanged. Kanban pipelines
+replace them (https://docs.timon-ai.com/usage/kanban#custom-pipelines);
+their plugin facade is `ctx.kanban.pipelines`.
 
 ***
 

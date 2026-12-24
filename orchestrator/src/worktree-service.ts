@@ -6,6 +6,7 @@
  */
 import { existsSync } from 'node:fs';
 import { loadConfig } from './agent.js';
+import { taskRepoAgentOf } from './user-pipeline-step.js';
 import { dbApi, type TaskRow } from './db.js';
 import { liveTaskHolder } from './task-launch-guard.js';
 import { claimTaskBase, taskIntegrationBaseRefusal } from './task-landing.js';
@@ -45,8 +46,9 @@ export function worktreeOfTask(task: TaskRow): {
 export async function createTaskWorktree(
   task: TaskRow, base?: string, read?: (id: string) => TaskRow | undefined,
 ): Promise<WorktreeInfo> {
-  const cfg = loadConfig(task.agent_name);
-  const detail = taskWorkspaceRefusal(task, cfg.cwd ?? null);
+  const repoAgent = taskRepoAgentOf(task);
+  const cfg = loadConfig(repoAgent);
+  const detail = taskWorkspaceRefusal({ project: task.project, agent_name: repoAgent }, cfg.cwd ?? null);
   if (detail) throw new WorktreeServiceError('invalid', detail);
   if (!cfg.cwd) throw new WorktreeServiceError('invalid', 'agent has no cwd');
   if (base !== undefined && !BASE_REF.test(base)) throw new WorktreeServiceError('invalid', `invalid base ref: "${base}"`);
@@ -151,7 +153,7 @@ export async function disposeTaskWorktree(task: TaskRow): Promise<{ disposed: bo
   if (task.status !== 'DONE') {
     throw new WorktreeServiceError('busy', `The task is ${task.status}, not DONE: its worktree is kept. Use timon worktree detach ${task.id} to free the folder and keep its branch once the task has stopped.`);
   }
-  const cfg = loadConfig(task.agent_name);
+  const cfg = loadConfig(taskRepoAgentOf(task));
   if (!cfg.cwd) throw new WorktreeServiceError('invalid', 'agent has no cwd');
   const result = await disposeDoneTaskWorktree(task, cfg.cwd);
   if (!result.ok) throw new WorktreeServiceError('busy', `The worktree is kept: ${result.reason}.`);

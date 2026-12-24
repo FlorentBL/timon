@@ -26,6 +26,7 @@ import { taskModelPick } from '@/lib/task-model-pick';
 import { thinkingBarFor, thinkingValues } from '@/lib/thinking-bar';
 import { cn } from '@/lib/utils';
 import { CATEGORY_TONE, nodeTypeLabel, presentationFor, type FieldSpec } from './node-catalog';
+import { PipelineBlockSettings } from './pipeline-block-settings';
 import { formatRelative, outPortsFor, removeEdges, updateEdge, updateNode, type NodeType, type Workflow, type WorkflowDefinition, type WorkflowEdge, type WorkflowNode, type WorkflowNativeTrigger, type WorkflowTrigger } from './types';
 
 const CRON_PRESETS: { key: string; expr: string }[] = [
@@ -443,6 +444,7 @@ export function NodeSettings({ workflow, definition, node, nodeTypes, onChange, 
           <Input value={node.label ?? ''} onChange={(event) => onChange(updateNode(definition, node.id, { label: event.target.value }))} className={INPUT} />
         </Field>
         {isAgent && <AgentIdentity config={node.config} onChange={setConfig} />}
+        {node.type === 'kanban.pipeline' && <PipelineBlockSettings workflow={workflow} node={node} onChange={setConfig} />}
         {pres.fields.length > 0 && (
           <div className="space-y-3">
             {isAgent && <h4 className="text-[10px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">{t('workflows.execution')}</h4>}

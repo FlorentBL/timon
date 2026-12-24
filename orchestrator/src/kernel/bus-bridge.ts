@@ -42,6 +42,8 @@ declare module '@deepseek-ai/cordis' {
     'timon/mission_title_changed'(ev: Extract<BusEvent, { kind: 'mission_title_changed' }>): void;
     'timon/task_blocked'(ev: Extract<BusEvent, { kind: 'task_blocked' }>): void;
     'timon/task_done'(ev: Extract<BusEvent, { kind: 'task_done' }>): void;
+    'timon/approval_pending'(ev: Extract<BusEvent, { kind: 'approval_pending' }>): void;
+    'timon/approval_resolved'(ev: Extract<BusEvent, { kind: 'approval_resolved' }>): void;
     'timon/task_started'(ev: Extract<BusEvent, { kind: 'task_started' }>): void;
     'timon/task_unblocked'(ev: Extract<BusEvent, { kind: 'task_unblocked' }>): void;
     'timon/integration_changed'(ev: Extract<BusEvent, { kind: 'integration_changed' }>): void;

@@ -300,10 +300,10 @@ const KANBAN_PLAN_TOOL = {
   description:
     'Opens the KANBAN PLANNER in the TIMON UI and blocks until the human submits it. '
     + 'Call it FIRST, before creating anything, whenever the user wants to create or dispatch Kanban tasks, launch a chantier, a series of tasks or a large multi-part feature, run work in parallel, or choose which models and fallbacks do the work. '
-    + 'The human picks how the work runs — sequentially in this mission, sequentially in one fresh mission, or as Kanban tasks (full pipeline, code-self, code-group) — so it covers the sequential modes too, not only the Kanban ones. '
-    + "DO NOT ENUMERATE backends or models yourself, and do not ask about them with `question`: the UI builds its menus from the live catalog, your values would be stale. Send only the chantier's title and its volets. "
-    + 'When the volets differ in difficulty, give each a short `group` name (e.g. "simple" / "complex", 6 groups max): the human can then pick models per group, the general settings staying the default. Still no model names from you. '
-    + 'Returns {plan:{mode, roles:{<role>:{backend,model,fallbackBackend,fallbackModel}}, groups?:{<group>:{<role>:{…}}}}, commands:[...], note?, integration?:{mode,branch,base_ref,note}} — when the account saved a default plan with \"Skip the series plan dialog\" on, it returns that plan at once (its `plan.note` says so) instead of blocking; pass `ask: true` only if the person wants to choose this time. `commands` being the exact `timon` commands to run, in order, to materialize the plan; `integration` is there when the project lands through a pull request. If the human cancels, the tool errors. '
+    + 'Propose BLOCS: parts that leave together (a volet `group` names its bloc, 12 max; a volet without one is a bloc of its own), each with a one-line `reason` and a `destination` — a Kanban pipeline, `here` (sequentially in this mission) or `new-mission` (sequentially in one fresh mission) — so it covers the sequential ways too, not only the Kanban ones. '
+    + 'Mark a bloc that is not ready `ready: false` with what is `missing`: the human changes destinations and models per bloc, Launch sends the ready blocs only, and the held ones come back in `waiting`. '
+    + "DO NOT ENUMERATE backends or models yourself, and do not ask about them with `question`: the UI builds its menus from the live catalog, your values would be stale. Still no model names from you. "
+    + 'Returns {plan:{mode, roles:{<role>:{backend,model,fallbackBackend,fallbackModel}}, groups?:{<group>:{pipeline?, <role>:{…}}}, pipeline?, blocs?}, commands:[...], here?:[{bloc,volets}], waiting?:[{bloc,volets,missing?,note?}], finish_later?, note?, integration?:{mode,branch,base_ref,note}, integrations?:[{pipeline,mode,branch,base_ref,note}], pipelines?:{series:{id,roles}|null, groups:{<group>:{id,roles}}}}: run `commands`, code the `here` blocs in this mission, keep talking about the `waiting` ones (`note` is the human\'s answer) and call kanban_plan again when they are ready — the call joins the same series as its next round; `finish_later` is the finishing task, created by the round that leaves nothing waiting. When the account saved a default plan with \"Skip the series plan dialog\" on, it returns that plan at once (its `plan.note` says so) instead of blocking; pass `ask: true` only if the person wants to choose this time. `commands` being the exact `timon` commands to run, in order, to materialize the plan; each pipeline lands its own work (its landing, else the project\'s setting): `integration` is there when the job works on a branch, `integrations` instead when several pipelines do, one branch and one finishing task each; `pipelines` is there when the human picked a Kanban pipeline, each with the project roles its steps run on (`roles:[{role, steps:[{kind, backend?, model?, fallbackBackend?, fallbackModel?}]}]`, the models a step sets). If the human cancels, the tool errors. '
     + MESSAGE_HINT
     + '(Formerly `ask_series_plan`.)',
   inputSchema: {
@@ -334,7 +334,33 @@ const KANBAN_PLAN_TOOL = {
       branch: {
         type: 'string',
         maxLength: 200,
-        description: "Optional integration branch for the chantier, as a short English topic (`kanban-branch-field`) or with the project's prefix (`feat/kanban-branch-field`): no id, no `timon/`. Only read when the project lands through pull requests; the human may change it, and the daemon numbers it (`-2`) when an earlier job holds it. Omit it to derive the name from the title.",
+        description: "Optional integration branch for the chantier, as a short English topic (`kanban-branch-field`) or with the project's prefix (`feat/kanban-branch-field`): no id, no `timon/`. Only read when the job works on a branch (a project that lands through pull requests, or a pipeline whose landing asks for one); the human may change it, and the daemon numbers it (`-2`) when an earlier job holds it. Omit it to derive the name from the title.",
+      },
+      pipeline: {
+        type: 'string',
+        pattern: '^[a-z][a-z0-9_-]{0,39}$',
+        description: 'Optional Kanban pipeline the planner opens on: `full`, `code-self`, `code-group`, or the id of a pipeline the user wrote (`kanban_pipeline_list`). Only when the user named one; the human may pick another, and one this account cannot use is ignored. Omit it otherwise.',
+      },
+      group_pipelines: {
+        type: 'object',
+        additionalProperties: { type: 'string', pattern: '^[a-z][a-z0-9_-]{0,39}$' },
+        description: 'Optional pipeline per volet `group` (`{"<group>": "<pipeline id>"}`), same rule as `pipeline`; never `code-group`. Omit it unless the user asked for it.',
+      },
+      blocs: {
+        type: 'object',
+        description: 'Optional, per bloc (a volet `group`, else the volet title): the tasks that leave together, with one destination. '
+          + '`reason` (one line), `destination` (a pipeline id, `here` or `new-mission`), `ready` (default true) and `missing` (one line, when not ready). '
+          + 'Hold back a bloc that is not ready: the human answers what is missing, ready blocs launch now.',
+        additionalProperties: {
+          type: 'object',
+          properties: {
+            reason: { type: 'string', maxLength: 300 },
+            destination: { type: 'string', pattern: '^[a-z][a-z0-9_-]{0,39}$' },
+            ready: { type: 'boolean' },
+            missing: { type: 'string', maxLength: 300 },
+          },
+          additionalProperties: false,
+        },
       },
       ask: {
         type: 'boolean',
@@ -354,7 +380,7 @@ const COMPACT = {
     p: { message: 'Markdown above form' },
   },
   kanban_plan: {
-    d: 'Call FIRST before tasks/series. Title and volets only, no backends/models. Waits for user, returns commands',
+    d: 'Call FIRST before tasks/series. Blocs of volets with reason and destination, say what unready ones miss. No backends/models. Waits for user, returns commands',
     p: { message: 'Markdown above form' },
   },
 };
@@ -468,6 +494,10 @@ rl.on('line', async (line) => {
         const tuid = 'ask_series_plan_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
         const form = { kind: 'series_plan', chantier: args.chantier, volets: args.volets };
         if (typeof args.branch === 'string' && args.branch.trim()) form.branch = args.branch;
+        // The daemon judges both again, and drops one the account cannot use.
+        if (args.pipeline !== undefined) form.pipeline = args.pipeline;
+        if (args.group_pipelines !== undefined) form.group_pipelines = args.group_pipelines;
+        if (args.blocs !== undefined) form.blocs = args.blocs;
         if (args.ask === true) form.ask = true;
         const decision = await callOrchestrator(FORM_CARD_TOOL, withMessage({ form }, args), tuid, signal);
         if (decision?.behavior === 'allow') {
@@ -477,6 +507,22 @@ rl.on('line', async (line) => {
           // The job's integration branch and what it implies: without it the
           // agent only sees the branch inside the commands.
           if (u.integration) payload.integration = u.integration;
+          // Several pipelines on job branches: one entry per pipeline instead.
+          if (u.integrations) payload.integrations = u.integrations;
+          // The pipelines picked, with the roles and step models of each:
+          // without it the agent only reads their ids in the commands.
+          if (u.pipelines) payload.pipelines = u.pipelines;
+          // A plan with blocs: the blocs to code here, those held back with
+          // the person's answer, and the finishing task kept for later.
+          if (u.here) payload.here = u.here;
+          if (u.waiting) payload.waiting = u.waiting;
+          if (u.finish_later) payload.finish_later = u.finish_later;
+          // An answer that launched nothing (`launch: false`): it says so, and
+          // per bloc the destination picked, the person's note and what was
+          // missing. The receipt is the round's account, launched or not.
+          if (u.launched === false) payload.launched = false;
+          if (u.blocs) payload.blocs = u.blocs;
+          if (u.receipt) payload.receipt = u.receipt;
           return send({
             jsonrpc: '2.0', id,
             result: { content: [{ type: 'text', text: JSON.stringify(payload) }] },

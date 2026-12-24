@@ -13,6 +13,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type Com
 import { Check, ChevronDown, Copy, Eye, Pencil, Search } from 'lucide-react';
 import { toast } from 'sonner';
 import { AnchoredPopover } from '@/components/anchored-popover';
+import { ClampedText } from '@/components/clamped-text';
 import { daemonMessageText } from '@/lib/api-error';
 import { copyToClipboard } from '@/lib/clipboard';
 import { interruptionLabel } from '@/lib/interruption-labels';
@@ -170,6 +171,9 @@ export type ChoiceOption<V extends string | number> = {
   textClass?: string;
   /** One line under the label in the list, for a choice whose name is not enough. */
   hint?: string;
+  /** Offered but not pickable, with why (a pipeline that cannot run in the
+   *  task's project): said under its label, in place of the hint. */
+  disabledReason?: string;
 };
 
 /**
@@ -256,15 +260,23 @@ export function ChoiceSelect<V extends string | number>({ id, label, value, opti
                 type="button"
                 role="option"
                 aria-selected={selected}
+                aria-disabled={o.disabledReason ? true : undefined}
+                disabled={!!o.disabledReason}
                 data-choice={String(o.value)}
                 onClick={() => pick(o.value)}
                 className={cn(
                   'flex w-full cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                   selected ? 'bg-primary/10' : 'hover:bg-muted/60',
+                  o.disabledReason && 'cursor-default opacity-70 hover:bg-transparent',
                 )}
               >
                 {OptionIcon && <OptionIcon className="size-3.5 flex-none" style={{ color: o.color }} />}
-                {o.hint ? (
+                {o.disabledReason ? (
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <span className={cn('truncate', o.textClass ?? 'text-foreground')}>{o.label}</span>
+                    <span data-choice-reason className="text-[11.5px] text-muted-foreground">{o.disabledReason}</span>
+                  </span>
+                ) : o.hint ? (
                   <span className="flex min-w-0 flex-1 flex-col">
                     <span className={cn('truncate', o.textClass ?? 'text-foreground')}>{o.label}</span>
                     <span data-choice-hint="" className="text-[11.5px] leading-snug text-muted-foreground">{o.hint}</span>
@@ -489,34 +501,8 @@ export function BlockedReasonField({ reason, reasonCode, interruptedReason }: {
   interruptedReason?: string | null;
 }) {
   const text = reason ? daemonMessageText(reasonCode, reason) : '';
-  const [expanded, setExpanded] = useState(false);
-  const [measuredOverflow, setMeasuredOverflow] = useState<boolean | null>(null);
-  const [prevText, setPrevText] = useState(text);
-  const textRef = useRef<HTMLParagraphElement | null>(null);
-
-  if (prevText !== text) {
-    setPrevText(text);
-    setExpanded(false);
-    setMeasuredOverflow(null);
-  }
-
-  useEffect(() => {
-    if (!text || expanded) return;
-    const el = textRef.current;
-    if (!el) return;
-    const measure = () => {
-      if (el.clientHeight > 0) setMeasuredOverflow(el.scrollHeight > el.clientHeight + 1);
-    };
-    measure();
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [text, expanded]);
 
   if (!text && !interruptedReason) return null;
-
-  const expandable = text ? (measuredOverflow ?? isLongBlockedReason(text)) : false;
 
   const handleCopy = async (e: MouseEvent<HTMLButtonElement>) => {
     e.preventDefault();
@@ -549,30 +535,15 @@ export function BlockedReasonField({ reason, reasonCode, interruptedReason }: {
             <span className="text-muted-foreground">· {interruptionLabel(interruptedReason)}</span>
           </div>
         )}
-        {text && (
-          <p
-            ref={textRef}
-            data-task-blocked-reason=""
-            className={cn(
-              'whitespace-pre-wrap select-text break-words rounded-lg bg-destructive/10 px-3.5 py-2.5 text-[13px] leading-relaxed text-destructive',
-              !expanded && 'line-clamp-5',
-            )}
-          >
-            {text}
-          </p>
-        )}
-        {expandable && (
-          <button
-            type="button"
-            data-blocked-reason-toggle=""
-            aria-expanded={expanded}
-            onClick={() => setExpanded((v) => !v)}
-            className="inline-flex items-center gap-1 self-start rounded text-xs text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <ChevronDown className={cn('size-3.5 transition-transform', expanded && 'rotate-180')} aria-hidden="true" />
-            {expanded ? t('notifications.showLess') : t('notifications.showMore')}
-          </button>
-        )}
+        <ClampedText
+          text={text}
+          clampClass="line-clamp-5"
+          likelyOverflows={isLongBlockedReason(text)}
+          className="whitespace-pre-wrap select-text break-words text-[13px] leading-relaxed text-destructive"
+          boxClassName="rounded-lg bg-destructive/10 px-3.5 py-2.5"
+          textProps={{ 'data-task-blocked-reason': '' }}
+          toggleProps={{ 'data-blocked-reason-toggle': '' }}
+        />
       </div>
     </Field>
   );

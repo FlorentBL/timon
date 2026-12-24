@@ -98,6 +98,7 @@ export function NavLink({
   onClick,
   active: activeOverride,
   activeRoutes,
+  exceptRoutes,
 }: {
   href: string;
   labelKey?: string;
@@ -111,10 +112,12 @@ export function NavLink({
   active?: boolean;
   /** Other routes that light this entry, for a route with no entry of its own. */
   activeRoutes?: readonly string[];
+  /** Routes below `href` that have an entry of their own, which lights instead. */
+  exceptRoutes?: readonly string[];
 }): React.ReactElement | null {
   const pathname = usePathname();
   const { expanded, forceLabel, hidden, editRow } = useContext(NavChromeContext);
-  const active = activeOverride ?? isNavItemActive(pathname, href, activeRoutes);
+  const active = activeOverride ?? isNavItemActive(pathname, href, activeRoutes, exceptRoutes);
   const showLabel = forceLabel || expanded;
   const label = givenLabel ?? (labelKey ? t(labelKey) : href);
   const isHidden = hidden?.includes(href) ?? false;

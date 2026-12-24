@@ -13,7 +13,7 @@ Timon keeps the worker, the conversation and the planned work separate. This let
 | Project | A named working directory with associated agents and role defaults |
 | Trigger | A source (schedule, webhook or internal event) that runs actions on its own: a TO DO idea, a task, a notification or a workflow. Routines are schedule triggers. See [Triggers](./triggers.md) |
 | Worktree | An isolated Git working directory for a coding task; services and databases outside Git remain shared |
-| Pipeline | Rules that connect work stages, such as code, review and merge |
+| Pipeline | The steps that follow a Kanban task on their own, such as code, review and merge: a built-in or one you write. See [Custom pipelines](./kanban.md#custom-pipelines) |
 | Backend / model | The execution provider/profile and the specific model selected within its catalogue |
 | Plugin | An installable extension that adds behaviour, UI surfaces or both |
 

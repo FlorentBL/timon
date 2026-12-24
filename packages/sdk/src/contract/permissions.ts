@@ -5,6 +5,14 @@
  * Each one opens a facade of `ctx`; which facade, and which permissions are
  * sensitive, is listed at https://docs.timon-ai.com/plugins/permissions.
  */
+/**
+ * @deprecated The permissions of the legacy `ctx.pipelines`
+ * (`pipelines:read`, `pipelines:write`, `pipelines:run`). Kanban pipelines
+ * replace it: use `ctx.kanban.pipelines` and the `kanban-pipelines:*` permissions. Still
+ * accepted, so a plugin that declares them installs and runs as before.
+ */
+export type PluginLegacyPipelinePermission = 'pipelines:read' | 'pipelines:write' | 'pipelines:run';
+
 export type PluginPermission =
   | 'missions:spawn'
   | 'missions:read'
@@ -22,9 +30,7 @@ export type PluginPermission =
   | 'triggers:execute'
   | 'routines:read'
   | 'routines:write'
-  | 'pipelines:read'
-  | 'pipelines:write'
-  | 'pipelines:run'
+  | PluginLegacyPipelinePermission
   | 'notify'
   | 'storage'
   | 'storage:sql'
@@ -116,6 +122,10 @@ export type PluginPermission =
   | 'forge:propose'
   | 'http:public-images'
   | 'google:use'
+  | 'kanban-pipelines:read'
+  | 'kanban-pipelines:write'
+  | 'kanban-pipelines:extend'
+  | 'approvals:read'
   | 'mcp:attach';
 /**
  * A runtime request for a permission already declared in the manifest (API 26).

@@ -30,6 +30,8 @@ export type NavEntry = {
   zone?: string;
   /** Extra routes that light this entry (a route with no menu entry of its own). */
   activeRoutes?: readonly string[];
+  /** Routes below `href` with an entry of their own: this one stays unlit there. */
+  exceptRoutes?: readonly string[];
 };
 
 /** Label key of each registered entry, by route: what the island workspace names the route's tab. */
@@ -48,13 +50,13 @@ export function navLabelKeyOf(pathname: string): string | null {
 export function registerNavItem(ctx: BundledClientContext, entry: NavEntry): void {
   if (entry.zone && !ctx.zoneVisible(entry.zone)) return;
   if (!isNavSurfaceAllowed(ctx.caps, entry.href, ctx.id)) return;
-  const { href, labelKey, icon, activeRoutes } = entry;
+  const { href, labelKey, icon, activeRoutes, exceptRoutes } = entry;
   labelKeys.set(href, labelKey);
   ctx.register(
     // `key` is the path: what a person's menu order refers to (`lib/nav-order.ts`).
     { slot: 'nav.item', key: href, order: entry.order },
     function ModuleNavItem() {
-      return <NavLink href={href} labelKey={labelKey} icon={icon} activeRoutes={activeRoutes} />;
+      return <NavLink href={href} labelKey={labelKey} icon={icon} activeRoutes={activeRoutes} exceptRoutes={exceptRoutes} />;
     },
   );
 }

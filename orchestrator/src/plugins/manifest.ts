@@ -206,8 +206,8 @@ import { classifyAddress } from './net-guard.js';
  * `contextWindow` (tokens): a positive integer reaches the catalogue for a
  * model the profile gives no window, below the profile's own figure and the
  * one the user typed. Additive and not gated: an older Timon drops the field,
- * so a provider that needs the gauge filled declares 27. 25 and 26 are taken
- * by two waves not on `main` yet (docs/SDK-COMPAT.md §156, §157, §158).
+ * so a provider that needs the gauge filled declares 27. 25 was never
+ * published and 26 is the wave above (docs/SDK-COMPAT.md §156, §157, §158).
  *
  * 28 — a plugin's profile on the official Responses provider. A profile
  * registered with `ctx.backends.registerProfile` on a provider the release
@@ -265,8 +265,19 @@ import { classifyAddress } from './net-guard.js';
  * conversation of its own instead of resuming the latest one its agent had for
  * the same owner, which every job of a plugin shares. A daemon before it
  * ignores the option, and resumes.
+ *
+ * 37 — Kanban pipelines. The `kanban.pipeline.editor` slot, the editor of the
+ * Kanban pipelines (`usePipelineEditor`): a manifest naming it must declare
+ * 37. And `ctx.kanban.pipelines` (the Kanban pipelines a plugin owns, the
+ * step kinds and proofs it contributes) and `ctx.approvals` (the pending
+ * approvals of the caller's chains), under `kanban-pipelines:read` /
+ * `:write` / `:extend` and `approvals:read`, with the events
+ * `kanban_pipeline_*` and `approval_*`: a manifest declaring one of these
+ * permissions must declare 37. In the browser, a `project.settings` row may
+ * name a `section` of its own. Not 25, the number their branch took: daemons
+ * publishing 26 to 36 shipped without them and would accept such a plugin.
  */
-export const PLUGIN_API_VERSION = 36;
+export const PLUGIN_API_VERSION = 37;
 
 /** First contract that knows `license.features` and `ctx.license.entitled`. */
 export const LICENSE_FEATURES_API_VERSION = 32;
@@ -294,6 +305,14 @@ export const GOOGLE_API_VERSION = 22;
 
 /** First contract whose `ctx.mcpServers.put` takes a `plugin` transport (a route of the plugin's own). */
 export const MCP_PLUGIN_ROUTE_API_VERSION = 22;
+
+/** First contract that knows `ctx.kanban.pipelines`, `ctx.approvals` and their permissions. */
+export const KANBAN_PIPELINES_API_VERSION = 37;
+
+/** The permissions of {@link KANBAN_PIPELINES_API_VERSION}. */
+const KANBAN_PIPELINE_PERMISSIONS: readonly string[] = [
+  'kanban-pipelines:read', 'kanban-pipelines:write', 'kanban-pipelines:extend', 'approvals:read',
+];
 
 /** First contract that knows the `team` kind and the `timon.team` block. */
 export const TEAM_API_VERSION = 21;
@@ -352,6 +371,7 @@ export const SLOT_API_VERSIONS: Readonly<Record<string, number>> = Object.freeze
   'agents.workspace.menu': 23,
   'agents.help.item': 23,
   'project.signal': 24,
+  'kanban.pipeline.editor': 37,
 });
 
 /** A public path relative to the plugin prefix: lowercase segments or `:name` parameters, never a wildcard. */
@@ -395,6 +415,8 @@ export const PLUGIN_PERMISSIONS = [
   'triggers:execute',
   'routines:read',
   'routines:write',
+  // Deprecated with the legacy ctx.pipelines (Kanban pipelines replace it), still
+  // accepted so a plugin that declares them installs as before.
   'pipelines:read',
   'pipelines:write',
   'pipelines:run',
@@ -509,6 +531,12 @@ export const PLUGIN_PERMISSIONS = [
   'http:public-images',
   // API 22 — Gmail, Calendar and Drive of the Google accounts granted to the plugin (`ctx.google`). Sensitive.
   'google:use',
+  // API 37 — Kanban pipelines and approvals (`ctx.kanban.pipelines`,
+  // `ctx.approvals`). Never implied by the legacy `pipelines:*`.
+  'kanban-pipelines:read',
+  'kanban-pipelines:write',
+  'kanban-pipelines:extend',
+  'approvals:read',
   // API 26 — asks a person to attach a server of `mcpServers` to an agent. Sensitive.
   'mcp:attach',
 ] as const;
@@ -592,6 +620,8 @@ export const SENSITIVE_PLUGIN_PERMISSIONS = Object.freeze([
   'forge:propose', // puts a public comment, to be published under the project's GitHub account, before a person
   'http:public-images', // GETs any public host with no allowlist: the URL it asks for is seen by that host
   'google:use', // reads, and within its scopes writes, the mail, calendar and files of the Google accounts granted to it
+  'kanban-pipelines:write', // writes pipelines, which decide what runs unattended after every task
+  'kanban-pipelines:extend', // its step kinds run in the daemon on every job whose pipeline names them
   'mcp:attach', // asks to give an agent the tools of a remote MCP server; each attachment waits for a person's consent
 ] as const satisfies readonly PluginPermission[]);
 
@@ -648,6 +678,8 @@ export const ORDINARY_PLUGIN_PERMISSIONS = Object.freeze([
   'docs:read', // the public documentation, which anyone reads on docs.timon-ai.com
   'license:read', // the edition, `lite` or `expert`, and nothing of the licence itself
   'users:read', // lets the plugin check the caller's `users:read` right; it reads nothing itself
+  'kanban-pipelines:read', // the built-in pipelines and the plugin's own
+  'approvals:read', // the pending approvals of the caller's chains, ids and step names only
 ] as const satisfies readonly PluginPermission[]);
 
 export function isPluginPermission(value: string): value is PluginPermission {
@@ -1563,6 +1595,11 @@ export function readManifest(
   // `ctx.fetchPublicImage` is contract 20: a manifest written for an older one cannot know it.
   if (manifest.permissions.includes('http:public-images') && manifest.apiVersion < PUBLIC_IMAGES_API_VERSION) {
     return fail('manifest', `permission \`http:public-images\` needs \`apiVersion: ${PUBLIC_IMAGES_API_VERSION}\` or later`);
+  }
+  // `ctx.kanban.pipelines` and `ctx.approvals` are contract 37.
+  const kanbanPipelines = manifest.permissions.find((permission) => KANBAN_PIPELINE_PERMISSIONS.includes(permission));
+  if (kanbanPipelines && manifest.apiVersion < KANBAN_PIPELINES_API_VERSION) {
+    return fail('manifest', `permission \`${kanbanPipelines}\` needs \`apiVersion: ${KANBAN_PIPELINES_API_VERSION}\` or later`);
   }
   // A format other than `standard` is contract 8: a daemon that predates it
   // refuses the manifest on its apiVersion, with a message naming the cause.

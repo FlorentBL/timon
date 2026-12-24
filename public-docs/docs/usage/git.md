@@ -268,7 +268,7 @@ The project's window (**Edit** on its card) lists **GitHub issues** under **Inte
 When a job's pull request is opened, Timon adds one line per GitHub issue of the job's ideas at the end of its description. The list comes from the ideas' links, never from what the agent or the issue wrote:
 
 - `Fixes owner/repo#212` when the idea is carried by this job only. GitHub closes the issue when you merge the pull request.
-- `Refs owner/repo#212` when other jobs work on the same idea: this one alone does not resolve it. Tick **Resolves its issues entirely** under **Advanced** in the Kanban planner to get `Fixes` anyway; folded, **Advanced** then reads **resolves its issues** beside the branch.
+- `Refs owner/repo#212` when other jobs work on the same idea: this one alone does not resolve it. Tick **Resolves its issues entirely** in the unfolded branch line of a bloc in the Kanban planner to get `Fixes` anyway; folded, the line then shows a check mark beside the branch.
 
 A `Fixes #n` or `Closes #n` the agent wrote in the description becomes `Refs #n`: only the ideas' links close issues.
 

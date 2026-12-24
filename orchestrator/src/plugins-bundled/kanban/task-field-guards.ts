@@ -10,7 +10,9 @@
  * agent's default).
  */
 import { asBackendName, backendCatalog } from '../../backends/index.js';
-import { PIPELINES, TASK_LANDINGS, dbApi, type DbViewer } from '../../db.js';
+import { TASK_LANDINGS, dbApi, type DbViewer } from '../../db.js';
+import { isBuiltinPipelineId, PIPELINES } from '../../pipeline-modes.js';
+import { getKanbanPipeline } from '../../kanban-pipelines.js';
 import { visibleProjectSlugs } from '../../users/project-access.js';
 import { parsePlanGroup } from '../../series-service.js';
 
@@ -20,12 +22,30 @@ export function planGroupRefusal(planGroup: unknown): string | null {
   return parsed.ok ? null : parsed.error;
 }
 
-/** An unknown pipeline would silently disable the review. */
+/** An unknown pipeline would silently disable the review. Built-ins only:
+ *  the plugin facade's contract names the three built-in modes, and a plugin
+ *  never picks a pipeline an account wrote. */
 export function pipelineRefusal(pipeline: string | null | undefined): string | null {
   if (pipeline != null && !(PIPELINES as readonly string[]).includes(pipeline)) {
     return `invalid pipeline "${pipeline}" (expected: ${PIPELINES.join(' | ')})`;
   }
   return null;
+}
+
+/**
+ * The pipeline of a task created through the API (`POST /api/tasks`, the
+ * promotion of an idea): a built-in, or a Kanban pipeline the creator sees
+ * (`kanban-pipelines.ts`). Unknown and invisible are refused alike, so an id
+ * cannot be probed. `definitionFor` runs an unknown id as `full`: that is a
+ * fallback for old rows, never a choice a creator may make.
+ *
+ * The refused value is not repeated: unlike a built-in name, a user pipeline
+ * id is free text the caller typed.
+ */
+export function taskPipelineRefusal(pipeline: string | null | undefined, viewer: DbViewer | null | undefined): string | null {
+  if (pipeline == null || isBuiltinPipelineId(pipeline)) return null;
+  if (getKanbanPipeline(pipeline, viewer)) return null;
+  return `unknown pipeline (expected: ${PIPELINES.join(' | ')}, or the id of a Kanban pipeline you can see: timon task pipeline list)`;
 }
 
 /**
