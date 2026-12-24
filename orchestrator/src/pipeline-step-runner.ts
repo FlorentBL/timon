@@ -78,13 +78,10 @@ export function leastBusyAgentOf(agentType: string, project: string | null, excl
   const agents = agentsOfType(agentType, project);
   if (agents.length <= 1) return agents[0] ?? null;
   const load = new Map<string, number>(agents.map((a) => [agentNameKey(a), 0]));
-  for (const status of ['PENDING', 'IN_PROGRESS'] as const) {
-    for (const task of dbApi.listTasks(status)) {
-      if (task.id === exclude) continue;
-      const k = agentNameKey(task.agent_name);
-      const n = load.get(k);
-      if (n !== undefined) load.set(k, n + 1);
-    }
+  for (const { agent_name, n } of dbApi.countOpenTasksByAgent(exclude)) {
+    const k = agentNameKey(agent_name);
+    const current = load.get(k);
+    if (current !== undefined) load.set(k, current + n);
   }
   // `agents` is sorted by name, and the sort is stable: a tie keeps that order.
   return [...agents].sort((a, b) => load.get(agentNameKey(a))! - load.get(agentNameKey(b))!)[0]!;
