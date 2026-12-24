@@ -1,5 +1,5 @@
 /**
- * `ctx.kanban.pipelines` and `ctx.approvals` (API 25): the Kanban pipelines a
+ * `ctx.kanban.pipelines` and `ctx.approvals` (API 37): the Kanban pipelines a
  * plugin owns, and the approvals waiting on the caller's chains.
  *
  * - **Pipelines.** A plugin reads the built-ins and the pipelines it owns

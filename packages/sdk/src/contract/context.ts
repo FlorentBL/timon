@@ -291,7 +291,7 @@ export type PluginContext = {
      */
     todos: PluginTodos;
     /**
-     * Kanban pipelines (API 25), `kanban-pipelines:read` / `kanban-pipelines:write`
+     * Kanban pipelines (API 37), `kanban-pipelines:read` / `kanban-pipelines:write`
      * / `kanban-pipelines:extend` — never implied by the legacy `pipelines:*`.
      * A plugin reads the built-ins and the pipelines it owns (owner
      * `plugin:<id>`) and writes only those; in a request, writing also needs the
@@ -305,7 +305,7 @@ export type PluginContext = {
     pipelines: PluginKanbanPipelines;
   };
   /**
-   * The approvals waiting on the caller's chains (API 25), `approvals:read`.
+   * The approvals waiting on the caller's chains (API 37), `approvals:read`.
    * Deciding stays a person's gesture in the app: there is no `resolve`. The
    * events are `approval_pending` / `approval_resolved` (`events:subscribe`
    * + `approvals:read`).
@@ -869,7 +869,7 @@ export type PluginContext = {
      */
     on<K extends PluginGoogleEventKind>(kind: K, handler: (ev: PluginGoogleEventMap[K]) => void | Promise<void>): () => void;
     /**
-     * API 25: `kanban_pipeline_created|updated|deleted` also need
+     * API 37: `kanban_pipeline_created|updated|deleted` also need
      * `kanban-pipelines:read` (or `:write`) and concern the pipelines THIS
      * plugin owns, whoever writes them (`origin`). `approval_pending` /
      * `approval_resolved` also need `approvals:read` and reach the plugin as a

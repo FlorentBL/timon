@@ -438,7 +438,7 @@ test('plugin-pull-request-dialog: a browser-only replacement of `kanban.pull.dia
   });
 });
 
-test('plugin-pipeline-editor: a browser-only replacement of `kanban.pipeline.editor` loads at API 25', async () => {
+test('plugin-pipeline-editor: a browser-only replacement of `kanban.pipeline.editor` loads at API 37', async () => {
   await withExample('plugin-pipeline-editor', '@timon-ai/plugin-pipeline-editor', async (url) => {
     const gallery = await (await fetch(url('/api/plugins/example-pipeline-editor'))).json() as {
       state: string; kind: string[]; client: { slots: string[] } | null;
@@ -664,7 +664,7 @@ test('plugin-google-mail: reads Gmail through ctx.google at API 22, never a toke
   }
 });
 
-test('plugin-kanban-step: registers its step kind and proof at API 25; the step runs and its proof holds', async () => {
+test('plugin-kanban-step: registers its step kind and proof at API 37; the step runs and its proof holds', async () => {
   const { registeredProof, registeredStepKind } = await import('../kanban-step-registry.js');
   const { runPluginStep } = await import('../plugin-job-steps.js');
   const { pipelineDefinitionSchema } = await import('../pipeline-definition.js');
