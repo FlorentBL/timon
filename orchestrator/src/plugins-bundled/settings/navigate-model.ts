@@ -72,6 +72,7 @@ export function movedRoute(p: NavigateProposalPayload): { payload: NavigatePropo
 const BUNDLED_TITLES: Readonly<Record<string, string>> = {
   '/brain': 'Brain',
   '/bots': 'TIMs',
+  '/kanban/pipelines': 'Pipelines (of the Kanban)',
   '/triggers': 'Triggers',
   '/workflows': 'Workflows',
   '/dreams': 'Dreams',

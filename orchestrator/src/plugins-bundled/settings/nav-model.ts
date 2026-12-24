@@ -32,6 +32,7 @@ export const NAV_PAGES: ReadonlyArray<{ path: string; title: string }> = [
   { path: '/bots', title: 'TIMs' },
   { path: '/multichat', title: 'Multichat' },
   { path: '/kanban', title: 'Kanban' },
+  { path: '/kanban/pipelines', title: 'Pipelines (of the Kanban)' },
   { path: '/triggers', title: 'Triggers (routines and triggers)' },
   { path: '/workflows', title: 'Workflows' },
   { path: '/dreams', title: 'Dreams' },
