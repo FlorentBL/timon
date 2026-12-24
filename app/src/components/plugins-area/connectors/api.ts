@@ -129,6 +129,7 @@ export type ServerDetail = {
   name?: string;
   description?: string;
   tools_cache?: string[];
+  scope?: 'all' | 'agents';
   transport:
     | { type: 'stdio'; command: string; args?: string[]; env?: Record<string, string> }
     | { type: 'http'; url: string; headers?: Record<string, string>; google?: unknown; oauth?: { tokens?: { expires_at?: number; refresh_token?: string } } }

@@ -36,6 +36,8 @@ type Loaded = {
   draft: McpDraft;
   description: string;
   signIn: SignIn;
+  /** Read with the declaration: the space's list may not have arrived yet, and a guess here would be saved. */
+  scope: 'all' | 'some';
   /** Set for a plugin's own route: shown, never edited here. */
   plugin: { id: string; path: string } | null;
 };
@@ -50,6 +52,7 @@ function loadedOf(detail: ServerDetail): Loaded {
     draft,
     description: detail.description ?? '',
     signIn: signInOf(detail),
+    scope: detail.scope === 'all' ? 'all' : 'some',
     plugin: transport.type === 'plugin' ? { id: transport.plugin_id, path: transport.path } : null,
   };
 }
@@ -94,7 +97,6 @@ export function EditDialog({ id, entry, onClose, onCloseAutoFocus, onSaved, onSi
   const before = useRef<Choice | null>(null);
   const rights = useScopeRights();
   const canManage = useMayManageConnectors();
-  const scope = entry?.server?.scope === 'all' ? 'all' : 'some';
 
   useEffect(() => {
     void fetchServer(id).then(
@@ -113,17 +115,18 @@ export function EditDialog({ id, entry, onClose, onCloseAutoFocus, onSaved, onSi
     if (!rights.some) return;
     let alive = true;
     fetchAgents().then(
-      (list) => {
-        if (!alive) return;
-        const read = assignable(list);
-        setAgents(read);
-        before.current = choiceOf(scope, read, id);
-        setChoice(before.current);
-      },
+      (list) => { if (alive) setAgents(assignable(list)); },
       () => { if (alive) setAgentsFailed(true); },
     );
     return () => { alive = false; };
   }, [id, rights.some]);
+
+  const storedScope = loaded?.scope;
+  useEffect(() => {
+    if (!storedScope || !agents || before.current) return;
+    before.current = choiceOf(storedScope, agents, id);
+    setChoice(before.current);
+  }, [storedScope, agents, id]);
 
   if (!loaded || !draft) return null;
   const change: DraftChange = (next) => setDraft((current) => (current ? next(current) : current));
@@ -183,7 +186,13 @@ export function EditDialog({ id, entry, onClose, onCloseAutoFocus, onSaved, onSi
   });
 
   return (
-    <McpDialog testId={{ 'data-server-editor': id }} onClose={onClose} onCloseAutoFocus={onCloseAutoFocus}>
+    <McpDialog
+      testId={{ 'data-server-editor': id }}
+      onClose={onClose}
+      onCloseAutoFocus={onCloseAutoFocus}
+      // The first field is the name: focusing it would select it, one key from replacing it.
+      onOpenAutoFocus={(event) => { event.preventDefault(); (event.currentTarget as HTMLElement).focus(); }}
+    >
       <McpBody>
         <McpHead title={t('connectorsSpace.editor.title', { name })} spaced />
         <ServerHead draft={draft} onName={(value) => change((current) => ({ ...current, name: value }))} />
@@ -200,7 +209,7 @@ export function EditDialog({ id, entry, onClose, onCloseAutoFocus, onSaved, onSi
           <ConnectorAccess
             agents={choice ? agents : null}
             failed={agentsFailed}
-            mode={choice?.mode ?? scope}
+            mode={choice?.mode ?? loaded.scope}
             offersAll={offersAll}
             listsInAll
             onMode={(mode) => setChoice((current) => (current ? { ...current, mode } : current))}
@@ -243,13 +252,16 @@ export function EditDialog({ id, entry, onClose, onCloseAutoFocus, onSaved, onSi
               {t('confirmDialog.delete')}
             </McpButton>
           )}
-          <McpButton variant="ghost" onClick={onClose}>{t('common.cancel')}</McpButton>
-          {(editable || rights.some) && (
-            <McpButton disabled={saving || (editable && isIncomplete(draft))} onClick={() => void save()}>
-              {saving && <Busy />}
-              {t('common.save')}
-            </McpButton>
-          )}
+          {/* One group, so that a narrow window never leaves "Save" alone on its line. */}
+          <span className="flex items-center gap-2.5">
+            <McpButton variant="ghost" onClick={onClose}>{t('common.cancel')}</McpButton>
+            {(editable || rights.some) && (
+              <McpButton disabled={saving || (editable && isIncomplete(draft))} onClick={() => void save()}>
+                {saving && <Busy />}
+                {t('common.save')}
+              </McpButton>
+            )}
+          </span>
         </McpFooter>
       </McpBody>
     </McpDialog>

@@ -220,7 +220,7 @@ function AgentList({ access }: { access: ConnectorAccessValue }): ReactElement {
               className="h-10 w-full min-w-0 rounded-xl border-0 bg-popover pl-10 pr-3 text-[14px] outline-none focus-visible:ring-2 focus-visible:ring-primary [@media_(pointer:coarse)]:text-[16px]"
             />
           </span>
-          <div ref={list} onKeyDown={move} className="mt-2 max-h-[212px] overflow-y-auto">
+          <div ref={list} onKeyDown={move} className="mt-2 max-h-[212px] overflow-y-auto [scrollbar-width:thin]">
             {shown.length === 0 && <p className="m-0 p-3 text-[13px] text-muted-foreground">{t('connectorsSpace.access.noMatch')}</p>}
             {shown.map((group) => {
               const all = group.agents.every((agent) => agent.checked);
@@ -286,7 +286,7 @@ const AgentLine = memo(function AgentLine({ name, label, face, checked, disabled
     >
       {face}
       <span className="min-w-0 flex-1 truncate text-[14px] font-medium">{label}</span>
-      <span aria-hidden className={cn('grid size-[22px] shrink-0 place-items-center rounded-lg', checked ? 'bg-primary text-primary-foreground' : 'text-transparent ring-2 ring-inset ring-border')}>
+      <span aria-hidden className={cn('grid size-[22px] shrink-0 place-items-center rounded-[8px]', checked ? 'bg-primary text-primary-foreground' : 'text-transparent ring-2 ring-inset ring-border')}>
         <Check className="size-3.5" />
       </span>
     </button>

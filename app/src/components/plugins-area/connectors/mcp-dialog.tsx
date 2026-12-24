@@ -28,7 +28,7 @@ export function McpDialog({ children, banner, testId, onClose, onCloseAutoFocus,
     <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent
         hideClose
-        className="flex max-h-[calc(100dvh-24px)] w-[calc(100vw-24px)] max-w-[560px] flex-col gap-0 overflow-y-auto overflow-x-hidden rounded-[28px] p-0 sm:rounded-[28px]"
+        className="flex max-h-[calc(100dvh-24px)] w-[calc(100vw-24px)] max-w-[560px] flex-col gap-0 overflow-y-auto overflow-x-hidden rounded-[28px] p-0 outline-none [scrollbar-width:thin] focus-visible:outline-none sm:rounded-[28px]"
         onCloseAutoFocus={onCloseAutoFocus}
         onOpenAutoFocus={onOpenAutoFocus}
         {...testId}

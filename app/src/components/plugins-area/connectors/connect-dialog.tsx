@@ -148,6 +148,12 @@ export function ConnectDialog({ request, entry, onConnected, onConsent, onClose,
       testId={{ 'data-connect-dialog': id }}
       onClose={onClose}
       onCloseAutoFocus={onCloseAutoFocus}
+      // The key when the service asks for one, else the window: never a ring around "Cancel" on opening.
+      onOpenAutoFocus={(event) => {
+        event.preventDefault();
+        const content = event.currentTarget as HTMLElement;
+        (content.querySelector<HTMLElement>('input[type="password"]') ?? content).focus();
+      }}
       banner={phase.at !== 'done' && entry ? <PluginCover source={connectorCover(entry)} /> : undefined}
     >
       {phase.at === 'done' ? (

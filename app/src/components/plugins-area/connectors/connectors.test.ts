@@ -595,6 +595,21 @@ test('a server given to all of Timon is said so, and an agent can be left out of
   }
 });
 
+test('editing a server of all of Timon keeps its scope, even before the list of servers is in', async () => {
+  // The list says nothing of the scope here: the window reads it with the declaration.
+  const m = await mount('/plugins/connectors?edit=mine', mine({ can: ADMIN, detail: { ...stored, scope: 'all' } }));
+  try {
+    const { ConnectorsHomeScreen } = await import('./screens/home-screen');
+    await m.render(ConnectorsHomeScreen);
+    await m.until(() => document.querySelector('[data-access-mode="all"][aria-checked="true"]') !== null, 'all of Timon');
+    await m.press(m.button('Save'), 'Save');
+    await m.until(() => document.querySelector('[data-server-editor]') === null, 'closed');
+    assert.deepEqual(m.writes(), [], 'nothing moved, nothing written');
+  } finally {
+    await m.unmount();
+  }
+});
+
 test('the agents are searched and ticked from the keyboard', async () => {
   const m = await addWindow(world({
     agents: [{ name: 'athena', mcp_servers: [] }, { name: 'shop.coder', mcp_servers: [], project: 'shop' }, { name: 'shop.ops', mcp_servers: [], project: 'shop' }],

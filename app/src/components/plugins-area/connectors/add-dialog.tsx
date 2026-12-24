@@ -32,6 +32,11 @@ const EXAMPLES = [
   ['config', '{\n  "mcpServers": {\n    "weather": {\n      "command": "npx",\n      "args": ["-y", "weather-mcp"],\n      "env": { "WEATHER_API_KEY": "<your key>" }\n    }\n  }\n}'], // i18n-exempt: sample block
 ] as const;
 
+/** `npx` downloads on its first run, alone or behind `cmd /c`: the one wait worth announcing. */
+function runsNpx(draft: McpDraft): boolean {
+  return draft.type === 'stdio' && [draft.command, ...draft.args].some((part) => /(^|[\\/])npx(\.cmd)?$/.test(part));
+}
+
 type Step =
   | { at: 'form' }
   | { at: 'checking' }
@@ -310,7 +315,7 @@ export function AddDialog({ reserved, onClose, onCloseAutoFocus, onConsent }: {
             </>
           )}
           <McpFooter>
-            {checking && <p role="status" className="m-0 min-w-[200px] flex-1 text-[13px] text-muted-foreground">{t('connectorsSpace.add.checkingNote')}</p>}
+            {checking && draft && runsNpx(draft) && <p role="status" className="m-0 min-w-[200px] flex-1 text-[13px] text-muted-foreground">{t('connectorsSpace.add.checkingNote')}</p>}
             <McpButton variant="ghost" onClick={close}>{t('common.cancel')}</McpButton>
             <McpButton
               disabled={!draft || checking || isIncomplete(draft) || !access.ready}
