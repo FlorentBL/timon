@@ -28,7 +28,7 @@ Each view has its own address, so you can bookmark it or share it:
 | Skills: home, an origin, Import, search, a skill | `/plugins/skills`, then `/origin/<timon\|global\|project\|plugin>`, `/import`, `/search?q=…`, `/item/<id>` |
 | Create a skill | `/plugins/skills?new=1` |
 
-Addresses from earlier versions still work: `/capabilities` (with `?tab=skills` or `?tab=mcp`), `/skills` and `/mcp` take you to the matching part, keeping their parameters, and the former `ai` and `appearance` categories lead to their type. `/mcp` also stays the address [other AI tools connect to](connect-ai-tools.md): only a browser opening it is sent to the MCP connectors.
+Addresses from earlier versions still work: `/capabilities` (with `?tab=skills` or `?tab=mcp`), `/skills` and `/mcp` take you to the matching part, keeping their parameters, and the former `ai` and `appearance` categories lead to their type. `/mcp` also stays the address other AI tools connect to: only a browser opening it is sent to the MCP connectors.
 
 ## Around the area
 
