@@ -78,21 +78,11 @@ async function mount(respond: (sent: Sent) => Response) {
   const previousLocale = getLocale();
   setLocale('en');
   const { HumanStepSection } = await import('./human-step-section');
-  const { HumanStepInbox } = await import('./human-step-inbox');
   const root = createRoot(document.getElementById('root')!);
   let closed = 0;
-  let linkClosed = 0;
   const render = async (awaiting: { id: string; step_id: string; deadline_at: number | null; can_answer: boolean }) => {
     await React.act(async () => {
       root.render(React.createElement(HumanStepSection, { awaiting, onClosed: () => { closed += 1; } }));
-    });
-  };
-  /** The board's inbox for `userId`, the address naming `linkedId`. */
-  const renderInbox = async (userId: string | null, linkedId: string | null) => {
-    await React.act(async () => {
-      root.render(React.createElement(HumanStepInbox, {
-        userId, linkedId, onLinkClosed: () => { linkClosed += 1; }, onAnswered: () => { closed += 1; },
-      }));
     });
   };
   const until = async (check: () => boolean, what: string) => {
@@ -122,7 +112,7 @@ async function mount(respond: (sent: Sent) => Response) {
       else delete (globalThis as Record<string, unknown>)[k];
     }
   };
-  return { render, renderInbox, until, click, type, unmount, sent, closed: () => closed, linkClosed: () => linkClosed, dom };
+  return { render, until, click, type, unmount, sent, closed: () => closed, dom };
 }
 
 test('the assignee answers through the form: required fields first, the daemon\'s refusal on its field, then the answer is sent', async () => {
@@ -184,6 +174,27 @@ test('whoever may not answer reads that it waits for a person, and nothing is fe
   }
 });
 
+test('the form shows the code and review comments it judges, with a link to the code task only when it can be opened', async () => {
+  let taskId: string | null = 'code-1';
+  const m = await mount(() => Response.json({
+    step: { ...STEP, previous: { code: { task_id: taskId, comment: 'Built the inbox.' }, review: { task_id: 'review-1', comment: 'verdict: pass' } } },
+  }));
+  try {
+    await m.render({ id: 'h-1', step_id: 'sign-off', deadline_at: null, can_answer: true });
+    await m.until(() => !!document.querySelector('[data-human-previous="review"]'), 'the previous closings');
+    assert.match(document.querySelector('[data-human-previous="code"]')?.textContent ?? '', /What was done.*Built the inbox\./);
+    assert.match(document.querySelector('[data-human-previous="review"]')?.textContent ?? '', /Previous review.*verdict: pass/);
+    assert.equal(document.querySelector('[data-human-previous="code"] a')?.getAttribute('href'), '/kanban?task=code-1');
+    assert.ok(!document.querySelector('[data-human-previous="review"] a'));
+
+    taskId = null;
+    await m.render({ id: 'h-2', step_id: 'sign-off', deadline_at: null, can_answer: true });
+    await m.until(() => !document.querySelector('[data-human-previous="code"] a'), 'no link to a task the viewer cannot open');
+  } finally {
+    await m.unmount();
+  }
+});
+
 test('a step that no longer waits closes the dialog with the reason', async () => {
   const m = await mount(({ method }) => (method === 'GET'
     ? Response.json({ step: { ...STEP, fields: {}, verdict: null, instructions: '' } })
@@ -195,67 +206,6 @@ test('a step that no longer waits closes the dialog with the reason', async () =
     await m.click(document.querySelector('[data-human-submit]'));
     await m.until(() => m.closed() === 1, 'closed once the daemon says it no longer waits');
     assert.deepEqual(m.sent.find((s) => s.method === 'POST')?.body, { output: {} });
-  } finally {
-    await m.unmount();
-  }
-});
-
-// A named assignee: the step's task is the chain owner's, so the board's
-// task routes answer 404 to them. Everything goes through the step routes.
-const NAMED_STEP: HumanStepView = { ...STEP, id: 'h-7', task_id: 'task-7', step_id: 'check', root_title: 'Add the agenda', assignee_user_id: 'u-oscar', assignee_name: 'Oscar' };
-const SOMEONE_ELSES: HumanStepView = { ...STEP, id: 'h-8', task_id: 'task-8', assignee_user_id: 'u-olivia', assignee_name: 'Olivia' };
-
-test('a named assignee who cannot read the chain finds the step above the board, opens it and answers it', async () => {
-  let answered = false;
-  const m = await mount(({ url, method }) => {
-    if (url === '/api/ui/kanban/human-steps' && method === 'GET') {
-      // A superadmin's list holds others' steps too: only the viewer's are shown.
-      return Response.json({ steps: answered ? [SOMEONE_ELSES] : [NAMED_STEP, SOMEONE_ELSES] });
-    }
-    if (url === '/api/ui/kanban/human-steps/h-7' && method === 'GET') return Response.json({ step: NAMED_STEP });
-    if (url === '/api/ui/kanban/human-steps/h-7/close' && method === 'POST') {
-      answered = true;
-      return Response.json({ step: { ...NAMED_STEP, status: 'done', open: false } });
-    }
-    return Response.json({ error: 'not found' }, { status: 404 });
-  });
-  try {
-    await m.renderInbox('u-oscar', null);
-    await m.until(() => !!document.querySelector('[data-human-inbox-step]'), 'the inbox');
-    assert.deepEqual(Array.from(document.querySelectorAll('[data-human-inbox-step]')).map((b) => b.getAttribute('data-human-inbox-step')), ['h-7']);
-    assert.match(document.querySelector('[data-human-inbox]')?.textContent ?? '', /A step waits for your answer.*Add the agenda · check/);
-
-    await m.click(document.querySelector('[data-human-inbox-step="h-7"]'));
-    await m.until(() => !!document.querySelector('[data-human-form="answer"]'), 'the form in its dialog');
-    await m.click(document.querySelector('[data-human-choice="ok"]'));
-    await m.click(document.querySelector('[data-human-submit]'));
-    await m.until(() => m.closed() === 1, 'the board is told the chain moved on');
-    await m.until(() => !document.querySelector('[data-human-inbox]'), 'the answered step leaves the inbox');
-    assert.ok(!document.querySelector('[data-human-form]'), 'the dialog closed');
-    assert.deepEqual(m.sent.filter((s) => s.method === 'POST').map((s) => [s.url, s.body]),
-      [['/api/ui/kanban/human-steps/h-7/close', { output: { decision: 'ok' } }]]);
-    assert.equal(m.sent.some((s) => s.url.startsWith('/api/ui/tasks')), false, 'no task route is needed');
-    assert.equal(m.linkClosed(), 0);
-  } finally {
-    await m.unmount();
-  }
-});
-
-test('the notification\'s link opens the step at once; an account it does not wait for gets no form', async () => {
-  const m = await mount(({ url }) => {
-    if (url === '/api/ui/kanban/human-steps') return Response.json({ steps: [] });
-    return Response.json({ error: 'no such step' }, { status: 404 });
-  });
-  try {
-    // An unrelated account following the link: nothing listed, the daemon's 404, no form.
-    await m.renderInbox('u-sam', 'h-7');
-    await m.until(() => /no such step/.test(document.querySelector('[data-human-step="h-7"]')?.textContent ?? ''), 'the refusal');
-    assert.ok(!document.querySelector('[data-human-inbox]'));
-    assert.ok(!document.querySelector('[data-human-form]'));
-    assert.ok(m.sent.some((s) => s.url === '/api/ui/kanban/human-steps/h-7'));
-    // Closing the dialog takes the step out of the address.
-    await m.click(Array.from(document.querySelectorAll('button')).find((b) => b.textContent === 'Close'));
-    await m.until(() => m.linkClosed() === 1, 'the link is cleared');
   } finally {
     await m.unmount();
   }

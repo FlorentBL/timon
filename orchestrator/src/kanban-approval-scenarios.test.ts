@@ -467,8 +467,8 @@ test('the board and the task detail carry the approval; the pilot reads that the
   const card = (board.json.tasks as { id: string; awaiting_approval?: Record<string, unknown> }[]).find((t) => t.id === review.id);
   assert.deepEqual(card?.awaiting_approval && {
     id: card.awaiting_approval.id, step: card.awaiting_approval.step_id, owner: card.awaiting_approval.owner_name,
-    can: card.awaiting_approval.can_resolve,
-  }, { id: approvalId, step: 'review', owner: 'Olivia Owner', can: true });
+    can: card.awaiting_approval.can_resolve, job: card.awaiting_approval.root_title,
+  }, { id: approvalId, step: 'review', owner: 'Olivia Owner', can: true, job: 'Add the tags' });
 
   const asDaemon = await fetch(`${agentApi}/api/tasks/${review.id}`, { headers: { Authorization: 'Bearer approval-test' } });
   const detail = (await asDaemon.json() as { task: { awaiting_approval?: { can_resolve: boolean }; step_output?: unknown } }).task;

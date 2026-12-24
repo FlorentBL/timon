@@ -118,9 +118,11 @@ export function listQueuedTasks(scope: TaskListScope): TaskRow[] {
 }
 
 /**
- * The board's window: every unfinished task, the `limit` most recently closed
- * ones the filter keeps, and every closed task of a series one of those
- * belongs to (a series graph opened from a card must see all its nodes).
+ * The board's window: every unfinished task, the closed ones whose chain still
+ * waits for a person's approval (whatever their age: the board asks for it),
+ * the `limit` most recently closed ones the filter keeps, and every closed task
+ * of a series one of those belongs to (a series graph opened from a card must
+ * see all its nodes).
  * `doneTotal` counts what the filter keeps, window or not. One read
  * transaction, so the count and the rows describe the same moment.
  */
@@ -158,12 +160,19 @@ export function listTaskWindow(
         [...doneWhere.params, limit],
       );
     }
-    const series = [...new Set([...open, ...kept].flatMap((r) => (r.series_id ? [r.series_id] : [])))];
+    // Past the DONE filters too: the board never hides from a person what
+    // waits for their decision.
+    const awaited = selectAll<IdRow>(
+      `SELECT id, series_id FROM tasks WHERE ${where.sql} AND ${CLOSED}
+         AND id IN (SELECT task_id FROM chain_approvals WHERE status = 'pending')`,
+      where.params,
+    );
+    const series = [...new Set([...open, ...awaited, ...kept].flatMap((r) => (r.series_id ? [r.series_id] : [])))];
     const inSeries = series.length === 0 ? [] : selectAll<{ id: string }>(
       `SELECT id FROM tasks WHERE ${where.sql} AND ${CLOSED} AND series_id IN (SELECT value FROM json_each(?))`,
       [...where.params, JSON.stringify(series)],
     );
-    const ids = new Set([...open, ...kept, ...inSeries].map((r) => r.id));
+    const ids = new Set([...open, ...awaited, ...kept, ...inSeries].map((r) => r.id));
     return { tasks: rowsByIds([...ids]), doneTotal };
   })();
 }

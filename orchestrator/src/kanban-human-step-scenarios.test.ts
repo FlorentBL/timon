@@ -359,6 +359,38 @@ test('who may read and close it: its assignee or a superadmin, never a token, a 
   assert.equal((await person('admin', 'POST', closePath, { output: { decision: 'ok' } })).status, 200, 'a superadmin may close it');
 });
 
+test('the form carries the code and review comments it judges, to its assignee or a superadmin alone', async () => {
+  const root = mkCode('Add the cellar', TRIAGED);
+  commitWork(root.wt, 'cellar');
+  await close(root.id, { comment: 'cellar built' });
+  const review = only(childrenOf(root.id, 'review'), 'review');
+  await close(review.id, { comment: 'the door does not shut', output: { verdict: 'changes_requested' } });
+  const task = only(childrenOf(review.id, 'chore'), 'the person\'s step after the refusal');
+  const read = `/api/kanban/human-steps/${dbApi.humanStepOfTask(task.id)!.id}`;
+
+  type Previous = { code: { task_id: string | null; comment: string } | null; review: { task_id: string | null; comment: string } | null };
+  const previousOf = async (who: string, path: string): Promise<Previous> =>
+    ((await person(who, 'GET', path)).json.step as { previous: Previous }).previous;
+  for (const who of ['owner', 'admin']) {
+    const previous = await previousOf(who, read);
+    assert.deepEqual(previous.code, { task_id: root.id, comment: 'cellar built' }, who);
+    assert.equal(previous.review?.task_id, review.id, who);
+    assert.match(previous.review?.comment ?? '', /the door does not shut/, who);
+  }
+  for (const who of [null, 'other', 'stranger', 'daemon', 'mission', 'wide-mission', 'device']) {
+    const refused = await person(who, 'GET', read);
+    assert.ok([401, 403, 404].includes(refused.status), `${who}: ${refused.status}`);
+    assert.equal(JSON.stringify(refused.json).includes('cellar built'), false, `${who}`);
+  }
+  const listed = (await person('owner', 'GET', '/api/kanban/human-steps')).json.steps as Record<string, unknown>[];
+  assert.equal(listed.some((s) => 'previous' in s), false, 'the polled list stays light');
+
+  // A named assignee reads the comments of a chain whose tasks they cannot open.
+  const named = await waitingStep('Add the attic', NAMED);
+  const previous = await previousOf('other', `/api/kanban/human-steps/${named.stepId}`);
+  assert.deepEqual(previous, { code: { task_id: null, comment: 'Add the attic done' }, review: null });
+});
+
 test('the form meets the contract, its proof takes pass, and a second closing is refused', async () => {
   const { task, stepId } = await waitingStep('Add the export', SIGNED);
   const closePath = `/api/kanban/human-steps/${stepId}/close`;
@@ -459,11 +491,11 @@ test('the board marks a person\'s step: who may answer it, never who it waits fo
     ((await person(who, 'GET', '/api/tasks')).json.tasks as Card[]).find((t) => t.id === id);
   const mine = await waitingStep('Add the board pill', SIGNED);
   assert.deepEqual((await cardOf('owner', mine.task.id))?.awaiting_person,
-    { id: mine.stepId, step_id: 'sign-off', deadline_at: null, can_answer: true });
+    { id: mine.stepId, step_id: 'sign-off', deadline_at: null, can_answer: true, root_title: 'Add the board pill' });
   assert.equal((await cardOf('admin', mine.task.id))?.awaiting_person?.can_answer, true, 'a superadmin may answer any');
   const theirs = await waitingStep('Add the second pill', NAMED);
   const card = await cardOf('owner', theirs.task.id);
-  assert.deepEqual(card?.awaiting_person, { id: theirs.stepId, step_id: 'check', deadline_at: null, can_answer: false },
+  assert.deepEqual(card?.awaiting_person, { id: theirs.stepId, step_id: 'check', deadline_at: null, can_answer: false, root_title: 'Add the second pill' },
     'the chain\'s owner sees it waits, not for them, and not for whom');
   assert.equal(JSON.stringify(card).includes(other.id), false);
   const asToken = await fetch(`${agentApi}/api/tasks`, { headers: { Authorization: 'Bearer human-test' } });
@@ -471,7 +503,7 @@ test('the board marks a person\'s step: who may answer it, never who it waits fo
   assert.equal(tokenCard?.awaiting_person?.can_answer, false, 'a token never answers');
   // The task's detail carries the same, for its dialog.
   const detail = (await person('owner', 'GET', `/api/tasks/${mine.task.id}`)).json.task as Card;
-  assert.deepEqual(detail.awaiting_person, { id: mine.stepId, step_id: 'sign-off', deadline_at: null, can_answer: true });
+  assert.deepEqual(detail.awaiting_person, { id: mine.stepId, step_id: 'sign-off', deadline_at: null, can_answer: true, root_title: 'Add the board pill' });
   // Answered, it no longer waits.
   assert.equal((await person('owner', 'POST', `/api/kanban/human-steps/${mine.stepId}/close`, { output: { decision: 'ok' } })).status, 200);
   assert.equal((await cardOf('owner', mine.task.id))?.awaiting_person, undefined);

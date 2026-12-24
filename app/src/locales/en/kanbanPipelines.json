@@ -589,7 +589,15 @@
       "personOther": "Waiting for a person",
       "personDeadline": "until {date}"
     },
+    "needsYou": {
+      "column": "Needs you",
+      "step": "Step {step}",
+      "answer": "Answer"
+    },
     "humanForm": {
+      "previousCode": "What was done",
+      "previousReview": "Previous review",
+      "openCodeTask": "Open the code task",
       "title": "Your answer to the step {step}",
       "hint": "No agent runs this step: your answer decides where the chain goes. What you write is handed to the next step as data.",
       "waitingForSomeone": "The step {step} waits for a person",

@@ -328,6 +328,24 @@ export function humanStepView(row: ChainHumanStepRow): HumanStepView | null {
 }
 
 /**
+ * What a person reads to judge their step: the last code task its chain closed
+ * before the step opened, and the review that followed that code. A review
+ * older than it judged an earlier round, and is left out.
+ */
+export function workBeforeHumanStep(
+  row: Pick<ChainHumanStepRow, 'task_id' | 'root_task_id'>,
+): { code: TaskRow | null; review: TaskRow | null } {
+  const step = dbApi.getTask(row.task_id);
+  if (!step) return { code: null, review: null };
+  const closed = dbApi.listChainSteps(row.root_task_id)
+    .filter((t) => t.id !== step.id && t.status === 'DONE' && t.created_at <= step.created_at)
+    .sort((a, b) => a.created_at - b.created_at);
+  const code = closed.filter((t) => t.type === 'code').at(-1) ?? null;
+  const review = closed.filter((t) => t.type === 'review').at(-1) ?? null;
+  return { code, review: code && review && review.created_at < code.created_at ? null : review };
+}
+
+/**
  * Closes a person's step with what they handed over, checked against its
  * output contract. `issues` names each faulty field, never its value;
  * `not_open`: it no longer waits (closed, expired, or its task was moved off

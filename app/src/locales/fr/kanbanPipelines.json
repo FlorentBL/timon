@@ -589,7 +589,15 @@
       "personOther": "Attend une personne",
       "personDeadline": "jusqu'au {date}"
     },
+    "needsYou": {
+      "column": "À valider",
+      "step": "Étape {step}",
+      "answer": "Répondre"
+    },
     "humanForm": {
+      "previousCode": "Ce qui a été fait",
+      "previousReview": "Relecture précédente",
+      "openCodeTask": "Voir la tâche de code",
       "title": "Votre réponse à l'étape {step}",
       "hint": "Aucun agent ne mène cette étape : votre réponse décide de la suite de la chaîne. Ce que vous écrivez est transmis à l'étape suivante comme données.",
       "waitingForSomeone": "L'étape {step} attend une personne",

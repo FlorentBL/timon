@@ -19,10 +19,11 @@
 import type { Request, Response, Router } from 'express';
 import { z } from 'zod';
 import { apiError } from '../../api-error.js';
-import { dbApi, type ChainHumanStepRow } from '../../db.js';
-import { closeHumanStepWith, humanStepView, mayCloseHumanStep } from '../../human-step.js';
+import { dbApi, type ChainHumanStepRow, type TaskRow } from '../../db.js';
+import { closeHumanStepWith, humanStepView, mayCloseHumanStep, workBeforeHumanStep } from '../../human-step.js';
 import { describeStepOutputIssues } from '../../pipeline-step-output.js';
-import { isSessionAuth } from '../../users/identity.js';
+import { isSessionAuth, viewerFromRequest } from '../../users/identity.js';
+import { scopedDb } from '../../users/scoped-db.js';
 import { person, type Person } from './approval-routes.js';
 
 const Params = z.object({ id: z.uuid() });
@@ -41,7 +42,14 @@ const WHAT = 'a person\'s step is closed';
  * the card shows "waiting for you" or "waiting for a person", and the form
  * itself is read through the routes below.
  */
-export type AwaitingPersonView = { id: string; step_id: string; deadline_at: number | null; can_answer: boolean };
+export type AwaitingPersonView = {
+  id: string;
+  step_id: string;
+  deadline_at: number | null;
+  can_answer: boolean;
+  /** The job the step belongs to, which names its card; null when the viewer cannot read its root. */
+  root_title: string | null;
+};
 
 /** The waiting person's steps by task id, read once per board list. */
 export function pendingHumanStepsByTask(): Map<string, ChainHumanStepRow> {
@@ -52,13 +60,36 @@ export function pendingHumanStepsByTask(): Map<string, ChainHumanStepRow> {
 export function awaitingPersonView(req: Request, row: ChainHumanStepRow): AwaitingPersonView {
   const auth = req.auth;
   const viewer = isSessionAuth(auth) && auth.user ? { id: auth.user.id, isSuperadmin: auth.isSuperadmin } : null;
-  return { id: row.id, step_id: row.step_id, deadline_at: row.deadline_at, can_answer: !!viewer && mayCloseHumanStep(viewer, row) };
+  return {
+    id: row.id,
+    step_id: row.step_id,
+    deadline_at: row.deadline_at,
+    can_answer: !!viewer && mayCloseHumanStep(viewer, row),
+    root_title: scopedDb(viewerFromRequest(req)).getTask(row.root_task_id)?.title ?? null,
+  };
 }
 
 /** What the task detail adds for a person's step task still waiting: its card's view. */
 export function personDetail(req: Request, taskId: string): { awaiting_person?: AwaitingPersonView } {
   const row = dbApi.humanStepOfTask(taskId);
   return row && row.status === 'pending' ? { awaiting_person: awaitingPersonView(req, row) } : {};
+}
+
+/**
+ * A closing comment of the chain, shown to the person who has to judge it.
+ * `task_id` only when the viewer can open that task: a named assignee may
+ * read their step without reading the chain's tasks.
+ */
+export type PreviousClosingView = { task_id: string | null; comment: string };
+
+/** The code and review closings that led to the step, for its form. */
+function previousWork(req: Request, row: ChainHumanStepRow): { code: PreviousClosingView | null; review: PreviousClosingView | null } {
+  const scope = scopedDb(viewerFromRequest(req));
+  const view = (task: TaskRow | null): PreviousClosingView | null => (task?.done_comment
+    ? { task_id: scope.getTask(task.id) ? task.id : null, comment: task.done_comment }
+    : null);
+  const work = workBeforeHumanStep(row);
+  return { code: view(work.code), review: view(work.review) };
 }
 
 /** The step `:id` names when this person may close it; answers 404 itself. */
@@ -87,6 +118,7 @@ export function registerHumanStepRoutes(app: Router): void {
   });
 
   // Auth: a signed-in browser session, the step's assignee or a superadmin.
+  // The one read that carries the chain's closing comments.
   app.get('/api/kanban/human-steps/:id', (req, res) => {
     const auth = person(req, res, WHAT);
     if (!auth) return;
@@ -94,7 +126,7 @@ export function registerHumanStepRoutes(app: Router): void {
     if (!row) return;
     const view = humanStepView(row);
     if (!view) { res.status(404).json(apiError('not_found', 'no such step')); return; }
-    res.json({ step: view });
+    res.json({ step: { ...view, previous: previousWork(req, row) } });
   });
 
   // Auth: same as the read; the body is the step's output, checked against

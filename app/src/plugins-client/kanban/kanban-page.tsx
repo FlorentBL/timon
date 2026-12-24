@@ -26,7 +26,9 @@ import { useSlotEntries } from '@/lib/plugin-host/render';
 import { PluginBoundary } from '@/lib/plugin-host/plugin-boundary';
 import { kanbanGridClass } from '@/lib/kanban-grid';
 import { deleteKanbanTask } from '@/lib/kanban-delete';
-import { groupByColumn } from '@/lib/kanban-columns';
+import { columnStatus, splitBoard, waitsForPerson } from '@/lib/kanban-columns';
+import { useMe } from '@/hooks/use-me';
+import { actingUser } from '@/lib/auth';
 import {
   ALL_FILTER,
   DEFAULT_KANBAN_FILTERS,
@@ -42,7 +44,10 @@ import {
 } from '@/lib/kanban-filters';
 import { KanbanFiltersContext } from '@/lib/kanban-filters-context';
 import { MarkMergedDialog } from './mark-merged-dialog';
-import { HumanStepInboxHost } from './human-step-inbox-host';
+import { BoardLinks } from './board-links';
+import { HumanStepDialog } from './human-step-dialog';
+import { AnswerStepContext, NeedsYouCard } from './needs-you-card';
+import { inboxSteps, useHumanSteps } from './use-human-steps';
 import { machineLocalStorage } from '@/lib/machines/machine-storage';
 import { KanbanColumnEmpty, KanbanColumnHeader } from './kanban-column-header';
 import { KanbanCardHost } from './kanban-card-slot';
@@ -103,6 +108,11 @@ export function KanbanClient({ defaultAgent }: { defaultAgent?: string }) {
   const colonnesPlugins = useSlotEntries('kanban.column');
   // mission_id → agent live state ('thinking' | 'needs_action' | ...)
   const [agentStateByMission, setAgentStateByMission] = useState<Map<string, string>>(new Map());
+  // The person's steps the viewer may answer: a named assignee may not read the
+  // chain's tasks, so the task list alone would never show them theirs.
+  const { steps: humanSteps, reread: rereadHumanSteps } = useHumanSteps();
+  const viewerId = actingUser(useMe())?.id ?? null;
+  const [answeringStep, setAnsweringStep] = useState<string | null>(null);
 
   useEffect(() => {
     setFilters(readKanbanFilters(storage()));
@@ -225,7 +235,9 @@ export function KanbanClient({ defaultAgent }: { defaultAgent?: string }) {
 
   const filtered = filterBoardTasks(tasks, filters, projectByAgent);
 
-  const byCol = groupByColumn(filtered);
+  const { needsYou, byColumn: byCol } = splitBoard(tasks, filtered, inboxSteps(humanSteps, viewerId));
+  // The server counts them as DONE; the board lists them apart.
+  const doneApart = filtered.filter((t) => waitsForPerson(t) && columnStatus(t.status) === 'DONE').length;
   // Chronological sort by trigger time: scheduled_at ASC (nulls last),
   // then priority DESC, then created_at ASC. The dispatcher remains free to
   // use its own SQL-side order — this is display only.
@@ -308,6 +320,39 @@ export function KanbanClient({ defaultAgent }: { defaultAgent?: string }) {
     dragOver.current = null;
   }
 
+  function taskCard(t: Task) {
+    // The agent that runs the task, or will: not always the one it names (#1109).
+    const runAgent = taskRunAgent(t);
+    const known = identities.get(runAgent);
+    return (
+      <KanbanCardHost
+        key={t.id}
+        value={{
+          kind: 'task',
+          density: 'card',
+          task: t,
+          board: taskById,
+          now,
+          agent: known?.identity ?? pseudoIdentity(runAgent),
+          agentRole: known?.role ?? null,
+          todo: typeof t.todo_id === 'number' ? todos.get(t.todo_id) ?? null : null,
+          needsAction: !!t.mission_id && agentStateByMission.get(t.mission_id) === 'needs_action',
+          dragging: dragId === t.id,
+          // What the vault sees at spawn: the agent's project, not `task.project`.
+          modelTarget: { agent: runAgent, project: projectByAgent.get(runAgent) },
+          // A running task stays in its column: the product card makes the same
+          // call. One that waits for a person moves only with their answer.
+          drag: { draggable: t.status !== 'IN_PROGRESS' && !waitsForPerson(t), onDragStart: () => onDragStart(t.id), onDragEnd },
+          open: () => openTask(t),
+          stop: () => { if (t.mission_id) void stopMission(t.mission_id); },
+          markMerged: () => setMergeTask(t),
+          openGraph: (focusId) => { if (t.series_id) setGraphView({ seriesId: t.series_id, focusId }); },
+          refresh: fetchData,
+        }}
+      />
+    );
+  }
+
   // A tint of the text colour, like the Missions filters: half of `muted`
   // vanished into the light island, which is nearly the same beige.
   const controlClass = 'flex h-9 items-center gap-2 rounded-lg bg-foreground/[0.06] px-2.5';
@@ -341,8 +386,23 @@ export function KanbanClient({ defaultAgent }: { defaultAgent?: string }) {
         />
       )}
 
+      <Suspense fallback={null}>
+        <BoardLinks onStep={setAnsweringStep} onTask={(id) => { void openEditor(id); }} />
+      </Suspense>
+
+      {answeringStep && (
+        <HumanStepDialog
+          stepId={answeringStep}
+          step={humanSteps.find((s) => s.id === answeringStep) ?? null}
+          onClose={() => setAnsweringStep(null)}
+          onAnswered={() => { void rereadHumanSteps(); void fetchData(); }}
+        />
+      )}
+
       {editTask && (
         <TaskFormModal
+          // A link followed from the form swaps the task: the form starts anew.
+          key={editTask.id}
           agents={agents}
           task={editTask}
           onSaved={fetchData}
@@ -427,18 +487,12 @@ export function KanbanClient({ defaultAgent }: { defaultAgent?: string }) {
         </div>
       </header>
 
-      {/* The person's steps waiting for the viewer: a named assignee may not
-          read the chain's tasks, so no card below shows them their step. */}
-      <Suspense fallback={null}>
-        <HumanStepInboxHost onAnswered={() => { void fetchData(); }} />
-      </Suspense>
-
       {/* Columns are islands on the chrome fill: the gutter between them is
           the only line, no border draws it. */}
       <div
         className={cn(
           'timon-island-backdrop flex min-h-0 flex-1 gap-[var(--timon-island-gap)] overflow-x-auto overflow-y-hidden rounded-[var(--timon-island-radius)] p-[var(--timon-island-gap)] [-webkit-overflow-scrolling:touch] md:grid md:overflow-hidden',
-          kanbanGridClass(colonnesPlugins.length),
+          kanbanGridClass(colonnesPlugins.length + (needsYou.length > 0 ? 1 : 0)),
         )}
       >
         {/* Plugin columns come BEFORE the statuses: that is the place the
@@ -456,13 +510,47 @@ export function KanbanClient({ defaultAgent }: { defaultAgent?: string }) {
             </div>
           ))}
         </KanbanFiltersContext.Provider>
+        {/* What waits for a person, only when something does. Never a drop
+            target, and its cards are not dragged: only an answer moves them.
+            First on a narrow screen, where one column shows at a time. */}
+        {needsYou.length > 0 && (
+          <section
+            data-needs-you=""
+            aria-label={i18n('kanbanPipelines.needsYou.column')}
+            className="timon-island order-first flex w-[82vw] flex-none flex-col md:order-none md:w-auto"
+            style={columnWash('--primary')}
+          >
+            <KanbanColumnHeader label={i18n('kanbanPipelines.needsYou.column')} count={formatNumber(needsYou.length)} dotClass="bg-primary" />
+            <div className="flex flex-1 flex-col gap-2 overflow-y-auto overflow-x-hidden p-2 pb-6">
+              <AnswerStepContext.Provider value={setAnsweringStep}>
+                {needsYou.map((entry) => {
+                  if (entry.kind === 'task') return taskCard(entry.task);
+                  const { step } = entry;
+                  const answer = () => setAnsweringStep(step.id);
+                  return (
+                    <NeedsYouCard
+                      key={step.id}
+                      data-needs-you-step={step.id}
+                      title={step.root_title ?? step.task_title ?? step.step_id}
+                      step={step.step_id}
+                      who={i18n('kanbanPipelines.boardCard.personYours')}
+                      deadlineAt={step.deadline_at}
+                      onOpen={answer}
+                      onAnswer={answer}
+                    />
+                  );
+                })}
+              </AnswerStepContext.Provider>
+            </div>
+          </section>
+        )}
         {COLUMNS.map((col) => {
           const allCards = byCol[col.key];
           const cards = col.key === 'DONE' ? allCards.slice(0, doneLimit) : allCards;
           // Without a filter the window is global, so doneTotal counts the
           // column; with one, the server windowed the matching DONE only.
-          const doneCount = doneTotal ?? allCards.length;
-          const doneHasMore = col.key === 'DONE' && doneCount > doneLimit;
+          const doneCount = doneTotal === null ? allCards.length : Math.max(0, doneTotal - doneApart);
+          const doneHidden = col.key === 'DONE' ? doneCount - cards.length : 0;
           const label = i18n(col.labelKey);
           return (
             <section
@@ -489,45 +577,15 @@ export function KanbanClient({ defaultAgent }: { defaultAgent?: string }) {
                 {allCards.length === 0 ? (
                   <KanbanColumnEmpty>{i18n(col.emptyKey)}</KanbanColumnEmpty>
                 ) : (
-                  cards.map((t) => {
-                    // The agent that runs the task, or will: not always the one it names (#1109).
-                    const runAgent = taskRunAgent(t);
-                    const known = identities.get(runAgent);
-                    return (
-                      <KanbanCardHost
-                        key={t.id}
-                        value={{
-                          kind: 'task',
-                          density: 'card',
-                          task: t,
-                          board: taskById,
-                          now,
-                          agent: known?.identity ?? pseudoIdentity(runAgent),
-                          agentRole: known?.role ?? null,
-                          todo: typeof t.todo_id === 'number' ? todos.get(t.todo_id) ?? null : null,
-                          needsAction: !!t.mission_id && agentStateByMission.get(t.mission_id) === 'needs_action',
-                          dragging: dragId === t.id,
-                          // What the vault sees at spawn: the agent's project, not `task.project`.
-                          modelTarget: { agent: runAgent, project: projectByAgent.get(runAgent) },
-                          // A running task stays in its column: the product card makes the same call.
-                          drag: { draggable: t.status !== 'IN_PROGRESS', onDragStart: () => onDragStart(t.id), onDragEnd },
-                          open: () => openTask(t),
-                          stop: () => { if (t.mission_id) void stopMission(t.mission_id); },
-                          markMerged: () => setMergeTask(t),
-                          openGraph: (focusId) => { if (t.series_id) setGraphView({ seriesId: t.series_id, focusId }); },
-                          refresh: fetchData,
-                        }}
-                      />
-                    );
-                  })
+                  cards.map(taskCard)
                 )}
-                {doneHasMore && (
+                {doneHidden > 0 && (
                   <button
                     type="button"
                     onClick={() => setDoneLimit((l) => l + DONE_PAGE_SIZE)}
                     className="w-full rounded-lg px-2 py-2 text-left text-[12.5px] tabular-nums text-primary transition-colors hover:bg-muted/50"
                   >
-                    {i18n('kanbanPage.moreTasks', { count: doneCount - doneLimit })}
+                    {i18n('kanbanPage.moreTasks', { count: doneHidden })}
                   </button>
                 )}
               </div>
