@@ -454,7 +454,8 @@
         "veil": "Déposez pour installer ce plugin",
         "many": "Déposez un seul fichier.",
         "format": "Une archive de plugin se termine par .tgz ou .zip.",
-        "folder": "Un dossier ne peut pas être déposé : déposez l’archive .tgz ou .zip du plugin, ou choisissez le dossier."
+        "folder": "Un dossier ne peut pas être déposé : déposez l’archive .tgz ou .zip du plugin, ou choisissez le dossier.",
+        "unreadable": "Le fichier déposé n’a pas pu être lu. Choisissez-le avec « Installer un fichier »."
       },
       "pickFolder": "Choisir un dossier de plugin…",
       "pickArchive": "Choisir une archive de plugin (.tgz ou .zip)…",
