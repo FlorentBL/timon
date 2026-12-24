@@ -95,7 +95,11 @@ If you added an MCP server called `app-<name>` by hand, the matching connector s
 - an `https://` address;
 - a command, such as `npx -y some-mcp-server` or `uvx some-mcp-server`;
 - a `claude mcp add` or `codex mcp add` line, with its `-e`, `--transport` and `--header` options;
+- a `curl` call to an MCP address, with its `-H` headers: Timon keeps the address and the headers, and leaves out the ones the protocol writes itself (`Content-Type`, `Accept`, `Mcp-…`);
+- an install command, such as `curl -fsSL https://example.com/install.sh | sh -s -- --key YOUR_KEY`;
 - a JSON block (`mcpServers`, `servers`, or a single entry). When it describes several servers, you pick one.
+
+An install command describes no server by itself: the script it downloads does. Timon says which service the script comes from and offers **Read the script**. It then downloads the text of the script, without running it or saving it, and looks for the server it declares (`claude mcp add`, `codex mcp add`, an `mcpServers` block, or an `npx` command). The key you pasted fills the matching field; it stays in the window and is not sent when the script is downloaded. Only public `https://` addresses are read, up to 256 KB, and an address that contains a key is not downloaded. If the script declares no server Timon can read, look for the MCP address in the service's documentation. Skills or files the script would also install are not installed.
 
 Timon reads the text on your machine, without an AI model: pasting runs nothing and sends nothing. It then shows what it understood, with a name you can change. A key left empty or written as an example (`YOUR_KEY`, `<token>`, `...`) becomes a password field; a real key in the pasted text is masked on screen. If Timon does not recognise the text, **Fill in by hand** opens the same settings, empty.
 

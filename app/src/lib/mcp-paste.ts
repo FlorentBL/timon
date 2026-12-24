@@ -1,9 +1,12 @@
 /**
  * Reads what a service's documentation hands out — an address, a command line,
- * `claude mcp add` / `codex mcp add`, or a JSON block — into the servers it
- * describes. A plain text reader: nothing is sent, run or fetched.
+ * `claude mcp add` / `codex mcp add`, a `curl` call, or a JSON block — into the
+ * servers it describes. A plain text reader: nothing is sent, run or fetched.
+ * `curl … | sh` describes no server by itself: `readInstallScript` says which
+ * script to read, `mcp-script.ts` reads it.
  */
 import { splitCommandLine, type McpBlank, type McpDraft, type McpPair } from './mcp-draft';
+import { shellCommands, UNKNOWN } from './shell-words';
 
 // ── Credentials ────────────────────────────────────────────────────────
 
@@ -321,7 +324,7 @@ function rawOfEntry(entry: Obj, name?: string): Raw | null {
   return { type: 'stdio', command, args, env: strings(entry.env), name };
 }
 
-function readJson(text: string): McpDraft[] {
+export function readJson(text: string): McpDraft[] {
   const parsed = parseJson(text);
   if (!isObj(parsed)) return [];
   const nested = isObj(parsed.mcp) ? parsed.mcp : parsed;
@@ -419,8 +422,9 @@ function readMcpAdd(words: string[]): Raw | McpDraft[] | null {
   return { type: 'stdio', command: program[0]!, args: program.slice(1), env, name };
 }
 
-function readLine(line: string): McpDraft[] {
-  let words = splitCommandLine(line);
+/** The server a command declares or starts, from its words. */
+export function readCommand(typed: readonly string[]): McpDraft[] {
+  let words = [...typed];
   if ((words[0] === 'claude' || words[0] === 'codex') && words[1] === 'mcp') {
     const read = readMcpAdd(words);
     if (Array.isArray(read)) return read;
@@ -452,14 +456,251 @@ function commandLines(text: string): string[] {
   return lines;
 }
 
+// ── curl ───────────────────────────────────────────────────────────────
+
+const nothingSet = (): undefined => undefined;
+
+/** The options that take the next word: a `curl` or `wget` letter, or a long name. */
+const CURL_LETTERS = 'AbcCdDeEFHKmoPQrtTuUwxXyYz';
+const WGET_LETTERS = 'aeioOPQtTUw';
+const FETCH_VALUED = new Set([
+  'header', 'url', 'request', 'data', 'data-raw', 'data-binary', 'data-ascii', 'data-urlencode', 'json', 'form', 'form-string',
+  'user', 'oauth2-bearer', 'cookie', 'cookie-jar', 'user-agent', 'referer', 'output', 'output-dir', 'output-document', 'output-file',
+  'write-out', 'config', 'max-time', 'connect-timeout', 'retry', 'retry-delay', 'retry-max-time', 'max-redirs', 'limit-rate',
+  'proxy', 'proxy-user', 'noproxy', 'cacert', 'capath', 'cert', 'cert-type', 'key', 'key-type', 'pass', 'pinnedpubkey', 'ciphers',
+  'tls-max', 'proto', 'proto-default', 'proto-redir', 'resolve', 'connect-to', 'interface', 'dns-servers', 'doh-url', 'unix-socket',
+  'range', 'upload-file', 'timeout', 'tries', 'http-user', 'http-password', 'post-data',
+]);
+/** What the MCP client writes itself. */
+const PROTOCOL_HEADER = /^(?:content-type|content-length|accept|accept-encoding|connection|host|user-agent|mcp-.*)$/i;
+
+type Fetched = {
+  url: string | null;
+  /** An address written without its scheme, as many install lines do. */
+  bare: string | null;
+  headers: [string, string][];
+  /** A body is sent: the address is an API, not a file. */
+  body: boolean;
+  /** The password of `-u`, which only travels encoded. */
+  secrets: string[];
+};
+
+const basic = (user: string): string => btoa(String.fromCharCode(...new TextEncoder().encode(user)));
+
+function readFetch(words: readonly string[]): Fetched {
+  const letters = programName(words[0] ?? '') === 'wget' ? WGET_LETTERS : CURL_LETTERS;
+  const out: Fetched = { url: null, bare: null, headers: [], body: false, secrets: [] };
+  const address = (word: string): void => {
+    if (/^https?:\/\//i.test(word)) out.url ??= word;
+    else if (/^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+(?:\/\S*)?$/.test(word)) out.bare ??= `https://${word}`;
+  };
+  const take = (option: string, value: string): void => {
+    if (option === 'url') address(value);
+    else if (option === 'H' || option === 'header') {
+      const header = headerPair(value);
+      if (header && !PROTOCOL_HEADER.test(header[0])) out.headers.push(header);
+    } else if (option === 'u' || option === 'user') {
+      const password = value.slice(value.indexOf(':') + 1);
+      const open = isPlaceholder(password) || isPlaceholder(value);
+      if (!open) out.secrets.push(password);
+      out.headers.push(['Authorization', `Basic ${open ? '' : basic(value)}`]);
+    } else if (option === 'oauth2-bearer') out.headers.push(['Authorization', `Bearer ${value}`]);
+    else if ((option === 'b' || option === 'cookie') && value.includes('=')) out.headers.push(['Cookie', value]);
+    else if (/^(?:d|F|data.*|json|form.*|post-data)$/.test(option)) out.body = true;
+  };
+  for (let i = 1; i < words.length; i += 1) {
+    const word = words[i]!;
+    const long = /^--([A-Za-z0-9][A-Za-z0-9-]*)(?:=([\s\S]*))?$/.exec(word);
+    if (long) {
+      if (FETCH_VALUED.has(long[1]!)) take(long[1]!, long[2] ?? words[i += 1] ?? '');
+    } else if (/^-[^-]/.test(word)) {
+      // `-fsSLo file`, `-XPOST`: letters run together, the first that takes a value takes the rest.
+      const at = [...word].findIndex((letter, index) => index > 0 && letters.includes(letter));
+      if (at !== -1) take(word[at]!, word.slice(at + 1) || (words[i += 1] ?? ''));
+    } else address(word);
+  }
+  return out;
+}
+
+const SHELLS = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'ash']);
+const isShell = (word: string | undefined): boolean => SHELLS.has(programName(word ?? ''));
+const isFetch = (word: string | undefined): boolean => ['curl', 'wget'].includes(programName(word ?? ''));
+
+/** A pasted command as one shell text: continuations joined, cmd and PowerShell ones included, prompts gone. */
+const pastedShell = (body: string): string => body
+  .replace(/[ \t]*(?:\\|\^|`)\r?\n[ \t]*/g, ' ')
+  .replace(/\r?\n[ \t]*(?=--?[A-Za-z])/g, ' ')
+  .replace(/^[ \t]*(?:\$|>|PS>)[ \t]+/gm, '');
+
+const known = (word: string): string => word.split(UNKNOWN).join('<value>');
+
+/** `curl https://…/mcp -H "…"`, one or several; what follows a pipe only reads the answer. */
+function readCurls(body: string): { drafts: McpDraft[]; secrets: string[] } {
+  const drafts: McpDraft[] = [];
+  const secrets: string[] = [];
+  let piped = false;
+  for (const { words, end } of shellCommands(pastedShell(body), nothingSet)) {
+    if (words.length > 0) {
+      const { url, headers, secrets: typed } = readFetch(words.map(known));
+      // An answer handed to an interpreter is a program, not a server.
+      if (piped ? /^(?:node|deno|bun|python\d?|perl|ruby|php|tar|pwsh)$/.test(programName(words[0]!)) : !isFetch(words[0]) || !url) {
+        return { drafts: [], secrets };
+      }
+      if (!piped && url) {
+        drafts.push(draftOf({ type: 'http', url, headers }));
+        secrets.push(...typed);
+      }
+    }
+    piped = end === '|';
+  }
+  return { drafts, secrets };
+}
+
+// ── Install scripts ────────────────────────────────────────────────────
+
+/** `curl … | sh`: a script to read, which may declare a server. */
+export type InstallScript = {
+  /** All the daemon is given: never the arguments, never a key. */
+  url: string;
+  host: string;
+  /** What the script is started with, for its variables. */
+  args: string[];
+  env: Record<string, string>;
+  /** The keys pasted along with it, to mask. */
+  secrets: string[];
+  /** Why the address is not to be downloaded: not https, or a key stands in it. */
+  blocked: 'plain' | 'key' | null;
+};
+
+/** `sudo -E`, `env`, `A=1`: what stands before the program, its variables kept. */
+export function unprefixed(typed: readonly string[], env: Record<string, string> = {}): string[] {
+  const words = [...typed];
+  while (words.length > 0) {
+    const pair = ASSIGNMENT.exec(words[0]!);
+    if (pair) env[pair[1]!] = pair[2]!;
+    else if (words[0] === 'sudo') while (words[1]?.startsWith('-')) words.splice(1, 1);
+    else if (!['env', 'export', 'command', 'exec', 'time'].includes(words[0]!)) break;
+    words.shift();
+  }
+  return words;
+}
+
+/** The arguments of a script read from the standard input: `sh -s -- --key …`. */
+function pipedArgs(words: readonly string[]): string[] {
+  let i = 1;
+  while (i < words.length && /^-[A-Za-z]*$/.test(words[i]!)) {
+    i += 1;
+    if (words[i - 1]!.includes('s')) break;
+  }
+  return words.slice(words[i] === '--' ? i + 1 : i);
+}
+
+/** The arguments of a script given as a file: `sh install.sh --key …`. */
+function fileArgs(words: readonly string[]): string[] {
+  const file = words.findIndex((word, index) => index > 0 && !word.startsWith('-'));
+  return file === -1 ? [] : words.slice(file + 1);
+}
+
+function urlSecrets(address: string): string[] {
+  const secrets: string[] = [];
+  const authority = /^https?:\/\/([^/@?#]+)@/i.exec(address)?.[1];
+  if (authority) secrets.push(authority);
+  for (const [, key, value] of address.matchAll(/[?&]([^=&#]+)=([^&#]+)/g)) {
+    if (namesSecret(key!) || looksLikeKey(value!)) secrets.push(value!);
+  }
+  // Not any long run of letters and digits: a commit in a path is one.
+  return [...secrets, ...address.split(/[/?#]/).filter((part) => KEY_SHAPE.test(part))];
+}
+
+/** The flags of a command and the value each was given. */
+export function flagValues(args: readonly string[]): [string, string][] {
+  return args.flatMap((arg, i): [string, string][] => {
+    const joined = /^(--?[A-Za-z][\w.-]*)=([\s\S]*)$/.exec(arg);
+    if (joined) return [[joined[1]!, joined[2]!]];
+    const value = args[i + 1];
+    return ARG_FLAG.test(arg) && value !== undefined && !value.startsWith('-') ? [[arg, value]] : [];
+  });
+}
+
+/** The script a pasted line downloads and runs; `null` when it does not. */
+export function readInstallScript(text: string): InstallScript | null {
+  const body = bodyOf(text);
+  if (!body || body.length > 64_000 || !/(?:^|[^\w-])(?:curl|wget)(?:\.exe)?\s/i.test(body)) return null;
+  const source = pastedShell(body);
+  const env: Record<string, string> = {};
+  let fetched: Fetched | null = null;
+  let args: string[] | null = null;
+
+  // `sh -c "$(curl …)" "" --key …` and `eval "$(curl …)"`: the first word after the script is its name.
+  const inline = /^(?:sudo\s+(?:-\w+\s+)*)?(?:(?:\S*\/)?(?:ba|z|da|k|a)?sh\s+(?:-[a-z]+\s+)*-[a-z]*c|eval)\s+["']?(?:\$\(|`)\s*((?:curl|wget)\s[^()`]*)[)`]["']?([^\n;|&]*)/.exec(source);
+  if (inline) {
+    const [first] = shellCommands(inline[1]!, nothingSet);
+    const [rest] = shellCommands(inline[2]!, nothingSet);
+    fetched = readFetch(first!.words.map(known));
+    args = rest!.words[0] !== undefined && /^(?:--$|[^-]|$)/.test(rest!.words[0]) ? rest!.words.slice(1) : rest!.words;
+  } else {
+    const commands = [...shellCommands(source, nothingSet)];
+    let before = '';
+    for (const [i, { words: typed, end }] of commands.entries()) {
+      const words = unprefixed(typed, env);
+      if (!fetched) {
+        if (isFetch(words[0])) {
+          fetched = readFetch(words.map(known));
+          // `bash <(curl …) --key …`
+          if (before === '<(') args = commands[i + 1]?.words ?? [];
+        } else if (words.length > 0 && !(end === '<(' && (isShell(words[0]) || words[0] === '.' || words[0] === 'source'))
+          && !/^(?:cd|mkdir|set)$/.test(words[0]!)) return null;
+      } else if (!args && isShell(words[0])) {
+        args = before === '|' ? pipedArgs(words) : fileArgs(words);
+      } else if (!args && words[0]?.startsWith('./')) {
+        args = words.slice(1);
+      }
+      if (args) break;
+      before = end;
+    }
+    // Downloaded and not run on the same line, but a script all the same.
+    if (fetched && !args && !fetched.body && fetched.headers.length === 0 && /^https?:\/\/[^?#]+\.sh(?:[?#]|$)/i.test(fetched.url ?? '')) args = [];
+  }
+  const address = (fetched?.url ?? fetched?.bare)?.replace(/#.*$/, '');
+  if (!fetched || !args || !address || /[<>{}$]/.test(address) || !URL.canParse(address)) return null;
+
+  const inAddress = urlSecrets(address);
+  const secrets = [
+    ...inAddress,
+    ...fetched.secrets,
+    ...fetched.headers.map(([name, value]) => pairOf(name, value, new Map())).filter((pair) => pair.secret).map((pair) => pair.value),
+    ...flagValues(args).filter(([flag, value]) => namesSecret(flag) || looksLikeKey(value)).map(([, value]) => value),
+    ...args.filter((arg) => !arg.startsWith('-') && looksLikeKey(arg)),
+    ...Object.entries(env).filter(([name, value]) => namesSecret(name) || looksLikeKey(value)).map(([, value]) => value),
+  ].filter((value) => !isPlaceholder(value) && !value.includes(UNKNOWN));
+  const { host, protocol } = new URL(address);
+  return { url: address, host, args, env, secrets, blocked: protocol !== 'https:' ? 'plain' : inAddress.length > 0 ? 'key' : null };
+}
+
+// ── The pasted text ────────────────────────────────────────────────────
+
+const bodyOf = (text: string): string => text.trim().replace(/^```[\w-]*\s*\n?/, '').replace(/\n?```$/, '').trim();
+
 /** The servers the text describes; none when it is not recognised. */
 export function readMcpPaste(text: string): McpDraft[] {
-  const body = text.trim().replace(/^```[\w-]*\s*\n?/, '').replace(/\n?```$/, '').trim();
+  const body = bodyOf(text);
   if (!body || body.length > 64_000) return [];
   if (body.startsWith('{') || /^"[^"\n]+"\s*:\s*\{/.test(body)) return readJson(body);
-  const drafts = commandLines(body).map(readLine);
+  if (readInstallScript(body)) return [];
+  if (CURL.test(body)) return readCurls(body).drafts;
+  const drafts = commandLines(body).map((line) => readCommand(splitCommandLine(line)));
   // One line not understood: the whole text is not, rather than half of it.
   return drafts.every((found) => found.length > 0) ? drafts.flat() : [];
+}
+
+const CURL = /^(?:(?:\$|>|PS>)\s+)?curl(?:\.exe)?\s/i;
+
+/** Every key the text carries in clear, an install script's own arguments included. */
+function secretsOfPaste(text: string): string[] {
+  const body = bodyOf(text);
+  const install = readInstallScript(body);
+  if (install) return install.secrets;
+  return [...secretsOf(readMcpPaste(body)), ...(CURL.test(body) ? readCurls(body).secrets : [])];
 }
 
 // ── Keys pasted in clear ───────────────────────────────────────────────
@@ -488,7 +729,7 @@ export function secretsOf(drafts: readonly McpDraft[]): string[] {
 export function redactPaste(shown: string, kept: readonly string[]): { shown: string; kept: string[] } {
   const full = restorePaste(shown, kept);
   const next = [...kept];
-  for (const secret of secretsOf(readMcpPaste(full))) {
+  for (const secret of secretsOfPaste(full)) {
     // Too short to be told apart from the text around it.
     if (secret.length >= 4 && !next.includes(secret)) next.push(secret);
   }

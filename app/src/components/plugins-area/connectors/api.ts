@@ -123,6 +123,15 @@ export function checkServer(body: { id?: string; transport: McpTransportBody }, 
   return send('/api/ui/mcp/check', { ...json('POST', body), signal });
 }
 
+export type ScriptResult =
+  | { ok: true; text: string }
+  | { ok: false; error: { code: string; message: string } };
+
+/** The text of an install script, which the daemon downloads and never runs. Only its address is sent. */
+export function readScript(url: string, signal?: AbortSignal): Promise<ScriptResult> {
+  return send('/api/ui/mcp/script', { ...json('POST', { url }), signal });
+}
+
 /** A server as `GET /api/mcp/:id` answers it: secret values come masked or not at all. */
 export type ServerDetail = {
   id: string;
