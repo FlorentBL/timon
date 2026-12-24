@@ -32,7 +32,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
-import { CHAIN_DONE, dbApi, type TaskRow } from './db.js';
+import { CHAIN_DONE, db, dbApi, type TaskRow } from './db.js';
 import { writeRoles } from './projects.js';
 import { startTaskChain } from './task-chain.js';
 import { reconcileMissingUserSteps } from './verification-loop.js';
@@ -473,8 +473,9 @@ test('the catch-up rule never replays a loop at its bound', async () => {
 });
 
 test('a catch-up pass over complete chains never reads the whole task table', async (t) => {
-  // Only complete chains: what the earlier tests left behind is not the subject.
-  for (const task of dbApi.listTasks()) dbApi.deleteTask(task.id);
+  // Only complete chains: what the earlier tests left unfinished is aged past
+  // the catch-up window.
+  db.prepare('UPDATE tasks SET updated_at = 0').run();
   for (const name of ['wishlist', 'coupons', 'returns']) {
     const code = mkCode(`Add the ${name}`, REVIEWED);
     commitWork(code.wt, name);

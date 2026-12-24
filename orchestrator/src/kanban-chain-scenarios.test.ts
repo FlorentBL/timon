@@ -291,7 +291,7 @@ test('code-self: the coder lands on main and closes with the sha; no review, no 
   assert.deepEqual(descendants([code.id]), [], 'code-self creates nothing after the code task');
 });
 
-test('pins current behaviour: code-self DONE without a sha through the route is BLOCKED as an ABBREVIATED sha, the branch id in the code-gate note read as one', async () => {
+test('code-self DONE without a sha through the route is BLOCKED as a missing sha, not as an abbreviated one', async () => {
   const code = mkCode('Quick fix without sha', { pipeline: 'code-self' });
   commitWork(code.wt, 'quick fix without sha');
   const r = await fetch(`${api}/api/tasks/close`, {
@@ -303,11 +303,9 @@ test('pins current behaviour: code-self DONE without a sha through the route is 
   const task = dbApi.getTask(code.id)!;
   assert.equal(task.status, 'BLOCKED');
   // The route prefixes the comment with `No merged_sha declared for code-self
-  // task timon/task/<id>`; the database guard's 7-39 hex pattern then finds the
-  // first block of the task id and reports a short sha, not a missing one.
+  // task timon/task/<id>`: the hex blocks of that branch name are no short sha.
   const message = decodeDaemonMessage(task.blocked_reason_code);
-  assert.equal(message?.code, 'merge_sha_abbreviated');
-  assert.equal(message?.params.short, code.id.split('-')[0]);
+  assert.equal(message?.code, 'merge_sha_missing');
 });
 
 test('code-group: parts of one repository → grouped merge created by the pilot → doc of the grouped merge', async () => {
