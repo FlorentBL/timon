@@ -12,7 +12,7 @@
  * hides itself while every row it holds paints nothing (a project without a
  * GitHub repository gets none).
  *
- * A row registered with a `section` (client API 25) leaves "Integrations"
+ * A row registered with a `section` (client API 37) leaves "Integrations"
  * for a section of its own, which the panel places after the product
  * section it names (`projectSettingsSections`).
  */

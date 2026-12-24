@@ -230,7 +230,7 @@ export function clientContext(id: string, declaredSlots: readonly string[], subs
           dictation?: DictationEngine;
           /** API 15: read for `mascot.parts` only, a part the manifest declares (`timon.mascot`). */
           mascotPart?: MascotPart;
-          /** API 25: read for `project.settings` only, the panel section the row goes in. */
+          /** API 37: read for `project.settings` only, the panel section the row goes in. */
           section?: ProjectSettingsSectionOptions;
           order?: number;
           children?: SlotChildren;

@@ -455,13 +455,13 @@ test('useChatMission joins the browser contract at wave 24', () => {
   assert.ok(declarations.includes('export function useChatMission(): ChatMissionView | null;'));
 });
 
-test('the Kanban pipelines editor opens in wave 25, with its slot', () => {
-  // A plugin naming `kanban.pipeline.editor` declares 25, which
-  // `SLOT_API_VERSIONS` enforces on the daemon side: a host 24 has no hook.
-  assert.ok(snapshot.apiVersion >= 25);
+test('the Kanban pipelines editor opens in wave 37, with its slot', () => {
+  // A plugin naming `kanban.pipeline.editor` declares 37, which
+  // `SLOT_API_VERSIONS` enforces on the daemon side: a host 36 has no hook.
+  assert.ok(snapshot.apiVersion >= 37);
   assert.equal(UI_KIT.usePipelineEditor, usePipelineEditor);
   assert.ok(platformModuleExports('ui.js').includes('usePipelineEditor'));
-  assert.equal(snapshot.modules['ui.js']?.usePipelineEditor?.since, 25);
+  assert.equal(snapshot.modules['ui.js']?.usePipelineEditor?.since, 37);
   const declarations = readFileSync(join(process.cwd(), '../packages/sdk/src/ui.d.ts'), 'utf8');
   assert.ok(declarations.includes('export function usePipelineEditor(): PipelineEditorValue | null;'));
 });
