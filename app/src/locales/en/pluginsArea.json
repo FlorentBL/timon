@@ -14,6 +14,23 @@
       "installFile": "Install a file",
       "results": "Results"
     },
+    "mobile": {
+      "plugins": "Plugins",
+      "pro": "Pro",
+      "views": "Views",
+      "search": "Search",
+      "closeSearch": "Close the search",
+      "add": "Add",
+      "filters": "Filters",
+      "removeFilter": "Remove the filter {name}",
+      "clearAll": "Clear all",
+      "showResults": "See the results",
+      "server": { "title": "An MCP server", "text": "Paste an address or a command" },
+      "file": { "title": "A plugin file", "text": "From this device" },
+      "modules": { "title": "Timon's modules", "text": "Turn a part of Timon on or off" },
+      "skill": { "title": "A new skill", "text": "Write how you do something" },
+      "import": { "title": "Import skills", "text": "Copy those of your other tools" }
+    },
     "categories": {
       "ai": { "name": "AI providers", "text": "Connect your subscriptions and keys. Your agents run on them." },
       "communication": { "name": "Communication", "text": "Reach your agents, and let them reach you." },

@@ -56,6 +56,11 @@ export const CATEGORY_ICONS: Record<PluginCategory, LucideIcon> = {
   other: Blocks,
 };
 
+/** A plugin took the slot: what it paints is not Timon's to move or to hide. */
+export function useClaimed(slot: string): boolean {
+  return useSlotEntries(slot).some((entry) => !entry.fallback);
+}
+
 /** A slot's occupant, the product's while no plugin took it. */
 export function Piece({ slot, Product }: { slot: string; Product: ComponentType }): ReactElement {
   const claimed = useSlotEntries(slot).length > 0;

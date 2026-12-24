@@ -14,6 +14,23 @@
       "installFile": "Installer un fichier",
       "results": "Résultats"
     },
+    "mobile": {
+      "plugins": "Plugins",
+      "pro": "Pro",
+      "views": "Vues",
+      "search": "Rechercher",
+      "closeSearch": "Fermer la recherche",
+      "add": "Ajouter",
+      "filters": "Filtres",
+      "removeFilter": "Retirer le filtre {name}",
+      "clearAll": "Tout effacer",
+      "showResults": "Voir les résultats",
+      "server": { "title": "Un serveur MCP", "text": "Collez une adresse ou une commande" },
+      "file": { "title": "Un fichier de plugin", "text": "Depuis cet appareil" },
+      "modules": { "title": "Les modules de Timon", "text": "Activer ou couper une partie de Timon" },
+      "skill": { "title": "Un nouveau skill", "text": "Écrivez votre façon de faire" },
+      "import": { "title": "Importer des skills", "text": "Copiez ceux de vos autres outils" }
+    },
     "categories": {
       "ai": { "name": "Fournisseurs d'IA", "text": "Branchez vos abonnements et vos clés. Vos agents tournent dessus." },
       "communication": { "name": "Communication", "text": "Parlez à vos agents, et laissez-les vous joindre." },
