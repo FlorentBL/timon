@@ -62,6 +62,10 @@ then **Time in status**, how long it has had that status. A task from before
 Timon recorded this shows the time of its last edit as the status change; the
 value is exact from the first status change after the upgrade.
 
+A card never shows a long block reason in full: it keeps three lines, and
+**Show more** unfolds it in place, with its own scroll when it is very long.
+The task form always gives the whole text.
+
 Creating a task can lead to execution by the dispatcher. The following creates real work for an existing agent:
 
 ```bash
