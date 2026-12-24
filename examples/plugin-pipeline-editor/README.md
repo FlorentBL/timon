@@ -8,7 +8,7 @@ instructions to change, then save or discard. A built-in is duplicated first.
 The product's editor comes back as soon as the plugin is removed.
 
 The component takes no props: it reads `usePipelineEditor()` from
-`@timon/ui` (client API 25). It holds no access to the daemon: the page reads
+`@timon/ui` (client API 37). It holds no access to the daemon: the page reads
 the pipelines, keeps one draft per pipeline (unsaved changes survive a change
 of selection and are confirmed before the page is left), and saves them with
 the version they were read at. `edit({ name, steps })` replaces the draft

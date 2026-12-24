@@ -143,7 +143,7 @@ export type {
 } from './contract/automation.js';
 
 /**
- * Kanban pipelines and approvals, API 25. `ctx.kanban.pipelines` reads the
+ * Kanban pipelines and approvals, API 37. `ctx.kanban.pipelines` reads the
  * built-ins and the pipelines the plugin owns, and writes only those
  * (`kanban-pipelines:read` / `kanban-pipelines:write`); `registerStepKind` and
  * `registerProof` contribute a daemon-run job step and a proof, named
@@ -712,8 +712,8 @@ export type AgentsViewOptions = {
 
 /**
  * The section of a project's panel a `project.settings` row goes in (client
- * API 25). Without one, the row sits under "Integrations"; a Timon older than
- * API 25 ignores it the same way.
+ * API 37). Without one, the row sits under "Integrations"; a Timon older than
+ * API 37 ignores it the same way.
  */
 export type ProjectSettingsSectionOptions = {
   /**
@@ -824,7 +824,7 @@ export type ClientContext = {
      * hidden. The host owns the editing row (grip, eye) and makes the entry's
      * own content inert meanwhile: paint a plain link, nothing more.
      *
-     * In `project.settings`, `section` (API 25) puts the row in a section of
+     * In `project.settings`, `section` (API 37) puts the row in a section of
      * its own in the project's panel, placed after the product section it
      * names; it throws on any other slot. An older host ignores it and paints
      * the row under "Integrations".

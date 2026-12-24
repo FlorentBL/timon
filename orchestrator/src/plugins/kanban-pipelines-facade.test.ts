@@ -1,5 +1,5 @@
 /**
- * `ctx.kanban.pipelines` and `ctx.approvals` (API 25): refusals first (each
+ * `ctx.kanban.pipelines` and `ctx.approvals` (API 37): refusals first (each
  * method and each register call without its permission, an anonymous
  * request, an account without `kanban-pipelines:manage`), then what a plugin
  * sees and changes (its own pipelines only), the REST routes' error shapes,

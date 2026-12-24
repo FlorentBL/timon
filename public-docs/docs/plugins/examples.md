@@ -2056,9 +2056,9 @@ export function apply(ctx) {
 
 ## Replace the Kanban pipelines editor {#pipeline-editor}
 
-Source: `examples/plugin-pipeline-editor`. Manifest ID: `example-pipeline-editor`. Minimum API: **25**.
+Source: `examples/plugin-pipeline-editor`. Manifest ID: `example-pipeline-editor`. Minimum API: **37**.
 
-API 21. One registration in the single kanban.pipeline.editor slot replaces the body of the /kanban/pipelines page. This template draws a plain editor: the pipelines in a list, the selected one's steps one line each, and for a pipeline of the account its name and each step's instructions to change, then save or discard; a built-in offers Duplicate to edit. The component reads usePipelineEditor(): the pipelines, the selection, readOnly and canEdit, one draft per pipeline through edit(), save(), discard(), duplicate(), remove(), and what a refused save left: issues on their step and field, conflict when the pipeline changed elsewhere. The plugin holds no access to the daemon: Timon reads and writes the pipelines. Remove the plugin and Timon's own editor comes back.
+API 37. One registration in the single kanban.pipeline.editor slot replaces the body of the /kanban/pipelines page. This template draws a plain editor: the pipelines in a list, the selected one's steps one line each, and for a pipeline of the account its name and each step's instructions to change, then save or discard; a built-in offers Duplicate to edit. The component reads usePipelineEditor(): the pipelines, the selection, readOnly and canEdit, one draft per pipeline through edit(), save(), discard(), duplicate(), remove(), and what a refused save left: issues on their step and field, conflict when the pipeline changed elsewhere. The plugin holds no access to the daemon: Timon reads and writes the pipelines. Remove the plugin and Timon's own editor comes back.
 
 Permissions: none. Read the [related guide](slots.md).
 
@@ -2133,9 +2133,9 @@ export function apply(ctx) {
 
 ## A step of your own in Kanban pipelines {#kanban-step}
 
-Source: `examples/plugin-kanban-step`. Manifest ID: `kanban-step-example`. Minimum API: **25**.
+Source: `examples/plugin-kanban-step`. Manifest ID: `kanban-step-example`. Minimum API: **37**.
 
-API 21. A behavior plugin that adds a step kind and a proof to Kanban pipelines with `ctx.kanban.pipelines.registerStepKind` and `registerProof` (`kanban-pipelines:extend`). The step runs in the daemon once every part of a job is complete, here a report of the job's parts in the notification center; the proof checks a number it hands over. Both are declared with the closed field vocabulary of the pipelines, so the editor lists the kind in the + after the part stack and draws its settings itself. Both go when the plugin is disabled: a job whose pipeline still names them waits, it never runs a built-in step instead.
+API 37. A behavior plugin that adds a step kind and a proof to Kanban pipelines with `ctx.kanban.pipelines.registerStepKind` and `registerProof` (`kanban-pipelines:extend`). The step runs in the daemon once every part of a job is complete, here a report of the job's parts in the notification center; the proof checks a number it hands over. Both are declared with the closed field vocabulary of the pipelines, so the editor lists the kind in the + after the part stack and draws its settings itself. Both go when the plugin is disabled: a job whose pipeline still names them waits, it never runs a built-in step instead.
 
 Permissions: `kanban-pipelines:extend`, `notify`. Read the [related guide](kanban-pipelines.md).
 

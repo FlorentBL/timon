@@ -264,7 +264,7 @@ export type PageOptions = {
 
 /**
  * The section of a project's panel a `project.settings` row goes in (client
- * API 25). Without one, the row sits under "Integrations", as before.
+ * API 37). Without one, the row sits under "Integrations", as before.
  *
  * Copy of the SDK's `ProjectSettingsSectionOptions`, held to it by
  * `app/sdk-guards/sdk-mirrors.ts`.
@@ -379,8 +379,8 @@ export type RegisterOptions = {
   mascotPart?: MascotPart;
   /**
    * The section of a project's panel a `project.settings` row goes in
-   * (client API 25), refused on any other slot. Without it, the row sits
-   * under "Integrations"; a host older than 25 ignores it the same way.
+   * (client API 37), refused on any other slot. Without it, the row sits
+   * under "Integrations"; a host older than 37 ignores it the same way.
    */
   section?: ProjectSettingsSectionOptions;
   /**

@@ -3,12 +3,12 @@ title: Kanban pipelines
 sidebar_position: 13.86
 ---
 
-A [Kanban pipeline](../usage/kanban.md#custom-pipelines) says which steps follow a task: code, review, merge, doc, the GitHub steps of a pull request. Your plugin can read and manage the pipelines it owns, list the approvals waiting on a chain, follow both through events, and add its own steps and proofs, all through the SDK. Requires `apiVersion: 25`.
+A [Kanban pipeline](../usage/kanban.md#custom-pipelines) says which steps follow a task: code, review, merge, doc, the GitHub steps of a pull request. Your plugin can read and manage the pipelines it owns, list the approvals waiting on a chain, follow both through events, and add its own steps and proofs, all through the SDK. Requires `apiVersion: 37`.
 
 ```json
 "timon": {
   "id": "acme-notes",
-  "apiVersion": 25,
+  "apiVersion": 37,
   "permissions": ["kanban-pipelines:read", "kanban-pipelines:write", "kanban-pipelines:extend", "approvals:read", "events:subscribe"]
 }
 ```

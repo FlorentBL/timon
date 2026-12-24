@@ -7,7 +7,7 @@ Read `lib/index.js` (about 60 lines), copy the folder, change the manifest
 
 Needs: `kanban-pipelines:extend` (sensitive: the step runs in the daemon for
 every job whose pipeline names it) and `notify`, for the report. The manifest
-declares API 25.
+declares API 37.
 
 Once installed and enabled, open **Kanban › Pipelines**, select one of your
 pipelines, and click the **+** after the part stack: **Post a summary** is

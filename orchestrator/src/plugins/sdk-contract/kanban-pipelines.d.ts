@@ -1,6 +1,6 @@
 // Generated from packages/sdk/src/contract/kanban-pipelines.ts by packages/sdk/scripts/gen-daemon-contract.mjs: do not edit.
 /**
- * `ctx.kanban.pipelines` and `ctx.approvals` (API 25): the Kanban pipelines a
+ * `ctx.kanban.pipelines` and `ctx.approvals` (API 37): the Kanban pipelines a
  * plugin owns, the step kinds and proofs it contributes, and the approvals
  * waiting on the caller's chains.
  *
