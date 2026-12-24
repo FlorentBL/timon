@@ -360,7 +360,6 @@
       },
       "alreadyInstalled": "Versie {version} is al geïnstalleerd. Installeren vervangt haar.",
       "replacesPackage": "Deze id hoorde bij {pkg}, een ander pakket dat niet meer is geïnstalleerd. Dit pakket installeren trekt in wat aan {pkg} was toegekend: kluisgeheimen, geopende hosts, goedkeuringen. De instellingen en opgeslagen gegevens worden verwijderd (geheime instellingen moeten opnieuw worden ingevoerd) en de gegevensmap gaat naar de prullenbak. Gebruikersverbindingen gaan terug naar goedkeuring en hun sleutels worden verwijderd.",
-      "updatesUnsigned": "Update vanaf een niet-ondertekende kopie van dit pakket: gegevens, instellingen en toekenningen blijven behouden.",
       "childReplacesPackage": "{id}, meegebracht door deze bundel, neemt een id over die hoorde bij {pkg}, een ander pakket dat niet meer is geïnstalleerd. Installeren trekt in wat aan {pkg} was toegekend: kluisgeheimen, geopende hosts, goedkeuringen. De instellingen en opgeslagen gegevens worden verwijderd (geheime instellingen moeten opnieuw worden ingevoerd) en de gegevensmap gaat naar de prullenbak. Gebruikersverbindingen gaan terug naar goedkeuring en hun sleutels worden verwijderd.",
       "childrenAccess": {
         "title": "De plug-ins die deze bundel meebrengt",

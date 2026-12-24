@@ -1,5 +1,6 @@
 import { Suspense, type ReactNode } from 'react';
 import { PluginsAreaData } from '@/components/plugins-area/area-data';
+import { InstallPageData } from '@/components/plugins-area/install-page';
 import { PluginsShell } from '@/components/plugins-area/shell';
 import { AreaSourcesData } from '@/components/plugins-area/sources';
 
@@ -8,7 +9,9 @@ export default function PluginsLayout({ children }: { children: ReactNode }) {
     <Suspense fallback={null}>
       <PluginsAreaData>
         <AreaSourcesData>
-          <PluginsShell>{children}</PluginsShell>
+          <InstallPageData>
+            <PluginsShell>{children}</PluginsShell>
+          </InstallPageData>
         </AreaSourcesData>
       </PluginsAreaData>
     </Suspense>

@@ -496,7 +496,37 @@
       },
       "alreadyInstalled": "Version {version} is already installed. Installing replaces it.",
       "replacesPackage": "This id belonged to {pkg}, a different package that is no longer installed. Installing this one withdraws what {pkg} was granted: vault secrets, opened hosts, approvals. Its settings and stored data are deleted (secret settings must be typed again) and its data folder is moved to the trash. User connections go back to approval and their keys are deleted.",
-      "updatesUnsigned": "Update from an unsigned copy of this package: its data, settings and grants are kept.",
+      "replaced": {
+        "signedOverCopy": "This file is signed. It replaces the unsigned development copy installed here (version {version}); its data, settings and grants are kept.",
+        "signedOverFolder": "This file is signed. It replaces the unsigned development copy that runs here from a folder on this machine (version {version}): Timon stops using that folder, and its files stay as they are. The plugin's data, settings and grants are kept.",
+        "signedAfterUnsigned": "This file is signed. An unsigned development copy was installed here before: its data, settings and grants are kept.",
+        "overFolder": "Version {version} runs here from a folder on this machine. Once this file is installed, Timon stops using that folder; its files stay as they are."
+      },
+      "signedBy": {
+        "timon": {
+          "title": "Signed by Timon",
+          "body": "This file was signed with Timon's key and its content has not changed since. Once installed, the plugin runs inside Timon with the rights of your account."
+        },
+        "catalog": {
+          "title": "Signed by the Timon catalog",
+          "body": "This file was signed with the catalog's key and its content has not changed since. The signature does not say that a person reviewed its code. Once installed, the plugin runs inside Timon with the rights of your account. Only install plugins from authors you trust."
+        }
+      },
+      "asks": "What this plugin asks for",
+      "backTo": "Install a file",
+      "sameAgain": "Reinstall",
+      "update": "Update",
+      "blocked": "This file cannot be installed. See why",
+      "toAccept": "Accept the sensitive permissions below first",
+      "running": "Another plugin is being installed. Try again once it is done.",
+      "textCut": "Only the beginning of this text is shown.",
+      "facts": {
+        "package": "Package",
+        "signature": "Signature",
+        "api": "Plugin interface",
+        "apiValue": "{needed} (this Timon has {current})",
+        "node": "Node"
+      },
       "childReplacesPackage": "{id}, brought by this bundle, takes an id that belonged to {pkg}, a different package that is no longer installed. Installing it withdraws what {pkg} was granted: vault secrets, opened hosts, approvals. Its settings and stored data are deleted (secret settings must be typed again) and its data folder is moved to the trash. User connections go back to approval and their keys are deleted.",
       "childrenAccess": {
         "title": "The plugins this bundle brings",

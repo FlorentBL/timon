@@ -41,13 +41,19 @@ export type PageModel = {
   route: string | null;
   contains: string[];
   modifies: string[];
-  declares: Record<string, 'single' | 'list' | 'keyed'>;
+  /** Place it opens to others, by name: `single`, `list` or `keyed`. */
+  declares: Record<string, string>;
   permissions: string[];
   sensitive: string[];
   hosts: string[];
   /** What the waiting update asks for that is not granted to the installed version. */
   addedPermissions: string[];
   slides: string[];
+  license: string | null;
+  /** Addresses a click opens. */
+  homepage: string | null;
+  repository: string | null;
+  support: string | null;
 };
 
 function added(next: readonly string[], now: readonly string[]): string[] {
@@ -120,6 +126,10 @@ export function pageModel(
     hosts: installed?.httpHosts ?? [],
     addedPermissions,
     slides: installedStills.length > 0 ? installedStills : catalogStills,
+    license: plugin?.license ?? null,
+    homepage: plugin?.homepage ?? null,
+    repository: plugin?.repository ?? null,
+    support: plugin?.support ?? null,
   };
 }
 

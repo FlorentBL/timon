@@ -496,7 +496,37 @@
       },
       "alreadyInstalled": "La version {version} est déjà installée. L'installation la remplace.",
       "replacesPackage": "Cet identifiant appartenait à {pkg}, un autre paquet qui n'est plus installé. Installer celui-ci retire ce qui avait été accordé à {pkg} : secrets du coffre, hôtes ouverts, approbations. Ses réglages et ses données sont effacés (les réglages secrets devront être ressaisis) et son dossier de données part en corbeille. Les connexions des utilisateurs repassent en attente d'approbation et leurs clés sont effacées.",
-      "updatesUnsigned": "Mise à jour depuis une copie non signée de ce paquet : ses données, ses réglages et ses autorisations sont conservés.",
+      "replaced": {
+        "signedOverCopy": "Ce fichier est signé. Il remplace la copie de développement non signée installée ici (version {version}) ; ses données, ses réglages et ses autorisations sont conservés.",
+        "signedOverFolder": "Ce fichier est signé. Il remplace la copie de développement non signée qui tourne ici depuis un dossier de cette machine (version {version}) : Timon n'utilisera plus ce dossier, et ses fichiers restent tels quels. Les données, les réglages et les autorisations du plugin sont conservés.",
+        "signedAfterUnsigned": "Ce fichier est signé. Une copie de développement non signée était installée ici : ses données, ses réglages et ses autorisations sont conservés.",
+        "overFolder": "La version {version} tourne ici depuis un dossier de cette machine. Une fois ce fichier installé, Timon n'utilisera plus ce dossier ; ses fichiers restent tels quels."
+      },
+      "signedBy": {
+        "timon": {
+          "title": "Signé par Timon",
+          "body": "Ce fichier a été signé avec la clé de Timon et son contenu n'a pas changé depuis. Une fois installé, le plugin s'exécute dans Timon avec les droits de votre compte."
+        },
+        "catalog": {
+          "title": "Signé par le catalogue Timon",
+          "body": "Ce fichier a été signé avec la clé du catalogue et son contenu n'a pas changé depuis. La signature ne dit pas qu'une personne a relu son code. Une fois installé, le plugin s'exécute dans Timon avec les droits de votre compte. N'installez que des plugins d'auteurs de confiance."
+        }
+      },
+      "asks": "Ce que ce plugin demande",
+      "backTo": "Installer un fichier",
+      "sameAgain": "Réinstaller",
+      "update": "Mettre à jour",
+      "blocked": "Ce fichier ne peut pas être installé. Voir pourquoi",
+      "toAccept": "Acceptez d'abord les autorisations sensibles ci-dessous",
+      "running": "Un autre plugin est en cours d'installation. Réessayez quand il aura fini.",
+      "textCut": "Seul le début de ce texte est affiché.",
+      "facts": {
+        "package": "Paquet",
+        "signature": "Signature",
+        "api": "Interface de plugin",
+        "apiValue": "{needed} (ce Timon a la {current})",
+        "node": "Node"
+      },
       "childReplacesPackage": "{id}, apporté par ce bundle, reprend un identifiant qui appartenait à {pkg}, un autre paquet qui n'est plus installé. L'installer retire ce qui avait été accordé à {pkg} : secrets du coffre, hôtes ouverts, approbations. Ses réglages et ses données sont effacés (les réglages secrets devront être ressaisis) et son dossier de données part en corbeille. Les connexions des utilisateurs repassent en attente d'approbation et leurs clés sont effacées.",
       "childrenAccess": {
         "title": "Les plugins qu'apporte ce bundle",

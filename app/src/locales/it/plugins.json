@@ -360,7 +360,6 @@
       },
       "alreadyInstalled": "La versione {version} è già installata. L’installazione la sostituisce.",
       "replacesPackage": "Questo id apparteneva a {pkg}, un pacchetto diverso che non è più installato. Installando questo si revoca ciò che era stato concesso a {pkg}: segreti del vault, host aperti, approvazioni. Le sue impostazioni e i dati salvati vengono eliminati (le impostazioni segrete vanno digitate di nuovo) e la sua cartella dei dati viene spostata nel cestino. Le connessioni degli utenti tornano in attesa di approvazione e le loro chiavi vengono eliminate.",
-      "updatesUnsigned": "Aggiornamento da una copia non firmata di questo pacchetto: i suoi dati, impostazioni e concessioni vengono conservati.",
       "childReplacesPackage": "{id}, portato da questo bundle, prende un id che apparteneva a {pkg}, un pacchetto diverso che non è più installato. Installandolo si revoca ciò che era stato concesso a {pkg}: segreti del vault, host aperti, approvazioni. Le sue impostazioni e i dati salvati vengono eliminati (le impostazioni segrete vanno digitate di nuovo) e la sua cartella dei dati viene spostata nel cestino. Le connessioni degli utenti tornano in attesa di approvazione e le loro chiavi vengono eliminate.",
       "childrenAccess": {
         "title": "I plugin che porta questo bundle",

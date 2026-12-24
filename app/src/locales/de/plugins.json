@@ -360,7 +360,6 @@
       },
       "alreadyInstalled": "Version {version} ist bereits installiert. Die Installation ersetzt sie.",
       "replacesPackage": "Diese ID gehörte zu {pkg}, einem anderen, nicht mehr installierten Paket. Die Installation dieses Pakets entzieht, was {pkg} gewährt wurde: Tresor-Geheimnisse, geöffnete Hosts, Freigaben. Seine Einstellungen und gespeicherten Daten werden gelöscht (geheime Einstellungen müssen neu eingegeben werden), und sein Datenordner kommt in den Papierkorb. Benutzerverbindungen gehen zurück in die Freigabe, und ihre Schlüssel werden gelöscht.",
-      "updatesUnsigned": "Update von einer unsignierten Kopie dieses Pakets: Daten, Einstellungen und Gewährungen bleiben erhalten.",
       "childReplacesPackage": "{id}, das dieses Paketbündel mitbringt, übernimmt eine ID, die zu {pkg} gehörte, einem anderen, nicht mehr installierten Paket. Die Installation entzieht, was {pkg} gewährt wurde: Tresor-Geheimnisse, geöffnete Hosts, Freigaben. Seine Einstellungen und gespeicherten Daten werden gelöscht (geheime Einstellungen müssen neu eingegeben werden), und sein Datenordner kommt in den Papierkorb. Benutzerverbindungen gehen zurück in die Freigabe, und ihre Schlüssel werden gelöscht.",
       "childrenAccess": {
         "title": "Die Plugins, die dieses Bündel mitbringt",

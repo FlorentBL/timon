@@ -360,7 +360,6 @@
       },
       "alreadyInstalled": "Wersja {version} jest już zainstalowana. Instalacja ją zastąpi.",
       "replacesPackage": "Ten identyfikator należał do {pkg}, innego pakietu, który nie jest już zainstalowany. Instalacja tego odbiera to, co przyznano {pkg}: sekrety z sejfu, otwarte hosty, zatwierdzenia. Jego ustawienia i zapisane dane zostaną usunięte (sekretne ustawienia trzeba wpisać ponownie), a jego folder danych trafi do kosza. Połączenia użytkowników wracają do zatwierdzania, a ich klucze są usuwane.",
-      "updatesUnsigned": "Aktualizacja z niepodpisanej kopii tego pakietu: jego dane, ustawienia i przyznane uprawnienia zostają zachowane.",
       "childReplacesPackage": "{id}, dostarczany przez ten pakiet, zajmuje identyfikator, który należał do {pkg}, innego pakietu, który nie jest już zainstalowany. Instalacja odbiera to, co przyznano {pkg}: sekrety z sejfu, otwarte hosty, zatwierdzenia. Jego ustawienia i zapisane dane zostaną usunięte (sekretne ustawienia trzeba wpisać ponownie), a jego folder danych trafi do kosza. Połączenia użytkowników wracają do zatwierdzania, a ich klucze są usuwane.",
       "childrenAccess": {
         "title": "Wtyczki dostarczane przez ten pakiet",

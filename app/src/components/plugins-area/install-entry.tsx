@@ -1,18 +1,22 @@
 'use client';
 
 /** "Install a file": the gallery's panel, in a dialog. Superadmin only. */
-import { useState, type ReactElement } from 'react';
+import { useEffect, useState, type ReactElement } from 'react';
 import { Upload } from 'lucide-react';
 import { PluginInstallPanel } from '@/components/plugin-install-panel';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { t } from '@/lib/i18n';
 import { usePluginsArea } from './area-data';
+import { useInstallPage } from './install-page';
 import type { SpaceGesture } from './space-nav';
 
 /** The gesture, `null` without the right, and the dialog it opens. */
 export function useInstallFile(): { gesture: SpaceGesture | null; dialog: ReactElement | null } {
   const { canInstall, reload } = usePluginsArea();
   const [open, setOpen] = useState(false);
+  // The plugin picked in this window has a page: the window makes way for it.
+  const token = useInstallPage()?.session.preview?.token ?? null;
+  useEffect(() => { if (token) setOpen(false); }, [token]);
   if (!canInstall) return { gesture: null, dialog: null };
   return {
     gesture: {
