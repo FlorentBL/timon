@@ -152,7 +152,7 @@ export const BUNDLED_IDENTITY: Readonly<Record<string, BundledIdentity>> = Objec
   '@timon/http': page('/dashboard'),
   '@timon/users': identity('behavior'),
   // The shared pieces of the Plugins area are its own fallbacks.
-  '@timon/plugins': page('/plugins', ['nav.item', 'plugins.tile', 'plugins.row', 'plugins.install', 'plugins.empty', 'plugins.bento', 'plugins.worlds', 'plugins.types', 'plugins.pro']),
+  '@timon/plugins': page('/plugins', ['nav.item', 'plugins.tile', 'plugins.row', 'plugins.install', 'plugins.empty', 'plugins.bento', 'plugins.types', 'plugins.pro']),
   '@timon/secrets-vault': page('/secrets', ['nav.item', 'chat.secret']),
   // The layout also paints the cockpit clock.
   '@timon/ui-layout': identity(['layout', 'widget'], { slots: ['root', 'cockpit.widget'], declares: LAYOUT_DECLARES }),

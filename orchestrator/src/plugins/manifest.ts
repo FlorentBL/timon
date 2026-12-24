@@ -285,9 +285,8 @@ import { classifyAddress } from './net-guard.js';
  * `usePluginEmptyState` (docs/SDK-COMPAT.md §183).
  * And the bento at the head of Discover, `plugins.bento`, read through
  * `usePluginBento`.
- * And the head of the Plugins area: the two worlds, `plugins.worlds`, and the
- * type chips, `plugins.types`, read through `usePluginWorlds` and
- * `usePluginTypes`.
+ * And the head of the Plugins area: the type chips, `plugins.types`, read
+ * through `usePluginTypes`.
  * And the call to Timon Pro, `plugins.pro`, read through `usePluginPro`.
  * And the card connectors and skills share: `items.tile`, `items.row` and
  * `items.page`, read through `useItemTile`, `useItemRow` and `useItemPage`
@@ -401,7 +400,6 @@ export const SLOT_API_VERSIONS: Readonly<Record<string, number>> = Object.freeze
   'plugins.empty': 37,
   'plugins.bento': 37,
   'plugins.cover': 37,
-  'plugins.worlds': 37,
   'plugins.types': 37,
   'plugins.pro': 37,
   'items.tile': 37,
