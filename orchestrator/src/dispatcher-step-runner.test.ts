@@ -156,8 +156,12 @@ test('an edit of the pipeline during the launch moves neither the base check nor
   const stop = startDispatcher(40);
   stopTicks = stop;
   try {
-    // Cutting a worktree takes a few seconds on a loaded machine.
-    await until(() => dbApi.getTask(id)?.status !== 'PENDING', 60_000);
+    // Cutting a worktree takes a few seconds on a loaded machine. The task is
+    // claimed before its mission exists: wait for the mission, or a refusal.
+    await until(() => {
+      const t = dbApi.getTask(id);
+      return t?.status === 'BLOCKED' || !!(t?.mission_id && dbApi.getMission(t.mission_id));
+    }, 60_000);
   } finally {
     stop();
     host.execAsync = originalExecAsync;
