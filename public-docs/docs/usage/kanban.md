@@ -189,7 +189,7 @@ From the board, the task's own model is one picker: in the task form, under **Ex
 
 You do not have to create tasks one by one. Ask the agent you are talking to to plan a job on the Kanban: it opens the planner card in the chat, cut into **blocs**. A bloc is a set of tasks that leave together, to the same place and with the same models. The agent proposes the blocs, says in one line why it cut each one that way, and proposes where each goes; you decide.
 
-Each bloc is one card, in two parts one above the other. On top, its name, the agent's reason (or what is missing) and its tasks, each with its description. Below, one row: the **Pipeline** menu, the main choice, then the crew, and at the far right a **Customise** button for its two settings, the models and the integration. The crew is the avatars of the agents that will run the bloc's pipeline in this project, in the order of its steps (a person's step shows the person, a bloc sent to a new mission its pilot); hover or focus one for its name, its steps and the model each runs with, and when several agents share a step the least busy takes it. An agent whose model or fallback you changed for this series wears an accent ring. The **Pipeline** menu opens a list in three groups:
+Each bloc is one card, in two parts one above the other. On top, its name, the agent's reason (or what is missing) and its tasks, each with its description. Below, one row: the **Pipeline** menu, the main choice, then the crew, and at the far right a **Customise** button for its two settings, the models and the integration. The crew is the avatars of the agents that will run the bloc's pipeline in this project, in the order of its steps (a person's step shows the person, a bloc sent to a new mission its pilot); hover or focus one for its name, its steps and the model each runs with, and when several agents share a step the least busy takes it (a step run by an agent type whose role has a pinned agent shows that agent only). An agent whose model or fallback you changed for this series wears an accent ring. The **Pipeline** menu opens a list in three groups:
 
 - **A pipeline, on the Kanban**: every [pipeline](#custom-pipelines) your account can use. One that cannot run in this project is listed disabled, with the reason.
 - **Without a pipeline, in sequence**: **In this mission** (the agent you are talking to does the work itself) or **In a new mission** (a fresh mission takes the bloc).
@@ -585,8 +585,8 @@ Without the right to manage Kanban pipelines, the page is read-only and says
 so.
 
 Each setting of the inspector shows its label above its control, and what the
-control means or resolves to ("from the agent", the least busy agent of the
-type) in a lighter line under it.
+control means or resolves to ("from the agent", the agent of the
+type, [chosen as above](#steps-run-by-an-agent-type)) in a lighter line under it.
 
 ### A pipeline's integration
 
@@ -655,10 +655,24 @@ and decides on a `verdict` field (`pass` passes); a merger lands the branch
 and proves its `merged_sha`; any other type works without Git and passes on
 its contract.
 
-**Who runs it.** An agent of that type in the task's project, never a named
-agent: when the project has several, the **least busy** runs the step (the
-fewest tasks waiting or running, ties by name), chosen when the step's task is
-dispatched. A pipeline is offered in a project only when every agent type it
+**Who runs it.** An agent of that type in the task's project; the step names no
+agent. When the project has several, Timon takes, in this order:
+
+1. the agent you chose for the task, if it is of that type: for the entry step,
+   and when a code step is done again (after a review asked for changes, for
+   instance);
+2. else the agent [pinned](#which-agent-and-model-run-a-task) to the matching role, if it is of
+   that type (`code` for a coder, `review` for a reviewer, `merge` for a merger,
+   `research`, `chore` for ops, `doc` for a librarian; for a role of your own,
+   the role of the step's task);
+3. else the **least busy** (the fewest tasks waiting or running, ties by name),
+   chosen when the step's task is dispatched.
+
+An agent whose folder no longer exists is passed over while another of the type
+can work. When the agent you chose does not run the task, its creation says who
+will, and why.
+
+A pipeline is offered in a project only when every agent type it
 uses has an agent there; otherwise the planner card and the **New task** form
 show it disabled with the reason (**Not available in this project: no research
 agent in this project**), and `kanban_plan`, `kanban_add` and
@@ -832,7 +846,7 @@ pipeline it sits in:
 | --- | --- |
 | `name`, `icon`, `description` | How the step shows in the library and on the canvas |
 | `executor` | Who runs it: `agent`, or `human` for a step a person takes ([A person's step](#a-persons-step)) |
-| `agentType` | An agent's step: the agent role whose least busy agent in the task's project runs it ([Steps run by an agent type](#steps-run-by-an-agent-type)) |
+| `agentType` | An agent's step: the agent role one of whose agents in the task's project runs it ([Steps run by an agent type](#steps-run-by-an-agent-type)) |
 | `repository`, `passWhen` | An agent's step: what it does to Git (`none`, `reads_worktree`, `writes_worktree`, `merges_branch`; the agent type's default when left out) and how it passes (`contract`, `decision` on an enum field, `approved_by_human`; what its proofs say when left out) |
 | `kind`, `runner` | A template saved before agent types: what Timon did with the step (`code`, `review`, `merge` or `doc`) and its post or named agent. Still read and run as written; sending an `agentType` in a change converts the template |
 | `assignee` | A person's step only: `owner` (the chain's owner, the default) or `{ "user": "<account id>" }` |

@@ -919,7 +919,7 @@ export function spawnAgentStep(
   feedback?: { heading: string; body: string },
 ): string {
   const project = projectOfTask(root);
-  const runner = stepRunnerOf(definition, step, project) ?? root.agent_name;
+  const runner = stepRunnerOf(definition, step, project, { chosen: root.agent_name, iteration }) ?? root.agent_name;
   const id = randomUUID();
   const description = [
     `Step \`${step.id}\` of the chain of [${root.id}] "${root.title}" (round ${iteration}). It follows ${task.type} task [${task.id}].`,
@@ -1010,10 +1010,12 @@ export function spawnRepairIteration(
       : 'You are the first step of this chain to write in the repository: the dispatcher gives you the chain\'s own branch and worktree.',
   ].join('\n');
 
-  // The code step's named agent, or the least busy agent of its type, when it
-  // has one: the iteration is that step again, and the dispatcher routes it
-  // there in any case.
-  const coder = stepRunnerOf(definitionOf(chain, root.pipeline), at.step, projectOfTask(root), undefined) ?? root.agent_name;
+  // The code step's named agent, or the agent of its type `stepRunnerOf`
+  // picks, when it has one: the iteration is that step again, and the
+  // dispatcher routes it there in any case.
+  const coder = stepRunnerOf(definitionOf(chain, root.pipeline), at.step, projectOfTask(root), {
+    chosen: root.agent_name, iteration: nextIter,
+  }) ?? root.agent_name;
   dbApi.createTask(codeId, `${root.title} [iter:${nextIter}]`, coder, {
     description,
     priority: root.priority,

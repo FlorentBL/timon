@@ -14,7 +14,7 @@ import { getKanbanPipelineForAccount } from './kanban-pipelines.js';
 import { unresolvedTemplateStep } from './kanban-step-templates.js';
 import { projectDefinitionOf } from './kanban-pipeline-adjustments.js';
 import { isChainRoot } from './pipeline-chain.js';
-import { stepRunnerOf } from './pipeline-step-runner.js';
+import { stepRunnerOf, whyNotNamed } from './pipeline-step-runner.js';
 import { loadConfig } from './agent-config.js';
 import { taskProjectSlug } from './task-project.js';
 
@@ -175,17 +175,29 @@ export function taskRoleOf(task: TaskRow, cache?: StepLlmCache, rootDefinition?:
 /**
  * The agent that runs a task's user pipeline step instead of the agent of its
  * post, or null: the agent the step names (`agent`), or, for a step run by an
- * agent type, the least busy agent of that type in the task's project
- * (`leastBusyAgentOf`, read again at each dispatch, null when there is none:
- * `taskAgentTypeOf` then tells the dispatcher to block it). Null too for a
- * built-in step, a step that runs on its post, a task that stands for no step.
+ * agent type, the agent of that type `stepRunnerOf` picks in the task's
+ * project, the task's own agent counting as the chosen one (read again at
+ * each dispatch, null when there is none: `taskAgentTypeOf` then tells the
+ * dispatcher to block it). Null too for a built-in step, a step that runs on
+ * its post, a task that stands for no step.
  */
 export function taskStepAgentOf(task: TaskRow, cache?: StepLlmCache, rootDefinition?: PipelineDefinition | null): string | null {
   const user = cheapUserStepOf(task, cache, rootDefinition);
   if (!user) return null;
   if (user.step.agent !== undefined) return user.step.agent;
   if (user.step.agentType === undefined) return null;
-  return stepRunnerOf(user.definition, user.step, taskProjectOf(task), task.id);
+  return stepRunnerOf(user.definition, user.step, taskProjectOf(task), {
+    chosen: task.agent_name, iteration: task.iteration, exclude: task.id,
+  });
+}
+
+/** Why `runner` and not the task's agent runs its step of an agent type, or
+ *  undefined when the task's step runs on no agent type or keeps its agent. */
+export function taskRunnerReason(task: TaskRow, runner: string): string | undefined {
+  const step = cheapUserStepOf(task)?.step;
+  const project = taskProjectOf(task);
+  if (step?.agentType === undefined || !project || runner === task.agent_name) return undefined;
+  return whyNotNamed(task.agent_name, { agentType: step.agentType, kind: step.kind }, project, runner);
 }
 
 /** The agent type a task's user pipeline step runs on, or null. */

@@ -63,7 +63,7 @@ import {
 import { MissionFenceBlockedError, MissionFenceRefusedError, MissionRemoteExecutionRefusedError, profileLimits } from './resources.js';
 import { fenceMechanismName } from './fence-refusal.js';
 import { codeCloseRefusal, effectiveMergeSha, mergeCloseRefusal, pullRequestCloseRefusal } from './code-gate.js';
-import { pendingRootOf, taskAgentTypeOf, taskFallbackOf, taskRoleOf, taskRepoAgentOf, taskStepAgentOf, userPipelineStepOf, userStepLlmOf, type StepLlm, type StepLlmCache, type UserPipelineStep } from './user-pipeline-step.js';
+import { pendingRootOf, taskAgentTypeOf, taskFallbackOf, taskRoleOf, taskRepoAgentOf, taskRunnerReason, taskStepAgentOf, userPipelineStepOf,userStepLlmOf, type StepLlm, type StepLlmCache, type UserPipelineStep } from './user-pipeline-step.js';
 import { isHumanStepKind, requiresApproval, type OutputField, type PipelineDefinition, type PipelineStep } from './pipeline-definition.js';
 import { entryStepOf } from './pipeline-evaluator.js';
 import { describeStepOutputIssues, readUserStepOutput } from './pipeline-step-output.js';
@@ -180,6 +180,8 @@ export type TaskRouting = {
   role?: string;
   refusal?: RoleAgentPreview['refusal'];
   heldRole?: string;
+  /** Why a step of an agent type goes to another agent than the named one. */
+  why?: string;
   /**
    * Set when nobody of the task's project can run it: the named agent works
    * outside the project and the role's agent neither exists nor can be seeded
@@ -213,7 +215,10 @@ function routeTask(task: TaskRow, seed: boolean): TaskRouting {
   // Whether it may run here is the dispatch's to judge (`blockIfStepAgentUnavailable`),
   // never a silent fallback on the post.
   const stepAgent = taskStepAgentOf(task);
-  if (stepAgent) return { agent: stepAgent, source: 'named', role: roleFromTaskType(taskRoleOf(task)) };
+  if (stepAgent) {
+    const why = taskRunnerReason(task, stepAgent);
+    return { agent: stepAgent, source: 'named', role: roleFromTaskType(taskRoleOf(task)), ...(why ? { why } : {}) };
+  }
   // A step run by an agent type with no agent of that type in the project:
   // routed as named, so the dispatch blocks it (`blockIfStepAgentUnavailable`)
   // rather than run it on the post of its task type.
@@ -318,7 +323,8 @@ function strictRouting(task: StrictTask, slug: string | null): TaskRouting {
 /** One sentence for the daemon log: why `named` did not run its task. */
 export function describeRouting(named: string, routing: TaskRouting): string {
   const role = routing.role ?? 'its';
-  const why = routing.refusal === 'pinned' ? `the ${role} role is pinned to ${routing.agent} in roles.json`
+  const why = routing.why ? routing.why
+    : routing.refusal === 'pinned' ? `the ${role} role is pinned to ${routing.agent} in roles.json`
     : routing.refusal === 'missing' ? `${named} does not exist`
     : routing.refusal === 'other_project' ? `${named} does not belong to the task's project (config.project)`
     : routing.refusal === 'orchestrator' ? `${named} is an orchestrator or the task's creator`

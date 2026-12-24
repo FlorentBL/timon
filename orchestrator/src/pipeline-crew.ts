@@ -4,24 +4,26 @@
  *
  * Read from the dispatcher's own resolution, never guessed by the card: a
  * step that names an agent runs on it; a step run by an agent type runs on
- * the least busy agent of that type, chosen at dispatch, so every agent of the
- * type is listed; any other step runs on its project post (the librarian for
- * the doc post, as `doc-task.ts` picks it). A person's step names who it waits
- * for. Steps no agent or person runs (waits, notifications) are left out.
+ * the agent of that type pinned to its post, else on the least busy one,
+ * chosen at dispatch, so the pinned agent or every usable one is listed
+ * (`agentTypeCandidates`); any other step runs on its project post (the
+ * librarian for the doc post, as `doc-task.ts` picks it). A person's step
+ * names who it waits for. Steps no agent or person runs (waits,
+ * notifications) are left out.
  */
 import { previewRoleAgent, roleForTaskType } from './agent-seed.js';
 import { dbApi, isTaskType } from './db.js';
 import { librarianFor } from './doc-task.js';
 import { isHumanStepKind, type PipelineDefinition, type PipelineStep, type StepAssignee } from './pipeline-definition.js';
-import { agentsOfType } from './pipeline-step-runner.js';
+import { agentTypeCandidates } from './pipeline-step-runner.js';
 import { readRoles, type TaskRole } from './projects.js';
 
 /** One step of the crew, in the pipeline's order. */
 export type StepCrew = {
   step: string;
   kind: string;
-  /** The agents that may run it: one, or every agent of its agent type (the
-   *  least busy takes it). Empty when nobody resolves in the project. */
+  /** The agents that may run it: one, or every usable agent of its agent type
+   *  (the least busy takes it). Empty when nobody resolves in the project. */
   agents: string[];
   /** Set for a person's step: who it waits for. */
   person?: StepAssignee;
@@ -40,7 +42,9 @@ function postAgent(project: string, role: string): string | null {
 
 function stepAgents(step: PipelineStep, project: string | null): string[] | null {
   if (step.agent !== undefined) return [step.agent];
-  if (step.agentType !== undefined) return project ? agentsOfType(step.agentType, project) : [];
+  if (step.agentType !== undefined) {
+    return project ? agentTypeCandidates({ agentType: step.agentType, kind: step.kind }, project) : [];
+  }
   const role = step.role ?? step.kind;
   // A step that creates no task an agent runs (a wait, a notification).
   if (!isTaskType(role)) return null;
