@@ -40,8 +40,9 @@ export type ApprovalDecision = 'approved' | 'changes_requested';
  *  - `go`: it goes on as it would without one (no gate, or approved);
  *  - `held`: it stops at this step (asked now, still pending, or sent back
  *    to a next round or to a pilot who decides what follows);
- *  - `root_blocked`: it stops, and the rejection blocked the chain's root at
- *    its iteration cap: nothing of this chain will run again on its own.
+ *  - `root_blocked`: it stops, and the rejection blocked the chain's root (at
+ *    its iteration cap, or with no review to create): nothing of this chain
+ *    will run again on its own.
  */
 export type ApprovalHold = 'go' | 'held' | 'root_blocked';
 
@@ -133,7 +134,8 @@ function applyChangesRequested(task: TaskRow, gate: ApprovalGate, approval: Chai
   }
   if (next.kind === 'spawned' && next.step.kind === 'review') {
     if (dbApi.listTasksByVerificationRoot(root.id).some((t) => t.type === 'review' && t.parent_task_id === task.id)) return false;
-    if (spawnReviewRound(task, root, dbApi.chainDefinitionOf(task), next.iteration, feedback, next.step)) return false;
+    // With no review to create, the root is blocked: the chain ends here.
+    return spawnReviewRound(task, root, dbApi.chainDefinitionOf(task), next.iteration, feedback, next.step) === null;
   }
   if (next.kind === 'spawned' && next.step.kind === 'merge') {
     // A merge again, after a step a person sent back (a free graph's `fail`

@@ -423,6 +423,8 @@
     "publication_changes_requested": "A person asked for changes before the pull request of {branch} is published, so nothing was pushed. Make the changes the job needs, then retry this task: it asks for the approval again.",
     "approval_cap_reached": "Step {step}: cap of {max} iterations reached, and a person asked for changes again. Human intervention required.",
     "chain_loop_bound_reached": "Step {step}: loop bound of {max} reached after task {taskId}. Human intervention required — unblock manually after review.",
+    "chain_review_no_code": "Step {step}: no review could be created after task {taskId}, because the chain has no finished code task to review. Human intervention required.",
+    "chain_review_no_reviewer": "Step {step}: no review could be created after task {taskId}, because no reviewer was found for this task's project. Assign a reviewer to the project, then decide what comes next.",
     "approval_changes_waiting": {
       "title": "Changes requested, the chain waits: {title}",
       "body": "A person asked for changes on step {step} of task {taskId}, and the pipeline has no fail transition that answers them. The chain waits for its pilot to decide what comes next."
