@@ -2359,7 +2359,7 @@
     }
   },
   "editPage": {
-    "mcpAccountConnectorsBlocked": "Les connecteurs du compte sont bloqués pour tous les agents. Cela se change en bas de Marketplace → Connecteurs.",
+    "mcpAccountConnectorsBlocked": "Les connecteurs du compte sont bloqués pour tous les agents. Cela se change en bas de Marketplace → Connecteurs MCP.",
     "newAgent": "Nouvel agent",
     "nameRequired": "Donnez un nom à l’agent.",
     "identifierPending": "Déduit du nom",

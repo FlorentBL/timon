@@ -2359,7 +2359,7 @@
     }
   },
   "editPage": {
-    "mcpAccountConnectorsBlocked": "Account connectors are blocked for every agent. Change it at the bottom of Marketplace → Connectors.",
+    "mcpAccountConnectorsBlocked": "Account connectors are blocked for every agent. Change it at the bottom of Marketplace → MCP connectors.",
     "newAgent": "New agent",
     "nameRequired": "Give the agent a name.",
     "identifierPending": "Taken from the name",

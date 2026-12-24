@@ -238,11 +238,11 @@
     },
     "account_connectors_blocked": {
       "title": "Les connecteurs claude.ai sont maintenant bloqués",
-      "body": "Timon bloque désormais les connecteurs de votre compte claude.ai ({count} trouvés) pour tous les agents. Pour les leur rendre, ouvrez Marketplace → Connecteurs et activez « Autoriser » en bas de la page. En attendant, les agents, tâches et routines qui en demandaient un tournent sans lui."
+      "body": "Timon bloque désormais les connecteurs de votre compte claude.ai ({count} trouvés) pour tous les agents. Pour les leur rendre, ouvrez Marketplace → Connecteurs MCP et activez « Autoriser » en bas de la page. En attendant, les agents, tâches et routines qui en demandaient un tournent sans lui."
     },
     "account_connectors_blocked_notes": {
       "title": "Les connecteurs claude.ai sont maintenant bloqués",
-      "body": "Timon bloque désormais les connecteurs de votre compte claude.ai ({count} trouvés) pour tous les agents. Pour les leur rendre, ouvrez Marketplace → Connecteurs et activez « Autoriser » en bas de la page. En attendant, les agents, tâches et routines qui en demandaient un tournent sans lui. Votre connecteur de notes ({name}) en fait partie : les agents de tâche et le bibliothécaire ne l’ont plus."
+      "body": "Timon bloque désormais les connecteurs de votre compte claude.ai ({count} trouvés) pour tous les agents. Pour les leur rendre, ouvrez Marketplace → Connecteurs MCP et activez « Autoriser » en bas de la page. En attendant, les agents, tâches et routines qui en demandaient un tournent sans lui. Votre connecteur de notes ({name}) en fait partie : les agents de tâche et le bibliothécaire ne l’ont plus."
     },
     "main_seat_empty": {
       "title": "Aucun orchestrateur principal",
