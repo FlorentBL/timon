@@ -284,7 +284,7 @@ export type PluginPreview = {
   updatesUnsigned: boolean;
   /** `false` with `blocked` set when the Install button must stay off. */
   installable: boolean;
-  blocked: 'manifest' | 'tampered' | 'node-engine' | null;
+  blocked: 'manifest' | 'tampered' | 'node-engine' | 'already-installed' | null;
 };
 
 export type PluginCandidate = {
@@ -606,7 +606,8 @@ export class PluginInstallSources {
       throw new PluginSourceError(428, 'unreviewed-acknowledgement-required',
         `no person reviewed this plugin and it asks for sensitive permissions (${staged.unreviewedSensitive.join(', ')}): confirm with acknowledgeUnreviewed`);
     }
-    if (staged.blocked) {
+    // The very release installed is judged by the install itself: it may have been removed since.
+    if (staged.blocked && staged.blocked !== 'already-installed') {
       throw new PluginSourceError(422, staged.blocked, staged.blocked === 'tampered'
         ? 'the signature does not match the files: this package was altered'
         : staged.blocked === 'node-engine' && staged.engineError
@@ -1151,7 +1152,9 @@ export class PluginInstallSources {
     const engineError = manifest && hasHostHalf(dir, json, manifest)
       ? nodeEngineProblem(json, manifest.id, this.opts.install?.runtime ?? currentNodeRuntime())
       : null;
-    const blocked = !manifest ? 'manifest' : signature.state === 'tampered' ? 'tampered' : engineError ? 'node-engine' : null;
+    const blocked = !manifest ? 'manifest' : signature.state === 'tampered' ? 'tampered' : engineError ? 'node-engine'
+      // Said before the click: `addPackage` would refuse it (`PluginAlreadyInstalledError`).
+      : origin !== 'catalog' && this.sameReleaseInstalled(source, pkg, version) ? 'already-installed' : null;
     const takenOver = manifest !== null && this.takesOver(manifest.id, pkg, dir);
     // The catalog's page already shows these: its install sheet does not need them.
     const page = origin !== 'catalog';
@@ -1226,6 +1229,18 @@ export class PluginInstallSources {
     const index = this.installedIndex();
     const version = index.versions.get(pkg) ?? (id ? index.versions.get(`id:${id}`) : undefined);
     return version === undefined ? null : { version, linked: index.versions.has(pkg) && this.linkedOutside(pkg) };
+  }
+
+  /**
+   * A tarball npm would lay over the same release, changing nothing. A folder (an
+   * extracted zip too) is copied again, and a link is swapped for the archive.
+   */
+  private sameReleaseInstalled({ install, format }: ChildSource, pkg: string, version: string): boolean {
+    const tarball = install.kind === 'archive' || (install.kind === 'in-place' && format === 'archive');
+    if (!tarball || this.installedIndex().versions.get(pkg) !== version) return false;
+    try {
+      return !lstatSync(join(this.pluginsRoot, 'node_modules', pkg)).isSymbolicLink();
+    } catch { return false; }
   }
 
   /**
