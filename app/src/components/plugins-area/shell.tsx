@@ -5,7 +5,7 @@
  * island is the one scroll of the area: each address keeps its position, given
  * back when the reader comes back to it.
  */
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { AREA_SPACES, offeredSpaces, spaceGranted } from '@/lib/area-spaces';
 import { useCapabilities } from '@/lib/capabilities';
@@ -13,6 +13,7 @@ import { SPACE_HOMES, spaceOfPath } from '@/lib/plugins-routes';
 import { AreaNavProvider, type AreaNav } from './area-nav';
 import { AREA_SCROLL } from './column';
 import { AreaHead } from './head';
+import { AreaPending } from './pending';
 import { visit, type Trail } from './trail';
 import { PluginsSidebar } from './sidebar';
 
@@ -86,7 +87,11 @@ export function PluginsShell({ children }: { children: ReactNode }): ReactElemen
           data-testid="plugins-content"
         >
           <AreaHead />
-          {children}
+          {/* One element whatever the view holds, so the scroll restoration
+              above sees it grow once a pending view arrives. */}
+          <div>
+            <Suspense fallback={<AreaPending />}>{children}</Suspense>
+          </div>
         </div>
       </div>
     </AreaNavProvider>
