@@ -104,8 +104,8 @@ export function PluginInstallView({ preview, busy, notice, onInstall }: {
               ))}
             </TabsList>
           )}
-          <div className="mt-3 grid gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
-            <div className="min-w-0">
+          <div className={cn('mt-3 grid gap-6', tabs.length > 0 && 'lg:grid-cols-[minmax(0,1fr)_300px]')}>
+            <div className="min-w-0 empty:hidden">
               <TabsContent value="overview" className="mt-0">
                 <div className="flex flex-col gap-7" data-testid="page-tab-overview">
                   <Showcase model={model} text={readme && <PackageText text={readme} testId="page-readme" />} />

@@ -343,35 +343,19 @@ export function InstallConsents({ consents, notice, page = false }: {
 
       <VoiceDestinationLines lines={dictation ? declarationLines(dictation) : []} />
 
-      <div className={cn('grid gap-2.5', page && 'lg:grid-cols-2')}>
-        {preview.catalog && (
-          <Block surface={surface} wide><PluginInstallCatalog catalog={preview.catalog} bundled={preview.catalogChildren ?? []} /></Block>
-        )}
-        {/* From the catalog, publisher and permissions are said above. */}
-        {!preview.catalog && preview.standing && (
-          <div className="lg:col-span-full"><CatalogPublisher publisher={preview.standing.publisher} trust={preview.standing.trust} /></div>
-        )}
+      {preview.catalog && (
+        <Block surface={surface}><PluginInstallCatalog catalog={preview.catalog} bundled={preview.catalogChildren ?? []} /></Block>
+      )}
+      {/* From the catalog, publisher and permissions are said above. */}
+      {!preview.catalog && preview.standing && <CatalogPublisher publisher={preview.standing.publisher} trust={preview.standing.trust} />}
+
+      {/* Columns, not a grid: blocks of unequal heights leave no hole. A block alone keeps the whole width. */}
+      <div className={cn('flex flex-col gap-2.5 empty:hidden', page && 'lg:block lg:has-[>:nth-child(2)]:columns-2 lg:[&>*:not(:last-child)]:mb-2.5')}>
         {/* Of a refused manifest nothing is known: "it asks for nothing" would be a claim. */}
         {!preview.catalog && preview.id !== null && (
           <Block surface={surface}>
             <p className="m-0 text-[13px] font-medium">{t('pluginsPlugin.permissions.summary')}</p>
             <CatalogPermissionLines permissions={preview.permissions} sensitive={preview.standing?.sensitive ?? preview.sensitive ?? []} />
-          </Block>
-        )}
-
-        {(names || vault.length > 0) && (
-          <Block surface={surface}>
-            {named && ticks && names && (
-              <PluginVaultConsent vault={named} pluginId={preview.id ?? ''} ticks={ticks} busy={busy} onTick={consents.tick} />
-            )}
-            {vault.length > 0 && (
-              <div className="space-y-1 text-[13px] leading-relaxed" data-testid="vault-consent">
-                {!named && <p className="m-0 font-medium">{t('pluginsPage.install.vault.title')}</p>}
-                {vault.map((line) => (
-                  <p key={line.key} className={cn('m-0', line.warn ? 'text-destructive' : 'text-muted-foreground')}>{t(line.key)}</p>
-                ))}
-              </div>
-            )}
           </Block>
         )}
 
@@ -387,35 +371,52 @@ export function InstallConsents({ consents, notice, page = false }: {
           </Block>
         )}
 
-        {children.length > 0 && (
-          <Block surface={surface} wide>
-            <PluginInstallChildren
-              items={children}
-              allowed={consents.allowedChildren}
-              vaultTicks={consents.tickedChildren}
-              busy={busy}
-              unsignedLoads={unsignedLoads}
-              onAllow={consents.allowChild}
-              onVaultTick={consents.tickChild}
-            />
-          </Block>
-        )}
-
-        {(replaced || preview.replaces || childrenReplacing.length > 0 || preview.licenseRequired) && (
-          <Block surface={surface} wide>
-            {replaced && <p className="m-0" data-testid={preview.updatesUnsigned ? 'updates-unsigned' : 'replaced-copy'}>{replaced}</p>}
-            {preview.replaces && (
-              <p className="m-0 text-destructive" data-testid="replaces-package">{t('pluginsPage.install.replacesPackage', { pkg: preview.replaces })}</p>
+        {/* The tallest block, last: the columns balance. */}
+        {(names || vault.length > 0) && (
+          <Block surface={surface}>
+            {named && ticks && names && (
+              <PluginVaultConsent vault={named} pluginId={preview.id ?? ''} ticks={ticks} busy={busy} onTick={consents.tick} />
             )}
-            {childrenReplacing.map((child) => (
-              <p key={child.id} className="m-0 text-destructive" data-testid="child-replaces-package" data-replaced-child={child.id}>
-                {t('pluginsPage.install.childReplacesPackage', { id: child.label ?? child.id, pkg: child.replaces ?? '' })}
-              </p>
-            ))}
-            {preview.licenseRequired && <p className="m-0">{t('pluginsPage.install.licenseRequired')}</p>}
+            {vault.length > 0 && (
+              <div className="space-y-1 text-[13px] leading-relaxed" data-testid="vault-consent">
+                {!named && <p className="m-0 font-medium">{t('pluginsPage.install.vault.title')}</p>}
+                {vault.map((line) => (
+                  <p key={line.key} className={cn('m-0', line.warn ? 'text-destructive' : 'text-muted-foreground')}>{t(line.key)}</p>
+                ))}
+              </div>
+            )}
           </Block>
         )}
       </div>
+
+      {children.length > 0 && (
+        <Block surface={surface}>
+          <PluginInstallChildren
+            items={children}
+            allowed={consents.allowedChildren}
+            vaultTicks={consents.tickedChildren}
+            busy={busy}
+            unsignedLoads={unsignedLoads}
+            onAllow={consents.allowChild}
+            onVaultTick={consents.tickChild}
+          />
+        </Block>
+      )}
+
+      {(replaced || preview.replaces || childrenReplacing.length > 0 || preview.licenseRequired) && (
+        <Block surface={surface}>
+          {replaced && <p className="m-0" data-testid={preview.updatesUnsigned ? 'updates-unsigned' : 'replaced-copy'}>{replaced}</p>}
+          {preview.replaces && (
+            <p className="m-0 text-destructive" data-testid="replaces-package">{t('pluginsPage.install.replacesPackage', { pkg: preview.replaces })}</p>
+          )}
+          {childrenReplacing.map((child) => (
+            <p key={child.id} className="m-0 text-destructive" data-testid="child-replaces-package" data-replaced-child={child.id}>
+              {t('pluginsPage.install.childReplacesPackage', { id: child.label ?? child.id, pkg: child.replaces ?? '' })}
+            </p>
+          ))}
+          {preview.licenseRequired && <p className="m-0">{t('pluginsPage.install.licenseRequired')}</p>}
+        </Block>
+      )}
 
       {pureTeam && preview.signature.state === 'unsigned' && (
         <p className="m-0 text-[13px] leading-relaxed text-muted-foreground">{t('pluginsPage.team.unsignedNote')}</p>
@@ -451,8 +452,8 @@ export function InstallConsents({ consents, notice, page = false }: {
   );
 }
 
-function Block({ surface, wide = false, children }: { surface: string; wide?: boolean; children: ReactNode }): ReactElement {
-  return <div className={cn('min-w-0 space-y-2 rounded-2xl px-4 py-3.5 text-[13px] leading-relaxed', surface, wide && 'lg:col-span-full')}>{children}</div>;
+function Block({ surface, children }: { surface: string; children: ReactNode }): ReactElement {
+  return <div className={cn('min-w-0 break-inside-avoid space-y-2 rounded-2xl px-4 py-3.5 text-[13px] leading-relaxed', surface)}>{children}</div>;
 }
 
 /**
