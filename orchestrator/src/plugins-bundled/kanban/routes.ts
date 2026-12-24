@@ -1596,7 +1596,9 @@ export function registerRoutes(app: Router, deps: KanbanRouteDeps = {}): void {
         ...(runner ? { run_by: runner } : {}),
         ...withPendingPermission(t, pending),
         ...withDispatchWait(t),
-        ...(codeAwaitsMerge(t, listChain, (dep) => dbApi.gateDefinitionOf(dep)) ? { awaiting_merge: true } : {}),
+        // A user pipeline's merge may follow a doc step, which `listChain` does not walk through.
+        ...(codeAwaitsMerge(t, (root) => (dbApi.gateDefinitionOf(t).builtin ? listChain(root) : dbApi.listChainSteps(root)),
+          (dep) => dbApi.gateDefinitionOf(dep)) ? { awaiting_merge: true } : {}),
         ...approvalOf(t.id),
         ...personOf(t.id),
         // Only on a chain merged into an integration branch: 'integrated'

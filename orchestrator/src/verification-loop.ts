@@ -49,6 +49,7 @@
  *   - `chore`/`doc`/`research` tasks are ignored (code/review only).
  */
 import { randomUUID } from 'node:crypto';
+import { chainBranchOf } from './chain-code.js';
 import { dbApi, type TaskRow, type TaskType } from './db.js';
 import { builtinDefinitionFor, definitionFor, DEFAULT_PIPELINE } from './pipeline-modes.js';
 import type { ChainDefinition } from './pipeline-chain.js';
@@ -326,18 +327,6 @@ function stepRunnerFor(
   // blocks it with the reason until a person adds one.
   if (step?.agentType !== undefined && !definition.builtin) return root.agent_name;
   return roleAgentForProject(slug, cwd, stepRoleOf(definition, step, kind), root, strict);
-}
-
-/**
- * The task that holds a chain's branch and worktree: its root when the root
- * wrote the worktree, as every root did; else, for a chain whose entry step
- * touches no repository or is a person's, its first code task that has one.
- */
-function chainBranchOf(root: TaskRow): TaskRow {
-  if (root.branch_name) return root;
-  return dbApi.listTasksByVerificationRoot(root.id)
-    .filter((t) => t.type === 'code' && t.branch_name)
-    .sort((a, b) => a.iteration - b.iteration)[0] ?? root;
 }
 
 /**

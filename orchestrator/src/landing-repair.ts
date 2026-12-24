@@ -22,6 +22,7 @@
 import { randomUUID } from 'node:crypto';
 import { inheritedLlm, resolveRoleAgent } from './agent-seed.js';
 import { daemonMessage } from './daemon-message.js';
+import { chainTasksOf } from './chain-code.js';
 import { dbApi, type IntegrationRow, type LandingRepairRow, type TaskRow } from './db.js';
 import { fencedJson, untrustedExcerpt } from './external-pr-review.js';
 import {
@@ -435,7 +436,7 @@ function chainState(task: TaskRow, now: number): ChainState {
   const chain = dbApi.listVerificationChain(task.id);
   if (chain.some((t) => t.status === 'BLOCKED')) return 'blocked';
   if (task.status !== 'DONE') return 'running';
-  if (!codeAwaitsMerge(task, (root) => dbApi.listVerificationChain(root), (dep) => dbApi.gateDefinitionOf(dep))) return 'integrated';
+  if (!codeAwaitsMerge(task, chainTasksOf, (dep) => dbApi.gateDefinitionOf(dep))) return 'integrated';
   if (chain.some((t) => t.type === 'review')) return 'running';
   return now - task.updated_at > CHAIN_SETTLE_MS ? 'nothing' : 'running';
 }

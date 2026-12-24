@@ -46,6 +46,7 @@
 import { existsSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { loadConfig } from './agent.js';
+import { chainTasksOf } from './chain-code.js';
 import { dbApi, type TaskRow } from './db.js';
 import { settingBool, settingInt } from './settings.js';
 import { WORKTREES_ROOT, currentBranch, deleteBranchGuarded, removeWorktreeGuarded } from './worktree.js';
@@ -105,9 +106,9 @@ function noteFailure(path: string, label: string, reason: string, now: number): 
 /** `awaiting`: integrated into a branch that has not landed yet. */
 type Outcome = { disposed: number; kept: number; awaiting: number };
 
-/** The whole verification chain of `task` (code, reviews, merges). */
+/** The whole chain of `task` (code, reviews, merges, a user pipeline's steps). */
 function chainOf(task: TaskRow): TaskRow[] {
-  return dbApi.listVerificationChain(task.verification_root_id ?? task.id);
+  return chainTasksOf(task.verification_root_id ?? task.id);
 }
 
 /**
