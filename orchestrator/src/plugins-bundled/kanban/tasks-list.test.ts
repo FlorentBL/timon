@@ -160,6 +160,9 @@ test('a closed task whose chain waits for an approval stays in the window, howev
 
   dbApi.createChainApproval({ id: randomUUID(), rootTaskId: waiting, taskId: waiting, stepId: 'review', iteration: 1 });
   assert.equal(await listed(), true);
+  const filtered = await get<{ tasks: Row[] }>('/api/tasks?done_limit=1&done_agent=nobody&done_q=nothing');
+  assert.ok(filtered.tasks.some((t) => t.id === waiting), 'a board filter does not hide a pending decision');
+  db.prepare('DELETE FROM chain_approvals WHERE task_id = ?').run(waiting);
 });
 
 test('done_project windows the DONE tasks of one project, alone or with done_agent', async () => {
