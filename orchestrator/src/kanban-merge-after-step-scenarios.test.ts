@@ -188,7 +188,7 @@ async function answer(taskId: string, output: Record<string, unknown>): Promise<
 }
 
 function idea(): number {
-  return dbApi.insertProjectTodo({ text: `idée ${randomUUID()}`, ownerUserId: owner.id }).id;
+  return dbApi.insertProjectTodo({ text: `idea ${randomUUID()}`, ownerUserId: owner.id }).id;
 }
 
 const progressOf = (todoId: number): string | null => dbApi.getProjectTodo(todoId)!.progress;
