@@ -21,6 +21,9 @@ export type ItemKind = 'connector' | 'skill';
  */
 export type ItemState = 'available' | 'connected' | 'attention' | 'ready';
 
+/** The id of the one entry of `usedBy` that stands for every agent, those created later included. */
+export const EVERY_AGENT = '*';
+
 export type AreaItem = {
   kind: ItemKind;
   /** Unique within its kind: an MCP server id, a skill id. */

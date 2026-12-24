@@ -39,7 +39,6 @@
       "disconnect": "要断开与 {name} 的连接吗？"
     },
     "toast": {
-      "connected": "已连接 {name}",
       "consentOpened": "{name}：请在打开的页面上完成登录。",
       "connectFailed": "无法连接 {name}：{error}",
       "disconnected": "已断开与 {name} 的连接",

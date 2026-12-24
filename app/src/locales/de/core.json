@@ -34,7 +34,6 @@
       "disconnect": "{name} trennen?"
     },
     "toast": {
-      "connected": "{name} verbunden",
       "consentOpened": "{name}: Schließe die Anmeldung auf der geöffneten Seite ab.",
       "connectFailed": "{name} konnte nicht verbunden werden: {error}",
       "disconnected": "{name} getrennt",

@@ -60,6 +60,7 @@ Timon serves these modules to the browser; nothing installs them. To type-check 
 | `usePluginTypes` | The `plugins.types` occupant's host: `types`, each with `label`, `count`, `href`, `current` (API 37; see [Slots](slots.md#special-surfaces)) |
 | `usePluginPro` | The `plugins.pro` occupant's host: `variant`, `title`, `text`, `status`, `actions` (API 37; see [Slots](slots.md#special-surfaces)) |
 | `useSkillHolders` | The `skills.holders` occupant's host: `skill`, `agents`, each with `held`, `note`, `adds`, `lacks`, `control` and `controlId` (API 37; see [Slots](slots.md#special-surfaces)) |
+| `useConnectorAccess` | The `connectors.access` occupant's host: `mode`, `offersAll`, `setMode`, `listed`, `groups`, `disabled`, `check` (API 37; see [Slots](slots.md#special-surfaces)) |
 | `useSkillRecipients` | The `skills.recipients` occupant's host: `open`, `toggle`, `count`, `groups`, `scopes`, `locked`, `add`, `change`, `remove` (API 37; see [Slots](slots.md#special-surfaces)) |
 | `useItemTile` | The `items.tile` occupant's host: `kind`, `id`, `name`, `logo`, `hue`, `size` (API 37; see [Slots](slots.md#special-surfaces)) |
 | `useItemRow` | The `items.row` occupant's host: `item`, `tile`, `meta`, `highlight`, `href`, `open`, `action` (API 37; see [Slots](slots.md#special-surfaces)) |

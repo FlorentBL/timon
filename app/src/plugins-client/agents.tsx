@@ -16,7 +16,7 @@ import { TOPBAR_CENTER_ZONE } from '@/components/widget-host/widget-catalog';
 import { WorkingAgentsWidget } from './working-agents/working-agents-widget';
 import {
   AGENT_FOLDERS_SLOT, AGENT_LOOK_STYLER_SLOT, AGENT_MASCOT_SLOT, AGENTS_CANVAS_STYLE_SLOT, AGENTS_VIEW_SLOT,
-  ITEMS_PAGE_SLOT, ITEMS_ROW_SLOT, ITEMS_TILE_SLOT, PROJECT_SETTINGS_SLOT, SKILLS_HOLDERS_SLOT, SKILLS_RECIPIENTS_SLOT,
+  CONNECTORS_ACCESS_SLOT, ITEMS_PAGE_SLOT, ITEMS_ROW_SLOT, ITEMS_TILE_SLOT, PROJECT_SETTINGS_SLOT, SKILLS_HOLDERS_SLOT, SKILLS_RECIPIENTS_SLOT,
 } from '@/lib/plugin-host/slots';
 import { AGENTS_ACTION_MENU_SLOT } from '@/lib/agents-actions';
 import { ProductAgentsActionMenu } from './agents-action-menu';
@@ -53,6 +53,7 @@ const ProductItemTile = dynamic(() => import('@/components/plugins-area/items/pi
 const ProductItemRow = dynamic(() => import('@/components/plugins-area/items/pieces').then((m) => m.ProductItemRow), { ssr: false });
 const ProductItemPage = dynamic(() => import('@/components/plugins-area/items/pieces').then((m) => m.ProductItemPage), { ssr: false });
 // The pieces several skill screens share.
+const ProductConnectorAccess = dynamic(() => import('@/components/plugins-area/connectors/access-piece').then((m) => m.ProductConnectorAccess), { ssr: false });
 const ProductSkillRecipients = dynamic(() => import('@/components/skills/skill-recipients').then((m) => m.ProductSkillRecipients), { ssr: false });
 const ProductHolderList = dynamic(() => import('@/components/skills/holder-list').then((m) => m.ProductHolderList), { ssr: false });
 const ProjectAgentFoldersSetting =dynamic(() => import('@/components/agent-folders/project-agent-folders-setting').then((m) => m.ProjectAgentFoldersSetting), { ssr: false });
@@ -85,6 +86,8 @@ export const coreAgentsClient: BundledClientPlugin = {
     // screen that shows them.
     ctx.register({ slot: SKILLS_RECIPIENTS_SLOT, fallback: true }, ProductSkillRecipients);
     ctx.register({ slot: SKILLS_HOLDERS_SLOT, fallback: true }, ProductHolderList);
+    // Default occupant of `connectors.access`: who gets an MCP server.
+    ctx.register({ slot: CONNECTORS_ACCESS_SLOT, fallback: true }, ProductConnectorAccess);
     // The extra folders of the project's agents, in the project's settings: a
     // row that counts them and opens their list (TODO #505).
     ctx.register({ slot: PROJECT_SETTINGS_SLOT, key: 'agent-folders', order: 30 }, ProjectAgentFoldersSetting);

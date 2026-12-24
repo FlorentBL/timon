@@ -2845,6 +2845,42 @@ declare module '@timon/ui' {
     /** Every agent this account may see, in reading order. */
     agents: SkillHolder[];
   };
+  export type ConnectorAccessAgent = {
+    /** The agent's name, its id. */
+    name: string;
+    /** The name people read. */
+    label: string;
+    /** Its picture: a React node Timon drew. */
+    face: unknown;
+    /** The agent gets the server. */
+    checked: boolean;
+  };
+  export type ConnectorAccessGroup = {
+    /** The project's id; `''` for the agents of no project. */
+    id: string;
+    label: string;
+    agents: ConnectorAccessAgent[];
+  };
+  /** "Who can use it?" of an MCP server, what a `connectors.access` occupant draws (client API 37). */
+  export type ConnectorAccessValue = {
+    /** `all`: every agent gets the server, those created later included. */
+    mode: 'all' | 'some';
+    /** Whether "All of Timon" is one of the choices for this account. */
+    offersAll: boolean;
+    setMode(mode: 'all' | 'some'): void;
+    /** Whether the agents are listed under the choice. */
+    listed: boolean;
+    /** Every agent this account may see, by project, the agents of no project first. */
+    groups: ConnectorAccessGroup[];
+    loading: boolean;
+    failed: boolean;
+    /** A write is under way, or this account may only read. */
+    disabled: boolean;
+    /** Gives the server to these agents, or takes it from them. */
+    check(names: string[], checked: boolean): void;
+  };
+  /** The value of `connectors.access` (client API 37); `null` outside the slot. */
+  export function useConnectorAccess(): ConnectorAccessValue | null;
   /** The attachments of `skills.recipients` (client API 37); `null` outside the slot. */
   export function useSkillRecipients(): SkillRecipientsValue | null;
   /** The agents of `skills.holders` (client API 37); `null` outside the slot. */

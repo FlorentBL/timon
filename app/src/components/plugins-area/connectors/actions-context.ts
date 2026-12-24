@@ -12,8 +12,6 @@ export type OAuthOutcome = { ok: boolean; id: string | null; error: string | nul
 
 export type ConnectorActions = {
   canManage: boolean;
-  /** May give a server to agents (`agents:manage`). */
-  canAssign: boolean;
   outcome: OAuthOutcome | null;
   entry: (id: string) => ConnectorEntry | undefined;
   consentUrl: (id: string) => string | null;

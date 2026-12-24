@@ -5,6 +5,7 @@
  * value only ever travels in a request body.
  */
 import { apiErrorMessage } from '@/lib/api-error';
+import type { McpTransportBody } from '@/lib/mcp-draft';
 import { refusalText } from '@/lib/permission-refusal';
 import type { AgentRef } from './model';
 
@@ -51,28 +52,75 @@ export async function fetchAgents(): Promise<AgentRef[]> {
   return (await send<{ agents?: AgentRef[] }>('/api/ui/agents')).agents ?? [];
 }
 
+type AgentPatch = { mcp_servers?: string[]; excluded_mcp_servers?: string[] };
+
 /**
- * Gives a server to the agents of `chosen` and takes it from the others of
- * `shown`, each through its own config route (its guards, its respawn). The
- * lists are read again just before writing, so a change made meanwhile is kept.
- * Returns the agents that refused, with why.
+ * Writes one change per agent of `names`, each through its own config route
+ * (its guards, its respawn). The lists are read again just before writing, so a
+ * change made meanwhile is kept. Returns the agents that refused, with why.
  */
-export async function assignServer(mcpId: string, shown: readonly string[], chosen: ReadonlySet<string>): Promise<string[]> {
+async function patchAgents(names: readonly string[], change: (agent: AgentRef) => AgentPatch): Promise<string[]> {
   const agents = await fetchAgents();
   const failed: string[] = [];
   for (const agent of agents) {
-    if (!shown.includes(agent.name)) continue;
-    const list = agent.mcp_servers ?? [];
-    const wants = chosen.has(agent.name);
-    if (list.includes(mcpId) === wants) continue;
-    const next = wants ? [...list, mcpId] : list.filter((id) => id !== mcpId);
+    if (!names.includes(agent.name)) continue;
+    const patch = change(agent);
+    if (Object.keys(patch).length === 0) continue;
     try {
-      await send(`/api/ui/agents/${encodeURIComponent(agent.name)}/config`, json('PATCH', { mcp_servers: next }));
+      await send(`/api/ui/agents/${encodeURIComponent(agent.name)}/config`, json('PATCH', patch));
     } catch (err) {
       failed.push(`${agent.name}: ${(err as Error).message}`);
     }
   }
   return failed;
+}
+
+/** Gives a server to the agents of `chosen` and takes it from the others of `shown`. */
+export function assignServer(mcpId: string, shown: readonly string[], chosen: ReadonlySet<string>): Promise<string[]> {
+  return patchAgents(shown, (agent) => {
+    const list = agent.mcp_servers ?? [];
+    const excluded = agent.excluded_mcp_servers ?? [];
+    const wants = chosen.has(agent.name);
+    const patch: AgentPatch = {};
+    if (list.includes(mcpId) !== wants) patch.mcp_servers = wants ? [...list, mcpId] : list.filter((id) => id !== mcpId);
+    // An exclusion wins over the list: ticking the agent lifts it.
+    if (wants && excluded.includes(mcpId)) patch.excluded_mcp_servers = excluded.filter((id) => id !== mcpId);
+    return patch;
+  });
+}
+
+/** Takes agents out of a server given to all of Timon, or back in. */
+export function excludeServer(mcpId: string, names: readonly string[], out: boolean): Promise<string[]> {
+  return patchAgents(names, (agent) => {
+    const excluded = agent.excluded_mcp_servers ?? [];
+    if (excluded.includes(mcpId) === out) return {};
+    return { excluded_mcp_servers: out ? [...excluded, mcpId] : excluded.filter((id) => id !== mcpId) };
+  });
+}
+
+export async function setServerScope(mcpId: string, scope: 'all' | 'agents'): Promise<void> {
+  await send(`/api/ui/mcp/${encodeURIComponent(mcpId)}/scope`, json('PUT', { scope }));
+}
+
+/** The identifiers already taken on this machine, so that a new server never overwrites one. */
+export async function listServerIds(): Promise<string[]> {
+  return ((await send<{ servers?: { id: string }[] }>('/api/ui/mcp')).servers ?? []).map((server) => server.id);
+}
+
+/** Whether the secrets vault keeps what is typed; `false` when that cannot be read. */
+export async function readVault(): Promise<boolean> {
+  return send<{ vault?: boolean }>('/api/ui/mcp-apps').then((body) => body.vault === true, () => false);
+}
+
+export type CheckedTool = { name: string; title?: string; description?: string };
+
+export type CheckResult =
+  | { ok: true; tools: CheckedTool[]; truncated?: boolean }
+  | { ok: false; error: { code: string; message: string } };
+
+/** Tries a declaration without saving it: the daemon starts or reaches it and lists its tools. */
+export function checkServer(body: { id?: string; transport: McpTransportBody }, signal?: AbortSignal): Promise<CheckResult> {
+  return send('/api/ui/mcp/check', { ...json('POST', body), signal });
 }
 
 /** A server as `GET /api/mcp/:id` answers it: secret values come masked or not at all. */
@@ -81,6 +129,7 @@ export type ServerDetail = {
   name?: string;
   description?: string;
   tools_cache?: string[];
+  scope?: 'all' | 'agents';
   transport:
     | { type: 'stdio'; command: string; args?: string[]; env?: Record<string, string> }
     | { type: 'http'; url: string; headers?: Record<string, string>; google?: unknown; oauth?: { tokens?: { expires_at?: number; refresh_token?: string } } }

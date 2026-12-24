@@ -34,7 +34,6 @@
       "disconnect": "{name}의 연결을 해제하시겠습니까?"
     },
     "toast": {
-      "connected": "{name} 연결됨",
       "consentOpened": "{name}: 열린 페이지에서 로그인을 완료하세요.",
       "connectFailed": "{name}을(를) 연결하지 못했습니다: {error}",
       "disconnected": "{name} 연결 해제됨",

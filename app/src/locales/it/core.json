@@ -34,7 +34,6 @@
       "disconnect": "Scollegare {name}?"
     },
     "toast": {
-      "connected": "{name} collegato",
       "consentOpened": "{name}: completa l’accesso nella pagina che si è aperta.",
       "connectFailed": "Impossibile collegare {name}: {error}",
       "disconnected": "{name} scollegato",

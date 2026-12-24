@@ -34,7 +34,6 @@
       "disconnect": "{name} を切断しますか？"
     },
     "toast": {
-      "connected": "{name} を接続しました",
       "consentOpened": "{name}: 開いたページでサインインを完了してください。",
       "connectFailed": "{name} を接続できませんでした: {error}",
       "disconnected": "{name} を切断しました",

@@ -9,7 +9,6 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
-import { Switch } from '@/components/ui/switch';
 import { getLocale, t } from '@/lib/i18n';
 import { formatDateTime } from '@/lib/intl';
 import { connectorDomainKey } from '@/lib/plugin-browse';
@@ -24,11 +23,13 @@ import { ItemPage, ItemTile } from '../../items/pieces';
 import { PluginEmptyState } from '../../pieces';
 import { Loading, Screen } from '../../screen-parts';
 import { useAreaSources } from '../../sources';
+import { useScopeRights } from '../access';
+import { ConnectorAccess } from '../access-piece';
 import { useConnectorActions } from '../actions-context';
-import { AgentLines, Holders } from '../agent-picker';
-import { assignServer, fetchAgents, fetchServer, type ServerDetail } from '../api';
+import { Holders } from '../agent-picker';
+import { assignServer, excludeServer, fetchAgents, fetchServer, setServerScope, type ServerDetail } from '../api';
 import { CopyField } from '../copy-field';
-import { assignable, displayCommand, displayUrl, holdersKnown, type AgentRef } from '../model';
+import { assignable, displayCommand, displayUrl, holds, holdersKnown, type AgentRef } from '../model';
 import { OutcomeBanner } from '../outcome-banner';
 import { ConnectorState, RepairAction, connectorCover, connectorTile, isEditable, repairFor } from '../parts';
 import { CONNECTORS_CHANGED, originLabel, type ConnectorEntry } from '../source';
@@ -158,14 +159,14 @@ function Overview({ entry, detail }: { entry: ConnectorEntry; detail: ServerDeta
   );
 }
 
-/** A switch per agent, each written through that agent's own config route. */
+/** Who can use it, each change written at once: the server's scope, or an agent's own config. */
 function Agents({ entry, agents, onChanged }: {
   entry: ConnectorEntry;
   agents: AgentRef[] | null | 'failed';
   onChanged: () => Promise<void>;
 }): ReactElement {
-  const { canAssign } = useConnectorActions();
-  const [busy, setBusy] = useState<string | null>(null);
+  const rights = useScopeRights();
+  const [busy, setBusy] = useState(false);
   const id = entry.item.id;
   if (entry.origin === 'claude_ai' || entry.origin === 'claude_cli') {
     return <Panel><Note>{t('connectorsSpace.page.agentsClaude')}</Note></Panel>;
@@ -173,39 +174,33 @@ function Agents({ entry, agents, onChanged }: {
   if (entry.health === 'available') return <Panel><Note>{t('connectorsSpace.page.agentsFirst')}</Note></Panel>;
   if (agents === null) return <Loading />;
   if (agents === 'failed' || !holdersKnown(agents)) return <Panel><Note>{t('connectorsSpace.page.agentsUnknown')}</Note></Panel>;
-  const list = assignable(agents);
-  const give = async (agent: AgentRef, on: boolean): Promise<void> => {
-    setBusy(agent.name);
+  const all = entry.server?.scope === 'all';
+  const write = async (change: () => Promise<string[]>): Promise<void> => {
+    setBusy(true);
     try {
-      const refused = await assignServer(id, [agent.name], new Set(on ? [agent.name] : []));
+      const refused = await change();
       if (refused.length > 0) toast.error(t('connectorsSpace.agents.failed', { error: refused.join(' · ').slice(0, 200) }));
     } catch (err) {
       toast.error(t('connectorsSpace.agents.failed', { error: (err as Error).message.slice(0, 200) }));
     } finally {
       await onChanged();
-      setBusy(null);
+      setBusy(false);
     }
   };
   return (
-    <Panel title={t('connectorsSpace.agents.who')}>
-      {!canAssign && <Note>{t('connectorsSpace.page.agentsReadOnly')}</Note>}
-      {list.length === 0 && <Note>{t('connectorsSpace.agents.none')}</Note>}
-      {list.length > 0 && (
-        <div className="-mx-3">
-          <AgentLines
-            agents={list}
-            control={(agent, labelId) => (
-              <Switch
-                aria-labelledby={labelId}
-                checked={agent.mcp_servers?.includes(id) === true}
-                disabled={!canAssign || busy !== null}
-                onCheckedChange={(on) => void give(agent, on)}
-              />
-            )}
-          />
-        </div>
-      )}
-      {list.length > 0 && <Note>{t('connectorsSpace.page.agentsNextStart')}</Note>}
+    <Panel>
+      {!rights.some && <Note>{t('connectorsSpace.page.agentsReadOnly')}</Note>}
+      <ConnectorAccess
+        agents={assignable(agents)}
+        mode={all ? 'all' : 'some'}
+        offersAll={rights.all && entry.origin !== 'google'}
+        listsInAll
+        disabled={!rights.some || busy}
+        onMode={(mode) => void write(async () => { await setServerScope(id, mode === 'all' ? 'all' : 'agents'); return []; })}
+        checked={(agent) => (all ? !agent.excluded_mcp_servers?.includes(id) : holds(agent, id))}
+        onCheck={(names, on) => void write(() => (all ? excludeServer(id, names, !on) : assignServer(id, names, new Set(on ? names : []))))}
+      />
+      <Note>{t('connectorsSpace.page.agentsNextStart')}</Note>
     </Panel>
   );
 }
@@ -358,8 +353,8 @@ export function ConnectorItemScreen(): ReactElement {
                 <section className="rounded-2xl bg-card px-4 py-3.5">
                   <h2 className="m-0 text-[13px] font-semibold">{t('connectorsSpace.page.usedBy')}</h2>
                   <div className="mt-2">
-                    {holders.length > 0
-                      ? <Holders agents={holders} many={(count) => t('connectorsSpace.agents.count', { count })} />
+                    {holders.length > 0 || entry.server?.scope === 'all'
+                      ? <Holders agents={holders} all={entry.server?.scope === 'all'} many={(count) => t('connectorsSpace.agents.count', { count })} />
                       : <p className="m-0 text-[13px] text-muted-foreground">{t('connectorsSpace.page.usedByNobody')}</p>}
                   </div>
                 </section>

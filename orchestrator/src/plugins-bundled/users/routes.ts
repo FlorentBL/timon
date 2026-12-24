@@ -48,6 +48,7 @@ import {
   viewerFromRequest,
   type PublicUser,
 } from '../../users/identity.js';
+import { agentVisibility } from '../../users/agent-access.js';
 import { assertLicenseCompatible } from '../../license/compliance.js';
 import { LicenseCapabilityError } from '../../license/capabilities.js';
 import { resolveChromeChoice } from '../../users/surfaces.js';
@@ -219,6 +220,9 @@ function mePayload(req: Request, signedOut = false): {
   emailUnverified: boolean;
   /** An invited person's session reaches nothing else until the code is in (`users/email-code-gate.ts`). */
   emailCodeRequired: boolean;
+  /** Projects shared with others are hidden from this account: it cannot act on
+   *  every agent at once. Absent otherwise. */
+  hiddenProjects?: true;
 } {
   const needsSetup = dbApi.countUsers() === 0;
   const user = signedOut ? null : req.auth?.user ?? null;
@@ -234,6 +238,7 @@ function mePayload(req: Request, signedOut = false): {
     welcome: meWelcome(user?.id ?? null),
     emailUnverified: user ? dbApi.userEmailUnverified(user.id) : false,
     emailCodeRequired: user ? dbApi.userEmailCodePending(user.id) : false,
+    ...(!signedOut && agentVisibility(viewerFromRequest(req)) !== null ? { hiddenProjects: true as const } : {}),
   };
 }
 

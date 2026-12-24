@@ -24,7 +24,8 @@
       "signinNote": "Aún no has iniciado sesión, así que los agentes no pueden usarlo.",
       "expiredNote": "La sesión caducó o fue rechazada. Vuelve a iniciar sesión para recuperar el acceso.",
       "failedNote": "No respondió la última vez que Timon lo intentó.",
-      "claudeSignIn": "Inicia sesión desde Claude: Timon no puede hacerlo por ti."
+      "claudeSignIn": "Inicia sesión desde Claude: Timon no puede hacerlo por ti.",
+      "connected": "Conectado"
     },
     "origin": {
       "catalog": "Conector oficial",
@@ -39,20 +40,20 @@
       "unknown": "Los agentes que lo usan pierden sus herramientas en su próximo arranque.",
       "nobody": "Ningún agente lo usa.",
       "losers": "Estos agentes pierden sus herramientas en su próximo arranque: {agents}.",
-      "disconnect": "Timon elimina su servidor, con su clave si la tiene."
+      "disconnect": "Timon elimina su servidor, con su clave si la tiene.",
+      "all": "Todos tus agentes pierden sus herramientas en su próximo inicio."
     },
     "agents": {
-      "who": "¿Quién podrá usarlo?",
       "loadFailed": "Timon no pudo cargar tus agentes. Podrás elegirlos más tarde.",
       "none": "Aún no tienes ningún agente al que dárselo.",
-      "later": "Podrás cambiarlo más tarde en la página del conector.",
       "failed": "No se pudieron actualizar algunos agentes: {error}",
       "count": "{count, plural, one {# agente} other {# agentes}}"
     },
     "connect": {
       "title": "Conectar {name}",
-      "oauth": "{publisher} abre una página de inicio de sesión. Timon nunca ve tu contraseña.",
-      "continue": "Continuar en {publisher}"
+      "oauth": "Inicias sesión en {publisher}: Timon nunca ve tu contraseña.",
+      "continue": "Continuar en {publisher}",
+      "retry": "Reintentar"
     },
     "repair": {
       "secrets": "Abrir Secretos",
@@ -87,7 +88,7 @@
       "empty": "Aún no hay nada conectado"
     },
     "outcome": {
-      "done": "{name} está conectado. Elige quién puede usarlo en la pestaña Agentes.",
+      "done": "{name} está conectado.",
       "failed": "No se pudo iniciar sesión en {name}: {error}"
     },
     "page": {
@@ -111,6 +112,101 @@
     "copy": "Copiar",
     "copyNamed": "Copiar: {name}",
     "copied": "Copiado",
-    "copyFailed": "No se pudo copiar"
+    "copyFailed": "No se pudo copiar",
+    "access": {
+      "title": "¿Quién puede usarlo?",
+      "all": "Todo Timon",
+      "allHint": "Todos tus agentes, y los que crees después.",
+      "some": "Algunos agentes",
+      "someHint": "Tú eliges cuáles.",
+      "chosen": "{count, plural, one {# elegido} other {# elegidos}}",
+      "search": "Buscar un agente o un proyecto",
+      "wholeProject": "Todo el proyecto",
+      "removeProject": "Quitar",
+      "wholeProjectNamed": "Dárselo a todo el proyecto {name}",
+      "removeProjectNamed": "Quitárselo al proyecto {name}",
+      "noMatch": "Ningún agente con ese nombre.",
+      "leaveOut": "Desmarca un agente para excluirlo.",
+      "noProject": "Sin proyecto"
+    },
+    "add": {
+      "title": "Añadir un servidor MCP",
+      "intro": "Pega lo que indica la documentación del servicio. Timon reconoce el resto.",
+      "pasteLabel": "Dirección, comando o configuración",
+      "pasteHere": "Una dirección, un comando o un bloque de configuración",
+      "unread": "Timon no reconoce este texto. Espera una dirección https, un comando como npx o un bloque JSON.",
+      "byHand": "Rellenar a mano",
+      "tryWith": "Probar con",
+      "example": {
+        "address": "Una dirección",
+        "command": "Un comando",
+        "config": "Una configuración"
+      },
+      "several": "{count, plural, one {# servidor en este bloque} other {Este bloque describe # servidores. Elige uno.}}",
+      "nameLabel": "Nombre del servidor",
+      "namePlaceholder": "Pon nombre al servidor",
+      "localCommand": "Programa ejecutado en este equipo · {command}",
+      "local": "Programa en este equipo",
+      "onlineHost": "Servicio en línea · {host}",
+      "online": "Servicio en línea",
+      "kind": "Tipo de servidor",
+      "inVault": "Se guarda en la bóveda",
+      "kept": "Guardado: escribe para sustituirlo",
+      "pasteValue": "Pega el valor",
+      "folderOrFile": "Carpeta o archivo",
+      "advanced": "Ajustes avanzados",
+      "description": "Descripción",
+      "descriptionHint": "Qué permite hacer este servidor",
+      "address": "Dirección",
+      "command": "Comando",
+      "headers": "Cabeceras",
+      "variables": "Variables",
+      "optional": "Opcional",
+      "pairName": "Nombre",
+      "pairValue": "Valor",
+      "removePair": "Quitar {name}",
+      "addHeader": "Añadir una cabecera",
+      "addVariable": "Añadir una variable",
+      "id": "Identificador",
+      "idHint": "Se obtiene del nombre",
+      "badId": "El identificador solo admite minúsculas, cifras, puntos, guiones y guiones bajos.",
+      "takenId": "Otro servidor ya usa este identificador. Elige otro.",
+      "submit": "Comprobar y añadir",
+      "checking": "Comprobando…",
+      "checkingNote": "El primer arranque con npx puede descargar el programa y tardar hasta dos minutos.",
+      "failedTitle": "{name} no superó la comprobación",
+      "stricter": "La comprobación ejecuta el programa con más restricciones que una misión: puede fallar aquí y funcionar para tus agentes.",
+      "anyway": "Añadir de todos modos",
+      "fix": "Corregir",
+      "untried": "Añadido sin superar la comprobación."
+    },
+    "check": {
+      "unreachable": "Timon no pudo contactarlo. Revisa la dirección o el comando.",
+      "command_not_found": "El programa del comando no está instalado en este equipo.",
+      "key_refused": "El servicio rechazó la clave.",
+      "timeout": "Tardó demasiado en responder.",
+      "not_mcp": "Respondió, pero no como un servidor MCP.",
+      "address_refused": "Tu cuenta no puede comprobar direcciones de este equipo ni de la red local.",
+      "launch_refused": "Timon no inició el programa: no se permite comprobarlo."
+    },
+    "done": {
+      "title": "{name} está listo",
+      "everyone": "Todos tus agentes pueden usarlo.",
+      "one": "{name} puede usarlo.",
+      "many": "{count, plural, one {# agente puede usarlo.} other {# agentes pueden usarlo.}}",
+      "tools": "{count, plural, one {# herramienta encontrada} other {# herramientas encontradas}}",
+      "close": "Listo"
+    },
+    "wait": {
+      "title": "Termina en {publisher}",
+      "text": "Se ha abierto una página de inicio de sesión. Vuelve aquí después: esta ventana se actualiza sola.",
+      "pending": "Esperando tu aprobación",
+      "reopen": "Volver a abrir la página"
+    },
+    "editor": {
+      "title": "Editar {name}",
+      "oauthHint": "Si el servidor pide iniciar sesión, autorízalo aquí: {brand} guarda los tokens en este equipo y los envía por ti, sin pegar ninguna cabecera Authorization.",
+      "idFixed": "No se puede cambiar"
+    }
   }
 }

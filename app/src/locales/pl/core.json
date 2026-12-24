@@ -34,7 +34,6 @@
       "disconnect": "Rozłączyć {name}?"
     },
     "toast": {
-      "connected": "Połączono {name}",
       "consentOpened": "{name}: dokończ logowanie na otwartej stronie.",
       "connectFailed": "Nie udało się połączyć {name}: {error}",
       "disconnected": "Rozłączono {name}",

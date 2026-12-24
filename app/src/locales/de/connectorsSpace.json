@@ -24,7 +24,8 @@
       "signinNote": "Du hast dich noch nicht angemeldet, deshalb können Agents ihn nicht nutzen.",
       "expiredNote": "Die Anmeldung ist abgelaufen oder wurde abgelehnt. Melde dich erneut an, um den Zugriff wiederherzustellen.",
       "failedNote": "Beim letzten Versuch von Timon kam keine Antwort.",
-      "claudeSignIn": "Melde dich über Claude an: Timon kann das nicht für dich tun."
+      "claudeSignIn": "Melde dich über Claude an: Timon kann das nicht für dich tun.",
+      "connected": "Verbunden"
     },
     "origin": {
       "catalog": "Offizieller Konnektor",
@@ -39,20 +40,20 @@
       "unknown": "Agents, die ihn nutzen, verlieren seine Werkzeuge beim nächsten Start.",
       "nobody": "Kein Agent nutzt ihn.",
       "losers": "Diese Agents verlieren seine Werkzeuge beim nächsten Start: {agents}.",
-      "disconnect": "Timon entfernt seinen Server, mitsamt Schlüssel, falls vorhanden."
+      "disconnect": "Timon entfernt seinen Server, mitsamt Schlüssel, falls vorhanden.",
+      "all": "Alle deine Agents verlieren seine Werkzeuge beim nächsten Start."
     },
     "agents": {
-      "who": "Wer darf ihn nutzen?",
       "loadFailed": "Timon konnte deine Agents nicht laden. Du kannst sie später auswählen.",
       "none": "Du hast noch keinen Agent, dem du ihn geben kannst.",
-      "later": "Du kannst das später auf der Seite des Konnektors ändern.",
       "failed": "Einige Agents konnten nicht aktualisiert werden: {error}",
       "count": "{count, plural, one {# Agent} other {# Agents}}"
     },
     "connect": {
       "title": "{name} verbinden",
-      "oauth": "{publisher} öffnet eine Anmeldeseite. Timon sieht dein Passwort nie.",
-      "continue": "Weiter zu {publisher}"
+      "oauth": "Du meldest dich bei {publisher} an: Timon sieht dein Passwort nie.",
+      "continue": "Weiter zu {publisher}",
+      "retry": "Erneut versuchen"
     },
     "repair": {
       "secrets": "Geheimnisse öffnen",
@@ -87,7 +88,7 @@
       "empty": "Noch nichts verbunden"
     },
     "outcome": {
-      "done": "{name} ist verbunden. Wähle im Tab „Agents“, wer ihn nutzen darf.",
+      "done": "{name} ist verbunden.",
       "failed": "Anmeldung bei {name} fehlgeschlagen: {error}"
     },
     "page": {
@@ -111,6 +112,101 @@
     "copy": "Kopieren",
     "copyNamed": "Kopieren: {name}",
     "copied": "Kopiert",
-    "copyFailed": "Kopieren fehlgeschlagen"
+    "copyFailed": "Kopieren fehlgeschlagen",
+    "access": {
+      "title": "Wer darf ihn nutzen?",
+      "all": "Ganz Timon",
+      "allHint": "Alle deine Agents, auch die, die du später anlegst.",
+      "some": "Bestimmte Agents",
+      "someHint": "Du wählst, welche.",
+      "chosen": "{count, plural, one {# ausgewählt} other {# ausgewählt}}",
+      "search": "Agent oder Projekt suchen",
+      "wholeProject": "Ganzes Projekt",
+      "removeProject": "Entfernen",
+      "wholeProjectNamed": "Dem ganzen Projekt {name} geben",
+      "removeProjectNamed": "Dem Projekt {name} entziehen",
+      "noMatch": "Kein Agent mit diesem Namen.",
+      "leaveOut": "Entferne den Haken, um einen Agent auszunehmen.",
+      "noProject": "Ohne Projekt"
+    },
+    "add": {
+      "title": "MCP-Server hinzufügen",
+      "intro": "Füge ein, was die Dokumentation des Dienstes angibt. Timon erkennt den Rest.",
+      "pasteLabel": "Adresse, Befehl oder Konfiguration",
+      "pasteHere": "Eine Adresse, ein Befehl oder ein Konfigurationsblock",
+      "unread": "Timon erkennt diesen Text nicht. Erwartet wird eine https-Adresse, ein Befehl wie npx oder ein JSON-Block.",
+      "byHand": "Von Hand ausfüllen",
+      "tryWith": "Ausprobieren mit",
+      "example": {
+        "address": "Eine Adresse",
+        "command": "Ein Befehl",
+        "config": "Eine Konfiguration"
+      },
+      "several": "{count, plural, one {# Server in diesem Block} other {Dieser Block beschreibt # Server. Wähle einen.}}",
+      "nameLabel": "Name des Servers",
+      "namePlaceholder": "Server benennen",
+      "localCommand": "Programm auf diesem Computer · {command}",
+      "local": "Programm auf diesem Computer",
+      "onlineHost": "Online-Dienst · {host}",
+      "online": "Online-Dienst",
+      "kind": "Art des Servers",
+      "inVault": "Im Tresor aufbewahrt",
+      "kept": "Gespeichert: zum Ersetzen tippen",
+      "pasteValue": "Wert einfügen",
+      "folderOrFile": "Ordner oder Datei",
+      "advanced": "Erweiterte Einstellungen",
+      "description": "Beschreibung",
+      "descriptionHint": "Was dieser Server ermöglicht",
+      "address": "Adresse",
+      "command": "Befehl",
+      "headers": "Header",
+      "variables": "Variablen",
+      "optional": "Optional",
+      "pairName": "Name",
+      "pairValue": "Wert",
+      "removePair": "{name} entfernen",
+      "addHeader": "Header hinzufügen",
+      "addVariable": "Variable hinzufügen",
+      "id": "Kennung",
+      "idHint": "Aus dem Namen gebildet",
+      "badId": "Die Kennung darf nur Kleinbuchstaben, Ziffern, Punkte, Binde- und Unterstriche enthalten.",
+      "takenId": "Diese Kennung wird bereits verwendet. Wähle eine andere.",
+      "submit": "Prüfen und hinzufügen",
+      "checking": "Wird geprüft…",
+      "checkingNote": "Beim ersten Start mit npx wird das Programm eventuell geladen; das kann bis zu zwei Minuten dauern.",
+      "failedTitle": "{name} hat die Prüfung nicht bestanden",
+      "stricter": "Die Prüfung startet das Programm stärker eingeschränkt als eine Mission: Es kann hier scheitern und bei deinen Agents trotzdem laufen.",
+      "anyway": "Trotzdem hinzufügen",
+      "fix": "Korrigieren",
+      "untried": "Ohne bestandene Prüfung hinzugefügt."
+    },
+    "check": {
+      "unreachable": "Timon konnte ihn nicht erreichen. Prüfe Adresse oder Befehl.",
+      "command_not_found": "Das Programm des Befehls ist auf diesem Computer nicht vorhanden.",
+      "key_refused": "Der Dienst hat den Schlüssel abgelehnt.",
+      "timeout": "Die Antwort hat zu lange gedauert.",
+      "not_mcp": "Es kam eine Antwort, aber nicht wie von einem MCP-Server.",
+      "address_refused": "Dein Konto darf keine Adressen auf diesem Computer oder im lokalen Netz prüfen.",
+      "launch_refused": "Timon hat das Programm nicht gestartet: Die Prüfung ist dafür nicht erlaubt."
+    },
+    "done": {
+      "title": "{name} ist bereit",
+      "everyone": "Alle deine Agents können ihn nutzen.",
+      "one": "{name} kann ihn nutzen.",
+      "many": "{count, plural, one {# Agent kann ihn nutzen.} other {# Agents können ihn nutzen.}}",
+      "tools": "{count, plural, one {# Werkzeug gefunden} other {# Werkzeuge gefunden}}",
+      "close": "Fertig"
+    },
+    "wait": {
+      "title": "Bei {publisher} abschließen",
+      "text": "Eine Anmeldeseite wurde geöffnet. Komm danach hierher zurück: Dieses Fenster aktualisiert sich selbst.",
+      "pending": "Warten auf deine Zustimmung",
+      "reopen": "Seite erneut öffnen"
+    },
+    "editor": {
+      "title": "{name} bearbeiten",
+      "oauthHint": "Verlangt der Server eine Anmeldung, autorisiere sie hier: {brand} speichert die Tokens auf diesem Computer und sendet sie selbst. Kein Authorization-Header nötig.",
+      "idFixed": "Nicht änderbar"
+    }
   }
 }

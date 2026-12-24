@@ -34,7 +34,6 @@
       "disconnect": "{name} ontkoppelen?"
     },
     "toast": {
-      "connected": "{name} gekoppeld",
       "consentOpened": "{name}: rond de aanmelding af op de pagina die is geopend.",
       "connectFailed": "Kan {name} niet koppelen: {error}",
       "disconnected": "{name} ontkoppeld",
