@@ -2,7 +2,7 @@ import React from 'react'
 import {
   BrandMark, Button, createTranslator, useItemPage, useItemRow, useItemTile,
   usePluginBento, usePluginCover, usePluginEmptyState, usePluginInstallButton, usePluginRow, usePluginTile,
-  usePluginPro, usePluginTypes, usePluginWorlds, useSkillHolders, useSkillRecipients, useConnectorAccess,
+  usePluginPro, usePluginTypes, useSkillHolders, useSkillRecipients, useConnectorAccess,
 } from '@timon/ui'
 
 // A plugin ships its own strings: the product's keys are not part of the contract.
@@ -189,7 +189,7 @@ function PlainItemPage() {
     page.aside)
 }
 
-/** Links side by side, the current one underlined: the two worlds and the types read the same way. */
+/** Links side by side, the current one underlined. */
 function plainLinks(attribute, entries) {
   return React.createElement('nav', { [attribute]: true, className: 'mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm' },
     entries.map((entry) => React.createElement('a', {
@@ -198,13 +198,6 @@ function plainLinks(attribute, entries) {
       'aria-current': entry.current ? 'page' : undefined,
       className: entry.current ? 'font-semibold underline underline-offset-4' : 'text-muted-foreground',
     }, entry.count === null ? entry.label : `${entry.label} (${entry.count})`)))
-}
-
-/** `plugins.worlds`: plugins with their MCP connectors, or skills. */
-function PlainWorlds() {
-  const value = usePluginWorlds()
-  if (!value) return null
-  return plainLinks('data-plain-worlds', value.worlds.map((world) => ({ ...world, label: world.name })))
 }
 
 /** `plugins.types`: the types as filters. Their words already say MCP where it is. */
@@ -396,7 +389,6 @@ export function apply(ctx) {
     ctx.slots.register({ slot: 'plugins.install' }, GetButton),
     ctx.slots.register({ slot: 'plugins.empty' }, QuietEmpty),
     ctx.slots.register({ slot: 'plugins.bento' }, PlainBento),
-    ctx.slots.register({ slot: 'plugins.worlds' }, PlainWorlds),
     ctx.slots.register({ slot: 'plugins.types' }, PlainTypes),
     ctx.slots.register({ slot: 'plugins.pro' }, PlainPro),
     ctx.slots.register({ slot: 'items.tile' }, SquareItemTile),

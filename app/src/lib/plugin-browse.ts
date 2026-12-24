@@ -1,14 +1,15 @@
 /**
- * How plugins and MCP connectors stand in one list: what kind of thing each is
- * (the type chips) and what it is for (the domains of the column). Both are
- * read from the data, nothing declares them.
+ * How plugins, MCP connectors and skills stand in one list: what kind of thing
+ * each is (the type chips) and what it is for (the domains of the column). Both
+ * are read from the data, nothing declares them: a skill says no domain, so it
+ * is in none.
  */
 import type { AppCardCategory } from '@/components/app-card/app-card-context';
 import type { PluginCategory } from './plugin-categories';
 
-export const BROWSE_TYPES = ['app', 'mcp', 'ai', 'look'] as const;
+export const BROWSE_TYPES = ['app', 'mcp', 'skill', 'ai', 'look'] as const;
 export type BrowseType = (typeof BROWSE_TYPES)[number];
-export type PluginType = Exclude<BrowseType, 'mcp'>;
+export type PluginType = Exclude<BrowseType, 'mcp' | 'skill'>;
 
 export const BROWSE_DOMAINS = [
   'communication', 'development', 'publishing', 'agents', 'voice', 'monitoring',
@@ -87,7 +88,7 @@ export function inScope(entry: Classed, scope: { type: BrowseType | null; domain
 }
 
 export function typeCounts(entries: readonly Classed[]): Record<BrowseType, number> {
-  const counts: Record<BrowseType, number> = { app: 0, mcp: 0, ai: 0, look: 0 };
+  const counts: Record<BrowseType, number> = { app: 0, mcp: 0, skill: 0, ai: 0, look: 0 };
   for (const entry of entries) counts[entry.type] += 1;
   return counts;
 }

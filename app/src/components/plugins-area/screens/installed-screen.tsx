@@ -4,24 +4,31 @@
  * What this machine has installed, grouped by what it asks of the reader: to
  * check, to update, on, off. The modules of the product have their own screen.
  */
-import { useEffect, useState, type ReactElement } from 'react';
+import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Loader2, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { BRAND } from '@/lib/brand';
 import { t } from '@/lib/i18n';
 import { fetchCatalogVersions } from '@/lib/marketplace';
 import { GALLERY_PROVENANCES, GALLERY_TYPES, kindLabel, matchesFilter, type GalleryType, type PluginProvenance } from '@/lib/plugin-gallery';
 import { attentionReason, releaseNoteLine, type PendingUpdate, type UpdateOutcome } from '@/lib/plugin-installed';
+import { searchTerms } from '@/lib/plugin-search';
 import { fold, groupInstalled, matchesName, type InstalledGroup, type PluginView } from '@/lib/plugin-view';
-import { CONNECTORS_CONNECTED, installedHref, listHref, pluginHref, PLUGINS_HOME, PLUGINS_PRO } from '@/lib/plugins-routes';
+import {
+  CONNECTORS_CONNECTED, installedHref, pluginHref, PLUGINS_HOME, PLUGINS_PRO, SKILLS_HOME, skillsOriginHref, spaceSearchHref,
+} from '@/lib/plugins-routes';
+import { cn } from '@/lib/utils';
 import { SourceNotice } from '../also-in';
 import { usePluginsArea } from '../area-data';
 import { CARD_COLUMNS } from '../card-shell';
 import { declaredFirst, type ConnectorEntry } from '../connectors/source';
 import { ConnectorEntryRow } from '../items/entry-rows';
 import { PluginEmptyState, RowList } from '../pieces';
-import { AreaNotices, FilterField, Loading, replaceAddress, Screen, ScreenHead } from '../screen-parts';
+import { AreaNotices, Loading, replaceAddress, Screen, ScreenHead, useSearchEverywhere } from '../screen-parts';
+import { SkillCards } from '../skills/lists';
+import { searchSkills, type SkillEntry } from '../skills/source';
 import { useOptionalAreaSources } from '../sources';
 import { outcomeKey, startUpdateAll, useUpdateAll } from '../update-all';
 import { EnableSwitch, InstallAction, ViewRow } from '../view-row';
@@ -116,6 +123,31 @@ function RowAction({ view, group, updating }: { view: PluginView; group: Install
   return <EnableSwitch view={view} />;
 }
 
+/** How many skills of other tools, projects and plugins the list shows. */
+const OTHER_SKILLS_SHOWN = 6;
+
+const GROUP_LINK = 'rounded text-[13px] font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
+
+function SkillGroup({ group, title, count, manage, children }: {
+  group: string;
+  title: string;
+  count: number;
+  manage: string;
+  children: ReactNode;
+}): ReactElement {
+  return (
+    <section className="mt-9" data-group={group}>
+      <header className="mb-3 flex min-h-[34px] flex-wrap items-center gap-2.5">
+        <h2 className="m-0 text-[14.5px] font-semibold">
+          {title} <span className="font-normal tabular-nums text-muted-foreground">{count}</span>
+        </h2>
+        <Link href={manage} className={cn('ml-auto', GROUP_LINK)}>{t('connectorsSpace.home.manage')}</Link>
+      </header>
+      {children}
+    </section>
+  );
+}
+
 export function InstalledScreen(): ReactElement {
   const router = useRouter();
   const params = useSearchParams();
@@ -123,7 +155,7 @@ export function InstalledScreen(): ReactElement {
   const batch = useUpdateAll();
   const q = params.get('q') ?? '';
   const legacy = legacyFilters(params);
-  const write = (next: { q?: string; p?: string; t?: string }): void => replaceAddress(installedHref({ q, ...legacy, ...next }));
+  const write = (next: { p?: string; t?: string }): void => replaceAddress(installedHref({ q, ...legacy, ...next }));
 
   const mine = views.filter((view) => view.installed !== null && !view.bundled);
   const shown = mine.filter((view) => matchesName(view, q) && matchesFilter(view.installed!, { provenance: legacy.p, type: legacy.t, query: '' }));
@@ -135,10 +167,24 @@ export function InstalledScreen(): ReactElement {
   const declared = declaredFirst(connectors?.items ?? []);
   const named = (entry: ConnectorEntry): boolean => fold(entry.item.name).includes(fold(q));
   // The provenance and type kept from the old gallery are about plugins only.
-  const linked = legacy.p === 'all' && legacy.t === 'all' ? declared.filter(named) : [];
-  const everything = mine.length + declared.length;
-  const reading = connectors !== null && (connectors.status === 'idle' || connectors.status === 'loading');
-  const noneByName = everything > 0 && q.trim() !== '' && !mine.some((view) => matchesName(view, q)) && !declared.some(named);
+  const pluginsOnly = legacy.p !== 'all' || legacy.t !== 'all';
+  const linked = pluginsOnly ? [] : declared.filter(named);
+  // Skills are installed too. Timon's own stand apart; those of other tools,
+  // projects and plugins can be dozens, so only the first are shown.
+  const skillSource = sources?.offered.includes('skills') ? sources.skills : null;
+  const skills = skillSource?.items ?? [];
+  const skillNamed = (entry: SkillEntry): boolean => fold(`${entry.item.name} ${entry.item.id}`).includes(fold(q));
+  const foundSkills = pluginsOnly ? [] : skills.filter(skillNamed);
+  const own = foundSkills.filter((entry) => entry.origin === 'timon');
+  const others = foundSkills.filter((entry) => entry.origin !== 'timon');
+  // What the link's list will hold: the search reads more than the name.
+  const linkedSkills = q ? searchSkills(skills, searchTerms(q)).length : skills.length;
+  const everything = mine.length + declared.length + skills.length;
+  const unread = (status: string): boolean => status === 'idle' || status === 'loading';
+  const reading = (connectors !== null && unread(connectors.status)) || (skillSource !== null && unread(skillSource.status));
+  const noneByName = everything > 0 && !reading && q.trim() !== ''
+    && !mine.some((view) => matchesName(view, q)) && !declared.some(named) && !skills.some(skillNamed);
+  const everywhere = useSearchEverywhere(q);
 
   const outcomeOf = (view: PluginView): UpdateOutcome | undefined => (view.update ? batch.outcomes[outcomeKey(view.id, view.update)] : undefined);
   const needsAgreement = (view: PluginView): boolean => view.installed?.update?.consent === 'required' || outcomeOf(view)?.kind === 'consent';
@@ -151,11 +197,8 @@ export function InstalledScreen(): ReactElement {
 
   return (
     <Screen testId="plugins-installed">
-      <ScreenHead
-        title={t('pluginsInstalled.title')}
-        aside={<FilterField value={q} onChange={(value) => write({ q: value })} label={t('pluginsInstalled.filter')} />}
-      />
-      {(legacy.p !== 'all' || legacy.t !== 'all') && (
+      <ScreenHead title={t('pluginsInstalled.title')} />
+      {pluginsOnly && (
         <div className="mt-4 flex flex-wrap gap-1.5">
           {legacy.p !== 'all' && <FilterChip label={t(`pluginsPage.provenance.${legacy.p}`)} onRemove={() => write({ p: 'all' })} />}
           {legacy.t !== 'all' && <FilterChip label={kindLabel(legacy.t)} onRemove={() => write({ t: 'all' })} />}
@@ -174,12 +217,10 @@ export function InstalledScreen(): ReactElement {
         <PluginEmptyState
           title={t('pluginsInstalled.noName')}
           text={catalogOn ? t('pluginsInstalled.noNameText') : null}
-          action={catalogOn
-            ? { label: t('pluginsInstalled.searchCatalog', { query: q.trim() }), run: () => router.push(listHref(null, { q: q.trim() })) }
-            : { label: t('pluginsArea.pieces.clearFilters'), run: () => replaceAddress(installedHref()) }}
+          action={everywhere}
         />
       )}
-      {!noneByName && everything > 0 && shown.length === 0 && linked.length === 0 && (
+      {!noneByName && !reading && everything > 0 && shown.length === 0 && linked.length === 0 && foundSkills.length === 0 && (
         <PluginEmptyState
           title={t('pluginsArea.pieces.noMatch')}
           action={{ label: t('pluginsArea.pieces.clearFilters'), run: () => replaceAddress(installedHref()) }}
@@ -228,7 +269,7 @@ export function InstalledScreen(): ReactElement {
             <h2 className="m-0 text-[14.5px] font-semibold">
               {t('pluginsArea.types.mcp')} <span className="font-normal tabular-nums text-muted-foreground">{linked.length}</span>
             </h2>
-            <Link href={CONNECTORS_CONNECTED} className="ml-auto rounded text-[13px] font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <Link href={CONNECTORS_CONNECTED} className={cn('ml-auto', GROUP_LINK)}>
               {t('connectorsSpace.home.manage')}
             </Link>
           </header>
@@ -236,6 +277,24 @@ export function InstalledScreen(): ReactElement {
             {linked.map((entry) => <li key={entry.item.id} className="min-w-0"><ConnectorEntryRow entry={entry} layout="card" /></li>)}
           </ul>
         </section>
+      )}
+      {skillSource && <SourceNotice space="skills" standing={skillSource} />}
+      {own.length > 0 && (
+        <SkillGroup group="skills" title={t('pluginsInstalled.skills', { brand: BRAND.displayName })} count={own.length} manage={skillsOriginHref('timon')}>
+          <SkillCards entries={own} tagged />
+        </SkillGroup>
+      )}
+      {others.length > 0 && (
+        <SkillGroup group="other-skills" title={t('pluginsInstalled.otherSkills')} count={others.length} manage={SKILLS_HOME}>
+          <SkillCards entries={others.slice(0, OTHER_SKILLS_SHOWN)} tagged />
+          {others.length > OTHER_SKILLS_SHOWN && (
+            <p className="m-0 mt-3">
+              <Link href={q ? spaceSearchHref('skills', q) : SKILLS_HOME} className={GROUP_LINK}>
+                {t('pluginsInstalled.seeSkills', { count: linkedSkills })}
+              </Link>
+            </p>
+          )}
+        </SkillGroup>
       )}
     </Screen>
   );

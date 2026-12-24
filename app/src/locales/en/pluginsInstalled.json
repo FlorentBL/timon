@@ -1,14 +1,15 @@
 {
   "pluginsInstalled": {
     "title": "Installed",
-    "filter": "Filter",
     "removeFilter": "Remove the filter {filter}",
     "empty": "No plugin installed",
     "emptyText": "What you install appears here.",
     "discover": "Discover plugins",
-    "noName": "No plugin by that name",
+    "noName": "Nothing by that name among the installed",
     "noNameText": "It may be in the marketplace.",
-    "searchCatalog": "Search for “{query}”",
+    "skills": "{brand} skills",
+    "otherSkills": "Other skills",
+    "seeSkills": "{count, plural, one {See # skill} other {See the # skills}}",
     "versions": "{from} → {to}",
     "view": "View",
     "viewNamed": "View {name}",

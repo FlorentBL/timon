@@ -1,8 +1,9 @@
 'use client';
 
 /**
- * The plugins and the MCP connectors of this viewer as one list, and who may
- * see which world: what the column, the type chips and the lists count.
+ * The plugins, the MCP connectors and the skills of this viewer as one list,
+ * and which of the three they may see: what the column, the type chips and the
+ * lists count.
  */
 import { useMemo } from 'react';
 import { usePathname } from 'next/navigation';
@@ -15,11 +16,13 @@ import { directoryViews, searchView, type PluginView } from '@/lib/plugin-view';
 import { spaceOfPath, type PluginSort } from '@/lib/plugins-routes';
 import { usePluginsArea } from './area-data';
 import { connectorFields, type ConnectorEntry } from './connectors/source';
+import { skillFields, skillKey, type SkillEntry } from './skills/source';
 import { useAreaSources } from './sources';
 
 export type BrowseEntry =
   | { kind: 'plugin'; key: string; type: PluginType; domain: BrowseDomain | null; view: PluginView }
-  | { kind: 'connector'; key: string; type: 'mcp'; domain: BrowseDomain | null; connector: ConnectorEntry };
+  | { kind: 'connector'; key: string; type: 'mcp'; domain: BrowseDomain | null; connector: ConnectorEntry }
+  | { kind: 'skill'; key: string; type: 'skill'; domain: null; skill: SkillEntry };
 
 export function pluginEntry(view: PluginView): BrowseEntry {
   return { kind: 'plugin', key: `plugin:${view.id}`, type: pluginType(view), domain: PLUGIN_DOMAINS[view.category], view };
@@ -30,10 +33,14 @@ export function connectorBrowseEntry(connector: ConnectorEntry): BrowseEntry {
   return { kind: 'connector', key: `connector:${connector.item.id}`, type: 'mcp', domain, connector };
 }
 
-export type WorldRights = Record<AreaSpace, boolean>;
+export function skillBrowseEntry(skill: SkillEntry): BrowseEntry {
+  return { kind: 'skill', key: `skill:${skillKey(skill)}`, type: 'skill', domain: null, skill };
+}
+
+export type SpaceRights = Record<AreaSpace, boolean>;
 
 /** A space whose menu entry is hidden stays open to the reader while they are on it. */
-export function useWorldRights(): WorldRights {
+export function useSpaceRights(): SpaceRights {
   const caps = useCapabilities();
   const { offered } = useAreaSources();
   const current = spaceOfPath(usePathname());
@@ -43,17 +50,21 @@ export function useWorldRights(): WorldRights {
 
 /** Everything this viewer may browse: the modules of the product stay apart. */
 export function useBrowseEntries(): BrowseEntry[] {
-  const rights = useWorldRights();
+  const rights = useSpaceRights();
   const { views } = usePluginsArea();
-  const connectors = useAreaSources().connectors.items;
+  const sources = useAreaSources();
+  const connectors = sources.connectors.items;
+  const skills = sources.skills.items;
   return useMemo(() => [
     ...(rights.plugins ? directoryViews(views).map(pluginEntry) : []),
     ...(rights.connectors ? connectors.map(connectorBrowseEntry) : []),
-  ], [rights.plugins, rights.connectors, views, connectors]);
+    ...(rights.skills ? skills.map(skillBrowseEntry) : []),
+  ], [rights.plugins, rights.connectors, rights.skills, views, connectors, skills]);
 }
 
 function hitOf(entry: BrowseEntry, terms: readonly string[]): SearchHit | null {
-  return entry.kind === 'plugin' ? searchView(entry.view, terms) : matchFields(terms, connectorFields(entry.connector));
+  if (entry.kind === 'plugin') return searchView(entry.view, terms);
+  return matchFields(terms, entry.kind === 'connector' ? connectorFields(entry.connector) : skillFields(entry.skill));
 }
 
 export function searchEntries(entries: readonly BrowseEntry[], query: string): BrowseEntry[] {
@@ -62,14 +73,15 @@ export function searchEntries(entries: readonly BrowseEntry[], query: string): B
 }
 
 export function entryName(entry: BrowseEntry): string {
-  return entry.kind === 'plugin' ? entry.view.name : entry.connector.item.name;
+  if (entry.kind === 'plugin') return entry.view.name;
+  return entry.kind === 'connector' ? entry.connector.item.name : entry.skill.item.name;
 }
 
 export function entryInstalls(entry: BrowseEntry): number | null {
   return entry.kind === 'plugin' ? entry.view.installs : null;
 }
 
-/** As `sortViews` orders plugins; a connector has no install count. */
+/** As `sortViews` orders plugins; a connector and a skill have no install count. */
 export function sortEntries(entries: readonly BrowseEntry[], sort: PluginSort, query = ''): BrowseEntry[] {
   const terms = searchTerms(query);
   const byName = (a: BrowseEntry, b: BrowseEntry): number => compareText(entryName(a), entryName(b));

@@ -1,23 +1,36 @@
 'use client';
 
 /**
- * Discover, the area's home while `@timon/marketplace` is on: the bento, then
- * what the catalog ranks. The bento never depends on the catalog answering; the
- * sections under it show only with data. The search is the sidebar's one.
+ * Discover, the area's home while `@timon/marketplace` is on: the bento, what
+ * the catalog ranks, then a few skills. The bento never depends on the catalog
+ * answering; the sections under it show only with data. The search is the
+ * sidebar's one.
  */
 import type { ReactElement } from 'react';
 import { t } from '@/lib/i18n';
 import { communityViews, featuredPlugins, popularViews } from '@/lib/plugin-discover';
-import { listHref } from '@/lib/plugins-routes';
+import { listHref, SKILLS_HOME } from '@/lib/plugins-routes';
 import { usePluginsArea } from '../area-data';
+import { useSpaceRights } from '../browse';
 import { CatalogNotice } from '../catalog-notice';
 import { proActions, ProBanner } from '../pro-banner';
 import { AreaNotices, Screen } from '../screen-parts';
+import { SkillRows } from '../skills/lists';
+import { useAreaSources } from '../sources';
 import { DiscoverBento } from './discover-bento';
 import { Section, Shelf } from './discover-parts';
 
+/** How many skills the section shows before "See all". */
+const SKILLS_SHOWN = 6;
+
 export function DiscoverScreen(): ReactElement {
   const { views, catalog } = usePluginsArea();
+  const rights = useSpaceRights();
+  const sources = useAreaSources();
+  // The last written first: what the reader is the likeliest to be after.
+  const skills = rights.skills
+    ? [...sources.skills.items].sort((a, b) => b.skill.updated_at - a.skill.updated_at).slice(0, SKILLS_SHOWN)
+    : [];
 
   // With no plugin in the catalog's copy, its sections would only repeat what is installed.
   const listed = catalog.items.length > 0;
@@ -52,6 +65,11 @@ export function DiscoverScreen(): ReactElement {
       {community.length > 0 && (
         <Section title={t('pluginsDiscover.community')}>
           <Shelf views={community} />
+        </Section>
+      )}
+      {skills.length > 0 && (
+        <Section title={t('pluginsArea.types.skill')} all={SKILLS_HOME}>
+          <SkillRows entries={skills} columns={2} />
         </Section>
       )}
     </Screen>

@@ -1,10 +1,11 @@
 'use client';
 
-/** The frame of a screen of the Plugins area: its column, its heading, its filter field. */
+/** The frame of a screen of the Plugins area: its column, its heading and what it says above its lists. */
 import type { ReactElement, ReactNode } from 'react';
-import { Search } from 'lucide-react';
-import { Input } from '@/components/ui/input';
+import { useRouter } from 'next/navigation';
+import type { AreaSpace } from '@/lib/area-spaces';
 import { t } from '@/lib/i18n';
+import { spaceSearchHref } from '@/lib/plugins-routes';
 import { cn } from '@/lib/utils';
 import { usePluginsArea } from './area-data';
 import { CATALOG_COLUMN, READING_COLUMN } from './column';
@@ -30,26 +31,14 @@ export function ScreenHead({ title, subtitle, aside }: { title: string; subtitle
   );
 }
 
-export function FilterField({ value, onChange, label, className }: {
-  value: string;
-  onChange: (value: string) => void;
-  label: string;
-  className?: string;
-}): ReactElement {
-  return (
-    <div className={cn('relative w-60 max-[680px]:w-full', className)}>
-      <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-      <Input
-        type="search"
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        placeholder={label}
-        aria-label={label}
-        maxLength={100}
-        className="rounded-[11px] border-transparent bg-foreground/[0.05] pl-9 shadow-none focus-visible:border-ring/60"
-      />
-    </div>
-  );
+/**
+ * The way out of a narrowed list that holds nothing: the same words in the
+ * whole marketplace. `space`: the one that is this viewer's whole marketplace
+ * when the plugins are not theirs.
+ */
+export function useSearchEverywhere(q: string, space: AreaSpace = 'plugins'): { label: string; run: () => void } {
+  const router = useRouter();
+  return { label: t('pluginsArea.search.everywhere'), run: () => router.push(spaceSearchHref(space, q.trim())) };
 }
 
 /** A fixed composition and the last refusal of a switch, said above the lists. */

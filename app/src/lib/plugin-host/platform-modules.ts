@@ -47,7 +47,7 @@ export const PLATFORM_MODULE_SOURCES: Record<string, string> = {
     + 'useAgentsView=u.useAgentsView,useAgentsCanvasStyle=u.useAgentsCanvasStyle,useAgentsActionMenu=u.useAgentsActionMenu,useAgentNodeCard=u.useAgentNodeCard,MenuActionItem=u.MenuActionItem,useAgentsWorkspaceSelector=u.useAgentsWorkspaceSelector,useAgentsWorkspaceMenu=u.useAgentsWorkspaceMenu,'
     + 'useStandaloneApp=u.useStandaloneApp,'
     + 'useMarketplaceCard=u.useMarketplaceCard,useMarketplacePage=u.useMarketplacePage,'
-    + 'usePluginTile=u.usePluginTile,usePluginRow=u.usePluginRow,usePluginInstallButton=u.usePluginInstallButton,usePluginEmptyState=u.usePluginEmptyState,usePluginBento=u.usePluginBento,usePluginCover=u.usePluginCover,usePluginWorlds=u.usePluginWorlds,usePluginTypes=u.usePluginTypes,usePluginPro=u.usePluginPro,'
+    + 'usePluginTile=u.usePluginTile,usePluginRow=u.usePluginRow,usePluginInstallButton=u.usePluginInstallButton,usePluginEmptyState=u.usePluginEmptyState,usePluginBento=u.usePluginBento,usePluginCover=u.usePluginCover,usePluginTypes=u.usePluginTypes,usePluginPro=u.usePluginPro,'
     + 'useItemTile=u.useItemTile,useItemRow=u.useItemRow,useItemPage=u.useItemPage,'
     + 'useSkillRecipients=u.useSkillRecipients,useSkillHolders=u.useSkillHolders,'
     + 'useConnectorAccess=u.useConnectorAccess;',

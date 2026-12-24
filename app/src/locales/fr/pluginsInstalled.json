@@ -1,14 +1,15 @@
 {
   "pluginsInstalled": {
     "title": "Installés",
-    "filter": "Filtrer",
     "removeFilter": "Retirer le filtre {filter}",
     "empty": "Aucun plugin installé",
     "emptyText": "Ce que vous installez apparaît ici.",
     "discover": "Découvrir des plugins",
-    "noName": "Aucun plugin à ce nom",
+    "noName": "Rien à ce nom parmi les installés",
     "noNameText": "Il existe peut-être dans la marketplace.",
-    "searchCatalog": "Chercher « {query} »",
+    "skills": "Skills de {brand}",
+    "otherSkills": "Autres skills",
+    "seeSkills": "{count, plural, one {Voir le # skill} other {Voir les # skills}}",
     "versions": "{from} → {to}",
     "view": "Voir",
     "viewNamed": "Voir {name}",

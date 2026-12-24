@@ -2597,24 +2597,8 @@ declare module '@timon/ui' {
   export type PluginBentoValue = { cards: PluginBentoCard[] };
   /** The bento of `plugins.bento` (client API 37); `null` outside the slot. */
   export function usePluginBento(): PluginBentoValue | null;
-  /** One of the two worlds of `plugins.worlds` (client API 37). */
-  export type PluginWorld = {
-    /** `plugins` holds the MCP connectors too. */
-    id: 'plugins' | 'skills';
-    name: string;
-    /** One sentence: what this world holds. */
-    text: string;
-    /** What it holds, or what answers the words searched; `null` while it is read. */
-    count: number | null;
-    href: string;
-    current: boolean;
-  };
-  /** The two worlds of `plugins.worlds`; only the ones this account may open. */
-  export type PluginWorldsValue = { worlds: PluginWorld[] };
-  /** The worlds of `plugins.worlds` (client API 37); `null` outside the slot. */
-  export function usePluginWorlds(): PluginWorldsValue | null;
-  /** What a thing of the marketplace is: an application, an MCP connector, an AI provider or a look. */
-  export type PluginBrowseType = 'app' | 'mcp' | 'ai' | 'look';
+  /** What a thing of the marketplace is: an application, an MCP connector, a skill, an AI provider or a look. */
+  export type PluginBrowseType = 'app' | 'mcp' | 'skill' | 'ai' | 'look';
   /** One chip of `plugins.types` (client API 37). */
   export type PluginTypeChip = {
     id: 'all' | PluginBrowseType;

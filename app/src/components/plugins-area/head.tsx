@@ -1,85 +1,37 @@
 'use client';
 
 /**
- * The head of the area's homes and lists: the two worlds (plugins with their
- * MCP connectors, and skills), then the types as filters. Each is a host that
- * paints its slot's occupant, the product's while no plugin took it. An item's
- * page has neither. Under 900 px the area's head (`mobile-head.tsx`) says both
- * itself from the same values: only a plugin's occupant stays painted here.
+ * The head of the area's homes and lists: the types as filters. It is a host
+ * that paints its slot's occupant, the product's while no plugin took it. An
+ * item's page has none. Under 900 px the area's head (`mobile-head.tsx`) says
+ * them itself from the same values: only a plugin's occupant stays painted here.
  */
 import type { ReactElement } from 'react';
 import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
-import { Blocks, Cpu, LayoutGrid, Palette, Plug, ScrollText, type LucideIcon } from 'lucide-react';
+import { LayoutGrid } from 'lucide-react';
 import { t } from '@/lib/i18n';
 import { BROWSE_TYPES, inScope, typeCounts, type BrowseType } from '@/lib/plugin-browse';
-import { PLUGINS_TYPES_SLOT, PLUGINS_WORLDS_SLOT } from '@/lib/plugin-host/slots';
-import { searchTerms } from '@/lib/plugin-search';
+import { PLUGINS_TYPES_SLOT } from '@/lib/plugin-host/slots';
 import {
-  browseHref, browseState, connectorsLocation, CONNECTORS_HOME, listHref, PLUGINS_HOME, pluginsLocation, SKILLS_HOME,
-  skillsLocation, spaceOfPath, spaceSearchHref,
+  browseHref, browseState, connectorsLocation, pluginsLocation, skillsLocation, spaceOfPath,
 } from '@/lib/plugins-routes';
 import { cn } from '@/lib/utils';
 import { usePluginsArea } from './area-data';
-import { searchEntries, useBrowseEntries, useWorldRights } from './browse';
+import { searchEntries, useBrowseEntries, useSpaceRights } from './browse';
+import { TYPE_ICONS } from './card-shell';
 import { CATALOG_COLUMN } from './column';
-import {
-  PluginTypesProvider, PluginWorldsProvider, usePluginTypes, usePluginWorlds,
-  type PluginTypeChip, type PluginTypesValue, type PluginWorld, type PluginWorldsValue,
-} from './head-context';
+import { PluginTypesProvider, usePluginTypes, type PluginTypeChip, type PluginTypesValue } from './head-context';
 import { Piece, useClaimed } from './pieces';
-import { searchSkills } from './skills/source';
 import { useAreaSources } from './sources';
-
-const WORLD_ICONS: Record<PluginWorld['id'], LucideIcon> = { plugins: Blocks, skills: ScrollText };
-
-const TYPE_ICONS: Record<'all' | BrowseType, LucideIcon> = {
-  all: LayoutGrid, app: Blocks, mcp: Plug, ai: Cpu, look: Palette,
-};
-
-export function ProductPluginWorlds(): ReactElement | null {
-  const value = usePluginWorlds();
-  if (!value) return null;
-  return (
-    <nav aria-label={t('pluginsArea.worlds.label')} className="grid grid-cols-2 gap-2 rounded-3xl bg-chrome p-2">
-      {value.worlds.map((world) => {
-        const Icon = WORLD_ICONS[world.id];
-        return (
-          <Link
-            key={world.id}
-            href={world.href}
-            aria-current={world.current ? 'page' : undefined}
-            data-world={world.id}
-            className={cn(
-              'group flex min-w-0 items-center gap-3.5 rounded-[17px] px-4 py-3.5 text-left text-muted-foreground transition-colors',
-              'hover:bg-card/50 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
-              'aria-[current=page]:bg-card aria-[current=page]:text-foreground aria-[current=page]:shadow-sm',
-            )}
-          >
-            <span className="grid size-11 shrink-0 place-items-center rounded-[13px] bg-foreground/[0.08] group-aria-[current=page]:bg-primary group-aria-[current=page]:text-primary-foreground">
-              <Icon className="size-5" aria-hidden />
-            </span>
-            <span className="min-w-0">
-              <span className="block text-[17px] font-semibold -tracking-[0.01em]">
-                {world.name}
-                {world.count !== null && <span className="ml-1.5 text-[14px] font-normal tabular-nums text-muted-foreground">{world.count}</span>}
-              </span>
-              <span className="block text-[13px] leading-snug text-muted-foreground">{world.text}</span>
-            </span>
-          </Link>
-        );
-      })}
-    </nav>
-  );
-}
 
 export function ProductPluginTypes(): ReactElement | null {
   const value = usePluginTypes();
   if (!value) return null;
   return (
-    <nav aria-label={t('pluginsArea.types.label')} className="mt-3.5 flex flex-wrap gap-2">
+    <nav aria-label={t('pluginsArea.types.label')} className="flex flex-wrap gap-2">
       {value.types.map((chip) => {
-        const Icon = TYPE_ICONS[chip.id];
+        const Icon = chip.id === 'all' ? LayoutGrid : TYPE_ICONS[chip.id];
         return (
           <Link
             key={chip.id}
@@ -103,14 +55,6 @@ export function ProductPluginTypes(): ReactElement | null {
   );
 }
 
-export function PluginWorlds({ value }: { value: PluginWorldsValue }): ReactElement {
-  return (
-    <PluginWorldsProvider value={value}>
-      <Piece slot={PLUGINS_WORLDS_SLOT} Product={ProductPluginWorlds} />
-    </PluginWorldsProvider>
-  );
-}
-
 export function PluginTypes({ value }: { value: PluginTypesValue }): ReactElement {
   return (
     <PluginTypesProvider value={value}>
@@ -119,106 +63,73 @@ export function PluginTypes({ value }: { value: PluginTypesValue }): ReactElemen
   );
 }
 
-/** Which of the two the address on screen shows: an item's page, the modules and the import show neither. */
-export function headOf(pathname: string, catalogOn: boolean): { worlds: boolean; types: boolean } {
+/** Whether the address on screen shows the chips: an item's page, the modules and the import do not. */
+export function typesShown(pathname: string, catalogOn: boolean): boolean {
   const space = spaceOfPath(pathname);
   if (space === 'skills') {
     const { view } = skillsLocation(pathname);
-    return { worlds: view === 'home' || view === 'origin' || view === 'search', types: false };
+    return view === 'home' || view === 'origin' || view === 'search';
   }
   if (space === 'connectors') {
     const { view } = connectorsLocation(pathname);
-    return { worlds: view !== 'item', types: view === 'home' || view === 'category' || view === 'search' };
+    return view === 'home' || view === 'category' || view === 'search';
   }
   const { view } = pluginsLocation(pathname);
-  return {
-    worlds: view !== 'plugin' && view !== 'modules',
-    // With the marketplace off the home is the installed list.
-    types: view === 'search' || view === 'category' || (view === 'home' && catalogOn),
-  };
+  // With the marketplace off the home is the installed list.
+  return view === 'search' || view === 'category' || (view === 'home' && catalogOn);
 }
 
 /**
- * What the two pieces are painted with. `everywhere`: whatever the view, for
- * the narrow screen's head, which stays up from a view to another.
+ * What the chips are painted with. `everywhere`: whatever the view, for the
+ * narrow screen's head, which stays up from a view to another.
  */
-export function useHeadValues(everywhere = false): { worlds: PluginWorld[]; types: PluginTypeChip[] } {
+export function useTypeChips(everywhere = false): PluginTypeChip[] {
   const pathname = usePathname();
   const params = useSearchParams();
-  const rights = useWorldRights();
+  const rights = useSpaceRights();
   const { installed, catalogOn } = usePluginsArea();
   const sources = useAreaSources();
   const entries = useBrowseEntries();
 
-  const shown = headOf(pathname, catalogOn);
-  const space = spaceOfPath(pathname);
-  const state = space === 'skills'
-    ? { type: null, domain: null, q: skillsLocation(pathname).view === 'search' ? params.get('q') ?? '' : '' }
-    // A view that lists nothing to filter holds no type nor domain.
-    : everywhere && !shown.types ? { type: null, domain: null, q: '' } : browseState(pathname, params);
-  const { q, domain, type } = state;
+  const shown = typesShown(pathname, catalogOn);
+  if (!everywhere && !shown) return [];
+  // Connectors alone, or skills alone, are one type: nothing to filter.
+  if (!rights.plugins && !(rights.connectors && rights.skills)) return [];
+
+  // A view that lists nothing to filter holds no type nor domain.
+  const { type, domain, q } = everywhere && !shown ? { type: null, domain: null, q: '' } : browseState(pathname, params);
   const read = (status: string): boolean => status === 'ready' || status === 'failed';
-  const listed = (!rights.plugins || installed !== null) && (!rights.connectors || read(sources.connectors.status));
+  const counted = (id: BrowseType): boolean => (id === 'mcp' ? read(sources.connectors.status)
+    : id === 'skill' ? read(sources.skills.status)
+      : installed !== null);
   const found = q ? searchEntries(entries, q) : entries;
+  // A domain says nothing of a skill: its chip counts them all, as it leads to them all.
+  const counts = typeCounts(found.filter((entry) => entry.kind === 'skill' || inScope(entry, { type: null, domain })));
 
-  const mainWorld = rights.plugins || rights.connectors;
-  const worlds: PluginWorld[] = [];
-  if ((everywhere || shown.worlds) && mainWorld && rights.skills) {
-    const terms = searchTerms(q);
-    worlds.push({
-      id: 'plugins',
-      name: t('pluginsArea.worlds.plugins.name'),
-      text: t('pluginsArea.worlds.plugins.text'),
-      count: listed ? found.length : null,
-      href: rights.plugins
-        ? (q ? listHref(null, { q }) : PLUGINS_HOME)
-        : (q ? spaceSearchHref('connectors', q) : CONNECTORS_HOME),
-      current: space !== 'skills',
-    });
-    worlds.push({
-      id: 'skills',
-      name: t('pluginsArea.worlds.skills.name'),
-      text: t('pluginsArea.worlds.skills.text'),
-      count: read(sources.skills.status) ? (q ? searchSkills(sources.skills.items, terms).length : sources.skills.items.length) : null,
-      href: q ? spaceSearchHref('skills', q) : SKILLS_HOME,
-      current: space === 'skills',
-    });
-  }
-
-  // Connectors alone are one type: nothing to filter.
-  const allowed = rights.plugins ? BROWSE_TYPES.filter((id) => id !== 'mcp' || rights.connectors) : [];
-  const counts = typeCounts(found.filter((entry) => inScope(entry, { type: null, domain })));
-  const types: PluginTypeChip[] = (everywhere ? space !== 'skills' : shown.types) && allowed.length > 0
-    ? [
-      { id: 'all', label: t('pluginsArea.types.all'), count: null, href: browseHref({ type: null, domain, q }), current: type === null },
-      ...allowed.map((id): PluginTypeChip => ({
-        id,
-        label: t(`pluginsArea.types.${id}`),
-        count: listed ? counts[id] : null,
-        href: browseHref({ type: id, domain, q }),
-        current: type === id,
-      })),
-    ]
-    : [];
-
-  return { worlds, types };
+  const allowed = BROWSE_TYPES.filter((id) => (id === 'mcp' ? rights.connectors : id === 'skill' ? rights.skills : rights.plugins));
+  const chips = allowed.map((id): PluginTypeChip => ({
+    id,
+    label: t(`pluginsArea.types.${id}`),
+    count: counted(id) ? counts[id] : null,
+    href: browseHref({ type: id, domain, q }),
+    current: type === id,
+  }));
+  // The mixed list is the plugins' space: without it there is no "All".
+  if (!rights.plugins) return chips;
+  const all: PluginTypeChip = {
+    id: 'all', label: t('pluginsArea.types.all'), count: null, href: browseHref({ type: null, domain, q }), current: type === null,
+  };
+  return [all, ...chips];
 }
 
 export function AreaHead(): ReactElement | null {
-  const { worlds, types } = useHeadValues();
-  const ownWorlds = useClaimed(PLUGINS_WORLDS_SLOT);
-  const ownTypes = useClaimed(PLUGINS_TYPES_SLOT);
-  if (worlds.length === 0 && types.length === 0) return null;
-  // Narrow, Timon's own pieces are said by the area's head: a plugin's stay.
-  const kept = (ownWorlds && worlds.length > 0) || (ownTypes && types.length > 0);
+  const types = useTypeChips();
+  const own = useClaimed(PLUGINS_TYPES_SLOT);
+  if (types.length === 0) return null;
   return (
-    <div className={cn(CATALOG_COLUMN, 'pt-[22px]', kept ? 'max-[900px]:pt-3' : 'max-[900px]:hidden')} data-testid="area-head">
-      {worlds.length > 0 && (
-        <div className={ownWorlds ? undefined : 'max-[900px]:hidden'}><PluginWorlds value={{ worlds }} /></div>
-      )}
-      {types.length > 0 && (
-        <div className={ownTypes ? undefined : 'max-[900px]:hidden'}><PluginTypes value={{ types }} /></div>
-      )}
+    // Narrow, Timon's own chips are said by the area's head: a plugin's stay.
+    <div className={cn(CATALOG_COLUMN, 'pt-[22px]', own ? 'max-[900px]:pt-3' : 'max-[900px]:hidden')} data-testid="area-head">
+      <PluginTypes value={{ types }} />
     </div>
   );
 }

@@ -11,10 +11,9 @@ import { t } from '@/lib/i18n';
 import { MODULE_GROUPS, moduleGroupOf, moduleNote } from '@/lib/module-groups';
 import type { PluginPublic } from '@/lib/plugin-gallery';
 import { fold, moduleViews, sortViews, type PluginView } from '@/lib/plugin-view';
-import { modulesHref } from '@/lib/plugins-routes';
 import { usePluginsArea } from '../area-data';
 import { PluginEmptyState, RowList } from '../pieces';
-import { AreaNotices, FilterField, Loading, replaceAddress, Screen, ScreenHead } from '../screen-parts';
+import { AreaNotices, Loading, Screen, ScreenHead, useSearchEverywhere } from '../screen-parts';
 import { EnableSwitch, ViewRow } from '../view-row';
 
 function matchesModule(view: PluginView, query: string): boolean {
@@ -40,25 +39,20 @@ function ModuleAction({ view }: { view: PluginView }): ReactElement {
   );
 }
 
-export function ModulesView({ query, onQuery }: { query: string; onQuery: (query: string) => void }): ReactElement {
+/** `query`: the words of the area's search, which narrows this list where it stands. */
+export function ModulesView({ query }: { query: string }): ReactElement {
   const { installed, views } = usePluginsArea();
+  const everywhere = useSearchEverywhere(query);
   const modules = sortViews(moduleViews(views), 'name');
   const shown = modules.filter((view) => matchesModule(view, query));
 
   return (
     <Screen testId="plugins-modules">
-      <ScreenHead
-        title={t('pluginsModules.title')}
-        subtitle={t('pluginsModules.subtitle')}
-        aside={<FilterField value={query} onChange={onQuery} label={t('pluginsModules.filter')} />}
-      />
+      <ScreenHead title={t('pluginsModules.title')} subtitle={t('pluginsModules.subtitle')} />
       <AreaNotices />
       {installed === null && <Loading />}
       {modules.length > 0 && shown.length === 0 && (
-        <PluginEmptyState
-          title={t('pluginsModules.noMatch')}
-          action={{ label: t('pluginsArea.pieces.clearFilters'), run: () => onQuery('') }}
-        />
+        <PluginEmptyState title={t('pluginsModules.noMatch')} action={everywhere} />
       )}
       {MODULE_GROUPS.map((group) => {
         const rows = shown.filter((view) => moduleGroupOf(view.id) === group);
@@ -80,5 +74,5 @@ export function ModulesView({ query, onQuery }: { query: string; onQuery: (query
 
 export function ModulesScreen(): ReactElement {
   const params = useSearchParams();
-  return <ModulesView query={params.get('q') ?? ''} onQuery={(value) => replaceAddress(modulesHref(value))} />;
+  return <ModulesView query={params.get('q') ?? ''} />;
 }

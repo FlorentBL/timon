@@ -1,13 +1,13 @@
 'use client';
 
 /**
- * The card of the area's grids, for a plugin and for a connector alike: tile,
- * name and who made it, two lines of description, then what it is and its one
+ * The card of the area's grids, for a plugin, a connector and a skill alike:
+ * tile, name and who made it, two lines of description, then what it is and its one
  * action.
  */
 import type { ReactElement, ReactNode } from 'react';
 import Link from 'next/link';
-import { Blocks, Cpu, Palette, Plug, type LucideIcon } from 'lucide-react';
+import { Blocks, Cpu, Palette, Plug, ScrollText, type LucideIcon } from 'lucide-react';
 import type { BrowseType } from '@/lib/plugin-browse';
 import { cn } from '@/lib/utils';
 import { Marked } from './row-shell';
@@ -15,7 +15,7 @@ import { Marked } from './row-shell';
 /** A grid of cards, one column on a phone. */
 export const CARD_COLUMNS = 'm-0 grid list-none grid-cols-[repeat(auto-fill,minmax(min(258px,100%),1fr))] gap-3 p-0';
 
-export const TYPE_ICONS: Record<BrowseType, LucideIcon> = { app: Blocks, mcp: Plug, ai: Cpu, look: Palette };
+export const TYPE_ICONS: Record<BrowseType, LucideIcon> = { app: Blocks, mcp: Plug, skill: ScrollText, ai: Cpu, look: Palette };
 
 export function KindTag({ tag }: { tag: { type: BrowseType; label: string } }): ReactElement {
   const Icon = TYPE_ICONS[tag.type];
