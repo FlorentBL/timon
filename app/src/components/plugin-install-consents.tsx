@@ -331,6 +331,7 @@ export function InstallConsents({ consents, notice, page = false }: {
       {notice && <Note role="alert" testId="install-notice">{notice}</Note>}
       {preview.manifestError && <Note tone="red" role="alert">{t('pluginsPage.install.manifestRefused', { reason: preview.manifestError })}</Note>}
       {preview.engineError && <Note tone="red" role="alert">{t('pluginsPage.install.nodeEngineRefused', { reason: preview.engineError })}</Note>}
+      {preview.blocked === 'already-installed' && <Note tone="red" role="alert" testId="already-installed">{t('pluginsPage.install.errors.already-installed')}</Note>}
       {preview.signature.state === 'tampered' && <Note tone="red" role="alert">{t('pluginsPage.install.tamperedHint')}</Note>}
       {unsignedCode && !unsignedWillLoad && (
         <PluginInstallDeveloperMode

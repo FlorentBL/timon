@@ -517,7 +517,7 @@
       "sameAgain": "Réinstaller",
       "update": "Mettre à jour",
       "blocked": "Ce fichier ne peut pas être installé. Voir pourquoi",
-      "toAccept": "Acceptez d'abord les autorisations sensibles ci-dessous",
+      "toAccept": "Acceptez d'abord les autorisations sensibles",
       "running": "Un autre plugin est en cours d'installation. Réessayez quand il aura fini.",
       "textCut": "Seul le début de ce texte est affiché.",
       "facts": {

@@ -118,7 +118,7 @@ export type PluginPreview = {
    */
   spawn?: SpawnApproval | null;
   installable: boolean;
-  blocked: 'manifest' | 'tampered' | 'node-engine' | null;
+  blocked: 'manifest' | 'tampered' | 'node-engine' | 'already-installed' | null;
   /** From the plugin catalog only: what its signed index says, and the checks passed (`stageFromCatalog`). */
   catalog?: CatalogFacts;
   /** From the plugin catalog, a bundle only: the children it resolved there, installed with it. */
@@ -571,6 +571,8 @@ export function signatureSummary(signature: InstallSignature, unsignedLoads?: bo
  */
 export function replacedCopyText(preview: PluginPreview): string | null {
   const { installed, updatesUnsigned } = preview;
+  // The refusal says it: nothing is replaced.
+  if (preview.blocked === 'already-installed') return null;
   if (!installed) return updatesUnsigned ? t('pluginsPage.install.replaced.signedAfterUnsigned') : null;
   const { version } = installed;
   if (installed.linked && preview.format === 'archive') {

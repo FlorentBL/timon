@@ -517,7 +517,7 @@
       "sameAgain": "Reinstall",
       "update": "Update",
       "blocked": "This file cannot be installed. See why",
-      "toAccept": "Accept the sensitive permissions below first",
+      "toAccept": "Accept the sensitive permissions first",
       "running": "Another plugin is being installed. Try again once it is done.",
       "textCut": "Only the beginning of this text is shown.",
       "facts": {
