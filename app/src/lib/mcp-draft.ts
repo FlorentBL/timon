@@ -92,6 +92,35 @@ export function isIncomplete(draft: McpDraft): boolean {
     || liveBlanks(draft).some((blank) => !blank.value && !blank.kept);
 }
 
+/** A declaration as the daemon gives it back: secret values read `***`. */
+export type StoredTransport =
+  | { type: 'http'; url: string; headers?: Record<string, string> }
+  | { type: 'stdio'; command: string; args?: string[]; env?: Record<string, string> };
+
+/**
+ * A server the daemon holds, as the window edits it: a masked header or
+ * variable is a field left empty that keeps the stored value, and a masked
+ * argument a value to type where it stood.
+ */
+export function draftOfStored(name: string, transport: StoredTransport): McpDraft {
+  const map = (transport.type === 'http' ? transport.headers : transport.env) ?? {};
+  const pairs = Object.entries(map).map(([key, value]): McpPair => (value === STORED_MASK
+    ? { name: key, prefix: '', value: '', secret: true, ask: true, kept: true }
+    : { name: key, prefix: '', value, secret: false, ask: false }));
+  if (transport.type === 'http') return { ...emptyDraft('http'), name, url: transport.url, pairs };
+  const blanks: McpBlank[] = [];
+  const stored = transport.args ?? [];
+  const args = stored.map((arg, index) => {
+    if (!arg.endsWith(STORED_MASK)) return arg;
+    const prefix = arg.slice(0, -STORED_MASK.length);
+    const named = prefix.replace(/[=:]\s*$/, '') || stored[index - 1] || '';
+    const token = blanks.length === 0 ? '••••' : `••••${blanks.length + 1}`;
+    blanks.push({ token, label: named.replace(/^-+/, ''), secret: true, sealed: true, value: '', kept: true });
+    return prefix + token;
+  });
+  return { ...emptyDraft('stdio'), name, command: transport.command, args, pairs, blanks };
+}
+
 export const ID_PATTERN = /^[a-z0-9._-]+$/;
 
 export function slugOf(name: string): string {

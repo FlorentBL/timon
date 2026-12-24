@@ -114,6 +114,7 @@ import { usePluginTypes, usePluginWorlds } from '@/components/plugins-area/head-
 import { usePluginPro } from '@/components/plugins-area/pro-context';
 import { useItemPage, useItemRow, useItemTile } from '@/components/plugins-area/items/context';
 import { useSkillHolders, useSkillRecipients } from '@/components/skills/slots-context';
+import { useConnectorAccess } from '@/components/plugins-area/connectors/access-context';
 import { ProjectSignalAction, ProjectSignalLine } from '@/components/project-signal/signal-line';
 import { useWidgetAttention, useWidgetCount, useWidgetInFront, useWidgetMenu } from '@/components/widget-host/widget-self';
 import { onAccountSwitch } from '@/lib/account-change';
@@ -277,6 +278,8 @@ export const UI_KIT = {
   useItemTile, useItemRow, useItemPage,
   // The pieces several skill screens share (client API 37): `skills.recipients` and `skills.holders`.
   useSkillRecipients, useSkillHolders,
+  // "Who can use it?" of an MCP server (client API 37): `connectors.access`.
+  useConnectorAccess,
   // What a widget hands its tab in a stack (client API 19): a count, a dot while something waits
   // for the person, its header actions moved to the widget's menu, and whether it is in view.
   useWidgetCount, useWidgetAttention, useWidgetMenu, useWidgetInFront,

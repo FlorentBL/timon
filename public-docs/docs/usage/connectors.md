@@ -13,7 +13,7 @@ The official connectors are provided by the **Official connectors** plugin, on b
 
 ## Connect a connector
 
-Press **Connect**. Timon first asks **Who can use it?**: choose the agents, or none for now. Nothing is created until you confirm. Each connector then connects in one of three ways:
+Press **Connect**. The first time, the window asks [**Who can use it?**](#who-can-use-it). Nothing is created until you confirm. While you are on the publisher's page, the window waits and offers to open the page again; once you have approved, it says the connector is ready, who can use it and which tools Timon found. Closing it does not cancel the sign-in. Each connector connects in one of three ways:
 
 - **Sign-in with the publisher** (most connectors). Press **Continue to …**. The publisher's sign-in page opens in a new tab, or in your system browser in the desktop app. Sign in, approve access, and come back. If the page did not open, for example because the browser blocked it, open the connector's page and choose **Open the sign-in page again**.
 
@@ -27,9 +27,14 @@ Connecting creates an MCP server named `app-<name>`, for example `app-linear`: i
 
 **Connected** lists every declared server: the official connectors, the servers you or an agent added, those a plugin brought, and those Claude loads from its local configuration on this machine (the [connectors of your claude.ai account](#connectors-of-your-claudeai-account) have their own line, at the bottom of the page). Each line says where the server stands, and when it needs you, offers the one step that repairs it: sign in again, replace the key, check the settings, open the plugin or open the vault. A connector a plugin declared, or one attached on its request, says **Provided by** and the plugin's name, which leads to the plugin's page.
 
-## Give a connector to an agent
+## Who can use it?
 
-Besides the question asked when connecting, the **Agents** tab of a connector's page has one switch per agent. You can also use the **MCP** tab of the agent editor, or the MCP card of the chat sidebar. The agent receives its tools the next time it starts.
+The same question is asked when you connect a connector or [add a server](#add-a-server-that-is-not-in-the-list), and answered again on the **Agents** tab of its page or in its **Edit** window:
+
+- **All of Timon**: all your agents, and the ones you create later. It is ticked in advance. On the **Agents** tab, untick an agent to leave it out.
+- **Some agents**: the agents you tick. Search by agent or project name, or take a whole project at once. From the keyboard, the arrow keys move from one agent to the next and Space ticks it.
+
+**All of Timon** is only offered to an account that may [give a server to all of Timon](#give-a-server-to-all-of-timon); others choose agents. An account that does not manage agents is not asked. You can also use the **MCP** tab of the agent editor, or the MCP card of the chat sidebar. The agent receives the tools the next time it starts.
 
 Agents running on a backend that only loads local MCP servers do not receive connectors, since every connector is a remote server.
 
@@ -85,7 +90,18 @@ If you added an MCP server called `app-<name>` by hand, the matching connector s
 
 ## Add a server that is not in the list
 
-**Add an MCP server**, at the top of the page and at the bottom of the side column, opens the MCP server form. There you can add any MCP server: a remote address with its own headers, or a program that runs on your machine. A server you added this way is edited or deleted from its line in **Connected** or from its page; deleting it asks first and names the agents that will lose it.
+**Add an MCP server**, at the top of the page and at the bottom of the side column, adds any MCP server: a remote address, or a program that runs on your machine. Paste what the service's documentation gives, in one field:
+
+- an `https://` address;
+- a command, such as `npx -y some-mcp-server` or `uvx some-mcp-server`;
+- a `claude mcp add` or `codex mcp add` line, with its `-e`, `--transport` and `--header` options;
+- a JSON block (`mcpServers`, `servers`, or a single entry). When it describes several servers, you pick one.
+
+Timon reads the text on your machine, without an AI model: pasting runs nothing and sends nothing. It then shows what it understood, with a name you can change. A key left empty or written as an example (`YOUR_KEY`, `<token>`, `...`) becomes a password field; a real key in the pasted text is masked on screen. If Timon does not recognise the text, **Fill in by hand** opens the same settings, empty. **Advanced settings** holds the description, the address or command, the headers or variables, and the identifier, which is worked out from the name and never replaces an existing server.
+
+**Check and add** tries the server before saving it: Timon connects to it, or starts the program, and lists its tools. A first run with `npx` may download the program and take up to two minutes. A server that signs in with OAuth is saved and takes you to its sign-in page. If the check fails, the window says why and lets you **Fix it** or **Add anyway**. A program is checked with tighter limits than a mission, so a check can fail for a program that works for your agents.
+
+A server you added this way is changed or deleted from its **Edit** window: its name and state, who can use it, the keys it holds (masked, replaced only when you type a new one), the advanced settings, and **Delete**, which asks first and names the agents that will lose it.
 
 The headers of a remote server, an API key for example, are kept in the secrets vault and are not written into the agents' configuration: the agent talks to Timon, which adds the headers when it relays each call to the server. Once saved, a header value shows as `***` in the form: leave it as is to keep the value, or type a new one to replace it. This needs the secrets vault. If it is switched off, the server's line reads **Needs the vault** and agents do not get the server until you switch the vault back on; the headers you typed are kept and move into the vault as soon as you switch it back on.
 

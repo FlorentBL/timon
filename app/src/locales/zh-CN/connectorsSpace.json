@@ -24,7 +24,8 @@
       "signinNote": "你还没有登录，智能体无法使用它。",
       "expiredNote": "登录已过期或被拒绝。重新登录即可恢复访问。",
       "failedNote": "Timon 上次尝试时它没有响应。",
-      "claudeSignIn": "请在 Claude 中登录：Timon 无法代你操作。"
+      "claudeSignIn": "请在 Claude 中登录：Timon 无法代你操作。",
+      "connected": "已连接"
     },
     "origin": {
       "catalog": "官方连接器",
@@ -39,20 +40,20 @@
       "unknown": "使用它的智能体下次启动时将失去它的工具。",
       "nobody": "没有智能体在使用它。",
       "losers": "这些智能体下次启动时将失去它的工具：{agents}。",
-      "disconnect": "Timon 会删除它的服务器，如有密钥也一并删除。"
+      "disconnect": "Timon 会删除它的服务器，如有密钥也一并删除。",
+      "all": "所有智能体下次启动时将失去它的工具。"
     },
     "agents": {
-      "who": "谁可以使用它？",
       "loadFailed": "Timon 无法加载你的智能体。你可以稍后再选择。",
       "none": "你还没有可以分配的智能体。",
-      "later": "之后可以在连接器页面修改。",
       "failed": "部分智能体更新失败：{error}",
       "count": "{count, plural, other {# 个智能体}}"
     },
     "connect": {
       "title": "连接 {name}",
-      "oauth": "{publisher} 会打开登录页面。Timon 永远看不到你的密码。",
-      "continue": "前往 {publisher}"
+      "oauth": "你在 {publisher} 登录，Timon 看不到你的密码。",
+      "continue": "前往 {publisher}",
+      "retry": "重试"
     },
     "repair": {
       "secrets": "打开密钥",
@@ -87,7 +88,7 @@
       "empty": "还没有连接任何服务"
     },
     "outcome": {
-      "done": "{name} 已连接。在“智能体”标签页中选择谁可以使用它。",
+      "done": "{name} 已连接。",
       "failed": "无法登录 {name}：{error}"
     },
     "page": {
@@ -111,6 +112,101 @@
     "copy": "复制",
     "copyNamed": "复制：{name}",
     "copied": "已复制",
-    "copyFailed": "复制失败"
+    "copyFailed": "复制失败",
+    "access": {
+      "title": "谁可以使用？",
+      "all": "整个 Timon",
+      "allHint": "你所有的智能体，包括以后创建的。",
+      "some": "部分智能体",
+      "someHint": "由你选择哪些。",
+      "chosen": "{count, plural, other {已选 # 个}}",
+      "search": "搜索智能体或项目",
+      "wholeProject": "整个项目",
+      "removeProject": "移除",
+      "wholeProjectNamed": "授予整个项目 {name}",
+      "removeProjectNamed": "从项目 {name} 移除",
+      "noMatch": "没有叫这个名字的智能体。",
+      "leaveOut": "取消勾选即可排除某个智能体。",
+      "noProject": "无项目"
+    },
+    "add": {
+      "title": "添加 MCP 服务器",
+      "intro": "粘贴服务文档给出的内容，其余由 Timon 识别。",
+      "pasteLabel": "地址、命令或配置",
+      "pasteHere": "地址、命令或配置块",
+      "unread": "Timon 无法识别这段文本。它需要 https 地址、npx 之类的命令或 JSON 块。",
+      "byHand": "手动填写",
+      "tryWith": "试试",
+      "example": {
+        "address": "地址",
+        "command": "命令",
+        "config": "配置"
+      },
+      "several": "{count, plural, other {此配置块描述了 # 个服务器，请选择一个。}}",
+      "nameLabel": "服务器名称",
+      "namePlaceholder": "为服务器命名",
+      "localCommand": "在本机运行的程序 · {command}",
+      "local": "本机程序",
+      "onlineHost": "在线服务 · {host}",
+      "online": "在线服务",
+      "kind": "服务器类型",
+      "inVault": "保存在保险库中",
+      "kept": "已保存：输入即可替换",
+      "pasteValue": "粘贴值",
+      "folderOrFile": "文件夹或文件",
+      "advanced": "高级设置",
+      "description": "描述",
+      "descriptionHint": "这个服务器能做什么",
+      "address": "地址",
+      "command": "命令",
+      "headers": "请求头",
+      "variables": "变量",
+      "optional": "可选",
+      "pairName": "名称",
+      "pairValue": "值",
+      "removePair": "移除 {name}",
+      "addHeader": "添加请求头",
+      "addVariable": "添加变量",
+      "id": "标识符",
+      "idHint": "根据名称生成",
+      "badId": "标识符只能使用小写字母、数字、点、连字符和下划线。",
+      "takenId": "已有服务器使用此标识符，请换一个。",
+      "submit": "检查并添加",
+      "checking": "检查中…",
+      "checkingNote": "npx 首次运行可能需要下载程序，最长两分钟。",
+      "failedTitle": "{name} 未通过检查",
+      "stricter": "此检查以比任务更严格的限制运行程序，因此这里失败，智能体仍可能正常使用。",
+      "anyway": "仍然添加",
+      "fix": "去修改",
+      "untried": "未通过检查即已添加。"
+    },
+    "check": {
+      "unreachable": "Timon 无法连接。请检查地址或命令。",
+      "command_not_found": "此电脑上没有该命令要运行的程序。",
+      "key_refused": "服务拒绝了该密钥。",
+      "timeout": "响应超时。",
+      "not_mcp": "有响应，但不是 MCP 服务器的响应。",
+      "address_refused": "你的账户无法检查本机或局域网地址。",
+      "launch_refused": "不允许检查此程序，Timon 未启动它。"
+    },
+    "done": {
+      "title": "{name} 已就绪",
+      "everyone": "你的所有智能体都可以使用。",
+      "one": "{name} 可以使用。",
+      "many": "{count, plural, other {# 个智能体可以使用。}}",
+      "tools": "{count, plural, other {找到 # 个工具}}",
+      "close": "完成"
+    },
+    "wait": {
+      "title": "请在 {publisher} 完成",
+      "text": "已打开登录页面。完成后回到这里，本窗口会自动更新。",
+      "pending": "等待你的授权",
+      "reopen": "重新打开页面"
+    },
+    "editor": {
+      "title": "编辑 {name}",
+      "oauthHint": "如果服务器要求登录，请在此授权：{brand} 将令牌保存在本机并代为发送，无需粘贴 Authorization 请求头。",
+      "idFixed": "不可更改"
+    }
   }
 }

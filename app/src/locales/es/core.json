@@ -34,7 +34,6 @@
       "disconnect": "¿Desconectar {name}?"
     },
     "toast": {
-      "connected": "{name} conectado",
       "consentOpened": "{name}: termina de iniciar sesión en la página que se abrió.",
       "connectFailed": "No se pudo conectar {name}: {error}",
       "disconnected": "{name} desconectado",

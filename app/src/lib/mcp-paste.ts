@@ -303,7 +303,8 @@ const urlOf = (entry: Obj): string | null => {
   const url = entry.url ?? entry.serverUrl ?? entry.httpUrl;
   return typeof url === 'string' ? url : null;
 };
-const isEntry = (value: unknown): value is Obj => isObj(value) && (urlOf(value) !== null || typeof value.command === 'string');
+// Not a type guard: a refused object is still an object, read as a map of servers.
+const isEntry = (value: Obj): boolean => urlOf(value) !== null || typeof value.command === 'string';
 
 function rawOfEntry(entry: Obj, name?: string): Raw | null {
   const url = urlOf(entry);
@@ -335,7 +336,7 @@ function readJson(text: string): McpDraft[] {
   }
   const map = [nested.mcpServers, nested.servers, parsed.mcpServers, nested].find(isObj) ?? {};
   return Object.entries(map).flatMap(([name, entry]) => {
-    const raw = isEntry(entry) ? rawOfEntry(entry, name) : null;
+    const raw = isObj(entry) && isEntry(entry) ? rawOfEntry(entry, name) : null;
     return raw ? [draftOf(raw, inputs)] : [];
   });
 }
@@ -369,7 +370,7 @@ function readMcpAdd(words: string[]): Raw | McpDraft[] | null {
   if (words[2] === 'add-json') {
     const rest = words.slice(3).filter((word, i, all) => !word.startsWith('-') && !OPTION_VALUED.has(all[i - 1] ?? ''));
     const entry = rest[1] ? parseJson(rest[1]) : undefined;
-    const raw = isEntry(entry) ? rawOfEntry(entry, rest[0]) : null;
+    const raw = isObj(entry) && isEntry(entry) ? rawOfEntry(entry, rest[0]) : null;
     return raw;
   }
   if (words[2] !== 'add') return null;

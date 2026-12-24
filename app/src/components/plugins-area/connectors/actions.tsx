@@ -10,7 +10,6 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { toast } from 'sonner';
 import type { AppCardValue } from '@/components/app-card/app-card-context';
 import { confirmAction } from '@/components/confirm-dialog/confirm-dialog-context';
-import { useCan } from '@/hooks/use-me';
 import { agentLabel } from '@/lib/agent-display-name-rule';
 import { getLocale, t } from '@/lib/i18n';
 import { missingPermissionText } from '@/lib/permission-refusal';
@@ -20,18 +19,20 @@ import { appCardApp, appStatus, type AppView } from '@/plugins-client/mcp-apps/c
 import { useAreaSources } from '../sources';
 import { useMayManageConnectors } from './access';
 import { ConnectorActionsContext, type ConnectorActions, type OAuthOutcome } from './actions-context';
+import { AddDialog } from './add-dialog';
 import { Holders } from './agent-picker';
-import { assignServer, connectApp, deleteServer, disconnectApp, startSignIn } from './api';
-import { ConnectDialog, type ConnectAnswer, type ConnectRequest } from './connect-dialog';
-import type { AgentRef } from './model';
-import { ServerEditor } from './server-editor';
-import { CONNECTORS_CHANGED } from './source';
+import { deleteServer, disconnectApp, startSignIn } from './api';
+import { ConnectDialog, type ConnectRequest } from './connect-dialog';
+import { EditDialog } from './edit-dialog';
+import { CONNECTORS_CHANGED, type ConnectorEntry } from './source';
 
 /** The read of the list's own states while a consent runs in another tab. */
 const POLL_MS = 10_000;
 
 /** What the confirmation of a removal says: who loses the server's tools. */
-export function losingSentence(holders: readonly AgentRef[] | null): string {
+export function losingSentence(entry: Pick<ConnectorEntry, 'holders' | 'server'> | undefined): string {
+  if (entry?.server?.scope === 'all') return t('connectorsSpace.remove.all');
+  const holders = entry?.holders ?? null;
   if (holders === null) return t('connectorsSpace.remove.unknown');
   if (holders.length === 0) return t('connectorsSpace.remove.nobody');
   return t('connectorsSpace.remove.losers', { agents: holders.map(agentLabel).join(', ') });
@@ -55,13 +56,12 @@ export function ConnectorActionsProvider({ children }: { children: ReactNode }):
   const result = params.get('oauth');
   const { items } = useAreaSources().connectors;
   const canManage = useMayManageConnectors();
-  const canAssign = useCan('agents:manage') === true;
   const [busy, setBusy] = useState<ReadonlySet<string>>(() => new Set());
   const [consent, setConsent] = useState<Readonly<Record<string, string>>>({});
   // Said on the page it was announced on, not on the ones visited after.
   const [announced, setAnnounced] = useState<{ outcome: OAuthOutcome; path: string } | null>(null);
   const [editor, setEditor] = useState<{ id: string | null } | null>(null);
-  const [asked, setAsked] = useState<{ request: ConnectRequest; answer: (value: ConnectAnswer | null) => void } | null>(null);
+  const [asked, setAsked] = useState<{ request: ConnectRequest; settle: (connected: boolean) => void } | null>(null);
   const [wanted, setWanted] = useState<{ id: string | null } | null>(null);
   const returnFocus = useReturnFocus();
 
@@ -138,50 +138,27 @@ export function ConnectorActionsProvider({ children }: { children: ReactNode }):
     window.open(address, '_blank', 'noopener,noreferrer');
   };
 
+  // The window leads the connection from the question to the answer; the card
+  // hears as soon as the server exists, or that nothing was made.
   const connect = async (view: AppView, key?: string): Promise<boolean> => {
     if (!canManage) {
       toast.error(missingPermissionText('mcp:manage'));
       return false;
     }
     const app = appCardApp(view, getLocale());
-    const id = app.mcpId;
-    const first = !view.state.connected;
-    const needsKey = view.auth.type === 'key' && !key;
-    let given = key;
-    let grant: ConnectAnswer['grant'] = null;
-    if (needsKey || (first && canAssign)) {
-      returnFocus.remember();
-      const answer = await new Promise<ConnectAnswer | null>((resolve) => {
-        setAsked({ request: { app, needsKey, withAgents: first && canAssign }, answer: resolve });
-      });
-      setAsked(null);
-      if (!answer) return false;
-      given = answer.key ?? key;
-      grant = answer.grant;
-    }
-    working(id, true);
-    try {
-      const { next } = await connectApp(view.slug, given);
-      if (grant) {
-        const refused = await assignServer(id, grant.shown, grant.chosen);
-        if (refused.length > 0) toast.error(t('connectorsSpace.agents.failed', { error: refused.join(' · ').slice(0, 200) }));
-      }
-      // The connector's page says where it stands, and keeps the consent link.
-      if (first && pathname !== connectorHref(id)) router.push(connectorHref(id));
-      if (next === 'oauth') {
-        openConsent(id, await startSignIn(id, '/apps'));
-        toast.info(t('apps.toast.consentOpened', { name: app.name }));
-      } else {
-        toast.success(t('apps.toast.connected', { name: app.name }));
-      }
-      return true;
-    } catch (err) {
-      toast.error(t('apps.toast.connectFailed', { name: app.name, error: (err as Error).message.slice(0, 160) }));
-      return false;
-    } finally {
-      working(id, false);
-      changed();
-    }
+    returnFocus.remember();
+    return new Promise<boolean>((settle) => {
+      setAsked({ request: { slug: view.slug, app, first: !view.state.connected, key }, settle });
+    });
+  };
+
+  const connected = (): void => {
+    if (!asked) return;
+    const { app, first } = asked.request;
+    asked.settle(true);
+    changed();
+    // The connector's page says where it stands, and keeps the consent link.
+    if (first && pathname !== connectorHref(app.mcpId)) router.push(connectorHref(app.mcpId));
   };
 
   const forget = (id: string): void => setConsent((current) => {
@@ -194,7 +171,7 @@ export function ConnectorActionsProvider({ children }: { children: ReactNode }):
     const app = appCardApp(view, getLocale());
     const ok = await confirmAction({
       title: t('apps.confirm.disconnect', { name: app.name }),
-      description: `${t('connectorsSpace.remove.disconnect')} ${losingSentence(entry(app.mcpId)?.holders ?? null)}`,
+      description: `${t('connectorsSpace.remove.disconnect')} ${losingSentence(entry(app.mcpId))}`,
       confirmLabel: t('apps.action.disconnect'),
       destructive: true,
     });
@@ -232,7 +209,7 @@ export function ConnectorActionsProvider({ children }: { children: ReactNode }):
   const remove = async (id: string, name: string): Promise<boolean> => {
     const ok = await confirmAction({
       title: t('confirmDialog.deleteMcp', { name }),
-      description: losingSentence(entry(id)?.holders ?? null),
+      description: losingSentence(entry(id)),
       confirmLabel: t('confirmDialog.delete'),
       destructive: true,
     });
@@ -264,13 +241,16 @@ export function ConnectorActionsProvider({ children }: { children: ReactNode }):
 
   const value: ConnectorActions = {
     canManage,
-    canAssign,
     outcome: announced && announced.path === pathname ? announced.outcome : null,
     entry,
     consentUrl: (id) => consent[id] ?? null,
     holders: (id) => {
-      const agents = entry(id)?.holders;
-      return agents?.length ? <Holders agents={agents} many={(count) => t('connectorsSpace.agents.count', { count })} /> : null;
+      const found = entry(id);
+      const all = found?.server?.scope === 'all';
+      const agents = found?.holders ?? [];
+      return all || agents.length
+        ? <Holders agents={agents} all={all} many={(count) => t('connectorsSpace.agents.count', { count })} />
+        : null;
     },
     cardValue,
     connect,
@@ -282,17 +262,41 @@ export function ConnectorActionsProvider({ children }: { children: ReactNode }):
   return (
     <ConnectorActionsContext value={value}>
       {children}
-      {asked && <ConnectDialog request={asked.request} onAnswer={asked.answer} onCloseAutoFocus={returnFocus.restore} />}
-      {editor && (
-        <ServerEditor
+      {asked && (
+        <ConnectDialog
+          request={asked.request}
+          entry={entry(asked.request.app.mcpId)}
+          onConnected={connected}
+          onConsent={openConsent}
+          onClose={() => {
+            // Already settled when the server was made: this says nothing was.
+            asked.settle(false);
+            setAsked(null);
+            changed();
+          }}
+          onCloseAutoFocus={returnFocus.restore}
+        />
+      )}
+      {editor && editor.id === null && (
+        <AddDialog
+          reserved={items.map((each) => each.item.id)}
+          onClose={(id) => {
+            setEditor(null);
+            if (id === null) return;
+            changed();
+            router.push(connectorHref(id));
+          }}
+          onConsent={openConsent}
+          onCloseAutoFocus={returnFocus.restore}
+        />
+      )}
+      {editor && editor.id !== null && (
+        <EditDialog
           id={editor.id}
+          entry={entry(editor.id)}
           onClose={() => setEditor(null)}
           onCloseAutoFocus={returnFocus.restore}
-          onSaved={(id) => {
-            setEditor(null);
-            changed();
-            if (editor.id === null) router.push(connectorHref(id));
-          }}
+          onSaved={() => { setEditor(null); changed(); }}
           onSignIn={(id) => { void signIn(id); }}
           onRemove={(id, name) => { void remove(id, name).then((gone) => { if (gone) setEditor(null); }); }}
         />

@@ -1,8 +1,8 @@
 /**
  * The Connectors space: what a connector's state and repair are, what a page
  * shows of a command, then the screens in jsdom: the return of a sign-in, the
- * account without `mcp:manage`, a third party's `mcp.featured` section and the
- * agents chosen on connecting.
+ * account without `mcp:manage`, a third party's `mcp.featured` section, the
+ * agents chosen on connecting, and the windows that add and change a server.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -69,8 +69,12 @@ type Call = { method: string; url: string; body: unknown };
 type World = {
   apps: AppView[];
   servers: ServerSummary[];
-  agents: { name: string; mcp_servers: string[] }[];
+  agents: { name: string; mcp_servers: string[]; mcp_servers_global?: string[]; excluded_mcp_servers?: string[]; project?: string }[];
   can: Record<string, boolean>;
+  /** What the check of a declaration answers. */
+  check?: unknown;
+  /** What `GET /api/mcp/:id` answers. */
+  detail?: unknown;
   /** Where the daemon says the claude.ai switch stands; absent, it says nothing of it. */
   account?: { policy: 'blocked' | 'allowed' | 'removed'; locked: boolean; notes_connector: string | null };
 };
@@ -95,7 +99,7 @@ async function mount(path: string, state: World) {
   install('window', dom.window);
   install('self', dom.window);
   for (const key of ['document', 'navigator', 'HTMLElement', 'HTMLButtonElement', 'Element', 'Node', 'DocumentFragment', 'MutationObserver', 'NodeFilter',
-    'HTMLInputElement', 'HTMLFormElement', 'SVGElement', 'Event', 'CustomEvent', 'FocusEvent', 'MouseEvent', 'KeyboardEvent', 'getComputedStyle', 'requestAnimationFrame', 'cancelAnimationFrame']) {
+    'HTMLInputElement', 'HTMLTextAreaElement', 'HTMLFormElement', 'SVGElement', 'Event', 'CustomEvent', 'FocusEvent', 'MouseEvent', 'KeyboardEvent', 'getComputedStyle', 'requestAnimationFrame', 'cancelAnimationFrame']) {
     install(key, win[key]);
   }
   install('IS_REACT_ACT_ENVIRONMENT', true);
@@ -115,6 +119,13 @@ async function mount(path: string, state: World) {
       return Response.json({ ok: true });
     }
     if (call.url === '/api/ui/mcp-apps/linear/connect') return Response.json({ next: 'oauth' });
+    if (call.method === 'GET' && call.url === '/api/ui/mcp') return Response.json({ servers: state.servers });
+    if (call.method === 'GET' && call.url === '/api/ui/mcp-apps') return Response.json({ apps: state.apps, vault: true });
+    if (call.method === 'GET' && call.url === '/api/ui/projects') return Response.json({ projects: [{ slug: 'shop', name: 'Shop' }] });
+    if (call.url === '/api/ui/mcp/check' && state.check) return Response.json(state.check);
+    if (call.method === 'POST' && call.url === '/api/ui/mcp') return Response.json({ ok: true });
+    if (call.method === 'PUT' && call.url.endsWith('/scope')) return Response.json({ ok: true });
+    if (call.method === 'GET' && call.url.startsWith('/api/ui/mcp/') && state.detail) return Response.json(state.detail);
     if (call.url === '/api/ui/mcp/app-linear/oauth/start') return Response.json({ authorize_url: 'https://linear.example/authorize' });
     if (call.method === 'PATCH' && call.url.startsWith('/api/ui/agents/')) return Response.json({ ok: true });
     return Response.json({ error: 'not found' }, { status: 404 });
@@ -170,8 +181,28 @@ async function mount(path: string, state: World) {
   };
   const button = (text: string) => Array.from(document.querySelectorAll('button')).find((el) => el.textContent?.trim() === text);
   const text = () => document.body.textContent ?? '';
+  /** Types into a field the way React hears it. */
+  const type = async (el: Element | null | undefined, value: string) => {
+    assert.ok(el, `a field to type ${value} into`);
+    const proto = el.tagName === 'TEXTAREA' ? dom.window.HTMLTextAreaElement.prototype : dom.window.HTMLInputElement.prototype;
+    await React.act(async () => {
+      Object.getOwnPropertyDescriptor(proto, 'value')!.set!.call(el, value);
+      el.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+    });
+  };
+  const key = async (el: Element | null | undefined, name: string) => {
+    assert.ok(el, `an element to press ${name} on`);
+    await React.act(async () => { el.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: name, bubbles: true })); });
+  };
+  const leave = async (el: Element | null | undefined) => {
+    assert.ok(el, 'a field to leave');
+    await React.act(async () => { el.dispatchEvent(new dom.window.FocusEvent('focusout', { bubbles: true })); });
+  };
+  const writes = () => calls.filter((call) => call.method !== 'GET').map((call) => [call.method, call.url, call.body]);
   const unmount = async () => {
     await React.act(async () => { root.unmount(); });
+    // A window closed by the unmount hands its focus back on the next tick, in this DOM.
+    await React.act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)); });
     setLocale(previousLocale);
     dom.window.close();
     for (const [key, descriptor] of saved) {
@@ -179,7 +210,7 @@ async function mount(path: string, state: World) {
       else delete (globalThis as Record<string, unknown>)[key];
     }
   };
-  return { calls, opened, moves, render, until, press, button, text, unmount };
+  return { calls, opened, moves, render, until, press, button, text, type, leave, key, writes, unmount };
 }
 
 const connected = (): World => world({
@@ -222,7 +253,7 @@ test('closing the form of a new server gives the keyboard back to what opened it
     opener.focus();
     const { ConnectorsHomeScreen } = await import('./screens/home-screen');
     await m.render(ConnectorsHomeScreen);
-    await m.until(() => document.querySelector('[data-server-editor="new"]') !== null, 'the form');
+    await m.until(() => document.querySelector('[data-add-server="form"]') !== null, 'the form');
     await m.until(() => document.activeElement !== opener, 'the focus in the form');
     await m.press(m.button('Cancel'), 'a way out of the form');
     await m.until(() => document.activeElement === opener, 'the focus back on the opener');
@@ -304,10 +335,11 @@ test('connecting asks who can use it, then writes only the chosen agents', async
     await m.render(ConnectorItemScreen);
     await m.until(() => m.button('Connect') !== undefined, 'the connect button');
     await m.press(m.button('Connect'), 'Connect');
-    await m.until(() => document.querySelector('[data-agent-choice="zeus"]') !== null, 'the agents to choose from');
+    await m.until(() => document.querySelector('[data-access-agent="zeus"]') !== null, 'the agents to choose from');
     assert.match(m.text(), /Who can use it\?/);
     assert.equal(m.calls.filter((c) => c.method !== 'GET').length, 0, 'nothing is created before the answer');
-    await m.press(document.querySelector('[data-agent-choice="zeus"] input'), 'zeus');
+    assert.ok(!document.querySelector('[data-access-mode="all"]'), 'all of Timon takes more than managing agents');
+    await m.press(document.querySelector('[data-access-agent="zeus"]'), 'zeus');
     await m.press(m.button('Continue to Linear Inc'), 'Continue');
     await m.until(() => m.opened.length === 1, 'the consent page');
     assert.deepEqual(
@@ -395,4 +427,199 @@ test('a picker offers no account connector while they are blocked, save one alre
   assert.deepEqual(pickableServers({ servers, account_connectors: state('blocked') }, ['ext-b']).map((s) => s.id), ['mine', 'ext-b']);
   assert.equal(pickableServers({ servers, account_connectors: state('allowed') }).length, 3);
   assert.equal(pickableServers({ servers }).length, 3, 'a daemon without the switch blocks nothing');
+});
+
+/** May give a server to every agent: manages agents, their privileged config, and sees every project. */
+const ADMIN = { 'mcp:manage': true, 'agents:manage': true, 'agents:privileged-config': true };
+
+async function addWindow(state: World) {
+  const m = await mount('/plugins/connectors?new=1', state);
+  const { ConnectorsHomeScreen } = await import('./screens/home-screen');
+  await m.render(ConnectorsHomeScreen);
+  await m.until(() => document.querySelector('[data-add-server="form"]') !== null, 'the form');
+  const paste = () => document.querySelector<HTMLTextAreaElement>('[data-add-server] textarea');
+  return { ...m, paste };
+}
+
+test('a pasted command is read, tried, saved and given to all of Timon', async () => {
+  const m = await addWindow(world({ can: ADMIN, check: { ok: true, tools: [{ name: 'read_file' }, { name: 'list', title: 'List files' }] } }));
+  try {
+    await m.type(m.paste(), 'npx -y @modelcontextprotocol/server-filesystem /tmp/notes');
+    assert.match(m.text(), /Program run on this computer · npx/);
+    assert.equal(m.writes().length, 0, 'pasting runs and sends nothing');
+    await m.until(() => document.querySelector('[data-access-mode="all"][aria-checked="true"]') !== null, 'all of Timon, ticked');
+    await m.press(m.button('Check and add'), 'Check and add');
+    await m.until(() => document.querySelector('[data-add-server="done"]') !== null, 'the end');
+    assert.match(m.text(), /Filesystem is ready/);
+    assert.match(m.text(), /All your agents can use it\./);
+    assert.match(m.text(), /2 tools found/);
+    const transport = { type: 'stdio', command: 'npx', args: ['-y', '@modelcontextprotocol/server-filesystem', '/tmp/notes'], env: {} };
+    assert.deepEqual(m.writes(), [
+      ['POST', '/api/ui/mcp/check', { transport }],
+      ['POST', '/api/ui/mcp', { id: 'filesystem', name: 'Filesystem', transport }],
+      ['PUT', '/api/ui/mcp/filesystem/scope', { scope: 'all' }],
+    ]);
+  } finally {
+    await m.unmount();
+  }
+});
+
+test('a failed check says why, warns that a mission may differ, and can be passed over', async () => {
+  const m = await addWindow(world({
+    servers: [{ id: 'weather', name: 'Weather', transport_type: 'stdio' }],
+    check: { ok: false, error: { code: 'command_not_found', message: 'spawn ENOENT' } },
+  }));
+  try {
+    await m.type(m.paste(), 'uvx weather-mcp');
+    assert.ok(!document.querySelector('[data-access-mode="all"]'));
+    assert.equal((m.button('Check and add') as HTMLButtonElement).disabled, true, 'no agent chosen yet');
+    await m.until(() => document.querySelector('[data-access-agent="athena"]') !== null, 'the agents');
+    await m.press(document.querySelector('[data-access-agent="athena"]'), 'athena');
+    await m.press(m.button('Check and add'), 'Check and add');
+    await m.until(() => document.querySelector('[data-add-server="failed"]') !== null, 'the failure');
+    assert.match(m.text(), /This computer doesn’t have the program the command starts\./);
+    assert.match(m.text(), /tighter limits than a mission/);
+    await m.press(m.button('Add anyway'), 'Add anyway');
+    await m.until(() => document.querySelector('[data-add-server="done"]') !== null, 'the end');
+    assert.deepEqual(m.writes().slice(1), [
+      // A server of that name is already there: the new one takes the next identifier.
+      ['POST', '/api/ui/mcp', { id: 'weather-2', name: 'Weather', transport: { type: 'stdio', command: 'uvx', args: ['weather-mcp'], env: {} } }],
+      ['PATCH', '/api/ui/agents/athena/config', { mcp_servers: ['weather-2'] }],
+    ]);
+  } finally {
+    await m.unmount();
+  }
+});
+
+test('a real key pasted is masked on screen and still sent with the check', async () => {
+  const m = await addWindow(world({ check: { ok: false, error: { code: 'key_refused', message: 'no' } } }));
+  try {
+    await m.type(m.paste(), 'claude mcp add --transport http acme https://mcp.acme.example/mcp --header "Authorization: Bearer sk-live-1234567890"');
+    // Typed, not pasted: masked once the field is left.
+    await m.leave(m.paste());
+    await m.until(() => !m.paste()!.value.includes('sk-live'), 'the key gone from the text');
+    assert.doesNotMatch(document.body.innerHTML.replace(/value="[^"]*"/g, ''), /sk-live/);
+  } finally {
+    await m.unmount();
+  }
+});
+
+test('an account that does not manage agents is not asked who can use a new server', async () => {
+  const m = await addWindow(world({ can: { 'mcp:manage': true, 'agents:manage': false }, check: { ok: true, tools: [] } }));
+  try {
+    await m.type(m.paste(), 'https://mcp.acme.example/mcp');
+    assert.match(m.text(), /Online service · mcp\.acme\.example/);
+    assert.doesNotMatch(m.text(), /Who can use it/);
+    await m.press(m.button('Check and add'), 'Check and add');
+    await m.until(() => document.querySelector('[data-add-server="done"]') !== null, 'the end');
+    assert.deepEqual(m.writes().map((write) => write[1]), ['/api/ui/mcp/check', '/api/ui/mcp']);
+  } finally {
+    await m.unmount();
+  }
+});
+
+test('a text Timon does not know offers the fields by hand', async () => {
+  const m = await addWindow(world());
+  try {
+    await m.type(m.paste(), 'please add my server');
+    assert.match(m.text(), /doesn’t recognise this text/);
+    await m.press(m.button('Fill in by hand'), 'Fill in by hand');
+    assert.ok(document.querySelector('[data-transport="stdio"]'), 'the settings are open, empty');
+    assert.equal((m.button('Check and add') as HTMLButtonElement).disabled, true);
+  } finally {
+    await m.unmount();
+  }
+});
+
+const stored = { id: 'mine', name: 'Mine', transport: { type: 'stdio', command: 'uvx', args: ['weather-mcp'], env: { API_KEY: '***' } } };
+const mine = (extra: Partial<World> = {}): World => world({
+  apps: [],
+  servers: [{ id: 'mine', name: 'Mine', transport_type: 'stdio', last_status: 'connected' }],
+  agents: [{ name: 'athena', mcp_servers: ['mine'] }, { name: 'zeus', mcp_servers: [], project: 'shop' }],
+  detail: stored,
+  ...extra,
+});
+
+test('a masked value is left alone, and replaced only when typed', async () => {
+  const m = await mount('/plugins/connectors?edit=mine', mine());
+  try {
+    const { ConnectorsHomeScreen } = await import('./screens/home-screen');
+    await m.render(ConnectorsHomeScreen);
+    await m.until(() => document.querySelector('[data-server-editor="mine"] input[type="password"]') !== null, 'the masked key');
+    await m.until(() => document.querySelector('[data-access-agent="athena"][aria-checked="true"]') !== null, 'who has it');
+    await m.press(m.button('Save'), 'Save');
+    await m.until(() => document.querySelector('[data-server-editor]') === null, 'closed');
+    assert.deepEqual(m.writes(), [], 'nothing moved, nothing written');
+  } finally {
+    await m.unmount();
+  }
+  const again = await mount('/plugins/connectors?edit=mine', mine());
+  try {
+    const { ConnectorsHomeScreen } = await import('./screens/home-screen');
+    await again.render(ConnectorsHomeScreen);
+    await again.until(() => document.querySelector('[data-access-agent="zeus"]') !== null, 'the window');
+    await again.type(document.querySelector('[data-server-editor] input[type="password"]'), 'new-key');
+    await again.press(document.querySelector('[data-access-agent="zeus"]'), 'zeus');
+    await again.press(again.button('Save'), 'Save');
+    await again.until(() => document.querySelector('[data-server-editor]') === null, 'closed');
+    assert.deepEqual(again.writes(), [
+      ['POST', '/api/ui/mcp', { id: 'mine', name: 'Mine', transport: { type: 'stdio', command: 'uvx', args: ['weather-mcp'], env: { API_KEY: 'new-key' } } }],
+      ['PATCH', '/api/ui/agents/zeus/config', { mcp_servers: ['mine'] }],
+    ]);
+  } finally {
+    await again.unmount();
+  }
+});
+
+test('a server given to all of Timon is said so, and an agent can be left out of it', async () => {
+  const state = mine({
+    can: ADMIN,
+    servers: [{ id: 'mine', name: 'Mine', transport_type: 'stdio', scope: 'all' }],
+    agents: [{ name: 'athena', mcp_servers: [], mcp_servers_global: ['mine'] }, { name: 'zeus', mcp_servers: [], mcp_servers_global: ['mine'], project: 'shop' }],
+  });
+  const m = await mount('/plugins/connectors/item/mine', state);
+  try {
+    const { ConnectorItemScreen } = await import('./screens/item-screen');
+    await m.render(ConnectorItemScreen);
+    await m.until(() => document.querySelector('[data-connector-holders="all"]') !== null, 'all of Timon');
+    await m.press(Array.from(document.querySelectorAll('[role="tab"], button')).find((el) => el.textContent?.startsWith('Agents')), 'the Agents tab');
+    await m.until(() => document.querySelector('[data-access-agent="zeus"][aria-checked="true"]') !== null, 'every agent ticked');
+    await m.press(document.querySelector('[data-access-agent="zeus"]'), 'zeus');
+    await m.until(() => m.writes().length === 1, 'one write');
+    assert.deepEqual(m.writes(), [['PATCH', '/api/ui/agents/zeus/config', { excluded_mcp_servers: ['mine'] }]]);
+
+    const { losingSentence } = await import('./actions');
+    assert.equal(losingSentence({ holders: [], server: state.servers[0]! }), 'All your agents lose its tools at their next start.');
+  } finally {
+    await m.unmount();
+  }
+});
+
+test('the agents are searched and ticked from the keyboard', async () => {
+  const m = await addWindow(world({
+    agents: [{ name: 'athena', mcp_servers: [] }, { name: 'shop.coder', mcp_servers: [], project: 'shop' }, { name: 'shop.ops', mcp_servers: [], project: 'shop' }],
+  }));
+  try {
+    await m.type(m.paste(), 'https://mcp.acme.example/mcp');
+    await m.until(() => document.querySelector('[data-access-agent="athena"]') !== null, 'the agents');
+    const search = document.querySelector<HTMLInputElement>('[data-connector-access] input[type="search"]')!;
+    const line = (name: string) => document.querySelector<HTMLElement>(`[data-access-agent="${name}"]`)!;
+    search.focus();
+    await m.key(search, 'ArrowDown');
+    assert.equal(document.activeElement, line('athena'));
+    await m.key(line('athena'), 'ArrowDown');
+    assert.equal(document.activeElement, line('shop.coder'));
+    assert.equal(line('shop.coder').tabIndex, 0, 'one line takes Tab');
+    assert.equal(line('athena').tabIndex, -1);
+
+    await m.type(search, 'shop');
+    assert.ok(!document.querySelector('[data-access-agent="athena"]'), 'a project name keeps its agents');
+    await m.press(m.button('Whole project'), 'Whole project');
+    assert.equal(line('shop.coder').getAttribute('aria-checked'), 'true');
+    assert.equal(line('shop.ops').getAttribute('aria-checked'), 'true');
+    await m.type(search, 'nobody-here');
+    assert.match(m.text(), /No agent by that name\./);
+  } finally {
+    await m.unmount();
+  }
 });

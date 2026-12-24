@@ -873,6 +873,10 @@
         "type": "export",
         "since": 37
       },
+      "useConnectorAccess": {
+        "type": "export",
+        "since": 37
+      },
       "usePluginTypes": {
         "type": "export",
         "since": 37

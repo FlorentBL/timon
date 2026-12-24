@@ -10,7 +10,7 @@ import { getLocale, t } from '@/lib/i18n';
 import { connectorDomainKey } from '@/lib/plugin-browse';
 import { matchFields, type SearchFields } from '@/lib/plugin-search';
 import { connectorHref } from '@/lib/plugins-routes';
-import type { AreaItem, ItemLogo } from '../items/context';
+import { EVERY_AGENT, type AreaItem, type ItemLogo } from '../items/context';
 import type { SourceRead } from '../use-source';
 import {
   healthOf, holdersOf, needsRepair, originOf, pluginOfServer,
@@ -82,7 +82,10 @@ function entryOf(
       ...(plugin ? providedBy(plugin) : {}),
       state: health === 'available' ? 'available' : needsRepair(health) ? 'attention' : 'connected',
       note: healthNote(health, origin),
-      usedBy: (holders ?? []).map((agent) => ({ id: agent.name, name: agentLabel(agent) })),
+      // Given to all of Timon, it is said so, not as a list that new agents would outdate.
+      usedBy: server?.scope === 'all'
+        ? [{ id: EVERY_AGENT, name: t('connectorsSpace.access.all') }]
+        : (holders ?? []).map((agent) => ({ id: agent.name, name: agentLabel(agent) })),
     },
     href: connectorHref(id),
     logo: app ? { color: app.icon.color, monogram: app.icon.monogram, mark: app.icon.logo ?? null } : null,

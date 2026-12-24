@@ -697,6 +697,13 @@ export const SKILLS_RECIPIENTS_SLOT = 'skills.recipients';
 export const SKILLS_HOLDERS_SLOT = 'skills.holders';
 
 /**
+ * Slot of "Who can use it?" (client API 37): asked when an MCP server is added,
+ * when a service is connected and on a connector's page. The occupant reads
+ * `useConnectorAccess`; a boot slot, the product's piece being the fallback.
+ */
+export const CONNECTORS_ACCESS_SLOT = 'connectors.access';
+
+/**
  * Slot of the secret requests of a conversation (`secret_request`): the card
  * with the masked field an agent's request opens. A boot slot like
  * `chat.document`: a replacement registers when the plugins load, before any
@@ -1050,6 +1057,7 @@ function declareBootSlots(): void {
   declareSlot(ITEMS_PAGE_SLOT, 'single');
   declareSlot(SKILLS_RECIPIENTS_SLOT, 'single');
   declareSlot(SKILLS_HOLDERS_SLOT, 'single');
+  declareSlot(CONNECTORS_ACCESS_SLOT, 'single');
   declareSlot(KANBAN_CARD_SLOT, 'single');
   declareSlot(TODO_FORM_SLOT, 'single');
   declareSlot(TODO_LANDING_SLOT, 'single');

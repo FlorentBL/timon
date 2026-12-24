@@ -7,7 +7,7 @@
  */
 import type { CSSProperties, ReactElement } from 'react';
 import Link from 'next/link';
-import { ArrowLeft, Plug, ScrollText } from 'lucide-react';
+import { ArrowLeft, Plug, ScrollText, Users } from 'lucide-react';
 import { glyphOf } from '@/components/agent-avatar';
 import { t } from '@/lib/i18n';
 import { ITEMS_PAGE_SLOT, ITEMS_ROW_SLOT, ITEMS_TILE_SLOT } from '@/lib/plugin-host/slots';
@@ -25,6 +25,7 @@ import {
   useItemPage,
   useItemRow,
   useItemTile,
+  EVERY_AGENT,
   type AreaItem,
   type ItemPageValue,
   type ItemRowValue,
@@ -91,7 +92,7 @@ function Holders({ agents }: { agents: AreaItem['usedBy'] }): ReactElement | nul
       <span aria-hidden className="flex shrink-0 -space-x-1.5">
         {agents.slice(0, SHOWN_INITIALS).map((agent) => (
           <span key={agent.id} className="grid size-6 place-items-center rounded-full bg-muted text-[11px] font-semibold text-foreground ring-2 ring-card">
-            {glyphOf(agent.name)}
+            {agent.id === EVERY_AGENT ? <Users className="size-3.5" /> : glyphOf(agent.name)}
           </span>
         ))}
       </span>

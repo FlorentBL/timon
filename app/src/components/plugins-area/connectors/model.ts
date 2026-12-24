@@ -20,6 +20,8 @@ export type ServerSummary = {
   created_by?: { agent: string };
   /** Agents are not given the server: it needs the secrets vault, which is off. */
   held_back?: 'vault_off';
+  /** `all`: every agent gets it, those created later included. */
+  scope?: 'all' | 'agents';
 };
 
 /** An agent as `GET /api/agents` lists it; `mcp_servers` only to who may read agents. */
@@ -27,6 +29,9 @@ export type AgentRef = AgentIdentitySource & {
   name: string;
   display_name?: string | null;
   mcp_servers?: string[];
+  /** What it receives because a server is given to all of Timon, exclusions applied. */
+  mcp_servers_global?: string[];
+  excluded_mcp_servers?: string[];
   ephemeral?: boolean;
 };
 
@@ -159,7 +164,13 @@ export function holdersKnown(agents: readonly AgentRef[] | null): agents is Agen
   return agents !== null && (agents.length === 0 || agents.some((agent) => Array.isArray(agent.mcp_servers)));
 }
 
+/** Whether the agent gets the server, by its own list or because all of Timon does; an exclusion wins. */
+export function holds(agent: AgentRef, serverId: string): boolean {
+  if (agent.excluded_mcp_servers?.includes(serverId)) return false;
+  return agent.mcp_servers?.includes(serverId) === true || agent.mcp_servers_global?.includes(serverId) === true;
+}
+
 export function holdersOf(agents: readonly AgentRef[] | null, serverId: string): AgentRef[] | null {
   if (!holdersKnown(agents)) return null;
-  return assignable(agents).filter((agent) => agent.mcp_servers?.includes(serverId));
+  return assignable(agents).filter((agent) => holds(agent, serverId));
 }

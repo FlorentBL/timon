@@ -200,7 +200,7 @@ test('a command line survives one field, both ways', () => {
 });
 
 test('the identifier comes from the name and takes no server’s place', () => {
-  assert.equal(slugOf('Météo locale!'), 'meteo-locale');
+  assert.equal(slugOf('Météo locale!'), 'meteo-locale'); // french-ok: accents are what the identifier must drop
   assert.equal(freeId('PostHog', new Set()), 'posthog');
   assert.equal(freeId('PostHog', new Set(['posthog', 'posthog-2'])), 'posthog-3');
   assert.equal(freeId('***', new Set()), 'server');
