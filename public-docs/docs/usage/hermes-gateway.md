@@ -32,7 +32,7 @@ Timon accepts plain `http://` only for an address on your own machine, your loca
 
 ## Connect it
 
-1. Turn the plugin on: it ships with Timon, switched off. An administrator enables **Hermes Gateway** from the **Plugins** page, or runs `timon plugin enable hermes-gateway` (see [Plugins](./plugins-gallery.md)).
+1. Turn the plugin on: it ships with Timon, switched off. An administrator enables **Hermes Gateway** from the **Marketplace** page, or runs `timon plugin enable hermes-gateway` (see [Marketplace](./plugins-gallery.md)).
 2. In **Settings → Secrets → Connections**, choose **Add a connection** and pick **Hermes Gateway**:
    - the gateway's address (`https://…`, or `http://…` for a local or Tailscale address, with *This service is on my machine or local network* ticked);
    - **Hermes profile**: leave it empty for the default profile, or give the profile name;

@@ -19,6 +19,6 @@ Do not override `--timon-topbar-h`, `--timon-nav-w` or `--timon-browser-w`. Thes
 
 ## Selection and access
 
-Installation alone does not apply a theme. The client mounts the theme selected in the user's Appearance preferences alongside the product fallback. Other installed themes stay available in the gallery without painting.
+Installation alone does not apply a theme. The client mounts the theme selected in the user's Appearance preferences alongside the product fallback. Other installed themes stay available in Marketplace without painting.
 
 The viewer must also have access to the plugin/theme permission target. A theme the viewer cannot use does not expose its client bundle to that viewer. Test switching, disabling and both colour modes.

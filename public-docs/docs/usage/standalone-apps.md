@@ -9,7 +9,7 @@ An app's launcher is written by Timon's **desktop app**. In a web browser Timon 
 
 ## Install an app
 
-1. Open **Plugins**, click the plugin, then its **Settings** tab. A plugin that offers an app shows an **App** row, for example *Opens in its own window, as Acme Mail*. A plugin that is turned off says so: turn it on first.
+1. Open **Marketplace**, click the plugin, then its **Settings** tab. A plugin that offers an app shows an **App** row, for example *Opens in its own window, as Acme Mail*. A plugin that is turned off says so: turn it on first.
 2. Click **Install**. The dialog asks for a name and a logo, and shows a preview.
 3. Click **Install** at the bottom of the dialog. The button shows *Installing…* while Timon adds the app to your account and writes its launcher on this computer, in one go. The dialog then confirms, for example *Acme Mail is installed*: click **Open** to start the app, or **Close**.
 
@@ -81,7 +81,7 @@ Turning off or uninstalling the plugin does not uninstall the app: its launcher 
 
 On a phone or a tablet that reaches your Timon in its browser (for example through Tailscale, see [Remote access](../installation/remote-access.md)), an app goes on the home screen with its own name and logo, apart from Timon's icon. Opened from there, it fills the screen without the browser's bars.
 
-1. Open **Plugins**, then the plugin's page and its **Settings** tab, and tap **Install** (or **Manage** if the app is already in your account) on the **App** row. The line above the button says *On this phone, it goes on the home screen with its name and logo*.
+1. Open **Marketplace**, then the plugin's page and its **Settings** tab, and tap **Install** (or **Manage** if the app is already in your account) on the **App** row. The line above the button says *On this phone, it goes on the home screen with its name and logo*.
 2. Tap **Install**, then **Add to home screen**. The tab becomes the app's window.
 3. In the app's window:
    - **Android** (Chrome, Edge, Brave…): tap **Add to home screen** in the line under the app's title, then confirm in the browser's dialog.

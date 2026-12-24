@@ -26,7 +26,7 @@ A bundle is exclusive: it cannot combine `bundle` with another kind or include a
 
 ## Layouts and White Label
 
-A `layout` replaces the whole interface: navigation, top bar, rails and logo. It runs only under a licence that includes White Label. Without it, the plugin installs and stays listed, but `timon plugin list` shows it as `skipped:unlicensed`, **Plugins** says it needs a licence that includes White Label, and the standard interface stays. When the licence gains or loses White Label, the layout comes back or goes away on its own; the layout you chose in **Settings › Interface › Appearance** is kept. Themes, pages, widgets, overlays and every other kind stay open on Free.
+A `layout` replaces the whole interface: navigation, top bar, rails and logo. It runs only under a licence that includes White Label. Without it, the plugin installs and stays listed, but `timon plugin list` shows it as `skipped:unlicensed`, **Marketplace** says it needs a licence that includes White Label, and the standard interface stays. When the licence gains or loses White Label, the layout comes back or goes away on its own; the layout you chose in **Settings › Interface › Appearance** is kept. Themes, pages, widgets, overlays and every other kind stay open on Free.
 
 Only a `layout` may name `root`: a manifest that declares `root` in `client.slots` with another kind is refused (`` `client.slots` names `root` but `kind` is not `layout` ``).
 
