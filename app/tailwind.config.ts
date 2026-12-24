@@ -1,5 +1,6 @@
 import type { Config } from 'tailwindcss';
 import animate from 'tailwindcss-animate';
+import plugin from 'tailwindcss/plugin';
 
 /** A theme token with a fallback, both of them and the opacity overridable. */
 const tintable = (token: string, fallback: string): string =>
@@ -132,7 +133,13 @@ const config: Config = {
       },
     },
   },
-  plugins: [animate],
+  plugins: [
+    animate,
+    // `pane-wide:`: a large screen AND a pane (the nearest container) wide
+    // enough for columns side by side. A page can be a narrow island in a wide
+    // window, which `lg:` alone does not see.
+    plugin(({ addVariant }) => addVariant('pane-wide', '@media (min-width: 1024px) { @container (min-width: 45rem) { & } }')),
+  ],
 };
 
 export default config;

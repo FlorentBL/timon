@@ -21,7 +21,7 @@ export {
   type PluginMcpServerDecl,
 } from './contract/manifest.js';
 export type {
-  PluginPermission, PluginPermissions, PluginPermissionRequestInput, PluginPermissionRequestResult,
+  PluginLegacyPipelinePermission, PluginPermission, PluginPermissions, PluginPermissionRequestInput, PluginPermissionRequestResult,
 } from './contract/permissions.js';
 /** A route error the webview translates: `res.status(404).json(apiError('not_found', 'not found'))` (client API 15). */
 export {
@@ -128,15 +128,39 @@ export type {
  * four (`ctx.events.on`, with `events:subscribe` + a read permission), each with
  * its `origin`. What a plugin creates is owned by `plugin:<id>`. Errors carry a
  * `PluginAutomationErrorCode`.
+ *
+ * The pipelines part (`ctx.pipelines`, the `pipelines:*` permissions and the
+ * `pipeline_*` events) is deprecated: it keeps working, and Kanban pipelines
+ * (`ctx.kanban.pipelines`) replace it.
  */
 export type {
   PluginAutomationErrorCode, PluginAutomationEvent, PluginAutomationEventKind, PluginAutomationEventMap,
+  PluginLegacyPipelineEventKind,
   PluginOwnPipeline, PluginPipeline, PluginPipelineEvent, PluginPipelineInput, PluginPipelineRun,
   PluginPipelineRunStartedEvent, PluginPipelineRunStatus, PluginPipelineStep, PluginRoutine,
   PluginRoutineEvent, PluginRoutineInput, PluginRoutinePatch, PluginTriggerEvent, PluginWorkflow,
   PluginWorkflowDetail, PluginWorkflowRun, PluginWorkflowRunEvent, PluginWorkflowRunStatus,
   PluginWorkflowRunSummary,
 } from './contract/automation.js';
+
+/**
+ * Kanban pipelines and approvals, API 37. `ctx.kanban.pipelines` reads the
+ * built-ins and the pipelines the plugin owns, and writes only those
+ * (`kanban-pipelines:read` / `kanban-pipelines:write`); `registerStepKind` and
+ * `registerProof` contribute a daemon-run job step and a proof, named
+ * `<plugin-id>:<id>` (`kanban-pipelines:extend`). `ctx.approvals.list` gives
+ * the approvals waiting on the caller's chains (`approvals:read`); deciding
+ * stays a person's gesture. The events `kanban_pipeline_*` and `approval_*`
+ * carry their `origin`.
+ */
+export type {
+  PluginApproval, PluginApprovalEvent, PluginApprovalEventKind, PluginApprovals, PluginKanbanPipeline,
+  PluginKanbanPipelineErrorCode, PluginKanbanPipelineEvent, PluginKanbanPipelineEventKind, PluginKanbanPipelineEventMap,
+  PluginKanbanPipelineInput, PluginKanbanPipelineIssue, PluginKanbanPipelinePatch, PluginKanbanPipelines,
+  PluginPipelineConfigValue, PluginPipelineFieldType, PluginPipelineOutputField, PluginPipelineProof,
+  PluginPipelineStepDefinition, PluginProofDefinition, PluginStepField, PluginStepJob, PluginStepKindDefinition,
+  PluginStepResult, PluginStepRunContext,
+} from './contract/kanban-pipelines.js';
 
 /**
  * Timon agents, API 7 (`ctx.agents`, permissions `agents:read` /
@@ -687,6 +711,27 @@ export type AgentsViewOptions = {
   order?: number;
 };
 
+/**
+ * The section of a project's panel a `project.settings` row goes in (client
+ * API 37). Without one, the row sits under "Integrations"; a Timon older than
+ * API 37 ignores it the same way.
+ */
+export type ProjectSettingsSectionOptions = {
+  /**
+   * The section's id (lowercase letters, digits, `.`, `_`, `-`; 40
+   * characters at most). Rows of several plugins naming the same id share
+   * one section; the first row's `label` titles it.
+   */
+  id: string;
+  /** The section's title; pass your own translated text. */
+  label: string;
+  /**
+   * The product section it follows: `project`, `agents`, `work`, `usage`,
+   * `git`, `services` or `integrations`. Absent or unknown: after them all.
+   */
+  after?: string;
+};
+
 import type { DictationEngine } from './dictation.js';
 import type { MascotPart } from './contract/mascot.js';
 
@@ -779,11 +824,16 @@ export type ClientContext = {
      * it, the entry shows at the end of the main list and cannot be moved or
      * hidden. The host owns the editing row (grip, eye) and makes the entry's
      * own content inert meanwhile: paint a plain link, nothing more.
+     *
+     * In `project.settings`, `section` (API 37) puts the row in a section of
+     * its own in the project's panel, placed after the product section it
+     * names; it throws on any other slot. An older host ignores it and paints
+     * the row under "Integrations".
      */
     register(
       options: {
         slot: string; key?: string; widget?: WidgetOptions; island?: IslandContentOptions; view?: AgentsViewOptions;
-        dictation?: DictationEngine; mascotPart?: MascotPart; children?: SlotChildren;
+        dictation?: DictationEngine; mascotPart?: MascotPart; section?: ProjectSettingsSectionOptions; children?: SlotChildren;
       },
       Component?: ClientComponent,
     ): () => void;

@@ -119,7 +119,9 @@ export type ProjectLanding =
  * that is not a valid public branch.
  */
 export function projectLanding(
-  task: Pick<TaskRow, 'project' | 'agent_name' | 'base_branch' | 'title'> & Partial<Pick<TaskRow, 'series_id'>>,
+  task: Pick<TaskRow, 'project' | 'agent_name' | 'base_branch' | 'title'> & Partial<Pick<TaskRow, 'series_id' | 'pipeline'>>,
+  /** The agent whose repository the task works in (`taskRepoAgentOf`), when not its own. */
+  repoAgent: string = task.agent_name,
 ): ProjectLanding {
   // The branch the Kanban planner chose for the job comes first: it may give a
   // job of a project that merges locally a branch of its own, or start a job
@@ -130,7 +132,7 @@ export function projectLanding(
     return { kind: 'integration', mode, baseRef: planned.base_ref, branch: planned.branch };
   }
   let cfg: AgentConfig | null = null;
-  try { cfg = loadConfig(task.agent_name); } catch { /* unknown agent: no project from it */ }
+  try { cfg = loadConfig(repoAgent); } catch { /* unknown agent: no project from it */ }
   const slug = taskProjectSlug(task, cfg);
   if (!slug) return { kind: 'local' };
   let read: ReturnType<typeof readProjectIntegration>;
@@ -151,6 +153,12 @@ export function projectLanding(
     if (row && row.remote === '' && row.state === 'branch') {
       return { kind: 'integration', mode: 'branch', baseRef: localBaseRef(row.target), branch: row.branch };
     }
+    // A job the planner landed through a pull request (its pipeline opens
+    // one) keeps that mode for its own branch, whatever the series planned
+    // after it: its pull request task created later still publishes it. Read
+    // from the store directly: `job-landing-policy.ts` would close an import cycle.
+    const job = task.base_branch ? dbApi.getJobPullRequestPlan(slug, cfg?.cwd ?? null, task.base_branch) : undefined;
+    if (job?.forced === 1) return { kind: 'integration', mode: 'pr', baseRef: job.base_ref, branch: job.branch };
     return { kind: 'local' };
   }
   const baseRef = integrationBaseRef(setting);
@@ -174,16 +182,21 @@ export function projectLanding(
 }
 
 /**
- * What the Kanban planner chose for the job of `task`'s series, when the task
- * starts from that branch (or names none). A task on another base was created
- * outside the plan: the plan does not decide for it.
+ * What the Kanban planner chose for the job of `task`'s series on the branch
+ * the task starts from. A series holds one record per job branch (one per
+ * pipeline of a plan), each found by its branch. A task that names no base
+ * takes the branch its pipeline was planned on, else the series' latest plan
+ * when that plan was made for the whole series (as before several branches);
+ * a task on a base the series never planned was created outside the plan:
+ * the plan does not decide for it.
  */
 export function plannedLanding(
-  task: Pick<TaskRow, 'base_branch'> & Partial<Pick<TaskRow, 'series_id'>>,
+  task: Pick<TaskRow, 'base_branch'> & Partial<Pick<TaskRow, 'series_id' | 'pipeline'>>,
 ): SeriesPlanLandingRecord | null {
   if (!task.series_id) return null;
-  const planned = dbApi.getSeriesPlanLanding(task.series_id);
+  const planned = task.base_branch
+    ? dbApi.getSeriesPlanLanding(task.series_id, task.base_branch)
+    : dbApi.seriesPlanLandingForPipeline(task.series_id, task.pipeline);
   if (!planned || !isIntegrationMode(planned.mode) || planned.mode === 'local') return null;
-  if (task.base_branch && task.base_branch !== planned.branch) return null;
   return planned;
 }

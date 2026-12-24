@@ -63,7 +63,16 @@ export type FallbackTarget = { backend: BackendName; model: string | null };
  *  more specific than a series rule. `backend: 'none'` means "I want no
  *  fallback at all for this task", a refusal that must win over everything
  *  else — same symmetry as the `--backend none` sentinel of series rules. */
-export type TaskFallbackOverride = { backend: string | null; model: string | null };
+export type TaskFallbackOverride = {
+  backend: string | null;
+  model: string | null;
+  /** The fallback the user pipeline step the task runs declares, if any
+   *  (`user-pipeline-step.ts`): a level of its own, under the task's own
+   *  fallback AND the series plan's rules (group, then series), which the
+   *  person chose for this job, over the automatic levels. Its `'none'` is a
+   *  stop like the task's, but only once nothing above it decided. */
+  step?: { backend: string | null; model: string | null } | null;
+};
 
 /**
  * Records that a backend has no quota left.
@@ -555,7 +564,10 @@ function cascadeScope(source: string | null | undefined, scope?: FallbackScopeAr
  *   2. SERIES RULE (`timon series fallback set`) — the orchestrator's decision,
  *      since it knows its job: what calibre for the code, which small model for
  *      the reviews, what for itself;
- *   2 bis. THE PILOT ONLY (`orchestrator` scope): another connection of the
+ *   2 bis. USER PIPELINE STEP (`taskOverride.step`) — the fallback the
+ *      pipeline the task runs declares for its step: a decision too, made when
+ *      the pipeline was written, so under the job's own plan above;
+ *   2 ter. THE PILOT ONLY (`orchestrator` scope): another connection of the
  *      same provider its owner holds — the host's sign-in, one of their
  *      accounts, one granted to them — same model;
  *   3. EQUIVALENCE MATRIX (`equivalence.ts`) — absent any decision, the model
@@ -575,18 +587,19 @@ function cascadeScope(source: string | null | undefined, scope?: FallbackScopeAr
  *
  * The two refusal sentinels stay hard stops, never an "otherwise":
  * `taskOverride.backend === 'none'` and a series rule with a null backend both
- * say "I would rather it stopped than continued somewhere else".
+ * say "I would rather it stopped than continued somewhere else"; a step's
+ * `'none'` says it too, once neither of them decided.
  *
  * ACCOUNTS (TODO #52, amended by TODO #701 on 31/10/2026). A subscription
  * account is a choice of subscription: for a TASK, only a fallback someone
- * declared (levels 1-2) may move it, never the automatic levels. The PILOT is
+ * declared (levels 1 to 2 bis) may move it, never the automatic levels. The PILOT is
  * the exception. On 31/10/2026 `timon.main` ran dry on `claude@aeeca8b0ac`,
  * its series rule named that same account, and the guard stopped the cascade
  * there: pilot not swapped, every wake refused, while the host's `claude` and
  * `codex` still had quota. The pilot holds the plan of the whole job and
  * receives every return; leaving it dead stops the job, which is worse than
  * moving it to another subscription its owner holds. So for the `orchestrator`
- * scope the cascade goes on: level 2 bis first (same provider, so the same
+ * scope the cascade goes on: level 2 ter first (same provider, so the same
  * model and a transcript the CLI reads natively), then 3 and 4. Never to
  * another user's account (`ownConnections`). A pilot that still finds nothing
  * stays stopped, and its owner gets one urgent alert saying what to do.
@@ -632,6 +645,13 @@ export function fallbackFor(
   if (plan && !plan.backend) return null;
   if (plan?.backend) {
     const target = usable(plan.backend, plan.model);
+    if (target) return target;
+  }
+
+  const step = taskOverride?.step;
+  if (step?.backend === 'none') return null;
+  if (step?.backend) {
+    const target = usable(step.backend, step.model);
     if (target) return target;
   }
 

@@ -18,6 +18,7 @@ import { toast } from 'sonner';
 import { cn } from '@/lib/utils';
 import { t } from '@/lib/i18n';
 import { apiErrorMessage } from '@/lib/api-error';
+import { PipelinesDeprecationNotice } from './pipelines-deprecation-notice';
 
 type Step = {
   id: string;
@@ -141,131 +142,137 @@ export function PipelinesClient({ initialRun, initialPipeline }: { initialRun?: 
   }, []);
 
   return (
-    <div className="flex h-full min-h-0 flex-col md:flex-row">
-      {/* sidebar */}
-      <aside className="w-full shrink-0 bg-muted/20 md:w-72">
-        <div className="px-4 py-3">
-          <h2 className="text-sm font-medium">{t('pipelinesPage.title')}</h2>
-          <p className="text-[11px] text-muted-foreground">{t('pipelinesPage.subtitle')}</p>
-        </div>
-        <ul className="space-y-0.5 px-1.5 pb-2">
-          {pipelines.length === 0 && (
-            <li className="px-4 py-3 text-xs text-muted-foreground">{t('pipelinesPage.empty')}</li>
-          )}
-          {pipelines.map((p) => (
-            <li key={p.id}>
-              <button
-                onClick={() => setSelectedId(p.id)}
-                className={cn(
-                  'flex w-full flex-col items-start gap-1 rounded-md px-2.5 py-2.5 text-left transition-colors',
-                  selectedId === p.id ? 'bg-primary/10' : 'hover:bg-muted/40',
-                )}
-              >
-                <span className="text-sm font-medium">{p.name}</span>
-                <span className="text-[11px] text-muted-foreground">
-                  {t('pipelinesPage.stepCount', { count: p.definition.steps.length })}
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      </aside>
-
-      {/* detail */}
-      <div className="flex min-h-0 flex-1 flex-col overflow-auto">
-        {!selected ? (
-          <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
-            {t('pipelinesPage.pick')}
+    <div className="flex h-full min-h-0 flex-col">
+      <PipelinesDeprecationNotice />
+      {/* Below md the list and the detail stack and scroll together: the notice
+          takes part of the fixed height, so a detail pane scrolling on its own
+          could shrink to nothing under a long list. From md each side scrolls. */}
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto md:flex-row md:overflow-hidden">
+        {/* sidebar */}
+        <aside className="w-full shrink-0 bg-muted/20 md:w-72 md:overflow-y-auto">
+          <div className="px-4 py-3">
+            <h2 className="text-sm font-medium">{t('pipelinesPage.title')}</h2>
+            <p className="text-[11px] text-muted-foreground">{t('pipelinesPage.subtitle')}</p>
           </div>
-        ) : (
-          <div className="flex flex-col gap-5 p-5">
-            <div className="flex flex-wrap items-center gap-3">
-              <h1 className="text-lg font-medium">{selected.name}</h1>
-              <Badge variant="outline" className="tabular-nums text-[10px]">
-                {selected.id.slice(0, 8)}
-              </Badge>
-              <span className="ml-auto flex items-center gap-2">
-                <Button size="sm" onClick={() => setRunDialog({ open: true, id: selected.id })}>
-                  {t('pipelinesPage.run')}
-                </Button>
-                <Button size="sm" variant="outline" onClick={() => openInCanvas(selected.id)}>{t('workflows.openInCanvas')}</Button>
-              </span>
-            </div>
-            {selected.description && (
-              <p className="text-sm text-muted-foreground">{selected.description}</p>
+          <ul className="space-y-0.5 px-1.5 pb-2">
+            {pipelines.length === 0 && (
+              <li className="px-4 py-3 text-xs text-muted-foreground">{t('pipelinesPage.empty')}</li>
             )}
+            {pipelines.map((p) => (
+              <li key={p.id}>
+                <button
+                  onClick={() => setSelectedId(p.id)}
+                  className={cn(
+                    'flex w-full flex-col items-start gap-1 rounded-md px-2.5 py-2.5 text-left transition-colors',
+                    selectedId === p.id ? 'bg-primary/10' : 'hover:bg-muted/40',
+                  )}
+                >
+                  <span className="text-sm font-medium">{p.name}</span>
+                  <span className="text-[11px] text-muted-foreground">
+                    {t('pipelinesPage.stepCount', { count: p.definition.steps.length })}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </aside>
 
-            <section>
-              <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                {t('pipelinesPage.steps')}
-              </h3>
-              <ol className="space-y-2">
-                {selected.definition.steps.map((step) => (
-                  <li
-                    key={step.id}
-                    className="rounded-md border border-border bg-card px-3 py-2"
-                  >
-                    <div className="flex flex-wrap items-center gap-2 text-[11px]">
-                      <Badge variant="outline" className="text-[10px]">{step.id}</Badge>
-                      {step.type && (
-                        <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">
-                          {step.type}
-                        </span>
-                      )}
-                      <span className="text-muted-foreground">→ {step.agent}</span>
-                      {step.deps_on && step.deps_on.length > 0 && (
-                        <span className="text-[10px] text-muted-foreground/70">
-                          {t('pipelinesPage.deps', { deps: step.deps_on.join(', ') })}
-                        </span>
-                      )}
-                    </div>
-                    <pre className="mt-1.5 max-h-32 overflow-auto whitespace-pre-wrap break-words text-[11.5px] text-muted-foreground">
-                      {step.prompt}
-                    </pre>
-                  </li>
-                ))}
-              </ol>
-            </section>
+        {/* detail */}
+        <div className="flex flex-1 flex-col md:min-h-0 md:overflow-auto">
+          {!selected ? (
+            <div className="flex flex-1 items-center justify-center py-10 text-sm text-muted-foreground">
+              {t('pipelinesPage.pick')}
+            </div>
+          ) : (
+            <div className="flex flex-col gap-5 p-5">
+              <div className="flex flex-wrap items-center gap-3">
+                <h1 className="text-lg font-medium">{selected.name}</h1>
+                <Badge variant="outline" className="tabular-nums text-[10px]">
+                  {selected.id.slice(0, 8)}
+                </Badge>
+                <span className="ml-auto flex items-center gap-2">
+                  <Button size="sm" onClick={() => setRunDialog({ open: true, id: selected.id })}>
+                    {t('pipelinesPage.run')}
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => openInCanvas(selected.id)}>{t('workflows.openInCanvas')}</Button>
+                </span>
+              </div>
+              {selected.description && (
+                <p className="text-sm text-muted-foreground">{selected.description}</p>
+              )}
 
-            {run && run.run.pipeline_id === selected.id && (
               <section>
                 <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                  {t('pipelinesPage.latestRun', { id: run.run.run_id.slice(0, 8), date: new Date(run.run.started_at).toISOString().slice(0, 16).replace('T', ' ') })}
+                  {t('pipelinesPage.steps')}
                 </h3>
-                <ul className="space-y-1.5">
-                  {run.steps.map((s) => (
+                <ol className="space-y-2">
+                  {selected.definition.steps.map((step) => (
                     <li
-                      key={s.step_id}
-                      className="flex items-center gap-3 rounded border border-border bg-card px-3 py-1.5"
+                      key={step.id}
+                      className="rounded-md border border-border bg-card px-3 py-2"
                     >
-                      <Badge variant="outline" className="text-[10px]">{s.step_id}</Badge>
-                      <span className="flex-1 text-xs">{s.title}</span>
-                      <Badge variant="outline" className={cn('h-5 px-1.5 text-[10px]', STATUS_TONE[s.status] ?? '')}>
-                        {s.status}
-                      </Badge>
-                      <Link href={`/trace/${run.run.run_id}`} className="text-[10px] text-primary hover:underline">{t('workflows.trace')}</Link>
-                      {s.mission_id ? (
-                        <Link
-                          href={`/missions?selected=${s.mission_id}`}
-                          className="text-[10px] text-primary hover:underline"
-                        >
-                          {t('pipelinesPage.mission')}
-                        </Link>
-                      ) : (
-                        <Link
-                          href={`/kanban?task=${s.task_id}`}
-                          className="text-[10px] text-[hsl(var(--info))] hover:underline"
-                        >
-                          {t('pipelinesPage.task')}
-                        </Link>
-                      )}
+                      <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                        <Badge variant="outline" className="text-[10px]">{step.id}</Badge>
+                        {step.type && (
+                          <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-muted-foreground">
+                            {step.type}
+                          </span>
+                        )}
+                        <span className="text-muted-foreground">→ {step.agent}</span>
+                        {step.deps_on && step.deps_on.length > 0 && (
+                          <span className="text-[10px] text-muted-foreground/70">
+                            {t('pipelinesPage.deps', { deps: step.deps_on.join(', ') })}
+                          </span>
+                        )}
+                      </div>
+                      <pre className="mt-1.5 max-h-32 overflow-auto whitespace-pre-wrap break-words text-[11.5px] text-muted-foreground">
+                        {step.prompt}
+                      </pre>
                     </li>
                   ))}
-                </ul>
+                </ol>
               </section>
-            )}
-          </div>
-        )}
+
+              {run && run.run.pipeline_id === selected.id && (
+                <section>
+                  <h3 className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                    {t('pipelinesPage.latestRun', { id: run.run.run_id.slice(0, 8), date: new Date(run.run.started_at).toISOString().slice(0, 16).replace('T', ' ') })}
+                  </h3>
+                  <ul className="space-y-1.5">
+                    {run.steps.map((s) => (
+                      <li
+                        key={s.step_id}
+                        className="flex items-center gap-3 rounded border border-border bg-card px-3 py-1.5"
+                      >
+                        <Badge variant="outline" className="text-[10px]">{s.step_id}</Badge>
+                        <span className="flex-1 text-xs">{s.title}</span>
+                        <Badge variant="outline" className={cn('h-5 px-1.5 text-[10px]', STATUS_TONE[s.status] ?? '')}>
+                          {s.status}
+                        </Badge>
+                        <Link href={`/trace/${run.run.run_id}`} className="text-[10px] text-primary hover:underline">{t('workflows.trace')}</Link>
+                        {s.mission_id ? (
+                          <Link
+                            href={`/missions?selected=${s.mission_id}`}
+                            className="text-[10px] text-primary hover:underline"
+                          >
+                            {t('pipelinesPage.mission')}
+                          </Link>
+                        ) : (
+                          <Link
+                            href={`/kanban?task=${s.task_id}`}
+                            className="text-[10px] text-[hsl(var(--info))] hover:underline"
+                          >
+                            {t('pipelinesPage.task')}
+                          </Link>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+            </div>
+          )}
+        </div>
       </div>
 
       <Dialog

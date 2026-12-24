@@ -77,12 +77,22 @@ export function toPublicUser(user: UserRow): PublicUser {
   };
 }
 
+/** The viewer id of the daemon-token before any account exists: no user row
+ *  stands for it, and a row it owns is read back as the operator's
+ *  (`operatorViewer`). */
+export const OPERATOR_VIEWER_ID = 'daemon-token';
+
+/** The operator (the daemon-token with no account): a superadmin. */
+export function operatorViewer(): DbViewer {
+  return { id: OPERATOR_VIEWER_ID, isSuperadmin: true, permissions: [] };
+}
+
 export function viewerFromRequest(req: Pick<Request, 'auth'>): DbViewer | null {
   const auth = req.auth;
   if (!auth) return null;
   const plugin = auth.pluginOwner ? { pluginOwner: auth.pluginOwner } : {};
   if (auth.isSuperadmin) {
-    return { id: auth.user?.id ?? 'daemon-token', isSuperadmin: true, permissions: [], ...plugin };
+    return { ...(auth.user ? { id: auth.user.id, isSuperadmin: true, permissions: [] } : operatorViewer()), ...plugin };
   }
   // Mission (and plugin/system) api-tokens: identity of the launcher,
   // except developer-owner authority handled above — the snapshot

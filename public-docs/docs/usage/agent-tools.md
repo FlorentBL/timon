@@ -78,7 +78,10 @@ Whatever the `timon` command does in a terminal, a tool of the same name does fo
 | Follow a mission and write to it: `mission_send` never stops the running turn, `mission_steer` redirects it now ([Writing while the agent works](missions.md#writing-while-the-agent-works)) | `mission_wait`, `mission_status`, `mission_send`, `mission_steer`, `mission_kill`, `stop_scope`, `mission_summarize`, `mission_fork`, `mission_permission_mode_get`, `mission_permission_mode_set` |
 | Read the browser recording a **Learn** mission was started for ([Teach an agent by recording a browser flow](browser-recording.md)) | `browser_recording_get` |
 | Read the annotations you sent from the built-in browser, and mark each one resolved or dismissed ([Point at a page and tell the agent what to change](browser-annotations.md)) | `browser_annotations_get`, `browser_annotations_resolve` |
-| Run multi-agent pipeline templates | `pipeline_list`, `pipeline_get`, `pipeline_create`, `pipeline_run`, `pipeline_run_status`, `pipeline_delete` |
+| Run legacy multi-agent pipeline templates (deprecated: use the Kanban pipelines below) | `pipeline_list`, `pipeline_get`, `pipeline_create`, `pipeline_run`, `pipeline_run_status`, `pipeline_delete` |
+| Read the Kanban pipelines, the steps that follow a task ([Custom pipelines](kanban.md#custom-pipelines)) | `kanban_pipeline_list`, `kanban_pipeline_get` |
+| Read the step library, the reusable steps pipelines name ([The step library](kanban.md#the-step-library)) | `kanban_step_list`, `kanban_step_get` |
+| Propose a Kanban pipeline or a step template, which you create from a card in the conversation ([An agent proposes a pipeline or a step](kanban.md#an-agent-proposes-a-pipeline-or-a-step)) | `kanban_pipeline_propose`, `kanban_step_propose`, `kanban_proposal_get` |
 | Schedule a recurring task with a routine | `routine_list`, `routine_create`, `routine_update`, `routine_delete` |
 | React to a schedule, a webhook or an event ([Triggers](triggers.md)) | `trigger_create`, `trigger_list`, `trigger_test`, `trigger_remove` |
 | Run workflows, follow their runs, propose changes to them | `workflow_list`, `workflow_get`, `workflow_node_types`, `workflow_propose`, `workflow_run`, `workflow_status`, `workflow_node_done` |
@@ -114,7 +117,7 @@ Whatever the `timon` command does in a terminal, a tool of the same name does fo
 
 ### The explanation above a card
 
-Every tool that shows you a card takes an optional `message`, like the two forms of the [`timon_ask` server](#the-explanation-before-the-form): `terminal_propose`, `ui_render`, `secret_request`, `computer_use_propose`, `widgets_propose`, `islands_propose`, `nav_propose`, `ui_navigate`, `workflow_propose`, and `trigger_create` when the trigger runs a script. Timon posts it as an ordinary agent message, in markdown, right above the card and before you decide: why the agent asks, what the command or the change does, what to check. A card that does not open (a refused call, a secret already asked for, a page opened at once during a guided tour) posts no message, and a message is never posted twice.
+Every tool that shows you a card takes an optional `message`, like the two forms of the [`timon_ask` server](#the-explanation-before-the-form): `terminal_propose`, `ui_render`, `secret_request`, `computer_use_propose`, `widgets_propose`, `islands_propose`, `nav_propose`, `ui_navigate`, `workflow_propose`, `kanban_pipeline_propose`, `kanban_step_propose`, and `trigger_create` when the trigger runs a script. Timon posts it as an ordinary agent message, in markdown, right above the card and before you decide: why the agent asks, what the command or the change does, what to check. A card that does not open (a refused call, a secret already asked for, a page opened at once during a guided tour) posts no message, and a message is never posted twice.
 
 Agents are told to put every explanation there rather than in their reply: text an agent writes just before a card can stay in its reasoning, and text written after a card that waits for you only arrives once you answered. A card a plugin raises has no such message: it is not the agent speaking.
 
@@ -410,7 +413,17 @@ Both transports use `POST /api/subagents`, authenticated by the token of a runni
 
 ### Pipelines and routines
 
+:::caution Deprecated
+The `pipeline_*` tools and `timon pipeline` are deprecated: use `kanban_pipeline_*` and `timon task pipeline`, the [Kanban pipelines](kanban.md#custom-pipelines) that replace them. The legacy templates keep working as before; `timon pipeline` says so once on stderr, and the `/api/pipelines` routes answer with a `Deprecation` header.
+:::
+
 A **pipeline** is a reusable template of steps for several agents. `pipeline_create` takes a `name`, an optional `description` and a `definition` of the form `{ steps: [...] }`; `pipeline_run` runs one (optionally with an `input` object) and produces Kanban tasks wired together by their dependencies, and `pipeline_run_status` follows a run by its `run_id`. `pipeline_list`, `pipeline_get` and `pipeline_delete` do what they say. The CLI equivalents are `timon pipeline list|get|create|run|run-status|delete`.
+
+A **Kanban pipeline** is something else: the line of steps that follows a task on its own (review, merge, doc). `kanban_pipeline_list` and `kanban_pipeline_get` read them, the built-ins first (`kanban_pipeline_get` with a `project` also reads how that project adjusted the steps, [Adjust a pipeline for one project](kanban.md#adjust-a-pipeline-for-one-project)); no tool writes them: an agent reads the pipelines and proposes one (below), a person changes them, in the editor or with `timon task pipeline create|update|duplicate|delete` (which needs `kanban-pipelines:manage` and is refused inside a mission). The CLI equivalents of the tools are `timon task pipeline list|get`; see [Custom pipelines](kanban.md#custom-pipelines).
+
+A **step template** is one step written once and reused by Kanban pipelines (a pipeline step names it with `template: "<id>@<version>"`). `kanban_step_list` and `kanban_step_get` (an optional `version`) read them, the built-ins `code`, `review`, `merge` and `doc` first; as for the pipelines, no tool writes them: a person does, in the editor or with `timon task step create|update|duplicate|delete`. The CLI equivalents of the tools are `timon task step list|get`; see [The step library](kanban.md#the-step-library).
+
+Inside a mission, an agent **proposes** a pipeline or a step template instead of writing it. `kanban_pipeline_propose` takes a `rationale` (shown on the card, 500 characters at most) and either a new pipeline (`name`, `steps`, an optional `id`) or a change of one of the account's pipelines (`pipeline_id`, the `version` it starts from, and the new `name` and/or `steps`); `kanban_step_propose` takes the same `rationale` and either a new template (its fields in a `template` object, as `kanban_step_get` returns them) or a change (`template_id`, `version`, the fields to change in `template`, `reset`). Each is checked as a save would be (a refusal names the faulty step and field) and becomes a card in the conversation; nothing is stored until you click **Create** or **Apply**, which stores it as yours, under your own rights. The decision comes back to the agent as a message, and `kanban_proposal_get` reads it (`pending`, `accepted` with the id and version stored, `dismissed`, or `expired` after 7 days). The CLI equivalents are `timon task pipeline propose`, `timon task step propose` and `timon task proposal get`; see [An agent proposes a pipeline or a step](kanban.md#an-agent-proposes-a-pipeline-or-a-step).
 
 A **routine** is a cron expression that creates a Kanban task for an agent on each due tick. `routine_create` takes a `name`, an `agent_name`, a `cron` expression and the `prompt` that becomes the task's brief, plus an optional `task_type`, `project` slug and `enabled` flag (on by default), and the `extra_mcp_servers`, `extra_skills` and `extra_allowed_tools` copied onto every task it opens (a task starts with no MCP server; from an agent, only what the routine's agent already holds, never a stdio server or a tool it lacks). A routine an agent creates is saved switched off: it runs once you switch it on in **Triggers**, and an agent cannot switch one on (changing the agent, prompt, schedule, type, project or extras of an enabled routine switches it off too). In a conversation running in **Bypass**, the routine is saved as asked (switched on by default) and a line in the conversation names it; the agent can switch one on, and changing it leaves it on. A routine runs at most once a minute. `routine_update` changes only the fields you pass (`project: null` detaches the routine from its project, an empty or null extras list clears it); `routine_list` and `routine_delete` complete the set. The CLI equivalents are `timon routine list|create|update|delete`. For a routine that does more than create a task, see [Triggers](triggers.md).
 
@@ -419,7 +432,7 @@ A **routine** is a cron expression that creates a Kanban task for an agent on ea
 A workflow is a graph of nodes (agents, conditions, waits…) that you build in the Workflows module. A run starts from a **published** version of the workflow. An agent can read and run workflows, and propose changes to one, but it never publishes or applies a change itself.
 
 - `workflow_list` lists the workflows you can see, and `workflow_get` returns one by id or slug with its current draft. Read the draft right before proposing a change: it may have moved since it was described to the agent.
-- `workflow_node_types` returns the live catalogue of node types and their output ports. It is the only authority on which types and ports exist; an agent should not guess them.
+- `workflow_node_types` returns the live catalogue of node types, their output ports and the JSON schema of their config. It is the only authority on which types and ports exist; an agent should not guess them.
 - `workflow_propose` validates a complete new definition against that catalogue and records it with a `rationale`. **It never applies or publishes it**: the proposal waits for you to accept or reject it in the workflow. It only works inside a mission. A proposal is the only way an agent can add or change a **script** node, which runs a program on your computer: it cannot write one into the draft, publish one or run a draft holding one, and publishing it needs the **Run scripts on the host** permission on the workflow owner's account.
 - `workflow_run` starts a published workflow by `slug`, with an optional `input`. `workflow_status` takes the `run_id` and returns the run with its nodes and up to 2,000 of its spans, without their inputs and outputs: the workflow steps and the most recent others (`spans_total` and `spans_truncated` say when some were left out).
 - `workflow_node_done` is for the agent a workflow node launched. It closes that node with an `output` and, optionally, the `route` (output port) to follow next, `done` by default. The run and the node come from the mission's own environment; a mission that coordinates a whole workflow passes `run_id` and `node_id` explicitly. A mission can only close the node it owns, and only while that node is active.
@@ -499,7 +512,7 @@ Both tools open a form in the chat and **block the agent until you answer**. The
 | | `question` | `kanban_plan` |
 | --- | --- | --- |
 | Use | A one-off decision: a choice between options, a go / no-go, a confirmation. | Planning work: Kanban tasks, a large multi-part job, work in parallel, which models run it. |
-| What you see | One to four questions, one tab each, each with two to four choices and a free-text field — or a single text field for an open question. | The planner: how the work runs, a model and a fallback per role, and, when the agent sorted the parts into groups, a fold-out per group with its own choices. |
+| What you see | One to four questions, one tab each, each with two to four choices and a free-text field — or a single text field for an open question. | The planner: one card per bloc of parts, each with its destination and, folded, its models; Launch sends the ready blocs. |
 | What the agent gets back | Your answer to each question, with what you typed under it. | The plan, and the exact `timon` commands that put it in place. |
 
 ### The explanation before the form
@@ -524,45 +537,46 @@ For an open question — the name of a new agent, a phrase — the agent sends n
 
 ### `kanban_plan`
 
-The agent sends only a title and the parts it proposes. You choose how the work runs:
+The agent sends a title and the parts it proposes, sorted into blocs: each bloc with one line on why, a proposed destination, and, when it is not ready, what is missing. It never names a model. On the card you choose where each bloc goes (see [Let an agent plan the work](kanban.md#let-an-agent-plan-the-work)), and your answer reaches the agent bloc by bloc:
 
-| Mode | What happens |
+| Pipeline | What happens |
 | --- | --- |
-| Sequential, here | The agent does the work in the current mission. No task is created. |
-| Sequential, new mission | The agent hands the whole job to one fresh mission and waits for it. |
-| Kanban, full pipeline | One coding task per part, each followed by review and merge. |
-| Kanban, `code-self` | One coding task per part; each coder integrates its own branch. |
-| Kanban, `code-group` | One coding task per part, then a single merge task for the group. |
+| A pipeline, on the Kanban | One coding task per part of the bloc, each followed by the steps of its pipeline: `full` (review and merge), `code-self` (each coder integrates its own branch), or a [pipeline you wrote](kanban.md#custom-pipelines). |
+| In this mission | The agent does the bloc's work in the current mission. No task is created. |
+| In a new mission | The agent hands the bloc to one fresh mission and waits for it. |
+| Not ready, we talk again | Nothing leaves. The agent gets back what it said was missing and your note, keeps talking with you, and plans the bloc again in a next round of the same series. |
+
+A plan the agent sent without blocs, answered by your default plan, still runs as one mode for the whole job: one of the above, or `code-group` (one coding task per part, then a single merge task for the group).
 
 The model and fallback menus are built from the backends available on your installation, so the agent never proposes a model you do not have. The planner covers the sequential modes too: ask for it whenever you want to decide how a job runs, not only when you want tasks.
 
 The planner opens only in a mission you drive. A mission another agent delegated, or a mission running a Kanban task, already has its scope: the agent is told to do the work there.
 
-#### Groups of workstreams
+#### Blocs
 
-When the parts differ in difficulty, the agent can sort them into named groups ("simple", "complex"…, six at most) — it still names no model. The planner then shows one fold-out per group, closed by default, with the group's parts and a model and a fallback for each role that creates tasks (coder, reviewer, merger, docs). The orchestrator has no per-group setting: it drives the whole job.
+A bloc is a group of parts the agent names (`group`, twelve at most); a part without one is a bloc of its own. For each bloc the agent can send a one-line reason, a destination (a pipeline, `here` or `new-mission`), and, for a bloc it holds back, what is missing (`blocs`) — it still names no model.
 
-- **Nothing chosen in a group** means the **General settings** below apply to it. The fold-out's header says so ("inherits the general settings"), and each menu's first option names what will actually run: the general setting you picked, or the current default when you picked none.
-- **A choice in a group** applies to that group's tasks only, and to everything chained after them: the review, the merge, the doc task and any further coding round of the same part run on the group's model. A group that sets only a fallback keeps the general model, and the other way round.
-- **Parts without a group** are listed under **Other workstreams** and take the general settings.
-- **Quota fallback** works the same way: a group's fallback is tried before the series' one; a group that sets none follows the general fallback.
+- **Nothing changed in a bloc** means its pipeline's models apply, then the project's roles. Each menu's first option names what will actually run.
+- **A model changed in a bloc** applies to that bloc's tasks only, and to everything chained after them: the review, the merge, the doc task and any further coding round of the same part run on the bloc's model. A bloc that sets only a fallback keeps the default model, and the other way round.
+- **Quota fallback** works the same way: a bloc's fallback is tried before the series' one.
 
-The commands the agent gets back carry it all: `timon series role set --group <name>` and `timon series fallback set --group <name>` for the group's choices, `timon task create --plan-group <name>` on the group's tasks. See [Which agent and model run a task](kanban.md#which-agent-and-model-run-a-task) for the order in which these choices are read.
+The commands the agent gets back carry it all: `timon series role set --group <name>` and `timon series fallback set --group <name>` for the bloc's choices, `timon task create --plan-group <name>` on the bloc's tasks, `--pipeline <id>` on every coding task, and one `timon spawn` per bloc that goes to a new mission. The result also lists the blocs to code in the current mission (`here`) and the blocs held back (`waiting`, with what was missing and your note). When you answer without launching, the result carries no commands but `launched: false`, your message and, per bloc, what you picked with your note: the agent revises its blocs and calls the planner again. While a bloc waits, the task that finishes the job is not created: the result hands it back for the round that leaves nothing waiting. When a bloc follows a pipeline, the agent also gets the project roles its steps run on and the models each step sets. Each pipeline lands its own work, as its [integration](kanban.md#a-pipelines-integration) and your changes on the card say: a job branch comes back as `integration` (its branch, what it is cut from, and what the agent must know), and blocs sent to several pipelines that each work on a branch come back as `integrations`, one entry per pipeline, each task starting from its pipeline's branch and each branch ending on its own task (a merge, a pull request, or none when the work is kept). A pipeline the agent proposes that your account cannot use is ignored, and the choice stays yours, on the card. See [Which agent and model run a task](kanban.md#which-agent-and-model-run-a-task) for the order in which these choices are read.
 
 #### Default plan and skipping the dialog
 
 If you pick the same mode and models every time, save them once in **Settings → Missions → Default series plan**: an execution mode and, optionally, one of your model presets for the primary models and one for the fallbacks (the presets you save from the planner itself). The default belongs to your account, like the presets: another account on the same installation has its own.
 
-The switch **Skip the series plan dialog and launch with this plan** is off by default, so nothing changes until you turn it on. Once it is on, `kanban_plan` does not wait for you: it returns the default plan at once, in the same shape as an answer you would have submitted (`plan`, `commands`, and `integration` when the project lands through a pull request). `plan.note` says the plan was applied without asking, so the agent does not take it for a choice you just made. This works in unattended missions too, which is what it is for.
+The switch **Skip the series plan dialog and launch with this plan** is off by default, so nothing changes until you turn it on. Once it is on, `kanban_plan` does not wait for you: it returns the default plan at once, in the same shape as an answer you would have submitted (`plan`, `commands`, and `integration` when the job works on a branch). `plan.note` says the plan was applied without asking, so the agent does not take it for a choice you just made. This works in unattended missions too, which is what it is for.
 
 The dialog still opens when:
 
 - no default mode is saved, even if the switch was on;
 - the mission belongs to no account (a mission started with the daemon token only);
 - you ask to choose this time ("let me pick the models for this one"): the agent then calls `kanban_plan` with `ask: true`;
+- the agent holds back a bloc as not ready: what waits is a conversation, not a default. When every bloc is ready, each bloc the agent proposed no destination for takes the default plan's;
 - the default cannot be applied, for example because the project refuses its branch.
 
-A preset deleted since is simply left out: that column then follows the project's roles. Groups of workstreams and the branch field are not part of the default; the project's own landing rules apply exactly as after a submitted plan.
+A preset deleted since is simply left out: that column then follows the project's roles. Per-bloc models and the branch field are not part of the default; the project's own landing rules apply exactly as after a submitted plan.
 
 ### Getting the right form
 

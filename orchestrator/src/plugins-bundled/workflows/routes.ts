@@ -13,7 +13,7 @@ import { armWorkflowTriggers, disarmWorkflowTriggers, dropWorkflowTriggers } fro
 import { checkWorkflowTriggers, workflowNodeTriggers } from '../../workflows/native-facade.js';
 import { viewerFromRequest } from '../../users/identity.js';
 import { scopedDb } from '../../users/scoped-db.js';
-import { pluginNodeReference, workflowNodeSpecs } from '../../workflows/nodes/registry.js';
+import { nodeConfigJsonSchema, pluginNodeReference, workflowNodeSpecs } from '../../workflows/nodes/registry.js';
 import { assertHttpNodesAllowed } from '../../workflows/nodes/http.js';
 import { thirdPartyPluginVisible } from '../../users/surfaces.js';
 import { convertRoutine, importAgent, importPipeline } from '../../workflows/import.js';
@@ -95,7 +95,7 @@ export function registerRoutes(app:Router):void{
  app.post('/api/workflows/:id/proposals/:pid/reject',(req,res)=>{const wf=scopedDb(viewerFromRequest(req)).getWorkflow(req.params.id);if(!wf){res.status(404).json(apiError('not_found', 'not found'));return;}try{rejectWorkflowProposal(wf.id,req.params.pid);res.json({ok:true});}catch(e){const msg=(e as Error).message;res.status(msg.includes('not found')?404:400).json(apiError('workflow_proposal_refused',msg,{detail:msg}));}});
  // The client must discover this registry instead of carrying a second,
  // inevitably stale list of workflow nodes and ports.
- app.get('/api/workflows/node-types',(req,res)=>{const viewer=viewerFromRequest(req);res.json({nodeTypes:workflowNodeSpecs().filter((spec)=>{const ref=pluginNodeReference(spec.type);return !ref||thirdPartyPluginVisible(viewer,ref.pluginId);}).map((spec)=>({type:spec.type,ports:spec.ports}))});});
+ app.get('/api/workflows/node-types',(req,res)=>{const viewer=viewerFromRequest(req);res.json({nodeTypes:workflowNodeSpecs().filter((spec)=>{const ref=pluginNodeReference(spec.type);return !ref||thirdPartyPluginVisible(viewer,ref.pluginId);}).map((spec)=>({type:spec.type,ports:spec.ports,config:nodeConfigJsonSchema(spec)}))});});
  app.post('/api/workflows',(req,res)=>{try{const b=req.body as Record<string,unknown>;const draft=parseWorkflowDraft(b.draft);refuseAgentScripts(req,draft.nodes,[]);const now=Date.now();const row={id:randomUUID(),slug:String(b.slug??''),name:String(b.name??''),description:typeof b.description==='string'?b.description:null,project:typeof b.project==='string'?b.project:null,owner_user_id:viewerFromRequest(req)?.id??null,draft:JSON.stringify(draft),published_version:null,enabled:1,created_at:now,updated_at:now,agent_name:assignedAgent(b.agent_name,true)!};if(!/^[a-z0-9._-]{1,64}$/.test(row.slug)||!row.name)throw new Error('valid slug and name required');dbApi.insertWorkflow(row);if(!callerIsAgent(req))pinWorkflowScripts(row,{loose:draft.nodes});res.status(201).json({workflow:row});}catch(e){res.status(e instanceof ScriptAuthorRefused?403:400).json(describeWorkflowError(e));}});
  // A run executes a frozen version: the client must draw THAT definition, not
  // the current draft (PRD §12.7), so the version travels with the run.

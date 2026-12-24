@@ -2162,6 +2162,135 @@ export function apply(ctx) {
 }
 ```
 
+## Replace the Kanban pipelines editor {#pipeline-editor}
+
+Source: `examples/plugin-pipeline-editor`. Manifest ID: `example-pipeline-editor`. Minimum API: **37**.
+
+API 37. One registration in the single kanban.pipeline.editor slot replaces the body of the /kanban/pipelines page. This template draws a plain editor: the pipelines in a list, the selected one's steps one line each, and for a pipeline of the account its name and each step's instructions to change, then save or discard; a built-in offers Duplicate to edit. The component reads usePipelineEditor(): the pipelines, the selection, readOnly and canEdit, one draft per pipeline through edit(), save(), discard(), duplicate(), remove(), and what a refused save left: issues on their step and field, conflict when the pipeline changed elsewhere. The plugin holds no access to the daemon: Timon reads and writes the pipelines. Remove the plugin and Timon's own editor comes back.
+
+Permissions: none. Read the [related guide](slots.md).
+
+`timon plugin add ./examples/plugin-pipeline-editor` installs this package on the target instance.
+
+From `examples/plugin-pipeline-editor/lib/client.js`, line 52 (excerpt):
+
+```js
+function PlainPipelineEditor() {
+  const host = usePipelineEditor()
+  if (!host) return null
+  if (host.error) return React.createElement('p', { role: 'alert', className: 'p-4 text-sm text-destructive' }, host.error)
+  const pipeline = host.selected
+  const editable = !host.readOnly && pipeline !== null
+  // The closures only run from the selected pipeline's form, but the type
+  // check cannot carry the null test into them: they test it again.
+  const setInstructions = (id, instructions) => {
+    if (pipeline === null) return
+    host.edit({
+      name: pipeline.name,
+      steps: pipeline.steps.map((s) => (s.id === id ? { ...s, instructions } : s)),
+    })
+  }
+  // A refused save's issues, on their step: by id, else by the index of the steps sent.
+  const issuesOf = (id) => host.issues.filter((i) => i.path[0] === 'steps' && (i.step ?? pipeline?.steps[i.path[1]]?.id) === id)
+
+  return React.createElement('div', { 'data-example-pipelines': '', className: 'flex min-h-0 flex-1 gap-4 overflow-auto p-4' },
+    React.createElement('ul', { className: 'flex w-56 flex-none flex-col gap-1' }, host.pipelines.map((p) => React.createElement('li', { key: p.id },
+      React.createElement('button', {
+        type: 'button',
+        'data-example-pick': p.id,
+        onClick: () => host.select(p.id),
+        className: cn('w-full rounded-lg px-3 py-2 text-left text-sm', pipeline?.id === p.id ? 'bg-primary/15' : 'hover:bg-muted'),
+      }, p.name, ' ',
+      React.createElement('span', { className: 'text-xs text-muted-foreground' },
+        host.dirtyIds.includes(p.id) ? t('unsaved') : t(p.builtin ? 'builtin' : 'mine')))))),
+    pipeline === null
+      ? React.createElement('p', { className: 'text-sm text-muted-foreground' }, t('loading'))
+      : React.createElement('section', { 'data-example-pipeline': pipeline.id, className: 'flex min-w-0 flex-1 flex-col gap-3' },
+        editable
+          ? React.createElement(Input, {
+            'aria-label': t('name'),
+            'data-example-name': '',
+            value: pipeline.name,
+            onChange: (e) => host.edit({ name: e.target.value, steps: pipeline.steps }),
+          })
+          : React.createElement('h2', { className: 'm-0 text-base font-semibold' }, pipeline.name),
+        !host.canEdit ? React.createElement('p', { className: 'm-0 text-xs text-muted-foreground' }, t('readOnly')) : null,
+        host.conflict ? React.createElement('p', { role: 'alert', className: 'm-0 text-sm' }, t('conflict'), ' ',
+          React.createElement(Button, { type: 'button', size: 'sm', variant: 'ghost', disabled: host.saving, onClick: () => void host.resolveConflict() }, t('reload')),
+          host.writeError ? React.createElement('span', { className: 'block text-xs text-muted-foreground' }, host.writeError) : null)
+          // A refusal that is no conflict (a create whose name is taken): the draft stays, rename and save again.
+          : host.writeError ? React.createElement('p', { role: 'alert', 'data-example-write-error': '', className: 'm-0 text-sm text-destructive' }, host.writeError) : null,
+        React.createElement('ol', { className: 'm-0 flex list-none flex-col gap-2 p-0' }, pipeline.steps.map((step) => React.createElement(React.Fragment, { key: step.id },
+          React.createElement(StepLine, { step, editable, onInstructions: (text) => setInstructions(step.id, text) }),
+          issuesOf(step.id).map((issue, i) => React.createElement('li', { key: i, role: 'alert', 'data-example-issue': step.id, className: 'text-xs text-destructive' }, issue.message))))),
+        React.createElement('div', { className: 'flex gap-2' },
+          host.canEdit && pipeline.builtin
+            ? React.createElement(Button, { type: 'button', size: 'sm', 'data-example-duplicate': '', onClick: () => void host.duplicate(pipeline.id) }, t('duplicate'))
+            : null,
+          editable ? React.createElement(Button, { type: 'button', size: 'sm', variant: 'ghost', disabled: !host.dirty, onClick: host.discard }, t('discard')) : null,
+          editable ? React.createElement(Button, {
+            type: 'button', size: 'sm', 'data-example-save': '', disabled: !host.dirty || host.saving || host.conflict, onClick: () => void host.save(),
+          }, t('save')) : null)))
+}
+
+/** @param {import('@timon-ai/sdk').ClientContext} ctx */
+export function apply(ctx) {
+  return ctx.slots.register({ slot: 'kanban.pipeline.editor' }, PlainPipelineEditor)
+}
+```
+
+## A step of your own in Kanban pipelines {#kanban-step}
+
+Source: `examples/plugin-kanban-step`. Manifest ID: `kanban-step-example`. Minimum API: **37**.
+
+API 37. A behavior plugin that adds a step kind and a proof to Kanban pipelines with `ctx.kanban.pipelines.registerStepKind` and `registerProof` (`kanban-pipelines:extend`). The step runs in the daemon once every part of a job is complete, here a report of the job's parts in the notification center; the proof checks a number it hands over. Both are declared with the closed field vocabulary of the pipelines, so the editor lists the kind in the + after the part stack and draws its settings itself. Both go when the plugin is disabled: a job whose pipeline still names them waits, it never runs a built-in step instead.
+
+Permissions: `kanban-pipelines:extend`, `notify`. Read the [related guide](kanban-pipelines.md).
+
+`timon plugin add ./examples/plugin-kanban-step` installs this package on the target instance.
+
+From `examples/plugin-kanban-step/lib/index.js`, line 23 (excerpt):
+
+```js
+export function apply(ctx) {
+  // 1. A harmless step: a report listing the job's parts.
+  ctx.kanban.pipelines.registerStepKind({
+    id: 'post_summary',
+    label: 'Post a summary',
+    description: 'Reports the parts of the finished job in the notification center.',
+    scope: 'job',
+    configFields: {
+      title: { type: 'text', label: 'Title of the report' },
+      urgent: { type: 'boolean', label: 'Send it as an alert', required: false },
+    },
+    outputFields: {
+      parts: { type: 'number', label: 'Parts reported' },
+    },
+    // A new step of this kind starts with this proof in the editor.
+    proofs: [{ id: 'at_least', field: 'parts' }],
+    async run(step, job) {
+      const title = String(step.config.title)
+      const body = job.parts.map((part) => `- ${part.title}`).join('\n')
+      if (step.config.urgent === true) ctx.notify.alert(title, body)
+      else ctx.notify.report(title, body)
+      return { outcome: 'pass', output: { parts: job.parts.length } }
+    },
+  })
+
+  // 2. A pure, quick proof: the number it reads is at least `min` (1 by default).
+  ctx.kanban.pipelines.registerProof({
+    id: 'at_least',
+    label: 'At least',
+    fieldType: 'number',
+    settingsFields: { min: { type: 'number', label: 'Minimum', required: false } },
+    check(value, settings) {
+      const min = typeof settings.min === 'number' ? settings.min : 1
+      return typeof value === 'number' && value >= min
+    },
+  })
+}
+```
+
 ## Profiles and dialects {#provider}
 
 Source: `examples/plugin-provider`. Manifest ID: `provider-example`. Minimum API: **12**.

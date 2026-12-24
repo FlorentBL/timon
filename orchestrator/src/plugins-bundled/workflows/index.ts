@@ -1,6 +1,6 @@
 import type { Context } from '@deepseek-ai/cordis';
 import type { ModuleManifest } from '../../kernel/registry.js';
-import { completeWorkflowTurn, failWorkflowMission, reconcile } from '../../workflows/engine.js';
+import { completeWorkflowTurn, failWorkflowMission, reconcile, scheduleKanbanPipelineCheck } from '../../workflows/engine.js';
 import { migrateLegacyWorkflowTriggers, tickWorkflowTriggers } from '../../workflows/triggers.js';
 import { bus, type BusEvent } from '../../bus.js';
 import { registerRoutes } from './routes.js';
@@ -50,6 +50,10 @@ export function apply(ctx: Context): void {
       // left for the 30 s reconcile, which would blame a restart.
       if (event.kind === 'mission_complete' && (event.status === 'failed' || event.status === 'terminated')) {
         failWorkflowMission(event.missionId, `mission ${event.status}`);
+      }
+      // What can end a Kanban chain a `kanban.pipeline` node waits for.
+      if (event.kind === 'task_done' || event.kind === 'task_blocked' || event.kind === 'task_deleted' || event.kind === 'approval_resolved') {
+        scheduleKanbanPipelineCheck();
       }
     };
     bus.on('event', onEvent);

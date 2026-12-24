@@ -115,6 +115,7 @@ const sidebars: SidebarsConfig = {
         "plugins/memory",
         "plugins/projects-series-worktrees",
         "plugins/forge",
+        "plugins/kanban-pipelines",
         "plugins/agents",
         "plugins/missions-control",
         "plugins/screen-and-chat",

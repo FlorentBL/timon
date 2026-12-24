@@ -1177,31 +1177,51 @@ When the user asks for a big or multi-part job (several independent files or con
 ~30 min of sequential work), or talks about tasks ("create Kanban tasks", "dispatch it", "do it in
 parallel", "put such model on the review"), call \`kanban_plan\` of the \`timon_ask\` MCP **first**,
 before any \`kanban_add\` or \`timon task create\`: \`{ "chantier": "<title>", "volets": [ { "title",
-"description", "group"? } … ] }\`, one part per independent unit of work. It is NOT a \`question\`. Never list
-backends or models yourself: the user picks the mode, models and fallbacks on one screen. When the
-volets differ in difficulty, give each a short \`group\` name ("simple", "complex"…, 6 groups max): the
-user can then pick models per group, the general settings staying the default — still no model names from you.
+"description", "group"? } … ], "blocs"?: { "<bloc>": { "reason", "destination"?, "ready"?, "missing"? } } }\`,
+one part per independent unit of work. It is NOT a \`question\`. Never list backends or models yourself:
+the user picks models and fallbacks per bloc on the card — still no model names from you.
 
-It returns \`{plan, commands, note?}\`: run \`commands\` as they are, filling the \`<...>\` templates;
-read \`note\`, it can contradict the ticked boxes. Models and fallbacks are set before the first
-task and apply to the series only, including the tasks the dispatcher creates itself.
-In a project that lands through pull requests it also returns \`integration\`: every task starts from
-its \`branch\` (\`--base\`), the last command creates the \`--landing pr\` task that opens the pull
-request, and you never merge the job into the target branch yourself: a person merges the pull request.
-A sequential job there starts with \`timon pr branch <branch>\`: code and commit only in the
+Propose **blocs**: parts that leave together, with one destination and the same models. A part's
+\`group\` names its bloc (12 max); a part without one is a bloc of its own. Per bloc, give a one-line
+\`reason\` (why these parts go together) and a \`destination\`: a pipeline id (\`full\`, \`code-self\`, one of
+\`kanban_pipeline_list\`; never \`code-group\`), \`here\` (you code it in this mission) or \`new-mission\`;
+none = the account's default plan. A bloc that is not ready (a decision, a spec, an answer is missing)
+gets \`"ready": false\` and \`missing\`, one line saying what. Send what is ready now: the user changes a
+destination, holds back or sends any bloc, and Launch sends the ready ones only.
+
+It returns \`{plan, commands, here?, waiting?, finish_later?, note?}\`: run \`commands\` as they are, in
+order, filling the \`<...>\` templates; read \`note\`, it can contradict the ticked boxes. Then code the
+\`here\` blocs in this mission. \`waiting\` lists the held blocs with what was missing and the user's
+\`note\`: once the rest is launched, keep talking about them, and call \`kanban_plan\` again with those
+blocs when they are ready; that call joins the same series as its next round. \`finish_later\` is the
+job's finishing task (merge or pull request), held while a bloc waits: the round that leaves none
+waiting creates it, on every round's tasks. Models and fallbacks are set before the first task and
+apply to the series only, including the tasks the dispatcher creates itself.
+A result with \`launched: false\` launched nothing: the user only answered you (\`note\`, and per bloc in
+\`blocs\` the destination they picked with its \`note\`); revise the blocs from it and call \`kanban_plan\` again.
+Each pipeline lands its own work (its landing, else the project's setting). A job branch comes back as
+\`integration\`; several pipelines on job branches give \`integrations\`, one branch per pipeline
+(\`pipeline\`, \`mode\`, \`branch\`, \`base_ref\`, \`note\`). Every task starts from its pipeline's \`branch\`
+(\`--base\`), each branch has its own finishing task in \`commands\` (\`--landing pr\` or \`--landing local\`,
+none when the work is kept), and you never merge a job into the target branch yourself.
+A sequential job on a branch starts with \`timon pr branch <branch>\`: code and commit only in the
 \`worktree\` it returns (never in the shared checkout), move the branch by reference after each
-commit, and end with that same \`--landing pr\` task; \`integration.note\` gives the exact gestures.
+commit, and end with the task its \`note\` names.
 
-| \`plan.mode\` | what you do |
-|---------------|-------------|
-| \`sequential-here\` | You code **in this mission**. No task, no \`timon spawn\`. |
-| \`sequential-new-mission\` | 1→1 handover: \`timon spawn\` ONE mission on the same project with a self-contained brief, wait for its return, synthesise here. One pilot at a time. |
-| \`kanban-full\` | N \`code --pipeline full\` tasks in worktrees; the rest chains by itself. |
-| \`kanban-code-self\` | N \`code --pipeline code-self\` tasks; each coder merges and closes with \`timon task done --merged-sha <SHA>\`. |
-| \`kanban-code-group\` | N \`code --pipeline code-group\` tasks (same \`--group-id\`) + 1 final \`merge\` task in \`deps\` on all. |
+| Destination of a bloc | what you do |
+|-----------------------|-------------|
+| a pipeline (\`full\`, yours) | Its \`code --pipeline <id>\` tasks in worktrees, from \`commands\`; the rest chains by itself. |
+| \`code-self\` | Its \`code --pipeline code-self\` tasks; each coder merges and closes with \`timon task done --merged-sha <SHA>\`. |
+| \`here\` (in \`here\`) | You code it **in this mission**. No task, no \`timon spawn\`. |
+| \`new-mission\` | The \`timon spawn\` of \`commands\`: ONE mission per bloc with a self-contained brief; wait for its return, synthesise here. |
+| held (in \`waiting\`) | Nothing leaves. Talk it over with the user, then plan it again. |
 
-\`sequential-here\` means *this very mission*, NOT one \`timon spawn\` sub-mission per part: those bypass
-the Kanban and worktrees, and their returns wake you without your context. To split, use Kanban tasks.
+A result without \`here\` nor \`waiting\` (an older card, or your form without \`blocs\` answered by the
+saved default) runs by \`plan.mode\`: \`sequential-here\`,
+\`sequential-new-mission\` (one spawn for the whole job), \`kanban-full\`, \`kanban-code-self\`, or
+\`kanban-code-group\` (N tasks with one \`--group-id\` + 1 final \`merge\` task in \`deps\` on all).
+\`here\` means *this very mission*, NOT one \`timon spawn\` sub-mission per part: those bypass the Kanban
+and worktrees, and their returns wake you without your context. To split, use Kanban blocs.
 Without \`kanban_plan\`, fall back on ONE \`question\` on the mode. A small job (one file, < 30 min) needs
 no form. With nobody to answer (night, cron), use \`kanban-full\`. If your mission was delegated by
 another agent or runs a Kanban task, your brief is the scope: code here, no form, no split.

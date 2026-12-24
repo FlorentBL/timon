@@ -1487,8 +1487,10 @@ declare module '@timon/ui' {
     extra_skills: string[];
     extra_mcp_servers: string[];
     extra_allowed_tools: string[];
-    /** Creation only (ignored on an edited task). */
-    pipeline?: 'full' | 'code-self' | 'code-group' | null;
+    /** Creation only (ignored on an edited task): a built-in (`full`,
+     *  `code-self`, `code-group`) or the id of a Kanban pipeline the account
+     *  sees, which the daemon checks again. */
+    pipeline?: string | null;
     todo_id: number | null;
   };
   /** A file attached to a task; `task_id` is the task that owns it (an iteration inherits its root's). Client API 14. */
@@ -3318,6 +3320,138 @@ declare module '@timon/ui' {
   };
   /** The pull request a `kanban.pull.dialog` occupant paints, and the host's gestures (client API 20); `null` outside the slot. */
   export function usePullRequestDialog(): PullRequestDialogValue | null;
+
+  /** A step of a Kanban pipeline, as the daemon answers it (every default applied). */
+  export type KanbanPipelineStep = {
+    id: string;
+    /** A part's chain (`code`, `review`, `merge`, `doc`, or `human`: a step a person runs, no agent), or how the job reaches the forge, once per job and in this order (`open_pr`, `wait_checks`, `wait_remote_review`, `wait_remote_merge`), or a plugin's job step (`<plugin-id>:<kind>`, run by the daemon). */
+    kind: 'code' | 'review' | 'merge' | 'doc' | 'open_pr' | 'wait_checks' | 'wait_remote_review' | 'wait_remote_merge' | 'human' | `${string}:${string}`;
+    /** The step template the step was made from (`<id>@<version>`); the built-in steps come from the built-in templates `code`, `review`, `merge` and `doc`. */
+    template?: string;
+    /** What a step made from a user template does to the chain's Git work, carried from that template; absent on a built-in or an inline step, whose capabilities follow from its kind. */
+    capabilities?: ('none' | 'writes_worktree' | 'merges_branch' | 'opens_pr')[];
+    /** Project role whose agent runs the step; absent on a `wait_*` step, which the daemon runs. */
+    role?: string;
+    /** A named agent that runs a part step instead of the agent of its role (the post); the pipeline then only runs in that agent's project. */
+    agent?: string;
+    instructions: string;
+    output: Record<string, { type: string; required: boolean; values?: string[] }>;
+    /** `approved_by_human` names no field: a person approves the step once its other proofs pass (on `open_pr`, before anything of the job is pushed). `checks_green` (on `wait_checks`) and `pr_merged` (on `wait_remote_merge`) read the forge. */
+    proof: Array<
+      | { id: 'review_verdict'; field: string; equals: string } | { id: 'merged_sha'; field: string } | { id: 'approved_by_human' }
+      | { id: 'checks_green' } | { id: 'pr_merged' }
+      | { id: `${string}:${string}`; field: string; settings?: Record<string, string | number | boolean | string[]> }
+    >;
+    /** Any event may lead to any part step, an earlier one included (a loop). */
+    on: { pass?: string; fail?: string; timeout?: string };
+    /** The step's own rounds: the chain stops the `maxIterations`-th time this step sends the work back to an earlier one, whatever other steps sent back. */
+    maxIterations: number;
+    /** How many times one chain may run this part step, however it reaches it; absent reads as 10. */
+    maxVisits?: number;
+    terminal: boolean;
+    /** `part`: once per code task; `job`: once per job, created by the pilot. */
+    scope: 'part' | 'job';
+    createdBy: 'daemon' | 'pilot';
+    backend?: string;
+    model?: string;
+    fallbackBackend?: string;
+    fallbackModel?: string;
+    /** `wait_checks` and `wait_remote_review`: a failure the forge reports is left to a person (`ask`, absent) or repaired by the daemon (`repair`). */
+    onFail?: 'ask' | 'repair';
+    /** A plugin step's settings, checked against the fields its kind declares. */
+    config?: Record<string, string | number | boolean | string[]>;
+    /** A person's step (`human`): who it waits for, the chain's owner (`owner`, absent) or a named account. */
+    assignee?: 'owner' | { user: string };
+    /** A person's step: hours before it takes its `timeout` transition; absent, it never expires. */
+    deadlineHours?: number;
+  };
+  /** A field a plugin declares, from the closed vocabulary of the output fields. */
+  export type KanbanPipelinePluginField = { type: string; label?: string; values?: string[]; required: boolean };
+  /** The step kinds and proofs plugins provide now (`ctx.kanban.pipelines.registerStepKind` / `registerProof`). */
+  export type KanbanPipelineExtensions = {
+    kinds: Array<{
+      kind: `${string}:${string}`; plugin_id: string; plugin_version: string; label: string; description: string | null; scope: 'job';
+      config_fields: Record<string, KanbanPipelinePluginField>; output_fields: Record<string, KanbanPipelinePluginField>;
+      proofs: Array<{ id: string; field: string }>; writes_remote: boolean;
+    }>;
+    proofs: Array<{
+      proof: `${string}:${string}`; plugin_id: string; plugin_version: string; label: string; description: string | null;
+      field_type: string; settings_fields: Record<string, KanbanPipelinePluginField>;
+    }>;
+  };
+  /** A Kanban pipeline the signed-in account sees: a built-in, or one of its own. */
+  export type KanbanPipeline = {
+    id: string;
+    name: string;
+    version: number;
+    builtin: boolean;
+    steps: KanbanPipelineStep[];
+    /** Who allowed the pipeline to write on a remote, and when: set by the daemon when a step is `open_pr` or a plugin kind that writes remotely (`userId` null for the operator), never by a client. `steps`: the remote-writing steps that decision covers (absent: the `open_pr` steps). */
+    remoteWrites?: { userId: string | null; name: string; at: number; steps?: string[] };
+    /** Which plugin, at which version, provides each plugin kind and proof the steps name: set by the daemon. */
+    plugins?: Record<string, { plugin: string; version: string }>;
+    owner_user_id: string | null;
+    created_at: number | null;
+    updated_at: number | null;
+  };
+  /**
+   * The Kanban pipelines editor (client API 37), the body of the
+   * `/kanban/pipelines` page. The page reads and writes the pipelines, keeps
+   * the selection and one draft per pipeline, and resolves the roles against
+   * the project in context; the occupant of `kanban.pipeline.editor` paints
+   * and calls the gestures.
+   */
+  export type PipelineEditorValue = {
+    /** Built-ins first, in the daemon's order, then the account's own. */
+    pipelines: readonly KanbanPipeline[];
+    loading: boolean;
+    /** Why the list could not be read, in the reader's language; null when it was. */
+    error: string | null;
+    selected: KanbanPipeline | null;
+    select(id: string): void;
+    selectedStepId: string | null;
+    selectStep(id: string): void;
+    /** The project the roles resolve against; null when none is in context. */
+    project: string | null;
+    /** Role → the agent that runs it on `project`; empty without a project. */
+    agents: Readonly<Record<string, string>>;
+    /** The step kinds and proofs plugins provide now, for the "+" after the part stack and the inspector; empty while unread. */
+    extensions: KanbanPipelineExtensions;
+    /** The account may create, change and delete its pipelines (`kanban-pipelines:manage`). */
+    canEdit: boolean;
+    /** The selected pipeline cannot be changed: no right to, or a built-in (duplicate it first). */
+    readOnly: boolean;
+    /** Reads the list again; unsaved changes stay. */
+    reload(): Promise<void>;
+    /** The selected pipeline has unsaved changes; `selected` shows them. */
+    dirty: boolean;
+    /** Every pipeline with unsaved changes: the page keeps one draft per pipeline. */
+    dirtyIds: readonly string[];
+    /** Replaces the selected pipeline's draft whole: keep every field of a step you do not change. */
+    edit(next: { name: string; steps: KanbanPipelineStep[] }): void;
+    /** Saves the selected draft (created, or changed from the version it was read at); false when refused. */
+    save(): Promise<boolean>;
+    /** Drops the selected pipeline's unsaved changes. */
+    discard(): void;
+    /** Settles a conflict: reads the list again, then drops the draft that conflicted (that one only); `saving` is true while it reads, so disable Reload too; false (draft and conflict kept, `writeError` says why) when the read failed. */
+    resolveConflict(): Promise<boolean>;
+    /** Starts a new pipeline with no step, version 0 until saved; `save()` refuses it (false, `writeError` says why) while it has no step. */
+    create(name: string): void;
+    /** Copies a pipeline into a new one of the account, then selects it. */
+    duplicate(id: string, name?: string): Promise<boolean>;
+    /** Deletes one of the account's pipelines: confirm it with the person first. */
+    remove(id: string): Promise<boolean>;
+    /** A write or a conflict reload is running: `edit` changes nothing until it ends, disable your fields. */
+    saving: boolean;
+    /** The last save of a stored pipeline found it changed elsewhere: offer `resolveConflict()`. A refused create is only a `writeError`: the draft stays, rename and save again. */
+    conflict: boolean;
+    /** Why the last write of the selected pipeline was refused, in the reader's language. */
+    writeError: string | null;
+    /** The issues of the last refused save: the path of the field and, for a step, its id. */
+    issues: ReadonlyArray<{ path: Array<string | number>; message: string; step?: string }>;
+  };
+  /** The state of the Kanban pipelines editor, for a `kanban.pipeline.editor` occupant (client API 37); `null` outside the page. */
+  export function usePipelineEditor(): PipelineEditorValue | null;
 
   /**
    * A provider's one status line (client API 16), the same verdict on the list

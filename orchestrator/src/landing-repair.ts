@@ -22,6 +22,7 @@
 import { randomUUID } from 'node:crypto';
 import { inheritedLlm, resolveRoleAgent } from './agent-seed.js';
 import { daemonMessage } from './daemon-message.js';
+import { chainTasksOf } from './chain-code.js';
 import { dbApi, type IntegrationRow, type LandingRepairRow, type TaskRow } from './db.js';
 import { fencedJson, untrustedExcerpt } from './external-pr-review.js';
 import {
@@ -32,6 +33,7 @@ import {
 import { readConflict, type IntegrationView } from './integration-preview.js';
 import { codeAwaitsMerge } from './merge-gate.js';
 import { notifyUser } from './notify.js';
+import { DEFAULT_PIPELINE } from './pipeline-modes.js';
 import { pullRequestSetting, pushIntegrationUpdate, type PrOpenDeps } from './pr-open.js';
 import { readRoles } from './projects.js';
 import { refreshMergeMessage } from './worktree.js';
@@ -391,7 +393,9 @@ export async function requestRepair(
       description: repairBrief(row, number, data),
       priority: Math.max(lastCode?.priority ?? 3, 4),
       type: 'code',
-      pipeline: 'full',
+      // The default definition (code, review, merge): a repair goes through
+      // the whole chain, whatever pipeline the job's parts used.
+      pipeline: DEFAULT_PIPELINE,
       project,
       baseBranch: row.branch,
       integrationMode: 'pr',
@@ -432,7 +436,7 @@ function chainState(task: TaskRow, now: number): ChainState {
   const chain = dbApi.listVerificationChain(task.id);
   if (chain.some((t) => t.status === 'BLOCKED')) return 'blocked';
   if (task.status !== 'DONE') return 'running';
-  if (!codeAwaitsMerge(task, (root) => dbApi.listVerificationChain(root))) return 'integrated';
+  if (!codeAwaitsMerge(task, chainTasksOf, (dep) => dbApi.gateDefinitionOf(dep))) return 'integrated';
   if (chain.some((t) => t.type === 'review')) return 'running';
   return now - task.updated_at > CHAIN_SETTLE_MS ? 'nothing' : 'running';
 }

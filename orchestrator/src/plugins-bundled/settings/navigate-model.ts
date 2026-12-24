@@ -37,7 +37,7 @@ export const CORE_ROUTES: ReadonlyArray<{
   { path: '/events', title: 'Events' },
   { path: '/notifications', title: 'Notifications' },
   { path: '/missions', title: 'Missions' },
-  { path: '/pipelines', title: 'Pipelines' },
+  { path: '/pipelines', title: 'Pipelines (legacy)' },
   { path: '/plugins', title: 'Marketplace (plugins)' },
   { path: '/plugins/connectors', title: 'Connectors and MCP servers (in Marketplace)', grant: '/mcp' },
   { path: '/plugins/skills', title: 'Skills (in Marketplace)', grant: '/skills' },

@@ -133,7 +133,7 @@ async function call(method, path, body, signal) {
 const CARD_TOOLS = new Set([
   'terminal_propose', 'ui_render', 'secret_request', 'computer_use_propose',
   'widgets_propose', 'islands_propose', 'nav_propose', 'ui_navigate',
-  'workflow_propose', 'trigger_create',
+  'workflow_propose', 'trigger_create', 'kanban_pipeline_propose', 'kanban_step_propose',
 ]);
 
 const CARD_MESSAGE_PROPERTY = {
@@ -259,7 +259,6 @@ const TOOLS = [
         },
         pipeline: {
           type: 'string',
-          enum: ['full', 'code-self', 'code-group'],
           description:
             'What follows a `code` task. Absent or "full" (default): ' +
             'auto review + merge + doc. "code-self": no review, no doc, the coder ' +
@@ -267,8 +266,10 @@ const TOOLS = [
             'review, no doc, a final `merge` task (to be created, in deps on the ' +
             'whole group) consolidates. The code-* modes are the daytime mode the user ' +
             'picks to move fast; they also disable the verification loop. ' +
+            'Any other value is the id of a Kanban pipeline a person wrote ' +
+            '(kanban_pipeline_list): refused when unknown or not visible to your account. ' +
             'NEVER set these on your own initiative — only on the user\'s explicit ' +
-            'answer to the split question.',
+            'answer to the split question, or the series plan commands.',
         },
         group_id: {
           type: 'string',
@@ -415,7 +416,9 @@ const TOOLS = [
       '`comment` is mandatory: it is the work return the orchestrator reads. ' +
       'For a `review` task, also pass `verdict`. For a `merge` (or a ' +
       '`code-self` pipeline you merged yourself), pass `merged_sha`. ' +
-      'Pass `summary` too: the one line the human reads in the chat.',
+      'Pass `summary` too: the one line the human reads in the chat. ' +
+      'When your brief gives a step contract (a Kanban pipeline of the user\'s), pass ' +
+      'its fields in `output`: a closing that misses one is refused with the field named.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -446,6 +449,13 @@ const TOOLS = [
             'Merge commit sha (7-40 hex, prefer the full 40 from `git rev-parse HEAD`). ' +
             'Mandatory to close a `merge` task and a `code-self` pipeline: without it ' +
             'the guard sends the task back to BLOCKED.',
+        },
+        output: {
+          type: 'object',
+          description:
+            'The fields your step hands over, only when your brief gives a step contract ' +
+            '(a Kanban pipeline of the user\'s): each named field with the type the contract says. ' +
+            '`verdict`, `merged_sha` and `comment` still fill the fields the contract names for them.',
         },
         id: {
           type: 'string',
@@ -849,8 +859,8 @@ const TOOLS = [
         base: { type: 'string', description: 'Starting branch. For pull requests name a topic branch or omit it to derive one from the title.' },
         pipeline: {
           type: 'string',
-          enum: ['full', 'code-self', 'code-group'],
-          description: 'What follows a `code` task. Never set on your own initiative — only on the user\'s answer.',
+          description: 'What follows a `code` task: full, code-self, code-group or the id of a Kanban pipeline (kanban_pipeline_list). ' +
+            'Never set on your own initiative — only on the user\'s answer.',
         },
         project: {
           type: 'string',
@@ -1154,7 +1164,7 @@ const TOOLS = [
   { name: 'workflow_status', title: 'Read a workflow run', description: 'Gets a workflow run and its nodes.', inputSchema: { type: 'object', properties: { run_id: { type: 'string' } }, required: ['run_id'] } },
   { name: 'workflow_run', title: 'Run a workflow', description: 'Runs a published workflow by slug.', inputSchema: { type: 'object', properties: { slug: { type: 'string' }, input: {} }, required: ['slug'] } },
   { name: 'workflow_get', title: 'Read a workflow', description: 'Gets one workflow by id or slug, with its current draft definition. Read this before proposing a change: the draft may have moved since it was described to you.', inputSchema: { type: 'object', properties: { workflow_id: { type: 'string' } }, required: ['workflow_id'] } },
-  { name: 'workflow_node_types', title: 'List workflow node types', description: 'The live catalogue of workflow node types and their output ports. The only authority on which types and ports exist.', inputSchema: { type: 'object', properties: {} } },
+  { name: 'workflow_node_types', title: 'List workflow node types', description: 'The live catalogue of workflow node types, their output ports and the JSON schema of their config. The only authority on which types and ports exist.', inputSchema: { type: 'object', properties: {} } },
   { name: 'workflow_propose', title: 'Propose a workflow', description: 'Validates and submits a complete workflow proposal. It never applies or publishes the workflow.', inputSchema: { type: 'object', properties: { workflow_id: { type: 'string' }, definition: {}, rationale: { type: 'string' } }, required: ['workflow_id', 'definition', 'rationale'] } },
   { name: 'workflow_node_done', title: 'Complete a workflow node', description: 'Completes the current workflow node with an output value and an optional route (CLI `timon workflow node done`). The run and node ids default to this mission\'s environment (TIMON_WORKFLOW_RUN_ID / TIMON_WORKFLOW_NODE_ID); pass run_id and node_id explicitly when this mission is a workflow coordinator with no node id of its own.', inputSchema: { type: 'object', properties: { output: { description: 'Node output value (JSON).' }, route: { type: 'string', description: 'Port/route to follow; defaults to "done".' }, run_id: { type: 'string', description: 'Workflow run id; defaults to the mission environment.' }, node_id: { type: 'string', description: 'Workflow node id; defaults to the mission environment.' } }, required: ['output'] } },
   {
@@ -1668,6 +1678,7 @@ async function runTool(rawName, args, ctx) {
       if (args.verdict !== undefined) body.verdict = args.verdict;
       if (args.merged_sha !== undefined) body.merged_sha = args.merged_sha;
       if (args.summary !== undefined) body.summary = args.summary;
+      if (args.output !== undefined) body.output = args.output;
       if (args.id !== undefined) body.id = args.id;
       const r = await call('POST', '/api/tasks/close', body);
       return r.task;

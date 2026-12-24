@@ -175,10 +175,12 @@ function notifySuperadmins(title: string, body: string, message: DaemonMessage):
  * Settings › System › Updates from a member who would only get a 403.
  * `mcp:manage` hides the Connectors space's gestures (connect, add, edit,
  * remove) from a member who may only read the servers.
+ * `kanban-pipelines:manage` opens the Kanban pipelines editor for writing;
+ * without it the editor stays read-only.
  */
 export const ME_CAN_PERMISSIONS = [
   'projects:manage', 'agents:manage', 'agents:privileged-config', 'providers:manage', 'providers:accounts',
-  'settings:write', 'forge:publish', 'mcp:manage',
+  'settings:write', 'forge:publish', 'mcp:manage', 'kanban-pipelines:manage',
 ] as const;
 export type MeCan = Record<(typeof ME_CAN_PERMISSIONS)[number], boolean>;
 /**
@@ -186,10 +188,18 @@ export type MeCan = Record<(typeof ME_CAN_PERMISSIONS)[number], boolean>;
  * a paired device or a token gets `false` here, as it gets 403 there.
  */
 const SESSION_ONLY: ReadonlySet<string> = new Set(['forge:publish']);
+/**
+ * Rights their route refuses to every mission-bound token, whatever its
+ * lineage holds (`kanban-pipeline-routes.ts`: a pipeline decides what runs
+ * unattended), so `can` says no to a mission as the route does.
+ */
+const NEVER_A_MISSION: ReadonlySet<string> = new Set(['kanban-pipelines:manage']);
 
 function meCan(req: Request): MeCan {
   const can = {} as MeCan;
+  const mission = req.auth?.missionId != null;
   for (const permission of ME_CAN_PERMISSIONS) {
+    if (mission && NEVER_A_MISSION.has(permission)) { can[permission] = false; continue; }
     can[permission] = SESSION_ONLY.has(permission) ? sessionHoldsPermission(req, permission) : requestHasPermission(req, permission);
   }
   return can;

@@ -1,6 +1,6 @@
 /**
  * MCP tools mirroring the CLI commands around the Kanban: `task get`,
- * `task attach`, `series … clear`, `worktree`, `pr open`, `pipeline`, `routine`.
+ * `task attach`, `task pipeline`, `series … clear`, `worktree`, `pr open`, `pipeline`, `routine`.
  */
 
 const enc = encodeURIComponent;
@@ -34,6 +34,26 @@ const ROUTINE_STRICT = {
       '(roles.json pin included), no agent created for it. An orchestrator of the project is accepted; an agent that holds ' +
       'another role, or of another project, is refused when the routine is saved. Default false (the usual rerouting).',
   },
+};
+
+const KANBAN_PIPELINE_STEPS =
+  'A pipeline is a graph of steps from one entry step: each step leads to another on `pass`, `fail` or `timeout`, ' +
+  'backwards too, a loop being bounded by each step\'s visit budget (maxVisits, 1-10); every step is reachable from the entry ' +
+  'and reaches a `terminal` step.';
+const KANBAN_PIPELINE_STEPS_SCHEMA = {
+  type: 'array',
+  description: 'The steps, in order. Each: { id, agentType (the agent role that runs it, e.g. coder, reviewer, merger, or a custom ' +
+    'role; the least busy agent of that role in the project runs it) or kind: human for a person\'s step, repository? ' +
+    '(none|reads_worktree|writes_worktree|merges_branch), passWhen?, instructions?, output?, proof?, on?: { pass?, fail?, timeout? }, ' +
+    'maxIterations? (1-10, this step\'s own rounds), terminal?, backend?, model?, fallbackBackend?, fallbackModel? }. ' +
+    'After every other step, once each and in this order, the job steps open_pr (role merge, scope job, createdBy pilot), ' +
+    'then wait_checks, wait_remote_review, wait_remote_merge (scope job, no role, onFail?: ask|repair on the first two); ' +
+    'a pipeline with open_pr lands its job through a pull request; proof [{ id: "approved_by_human" }] on open_pr makes a person approve before anything is pushed. ' +
+    'A part step may name a step template instead of writing its fields: template: "<id>@<version>" or a ' +
+    'template id (its latest version, then pinned; kanban_step_list); it may still set its own instructions and models, ' +
+    'and add output fields and proofs. ' +
+    'Start from kanban_pipeline_get on a built-in to see a complete example.',
+  items: { type: 'object' },
 };
 
 export const tools = [
@@ -209,17 +229,17 @@ export const tools = [
       required: ['branch'],
     },
   },
-  { name: 'pipeline_list', title: 'List pipelines', description: 'Lists the multi-agent pipeline templates (CLI `timon pipeline list`).', inputSchema: { type: 'object', properties: {} } },
+  { name: 'pipeline_list', title: 'List pipelines', description: 'Deprecated: use kanban_pipeline_* / timon task pipeline (Kanban pipelines replace these templates). Lists the multi-agent pipeline templates (CLI `timon pipeline list`).', inputSchema: { type: 'object', properties: {} } },
   {
     name: 'pipeline_get',
     title: 'Read a pipeline',
-    description: 'Reads one pipeline template (CLI `timon pipeline get`).',
+    description: 'Deprecated: use kanban_pipeline_* / timon task pipeline (Kanban pipelines replace these templates). Reads one pipeline template (CLI `timon pipeline get`).',
     inputSchema: { type: 'object', properties: { id: id('Pipeline') }, required: ['id'] },
   },
   {
     name: 'pipeline_create',
     title: 'Create a pipeline',
-    description: 'Creates a pipeline template (CLI `timon pipeline create`). `definition` is `{ steps: [...] }`.',
+    description: 'Deprecated: use kanban_pipeline_* / timon task pipeline (Kanban pipelines replace these templates). Creates a pipeline template (CLI `timon pipeline create`). `definition` is `{ steps: [...] }`.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -233,7 +253,7 @@ export const tools = [
   {
     name: 'pipeline_run',
     title: 'Run a pipeline',
-    description: 'Runs a pipeline; it produces Kanban tasks (CLI `timon pipeline run`). Follow it with pipeline_run_status.',
+    description: 'Deprecated: use kanban_pipeline_* / timon task pipeline (Kanban pipelines replace these templates). Runs a pipeline; it produces Kanban tasks (CLI `timon pipeline run`). Follow it with pipeline_run_status.',
     inputSchema: {
       type: 'object',
       properties: { id: id('Pipeline'), input: { type: 'object', description: 'Input of the run.' } },
@@ -243,14 +263,116 @@ export const tools = [
   {
     name: 'pipeline_run_status',
     title: 'Read a pipeline run',
-    description: 'State of a pipeline run (CLI `timon pipeline run-status`).',
+    description: 'Deprecated: use kanban_pipeline_* / timon task pipeline (Kanban pipelines replace these templates). State of a pipeline run (CLI `timon pipeline run-status`).',
     inputSchema: { type: 'object', properties: { run_id: id('Run') }, required: ['run_id'] },
   },
   {
     name: 'pipeline_delete',
     title: 'Delete a pipeline',
-    description: 'Deletes a pipeline template (CLI `timon pipeline delete`).',
+    description: 'Deprecated: use kanban_pipeline_* / timon task pipeline (Kanban pipelines replace these templates). Deletes a pipeline template (CLI `timon pipeline delete`).',
     inputSchema: { type: 'object', properties: { id: id('Pipeline') }, required: ['id'] },
+  },
+  {
+    name: 'kanban_pipeline_list',
+    title: 'List Kanban pipelines',
+    description: 'Lists the Kanban pipelines: what follows a task on its own (review, merge, doc). The built-ins ' +
+      '(full, code-self, code-group) come first, read-only, then the pipelines of your account (CLI `timon task pipeline list`). ' +
+      'Not the workflow templates of pipeline_list. Needs kanban:read.',
+    inputSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'kanban_pipeline_get',
+    title: 'Read a Kanban pipeline',
+    description: 'Reads one Kanban pipeline with its steps (CLI `timon task pipeline get`). With `project`: also that project\'s adjustment ' +
+      'of the steps (`adjustment`, with `issues` when the pipeline no longer fits it) and the definition its chains start from there ' +
+      '(`effective`, null while the adjustment does not fit). Read-only: a person adjusts a pipeline in the project\'s settings. Needs kanban:read.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        id: id('Kanban pipeline'),
+        project: { type: 'string', description: 'A project slug: read the pipeline as that project adjusted it.' },
+      },
+      required: ['id'],
+    },
+  },
+  {
+    name: 'kanban_step_list',
+    title: 'List step templates',
+    description: 'Lists the step library: reusable step templates a Kanban pipeline step can name (template: "<id>@<version>"). ' +
+      'The built-ins (code, review, merge, doc) come first, read-only, then the latest version of each template of your account ' +
+      '(CLI `timon task step list`). Needs kanban:read.',
+    inputSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'kanban_step_get',
+    title: 'Read a step template',
+    description: 'Reads one step template, its latest version or the one given (CLI `timon task step get`). Needs kanban:read.',
+    inputSchema: {
+      type: 'object',
+      properties: { id: id('Step template'), version: { type: 'integer', minimum: 1, description: 'A version to read instead of the latest.' } },
+      required: ['id'],
+    },
+  },
+  {
+    name: 'kanban_pipeline_propose',
+    title: 'Propose a Kanban pipeline',
+    description: 'Proposes a new Kanban pipeline, or a change of one of the account\'s pipelines from a given version, to the user ' +
+      '(CLI `timon task pipeline propose`). An agent never writes a pipeline: this checks the definition as a save would ' +
+      '(a refusal names the faulty step and field) and shows a card in THIS conversation with the steps, their arrows and ' +
+      'visit budgets, runners, models and remote writes; nothing is stored until the user clicks Create (or Apply). ' +
+      'The card expires after 7 days. Their decision comes back to you as a message, and kanban_proposal_get reads it; ' +
+      `never propose the same thing twice. ${KANBAN_PIPELINE_STEPS} Only inside a mission.`,
+    inputSchema: {
+      type: 'object',
+      properties: {
+        pipeline_id: { type: 'string', description: 'The pipeline to change (kanban_pipeline_list); omitted = a new pipeline.' },
+        version: { type: 'integer', minimum: 1, description: 'With pipeline_id: the version your change starts from (kanban_pipeline_get). A newer stored one makes the user\'s click fail.' },
+        id: { type: 'string', description: 'A new pipeline\'s id (lowercase letters, digits, "-" or "_"); derived from the name when omitted.' },
+        name: { type: 'string', description: 'Name shown to people. Required for a new pipeline.' },
+        steps: {
+          ...KANBAN_PIPELINE_STEPS_SCHEMA,
+          type: ['array', 'object'],
+          description: `${KANBAN_PIPELINE_STEPS_SCHEMA.description} To also set how the work lands, send { steps?, landing } instead: ` +
+            'landing { branch: job|target, finish?: merge|keep } (job: one branch for the job, merged or kept at the end; ' +
+            'target: each task lands on the project\'s target); null removes it, omitted the project decides.',
+        },
+        rationale: { type: 'string', description: 'Why, in a sentence or two, shown on the card (500 characters at most).' },
+      },
+      required: ['rationale'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'kanban_step_propose',
+    title: 'Propose a step template',
+    description: 'Proposes a new step template, or a change of one of the account\'s templates from a given version, to the user ' +
+      '(CLI `timon task step propose`). An agent never writes a template: this checks it as a save would (a refusal names ' +
+      'the faulty field) and shows a card in THIS conversation; nothing is stored until the user clicks Create (or Apply). ' +
+      'The card expires after 7 days; the decision comes back as a message, and kanban_proposal_get reads it. Only inside a mission.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        template_id: { type: 'string', description: 'The template to change (kanban_step_list); omitted = a new template.' },
+        version: { type: 'integer', minimum: 1, description: 'With template_id: the version your change starts from (kanban_step_get).' },
+        template: {
+          type: 'object',
+          description: 'The template\'s fields, as kanban_step_get returns them: name (required for a new one), optional id, icon, ' +
+            'description, executor (agent or human), agentType, repository, passWhen, instructions, models, output, proof. ' +
+            'For a change, only the fields that change. The daemon checks them as a save would.',
+        },
+        reset: { type: 'array', items: { type: 'string' }, description: 'With template_id: fields put back to their default.' },
+        rationale: { type: 'string', description: 'Why, in a sentence or two, shown on the card (500 characters at most).' },
+      },
+      required: ['rationale'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'kanban_proposal_get',
+    title: 'Read a Kanban proposal',
+    description: 'Reads the outcome of a Kanban pipeline or step proposal of this mission (CLI `timon task proposal get`): ' +
+      'pending, accepted (with the id and version stored), dismissed or expired.',
+    inputSchema: { type: 'object', properties: { id: id('Proposal') }, required: ['id'] },
   },
   { name: 'routine_list', title: 'List routines', description: 'Lists the routines: a cron expression that creates a Kanban task on each tick (CLI `timon routine list`).', inputSchema: { type: 'object', properties: {} } },
   {
@@ -397,6 +519,52 @@ export const handlers = {
   async pipeline_delete(args, { call }) {
     await call('DELETE', `/api/pipelines/${enc(args.id)}`);
     return { id: args.id, deleted: true };
+  },
+  async kanban_pipeline_list(_args, { call }) {
+    return (await call('GET', '/api/kanban/pipelines')).pipelines ?? [];
+  },
+  async kanban_pipeline_get(args, { call }) {
+    if (args.project) {
+      const j = await call('GET', `/api/kanban/pipelines/${enc(args.id)}?project=${enc(args.project)}`);
+      return { ...j.pipeline, adjustment: j.adjustment ?? null, effective: j.effective ?? null };
+    }
+    return (await call('GET', `/api/kanban/pipelines/${enc(args.id)}`)).pipeline;
+  },
+  async kanban_step_list(_args, { call }) {
+    return (await call('GET', '/api/kanban/steps')).templates ?? [];
+  },
+  async kanban_step_get(args, { call }) {
+    const query = args.version !== undefined ? `?version=${enc(args.version)}` : '';
+    return (await call('GET', `/api/kanban/steps/${enc(args.id)}${query}`)).template;
+  },
+  async kanban_pipeline_propose(args, { call, env }) {
+    if (!env.missionId) throw new Error('kanban_pipeline_propose only works inside a mission (TIMON_MISSION_ID is not set)');
+    const body = {};
+    for (const key of ['pipeline_id', 'version', 'id', 'name', 'steps', 'rationale']) if (args[key] !== undefined) body[key] = args[key];
+    // `steps` may also be { steps, landing }: the landing rides on it rather
+    // than on a parameter of its own, which the catalogue has no room for.
+    const s = body.steps;
+    if (s && typeof s === 'object' && !Array.isArray(s)) {
+      if (s.steps !== undefined) body.steps = s.steps;
+      else delete body.steps;
+      if (s.landing !== undefined) body.landing = s.landing;
+    }
+    const r = await call('POST', '/api/kanban/pipeline-proposals', body);
+    return { id: r.id, status: r.status, expires_at: r.expires_at, message: r.message };
+  },
+  async kanban_step_propose(args, { call, env }) {
+    if (!env.missionId) throw new Error('kanban_step_propose only works inside a mission (TIMON_MISSION_ID is not set)');
+    // The template's fields go through as given: the daemon checks them as a save would.
+    const fields = args.template && typeof args.template === 'object' && !Array.isArray(args.template) ? args.template : {};
+    const body = { ...fields };
+    for (const key of ['template_id', 'version', 'reset', 'rationale']) {
+      if (args[key] !== undefined) body[key] = args[key];
+    }
+    const r = await call('POST', '/api/kanban/step-proposals', body);
+    return { id: r.id, status: r.status, expires_at: r.expires_at, message: r.message };
+  },
+  async kanban_proposal_get(args, { call }) {
+    return (await call('GET', `/api/kanban/proposals/${enc(args.id)}`)).proposal;
   },
   async routine_list(_args, { call }) {
     return (await call('GET', '/api/routines')).routines ?? [];

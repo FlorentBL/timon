@@ -980,6 +980,24 @@ test('ctx.google needs API 22, the sensitive google:use permission and a google 
   assert.ok((SENSITIVE_PLUGIN_PERMISSIONS as readonly string[]).includes('google:use'));
 });
 
+test('the Kanban pipeline and approval permissions need API 37, and pipelines:* implies none of them', () => {
+  // A host 36 has no `ctx.kanban.pipelines` nor `ctx.approvals`.
+  for (const permission of ['kanban-pipelines:read', 'kanban-pipelines:write', 'kanban-pipelines:extend', 'approvals:read']) {
+    assert.match(refusal(pkg({ apiVersion: 36, permissions: [permission] })),
+      new RegExp(`permission \`${permission}\` needs \`apiVersion: 37\``));
+    const res = readManifest(pkg({ apiVersion: 37, permissions: [permission] }));
+    assert.ok(res.ok, res.ok ? '' : res.message);
+  }
+  // Writing decides what runs unattended; extending runs plugin code in the daemon.
+  const sensitive: readonly string[] = SENSITIVE_PLUGIN_PERMISSIONS;
+  assert.ok(sensitive.includes('kanban-pipelines:write'));
+  assert.ok(sensitive.includes('kanban-pipelines:extend'));
+  // The legacy permissions stay what they were: a plugin declaring them gets nothing new.
+  const legacy = readManifest(pkg({ apiVersion: 37, permissions: ['pipelines:read', 'pipelines:write', 'pipelines:run'] }));
+  assert.ok(legacy.ok);
+  if (legacy.ok) assert.ok(!legacy.manifest.permissions.some((p) => p.startsWith('kanban-pipelines:') || p === 'approvals:read'));
+});
+
 test('the job and Publish on GitHub dialogs join wave 19', () => {
   // Their hooks are missing from a host 18: a manifest naming either slot must
   // declare 19, or its browser half would die there on a missing import.
@@ -1065,6 +1083,16 @@ test('the pull request window slot opens in wave 20', () => {
   const res = readManifest(pkg({ apiVersion: 20, client: { slots: ['kanban.pull.dialog'] } }));
   assert.ok(res.ok, res.ok ? '' : res.message);
   assert.equal(SLOT_API_VERSIONS['kanban.pull.dialog'], 20);
+});
+
+test('the Kanban pipelines editor slot opens in wave 37', () => {
+  // `usePipelineEditor` is missing from a host 36: a manifest naming the slot
+  // must declare 37, or its browser half would die there on a missing import.
+  const message = refusal(pkg({ apiVersion: 36, client: { slots: ['kanban.pipeline.editor'] } }));
+  assert.ok(message.includes('names `kanban.pipeline.editor`, which needs `apiVersion: 37`'), message);
+  const res = readManifest(pkg({ apiVersion: 37, client: { slots: ['kanban.pipeline.editor'] } }));
+  assert.ok(res.ok, res.ok ? '' : res.message);
+  assert.equal(SLOT_API_VERSIONS['kanban.pipeline.editor'], 37);
 });
 
 test('`root` outside a layout is refused, whatever the other kind', () => {

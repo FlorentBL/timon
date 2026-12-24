@@ -47,6 +47,7 @@ import { WorkflowWorkspace } from './workspace';
 import { defaultConfig, defaultLabel } from './node-catalog';
 import { NodePalette } from './palette';
 import { NodeSettings } from './node-settings';
+import { nodeOfSearch } from './pipeline-block-model';
 import { BrowserProfileSelect } from '@/components/browser-profile-select';
 import { RunStatusBadge } from './trace-panel';
 import { WorkflowCanvas, type CanvasSelection } from './workflow-canvas';
@@ -365,7 +366,11 @@ export function WorkflowBuilder({ slug }: { slug: string }) {
 
   useEffect(() => {
     if (!workflow || loaded.current) return;
-    setDefinition(parseDefinition(workflow.draft));
+    const parsed = parseDefinition(workflow.draft);
+    setDefinition(parsed);
+    // `?node=`: back from the Pipelines page, on the block that went there.
+    const asked = nodeOfSearch(window.location.search);
+    if (asked && parsed.nodes.some((node) => node.id === asked)) setSelection({ kind: 'node', id: asked });
     loaded.current = true;
     setFitKey((key) => key + 1);
   }, [workflow]);

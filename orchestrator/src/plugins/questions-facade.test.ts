@@ -153,7 +153,11 @@ test('a question is projected: what the form shows, filtered by kind and project
   assert.ok(!JSON.stringify(got).includes('not for plugins'), 'nothing of the agent\'s wider payload');
   const planned = await asAda(() => plugin.questions.get(plan.id));
   assert.equal(planned?.kind, 'series_plan');
-  assert.deepEqual(planned?.plan, { title: 'Ship it', volets: [{ title: 'Back', description: 'api', group: 'hard' }, { title: 'Front', description: null, group: null }] });
+  assert.deepEqual(planned?.plan, {
+    title: 'Ship it', volets: [{ title: 'Back', description: 'api', group: 'hard' }, { title: 'Front', description: null, group: null }],
+    // A bloc per group, else per title, its destination filled for the card.
+    blocs: { hard: { destination: 'full', ready: true }, Front: { destination: 'full', ready: true } },
+  });
   assert.deepEqual((await asAda(() => plugin.questions.list({ kinds: ['series_plan'] }))).map((x) => x.id), [plan.id]);
   assert.deepEqual((await asAda(() => plugin.questions.list({ kinds: ['question'] }))).map((x) => x.id), [q.id]);
   assert.deepEqual(await asAda(() => plugin.questions.list({ project: 'no-such-project' })), []);
@@ -194,6 +198,9 @@ test('an answer that does not fit the form is refused and the card keeps waiting
     { plan: { mode: 'kanban-full', roles: {}, groups: { easy: { code: { model: 'haiku' } } } } },
     { plan: { mode: 'kanban-full', roles: {}, groups: { hard: { orchestrator: { model: 'opus' } } } } },
     { plan: { mode: 'kanban-code-self', roles: {}, groups: { hard: { review: { model: 'opus' } } } } },
+    // A bloc the form does not have, and a held bloc with models.
+    { plan: { mode: 'kanban-full', roles: {}, blocs: { ghost: { kind: 'here' } } } },
+    { plan: { mode: 'kanban-full', roles: {}, blocs: { hard: { kind: 'wait' } }, groups: { hard: { code: { model: 'opus' } } } } },
   ];
   for (const answer of badPlans) {
     assert.equal(await codeOf(() => asAda(() => plugin.questions.resolve(plan.id, answer as never))), 'invalid', JSON.stringify(answer));

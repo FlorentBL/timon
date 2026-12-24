@@ -17,7 +17,7 @@ Your plugin can schedule work without touching Timon's database: recurring **rou
 | --- | --- | --- |
 | `ctx.routines` | `routines:read`, `routines:write` | `list`, `create`, `update`, `delete` |
 | `ctx.triggers` | `triggers:disable`, `triggers:read`, `triggers:write`, `triggers:execute` | `list`, `disable`, `get`, `create`, `remove`, `test` |
-| `ctx.pipelines` | `pipelines:read`, `pipelines:write`, `pipelines:run` | `list`, `get`, `create`, `delete`, `run`, `runStatus` |
+| `ctx.pipelines` (deprecated, see [Pipelines](#pipelines)) | `pipelines:read`, `pipelines:write`, `pipelines:run` | `list`, `get`, `create`, `delete`, `run`, `runStatus` |
 | `ctx.workflows` | `workflows:read`, `workflows:run` | `list`, `get`, `status`, `run`, `cancel` |
 
 Writing also lets you read. The powerful permissions — `routines:write`, `triggers:write`, `triggers:execute`, `pipelines:write`, `pipelines:run`, `workflows:run` — start work nobody is watching: ask for them only if you use them.
@@ -87,6 +87,10 @@ const dry = await ctx.triggers.test(trigger.id, { payload: { order: { id: 7 } } 
 - A plugin owns at most 100 triggers.
 
 ## Pipelines
+
+:::caution Deprecated
+`ctx.pipelines`, the `pipelines:read`, `pipelines:write` and `pipelines:run` permissions and the `pipeline_*` events are deprecated: [Kanban pipelines](../usage/kanban.md#custom-pipelines) replace these legacy templates, and your plugin reaches them through `ctx.kanban.pipelines` ([Kanban pipelines](kanban-pipelines.md)). They keep working unchanged, and a manifest that declares them still installs. Removing them would be a major SDK version.
+:::
 
 ```js
 const pipeline = await ctx.pipelines.create({

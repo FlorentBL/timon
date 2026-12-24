@@ -406,6 +406,11 @@ Each type has its own \`config\`. The ones that matter:
   A vault secret goes in a header only, never in the URL or the body. HTTPS
   only; \`allowPrivateNetwork: true\` (LAN, loopback) is for an administrator's
   workflow. The owner's account needs \`http:outbound\`.
+- \`kanban.pipeline\`: \`{ "pipeline": "full", "project": "<slug>", "title": "…",
+  "description": "…" }\` — ports \`done\` / \`failed\`. It creates the root task
+  of a Kanban pipeline in that project for the workflow owner and waits for
+  its chain to end; the pipeline's own steps decide everything else. Output
+  \`{ taskId, pipeline, project, outcome, reason?, mergedSha?, output? }\`.
 - \`wait\`: \`{ "ms": 60000 }\` · \`join\`: \`{ "mode": "all" }\` ·
   \`output\`: \`{ "template": "{{nodes.digest.output.text}}" }\`
 
@@ -665,7 +670,7 @@ Pages, by use: \`overview\`, \`quickstart\` (first plugin, start here),
 \`overlay\`, \`theme\`, \`composer\`, \`bundle\`, \`settings\`, \`realtime\`,
 \`secrets\`, \`providers\`, \`dictation\`, \`mascot-pack\`, \`team\` (a team of agents as data), \`remote-mcp\`,
 \`ui-documents\`, \`questions-notifications\`, \`memory\`, \`projects-series-worktrees\`,
-\`forge\` (a project's GitHub repository), \`agents\` (shipping skills), \`missions-control\`, \`screen-and-chat\`,
+\`forge\` (a project's GitHub repository), \`kanban-pipelines\` (pipelines, step kinds, approvals), \`agents\` (shipping skills), \`missions-control\`, \`screen-and-chat\`,
 \`browser\`, \`events\`, \`kanban-sync\`, \`webhooks\`, \`integrations\`,
 \`connections\`, \`automations\`, \`administration\`, \`project-sharing\` (who may
 see and act on a project), \`ui-kit\` (translations),

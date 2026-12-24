@@ -1,0 +1,25 @@
+TASK_ID: <stale>
+
+Build the parser [iter:2]
+
+Address the review.
+
+## Shared dependencies — mandatory safety rule
+
+Installed package node_modules directories are shared through links to `<repo-stale>`. The worktree isolates source code, not these dependencies. Do NOT run `npm ci`, `npm install`, `npm rebuild` or `electron-rebuild` in this worktree: they can erase or overwrite the live repository's dependencies and stop the daemon and running missions. This overrides generic installation advice. Run typechecks and tests from each package with its local tools: its own `typecheck` and `test` scripts when it has them (`npm run typecheck`, `npm test`), because their pre-steps generate files git ignores, which a fresh worktree does not have; otherwise its local tsc (`npx tsc --noEmit`). Never use a global TypeScript compiler. If dependencies are missing, report the missing prerequisite instead of installing them.
+
+## Your branch was NOT brought up to date
+
+The automatic update of your branch with `main` failed, so you may be working on a stale base. Git said:
+
+```text
+<git output>
+```
+
+Before starting, run it yourself in your worktree:
+
+```bash
+git merge --no-edit -m "merge: bring main into the task branch" main
+```
+
+If it still refuses for a reason you cannot fix, `timon task block` with that reason rather than working on the stale base.

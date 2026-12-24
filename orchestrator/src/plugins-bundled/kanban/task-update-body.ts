@@ -57,6 +57,9 @@ export const TASK_UPDATE_FIELDS = {
   todo_id: z.unknown(),
   /** Human summary, read only when this call closes the task as DONE. */
   done_summary: z.string().nullable(),
+  /** What a Kanban pipeline step hands over, read only when this call closes
+   *  the task as DONE; checked against the step's contract by the route. */
+  output: z.unknown(),
 } as const;
 
 export const TaskUpdateBodySchema = z.object(TASK_UPDATE_FIELDS).partial().strict();
@@ -94,7 +97,7 @@ export function parseTaskUpdateBody(raw: unknown): { ok: true; value: TaskUpdate
 }
 
 /** What closing a task carries: `timon task done` / `timon task block` send nothing else. */
-const CLOSING_FIELDS: ReadonlySet<string> = new Set(['status', 'done_comment', 'blocked_reason', 'done_summary', 'merged_commit_sha']);
+const CLOSING_FIELDS: ReadonlySet<string> = new Set(['status', 'done_comment', 'blocked_reason', 'done_summary', 'merged_commit_sha', 'output']);
 
 /**
  * A body that only closes the task (DONE or BLOCKED, with its note). The one

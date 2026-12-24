@@ -488,6 +488,15 @@ export function sseHandler(req: Request, res: Response): void {
       writeEvent(ev.kind, { kind: ev.kind, taskId: ev.taskId });
       return;
     }
+    // An approval asked or decided: the board shows or drops its pill. Same
+    // rule as a closure: global stream, a viewer who can read the task, ids
+    // only (the step's output stays behind the task routes).
+    if (ev.kind === 'approval_pending' || ev.kind === 'approval_resolved') {
+      if (filter) return;
+      if (viewer && !viewerSeesAll(viewer, 'tasks') && !scope.getTask(ev.taskId)) return;
+      writeEvent(ev.kind, { kind: ev.kind, approvalId: ev.approvalId, taskId: ev.taskId });
+      return;
+    }
     // A job's landing moved: global stream only, for a viewer who may read the
     // job through its routes (same rule, re-read now: a job's series may have
     // changed hands since the stream opened). The event carries ids and the

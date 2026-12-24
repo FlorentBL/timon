@@ -30,6 +30,8 @@ const CATALOG: BackendCatalog = {
 const AGENTS = [
   { name: 'timon.coder', project: 'timon', role: 'coder', backend: 'claude', model: 'opus' },
   { name: 'timon.reviewer', project: 'timon', role: 'reviewer', backend: 'claude', model: 'haiku' },
+  // An agent of no project: a task on it runs in none.
+  { name: 'solo.coder', project: null, role: 'coder', backend: 'claude', model: 'opus' },
 ];
 
 const STORED: TaskAttachment = {
@@ -110,6 +112,31 @@ async function mount(opts: {
     if (url === '/api/ui/agents') return json({ agents: AGENTS });
     if (url === '/api/ui/skills') return json({ skills: [{ id: 'tdd' }, { id: 'git-publish' }] });
     if (url === '/api/ui/mcp') return json({ servers: [{ id: 'ext-claude.ai-drive', name: 'claude.ai Drive' }] });
+    // As the daemon judges a task on that agent (`taskPipelineAvailability`).
+    if (url === '/api/ui/kanban/pipelines?agent=solo.coder') {
+      return json({ pipelines: [
+        { id: 'full', name: 'Code, review, merge, doc', builtin: true },
+        // Its code step names an agent of acme: the task runs in acme, where it can.
+        { id: 'acme-all', name: 'Acme all', builtin: false },
+        // Only its review names one: with no project, it has none to run in.
+        { id: 'acme-review', name: 'Acme review', builtin: false,
+          unavailable: { step: 'review', kind: 'review', reason: 'agent_elsewhere', agent: 'acme.tester' } },
+      ] });
+    }
+    if (url === '/api/ui/kanban/pipelines?agent=timon.coder') {
+      return json({ pipelines: [
+        { id: 'full', name: 'Code, review, merge, doc', builtin: true },
+        { id: 'ui-flow', name: 'UI change', builtin: false },
+        { id: 'globex-flow', name: 'Globex flow', builtin: false,
+          unavailable: { step: 'review', kind: 'review', reason: 'agent_elsewhere', agent: 'globex.tester' } },
+      ] });
+    }
+    if (url === '/api/ui/kanban/pipelines') {
+      return json({ pipelines: [
+        { id: 'full', name: 'Code, review, merge, doc', builtin: true },
+        { id: 'ui-flow', name: 'UI change', builtin: false },
+      ] });
+    }
     if (/\/attachments$/.test(url) && method === 'GET') return json({ attachments: stored });
     if (opts.refuse && /\/attachments(\/[^/]+)?$/.test(url) && method !== 'GET') {
       return json({ error: DAEMON_TEXT, code: 'attachment_failed' }, 500);
@@ -156,7 +183,7 @@ async function mount(opts: {
       root.render(visible ? React.createElement(TaskFormModal, {
         task: opts.task ?? null,
         defaultAgent: opts.task ? undefined : 'timon.coder',
-        agents: [{ name: 'timon.coder' }, { name: 'timon.reviewer' }],
+        agents: [{ name: 'timon.coder' }, { name: 'timon.reviewer' }, { name: 'solo.coder' }],
         onSaved: () => { savedCount++; },
         onClose: () => { closed++; },
       }) : null);
@@ -696,6 +723,79 @@ test('the popup lays its zones out on DetailShell: header, body, attachments, ra
   } finally {
     await m.unmount();
   }
+});
+
+test('a new code task offers the account\'s pipelines after the built-ins, full by default, and sends the one picked', async () => {
+  const m = await mount();
+  try {
+    await m.setValue(m.title(), 'Restyle the filters');
+    await m.click(m.$('button[aria-label^="Type:"]'));
+    await m.until(() => !!m.$('[data-choice="code"]'), 'the type choices');
+    await m.click(m.$('[data-choice="code"]'));
+    const trigger = () => m.$('button[aria-label^="Pipeline:"]');
+    await m.until(() => !!trigger(), 'the pipeline field of a code task');
+    assert.match(trigger()?.textContent ?? '', /Full: code → review → merge/);
+    await m.click(trigger());
+    await m.until(() => !!m.$('[data-choice="ui-flow"]'), 'the account\'s pipeline in the list');
+    const values = Array.from(document.querySelectorAll('[data-choice]')).map((el) => el.getAttribute('data-choice'));
+    // Read again for the agent's project: one that cannot run there is listed too, disabled.
+    assert.deepEqual(values, ['full', 'code-self', 'code-group', 'globex-flow', 'ui-flow']);
+    assert.equal(m.$('[data-choice="ui-flow"]')?.textContent, 'UI change');
+    await m.click(m.$('[data-choice="ui-flow"]'));
+    await m.click(m.button('Create task'));
+    await m.until(() => m.calls.some((c) => c.method === 'POST'), 'the creation request');
+    assert.equal(m.calls.find((c) => c.method === 'POST')!.body!.pipeline, 'ui-flow');
+  } finally { await m.unmount(); }
+});
+
+test('a pipeline that cannot run in the project of the agent is listed disabled, with why', async () => {
+  const m = await mount();
+  try {
+    await m.click(m.$('button[aria-label^="Type:"]'));
+    await m.until(() => !!m.$('[data-choice="code"]'), 'the type choices');
+    await m.click(m.$('[data-choice="code"]'));
+    const trigger = () => m.$('button[aria-label^="Pipeline:"]');
+    await m.until(() => !!trigger(), 'the pipeline field of a code task');
+    await m.click(trigger());
+    await m.until(() => !!m.$('[data-choice="globex-flow"]'), 'the list read for the project');
+    assert.ok(m.gets.includes('/api/ui/kanban/pipelines?agent=timon.coder'), 'asked for the agent of the project');
+    const row = m.$('[data-choice="globex-flow"]') as HTMLButtonElement;
+    assert.equal(row.disabled, true);
+    assert.equal(row.querySelector('[data-choice-reason]')?.textContent,
+      'Not available in this project: globex.tester, who runs the review step, is not in this project');
+    assert.equal((m.$('[data-choice="ui-flow"]') as HTMLButtonElement).disabled, false);
+  } finally { await m.unmount(); }
+});
+
+test('a task on an agent of no project is judged too: a named code agent\'s pipeline offered, a named reviewer\'s disabled', async () => {
+  const m = await mount();
+  try {
+    await m.click(m.$('button[aria-label^="Type:"]'));
+    await m.until(() => !!m.$('[data-choice="code"]'), 'the type choices');
+    await m.click(m.$('[data-choice="code"]'));
+    await m.until(() => /timon\.coder/.test(m.$('[data-agent-picker]')?.textContent ?? ''), 'the picker to name the agent');
+    await m.click(m.$('[data-agent-picker]'));
+    await m.until(() => !!m.$('[data-agent-card="solo.coder"]'), 'the agent list');
+    await m.click(m.$('[data-agent-card="solo.coder"]'));
+    const trigger = () => m.$('button[aria-label^="Pipeline:"]');
+    await m.until(() => !!trigger(), 'the pipeline field of a code task');
+    await m.click(trigger());
+    await m.until(() => !!m.$('[data-choice="acme-review"]'), 'the list read for the agent');
+    assert.ok(m.gets.includes('/api/ui/kanban/pipelines?agent=solo.coder'), 'asked for the agent, project or none');
+    const refused = m.$('[data-choice="acme-review"]') as HTMLButtonElement;
+    assert.equal(refused.disabled, true);
+    assert.equal(refused.querySelector('[data-choice-reason]')?.textContent,
+      'Not available in this project: acme.tester, who runs the review step, is not in this project');
+    const inferred = m.$('[data-choice="acme-all"]') as HTMLButtonElement;
+    assert.equal(inferred.disabled, false, 'its named code agent decides the project, as on creation');
+    await m.click(inferred);
+    await m.setValue(m.title(), 'Restyle the filters');
+    await m.click(m.button('Create task'));
+    await m.until(() => m.calls.some((c) => c.method === 'POST'), 'the creation request');
+    const sent = m.calls.find((c) => c.method === 'POST')!.body!;
+    assert.equal(sent.pipeline, 'acme-all');
+    assert.equal(sent.agent_name, 'solo.coder');
+  } finally { await m.unmount(); }
 });
 
 test('a non-blocked task renders no blocked-reason block, neither on creation nor on edition', async () => {

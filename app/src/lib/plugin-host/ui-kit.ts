@@ -100,6 +100,7 @@ import { useTodoForm } from '@/plugins-client/kanban/todo-form-context';
 import { useJobDialog } from '@/plugins-client/kanban/job-dialog-context';
 import { usePublishDialog } from '@/plugins-client/kanban/publish-dialog-context';
 import { usePullRequestDialog } from '@/plugins-client/kanban/pull-request-dialog-context';
+import { usePipelineEditor } from '@/plugins-client/kanban/pipeline-editor-context';
 import { GitStackProjectPicker, useGitStackProject } from '@/plugins-client/kanban/git-stack-project';
 import { useTodoOpener } from '@/plugins-client/kanban/todo-opener';
 import { useProjectSettings } from '@/components/project-settings-slot';
@@ -302,6 +303,10 @@ export const UI_KIT = {
   // page read through the daemon, `refresh`, the placed gestures and `run`, the check log and
   // the diff; the occupant draws the window, the reads and the gestures stay the host's.
   usePullRequestDialog,
+  // The Kanban pipelines editor (client API 37, `kanban.pipeline.editor`): the pipelines the
+  // account sees, the selected one and its selected step, the agents of the project in
+  // context; the occupant paints, the reads and the selection stay the page's.
+  usePipelineEditor,
   // The page of one provider (client API 16, `settings.provider.section`): the provider on
   // screen, its status, `refresh` and `back`; the frame the product's sections use, and
   // its row (a title and a status at the left, one action and a "…" menu at the right).

@@ -32,6 +32,7 @@ import { ProviderRow } from '../components/provider-list/provider-row';
 import { useJobDialog } from '../plugins-client/kanban/job-dialog-context';
 import { usePublishDialog } from '../plugins-client/kanban/publish-dialog-context';
 import { usePullRequestDialog } from '../plugins-client/kanban/pull-request-dialog-context';
+import { usePipelineEditor } from '../plugins-client/kanban/pipeline-editor-context';
 import { GitStackProjectPicker, useGitStackProject } from '../plugins-client/kanban/git-stack-project';
 import { useTodoOpener } from '../plugins-client/kanban/todo-opener';
 import { useFenceGrant } from '../components/chat/fence-grant-card';
@@ -469,4 +470,15 @@ test('the plugin catalog\'s card and page join the browser contract at wave 37',
   }
   assert.ok(declarations.includes('export function useMarketplaceCard(): MarketplaceCardValue | null;'));
   assert.ok(declarations.includes('export function useMarketplacePage(): MarketplacePageValue | null;'));
+});
+
+test('the Kanban pipelines editor opens in wave 37, with its slot', () => {
+  // A plugin naming `kanban.pipeline.editor` declares 37, which
+  // `SLOT_API_VERSIONS` enforces on the daemon side: a host 36 has no hook.
+  assert.ok(snapshot.apiVersion >= 37);
+  assert.equal(UI_KIT.usePipelineEditor, usePipelineEditor);
+  assert.ok(platformModuleExports('ui.js').includes('usePipelineEditor'));
+  assert.equal(snapshot.modules['ui.js']?.usePipelineEditor?.since, 37);
+  const declarations = readFileSync(join(process.cwd(), '../packages/sdk/src/ui.d.ts'), 'utf8');
+  assert.ok(declarations.includes('export function usePipelineEditor(): PipelineEditorValue | null;'));
 });

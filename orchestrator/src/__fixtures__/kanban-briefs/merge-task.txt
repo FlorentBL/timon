@@ -1,0 +1,53 @@
+## Fields
+{
+  "title": "merge — Ship the exporter",
+  "agent_name": "briefs.merger",
+  "type": "merge",
+  "status": "PENDING",
+  "priority": 3,
+  "deps": [
+    "<mergeReview>"
+  ],
+  "pipeline": null,
+  "project": "briefs",
+  "base_branch": "main",
+  "integration_mode": null,
+  "base_ref": null,
+  "landing": null,
+  "series_id": "<series>",
+  "group_id": "<group>",
+  "plan_group": null,
+  "iteration": 1,
+  "verification_root_id": null,
+  "worktree_path": null,
+  "branch_name": null,
+  "extra_skills": null,
+  "silent_return": 0,
+  "parent_task_id": "<mergeReview>",
+  "backend_override": null,
+  "model_override": null,
+  "permission_mode_override": null
+}
+
+## Description
+Automatic merge: review [<mergeReview>] approved (verdict pass) the branch produced by code task [<mergeRoot>].
+**Branch to integrate**: `timon/task/merge-root` → `main`
+## What to do
+1. From YOUR worktree (the dispatcher created a dedicated one for you — see
+   the "Where you integrate" section at the end of the brief), integrate
+   `timon/task/merge-root` and resolve conflicts sensibly. NEVER work in the main repo:
+   `git merge --no-ff -m "merge: integrate the task branch into main" timon/task/merge-root`
+2. Check that the typecheck passes (orchestrator/ and app/ if touched) before finishing: a package's
+   own `npm run typecheck` when it has one (its pre-step generates files git ignores, missing from
+   a fresh worktree), otherwise `npx tsc --noEmit`. A type error is never "pre-existing" without proof on the base.
+3. Move `main` with the command given at the end of the brief (by reference, never a
+   fast-forward of the main repo's HEAD), read it back, then take the FULL sha (40 hex)
+   for `timon task done --merged-sha`.
+4. Non-trivial conflict or broken build → do NOT force it: leave the task BLOCKED with the reason (the orchestrator will escalate).
+5. Never delete a file your branch does not ask to delete: an automatic
+   check detects it and will hand the task back to you for repair.
+6. The daemon checks the merge before accepting DONE: `timon/task/merge-root` must be in `main`
+   and the sha must contain it. If the branch was already in `main` before you
+   started (`git merge-base --is-ancestor timon/task/merge-root main` succeeds), there is nothing
+   to merge: close with the full sha of `git rev-parse timon/task/merge-root`.
+Merge commits carry an explicit English message (`-m`) with no task or mission id, and no mention of Claude/Anthropic/Co-Authored-By: git's default message names the task branch, which a public repository's commit-msg hook refuses.

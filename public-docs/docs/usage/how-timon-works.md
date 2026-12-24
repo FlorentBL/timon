@@ -50,3 +50,5 @@ The two other pipelines skip the automatic review:
 
 - **`code-self`**: the coder merges its own branch and closes the task with the full merge SHA. No doc task follows.
 - **`code-group`**: several code tasks form a group, and one final merge task integrates them all.
+
+You can also write your own pipeline: other steps and review rounds, instructions and models per step, your approval, the job's pull request on GitHub. See [Custom pipelines](kanban.md#custom-pipelines).

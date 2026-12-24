@@ -14,14 +14,18 @@
  *   - `code-self`  → the `code` task DONE with its sha (the coder merged it);
  *   - `code-group` → the final `merge` task, for every code task of the group;
  *   - `chore` / `doc` → their own closure;
- *   - `research`   → never closes: an idea studied is `analyzed`, not done.
+ *   - `research`   → never closes: an idea studied is `analyzed`, not done;
+ *   - a user pipeline → its merge step (or a task marked merged), whatever step
+ *     precedes it. A chain nothing merges closes on its terminal step, and only
+ *     if the code it wrote is already in its base.
  * A chain whose coder wrote `à tester Win/Mac` (rule 9) closes like any other
  * (the maintainer, 07/10/2026: a notebook that never goes down helps nobody). The owed OS
  * test is not lost: the closure carries `osTest`, the work return says so, and
  * the coder already listed it in `docs/A-TESTER-MULTI-OS.md`.
  *
  * Only the ROOT task of a chain carries `todo_id`; review, repair iterations,
- * merge and doc never copy it. Everything below walks back to that root.
+ * merge and doc never copy it. Everything below walks back to that root
+ * (`chain-code.ts`).
  *
  * One idea, several chains (TODO #462): a series often splits one idea into N
  * root tasks carrying the same `todo_id`. A `done` closure waits for the LAST
@@ -42,7 +46,12 @@
  * (`handleTaskDone`, wake.ts) can announce the closure synchronously while the
  * chain applies it a tick later (`applyTodoClosure`, task-chain.ts).
  */
+import { approvalStateOf } from './chain-approval.js';
+import { chainBranchOf, chainRoot, chainTasksOf, codeRootsOfMerge, userChainOfStep, type UserChainStep } from './chain-code.js';
+import { branchInBase, branchWork, taskRepo } from './code-gate.js';
 import { dbApi, type ProjectTodoRow, type TaskRow } from './db.js';
+import { chainStepOutcome } from './human-step.js';
+import { requiresApproval } from './pipeline-definition.js';
 import { publishPluginRealtime } from './plugins/realtime.js';
 import { hasLanded, pendingLanding } from './chain-landing.js';
 
@@ -72,64 +81,12 @@ export function needsMultiOsTest(comment: string | null): boolean {
   });
 }
 
-function depsOf(task: TaskRow): string[] {
-  try {
-    const deps: unknown = JSON.parse(task.deps);
-    return Array.isArray(deps) ? deps.filter((d): d is string => typeof d === 'string') : [];
-  } catch {
-    return [];
-  }
-}
-
-function chainRoot(task: TaskRow): TaskRow {
-  if (!task.verification_root_id) return task;
-  return dbApi.getTask(task.verification_root_id) ?? task;
-}
-
 /** The code task whose report is current: the highest DONE iteration. */
 function latestCode(root: TaskRow): TaskRow {
   const codes = [root, ...dbApi.listTasksByVerificationRoot(root.id)]
     .filter((t) => t.type === 'code' && t.status === 'DONE');
   codes.sort((a, b) => b.iteration - a.iteration || b.created_at - a.created_at);
   return codes[0] ?? root;
-}
-
-/**
- * Root code tasks a merge integrates.
- *
- * The verification loop does not tag a `merge` with `verification_root_id` —
- * only its review is tagged — so the walk is merge → deps (review or code) →
- * root. It never follows a CODE task's own deps: those may name an earlier,
- * unrelated feature whose idea this merge has nothing to do with.
- */
-function codeRootsOfMerge(merge: TaskRow): TaskRow[] {
-  const roots = new Map<string, TaskRow>();
-  const add = (t: TaskRow) => { const root = chainRoot(t); roots.set(root.id, root); };
-  let followsReview = false;
-  for (const depId of depsOf(merge)) {
-    const dep = dbApi.getTask(depId);
-    if (!dep) continue;
-    if (dep.type === 'code') add(dep);
-    if (dep.type !== 'review') continue;
-    followsReview = true;
-    const reviewed = dep.verification_root_id ? [dep.verification_root_id] : depsOf(dep);
-    for (const id of reviewed) {
-      const code = dbApi.getTask(id);
-      if (code?.type === 'code') add(code);
-    }
-  }
-  // `code-group`: the final merge consolidates the whole batch. Restricted to
-  // that pipeline — a merge created by hand in a `full` batch would otherwise
-  // close ideas whose code has not been merged — and to DONE work: a slice left
-  // BLOCKED did not land with the others. A merge that follows a review is one
-  // feature's chain merge, which sits in its batch too (TODO #521): in a batch
-  // mixing `full` and `code-group` slices it integrates its own branch only.
-  if (merge.group_id && !followsReview) {
-    for (const t of dbApi.listTasksByGroup(merge.group_id)) {
-      if (t.type === 'code' && t.pipeline === 'code-group' && t.status === 'DONE') add(t);
-    }
-  }
-  return [...roots.values()];
 }
 
 /** Types that never hold an idea open: they follow a chain, or only study. */
@@ -145,11 +102,40 @@ function siblingRoots(todoId: number): TaskRow[] {
   return [...roots.values()];
 }
 
+/** Whether `task` is where its user pipeline's chain ends: its terminal step,
+ *  passed (and approved, where a person approves it). Only a doc may follow. */
+function endsChain(task: TaskRow, { step }: UserChainStep): boolean {
+  if (task.status !== 'DONE' || !step.terminal) return false;
+  if (chainStepOutcome(step.kind, task, step) !== 'pass') return false;
+  const approval = approvalStateOf(task);
+  return approval === 'approved' || (approval === null && !requiresApproval(step));
+}
+
+/**
+ * Whether the code the chain of `root` wrote, if any, is in its base: a user
+ * pipeline need not merge (its terminal step may be a person's sign-off), and
+ * its ideas then wait for someone else to have merged the branch.
+ */
+function workInBase(root: TaskRow): boolean {
+  // A merge step, or a person marking a task merged, already proved it.
+  if (chainTasksOf(root.id).some((t) => t.status === 'DONE' && !!t.merged_commit_sha)) return true;
+  const holder = chainBranchOf(root);
+  // No code step ran, or a folder without Git: there is no branch to wait for.
+  if (!holder.branch_name) return true;
+  const repo = taskRepo(holder);
+  // A branch with no commit of its own is "contained" without having landed anything.
+  return (branchWork(repo, holder.branch_name)?.commits.length ?? 0) > 0
+    && branchInBase(repo, holder.branch_name, holder.base_branch) === true;
+}
+
 /** Whether the chain of `root` has landed, by the same rules as the closure:
  *  integrated into its base, and that base landed. */
 function chainLanded(root: TaskRow): boolean {
-  if (root.type !== 'code') return root.status === 'DONE' && hasLanded(root);
-  const chain = dbApi.listVerificationChain(root.id);
+  // A user pipeline may start on a person's or an agent's step: that root
+  // being DONE lands nothing.
+  const own = userChainOfStep(root);
+  if (root.type !== 'code' && !own) return root.status === 'DONE' && hasLanded(root);
+  const chain = chainTasksOf(root.id);
   if (chain.some((t) => t.type === 'code' && t.status === 'DONE' && !!t.merged_commit_sha)) {
     return hasLanded(root);
   }
@@ -157,8 +143,12 @@ function chainLanded(root: TaskRow): boolean {
   if (root.group_id && root.pipeline === 'code-group') {
     merges.push(...dbApi.listTasksByGroup(root.group_id).filter((t) => t.type === 'merge'));
   }
-  return merges.some((m) => m.status === 'DONE' && !!m.merged_commit_sha
-    && codeRootsOfMerge(m).some((r) => r.id === root.id) && hasLanded(m) && hasLanded(root));
+  if (merges.some((m) => m.status === 'DONE' && !!m.merged_commit_sha
+    && codeRootsOfMerge(m).some((r) => r.id === root.id) && hasLanded(m) && hasLanded(root))) return true;
+  return !!own && chain.some((t) => {
+    const at = userChainOfStep(t);
+    return !!at && endsChain(t, at);
+  }) && workInBase(root) && hasLanded(root);
 }
 
 /** What closing `task` does to the ideas it carries. Read-only. */
@@ -192,7 +182,14 @@ export function planTodoClosure(task: TaskRow): TodoClosure[] {
     put(root.todo_id, 'done', osTest, waits);
     if (code.todo_id !== root.todo_id) put(code.todo_id, 'done', osTest, waits);
   };
-  switch (task.type) {
+  // A step of a user pipeline closes no idea by being DONE, the chore a chain
+  // starts on included: the chain lands by its merge (or a task marked
+  // merged), else on its terminal step.
+  const own = userChainOfStep(task);
+  const landsByItself = task.type === 'merge' || (task.type === 'code' && !!task.merged_commit_sha);
+  if (own && !landsByItself) {
+    if (endsChain(task, own) && workInBase(own.root)) landed(own.root);
+  } else switch (task.type) {
     case 'merge':
       if (!task.merged_commit_sha) break;
       for (const root of codeRootsOfMerge(task)) landed(root);

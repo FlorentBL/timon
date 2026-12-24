@@ -52,6 +52,12 @@ export type ProposalKind = {
    */
   revalidate: (payload: unknown, owner: UserRow, req: Request) => ProposalProblem[];
   /**
+   * Whether this caller may apply such a proposal at all (a right the person
+   * lacks, not a payload gone stale): a problem answers 403 and the proposal
+   * stays pending. Checked before `revalidate`.
+   */
+  authorize?: (req: Request) => ProposalProblem[];
+  /**
    * A kind the DAEMON applies (a trigger), not the browser. Runs inside the
    * transaction that claims the proposal: a problem returned, or a throw, rolls
    * the claim back and the proposal stays pending. `after` runs once committed
@@ -336,6 +342,11 @@ export function registerLayoutProposalRoutes(app: Router, opts: ProposalRouteOpt
     }
     if (body.data.decision === 'applied' && row.status === 'pending') {
       const kind = KINDS.get(row.kind);
+      const refused = kind?.authorize?.(req) ?? [];
+      if (refused.length) {
+        res.status(403).json({ error: 'forbidden', problems: refused });
+        return;
+      }
       const problems = kind ? kind.revalidate(layoutProposalView(row).payload, user, req) : [{ code: 'unknown_kind', message: row.kind }];
       if (problems.length) {
         res.status(409).json({ error: 'stale', problems });

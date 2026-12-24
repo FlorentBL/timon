@@ -28,13 +28,17 @@ function normalizeVerdict(raw: unknown): Verdict {
   return 'unknown';
 }
 
-/** Tries to extract structured feedback (`suggested_fixes`/`findings`) from a
- *  JSON block present in the comment, even if the JSON is truncated: first a
- *  strict parse, then a minimal repair (closing the open
- *  braces/brackets). Returns null if nothing usable. */
-function extractJsonFeedback(comment: string): string | null {
+/** The structured details of a review comment. Both null when it carries
+ *  nothing usable. */
+export type ReviewDetails = { findings: string[] | null; suggested_fixes: string | null };
+
+/** Reads `findings` / `suggested_fixes` from a JSON block present in the
+ *  comment, even if the JSON is truncated: first a strict parse, then a
+ *  minimal repair (closing the open braces/brackets). A variant that parses
+ *  without either detail gives way to the next one. */
+export function parseReviewJsonDetails(comment: string): ReviewDetails {
   const start = comment.indexOf('{');
-  if (start < 0) return null;
+  if (start < 0) return { findings: null, suggested_fixes: null };
   const candidate = comment.slice(start);
   for (const text of [candidate, repairTruncatedJson(candidate)]) {
     if (!text) continue;
@@ -42,13 +46,28 @@ function extractJsonFeedback(comment: string): string | null {
       const j = JSON.parse(text) as { suggested_fixes?: unknown; findings?: unknown };
       const fix = typeof j.suggested_fixes === 'string' && j.suggested_fixes.trim()
         ? j.suggested_fixes.trim() : null;
-      const find = Array.isArray(j.findings)
-        ? j.findings.map((f) => `- ${typeof f === 'string' ? f : JSON.stringify(f)}`).join('\n')
+      const findings = Array.isArray(j.findings)
+        ? j.findings.map((f) => (typeof f === 'string' ? f : JSON.stringify(f)))
         : null;
-      if (fix ?? find) return fix ?? find;
+      if (fix !== null || (findings !== null && findings.length > 0)) return { findings, suggested_fixes: fix };
     } catch { /* try the repaired variant, then give up */ }
   }
-  return null;
+  return { findings: null, suggested_fixes: null };
+}
+
+/** The plain-text `suggested_fixes:` paragraph, the fallback when the JSON
+ *  block is missing or unusable. */
+export function parsePlainSuggestedFixes(comment: string): string | null {
+  const m = /suggested[ _-]?fixes\s*[:=]\s*([\s\S]+?)(?:\n\s*\n|$)/i.exec(comment);
+  return m ? m[1]!.trim() : null;
+}
+
+/** The feedback a JSON block gives the coder: the suggested fixes, else the
+ *  findings as a list. Null if nothing usable. */
+function extractJsonFeedback(comment: string): string | null {
+  const { findings, suggested_fixes: fix } = parseReviewJsonDetails(comment);
+  if (fix !== null) return fix;
+  return findings && findings.length > 0 ? findings.map((f) => `- ${f}`).join('\n') : null;
 }
 
 /** Closes the strings/arrays/objects left open by a truncation, to
@@ -102,10 +121,9 @@ export function parseReviewVerdict(comment: string | null): ParsedReview {
     const v = normalizeVerdict(m[1]);
     if (v === 'pass') return { verdict: 'pass', feedback: null };
     if (v === 'changes_requested') {
-      const fbMatch = /suggested[ _-]?fixes\s*[:=]\s*([\s\S]+?)(?:\n\s*\n|$)/i.exec(comment);
       return {
         verdict: 'changes_requested',
-        feedback: extractJsonFeedback(comment) ?? (fbMatch ? fbMatch[1]!.trim() : trimmed),
+        feedback: extractJsonFeedback(comment) ?? parsePlainSuggestedFixes(comment) ?? trimmed,
       };
     }
   }

@@ -142,6 +142,15 @@ export type PluginTriggerTestOptions = {
  */
 export type PluginAutomationErrorCode = 'invalid' | 'not_found' | 'conflict' | 'forbidden' | 'quota' | 'unavailable';
 
+/**
+ * @deprecated The events of the legacy pipeline templates (`ctx.pipelines`):
+ * `pipeline_created`, `pipeline_updated`, `pipeline_deleted`,
+ * `pipeline_run_started`. Kanban pipelines replace them
+ * (`ctx.kanban.pipelines`). Still emitted.
+ */
+export type PluginLegacyPipelineEventKind =
+  | 'pipeline_created' | 'pipeline_updated' | 'pipeline_deleted' | 'pipeline_run_started';
+
 export type PluginAutomationEventKind =
   | 'routine_created'
   | 'routine_updated'
@@ -149,10 +158,7 @@ export type PluginAutomationEventKind =
   | 'trigger_created'
   | 'trigger_updated'
   | 'trigger_removed'
-  | 'pipeline_created'
-  | 'pipeline_updated'
-  | 'pipeline_deleted'
-  | 'pipeline_run_started'
+  | PluginLegacyPipelineEventKind
   | 'workflow_run_started'
   | 'workflow_run_cancelled';
 
@@ -171,6 +177,7 @@ export type PluginTriggerEvent = Readonly<{
   origin: AutomationOrigin;
 }>;
 
+/** @deprecated Lifecycle of a legacy pipeline template (`ctx.pipelines`); Kanban pipelines replace them. Still emitted. */
 export type PluginPipelineEvent = Readonly<{
   kind: 'pipeline_created' | 'pipeline_updated' | 'pipeline_deleted';
   pipelineId: string;
@@ -178,6 +185,7 @@ export type PluginPipelineEvent = Readonly<{
   origin: AutomationOrigin;
 }>;
 
+/** @deprecated Run of a legacy pipeline template (`ctx.pipelines`); a task follows its Kanban pipeline on its own. Still emitted. */
 export type PluginPipelineRunStartedEvent = Readonly<{
   kind: 'pipeline_run_started';
   runId: string;
@@ -197,11 +205,23 @@ export type PluginWorkflowRunEvent = Readonly<{
 export type PluginAutomationEvent =
   | PluginRoutineEvent | PluginTriggerEvent | PluginPipelineEvent | PluginPipelineRunStartedEvent | PluginWorkflowRunEvent;
 
-/** The events of one kind, for `ctx.events.on(kind, handler)`. */
+/**
+ * The events of one kind, for `ctx.events.on(kind, handler)`. The legacy
+ * pipeline kinds are spelled out so each one carries its deprecation.
+ */
 export type PluginAutomationEventMap = {
-  [K in PluginAutomationEventKind]: PluginAutomationEvent extends infer E
+  [K in Exclude<PluginAutomationEventKind, PluginLegacyPipelineEventKind>]: PluginAutomationEvent extends infer E
     ? E extends { kind: infer Kd } ? (K extends Kd ? E : never) : never
     : never;
+} & {
+  /** @deprecated A legacy pipeline template was created (`ctx.pipelines`); use `ctx.kanban.pipelines`. Still emitted. */
+  pipeline_created: PluginPipelineEvent;
+  /** @deprecated A legacy pipeline template was updated (`ctx.pipelines`); use `ctx.kanban.pipelines`. Still emitted. */
+  pipeline_updated: PluginPipelineEvent;
+  /** @deprecated A legacy pipeline template was deleted (`ctx.pipelines`); use `ctx.kanban.pipelines`. Still emitted. */
+  pipeline_deleted: PluginPipelineEvent;
+  /** @deprecated A legacy pipeline template started a run (`ctx.pipelines`); a task follows its Kanban pipeline on its own. Still emitted. */
+  pipeline_run_started: PluginPipelineRunStartedEvent;
 };
 
 export type PluginAutomationEventHandler = (ev: PluginAutomationEvent) => void | Promise<void>;

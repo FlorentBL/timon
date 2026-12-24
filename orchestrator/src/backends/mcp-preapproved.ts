@@ -191,6 +191,10 @@ export const PRE_APPROVED_MCP_TOOLS: readonly string[] = Object.freeze([
   'mcp__timon__widgets_preset_save',
   // Same for computer use: the proposal is a card, and only a person's click widens an agent's access.
   'mcp__timon__computer_use_propose',
+  // Same for a Kanban pipeline or step: the proposal is a card, only a person's click stores it.
+  'mcp__timon__kanban_pipeline_propose',
+  'mcp__timon__kanban_step_propose',
+  'mcp__timon__kanban_proposal_get',
   'mcp__timon__islands_get',
   'mcp__timon__islands_propose',
   'mcp__timon__islands_preset_save',

@@ -41,6 +41,7 @@ import type {
 } from './forge.js';
 import type { PluginGoogle, PluginGoogleEventKind, PluginGoogleEventMap } from './google.js';
 import type { Router } from './http.js';
+import type { PluginApprovals, PluginKanbanPipelineEventKind, PluginKanbanPipelineEventMap, PluginApprovalEventKind, PluginKanbanPipelines } from './kanban-pipelines.js';
 import type { PluginPublicImage, PluginPublicImageOptions } from './public-images.js';
 import type { ScopedChat, ScopedLayout } from './layout.js';
 import type {
@@ -289,7 +290,27 @@ export type PluginContext = {
      * (`PluginTodoErrorCode`).
      */
     todos: PluginTodos;
+    /**
+     * Kanban pipelines (API 37), `kanban-pipelines:read` / `kanban-pipelines:write`
+     * / `kanban-pipelines:extend` — never implied by the legacy `pipelines:*`.
+     * A plugin reads the built-ins and the pipelines it owns (owner
+     * `plugin:<id>`) and writes only those; in a request, writing also needs the
+     * account's `kanban-pipelines:manage`. A step's LLM is a person's choice:
+     * a definition that sets one is refused (`denied`). Errors carry a `code`
+     * and `issues` (path and step id, never a value) like the REST routes.
+     * `registerStepKind` / `registerProof` contribute a daemon-run job step and
+     * a proof, named `<plugin-id>:<id>`; both go when the plugin unloads, and a
+     * chain that needs them then waits (`plugin_missing`).
+     */
+    pipelines: PluginKanbanPipelines;
   };
+  /**
+   * The approvals waiting on the caller's chains (API 37), `approvals:read`.
+   * Deciding stays a person's gesture in the app: there is no `resolve`. The
+   * events are `approval_pending` / `approval_resolved` (`events:subscribe`
+   * + `approvals:read`).
+   */
+  approvals: PluginApprovals;
   /**
    * Retire the hand-made triggers this plugin supersedes, `triggers:disable`.
    * Lists what the caller may see (no secret, no action body) and switches a
@@ -352,15 +373,28 @@ export type PluginContext = {
    * `pluginPolicy.spawn` approval and one unit of quota per step, all or nothing:
    * refused, `code: 'forbidden'` and no step opens. Errors carry a `code`
    * (`PluginAutomationErrorCode`).
+   * @deprecated Legacy templates, kept working unchanged. Kanban pipelines
+   * replace them (https://docs.timon-ai.com/usage/kanban#custom-pipelines);
+   * their plugin facade is `ctx.kanban.pipelines`.
    */
   pipelines: {
+    /** @deprecated Read Kanban pipelines instead (`ctx.kanban.pipelines`). */
     list(): Promise<Array<PluginPipeline | PluginOwnPipeline>>;
+    /** @deprecated Read Kanban pipelines instead (`ctx.kanban.pipelines`). */
     get(pipelineId: string): Promise<PluginPipeline | PluginOwnPipeline | undefined>;
+    /** @deprecated Write Kanban pipelines instead (`ctx.kanban.pipelines`). */
     create(input: PluginPipelineInput): Promise<PluginOwnPipeline>;
-    /** `false` for a pipeline the plugin cannot see. */
+    /**
+     * `false` for a pipeline the plugin cannot see.
+     * @deprecated Write Kanban pipelines instead (`ctx.kanban.pipelines`).
+     */
     delete(pipelineId: string): Promise<boolean>;
+    /** @deprecated A task follows its Kanban pipeline on its own (`ctx.kanban.pipelines`). */
     run(pipelineId: string, input?: Record<string, unknown>): Promise<PluginPipelineRun>;
-    /** `undefined` for a run the caller could not have started. */
+    /**
+     * `undefined` for a run the caller could not have started.
+     * @deprecated A task follows its Kanban pipeline on its own (`ctx.kanban.pipelines`).
+     */
     runStatus(runId: string): Promise<PluginPipelineRunStatus | undefined>;
   };
   /**
@@ -813,6 +847,8 @@ export type PluginContext = {
      * `events:subscribe` and a read permission of the entity (`routines:read`,
      * `triggers:read`, `pipelines:read`, `workflows:read`; the write/run ones
      * count). The final status of a workflow run is the `workflow_run` event.
+     * The four `pipeline_*` kinds are deprecated with `ctx.pipelines`: they
+     * still fire for the legacy templates, Kanban pipelines replace them.
      */
     on<K extends PluginAutomationEventKind>(kind: K, handler: (ev: PluginAutomationEventMap[K]) => void | Promise<void>): () => void;
     /**
@@ -832,6 +868,14 @@ export type PluginContext = {
      * only for the accounts granted to this plugin. They run as the plugin itself.
      */
     on<K extends PluginGoogleEventKind>(kind: K, handler: (ev: PluginGoogleEventMap[K]) => void | Promise<void>): () => void;
+    /**
+     * API 37: `kanban_pipeline_created|updated|deleted` also need
+     * `kanban-pipelines:read` (or `:write`) and concern the pipelines THIS
+     * plugin owns, whoever writes them (`origin`). `approval_pending` /
+     * `approval_resolved` also need `approvals:read` and reach the plugin as a
+     * read of the chain's root task would.
+     */
+    on<K extends PluginKanbanPipelineEventKind | PluginApprovalEventKind>(kind: K, handler: (ev: PluginKanbanPipelineEventMap[K]) => void | Promise<void>): () => void;
     /**
      * API 33: `account_link_accepted|declined|revoked|suspended|resumed` also
      * need `accounts:act-for`; only for this plugin's own links. They run as

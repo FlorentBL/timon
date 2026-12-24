@@ -1,0 +1,3 @@
+timon task create --type code --pipeline full --base feat/exporter --project briefs --title 'Exporter core' --description '<part brief>'
+timon task create --type code --pipeline full --plan-group front --base feat/exporter --project briefs --title 'Exporter UI' --description '<part brief>'
+timon task create --type merge --landing pr --base feat/exporter --project briefs --deps <IDS of the code tasks> --title 'Pull request — CSV exporter' --description '<what the pull request carries>'

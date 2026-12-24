@@ -1,6 +1,6 @@
 {
   "pipelinesPage": {
-    "title": "Pipelines",
+    "title": "Pipelines (anciens)",
     "subtitle": "Modèles de workflow multi-agents",
     "empty": "Aucun pipeline pour l'instant.",
     "stepCount": "{count, plural, one {# étape} other {# étapes}}",
@@ -16,6 +16,8 @@
     "launch": "Lancer",
     "invalidJson": "JSON invalide : {error}",
     "runCreated": "Exécution {id} créée ({count, plural, one {# tâche} other {# tâches}})",
-    "importFailed": "Impossible d'importer le pipeline"
+    "importFailed": "Impossible d'importer le pipeline",
+    "deprecatedNotice": "Ces anciens modèles de pipeline fonctionnent toujours, mais les pipelines Kanban les remplacent : le nouveau travail se fait là-bas.",
+    "deprecatedLink": "Ouvrir les pipelines Kanban"
   }
 }

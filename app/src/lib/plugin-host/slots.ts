@@ -262,10 +262,38 @@ export type PageOptions = {
   bareRoute?: boolean;
 };
 
+/**
+ * The section of a project's panel a `project.settings` row goes in (client
+ * API 37). Without one, the row sits under "Integrations", as before.
+ *
+ * Copy of the SDK's `ProjectSettingsSectionOptions`, held to it by
+ * `app/sdk-guards/sdk-mirrors.ts`.
+ */
+export type ProjectSettingsSectionOptions = {
+  /**
+   * The section's id (lowercase letters, digits, `.`, `_`, `-`; 40
+   * characters at most). Rows of several plugins naming the same id share
+   * one section.
+   */
+  id: string;
+  /**
+   * The section's title. A plugin passes its own translated text; a key of
+   * the app's locale files is translated when the panel paints it.
+   */
+  label: string;
+  /**
+   * The product section it follows (`project`, `agents`, `work`, `usage`,
+   * `git`, `services`, `integrations`). Absent or unknown: after them all.
+   */
+  after?: string;
+};
+
 export type SlotEntry = {
   id: string;
   pluginId: string;
   key?: string;
+  /** See `RegisterOptions.section`. */
+  section?: ProjectSettingsSectionOptions;
   widget?: WidgetOptions;
   island?: IslandContentOptions;
   /** See `RegisterOptions.view`. */
@@ -350,6 +378,12 @@ export type RegisterOptions = {
    */
   mascotPart?: MascotPart;
   /**
+   * The section of a project's panel a `project.settings` row goes in
+   * (client API 37), refused on any other slot. Without it, the row sits
+   * under "Integrations"; a host older than 37 ignores it the same way.
+   */
+  section?: ProjectSettingsSectionOptions;
+  /**
    * Where the entry sits in a list slot. Lower comes first.
    *
    * A nav rail is a list whose ORDER carries meaning — Cockpit above Brain,
@@ -420,13 +454,28 @@ function mascotPartRefusal(options: RegisterOptions): string | null {
   return null;
 }
 
+const SECTION_ID_RE = /^[a-z0-9][a-z0-9._-]{0,39}$/;
+
+/** Why a `section` option is refused, or null: read for `project.settings` only, with an id and a label. */
+function sectionRefusal(options: RegisterOptions): string | null {
+  const section = options.section;
+  if (section === undefined) return null;
+  if (options.slot !== PROJECT_SETTINGS_SLOT) return `\`section\` is read for \`${PROJECT_SETTINGS_SLOT}\` only (slot: ${options.slot})`;
+  if (typeof section?.id !== 'string' || !SECTION_ID_RE.test(section.id)) {
+    return `plugin \`${options.pluginId}\`: a section needs an \`id\` (a-z, 0-9, \`.\`, \`_\` and \`-\`, up to 40 characters)`;
+  }
+  if (typeof section.label !== 'string' || !section.label.trim()) return `plugin \`${options.pluginId}\`: section \`${section.id}\` needs a \`label\``;
+  if (section.after !== undefined && typeof section.after !== 'string') return `plugin \`${options.pluginId}\`: section \`${section.id}\`: \`after\` is a section id`;
+  return null;
+}
+
 /** A component for an entry that is data only (a mascot part): it is never painted. */
 const NOTHING: ComponentType = () => null;
 
 export function register(options: RegisterOptions, Component: ComponentType = NOTHING): () => void {
   const slot = slots.get(options.slot);
   if (!slot) throw new Error(`Slot not declared: ${options.slot}`);
-  const refusal = dictationRefusal(options, slot) ?? mascotPartRefusal(options);
+  const refusal = dictationRefusal(options, slot) ?? mascotPartRefusal(options) ?? sectionRefusal(options);
   if (refusal) throw new Error(refusal);
   warnDeprecatedSlot(options);
   const id = `${options.pluginId}:${++sequence}`;
@@ -464,7 +513,7 @@ export function register(options: RegisterOptions, Component: ComponentType = NO
   }
 
   slot.entries.set(entryKey, {
-    id, pluginId: options.pluginId, key: options.key, Component,
+    id, pluginId: options.pluginId, key: options.key, section: options.section, Component,
     widget: options.widget, island: options.island, view: options.view, page: options.page, dictation: options.dictation, mascotPart: options.mascotPart, fallback: options.fallback,
     order: options.order ?? Number.POSITIVE_INFINITY, seq: sequence,
   });
@@ -824,6 +873,16 @@ export const CONFLICT_DIALOG_SLOT = 'forge.conflict.dialog';
 export const PULL_REQUEST_DIALOG_SLOT = 'kanban.pull.dialog';
 
 /**
+ * Slot of the Kanban pipelines editor, the body of the `/kanban/pipelines`
+ * page: the list of pipelines, the canvas of the selected one and the
+ * inspector of its selected step. The occupant reads `usePipelineEditor()`
+ * (client API 21) and paints; the page keeps the reads, the selection and the
+ * roles' resolution. A boot slot like `kanban.pull.dialog`: the product's
+ * editor is the fallback and comes back when a replacement leaves.
+ */
+export const PIPELINE_EDITOR_SLOT = 'kanban.pipeline.editor';
+
+/**
  * Slot of the rows plugins add to a project's settings (client API 19), in the
  * project's window under "Integrations": one row each, a title and a status on
  * the left, one action on the right, the rest in a "…" menu. The occupant reads
@@ -1061,6 +1120,7 @@ function declareBootSlots(): void {
   declareSlot(PUBLISH_DIALOG_SLOT, 'single');
   declareSlot(CONFLICT_DIALOG_SLOT, 'single');
   declareSlot(PULL_REQUEST_DIALOG_SLOT, 'single');
+  declareSlot(PIPELINE_EDITOR_SLOT, 'single');
   declareSlot(PAGE_TOC_SLOT, 'single');
   declareSlot(PROJECT_SETTINGS_SLOT, 'list');
   declareSlot(PROJECT_SIGNAL_SLOT, 'list');

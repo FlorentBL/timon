@@ -1,0 +1,3 @@
+timon task create --type code --pipeline code-group --group-id <GROUP> --title 'Exporter core' --description '<part brief>'
+timon task create --type code --pipeline code-group --group-id <GROUP> --plan-group front --title 'Exporter UI' --description '<part brief>'
+timon task create --type merge --group-id <GROUP> --deps <IDS of the code tasks> --title 'Grouped merge — <chantier>' --description '<consolidation>'
