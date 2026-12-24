@@ -938,7 +938,7 @@ export function createPluginContext(
     });
   };
 
-  // Kanban pipelines (API 25): `read` is opened by `write` too; writing in a
+  // Kanban pipelines (API 37): `read` is opened by `write` too; writing in a
   // request also needs the account's `kanban-pipelines:manage`, as the routes.
   const kanbanPipelines = (write: boolean): ScopedKanbanPipelines => {
     composition();

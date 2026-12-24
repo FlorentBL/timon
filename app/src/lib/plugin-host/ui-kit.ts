@@ -271,7 +271,7 @@ export const UI_KIT = {
   // page read through the daemon, `refresh`, the placed gestures and `run`, the check log and
   // the diff; the occupant draws the window, the reads and the gestures stay the host's.
   usePullRequestDialog,
-  // The Kanban pipelines editor (client API 25, `kanban.pipeline.editor`): the pipelines the
+  // The Kanban pipelines editor (client API 37, `kanban.pipeline.editor`): the pipelines the
   // account sees, the selected one and its selected step, the agents of the project in
   // context; the occupant paints, the reads and the selection stay the page's.
   usePipelineEditor,

@@ -155,17 +155,6 @@ export function chainRoundOf(task: TaskRow, rootId: string): number {
   return Math.max(1, task.iteration, ...rounds);
 }
 
-/** Does a task the daemon created for step `stepId` already follow `taskId`? */
-function hasStepChild(taskId: string, stepId: string): boolean {
-  for (const t of dbApi.listTasks()) {
-    if (t.chain_step_id !== stepId) continue;
-    let deps: string[];
-    try { deps = JSON.parse(t.deps) as string[]; } catch { continue; }
-    if (deps.includes(taskId)) return true;
-  }
-  return false;
-}
-
 // Parsing a review verdict lives in `review-verdict.ts`: it is shared with the
 // dispatcher (dispatch gate for pre-created merge tasks). Re-exported here so
 // existing imports keep working.
@@ -878,7 +867,7 @@ async function followStep(
     return true;
   }
   if (next.kind !== 'spawned') return false;
-  if (hasStepChild(task.id, next.step.id)) {
+  if (dbApi.hasStepChild(task.id, next.step.id)) {
     console.log(`[verification] ${task.type} ${task.id} → step ${next.step.id} already created, skip`);
     return true;
   }
@@ -1338,11 +1327,13 @@ export async function reconcileMissingChangesRequested(): Promise<void> {
  */
 export async function reconcileMissingUserSteps(): Promise<void> {
   const cutoff = Date.now() - RECONCILE_MAX_AGE_MS;
-  for (const task of dbApi.listTasks('DONE')) {
-    // A person's step closes as a chore; a chore that stands for no step is
-    // skipped just below.
-    if (task.type !== 'code' && task.type !== 'review' && task.type !== 'merge' && task.type !== 'doc' && task.type !== 'chore') continue;
-    if (task.updated_at < cutoff) continue;
+  // A person's step closes as a chore; a chore that stands for no step is
+  // skipped just below. Sorted as `listTasks` is: a step replayed first may
+  // settle what a later one finds.
+  const finishedTasks = (['code', 'review', 'merge', 'doc', 'chore'] as const)
+    .flatMap((type) => dbApi.listDoneTasksSince(type, cutoff))
+    .sort((a, b) => b.priority - a.priority || a.created_at - b.created_at);
+  for (const task of finishedTasks) {
     const chain = dbApi.chainDefinitionOf(task);
     if (chain.source !== 'frozen' || chain.definition.builtin || !chain.rootId) continue;
     // Only a step the daemon chains: a review or merge created by hand, a
@@ -1357,18 +1348,23 @@ export async function reconcileMissingUserSteps(): Promise<void> {
     // not a pass of this step.
     const approval = approvalStateOf(task);
     if (approval === 'changes_requested') continue;
-    const next = nextStep(chain.definition, {
-      step, outcome, iteration: chainRoundOf(task, chain.rootId), approval, visits: visitsOf(task, chain.rootId, chain.definition),
-    });
+    const finished = { step, outcome, iteration: chainRoundOf(task, chain.rootId), approval };
+    const next = nextStep(chain.definition, finished);
     if (next.kind !== 'spawned') continue;
+    // The visit budgets read the whole chain: asked last, only about a step
+    // that is still missing.
+    const { definition, rootId } = chain;
+    const withinVisitBudget = (): boolean =>
+      nextStep(definition, { ...finished, visits: visitsOf(task, rootId, definition) }).kind === 'spawned';
     const root = dbApi.getTask(chain.rootId);
     if (!root || root.status === 'BLOCKED') continue;
     // A review outside its chain's labels (created by hand) is not one of the
     // steps the daemon chains.
     if (task.type === 'review' && !task.verification_root_id) continue;
     const kind = next.step.kind;
-    if (hasStepChild(task.id, next.step.id)) continue;
+    if (dbApi.hasStepChild(task.id, next.step.id)) continue;
     if (kind === 'doc') {
+      if (!withinVisitBudget()) continue;
       // A doc step is `doc-task.ts`'s to create, with its own guards (a doc
       // past the terminal step waits for the work to land, and for nothing
       // else to depend on it) and its idempotency: replayed through it, never
@@ -1380,7 +1376,7 @@ export async function reconcileMissingUserSteps(): Promise<void> {
       } catch (err) {
         console.error(`[verification] reconcile: failed on ${task.id}: ${(err as Error).message}`);
       }
-      if (hasStepChild(task.id, next.step.id)) {
+      if (dbApi.hasStepChild(task.id, next.step.id)) {
         console.warn(`[verification] reconcile: ${task.type} ${task.id} of pipeline ${chain.definition.id} had no doc step → caught up`);
       }
       continue;
@@ -1390,10 +1386,11 @@ export async function reconcileMissingUserSteps(): Promise<void> {
       // A code step whose branch steps are skipped still asks the person's
       // step past them: caught up until it exists, then left alone.
       const past = task.type === 'code' ? personPastBranchSteps(chain.definition, step) : null;
-      if (past && hasStepChild(task.id, past.person.id)) continue;
+      if (past && dbApi.hasStepChild(task.id, past.person.id)) continue;
       if (task.type === 'code' && task.merged_commit_sha && !past) continue;
     }
     if (task.type === 'review' && task.verification_root_id && findNextIteration(task, task.verification_root_id)) continue;
+    if (!withinVisitBudget()) continue;
     console.warn(`[verification] reconcile: ${task.type} ${task.id} of pipeline ${chain.definition.id} has no ${kind} step → catch-up`);
     try {
       await runVerificationChain(task, chain);

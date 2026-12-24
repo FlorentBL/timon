@@ -197,16 +197,6 @@ import { classifyAddress } from './net-guard.js';
  * Projects view's "To do" band. A manifest naming the slot must declare 24:
  * a host 23 has neither the slot nor the hook (docs/SDK-COMPAT.md §148).
  *
- * 25 — Kanban pipelines. The `kanban.pipeline.editor` slot, the editor of the
- * Kanban pipelines (`usePipelineEditor`): a manifest naming it must declare
- * 25. And `ctx.kanban.pipelines` (the Kanban pipelines a plugin owns, the
- * step kinds and proofs it contributes) and `ctx.approvals` (the pending
- * approvals of the caller's chains), under `kanban-pipelines:read` /
- * `:write` / `:extend` and `approvals:read`, with the events
- * `kanban_pipeline_*` and `approval_*`: a manifest declaring one of these
- * permissions must declare 25. They were numbered 21 on their branch, written
- * before `main` shipped 21 to 24, so they moved to 25.
- *
  * 26 — the host half can ask the operator for approval of mission spawning
  * or a declared HTTP host with `ctx.permissions.request`, and a manifest can
  * declare the remote MCP servers it may ask to attach (`mcpServers`).
@@ -216,9 +206,8 @@ import { classifyAddress } from './net-guard.js';
  * `contextWindow` (tokens): a positive integer reaches the catalogue for a
  * model the profile gives no window, below the profile's own figure and the
  * one the user typed. Additive and not gated: an older Timon drops the field,
- * so a provider that needs the gauge filled declares 27. 25 and 26 were
- * taken by the two waves above, written before it
- * (docs/SDK-COMPAT.md §156, §157, §158).
+ * so a provider that needs the gauge filled declares 27. 25 was never
+ * published and 26 is the wave above (docs/SDK-COMPAT.md §156, §157, §158).
  *
  * 28 — a plugin's profile on the official Responses provider. A profile
  * registered with `ctx.backends.registerProfile` on a provider the release
@@ -276,8 +265,19 @@ import { classifyAddress } from './net-guard.js';
  * conversation of its own instead of resuming the latest one its agent had for
  * the same owner, which every job of a plugin shares. A daemon before it
  * ignores the option, and resumes.
+ *
+ * 37 — Kanban pipelines. The `kanban.pipeline.editor` slot, the editor of the
+ * Kanban pipelines (`usePipelineEditor`): a manifest naming it must declare
+ * 37. And `ctx.kanban.pipelines` (the Kanban pipelines a plugin owns, the
+ * step kinds and proofs it contributes) and `ctx.approvals` (the pending
+ * approvals of the caller's chains), under `kanban-pipelines:read` /
+ * `:write` / `:extend` and `approvals:read`, with the events
+ * `kanban_pipeline_*` and `approval_*`: a manifest declaring one of these
+ * permissions must declare 37. In the browser, a `project.settings` row may
+ * name a `section` of its own. Not 25, the number their branch took: daemons
+ * publishing 26 to 36 shipped without them and would accept such a plugin.
  */
-export const PLUGIN_API_VERSION = 36;
+export const PLUGIN_API_VERSION = 37;
 
 /** First contract that knows `license.features` and `ctx.license.entitled`. */
 export const LICENSE_FEATURES_API_VERSION = 32;
@@ -307,7 +307,7 @@ export const GOOGLE_API_VERSION = 22;
 export const MCP_PLUGIN_ROUTE_API_VERSION = 22;
 
 /** First contract that knows `ctx.kanban.pipelines`, `ctx.approvals` and their permissions. */
-export const KANBAN_PIPELINES_API_VERSION = 25;
+export const KANBAN_PIPELINES_API_VERSION = 37;
 
 /** The permissions of {@link KANBAN_PIPELINES_API_VERSION}. */
 const KANBAN_PIPELINE_PERMISSIONS: readonly string[] = [
@@ -371,7 +371,7 @@ export const SLOT_API_VERSIONS: Readonly<Record<string, number>> = Object.freeze
   'agents.workspace.menu': 23,
   'agents.help.item': 23,
   'project.signal': 24,
-  'kanban.pipeline.editor': 25,
+  'kanban.pipeline.editor': 37,
 });
 
 /** A public path relative to the plugin prefix: lowercase segments or `:name` parameters, never a wildcard. */
@@ -531,7 +531,7 @@ export const PLUGIN_PERMISSIONS = [
   'http:public-images',
   // API 22 — Gmail, Calendar and Drive of the Google accounts granted to the plugin (`ctx.google`). Sensitive.
   'google:use',
-  // API 25 — Kanban pipelines and approvals (`ctx.kanban.pipelines`,
+  // API 37 — Kanban pipelines and approvals (`ctx.kanban.pipelines`,
   // `ctx.approvals`). Never implied by the legacy `pipelines:*`.
   'kanban-pipelines:read',
   'kanban-pipelines:write',
@@ -1596,7 +1596,7 @@ export function readManifest(
   if (manifest.permissions.includes('http:public-images') && manifest.apiVersion < PUBLIC_IMAGES_API_VERSION) {
     return fail('manifest', `permission \`http:public-images\` needs \`apiVersion: ${PUBLIC_IMAGES_API_VERSION}\` or later`);
   }
-  // `ctx.kanban.pipelines` and `ctx.approvals` are contract 25.
+  // `ctx.kanban.pipelines` and `ctx.approvals` are contract 37.
   const kanbanPipelines = manifest.permissions.find((permission) => KANBAN_PIPELINE_PERMISSIONS.includes(permission));
   if (kanbanPipelines && manifest.apiVersion < KANBAN_PIPELINES_API_VERSION) {
     return fail('manifest', `permission \`${kanbanPipelines}\` needs \`apiVersion: ${KANBAN_PIPELINES_API_VERSION}\` or later`);

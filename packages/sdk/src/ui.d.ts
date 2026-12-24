@@ -2854,7 +2854,7 @@ declare module '@timon/ui' {
     updated_at: number | null;
   };
   /**
-   * The Kanban pipelines editor (client API 25), the body of the
+   * The Kanban pipelines editor (client API 37), the body of the
    * `/kanban/pipelines` page. The page reads and writes the pipelines, keeps
    * the selection and one draft per pipeline, and resolves the roles against
    * the project in context; the occupant of `kanban.pipeline.editor` paints
@@ -2909,7 +2909,7 @@ declare module '@timon/ui' {
     /** The issues of the last refused save: the path of the field and, for a step, its id. */
     issues: ReadonlyArray<{ path: Array<string | number>; message: string; step?: string }>;
   };
-  /** The state of the Kanban pipelines editor, for a `kanban.pipeline.editor` occupant (client API 25); `null` outside the page. */
+  /** The state of the Kanban pipelines editor, for a `kanban.pipeline.editor` occupant (client API 37); `null` outside the page. */
   export function usePipelineEditor(): PipelineEditorValue | null;
 
   /**
