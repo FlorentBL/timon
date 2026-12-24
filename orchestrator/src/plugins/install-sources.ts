@@ -32,14 +32,16 @@
  * not listed: npm could not install it in place.
  *
  * What never leaves this module: an absolute path, or the bytes of a file the
- * manifest did not name. The preview carries parsed manifest fields, the
- * signature verdict, and the icon/cover the manifest declares, inlined as
- * `data:` URLs once confined to the package (`realpath` included — a symlink
- * in a dropped folder must not turn the preview into a file reader).
+ * manifest did not name, its README and changelog aside. The preview carries
+ * parsed manifest fields, the signature verdict, the images the manifest
+ * declares, inlined as `data:` URLs once confined to the package (`realpath`
+ * included — a symlink in a dropped folder must not turn the preview into a
+ * file reader), and those two texts as written: the screen sanitises them.
  */
 import { randomBytes } from 'node:crypto';
 import {
-  cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync,
+  closeSync, cpSync, existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, rmSync, statSync,
+  writeFileSync,
 } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { CONFIG_FILE, config } from '../config/load.js';
@@ -56,8 +58,11 @@ import {
   teamDocumentProblem,
 } from './loader.js';
 import type { TeamDocument } from './team-document.js';
-import { currentNodeRuntime, nodeEngineProblem } from './node-engine.js';
-import { dictationEgressLines, readManifest, type PluginDictationEngineDecl, type PluginManifest } from './manifest.js';
+import { currentNodeRuntime, nodeEngineProblem, nodeEngineRange } from './node-engine.js';
+import { pluginCategories, type PluginCategory } from './categories.js';
+import {
+  dictationEgressLines, PLUGIN_API_VERSION, readManifest, sensitivePermissions, type PluginDictationEngineDecl, type PluginManifest,
+} from './manifest.js';
 import { PLUGIN_PUBLIC_KEYS, unsignedPluginsAllowed, unsignedTeamPackLoads, type PluginPublicKey } from './pubkey.js';
 import { verifyPluginDirectory } from './signature.js';
 import {
@@ -82,8 +87,15 @@ export class PluginSourceError extends Error {
   }
 }
 
+/**
+ * Whose key signed a package, from the daemon's own key list and never from a
+ * name the package writes: the maintainers (`timon`), or the catalog, which
+ * also signs what it only checked automatically (`catalog`).
+ */
+export type PluginSigner = 'timon' | 'catalog';
+
 export type SignatureVerdict =
-  | { state: 'signed'; keyId: string }
+  | { state: 'signed'; keyId: string; signer: PluginSigner }
   /** `loads`: whether the daemon would mount it today (developer mode, licence). */
   | { state: 'unsigned'; loads: boolean }
   | { state: 'tampered' };
@@ -174,6 +186,9 @@ export type TeamPreview = {
   warnings: string[];
 };
 
+/** A text file of the package, as its author wrote it (Markdown): cut at {@link TEXT_MAX_BYTES}. */
+export type PreviewText = { text: string; truncated: boolean };
+
 export type PluginPreview = {
   token: string;
   origin: PluginOrigin;
@@ -229,6 +244,24 @@ export type PluginPreview = {
   /** `data:` URLs, never a path. */
   icon: string | null;
   cover: string | null;
+  /** Empty for a package of the catalog, whose page shows them; so are `readme` and `changelog`. */
+  screenshots: string[];
+  readme: PreviewText | null;
+  changelog: PreviewText | null;
+  /** Of `permissions`, the sensitive ones. */
+  sensitive: string[];
+  /** Where it is filed, never empty for a manifest that reads. */
+  categories: PluginCategory[];
+  /** Banner colours, `#rrggbb` only. */
+  palette: string[] | null;
+  /** `https://` addresses; `support` may be an e-mail address. */
+  homepage: string | null;
+  repository: string | null;
+  support: string | null;
+  /** `license` of the `package.json`: the author's word. */
+  packageLicense: string | null;
+  /** What it needs of Timon, beside what this Timon has. */
+  requires: { apiVersion: number; daemonApiVersion: number; node: string | null } | null;
   signature: SignatureVerdict;
   manifestError: string | null;
   /**
@@ -236,8 +269,12 @@ export type PluginPreview = {
    * (TODO #763): the refusal, naming both versions. `null` otherwise.
    */
   engineError: string | null;
-  /** Version already installed under the same id or npm name. */
-  installed: { version: string } | null;
+  /**
+   * Version already installed under the same id or npm name. `linked`: this very
+   * package runs from a folder outside the plugins folder (`timon plugin add
+   * ./folder`). Installing swaps the link; the folder's files are not touched.
+   */
+  installed: { version: string; linked: boolean } | null;
   /** npm name of the package gone from this id: what it was granted goes when this one lands (`package-binding.ts`). */
   replaces: string | null;
   /**
@@ -330,6 +367,12 @@ const MAX_STAGED = 10;
 const MAX_SCANNED = 200;
 const ICON_MAX_BYTES = 64 * 1024;
 const COVER_MAX_BYTES = 2 * 1024 * 1024;
+/** Each screenshot is held to the cover's bound, and all of them to this one: they travel in one answer. */
+const SCREENSHOTS_MAX = 8;
+const SCREENSHOTS_MAX_BYTES = 8 * 1024 * 1024;
+const TEXT_MAX_BYTES = 256 * 1024;
+const README_RE = /^readme(\.(md|markdown|txt))?$/i;
+const CHANGELOG_RE = /^(changelog|changes|history)(\.(md|markdown|txt))?$/i;
 const ARCHIVE_RE = /\.(tgz|tar\.gz)$/i;
 /** Accepted from a picked path, never listed from the drop folder (see the header). */
 const ZIP_RE = /\.zip$/i;
@@ -774,7 +817,10 @@ export class PluginInstallSources {
 
   private signatureOf(dir: string, manifest: PluginManifest | null = null): SignatureVerdict {
     const verdict = verifyPluginDirectory(dir, this.keys);
-    if (verdict.ok) return { state: 'signed', keyId: verdict.signature.keyId };
+    if (verdict.ok) {
+      const { keyId } = verdict.signature;
+      return { state: 'signed', keyId, signer: this.keys.find((key) => key.keyId === keyId)?.marketplace ? 'catalog' : 'timon' };
+    }
     if (verdict.code === 'tampered') return { state: 'tampered' };
     // The loader's rule: a pure team pack with no SIGNATURE at all does not wait for developer mode.
     const pureTeam = manifest !== null && isPureTeamPack(manifest) && verdict.message === 'SIGNATURE absent';
@@ -1107,6 +1153,8 @@ export class PluginInstallSources {
       : null;
     const blocked = !manifest ? 'manifest' : signature.state === 'tampered' ? 'tampered' : engineError ? 'node-engine' : null;
     const takenOver = manifest !== null && this.takesOver(manifest.id, pkg, dir);
+    // The catalog's page already shows these: its install sheet does not need them.
+    const page = origin !== 'catalog';
     return {
       token,
       origin,
@@ -1137,6 +1185,17 @@ export class PluginInstallSources {
       licenseRequired: manifest?.license.required ?? false,
       icon: manifest?.icon ? inlineImage(dir, manifest.icon, ICON_MAX_BYTES) : null,
       cover: manifest?.cover ? inlineImage(dir, manifest.cover, COVER_MAX_BYTES) : null,
+      screenshots: page ? inlineScreenshots(dir, manifest?.screenshots ?? []) : [],
+      readme: page ? packageText(dir, README_RE) : null,
+      changelog: page ? packageText(dir, CHANGELOG_RE) : null,
+      sensitive: sensitivePermissions(manifest?.permissions ?? []),
+      categories: manifest ? pluginCategories(manifest.categories, manifest.kind) : [],
+      palette: manifest?.palette ?? null,
+      homepage: manifest?.homepage ?? null,
+      repository: manifest?.repository ?? null,
+      support: manifest?.support ?? null,
+      packageLicense: (typeof json.license === 'string' && plainText(json.license, 80)) || null,
+      requires: manifest ? { apiVersion: manifest.apiVersion, daemonApiVersion: PLUGIN_API_VERSION, node: nodeEngineRange(json) } : null,
       signature,
       manifestError: res.ok ? packageProblem : res.message,
       engineError,
@@ -1163,10 +1222,22 @@ export class PluginInstallSources {
     return { pkgs, ids, versions };
   }
 
-  private installedVersion(pkg: string, id: string | null): { version: string } | null {
+  private installedVersion(pkg: string, id: string | null): PluginPreview['installed'] {
     const index = this.installedIndex();
     const version = index.versions.get(pkg) ?? (id ? index.versions.get(`id:${id}`) : undefined);
-    return version === undefined ? null : { version };
+    return version === undefined ? null : { version, linked: index.versions.has(pkg) && this.linkedOutside(pkg) };
+  }
+
+  /**
+   * npm links a local folder. One inside the plugins folder is Timon's own copy
+   * of a picked folder, which an install may replace: only a folder elsewhere is
+   * someone's working copy.
+   */
+  private linkedOutside(pkg: string): boolean {
+    const path = join(this.pluginsRoot, 'node_modules', pkg);
+    try {
+      return lstatSync(path).isSymbolicLink() && !within(realpathSync.native(path), realRoot(this.pluginsRoot));
+    } catch { return false; }
   }
 
   /** Top-level entries of the drop folder that may hold a package. */
@@ -1390,6 +1461,61 @@ function inlineImage(dir: string, declared: string, maxBytes: number): string | 
   // gallery's mask already accepts; raster covers go base64.
   if (resolved.contentType === 'image/svg+xml') return `data:image/svg+xml,${encodeURIComponent(bytes.toString('utf8'))}`;
   return `data:${resolved.contentType};base64,${bytes.toString('base64')}`;
+}
+
+/** `rel` inside `dir` with no link on the way: a file of the package itself, or `null`. */
+function plainFile(dir: string, rel: string): string | null {
+  const file = confinedFile(dir, rel);
+  if (!file) return null;
+  try {
+    let at = dir;
+    for (const segment of relative(dir, resolve(dir, rel)).split(sep)) {
+      at = join(at, segment);
+      if (lstatSync(at).isSymbolicLink()) return null;
+    }
+    return file;
+  } catch { return null; }
+}
+
+/** The stills the manifest declares, in its order, until one bound is reached. */
+function inlineScreenshots(dir: string, declared: readonly string[]): string[] {
+  const out: string[] = [];
+  let left = SCREENSHOTS_MAX_BYTES;
+  for (const rel of new Set(declared)) {
+    if (out.length >= SCREENSHOTS_MAX) break;
+    const file = plainFile(dir, rel);
+    const size = file ? statSync(file).size : Infinity;
+    if (size > left) continue;
+    const image = inlineImage(dir, rel, COVER_MAX_BYTES);
+    if (!image) continue;
+    left -= size;
+    out.push(image);
+  }
+  return out;
+}
+
+/** The README or the changelog at the root of the package, Markdown first; `null` when there is none to read. */
+function packageText(dir: string, name: RegExp): PreviewText | null {
+  try {
+    const found = readdirSync(dir).filter((entry) => name.test(entry)).sort();
+    const entry = found.find((candidate) => /\.(md|markdown)$/i.test(candidate)) ?? found[0];
+    const file = entry ? plainFile(dir, entry) : null;
+    if (!file) return null;
+    const bytes = Buffer.alloc(TEXT_MAX_BYTES + 1);
+    const fd = openSync(file, 'r');
+    let read = 0;
+    try {
+      for (let got = -1; got !== 0 && read < bytes.length; read += got) got = readSync(fd, bytes, read, bytes.length - read, null);
+    } finally { closeSync(fd); }
+    const truncated = read > TEXT_MAX_BYTES;
+    const kept = bytes.subarray(0, Math.min(read, TEXT_MAX_BYTES));
+    // A binary file under that name is not a text to show.
+    if (kept.includes(0)) return null;
+    let text = kept.toString('utf8').replace(/^\uFEFF/, '');
+    // Cut on a line: half a line, or half a character, reads as damage.
+    if (truncated) text = text.slice(0, Math.max(text.lastIndexOf('\n'), 0));
+    return text.trim() ? { text, truncated } : null;
+  } catch { return null; }
 }
 
 /**
