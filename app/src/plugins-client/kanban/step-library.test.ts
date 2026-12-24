@@ -417,10 +417,10 @@ test('the page opens on the tab its address names, and the tabs switch between p
     assert.equal(document.querySelector('[data-pipelines-tab="steps"]')?.getAttribute('aria-selected'), 'true');
     // Two tabs at the same level, each saying in one line what it holds.
     assert.deepEqual(Array.from(document.querySelectorAll('[role="tab"]')).map((el) => el.textContent), ['Pipelines', 'Steps']);
-    assert.match(document.querySelector('[data-pipelines-tab-hint="steps"]')?.textContent ?? '', /step types the pipelines assemble/);
+    assert.match(document.querySelector('[data-pipelines-tab-hint="steps"]')?.textContent ?? '', /step types you build pipelines from/);
     await m.click(document.querySelector('[data-pipelines-tab="pipelines"]'));
     await m.until(() => !document.querySelector('[data-step-library]'), 'the pipelines tab');
-    assert.match(document.querySelector('[data-pipelines-tab-hint="pipelines"]')?.textContent ?? '', /chains a job follows/);
+    assert.match(document.querySelector('[data-pipelines-tab-hint="pipelines"]')?.textContent ?? '', /chains of steps a job follows/);
     assert.equal(window.location.search, '');
     await m.click(document.querySelector('[data-pipelines-tab="steps"]'));
     assert.equal(window.location.search, '?tab=steps');

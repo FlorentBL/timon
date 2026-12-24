@@ -1393,7 +1393,7 @@ test('a step run by a person shows that in its column instead of a model', async
       const panel = modelsPanel('A')!;
       assert.deepEqual(Array.from(panel.querySelectorAll('[data-bloc-row]')).map((row) => row.getAttribute('data-bloc-row')), ['doc']);
       assert.match(panel.querySelector<HTMLElement>('[data-testid="bloc-models-grid"]')!.getAttribute('style')!, /repeat\(2,/, 'a column for the person\'s step');
-      assert.match(panel.textContent!, /Person's step/);
+      assert.match(panel.textContent!, /Manual step/);
       assert.equal(panel.querySelector('[data-bloc-person]')!.textContent, 'run by a person');
     } finally { await r.unmount(); }
   });
@@ -1553,7 +1553,7 @@ test('an agent of several steps shows once; every agent of a step\'s type shows,
       assert.equal(crewFaces('A')[0]!.getAttribute('aria-label'), 'shop.coder. Code · Sonnet. Review · Opus');
       assert.deepEqual(crewNames('B'), ['shop.writer-a', 'shop.writer-b', 'You']);
       assert.match(crewFaces('B')[0]!.getAttribute('aria-label')!, /the least busy of the 2 takes it/);
-      assert.equal(crewFaces('B')[2]!.getAttribute('aria-label'), 'You. Person\'s step · a person');
+      assert.equal(crewFaces('B')[2]!.getAttribute('aria-label'), 'You. Manual step · a person');
     } finally { await r.unmount(); }
   });
 });

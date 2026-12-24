@@ -531,7 +531,7 @@ while the board shows one project, it names that project's agents:
   back to an earlier step, whatever its outcome (a fail in red, a pass in
   green, a timeout in grey), is dashed on the left of the stack with its
   maximum of rounds (**max 3**). Each step a loop can run again says how many
-  times a chain may run it (**runs 10 times at most per chain**). An arrow the
+  times a chain may run it (**runs at most 10 times per chain**). An arrow the
   daemon does not run (a timeout on a step that never expires) is drawn faded,
   **not run**.
 
