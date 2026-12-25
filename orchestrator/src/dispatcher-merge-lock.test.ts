@@ -115,7 +115,9 @@ test('DP-02: a second merge on the same repository waits PENDING, even on anothe
   };
   const stop = startDispatcher(40);
   try {
-    await until(() => dbApi.getTask(otherRepo)?.status !== 'PENDING');
+    // The dispatcher reserves a task (IN_PROGRESS) before it creates the
+    // mission: wait for the mission, not for the status.
+    await until(() => dbApi.getTask(otherRepo)?.mission_id != null);
     await until(() => waits.some((l) => l.includes(sameRepo)));
     await settle(200);
     const launched = dbApi.getTask(otherRepo)!;
@@ -130,7 +132,7 @@ test('DP-02: a second merge on the same repository waits PENDING, even on anothe
     // The running merge ends (blocked here: a DONE merge needs a proven sha):
     // the lock lifts at the next tick.
     dbApi.updateTaskStatus(running, 'BLOCKED', { blockedReason: 'stopped for the test' });
-    await until(() => dbApi.getTask(sameRepo)?.status !== 'PENDING');
+    await until(() => dbApi.getTask(sameRepo)?.mission_id != null);
     const released = dbApi.getTask(sameRepo)!;
     assert.equal(released.status, 'IN_PROGRESS', 'released once no merge runs on A');
     assert.ok(released.mission_id);
