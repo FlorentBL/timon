@@ -71,6 +71,7 @@ Agents & missions:
            --look '{"shape":"round","color":"#d4a373","eyes":"happy","acc":"coffee"}'
                                     (mascot look; --look null clears it)
            --avatar emoji|image|mascot   (head shown; --avatar null = picture, logo, emoji, initial)
+           --team ID                (--team null leaves every team)
     update only: --timeout SECONDS  limit per daemon request or stdin read (default 60)
            --restart-missions       also restart the agent's RUNNING missions now. Without it they are
                                     left alone and pick the change (model, permission mode, tools,
