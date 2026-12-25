@@ -9,6 +9,46 @@ import { isReadOnlySource } from '../../read-only-mission.js';
 import { reauthenticate } from '../http/auth.js';
 import { runSubagent } from './subagents.js';
 import { SubagentError } from './subagent-runner.js';
+import { READ_TOOLS, type ReadAccess } from './subagent-read.js';
+import { accountConfinement } from '../../account-confinement.js';
+import { loadConfig } from '../../agent-config.js';
+import { missionExtraDirs } from '../../project-extra-dirs.js';
+import { projectOfTask } from '../../browser-project.js';
+import { config } from '../../config/load.js';
+import { resolveMissionCwd } from '../../mission-cwd.js';
+import { projectFromCwd } from '../../task-project.js';
+import { isConversionSource } from '../../users/conversion-mission.js';
+
+/**
+ * What a mission may hand to a reading subagent: its own working folder and its
+ * extra folders, never more. A mission that reads no file itself (the
+ * conversion of a recording, an agent refused the readers) hands none.
+ */
+function missionReadAccess(missionId: string, ownerId: string, pluginOwner?: string): ReadAccess {
+  const mission = dbApi.getMission(missionId)!;
+  const cfg = loadConfig(mission.agent_name);
+  const cwd = resolveMissionCwd({
+    cwdOverride: mission.cwd_override, agentCwd: cfg.cwd,
+    taskProject: projectOfTask(mission.task_id), agentProject: cfg.project,
+  });
+  const project = cfg.project ?? projectFromCwd(cfg.cwd) ?? null;
+  const readsNothing = isConversionSource(mission.source_meta)
+    // A rule scoped to some paths (`Read(…)`) counts too: the subagent would not carry it.
+    || (cfg.disallowed_tools ?? []).some((rule) => READ_TOOLS.includes(rule.split('(')[0]!.trim()));
+  const owner = dbApi.getUserById(ownerId)!;
+  return {
+    roots: readsNothing ? [] : [
+      ...(cwd ? [cwd] : []),
+      ...missionExtraDirs(mission.agent_name, project).map((dir) => dir.path),
+    ],
+    viewer: {
+      id: ownerId, isSuperadmin: Boolean(owner.is_superadmin), permissions: dbApi.listPermissionsForUser(ownerId),
+      ...(pluginOwner ? { pluginOwner } : {}),
+    },
+    confined: accountConfinement(mission.owner_user_id, config(), (id) => dbApi.getUserById(id)).confined,
+    project,
+  };
+}
 
 /** `ownerId` is the account it runs for; a mission of a plugin's job (`pluginOwner`) belongs to the plugin. */
 function missionCanRun(missionId: string, ownerId: string, pluginOwner?: string): boolean {
@@ -28,7 +68,10 @@ export function authorizeSubagent(req: Request) {
   const auth = req.auth;
   if (auth?.kind === 'daemon-token' && isLoopbackPeer(req)
       && req.get('origin') === undefined && req.get('sec-fetch-site') === undefined) {
-    return { key: 'operator', ownerId: auth.user?.id ?? null, stillAllowed: () => true };
+    return {
+      key: 'operator', ownerId: auth.user?.id ?? null, stillAllowed: () => true,
+      readAccess: (): ReadAccess => ({ roots: null, viewer: null, confined: false, project: null }),
+    };
   }
   if (auth?.kind === 'api-token' && auth.missionId && auth.user) {
     const missionId = auth.missionId;
@@ -40,6 +83,7 @@ export function authorizeSubagent(req: Request) {
     // `missionId` sends the run's lifecycle to this mission's thread; the operator branch has none and writes nothing.
     if (missionCanRun(missionId, ownerId, auth.pluginOwner)) return {
       key: JSON.stringify([ownerId, missionId]), ownerId, missionId, stillAllowed,
+      readAccess: () => missionReadAccess(missionId, ownerId, auth.pluginOwner),
       seriesFallback(backend: string) {
         const task = dbApi.getTaskByMission(missionId);
         const fallback = fallbackFor(backend, {
