@@ -169,6 +169,10 @@ Older installs keep some credentials of Timon itself (Telegram, push notificatio
 
 The daemon reads its own credentials in this order: the process environment (a service manager or a container keeps priority), then the vault, then the file, with a warning in the log that names the credential and never its value.
 
+A channel file (`~/.timon/channels/<name>.json`) names the secret of its bot or webhook in `bot_token_env` or `hmac_secret_env`. To keep that secret in the vault, add it with no recipient under a name that contains `BOT_TOKEN`, `HMAC_SECRET` or `WEBHOOK_SECRET` and does not start with `TIMON_`, such as `TELEGRAM_BOT_TOKEN_WORK` or `GITHUB_WEBHOOK_SECRET`. Any other name is only read from the environment, so that a channel file cannot reach an unrelated secret. The secrets named by `api_token_env` and `reply_token_env` are only read from the environment.
+
+Timon hands these values to the web app and the Telegram workers when it starts. After you add or change one, restart Timon; `timon app restart` alone keeps the old value. Containers started with Docker read `.env`, not the vault.
+
 When the vault holds every key of the file, **Delete the file, the vault has everything** appears under **Elsewhere in Timon**. Only a superadmin signed in from a browser can use it, and Timon refuses while a key is still missing from the vault. The command line does the import: `timon secret import-env`, and `--delete-source` to remove the file once it is in.
 
 ## Rotate the key

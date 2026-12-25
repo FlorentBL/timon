@@ -34,6 +34,7 @@ import { isBundledNode } from '../../host/bundled-node.js';
 import { composeStackAvailable, resolveTts } from '../tts/index.js';
 import { daemonMessage } from '../../daemon-message.js';
 import { daemonSecretEnv } from '../../secrets/daemon-secret.js';
+import { channelSecretEnv } from '../../secrets/channel-secrets.js';
 
 export const manifest: ModuleManifest = {
   name: '@timon/web-app',
@@ -192,6 +193,9 @@ export function envOf(cfg: TimonConfig, ttsUrl: string | null = null): Record<st
     // The remote API's master key, read by the app from its own environment:
     // it may live in the vault, the environment still wins.
     ...daemonSecretEnv(['TIMON_REMOTE_MASTER']),
+    // The inbound channel routes check signatures with these. Read once, like
+    // the workers that sign: both sides change together, at a daemon restart.
+    ...channelSecretEnv(),
   };
 }
 
