@@ -88,3 +88,15 @@ test('a signed-out subscription account points at its provider\'s page, not at t
   assert.doesNotMatch(hidden, /Providers|Settings/);
   assert.match(hidden, /administrator/);
 });
+
+test('a CLI managed outside Timon is never to be signed in from here', () => {
+  setLocale('en');
+  for (const backend of ['claude', 'claude@k3f9a2b1c0']) {
+    const shown = renderToStaticMarkup(React.createElement(AccountUsageStatus, {
+      view: { kind: 'disconnected', backend }, providers: 'full',
+      provider: { label: 'Claude', externallyManaged: true },
+    }));
+    assert.match(shown, /Claude is managed outside Timon/, backend);
+    assert.doesNotMatch(shown, /Sign in|Providers|\/login/, backend);
+  }
+});

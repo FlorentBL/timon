@@ -171,6 +171,8 @@ export type CatalogBackend = {
   signInCommand?: string;
   /** What to do once that command runs, when the CLI does not sign in by itself. */
   signInThen?: string;
+  /** Its CLI is managed outside Timon: no command of this machine signs it in. */
+  externallyManaged?: boolean;
   /** What the provider says it has not seen work on the real program
    *  (`declares.unverified`). Absent → no claim, no chip. */
   unverified?: { subject: UnverifiedSubject; note: string }[];

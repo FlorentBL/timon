@@ -9,6 +9,7 @@
       "connect": "Sign in from this provider’s CLI.",
       "connectAccount": "Sign this account in again from {settingsPath}.",
       "connectAccountAsk": "Ask an administrator to sign this account in again.",
+      "connectManagedOutside": "{name} is managed outside Timon: sign it in where it runs.",
       "error": "Usage unavailable"
     },
     "board": {

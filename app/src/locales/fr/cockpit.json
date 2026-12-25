@@ -9,6 +9,7 @@
       "connect": "Connectez-vous depuis le CLI de ce fournisseur.",
       "connectAccount": "Reconnectez ce compte depuis {settingsPath}.",
       "connectAccountAsk": "Demandez à un administrateur de reconnecter ce compte.",
+      "connectManagedOutside": "{name} est géré en dehors de Timon : connectez-le là où il s'exécute.",
       "error": "Usage indisponible"
     },
     "board": {

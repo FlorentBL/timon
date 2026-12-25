@@ -5,9 +5,11 @@ import type { AccountUsageView } from '@/lib/account-usage';
 import type { ProviderAccess } from '@/lib/provider-access';
 
 /** What the catalogue says of the backend: its name, and the command that signs in when it declared one. */
-export type UsageProvider = { label: string; signInCommand?: string; signInThen?: string };
+export type UsageProvider = { label: string; signInCommand?: string; signInThen?: string; externallyManaged?: boolean };
 
 function connectHint(backend: string, provider: UsageProvider | undefined, providers: ProviderAccess | null): string {
+  // Nothing in Timon signs such a CLI in, its accounts included.
+  if (provider?.externallyManaged) return t('cockpit.accountUsage.connectManagedOutside', { name: provider.label });
   // A subscription account (`claude@<id>`) is signed in from its provider's page, never from the CLI
   // of this machine; whoever is not shown the Providers screen asks someone who is.
   if (backend.includes('@')) {
