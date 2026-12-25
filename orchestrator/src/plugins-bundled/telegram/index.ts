@@ -32,7 +32,7 @@ import { superviseChild, MAX_RESTARTS, RESTART_WINDOW_MS } from '../../kernel/ch
 // entry points launch the same way: reused rather than duplicated.
 import { appDirOf, appEntryArgs, appEntryRunnable, nodeRuntime, type NodeRuntime } from '../web-app/index.js';
 import { daemonMessage } from '../../daemon-message.js';
-import { daemonSecretEnv } from '../../secrets/daemon-secret.js';
+import { channelSecretEnv } from '../../secrets/channel-secrets.js';
 
 export const manifest: ModuleManifest = {
   name: '@timon/telegram',
@@ -88,8 +88,8 @@ export function envOf(cfg: TimonConfig, worker: Worker): NodeJS.ProcessEnv {
     ...process.env,
     NODE_ENV: 'production',
     TIMON_HOME,
-    // The bot token may live in the vault; the environment still wins.
-    ...daemonSecretEnv(['TELEGRAM_BOT_TOKEN']),
+    // A channel's secret may live in the vault; the environment still wins.
+    ...channelSecretEnv(),
     ...(worker === 'telegram-poll'
       ? { APP_URL: `http://127.0.0.1:${cfg.app.listen.port}` }
       : { ORCHESTRATOR_URL: `http://127.0.0.1:${cfg.daemon.listen.port}`, TIMON_PUBLIC_URL: cfg.app.publicUrl }),
