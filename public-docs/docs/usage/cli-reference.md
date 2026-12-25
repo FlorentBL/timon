@@ -233,7 +233,8 @@ Kanban step library (reusable steps a pipeline step names: template "<id>@<versi
   timon task proposal get <id>                 a proposal's outcome: pending, accepted, dismissed or expired
 
   timon backends [--json]                      backends and models actually available
-  timon subagent run < request.json            run one tool-free prompt on a CLI subscription
+  timon subagent run < request.json            run one disposable prompt on a CLI subscription
+                                               "tools": "read" with "cwd" lets Claude read that folder
                                                optional JSON field max_accepted_output_tokens checks reported usage
 
 Series fallback plan (quota exhausted during a project):
@@ -1607,5 +1608,6 @@ usage: timon --daemon <url|name> <command> …
 
 ```text
 usage: timon subagent run < request.json
+Optional JSON fields "tools": "read" with "cwd" let Claude read that folder.
 Optional JSON field max_accepted_output_tokens checks reported output tokens after the call.
 ```

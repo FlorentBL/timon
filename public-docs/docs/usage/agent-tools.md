@@ -388,7 +388,8 @@ When the project's roles will hand the task to another agent than the
 | Field | What it controls |
 | --- | --- |
 | `prompt` | The task, up to 128,000 characters |
-| `tools` | `none`, the default. Requests for file reading, code editing, a working directory, or a worktree are refused. |
+| `tools` | `none`, the default, or `read` to let the subagent [read a folder](#read-a-folder). Code editing and worktrees are refused. |
+| `cwd` | With `read` only: the absolute path of the folder to read |
 | `format` | `text` for a short answer, `list` for a JSON array of strings, or `json` to supply an `output_schema` |
 | `output_schema` | For `json`, use `type` and optional `description` or scalar `enum`. Objects also accept `properties`, `required` and `additionalProperties: false`. Arrays take a single `items` schema. Claude Code and Codex receive a native schema for closed objects with every property required. For other shapes, Timon asks the model for JSON in its text response. Timon validates the returned value in both cases. |
 | `images` | Up to four inline PNG or JPEG entries with `media_type` and base64 `data`, totalling at most 4 MB in base64 |
@@ -396,6 +397,25 @@ When the project's roles will hand the task to another agent than the
 | `max_accepted_output_tokens` | Optional acceptance threshold from 1 to 32,768. Timon rejects the answer after generation if the reported output token count is missing or above the threshold. On Claude Code, Timon also sets the CLI's per-request output limit, and the model's thinking counts toward it: a threshold of a few hundred tokens leaves a small model room to answer. |
 | `idempotency_key` | Shares a pending request and reuses a recent success for the same caller and input, for up to five minutes |
 | `fallback` | `none` keeps the exact model. `series` allows one retry using the mission's declared series fallback on a subscription quota error for a request without images. |
+
+#### Read a folder
+
+With `"tools": "read"` and a `cwd`, a subagent on a Claude backend can inspect code or logs:
+
+```json
+{ "backend": "claude", "model": "haiku", "prompt": "Which test fails in build.log, and why?", "tools": "read", "cwd": "/home/me/projects/app" }
+```
+
+It gets Claude Code's `Read`, `Glob` and `Grep`, limited to that folder. It runs no shell command, writes no file, reaches no web page and no MCP server, Timon's included. Where this machine supports the [mission fence](mission-isolation.md), the run is also inside it, with the folder read-only.
+
+The folder must exist and:
+
+- for a mission, lie in its own working folder or one of its extra folders, and not be reached through a symbolic link below them;
+- for the local CLI, not be a symbolic link;
+- hold neither Timon's data nor credential folders such as `~/.ssh`, so your whole home folder is refused;
+- not belong to a project the account cannot see.
+
+Codex and other backends are refused: they read files through a shell, which cannot be limited to one folder. A mission whose agent is refused `Read`, `Glob` or `Grep` cannot open a folder to a subagent. A reading run takes up to 20 turns within the same `timeout_ms`, so give it more than the default for a large folder.
 
 Send several independent calls in parallel if your client supports it. Timon runs up to four calls per subscription and twelve at once globally. Additional calls wait in a bounded queue. Cancelling a pending call releases its queue entry. Cancelling its last listener stops a running call.
 

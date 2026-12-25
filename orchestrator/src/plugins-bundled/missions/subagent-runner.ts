@@ -13,6 +13,8 @@ import { getHost } from '../../host/index.js';
 import { recordOneShotProcess } from '../../mission-fence-state.js';
 import { rateLimitFromEvent } from '../../rate-limit.js';
 import { systemEnv } from '../../secrets/env.js';
+import { SubagentError } from './subagent-error.js';
+import { openReadLaunch, READ_TOOLS, readSpawn, type ReadRun } from './subagent-read.js';
 
 export type PromptInput = {
   backend: string;
@@ -22,6 +24,8 @@ export type PromptInput = {
   images?: ImageAttachment[];
   outputSchema?: Record<string, unknown>;
   maxOutputTokensPerRequest?: number;
+  /** `tools: "read"`: the folder the run reads; absent for a tool-free prompt in a temporary folder. */
+  read?: ReadRun;
 };
 
 export type PromptResult = {
@@ -29,9 +33,7 @@ export type PromptResult = {
   usage: { input_tokens: number | null; output_tokens: number | null; cache_read_input_tokens: number | null; cache_creation_input_tokens: number | null };
 };
 
-export class SubagentError extends Error {
-  constructor(readonly status: number, readonly code: string, message: string) { super(message); }
-}
+export { SubagentError };
 
 export const quotaRefused = () => new SubagentError(429, 'subagent_quota', 'The selected subscription has reached its usage limit.');
 
@@ -76,11 +78,15 @@ export async function runMinimalPrompt(input: PromptInput, signal: AbortSignal):
   const backend = getBackend(input.backend);
   if (backend.openSession || backend.openRemoteSession) throw failed();
   const id = `subagent-${randomUUID()}`;
-  const cwd = mkdtempSync(join(tmpdir(), 'timon-subagent-'));
+  // A reading run works in the caller's folder; only a folder made here is removed here.
+  const scratchCwd = input.read ? null : mkdtempSync(join(tmpdir(), 'timon-subagent-'));
+  const cwd = input.read?.cwd ?? scratchCwd!;
+  const reading = input.read ? openReadLaunch(id, backend.name, input.read) : null;
   const opts: BuildSpawnOpts = {
     agentName: id, missionId: id, cfg: { cwd, model: input.model, permission_mode: 'plan' },
     message: input.prompt, systemPrompt: input.instructions, resumeSession: null,
     oneShot: true, minimalContext: true, timonMcp: false, readOnlyTools: true,
+    ...(reading?.spawnOpts ?? {}),
     ...(input.images?.length ? { images: input.images } : {}),
     ...(input.outputSchema ? { outputSchema: input.outputSchema } : {}),
     ...(input.maxOutputTokensPerRequest !== undefined ? { maxOutputTokensPerRequest: input.maxOutputTokensPerRequest } : {}),
@@ -90,14 +96,18 @@ export async function runMinimalPrompt(input: PromptInput, signal: AbortSignal):
     const spec = await buildSealedSpawn(backend, opts, seal, (built) => {
       // The binary identity check can start a process of its own.
       signal.throwIfAborted();
-      return built;
+      return reading ? readSpawn(built, id, seal) : built;
     });
     signal.throwIfAborted();
+    const env = { ...systemEnv(), ...(spec.env ?? {}) } as Record<string, string>;
+    const launch = reading ? reading.wrap(spec, env) : { cmd: spec.cmd, args: spec.args, env };
     assertSpawnPinned(spec);
-    const child = getHost().spawn(spec.cmd, spec.args, {
-      cwd, env: { ...systemEnv(), ...(spec.env ?? {}) }, stdio: ['pipe', 'pipe', 'pipe'],
+    const child = getHost().spawn(launch.cmd, launch.args, {
+      cwd, env: launch.env, stdio: ['pipe', 'pipe', 'pipe'],
     }) as ChildProcessWithoutNullStreams;
-    recordOneShotProcess(id, backend.name, child);
+    if (reading) reading.track(child);
+    else recordOneShotProcess(id, backend.name, child);
+    const expectedTools: ReadonlySet<unknown> = new Set([...(reading ? READ_TOOLS : []), spec.structuredOutputTool]);
     return await new Promise<PromptResult>((resolve, reject) => {
       let text = '';
       let error: unknown;
@@ -125,7 +135,7 @@ export async function runMinimalPrompt(input: PromptInput, signal: AbortSignal):
             }
             if (event.type === 'system' && payload.subtype === 'init') {
               const unexpectedTools = Array.isArray(payload.tools)
-                && payload.tools.some((name) => name !== spec.structuredOutputTool);
+                && payload.tools.some((name) => !expectedTools.has(name));
               const hasMcp = Array.isArray(payload.mcp_servers) && payload.mcp_servers.length > 0;
               if (unexpectedTools || hasMcp) {
                 terminate(new SubagentError(502, 'subagent_refused', 'The CLI reported unexpected tools or MCP servers.'));
@@ -137,7 +147,7 @@ export async function runMinimalPrompt(input: PromptInput, signal: AbortSignal):
               if (!Array.isArray(blocks)) continue;
               for (const value of blocks) {
                 const block = record(value);
-                if (block.type === 'tool_use' && (spec.structuredOutputTool === undefined || block.name !== spec.structuredOutputTool)) {
+                if (block.type === 'tool_use' && (block.name === undefined || !expectedTools.has(block.name))) {
                   terminate(new SubagentError(502, 'subagent_refused', 'The CLI reported an unexpected tool call.'));
                   return;
                 }
@@ -152,7 +162,8 @@ export async function runMinimalPrompt(input: PromptInput, signal: AbortSignal):
             }
           }
         } catch { terminate(failed()); }
-      }, { maxLineChars: 256_000, onOverflow: () => terminate(outputLimit()) });
+        // A file the run reads comes back on one line of the stream, often twice over.
+      }, { maxLineChars: reading ? 4_000_000 : 256_000, onOverflow: () => terminate(outputLimit()) });
       child.stdout.on('data', onLine);
       child.once('close', (code) => {
         signal.removeEventListener('abort', abort);
@@ -166,7 +177,8 @@ export async function runMinimalPrompt(input: PromptInput, signal: AbortSignal):
         // The final result is the CLI's validated value. Intermediate tool inputs can fail validation.
         const response = input.outputSchema && Object.hasOwn(outcome, 'structured_output')
           ? JSON.stringify(outcome.structured_output)
-          : text.trim();
+          // Between two reads the model narrates: only its closing message is the answer.
+          : reading && typeof outcome.result === 'string' ? outcome.result.trim() : text.trim();
         if (response.length > MAX_SUBAGENT_OUTPUT_CHARS) { reject(outputLimit()); return; }
         const usage = record(outcome.usage);
         resolve({ text: response, usage: {
@@ -182,7 +194,8 @@ export async function runMinimalPrompt(input: PromptInput, signal: AbortSignal):
     try { backend.dispose?.(id); }
     finally {
       disposeProviderScratch(id);
-      rmSync(cwd, { force: true, recursive: true });
+      reading?.close();
+      if (scratchCwd) rmSync(scratchCwd, { force: true, recursive: true });
     }
   }
 }
