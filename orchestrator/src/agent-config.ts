@@ -184,7 +184,8 @@ export type AgentConfig = {
   /**
    * Whom this agent may delegate to (`mission_spawn`, `timon spawn`, Kanban
    * tasks assigned to another agent): a list of agent names, or `'*'` for
-   * everybody. Absent = derived (`agent-orchestration.ts`): everybody for the
+   * everybody. In a list, `"$subtree"` adds the agents below it in the
+   * `reports_to` tree, as they are at each check. Absent = derived (`agent-orchestration.ts`): everybody for the
    * main agent and for an `orchestrator` (flag or role), otherwise the agents
    * below it in the `reports_to` tree. `[]` = nobody. Protected key like
    * `orchestrator`: it is a delegation right, so an agent that could write it

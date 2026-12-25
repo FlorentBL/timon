@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { explainRefusal, mayDelegate, resolveOrchestrates, type OrchestrationAgent } from './agent-orchestration.js';
+import { isValidAgentName } from './agent-name.js';
+import { explainRefusal, mayDelegate, resolveOrchestrates, subtreeGainRefusal, SUBTREE_TOKEN, type OrchestrationAgent } from './agent-orchestration.js';
 
 const roster: OrchestrationAgent[] = [
   { name: 'main' },
@@ -83,6 +84,71 @@ test('a refusal by the reports_to tree names the tree and the target\'s actual p
 test('nothing to explain for an unknown caller or one that orchestrates everybody', () => {
   assert.equal(explainRefusal('ghost', 'lead', roster, 'main'), '');
   assert.equal(explainRefusal('everyone', 'lead', roster, 'main'), '');
+});
+
+const team: OrchestrationAgent[] = [
+  { name: 'boss', orchestrates: ['$subtree'] },
+  { name: 'mixed', orchestrates: ['ops', '$subtree', 'worker', 'mixed', 'ghost'] },
+  { name: 'worker', reports_to: 'mixed' },
+  { name: 'worker.sub', reports_to: 'worker' },
+  { name: 'ops' },
+  { name: 'ops.sub', reports_to: 'ops' },
+  { name: 'boss.child', reports_to: 'boss' },
+  { name: 'ring.a', orchestrates: ['$subtree'], reports_to: 'ring.b' },
+  { name: 'ring.b', reports_to: 'ring.a' },
+  { name: 'peer', orchestrates: ['mixed', 'ops'] },
+];
+
+test('the $subtree token alone is the reports_to subtree', () => {
+  assert.deepEqual(resolveOrchestrates('boss', team, 'main'), { orchestrates: ['boss.child'], source: 'explicit' });
+});
+
+test('the $subtree token adds to the named agents, without duplicates or the agent itself', () => {
+  assert.deepEqual(resolveOrchestrates('mixed', team, 'main'), { orchestrates: ['ops', 'worker', 'worker.sub'], source: 'explicit' });
+  assert.equal(mayDelegate('mixed', 'worker.sub', team, 'main'), true);
+  assert.equal(mayDelegate('mixed', 'ops.sub', team, 'main'), false, 'a named agent brings no subtree of its own');
+});
+
+test('a subordinate added later is covered without touching the list', () => {
+  const grown = [...team, { name: 'newcomer', reports_to: 'worker.sub' }];
+  assert.equal(mayDelegate('mixed', 'newcomer', grown, 'main'), true);
+  assert.equal(mayDelegate('boss', 'newcomer', grown, 'main'), false);
+});
+
+test('the $subtree token walks a reporting cycle once', () => {
+  assert.deepEqual(resolveOrchestrates('ring.a', team, 'main')?.orchestrates, ['ring.b']);
+});
+
+test('the token is only the exact word, and only inside a list', () => {
+  const odd: OrchestrationAgent[] = [
+    { name: 'a', orchestrates: '$subtree' as unknown as string[] },
+    { name: 'b', orchestrates: ['$SUBTREE'] },
+    { name: 'c', reports_to: 'a' },
+    { name: 'd', reports_to: 'b' },
+  ];
+  assert.deepEqual(resolveOrchestrates('a', odd, null)?.orchestrates, []);
+  assert.deepEqual(resolveOrchestrates('b', odd, null)?.orchestrates, []);
+});
+
+test('no agent can be named after the token', () => {
+  assert.equal(isValidAgentName(SUBTREE_TOKEN), false);
+});
+
+test('a refusal by a list with the token says what it covers', () => {
+  const why = explainRefusal('mixed', 'ops.sub', team, 'main');
+  assert.match(why, /agents that report to it plus the names added by hand \("ops", "worker", "worker.sub"\)/);
+  assert.doesNotMatch(why, /replaces/);
+});
+
+test('a move may not widen a $subtree list beyond what the mover holds', () => {
+  // Itself: a named agent brings in the agents below it.
+  assert.match(subtreeGainRefusal('mixed', 'ops', 'mixed', team, null)!, /cannot add to its own "\$subtree" \("ops", "ops.sub"\)/);
+  assert.match(subtreeGainRefusal('mixed', 'ops', 'worker', team, null)!, /cannot add to its own/);
+  // Another holder: it would receive agents the mover does not orchestrate.
+  assert.match(subtreeGainRefusal('peer', 'ops', 'mixed', team, null)!, /"mixed" would gain "ops.sub"/);
+  // A move inside the holder's tree, or out of it, adds nothing.
+  assert.equal(subtreeGainRefusal('mixed', 'worker.sub', 'mixed', team, null), null);
+  assert.equal(subtreeGainRefusal('mixed', 'worker.sub', null, team, null), null);
 });
 
 test('a long list is cut in the refusal, not spelled out', () => {
