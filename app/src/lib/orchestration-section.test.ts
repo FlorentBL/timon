@@ -289,7 +289,57 @@ test('the team button adds the teammates', async () => {
   } finally { await r.unmount(); }
 });
 
-test('an agent with no canvas reports and no team gets neither button', async () => {
+test('a list with "$subtree" reads as words and keeps the token through every edit', async () => {
+  const sent: unknown[] = [];
+  const agent: Agent = { name: 'boss', orchestrates: ['$subtree', 'zed'], effective_orchestrates: ['alice', 'bob', 'zed'], orchestrates_source: 'explicit' };
+  const r = await mount(agent, (call) => { sent.push(call.body); return json({ ...agent }); }, { roster: CANVAS_ROSTER, teams: TEAMS });
+  try {
+    assert.equal(r.$('[data-orchestration-subtree]')!.getAttribute('aria-pressed'), 'true');
+    assert.equal(r.state(), 'explicit', 'loading the list leaves nothing to save');
+    assert.doesNotMatch(document.body.textContent!, /\$subtree/);
+    assert.match(document.body.textContent!, /Its subordinates, including those added later, plus/);
+    assert.deepEqual(r.rows(), ['alice', 'bob', 'zed']);
+    assert.ok(!r.$('[data-orchestration-remove="alice"]'), 'a subordinate is not removed one by one');
+
+    await r.add('carol');
+    await r.write('boss');
+    assert.deepEqual(sent.at(-1), { orchestrates: ['$subtree', 'carol', 'zed'] });
+    await r.remove('zed');
+    await r.write('boss');
+    assert.deepEqual(sent.at(-1), { orchestrates: ['$subtree', 'carol'] });
+
+    await r.click(r.$('[data-orchestration-subtree]')!);
+    assert.deepEqual(r.rows(), ['carol'], 'without the choice, only the names remain');
+    await r.write('boss');
+    assert.deepEqual(sent.at(-1), { orchestrates: ['carol'] });
+  } finally { await r.unmount(); }
+});
+
+test('"its subordinates" can be chosen from the inherited list, without copying their names', async () => {
+  const sent: unknown[] = [];
+  const agent: Agent = { name: 'boss', orchestrates: null, effective_orchestrates: ['alice', 'bob'], orchestrates_source: 'reports_to' };
+  const r = await mount(agent, (call) => { sent.push(call.body); return json({ ...agent }); }, { roster: CANVAS_ROSTER, teams: TEAMS });
+  try {
+    await r.click(r.$('[data-orchestration-subtree]')!);
+    await r.write('boss');
+    assert.deepEqual(sent.at(-1), { orchestrates: ['$subtree'] });
+    await r.add('dave');
+    await r.write('boss');
+    assert.deepEqual(sent.at(-1), { orchestrates: ['$subtree', 'dave'] });
+  } finally { await r.unmount(); }
+});
+
+test('a hand-written value that is not a list shows as nobody instead of breaking the tab', async () => {
+  const raw = '$subtree' as unknown as Raw;
+  const r = await mount({ name: 'boss', orchestrates: raw, effective_orchestrates: [], orchestrates_source: 'explicit' }, undefined, { roster: CANVAS_ROSTER });
+  try {
+    assert.deepEqual(r.rows(), []);
+    assert.equal(r.state(), 'explicit');
+    assert.match(document.body.textContent!, /Nobody/);
+  } finally { await r.unmount(); }
+});
+
+test('an agent with no canvas reports and no team gets neither button',async () => {
   const r = await mount({ name: 'carol', orchestrates: null, effective_orchestrates: [], orchestrates_source: 'reports_to' }, undefined, { roster: CANVAS_ROSTER, teams: TEAMS });
   try {
     assert.ok(!r.$('[data-orchestration-canvas]'));

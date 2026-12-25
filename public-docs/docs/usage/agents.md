@@ -330,6 +330,7 @@ An agent can start a mission for another agent, or assign it a Kanban task, only
 - Any other agent can hand work to the agents that report to it, directly or through other agents. An agent nobody reports to can hand work to nobody but itself.
 - Asking an agent it does not orchestrate is refused with a **403** naming both agents, the rule that decided (a list set by hand, or the reporting lines) and what would allow it.
 - An agent cannot change these rights, nor move an agent it does not orchestrate, nor change its own reporting line.
+- Where a list [includes the subordinates](#choose-who-an-agent-orchestrates), a move changes who it covers: an agent cannot move another one so that its own list grows, or so that someone else's list gains an agent the mover does not orchestrate.
 
 ### Kanban tasks stay inside their project
 
@@ -394,7 +395,11 @@ future releases. Built-in roles cannot be deleted.
 
 In the agent editor, open the **Orchestration** tab to choose which agents this agent may hand work to (missions it starts, Kanban tasks it assigns). The tab lists only the agents it may hand work to, each with its avatar and a delete button; a search field adds another. The agents that report to it in the graph and the members of its team are tagged, and two buttons add them in one click. **All** and **None** are there too.
 
-Until you change it, the list is inherited — the agents that report to it, or everyone for the main agent and orchestrators — and the tab says so; choose **Restore inherited** to drop your override. A list set by hand replaces the reporting lines entirely: an agent that reports to this one, now or later, is not part of it unless you add it. Only you can change it: an agent cannot edit its own list, and a refusal from Timon is shown with its reason.
+Until you change it, the list is inherited — the agents that report to it, or everyone for the main agent and orchestrators — and the tab says so; choose **Restore inherited** to drop your override. A list set by hand replaces the reporting lines: an agent that reports to this one, now or later, is not part of it unless you add it, or turn on **Include its subordinates**.
+
+With **Include its subordinates**, the list covers every agent that reports to this one, directly or through other agents, including those added later, plus the agents you add by name. Use it for a lead that also needs a few shared agents outside its team. In `config.json` and in `PUT /api/agents/:name/orchestrates`, this choice is the `"$subtree"` entry of the list, for example `["$subtree", "shared-ops"]`.
+
+Only you can change the list: an agent cannot edit its own list, and a refusal from Timon is shown with its reason.
 
 ## Skills and tools
 

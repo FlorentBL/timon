@@ -62,18 +62,28 @@ export function canvasReports(name: string, roster: readonly OrchestrationRoster
   return { direct, below };
 }
 
-/** What the operator picked, before it is written. */
-export type Selection = { kind: 'inherit' } | { kind: 'all' } | { kind: 'list'; names: string[] };
+/** The list entry standing for "whoever reports to it, at each check"
+ *  (`SUBTREE_TOKEN` of the daemon). Never shown as an agent. */
+const SUBTREE_TOKEN = '$subtree';
+
+/** What the operator picked, before it is written. `subtree` is the token,
+ *  kept apart from the names so that ticking or removing one never drops it. */
+export type Selection = { kind: 'inherit' } | { kind: 'all' } | { kind: 'list'; names: string[]; subtree?: boolean };
 
 export function selectionOf(raw: OrchestrationAgent['orchestrates']): Selection {
   if (raw === undefined || raw === null) return { kind: 'inherit' };
-  return raw === '*' ? { kind: 'all' } : { kind: 'list', names: [...raw] };
+  if (raw === '*') return { kind: 'all' };
+  // A hand-written config.json reaches here as is; the daemon reads it as nobody.
+  if (!Array.isArray(raw)) return { kind: 'list', names: [] };
+  const names = raw.filter((n) => n !== SUBTREE_TOKEN);
+  return { kind: 'list', names, ...(names.length < raw.length && { subtree: true }) };
 }
 
 /** The value the daemon route takes: `null` puts the agent back on its default. */
 export function payloadOf(selection: Selection): string[] | '*' | null {
   if (selection.kind === 'inherit') return null;
-  return selection.kind === 'all' ? '*' : [...selection.names].sort();
+  if (selection.kind === 'all') return '*';
+  return [...(selection.subtree ? [SUBTREE_TOKEN] : []), ...[...selection.names].sort()];
 }
 
 export const sameSelection = (a: Selection, b: Selection): boolean =>
@@ -86,9 +96,10 @@ export function checkedNames(
   selection: Selection,
   effective: OrchestrationAgent['effective_orchestrates'],
   roster: readonly string[],
+  below: ReadonlySet<string> = new Set(),
 ): Set<string> {
   if (selection.kind === 'all') return new Set(roster);
-  if (selection.kind === 'list') return new Set(selection.names);
+  if (selection.kind === 'list') return new Set([...selection.names, ...(selection.subtree ? below : [])]);
   return effective === '*' ? new Set(roster) : new Set(effective ?? []);
 }
 
@@ -197,8 +208,9 @@ export function OrchestrationSection({ agent, roster, teams = [], projects = [],
   const self = roster.find((a) => a.name === agent.name);
   const rest = roster.filter((a) => a.name !== agent.name);
   const names = rest.map((a) => a.name).sort((a, b) => compareText(a, b));
-  const checked = checkedNames(selection, agent.effective_orchestrates, names);
   const { direct, below } = canvasReports(agent.name, roster);
+  const checked = checkedNames(selection, agent.effective_orchestrates, names, below);
+  const withSubtree = selection.kind === 'list' && !!selection.subtree;
   const teamOf = (id: string | null | undefined) => (id ? teams.find((x) => x.id === id) : undefined);
   const myTeam = teamOf(self?.team);
   const teammates = myTeam ? rest.filter((a) => a.team === myTeam.id).map((a) => a.name) : [];
@@ -213,16 +225,19 @@ export function OrchestrationSection({ agent, roster, teams = [], projects = [],
     : [];
   const inherited = selection.kind === 'inherit';
 
-  /** Ticks these agents on top of the current selection. */
-  const addAll = (extra: Iterable<string>) => {
-    const next = new Set([...checked, ...extra]);
-    setSelection({ kind: 'list', names: names.filter((n) => next.has(n)) });
-  };
+  // With the subordinates included, only the names added by hand are the list's.
+  const named = selection.kind === 'list' && withSubtree ? selection.names : [...checked];
+  const writeNames = (next: Set<string>) =>
+    setSelection({ kind: 'list', names: names.filter((n) => next.has(n)), ...(withSubtree && { subtree: true }) });
 
-  const remove = (name: string) => {
-    const next = new Set(checked);
-    next.delete(name);
-    setSelection({ kind: 'list', names: names.filter((n) => next.has(n)) });
+  /** Ticks these agents on top of the current selection. */
+  const addAll = (extra: Iterable<string>) => writeNames(new Set([...named, ...extra]));
+
+  const remove = (name: string) => writeNames(new Set(named.filter((n) => n !== name)));
+
+  const toggleSubtree = () => {
+    const kept = selection.kind === 'list' ? selection.names : [];
+    setSelection({ kind: 'list', names: kept, ...(!withSubtree && { subtree: true }) });
   };
 
   const state = dirty
@@ -232,9 +247,11 @@ export function OrchestrationSection({ agent, roster, teams = [], projects = [],
     ? t(`orchestration.source.${agent.orchestrates_source ?? 'reports_to'}`)
     : selection.kind === 'all'
       ? t('orchestration.allNote')
-      : selection.names.length === 0
-        ? t('orchestration.noneNote')
-        : t('orchestration.source.explicit');
+      : selection.subtree
+        ? t(selection.names.length === 0 ? 'orchestration.subtreeNote' : 'orchestration.subtreeNamedNote')
+        : selection.names.length === 0
+          ? t('orchestration.noneNote')
+          : t('orchestration.source.explicit');
 
   return (
     <div data-orchestration className="flex flex-col gap-3">
@@ -260,6 +277,9 @@ export function OrchestrationSection({ agent, roster, teams = [], projects = [],
         <Button type="button" size="sm" variant="outline" data-orchestration-none onClick={() => setSelection({ kind: 'list', names: [] })}>
           {t('orchestration.none')}
         </Button>
+        <Button type="button" size="sm" variant={withSubtree ? 'default' : 'outline'} aria-pressed={withSubtree} data-orchestration-subtree onClick={toggleSubtree}>
+          {t('orchestration.subtree')}
+        </Button>
         <Button type="button" size="sm" variant="ghost" data-orchestration-restore disabled={inherited} onClick={() => setSelection({ kind: 'inherit' })}>
           {t('orchestration.restore')}
         </Button>
@@ -268,9 +288,9 @@ export function OrchestrationSection({ agent, roster, teams = [], projects = [],
         </span>
       </div>
 
-      {(below.size > 0 || teammates.length > 0) && (
+      {((below.size > 0 && !withSubtree) || teammates.length > 0) && (
         <div className="flex flex-wrap items-center gap-2">
-          {below.size > 0 && (
+          {below.size > 0 && !withSubtree && (
             <Button type="button" size="sm" variant="outline" data-orchestration-canvas onClick={() => addAll(below)}>
               {t('orchestration.addCanvas', { count: below.size })}
             </Button>
@@ -316,7 +336,7 @@ export function OrchestrationSection({ agent, roster, teams = [], projects = [],
           </div>
           {chosen.length === 0 ? (
             <p data-orchestration-none-note className="rounded-lg border border-dashed border-border px-3 py-4 text-[12px] text-muted-foreground">
-              {t('orchestration.nobodyYet')}
+              {t(withSubtree ? 'orchestration.subtreeEmpty' : 'orchestration.nobodyYet')}
             </p>
           ) : (
             <ul aria-label={t('orchestration.chosen')} className="flex flex-col gap-0.5 rounded-lg bg-muted/30 p-1">
@@ -331,11 +351,13 @@ export function OrchestrationSection({ agent, roster, teams = [], projects = [],
                       )}
                       <TeamTag team={teamOf(a.team)} mine={!!myTeam && a.team === myTeam.id} />
                     </>} />
-                  <button type="button" data-orchestration-remove={a.name} aria-label={t('orchestration.remove', { name: labelOf(a.name) })}
-                    onClick={() => remove(a.name)}
-                    className="shrink-0 rounded-md p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive">
-                    <Trash2 className="size-3.5" aria-hidden />
-                  </button>
+                  {!(withSubtree && below.has(a.name)) && (
+                    <button type="button" data-orchestration-remove={a.name} aria-label={t('orchestration.remove', { name: labelOf(a.name) })}
+                      onClick={() => remove(a.name)}
+                      className="shrink-0 rounded-md p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive">
+                      <Trash2 className="size-3.5" aria-hidden />
+                    </button>
+                  )}
                 </li>
               ))}
             </ul>
