@@ -77,6 +77,7 @@ export const AGENT_CONFIG_PROPERTIES = {
   excluded_mcp_servers: { ...STR_LIST, description: 'MCP servers excluded for this agent.' },
   no_account_connectors: { type: 'boolean', description: 'true seals every claude.ai account connector for this agent, including ones not discovered yet; false leaves excluded_mcp_servers in charge.' },
   memory_scope: { type: 'string', enum: ['NONE', 'SESSION', 'AGENT', 'GLOBAL'], description: 'Memory scope.' },
+  team: { type: ['string', 'null'], description: 'Team id (see agent_list); null leaves every team. A teamed mission creates in its own team and cannot change a team.' },
   reports_to: { type: ['string', 'null'], description: 'Name of the agent this one reports to (team hierarchy); null clears it.' },
   display_name: {
     type: ['string', 'null'],

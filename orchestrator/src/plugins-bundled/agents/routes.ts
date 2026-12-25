@@ -39,6 +39,7 @@ import { buildAuthorizeUrl, discoverOAuth, dynamicRegister, exchangeCode, OAUTH_
 import { apiPort } from '../../api-url.js';
 import { accountConnectorsLocked, accountConnectorsPolicy, isHiddenAccountConnector } from '../../account-connectors.js';
 import { agentDir, skillFile } from '../../paths.js';
+import { requestTeamScope, teamReaches, teamWriteRefusal } from '../../users/team-access.js';
 import { computerUseAllAppsRefusal, computerUseAppsRefusal, computerUseExcludedAppsRefusal, computerUseMachineRefusal, computerUseModeRefusal, findAgentFolder, isValidAgentName, storedComputerUseAllApps, storedComputerUseApps, storedComputerUseMachine, type AgentConfig as StoredAgentConfig } from '../../agent-config.js';
 import { computerMachineOwnerRefusal } from '../computer-use/hosts.js';
 import { normalizeAgentName } from '../../agent-name.js';
@@ -490,6 +491,24 @@ function callerTeam(req: express.Request): string | null {
 }
 
 /**
+ * Answers and returns true when a teamed mission may not move agent `name`
+ * to `team`: an agent it does not reach is a missing one, a change of team is
+ * refused. A name that is no agent is left to the route.
+ */
+function rejectIfTeamMoveDenied(req: express.Request, res: express.Response, name: string, team: string | null): boolean {
+  const scope = requestTeamScope(req);
+  if (scope === null) return false;
+  if (!teamReaches(scope, name)) {
+    res.status(404).json(apiError('agent_not_found', 'agent not found'));
+    return true;
+  }
+  if (!isValidAgentName(name) || !existsSync(agentDir(name))) return false;
+  const refusal = teamWriteRefusal(scope, team, loadConfig(name));
+  if (refusal) rejectOverride(req, res, 'agent.config_denied', `agent:${name}`, refusal);
+  return refusal !== null;
+}
+
+/**
  * A trashed agent is seen by whoever would see it alive: its team for a
  * teamed mission, its project's members under project sharing.
  */
@@ -815,9 +834,11 @@ export function registerRoutes(app: express.IRouter): void {
       res.status(404).json(apiError('team_not_found', 'team not found'));
       return;
     }
+    const members = listAgents().filter((a) => a.team === req.params.id);
+    // Deleting a team takes every member out of it: the same move, in bulk.
+    if (members.some((a) => rejectIfTeamMoveDenied(req, res, a.name, null))) return;
     let freed = 0;
-    for (const agent of listAgents()) {
-      if (agent.team !== req.params.id) continue;
+    for (const agent of members) {
       patchAgentConfig(agent.name, { team: null });
       freed += 1;
     }
@@ -840,6 +861,7 @@ export function registerRoutes(app: express.IRouter): void {
     // reach answers like an unknown one, a reader may not move it.
     if (rejectIfAgentDenied(req, res, parsed.data.agent, 'edit')) return;
     try {
+      if (rejectIfTeamMoveDenied(req, res, parsed.data.agent, req.params.id)) return;
       res.json(patchAgentConfig(parsed.data.agent, { team: req.params.id }));
     } catch (err) {
       res.status(404).json(apiError('agent_update_refused', (err as Error).message, { detail: (err as Error).message }));
@@ -854,6 +876,7 @@ export function registerRoutes(app: express.IRouter): void {
     }
     if (rejectIfAgentDenied(req, res, req.params.name, 'edit')) return;
     try {
+      if (rejectIfTeamMoveDenied(req, res, req.params.name, null)) return;
       res.json(patchAgentConfig(req.params.name, { team: null }));
     } catch (err) {
       res.status(404).json(apiError('agent_update_refused', (err as Error).message, { detail: (err as Error).message }));
@@ -1212,6 +1235,18 @@ export function registerRoutes(app: express.IRouter): void {
     const existing = isValidAgentName(body.name) && existsSync(agentDir(body.name));
     if (existing && rejectIfAgentDenied(req, res, body.name, 'edit')) return;
     const stored = existing ? loadConfig(body.name) : {};
+    // Team boundary: the name is in the body, so the team gate did not see it.
+    const teamScope = requestTeamScope(req);
+    if (teamScope) {
+      if (existing && !teamReaches(teamScope, body.name)) {
+        res.status(409).json(apiError('agent_name_taken', `agent "${body.name}" already exists`, { name: body.name }));
+        return;
+      }
+      if (body.config && 'team' in body.config) {
+        const refusal = teamWriteRefusal(teamScope, body.config.team, existing ? stored : null);
+        if (refusal) { rejectOverride(req, res, 'agent.config_denied', `agent:${body.name}`, refusal); return; }
+      }
+    }
     if (rejectIfAgentPlacementDenied(req, res, body.config ?? {}, stored)) return;
     if (body.config?.cwd !== stored.cwd && rejectIfFolderOutOfReach(req, res, [body.config?.cwd])) return;
     try {
@@ -1294,6 +1329,9 @@ export function registerRoutes(app: express.IRouter): void {
       if (isFreshCreation && !('excluded_mcp_servers' in (body.config ?? {}))) {
         cfg.excluded_mcp_servers = defaultExcludedMcpIds();
       }
+      // An agent a teamed mission creates joins its team: outside it, the
+      // mission would neither see nor reach what it just made.
+      if (isFreshCreation && teamScope) cfg.team = teamScope.team;
       const agent = upsertAgent({
         name: body.name,
         system_prompt: body.system_prompt,
@@ -1504,6 +1542,7 @@ export function registerRoutes(app: express.IRouter): void {
       // Project sharing: the gate let the caller edit the agent where it is;
       // where the patch moves it must be a project the caller may edit too.
       const stored = loadConfig(req.params.name);
+      if ('team' in patch && rejectIfTeamMoveDenied(req, res, req.params.name, (patch.team ?? null) as string | null)) return;
       if (rejectIfAgentPlacementDenied(req, res, patch, stored)) return;
       if (patch.cwd !== stored.cwd && rejectIfFolderOutOfReach(req, res, [patch.cwd])) return;
       // `timon agent set-scope` and agent_set_scope send this; it used to be
