@@ -2700,6 +2700,8 @@ async function spawnMissionProcess(
       otherProjects: otherProjectFolders(project),
     } : {}),
   });
+  // What the provider only gives a CLI the fence limits, now that this launch's answer is known.
+  spec.onFence?.(launch.fence?.state === 'fenced');
   // Vault slice computed HERE so the inject journal (§8 / §12.8) records the
   // identities without `missionEnv` writing to the database — that function
   // is called from tests that must not fill `secret_access`. inheritEnv

@@ -293,6 +293,12 @@ export type SpawnResult = {
   /** Name of the CLI's response-only tool, enabled by a native schema for this launch.
    *  It has no external effects. The normalized result carries its value as `structured_output`. */
   structuredOutputTool?: string;
+  /**
+   * Called once the daemon has applied, or not, Timon's mission fence to this launch, before the
+   * program starts: for what a CLI may only be given when something else than its own sandbox limits
+   * it. A launch that never calls it (a one-shot) is one without the fence.
+   */
+  onFence?: (fenced: boolean) => void;
 };
 
 /* ── Dialect capabilities ─────────────────────────────────────────────────
