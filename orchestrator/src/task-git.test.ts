@@ -184,7 +184,7 @@ test('timon doctor names what the missing git costs', () => {
   assert.ok(notes.includes('@timon/git off: host capability unavailable: git'), notes.join('\n'));
   assert.ok(notes.some((n) => n.startsWith('@timon/kanban reduced: git not found on this host')), notes.join('\n'));
   assert.equal(moduleNotes(['git', 'grepai', 'systemd', 'uvx', 'containers', 'gui']).length, 0);
-  assert.match(formatDoctor(diagnose()), /modules limited by this machine:\n(?:.*\n)*\s+- @timon\/kanban reduced: git not found/);
+  assert.match(formatDoctor(diagnose()), /Works with limits:\n(?:.*\n)*\s+- @timon\/kanban: git not found/);
 });
 
 const app = express();

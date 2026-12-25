@@ -42,6 +42,8 @@ import { TIMON_HOME } from './paths.js';
 import { formatBytes, freeBytes, LOW_DISK_BYTES } from './storage-failure.js';
 import { CATALOG } from './kernel/catalog.js';
 import { degradation } from './kernel/degradation.js';
+import { computeReadiness, DOCKER_REQUIRED_BLOCKER, NO_BACKEND_BLOCKER, readinessLines, type ReadinessItem } from './readiness.js';
+import { containersSuppression } from './host/containers-policy.js';
 import { checkDaemonNode, nodelessBackends, nodelessBackendText } from './host/launch-path.js';
 import { missingRequiredBinaries, packagedStandIn, REQUIRED_BINARIES } from './host/blocking-facts.js';
 import { nodePtyStatus } from './terminal-host/pty.js';
@@ -259,7 +261,13 @@ export function doctorMainSeat(): DoctorReport['mainSeat'] {
  * built-in browser report starts the shared probe for the next one. Off by default: the probe runs
  * `systemctl` in the background, which only someone asking for the state should pay for.
  */
-export function diagnose(options: { refreshBrowser?: boolean } = {}): DoctorReport {
+/**
+ * What `diagnose()` returns: the plugin contract's report, plus the per-module
+ * verdicts (GH #126), kept out of the contract until a plugin needs them.
+ */
+export type MachineReport = DoctorReport & { readiness: ReadinessItem[] };
+
+export function diagnose(options: { refreshBrowser?: boolean } = {}): MachineReport {
   const cfg = config();
   const pins = cfg.host.binaries;
   const authEnv = mainAgentAuthEnv();
@@ -331,7 +339,7 @@ export function diagnose(options: { refreshBrowser?: boolean } = {}): DoctorRepo
   const remoteBackend = activeProfiles().some(({ dialect }) => isRemoteDialect(dialect));
   // A provider plugin's own CLI counts too: its name is in no fixed list.
   if (!remoteBackend && !backends.some((n) => found(n)) && usableProviders().length === 0) {
-    blockers.push(`no LLM backend installed (${backends.join(', ')})`);
+    blockers.push(`${NO_BACKEND_BLOCKER} (${backends.join(', ')})`);
   }
   // `enforce` refuses every mission it cannot fence: nothing works until fixed.
   // In `auto` it is a warning, never a blocker.
@@ -340,10 +348,10 @@ export function diagnose(options: { refreshBrowser?: boolean } = {}): DoctorRepo
   const sandbox = builtInBrowser?.problems.find((p) => p.id === 'no-sandbox');
   if (sandbox) blockers.push(`${sandbox.message} Repair: ${sandbox.fix}`);
   if (cfg.host.docker === 'required' && !docker.usable) {
-    blockers.push(`host.docker is "required" but Docker is unusable (${docker.detail})`);
+    blockers.push(`${DOCKER_REQUIRED_BLOCKER} (${docker.detail})`);
   }
 
-  return {
+  const report: DoctorReport = {
     platform: process.platform,
     home: homedir(),
     profile: cfg.profile,
@@ -374,6 +382,14 @@ export function diagnose(options: { refreshBrowser?: boolean } = {}): DoctorRepo
     blockers,
     ok: blockers.length === 0,
   };
+  const readiness = computeReadiness({
+    ...report,
+    guiDisabled: cfg.host.gui === 'disabled',
+    containersOff: cfg.host.docker === 'disabled' ? 'configured' : containersSuppression({ env: process.env, home: TIMON_HOME })?.reason,
+    isolationBlocker,
+    fenceRemedy: NO_MECHANISM_REMEDY,
+  });
+  return { ...report, readiness };
 }
 
 /**
@@ -602,7 +618,7 @@ function maskingLine(iso: DoctorReport['missionIsolation']): string | null {
 }
 
 /** Text rendering of the diagnostic — the output of `timon doctor` without `--json`. */
-export function formatDoctor(r: DoctorReport): string {
+export function formatDoctor(r: DoctorReport & { readiness?: ReadinessItem[] }): string {
   const width = Math.max(...r.binaries.map((b) => b.name.length));
   const lines = [
     `Timon doctor — ${r.platform}, profile ${r.profile}, edition ${r.edition}`,
@@ -648,9 +664,14 @@ export function formatDoctor(r: DoctorReport): string {
     `capabilities     ${r.capabilities.join(', ') || 'none'}`,
   );
   if (r.mainSeat) lines.push(`main orchestrator ${mainSeatLine(r.mainSeat)}`);
-  if (r.modules.length) {
-    lines.push('', 'modules limited by this machine:');
-    for (const note of r.modules) lines.push(`  - ${note}`);
+  if (r.readiness?.length) {
+    lines.push('', 'what works on this machine:', ...readinessLines(r.readiness).map((line) => `  ${line}`));
+  }
+  // The module notes are said above; what is left names a leftover to remove.
+  const notes = r.readiness ? r.modules.filter((note) => !note.startsWith('@timon/')) : r.modules;
+  if (notes.length) {
+    lines.push('', r.readiness ? 'left to clean up:' : 'modules limited by this machine:');
+    for (const note of notes) lines.push(`  - ${note}`);
   }
   // Not a blocker in `auto` or `off`, but never a line lost in the middle.
   if (!r.missionIsolation.enforced && r.missionIsolation.launch !== 'refused') {
